@@ -155,6 +155,7 @@ namespace highs::bilevel::util
       std::string detail;               // set_detail: e.g. the B&B snapshot
       std::string live_label;           // LiveRow: its row label ...
       std::function<std::string()> live_status;  // ... and status
+      double live_t0 = 0.0;             // ... and when it started
       int reserved = 0;                 // pinned rows: footer (+ chart)
       // The HBS_BNB_PLOT chart: pinned above the footer once the tree
       // starts, fed by log_plot_point().
@@ -169,7 +170,12 @@ namespace highs::bilevel::util
         bool has_follower;
         double pairs;                   // % decided, < 0: no pairs
         char source;                    // incumbent's source letter, or 0
+        long long open;                 // open nodes
       };
+      // Every point that brought an incumbent, with its source's name: the
+      // rows of the chart's table between the root row and the live row.
+      struct Incumbent { Point p; std::string source; };
+      std::vector<Incumbent> incumbents;
       double follower = 0.0;            // at the current incumbent
       bool has_follower = false;
       bool follower_line = false;       // plot it (not a leader mirror)
@@ -194,12 +200,29 @@ namespace highs::bilevel::util
       std::fflush(stdout);
     }
 
-    // Rows the chart takes (Root + Live lines, curve, axis, time labels), for
-    // a terminal of `rows` rows: a third of the screen, 6..14 curve rows.
-    int plot_rows(int rows)
+    // Incumbent rows the pinned table shows while the tree runs (the most
+    // recent ones); the final table in the scrollback shows them all.
+    constexpr int kIncRows = 5;
+    // Curve rows for a terminal of `rows` rows: a third of it, 6..14.
+    int curve_rows(int rows) { return std::max(6, std::min(14, rows / 3)); }
+    // Incumbent rows in the live table: the tree's strict improvements,
+    // not counting the root's own incumbent (its row is the root row).
+    int live_inc_rows(const Footer& f)
     {
-      const int h = std::max(6, std::min(14, rows / 3));
-      return h + 4;   // Root + Live lines, curve, axis, time labels
+      if (f.points.empty()) return 0;
+      size_t n = f.incumbents.size();
+      if (n && f.points.front().source &&
+          f.incumbents.front().p.t <= f.points.front().t + 1e-9)
+        --n;
+      return int(std::min<size_t>(n, kIncRows));
+    }
+    // Rows the chart takes: the table (header, root, incumbents, live), two
+    // blank lines, the curve, its axis and time labels.  It grows by a row
+    // per incumbent row -- the pinned area follows -- so the table always
+    // sits two blank lines above the chart.
+    int plot_rows(const Footer& f, int rows)
+    {
+      return 3 + live_inc_rows(f) + 2 + curve_rows(rows) + 2;
     }
 
     // (Re)pins the bottom rows: the footer, plus the chart when it is on.
@@ -210,7 +233,7 @@ namespace highs::bilevel::util
     {
       int rows, cols;
       term_size(rows, cols);
-      const int want = 2 + (f.plot ? plot_rows(rows) : 0);   // rule + footer
+      const int want = 2 + (f.plot ? plot_rows(f, rows) : 0);   // rule + footer
       std::string s;
       if (f.rows != 0)
         for (int r = std::max(1, f.rows - f.reserved + 1); r <= f.rows; ++r)
@@ -273,8 +296,11 @@ namespace highs::bilevel::util
       if (f.time_limit > 0 && f.time_limit < 1e8)
         times += " / " + secs_text(f.time_limit);
 
+      // A live row shows once its work has run 0.5 s: frequent short ones
+      // (a branching decision, a node heuristic) would otherwise flicker.
       std::string what;
-      if (f.live_status || !f.live_label.empty())
+      if ((f.live_status || !f.live_label.empty()) &&
+          log_now() - f.live_t0 >= 0.5)
         {
           const std::string st = f.live_status ? f.live_status() : "";
           what = f.live_label + (st.empty() ? "" : " \u00b7 " + st);
@@ -341,7 +367,7 @@ namespace highs::bilevel::util
     std::vector<std::string> compose_plot(const Footer& f, int rows, int cols,
                                           bool styled, bool final_view)
     {
-      const int H = plot_rows(rows) - 4;
+      const int H = curve_rows(rows);
       const int kLab = 11;                    // axis labels, right-aligned
       // The follower's own axis on the right, when it has a line of its own.
       bool fline = f.follower_line;
@@ -367,52 +393,107 @@ namespace highs::bilevel::util
       };
       if (P.empty())
         {
-          for (int k = 0; k < H + 4; ++k) out.push_back("");
+          for (int k = 0; k < plot_rows(f, rows); ++k) out.push_back("");
           return out;
         }
       const auto& last = P.back();
 
-      // The dashboard lines: the tag bold, labels dim, figures bold, the
-      // two line markers in the lines' own styles.  Fields are padded to
-      // the wider of the two lines' figures, so Root and Live line up.
-      auto fieldv = [&](const std::string& lab, const std::string& v, int w) {
-        return dim(lab) + " " + bold(v) +
-               std::string(std::max(0, w - int(v.size())), ' ');
-      };
-      auto figs = [&](const Footer::Point& p) {
-        return std::vector<std::string>{
-            secs_text(std::floor(p.t)), p.has_primal ? pct(p.gap) : "--",
-            p.has_primal ? num_text10(p.primal) : "--",
-            p.has_primal && p.has_follower ? num_text10(p.follower) : "--",
-            num_text10(p.dual), grouped(p.nodes),
-            p.pairs >= 0 ? pct(p.pairs) : std::string()};
-      };
-      const std::vector<std::string> fr = figs(P.front()), fl = figs(last);
-      std::vector<int> w(7);
-      for (int k = 0; k < 7; ++k)
-        w[k] = std::max(fr[k].size(), fl[k].size());
-      // The follower column only when the model publishes its objective.
+      // The dashboard: a light header of column names (the line markers in
+      // the lines' own styles), then one row for the root -- the state the
+      // tree started from -- and one for now (the final state once done),
+      // nodes first.  Figures bold and right-aligned under their names.
+      // Pairs decided is what presolve and probing settled: it barely moves
+      // in the tree, whose pruned subtrees decide pairs only conditionally.
+      // No tree-weight column: on these deep trees (open nodes at depth
+      // ~100+) the explored share reads 100% within minutes and the weight
+      // left only tracks the shallowest open node, not the work remaining.
+      struct Col { std::string name, marker; };
       const bool with_follower = last.has_follower;
-      auto dash = [&](const std::string& tag,
-                      const std::vector<std::string>& v) {
-        return "  " + bold(tag) + std::string(6 - tag.size(), ' ') +
-               fieldv("time", v[0], w[0]) + "   " +
-               fieldv("gap", v[1], w[1]) + "   " + brand("━") + " " +
-               fieldv("incumbent", v[2], w[2]) + "   " +
-               (with_follower
-                    ? (fline ? dim("┄") + " " : std::string()) +
-                          fieldv("follower", v[3], w[3]) + "   "
-                    : std::string()) +
-               bold("━") + " " + fieldv("bound", v[4], w[4]) + "   " +
-               fieldv("nodes", v[5], v[6].empty() ? 0 : w[5]) +
-               (v[6].empty() ? std::string()
-                             : "   " + fieldv("pairs decided", v[6], 0));
+      const bool with_pairs = last.pairs >= 0;
+      // src, time, nodes, gap, incumbent, bound, follower, open
+      // The source letter's column has no header (the letter explains
+      // itself next to the chart's steps); the rest are Title Case.
+      std::vector<Col> dcols = {{"", ""},      {"Time", ""},
+                                {"Nodes", ""}, {"Gap", ""},
+                                {"Incumbent", brand("━")},
+                                {"Bound", bold("━")}};
+      if (with_follower) dcols.push_back({"Follower", fline ? dim("┄") : ""});
+      dcols.push_back({"Open", ""});
+      (void)with_pairs;
+      auto figs = [&](const Footer::Point& p) {
+        std::vector<std::string> v = {
+            p.source ? std::string(1, p.source) : std::string(),
+            secs_text(std::floor(p.t)), grouped(p.nodes),
+            p.has_primal ? pct(p.gap) : "--",
+            p.has_primal ? num_text10(p.primal) : "--", num_text10(p.dual)};
+        if (with_follower)
+          v.push_back(p.has_primal && p.has_follower ? num_text10(p.follower)
+                                                     : "--");
+        v.push_back(grouped(p.open));
+        return v;
       };
-      out.push_back(dash("Root", fr));
-      out.push_back(dash(final_view ? "Final" : "Live", fl));
+      // The rows: the root (the state the tree started from, with its
+      // incumbent's source letter), one per strict improvement found in the
+      // tree -- the most
+      // recent kIncRows while live, all of them in the final table -- and
+      // the live row (the final state once done).  The live row's time is
+      // the clock's, not the last point's: it keeps ticking between points.
+      const double tnow =
+          final_view ? last.t : std::max(last.t, log_now());
+      const auto& I = f.incumbents;
+      const bool root_has_inc = P.front().source && !I.empty() &&
+                                I.front().p.t <= P.front().t + 1e-9;
+      std::vector<std::vector<std::string>> table;
+      std::vector<std::string> fr = figs(P.front());
+      if (!root_has_inc) fr[0] = "";
+      table.push_back(fr);
+      const size_t first_inc = root_has_inc ? 1 : 0;
+      size_t from = first_inc;
+      if (!final_view && I.size() > first_inc + kIncRows)
+        from = I.size() - kIncRows;
+      for (size_t k = from; k < I.size(); ++k)
+        {
+          table.push_back(figs(I[k].p));
+        }
+      std::vector<std::string> fl = figs(last);
+      fl[0] = "";
+      fl[1] = secs_text(std::floor(tnow));
+      table.push_back(fl);
+      std::string head = "  ";
+      std::vector<std::string> lines(table.size(), "  ");
+      for (size_t k = 0; k < dcols.size(); ++k)
+        {
+          const int mw = dcols[k].marker.empty() ? 0 : 2;   // "━ "
+          int w = int(dcols[k].name.size()) + mw;
+          for (const auto& row : table) w = std::max(w, int(row[k].size()));
+          // One space after the source letter, three between the figures.
+          const std::string sep = k + 1 == dcols.size() ? ""
+                                  : k == 0             ? " "
+                                                       : "   ";
+          // Text columns (the source) left-aligned, figures right-aligned.
+          const bool left = k == 0;
+          head += left ? dim(dcols[k].name) +
+                             std::string(w - int(dcols[k].name.size()), ' ')
+                       : std::string(w - int(dcols[k].name.size()) - mw, ' ') +
+                             (mw ? dcols[k].marker + " " : std::string()) +
+                             dim(dcols[k].name);
+          head += sep;
+          for (size_t r = 0; r < table.size(); ++r)
+            {
+              const std::string& v = table[r][k];
+              const std::string pad(w - int(v.size()), ' ');
+              lines[r] += (left ? bold(v) + pad : pad + bold(v)) + sep;
+            }
+        }
+      out.push_back(head);
+      for (const auto& l : lines) out.push_back(l);
+      out.push_back("");   // two blank lines between the table and the chart
+      out.push_back("");
 
       const double t0 = P.front().t;
-      const double t1 = std::max(P.back().t, t0 + 1.0);
+      // The time axis runs to now while live, so the chart moves with the
+      // clock even between points (a step holds its level until the next).
+      const double t1 = std::max(tnow, t0 + 1.0);
       double lo = 1e300, hi = -1e300;
       for (const auto& p : P)
         {
@@ -573,7 +654,7 @@ namespace highs::bilevel::util
           int rows, cols;
           term_size(rows, cols);
           if (rows != f.rows || cols != f.cols ||
-              f.reserved != 2 + (f.plot ? plot_rows(rows) : 0))
+              f.reserved != 2 + (f.plot ? plot_rows(f, rows) : 0))
             set_region_locked(f);
           // The pinned area, top down: a thin rule separating it from the
           // scrolling output, the chart (HBS_BNB_PLOT), the footer row.
@@ -655,20 +736,29 @@ namespace highs::bilevel::util
     if (!f.running || f.stop) return;
     f.plot = true;
     f.points.clear();
+    f.incumbents.clear();
   }
 
   void log_plot_point(double dual, double primal, bool has_primal,
                       double gap_pct, long long nodes, double pairs_pct,
-                      char source)
+                      char source, const std::string& source_name,
+                      long long open_nodes)
   {
     Footer& f = footer();
     std::lock_guard<std::mutex> lk(f.m);
     if (!f.plot) return;
     const double t = log_now();
+    if (source) f.incumbents.push_back({{t,          dual,           primal,
+                                         has_primal, gap_pct,        nodes,
+                                         f.follower, f.has_follower, pairs_pct,
+                                         source,     open_nodes},
+                                        source_name});
     // A point that brings an incumbent is never merged away: it carries
     // the source letter the chart marks its step with.
-    const Footer::Point pt{t, dual, primal, has_primal, gap_pct, nodes,
-                           f.follower, f.has_follower, pairs_pct, source};
+    const Footer::Point pt{t,          dual,           primal,
+                           has_primal, gap_pct,        nodes,
+                           f.follower, f.has_follower, pairs_pct,
+                           source,     open_nodes};
     if (!f.points.empty() && t - f.points.back().t < 0.05 &&
         f.points.back().has_primal == has_primal && !source &&
         !f.points.back().source)
@@ -760,6 +850,7 @@ namespace highs::bilevel::util
     std::lock_guard<std::mutex> lk(f.m);
     f.live_label = label;
     f.live_status = std::move(status);
+    f.live_t0 = log_now();
   }
 
   void LiveRow::stop()

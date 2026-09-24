@@ -290,7 +290,8 @@ namespace highs::bilevel::util
   void log_plot_begin();
   void log_plot_point(double dual, double primal, bool has_primal,
                       double gap_pct, long long nodes, double pairs_pct,
-                      char source);
+                      char source, const std::string& source_name,
+                      long long open_nodes);
   /// The follower's objective at the current incumbent (bilevel models):
   /// shown next to the incumbent on the tree view's dashboard lines and, when
   /// `plot_line` (it does not merely mirror the leader), as a dotted line on

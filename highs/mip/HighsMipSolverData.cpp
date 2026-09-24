@@ -5139,30 +5139,26 @@ void HighsMipSolverData::printSolutionSourceKey() const {
   }
 }
 
-void HighsMipSolverData::printDisplayLine(const int solution_source) {
-  // MIP logging method
-  //
-  // Note that if the original problem is a maximization, the cost
-  // coefficients are negated so that the MIP solver only solves a
-  // minimization. Hence, in preparing to print the display line, the
-  // dual bound (lb) is always less than the primal bound (ub). When
-  // printed, the sense of the optimization is applied so that the
-  // values printed correspond to the original objective.
-
-  // No point in computing all the logging values if logging is off
-  bool output_flag = *mipsolver.options_mip_->log_options.output_flag;
-  if (!output_flag) return;
-
-  bool timeless_log = mipsolver.options_mip_->timeless_log;
-  disptime = timeless_log ? disptime + 1 : mipsolver.timer_.read();
-  // The terminal footer's tree snapshot, four times a second, whether or not
-  // a table row prints now: between rows it is what shows the search moving.
-  if (!root_eval_active_ && !timeless_log && !mipsolver.submip &&
-      mipsolver.model_->bilevel_.from_bilevel_driver() &&
-      (disptime - last_footer_time_ >= 0.25 ||
-       solution_source != kSolutionSourceNone) &&
-      highs::bilevel::util::log_footer_active()) {
-    last_footer_time_ = disptime;
+// The terminal footer's tree snapshot (and HBS_BNB_PLOT's data point), four
+// times a second, whether or not a table row prints: between rows it is what
+// shows the search moving.  Called from printDisplayLine and, so that a long
+// dive does not freeze it, after every node the serial search evaluates --
+// `unflushed_nodes` is that search's count not yet added to num_nodes.
+// Cheap when not due: a timer read and a comparison.
+void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
+                                             const int64_t unflushed_nodes) {
+  if (mipsolver.submip || root_eval_active_ ||
+      mipsolver.options_mip_->timeless_log ||
+      !mipsolver.model_->bilevel_.from_bilevel_driver())
+    return;
+  const double now = mipsolver.timer_.read();
+  if (now - last_footer_time_ < 0.25 &&
+      solution_source == kSolutionSourceNone)
+    return;
+  if (!highs::bilevel::util::log_footer_active()) return;
+  {
+    last_footer_time_ = now;
+    const int64_t shown_nodes = num_nodes + unflushed_nodes;
     double flb, fub;
     const double fgap = 1e2 * limitsToGap(lower_bound, upper_bound, flb, fub);
     char gap_s[32];
@@ -5189,16 +5185,50 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       std::snprintf(b, sizeof(b),
                     "%s \u00b7 bound %.10g \u00b7 %s \u00b7 %s nodes",
                     inc_s.c_str(), sense * flb, gap_s,
-                    convertToPrintString(num_nodes).data());
+                    convertToPrintString(shown_nodes).data());
     highs::bilevel::util::log_footer_detail(b);
-    // The source letter marks the incumbent's step on the chart.
-    const std::string src_s = solutionSourceToString(solution_source);
+    // The source letter marks the incumbent's step on the chart and its row
+    // in the chart's table -- only for a STRICT improvement: HiGHS also
+    // reports solutions that merely tie the incumbent.
+    // "Strict" beyond round-off: a tie can come back smaller in the last
+    // digits, below what the table shows (1e-9 relative).
+    const bool improving =
+        solution_source != kSolutionSourceNone &&
+        (last_plot_ub_ == kHighsInf ||
+         upper_bound <
+             last_plot_ub_ - 1e-9 * std::max(1.0, std::fabs(last_plot_ub_)));
+    if (improving) last_plot_ub_ = upper_bound;
+    const std::string src_s =
+        improving ? solutionSourceToString(solution_source) : std::string();
     const size_t src_at = src_s.find_first_not_of(' ');
     highs::bilevel::util::log_plot_point(
         sense * flb, sense * fub, upper_bound != kHighsInf, fgap,
-        (long long)num_nodes, complPairsDecidedPct(),
-        src_at == std::string::npos ? '\0' : src_s[src_at]);
+        (long long)shown_nodes, complPairsDecidedPct(),
+        src_at == std::string::npos ? '\0' : src_s[src_at],
+        src_at == std::string::npos
+            ? std::string()
+            : solutionSourceToString(solution_source, false),
+        (long long)nodequeue.numActiveNodes());
   }
+}
+
+void HighsMipSolverData::printDisplayLine(const int solution_source) {
+  // MIP logging method
+  //
+  // Note that if the original problem is a maximization, the cost
+  // coefficients are negated so that the MIP solver only solves a
+  // minimization. Hence, in preparing to print the display line, the
+  // dual bound (lb) is always less than the primal bound (ub). When
+  // printed, the sense of the optimization is applied so that the
+  // values printed correspond to the original objective.
+
+  // No point in computing all the logging values if logging is off
+  bool output_flag = *mipsolver.options_mip_->log_options.output_flag;
+  if (!output_flag) return;
+
+  bool timeless_log = mipsolver.options_mip_->timeless_log;
+  disptime = timeless_log ? disptime + 1 : mipsolver.timer_.read();
+  publishTreeSnapshot(solution_source, 0);
   if (solution_source == kSolutionSourceNone &&
       disptime - last_disptime <
           mipsolver.options_mip_->mip_min_logging_interval)
@@ -5253,8 +5283,8 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
         "        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |%s %s",
         compl_hdr0.c_str(), work_string0.c_str());
     const std::string hdr1 = highsFormatToString(
-        "Src  Proc. InQueue |  Leaves   %s | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s",
-        has_compl ? "Pairs" : "Expl.", compl_hdr1.c_str(), work_string1.c_str());
+        "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s",
+        compl_hdr1.c_str(), work_string1.c_str());
     // The first header of a bilevel run sits right under the
     // Branch-and-bound title, as every block's rows do under theirs.
     const bool under_title =
@@ -5314,14 +5344,7 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
                                         : nodequeue.numActiveNodes());
   auto print_leaves = convertToPrintString(num_leaves - num_leaves_before_run);
 
-  // Bilevel models: the "B&B Tree" group's second column is the share of
-  // complementarity pairs decided (complPairsDecidedPct) instead of the
-  // tree weight explored -- the search's combinatorial progress.
   double explored = 100 * double(pruned_treeweight);
-  if (has_compl) {
-    const double pd = complPairsDecidedPct();
-    if (pd >= 0) explored = pd;
-  }
 
   double lb;
   double ub;
@@ -5367,25 +5390,8 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       print_lp_iters.data());
   if (styled) diag = lgc::log_dim(diag);
   if (plot_view) {
-    // One line per new incumbent after the root (the chart's Root line
-    // already states the tree's starting point): when, who, what, and the
-    // gap it leaves.
-    if (new_incumbent && num_disp_lines > 1) {
-      const int sense = (int)mipsolver.orig_model_->sense_;
-      const std::string gap_s =
-          gap >= 9999. ? std::string("large")
-                       : highsFormatToString("%.2f%%", gap);
-      const std::string foll_s =
-          has_follower_obj_
-              ? highsFormatToString("  follower %-15.10g", follower_obj_)
-              : std::string();
-      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "  %8.1fs  %s  incumbent %s%s  bound %-15.10g  gap %s\n",
-                   disptime, lgc::log_bold(src_letter).c_str(),
-                   lgc::log_bold(highsFormatToString("%-15.10g", sense * ub))
-                       .c_str(),
-                   foll_s.c_str(), sense * lb, gap_s.c_str());
-    }
+    // Nothing to print: every incumbent is a row of the chart's own table
+    // (the final one, with all of them, stays in the scrollback).
   } else {
     if (upper_bound != kHighsInf) {
       std::array<char, 22> gap_string = {};

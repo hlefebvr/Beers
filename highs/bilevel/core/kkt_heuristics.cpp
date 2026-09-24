@@ -1090,7 +1090,16 @@ namespace highs::bilevel
         r_.heur_.node_heur_ran_this_call_ = true;  // committed to a real run
         const Real secs_before = secs_acc;
         Real injected_obj = Real(0);
+        // A node heuristic can run for seconds between dives, when no node
+        // moves: the terminal footer says what is running meanwhile.
+        std::string name(tag);
+        name.erase(std::remove(name.begin(), name.end(), '['), name.end());
+        name.erase(std::remove(name.begin(), name.end(), ']'), name.end());
+        const std::string shown = display_heur_name(name);
+        ::highs::bilevel::util::LiveRow live_row(
+          "Node heuristic", [shown] { return shown + " running"; });
         const int outcome = invoke(pool, injected_obj);
+        live_row.stop();
         if (outcome > 0)
           {
             r_.heur_.node_heur_improved_this_call_ = true;

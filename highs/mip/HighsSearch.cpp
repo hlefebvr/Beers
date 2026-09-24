@@ -14,6 +14,7 @@
 #include "mip/HighsCutGeneration.h"
 #include "mip/HighsDomainChange.h"
 #include "mip/HighsMipSolverData.h"
+#include "bilevel/data/log_layout.hpp"
 
 static bool hbsBnbTrace() {
   static const bool on = std::getenv("HBS_BNB_TRACE") != nullptr;
@@ -272,6 +273,12 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
                                                double& downNodeLb,
                                                double& upNodeLb) {
   assert(!lp->getFractionalIntegers().empty());
+  // Strong branching can hold one node for seconds (7-11 s on
+  // rndgraph-80_3-3-3_002, whose node LPs carry ~10k cuts), with no node
+  // count to move: the terminal footer says what is running meanwhile.
+  // Shown only past 0.5 s, so ordinary branchings do not flicker.
+  highs::bilevel::util::LiveRow live_row(
+      "Strong branching", [] { return std::string("evaluating candidates"); });
 
   std::vector<double> upscore;
   std::vector<double> downscore;
@@ -2500,6 +2507,12 @@ HighsSearch::NodeResult HighsSearch::dive(int64_t nodeLim) {
   do {
     ++nnodes;
     NodeResult result = evaluateNode();
+    // The terminal footer / tree chart would otherwise wait for the dive to
+    // end (printDisplayLine runs between dives): one dive on
+    // rndgraph-80_3-3-3_002 took 15 s.  Serial search only -- under the
+    // parallel tree only the main thread may read the global state.
+    if (!mipsolver.submip && !mipsolver.mipdata_->parallelLockActive())
+      mipsolver.mipdata_->publishTreeSnapshot(kSolutionSourceNone, nnodes);
 
     if (checkLimits(nnodes)) return result;
 
