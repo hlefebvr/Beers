@@ -151,8 +151,6 @@ struct HighsMipSolverData {
   bool bnb_block_open_ = false;
   // Last refresh of the terminal footer's tree snapshot (printDisplayLine).
   double last_footer_time_ = -1e9;
-  // Dual bound on the last printed tree row (bold when it moves).
-  double last_disp_lb_ = 0.0;
   // Source of the incumbent in hand, kept because a bilevel root suppresses
   // every display line the lanes would have printed: the node-0 row is the
   // first row that prints, and without this it would carry a blank Src even
