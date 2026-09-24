@@ -744,7 +744,8 @@ if (!submip && lambdaCleanupEnabled() &&
               << "s cold-retries=" << lc.retries_cold_
               << " fallbacks=" << lc.fallbacks_ << " (infeas="
               << lc.fallback_infeasible_
-              << " iterlim=" << lc.fallback_iterlimit_ << ")"
+              << " iterlim=" << lc.fallback_iterlimit_
+              << " error=" << lc.fallback_error_ << ")"
               << " refused=" << lc.refused_
               << " infeas-prunes=" << lc.infeas_prunes_
               << " gap-zero-nodes=" << lc.gapzero_nodes_

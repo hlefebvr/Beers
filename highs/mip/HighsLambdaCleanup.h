@@ -169,6 +169,9 @@ struct HighsLambdaCleanup {
   int64_t fallbacks_ = 0;
   int64_t fallback_infeasible_ = 0;
   int64_t fallback_iterlimit_ = 0;
+  // run() refused or failed outright (kError), e.g. a thread count the
+  // calling thread's scheduler does not have -- never expected.
+  int64_t fallback_error_ = 0;
   int64_t retries_cold_ = 0;
   int64_t infeas_prunes_ = 0;
   int64_t refused_ = 0;

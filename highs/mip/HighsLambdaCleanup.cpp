@@ -14,6 +14,7 @@
 #include <iostream>
 
 #include "Highs.h"
+#include "mip/HighsAuxiliarySolve.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
@@ -268,10 +269,8 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   // than re-learning them from zero on each call (see HEkk::initialiseControl).
   lp.setOptionValue("simplex_carry_densities", true);
   lp.setOptionValue("simplex_carry_dse_weights", true);
-  // No explicit `threads`: Highs::run() rejects an instance whose `threads`
-  // differs from the already-initialised global scheduler, so `threads=1`
-  // made every cleanup solve fail (kNotset -> kUnknown fallback) as soon as
-  // the solver ran with -j >= 2.  Default 0 accepts the existing scheduler.
+  // No `threads` here: every run goes through runAuxiliary(), which sets
+  // it to fit the calling thread (mip/HighsAuxiliarySolve.h).
   lp.setOptionValue("simplex_iteration_limit", (HighsInt)10000);
 
   const HighsLp& full = *mipdata.mipsolver.model_;
@@ -494,7 +493,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
 
   // Warm start from the retained basis is automatic (persistent instance,
   // presolve off, only costs and bounds changed).
-  lp.run();
+  runAuxiliary(lp);
   lp_iters_ += lp.getInfo().simplex_iteration_count;
   HighsStatus run_status = HighsStatus::kOk;
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
@@ -504,13 +503,14 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // microseconds and converts nearly all of them.
     ++retries_cold_;
     lp.clearSolver();
-    run_status = lp.run();
+    run_status = runAuxiliary(lp);
     lp_iters_ += lp.getInfo().simplex_iteration_count;
   }
   // A kError run must not feed the prune below: its model status is not a
   // proof of anything.
   if (run_status == HighsStatus::kError) {
     ++fallbacks_;
+    ++fallback_error_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
     return Result::kFallback;
   }
@@ -554,7 +554,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       }
       if (has_pure_dual_row) {
         lp.clearSolver();
-        const HighsStatus probe_status = lp.run();
+        const HighsStatus probe_status = runAuxiliary(lp);
         lp_iters_ += lp.getInfo().simplex_iteration_count;
         if (probe_status != HighsStatus::kError &&
             lp.getModelStatus() == HighsModelStatus::kInfeasible) {
@@ -746,14 +746,14 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     return false;
   }
 
-  lp.run();
+  runAuxiliary(lp);
   repair_lp_iters_ += lp.getInfo().simplex_iteration_count;
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // Same warm-basis degradation run() documents under streams of exact
     // ub=0 fixings; these LPs are tiny, so a cold re-solve is cheap.
     ++repair_retries_cold_;
     lp.clearSolver();
-    if (lp.run() == HighsStatus::kError) {
+    if (runAuxiliary(lp) == HighsStatus::kError) {
       last_repair_verdict = RepairVerdict::kNoVerdict;
       ++repair_lp_failed_;
       repair_time_ += mipdata.mipsolver.timer_.read() - t0;
