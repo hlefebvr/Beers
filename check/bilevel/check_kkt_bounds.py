@@ -64,6 +64,19 @@ def parse_args():
     # like when the feature's whole job is closing the gap. Use it for configs
     # expected to prove optimality on instances where the default cannot.
     p.add_argument("--require-optimal", action="store_true")
+    # Solver thread count (-j).  Unset runs the solver's default, -j 1.
+    p.add_argument("--threads", type=int, default=None)
+    # Extra solver arguments, e.g. --solver-arg=-V for the verbose trace a
+    # --forbid pattern needs.
+    p.add_argument("--solver-arg", action="append", default=[])
+    # Fail if the solver output matches this regex (repeatable).  For
+    # failures that change no objective, only the work done -- an auxiliary
+    # solve that errored and fell back, say.
+    p.add_argument("--forbid", action="append", default=[])
+    # Fail unless the output matches this regex (repeatable): the evidence
+    # that the code a --forbid pattern watches actually ran, so the test
+    # cannot pass vacuously.
+    p.add_argument("--require", action="append", default=[])
     return p.parse_args()
 
 
@@ -92,7 +105,7 @@ def obj_sense(instance_base: str) -> str:
 
 
 def run_solver(kkt_solver, instance, solver_backend, time_limit, relaxation,
-               branching_rule=None):
+               branching_rule=None, threads=None, extra_args=()):
     cmd = [
         kkt_solver,
         "-r", relaxation,
@@ -101,6 +114,9 @@ def run_solver(kkt_solver, instance, solver_backend, time_limit, relaxation,
     ]
     if branching_rule is not None:
         cmd.extend(["-b", branching_rule])
+    if threads is not None:
+        cmd.extend(["-j", str(threads)])
+    cmd.extend(extra_args)
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               timeout=time_limit + 30)
@@ -138,15 +154,27 @@ def main():
     print(f"Instance:  {os.path.basename(args.instance)}")
     print(f"Backend:   {args.solver_backend}")
     print(f"TL:        {args.time_limit}s  relaxation: {args.relaxation}"
-          )
+          + (f"  threads: {args.threads}" if args.threads is not None else ""))
 
     output = run_solver(args.kkt_solver, args.instance,
                         args.solver_backend, args.time_limit, args.relaxation,
-                        branching_rule=args.branching_rule)
+                        branching_rule=args.branching_rule,
+                        threads=args.threads, extra_args=args.solver_arg)
 
     if output is None:
         print("FAIL: subprocess wall-clock timeout")
         sys.exit(1)
+
+    for pat in args.forbid:
+        m = re.search(pat, output, re.MULTILINE)
+        if m:
+            print(f"FAIL: output matches forbidden pattern {pat!r}: "
+                  f"{m.group(0)!r}")
+            sys.exit(1)
+    for pat in args.require:
+        if not re.search(pat, output, re.MULTILINE):
+            print(f"FAIL: output does not match required pattern {pat!r}")
+            sys.exit(1)
 
     parsed = parse_output(output)
     status    = parsed.get("status", "UNKNOWN")
