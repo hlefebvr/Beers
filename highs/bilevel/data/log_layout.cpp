@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <csignal>
 #include <cstring>
@@ -202,8 +203,12 @@ namespace highs::bilevel::util
     // is narrow.
     std::string compose_locked(Footer& f, int frame)
     {
-      const double now = log_now();
-      std::string times = "stage " + secs_text(now - f.stage_t0) +
+      // Both clocks tick on the same whole second of the run clock: each
+      // rounded on its own changed at different moments (the stage's zero
+      // falls between seconds), which read as the two drifting.
+      const double now = std::floor(log_now());
+      const double stage = std::max(0.0, now - std::floor(f.stage_t0));
+      std::string times = "stage " + secs_text(stage) +
                           " \u00b7 total " + secs_text(now);
       if (f.time_limit > 0 && f.time_limit < 1e8)
         times += " / " + secs_text(f.time_limit);

@@ -307,21 +307,27 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
                    highs::bilevel::util::log_row("Compl. probe", v).c_str());
     }
-    // Otherwise the handover says why no search follows: the tree table's
-    // one closing row comes next, and without a line above it that row
-    // reads as the start of a search.
-    const std::string handover =
-        modelstatus_ == HighsModelStatus::kNotset
-            ? "Start branch-and-bound"
-        : modelstatus_ == HighsModelStatus::kTimeLimit
-            ? "Time limit reached during the root"
-            : "Stopped during the root: " +
-                  utilModelStatusToString(modelstatus_);
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n%s\n",
-                 highs::bilevel::util::log_phase_close().c_str(),
-                 handover.c_str());
-    if (modelstatus_ == HighsModelStatus::kNotset)
-      highs::bilevel::util::log_footer_stage("Branch-and-bound");
+    // A search follows: it gets a block of its own, like every phase before
+    // it -- title here, the tree table as its body, its time line just
+    // above the Solving report.  Otherwise the handover says why no search
+    // follows: the tree table's one closing row comes next, and without a
+    // line above it that row reads as the start of a search.
+    if (modelstatus_ == HighsModelStatus::kNotset) {
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n%s",
+                   highs::bilevel::util::log_phase_close().c_str(),
+                   highs::bilevel::util::log_title("Branch-and-bound").c_str());
+      highs::bilevel::util::log_phase_begin();
+    } else {
+      const std::string handover =
+          modelstatus_ == HighsModelStatus::kTimeLimit
+              ? "Time limit reached during the root"
+              : "Stopped during the root: " +
+                    utilModelStatusToString(modelstatus_);
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "%s\n%s\n",
+                   highs::bilevel::util::log_phase_close().c_str(),
+                   handover.c_str());
+    }
   }
   profiling_->stop(kMipClockEvaluateRootNode);
   reportRootTimingBlock(*this, root_eval_index, root_timing_presolve,
@@ -1087,9 +1093,14 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     std::snprintf(b, sizeof(b), "%.12g", v);
     return std::string(b);
   };
-  // The report is the last thing on screen: the footer gives the terminal
-  // back first.
-  if (bl) highs::bilevel::util::log_footer_stop();
+  // The Branch-and-bound block closes on its time line (a no-op when the
+  // root ended the solve), and the report is the last thing on screen: the
+  // footer gives the terminal back first.
+  if (bl) {
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
+                 highs::bilevel::util::log_phase_close().c_str());
+    highs::bilevel::util::log_footer_stop();
+  }
   // "Solving report" is NOT retitled: compare_runs.py locates the report with
   // rfind('Solving report'), so the string is an interface.  Styling only
   // adds escapes on a terminal, where no script reads.

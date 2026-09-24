@@ -5216,8 +5216,13 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     const std::string hdr1 = highsFormatToString(
         "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s",
         compl_hdr1.c_str(), work_string1.c_str());
+    // The first header of a bilevel run sits right under the
+    // Branch-and-bound title, as every block's rows do under theirs.
+    const bool under_title =
+        num_disp_lines == 0 && mipsolver.model_->bilevel_.from_bilevel_driver();
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "\n%s\n%s\n\n", hdr0.c_str(), hdr1.c_str());
+                 "%s%s\n%s\n\n", under_title ? "" : "\n", hdr0.c_str(),
+                 hdr1.c_str());
 
     //"   %7s | %10s | %10s | %10s | %10s | %-15s | %-15s | %7s | %7s "
     //"| %8s | %8s\n",
