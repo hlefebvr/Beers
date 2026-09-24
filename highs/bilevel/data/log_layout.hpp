@@ -76,6 +76,13 @@ namespace highs::bilevel::util
   {
     return log_styled() ? "\033[2m" + s + "\033[0m" : s;
   }
+  /// The solver's own colour -- bold dark blue (xterm-256 25, #005faf): the
+  /// banner line, the footer's sweep and the tree rows that bring an
+  /// incumbent.
+  inline std::string log_brand(const std::string& s)
+  {
+    return log_styled() ? "\033[1;38;5;25m" + s + "\033[0m" : s;
+  }
   /// The one mark a reader looks for: the injected heuristic.
   inline std::string log_accent(const std::string& s)
   {
