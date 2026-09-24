@@ -279,6 +279,17 @@ namespace highs::bilevel::util
   void log_footer_detail(const std::string& text);
   void log_footer_time_limit(double secs);
   void log_footer_stop();
+  /// HBS_BNB_PLOT=1 on a terminal: the tree is shown as a dashboard line
+  /// (time, gap, incumbent, bound, nodes) over a chart of incumbent and bound
+  /// against time on an objective-value axis, pinned above the footer --
+  /// instead of the table, whose place in the scrollback takes one line per
+  /// new incumbent and, at the end, the final chart.  Piped output keeps the
+  /// table.  log_plot_begin() when the tree starts; log_plot_point() with the
+  /// current bounds (original sense) as often as they are read.
+  bool log_plot_mode();
+  void log_plot_begin();
+  void log_plot_point(double dual, double primal, bool has_primal,
+                      double gap_pct, long long nodes);
 
   /// A row whose work runs long: while it runs, the footer shows its label
   /// and status() ("Heuristics · PADM running, 2 done").  The row itself

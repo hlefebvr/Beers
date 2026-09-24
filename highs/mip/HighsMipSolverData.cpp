@@ -5148,7 +5148,8 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   // a table row prints now: between rows it is what shows the search moving.
   if (!root_eval_active_ && !timeless_log && !mipsolver.submip &&
       mipsolver.model_->bilevel_.from_bilevel_driver() &&
-      disptime - last_footer_time_ >= 0.25 &&
+      (disptime - last_footer_time_ >= 0.25 ||
+       solution_source != kSolutionSourceNone) &&
       highs::bilevel::util::log_footer_active()) {
     last_footer_time_ = disptime;
     double flb, fub;
@@ -5165,13 +5166,20 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
         upper_bound != kHighsInf
             ? highsFormatToString("incumbent %.10g", sense * fub)
             : std::string("no incumbent");
-    char b[240];
-    std::snprintf(b, sizeof(b),
-                  "%s \u00b7 bound %.10g \u00b7 %s \u00b7 %s nodes \u00b7 tree %.1f%%",
-                  inc_s.c_str(), sense * flb, gap_s,
-                  convertToPrintString(num_nodes).data(),
-                  100 * double(pruned_treeweight));
+    char b[240] = "";
+    if (highs::bilevel::util::log_plot_mode()) {
+      // The chart's dashboard carries the figures: the footer keeps only
+      // the stage and its clocks.
+    } else
+      std::snprintf(b, sizeof(b),
+                    "%s \u00b7 bound %.10g \u00b7 %s \u00b7 %s nodes \u00b7 tree %.1f%%",
+                    inc_s.c_str(), sense * flb, gap_s,
+                    convertToPrintString(num_nodes).data(),
+                    100 * double(pruned_treeweight));
     highs::bilevel::util::log_footer_detail(b);
+    highs::bilevel::util::log_plot_point(sense * flb, sense * fub,
+                                         upper_bound != kHighsInf, fgap,
+                                         (long long)num_nodes);
   }
   if (solution_source == kSolutionSourceNone &&
       disptime - last_disptime <
@@ -5209,9 +5217,14 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       !mipsolver.model_->bilevel_.pairs.empty() ||
       !mipsolver.model_->bilevel_.row_pairs.empty();
   const std::string compl_hdr0 = has_compl ? "  Complementarity |" : "";
+  // HBS_BNB_PLOT on a terminal: the chart above the footer replaces the
+  // table; the scrollback gets one line per new incumbent instead.
+  const bool plot_view = highs::bilevel::util::log_plot_mode() &&
+                         !mipsolver.submip &&
+                         mipsolver.model_->bilevel_.from_bilevel_driver();
   const std::string compl_hdr1 = has_compl ? "  #Viol   MaxViol |" : "";
 
-  if (num_disp_lines % 20 == 0) {
+  if (num_disp_lines % 20 == 0 && !plot_view) {
     // The "Src:" legend is verbose reference material; show it only under -V.
     if (num_disp_lines == 0 &&
         highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
@@ -5328,51 +5341,69 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       getConflictPool().getNumConflicts(), compl_val.c_str(),
       print_lp_iters.data());
   if (styled) diag = lgc::log_dim(diag);
-  if (upper_bound != kHighsInf) {
-    std::array<char, 22> gap_string = {};
-    if (gap >= 9999.)
-      std::strcpy(gap_string.data(), "Large");
-    else
-      std::snprintf(gap_string.data(), gap_string.size(), "%.2f%%", gap);
-
-    std::array<char, 22> ub_string;
-    if (mipsolver.options_mip_->objective_bound < ub) {
-      ub_string =
-          convertToPrintString((int)mipsolver.orig_model_->sense_ * ub, "*");
-    } else
-      ub_string = convertToPrintString((int)mipsolver.orig_model_->sense_ * ub);
-
-    auto lb_string =
-        convertToPrintString((int)mipsolver.orig_model_->sense_ * lb);
-
-    highsLogUser(
-        mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-        // clang-format off
-                 " %s %7s %7s   %7s %6.2f%%   %-15s %s %8s   %s%s\n",
-        // clang-format on
-        src_field().c_str(), print_nodes.data(),
-        queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
-        ub_field(ub_string.data()).c_str(), gap_string.data(), diag.c_str(),
-        time_string.c_str());
+  if (plot_view) {
+    // One line per new incumbent after the root (the chart's Root line
+    // already states the tree's starting point): when, who, what, and the
+    // gap it leaves.
+    if (new_incumbent && num_disp_lines > 1) {
+      const int sense = (int)mipsolver.orig_model_->sense_;
+      const std::string gap_s =
+          gap >= 9999. ? std::string("large")
+                       : highsFormatToString("%.2f%%", gap);
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                   "  %8.1fs  %s  incumbent %s  bound %-15.10g  gap %s\n",
+                   disptime, lgc::log_bold(src_letter).c_str(),
+                   lgc::log_bold(highsFormatToString("%-15.10g", sense * ub))
+                       .c_str(),
+                   sense * lb, gap_s.c_str());
+    }
   } else {
-    std::array<char, 22> ub_string;
-    if (mipsolver.options_mip_->objective_bound < ub) {
-      ub_string =
-          convertToPrintString((int)mipsolver.orig_model_->sense_ * ub, "*");
-    } else
-      ub_string = convertToPrintString((int)mipsolver.orig_model_->sense_ * ub);
+    if (upper_bound != kHighsInf) {
+      std::array<char, 22> gap_string = {};
+      if (gap >= 9999.)
+        std::strcpy(gap_string.data(), "Large");
+      else
+        std::snprintf(gap_string.data(), gap_string.size(), "%.2f%%", gap);
 
-    auto lb_string =
-        convertToPrintString((int)mipsolver.orig_model_->sense_ * lb);
+      std::array<char, 22> ub_string;
+      if (mipsolver.options_mip_->objective_bound < ub) {
+        ub_string =
+            convertToPrintString((int)mipsolver.orig_model_->sense_ * ub, "*");
+      } else
+        ub_string = convertToPrintString((int)mipsolver.orig_model_->sense_ * ub);
 
-    highsLogUser(
-        mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-        // clang-format off
-        " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8.2f   %s%s\n",
-        // clang-format on
-        src_field().c_str(), print_nodes.data(),
-        queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
-        ub_string.data(), gap, diag.c_str(), time_string.c_str());
+      auto lb_string =
+          convertToPrintString((int)mipsolver.orig_model_->sense_ * lb);
+
+      highsLogUser(
+          mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+          // clang-format off
+                   " %s %7s %7s   %7s %6.2f%%   %-15s %s %8s   %s%s\n",
+          // clang-format on
+          src_field().c_str(), print_nodes.data(),
+          queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
+          ub_field(ub_string.data()).c_str(), gap_string.data(), diag.c_str(),
+          time_string.c_str());
+    } else {
+      std::array<char, 22> ub_string;
+      if (mipsolver.options_mip_->objective_bound < ub) {
+        ub_string =
+            convertToPrintString((int)mipsolver.orig_model_->sense_ * ub, "*");
+      } else
+        ub_string = convertToPrintString((int)mipsolver.orig_model_->sense_ * ub);
+
+      auto lb_string =
+          convertToPrintString((int)mipsolver.orig_model_->sense_ * lb);
+
+      highsLogUser(
+          mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+          // clang-format off
+          " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8.2f   %s%s\n",
+          // clang-format on
+          src_field().c_str(), print_nodes.data(),
+          queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
+          ub_string.data(), gap, diag.c_str(), time_string.c_str());
+    }
   }
   // Check that limitsToBounds yields the same values for the
   // dual_bound, primal_bound (modulo optimization sense) and

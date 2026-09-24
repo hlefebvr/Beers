@@ -317,6 +317,7 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
                    highs::bilevel::util::log_phase_close().c_str(),
                    highs::bilevel::util::log_title("Branch-and-bound").c_str());
       highs::bilevel::util::log_phase_begin();
+      highs::bilevel::util::log_plot_begin();
     } else {
       const std::string handover =
           modelstatus_ == HighsModelStatus::kTimeLimit
@@ -1093,13 +1094,14 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     std::snprintf(b, sizeof(b), "%.12g", v);
     return std::string(b);
   };
-  // The Branch-and-bound block closes on its time line (a no-op when the
-  // root ended the solve), and the report is the last thing on screen: the
-  // footer gives the terminal back first.
+  // The report is the last thing on screen: the footer gives the terminal
+  // back first (leaving the HBS_BNB_PLOT chart in the scrollback, inside
+  // the block), then the Branch-and-bound block closes on its time line (a
+  // no-op when the root ended the solve).
   if (bl) {
+    highs::bilevel::util::log_footer_stop();
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
                  highs::bilevel::util::log_phase_close().c_str());
-    highs::bilevel::util::log_footer_stop();
   }
   // "Solving report" is NOT retitled: compare_runs.py locates the report with
   // rfind('Solving report'), so the string is an interface.  Styling only
