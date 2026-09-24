@@ -2100,10 +2100,21 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
   }
   // Phase 2: lanes on private copies; dual simplex continues from its basis.
   auto shared = std::make_shared<RootRaceShared>();
+  // The callback stops a lane when another has won AND when the MIP's own
+  // deadline has passed.  The deadline half is load-bearing: on
+  // netdiversion_0_100 at j = 2 both lanes reported their own "time limit
+  // reached" only after 477 s of a 300 s limit -- each sub-solver's
+  // internal accounting disagreed with the MIP clock -- so the race, and
+  // with it the run, overran by 60 %.  This bounds the race by the clock
+  // the user set whatever the sub-solvers believe.
+  const HighsTimer* race_timer = &mipsolver.timer_;
+  const double race_deadline = mo.time_limit;
   HighsCallbackFunctionType cb =
-      [shared](int, const std::string&, const HighsCallbackOutput*,
-               HighsCallbackInput* in, void*) {
-        if (shared->stop.load(std::memory_order_relaxed))
+      [shared, race_timer, race_deadline](
+          int, const std::string&, const HighsCallbackOutput*,
+          HighsCallbackInput* in, void*) {
+        if (shared->stop.load(std::memory_order_relaxed) ||
+            (race_deadline < kHighsInf && race_timer->read() >= race_deadline))
           in->user_interrupt = true;
       };
   const HighsLp lp_copy = lpsolver.getLp();
