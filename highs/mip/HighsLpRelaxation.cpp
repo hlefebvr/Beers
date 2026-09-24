@@ -1710,6 +1710,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       callstatus = lpsolver.optimizeLpNodeResolve();
     else
       callstatus = lpsolver.optimizeLp();
+    // Before any status warning below can print into a live Root row.
+    if (root_lp_done_hook_) {
+      root_lp_done_hook_();
+      root_lp_done_hook_ = nullptr;
+    }
     if (_slvprof && node_resolve_active_)
       mipsolver.mipdata_->node_lp_solve_time_ += mipsolver.timer_.read() - _ts;
   }
@@ -1989,8 +1994,20 @@ struct RootRaceShared {
   std::atomic<bool> stop{false};
   std::atomic<int> winner{-1};  // 0 = dual simplex on lpsolver, k = lane k
 };
+// When a lane's IPM phase ended.  IPX and HiPO pass the iteration number to
+// the IPM interrupt callback only from IPM iterations; crossover (IPX's, which
+// HiPO also runs) and IPX's inner linear solves call it with -1.  So the last
+// callback with a count >= 0 marks the end of IPM, whichever solver it is.
+struct RootRaceLaneClock {
+  double t0 = 0.0;
+  std::atomic<double> ipm_end{-1.0};
+};
 struct RootRaceLane {
   std::string name;
+  std::shared_ptr<RootRaceLaneClock> clock =
+      std::make_shared<RootRaceLaneClock>();
+  double ipm_wall = 0.0;
+  double crossover_wall = 0.0;
   HighsInt threads = 1;
   std::unique_ptr<Highs> highs;
   std::unique_ptr<HighsProfiling> profiling;
@@ -2029,6 +2046,11 @@ bool rootRaceOn() {
   static const bool v =
       ::highs::bilevel::util::hbs_env_on("HBS_ROOT_RACE", true);
   return v;
+}
+std::string raceSecs(double t) {
+  char b[32];
+  std::snprintf(b, sizeof(b), "%.2fs", t);
+  return b;
 }
 // Display name of a lane / method, as the log prints it mid-sentence.
 std::string rootLpMethodLabel(const std::string& name) {
@@ -2124,6 +2146,8 @@ void HighsLpRelaxation::resetRootLpMethod() {
                         ? (s == kHipoString ? "HiPO" : "IPX")
                         : "dual simplex";
   root_lp_method_iters_ = -1;
+  root_lp_ipm_time_ = root_lp_crossover_time_ = 0.0;
+  root_lp_crossover_iters_ = -1;
 }
 
 HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
@@ -2226,7 +2250,18 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
         continue;
       }
       h.setOptionValue("threads", lane.threads);
-      h.setCallback(cb, nullptr);
+      std::shared_ptr<RootRaceLaneClock> clock = lane.clock;
+      h.setCallback(
+          [cb, clock, race_timer](int type, const std::string& msg,
+                                  const HighsCallbackOutput* out,
+                                  HighsCallbackInput* in, void* data) {
+            if (type == kCallbackIpmInterrupt && out &&
+                out->ipm_iteration_count >= 0)
+              clock->ipm_end.store(race_timer->read(),
+                                   std::memory_order_relaxed);
+            cb(type, msg, out, in, data);
+          },
+          nullptr);
       h.startCallback(kCallbackIpmInterrupt);
       h.startCallback(kCallbackSimplexInterrupt);
       lanes.push_back(std::move(lane));
@@ -2243,6 +2278,7 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
       lane.profiling.reset(new HighsProfiling());
       h.initializeSingleThreadedProfiling(lane.profiling.get());
       const double t0 = mipsolver.timer_.read();
+      lane.clock->t0 = t0;
       if (h.passModel(lp_copy) != HighsStatus::kOk) {
         lane.run_status = HighsStatus::kError;
         return;
@@ -2255,6 +2291,9 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
                    info.crossover_iteration_count;
       lane.ipm_iters = info.ipm_iteration_count;
       lane.crossover_iters = info.crossover_iteration_count;
+      const double ipm_end = lane.clock->ipm_end.load();
+      lane.ipm_wall = ipm_end >= 0.0 ? ipm_end - t0 : lane.wall;
+      lane.crossover_wall = std::max(0.0, lane.wall - lane.ipm_wall);
       if (lane.run_status != HighsStatus::kError &&
           lane.status == HighsModelStatus::kOptimal && h.getBasis().valid) {
         int expected = -1;
@@ -2297,9 +2336,11 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
                    lane.name == "primal"
                        ? (std::to_string((int)lane.iters) + " iterations")
                              .c_str()
-                       : (std::to_string((int)lane.ipm_iters) + " IPM + " +
+                       : (std::to_string((int)lane.ipm_iters) + " IPM (" +
+                          raceSecs(lane.ipm_wall) + ") + " +
                           std::to_string((int)lane.crossover_iters) +
-                          " crossover iterations")
+                          " crossover iterations (" +
+                          raceSecs(lane.crossover_wall) + ")")
                              .c_str(),
                    lane.wall, winner == (int)k + 1 ? "  <- winner" : "");
     }
@@ -2314,6 +2355,11 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
     root_lp_method_ = rootLpMethodLabel(lane.name);
     root_lp_method_iters_ =
         lane.name == "primal" ? lane.iters : lane.ipm_iters;
+    if (lane.name != "primal") {
+      root_lp_ipm_time_ = lane.ipm_wall;
+      root_lp_crossover_time_ = lane.crossover_wall;
+      root_lp_crossover_iters_ = lane.crossover_iters;
+    }
     lpsolver.setBasis(lane.highs->getBasis(),
                       "HighsLpRelaxation::runRootRace");
     callstatus = lpsolver.optimizeLp();

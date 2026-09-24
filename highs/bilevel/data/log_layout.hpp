@@ -27,7 +27,9 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <iomanip>
+#include <memory>
 #include <sstream>
 #include <string>
 #if !defined(_WIN32)
@@ -251,6 +253,31 @@ namespace highs::bilevel::util
   {
     return log_dim(" (" + text + ")");
   }
+
+  /// A row that is live while the work it reports runs, on an interactive
+  /// terminal: "  <label>  <spinner> <status()>  12s", redrawn in place every
+  /// 100 ms once the work has taken 0.5 s (a fast phase never flashes), and
+  /// erased by stop() so the row's final form prints where it stood.
+  ///
+  /// Terminal only, and never under -V: live_rows_enabled() is log_styled()
+  /// (a pipe or file -- every benchmark log -- stays byte-identical) and not
+  /// -V (whose traces would print across it).  Constructed while disabled it
+  /// does nothing.  `status` runs on the drawing thread, so what it reads
+  /// must be safe to read concurrently.
+  bool live_rows_enabled();
+  class LiveRow
+  {
+  public:
+    LiveRow(const std::string& label, std::function<std::string()> status);
+    ~LiveRow();
+    LiveRow(const LiveRow&) = delete;
+    LiveRow& operator=(const LiveRow&) = delete;
+    void stop();
+
+  private:
+    struct State;
+    std::unique_ptr<State> st_;
+  };
 
 }  // namespace highs::bilevel::util
 

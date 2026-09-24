@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -99,6 +100,10 @@ class HighsLpRelaxation {
   bool side_thread_mode_ = false;
   std::string root_lp_method_ = "dual simplex";
   HighsInt root_lp_method_iters_ = -1;
+  double root_lp_ipm_time_ = 0.0;
+  double root_lp_crossover_time_ = 0.0;
+  HighsInt root_lp_crossover_iters_ = -1;
+  std::function<void()> root_lp_done_hook_;
   // Race-free dual-proof context for side-thread copies: a PRISTINE baseline
   // domain (the bg probe's spawn-time snapshot -- thread-private, without
   // pass-local decisions or the forced side, so computeDualProof folds those
@@ -473,6 +478,16 @@ class HighsLpRelaxation {
   void resetRootLpMethod();
   const std::string& rootLpMethod() const { return root_lp_method_; }
   HighsInt rootLpMethodIters() const { return root_lp_method_iters_; }
+  // For an IPM winner: its IPM and crossover wall time, and crossover
+  // iterations; rootLpCrossoverIters() < 0 when the winner was a simplex.
+  double rootLpIpmTime() const { return root_lp_ipm_time_; }
+  double rootLpCrossoverTime() const { return root_lp_crossover_time_; }
+  HighsInt rootLpCrossoverIters() const { return root_lp_crossover_iters_; }
+  // Called once, right after the next simplex solve returns (before run()
+  // logs anything about its status); the live Root row stops here.
+  void setRootLpDoneHook(std::function<void()> f) {
+    root_lp_done_hook_ = std::move(f);
+  }
 
   Highs& getLpSolver() { return lpsolver; }
   const Highs& getLpSolver() const { return lpsolver; }

@@ -3023,6 +3023,21 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   if (getDomain().infeasible()) return 0;
 
   const double probe_t0 = mipsolver.timer_.read();
+  // The serial probe blocks root processing, often for seconds: live row on
+  // an interactive terminal (see LiveRow), erased when the pass returns.
+  std::unique_ptr<highs::bilevel::util::LiveRow> probe_live;
+  if (!mipsolver.submip && mipsolver.model_->bilevel_.from_bilevel_driver() &&
+      mipsolver.options_mip_->output_flag &&
+      mipsolver.options_mip_->log_to_console &&
+      highs::bilevel::util::live_rows_enabled()) {
+    const auto& bl = mipsolver.model_->bilevel_;
+    const std::string what = "probing " +
+                             std::to_string(bl.pairs.size() +
+                                            bl.row_pairs.size()) +
+                             " complementarity pairs";
+    probe_live.reset(new highs::bilevel::util::LiveRow(
+        "Compl. probe", [what] { return what; }));
+  }
 
   // The serial root probe blocks root processing, so a single pass must not
   // overrun the global time limit: pass it into probePass as an absolute
@@ -5959,24 +5974,52 @@ restart:
   //  mipsolver.options_mip_->log_file);
 
   getLp().resetRootLpMethod();
+  std::unique_ptr<highs::bilevel::util::LiveRow> root_lp_live;
   if (sentence_root_log && !bnb_block_open_) {
-    // Opens the search block ahead of the root LP, so a long root solve is
-    // announced while it runs and is charged to the Root block rather than
+    // Opens the Root block ahead of the root LP, so a long root solve shows
+    // where the run is while it runs and is charged to the Root block, not
     // to the Single-level Reformulation block above it (which closes here:
     // its rows came from three sites, none of which knows it is over).
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "%s\nStart %sroot relaxation\n",
-                 highs::bilevel::util::log_phase_close().c_str(),
-                 getLp().rootRaceWillArm() ? "concurrent " : "");
+                 "%s\n%s", highs::bilevel::util::log_phase_close().c_str(),
+                 highs::bilevel::util::log_title("Root").c_str());
     highs::bilevel::util::log_phase_begin();
     bnb_block_open_ = true;
-    root_title_pending_ = true;
+    const HighsOptions& mo = *mipsolver.options_mip_;
+    if (highs::bilevel::util::live_rows_enabled() && mo.output_flag &&
+        mo.log_to_console) {
+      std::string what;
+      // "Concurrent Dual Simplex, IPX, and HiPO" / "Dual Simplex".
+      std::vector<std::string> ms{"Dual Simplex"};
+      if (getLp().rootRaceWillArm()) {
+        const std::vector<std::string> all = HighsLpRelaxation::rootLpMethods(
+            mo.threads > 0 ? mo.threads
+                           : (HighsInt)highs::parallel::num_threads());
+        ms.insert(ms.end(), all.begin() + 1, all.end());
+      } else if (getLp().rootLpMethod() != "dual simplex") {
+        ms[0] = getLp().rootLpMethod();
+      }
+      for (size_t k = 0; k < ms.size(); ++k)
+        what += (k == 0 ? "" : k + 1 < ms.size() ? ", "
+                           : ms.size() > 2       ? ", and "
+                                                 : " and ") +
+                ms[k];
+      if (ms.size() > 1) what = "Concurrent " + what;
+      root_lp_live.reset(new highs::bilevel::util::LiveRow(
+          "Relaxation", [what] { return what; }));
+      highs::bilevel::util::LiveRow* live = root_lp_live.get();
+      getLp().setRootLpDoneHook([live] { live->stop(); });
+    }
   }
   const double sentence_lp_t0 = mipsolver.timer_.read();
   const int64_t sentence_lp_iters0 = total_lp_iterations;
   profiling->start(kMipClockEvaluateRootLp);
   HighsLpRelaxation::Status status = evaluateRootLp(worker);
   profiling->stop(kMipClockEvaluateRootLp);
+  if (root_lp_live) {
+    root_lp_live->stop();
+    getLp().setRootLpDoneHook(nullptr);
+  }
   if (numRestarts == 0) firstrootlpiters = total_lp_iterations;
 
   getLp().getLpSolver().setOptionValue("output_flag", false);
@@ -5992,27 +6035,29 @@ restart:
   rootlpsolobj = firstlpsolobj;
 
   if (sentence_root_log) {
-    if (root_title_pending_) {
-      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "\n%s", highs::bilevel::util::log_title("Root").c_str());
-      root_title_pending_ = false;
-    }
     // Objective reported with the same offset/sense treatment as the tree
     // display's BestBound column.
     double lb, ub;
     limitsToGap(lower_bound, upper_bound, lb, ub);
     char v[160];
     const HighsInt method_iters = getLp().rootLpMethodIters();
-    std::snprintf(v, sizeof(v), "%.6g (%lld %s iterations, %.2fs)",
+    // An IPM winner splits its time: "(41 HiPO iterations, 47.55s, thereof
+    // IPM 44.04s, crossover 0.87s)".
+    char split[96] = "";
+    if (getLp().rootLpCrossoverIters() >= 0)
+      std::snprintf(split, sizeof(split), ", thereof IPM %.2fs, crossover %.2fs",
+                    getLp().rootLpIpmTime(), getLp().rootLpCrossoverTime());
+    std::snprintf(v, sizeof(v), "%.6g (%lld %s iterations, %.2fs%s)",
                   (int)mipsolver.orig_model_->sense_ * lb,
                   method_iters >= 0
                       ? (long long)method_iters
                       : (long long)(total_lp_iterations - sentence_lp_iters0),
                   getLp().rootLpMethod().c_str(),
-                  mipsolver.timer_.read() - sentence_lp_t0);
+                  mipsolver.timer_.read() - sentence_lp_t0, split);
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "%s",
                  highs::bilevel::util::log_row("Relaxation", v).c_str());
+
   }
 
   if (getLp().getLpSolver().getBasis().valid &&

@@ -61,37 +61,66 @@ no copies of a 1.4M-row model on a 16 GB box).
 
 ## Log
 
-Default output, three places:
+Default output, two places:
 
 ```
 Configuration
   Root LP            Dual simplex, IPX, HiPO        # j = 1: Dual simplex
 ...
-6.46s / 7.51s total
-
-Start concurrent root relaxation                    # j = 1: Start root relaxation
+6.80s / 7.73s total
 
 Root
-  Relaxation         -0.171097 (41 HiPO iterations, 45.21s)
+  Relaxation         -0.171097 (41 HiPO iterations, 47.55s, thereof IPM 44.04s, crossover 0.87s)
 ```
 
 The Configuration row lists the methods that race at this `-j` (one lane
-per spare thread, HiPO only when it is available in the build).  The
-"Start" line opens the Root block before the root LP, so a long root solve
-is announced while it runs and its time is charged to the Root block, not
-to Single-level Reformulation.  It says "concurrent" when the race is
-armed; a root that dual simplex finishes inside the grace still shows
-"dual simplex" in the Relaxation row.  That row names the method whose
-answer was used; for an IPM winner the count is its IPM iterations
-(crossover is in the `-V` trace).  `-V` adds the per-lane trace between
-the two:
+per spare thread, HiPO only when it is available in the build).  The Root
+block opens before the root LP, so its time is charged to Root and not to
+Single-level Reformulation.  The Relaxation row names the method whose
+answer was used; an IPM winner reports its IPM iterations and splits its
+wall time into IPM and crossover in the same row.  The split comes from the
+lane's IPM interrupt callback: IPX and HiPO pass the iteration number only
+from IPM iterations (crossover and IPX's inner linear solves pass -1), so
+the last numbered callback marks the end of IPM.  Exact for HiPO (it makes
+a numbered call as it hands over to crossover); for IPX the final IPM
+iteration runs after its last numbered call and is counted as crossover
+(the interrupted ipx lane above: "0 crossover iterations (0.45s)").
+
+On an interactive terminal the Relaxation row is live while the root LP
+runs, redrawn in place every 100 ms after 0.5 s:
 
 ```
-[root-race] lane dual: Interrupted by user, 49311 iterations, 42.44s after the 1.00s grace
-[root-race] lane ipx (1 thread): Interrupted by user, 52 IPM + 0 crossover iterations, 42.45s
-[root-race] lane hipo (2 threads): Optimal, 41 IPM + 2936 crossover iterations, 42.43s  <- winner
-[root-race] winner hipo installed: warm re-solve Optimal, 0 iterations; race total 44.10s
+  Relaxation         ⠴ Concurrent Dual Simplex, IPX, and HiPO  48s
 ```
+
+(`Dual Simplex  12s` without a race.)  It is erased as soon as the
+simplex solve returns, before `run()` can log a status warning, and the
+final row takes its place.  Piped or redirected output -- every benchmark
+log -- never gets it (`log_styled()`), nor does `-V`, whose per-lane trace
+prints between the title and the row:
+
+```
+[root-race] lane dual: Interrupted by user, 49442 iterations, 43.30s after the 1.00s grace
+[root-race] lane ipx (1 thread): Interrupted by user, 53 IPM (42.86s) + 0 crossover iterations (0.45s), 43.31s
+[root-race] lane hipo (2 threads): Optimal, 41 IPM (42.44s) + 2936 crossover iterations (0.84s), 43.28s  <- winner
+[root-race] winner hipo installed: warm re-solve Optimal, 0 iterations; race total 45.07s
+```
+
+The same live row (`util::LiveRow`, `bilevel/data/log_layout.hpp`) covers
+the other long silent stretches of the Root block, each with the row's own
+label; one row draws at a time, a nested one stays silent:
+
+```
+  Heuristics         ⠴ PADM running  23s
+  Heuristics         ⠴ Polish running · 2 done, best -0.1174136655  80s
+  Compl. probe       ⠴ probing 342151 complementarity pairs  9s
+```
+
+The heuristics row reads a locked progress record in `HeurManager`
+(engines mark themselves running for their scope; `record_heur_result` is
+the only way into `heur_results_`) and stops before the injection, whose
+incumbent can start a probe.  The table itself still prints once, after
+every engine is back: its star is decided last.
 
 ## Two small root changes on the same branch
 

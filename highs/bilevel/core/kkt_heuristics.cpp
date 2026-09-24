@@ -337,7 +337,15 @@ namespace highs::bilevel
                           HighsCallbackInput* data_in)
       {
         stratcut_diag("root", data_out);
-        r_.heur_.heur_results_.clear();
+        r_.heur_.clear_heur_results();
+        // The pass runs for tens of seconds on hard roots and its table can
+        // only print once every engine is back (the injected row's star is
+        // decided last).  On a terminal the Heuristics row is live meanwhile:
+        // engines running, rows in, best objective so far.  Stopped before
+        // the injection, whose incumbent can start a probe with a row of its
+        // own.
+        ::highs::bilevel::util::LiveRow live_row(
+          "Heuristics", [this] { return r_.heur_.heur_progress_text(); });
         // The incumbent as this pass STARTS -- what a winning candidate is
         // measured against (see inject_best).
         const Real entry_primal_bound = data_out->mip_primal_bound;
@@ -924,7 +932,7 @@ namespace highs::bilevel
               HeurCandidate fc;
               try { fc = fjfut.get(); }
               catch (const std::exception&) {}
-              r_.heur_.heur_results_.push_back(
+              r_.heur_.record_heur_result(
                 {"fj-root", fc.found, fc.found ? fc.obj : Real(0),
                  fc.secs});
               cands.push_back(std::move(fc));
@@ -974,6 +982,7 @@ namespace highs::bilevel
 
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
         }
+        live_row.stop();
         inject_best(cands, data_in, entry_primal_bound);
         print_heuristics_table();
         // Per-engine attribution (HBS_HEUR_ATTR), after the injection so
@@ -1360,6 +1369,7 @@ namespace highs::bilevel
                        const HighsCallbackOutput* data_out,
                        const char* tag)
       {
+        HeurManager::HeurRunning live_mark(r_.heur_, "Polish");
         HeurCandidate pc;
         pc.tag = tag;
         pc.producer = HeurCandidate::Producer::kRound;
@@ -1438,7 +1448,7 @@ namespace highs::bilevel
                 // round-cand line in the table or the attribution.
                 pc.secs = std::chrono::duration<Real>(
                   std::chrono::steady_clock::now() - t0).count();
-                r_.heur_.heur_results_.push_back(
+                r_.heur_.record_heur_result(
                   {std::string(tag).substr(1, std::strlen(tag) - 2),
                    false, Real(0), pc.secs});
                 return pc;
@@ -1460,7 +1470,7 @@ namespace highs::bilevel
           }
         pc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        r_.heur_.heur_results_.push_back(
+        r_.heur_.record_heur_result(
           {std::string(tag).substr(1, std::strlen(tag) - 2),
            pc.found, pc.found ? pc.obj : Real(0), pc.secs});
         return pc;
@@ -1496,6 +1506,7 @@ namespace highs::bilevel
       KktHeuristics::fj_root_bus(const HighsCallbackOutput* data_out, HeurBus* bus,
                   Real cap)
       {
+        HeurManager::HeurRunning live_mark(r_.heur_, "Feasibility jump");
         HeurCandidate fc;
         fc.tag = "[fj-root]";
         fc.producer = HeurCandidate::Producer::kFj;
@@ -1554,6 +1565,7 @@ namespace highs::bilevel
       KktHeuristics::fj_root(const std::vector<HeurCandidate>& cands,
               const HighsCallbackOutput* data_out)
       {
+        HeurManager::HeurRunning live_mark(r_.heur_, "Feasibility jump");
         HeurCandidate fc;
         fc.tag = "[fj-root]";
         fc.producer = HeurCandidate::Producer::kFj;
@@ -1593,7 +1605,7 @@ namespace highs::bilevel
             fc.obj = r_.heur_.fj_->best_obj();
             fc.full = r_.heur_.fj_->best_full();
           }
-        r_.heur_.heur_results_.push_back(
+        r_.heur_.record_heur_result(
           {"fj-root", fc.found, fc.found ? fc.obj : Real(0), fc.secs});
         return fc;
       }
@@ -1814,7 +1826,7 @@ namespace highs::bilevel
               }
             else
               fc.full = std::move(best_full);
-            r_.heur_.heur_results_.push_back({"fj-burst", true, best, elapsed()});
+            r_.heur_.record_heur_result({"fj-burst", true, best, elapsed()});
           }
       }
 
@@ -1853,6 +1865,7 @@ namespace highs::bilevel
                     const char* tag,
                     const char* row)
       {
+        HeurManager::HeurRunning live_mark(r_.heur_, "PADM");
         HeurCandidate cand;
         cand.tag = tag;
         cand.producer = HeurCandidate::Producer::kPadm;
@@ -2047,7 +2060,7 @@ namespace highs::bilevel
             const bool have_incumbent = shared.best(ub, s1, s2)
               && Index(s1.size()) >= r_.data_.num_primal_vars
               && Index(s2.size()) == n_duals;
-            r_.heur_.heur_results_.push_back(
+            r_.heur_.record_heur_result(
               {row, have_incumbent, have_incumbent ? ub : Real(0),
                padm_secs});
             if (!have_incumbent) return cand;
@@ -2112,7 +2125,7 @@ namespace highs::bilevel
         const auto padm_root_giveup = [&] {
           const Real padm_secs = std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - padm_t0).count();
-          r_.heur_.heur_results_.push_back({row, false, Real(0), padm_secs});
+          r_.heur_.record_heur_result({row, false, Real(0), padm_secs});
           return cand;
         };
         try
@@ -2239,7 +2252,7 @@ namespace highs::bilevel
         bool have_incumbent = padm.best_upper_bound() < Real(1e40)
           && Index(xy.size()) >= r_.data_.num_primal_vars
           && Index(duals.size()) == n_duals;
-        r_.heur_.heur_results_.push_back(
+        r_.heur_.record_heur_result(
           {row, have_incumbent,
            have_incumbent ? padm.best_upper_bound() : Real(0), padm_secs});
         if (!have_incumbent)
@@ -2258,6 +2271,7 @@ namespace highs::bilevel
       bool
       KktHeuristics::greedy_compute_root(const HighsCallbackOutput* data_out)
       {
+        HeurManager::HeurRunning live_mark(r_.heur_, "Completion");
         // Runs on the async lane.  greedy_secs_ is lane-local until the
         // join (the caller reads it only through greedy_candidate, after
         // .get()); reset it here so an early bail-out cannot leave a STALE
@@ -2361,7 +2375,7 @@ namespace highs::bilevel
         if (!r_.heur_.greedy_)
           return c;
         const Real obj = found ? r_.heur_.greedy_->best_obj() : Real(0);
-        r_.heur_.heur_results_.push_back({row, found, obj, r_.heur_.greedy_secs_});
+        r_.heur_.record_heur_result({row, found, obj, r_.heur_.greedy_secs_});
         // The completion's own accounting, on stderr: CoutSilencer swallows
         // cout on this path.
         if (::highs::bilevel::util::hbs_env_on("HBS_FC_DEBUG", false))

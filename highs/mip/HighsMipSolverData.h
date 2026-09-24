@@ -149,9 +149,6 @@ struct HighsMipSolverData {
   // The search block's title is printed once per solve, ahead of the first
   // root row; a restart re-enters the root but does not re-open the block.
   bool bnb_block_open_ = false;
-  // The Root title goes out with the first root row; the block itself (and
-  // its clock) opens at "Start root relaxation", before the root LP.
-  bool root_title_pending_ = false;
   // Source of the incumbent in hand, kept because a bilevel root suppresses
   // every display line the lanes would have printed: the node-0 row is the
   // first row that prints, and without this it would carry a blank Src even
