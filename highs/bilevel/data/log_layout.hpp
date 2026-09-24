@@ -23,6 +23,7 @@
 #ifndef BILEVEL_DATA_LOG_LAYOUT_HPP
 #define BILEVEL_DATA_LOG_LAYOUT_HPP 1
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -177,11 +178,16 @@ namespace highs::bilevel::util
 
   double& log_phase_mark();
   bool& log_phase_open();
+  // Wall time a measured close left uncharged; the next phase takes it.
+  double& log_phase_carry();
 
   /// Opens a phase: call right after printing its title.
   inline void log_phase_begin()
   {
-    log_phase_mark() = log_now();
+    // Back-dated by what the previous close left uncharged, so the phase
+    // figures always add up to the total.
+    log_phase_mark() = log_now() - log_phase_carry();
+    log_phase_carry() = 0.0;
     log_phase_open() = true;
   }
 
@@ -193,7 +199,11 @@ namespace highs::bilevel::util
   /// whose work is interleaved with the next one's (the bilevel presolve runs
   /// its dual-side rules inside build_model, so the block cannot be closed
   /// before the KKT model is built), wall-since-title would charge it the
-  /// other phase's time.  The elapsed total is still the clock's.
+  /// other phase's time.  Its total is where its own work ended (previous
+  /// total + its figure), and the wall it did not claim is carried into the
+  /// NEXT phase's figure (log_phase_begin), which is where that work is
+  /// reported.  Charging it nowhere made "0.15s / 1.89s total" follow
+  /// "0.96s total".
   inline std::string log_phase_close_measured(double phase_secs);
 
   /// Closing a phase that is not open is a NO-OP, deliberately: the last
@@ -208,6 +218,7 @@ namespace highs::bilevel::util
     const double now = log_now();
     const double phase = now - log_phase_mark();
     log_phase_mark() = now;
+    log_phase_carry() = 0.0;
     log_phase_open() = false;
     return log_dim(log_secs(phase) + " / " + log_secs(now) + " total") + "\n";
   }
@@ -221,10 +232,16 @@ namespace highs::bilevel::util
     // whose correctness depends on its callers' ordering is one refactor away
     // from a wrong number in the log.
     if (!log_phase_open()) return std::string();
+    // The block ends where its own work ends: its total is the previous
+    // total plus its figure, so every close line adds up.  The wall it did
+    // not claim goes to the next block.
     const double now = log_now();
-    log_phase_mark() = now;
+    const double start = log_phase_mark();
+    const double end = std::min(now, start + phase_secs);
+    log_phase_carry() = now - end;
+    log_phase_mark() = end;
     log_phase_open() = false;
-    return log_dim(log_secs(phase_secs) + " / " + log_secs(now) + " total")
+    return log_dim(log_secs(end - start) + " / " + log_secs(end) + " total")
            + "\n";
   }
 

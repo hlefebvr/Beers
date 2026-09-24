@@ -26,4 +26,10 @@ namespace highs::bilevel::util
     static bool open = false;
     return open;
   }
+
+  double& log_phase_carry()
+  {
+    static double carry = 0.0;
+    return carry;
+  }
 }  // namespace highs::bilevel::util
