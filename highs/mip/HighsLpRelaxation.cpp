@@ -1997,6 +1997,8 @@ struct RootRaceLane {
   HighsModelStatus status = HighsModelStatus::kNotset;
   HighsStatus run_status = HighsStatus::kOk;
   HighsInt iters = 0;
+  HighsInt ipm_iters = 0;
+  HighsInt crossover_iters = 0;
   double wall = 0.0;
   std::thread thread;
 };
@@ -2016,10 +2018,24 @@ double rootRaceMaxNnz() {
   }();
   return v;
 }
+// The per-lane trace is -V output; the default log carries the method list
+// (Configuration), the "Start ... root relaxation" line and the winner in
+// the Relaxation row.
 bool rootRaceLog() {
-  static const bool v =
-      ::highs::bilevel::util::hbs_env_on("HBS_ROOT_RACE_LOG", false);
+  static const bool v = ::highs::bilevel::util::hbs_verbose();
   return v;
+}
+bool rootRaceOn() {
+  static const bool v =
+      ::highs::bilevel::util::hbs_env_on("HBS_ROOT_RACE", true);
+  return v;
+}
+// Display name of a lane / method, as the log prints it mid-sentence.
+std::string rootLpMethodLabel(const std::string& name) {
+  if (name == "ipx") return "IPX";
+  if (name == "hipo") return "HiPO";
+  if (name == "primal") return "primal simplex";
+  return "dual simplex";
 }
 // Lane set: HBS_ROOT_RACE_LANES overrides (comma list of ipx,hipo,primal;
 // dual is implicit and always runs on lpsolver).  Default order ipx, hipo;
@@ -2043,10 +2059,9 @@ std::vector<std::string> rootRaceLaneNames() {
 }
 }  // namespace
 
-bool HighsLpRelaxation::rootRaceEligible(bool valid_basis,
-                                          bool use_simplex) const {
-  static const bool race_on =
-      ::highs::bilevel::util::hbs_env_on("HBS_ROOT_RACE", true);
+bool HighsLpRelaxation::rootRaceEligible(bool valid_basis, bool use_simplex,
+                                          bool log_reason) const {
+  const bool race_on = rootRaceOn();
   const char* why = nullptr;
   const auto& bl = mipsolver.model_->bilevel_;
   const HighsInt nthreads = mipsolver.options_mip_->threads > 0
@@ -2063,12 +2078,52 @@ bool HighsLpRelaxation::rootRaceEligible(bool valid_basis,
   else if (rootRaceLaneNames().empty()) why = "no lanes configured";
   else if ((double)lpsolver.getLp().a_matrix_.numNz() > rootRaceMaxNnz())
     why = "LP above HBS_ROOT_RACE_MAX_NNZ";
-  if (why && rootRaceLog() && !mipsolver.submip && !side_thread_mode_ &&
+  if (why && log_reason && rootRaceLog() && !mipsolver.submip &&
+      !side_thread_mode_ &&
       !this->solved_first_lp)
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "[root-race] not racing: %s (solved_first_lp=%d threads=%d)\n",
                  why, (int)this->solved_first_lp, (int)nthreads);
   return why == nullptr;
+}
+
+bool HighsLpRelaxation::rootRaceWillArm() const {
+  return rootRaceEligible(lpsolver.getBasis().valid,
+                          !useIpm(mipsolver.options_mip_->mip_lp_solver),
+                          /*log_reason=*/false);
+}
+
+std::vector<std::string> HighsLpRelaxation::rootLpMethods(HighsInt threads) {
+  std::vector<std::string> out{"Dual simplex"};
+  if (threads <= 0) threads = (HighsInt)std::thread::hardware_concurrency();
+  if (!rootRaceOn() || threads < 2) return out;
+  // Mirrors runRootRace's lane loop: one lane per spare thread, in order,
+  // an unavailable solver dropped.
+  HighsInt used = 0;
+  for (const std::string& name : rootRaceLaneNames()) {
+    if (used >= threads - 1) break;
+    if (name == "hipo") {
+      static const bool hipo_ok = [] {
+        Highs h;
+        h.setOptionValue("output_flag", false);
+        return h.setOptionValue("solver", kHipoString) == HighsStatus::kOk;
+      }();
+      if (!hipo_ok) continue;
+    } else if (name != "ipx" && name != "primal") {
+      continue;
+    }
+    out.push_back(rootLpMethodLabel(name));
+    ++used;
+  }
+  return out;
+}
+
+void HighsLpRelaxation::resetRootLpMethod() {
+  const std::string& s = mipsolver.options_mip_->mip_lp_solver;
+  root_lp_method_ = !lpsolver.getBasis().valid && useIpm(s)
+                        ? (s == kHipoString ? "HiPO" : "IPX")
+                        : "dual simplex";
+  root_lp_method_iters_ = -1;
 }
 
 HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
@@ -2198,6 +2253,8 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
       const HighsInfo& info = h.getInfo();
       lane.iters = info.simplex_iteration_count + info.ipm_iteration_count +
                    info.crossover_iteration_count;
+      lane.ipm_iters = info.ipm_iteration_count;
+      lane.crossover_iters = info.crossover_iteration_count;
       if (lane.run_status != HighsStatus::kError &&
           lane.status == HighsModelStatus::kOptimal && h.getBasis().valid) {
         int expected = -1;
@@ -2233,13 +2290,18 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
     for (size_t k = 0; k < lanes.size(); ++k) {
       const RootRaceLane& lane = lanes[k];
       highsLogUser(mo.log_options, HighsLogType::kInfo,
-                   "[root-race] lane %s (%d thread%s): %s, %d iterations, "
-                   "%.2fs%s\n",
+                   "[root-race] lane %s (%d thread%s): %s, %s, %.2fs%s\n",
                    lane.name.c_str(), (int)lane.threads,
                    lane.threads == 1 ? "" : "s",
                    lane.highs->modelStatusToString(lane.status).c_str(),
-                   (int)lane.iters, lane.wall,
-                   winner == (int)k + 1 ? "  <- winner" : "");
+                   lane.name == "primal"
+                       ? (std::to_string((int)lane.iters) + " iterations")
+                             .c_str()
+                       : (std::to_string((int)lane.ipm_iters) + " IPM + " +
+                          std::to_string((int)lane.crossover_iters) +
+                          " crossover iterations")
+                             .c_str(),
+                   lane.wall, winner == (int)k + 1 ? "  <- winner" : "");
     }
   }
   if (winner > 0) {
@@ -2247,6 +2309,11 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
     // state is consistent (the iteration-limit IPM fallback below does the
     // same).
     const RootRaceLane& lane = lanes[winner - 1];
+    // The Relaxation row reports the winner's own work: the warm re-solve
+    // below is 0 iterations and dual's interrupted run is not the answer.
+    root_lp_method_ = rootLpMethodLabel(lane.name);
+    root_lp_method_iters_ =
+        lane.name == "primal" ? lane.iters : lane.ipm_iters;
     lpsolver.setBasis(lane.highs->getBasis(),
                       "HighsLpRelaxation::runRootRace");
     callstatus = lpsolver.optimizeLp();

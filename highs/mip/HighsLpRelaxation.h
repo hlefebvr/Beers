@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "Highs.h"
@@ -96,6 +97,8 @@ class HighsLpRelaxation {
   // global-domain reads, no shared-profiling calls. Not copied (in-class
   // default); set explicitly on the handed-over copy.
   bool side_thread_mode_ = false;
+  std::string root_lp_method_ = "dual simplex";
+  HighsInt root_lp_method_iters_ = -1;
   // Race-free dual-proof context for side-thread copies: a PRISTINE baseline
   // domain (the bg probe's spawn-time snapshot -- thread-private, without
   // pass-local decisions or the forced side, so computeDualProof folds those
@@ -454,8 +457,22 @@ class HighsLpRelaxation {
   // finisher wins.  runRootRace returns the call status of the solve that
   // left its result in lpsolver (an IPM winner's basis has been installed
   // and re-solved warm).
-  bool rootRaceEligible(bool valid_basis, bool use_simplex) const;
+  bool rootRaceEligible(bool valid_basis, bool use_simplex,
+                        bool log_reason = true) const;
   HighsStatus runRootRace(double this_time_limit);
+  // Whether the next run() would race: the same gate, evaluated on the
+  // current basis and mip_lp_solver, without the -V "not racing" line.
+  bool rootRaceWillArm() const;
+  // Root LP methods at `threads`, in display order, "Dual simplex" first;
+  // one entry means no race.  HiPO is listed only when it is available.
+  static std::vector<std::string> rootLpMethods(HighsInt threads);
+  // What solved the root LP, for the Root block's Relaxation row: the race
+  // winner, else dual simplex (or the IPM mip_lp_solver asks for).
+  // rootLpMethodIters() < 0 means the caller's own LP-iteration count is
+  // the right figure (the method ran on lpsolver itself).
+  void resetRootLpMethod();
+  const std::string& rootLpMethod() const { return root_lp_method_; }
+  HighsInt rootLpMethodIters() const { return root_lp_method_iters_; }
 
   Highs& getLpSolver() { return lpsolver; }
   const Highs& getLpSolver() const { return lpsolver; }

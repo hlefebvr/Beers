@@ -5958,6 +5958,20 @@ restart:
   //  lp.getLpSolver().setOptionValue("log_file",
   //  mipsolver.options_mip_->log_file);
 
+  getLp().resetRootLpMethod();
+  if (sentence_root_log && !bnb_block_open_) {
+    // Opens the search block ahead of the root LP, so a long root solve is
+    // announced while it runs and is charged to the Root block rather than
+    // to the Single-level Reformulation block above it (which closes here:
+    // its rows came from three sites, none of which knows it is over).
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "%s\nStart %sroot relaxation\n",
+                 highs::bilevel::util::log_phase_close().c_str(),
+                 getLp().rootRaceWillArm() ? "concurrent " : "");
+    highs::bilevel::util::log_phase_begin();
+    bnb_block_open_ = true;
+    root_title_pending_ = true;
+  }
   const double sentence_lp_t0 = mipsolver.timer_.read();
   const int64_t sentence_lp_iters0 = total_lp_iterations;
   profiling->start(kMipClockEvaluateRootLp);
@@ -5978,26 +5992,23 @@ restart:
   rootlpsolobj = firstlpsolobj;
 
   if (sentence_root_log) {
-    // Opens the search block (and closes the KKT model block above it).
-    if (!bnb_block_open_) {
-      // Closes the Single-level Reformulation block, whose rows came from
-      // three sites and which therefore has no site of its own that knows it
-      // is over.
+    if (root_title_pending_) {
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "%s\n%s",
-                   highs::bilevel::util::log_phase_close().c_str(),
-                   highs::bilevel::util::log_title("Root").c_str());
-      highs::bilevel::util::log_phase_begin();
-      bnb_block_open_ = true;
+                   "\n%s", highs::bilevel::util::log_title("Root").c_str());
+      root_title_pending_ = false;
     }
     // Objective reported with the same offset/sense treatment as the tree
     // display's BestBound column.
     double lb, ub;
     limitsToGap(lower_bound, upper_bound, lb, ub);
     char v[160];
-    std::snprintf(v, sizeof(v), "%.6g (%lld simplex iterations, %.2fs)",
+    const HighsInt method_iters = getLp().rootLpMethodIters();
+    std::snprintf(v, sizeof(v), "%.6g (%lld %s iterations, %.2fs)",
                   (int)mipsolver.orig_model_->sense_ * lb,
-                  (long long)(total_lp_iterations - sentence_lp_iters0),
+                  method_iters >= 0
+                      ? (long long)method_iters
+                      : (long long)(total_lp_iterations - sentence_lp_iters0),
+                  getLp().rootLpMethod().c_str(),
                   mipsolver.timer_.read() - sentence_lp_t0);
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "%s",

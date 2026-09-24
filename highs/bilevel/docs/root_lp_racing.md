@@ -27,8 +27,8 @@ first solve also arrives through `resolveLp` with that flag armed.
 1. **Gate** (`rootRaceEligible`): pair model, main MIP (no sub-MIP, no side
    thread), first root solve, no basis, `threads >= 2`, `HBS_ROOT_RACE` on,
    LP within `HBS_ROOT_RACE_MAX_NNZ`.  j = 1 and plain MIPs never enter, so
-   their behaviour is byte-identical to today.  `HBS_ROOT_RACE_LOG=1`
-   prints the reason when the race is skipped.
+   their behaviour is byte-identical to today.  `-V` prints the reason
+   when the race is skipped.
 2. **Grace**: dual simplex runs alone on `lpsolver` for
    `HBS_ROOT_RACE_GRACE` seconds (static 1.0 s; wall clock, hence
    nondeterministic -- to become ticks).  Roughly 400 of the 434 curated
@@ -57,7 +57,41 @@ first solve also arrives through `resolveLp` with that flag armed.
 Knobs: `HBS_ROOT_RACE` (default on at j >= 2), `HBS_ROOT_RACE_GRACE`
 (1.0 s), `HBS_ROOT_RACE_LANES` (default `ipx,hipo`; `primal` exists and is
 **not** in the default set, see below), `HBS_ROOT_RACE_MAX_NNZ` (50e6, so
-no copies of a 1.4M-row model on a 16 GB box), `HBS_ROOT_RACE_LOG`.
+no copies of a 1.4M-row model on a 16 GB box).
+
+## Log
+
+Default output, three places:
+
+```
+Configuration
+  Root LP            Dual simplex, IPX, HiPO        # j = 1: Dual simplex
+...
+6.46s / 7.51s total
+
+Start concurrent root relaxation                    # j = 1: Start root relaxation
+
+Root
+  Relaxation         -0.171097 (41 HiPO iterations, 45.21s)
+```
+
+The Configuration row lists the methods that race at this `-j` (one lane
+per spare thread, HiPO only when it is available in the build).  The
+"Start" line opens the Root block before the root LP, so a long root solve
+is announced while it runs and its time is charged to the Root block, not
+to Single-level Reformulation.  It says "concurrent" when the race is
+armed; a root that dual simplex finishes inside the grace still shows
+"dual simplex" in the Relaxation row.  That row names the method whose
+answer was used; for an IPM winner the count is its IPM iterations
+(crossover is in the `-V` trace).  `-V` adds the per-lane trace between
+the two:
+
+```
+[root-race] lane dual: Interrupted by user, 49311 iterations, 42.44s after the 1.00s grace
+[root-race] lane ipx (1 thread): Interrupted by user, 52 IPM + 0 crossover iterations, 42.45s
+[root-race] lane hipo (2 threads): Optimal, 41 IPM + 2936 crossover iterations, 42.43s  <- winner
+[root-race] winner hipo installed: warm re-solve Optimal, 0 iterations; race total 44.10s
+```
 
 ## Two small root changes on the same branch
 
@@ -120,7 +154,7 @@ on these LPs.  Only s100 is won by HiPO, and only at j = 4.  On this
 hardware j = 2 (dual + IPX) is the best setting on four of the five; the
 HiPO lane pays for itself on one.
 
-**Cancellation latency** (from `HBS_ROOT_RACE_LOG`): dual and IPX stop
+**Cancellation latency** (from the `-V` trace): dual and IPX stop
 within 0.02 s of a win; HiPO within ~0.9 s, one factorisation step.  The
 winner's warm re-solve was 0 iterations in every run.
 

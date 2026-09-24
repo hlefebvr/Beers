@@ -11,6 +11,7 @@
 #include <bilevel/core/solver.h>
 
 #include <bilevel/data/log_layout.hpp>
+#include "mip/HighsLpRelaxation.h"
 
 namespace highs::bilevel
 {
@@ -335,6 +336,15 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           std::cout << lg::log_row("Tree search",
                                    options.parallel_tree() ? "parallel"
                                                            : "serial");
+        // The root LP methods that race at this thread count (one entry:
+        // no race); the Relaxation row in the Root block names the winner.
+        {
+          std::string methods;
+          for (const std::string& m :
+               HighsLpRelaxation::rootLpMethods(options.threads()))
+            methods += (methods.empty() ? "" : ", ") + m;
+          std::cout << lg::log_row("Root LP", methods);
+        }
         if (options.random_seed() != 0)
           std::cout << lg::log_row(
             "Random seed", std::to_string((long long)options.random_seed()));
