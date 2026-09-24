@@ -320,6 +320,8 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n%s\n",
                  highs::bilevel::util::log_phase_close().c_str(),
                  handover.c_str());
+    if (modelstatus_ == HighsModelStatus::kNotset)
+      highs::bilevel::util::log_footer_stage("Branch-and-bound");
   }
   profiling_->stop(kMipClockEvaluateRootNode);
   reportRootTimingBlock(*this, root_eval_index, root_timing_presolve,
@@ -1085,6 +1087,9 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     std::snprintf(b, sizeof(b), "%.12g", v);
     return std::string(b);
   };
+  // The report is the last thing on screen: the footer gives the terminal
+  // back first.
+  if (bl) highs::bilevel::util::log_footer_stop();
   // "Solving report" is NOT retitled: compare_runs.py locates the report with
   // rfind('Solving report'), so the string is an interface.  Styling only
   // adds escapes on a terminal, where no script reads.

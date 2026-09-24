@@ -149,6 +149,8 @@ struct HighsMipSolverData {
   // The search block's title is printed once per solve, ahead of the first
   // root row; a restart re-enters the root but does not re-open the block.
   bool bnb_block_open_ = false;
+  // Last refresh of the terminal footer's tree snapshot (printDisplayLine).
+  double last_footer_time_ = -1e9;
   // Source of the incumbent in hand, kept because a bilevel root suppresses
   // every display line the lanes would have printed: the node-0 row is the
   // first row that prints, and without this it would carry a blank Src even

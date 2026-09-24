@@ -322,6 +322,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             : options.padm_mode() == 2 ? "stationary"
                                        : "objective-cut improvement";
 
+        lg::log_footer_time_limit(double(options.time_limit()));
         std::cout << lg::log_title("Configuration");
         std::cout << lg::log_row("Relaxation",
                                  relaxation == RelaxationMode::LP_LP

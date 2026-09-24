@@ -5144,6 +5144,27 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
 
   bool timeless_log = mipsolver.options_mip_->timeless_log;
   disptime = timeless_log ? disptime + 1 : mipsolver.timer_.read();
+  // The terminal footer's tree snapshot, four times a second, whether or not
+  // a table row prints now: between rows it is what shows the search moving.
+  if (!root_eval_active_ && !timeless_log && !mipsolver.submip &&
+      mipsolver.model_->bilevel_.from_bilevel_driver() &&
+      disptime - last_footer_time_ >= 0.25 &&
+      highs::bilevel::util::log_footer_active()) {
+    last_footer_time_ = disptime;
+    double flb, fub;
+    const double fgap = 1e2 * limitsToGap(lower_bound, upper_bound, flb, fub);
+    char gap_s[32];
+    if (fgap >= 9999.)
+      std::snprintf(gap_s, sizeof(gap_s), "gap large");
+    else
+      std::snprintf(gap_s, sizeof(gap_s), "gap %.2f%%", fgap);
+    char b[160];
+    std::snprintf(b, sizeof(b), "%s nodes \u00b7 %s open \u00b7 %s \u00b7 tree %.1f%%",
+                  convertToPrintString(num_nodes).data(),
+                  convertToPrintString(nodequeue.numActiveNodes()).data(),
+                  gap_s, 100 * double(pruned_treeweight));
+    highs::bilevel::util::log_footer_detail(b);
+  }
   if (solution_source == kSolutionSourceNone &&
       disptime - last_disptime <
           mipsolver.options_mip_->mip_min_logging_interval)
