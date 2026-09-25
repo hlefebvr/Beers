@@ -29,10 +29,15 @@ first solve also arrives through `resolveLp` with that flag armed.
    LP within `HBS_ROOT_RACE_MAX_NNZ`.  j = 1 and plain MIPs never enter, so
    their behaviour is byte-identical to today.  `-V` prints the reason
    when the race is skipped.
-2. **Grace**: dual simplex runs alone on `lpsolver` for
-   `HBS_ROOT_RACE_GRACE` seconds (static 1.0 s; wall clock, hence
-   nondeterministic -- to become ticks).  Roughly 400 of the 434 curated
-   roots finish inside it and pay nothing.
+2. **Grace**: dual simplex runs on `lpsolver` exactly once, start to
+   finish; a launcher thread starts the lanes after `HBS_ROOT_RACE_GRACE`
+   seconds (static 1.0 s; wall clock, hence nondeterministic -- to become
+   ticks) if it is still running.  Roughly 400 of the 434 curated roots
+   finish inside it and pay only the LP copy the lanes would have used.
+   The dual is never stopped and re-entered: that was the first design,
+   and a re-entered dual can be crippled -- supportcase19_50_50 ran ~93
+   iterations/s after the restart against ~5,400/s uninterrupted, and hit
+   the time limit on an LP that plain dual solves in 73 s.
 3. **Lanes**: private copies of the LP, one `Highs` each on its own thread,
    **inheriting `lpsolver`'s entire option state** (`passOptions`) and
    overriding only solver, threads/parallel, crossover, output and the
@@ -40,8 +45,9 @@ first solve also arrives through `resolveLp` with that flag armed.
    different solver -- LP presolve above all.  Order ipx, hipo; HiPO takes
    the spare threads and `parallel=on` (under `choose` it goes serial on
    these models).  So j = 2 is dual+IPX, j = 3 dual+IPX+HiPO (1 thread),
-   j >= 4 gives HiPO the rest.  Dual simplex continues from its grace basis
-   on the main thread.
+   j >= 4 gives HiPO the rest.  The copies and the lane set-up happen before
+   the dual starts: during a simplex solve the incumbent LP is moved into
+   the solver and cannot be copied from another thread.
 4. **Finish**: first lane at Optimal with a valid basis wins (CAS); dual
    wins if it terminates first.  Losers stop through the simplex / IPM
    interrupt callbacks, which also fire when the MIP's own deadline passes,
@@ -100,7 +106,7 @@ log -- never gets it (`log_styled()`), nor does `-V`, whose per-lane trace
 prints between the title and the row:
 
 ```
-[root-race] lane dual: Interrupted by user, 49442 iterations, 43.30s after the 1.00s grace
+[root-race] lane dual: Interrupted by user, 49442 iterations, 44.30s (lanes from 1.00s)
 [root-race] lane ipx (1 thread): Interrupted by user, 53 IPM (42.86s) + 0 crossover iterations (0.45s), 43.31s
 [root-race] lane hipo (2 threads): Optimal, 41 IPM (42.44s) + 2936 crossover iterations (0.84s), 43.28s  <- winner
 [root-race] winner hipo installed: warm re-solve Optimal, 0 iterations; race total 45.07s
