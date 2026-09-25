@@ -51,6 +51,10 @@ namespace highs::bilevel
         double time_cap = 1.0;  // seconds
         double dry_secs = 0.3;  // stop after this long without a new best
         int deg_max = 3;        // degenerate (same-support) moves in a row
+        bool start_presolve = false;  // presolve the first (cold) pinned LP
+        // IPM for the cold dual start LP (only with start_presolve);
+        // -1 = read HBS_DVS_DSTART_IPM
+        int dstart_ipm = -1;
         // stop as soon as the best point reaches this objective (the root
         // dual bound: nothing better exists); -inf = never
         double stop_obj = -1e300;
@@ -58,7 +62,12 @@ namespace highs::bilevel
       struct Stats
       {
         int iters = 0, moves = 0, improving = 0, lps = 0, ftran = 0;
-        // profile: pinned LP solves, D pivots (setBasis+run), FTRANs
+        // feasibility phase (run_relax): elastic-gap LPs, moves until the
+        // first feasible pattern, its time (-1: never feasible)
+        int feas_lps = 0, feas_moves = 0;
+        double t_feas = -1.0, start_gap = -1.0, min_gap = -1.0;
+        double t_dual_start = 0.0, t_start_lp = 0.0;
+        // profile: pinned/gap LP solves, D pivots (setBasis+run), FTRANs
         double t_lp = 0.0, t_move = 0.0, t_ftran = 0.0;
         long long cache_hits = 0;
         long long lp_iters = 0;
@@ -80,6 +89,17 @@ namespace highs::bilevel
       // best_full()/best_obj() then hold it.
       bool run(const std::vector<double>& z, double z_obj, const Params& p);
 
+      // Search from an arbitrary (not necessarily bilevel-feasible) KKT
+      // vector, e.g. the root LP point (HBS_DVS_ROOTLP).  Start vertex =
+      // min-gap vertex of D at z (= the follower's dual optimum at z's
+      // leader).  If its pinned LP is infeasible, a FEASIBILITY phase walks
+      // D minimising the elastic complementarity gap of the pattern
+      // (sum over support of the primal-side residual, pins soft) until a
+      // pattern with a feasible pinned LP is reached; the ordinary
+      // improvement walk then continues from there.  Returns true when a
+      // bilevel-feasible point was found.
+      bool run_relax(const std::vector<double>& z, const Params& p);
+
       const std::vector<double>& best_full() const { return best_full_; }
       double best_obj() const { return best_obj_; }
       const Stats& stats() const { return stats_; }
@@ -93,6 +113,10 @@ namespace highs::bilevel
         double bound = 0.0;
       };
       bool build(const Highs& src);
+      bool run_impl(const std::vector<double>& z, double z_obj,
+                    const Params& p, bool relax);
+      // elastic gap LP of support `in` (feasibility phase); returns gap
+      double solve_gap(const std::vector<char>& in);
       double residual(int k, const std::vector<double>& z,
                       const std::vector<double>& row_act) const;
       // apply support membership `in` to plp_ (diff against applied_)
@@ -113,7 +137,13 @@ namespace highs::bilevel
       std::vector<double> dlo_, dhi_;       // dual col orig bounds (local)
       std::vector<char> applied_;           // current membership in plp_
       std::unique_ptr<Highs> plp_;          // full KKT LP (pairs cleared)
+      std::unique_ptr<Highs> elp_;          // elastic gap LP (lazy)
+      double lp_tl_ = 1.0;
+      bool dstart_presolve_ = false;
+      bool dstart_ipm_ = false;
       double dstart_tl_ = 1.0;
+      std::vector<char> e_applied_;
+      std::vector<std::vector<std::pair<int, double>>> side_row_;  // kind 2
       std::unique_ptr<Highs> dlp_;          // D: dual cols x dual-only rows
       std::vector<int> drow_src_;           // D row -> src row
       // dual state (local indices)

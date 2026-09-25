@@ -982,6 +982,10 @@ namespace highs::bilevel
 
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
         }
+        static const bool dvs_rootlp_tail =
+          ::highs::bilevel::util::hbs_env_on("HBS_DVS_ROOTLP", false);
+        if (!stopped_at_bound && dvs_rootlp_tail)
+          dvs_rootlp(cands, data_out);
         // HBS_DVS: last engine, on the best candidate the chain produced.
         if (!stopped_at_bound)
           dvs_root(cands, data_out);
@@ -1092,6 +1096,83 @@ namespace highs::bilevel
           }
         r_.heur_.record_heur_result(
           {"dvs", dc.found, dc.found ? dc.obj : Real(0), dc.secs});
+        cands.push_back(std::move(dc));
+      }
+
+      void
+      KktHeuristics::dvs_rootlp(std::vector<HeurCandidate>& cands,
+                                const HighsCallbackOutput* data_out,
+                                double cap, int presolve, int ipm,
+                                const char* row)
+      {
+        if (r_.sd_exact_mode())
+          return;
+        const RealVector& seed = r_.heur_.heur_root_seed_;
+        if (Dimension(seed.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
+          return;
+        const auto t0 = std::chrono::steady_clock::now();
+        DualVertexSearch::Params P;
+        P.max_iter = ::highs::bilevel::util::hbs_env_int("HBS_DVS_ITERS", 5000);
+        P.max_cand = ::highs::bilevel::util::hbs_env_int("HBS_DVS_CAND", 30);
+        P.tabu = ::highs::bilevel::util::hbs_env_int("HBS_DVS_TABU", 300);
+        P.deg_max = ::highs::bilevel::util::hbs_env_int("HBS_DVS_DEG", 3);
+        P.time_cap = 1.0;
+        if (const char* s = std::getenv("HBS_DVS_TIME"))
+          P.time_cap = std::atof(s);
+        if (cap >= 0.0)
+          P.time_cap = cap;
+        P.start_presolve = presolve >= 0 ? presolve > 0
+          : ::highs::bilevel::util::hbs_env_on("HBS_DVS_START_PRESOLVE", false);
+        P.dstart_ipm = ipm;
+        if (const char* s = std::getenv("HBS_DVS_DRY"))
+          P.dry_secs = std::atof(s);
+        // effort budget AND live wall (heur_budget), as in dvs_root
+        P.time_cap = double(r_.heur_.heur_budget(Real(P.time_cap), Real(0),
+                                                 data_out));
+        if (!(P.time_cap > 0.05))
+          return;
+        P.stop_obj = dvs_stop_obj();
+        bool ok = false;
+        auto fut = std::async(std::launch::async, [&] {
+          if (!r_.heur_.dvs_)
+            r_.heur_.dvs_.reset(new DualVertexSearch(
+              r_.model_, int(r_.first_dual_var_idx_),
+              int(r_.data_.num_ll_duals())));
+          return r_.heur_.dvs_->run_relax(seed, P);
+        });
+        try { ok = fut.get(); }
+        catch (const std::exception&) { ok = false; }
+        HeurCandidate dc;
+        dc.tag = "[dvs-rootlp]";
+        if (ok)
+          {
+            dc.found = true;
+            dc.obj = Real(r_.heur_.dvs_->best_obj());
+            dc.full = r_.heur_.dvs_->best_full();
+            split_kkt_solution(dc.full, dc.xy, dc.duals);
+          }
+        dc.secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        if (r_.heur_.dvs_)
+          {
+            const auto& st = r_.heur_.dvs_->stats();
+            std::fprintf(stderr,
+                    "%s start=%.10g best=%.10g result=%s "
+                    "start_gap=%.4g min_gap=%.4g feas_lps=%d feas_moves=%d "
+                    "t_feas=%.3f iters=%d moves=%d improving=%d lps=%d "
+                    "lp_iters=%lld ftran=%d t_best=%.3f t_dstart=%.3f "
+                    "t_startlp=%.3f cap=%.1f presolve=%d t_lp=%.3f t_move=%.3f "
+                    "t_ftran=%.3f hits=%lld time=%.3f\n",
+                    dc.tag, st.start_obj, st.best_obj, st.result, st.start_gap,
+                    st.min_gap, st.feas_lps, st.feas_moves, st.t_feas,
+                    st.iters, st.moves, st.improving, st.lps,
+                    (long long)st.lp_iters, st.ftran, st.t_best,
+                    st.t_dual_start, st.t_start_lp, P.time_cap,
+                    int(P.start_presolve), st.t_lp, st.t_move, st.t_ftran,
+                    st.cache_hits, double(dc.secs));
+          }
+        r_.heur_.heur_results_.push_back(
+          {row, dc.found, dc.found ? dc.obj : Real(0), dc.secs});
         cands.push_back(std::move(dc));
       }
 
@@ -2835,6 +2916,7 @@ namespace highs::bilevel
         if (tag == "fj-node")         return suffix("Feasibility jump", "nodes");
         if (tag == "fj-burst")        return suffix("Feasibility jump", "burst");
         if (tag == "dvs")             return suffix("Dual vertex search", "");
+        if (tag == "dvs-rootlp")      return suffix("Dual vertex search", "root LP");
         return tag;  // anything new shows its tag rather than vanishing
       }
 

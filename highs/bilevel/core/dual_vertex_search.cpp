@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.h>
 
 namespace highs::bilevel
@@ -90,6 +91,18 @@ namespace highs::bilevel
             drow_src_.push_back(r);
           }
       if (drow_src_.empty()) return false;
+      // row entries of row-kind sides (elastic gap objective, run_relax)
+      {
+        std::vector<std::vector<int>> row_sides(n_row_);
+        for (int k = 0; k < n_dual_; ++k)
+          if (side_[k].kind == 2) row_sides[side_[k].idx].push_back(k);
+        side_row_.assign(n_dual_, {});
+        for (int j = 0; j < n_col_; ++j)
+          for (HighsInt p = st[j]; p < st[j + 1]; ++p)
+            for (int k : row_sides[ix[p]])
+              side_row_[k].push_back({j, vl[p]});
+      }
+
       HighsLp dl;
       dl.num_col_ = n_dual_;
       dl.num_row_ = (HighsInt)drow_src_.size();
@@ -237,11 +250,24 @@ namespace highs::bilevel
           cost[k] = residual(k, z, row_act);
         }
       dlp_->changeColsCost(n_dual_, idx.data(), cost.data());
+      if (dstart_presolve_)
+        {
+          dlp_->setOptionValue("presolve", "on");
+          dlp_->setOptionValue("simplex_scale_strategy", 1);
+          if (dstart_ipm_)
+            dlp_->setOptionValue("solver", "ipm");
+        }
       // The dual start LP obeys the run's wall cap too: unbounded, a 1 s
       // lane spent 26-70 s here on supportcase6 / sing326.
       dlp_->setOptionValue("time_limit", dstart_tl_);
       const auto td = std::chrono::steady_clock::now();
       dlp_->run();
+      if (dstart_presolve_)
+        {
+          dlp_->setOptionValue("presolve", "off");
+          dlp_->setOptionValue("simplex_scale_strategy", 0);
+          dlp_->setOptionValue("solver", "choose");
+        }
       if (dlp_->getModelStatus() != HighsModelStatus::kOptimal) return false;
       std::fill(cost.begin(), cost.end(), 0.0);
       dlp_->changeColsCost(n_dual_, idx.data(), cost.data());
@@ -266,8 +292,85 @@ namespace highs::bilevel
       return in;
     }
 
+    double DualVertexSearch::solve_gap(const std::vector<char>& in)
+    {
+      if (!elp_)
+        {
+          HighsLp lp = plp_->getLp();
+          lp.col_lower_ = col_lo_;
+          lp.col_upper_ = col_hi_;
+          lp.row_lower_ = row_lo_;
+          lp.row_upper_ = row_hi_;
+          lp.col_cost_.assign(n_col_, 0.0);
+          lp.offset_ = 0.0;
+          elp_.reset(new Highs());
+          ::highs::bilevel::util::hgs_aux_lp(*elp_, 1, true, 0.0, false);
+          if (elp_->passModel(lp) != HighsStatus::kOk)
+            {
+              elp_.reset();
+              return kHighsInf;
+            }
+          e_applied_.assign(n_dual_, 1);
+        }
+      elp_->setOptionValue("time_limit", std::max(0.05, lp_tl_));
+      // dual pins as in apply(); primal sides stay SOFT (in the objective)
+      for (int k = 0; k < n_dual_; ++k)
+        {
+          if (side_[k].kind == 0 || e_applied_[k] == in[k]) continue;
+          e_applied_[k] = in[k];
+          const int dc = first_dual_ + k;
+          if (in[k]) elp_->changeColBounds(dc, dlo_[k], dhi_[k]);
+          else elp_->changeColBounds(dc, std::min(dlo_[k], 0.0),
+                                     std::min(dhi_[k], 0.0));
+        }
+      std::vector<double> cost(n_col_, 0.0);
+      double off = 0.0;
+      for (int k = 0; k < n_dual_; ++k)
+        {
+          const Side& s = side_[k];
+          if (s.kind == 0 || !in[k]) continue;
+          const double sg = s.at_upper ? -1.0 : 1.0;
+          off -= sg * s.bound;
+          if (s.kind == 1) cost[s.idx] += sg;
+          else
+            for (const auto& e : side_row_[k]) cost[e.first] += sg * e.second;
+        }
+      std::vector<HighsInt> idx(n_col_);
+      for (int j = 0; j < n_col_; ++j) idx[j] = j;
+      elp_->changeColsCost(n_col_, idx.data(), cost.data());
+      ++stats_.lps;
+      ++stats_.feas_lps;
+      const auto tl0 = std::chrono::steady_clock::now();
+      try
+        {
+          elp_->run();
+        }
+      catch (...)
+        {
+          return kHighsInf;
+        }
+      stats_.t_lp += std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - tl0).count();
+      stats_.lp_iters += elp_->getInfo().simplex_iteration_count;
+      if (elp_->getModelStatus() != HighsModelStatus::kOptimal)
+        return kHighsInf;
+      return std::max(0.0, elp_->getInfo().objective_function_value + off);
+    }
+
     bool DualVertexSearch::run(const std::vector<double>& z, double z_obj,
                                const Params& P)
+    {
+      return run_impl(z, z_obj, P, false);
+    }
+
+    bool DualVertexSearch::run_relax(const std::vector<double>& z,
+                                     const Params& P)
+    {
+      return run_impl(z, kHighsInf, P, true);
+    }
+
+    bool DualVertexSearch::run_impl(const std::vector<double>& z,
+                                    double z_obj, const Params& P, bool relax)
     {
       stats_ = Stats();
       best_obj_ = 1e300;
@@ -281,26 +384,47 @@ namespace highs::bilevel
         stats_.result = res;
         stats_.secs = elapsed();
         stats_.best_obj = best_obj_;
+        if (relax) return !best_full_.empty();
         return best_obj_ < z_obj - 1e-6 * std::max(1.0, std::fabs(z_obj));
       };
       if (!ok_ || (int)z.size() != n_col_) return finish("unsupported");
+      dstart_presolve_ = P.start_presolve;
+      dstart_ipm_ = P.dstart_ipm >= 0 ? P.dstart_ipm > 0
+                                      : ::highs::bilevel::util::hbs_env_on("HBS_DVS_DSTART_IPM", false);
       dstart_tl_ = std::max(0.05, P.time_cap);
       if (!dual_start(z)) return finish("dual-start-fail");
+      stats_.t_dual_start = elapsed();
       std::vector<char> in = support_of(lam_);
+      lp_tl_ = std::max(0.05, P.time_cap);
+      plp_->setOptionValue("time_limit", lp_tl_);
 
-      // Evaluation of a support: the pinned LP, feasible or not.
+      // Evaluation of a support: phase 2 = pinned LP (feasible or not);
+      // phase 1 = elastic gap, plus the pinned LP once the gap is ~0.
       struct Eval
       {
         bool feas = false;
         double v = kHighsInf;
       };
+      const double gtol = 1e-6;
+      bool phase1 = false;
       std::vector<double> ez, erow;  // solution of the last evaluation
       auto evaluate = [&](const std::vector<char>& s) {
         Eval e;
         // hard deadline: every LP gets only what is left of the cap
-        // (a per-LP limit of the whole cap let a 25 s run take 50 s)
-        plp_->setOptionValue("time_limit",
-                             std::max(0.05, P.time_cap - elapsed()));
+        // (a per-LP limit of the whole cap let a 25 s fallback run 50 s)
+        lp_tl_ = std::max(0.05, P.time_cap - elapsed());
+        plp_->setOptionValue("time_limit", lp_tl_);
+        if (phase1)
+          {
+            const double g = solve_gap(s);
+            e.v = g;
+            if (g < kHighsInf)
+              {
+                ez = elp_->getSolution().col_value;
+                erow = elp_->getSolution().row_value;
+              }
+            if (!(g <= gtol)) return e;
+          }
         apply(s);
         const double v = solve_primal();
         if (v < kHighsInf)
@@ -318,18 +442,36 @@ namespace highs::bilevel
         return a.v < b.v - 1e-9 * std::max(1.0, std::fabs(a.v));
       };
 
+      if (P.start_presolve) plp_->setOptionValue("presolve", "on");
       Eval cur = evaluate(in);
+      if (P.start_presolve) plp_->setOptionValue("presolve", "off");
+      stats_.t_start_lp = elapsed() - stats_.t_dual_start;
       stats_.start_obj = cur.feas ? cur.v : kHighsInf;
-      if (!cur.feas) return finish("start-infeasible");
+      if (!cur.feas)
+        {
+          if (!relax) return finish("start-infeasible");
+          phase1 = true;
+          cur = evaluate(in);
+          stats_.start_gap = stats_.min_gap = cur.v;
+          if (!(cur.v < kHighsInf)) return finish("gap-lp-fail");
+        }
       std::vector<double> cur_z = ez, cur_row = erow;
+      double p1_best = phase1 ? cur.v : 0.0;
       // the best point attains the stop objective (root dual bound): no
       // better point exists, the rest of the walk is pure wall clock
       const auto at_bound = [&]() {
         return best_obj_ <= P.stop_obj + 1e-9 * std::max(1.0, std::fabs(P.stop_obj));
       };
-      best_obj_ = cur.v;
-      best_full_ = cur_z;
-      if (at_bound()) return finish("bound");
+      if (cur.feas)
+        {
+          // the dry clock starts with the walk, not with the (possibly
+          // expensive, cold) start solves
+          if (relax) stats_.t_feas = stats_.t_best = elapsed();
+          phase1 = false;
+          best_obj_ = cur.v;
+          best_full_ = cur_z;
+          if (at_bound()) return finish("bound");
+        }
 
       const int nb = (int)drow_src_.size();
       auto basis_hash = [&](const std::vector<HighsInt>& b) {
@@ -358,10 +500,10 @@ namespace highs::bilevel
         {
           if (elapsed() >= P.time_cap)
             {
-              res = "time";
+              res = phase1 ? "time-nofeas" : "time";
               break;
             }
-          if (elapsed() - stats_.t_best >= P.dry_secs)
+          if (!phase1 && elapsed() - stats_.t_best >= P.dry_secs)
             {
               res = "dry";
               break;
@@ -494,7 +636,7 @@ namespace highs::bilevel
                   fresh = true;
                   ++evaluated;
                 }
-              if (!ev.feas) continue;
+              if (!phase1 && !ev.feas) continue;
               auto record = [&](Move& m) {
                 m.e = ev;
                 m.j = j;
@@ -518,7 +660,7 @@ namespace highs::bilevel
             }
           if (best.j < 0)
             {
-              res = "stuck";
+              res = phase1 ? "stuck-nofeas" : "stuck";
               break;
             }
           // Tabu walk: always take the best unvisited neighbour (uphill
@@ -532,7 +674,7 @@ namespace highs::bilevel
           deg_run = best.in == in ? deg_run + 1 : 0;
           if (stall >= P.tabu)
             {
-              res = "patience";
+              res = phase1 ? "patience-nofeas" : "patience";
               break;
             }
           ++stall;
@@ -584,9 +726,14 @@ namespace highs::bilevel
               // re-solve the pattern actually in force
               const Eval e = evaluate(now);
               vcache[supp_hash(now)] = e;
-              if (!e.feas)
+              if (!phase1 && !e.feas)
                 {
                   res = "move-infeasible";
+                  break;
+                }
+              if (phase1 && !(e.v < kHighsInf))
+                {
+                  res = "gap-lp-fail";
                   break;
                 }
               best.e = e;
@@ -597,7 +744,34 @@ namespace highs::bilevel
           cur = best.e;
           cur_z = std::move(best.z);
           cur_row = std::move(best.row);
-          if (cur.v < best_obj_ - 1e-9 * std::max(1.0, std::fabs(cur.v)))
+          if (phase1)
+            {
+              if (cur.feas)
+                {
+                  // first feasible pattern: switch to the improvement walk
+                  phase1 = false;
+                  vcache.clear();
+                  vcache[supp_hash(in)] = cur;
+                  stats_.t_feas = elapsed();
+                  stats_.feas_moves = stats_.moves;
+                  best_obj_ = cur.v;
+                  best_full_ = cur_z;
+                  stall = 0;
+                  stats_.t_best = elapsed();
+                  if (at_bound())
+                    {
+                      res = "bound";
+                      break;
+                    }
+                }
+              else if (cur.v < p1_best - 1e-9 * std::max(1.0, p1_best))
+                {
+                  p1_best = cur.v;
+                  stats_.min_gap = cur.v;
+                  stall = 0;
+                }
+            }
+          else if (cur.v < best_obj_ - 1e-9 * std::max(1.0, std::fabs(cur.v)))
             {
               best_obj_ = cur.v;
               best_full_ = cur_z;

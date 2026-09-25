@@ -254,6 +254,18 @@ namespace highs::bilevel
                const HighsCallbackOutput* data_out);
       // The root dual bound DVS may stop at (-inf when there is none).
       double dvs_stop_obj() const;
+      // DVS seeded from the ROOT LP point instead of a feasible candidate
+      // (min-gap vertex at the root LP = follower dual optimum at its
+      // leader; elastic-gap feasibility phase when that pattern's pinned LP
+      // is infeasible), so it can produce a first point.  HBS_DVS_ROOTLP
+      // runs it after PADM, never reading another lane's point.  Overrides
+      // (< 0 = read the env knobs): cap in seconds, start presolve,
+      // dual-start IPM.  `row` names the heuristics-table row.
+      void
+      dvs_rootlp(std::vector<HeurCandidate>& cands,
+                 const HighsCallbackOutput* data_out,
+                 double cap = -1.0, int presolve = -1, int ipm = -1,
+                 const char* row = "dvs-rootlp");
 
       // kNode: the node-level re-fires (PADM re-solve / rounding polish /
       // FJ burst) on the published node LP point, HIGHS_USERSOL_NODE_FREQ
