@@ -1601,8 +1601,18 @@ bool HighsTreeSearchDriver::run() {
     // minimum, suboptimal nodes included); on a limit stop keep the frontier
     // in the soon-freed public queues and report its size via the override.
     // On natural termination the public queues are empty, so this is free.
+    // A tree that closed by INFEASIBILITY (a worker's global domain went
+    // infeasible: plunge() sets st.infeasible and stops without the pause
+    // that would otherwise clear the public queues) is not a limit stop, but
+    // its frontier is dead too and is cleared right below -- so drop it here
+    // instead of moving it node by node into a queue that is then emptied.
+    const bool tree_infeasible =
+        st.infeasible.load() || mipdata_->getDomain().infeasible();
     const bool limit_stop = mipdata_->checkLimits();
-    if (!limit_stop) {
+    if (tree_infeasible) {
+      for (HighsInt i = 0; i < k; ++i) st.pub[i]->clear();
+      mipdata_->display_open_nodes_override_ = -1;
+    } else if (!limit_stop) {
       for (HighsInt i = 0; i < k; ++i) {
         while (!st.pub[i]->empty()) {
           HighsNodeQueue::OpenNode n(st.pub[i]->popBestNode());
@@ -1616,12 +1626,11 @@ bool HighsTreeSearchDriver::run() {
       mipdata_->display_open_nodes_override_ =
           mipdata_->nodequeue.numActiveNodes() + open_pub;
     }
-    if (st.infeasible.load() || mipdata_->getDomain().infeasible()) {
+    if (tree_infeasible) {
       mipdata_->nodequeue.clear();
       mipdata_->pruned_treeweight = 1.0;
-    }
-    if (st.infeasible.load() || mipdata_->getDomain().infeasible())
       lb_pub = kHighsInf;
+    }
     mipdata_->updateLowerBound(std::min(
         {mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound(), lb_pub}));
     mipdata_->checkLimits();
