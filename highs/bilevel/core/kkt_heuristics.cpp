@@ -1983,10 +1983,14 @@ namespace highs::bilevel
         // --- Parallel PADM portfolio (threads>1): run n_workers diversified
         // instances concurrently, sharing a global incumbent; each worker's
         // improvement rounds cut against the portfolio-wide best. ---
-        // Portfolio default-on (HBS_PADM_PORTFOLIO=0 opts out); engages only
-        // with >1 thread.
-        const bool portfolio_enabled =
-          ::highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", true);
+        // Portfolio default: on with >1 thread and a SERIAL tree, off while
+        // the parallel tree runs (the MIP's `parallel` option is on), which
+        // parallelises the tree alone so the root heuristics match -j 1.
+        // HBS_PADM_PORTFOLIO=0/1 overrides either way.
+        const bool parallel_tree =
+          r_.model_.getOptions().parallel == kHighsOnString;
+        const bool portfolio_enabled = ::highs::bilevel::util::hbs_env_on(
+          "HBS_PADM_PORTFOLIO", !parallel_tree);
         // Reserve threads for the concurrently running side lanes (greedy,
         // FJ), so side-lanes + portfolio(j - reserved) = j threads total.
         const int n_workers = std::max(

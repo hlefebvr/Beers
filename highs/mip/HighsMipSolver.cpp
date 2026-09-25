@@ -108,12 +108,13 @@ void HighsMipSolver::reportRunBanner() {
   // HIGHS_COMPL_PROBE_BACKGROUND overrides).
   const bool probe_par =
       has_pairs && mipdata_->complementarityBackgroundEnabled();
+  const bool tree_on = getMaxNumWorkers() > 1;
   // PADM portfolio is a wrapper-side root heuristic (LP-LP / complementarity
-  // path); report its intended state from the same signals.
+  // path); report its intended state from the same signals: default on with
+  // >1 thread, off while the parallel tree runs (KktHeuristics' gate).
   const bool padm_portfolio =
       has_pairs && nthreads > 1 &&
-      highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", true);
-  const bool tree_on = getMaxNumWorkers() > 1;
+      highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", !tree_on);
   const bool tree_async =
       tree_on && has_pairs &&
       highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
@@ -126,13 +127,9 @@ void HighsMipSolver::reportRunBanner() {
 
   // Full effective configuration (env value with trailing '*' if overridden,
   // else the default). One place to see every tuning flag for a run.
-  // '*' marks a caller override; a knob the driver set as a design default
-  // (HBS_DRIVER_DEFAULTS) prints its value unmarked.
   auto ev = [](const char* n, const char* def) -> std::string {
     const char* v = std::getenv(n);
-    if (!v) return std::string(def);
-    return std::string(v) +
-           (highs::bilevel::util::hbs_is_driver_default(n) ? "" : "*");
+    return v ? std::string(v) + "*" : std::string(def);
   };
   std::cout << "[config] max-workers=" << getMaxNumWorkers()
             << " (HBS_TREE_WORKERS=" << ev("HBS_TREE_WORKERS", "j+1")

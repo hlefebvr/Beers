@@ -2843,13 +2843,17 @@ size_t HighsMipSolverData::complProbeStallLimit(size_t total_pairs) {
   return std::max(stall_floor, scaled);
 }
 
-// Default-on for j>=2 (HIGHS_COMPL_PROBE_BACKGROUND=0/1 overrides): the side
-// probe owns complementarity probing so the serial root probe can be skipped.
+// Default: on at j >= 2 with a SERIAL tree, off while the parallel tree
+// runs (getMaxNumWorkers() > 1) -- the parallel tree parallelises the tree
+// alone, so a speedup stays attributable to it; with the background probe off
+// the (parallel) serial root probe does the probing.  HIGHS_COMPL_PROBE_BACKGROUND
+// = 0/1 overrides either way.  The side probe owns complementarity probing
+// when on, so the serial root probe can be skipped.
 bool HighsMipSolverData::complementarityBackgroundEnabled() const {
   if (highs::parallel::num_threads() < 2) return false;  // needs a spare thread
   if (const char* e = std::getenv("HIGHS_COMPL_PROBE_BACKGROUND"))
     return std::atoi(e) != 0;
-  return true;
+  return mipsolver.getMaxNumWorkers() <= 1;
 }
 
 // Spawn the fully independent background side-probe thread. No-op unless enabled
