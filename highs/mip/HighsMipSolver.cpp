@@ -110,11 +110,11 @@ void HighsMipSolver::reportRunBanner() {
       has_pairs && mipdata_->complementarityBackgroundEnabled();
   const bool tree_on = getMaxNumWorkers() > 1;
   // PADM portfolio is a wrapper-side root heuristic (LP-LP / complementarity
-  // path); report its intended state from the same signals: default on with
-  // >1 thread, off while the parallel tree runs (KktHeuristics' gate).
+  // path); report its intended state from the same signals: opt-in, >1 thread
+  // (KktHeuristics' gate).
   const bool padm_portfolio =
       has_pairs && nthreads > 1 &&
-      highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", !tree_on);
+      highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", false);
   const bool tree_async =
       tree_on && has_pairs &&
       highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
