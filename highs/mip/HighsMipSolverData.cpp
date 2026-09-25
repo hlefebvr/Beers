@@ -5961,6 +5961,9 @@ bool HighsMipSolverData::seedRootLpFromVacuousProbe() {
   basis.useful = true;
   getLp().getLpSolver().setBasis(basis,
                                  "HighsMipSolverData::seedRootLpFromVacuousProbe");
+  // The probe did this root's cold solve; count it for the root LP.
+  getLp().creditRootWork(sd_probe_iters);
+  sd_probe_iters = 0;
   if (highs::bilevel::util::hbs_verbose())
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "[sd-root-agg] vacuous gate: root LP seeded with the probe's "

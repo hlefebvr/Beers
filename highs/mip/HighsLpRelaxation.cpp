@@ -1734,7 +1734,9 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   this->solved_first_lp = true;
   HighsInt itercount = -1;
   if (use_simplex) {
-    itercount = std::max(HighsInt{0}, info.simplex_iteration_count);
+    itercount = std::max(HighsInt{0}, info.simplex_iteration_count) +
+                root_work_credit_iters_;
+    root_work_credit_iters_ = 0;
     numlpiters += itercount;
 
     // Adaptive frozen-randvec guard: feed a windowed mean of warm node
@@ -2322,6 +2324,7 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
   HighsStatus callstatus = lpsolver.optimizeLp();
   const double dual_wall = mipsolver.timer_.read() - race_t0;
   const HighsModelStatus dual_status = lpsolver.getModelStatus();
+  const HighsInt dual_iters = lpsolver.getInfo().simplex_iteration_count;
   {
     std::lock_guard<std::mutex> lk(launch.m);
     launch.dual_done = true;
@@ -2388,6 +2391,12 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
       root_lp_crossover_time_ = lane.crossover_wall;
       root_lp_crossover_iters_ = lane.crossover_iters;
     }
+    // The dual's discarded iterations and the winner's own pivots are the
+    // simplex work behind this root; the warm re-solve below is ~0.
+    creditRootWork(std::max(HighsInt{0}, dual_iters) +
+                   std::max(HighsInt{0}, lane.name == "primal"
+                                             ? lane.iters
+                                             : lane.crossover_iters));
     lpsolver.setBasis(lane.highs->getBasis(),
                       "HighsLpRelaxation::runRootRace");
     callstatus = lpsolver.optimizeLp();

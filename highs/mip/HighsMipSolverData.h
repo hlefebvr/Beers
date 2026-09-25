@@ -253,6 +253,9 @@ struct HighsMipSolverData {
   // measured harmful: the row is the bound).  Consumed once by
   // seedRootLpFromVacuousProbe.
   HighsBasis sd_probe_basis;
+  // The probe's simplex iterations behind sd_probe_basis: credited to the
+  // seeded root solve (HighsLpRelaxation::creditRootWork).
+  HighsInt sd_probe_iters = 0;
   bool sd_gate_vacuous = false;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
