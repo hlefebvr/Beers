@@ -7,6 +7,8 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsPrimalHeuristics.h"
 
+#include "bilevel/core/det_effort.hpp"
+
 #include <numeric>
 #include <unordered_set>
 
@@ -698,8 +700,6 @@ int HighsPrimalHeuristics::complementarityLns(
     return !p || std::atoi(p) != 0;
   }();
   const double t0 = mipsolver.timer_.read();
-  const double deadline =
-      std::min(mipsolver.options_mip_->time_limit, t0 + time_budget);
   const double ub_before = md.upper_bound;
   const double addinc_t0 = md.addinc_time_, transform_t0 = md.transform_time_;
   const int64_t addinc_calls0 = md.addinc_calls_,
@@ -797,6 +797,76 @@ int HighsPrimalHeuristics::complementarityLns(
   heur.createNewNode();
   heur.setMinReliable(0);
 
+  // BUDGET.  Under HBS_DETERMINISTIC (default on) time_budget is in EFFORT
+  // seconds: deterministic work -- the search LP's simplex ticks, the
+  // certification repair LPs' ticks, and a per-node and per-publish charge
+  // scaled by the LP size -- at the calibrated tick rate, so the search (and
+  // the point it publishes) is independent of machine load.  The -t deadline
+  // is only a wall safety net there.  Otherwise time_budget is wall seconds.
+  // Checked between dives, as the wall budget always was.
+  //
+  // Work model in tick-equivalents (one effort second = det_ticks_per_sec()
+  // of them): k_tick * search-LP ticks + k_rtick * repair-LP ticks
+  // + k_node * nodes * sqrt(sz) + k_publish * addIncumbent calls * sz, with
+  // sz = nnz + rows + cols of the search LP.  Fit of the call wall on the M2
+  // laptop (2026-09-25, ~150 CLNS calls over 50 instances, least squares on
+  // log(predicted/actual)); rms log error 0.75, i.e. within the ~3x
+  // tolerance det_effort.hpp documents.  Per family the median
+  // predicted/actual is 0.8 on xuLarge -- the family where the budget binds
+  // and CLNS earns its root optima -- 1.3 on interKP (futile searches that
+  // run to the budget) and 1.7 on 2AP05 (searches that end exhausted, well
+  // inside the budget).  A per-node charge linear in sz fits the whole set
+  // slightly better but overcharges xuLarge ~1.5-2x.
+  //
+  // The search LP and this search's node lambda-cleanup LPs get a tick clamp
+  // for what is left, so a single dive cannot overrun the budget: in wall
+  // mode, where only the between-dive check exists, one 9-node dive on
+  // sing326_50_50 spent 86-90 s (almost all in lambda-cleanup LPs) against
+  // a 0.5 s budget.
+  const bool det = ::highs::bilevel::core::det_effort();
+  const double tps = ::highs::bilevel::core::det_ticks_per_sec();
+  const double k_tick = 0.77, k_rtick = 0.38, k_node = 825.0, k_publish = 38.0;
+  const HighsLp& slp = heurlp.getLpSolver().getLp();
+  const double lp_size =
+      double(slp.a_matrix_.numNz() + slp.num_row_ + slp.num_col_);
+  // The node lambda-cleanup LPs of this search (its own
+  // HighsLambdaCleanupWorker) are clamped like the node LPs; their usual
+  // cost is small and inside the per-node charge, so their ticks are not
+  // charged separately -- the clamp is what bounds the pathological case
+  // (sing326_50_50: 90 s of cleanup LPs inside one 9-node dive).
+  HighsLambdaCleanupWorker& lcw = heur.getLambdaCleanupWorker();
+  lcw.clamp = det;
+  const double ticks0 = heurlp.getLpSolver().cumulativeSyntheticTick();
+  const double rticks0 = md.repair_ticks_;
+  auto search_ticks = [&]() {
+    return heurlp.getLpSolver().cumulativeSyntheticTick() - ticks0;
+  };
+  auto effort = [&]() {
+    if (!det) return mipsolver.timer_.read() - t0;
+    const double work =
+        k_tick * search_ticks() + k_rtick * (md.repair_ticks_ - rticks0) +
+        k_node * std::sqrt(lp_size) * double(heur.getLocalNodes()) +
+        k_publish * lp_size * double(md.addinc_calls_ - addinc_calls0);
+    return work / tps;
+  };
+  auto out_of_budget = [&]() {
+    return effort() >= time_budget ||
+           mipsolver.timer_.read() >= mipsolver.options_mip_->time_limit;
+  };
+  double stop_tick = kHighsInf;
+  if (det) {
+    Highs& hl = heurlp.getLpSolver();
+    Highs* hp = &hl;
+    hl.setCallback(
+        [hp, &stop_tick](int, const std::string&, const HighsCallbackOutput*,
+                         HighsCallbackInput* data_in, void*) {
+          // assign both ways: the callback input persists across runs
+          data_in->user_interrupt = hp->cumulativeSyntheticTick() > stop_tick;
+        },
+        nullptr);
+    hl.startCallback(kCallbackSimplexInterrupt);
+  }
+
   const char* death = "exhausted";
   bool exhausted = false;
   int dives = 0;
@@ -805,7 +875,7 @@ int HighsPrimalHeuristics::complementarityLns(
   const bool active_before = md.clns_active_;
   md.clns_active_ = true;
   while (true) {
-    if (mipsolver.timer_.read() >= deadline) {
+    if (out_of_budget()) {
       death = "deadline";
       break;
     }
@@ -815,6 +885,13 @@ int HighsPrimalHeuristics::complementarityLns(
       break;
     }
     ++dives;
+    if (det) {  // the dive's LPs may spend what is left, and no more
+      const double left_ticks =
+          std::max(1.0, (time_budget - effort()) * tps / k_tick);
+      stop_tick = heurlp.getLpSolver().cumulativeSyntheticTick() + left_ticks;
+      lcw.stop_tick = (lcw.lp ? lcw.ticks() - lcw.ticks_retired : 0.0) +
+                      left_ticks;
+    }
     const HighsSearch::NodeResult r = heur.dive(left);
     if (r == HighsSearch::NodeResult::kOpen) {
       death = "limit";
@@ -835,7 +912,9 @@ int HighsPrimalHeuristics::complementarityLns(
   const int64_t iters = heur.getLocalLpIterations();
   worker.getHeurLpIterations() += iters;
   const double dt = mipsolver.timer_.read() - t0;
+  const double eff = effort();
   md.clns_time_ += dt;
+  md.clns_effort_ += eff;
   const bool improved = md.upper_bound < ub_before;
   // The probe runs once per incumbent improvement while no node has been
   // processed; the nested pass was suppressed above, and the improvement
@@ -847,13 +926,14 @@ int HighsPrimalHeuristics::complementarityLns(
       "[clns] lane=rins result=%s end=%s unpin=%.2f ub_before=%.10g "
       "ub_after=%.10g pairs=%d pinned=%d skipped=%d free=%d nodes=%lld "
       "dives=%d iters=%lld addinc=%lld/%lld t_addinc=%.3f t_cert=%.3f "
-      "time=%.3f\n",
+      "ticks=%.4g rticks=%.4g size=%.0f eff=%.3f time=%.3f\n",
       improved ? "published" : death, death, unpin_frac, ub_before,
       md.upper_bound, (int)npairs, n_pinned, n_skipped, n_free,
       (long long)nodes, dives, (long long)iters,
       (long long)(md.addinc_improving_ - addinc_impr0),
       (long long)(md.addinc_calls_ - addinc_calls0),
-      md.addinc_time_ - addinc_t0, md.transform_time_ - transform_t0, dt);
+      md.addinc_time_ - addinc_t0, md.transform_time_ - transform_t0,
+      search_ticks(), md.repair_ticks_ - rticks0, lp_size, eff, dt);
   return (improved ? 1 : 0) | (exhausted ? 2 : 0);
 }
 

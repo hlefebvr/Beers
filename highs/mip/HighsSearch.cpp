@@ -1954,6 +1954,17 @@ HighsSearch::NodeResult HighsSearch::branch() {
   }
 
   if (currnode.branchingdecision.column == -1) {
+    if (lp->getLpSolver().getModelStatus() == HighsModelStatus::kInterrupt) {
+      // The node LP was stopped on purpose by a heuristic search's effort
+      // clamp (complementarityLns): its budget is spent, so close this node
+      // cheaply instead of re-solving it from scratch below (fresh LP with
+      // presolve, then primal simplex, then IPM -- 100 s on sing326_50_50).
+      // Only an interrupt callback produces this status; the tree search
+      // installs none.
+      currnode.opensubtrees = 0;
+      result = NodeResult::kLpInfeasible;
+      return result;
+    }
     if (lp->getStatus() == HighsLpRelaxation::Status::kOptimal) {
       // if the LP was solved to optimality and all columns are fixed, then this
       // particular assignment is not feasible or has a worse objective in the

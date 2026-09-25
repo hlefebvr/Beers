@@ -781,8 +781,10 @@ namespace highs::bilevel
           };
           const auto padm_charge_nopoint = [&](const HeurCandidate& pc,
                                                bool had_point) {
+            // budget units: deterministic PADM work under
+            // HBS_DETERMINISTIC, so the cap does not depend on load
             if (!had_point)
-              padm_nopoint_spent += pc.secs;
+              padm_nopoint_spent += pc.effort;
           };
           const auto run_padm_primary = [&]()
           {
@@ -1164,6 +1166,21 @@ namespace highs::bilevel
         data_in->user_printed_log = !r_.heur_.heur_results_.empty();
       }
 
+      // Budget denomination of a DVS call.  Under HBS_DETERMINISTIC
+      // (default on) the caps are EFFORT seconds -- deterministic work at
+      // the calibrated tick rate, every LP stopped by a tick clamp -- so the
+      // walk, and every point it hands the tree, is independent of machine
+      // load.  The live wall left before the -t deadline is only the safety
+      // net (the same contract heur_budget's wall clamp keeps).
+      void
+      KktHeuristics::dvs_budget_mode(DualVertexSearch::Params& P,
+                                     const HighsCallbackOutput* data_out) const
+      {
+        P.det = det_effort();
+        P.ticks_per_sec = det_ticks_per_sec();
+        P.wall_cap = double(std::max(Real(0.05), r_.heur_.wall_left(data_out)));
+      }
+
       // DVS stops once its best point reaches the root dual bound (to 1e-9
       // relative): nothing better exists, the rest of the walk is pure cost.
       double
@@ -1232,6 +1249,7 @@ namespace highs::bilevel
         if (!(P.time_cap > 0.05))
           return;
         P.stop_obj = dvs_stop_obj();
+        dvs_budget_mode(P, data_out);
         const double src_obj = double(src->obj);
         bool ok = false;
         // Never on the engine's thread -- the aux Highs would bind the
@@ -1264,11 +1282,12 @@ namespace highs::bilevel
                     "[dvs] src=%s src_obj=%.10g start=%.10g best=%.10g "
                     "result=%s iters=%d moves=%d improving=%d lps=%d "
                     "lp_iters=%lld ftran=%d t_best=%.3f t_lp=%.3f t_move=%.3f "
-                    "t_ftran=%.3f hits=%lld time=%.3f\n",
+                    "t_ftran=%.3f hits=%lld ticks=%.4g eff=%.3f time=%.3f\n",
                     src->tag, src_obj, st.start_obj, st.best_obj, st.result,
                     st.iters, st.moves, st.improving, st.lps,
                     (long long)st.lp_iters, st.ftran, st.t_best, st.t_lp,
-                    st.t_move, st.t_ftran, st.cache_hits, double(dc.secs));
+                    st.t_move, st.t_ftran, st.cache_hits, st.ticks, st.effort,
+                    double(dc.secs));
           }
         r_.heur_.record_heur_result(
           {"dvs", dc.found, dc.found ? dc.obj : Real(0), dc.secs});
@@ -1308,6 +1327,7 @@ namespace highs::bilevel
         if (!(P.time_cap > 0.05))
           return;
         P.stop_obj = dvs_stop_obj();
+        dvs_budget_mode(P, data_out);
         bool ok = false;
         auto fut = std::async(std::launch::async, [&] {
           if (!r_.heur_.dvs_)
@@ -1340,14 +1360,14 @@ namespace highs::bilevel
                     "t_feas=%.3f iters=%d moves=%d improving=%d lps=%d "
                     "lp_iters=%lld ftran=%d t_best=%.3f t_dstart=%.3f "
                     "t_startlp=%.3f cap=%.1f presolve=%d t_lp=%.3f t_move=%.3f "
-                    "t_ftran=%.3f hits=%lld time=%.3f\n",
+                    "t_ftran=%.3f hits=%lld ticks=%.4g eff=%.3f time=%.3f\n",
                     dc.tag, st.start_obj, st.best_obj, st.result, st.start_gap,
                     st.min_gap, st.feas_lps, st.feas_moves, st.t_feas,
                     st.iters, st.moves, st.improving, st.lps,
                     (long long)st.lp_iters, st.ftran, st.t_best,
                     st.t_dual_start, st.t_start_lp, P.time_cap,
                     int(P.start_presolve), st.t_lp, st.t_move, st.t_ftran,
-                    st.cache_hits, double(dc.secs));
+                    st.cache_hits, st.ticks, st.effort, double(dc.secs));
           }
         if (std::strcmp(row, "dvs-lane") == 0 && r_.heur_.dvs_)
           {
@@ -2446,6 +2466,9 @@ namespace highs::bilevel
               {row, have_incumbent, have_incumbent ? ub : Real(0),
                padm_secs});
             cand.secs = padm_secs;   // also without a point: the no-point cap
+            // the portfolio's workers run on their own instances; charge
+            // wall (-j >= 2 only, never deterministic at that boundary)
+            cand.effort = padm_secs;
             if (!have_incumbent) return cand;
             cand.found = true;
             cand.obj   = ub;
@@ -2476,6 +2499,16 @@ namespace highs::bilevel
         // only in the constructor -- a second solve() on the same object
         // would inherit the stall counters that caused the give-up)
         std::unique_ptr<PadmSolver> padm_up(new PadmSolver(*r_.heur_.padm_problem_));
+        // Deterministic work of this call for cand.effort: the PADM
+        // instance's cumulative simplex ticks, carried across the stall
+        // rescue's rebuild of the instance.
+        double padm_ticks = 0.0;
+        double padm_ticks0 = r_.heur_.padm_problem_->synthetic_ticks();
+        const auto padm_effort = [&](Real wall_secs) {
+          const double t = padm_ticks
+            + (r_.heur_.padm_problem_->synthetic_ticks() - padm_ticks0);
+          return det_effort() ? Real(t / det_ticks_per_sec()) : wall_secs;
+        };
         typename PadmSolver::Options padm_options;
         padm_options
           .time_limit(wall_cap)
@@ -2510,6 +2543,7 @@ namespace highs::bilevel
             std::chrono::steady_clock::now() - padm_t0).count();
           r_.heur_.record_heur_result({row, false, Real(0), padm_secs});
           cand.secs = padm_secs;   // the no-point cap charges it
+          cand.effort = padm_effort(padm_secs);
           return cand;
         };
         try
@@ -2574,6 +2608,9 @@ namespace highs::bilevel
                     // HPR and can only re-find the seeded point
                     if (r_.heur_.have_greedy_seed_)
                       fresh->add_or_update_objective_cut(greedy_cut_rhs);
+                    padm_ticks += r_.heur_.padm_problem_->synthetic_ticks()
+                                  - padm_ticks0;
+                    padm_ticks0 = fresh->synthetic_ticks();
                     r_.heur_.padm_problem_ = std::move(fresh);
                     padm_up.reset(new PadmSolver(*r_.heur_.padm_problem_));
                     padm_attempt(*padm_up);
@@ -2641,6 +2678,7 @@ namespace highs::bilevel
            have_incumbent ? padm.best_upper_bound() : Real(0), padm_secs});
         // secs also without a point: HBS_PADM_NOPOINT_CAP charges it
         cand.secs = padm_secs;
+        cand.effort = padm_effort(padm_secs);
         if (!have_incumbent)
           return cand;
         // option B (FJ-burst basin hopping) moved to fj_padm_ladder: it now

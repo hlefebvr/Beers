@@ -254,6 +254,9 @@ namespace highs::bilevel
                const HighsCallbackOutput* data_out);
       // The root dual bound DVS may stop at (-inf when there is none).
       double dvs_stop_obj() const;
+      // Deterministic-effort vs wall budget of a DVS call (det_effort()).
+      void dvs_budget_mode(DualVertexSearch::Params& P,
+                           const HighsCallbackOutput* data_out) const;
       // DVS seeded from the ROOT LP point instead of a feasible candidate
       // (min-gap vertex at the root LP = follower dual optimum at its
       // leader; elastic-gap feasibility phase when that pattern's pinned LP

@@ -30,6 +30,7 @@
 #ifndef HIGHS_BILEVEL_DUAL_VERTEX_SEARCH_H
 #define HIGHS_BILEVEL_DUAL_VERTEX_SEARCH_H 1
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,8 +49,18 @@ namespace highs::bilevel
         int max_iter = 5000;    // pivots accepted (improving + tabu)
         int max_cand = 30;      // neighbours evaluated per iteration
         int tabu = 300;         // moves allowed without a new global best
-        double time_cap = 1.0;  // seconds
+        // Budgets.  With `det` they are EFFORT seconds: deterministic work
+        // (simplex ticks plus a per-solve / per-FTRAN / per-IPM-iteration
+        // charge scaled by the model size, see dual_vertex_search.cpp)
+        // converted at `ticks_per_sec`, and every LP is stopped by a tick
+        // clamp -- the walk is then independent of machine load.  `wall_cap`
+        // (seconds) is only the safety net for the caller's -t deadline.
+        // Without `det` they are wall seconds (and wall_cap is unused).
+        double time_cap = 1.0;  // budget of the call
         double dry_secs = 0.3;  // stop after this long without a new best
+        bool det = false;
+        double ticks_per_sec = 2.1e8;
+        double wall_cap = 1e300;
         int deg_max = 3;        // degenerate (same-support) moves in a row
         bool start_presolve = false;  // presolve the first (cold) pinned LP
         // IPM for the cold dual start LP (only with start_presolve);
@@ -66,12 +77,14 @@ namespace highs::bilevel
         // first feasible pattern, its time (-1: never feasible)
         int feas_lps = 0, feas_moves = 0;
         double t_feas = -1.0, start_gap = -1.0, min_gap = -1.0;
-        double t_dual_start = 0.0, t_start_lp = 0.0;
+        double t_dual_start = 0.0, t_start_lp = 0.0;  // budget units
         // profile: pinned/gap LP solves, D pivots (setBasis+run), FTRANs
         double t_lp = 0.0, t_move = 0.0, t_ftran = 0.0;
         long long cache_hits = 0;
         long long lp_iters = 0;
-        double secs = 0.0, t_best = 0.0;
+        // secs: wall; effort: budget units (= secs without det); t_best,
+        // t_feas: budget units; ticks: simplex ticks of all DVS LPs
+        double secs = 0.0, effort = 0.0, t_best = 0.0, ticks = 0.0;
         double start_obj = 1e300, best_obj = 1e300;
         const char* result = "none";
       };
@@ -113,6 +126,21 @@ namespace highs::bilevel
         double bound = 0.0;
       };
       bool build(const Highs& src);
+      // Effort accounting.  wall(): since run start; effort(): budget
+      // units spent (det: work_/tps_, else wall()).  run_lp() sets the
+      // limits of one solve of `m` from what is left of the budget (tick
+      // clamp + -t safety under det, remaining wall cap otherwise), runs
+      // it, adds its wall to *t_acc and charges its work.
+      double wall() const;
+      double effort() const;
+      void run_lp(Highs& m, double* t_acc, bool presolved = false);
+      void install_clamp(Highs& m);
+      bool det_ = false;
+      double tps_ = 2.1e8, cap_ = 1.0, wall_cap_ = 1e300;
+      double work_ = 0.0;        // tick-equivalents charged this run
+      double stop_tick_ = 1e300; // tick clamp of the running solve
+      double d_size_ = 0.0;      // size of D (nnz + rows + cols)
+      std::chrono::steady_clock::time_point t0_;
       bool run_impl(const std::vector<double>& z, double z_obj,
                     const Params& p, bool relax);
       // elastic gap LP of support `in` (feasibility phase); returns gap
@@ -123,7 +151,7 @@ namespace highs::bilevel
       void apply(const std::vector<char>& in);
       void set_col_bounds(int col);
       // solve plp_; returns objective or +inf
-      double solve_primal();
+      double solve_primal(bool presolved = false);
       bool dual_start(const std::vector<double>& z);
       bool read_dual_state();
       std::vector<char> support_of(const std::vector<double>& lam) const;
@@ -138,10 +166,8 @@ namespace highs::bilevel
       std::vector<char> applied_;           // current membership in plp_
       std::unique_ptr<Highs> plp_;          // full KKT LP (pairs cleared)
       std::unique_ptr<Highs> elp_;          // elastic gap LP (lazy)
-      double lp_tl_ = 1.0;
       bool dstart_presolve_ = false;
       bool dstart_ipm_ = false;
-      double dstart_tl_ = 1.0;
       std::vector<char> e_applied_;
       std::vector<std::vector<std::pair<int, double>>> side_row_;  // kind 2
       std::unique_ptr<Highs> dlp_;          // D: dual cols x dual-only rows

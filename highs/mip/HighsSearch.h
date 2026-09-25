@@ -132,6 +132,13 @@ class HighsSearch {
   // λ-cleanup (HBS_LAMBDA_CLEANUP): this search's persistent cleanup LP.
   // Per-search so concurrent workers never share a solver instance.
   HighsLambdaCleanupWorker lambdaCleanupWorker_;
+
+ public:
+  HighsLambdaCleanupWorker& getLambdaCleanupWorker() {
+    return lambdaCleanupWorker_;
+  }
+
+ private:
   StabilizerOrbitWorkspace stabilizerOrbitWorkspace;
   HighsHashTable<HighsInt, int> reliableatnode;
 

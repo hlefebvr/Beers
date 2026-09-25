@@ -22,7 +22,109 @@ namespace highs::bilevel
         h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
         return h * 1099511628211ULL;
       }
+      double lp_size(const Highs& m)
+      {
+        const HighsLp& lp = m.getLp();
+        return double(lp.a_matrix_.numNz() + lp.num_row_ + lp.num_col_);
+      }
+      // DETERMINISTIC WORK MODEL of a DVS call, in tick-equivalents (one
+      // effort second = det_ticks_per_sec() of them).  Simplex ticks alone
+      // miss most of DVS's cost: a warm pinned LP is ~10 iterations but
+      // the per-solve overhead (computeDual, matrix update, setup) scales
+      // with the model and dominates (xuLarge1000: 6-11 ms per ~10-iteration
+      // re-solve).  Least-squares fit of the call wall on the M2 laptop
+      // (2026-09-25, 64 DVS calls / 24k solves over 50 instances, the
+      // recommended stack in wall mode), relative-error weighted, with
+      // sz = nnz + rows + cols of the solved LP:
+      //   per solve   kTick * ticks + kSolve * sz + kIterRow * iters * rows
+      //   presolved   + kPresolve * sz;   IPM  + kIpm * sz per iteration
+      //   per FTRAN   kFtran * size(D)
+      //   gap LP      + kGapSolve * sz (the elastic LP gets a new objective
+      //               over all columns each call; mine-90-10_50_50: 1.9 ms
+      //               per ~10-iteration gap solve where the pinned-LP terms
+      //               predict 0.44 ms)
+      // Predicted/actual on calls > 50 ms: median 0.94, p10 0.40, p90 1.30
+      // (cold, time-capped start LPs are under-predicted) -- the ~3x
+      // tolerance det_effort.hpp documents for ticks alone.  So on this
+      // machine an effort second is ~ a wall second, as the caps were tuned.
+      const double kTick = 0.26;
+      const double kSolve = 0.85;
+      const double kIterRow = 0.2;
+      const double kFtran = 0.65;
+      const double kIpm = 77.0;
+      const double kPresolve = 425.0;
+      const double kGapSolve = 9.8;
     }  // namespace
+
+    double DualVertexSearch::wall() const
+    {
+      return std::chrono::duration<double>(
+               std::chrono::steady_clock::now() - t0_).count();
+    }
+
+    double DualVertexSearch::effort() const
+    {
+      return det_ ? work_ / tps_ : wall();
+    }
+
+    void DualVertexSearch::install_clamp(Highs& m)
+    {
+      Highs* mp = &m;
+      m.setCallback(
+        [this, mp](int, const std::string&, const HighsCallbackOutput*,
+                   HighsCallbackInput* data_in, void*)
+        {
+          // assign both ways: HiGHS keeps the callback input across runs,
+          // so a flag left set by the last clamped solve would stop the
+          // next one at iteration 0
+          data_in->user_interrupt = mp->cumulativeSyntheticTick() > stop_tick_;
+        },
+        nullptr);
+    }
+
+    void DualVertexSearch::run_lp(Highs& m, double* t_acc, bool presolved)
+    {
+      const double left = cap_ - effort();
+      if (det_)
+        {
+          // the budget is enforced in TICKS (deterministic); the wall
+          // limit is only the -t safety net
+          m.setOptionValue("time_limit", std::max(0.05, wall_cap_ - wall()));
+          stop_tick_ = m.cumulativeSyntheticTick()
+                       + std::max(1.0, left * tps_ / kTick);
+        }
+      else
+        m.setOptionValue("time_limit", std::max(0.05, left));
+      const double tk0 = m.cumulativeSyntheticTick();
+      const auto tl0 = std::chrono::steady_clock::now();
+      bool threw = false;
+      try
+        {
+          m.run();
+        }
+      catch (...)
+        {
+          threw = true;
+        }
+      if (t_acc)
+        *t_acc += std::chrono::duration<double>(
+          std::chrono::steady_clock::now() - tl0).count();
+      const double ticks = m.cumulativeSyntheticTick() - tk0;
+      const double sz = lp_size(m);
+      stats_.ticks += ticks;
+      work_ += kTick * ticks + kSolve * sz;
+      if (presolved) work_ += kPresolve * sz;
+      if (&m == elp_.get()) work_ += kGapSolve * sz;
+      if (!threw)
+        {
+          const HighsInfo& info = m.getInfo();
+          work_ += kIterRow
+                     * double(std::max<HighsInt>(0, info.simplex_iteration_count))
+                     * double(m.getLp().num_row_)
+                   + kIpm * sz
+                     * double(std::max<HighsInt>(0, info.ipm_iteration_count));
+        }
+    }
 
     DualVertexSearch::DualVertexSearch(const Highs& src, int first_dual,
                                        int n_dual)
@@ -134,6 +236,8 @@ namespace highs::bilevel
       ::highs::bilevel::util::hgs_aux_lp(*dlp_, 1, true, 0.0, false);
       dlp_->setOptionValue("simplex_scale_strategy", 0);
       if (dlp_->passModel(dl) != HighsStatus::kOk) return false;
+      install_clamp(*dlp_);
+      d_size_ = lp_size(*dlp_);
 
       lp.integrality_.clear();
       lp.bilevel_.pairs.clear();
@@ -141,6 +245,7 @@ namespace highs::bilevel
       plp_.reset(new Highs());
       ::highs::bilevel::util::hgs_aux_lp(*plp_, 1, true, 0.0, false);
       if (plp_->passModel(lp) != HighsStatus::kOk) return false;
+      install_clamp(*plp_);
       applied_.assign(n_dual_, 2);
       return true;
     }
@@ -197,20 +302,10 @@ namespace highs::bilevel
       for (int c : dirty) set_col_bounds(c);
     }
 
-    double DualVertexSearch::solve_primal()
+    double DualVertexSearch::solve_primal(bool presolved)
     {
       ++stats_.lps;
-      const auto tl0 = std::chrono::steady_clock::now();
-      try
-        {
-          plp_->run();
-        }
-      catch (...)
-        {
-          return kHighsInf;
-        }
-      stats_.t_lp += std::chrono::duration<double>(
-        std::chrono::steady_clock::now() - tl0).count();
+      run_lp(*plp_, &stats_.t_lp, presolved);
       stats_.lp_iters += plp_->getInfo().simplex_iteration_count;
       if (plp_->getModelStatus() != HighsModelStatus::kOptimal)
         return kHighsInf;
@@ -257,11 +352,19 @@ namespace highs::bilevel
           if (dstart_ipm_)
             dlp_->setOptionValue("solver", "ipm");
         }
-      // The dual start LP obeys the run's wall cap too: unbounded, a 1 s
-      // lane spent 26-70 s here on supportcase6 / sing326.
-      dlp_->setOptionValue("time_limit", dstart_tl_);
-      const auto td = std::chrono::steady_clock::now();
-      dlp_->run();
+      // The dual start LP obeys the budget too: unbounded, a 1 s lane
+      // spent 26-70 s here on supportcase6 / sing326.  An IPM solve accrues
+      // no simplex ticks, so under det its budget is an iteration limit
+      // derived from the per-iteration charge.
+      const bool ipm = dstart_presolve_ && dstart_ipm_;
+      if (ipm && det_)
+        dlp_->setOptionValue(
+          "ipm_iteration_limit",
+          (HighsInt)std::max(1.0, std::min(1e9, (cap_ - effort()) * tps_
+                                                  / (kIpm * d_size_))));
+      run_lp(*dlp_, nullptr, dstart_presolve_);
+      if (ipm && det_)
+        dlp_->setOptionValue("ipm_iteration_limit", kHighsIInf);
       if (dstart_presolve_)
         {
           dlp_->setOptionValue("presolve", "off");
@@ -271,14 +374,9 @@ namespace highs::bilevel
       if (dlp_->getModelStatus() != HighsModelStatus::kOptimal) return false;
       std::fill(cost.begin(), cost.end(), 0.0);
       dlp_->changeColsCost(n_dual_, idx.data(), cost.data());
-      // the zero-cost re-solve shares the start LP's cap instead of getting
-      // a second full one
-      dlp_->setOptionValue(
-        "time_limit",
-        std::max(0.05, dstart_tl_ - std::chrono::duration<double>(
-                                      std::chrono::steady_clock::now() - td)
-                                      .count()));
-      dlp_->run();
+      // the zero-cost re-solve shares the budget instead of getting a
+      // second full one
+      run_lp(*dlp_, nullptr);
       if (dlp_->getModelStatus() != HighsModelStatus::kOptimal) return false;
       return read_dual_state();
     }
@@ -310,9 +408,10 @@ namespace highs::bilevel
               elp_.reset();
               return kHighsInf;
             }
+          install_clamp(*elp_);
+          if (det_) elp_->startCallback(kCallbackSimplexInterrupt);
           e_applied_.assign(n_dual_, 1);
         }
-      elp_->setOptionValue("time_limit", std::max(0.05, lp_tl_));
       // dual pins as in apply(); primal sides stay SOFT (in the objective)
       for (int k = 0; k < n_dual_; ++k)
         {
@@ -340,17 +439,7 @@ namespace highs::bilevel
       elp_->changeColsCost(n_col_, idx.data(), cost.data());
       ++stats_.lps;
       ++stats_.feas_lps;
-      const auto tl0 = std::chrono::steady_clock::now();
-      try
-        {
-          elp_->run();
-        }
-      catch (...)
-        {
-          return kHighsInf;
-        }
-      stats_.t_lp += std::chrono::duration<double>(
-        std::chrono::steady_clock::now() - tl0).count();
+      run_lp(*elp_, &stats_.t_lp);
       stats_.lp_iters += elp_->getInfo().simplex_iteration_count;
       if (elp_->getModelStatus() != HighsModelStatus::kOptimal)
         return kHighsInf;
@@ -375,14 +464,27 @@ namespace highs::bilevel
       stats_ = Stats();
       best_obj_ = 1e300;
       best_full_.clear();
-      const auto t0 = std::chrono::steady_clock::now();
-      auto elapsed = [&]() {
-        return std::chrono::duration<double>(
-                 std::chrono::steady_clock::now() - t0).count();
+      t0_ = std::chrono::steady_clock::now();
+      det_ = P.det;
+      tps_ = P.ticks_per_sec > 0.0 ? P.ticks_per_sec : 2.1e8;
+      cap_ = P.time_cap;
+      wall_cap_ = P.wall_cap;
+      work_ = 0.0;
+      for (Highs* m : {plp_.get(), dlp_.get(), elp_.get()})
+        if (m)
+          {
+            if (det_) m->startCallback(kCallbackSimplexInterrupt);
+            else m->stopCallback(kCallbackSimplexInterrupt);
+          }
+      // budget spent: the cap in budget units, or (det) the -t safety net
+      auto out_of_time = [&]() {
+        return effort() >= P.time_cap || (det_ && wall() >= wall_cap_);
       };
+      auto elapsed = [&]() { return effort(); };
       auto finish = [&](const char* res) {
         stats_.result = res;
-        stats_.secs = elapsed();
+        stats_.secs = wall();
+        stats_.effort = effort();
         stats_.best_obj = best_obj_;
         if (relax) return !best_full_.empty();
         return best_obj_ < z_obj - 1e-6 * std::max(1.0, std::fabs(z_obj));
@@ -391,12 +493,9 @@ namespace highs::bilevel
       dstart_presolve_ = P.start_presolve;
       dstart_ipm_ = P.dstart_ipm >= 0 ? P.dstart_ipm > 0
                                       : ::highs::bilevel::util::hbs_env_on("HBS_DVS_DSTART_IPM", false);
-      dstart_tl_ = std::max(0.05, P.time_cap);
       if (!dual_start(z)) return finish("dual-start-fail");
       stats_.t_dual_start = elapsed();
       std::vector<char> in = support_of(lam_);
-      lp_tl_ = std::max(0.05, P.time_cap);
-      plp_->setOptionValue("time_limit", lp_tl_);
 
       // Evaluation of a support: phase 2 = pinned LP (feasible or not);
       // phase 1 = elastic gap, plus the pinned LP once the gap is ~0.
@@ -408,12 +507,12 @@ namespace highs::bilevel
       const double gtol = 1e-6;
       bool phase1 = false;
       std::vector<double> ez, erow;  // solution of the last evaluation
+      bool start_presolve = false;   // the first pinned LP is presolved
       auto evaluate = [&](const std::vector<char>& s) {
         Eval e;
-        // hard deadline: every LP gets only what is left of the cap
-        // (a per-LP limit of the whole cap let a 25 s fallback run 50 s)
-        lp_tl_ = std::max(0.05, P.time_cap - elapsed());
-        plp_->setOptionValue("time_limit", lp_tl_);
+        // hard deadline: every LP gets only what is left of the budget
+        // (run_lp; a per-LP limit of the whole cap let a 25 s fallback run
+        // 50 s)
         if (phase1)
           {
             const double g = solve_gap(s);
@@ -426,7 +525,7 @@ namespace highs::bilevel
             if (!(g <= gtol)) return e;
           }
         apply(s);
-        const double v = solve_primal();
+        const double v = solve_primal(start_presolve);
         if (v < kHighsInf)
           {
             e.feas = true;
@@ -442,9 +541,11 @@ namespace highs::bilevel
         return a.v < b.v - 1e-9 * std::max(1.0, std::fabs(a.v));
       };
 
-      if (P.start_presolve) plp_->setOptionValue("presolve", "on");
+      start_presolve = P.start_presolve;
+      if (start_presolve) plp_->setOptionValue("presolve", "on");
       Eval cur = evaluate(in);
-      if (P.start_presolve) plp_->setOptionValue("presolve", "off");
+      if (start_presolve) plp_->setOptionValue("presolve", "off");
+      start_presolve = false;
       stats_.t_start_lp = elapsed() - stats_.t_dual_start;
       stats_.start_obj = cur.feas ? cur.v : kHighsInf;
       if (!cur.feas)
@@ -498,7 +599,7 @@ namespace highs::bilevel
       const char* res = "iter-limit";
       while (stats_.iters < P.max_iter)
         {
-          if (elapsed() >= P.time_cap)
+          if (out_of_time())
             {
               res = phase1 ? "time-nofeas" : "time";
               break;
@@ -537,7 +638,7 @@ namespace highs::bilevel
           for (const auto& c : cand)
             {
               if (evaluated >= P.max_cand || scanned >= 4 * P.max_cand) break;
-              if (elapsed() >= P.time_cap) break;
+              if (out_of_time()) break;
               const int j = c.second;
               const double dir =
                 cstat_[j] == HighsBasisStatus::kUpper ? -1.0 : 1.0;
@@ -547,6 +648,7 @@ namespace highs::bilevel
                 dlp_->getReducedColumn(j, w.data(), &nnz, widx.data());
               stats_.t_ftran += std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - tf0).count();
+              work_ += kFtran * d_size_;
               if (fst != HighsStatus::kOk) continue;
               ++stats_.ftran;
               double tbest = (std::isfinite(dhi_[j]) && std::isfinite(dlo_[j]))
@@ -698,19 +800,13 @@ namespace highs::bilevel
               else
                 b.row_status[-1 - v] = HighsBasisStatus::kLower;
             }
-          const auto tm0 = std::chrono::steady_clock::now();
           if (dlp_->setBasis(b) != HighsStatus::kOk)
             {
               res = "setbasis-fail";
               break;
             }
-          // the pivot re-solve obeys the hard deadline like every other LP
-          // (dlp_ still carries the dual start's full-cap limit otherwise)
-          dlp_->setOptionValue("time_limit",
-                               std::max(0.05, P.time_cap - elapsed()));
-          dlp_->run();
-          stats_.t_move += std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - tm0).count();
+          // the pivot re-solve obeys the budget like every other LP
+          run_lp(*dlp_, &stats_.t_move);
           if (dlp_->getModelStatus() != HighsModelStatus::kOptimal ||
               !read_dual_state())
             {

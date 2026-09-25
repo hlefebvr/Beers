@@ -687,6 +687,11 @@ namespace highs::bilevel
         bool found = false;
         Real obj = Real(1e300);
         Real secs = Real(0);
+        /// Budget units the engine spent: under HBS_DETERMINISTIC its
+        /// deterministic work (simplex ticks at det_ticks_per_sec), wall
+        /// seconds otherwise.  Set by padm_run_root only (the
+        /// HBS_PADM_NOPOINT_CAP charge); 0 elsewhere.
+        Real effort = Real(0);
         RealVector xy, duals, full;
         // Memo of the MIP side's acceptance verdict on this point (see
         // HighsCallbackInput::trySolution), so a candidate that the

@@ -93,6 +93,17 @@ bool userSolutionDualRepairEnabled();
 // the search, not the shared mipdata, so concurrent workers never share an LP.
 struct HighsLambdaCleanupWorker {
   std::unique_ptr<Highs> lp;
+  // Effort clamp for a heuristic search that owns this worker
+  // (complementarityLns under HBS_DETERMINISTIC): when `clamp` is set before
+  // the LP is built, every solve is interrupted once the LP's cumulative
+  // simplex ticks pass `stop_tick` (a failed solve falls back to the raw
+  // values, as an iteration-limit out does).  The tree search never sets it.
+  bool clamp = false;
+  double stop_tick = 1e300;
+  // Simplex ticks of LPs this worker has already discarded (rebuilds).
+  double ticks_retired = 0.0;
+  // Simplex ticks of every cleanup LP this worker has solved.
+  double ticks() const;
   // Structure generation the LP was built from; a mismatch (MIP restart
   // rebuilt the structure for a re-presolved model) forces a rebuild.
   int64_t generation = -1;

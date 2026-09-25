@@ -4497,7 +4497,9 @@ try_again:
                                      fixedModel.row_upper_.data());
       }
       repair_lp_->setOptionValue("time_limit", time_available);
+      const double rticks0 = repair_lp_->cumulativeSyntheticTick();
       repair_lp_->run();
+      repair_ticks_ += repair_lp_->cumulativeSyntheticTick() - rticks0;
       this->total_repair_lp_iterations +=
           repair_lp_->getInfo().simplex_iteration_count;
       if (repair_lp_->getInfo().primal_solution_status ==
@@ -4555,6 +4557,7 @@ try_again:
     // HiPO or IPX to solve an LP without a basis, use simplex
     tmpSolver.setOptionValue("solver", kSimplexString);
     tmpSolver.optimizeLp();
+    repair_ticks_ += tmpSolver.cumulativeSyntheticTick();
     this->total_repair_lp_iterations +=
         tmpSolver.getInfo().simplex_iteration_count;
     if (tmpSolver.getInfo().primal_solution_status == kSolutionStatusFeasible) {
@@ -5912,12 +5915,15 @@ bool HighsMipSolverData::runRootHeuristicsPass(
         if (v.empty()) v.push_back(0.0);
         return v;
       }();
-      const double t_ladder0 = mipsolver.timer_.read();
+      // HBS_CLNS_TIME is in budget units: effort seconds under
+      // HBS_DETERMINISTIC (default on), wall seconds otherwise -- see
+      // complementarityLns.
+      const double effort0 = clns_effort_;
       for (double f : ladder) {
         if (upper_limit == kHighsInf ||
             (HighsInt)incumbent.size() != mipsolver.numCol())
           break;
-        const double left = clns_time - (mipsolver.timer_.read() - t_ladder0);
+        const double left = clns_time - (clns_effort_ - effort0);
         if (left <= 0) break;
         const std::vector<double> inc = incumbent;
         const int res = heuristics.complementarityLns(worker, inc, rootlpsol,

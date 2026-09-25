@@ -333,6 +333,10 @@ struct HighsMipSolverData {
   // consume its cadence counter.  Both are skipped while the flag is set.
   bool clns_active_ = false;
   double clns_time_ = 0.0;  // cumulative wall in complementarityLns
+  double clns_effort_ = 0.0;  // cumulative budget units (see complementarityLns)
+  // Simplex ticks of the original-space repair LPs (transform), so a
+  // heuristic that publishes can charge its certification deterministically.
+  double repair_ticks_ = 0.0;
   // addIncumbent profile for the [clns] line: calls, improving calls, wall
   // in addIncumbent and in its original-space transform (postsolve,
   // feasibility check, repair LP).
