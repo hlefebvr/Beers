@@ -263,6 +263,16 @@ namespace highs::bilevel
       // "dvs-lane").  Overrides
       // (< 0 = read the env knobs): cap in seconds, start presolve,
       // dual-start IPM.  `row` names the heuristics-table row.
+      // HBS_DVS_FALLBACK (end of root, default off): root-LP DVS once more,
+      // in feasibility mode with a large cap, start presolve and dual-start
+      // IPM, when the whole root portfolio found nothing (row
+      // "dvs-fallback").  Once per solve.
+      void
+      dvs_fallback(const HighsCallbackOutput* data_out,
+                   HighsCallbackInput* data_in, bool after_pass);
+      // The fallback's cap: HBS_DVS_FALLBACK_TIME, default
+      // min(30, 0.1 * time limit).
+      double dvs_fallback_cap() const;
       void
       dvs_rootlp(std::vector<HeurCandidate>& cands,
                  const HighsCallbackOutput* data_out,

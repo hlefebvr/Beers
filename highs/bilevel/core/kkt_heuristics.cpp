@@ -225,14 +225,69 @@ namespace highs::bilevel
             r_.heur_.heur_root_attempted_ = true;   // before the pass, as above
             root_portfolio_pass(data_out, data_in);
             r_.heur_.heur_root_done_ = true;        // after the pass, as above
+            dvs_fallback(data_out, data_in, true);
             return;
           }
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
           return;   // an incumbent exists: the tree improves it from here
-        if (!seed_differs(data_out->mip_solution, r_.heur_.heur_root_seed_))
-          return;   // same root point: a second pass would replay the first
-        r_.heur_.heur_root_seed_ = data_out->mip_solution;
-        root_portfolio_pass(data_out, data_in);
+        bool after_pass = false;
+        if (seed_differs(data_out->mip_solution, r_.heur_.heur_root_seed_))
+          {
+            // a second pass from a different root point (the same point
+            // would replay the first pass)
+            r_.heur_.heur_root_seed_ = data_out->mip_solution;
+            root_portfolio_pass(data_out, data_in);
+            after_pass = true;
+          }
+        dvs_fallback(data_out, data_in, after_pass);
+      }
+
+      double
+      KktHeuristics::dvs_fallback_cap() const
+      {
+        // 30 s keeps every measured hit (5.6-26 s at -t 300) and halves the
+        // burn where the start LP alone costs 40-55 s (ex9/ex10)
+        double cap = std::min(30.0,
+          0.1 * double(r_.heur_.padm_opts_.bnb_time_limit));
+        if (const char* v = std::getenv("HBS_DVS_FALLBACK_TIME"))
+          cap = std::atof(v);
+        return cap;
+      }
+
+      // HBS_DVS_FALLBACK (default off): the root is done (this call point is
+      // only reached when the root LP is not infeasible), the whole root
+      // portfolio ran -- both passes -- and there is still NO point: run the
+      // root-LP DVS once more, seeded at the last root point the portfolio
+      // saw, in feasibility mode with the large cap (dvs_fallback_cap,
+      // clamped to the effort and wall left), start presolve and dual-start
+      // IPM (HBS_DVS_FALLBACK_PRESOLVE=0 / HBS_DVS_FALLBACK_IPM=0 opt out).
+      // Once per solve.
+      void
+      KktHeuristics::dvs_fallback(const HighsCallbackOutput* data_out,
+                                  HighsCallbackInput* data_in,
+                                  bool after_pass)
+      {
+        static const bool fb_on =
+          ::highs::bilevel::util::hbs_env_on("HBS_DVS_FALLBACK", false);
+        if (!fb_on || r_.heur_.dvs_fallback_done_)
+          return;
+        r_.heur_.dvs_fallback_done_ = true;
+        // data_out is the ENTRY snapshot: a portfolio pass run in this same
+        // callback may have injected a point it does not show yet.
+        if (std::fabs(data_out->mip_primal_bound) < Real(1e30)
+            || (after_pass && r_.heur_.last_pass_found_))
+          return;
+        std::vector<HeurCandidate> cands;
+        r_.heur_.clear_heur_results();
+        dvs_rootlp(cands, data_out, dvs_fallback_cap(),
+          ::highs::bilevel::util::hbs_env_on("HBS_DVS_FALLBACK_PRESOLVE", true),
+          ::highs::bilevel::util::hbs_env_on("HBS_DVS_FALLBACK_IPM", true),
+          "dvs-fallback");
+        if (r_.heur_.heur_results_.empty())
+          return;
+        inject_best(cands, data_in, data_out->mip_primal_bound);
+        print_heuristics_table();
+        data_in->user_printed_log = true;
       }
 
       unsigned long long
@@ -774,7 +829,36 @@ namespace highs::bilevel
             if (!dvs_lane || completion_opens || stopped_at_bound || chain_stop)
               return;
             dvs_lane_ran = true;
+            const std::size_t n0 = cands.size();
             dvs_rootlp(cands, data_out, dvs_lane_time, 0, 0, "dvs-lane");
+            // HBS_DVS_EARLY_FALLBACK (default 0, needs HBS_DVS_FALLBACK): the
+            // lane found nothing because its cold start ran out of its short
+            // cap (no presolve: satellites2-40 spends the whole 1 s in the
+            // start LPs) and no point is in hand -> run the fallback
+            // configuration NOW, ahead of PADM's no-point override, instead
+            // of at the end of root.
+            static const bool early_fb =
+              ::highs::bilevel::util::hbs_env_on("HBS_DVS_EARLY_FALLBACK", false)
+              && ::highs::bilevel::util::hbs_env_on("HBS_DVS_FALLBACK", false);
+            if (early_fb && (cands.size() == n0 || !cands.back().found)
+                && !have_point() && !r_.heur_.dvs_fallback_done_
+                && r_.heur_.dvs_)
+              {
+                const char* res = r_.heur_.dvs_->stats().result;
+                // the COLD START ran out (a start or gap LP hit the cap);
+                // not a feasibility walk that spent the cap on a gap
+                // plateau (time-nofeas: mine-90-10_50_50 is bilevel
+                // infeasible and would burn the whole fallback cap)
+                if (std::strcmp(res, "gap-lp-fail") == 0
+                    || std::strcmp(res, "dual-start-fail") == 0)
+                  {
+                    r_.heur_.dvs_fallback_done_ = true;
+                    dvs_rootlp(cands, data_out, dvs_fallback_cap(),
+                      ::highs::bilevel::util::hbs_env_on("HBS_DVS_FALLBACK_PRESOLVE", true),
+                      ::highs::bilevel::util::hbs_env_on("HBS_DVS_FALLBACK_IPM", true),
+                      "dvs-fallback");
+                  }
+              }
             stopped_at_bound = stopped_at_bound || heur_proves_optimal();
           };
 
@@ -1057,6 +1141,9 @@ namespace highs::bilevel
         // HBS_DVS: last engine, on the best candidate the chain produced.
         if (!stopped_at_bound)
           dvs_root(cands, data_out);
+        r_.heur_.last_pass_found_ = false;
+        for (const HeurCandidate& c : cands)
+          r_.heur_.last_pass_found_ = r_.heur_.last_pass_found_ || c.found;
         live_row.stop();
         inject_best(cands, data_in, entry_primal_bound);
         print_heuristics_table();
@@ -1227,6 +1314,7 @@ namespace highs::bilevel
         catch (const std::exception&) { ok = false; }
         HeurCandidate dc;
         dc.tag = std::strcmp(row, "dvs-lane") == 0 ? "[dvs-lane]"
+          : std::strcmp(row, "dvs-fallback") == 0 ? "[dvs-fallback]"
           : "[dvs-rootlp]";
         if (ok)
           {
@@ -3014,6 +3102,7 @@ namespace highs::bilevel
         if (tag == "dvs")             return suffix("Dual vertex search", "");
         if (tag == "dvs-rootlp")      return suffix("Dual vertex search", "root LP");
         if (tag == "dvs-lane")        return suffix("Dual vertex search", "lane");
+        if (tag == "dvs-fallback")    return suffix("Dual vertex search", "fallback");
         return tag;  // anything new shows its tag rather than vanishing
       }
 

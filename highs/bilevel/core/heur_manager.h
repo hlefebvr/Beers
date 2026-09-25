@@ -122,6 +122,11 @@ namespace highs::bilevel::core
       // that very point would repeat the same walk.
       bool dvs_lane_walked_out_ = false;
       double dvs_lane_best_ = 1e300;
+      // HBS_DVS_FALLBACK: once per solve; did the last root_portfolio_pass
+      // produce a point (data_out at the end-of-root call is the ENTRY
+      // snapshot and does not show a point that pass injected)?
+      bool dvs_fallback_done_ = false;
+      bool last_pass_found_ = false;
       Real greedy_secs_ = Real(0);         // wall time of the last greedy run
       // Cooperative cancel for the concurrent greedy root run: set once PADM
       // has finished and greedy has had its grace period, so a greedy pass much
