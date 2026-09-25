@@ -1622,6 +1622,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
           lpsolver.modelStatusToString(lpsolver.getModelStatus()).c_str());
       lpsolver.setOptionValue("solver", kSimplexString);
       use_simplex = true;
+      // The simplex fallback (possibly a race) solves this root, not the IPM.
+      if (!this->solved_first_lp) root_lp_method_ = "dual simplex";
+    } else if (!this->solved_first_lp) {
+      // The Relaxation row's count for an IPM root: its own iterations (the
+      // simplex count below stays -1 on this path).
+      root_lp_method_iters_ = lpsolver.getInfo().ipm_iteration_count;
     }
   }
   // Solve a COLD main-MIP LP that has NO OBJECTIVE with the PRIMAL simplex.
@@ -1677,6 +1683,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     if (fire && _saved_strategy != kSimplexStrategyPrimal) {
       lpsolver.setOptionValue("simplex_strategy", kSimplexStrategyPrimal);
       _root_primal_applied = true;
+      if (!this->solved_first_lp) root_lp_method_ = "primal simplex";
     }
   }
   if (use_simplex) {
@@ -2373,17 +2380,19 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
   if (!launch.lanes_started) {
     if (rootRaceLog())
       highsLogUser(mo.log_options, HighsLogType::kInfo,
-                   "[root-race] dual simplex finished inside the %.2fs grace "
+                   "[root-race] %s finished inside the %.2fs grace "
                    "(%s, %d iterations, %.2fs); no race\n",
-                   grace, lpsolver.modelStatusToString(dual_status).c_str(),
+                   root_lp_method_.c_str(), grace,
+                   lpsolver.modelStatusToString(dual_status).c_str(),
                    (int)lpsolver.getInfo().simplex_iteration_count, dual_wall);
     return callstatus;
   }
   const int winner = shared->winner.load();
   if (rootRaceLog()) {
     highsLogUser(mo.log_options, HighsLogType::kInfo,
-                 "[root-race] lane dual: %s, %d iterations, %.2fs (lanes "
+                 "[root-race] lane %s: %s, %d iterations, %.2fs (lanes "
                  "from %.2fs)%s\n",
+                 root_lp_method_ == "primal simplex" ? "primal" : "dual",
                  lpsolver.modelStatusToString(dual_status).c_str(),
                  (int)lpsolver.getInfo().simplex_iteration_count, dual_wall,
                  grace, winner == 0 ? "  <- winner" : "");
