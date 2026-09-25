@@ -324,6 +324,9 @@ struct HighsMipSolverData {
   // Sides the serial root probe decided, summed over its passes -- the Root
   // block reports the probe next to what it cost (HighsMipSolver::run).
   int64_t root_probe_decisions_ = 0;
+  // HBS_REPAIR_WARM: persistent original-space repair LP (see
+  // transformNewIntegerFeasibleSolution); shared_ptr for the incomplete type
+  std::shared_ptr<Highs> repair_lp_;
   // Cumulative wall time in the MIP user-solution callback (which in the
   // bilevel wrapper runs the PADM root heuristic); reported as "padm" and
   // subtracted from "other" in the [root-timing] block.

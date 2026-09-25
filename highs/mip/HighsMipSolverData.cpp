@@ -4464,6 +4464,54 @@ try_again:
     this->total_repair_lp++;
     double time_available = std::max(
         mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.1);
+    // HBS_REPAIR_WARM (default off): keep ONE repair LP instance over the
+    // original model for the whole solve (presolve off) and re-solve it
+    // warm with only the bounds changed.  Successive repairs (heuristic
+    // publishes that miss the original-space tolerance by ~1e-5) differ in
+    // a handful of pins, so the warm re-solve is a few iterations instead
+    // of presolve + a cold simplex over the whole model per publish.
+    static const bool repair_warm = [] {
+      const char* p = std::getenv("HBS_REPAIR_WARM");
+      return p && std::atoi(p) != 0;
+    }();
+    if (repair_warm && !mipsolver.submip) {
+      const HighsInt rn = fixedModel.num_col_, rm = fixedModel.num_row_;
+      if (!repair_lp_ || repair_lp_->getNumCol() != rn ||
+          repair_lp_->getNumRow() != rm) {
+        repair_lp_ = std::make_shared<Highs>();
+        repair_lp_->setOptionValue("output_flag", false);
+        double tol = mipsolver.options_mip_->mip_feasibility_tolerance;
+        if (!mipsolver.orig_model_->bilevel_.row_pairs.empty())
+          tol = std::min(tol, 1e-7);
+        repair_lp_->setOptionValue("primal_feasibility_tolerance", tol);
+        repair_lp_->setOptionValue("presolve", kHighsOffString);
+        repair_lp_->setOptionValue("solver", kSimplexString);
+        repair_lp_->passModel(std::move(fixedModel));
+      } else {
+        repair_lp_->changeColsBounds(0, rn - 1, fixedModel.col_lower_.data(),
+                                     fixedModel.col_upper_.data());
+        repair_lp_->changeRowsBounds(0, rm - 1, fixedModel.row_lower_.data(),
+                                     fixedModel.row_upper_.data());
+      }
+      repair_lp_->setOptionValue("time_limit", time_available);
+      repair_lp_->run();
+      this->total_repair_lp_iterations +=
+          repair_lp_->getInfo().simplex_iteration_count;
+      if (repair_lp_->getInfo().primal_solution_status ==
+          kSolutionStatusFeasible) {
+        this->total_repair_lp_feasible++;
+        solution = repair_lp_->getSolution();
+        for (const auto& cp : complementarity_zero_cols)
+          if (cp.first >= 0 && cp.first < (HighsInt)solution.col_value.size())
+            solution.col_value[cp.first] = cp.second;
+        if (!complementarity_zero_cols.empty())
+          calculateRowValuesQuad(*mipsolver.orig_model_, solution);
+        allow_try_again = false;
+        goto try_again;
+      }
+      allow_try_again = false;
+      goto try_again_done;
+    }
     // Highs instantiation
     Highs tmpSolver;
     tmpSolver.setProfiling(mipsolver.profiling_);
@@ -4528,6 +4576,7 @@ try_again:
     }
   }
 
+try_again_done:
   const double transformed_solobj =
       static_cast<double>(static_cast<HighsInt>(mipsolver.orig_model_->sense_) *
                               mipsolver_quad_objective_value -
