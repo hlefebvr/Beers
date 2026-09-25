@@ -51,6 +51,7 @@ HiGHSBilevelSolver::solve(const Options& options)
           Real(std::chrono::duration<double>(std::chrono::steady_clock::now()
                                              - time_start_).count());
         problem_.publish_prep_time(prep_total, std::move(prep_phases));
+        problem_.publish_follower_objective();
 
         run_native_bnb(options, prep_total);
       }
@@ -308,7 +309,8 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         // every row is a knob, and five headings for eight rows was the worst
         // offender in a log that mixed four indent levels.
         namespace lg = ::highs::bilevel::util;
-        std::cout << "\n" << algorithm_info() << "\n" << copyright() << "\n\n";
+        std::cout << "\n" << lg::log_brand(algorithm_info()) << "\n"
+                  << copyright() << "\n\n";
 
         const char* branching =
             options.branching_rule() == 1   ? "pseudocost"
@@ -321,6 +323,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             : options.padm_mode() == 2 ? "stationary"
                                        : "objective-cut improvement";
 
+        lg::log_footer_time_limit(double(options.time_limit()));
         std::cout << lg::log_title("Configuration");
         std::cout << lg::log_row("Relaxation",
                                  relaxation == RelaxationMode::LP_LP

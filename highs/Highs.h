@@ -1196,6 +1196,15 @@ class Highs {
       const HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime& prep);
 
   /**
+   * @brief Bilevel wrapper: the follower's objective over the model's
+   * columns, reporting-only (the tree view of the log shows it per
+   * incumbent).
+   */
+  HighsStatus setBilevelFollowerObjective(
+      const HighsLp::HighsBilevelAnnotations::HighsBilevelFollowerObjective&
+          obj);
+
+  /**
    * @brief Mark this model as produced by the bilevel driver.  Reporting
    * metadata: it selects the bilevel log shape, including for the two model
    * shapes that carry no complementarity pairs (the binarized exact-SD form,

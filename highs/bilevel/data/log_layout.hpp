@@ -76,6 +76,13 @@ namespace highs::bilevel::util
   {
     return log_styled() ? "\033[2m" + s + "\033[0m" : s;
   }
+  /// The solver's own colour -- bold dark blue (xterm-256 25, #005faf): the
+  /// banner line, the footer's sweep and the tree rows that bring an
+  /// incumbent.
+  inline std::string log_brand(const std::string& s)
+  {
+    return log_styled() ? "\033[1;38;5;25m" + s + "\033[0m" : s;
+  }
   /// The one mark a reader looks for: the injected heuristic.
   inline std::string log_accent(const std::string& s)
   {
@@ -101,8 +108,10 @@ namespace highs::bilevel::util
   /// have seen it -- a slow parse or presolve would sit behind a silent
   /// terminal.  Titles print when the phase STARTS; the cost lands on the
   /// phase's last row (log_row("Time", ...)) or on the row it belongs to.
+  void log_footer_stage(const std::string& stage);
   inline std::string log_title(const std::string& title)
   {
+    log_footer_stage(title);   // the footer follows the blocks
     return log_bold(title) + "\n";
   }
 
@@ -254,17 +263,55 @@ namespace highs::bilevel::util
     return log_dim(" (" + text + ")");
   }
 
-  /// A row that is live while the work it reports runs, on an interactive
-  /// terminal: "  <label>  <spinner> <status()>  12s", redrawn in place every
-  /// 100 ms once the work has taken 0.5 s (a fast phase never flashes), and
-  /// erased by stop() so the row's final form prints where it stood.
-  ///
-  /// Terminal only, and never under -V: live_rows_enabled() is log_styled()
-  /// (a pipe or file -- every benchmark log -- stays byte-identical) and not
-  /// -V (whose traces would print across it).  Constructed while disabled it
-  /// does nothing.  `status` runs on the drawing thread, so what it reads
-  /// must be safe to read concurrently.
+  /// The terminal footer: a status line pinned to the last row (a scroll
+  /// region keeps every other line of output scrolling above it, unchanged)
+  /// and redrawn every 100 ms --
+  ///   " ●  23s in Root · total 31s / 300s  › Heuristics · PADM running"
+  /// Interactive terminals only and never under -V (live_rows_enabled());
+  /// piped output -- every benchmark log -- never sees it.  It starts with
+  /// the first block title, follows every title (log_title) and the
+  /// handover to the tree, and stops before the Solving report and at exit
+  /// or a fatal signal, giving the terminal back.
   bool live_rows_enabled();
+  bool log_footer_active();
+  void log_footer_stage(const std::string& stage);
+  /// What the stage is doing, when no LiveRow says it (the tree's snapshot).
+  void log_footer_detail(const std::string& text);
+  void log_footer_time_limit(double secs);
+  /// Gives the terminal back and returns the tree view's final table (and
+  /// chart), for the caller to log through its own channel; empty when
+  /// nothing was recorded.  Resets the footer for a later solve.
+  std::string log_footer_stop();
+  /// Whether the tree view is recording (log_plot_begin ran): only then
+  /// does it replace the tree table.
+  bool log_tree_recording();
+  /// The tree view replaces HiGHS's tree table in every log but -V's (which
+  /// keeps it as the diagnostic view): a table with a row for the root, one
+  /// per strict improvement and one for the final state.  On a terminal it
+  /// is pinned above the footer and live while the tree runs; piped, it is
+  /// printed once, final, at the end of the Branch-and-bound block (the
+  /// dashboard's log_stats.py reads it there).  HBS_BNB_PLOT=1 adds a chart
+  /// under it on a terminal: incumbent and bound against time.
+  /// log_plot_begin() when the tree starts (or the root ends the solve);
+  /// log_plot_point() with the current bounds (original sense) as often as
+  /// they are read.
+  bool log_tree_view();
+  bool log_tree_chart();
+  void log_plot_begin();
+  void log_plot_point(double dual, double primal, bool has_primal,
+                      double gap_pct, long long nodes, char source,
+                      const std::string& source_name, long long open_nodes);
+  /// The follower's objective at the current incumbent (bilevel models):
+  /// shown next to the incumbent on the tree view's dashboard lines and, when
+  /// `plot_line` (it does not merely mirror the leader), as a dotted line on
+  /// the chart's right-hand axis.
+  void log_follower_value(double v, bool plot_line);
+
+  /// A row whose work runs long: while it runs, the footer shows its label
+  /// and status() ("Heuristics · PADM running, 2 done").  The row itself
+  /// prints once, in its final form, when the work is done.  One at a time;
+  /// one started while another is live stays silent.  status() runs on the
+  /// footer's thread, so what it reads must be safe to read concurrently.
   class LiveRow
   {
   public:

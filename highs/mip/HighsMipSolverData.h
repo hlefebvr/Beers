@@ -149,6 +149,14 @@ struct HighsMipSolverData {
   // The search block's title is printed once per solve, ahead of the first
   // root row; a restart re-enters the root but does not re-open the block.
   bool bnb_block_open_ = false;
+  // Last refresh of the terminal footer's tree snapshot (printDisplayLine).
+  double last_footer_time_ = -1e9;
+  // Incumbent (internal space) of the last row of the tree chart's table.
+  double last_plot_ub_ = kHighsInf;
+  void publishTreeSnapshot(int solution_source, int64_t unflushed_nodes);
+  // Follower objective at the current incumbent (bilevel, for the log).
+  double follower_obj_ = 0.0;
+  bool has_follower_obj_ = false;
   // Source of the incumbent in hand, kept because a bilevel root suppresses
   // every display line the lanes would have printed: the node-0 row is the
   // first row that prints, and without this it would carry a blank Src even

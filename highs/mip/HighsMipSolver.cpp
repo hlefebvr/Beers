@@ -308,19 +308,31 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
                    highs::bilevel::util::log_row("Compl. probe", v).c_str());
     }
-    // Otherwise the handover says why no search follows: the tree table's
-    // one closing row comes next, and without a line above it that row
-    // reads as the start of a search.
-    const std::string handover =
-        modelstatus_ == HighsModelStatus::kNotset
-            ? "Start branch-and-bound"
-        : modelstatus_ == HighsModelStatus::kTimeLimit
-            ? "Time limit reached during the root"
-            : "Stopped during the root: " +
-                  utilModelStatusToString(modelstatus_);
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n%s\n",
-                 highs::bilevel::util::log_phase_close().c_str(),
-                 handover.c_str());
+    // A search follows: it gets a block of its own, like every phase before
+    // it -- title here, the tree table as its body, its time line just
+    // above the Solving report.  Otherwise the handover says why no search
+    // follows: the tree table's one closing row comes next, and without a
+    // line above it that row reads as the start of a search.
+    if (modelstatus_ == HighsModelStatus::kNotset) {
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n%s",
+                   highs::bilevel::util::log_phase_close().c_str(),
+                   highs::bilevel::util::log_title("Branch-and-bound").c_str());
+      highs::bilevel::util::log_phase_begin();
+      highs::bilevel::util::log_plot_begin();
+    } else {
+      const std::string handover =
+          modelstatus_ == HighsModelStatus::kTimeLimit
+              ? "Time limit reached during the root"
+              : "Stopped during the root: " +
+                    utilModelStatusToString(modelstatus_);
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "%s\n%s\n",
+                   highs::bilevel::util::log_phase_close().c_str(),
+                   handover.c_str());
+      // The tree view's table still records the root's state and the
+      // final one (it replaces the tree table in every log but -V's).
+      highs::bilevel::util::log_plot_begin();
+    }
   }
   profiling_->stop(kMipClockEvaluateRootNode);
   reportRootTimingBlock(*this, root_eval_index, root_timing_presolve,
@@ -1093,6 +1105,26 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     std::snprintf(b, sizeof(b), "%.12g", v);
     return std::string(b);
   };
+  // The report is the last thing on screen: the footer gives the terminal
+  // back first (leaving the HBS_BNB_PLOT chart in the scrollback, inside
+  // the block), then the Branch-and-bound block closes on its time line (a
+  // no-op when the root ended the solve).
+  if (bl) {
+    // Logged like every other line (log file, console switch, callbacks),
+    // one line at a time: a chart row with its escapes can outgrow a
+    // callback's message buffer as one block.
+    const std::string table = highs::bilevel::util::log_footer_stop();
+    size_t a = 0;
+    while (a < table.size()) {
+      const size_t b = table.find('\n', a);
+      const size_t e = b == std::string::npos ? table.size() : b;
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n",
+                   table.substr(a, e - a).c_str());
+      a = e + 1;
+    }
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
+                 highs::bilevel::util::log_phase_close().c_str());
+  }
   // "Solving report" is NOT retitled: compare_runs.py locates the report with
   // rfind('Solving report'), so the string is an interface.  Styling only
   // adds escapes on a terminal, where no script reads.

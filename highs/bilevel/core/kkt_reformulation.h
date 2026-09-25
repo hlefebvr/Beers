@@ -328,6 +328,11 @@ namespace highs::bilevel
       publish_prep_time(Real total,
                         std::vector<std::pair<std::string, Real>> phases);
 
+      // Publish the follower's objective (linear part, in the instance's own
+      // sense) onto the B&B model, for the log's per-incumbent follower
+      // value.  Skipped when the follower objective is quadratic.
+      void publish_follower_objective();
+
       // ---------------------------------------------------------------------
       // Strategy-value root cuts (family-structural; see strategy_cuts.hpp).
       //

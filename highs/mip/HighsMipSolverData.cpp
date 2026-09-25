@@ -4560,6 +4560,17 @@ try_again:
       mipsolver.complementarity_violation_ = complementarity_violation_;
       mipsolver.solution_ = std::move(solution.col_value);
       mipsolver.solution_objective_ = mipsolver_objective_value;
+      // Bilevel: the follower's objective at this incumbent, for the log.
+      // Here and not in saveReportMipSolution, which user solutions (every
+      // bilevel heuristic's) skip.  The wrapper publishes it over the
+      // original columns, solution_'s space.
+      const auto& fo = mipsolver.orig_model_->bilevel_.follower_obj;
+      if (!mipsolver.submip && !fo.empty()) {
+        follower_obj_ = fo.value(mipsolver.solution_);
+        has_follower_obj_ = true;
+        highs::bilevel::util::log_follower_value(follower_obj_,
+                                                 !fo.mirrors_leader);
+      }
     } else {
       bool currentFeasible =
           mipsolver.solution_objective_ != kHighsInf &&
@@ -5212,6 +5223,83 @@ void HighsMipSolverData::printSolutionSourceKey() const {
   }
 }
 
+// The terminal footer's tree snapshot (and HBS_BNB_PLOT's data point), four
+// times a second, whether or not a table row prints: between rows it is what
+// shows the search moving.  Called from printDisplayLine and, so that a long
+// dive does not freeze it, after every node the serial search evaluates --
+// `unflushed_nodes` is that search's count not yet added to num_nodes.
+// Cheap when not due: a timer read and a comparison.
+void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
+                                             const int64_t unflushed_nodes) {
+  if (mipsolver.submip || root_eval_active_ ||
+      mipsolver.options_mip_->timeless_log ||
+      !mipsolver.model_->bilevel_.from_bilevel_driver())
+    return;
+  const double now = mipsolver.timer_.read();
+  if (now - last_footer_time_ < 0.25 &&
+      solution_source == kSolutionSourceNone)
+    return;
+  if (!highs::bilevel::util::log_tree_view()) return;
+  {
+    last_footer_time_ = now;
+    const int64_t shown_nodes = num_nodes + unflushed_nodes;
+    double flb, fub;
+    const double fgap = 1e2 * limitsToGap(lower_bound, upper_bound, flb, fub);
+    char gap_s[32];
+    if (fgap >= 9999.)
+      std::snprintf(gap_s, sizeof(gap_s), "gap large");
+    else
+      std::snprintf(gap_s, sizeof(gap_s), "gap %.2f%%", fgap);
+    // What a reader wants at a glance first: incumbent, bound, gap (the
+    // clocks are the footer's own), then how far the tree has come.
+    const int sense = (int)mipsolver.orig_model_->sense_;
+    const std::string inc_s =
+        upper_bound != kHighsInf
+            ? highsFormatToString("incumbent %.10g", sense * fub) +
+                  (has_follower_obj_
+                       ? highsFormatToString(" \u00b7 follower %.10g",
+                                             follower_obj_)
+                       : std::string())
+            : std::string("no incumbent");
+    char b[240] = "";
+    if (highs::bilevel::util::log_tree_view()) {
+      // The tree view's table carries the figures: the footer keeps only
+      // the stage and its clocks.
+    } else
+      std::snprintf(b, sizeof(b),
+                    "%s \u00b7 bound %.10g \u00b7 %s \u00b7 %s nodes",
+                    inc_s.c_str(), sense * flb, gap_s,
+                    convertToPrintString(shown_nodes).data());
+    highs::bilevel::util::log_footer_detail(b);
+    // The source letter marks the incumbent's step on the chart and its row
+    // in the chart's table -- only for a STRICT improvement: HiGHS also
+    // reports solutions that merely tie the incumbent.
+    // "Strict" beyond round-off: a tie can come back smaller in the last
+    // digits, below what the table shows (1e-9 relative).
+    const bool improving =
+        solution_source != kSolutionSourceNone &&
+        (last_plot_ub_ == kHighsInf ||
+         upper_bound <
+             last_plot_ub_ - 1e-9 * std::max(1.0, std::fabs(last_plot_ub_)));
+    if (improving) last_plot_ub_ = upper_bound;
+    const std::string src_s =
+        improving ? solutionSourceToString(solution_source) : std::string();
+    const size_t src_at = src_s.find_first_not_of(' ');
+    highs::bilevel::util::log_plot_point(
+        sense * flb, sense * fub, upper_bound != kHighsInf, fgap,
+        (long long)shown_nodes,
+        src_at == std::string::npos ? '\0' : src_s[src_at],
+        src_at == std::string::npos
+            ? std::string()
+            : solutionSourceToString(solution_source, false),
+        // Under the async tree the open nodes live in the workers' queues:
+        // the driver's pause sets the count, as for the tree table.
+        (long long)(display_open_nodes_override_ >= 0
+                        ? display_open_nodes_override_
+                        : nodequeue.numActiveNodes()));
+  }
+}
+
 void HighsMipSolverData::printDisplayLine(const int solution_source) {
   // MIP logging method
   //
@@ -5228,6 +5316,7 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
 
   bool timeless_log = mipsolver.options_mip_->timeless_log;
   disptime = timeless_log ? disptime + 1 : mipsolver.timer_.read();
+  publishTreeSnapshot(solution_source, 0);
   if (solution_source == kSolutionSourceNone &&
       disptime - last_disptime <
           mipsolver.options_mip_->mip_min_logging_interval)
@@ -5263,23 +5352,53 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   const bool has_compl =
       !mipsolver.model_->bilevel_.pairs.empty() ||
       !mipsolver.model_->bilevel_.row_pairs.empty();
-  const std::string compl_hdr0 = has_compl ? " Complementarity |" : "";
+  const std::string compl_hdr0 = has_compl ? "  Complementarity |" : "";
+  // The tree view's table replaces this one while it records (every log
+  // but -V's, from the Branch-and-bound handover on): pinned and live on a
+  // terminal, printed final at the report.  Gated on the recording itself,
+  // not on the mode: a solve that never reaches the handover (an early
+  // limit, a timeless log) keeps this table rather than losing both.
+  const bool plot_view = highs::bilevel::util::log_tree_recording() &&
+                         !mipsolver.submip &&
+                         mipsolver.model_->bilevel_.from_bilevel_driver();
   const std::string compl_hdr1 = has_compl ? "  #Viol   MaxViol |" : "";
 
-  if (num_disp_lines % 20 == 0) {
+  if (num_disp_lines % 20 == 0 && !plot_view) {
     // The "Src:" legend is verbose reference material; show it only under -V.
     if (num_disp_lines == 0 &&
         highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false))
       printSolutionSourceKey();
     std::string work_string0 = timeless_log ? "   Work" : "      Work      ";
     std::string work_string1 = timeless_log ? "LpIters" : "LpIters     Time";
+    const std::string hdr0 = highsFormatToString(
+        "        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |%s %s",
+        compl_hdr0.c_str(), work_string0.c_str());
+    const std::string hdr1 = highsFormatToString(
+        "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s",
+        compl_hdr1.c_str(), work_string1.c_str());
+    // The first header of a bilevel run sits right under the
+    // Branch-and-bound title, as every block's rows do under theirs.
+    const bool under_title =
+        num_disp_lines == 0 && mipsolver.model_->bilevel_.from_bilevel_driver();
+    // On a terminal: the group line dimmed and the '|' borders as dim thin
+    // rules, so the column names are what the eye reads.  Same columns,
+    // same widths ("│" is one column); piped output keeps the ASCII form.
+    const bool styled_hdr = highs::bilevel::util::log_styled() &&
+                            mipsolver.model_->bilevel_.from_bilevel_driver();
+    auto rules = [](const std::string& h, bool dim_rule) {
+      std::string out;
+      for (char c : h)
+        out += c != '|'  ? std::string(1, c)
+               : dim_rule ? highs::bilevel::util::log_dim("\u2502")
+                          : std::string("\u2502");
+      return out;
+    };
+    const std::string h0 =
+        styled_hdr ? highs::bilevel::util::log_dim(rules(hdr0, false)) : hdr0;
+    const std::string h1 = styled_hdr ? rules(hdr1, true) : hdr1;
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 // clang-format off
-	"\n        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |%s %s\n"
-	  "Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. |%s %s\n\n",
-                 // clang-format on
-                 compl_hdr0.c_str(), work_string0.c_str(), compl_hdr1.c_str(),
-                 work_string1.c_str());
+                 "%s%s\n%s\n\n", under_title ? "" : "\n", h0.c_str(),
+                 h1.c_str());
 
     //"   %7s | %10s | %10s | %10s | %10s | %-15s | %-15s | %7s | %7s "
     //"| %8s | %8s\n",
@@ -5326,56 +5445,91 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
     ub = mipsolver.options_mip_->objective_bound;
 
   auto print_lp_iters = convertToPrintString(total_lp_iterations);
+
+  // On an interactive terminal, bilevel runs only (log_bold is a no-op when
+  // piped, so logs are byte-identical): a row that brings a new incumbent
+  // shows its source letter and BestSol in bold.  Fields are padded BEFORE
+  // they are wrapped, so the columns stay aligned.
+  namespace lgc = highs::bilevel::util;
+  const bool styled =
+      lgc::log_styled() && mipsolver.model_->bilevel_.from_bilevel_driver();
+  // A row brings an incumbent when it has a source letter; the closing row
+  // is printed with a source whose letter is blank.
+  const std::string src_letter = solutionSourceToString(solution_source);
+  const bool new_incumbent =
+      src_letter.find_first_not_of(' ') != std::string::npos;
+  auto field = [](const char* v, int w) {
+    return highsFormatToString("%-*s", w, v);
+  };
+  auto src_field = [&]() {
+    return styled && new_incumbent ? lgc::log_bold(src_letter) : src_letter;
+  };
+  auto ub_field = [&](const char* v) {
+    const std::string f = field(v, 15);
+    return styled && new_incumbent ? lgc::log_bold(f) : f;
+  };
   HighsInt dynamic_constraints_in_lp =
       getLp().numRows() > 0 ? getLp().numRows() - getLp().getNumModelRows() : 0;
-  if (upper_bound != kHighsInf) {
-    std::array<char, 22> gap_string = {};
-    if (gap >= 9999.)
-      std::strcpy(gap_string.data(), "Large");
-    else
-      std::snprintf(gap_string.data(), gap_string.size(), "%.2f%%", gap);
-
-    std::array<char, 22> ub_string;
-    if (mipsolver.options_mip_->objective_bound < ub) {
-      ub_string =
-          convertToPrintString((int)mipsolver.orig_model_->sense_ * ub, "*");
-    } else
-      ub_string = convertToPrintString((int)mipsolver.orig_model_->sense_ * ub);
-
-    auto lb_string =
-        convertToPrintString((int)mipsolver.orig_model_->sense_ * lb);
-
-    highsLogUser(
-        mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-        // clang-format off
-                 " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8s   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s%s\n",
-        // clang-format on
-        solutionSourceToString(solution_source).c_str(), print_nodes.data(),
-        queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
-        ub_string.data(), gap_string.data(), getCutPool().getNumCuts(),
-        dynamic_constraints_in_lp, getConflictPool().getNumConflicts(),
-        compl_val.c_str(), print_lp_iters.data(), time_string.c_str());
+  // The diagnostic columns (Cuts .. LpIters) as one field, dimmed on a
+  // terminal: the progress columns are what the eye should land on, and
+  // nothing is dropped.  Same text as the plain format, so the columns stay
+  // where they were.
+  std::string diag = highsFormatToString(
+      "%6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s",
+      getCutPool().getNumCuts(), dynamic_constraints_in_lp,
+      getConflictPool().getNumConflicts(), compl_val.c_str(),
+      print_lp_iters.data());
+  if (styled) diag = lgc::log_dim(diag);
+  if (plot_view) {
+    // Nothing to print: every incumbent is a row of the chart's own table
+    // (the final one, with all of them, stays in the scrollback).
   } else {
-    std::array<char, 22> ub_string;
-    if (mipsolver.options_mip_->objective_bound < ub) {
-      ub_string =
-          convertToPrintString((int)mipsolver.orig_model_->sense_ * ub, "*");
-    } else
-      ub_string = convertToPrintString((int)mipsolver.orig_model_->sense_ * ub);
+    if (upper_bound != kHighsInf) {
+      std::array<char, 22> gap_string = {};
+      if (gap >= 9999.)
+        std::strcpy(gap_string.data(), "Large");
+      else
+        std::snprintf(gap_string.data(), gap_string.size(), "%.2f%%", gap);
 
-    auto lb_string =
-        convertToPrintString((int)mipsolver.orig_model_->sense_ * lb);
+      std::array<char, 22> ub_string;
+      if (mipsolver.options_mip_->objective_bound < ub) {
+        ub_string =
+            convertToPrintString((int)mipsolver.orig_model_->sense_ * ub, "*");
+      } else
+        ub_string = convertToPrintString((int)mipsolver.orig_model_->sense_ * ub);
 
-    highsLogUser(
-        mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-        // clang-format off
-        " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8.2f   %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT " %6" HIGHSINT_FORMAT "%s   %7s%s\n",
-        // clang-format on
-        solutionSourceToString(solution_source).c_str(), print_nodes.data(),
-        queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
-        ub_string.data(), gap, getCutPool().getNumCuts(),
-        dynamic_constraints_in_lp, getConflictPool().getNumConflicts(),
-        compl_val.c_str(), print_lp_iters.data(), time_string.c_str());
+      auto lb_string =
+          convertToPrintString((int)mipsolver.orig_model_->sense_ * lb);
+
+      highsLogUser(
+          mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+          // clang-format off
+                   " %s %7s %7s   %7s %6.2f%%   %-15s %s %8s   %s%s\n",
+          // clang-format on
+          src_field().c_str(), print_nodes.data(),
+          queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
+          ub_field(ub_string.data()).c_str(), gap_string.data(), diag.c_str(),
+          time_string.c_str());
+    } else {
+      std::array<char, 22> ub_string;
+      if (mipsolver.options_mip_->objective_bound < ub) {
+        ub_string =
+            convertToPrintString((int)mipsolver.orig_model_->sense_ * ub, "*");
+      } else
+        ub_string = convertToPrintString((int)mipsolver.orig_model_->sense_ * ub);
+
+      auto lb_string =
+          convertToPrintString((int)mipsolver.orig_model_->sense_ * lb);
+
+      highsLogUser(
+          mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+          // clang-format off
+          " %s %7s %7s   %7s %6.2f%%   %-15s %-15s %8.2f   %s%s\n",
+          // clang-format on
+          src_field().c_str(), print_nodes.data(),
+          queue_nodes.data(), print_leaves.data(), explored, lb_string.data(),
+          ub_string.data(), gap, diag.c_str(), time_string.c_str());
+    }
   }
   // Check that limitsToBounds yields the same values for the
   // dual_bound, primal_bound (modulo optimization sense) and

@@ -2500,6 +2500,12 @@ HighsSearch::NodeResult HighsSearch::dive(int64_t nodeLim) {
   do {
     ++nnodes;
     NodeResult result = evaluateNode();
+    // The terminal footer / tree chart would otherwise wait for the dive to
+    // end (printDisplayLine runs between dives): one dive on
+    // rndgraph-80_3-3-3_002 took 15 s.  Serial search only -- under the
+    // parallel tree only the main thread may read the global state.
+    if (!mipsolver.submip && !mipsolver.mipdata_->parallelLockActive())
+      mipsolver.mipdata_->publishTreeSnapshot(kSolutionSourceNone, nnodes);
 
     if (checkLimits(nnodes)) return result;
 

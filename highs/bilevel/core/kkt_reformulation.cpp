@@ -800,6 +800,28 @@ KktReformulation::publish_prep_time(Real total,
         model_.setBilevelPrepTime(prep);
       }
 
+void
+KktReformulation::publish_follower_objective()
+      {
+        if (data_.Gl.num_nonzeros() > 0) return;   // quadratic: not shown
+        HighsLp::HighsBilevelAnnotations::HighsBilevelFollowerObjective obj;
+        // dl is MAXIMIZE convention, dl = -sense * c, so c.y = -sense * dl.y;
+        // the KKT model's first columns are the bilevel variables (x, y) in
+        // the instance's ordering, which is what dl indexes.
+        obj.scale = -double(data_.ll_obj_sense);
+        // Zero-sum with no leader-only cost: the leader's objective IS a
+        // multiple of the follower's, so the log need not plot both.
+        obj.mirrors_leader =
+            data_.zero_sum_interdiction_certificate().zero_sum &&
+            data_.cu.num_nonzeros() == 0;
+        for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
+          {
+            obj.idx.push_back(HighsInt(data_.dl.index(p)));
+            obj.val.push_back(double(data_.dl.value(p)));
+          }
+        if (!obj.idx.empty()) model_.setBilevelFollowerObjective(obj);
+      }
+
 KktReformulation::Count
 KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count threads)
       {

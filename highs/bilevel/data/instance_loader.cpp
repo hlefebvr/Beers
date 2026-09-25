@@ -598,6 +598,7 @@ InstanceLoader::cl_dl()
 	    Index orig_var_idx = ll_orig_vars_idxs_[pos];
 	    Index ordered_var_idx = orig_var_idx_to_ordered_var_idx_[orig_var_idx];
 	    Real coeff = -1 * ll_obj_sense_ * ll_obj_coeffs_[pos];
+	    result_.ll_obj_sense = ll_obj_sense_ < 0 ? -1 : 1;
 	    if (coeff != Real(0))
 	      {
 		dl_.add_entry(ordered_var_idx, coeff);
