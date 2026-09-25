@@ -753,24 +753,35 @@ namespace highs::bilevel
           start.value_valid = true;
           m.setSolution(start);
         }
-      // An explicit thread count that the calling thread's scheduler does
-      // not have makes run() refuse the solve -- silently for the silent aux
-      // models (see mip/HighsAuxiliarySolve.h).  The aux models are built
-      // with threads=1 and solved on fresh std::threads for exactly this
-      // reason; should one ever be solved on a scheduler thread instead, run
-      // it serially rather than not at all.  Where the count already fits,
-      // nothing changes.
+      // A serial aux model (threads=1) solved on a thread whose scheduler
+      // has more threads would make run() refuse the solve -- silently for
+      // the silent aux models (see mip/HighsAuxiliarySolve.h).  They are
+      // built with threads=1 and solved on fresh std::threads for exactly
+      // this reason; should one ever be solved on a scheduler thread
+      // instead, run it serially rather than not at all, for this call only.
+      // Any other mismatch (a main or PADM model given a thread count its
+      // thread does not have) is a configuration error and still surfaces as
+      // one.
+      bool restore_threads = false;
+      std::string saved_parallel;
       {
         const int attached = highs::parallel::attached_num_threads();
         HighsInt threads = 0;
         m.getOptionValue("threads", threads);
-        if (attached > 0 && threads != 0 && threads != attached)
+        if (attached > 1 && threads == 1)
           {
+            m.getOptionValue("parallel", saved_parallel);
             m.setOptionValue("threads", (HighsInt)attached);
             m.setOptionValue("parallel", kHighsOffString);
+            restore_threads = true;
           }
       }
       const HighsStatus rc = m.run();
+      if (restore_threads)
+        {
+          m.setOptionValue("threads", (HighsInt)1);
+          m.setOptionValue("parallel", saved_parallel);
+        }
       // kSolveError is a DIAGNOSED outcome, not an opaque failure: the MIP
       // solver sets it when the solution it would otherwise have reported as
       // optimal violates a complementarity pair of the original model (see
