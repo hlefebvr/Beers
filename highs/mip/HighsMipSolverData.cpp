@@ -3056,6 +3056,9 @@ double HighsMipSolverData::backgroundProbeDrainByproducts(
 
 HighsInt HighsMipSolverData::complementarityRootProbe(
     HighsLpRelaxation* rootlp) {
+  // CLNS publishes through addIncumbent, whose improved-incumbent branch
+  // re-enters here; that nested pass must be a no-op (see clns_active_).
+  if (clns_active_) return 0;
   const int mode = complProbeMode();
   // SERIAL-FIRST (default since 2026-07-17): the serial root probe runs at
   // every thread count; at j>=2 the background side-probe then owns the
@@ -5038,6 +5041,13 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                                       const bool print_display_line,
                                       const bool is_user_solution) {
   assert(!parallelLockActive());
+  // profile for the [clns] cost line (cheap; no behaviour depends on it)
+  ++addinc_calls_;
+  struct AddIncTimer {
+    HighsMipSolverData& md;
+    double t0;
+    ~AddIncTimer() { md.addinc_time_ += md.mipsolver.timer_.read() - t0; }
+  } addinc_timer{*this, mipsolver.timer_.read()};
   // Reject solutions that violate complementarity, column pairs and row pairs
   // alike (for a row pair the residual of the inequality row must be
   // complementary to its dual column).
@@ -5056,10 +5066,12 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
   const bool get_transformed_solution =
       possibly_store_as_new_incumbent || execute_mip_solution_callback;
   // Get the transformed objective and solution if required
+  const double t_transform0 = mipsolver.timer_.read();
   const double transformed_solobj =
       get_transformed_solution ? transformNewIntegerFeasibleSolution(
                                      sol, possibly_store_as_new_incumbent)
                                : 0;
+  transform_time_ += mipsolver.timer_.read() - t_transform0;
   const bool highs_solution_report = false;
   if (solution_source == kSolutionSourceHighsSolution && highs_solution_report
       //&& possibly_store_as_new_incumbent
@@ -5104,6 +5116,7 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
     if (!is_user_solution && !mipsolver.submip)
       saveReportMipSolution(new_upper_limit);
     if (new_upper_limit < upper_limit) {
+      ++addinc_improving_;
       ++numImprovingSols;
       upper_limit = new_upper_limit;
       optimality_limit =
@@ -5814,10 +5827,107 @@ static void clockOff(HighsProfiling* profiling) {
 // the pass, so those become `return false` (carry on with the root
 // evaluation) and the infeasible/limit exits become `return true` (the caller
 // must stop the root clock and return).
+void HighsMipSolverData::clnsDiagReport() const {
+  const HighsInt n = mipsolver.numCol();
+  if ((HighsInt)clns_diag_rootlp_.size() != n ||
+      (HighsInt)incumbent.size() != n)
+    return;
+  const bool have_inc = (HighsInt)clns_diag_inc_.size() == n;
+  const double tol = 1e-6;
+  auto zm = [&](const ComplementarityPairValue& v) {
+    return (std::fabs(v.dual) <= tol ? 1 : 0) |
+           (std::fabs(v.primal) <= tol ? 2 : 0);
+  };
+  int np = 0, o_vs_r = 0, o_vs_i = 0, rviol = 0, rins_pins = 0, rins_bad = 0,
+      i_vs_r = 0;
+  for (HighsInt i = 0; i < numComplementarityPairs(); ++i) {
+    const auto vo = complementarityPairValue(i, incumbent);
+    const auto vr = complementarityPairValue(i, clns_diag_rootlp_);
+    if (!vo.valid || !vr.valid) continue;
+    ++np;
+    const int O = zm(vo), R = zm(vr);
+    if (R == 0) ++rviol;
+    if ((O & R) == 0 && R != 0) ++o_vs_r;
+    if (!have_inc) continue;
+    const int I = zm(complementarityPairValue(i, clns_diag_inc_));
+    if ((O & I) == 0) ++o_vs_i;
+    if ((I & R) == 0) ++i_vs_r;
+    const int m = (I == 3 || R == 3) ? 0 : (I & R);
+    if (m == 1 || m == 2) {
+      ++rins_pins;
+      if ((O & m) == 0) ++rins_bad;
+    }
+  }
+  printf(
+      "[clns-diag] pairs=%d rootlp_viol=%d opt_vs_rootlp=%d opt_vs_inc=%d "
+      "inc_vs_rootlp=%d rins_pins=%d rins_wrong=%d\n",
+      np, rviol, o_vs_r, have_inc ? o_vs_i : -1, have_inc ? i_vs_r : -1,
+      rins_pins, rins_bad);
+}
+
 bool HighsMipSolverData::runRootHeuristicsPass(
     HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
     HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
   if (rootlpsol.empty()) return false;
+  // COMPLEMENTARITY RINS (HBS_CLNS=1, default OFF): pin the pairs on which
+  // the incumbent and the root LP agree and search the restricted pair tree
+  // (HighsPrimalHeuristics::complementarityLns) under HBS_CLNS_NODES nodes
+  // (default 200) and HBS_CLNS_TIME seconds (default 1) per call.  Root
+  // only, before the first node, own log line.
+  {
+    static const bool clns = [] {
+      const char* p = std::getenv("HBS_CLNS");
+      return p && std::atoi(p) != 0;
+    }();
+    static const int64_t clns_nodes = [] {
+      const char* p = std::getenv("HBS_CLNS_NODES");
+      return p ? (int64_t)std::atoll(p) : (int64_t)200;
+    }();
+    static const double clns_time = [] {
+      const char* p = std::getenv("HBS_CLNS_TIME");
+      return p ? std::atof(p) : 1.0;
+    }();
+    if (std::getenv("HBS_CLNS_DIAG") && !mipsolver.submip &&
+        clns_diag_rootlp_.empty()) {
+      clns_diag_rootlp_ = rootlpsol;
+      clns_diag_inc_ = incumbent;
+    }
+    if (clns && !mipsolver.submip && numComplementarityPairs() > 0 &&
+        num_nodes == num_nodes_before_run) {
+      // Relaxation ladder (HBS_CLNS_LADDER, comma list of unpin fractions,
+      // default "0"): a neighbourhood searched EXHAUSTIVELY is retried with
+      // the least confident pins dropped; a run that hits its node/time cap
+      // ends the ladder.  One shared time budget over the whole ladder.
+      static const std::vector<double> ladder = [] {
+        std::vector<double> v;
+        const char* p = std::getenv("HBS_CLNS_LADDER");
+        const std::string str = p ? p : "0";
+        size_t pos = 0;
+        while (pos <= str.size()) {
+          size_t q = str.find(',', pos);
+          if (q == std::string::npos) q = str.size();
+          if (q > pos) v.push_back(std::atof(str.substr(pos, q - pos).c_str()));
+          pos = q + 1;
+        }
+        if (v.empty()) v.push_back(0.0);
+        return v;
+      }();
+      const double t_ladder0 = mipsolver.timer_.read();
+      for (double f : ladder) {
+        if (upper_limit == kHighsInf ||
+            (HighsInt)incumbent.size() != mipsolver.numCol())
+          break;
+        const double left = clns_time - (mipsolver.timer_.read() - t_ladder0);
+        if (left <= 0) break;
+        const std::vector<double> inc = incumbent;
+        const int res = heuristics.complementarityLns(worker, inc, rootlpsol,
+                                                      clns_nodes, left, f);
+        heuristics.flushStatistics(mipsolver, worker);
+        if (checkLimits()) return true;
+        if (!(res & 2)) break;
+      }
+    }
+  }
   if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
 
   if (mipsolver.options_mip_->mip_heuristic_run_root_reduced_cost) {
@@ -7836,6 +7946,7 @@ bool HighsMipSolverData::interruptFromCallbackWithData(
 void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
     const HighsInt depth) {
   if (usersol_node_freq_ <= 0) return;
+  if (clns_active_) return;  // CLNS search nodes are not tree nodes
   if (depth < usersol_min_depth_) return;
   // The callback machinery is main-thread-only (addIncumbent asserts
   // !parallelLockActive()); dive() also runs on parallel workers, so skip

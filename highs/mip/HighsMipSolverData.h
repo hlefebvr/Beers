@@ -324,6 +324,26 @@ struct HighsMipSolverData {
   // Sides the serial root probe decided, summed over its passes -- the Root
   // block reports the probe next to what it cost (HighsMipSolver::run).
   int64_t root_probe_decisions_ = 0;
+  // Complementarity LNS (HBS_CLNS, HighsPrimalHeuristics::complementarityLns).
+  // clns_active_ is set while its heuristic HighsSearch runs: that search
+  // publishes through addIncumbent, whose improved-incumbent branch would
+  // re-enter complementarityRootProbe (nested probe pass), and its nodes are
+  // not tree nodes, so they must neither fire the node-cadence user-solution
+  // query (the bilevel node heuristics and their dry-streak switch-off) nor
+  // consume its cadence counter.  Both are skipped while the flag is set.
+  bool clns_active_ = false;
+  double clns_time_ = 0.0;  // cumulative wall in complementarityLns
+  // addIncumbent profile for the [clns] line: calls, improving calls, wall
+  // in addIncumbent and in its original-space transform (postsolve,
+  // feasibility check, repair LP).
+  int64_t addinc_calls_ = 0;
+  int64_t addinc_improving_ = 0;
+  double addinc_time_ = 0.0;
+  double transform_time_ = 0.0;
+  // HBS_CLNS_DIAG: root reference points kept for the end-of-solve pattern
+  // distance report (clnsDiagReport).
+  std::vector<double> clns_diag_rootlp_, clns_diag_inc_;
+  void clnsDiagReport() const;
   // HBS_REPAIR_WARM: persistent original-space repair LP (see
   // transformNewIntegerFeasibleSolution); shared_ptr for the incomplete type
   std::shared_ptr<Highs> repair_lp_;

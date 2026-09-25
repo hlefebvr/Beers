@@ -676,6 +676,187 @@ retry:
   worker.getHeurLpIterations() += heur.getLocalLpIterations();
 }
 
+int HighsPrimalHeuristics::complementarityLns(
+    HighsMipWorker& worker, const std::vector<double>& inc,
+    const std::vector<double>& rootlp, int64_t node_limit, double time_budget,
+    double unpin_frac) {
+  HighsMipSolverData& md = *mipsolver.mipdata_;
+  if (worker.getGlobalDomain().infeasible()) return 0;
+  const HighsInt num_col = mipsolver.numCol();
+  if ((HighsInt)inc.size() != num_col || (HighsInt)rootlp.size() != num_col)
+    return 0;
+  const HighsInt npairs = md.numComplementarityPairs();
+  if (npairs == 0) return 0;
+  const double tol = 1e-6;
+  // strict (default): pin only when BOTH points decide the pair the same
+  // way (exactly one zero side each); a doubly-zero pair in either point is
+  // degenerate there and its pin is the usual wrong one.  HBS_CLNS_STRICT=0
+  // also pins a side that is zero in both points when the other point is
+  // doubly zero.
+  static const bool strict = [] {
+    const char* p = std::getenv("HBS_CLNS_STRICT");
+    return !p || std::atoi(p) != 0;
+  }();
+  const double t0 = mipsolver.timer_.read();
+  const double deadline =
+      std::min(mipsolver.options_mip_->time_limit, t0 + time_budget);
+  const double ub_before = md.upper_bound;
+  const double addinc_t0 = md.addinc_time_, transform_t0 = md.transform_time_;
+  const int64_t addinc_calls0 = md.addinc_calls_,
+                addinc_impr0 = md.addinc_improving_;
+
+  HighsPseudocost pscost(worker.getPseudocost());
+  HighsSearch heur(worker, pscost);
+  HighsDomain& localdom = heur.getLocalDomain();
+  heur.setHeuristic(true);
+
+  // zero-side mask of a pair value: bit 0 = dual side zero, bit 1 = primal
+  auto zmask = [&](const HighsMipSolverData::ComplementarityPairValue& v) {
+    int m = 0;
+    if (std::fabs(v.dual) <= tol) m |= 1;
+    if (std::fabs(v.primal) <= tol) m |= 2;
+    return m;
+  };
+  auto tightens = [&](const HighsDomainChange& c) {
+    if (c.isRow)
+      return c.boundtype == HighsBoundType::kUpper
+                 ? localdom.row_upper_[c.column] > c.boundval + tol
+                 : localdom.row_lower_[c.column] < c.boundval - tol;
+    return c.boundtype == HighsBoundType::kUpper
+               ? localdom.col_upper_[c.column] > c.boundval
+               : localdom.col_lower_[c.column] < c.boundval;
+  };
+  // Candidate pins with a confidence score: the smallest magnitude of the
+  // OPPOSITE (nonzero) side over the two points.  A pair whose other side
+  // is barely off zero is the likeliest wrong pin.
+  struct Pin {
+    double score;
+    HighsDomainChange chg;
+  };
+  std::vector<Pin> cand;
+  int n_free = 0;
+  for (HighsInt i = 0; i < npairs; ++i) {
+    const auto va = md.complementarityPairValue(i, inc);
+    const auto vb = md.complementarityPairValue(i, rootlp);
+    if (!va.valid || !vb.valid) continue;
+    int m = zmask(va);
+    const int mb = zmask(vb);
+    if (strict && (m == 3 || mb == 3)) m = 0;
+    m &= mb;
+    if (m == 3) m = 0;  // a doubly-zero pair decides nothing: leave it free
+    if (m == 0) {
+      ++n_free;
+      continue;
+    }
+    const double score = std::min(std::fabs(m == 1 ? vb.primal : vb.dual),
+                                  std::fabs(m == 1 ? va.primal : va.dual));
+    const HighsDomainChange pin =
+        m == 1 ? HighsDomainChange{0.0, va.dual_col, HighsBoundType::kUpper}
+        : va.is_row
+            ? HighsDomainChange{va.row_boundval, va.row, va.row_boundtype,
+                                true}
+            : HighsDomainChange{va.col_boundval, va.primal_col,
+                                va.col_boundtype};
+    cand.push_back({score, pin});
+  }
+  // most confident first; drop the least confident unpin_frac
+  std::stable_sort(cand.begin(), cand.end(), [](const Pin& x, const Pin& y) {
+    return x.score > y.score;
+  });
+  const size_t n_unpin =
+      std::min(cand.size(), (size_t)std::ceil(unpin_frac * cand.size()));
+  cand.resize(cand.size() - n_unpin);
+  n_free += (int)n_unpin;
+  int n_pinned = 0, n_skipped = 0;
+  for (const Pin& p : cand) {
+    if (!tightens(p.chg)) {
+      ++n_pinned;
+      continue;
+    }
+    localdom.changeBound(p.chg, HighsDomain::Reason::branching());
+    if (!localdom.infeasible()) localdom.propagate();
+    if (localdom.infeasible()) {
+      localdom.backtrack();
+      ++n_skipped;
+      continue;
+    }
+    ++n_pinned;
+  }
+
+  HighsLpRelaxation heurlp(worker.getLpRelaxation());
+  heurlp.setMipWorker(worker);
+  heurlp.setProfiling(mipsolver.profiling_);
+  heurlp.setObjectiveLimit(worker.upper_limit);
+  heurlp.setAdjustSymmetricBranchingCol(false);
+  heur.setLpRelaxation(&heurlp);
+  heurlp.getLpSolver().changeColsBounds(0, num_col - 1,
+                                        localdom.col_lower_.data(),
+                                        localdom.col_upper_.data());
+  heurlp.flushDomain(localdom);
+  localdom.clearChangedCols();
+  heur.createNewNode();
+  heur.setMinReliable(0);
+
+  const char* death = "exhausted";
+  bool exhausted = false;
+  int dives = 0;
+  // Publishes go through addIncumbent; clns_active_ suppresses the nested
+  // probe pass and the node-cadence user-solution query for the duration.
+  const bool active_before = md.clns_active_;
+  md.clns_active_ = true;
+  while (true) {
+    if (mipsolver.timer_.read() >= deadline) {
+      death = "deadline";
+      break;
+    }
+    const int64_t left = node_limit - heur.getLocalNodes();
+    if (left <= 0) {
+      death = "nodes";
+      break;
+    }
+    ++dives;
+    const HighsSearch::NodeResult r = heur.dive(left);
+    if (r == HighsSearch::NodeResult::kOpen) {
+      death = "limit";
+      break;
+    }
+    if (r == HighsSearch::NodeResult::kBranched) continue;  // node cap
+    if (worker.getGlobalDomain().infeasible()) {
+      death = "global-infeasible";
+      break;
+    }
+    if (!heur.backtrack()) {
+      exhausted = true;
+      break;
+    }
+  }
+  md.clns_active_ = active_before;
+  const int64_t nodes = heur.getLocalNodes();
+  const int64_t iters = heur.getLocalLpIterations();
+  worker.getHeurLpIterations() += iters;
+  const double dt = mipsolver.timer_.read() - t0;
+  md.clns_time_ += dt;
+  const bool improved = md.upper_bound < ub_before;
+  // The probe runs once per incumbent improvement while no node has been
+  // processed; the nested pass was suppressed above, and the improvement
+  // must not arm a fresh probe pass either -- consume the gate.
+  if (improved && ub_before < kHighsInf)
+    md.complprobeupperlimit = md.upper_limit;
+  // one line per call with the heuristic's own cost
+  printf(
+      "[clns] lane=rins result=%s end=%s unpin=%.2f ub_before=%.10g "
+      "ub_after=%.10g pairs=%d pinned=%d skipped=%d free=%d nodes=%lld "
+      "dives=%d iters=%lld addinc=%lld/%lld t_addinc=%.3f t_cert=%.3f "
+      "time=%.3f\n",
+      improved ? "published" : death, death, unpin_frac, ub_before,
+      md.upper_bound, (int)npairs, n_pinned, n_skipped, n_free,
+      (long long)nodes, dives, (long long)iters,
+      (long long)(md.addinc_improving_ - addinc_impr0),
+      (long long)(md.addinc_calls_ - addinc_calls0),
+      md.addinc_time_ - addinc_t0, md.transform_time_ - transform_t0, dt);
+  return (improved ? 1 : 0) | (exhausted ? 2 : 0);
+}
+
 void HighsPrimalHeuristics::RINS(HighsMipWorker& worker,
                                  const std::vector<double>& relaxationsol) {
   if (complementarityPresent(mipsolver)) return;
