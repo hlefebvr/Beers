@@ -385,8 +385,19 @@ main(int argc, char** argv)
   // HIGHS_COMPL_PROBE_BACKGROUND=1 to re-enable it under parallel tree).
   if (parallel_tree && threads >= 2)
     {
-      setenv("HIGHS_COMPL_PROBE_BACKGROUND", "0", 0);
-      setenv("HBS_PADM_PORTFOLIO", "0", 0);
+      // Recorded in HBS_DRIVER_DEFAULTS so the banner and [config] line do
+      // not report them as the caller's overrides (hbs_is_driver_default).
+      std::string driver_defaults;
+      for (const char* knob :
+           {"HIGHS_COMPL_PROBE_BACKGROUND", "HBS_PADM_PORTFOLIO"})
+        if (!std::getenv(knob))
+          {
+            setenv(knob, "0", 1);
+            driver_defaults += (driver_defaults.empty() ? "" : ",") +
+                               std::string(knob);
+          }
+      if (!driver_defaults.empty())
+        setenv("HBS_DRIVER_DEFAULTS", driver_defaults.c_str(), 1);
     }
 
   if (instance_path.empty())

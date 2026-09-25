@@ -65,6 +65,21 @@ namespace highs::bilevel::util
   /// the per-mechanism detail behind them.
   inline bool hbs_verbose() { return hbs_env_on("HBS_VERBOSE", false); }
 
+  /// Knobs the DRIVER set as design defaults, not the caller: the app lists
+  /// them, comma-separated, in HBS_DRIVER_DEFAULTS (the parallel tree turns
+  /// the background probe and the PADM portfolio off at -j >= 2).  The
+  /// "Env knobs" banner row and the -V [config] line would otherwise report
+  /// them as caller overrides on every such run.  Kept in the environment,
+  /// not a static, because the driver and the reporting code live on
+  /// different sides of the libhighs boundary.
+  inline bool hbs_is_driver_default(const std::string& name)
+  {
+    const char* v = std::getenv("HBS_DRIVER_DEFAULTS");
+    if (!v) return false;
+    const std::string list = std::string(",") + v + ",";
+    return list.find("," + name + ",") != std::string::npos;
+  }
+
   /// Default-ON boolean gate: the convention for presolve rule gates
   /// (HBS_UL_*/HBS_LL_*), where unset means enabled and the knob exists as
   /// an ablation switch.  One definition here instead of a private static

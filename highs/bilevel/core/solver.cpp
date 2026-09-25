@@ -396,8 +396,9 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                      + std::to_string(options.padm_node_min_depth())));
           }
 
-        // Overrides: HBS_*/HIGHS_*/PADM_* knobs set for this run (HBS_VERBOSE
-        // excluded -- it is the -V flag, not a tuning knob).
+        // Overrides: HBS_*/HIGHS_*/PADM_* knobs set for this run.  Excluded:
+        // HBS_VERBOSE (the -V flag, not a tuning knob) and the knobs the
+        // driver set itself as design defaults (HBS_DRIVER_DEFAULTS).
         std::vector<std::string> knobs;
 #if defined(_WIN32)
         for (char** e = _environ; e && *e; ++e)
@@ -409,7 +410,9 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           {
             const std::string kv(*e);
             const std::string name = kv.substr(0, kv.find('='));
-            if (name == "HBS_VERBOSE") continue;
+            if (name == "HBS_VERBOSE" || name == "HBS_DRIVER_DEFAULTS" ||
+                ::highs::bilevel::util::hbs_is_driver_default(name))
+              continue;
             if (name.rfind("HBS_", 0) == 0 || name.rfind("HIGHS_", 0) == 0 ||
                 name.rfind("PADM_", 0) == 0)
               knobs.push_back(name);

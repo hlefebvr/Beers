@@ -126,9 +126,13 @@ void HighsMipSolver::reportRunBanner() {
 
   // Full effective configuration (env value with trailing '*' if overridden,
   // else the default). One place to see every tuning flag for a run.
+  // '*' marks a caller override; a knob the driver set as a design default
+  // (HBS_DRIVER_DEFAULTS) prints its value unmarked.
   auto ev = [](const char* n, const char* def) -> std::string {
     const char* v = std::getenv(n);
-    return v ? std::string(v) + "*" : std::string(def);
+    if (!v) return std::string(def);
+    return std::string(v) +
+           (highs::bilevel::util::hbs_is_driver_default(n) ? "" : "*");
   };
   std::cout << "[config] max-workers=" << getMaxNumWorkers()
             << " (HBS_TREE_WORKERS=" << ev("HBS_TREE_WORKERS", "j+1")
