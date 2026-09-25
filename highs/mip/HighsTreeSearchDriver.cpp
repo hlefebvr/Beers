@@ -1026,8 +1026,11 @@ bool HighsTreeSearchDriver::run() {
     HighsInt plunge_limit;
     if (env_plunge_set)
       plunge_limit = env_plunge;
-    else if (max_num_workers > 1 &&
+    else if ((async_tree ? search_indices.size() > 1 : max_num_workers > 1) &&
              mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 1)
+      // The async tree's serial pre-phase (one worker, before the frontier
+      // gate arms) must stay the -j 1 search, full plunges included; the
+      // barrier loop keeps its rule.
       plunge_limit = 15;
     else
       plunge_limit = 100;
