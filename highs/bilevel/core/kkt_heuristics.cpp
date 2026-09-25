@@ -706,6 +706,29 @@ namespace highs::bilevel
             polish_and_push(std::move(gc), "[round-cand]");
           };
 
+          // HBS_PADM_NOPOINT_CAP (seconds, default off): caps the "no point
+          // exists yet" override below IN TOTAL over padm-root + padm-alt, so
+          // a PADM that finds nothing leaves budget for the DVS fallback at
+          // the end of root instead of taking all of the remaining effort.
+          static const double padm_nopoint_cap = [] {
+            const char* v = std::getenv("HBS_PADM_NOPOINT_CAP");
+            return v ? std::atof(v) : -1.0;
+          }();
+          Real padm_nopoint_spent = Real(0);
+          const auto padm_min_cap = [&]() {
+            if (have_point())
+              return Real(0);
+            Real m = r_.heur_.bnb_time_left(data_out);
+            if (padm_nopoint_cap >= 0.0)
+              m = std::min(m, std::max(Real(0), Real(padm_nopoint_cap)
+                                                  - padm_nopoint_spent));
+            return m;
+          };
+          const auto padm_charge_nopoint = [&](const HeurCandidate& pc,
+                                               bool had_point) {
+            if (!had_point)
+              padm_nopoint_spent += pc.secs;
+          };
           const auto run_padm_primary = [&]()
           {
             if (r_.heur_.padm_opts_.mode == 0 || stopped_at_bound || chain_stop)
@@ -714,10 +737,12 @@ namespace highs::bilevel
             // point in hand it is also handed the whole remaining effort
             // rather than the pool leftovers -- the completions may have
             // spent the pool, but a run floored at 1 s is not an attempt.
+            const bool had_point = have_point();
             HeurCandidate pc = padm_run_root(
               data_out, &bus, fj_par ? fj_cap : Real(0),
               (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
-              have_point() ? Real(0) : r_.heur_.bnb_time_left(data_out));
+              padm_min_cap());
+            padm_charge_nopoint(pc, had_point);
             cands.push_back(std::move(pc));
           };
 
@@ -897,11 +922,13 @@ namespace highs::bilevel
                 // this twin needs the same guard run_padm_primary has.
                 if (r_.heur_.padm_opts_.mode == 0 || stopped_at_bound || chain_stop)
                   return;
+                const bool had_point = have_point();
                 HeurCandidate ap = padm_run_root(
                   &alt, &bus, fj_par ? fj_cap : Real(0),
                   (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
-                  have_point() ? Real(0) : r_.heur_.bnb_time_left(data_out),
+                  padm_min_cap(),
                   "[padm-alt]", "padm-alt");
+                padm_charge_nopoint(ap, had_point);
                 cands.push_back(std::move(ap));
               };
               // Same order as the primary pass, for the same reason --
@@ -2324,6 +2351,7 @@ namespace highs::bilevel
             r_.heur_.record_heur_result(
               {row, have_incumbent, have_incumbent ? ub : Real(0),
                padm_secs});
+            cand.secs = padm_secs;   // also without a point: the no-point cap
             if (!have_incumbent) return cand;
             cand.found = true;
             cand.obj   = ub;
@@ -2387,6 +2415,7 @@ namespace highs::bilevel
           const Real padm_secs = std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - padm_t0).count();
           r_.heur_.record_heur_result({row, false, Real(0), padm_secs});
+          cand.secs = padm_secs;   // the no-point cap charges it
           return cand;
         };
         try
@@ -2516,6 +2545,8 @@ namespace highs::bilevel
         r_.heur_.record_heur_result(
           {row, have_incumbent,
            have_incumbent ? padm.best_upper_bound() : Real(0), padm_secs});
+        // secs also without a point: HBS_PADM_NOPOINT_CAP charges it
+        cand.secs = padm_secs;
         if (!have_incumbent)
           return cand;
         // option B (FJ-burst basin hopping) moved to fj_padm_ladder: it now
