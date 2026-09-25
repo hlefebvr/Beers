@@ -1504,6 +1504,20 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                               ::highs::bilevel::core::det_ticks_per_sec()
                         : mipsolver.timer_.read() - futility_effort0;
   };
+  // Clock of the two effort gates (futility, dead tail): the meter above
+  // minus the re-optimisation that applying PEER decisions forces on this
+  // worker's LP.  The gates' thresholds were tuned on the serial pass, which
+  // re-optimises only after its own decisions; a parallel worker also absorbs
+  // every peer's, so on the raw meter its futile stretches cost several times
+  // the serial effort and the gates fired mid-slice (xu1000, 4 workers: three
+  // workers stopped after one decision each).  The first LP solve after a
+  // drain that applied a peer decision is charged to the drain, not to the
+  // gates.  A serial pass never drains, so there this is the meter itself.
+  double gate_excluded_effort = 0.0;
+  bool gate_drain_pending = false;
+  auto gateElapsed = [&]() -> double {
+    return futilityElapsed() - gate_excluded_effort;
+  };
   // Pass-level wall split (HBS_PROBE_TRACE): where the probe time actually
   // goes -- forced-domain propagation vs LP solves vs everything else.
   const bool trace_time = probeEnv().trace;
@@ -1646,7 +1660,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       const int64_t dbg_it0 = trace_time ? lp->getNumLpIterations() : 0;
       const double capout_e0 = capout_k > 0 ? futilityElapsed() : 0.0;
       const int64_t it_before = lp->getNumLpIterations();
+      const double gate_e0 = gate_drain_pending ? futilityElapsed() : 0.0;
       HighsLpRelaxation::Status st = lp->resolveLp(&dom);
+      if (gate_drain_pending) {
+        gate_excluded_effort += futilityElapsed() - gate_e0;
+        gate_drain_pending = false;
+      }
       last_lp_iters = lp->getNumLpIterations() - it_before;
       last_lp_status = st;
       last_lp_genuine = lpGenuineOptimal(st);
@@ -1796,7 +1815,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     }
     if (tail_on) {
       tail_seen = true;
-      tail_last_dec = futilityElapsed();
+      tail_last_dec = gateElapsed();
     }
     // Live streaming (HBS_PROBE_STREAM): the background side-probe publishes each
     // fixing to bgprobe_queue_ the moment it is found, so the main tree thread
@@ -1846,7 +1865,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       seen_peer_decision = true;
       if (tail_on) {
         tail_seen = true;
-        tail_last_dec = futilityElapsed();
+        tail_last_dec = gateElapsed();
       }
       if (dom.infeasible()) break;
       if (!d.isRow) {
@@ -1870,6 +1889,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       dom.changeBound(d, HighsDomain::Reason::unspecified());
       lp_dirty = true;
       dbg_drain_pending = true;
+      gate_drain_pending = true;
       if (!dom.infeasible() && dec_prop > 0 && ++dec_since_prop >= dec_prop) {
         dec_since_prop = 0;
         dom.propagate();
@@ -1901,25 +1921,25 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // fixings, never emits a wrong one.  WALL-based on purpose:
   // objective-quality signals are family-dependent dead ends.
   // (dead-end catalog + measurements: docs/compl_probe.md)
-  auto futileAbort = [&]() -> bool {
+  auto futileAbort = [&](bool report) -> bool {
     if (futility_secs <= 0.0 || !use_lp || !config.effort_gates) return false;
     if (!out.empty() || seen_peer_decision || proved) return false;
-    if (futilityElapsed() < futility_secs) return false;
-    if (probeEnv().trace)
+    if (gateElapsed() < futility_secs) return false;
+    if (report && probeEnv().trace)
       fprintf(stderr,
               "[probe-futility] abort: no decisions after %zu evals / %.1f "
               "effort-secs (%s; max forced obj %.6g, cutoff %.6g)\n",
-              dbg_scanned, futilityElapsed(),
+              dbg_scanned, gateElapsed(),
               futility_det ? "ticks" : "wall", dbg_maxobj, cutoff);
     return true;
   };
-  auto tailAbort = [&]() -> bool {
+  auto tailAbort = [&](bool report) -> bool {
     if (!tail_on || !tail_seen) return false;
-    const double e = futilityElapsed();
+    const double e = gateElapsed();
     const double allow =
         std::max(tail_min, tail_frac * (tail_last_dec - tail_loop_start));
     if (e - tail_last_dec < allow) return false;
-    if (probeEnv().trace)
+    if (report && probeEnv().trace)
       fprintf(stderr,
               "[probe-tail] abort: %.2f effort-secs since the last decision "
               "(at %.2f, loop start %.2f), allowance %.2f, %zu evals, "
@@ -1928,6 +1948,67 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
               dbg_scanned, out.size());
     return true;
   };
+  // The gates as the loops apply them.  Serial pass: stop when this pass's
+  // gate trips.  Parallel worker: stop once every worker is idle in this loop
+  // (ProbeShare::gate_idle), latched so a worker moving on to its next loop
+  // cannot un-trip the count under the others.
+  int gate_inv[2] = {-1, -1};  // invocation number of each loop kind
+  int gate_kind = -1;          // loop kind this worker is in, -1 = none
+  bool gate_idle_self = false;
+  auto gateSlot = [&]() {
+    return std::min(gate_inv[gate_kind], ProbeShare::kGateSlots - 1);
+  };
+  auto gatesStop = [&]() -> bool {
+    const bool fut = futileAbort(false);
+    const bool tripped = fut || tailAbort(false);
+    if (!share || gate_kind < 0) {
+      if (tripped) fut ? futileAbort(true) : tailAbort(true);
+      return tripped;
+    }
+    std::atomic<int>& idle = share->gate_idle[gate_kind][gateSlot()];
+    std::atomic<bool>& stop = share->gate_stop[gate_kind][gateSlot()];
+    if (tripped != gate_idle_self) {
+      idle.fetch_add(tripped ? 1 : -1, std::memory_order_acq_rel);
+      gate_idle_self = tripped;
+    }
+    if (tripped && idle.load(std::memory_order_acquire) >= share->num_workers)
+      stop.store(true, std::memory_order_release);
+    if (!stop.load(std::memory_order_acquire)) return false;
+    if (tripped)
+      fut ? futileAbort(true) : tailAbort(true);
+    else if (probeEnv().trace)
+      fprintf(stderr, "[probe-gates] %s loop stopped: every worker idle\n",
+              gate_kind == 0 ? "column" : "row");
+    return true;
+  };
+  // Entry / exit of one loop; a worker past a loop stays idle in it for good.
+  auto gateEnter = [&](int kind) {
+    gate_kind = kind;
+    ++gate_inv[kind];
+    gate_idle_self = false;
+  };
+  auto gateLeave = [&]() {
+    if (gate_kind < 0) return;
+    if (share && !gate_idle_self)
+      share->gate_idle[gate_kind][gateSlot()].fetch_add(
+          1, std::memory_order_acq_rel);
+    gate_kind = -1;
+  };
+  struct GateLoopScope {
+    std::function<void()> leave;
+    ~GateLoopScope() { leave(); }
+  };
+  // A worker that leaves the pass is idle in every loop it has not reached.
+  struct GatePassScope {
+    ProbeShare* share;
+    const int* inv;
+    ~GatePassScope() {
+      if (!share) return;
+      for (int k = 0; k < 2; ++k)
+        for (int sl = inv[k] + 1; sl < ProbeShare::kGateSlots; ++sl)
+          share->gate_idle[k][sl].fetch_add(1, std::memory_order_acq_rel);
+    }
+  } gate_pass_scope{share, gate_inv};
   // Witness bookkeeping shared by the column and row loops.  Side A's
   // optimal solution is stashed only when side B will actually solve the LP
   // (otherwise the LP still holds A's solution when the pair is decided).
@@ -2141,10 +2222,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // row pins are the only refutation source.
   auto openTailWindow = [&]() {
     if (!tail_on) return;
-    tail_loop_start = futilityElapsed();
+    tail_loop_start = gateElapsed();
     tail_last_dec = std::max(tail_last_dec, tail_loop_start);
   };
   auto columnLoop = [&]() {
+  gateEnter(0);
+  GateLoopScope gate_scope{gateLeave};
   openTailWindow();
   while (!proved) {
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
@@ -2154,8 +2237,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // disarms the gate before it can fire.
     // The mode-10 epilogue is at most a handful of pairs: exempt from the
     // futility and tail gates (the tail has typically fired already).
-    if (scan_phase < 3 && futileAbort()) break;
-    if (scan_phase < 3 && tailAbort()) break;
+    if (scan_phase < 3 && gatesStop()) break;
     if (scan_phase == 5) {
       if (dbg_scanned - sweep_evals >= (size_t)kPropsweepEvals)
         break;
@@ -2271,6 +2353,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   }
   };  // columnLoop
   auto rowLoop = [&]() {
+  gateEnter(1);
+  GateLoopScope gate_scope{gateLeave};
   openTailWindow();
   // Row-pin decisions change global ROW bounds. The serial root probe applies
   // them directly to the live domain, so it only pins while the tree is empty
@@ -2291,8 +2375,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (cancel.load(std::memory_order_relaxed) || pastDeadline()) break;
     drainShare();
     if (proved) break;
-    if (scan_phase < 3 && futileAbort()) break;
-    if (scan_phase < 3 && tailAbort()) break;
+    if (scan_phase < 3 && gatesStop()) break;
     if (scan_phase == 5) {
       // The sweep's caps apply to the row loop too (widden: 107k row pairs,
       // 105 s of an otherwise 5e8-bounded sweep were spent here).
@@ -3119,6 +3202,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   bool proved_no_improvement = false;
   if (num_workers > 1) {
     ProbeShare share;
+    share.num_workers = num_workers;
     // Round-robin slices of BOTH pair families.  The row pairs must be
     // sliced too: on the xu / interKP / bmilplib families every refutation
     // is a row pin, so a column-only fan-out leaves the whole productive
@@ -3176,7 +3260,6 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
           highs::parallel::initialize_scheduler(1);
           ProbePassConfig cfg;
           cfg.row_order = &row_slices[w];
-          cfg.effort_gates = false;
           cfg.deadline = probe_deadline;
           ProbePassOutputs sinks;
           sinks.improving_lb = &workers[w].lb;
@@ -3192,7 +3275,6 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       // path (live-domain proofs, row pairs allowed).
       ProbePassConfig cfg0;
       cfg0.row_order = &row_slices[0];
-      cfg0.effort_gates = false;
       cfg0.deadline = probe_deadline;
       ProbePassOutputs sinks0;
       sinks0.improving_lb = &workers[0].lb;

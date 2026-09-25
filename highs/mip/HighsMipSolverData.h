@@ -475,6 +475,26 @@ struct HighsMipSolverData {
     std::mutex m;
     std::vector<HighsDomainChange> decisions;
     std::atomic<bool> proved{false};
+    // Pass-level effort gates.  A parallel pass lasts as long as its slowest
+    // worker, so one worker stopping alone saves no wall time and only drops
+    // the fixings the rest of its slice would find (nw04-0.100000, 4
+    // workers, per-worker gates: same probe time, 1788 instead of 2018
+    // decisions).  A loop therefore stops only once EVERY worker is idle in
+    // it -- its gate tripped, or past the loop -- like the serial pass,
+    // whose gates stop the whole pass.  Indexed by loop kind (0 = column,
+    // 1 = row pairs) and the loop's invocation number within the pass
+    // (every worker runs the same sequence); the stop latches.
+    static constexpr int kGateSlots = 8;
+    int num_workers = 1;
+    std::atomic<int> gate_idle[2][kGateSlots];
+    std::atomic<bool> gate_stop[2][kGateSlots];
+    ProbeShare() {
+      for (int k = 0; k < 2; ++k)
+        for (int s = 0; s < kGateSlots; ++s) {
+          gate_idle[k][s].store(0, std::memory_order_relaxed);
+          gate_stop[k][s].store(false, std::memory_order_relaxed);
+        }
+    }
   };
   // Improving-solution lower bound harvested from probe passes: every
   // solution takes one side of each pair, so opt(improving) >= min(zA, zB)
@@ -721,14 +741,13 @@ struct HighsMipSolverData {
     // pairs (the pre-2026-09-22 fan-out) left the whole productive loop on
     // worker 0 and the pass structurally serial.
     const std::vector<size_t>* row_order = nullptr;
-    // Effort-clock gates (tail abort, futility abort).  Off for the workers
-    // of a parallel root pass: their thresholds were tuned on the serial
-    // pass, where a futile stretch costs ~0 iterations and so ~0 effort,
-    // but a parallel worker's LP is re-optimised after every drained peer
-    // decision, its futile stretches accrue real effort, and the gates
-    // fired mid-slice (xu1000, 4 workers: three workers stopped after one
-    // decision each, 80 fixings lost, tree 4x).  The stall limits still
-    // bound futile work.
+    // Effort-clock gates (tail abort, futility abort), on for every pass.  A
+    // parallel worker runs them on a clock that leaves out the
+    // re-optimisation forced by applying peer decisions (gateElapsed in
+    // probePass): on the raw meter its futile stretches accrued that effort
+    // and the gates fired mid-slice (xu1000, 4 workers: three workers stopped
+    // after one decision each, 80 fixings lost, tree 4x), which is why they
+    // were once switched off for parallel passes altogether.
     bool effort_gates = true;
     // Absolute mipsolver.timer_ deadline: stops the pass once timer_.read()
     // reaches it -- the serial root probe passes the global time limit so a
