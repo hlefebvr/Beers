@@ -289,6 +289,9 @@ std::string HighsMipSolverData::solutionSourceToString(
   } else if (solution_source == kSolutionSourceBilevelLambdaOverlay) {
     if (code) return "D";
     return "Lambda overlay";
+  } else if (solution_source == kSolutionSourceBilevelVertex) {
+    if (code) return "W";
+    return "Dual vertex search";
   } else if (solution_source == kSolutionSourceHighsSolution) {
     if (code) return "Y";
     return "HiGHS solution";

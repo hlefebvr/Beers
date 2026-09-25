@@ -982,6 +982,9 @@ namespace highs::bilevel
 
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
         }
+        // HBS_DVS: last engine, on the best candidate the chain produced.
+        if (!stopped_at_bound)
+          dvs_root(cands, data_out);
         live_row.stop();
         inject_best(cands, data_in, entry_primal_bound);
         print_heuristics_table();
@@ -1000,6 +1003,96 @@ namespace highs::bilevel
         // tree-table header afterwards (section break) -- see
         // queryExternalSolution. Only when the table actually printed.
         data_in->user_printed_log = !r_.heur_.heur_results_.empty();
+      }
+
+      // DVS stops once its best point reaches the root dual bound (to 1e-9
+      // relative): nothing better exists, the rest of the walk is pure cost.
+      double
+      KktHeuristics::dvs_stop_obj() const
+      {
+        if (!(std::fabs(r_.heur_.root_dual_bound_) < Real(1e30)))
+          return -1e300;
+        return double(r_.heur_.root_dual_bound_);
+      }
+
+      void
+      KktHeuristics::dvs_root(std::vector<HeurCandidate>& cands,
+                              const HighsCallbackOutput* data_out)
+      {
+        static const bool on =
+          ::highs::bilevel::util::hbs_env_on("HBS_DVS", false);
+        if (!on || r_.sd_exact_mode())
+          return;
+        const HeurCandidate* src = nullptr;
+        for (const HeurCandidate& c : cands)
+          if (c.found && candidate_integral(c) && (!src || c.obj < src->obj))
+            src = &c;
+        if (!src)
+          return;
+        HeurManager::HeurRunning live_mark(r_.heur_, "Dual vertex search");
+        const auto t0 = std::chrono::steady_clock::now();
+        const RealVector z = src->full.empty()
+          ? assemble_kkt_solution(src->xy, src->duals) : src->full;
+        DualVertexSearch::Params P;
+        P.max_iter = ::highs::bilevel::util::hbs_env_int("HBS_DVS_ITERS", 5000);
+        P.max_cand = ::highs::bilevel::util::hbs_env_int("HBS_DVS_CAND", 30);
+        P.tabu = ::highs::bilevel::util::hbs_env_int("HBS_DVS_TABU", 300);
+        P.deg_max = ::highs::bilevel::util::hbs_env_int("HBS_DVS_DEG", 3);
+        P.time_cap = 1.0;
+        if (const char* s = std::getenv("HBS_DVS_TIME"))
+          P.time_cap = std::atof(s);
+        if (const char* s = std::getenv("HBS_DVS_DRY"))
+          P.dry_secs = std::atof(s);
+        // heur_budget, NOT bnb_time_left: the latter is the tick budget
+        // read against the callback-ENTRY snapshot, so it ignores the wall
+        // the chain has already burnt (this runs last, after PADM) and let
+        // DVS start with the -t deadline already gone.  Floor 0 = skip.
+        P.time_cap = double(r_.heur_.heur_budget(Real(P.time_cap), Real(0),
+                                                 data_out));
+        if (!(P.time_cap > 0.05))
+          return;
+        P.stop_obj = dvs_stop_obj();
+        const double src_obj = double(src->obj);
+        bool ok = false;
+        // Never on the engine's thread -- the aux Highs would bind the
+        // engine's thread-local scheduler (see polish_candidate).
+        auto fut = std::async(std::launch::async, [&] {
+          if (!r_.heur_.dvs_)
+            r_.heur_.dvs_.reset(new DualVertexSearch(
+              r_.model_, int(r_.first_dual_var_idx_),
+              int(r_.data_.num_ll_duals())));
+          return r_.heur_.dvs_->run(z, src_obj, P);
+        });
+        try { ok = fut.get(); }
+        catch (const std::exception&) { ok = false; }
+        HeurCandidate dc;
+        dc.tag = "[dvs]";
+        if (ok)
+          {
+            dc.found = true;
+            dc.obj = Real(r_.heur_.dvs_->best_obj());
+            dc.full = r_.heur_.dvs_->best_full();
+            split_kkt_solution(dc.full, dc.xy, dc.duals);
+          }
+        dc.secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        if (r_.heur_.dvs_)
+          {
+            // one line per call with the heuristic's own cost
+            const auto& st = r_.heur_.dvs_->stats();
+            std::fprintf(stderr,
+                    "[dvs] src=%s src_obj=%.10g start=%.10g best=%.10g "
+                    "result=%s iters=%d moves=%d improving=%d lps=%d "
+                    "lp_iters=%lld ftran=%d t_best=%.3f t_lp=%.3f t_move=%.3f "
+                    "t_ftran=%.3f hits=%lld time=%.3f\n",
+                    src->tag, src_obj, st.start_obj, st.best_obj, st.result,
+                    st.iters, st.moves, st.improving, st.lps,
+                    (long long)st.lp_iters, st.ftran, st.t_best, st.t_lp,
+                    st.t_move, st.t_ftran, st.cache_hits, double(dc.secs));
+          }
+        r_.heur_.record_heur_result(
+          {"dvs", dc.found, dc.found ? dc.obj : Real(0), dc.secs});
+        cands.push_back(std::move(dc));
       }
 
       void
@@ -2741,6 +2834,7 @@ namespace highs::bilevel
         if (tag == "fj-root")         return suffix("Feasibility jump", "");
         if (tag == "fj-node")         return suffix("Feasibility jump", "nodes");
         if (tag == "fj-burst")        return suffix("Feasibility jump", "burst");
+        if (tag == "dvs")             return suffix("Dual vertex search", "");
         return tag;  // anything new shows its tag rather than vanishing
       }
 
@@ -2757,6 +2851,8 @@ namespace highs::bilevel
           return kSolutionSourceBilevelPolish;
         if (tag.rfind("[padm", 0) == 0 || tag.rfind("padm", 0) == 0)
           return kSolutionSourceBilevelPadm;
+        if (tag.rfind("[dvs", 0) == 0 || tag.rfind("dvs", 0) == 0)
+          return kSolutionSourceBilevelVertex;
         return kSolutionSourceUserSolution;
       }
 

@@ -293,6 +293,7 @@ _srcs = [
     'bilevel/core/bilevel_fj.cpp',
     'bilevel/core/bilevel_greedy.cpp',
     'bilevel/core/bilevel_rounding.cpp',
+    'bilevel/core/dual_vertex_search.cpp',
     'bilevel/core/dual_bound_provider.cpp',
     'bilevel/core/gated_network_structure.cpp',
     'bilevel/core/heur_manager.cpp',

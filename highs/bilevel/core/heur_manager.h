@@ -45,6 +45,7 @@
 #include <bilevel/core/bilevel_fj.h>
 #include <bilevel/core/bilevel_greedy.h>
 #include <bilevel/core/bilevel_rounding.h>
+#include <bilevel/core/dual_vertex_search.h>
 #include <bilevel/core/det_effort.hpp>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/instance_data.h>
@@ -293,6 +294,8 @@ namespace highs::bilevel::core
       // there).  Reuses compl_pairs_/compl_row_pairs_ directly.
       bool rounding_enabled_ = false;
       std::unique_ptr<rounding::BilevelRounding> rounding_;
+      // Dual-vertex search (HBS_DVS, default off): built lazily.
+      std::unique_ptr<DualVertexSearch> dvs_;
 
       // pair-aware Feasibility Jump (root peer, seeded from the best
       // candidate; see bilevel_fj.hpp).  Owns a dedicated polisher: its

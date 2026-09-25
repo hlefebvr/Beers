@@ -246,6 +246,15 @@ namespace highs::bilevel
       root_portfolio_pass(const HighsCallbackOutput* data_out,
                           HighsCallbackInput* data_in);
 
+      // Dual-vertex search (HBS_DVS, default off): pivot walk on the
+      // follower's dual polyhedron from the best integral candidate
+      // (bilevel/core/dual_vertex_search.h).  Pushes a "[dvs]" candidate.
+      void
+      dvs_root(std::vector<HeurCandidate>& cands,
+               const HighsCallbackOutput* data_out);
+      // The root dual bound DVS may stop at (-inf when there is none).
+      double dvs_stop_obj() const;
+
       // kNode: the node-level re-fires (PADM re-solve / rounding polish /
       // FJ burst) on the published node LP point, HIGHS_USERSOL_NODE_FREQ
       // cadence -- the legacy Dive-origin body, unchanged.
