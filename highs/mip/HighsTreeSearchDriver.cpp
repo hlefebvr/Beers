@@ -225,6 +225,7 @@ HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
       !options_mip_->mip_search_simulate_concurrency &&
       (!model_->bilevel_.pairs.empty() || !model_->bilevel_.row_pairs.empty()) &&
       highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
+  mipdata_->async_limits_live_ = async_tree;
   async_started = false;
   // Per-worker busy-time accounting (idleness diagnostic). resize preserves any
   // accumulation across restarts (max_num_workers is stable).

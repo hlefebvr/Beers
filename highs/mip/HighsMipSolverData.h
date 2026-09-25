@@ -437,7 +437,16 @@ struct HighsMipSolverData {
   // workers hold a const reference to this object.
   mutable std::atomic<double> async_upper_limit_{kHighsInf};
   mutable std::atomic<double> async_optimality_limit_{kHighsInf};
+  // Whether the atomics above are in use: only the ASYNCHRONOUS tree search
+  // shares incumbent limits between workers mid-round.  The barrier loop
+  // (plain MIPs, HBS_TREE_ASYNC=0, mip_search_simulate_concurrency) keeps
+  // upstream's semantics -- each worker prunes against its own copy until
+  // the round's sync -- which is what makes its per-seed node counts
+  // reproducible and equal to the simulated replay.  Set by the tree driver
+  // before any worker runs.
+  bool async_limits_live_ = false;
   void publishAsyncLimits(double upper_limit, double optimality_limit) const {
+    if (!async_limits_live_) return;
     double cur = async_upper_limit_.load(std::memory_order_relaxed);
     while (upper_limit < cur &&
            !async_upper_limit_.compare_exchange_weak(cur, upper_limit)) {
