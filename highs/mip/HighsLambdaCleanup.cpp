@@ -7,6 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsLambdaCleanup.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <iostream>
 
 #include "Highs.h"
+#include "mip/HighsAuxiliarySolve.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
@@ -21,6 +23,12 @@
 // DEFAULT ON.  HBS_LAMBDA_CLEANUP=0 restores the un-cleaned pair scoring.
 // Flipped after a 434-instance measurement: +8 solved, zero lost, search
 // tree cut by 63%.  (full numbers: docs/lambda_cleanup.md)
+// Simplex iterations of the run that just returned: an errored run leaves
+// HighsInfo invalidated at -1, which must not be summed into the counters.
+static int64_t lastRunIters(const Highs& lp) {
+  return std::max<int64_t>(0, lp.getInfo().simplex_iteration_count);
+}
+
 bool lambdaCleanupEnabled() {
   static const bool on = [] {
     const char* e = std::getenv("HBS_LAMBDA_CLEANUP");
@@ -268,7 +276,8 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   // than re-learning them from zero on each call (see HEkk::initialiseControl).
   lp.setOptionValue("simplex_carry_densities", true);
   lp.setOptionValue("simplex_carry_dse_weights", true);
-  lp.setOptionValue("threads", (HighsInt)1);
+  // No `threads` here: every run goes through runAuxiliary(), which sets
+  // it to fit the calling thread (mip/HighsAuxiliarySolve.h).
   lp.setOptionValue("simplex_iteration_limit", (HighsInt)10000);
 
   const HighsLp& full = *mipdata.mipsolver.model_;
@@ -373,6 +382,23 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   if (!worker.lp || worker.generation != generation || worker.elastic)
     buildWorkerLp(*this, mipdata, worker, /*elastic=*/false);
   Highs& lp = *worker.lp;
+  // Bound every cleanup solve by the remaining wall time.  worker.lp is a
+  // separate persistent Highs with no deadline of its own; a node whose
+  // branch() runs after -t would otherwise grind a full (often large) LP --
+  // and run() fires several (warm, cold retry, mixed-row probe) -- for
+  // 100+ s past the limit, the tree driver only re-checking the clock at the
+  // next node (the cause of the -j>=2 wall-limit overruns on the pair
+  // models).  getRunTime() + remaining mirrors the node LP
+  // (HighsLpRelaxation::run); once the wall is spent the solves return at
+  // iteration 0 with kTimeLimit, which the !ok path below already treats as
+  // a sound fallback -- never a prune.
+  {
+    const double outer_tl = mipdata.mipsolver.options_mip_->time_limit;
+    if (outer_tl < kHighsInf) {
+      const double remaining = outer_tl - mipdata.mipsolver.timer_.read();
+      lp.setOptionValue("time_limit", lp.getRunTime() + std::max(0.0, remaining));
+    }
+  }
   const HighsInt n = (HighsInt)float_cols.size();
 
   // Float column bounds = the node's local domain (branching fixings + FBBT
@@ -474,8 +500,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
 
   // Warm start from the retained basis is automatic (persistent instance,
   // presolve off, only costs and bounds changed).
-  lp.run();
-  lp_iters_ += lp.getInfo().simplex_iteration_count;
+  runAuxiliary(lp);
+  lp_iters_ += lastRunIters(lp);
   HighsStatus run_status = HighsStatus::kOk;
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // The persistent warm basis degrades under the stream of exact ub=0
@@ -484,13 +510,14 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // microseconds and converts nearly all of them.
     ++retries_cold_;
     lp.clearSolver();
-    run_status = lp.run();
-    lp_iters_ += lp.getInfo().simplex_iteration_count;
+    run_status = runAuxiliary(lp);
+    lp_iters_ += lastRunIters(lp);
   }
   // A kError run must not feed the prune below: its model status is not a
   // proof of anything.
   if (run_status == HighsStatus::kError) {
     ++fallbacks_;
+    ++fallback_error_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
     return Result::kFallback;
   }
@@ -498,6 +525,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // Status of the REAL system, before the mixed-row probe below can overwrite
   // it; the fallback counters classify against this.
   const HighsModelStatus st_real = lp.getModelStatus();
+  // The mixed-row probe below errored: this fallback is a failed solve, not
+  // an infeasible system, and is counted as one.
+  bool probe_errored = false;
   if (!ok) {
     // A proven-infeasible COLD solve of the self-contained system is a
     // subtree prune: stationarity has no primal columns, so "no dual point
@@ -534,8 +564,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       }
       if (has_pure_dual_row) {
         lp.clearSolver();
-        const HighsStatus probe_status = lp.run();
-        lp_iters_ += lp.getInfo().simplex_iteration_count;
+        const HighsStatus probe_status = runAuxiliary(lp);
+        probe_errored = probe_status == HighsStatus::kError;
+        lp_iters_ += lastRunIters(lp);
         if (probe_status != HighsStatus::kError &&
             lp.getModelStatus() == HighsModelStatus::kInfeasible) {
           ++infeas_prunes_;
@@ -549,7 +580,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // mixed-row probe above ran: lp.getModelStatus() here would be the
     // PROBE's status, which misattributes exactly the cases these counters
     // exist to explain.
-    if (st_real == HighsModelStatus::kInfeasible)
+    if (probe_errored)
+      ++fallback_error_;
+    else if (st_real == HighsModelStatus::kInfeasible)
       ++fallback_infeasible_;
     else if (st_real == HighsModelStatus::kIterationLimit)
       ++fallback_iterlimit_;
@@ -624,6 +657,17 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     HighsInt cap = cap_env;
     if (cap < 0) cap = std::max((HighsInt)10000, (HighsInt)(20 * n));
     lp.setOptionValue("simplex_iteration_limit", cap == 0 ? kHighsIInf : cap);
+  }
+  // Same wall-time bound as run(): this caller's cold solves can be very large
+  // (float set seeded from every pair), so an uncapped or high iteration cap
+  // must not let one solve run past -t.  A time-limited LP returns non-optimal,
+  // which the status handling below maps to kNoVerdict (never a prune/repair).
+  {
+    const double outer_tl = mipdata.mipsolver.options_mip_->time_limit;
+    if (outer_tl < kHighsInf) {
+      const double remaining = outer_tl - mipdata.mipsolver.timer_.read();
+      lp.setOptionValue("time_limit", lp.getRunTime() + std::max(0.0, remaining));
+    }
   }
 
   // Float bounds come from the MODEL, which already carries every dual-side
@@ -715,20 +759,20 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     return false;
   }
 
-  lp.run();
-  repair_lp_iters_ += lp.getInfo().simplex_iteration_count;
+  runAuxiliary(lp);
+  repair_lp_iters_ += lastRunIters(lp);
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // Same warm-basis degradation run() documents under streams of exact
     // ub=0 fixings; these LPs are tiny, so a cold re-solve is cheap.
     ++repair_retries_cold_;
     lp.clearSolver();
-    if (lp.run() == HighsStatus::kError) {
+    if (runAuxiliary(lp) == HighsStatus::kError) {
       last_repair_verdict = RepairVerdict::kNoVerdict;
       ++repair_lp_failed_;
       repair_time_ += mipdata.mipsolver.timer_.read() - t0;
       return false;
     }
-    repair_lp_iters_ += lp.getInfo().simplex_iteration_count;
+    repair_lp_iters_ += lastRunIters(lp);
   }
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // With the elastic columns the row system alone can no longer be

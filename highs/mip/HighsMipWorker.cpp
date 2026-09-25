@@ -53,7 +53,19 @@ void HighsMipWorker::resetSepa() {
 
 bool HighsMipWorker::addIncumbent(const std::vector<double>& sol, double solobj,
                                   int solution_source) {
-  if (solobj < upper_bound) {
+  // A point the serial acceptance (HighsMipSolverData::addIncumbent at the
+  // next sync) will reject must not move ANY limit, this worker's own copies
+  // included: until the next pause they drive this worker's pruning, its
+  // objective cutoff and its bound-exceeding conflict cuts, and those cuts
+  // reach the global pool at the pause.  Re-basing the limits there does not
+  // bring back a pruned subtree or retract a cut, so a limit taken from a
+  // point that is never recorded can lose the optimum -- or close the tree as
+  // infeasible if it was the first point.  The serial test runs on the
+  // presolved vector with feastol and fails closed on unevaluable pairs; the
+  // postsolved-space check in transformNewIntegerFeasibleSolution is not the
+  // same test (review 2026-09-22 S1b; its fix gated only the shared atomics).
+  const bool improves = solobj < upper_bound;
+  if (improves && mipdata_.complementarityFeasible(sol)) {
     // Get the transformed objective and solution if required
     const std::pair<bool, double> transformed_solobj =
         transformNewIntegerFeasibleSolution(sol);
@@ -66,11 +78,16 @@ bool HighsMipWorker::addIncumbent(const std::vector<double>& sol, double solobj,
         optimality_limit = mipdata_.computeNewUpperLimit(
             upper_bound, mipsolver_.options_mip_->mip_abs_gap,
             mipsolver_.options_mip_->mip_rel_gap);
+        // Asynchronous tree search: let every other worker prune against
+        // this cutoff at its very next node (see async_upper_limit_).  The
+        // atomics are re-based from mipdata at every sync as well.
+        mipdata_.publishAsyncLimits(upper_limit, optimality_limit);
       }
     }
-    // Can't repair solutions locally, so also buffer infeasible ones
-    solutions_.emplace_back(sol, solobj, solution_source);
   }
+  // Can't repair solutions locally, so also buffer infeasible ones: the
+  // serial acceptance at the next sync decides.
+  if (improves) solutions_.emplace_back(sol, solobj, solution_source);
   return true;
 }
 

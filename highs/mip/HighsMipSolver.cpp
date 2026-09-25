@@ -7,10 +7,16 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsMipSolver.h"
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <iomanip>
 #include <iostream>
+#include <memory>
+#include <mutex>
+#include <numeric>
 #include <sstream>
+#include <thread>
 
 #include "bilevel/core/det_effort.hpp"
 #include "bilevel/data/env_flag.hpp"
@@ -27,6 +33,7 @@
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsSearch.h"
 #include "mip/HighsSeparation.h"
+#include "mip/HighsTreeSearchDriver.h"
 #include "mip/MipTimer.h"
 #include "presolve/HPresolve.h"
 #include "presolve/HighsPostsolveStack.h"
@@ -80,26 +87,6 @@ HighsMipSolver::HighsMipSolver(HighsCallback& callback,
 
 HighsMipSolver::~HighsMipSolver() = default;
 
-template <class F>
-void HighsMipSolver::runTask(F&& f, highs::parallel::TaskGroup& tg,
-                             bool parallel_lock, bool force_serial,
-                             const std::vector<HighsInt>& indices) {
-  if (indices.empty()) return;
-  setParallelLock(parallel_lock);
-  const bool spawn_tasks = !force_serial && indices.size() > 1 &&
-                           !options_mip_->mip_search_simulate_concurrency;
-  for (HighsInt i : indices) {
-    if (spawn_tasks) {
-      tg.spawn([&f, i] { f(i); });
-    } else {
-      f(i);
-    }
-  }
-  if (spawn_tasks) {
-    tg.taskWait();
-  }
-  setParallelLock(false);
-}
 
 // One-time summary of the parallel configuration (before the restart loop).
 // Raw tuning dump: -V only (HBS_VERBOSE). The default view gets the wrapper's
@@ -121,19 +108,21 @@ void HighsMipSolver::reportRunBanner() {
   // HIGHS_COMPL_PROBE_BACKGROUND overrides).
   const bool probe_par =
       has_pairs && mipdata_->complementarityBackgroundEnabled();
+  const bool tree_on = getMaxNumWorkers() > 1;
   // PADM portfolio is a wrapper-side root heuristic (LP-LP / complementarity
-  // path); report its intended state from the same signals.
+  // path); report its intended state from the same signals: opt-in, >1 thread
+  // (KktHeuristics' gate).
   const bool padm_portfolio =
       has_pairs && nthreads > 1 &&
-      highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", true);
-  const bool tree_on = getMaxNumWorkers() > 1;
+      highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", false);
+  const bool tree_async =
+      tree_on && has_pairs &&
+      highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
   std::cout << "[parallel] threads=" << nthreads
             << "  probing=" << (probe_par ? "on" : "off")
             << "  padm-portfolio=" << (padm_portfolio ? "on" : "off")
             << "  tree-search=" << (tree_on ? "on" : "off");
-  if (tree_on)
-    std::cout << " (" << (mipdata_->subtree_mode_ ? "subtree" : "plunge")
-              << ")";
+  if (tree_on) std::cout << (tree_async ? " (async)" : " (barrier)");
   std::cout << '\n';
 
   // Full effective configuration (env value with trailing '*' if overridden,
@@ -144,11 +133,11 @@ void HighsMipSolver::reportRunBanner() {
   };
   std::cout << "[config] max-workers=" << getMaxNumWorkers()
             << " (HBS_TREE_WORKERS=" << ev("HBS_TREE_WORKERS", "j+1")
-            << ")  subtree=" << ev("HBS_TREE_SUBTREE", "0") << "\n";
+            << ")\n";
   std::cout << "[config] defer-secs=" << ev("HBS_PARALLEL_START_SECS", "2.0")
             << " defer-nodes=" << ev("HBS_PARALLEL_START_NODES", "5000")
             << "  plunge=" << ev("HBS_PLUNGE", "adaptive")
-            << " subtree-plunge=" << ev("HBS_TREE_PLUNGE", "100") << "\n";
+            << "\n";
   std::cout << "[config] cut-detector window=" << ev("HBS_CUTUSE_WINDOW", "50")
             << " minfrac=" << ev("HBS_CUTUSE_MINFRAC", "0.15") << "\n";
   std::cout << "[config] cuts compl=" << options_mip_->mip_complementarity_cuts
@@ -290,9 +279,12 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
   // above is preparation reported in blocks, everything below is the tree
   // table and the report, at column 0.  Only for a bilevel model -- a
   // vanilla MIP has no root block to hand over from.
+  // The block closes whatever the root's outcome: a time limit or an
+  // optimal root inside it used to skip this whole branch, which dropped the
+  // block's time line and its probe row and left the tree row that follows
+  // under the Root title.  Only the handover itself needs a search to follow.
   if (!submip && !options_mip_->timeless_log &&
-      model_->bilevel_.from_bilevel_driver() &&
-      modelstatus_ == HighsModelStatus::kNotset)
+      model_->bilevel_.from_bilevel_driver())
   {
     // The complementarity probe has no row of its own in the root block --
     // it runs inside the root evaluation rather than reporting from it --
@@ -316,9 +308,19 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
                    highs::bilevel::util::log_row("Compl. probe", v).c_str());
     }
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "%s\nStart branch-and-bound\n",
-                 highs::bilevel::util::log_phase_close().c_str());
+    // Otherwise the handover says why no search follows: the tree table's
+    // one closing row comes next, and without a line above it that row
+    // reads as the start of a search.
+    const std::string handover =
+        modelstatus_ == HighsModelStatus::kNotset
+            ? "Start branch-and-bound"
+        : modelstatus_ == HighsModelStatus::kTimeLimit
+            ? "Time limit reached during the root"
+            : "Stopped during the root: " +
+                  utilModelStatusToString(modelstatus_);
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n%s\n",
+                 highs::bilevel::util::log_phase_close().c_str(),
+                 handover.c_str());
   }
   profiling_->stop(kMipClockEvaluateRootNode);
   reportRootTimingBlock(*this, root_eval_index, root_timing_presolve,
@@ -341,119 +343,6 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
   mipdata_->getCutPool().performAging();
   profiling_->stop(kMipClockPerformAging0);
   return true;
-}
-
-// Worker ramp-up policy: begin the parallel ramp (nodeLim 1 -> inf) the
-// first time the deferred-parallelization thresholds arm; until then nodeLim
-// stays inf so the serial phase does full plunges.  Once every worker
-// exists, the per-dive node limit doubles until it exceeds 100, which
-// restores full plunges (nodeLim = inf).  `parallelArmed` is invoked lazily,
-// exactly as the old inline short-circuit did (it latches internally).
-template <typename ArmedFn>
-static void updateWorkerRampUp(HighsInt& nodeLim, const HighsInt num_workers,
-                               const HighsInt max_num_workers,
-                               ArmedFn&& parallelArmed) {
-  if (nodeLim == kHighsIInf && num_workers < max_num_workers &&
-      parallelArmed())
-    nodeLim = 1;
-
-  if (nodeLim != kHighsIInf) {
-    if (num_workers >= max_num_workers) {
-      nodeLim = std::max(HighsInt{20}, 2 * nodeLim);
-    }
-    if (nodeLim > 100) {
-      nodeLim = kHighsIInf;
-    }
-  }
-}
-
-// One dive of worker i, bounded by nodeLim (kHighsIInf = unbounded).
-// Returns true when this worker's plunge loop must stop (suboptimal node,
-// or the dive node limit was reached).  The old `dive` lambda of run().
-bool HighsMipSolver::diveWorker(HighsInt i, HighsInt nodeLim) {
-  HighsMipWorker& worker = mipdata_->workers[i];
-  const int64_t diveNodeLim = nodeLim == kHighsIInf
-                                  ? std::numeric_limits<int64_t>::max()
-                                  : worker.search_ptr_->nnodes + nodeLim;
-  if (!worker.search_ptr_->currentNodePruned()) {
-    if (!mipdata_->parallelLockActive()) profiling_->start(kMipClockTheDive);
-    const HighsSearch::NodeResult search_dive_result =
-        worker.search_ptr_->dive(diveNodeLim);
-    if (!mipdata_->parallelLockActive()) profiling_->stop(kMipClockTheDive);
-    if (search_dive_result == HighsSearch::NodeResult::kSubOptimal) {
-      return true;
-    }
-    worker.search_ptr_->getLocalLeaves()++;
-  }
-  return nodeLim != kHighsIInf && worker.search_ptr_->nnodes >= diveNodeLim;
-}
-
-// Apply background side-probe fixings (main thread is the sole domain
-// writer): add them to the global domain, propagate, and prune the
-// now-redundant open nodes. A separate prune from the barrier's own prune so
-// the node-kill count is attributable to the probe (logged when it kills
-// nodes). A proof of no improvement below the cutoff closes the tree.
-//
-// Called from HighsMipSolver::run at the sync barrier and only when !submip.
-// Kept out of run() because none of it is vanilla-path code: it is inert
-// unless the model carries complementarity pairs and the side probe is armed
-// (j >= 2), so on a plain MIP it is 60 lines run() has to be read past.
-static void applyBackgroundProbeResults(HighsMipSolverData& mipdata,
-                                        const HighsOptions& options) {
-  std::vector<HighsDomainChange> bgfix;
-  const bool bgproved = mipdata.backgroundProbeDrain(bgfix);
-  if (bgproved) {
-    mipdata.getDomain().markInfeasible();
-    highsLogUser(options.log_options, HighsLogType::kInfo,
-                 "[probe-bg] side-probe proved no improvement below the "
-                 "cutoff -> tree closed\n");
-  } else if (!bgfix.empty()) {
-    const int64_t nodes_before = mipdata.nodequeue.numActiveNodes();
-    for (const auto& d : bgfix) {
-      if (mipdata.getDomain().infeasible()) break;
-      mipdata.getDomain().changeBound(d, HighsDomain::Reason::unspecified());
-    }
-    if (!mipdata.getDomain().infeasible()) mipdata.getDomain().propagate();
-    mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
-        mipdata.getDomain(), mipdata.feastol);
-    const int64_t killed = nodes_before - mipdata.nodequeue.numActiveNodes();
-    mipdata.bgprobe_fixings_total += (int64_t)bgfix.size();
-    mipdata.bgprobe_nodes_killed += killed;
-    // Report every time the side probe lands fixings on the tree. `removed`
-    // is the DIRECT effect (open nodes that contradict a fixing, pruned now);
-    // the larger, indirect effect is the tightened global domain shrinking
-    // the nodes branched after this point, which shows up in the final node
-    // count rather than here.
-    highsLogUser(options.log_options, HighsLogType::kInfo,
-                 "[probe-bg] side-probe applied %d global fixings "
-                 "(removed %d open tree nodes directly)\n",
-                 (int)bgfix.size(), (int)killed);
-  }
-  // Non-fixing by-products: the improving-solution lower bound folds
-  // into every updateLowerBound call; harvested dual proofs get a
-  // one-shot FBBT against the global domain (same cutoff-valid class
-  // as the fixings), then the domain re-propagates.
-  std::vector<HighsMipSolverData::ProbeProof> bgproofs;
-  const double bg_improving_lb =
-      mipdata.backgroundProbeDrainByproducts(bgproofs);
-  if (bg_improving_lb != -kHighsInf)
-    mipdata.updateProbeImprovingLb(bg_improving_lb);
-  if (!bgproofs.empty() && !mipdata.getDomain().infeasible()) {
-    HighsInt proof_changes = 0;
-    for (const auto& proof : bgproofs) {
-      if (mipdata.getDomain().infeasible()) break;
-      proof_changes += mipdata.applyProbeProofFBBT(proof);
-    }
-    if (proof_changes) {
-      if (!mipdata.getDomain().infeasible()) mipdata.getDomain().propagate();
-      mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
-          mipdata.getDomain(), mipdata.feastol);
-      highsLogUser(options.log_options, HighsLogType::kInfo,
-                   "[probe-bg] %d dual proofs tightened %d global "
-                   "bounds\n",
-                   (int)bgproofs.size(), (int)proof_changes);
-    }
-  }
 }
 
 void HighsMipSolver::run() {
@@ -611,14 +500,6 @@ void HighsMipSolver::run() {
 
   HighsMipWorker& master_worker = mipdata_->workers[0];
 
-  // Sticky per-worker subtree mode (EXPERIMENTAL, opt-in via
-  // HBS_TREE_SUBTREE=1); off by default -- faster nodes/s but no wall-clock
-  // win yet. (rationale + measurements: docs/parallel_tree_search.md)
-  {
-    const char* ts = std::getenv("HBS_TREE_SUBTREE");
-    mipdata_->subtree_mode_ = (getMaxNumWorkers() > 1) && (ts && std::atoi(ts) != 0);
-  }
-
   // One-time summary of the parallel configuration (before the restart
   // loop); -V only (see reportRunBanner).
   reportRunBanner();
@@ -662,1049 +543,12 @@ restart:
   // cutoff and a stable root-domain snapshot; its fixings apply at the barrier.
   if (!submip) mipdata_->startBackgroundProbe(mipdata_->getLp());
 
-  // Worker count (incl. the complementarity nthreads+1 cap and the
-  // HBS_TREE_WORKERS override) is decided in getMaxNumWorkers().
-  const HighsInt max_num_workers = getMaxNumWorkers();
-  HighsInt num_workers = 1;
-  highs::parallel::TaskGroup tg;
-  // Per-worker busy-time accounting (idleness diagnostic). resize preserves any
-  // accumulation across restarts (max_num_workers is stable).
-  mipdata_->worker_busy_time_.resize(std::max(max_num_workers, HighsInt{1}), 0.0);
-
-  // Per-worker plunge length between global barriers in subtree mode. Small =
-  // closer to global best-first (less speculative over-diving below the bound
-  // frontier); large = fewer barriers / LP rebuilds. Tunable via HBS_TREE_PLUNGE.
-  HighsInt subtree_plunge_limit = 100;
-  if (mipdata_->subtree_mode_) {
-    const char* penv = std::getenv("HBS_TREE_PLUNGE");
-    if (penv) subtree_plunge_limit = std::max(1, std::atoi(penv));
+  // The tree search itself (workers, per-node steps, sync, restarts, both
+  // loops) lives in HighsTreeSearchDriver; one instance per root evaluation.
+  {
+    HighsTreeSearchDriver driver(*this, master_worker);
+    if (driver.run()) goto restart;
   }
-  // Per-worker "leaves since last best-bound leaf" counter for the subtree-mode
-  // refill cadence (each worker drives its own subtree lower bound).
-  std::vector<int64_t> subtreeLastLbLeave(std::max(max_num_workers, HighsInt{1}),
-                                          0);
-
-  // Sticky per-worker subtree tree search is active once we are fully ramped up
-  // to max_num_workers: before that, work must flow through the global queue so
-  // spawn_more_workers can distribute it. Once active, worker open nodes stay in
-  // the worker's own queue (sticky), the global queue is used only as a
-  // steal/spill pool, and the global lower bound is aggregated across all queues.
-  auto subtreeActive = [&]() -> bool {
-    return mipdata_->subtree_mode_ && max_num_workers > 1 &&
-           num_workers == max_num_workers;
-  };
-
-  auto destroyOldWorkers = [&]() {
-    if (mipdata_->workers.size() <= 1) return;
-    while (mipdata_->domains.size() > 1) {
-      mipdata_->domains.pop_back();
-    }
-    while (mipdata_->lps.size() > 1) {
-      mipdata_->lps.pop_back();
-    }
-    while (mipdata_->pseudocosts.size() > 1) {
-      mipdata_->pseudocosts.pop_back();
-    }
-    while (mipdata_->workers.size() > 1) {
-      mipdata_->workers.pop_back();
-    }
-    while (mipdata_->cutpools.size() > 1) {
-      mipdata_->cutpools.pop_back();
-    }
-    while (mipdata_->conflictpools.size() > 1) {
-      mipdata_->conflictpools.pop_back();
-    }
-  };
-
-  auto createNewWorkers = [&](HighsInt num_new_workers) {
-    if (num_new_workers <= 0) return;
-    // Remove all cuts from non-global pool for copied LP
-    mipdata_->lps.emplace_back(mipdata_->getLp());
-    // Have to set the global sub-solver call time pointer here for
-    // new worker 0, since
-    // HighsLpRelaxation::removeWorkerSpecificRows(); solves an LP
-    mipdata_->lps.back().setProfiling(this->profiling_);
-    mipdata_->lps.back().removeWorkerSpecificRows();
-    for (HighsInt i = 0; i != num_new_workers; ++i) {
-      if (i != 0) {
-        mipdata_->lps.emplace_back(mipdata_->lps.back());
-        mipdata_->lps.back().setProfiling(this->profiling_);
-      }
-      mipdata_->domains.emplace_back(mipdata_->getDomain());
-      mipdata_->cutpools.emplace_back(
-          numCol(), options_mip_->mip_pool_age_limit,
-          options_mip_->mip_pool_soft_limit, mipdata_->cutpools.size());
-      mipdata_->conflictpools.emplace_back(5 * options_mip_->mip_pool_age_limit,
-                                           options_mip_->mip_pool_soft_limit);
-      mipdata_->domains.back().addCutpool(mipdata_->cutpools.back());
-      assert(mipdata_->domains.back().getDomainChangeStack().empty());
-      mipdata_->domains.back().addConflictPool(mipdata_->conflictpools.back());
-      mipdata_->pseudocosts.emplace_back(*this);
-      mipdata_->workers.emplace_back(
-          *this, &mipdata_->lps.back(), &mipdata_->domains.back(),
-          &mipdata_->cutpools.back(), &mipdata_->conflictpools.back(),
-          &mipdata_->pseudocosts.back());
-      mipdata_->lps.back().setMipWorker(mipdata_->workers.back());
-      mipdata_->lps.back().notifyCutPoolsLpCopied(1);
-      mipdata_->workers.back().randgen.initialise(options_mip_->random_seed +
-                                                  mipdata_->workers.size() - 1);
-      mipdata_->workers.back().nodequeue.setNumCol(numCol());
-      mipdata_->debugSolution.registerDomain(
-          mipdata_->workers.back().search_ptr_->getLocalDomain());
-    }
-  };
-
-  // Use case: Change pointers in master worker to local copies of global info
-  auto constructAdditionalWorkerData = [&](HighsMipWorker& worker) {
-    assert(mipdata_->cutpools.size() == 1 &&
-           mipdata_->conflictpools.size() == 1);
-    assert(&worker == &mipdata_->workers[0]);
-    mipdata_->cutpools.emplace_back(numCol(), options_mip_->mip_pool_age_limit,
-                                    options_mip_->mip_pool_soft_limit, 1);
-    worker.setCutPool(&mipdata_->cutpools.back());
-    mipdata_->conflictpools.emplace_back(5 * options_mip_->mip_pool_age_limit,
-                                         options_mip_->mip_pool_soft_limit);
-    worker.setConflictPool(&mipdata_->conflictpools.back());
-    mipdata_->domains.emplace_back(mipdata_->getDomain());
-    worker.setGlobalDomain(&mipdata_->domains.back());
-    worker.getGlobalDomain().addCutpool(worker.getCutPool());
-    assert(worker.getGlobalDomain().getDomainChangeStack().empty());
-    worker.getGlobalDomain().addConflictPool(worker.getConflictPool());
-    mipdata_->pseudocosts.emplace_back(*this);
-    worker.setPseudocost(&mipdata_->pseudocosts.back());
-    worker.getLpRelaxation().setMipWorker(worker);
-    worker.resetSearch();
-    worker.resetSepa();
-    worker.nodequeue.clear();
-    worker.nodequeue.setNumCol(numCol());
-  };
-
-  auto syncSolutions = [&]() -> void {
-    // Note: Upper bound / limit of workers updated via addIncumbent
-    for (HighsMipWorker& worker : mipdata_->workers) {
-      for (auto& sol : worker.solutions_) {
-        mipdata_->addIncumbent(std::get<0>(sol), std::get<1>(sol),
-                               std::get<2>(sol));
-      }
-      worker.solutions_.clear();
-    }
-  };
-
-  auto syncPools = [&](std::vector<HighsInt>& indices) -> void {
-    if (!mipdata_->hasMultipleWorkers() || mipdata_->parallelLockActive())
-      return;
-    for (const HighsInt i : indices) {
-      mipdata_->workers[i].getConflictPool().syncConflictPool(
-          mipdata_->getConflictPool());
-      mipdata_->workers[i].getCutPool().syncCutPool(*this,
-                                                    mipdata_->getCutPool());
-    }
-    mipdata_->getCutPool().performAging();
-    mipdata_->getConflictPool().performAging();
-  };
-
-  auto syncGlobalDomain = [&](std::vector<HighsInt>& indices) -> void {
-    if (!mipdata_->hasMultipleWorkers()) return;
-    for (const HighsInt i : indices) {
-      HighsMipWorker& worker = mipdata_->workers[i];
-      const auto& domchgstack = worker.getGlobalDomain().getDomainChangeStack();
-      for (const HighsDomainChange& domchg : domchgstack) {
-        // Complementarity propagation pushes ROW-bound entries (isRow) whose
-        // .column is a row index: compare against the global domain's ROW
-        // bounds for those (changeBound itself is already isRow-aware).
-        const HighsDomain& dom = mipdata_->getDomain();
-        const double cur_lower = domchg.isRow ? dom.row_lower_[domchg.column]
-                                              : dom.col_lower_[domchg.column];
-        const double cur_upper = domchg.isRow ? dom.row_upper_[domchg.column]
-                                              : dom.col_upper_[domchg.column];
-        if ((domchg.boundtype == HighsBoundType::kLower &&
-             domchg.boundval > cur_lower) ||
-            (domchg.boundtype == HighsBoundType::kUpper &&
-             domchg.boundval < cur_upper)) {
-          mipdata_->getDomain().changeBound(domchg,
-                                            HighsDomain::Reason::unspecified());
-        }
-      }
-    }
-  };
-
-  auto doResetWorkerDomain = [&](HighsInt i) {
-    HighsMipWorker& worker = mipdata_->workers[i];
-    for (const HighsDomainChange& domchg :
-         mipdata_->getDomain().getDomainChangeStack()) {
-      worker.getGlobalDomain().changeBound(domchg,
-                                           HighsDomain::Reason::unspecified());
-    }
-#ifndef NDEBUG
-    for (HighsInt col = 0; col < numCol(); ++col) {
-      assert(mipdata_->getDomain().col_lower_[col] ==
-             worker.getGlobalDomain().col_lower_[col]);
-      assert(mipdata_->getDomain().col_upper_[col] ==
-             worker.getGlobalDomain().col_upper_[col]);
-    }
-#endif
-    worker.getGlobalDomain().setDomainChangeStack(
-        std::vector<HighsDomainChange>());
-    // Warning: Resetting local domain cannot be done in parallel (changes
-    // propagationDomains of main pool)
-    worker.search_ptr_->resetLocalDomain();
-    worker.getGlobalDomain().clearChangedCols();
-  };
-
-  auto resetGlobalDomain = [&](bool force, bool resetWorkers) -> void {
-    // if global propagation found bound changes, we update the domain
-    if (!mipdata_->getDomain().getChangedCols().empty() || force) {
-      profiling_->start(kMipClockUpdateLocalDomain);
-      highsLogDev(options_mip_->log_options, HighsLogType::kInfo,
-                  "added %" HIGHSINT_FORMAT " global bound changes\n",
-                  (HighsInt)mipdata_->getDomain().getChangedCols().size());
-      mipdata_->cliquetable.cleanupFixed(mipdata_->getDomain());
-      if (mipdata_->hasMultipleWorkers() && resetWorkers) {
-        // Sync worker domains here. cleanupFixed might have found extra changes
-        std::vector<HighsInt> indices(num_workers);
-        std::iota(indices.begin(), indices.end(), 0);
-        runTask(doResetWorkerDomain, tg, false, true, indices);
-      }
-      for (const HighsInt col : mipdata_->getDomain().getChangedCols())
-        mipdata_->implications.cleanupVarbounds(col);
-
-      mipdata_->getDomain().setDomainChangeStack(
-          std::vector<HighsDomainChange>());
-      if (!mipdata_->hasMultipleWorkers())
-        master_worker.search_ptr_->resetLocalDomain();
-      mipdata_->getDomain().clearChangedCols();
-      mipdata_->removeFixedIndices();
-      profiling_->stop(kMipClockUpdateLocalDomain);
-    }
-  };
-
-  auto syncGlobalPseudoCost = [&]() -> void {
-    if (!mipdata_->hasMultipleWorkers()) return;
-    for (HighsMipWorker& worker : mipdata_->workers) {
-      mipdata_->getPseudoCost().flushPseudoCost(worker.getPseudocost());
-    }
-  };
-
-  auto resetWorkerPseudoCosts = [&](std::vector<HighsInt>& indices) {
-    if (!mipdata_->hasMultipleWorkers()) return;
-    auto doResetWorkerPseudoCost = [&](HighsInt i) -> void {
-      mipdata_->getPseudoCost().syncPseudoCost(
-          mipdata_->workers[i].getPseudocost());
-    };
-    runTask(doResetWorkerPseudoCost, tg, false, false, indices);
-  };
-
-  master_worker.resetSearch();
-  master_worker.resetSepa();
-  master_worker.nodequeue.clear();
-  master_worker.nodequeue.setNumCol(numCol());
-  master_worker.upper_bound = mipdata_->upper_bound;
-  master_worker.upper_limit = mipdata_->upper_limit;
-  master_worker.optimality_limit = mipdata_->optimality_limit;
-  destroyOldWorkers();
-  mipdata_->debugSolution.registerDomain(
-      master_worker.search_ptr_->getLocalDomain());
-
-  profiling_->start(kMipClockSearch);
-  int64_t numStallNodes = 0;
-  int64_t lastLbLeave = 0;
-  int64_t numQueueLeaves = 0;
-  HighsInt numHugeTreeEstim = 0;
-  int64_t numNodesLastCheck = mipdata_->num_nodes;
-  int64_t nextCheck = mipdata_->num_nodes;
-  double treeweightLastCheck = 0.0;
-  double upperLimLastCheck = mipdata_->upper_limit;
-  double lowerBoundLastCheck = mipdata_->lower_bound;
-
-  enum class RestartVote { kNoCheck, kNoHugeTree, kHugeTree, kWouldRestart };
-
-  auto nodesInstalled = [&]() -> bool {
-    for (const HighsMipWorker& worker : mipdata_->workers) {
-      if (worker.search_ptr_->hasNode()) return true;
-    }
-    return false;
-  };
-
-  auto checkRestart = [&](const HighsMipWorker& worker,
-                          HighsInt numWorkerVotes) -> RestartVote {
-    int64_t nNodes = worker.search_ptr_->nnodes + mipdata_->num_nodes;
-    if (!submip && nNodes >= nextCheck && mipdata_->restartAllowed()) {
-      const HighsInt nTreeRestarts =
-          mipdata_->numRestarts - mipdata_->numRestartsRoot;
-      const HighsCDouble treeWeight =
-          worker.search_ptr_->treeweight + mipdata_->pruned_treeweight;
-      double currNodeEstim =
-          numNodesLastCheck - mipdata_->num_nodes_before_run +
-          (nNodes - numNodesLastCheck) * double(1.0 - treeWeight) /
-              std::max(double(treeWeight - treeweightLastCheck),
-                       mipdata_->epsilon);
-      // printf(
-      //     "nTreeRestarts: %d, numNodesThisRun: %ld, numNodesLastCheck: %ld,
-      //     " "currNodeEstim: %g, " "prunedTreeWeightDelta: %g,
-      //     numHugeTreeEstim: %d, numLeavesThisRun:
-      //     "
-      //     "%ld\n",
-      //     nTreeRestarts, mipdata_->num_nodes -
-      //     mipdata_->num_nodes_before_run, numNodesLastCheck -
-      //     mipdata_->num_nodes_before_run, currNodeEstim, 100.0 *
-      //     double(mipdata_->pruned_treeweight - treeweightLastCheck),
-      //     numHugeTreeEstim,
-      //     mipdata_->num_leaves - mipdata_->num_leaves_before_run);
-
-      bool doRestart = false;
-
-      const double fixingRate = mipdata_->percentageInactiveIntegers();
-
-      // Pure pair models: gate tree restarts on the same >= 10%
-      // resolved-since-last-rebuild signal the root restart uses, else the
-      // rebuild is byte-identical and restarts loop forever.  kNoHugeTree
-      // resets the vote counter so the vote can rebuild if fixings arrive.
-      // (rationale + measurements: docs/restart_policy.md)
-      if (mipdata_->isPurePairModel() && fixingRate < 10.0)
-        return RestartVote::kNoHugeTree;
-
-      double activeIntegerRatio = 1.0 - fixingRate / 100.0;
-      activeIntegerRatio *= activeIntegerRatio;
-      bool hugeTree = false;
-
-      if (!doRestart) {
-        double gapReduction = 1.0;
-        if (worker.upper_limit != kHighsInf) {
-          double oldGap = upperLimLastCheck - lowerBoundLastCheck;
-          double newGap = worker.upper_limit - mipdata_->lower_bound;
-          gapReduction = oldGap / newGap;
-        }
-
-        if (gapReduction < 1.0 + (0.05 / activeIntegerRatio) &&
-            currNodeEstim >= activeIntegerRatio * 20 *
-                                 (nNodes - mipdata_->num_nodes_before_run)) {
-          hugeTree = true;
-        } else {
-          numWorkerVotes = -kHighsIInf;
-        }
-
-        int64_t minHugeTreeOffset =
-            (mipdata_->num_leaves + worker.search_ptr_->nleaves -
-             mipdata_->num_leaves_before_run) /
-            1000;
-        int64_t minHugeTreeEstim = HighsIntegers::nearestInteger(
-            activeIntegerRatio * (10 + minHugeTreeOffset) *
-            std::pow(1.5, nTreeRestarts));
-
-        doRestart = numHugeTreeEstim + numWorkerVotes >= minHugeTreeEstim;
-      }
-
-      if (doRestart) return RestartVote::kWouldRestart;
-      if (hugeTree) return RestartVote::kHugeTree;
-      return RestartVote::kNoHugeTree;
-    }
-    return RestartVote::kNoCheck;
-  };
-
-  auto performRestart = [&] {
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "\nRestarting search from the root node\n");
-    // The side-probe's root-domain snapshot is stale after a restart
-    // (re-presolve may renumber columns); stop it here and let the post-restart
-    // root eval re-spawn it with a fresh snapshot.
-    mipdata_->stopBackgroundProbe();
-    mipdata_->performRestart();
-    profiling_->stop(kMipClockSearch);
-  };
-
-  auto checkWorkerRestartVotes =
-      [&](const std::vector<RestartVote>& votes) -> bool {
-    HighsInt numVoters = 0;
-    HighsInt numHugeTreeVotes = 0;
-    HighsInt numRestartVotes = 0;
-    for (const RestartVote vote : votes) {
-      if (vote != RestartVote::kNoCheck) {
-        ++numVoters;
-        if (vote == RestartVote::kWouldRestart) {
-          numRestartVotes++;
-        } else if (vote == RestartVote::kHugeTree) {
-          numHugeTreeVotes++;
-        }
-      }
-    }
-    bool forcedRestart = false;
-    if (mipdata_->restartAllowed() && numVoters >= 2 &&
-        numRestartVotes / static_cast<double>(numVoters) >= 0.25) {
-      forcedRestart = true;
-    }
-    // Force a restart if enough individual workers vote for it
-    if (forcedRestart) {
-      performRestart();
-      return true;
-    }
-    // Using joint information after workers are synced, query a restart
-    const RestartVote vote = checkRestart(
-        master_worker, (numRestartVotes + numHugeTreeVotes + 2) / 2);
-    if (vote == RestartVote::kWouldRestart) {
-      performRestart();
-      return true;
-    }
-
-    // Update the appropriate values in case of no restart
-    if (vote == RestartVote::kHugeTree) {
-      nextCheck = mipdata_->num_nodes + 100;
-      numHugeTreeEstim += (numRestartVotes + numHugeTreeVotes + 2) / 2;
-    } else if (vote == RestartVote::kNoHugeTree) {
-      numHugeTreeEstim = 0;
-      treeweightLastCheck = static_cast<double>(mipdata_->pruned_treeweight);
-      numNodesLastCheck = mipdata_->num_nodes;
-      upperLimLastCheck = mipdata_->upper_limit;
-      lowerBoundLastCheck = mipdata_->lower_bound;
-    }
-    return false;
-  };
-
-  auto getSearchIndicesWithNoNodes = [&](std::vector<HighsInt>& indices,
-                                         std::vector<RestartVote>& restarts) {
-    indices.clear();
-    std::fill(restarts.begin(), restarts.end(), RestartVote::kNoCheck);
-
-    if (subtreeActive()) {
-      // A worker is eligible if it already owns a subtree (local nodes) or can
-      // steal one from the global pool. Workers keep their own subtree; only
-      // idle ones consume the (bounded) global pool.
-      int64_t steal_budget = mipdata_->nodequeue.numActiveNodes();
-      for (HighsInt i = 0; i < num_workers; ++i) {
-        assert(!mipdata_->workers[i].search_ptr_->hasNode());
-        if (mipdata_->workers[i].nodequeue.numActiveNodes() > 0) {
-          indices.emplace_back(i);
-        } else if (steal_budget > 0) {
-          indices.emplace_back(i);
-          --steal_budget;
-        }
-      }
-      const HighsInt num_selected = static_cast<HighsInt>(indices.size());
-      const HighsInt num_heuristic_workers =
-          mipdata_->upper_bound < kHighsInf
-              ? std::max(HighsInt{1}, (num_selected + 3) / 4)
-              : std::max(HighsInt{1}, (num_selected + 1) / 2);
-      for (HighsInt k = 0; k < num_selected; ++k)
-        mipdata_->workers[indices[k]].setAllowHeuristics(k <
-                                                         num_heuristic_workers);
-      return;
-    }
-
-    const HighsInt num_search_workers =
-        std::min(num_workers,
-                 static_cast<HighsInt>(mipdata_->nodequeue.numActiveNodes()));
-    const HighsInt num_heuristic_workers =
-        mipdata_->upper_bound < kHighsInf
-            ? std::max(HighsInt{1}, (num_search_workers + 3) / 4)
-            : std::max(HighsInt{1}, (num_search_workers + 1) / 2);
-
-    for (HighsInt i = 0; i < num_search_workers; i++) {
-      assert(!mipdata_->workers[i].search_ptr_->hasNode());
-      indices.emplace_back(i);
-      mipdata_->workers[i].setAllowHeuristics(i < num_heuristic_workers);
-    }
-  };
-
-  // HBS_NODE_PROFILE driver-segment timing (serial): RAII accumulator.
-  static const bool _drv_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
-  struct DrvTimer {
-    bool on;
-    HighsTimer& t;
-    double t0;
-    double& acc;
-    DrvTimer(bool o, HighsTimer& tm, double& a)
-        : on(o), t(tm), t0(o ? tm.read() : 0.0), acc(a) {}
-    ~DrvTimer() {
-      if (on) acc += t.read() - t0;
-    }
-  };
-
-  auto installNodes = [&](std::vector<HighsInt>& indices,
-                          bool& limit_reached) -> void {
-    DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_queue_time_);
-    const HighsInt bb_interval =
-        options_mip_->mip_best_bound_node_interval > 0
-            ? options_mip_->mip_best_bound_node_interval
-            : 10;
-
-    if (subtreeActive()) {
-      // Sticky refill: a worker resumes its OWN subtree; an idle worker steals
-      // the global pool's best-bound node. Each worker keeps a PER-WORKER
-      // best-bound cadence, else the aggregate bound freezes.
-      // (rationale: docs/parallel_tree_search.md)
-      for (const HighsInt i : indices) {
-        HighsMipWorker& w = mipdata_->workers[i];
-        if (w.nodequeue.numActiveNodes() > 0) {
-          int64_t& sinceLb = subtreeLastLbLeave[i];
-          if (++sinceLb >= bb_interval) {
-            w.search_ptr_->installNode(w.nodequeue.popBestBoundNode());
-            sinceLb = 0;
-          } else {
-            w.search_ptr_->installNode(w.nodequeue.popBestNode());
-          }
-        } else {
-          w.search_ptr_->installNode(mipdata_->nodequeue.popBestBoundNode());
-        }
-        ++numQueueLeaves;
-
-        if (w.search_ptr_->getCurrentEstimate() >= mipdata_->upper_limit) {
-          ++numStallNodes;
-          if (options_mip_->mip_max_stall_nodes != kHighsIInf &&
-              numStallNodes >= options_mip_->mip_max_stall_nodes) {
-            limit_reached = true;
-            modelstatus_ = HighsModelStatus::kSolutionLimit;
-            break;
-          }
-        } else
-          numStallNodes = 0;
-      }
-      return;
-    }
-
-    for (const HighsInt i : indices) {
-      if ((indices.size() == 1 && numQueueLeaves - lastLbLeave >= bb_interval) ||
-          (indices.size() > 1 && i == 0)) {
-        mipdata_->workers[i].search_ptr_->installNode(
-            mipdata_->nodequeue.popBestBoundNode());
-        lastLbLeave = numQueueLeaves;
-      } else {
-        HighsInt bestBoundNodeStackSize =
-            mipdata_->nodequeue.getBestBoundDomchgStackSize();
-        double bestBoundNodeLb = mipdata_->nodequeue.getBestLowerBound();
-        HighsNodeQueue::OpenNode nextNode(mipdata_->nodequeue.popBestNode());
-        if (nextNode.lower_bound == bestBoundNodeLb &&
-            (HighsInt)nextNode.domchgstack.size() == bestBoundNodeStackSize)
-          lastLbLeave = numQueueLeaves;
-        mipdata_->workers[i].search_ptr_->installNode(std::move(nextNode));
-      }
-
-      ++numQueueLeaves;
-
-      if (mipdata_->workers[i].search_ptr_->getCurrentEstimate() >=
-          mipdata_->upper_limit) {
-        ++numStallNodes;
-        if (options_mip_->mip_max_stall_nodes != kHighsIInf &&
-            numStallNodes >= options_mip_->mip_max_stall_nodes) {
-          limit_reached = true;
-          modelstatus_ = HighsModelStatus::kSolutionLimit;
-          break;
-        }
-      } else
-        numStallNodes = 0;
-    }
-  };
-
-  auto evaluateNode = [&](HighsInt i) -> bool {
-    if (!mipdata_->parallelLockActive())
-      profiling_->start(kMipClockEvaluateNode1);
-    if (mipdata_->workers[i].search_ptr_->evaluateNode() ==
-        HighsSearch::NodeResult::kSubOptimal) {
-      HighsNodeQueue& globalqueue = mipdata_->parallelLockActive()
-                                        ? mipdata_->workers[i].nodequeue
-                                        : mipdata_->nodequeue;
-      mipdata_->workers[i].search_ptr_->currentNodeToQueue(globalqueue);
-      if (!mipdata_->parallelLockActive())
-        profiling_->stop(kMipClockEvaluateNode1);
-      return true;
-    }
-    if (!mipdata_->parallelLockActive())
-      profiling_->stop(kMipClockEvaluateNode1);
-    return false;
-  };
-
-  auto pruneNode = [&](HighsInt i) -> bool {
-    DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_prune_time_);
-    if (!mipdata_->parallelLockActive())
-      profiling_->start(kMipClockNodePrunedLoop);
-    bool pruned = false;
-    if (mipdata_->workers[i].search_ptr_->currentNodePruned()) {
-      mipdata_->workers[i].search_ptr_->backtrack();
-      mipdata_->workers[i].getGlobalDomain().propagate();
-      pruned = true;
-      ++mipdata_->workers[i].search_ptr_->getLocalNodes();
-      ++mipdata_->workers[i].search_ptr_->getLocalLeaves();
-    }
-    if (!mipdata_->parallelLockActive())
-      profiling_->stop(kMipClockNodePrunedLoop);
-    return mipdata_->workers[i].getGlobalDomain().infeasible() || pruned;
-  };
-
-  auto separateAndStoreBasis = [&](HighsInt i) -> bool {
-    DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_sepa_time_);
-    HighsMipWorker& worker = mipdata_->workers[i];
-    if (options_mip_->mip_allow_cut_separation_at_nodes) {
-      DrvTimer _dts(_drv_prof, timer_, mipdata_->drv_sepa_separate_time_);
-      if (!mipdata_->parallelLockActive())
-        profiling_->start(kMipClockNodeSearchSeparation);
-      worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
-      if (!mipdata_->parallelLockActive())
-        profiling_->stop(kMipClockNodeSearchSeparation);
-    } else {
-      worker.getCutPool().performAging();
-    }
-    const double _basis_t0 = _drv_prof ? timer_.read() : 0.0;
-
-    if (worker.getGlobalDomain().infeasible()) {
-      worker.search_ptr_->cutoffNode();
-      HighsNodeQueue& globalqueue = mipdata_->parallelLockActive()
-                                        ? worker.nodequeue
-                                        : mipdata_->nodequeue;
-      worker.search_ptr_->openNodesToQueue(globalqueue);
-      return true;
-    }
-
-    if (worker.getLpRelaxation().getStatus() !=
-            HighsLpRelaxation::Status::kError &&
-        worker.getLpRelaxation().getStatus() !=
-            HighsLpRelaxation::Status::kNotSet)
-      worker.getLpRelaxation().storeBasis();
-
-    std::shared_ptr<const HighsBasis> basis =
-        worker.getLpRelaxation().getStoredBasis();
-    if (!basis ||
-        !isBasisConsistent(worker.getLpRelaxation().getLp(), *basis)) {
-      HighsBasis b = mipdata_->firstrootbasis;
-      b.row_status.resize(worker.getLpRelaxation().numRows(),
-                          HighsBasisStatus::kBasic);
-      basis = std::make_shared<const HighsBasis>(std::move(b));
-      worker.getLpRelaxation().setStoredBasis(basis);
-    }
-
-    if (_drv_prof)
-      mipdata_->drv_sepa_basis_time_ += timer_.read() - _basis_t0;
-    return false;
-  };
-
-  auto backtrackPlunge = [&](HighsInt i) {
-    DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_plunge_time_);
-    if (!mipdata_->parallelLockActive())
-      profiling_->start(kMipClockBacktrackPlunge);
-    const bool backtrack_plunge =
-        mipdata_->workers[i].search_ptr_->backtrackPlunge(
-            mipdata_->parallelLockActive() ? mipdata_->workers[i].nodequeue
-                                           : mipdata_->nodequeue);
-    if (!mipdata_->parallelLockActive())
-      profiling_->stop(kMipClockBacktrackPlunge);
-
-    if (!backtrack_plunge) return true;
-
-    assert(mipdata_->workers[i].search_ptr_->hasNode());
-
-    if (mipdata_->workers[i].getConflictPool().getNumConflicts() >
-        options_mip_->mip_pool_soft_limit) {
-      mipdata_->workers[i].getConflictPool().performAging();
-    }
-    return false;
-  };
-
-  auto runHeuristics = [&](HighsInt i) -> bool {
-    HighsMipWorker& worker = mipdata_->workers[i];
-    if (!mipdata_->parallelLockActive())
-      profiling_->start(kMipClockDiveEvaluateNode);
-    const HighsSearch::NodeResult evaluate_node_result =
-        worker.search_ptr_->evaluateNode();
-    if (!mipdata_->parallelLockActive())
-      profiling_->stop(kMipClockDiveEvaluateNode);
-
-    if (evaluate_node_result == HighsSearch::NodeResult::kSubOptimal) {
-      return true;
-    }
-
-    if (worker.search_ptr_->currentNodePruned()) {
-      ++worker.search_ptr_->getLocalLeaves();
-      return false;
-    }
-
-    if (!mipdata_->parallelLockActive())
-      profiling_->start(kMipClockDivePrimalHeuristics);
-    if (mipdata_->incumbent.empty()) {
-      if (!mipdata_->parallelLockActive())
-        profiling_->start(kMipClockDiveRandomizedRounding);
-      mipdata_->heuristics.randomizedRounding(
-          worker,
-          worker.getLpRelaxation().getLpSolver().getSolution().col_value);
-      if (!mipdata_->parallelLockActive())
-        profiling_->stop(kMipClockDiveRandomizedRounding);
-    }
-    if (mipdata_->incumbent.empty()) {
-      if (options_mip_->mip_heuristic_run_rens) {
-        if (!mipdata_->parallelLockActive())
-          profiling_->start(kMipClockDiveRens);
-        mipdata_->heuristics.RENS(
-            worker,
-            worker.getLpRelaxation().getLpSolver().getSolution().col_value);
-        if (!mipdata_->parallelLockActive())
-          profiling_->stop(kMipClockDiveRens);
-      }
-    } else {
-      if (options_mip_->mip_heuristic_run_rins) {
-        if (!mipdata_->parallelLockActive())
-          profiling_->start(kMipClockDiveRins);
-        mipdata_->heuristics.RINS(
-            worker,
-            worker.getLpRelaxation().getLpSolver().getSolution().col_value);
-        if (!mipdata_->parallelLockActive())
-          profiling_->stop(kMipClockDiveRins);
-      }
-    }
-
-    if (!mipdata_->parallelLockActive())
-      profiling_->stop(kMipClockDivePrimalHeuristics);
-
-    return worker.getGlobalDomain().infeasible();
-  };
-
-  // The dive itself lives in the named private method diveWorker (the old
-  // `dive` lambda).
-
-  auto processNodes = [&](const std::vector<HighsInt>& indices,
-                          std::vector<RestartVote>& restarts,
-                          const bool skip_separation, const HighsInt nodeLim,
-                          const HighsInt plungeLimit, double avgiter) {
-    auto processNode = [&](HighsInt i) {
-      // Accumulate this worker's busy time on scope exit (covers early returns).
-      struct BusyTimer {
-        std::vector<double>& acc;
-        HighsInt idx;
-        std::chrono::steady_clock::time_point t0;
-        BusyTimer(std::vector<double>& a, HighsInt i)
-            : acc(a), idx(i), t0(std::chrono::steady_clock::now()) {}
-        ~BusyTimer() {
-          acc[idx] += std::chrono::duration<double>(
-                          std::chrono::steady_clock::now() - t0)
-                          .count();
-        }
-      } busy_timer(mipdata_->worker_busy_time_, i);
-      HighsMipWorker& worker = mipdata_->workers[i];
-      int64_t nodes_explored = 0;
-      if (!skip_separation) {
-        evaluateNode(i);
-        if (pruneNode(i)) return;
-        if (!mipdata_->parallelLockActive()) {
-          if (mipdata_->checkLimits()) return;
-          mipdata_->printDisplayLine();
-        } else {
-          if (worker.search_ptr_->checkLocalLimits()) return;
-        }
-        if (separateAndStoreBasis(i)) return;
-      }
-      worker.getConflictPool().performAging();
-      HighsInt iterlimit = 10 * std::max(avgiter, mipdata_->avgrootlpiters);
-      iterlimit = std::max({HighsInt{10000}, iterlimit,
-                            HighsInt((3 * mipdata_->firstrootlpiters) / 2)});
-      worker.getLpRelaxation().setIterationLimit(iterlimit);
-      bool considerHeuristics = true;
-      while (true) {
-        if (considerHeuristics && (skip_separation || nodeLim == kHighsIInf) &&
-            worker.getAllowHeuristics() && mipdata_->moreHeuristicsAllowed()) {
-          if (runHeuristics(i)) break;
-        }
-        considerHeuristics = false;
-        if (worker.getGlobalDomain().infeasible()) break;
-        if (diveWorker(i, nodeLim)) break;
-        if (worker.search_ptr_->checkLimits(
-                worker.search_ptr_->getLocalNodes())) {
-          break;
-        }
-
-        if (worker.search_ptr_->getLocalNodes() + nodes_explored >= plungeLimit)
-          break;
-        if (!mipdata_->parallelLockActive()) {
-          nodes_explored += worker.search_ptr_->getLocalNodes();
-        }
-        if (backtrackPlunge(i)) break;
-        if (!mipdata_->parallelLockActive()) {
-          worker.search_ptr_->flushStatistics(*this);
-          mipdata_->printDisplayLine();
-        }
-      }
-      if (nodeLim == kHighsIInf) {
-        restarts[i] = checkRestart(worker, 1);
-      }
-    };
-    runTask(processNode, tg, true, false, indices);
-  };
-
-  auto syncSepaStats = [&](HighsMipWorker& worker) {
-    mipdata_->cliquetable.getNumNeighbourhoodQueries() +=
-        worker.getNumNeighbourhoodQueries();
-    mipdata_->sepa_lp_iterations += worker.getSepaLpIterations();
-    mipdata_->total_lp_iterations += worker.getSepaLpIterations();
-    worker.resetSepaStats();
-  };
-
-  // Best lower bound over every place work can live: the global queue plus each
-  // worker's local queue and its currently-installed node. In subtree mode the
-  // global queue alone is not representative (it may be empty while workers still
-  // hold whole subtrees), so relying on mipdata_->nodequeue.getBestLowerBound()
-  // would spuriously jump the bound to the incumbent and declare optimality.
-  auto aggregateLowerBound = [&]() -> double {
-    double lb = mipdata_->nodequeue.getBestLowerBound();
-    for (HighsInt i = 0; i < num_workers; ++i) {
-      const HighsMipWorker& w = mipdata_->workers[i];
-      lb = std::min(lb, w.nodequeue.getBestLowerBound());
-      if (w.search_ptr_->hasNode())
-        lb = std::min(lb, w.search_ptr_->getCurrentLowerBound());
-    }
-    return lb;
-  };
-
-  // Is there any open work anywhere (global queue or a worker's local queue /
-  // installed node)? Replaces the plain mipdata_->nodequeue.empty() loop test in
-  // subtree mode, where the global queue can drain while workers stay busy.
-  //
-  // This is the loop condition for EVERY model, not just subtree mode, so its
-  // relationship to the upstream test matters.  It is the safe direction of
-  // the two: it returns true whenever `!nodequeue.empty()` would, plus
-  // possibly more, so at worst it costs an extra iteration -- whereas
-  // reverting to the upstream expression could exit while a worker still
-  // holds a node.  What it must never do outside subtree mode is keep the
-  // loop alive on worker-held work that nothing will drain, which would be a
-  // hang rather than a fix.  Outside subtree mode the test is only reached at
-  // a barrier, where workers have spilled back to the global queue, so the
-  // two agree; assert that rather than assume it.
-  auto anyWorkRemaining = [&]() -> bool {
-    if (!mipdata_->nodequeue.empty()) return true;
-    for (HighsInt i = 0; i < num_workers; ++i) {
-      const HighsMipWorker& w = mipdata_->workers[i];
-      if (w.nodequeue.numActiveNodes() > 0 || w.search_ptr_->hasNode()) {
-        assert(subtreeActive());
-        return true;
-      }
-    }
-    return false;
-  };
-
-  // Main solve loop
-  std::vector<HighsInt> search_indices(1, 0);
-  search_indices.reserve(max_num_workers);
-  std::vector<RestartVote> workerRestartVotes(getMaxNumWorkers(),
-                                              RestartVote::kNoCheck);
-  bool root_node = true;  // Don't separate the root node again
-  // Deferred parallelization: stay serial (one worker, full plunges) until
-  // either threshold arms the ramp. Tunable/disable via
-  // HBS_PARALLEL_START_SECS, HBS_PARALLEL_START_NODES (0,0 = ramp immediately).
-  // (rationale: docs/parallel_tree_search.md)
-  static const double par_start_secs = [] {
-    const char* p = std::getenv("HBS_PARALLEL_START_SECS");
-    return p ? std::atof(p) : 2.0;
-  }();
-  static const int64_t par_start_nodes = [] {
-    const char* p = std::getenv("HBS_PARALLEL_START_NODES");
-    return p ? std::atoll(p) : (int64_t)5000;
-  }();
-  // Deferral is a PAIR-model tuning (short bilevel instances lose on worker
-  // setup); plain MIPs keep the upstream behaviour of ramping immediately.
-  const bool defer_parallel = !model_->bilevel_.pairs.empty() ||
-                              !model_->bilevel_.row_pairs.empty();
-  bool parallel_armed = false;
-  auto parallelArmed = [&]() -> bool {
-    if (parallel_armed) return true;
-    if (max_num_workers <= 1 || submip) return false;
-    if (!defer_parallel) {
-      parallel_armed = true;
-      return true;
-    }
-    // Under deterministic effort accounting the "seconds" threshold is
-    // denominated in synthetic simplex ticks (wall clock would make worker
-    // spawn timing -- and hence the tree -- machine/load-dependent).
-    const bool time_armed =
-        highs::bilevel::core::det_effort()
-            ? mipdata_->getLp().getLpSolver().cumulativeSyntheticTick() >=
-                  par_start_secs * highs::bilevel::core::det_ticks_per_sec()
-            : timer_.read() >= par_start_secs;
-    if (mipdata_->num_nodes >= par_start_nodes || time_armed)
-      parallel_armed = true;
-    return parallel_armed;
-  };
-  // Serial until armed (nodeLim = inf); the parallel ramp (nodeLim 1->inf) begins
-  // the first time we arm.
-  HighsInt nodeLim = kHighsIInf;
-  while (anyWorkRemaining()) {
-    // Possibly query existence of an external solution
-    if (!submip)
-      mipdata_->queryExternalSolution(
-          solution_objective_, kExternalMipSolutionQueryOriginBeforeDive);
-
-    // Update global pseudo-cost with worker information
-    syncGlobalPseudoCost();
-
-    // Get new candidate worker search indices
-    getSearchIndicesWithNoNodes(search_indices, workerRestartVotes);
-
-    // Only update worker's pseudo-costs that have been assigned a node
-    resetWorkerPseudoCosts(search_indices);
-
-    // Assign nodes to workers
-    bool limit_reached = false;
-    if (root_node) {
-      master_worker.search_ptr_->installNode(
-          mipdata_->nodequeue.popBestBoundNode());
-    } else {
-      installNodes(search_indices, limit_reached);
-    }
-    if (limit_reached) break;
-
-    // Worker ramp-up policy (nodeLim arming/doubling); see updateWorkerRampUp.
-    updateWorkerRampUp(nodeLim, num_workers, max_num_workers, parallelArmed);
-
-    // Process nodes (separation / heuristics / dives). Plunge length = barrier
-    // interval: subtree mode uses long plunges; otherwise short plunges (15)
-    // only when the cut-usefulness detector confirms cuts help
-    // (cutuse_phase_ == 1) and we are in parallel; serial keeps 100.
-    // HBS_PLUNGE forces a value; 0/off means "no override" (adaptive), the
-    // same as unset -- it used to mean a forced plunge length of 1, i.e. an
-    // aggressive best-first search, exactly what "off" does not say
-    // (review backlog 3.13). (rationale: docs/parallel_tree_search.md)
-    static const HighsInt env_plunge_val = (HighsInt)std::max(
-        0, highs::bilevel::util::hbs_env_int("HBS_PLUNGE", 0));
-    static const bool env_plunge_set = env_plunge_val > 0;
-    static const HighsInt env_plunge = env_plunge_val;
-    HighsInt plunge_limit;
-    if (subtreeActive())
-      plunge_limit = subtree_plunge_limit;
-    else if (env_plunge_set)
-      plunge_limit = env_plunge;
-    else if (max_num_workers > 1 &&
-             mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 1)
-      plunge_limit = 15;
-    else
-      plunge_limit = 100;
-    processNodes(search_indices, workerRestartVotes, root_node, nodeLim,
-                 plunge_limit, mipdata_->getLp().getAvgSolveIters());
-
-    root_node = false;
-
-    // Sync statistics, check infeasibility, and flush nodes from worker queues.
-    // In subtree mode the open nodes stay in the worker's OWN queue (sticky):
-    // they are not drained to the global pool, so the subtree -- and its warm
-    // basis -- stays with the worker that built it.
-    const bool sticky = subtreeActive();
-    bool infeasible = false;
-    for (HighsInt i : search_indices) {
-      HighsMipWorker& worker = mipdata_->workers[i];
-      if (worker.getGlobalDomain().infeasible()) {
-        infeasible = true;
-      }
-      profiling_->start(kMipClockOpenNodesToQueue0);
-      if (sticky) {
-        // Flush the current plunge's leftover open nodes back into the worker's
-        // own queue; do not touch the global pool. (Nodes above the incumbent are
-        // pruned when re-installed and evaluated -- do NOT performBounding() the
-        // local queue here: without a per-queue optimality_limit it demotes valid
-        // nodes onto the suboptimal list, where numActiveNodes() can't see them,
-        // and the search terminates early declaring a wrong "optimal".)
-        worker.search_ptr_->openNodesToQueue(worker.nodequeue);
-      } else {
-        worker.search_ptr_->openNodesToQueue(mipdata_->nodequeue);
-        while (worker.nodequeue.numNodes() > 0) {
-          HighsNodeQueue::OpenNode node =
-              std::move(worker.nodequeue.popBestNode());
-          mipdata_->nodequeue.emplaceNode(
-              std::move(node.domchgstack), std::move(node.branchings),
-              node.lower_bound, node.estimate, node.depth);
-        }
-      }
-      profiling_->stop(kMipClockOpenNodesToQueue0);
-      worker.search_ptr_->flushStatistics(*this);
-      syncSepaStats(worker);
-      mipdata_->heuristics.flushStatistics(*this, worker);
-    }
-
-    // CONTRACT: cross-worker work-stealing (moving a busy worker's mid-search
-    // node to an idle one) is deliberately NOT done here -- it leaks the donor
-    // subtree's local dual/complementarity proofs into the global domain and
-    // produced wrong "optimal" results. (rationale: docs/parallel_tree_search.md)
-
-    if (infeasible) {
-      mipdata_->nodequeue.clear();
-      for (HighsMipWorker& w : mipdata_->workers) w.nodequeue.clear();
-      mipdata_->pruned_treeweight = 1.0;
-      mipdata_->updateLowerBound(std::min(kHighsInf, mipdata_->upper_bound));
-      break;
-    }
-
-    mipdata_->updateLowerBound(std::min(
-        mipdata_->upper_bound,
-        sticky ? aggregateLowerBound() : mipdata_->nodequeue.getBestLowerBound()));
-
-    syncSolutions();
-
-    // Re-arm the background side-probe with the latest incumbent (tighter
-    // cutoff -> more refutations). Monotone; no-op if the probe is inactive.
-    if (!submip) mipdata_->backgroundProbeSetCutoff(mipdata_->upper_limit);
-
-    limit_reached = mipdata_->checkLimits();
-    if (limit_reached) {
-      mipdata_->printDisplayLine();
-      break;
-    }
-
-    assert(!nodesInstalled());
-
-    // Sync global information
-    profiling_->start(kMipClockDomainPropgate);
-    syncPools(search_indices);
-    syncGlobalDomain(search_indices);
-    mipdata_->getDomain().propagate();
-    profiling_->stop(kMipClockDomainPropgate);
-
-    profiling_->start(kMipClockPruneInfeasibleNodes);
-    mipdata_->pruned_treeweight += mipdata_->nodequeue.pruneInfeasibleNodes(
-        mipdata_->getDomain(), mipdata_->feastol);
-    profiling_->stop(kMipClockPruneInfeasibleNodes);
-
-    // Side-probe fixings and by-products land here, at the barrier (see
-    // applyBackgroundProbeResults above the definition of run()).
-    if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_);
-
-    if (mipdata_->getDomain().infeasible()) {
-      mipdata_->nodequeue.clear();
-      for (HighsMipWorker& w : mipdata_->workers) w.nodequeue.clear();
-      mipdata_->pruned_treeweight = 1.0;
-      mipdata_->updateLowerBound(std::min(kHighsInf, mipdata_->upper_bound));
-      mipdata_->printDisplayLine();
-      break;
-    }
-
-    mipdata_->updateLowerBound(std::min(
-        mipdata_->upper_bound,
-        sticky ? aggregateLowerBound() : mipdata_->nodequeue.getBestLowerBound()));
-    mipdata_->printDisplayLine();
-
-    if (!anyWorkRemaining()) break;
-
-    // Reset global domain and sync worker's global domains. In subtree mode we
-    // force this every barrier: workers keep and exchange nodes across barriers
-    // (sticky queues + steal + spill), so every worker's global domain must stay
-    // identical, otherwise a node's reduced domain-change stack -- created
-    // relative to one worker's domain -- is replayed against another's and
-    // silently decodes to the wrong subproblem (lost complementarity fixings).
-    bool spawn_more_workers = parallelArmed() && num_workers < max_num_workers &&
-                              mipdata_->nodequeue.numNodes() > num_workers;
-    resetGlobalDomain(spawn_more_workers || sticky,
-                      mipdata_->hasMultipleWorkers());
-
-    if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes)) {
-      // Side-probe's root snapshot is stale after a restart; stop+join it here,
-      // the post-restart root eval re-spawns it fresh.
-      mipdata_->stopBackgroundProbe();
-      goto restart;
-    }
-
-    if (spawn_more_workers) {
-      HighsInt new_max_num_workers =
-          std::min(static_cast<HighsInt>(mipdata_->nodequeue.numNodes()),
-                   max_num_workers);
-      mipdata_->getPseudoCost().removeChanged();
-      if (num_workers == 1) {
-        constructAdditionalWorkerData(master_worker);
-      }
-      createNewWorkers(new_max_num_workers - num_workers);
-      num_workers = new_max_num_workers;
-    }
-  }
-  syncSolutions();
-  profiling_->stop(kMipClockSearch);
 
   cleanupSolve();
 }
@@ -1716,12 +560,19 @@ restart:
 // output_flag-gated; none of it affects the solution or the model status.
 void HighsMipSolver::reportSolveDiagnostics() {
 // Cumulative side-probe impact (whenever it landed any fixings on the tree).
-if (!submip && mipdata_->bgprobe_fixings_total > 0)
-  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-               "[probe-bg] side-probe applied %lld global fixings total, "
-               "removed %lld open tree nodes directly\n",
-               (long long)mipdata_->bgprobe_fixings_total,
-               (long long)mipdata_->bgprobe_nodes_killed);
+if (!submip && mipdata_->bgprobe_fixings_total > 0) {
+  if (mipdata_->bgprobe_nodes_uncounted)
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[probe-bg] side-probe applied %lld global fixings total "
+                 "(open nodes pruned at install, not counted)\n",
+                 (long long)mipdata_->bgprobe_fixings_total);
+  else
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[probe-bg] side-probe applied %lld global fixings total, "
+                 "removed %lld open tree nodes directly\n",
+                 (long long)mipdata_->bgprobe_fixings_total,
+                 (long long)mipdata_->bgprobe_nodes_killed);
+}
 // Per-worker busy time / idleness (only meaningful when >1 worker ran).
 if (!submip && options_mip_->output_flag &&
     mipdata_->worker_busy_time_.size() > 1) {
@@ -1914,7 +765,8 @@ if (!submip && lambdaCleanupEnabled() &&
               << "s cold-retries=" << lc.retries_cold_
               << " fallbacks=" << lc.fallbacks_ << " (infeas="
               << lc.fallback_infeasible_
-              << " iterlim=" << lc.fallback_iterlimit_ << ")"
+              << " iterlim=" << lc.fallback_iterlimit_
+              << " error=" << lc.fallback_error_ << ")"
               << " refused=" << lc.refused_
               << " infeas-prunes=" << lc.infeas_prunes_
               << " gap-zero-nodes=" << lc.gapzero_nodes_
@@ -2313,7 +1165,14 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       const double t_sep = mipdata_->root_sep_time_;
       const double t_rc = mipdata_->compl_redcost_time_;
       const double t_pr = mipdata_->root_probe_time_;
-      const double t_lp = std::max(0.0, mipdata_->root_lp_time_ - t_rc - t_pr);
+      // Only the probe / redcost passes that ran INSIDE evaluateRootLp are
+      // part of root_lp_time_; subtracting the totals (which include the
+      // pass complementarityRootProbe makes from addIncumbent) zeroed this
+      // row on probe-heavy instances.
+      const double t_lp =
+          std::max(0.0, mipdata_->root_lp_time_ -
+                            mipdata_->compl_redcost_time_in_lp_ -
+                            mipdata_->root_probe_time_in_lp_);
       const double t_root = t_lp + t_sep + t_heur_root + t_rc + t_pr;
       const double t_bnb = std::max(0.0, solve_total - t_root - t_heur_node);
       const double t_pre = profiling_->read(kPresolveTime, kMipRecord) +
@@ -2350,8 +1209,8 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     callRecord(kSolveTime);
     // Bilevel: break the solve phase into root sub-phases + branch-and-bound.
     // root_lp_time_ includes the compl redcost/probe calls made within root LP
-    // evaluation, so subtract them for the pure root-LP figure (as the old
-    // [root-timing] block did); B&B is the residual after all root work.
+    // evaluation, so subtract THOSE (the *_in_lp_ counters, not the totals)
+    // for the pure root-LP figure; B&B is the residual after all root work.
     if (orig_model_->bilevel_.from_bilevel_driver()) {
       const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
                                  profiling_->read(kSolveTime, kSubMipRecord);
@@ -2365,7 +1224,14 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       const double t_sep = mipdata_->root_sep_time_;
       const double t_rc = mipdata_->compl_redcost_time_;
       const double t_pr = mipdata_->root_probe_time_;
-      const double t_lp = std::max(0.0, mipdata_->root_lp_time_ - t_rc - t_pr);
+      // Only the probe / redcost passes that ran INSIDE evaluateRootLp are
+      // part of root_lp_time_; subtracting the totals (which include the
+      // pass complementarityRootProbe makes from addIncumbent) zeroed this
+      // row on probe-heavy instances.
+      const double t_lp =
+          std::max(0.0, mipdata_->root_lp_time_ -
+                            mipdata_->compl_redcost_time_in_lp_ -
+                            mipdata_->root_probe_time_in_lp_);
       const double t_bnb =
           std::max(0.0, solve_total - t_heur - t_sep - t_lp - t_rc - t_pr);
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo,

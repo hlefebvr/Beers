@@ -128,12 +128,6 @@ class HighsMipSolver {
 
   ~HighsMipSolver();
 
-  template <class F>
-  void runTask(F&& f, highs::parallel::TaskGroup& tg, bool parallel_lock,
-               bool force_serial,
-               const std::vector<HighsInt>& indices = std::vector<HighsInt>(1,
-                                                                            0));
-
   void setModel(const HighsLp& model) {
     model_ = &model;
     solution_objective_ = kHighsInf;
@@ -218,9 +212,10 @@ class HighsMipSolver {
                            HighsInt& root_eval_index,
                            double root_timing_presolve,
                            double root_timing_setup);
-  // One dive of worker i, bounded by nodeLim (kHighsIInf = unbounded);
-  // true = stop this worker's plunge loop.  The old `dive` lambda.
-  bool diveWorker(HighsInt i, HighsInt nodeLim);
+  // The tree search (workers, per-node steps, sync, restart votes, the
+  // barrier and asynchronous loops) is HighsTreeSearchDriver, which reads
+  // the solver's state directly.
+  friend class HighsTreeSearchDriver;
 };
 
 std::array<char, 128> getGapString(const double gap_,

@@ -280,14 +280,91 @@ maxSepaRounds without lifting the bound (eil33 -j2 with parallel probing:
 root never converges). The per-setup reset is gated on compl_probe_rearm_:
 the eil33 case is a CHANGED rebuild, so its re-arm is preserved.
 
-## Parallel root pass measurements (from HighsMipSolverData.cpp, complementarityRootProbe)
+## Parallel root pass (HIGHS_COMPL_PROBE_PAR): re-measured 2026-09-22
 
-HIGHS_COMPL_PROBE_PAR measured NET-NEUTRAL-TO-LOSS on the 4-core dev box
-(xu800-2 pass: serial 13.0s, k=2 14.4s, k=4 17.5s -- dense-KKT probe LPs
-are memory-bandwidth-bound, so workers starve each other; decisions/results
-identical, 274/274 merged). Opt-in for hardware whose bandwidth actually
-scales with cores (multi-socket / wide memory); do not enable by default
-without re-measuring there.
+The 2026-07-17 verdict ("net-neutral-to-loss, bandwidth-bound: xu800-2
+serial 13.0 s, k=2 14.4 s, k=4 17.5 s") measured a defect, not bandwidth.
+The fan-out sliced only the COLUMN pairs and left every row pair to worker
+0; on the xu / interKP / bmilplib families the row pins are the only
+refutation source, so the pass was structurally serial plus overhead
+(kp500: 266 decisions on worker 0, 0 on the side worker; xu1000: 347 / 0;
+pass wall unchanged, `[probe-enter]` trace).
+
+Fixed in three steps (commits 3947ac829a, 024cc31991), each measured:
+
+1. Slice both families round-robin (`ProbePassConfig::row_order`).
+2. Workers lose decisions the serial pass finds unless (a) the effort-clock
+   gates (tail / futility abort) are off for them -- a worker's LP is
+   re-optimised after every drained peer decision, so its futile stretches
+   accrue real effort and the gates fired mid-slice (xu1000 k=4 seed 2:
+   193 of 349 fixings, tree 372 nodes instead of 100); (b) the per-solve
+   iteration cap is scaled by k -- the same re-optimisation pushes the
+   open-side solves past the serial cap (open p90 200 vs 42) and a
+   limited-out solve returns no bound (238 of 349 with gates off, 349 at
+   4x the cap, same wall); (c) the descending fallback is gated on the
+   worker's OWN yield, not on "no peer decision seen" -- on air04 the
+   fallback supplies 59 of the 69 serial decisions and every worker
+   skipped it.
+3. Drain cadence (peer decisions applied every 32 evals / only at loop
+   entry instead of every eval): slower everywhere, and without mid-pass
+   drains the tail timers starve.  Kept per eval.
+
+Result, 4-core dev box under external load (load 5-7; absolute numbers
+pessimistic), `-j 4 --parallel-tree` (serial-first root probe, k probe
+workers), seeds 1/2, probe seconds serial -> k=2 -> k=4, decisions:
+
+| instance | serial | k=2 | k=4 | decisions serial / k=4 |
+|---|---|---|---|---|
+| kp500 | 1.00 / 1.00 | 0.80 / 0.78 | 0.55 / 0.47 | 266 / 271 |
+| or10x250 | 0.92 / 1.04 | 0.71 / 0.68 | 0.49 / 0.49 | 49 / 49 |
+| bmilp410 | 0.59 / 0.74 | 0.80 / 0.82 | 0.44 / 0.50 | 148 / 163-168 |
+| xu800 | 2.81 / 2.61 | 2.75 / 2.86 | 2.54 / 2.71 | 274 / 274 |
+| xu1000 | 5.26 / 5.24 | 5.23 / 5.44 | 4.85 / 4.95 | 349 / 349 |
+| air04 | 2.50 / 2.51 | 2.72 / 2.67 | 2.82 / 2.77 | 69 / 134-136 |
+
+Small-LP families (kp500 3.5k nz, or10x250) scale ~2x on 4 workers with
+identical decisions.  The xu LPs (1.8M nz, 1800 rows) are the one place
+the old bandwidth story is true: per-LP-eval wall rises 1.4x at k=2 and
+2x at k=4 (7.3 -> 10.4 -> 14.4 ms on xu1000) and the pass gains ~5 %.
+air04 gains no time but finds twice the decisions (each worker runs the
+fallback under its own 5 effort-second budget); tree size within seed
+noise.  k=2 is a loss on bmilp410 (the two slices finish out of step).
+
+k=3 (same day): kp500 0.58/0.58, or10x250 0.60/0.58, bmilp410 0.57/0.56,
+xu800 2.50/2.64, xu1000 4.63/4.74, air04 2.63/2.67.
+
+### Why it scales weakly (`[probe-iters]` trace, seed 1)
+
+Not bandwidth on the small LPs: pass wall tracks LP iterations, and the
+per-worker iteration load is 0.72x serial at k=2 and 0.41x at k=4 on
+kp500 (ideal 0.5 / 0.25).  Two components:
+
+* **Lost cascade.**  The serial pass skips 68 % of the sides on xu800
+  (568 solves for 1794 sides) and 52 % on kp500, mostly pairs already
+  pinned by the propagation of EARLIER decisions.  A worker in a k-slice
+  reaches each pair at 1/k of the serial progress, so fewer decisions
+  exist yet, fewer pairs are skipped (50 % on xu800 k=4: 328 solves for
+  650 sides, 1312 solves in total vs 568) and the remaining solves run
+  on a looser LP.  This is the inherent sequential dependency of probing
+  with propagation; the tree has none (nodes are independent), which is
+  why the same LPs give the tree 3x.
+* **Re-optimisation after drained decisions.**  ~25 % of each worker's
+  iterations (kp500 k=2: 6.7-7.7k of 28k) are the first solve after a
+  peer decision, ~100 iterations vs ~48 for other solves, and every
+  worker pays it.  Batching the drains does not help (measured above):
+  the tightening pays back more than the re-optimisation costs.
+
+On xu the LP wall per worker is FLAT at 2.38 s for k=0/2/4 while solves
+per worker fall 568 -> 408 -> 328 and iterations rise 5.7k -> 11k ->
+11.7k: the per-solve cost (4.2 -> 5.9 -> 7.3 ms at 10-35 iterations per
+solve) is the O(nnz) primal/dual recomputation on the 1.8M-nz matrix,
+which IS bandwidth-sensitive under concurrent workers, times a solve
+count that only halves.  Both effects together give ~1.05x.
+
+Still opt-in (default 0).  Decisions are identical or a superset on every
+run, so default-on at `-j >= 2` is a 434-sweep away, not a correctness
+question; the wall gain is bounded by the probe's share of the solve,
+which is largest exactly on the xu class where it does not scale.
 
 ## Mid-search probe passes: instance-dependent sign (from HighsMipSolverData.cpp, HIGHS_COMPL_PROBE bitmask)
 

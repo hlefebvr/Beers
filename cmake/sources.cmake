@@ -385,6 +385,7 @@ set(highs_sources
     mip/HighsMipSolver.cpp
     mip/HighsMipSolverData.cpp
     mip/HighsMipWorker.cpp
+    mip/HighsTreeSearchDriver.cpp
     mip/HighsModkSeparator.cpp
     mip/HighsNodeQueue.cpp
     mip/HighsObjectiveFunction.cpp
@@ -420,6 +421,7 @@ set(highs_sources
     bilevel/data/highs_model_ops.cpp
     bilevel/data/instance_data.cpp
     bilevel/data/instance_loader.cpp
+    bilevel/data/log_layout.cpp
     bilevel/data/model_builder.cpp
     bilevel/data/solution_handler.cpp
     bilevel/padm/padm_heuristic.cpp
@@ -546,6 +548,7 @@ set(highs_headers
     mip/HighsMipSolver.h
     mip/HighsMipSolverData.h
     mip/HighsMipWorker.h
+    mip/HighsTreeSearchDriver.h
     mip/HighsModkSeparator.h
     mip/HighsNodeQueue.h
     mip/HighsObjectiveFunction.h
@@ -558,6 +561,7 @@ set(highs_headers
     mip/HighsSeparator.h
     mip/HighsTableauSeparator.h
     mip/HighsComplementarityCuts.h
+    mip/HighsAuxiliarySolve.h
     mip/HighsLambdaCleanup.h
     mip/HighsSdRootAggregate.h
     mip/HighsTransformedLp.h

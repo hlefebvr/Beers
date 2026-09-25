@@ -9,6 +9,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
+#include <stdexcept>
+
 #include <bilevel/core/kkt_reformulation.h>
 
 #include <bilevel/data/log_layout.hpp>
@@ -819,22 +821,34 @@ void
 KktReformulation::configure_root_heuristic_engines(const PadmRootOptions& opts)
       {
         // Greedy follower-response heuristic, peer of PADM.  Thread policy:
-        //   j == 1 : PADM only (greedy off) -- no spare thread to run it on.
-        //   j >= 2 : greedy uses 1 thread, the remaining j-1 go to the PADM
-        //            portfolio (see n_workers in padm_run_root).
+        //   j == 1 : PADM only (greedy off) -- no spare thread to run it on
+        //            ... except that greedy-first (below) turns it back on.
+        //   j >= 2 : greedy runs FIRST (one follower LP), then the PADM
+        //            portfolio gets all j threads (see n_workers in
+        //            padm_run_root); the old j-1 split belonged to the lane
+        //            plan that greedy-first replaced.
         // HBS_GREEDY=0 opts out entirely.
         heur_.greedy_enabled_ = opts.threads >= 2;
-        // Greedy-first is the DEFAULT at -j 1, where the thread policy above
-        // leaves greedy off entirely, so nothing it displaces was running.
-        // It targets large pure-continuous LP-LP models where PADM does not
-        // complete a single ADM alternation inside its cap (measured iters=0
-        // on 28 of 31 such instances, unchanged at 4x the cap) while greedy
-        // needs one follower LP.  At -j >= 2 the existing lane already
-        // overlaps PADM for free and running greedy first would only
-        // serialize it, so the lane stays.  HBS_GREEDY_FIRST=0 opts out, =1
-        // forces it at any thread count.
+        // Greedy-first is the DEFAULT at every thread count.  It targets
+        // large pure-continuous LP-LP models where PADM does not complete a
+        // single ADM alternation inside its cap (measured iters=0 on 28 of
+        // 31 such instances, unchanged at 4x the cap) while greedy needs one
+        // follower LP.
+        //
+        // It used to default to -j 1 only, with greedy on its own LANE at
+        // -j >= 2 so it overlapped PADM "for free".  That overlap was not
+        // free: PADM then STARTS with no point in hand, by construction, so
+        // padm_run_root's "no point exists yet" override hands it the whole
+        // remaining -t budget (min_cap = bnb_time_left) and it runs without
+        // the greedy seed cut.  Measured on air04-0.1 at -j 4: 396 s of a
+        // 400 s limit in the root PADM portfolio, 31 tree nodes, time limit
+        // -- against 20 s to optimality at -j 1.  Greedy-first at -j 4: 11.5 s.
+        // The completion the lane was hiding costs 0.02 s there; the
+        // expensive completions (170-254 s, coupling-heavy) are gone anyway,
+        // removed by the coupling gate below.  HBS_GREEDY_FIRST=0 restores
+        // the lane plan.
         heur_.greedy_first_ = ::highs::bilevel::util::hbs_env_on(
-          "HBS_GREEDY_FIRST", opts.threads == 1);
+          "HBS_GREEDY_FIRST", true);
         if (heur_.greedy_first_)
           heur_.greedy_enabled_ = true;
         if (!::highs::bilevel::util::hbs_env_on("HBS_GREEDY", true))
@@ -1719,7 +1733,10 @@ KktReformulation::r_compl_oes()
 
 void
 KktReformulation::configure(Count threads, bool output,
-                const std::string& presolve)
+                const std::string& presolve, bool parallel_tree,
+                int random_seed,
+                const std::vector<std::pair<std::string, std::string>>&
+                  highs_options)
       {
         // The app already printed a header naming this HiGHS version; the
         // library's own one-shot header would otherwise land at the first
@@ -1733,6 +1750,23 @@ KktReformulation::configure(Count threads, bool output,
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, IntValue(threads), false);
         ::highs::bilevel::util::hgs_param(model_, util::SolverIntParam::OUTPUT_FLAG, IntValue(output ? 1 : 0), false);
         ::highs::bilevel::util::hgs_set_string_option(model_, "presolve", presolve);
+        // Parallel tree search is a SEPARATE switch from the thread count:
+        // HighsMipSolver::getMaxNumWorkers() returns 1 unless the HiGHS
+        // option `parallel` is "on" (its default is "choose", which the MIP
+        // side reads as off).  -j alone therefore never reaches the worker
+        // machinery; --parallel-tree does.  Meaningless at one thread.
+        if (parallel_tree && threads >= 2)
+          ::highs::bilevel::util::hgs_set_string_option(model_, "parallel", "on");
+        if (random_seed != 0)
+          ::highs::bilevel::util::hgs_set_int_option(model_, "random_seed",
+                                                     HighsInt(random_seed));
+        // Raw passthrough LAST, so it overrides the values set above.  HiGHS
+        // parses the string into the option's own type; a bad name or value
+        // is a usage error and must not run silently on the defaults.
+        for (const auto& kv : highs_options)
+          if (model_.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+            throw std::runtime_error("--highs-option: HiGHS rejected '"
+                                     + kv.first + "=" + kv.second + "'");
       }
 
 bool

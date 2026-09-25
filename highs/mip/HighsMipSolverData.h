@@ -114,12 +114,6 @@ struct HighsMipSolverData {
   std::map<std::string, std::map<std::string, int64_t>> sepa_cut_breakdown;
   std::deque<HighsMipWorker> workers;
   bool parallel_lock;
-  // Sticky per-worker subtree tree-search mode (HBS_TREE_SUBTREE). When on, each
-  // worker refills from its OWN local node queue first and only pops from the
-  // global queue to steal when idle, so nodes stay in the worker that created
-  // them (warm basis, best-first LB progress per subtree). Off = upstream
-  // synchronized-plunge shared-queue model. Set in HighsMipSolver::run.
-  bool subtree_mode_ = false;
 
   // Shared complementarity node-cut globalization kill-switch state. The phase
   // decision (probing -> active/disabled once kGlobalizeMinAttempts shifted-apex
@@ -251,6 +245,18 @@ struct HighsMipSolverData {
   // mipsolver.numCol() and drops it on any mismatch (e.g. a restart
   // re-presolve).
   std::vector<double> sd_plain_rootlpsol;
+  // Vacuous-gate seed (docs/root_lp_racing.md): the probe's optimal basis
+  // on the plain presolved LP.  When the gate was VACUOUS the plain optimum
+  // already satisfies the appended corner rows, so the first root LP is
+  // seeded with this basis plus those rows basic and the cold solve becomes
+  // a few pivots.  EF cases never seed (warm-starting across the EF row was
+  // measured harmful: the row is the bound).  Consumed once by
+  // seedRootLpFromVacuousProbe.
+  HighsBasis sd_probe_basis;
+  // The probe's simplex iterations behind sd_probe_basis: credited to the
+  // seeded root solve (HighsLpRelaxation::creditRootWork).
+  HighsInt sd_probe_iters = 0;
+  bool sd_gate_vacuous = false;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective
@@ -292,6 +298,18 @@ struct HighsMipSolverData {
   // this one is never reset so the [root-timing] delta stays valid across the
   // internal restarts that call runSetup mid-root.
   double root_probe_time_ = 0.0;
+  // The part of compl_redcost_time_ / root_probe_time_ that was accrued
+  // INSIDE evaluateRootLp, i.e. the part that root_lp_time_ contains.  The
+  // report's pure root-LP figure subtracts exactly this, not the totals:
+  // complementarityRootProbe also runs from addIncumbent, outside the root
+  // LP clock, and subtracting that pass too drove the "(root LP)" row to
+  // 0.00 on probe-heavy instances (neos-848589_0_100: probe 97.9 s, root LP
+  // reported 0.00 while its first display line came at 229 s).
+  double root_probe_time_in_lp_ = 0.0;
+  double compl_redcost_time_in_lp_ = 0.0;
+  // True while evaluateRootLp's clock is running (nesting counter: the root
+  // LP loop re-enters through resolveLp).
+  int in_root_lp_eval_ = 0;
   // Sides the serial root probe decided, summed over its passes -- the Root
   // block reports the probe next to what it cost (HighsMipSolver::run).
   int64_t root_probe_decisions_ = 0;
@@ -370,10 +388,85 @@ struct HighsMipSolverData {
   std::atomic<bool> bgprobe_cancel_{false};
   std::atomic<double> bgprobe_cutoff_{kHighsInf};
   std::atomic<bool> bgprobe_proved_{false};
+  // Set once the side probe's FIRST sweep has completed (or the thread is
+  // torn down).  The asynchronous tree search gates its worker ramp on it
+  // (HBS_TREE_ASYNC_WAIT_PROBE): the tree starts at once on one worker while
+  // the root sweep runs beside it, and the other workers spawn only after
+  // that sweep's fixings have landed -- so the exploration done on the
+  // unfixed root is bounded by one worker's worth instead of k workers'.
+  std::atomic<bool> bgprobe_first_sweep_done_{false};
+  // True while a sweep is running (probePass in flight).  The asynchronous
+  // tree search can dedicate one worker slot to the probe
+  // (HBS_TREE_ASYNC_PROBE_SLOT): that worker takes no nodes while this is
+  // set, so k threads stay busy instead of k+1 on k cores.
+  std::atomic<bool> bgprobe_busy_{false};
   bool bgprobe_active_ = false;
+  // Refresh slot (under bgprobe_mutex_): the tree side hands the probe a
+  // fresh LP copy (model rows + every cut of the GLOBAL pool, all globally
+  // valid) and a fresh detached copy of the master domain; the probe thread
+  // swaps them in between sweeps, never mid-sweep.  A tighter relaxation and
+  // a tighter domain can only refute more, and every refutation stays
+  // cutoff-valid, so this is done at every sync point where the incumbent
+  // improved or the global pool grew (backgroundProbeRefresh).  Without it
+  // a re-armed sweep refuted from the root-time snapshot, i.e. without the
+  // capacity-bound cuts the new incumbent itself tightened.
+  std::shared_ptr<HighsLpRelaxation> bgprobe_refresh_lp_;
+  std::shared_ptr<HighsDomain> bgprobe_refresh_dom_;
+  std::shared_ptr<HighsProfiling> bgprobe_refresh_prof_;
+  double bgprobe_refresh_cutoff_ = kHighsInf;   // upper_limit at last refresh
+  HighsInt bgprobe_refresh_ncuts_ = -1;         // global pool size at last refresh
+  void backgroundProbeRefresh(const HighsLpRelaxation& lp_template);
+  bool backgroundProbeRampReady() const {
+    return !bgprobe_active_ ||
+           bgprobe_first_sweep_done_.load(std::memory_order_acquire);
+  }
+  // Anything queued by the side probe that the tree has not consumed yet
+  // (fixings, dual proofs, a no-improvement proof).  Cheap poll used by the
+  // asynchronous tree search to decide whether a pause is worth taking.
+  bool backgroundProbePending();
+
+  // --- Asynchronous tree search (pair models, --parallel-tree) ---
+  // The incumbent objective is the ONE shared fact the enumeration tree
+  // consumes at every node, so it travels lock-free and immediately: a
+  // worker that accepts a solution publishes the tightened limits here
+  // (HighsMipWorker::addIncumbent) and every worker's HighsSearch reads the
+  // minimum of its own copy and these (getUpperLimit / getOptimalityLimit).
+  // The solution itself, and everything the incumbent bookkeeping touches
+  // (root reduced-cost tightenings, probe cutoff, queue bounding), waits
+  // for the next pause, where the usual serial addIncumbent runs.  Mutable:
+  // workers hold a const reference to this object.
+  mutable std::atomic<double> async_upper_limit_{kHighsInf};
+  mutable std::atomic<double> async_optimality_limit_{kHighsInf};
+  // Whether the atomics above are in use: only the ASYNCHRONOUS tree search
+  // shares incumbent limits between workers mid-round.  The barrier loop
+  // (plain MIPs, HBS_TREE_ASYNC=0, mip_search_simulate_concurrency) keeps
+  // upstream's semantics -- each worker prunes against its own copy until
+  // the round's sync -- which is what makes its per-seed node counts
+  // reproducible and equal to the simulated replay.  Set by the tree driver
+  // before any worker runs.
+  bool async_limits_live_ = false;
+  void publishAsyncLimits(double upper_limit, double optimality_limit) const {
+    if (!async_limits_live_) return;
+    double cur = async_upper_limit_.load(std::memory_order_relaxed);
+    while (upper_limit < cur &&
+           !async_upper_limit_.compare_exchange_weak(cur, upper_limit)) {
+    }
+    cur = async_optimality_limit_.load(std::memory_order_relaxed);
+    while (optimality_limit < cur &&
+           !async_optimality_limit_.compare_exchange_weak(cur,
+                                                          optimality_limit)) {
+    }
+  }
+  // Open-node count shown by printDisplayLine while the asynchronous search
+  // owns the nodes (they live in per-worker queues, not in `nodequeue`);
+  // -1 = show nodequeue.numActiveNodes() as usual.
+  int64_t display_open_nodes_override_ = -1;
   // Cumulative side-probe impact, reported at solve end (main thread only).
   int64_t bgprobe_fixings_total = 0;
   int64_t bgprobe_nodes_killed = 0;
+  // Some fixings landed on an incomplete queue (async tree), where no direct
+  // prune runs: bgprobe_nodes_killed then undercounts and is not reported.
+  bool bgprobe_nodes_uncounted = false;
   // --- Probe by-products beyond fixings (HBS_PROBE_ROOTLB / _DUALPROOF) ---
   // A dual proof harvested from a refuted probe LP: sum vals*x <= rhs, valid
   // for every improving solution (cutoff-conditional, the same class as the
@@ -397,6 +490,26 @@ struct HighsMipSolverData {
     std::mutex m;
     std::vector<HighsDomainChange> decisions;
     std::atomic<bool> proved{false};
+    // Pass-level effort gates.  A parallel pass lasts as long as its slowest
+    // worker, so one worker stopping alone saves no wall time and only drops
+    // the fixings the rest of its slice would find (nw04-0.100000, 4
+    // workers, per-worker gates: same probe time, 1788 instead of 2018
+    // decisions).  A loop therefore stops only once EVERY worker is idle in
+    // it -- its gate tripped, or past the loop -- like the serial pass,
+    // whose gates stop the whole pass.  Indexed by loop kind (0 = column,
+    // 1 = row pairs) and the loop's invocation number within the pass
+    // (every worker runs the same sequence); the stop latches.
+    static constexpr int kGateSlots = 8;
+    int num_workers = 1;
+    std::atomic<int> gate_idle[2][kGateSlots];
+    std::atomic<bool> gate_stop[2][kGateSlots];
+    ProbeShare() {
+      for (int k = 0; k < 2; ++k)
+        for (int s = 0; s < kGateSlots; ++s) {
+          gate_idle[k][s].store(0, std::memory_order_relaxed);
+          gate_stop[k][s].store(false, std::memory_order_relaxed);
+        }
+    }
   };
   // Improving-solution lower bound harvested from probe passes: every
   // solution takes one side of each pair, so opt(improving) >= min(zA, zB)
@@ -634,9 +747,23 @@ struct HighsMipSolverData {
     // Publish each fixing to bgprobe_queue_ the moment it is found
     // (background side-probe) instead of batching to `out` only.
     bool stream_live = false;
-    // Scan the row-pair loop at all (parallel side workers slice only the
-    // column pairs and leave the row pairs to worker 0).
+    // Scan the row-pair loop at all.
     bool do_row_pairs = true;
+    // Row-pair indices this pass scans, in this order (nullptr = every row
+    // pair in index order).  The parallel root probe hands each worker a
+    // round-robin slice: on the xu / interKP / bmilplib families the row
+    // pins are the only refutation source, so slicing only the column
+    // pairs (the pre-2026-09-22 fan-out) left the whole productive loop on
+    // worker 0 and the pass structurally serial.
+    const std::vector<size_t>* row_order = nullptr;
+    // Effort-clock gates (tail abort, futility abort), on for every pass.  A
+    // parallel worker runs them on a clock that leaves out the
+    // re-optimisation forced by applying peer decisions (gateElapsed in
+    // probePass): on the raw meter its futile stretches accrued that effort
+    // and the gates fired mid-slice (xu1000, 4 workers: three workers stopped
+    // after one decision each, 80 fixings lost, tree 4x), which is why they
+    // were once switched off for parallel passes altogether.
+    bool effort_gates = true;
     // Absolute mipsolver.timer_ deadline: stops the pass once timer_.read()
     // reaches it -- the serial root probe passes the global time limit so a
     // single blocking pass cannot overrun -t; the background side-probe
@@ -701,7 +828,9 @@ struct HighsMipSolverData {
   // .cpp for why the limit needs an upper bound as well as a floor.
   static size_t complProbeStallLimit(size_t total_pairs);
   // Background side-probe lifecycle (see the members above and the .cpp).
-  void backgroundProbeLoop(HighsDomain& dom, HighsLpRelaxation& lp,
+  void backgroundProbeLoop(std::shared_ptr<HighsDomain> dom,
+                           std::shared_ptr<HighsLpRelaxation> lp,
+                           std::shared_ptr<HighsProfiling> prof,
                            const std::vector<size_t>& order, size_t stall_limit,
                            const HighsDomain* proof_baseline = nullptr);
   void startBackgroundProbe(HighsLpRelaxation& rootlp);
@@ -894,6 +1023,10 @@ struct HighsMipSolverData {
   HighsLpRelaxation::Status evaluateRootLp(HighsMipWorker& worker);
 
   void evaluateRootNode(HighsMipWorker& worker);
+  // Install sd_probe_basis (extended by the appended rows as basic) on the
+  // root LP before its first solve when the SD gate was vacuous; returns
+  // true iff a basis was installed.  HBS_SD_VACUOUS_SEED=0 disables.
+  bool seedRootLpFromVacuousProbe();
 
   // The root heuristics pass of evaluateRootNode (reduced-cost fixing, RENS,
   // feasibility pump, with the LP re-solves and extra separation rounds they

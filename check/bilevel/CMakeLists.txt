@@ -179,6 +179,25 @@ if(BUILD_BILEVEL)
     hbs_synth_gatemix_classicgate_highs_bnb
     PROPERTIES ENVIRONMENT "HBS_SD_GATE_MIX=0")
 
+  # Auxiliary solves at -j >= 2 (mip/HighsAuxiliarySolve.h).  Every case
+  # above runs at -j 1, where a private Highs with threads=1 matches the
+  # scheduler; at -j >= 2 run() refuses it, and the SD probe (so the EF row)
+  # and every lambda-cleanup LP ran dead -- no objective changes, only the
+  # work, which is why a reference-optimum check never saw it.  At -j 2 this
+  # instance must still derive the EF row and run lambda-cleanup without a
+  # single errored solve.  The --require patterns keep the check from
+  # passing vacuously if either feature stops running here for any reason.
+  _hbs_test(hbs_general20-20-20-20-20-2
+            "benchmark-interdiction/general20-20-20-20-20-2" 30 "_j2"
+            --threads 2
+            --require "Extended form[.] +aggregated row derived"
+            --require "[[]lambda-cleanup[]] calls=[1-9]"
+            --forbid  "Plain probe +solve failed"
+            --forbid  "error=[1-9]")
+  set_tests_properties(
+    hbs_general20-20-20-20-20-2_j2_highs_bnb
+    PROPERTIES ENVIRONMENT "HBS_LAMBDA_CLEANUP_STATS=1")
+
   # Unit test pinning the duality-fixing SIGN CONVENTION (the spec's #1 trap:
   # the fork stores the follower objective dl in MAXIMIZE convention).  Plain
   # assert-style binary; see TestLLPresolve.cpp for the case table.

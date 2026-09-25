@@ -11,6 +11,7 @@
 #include <bilevel/core/solver.h>
 
 #include <bilevel/data/log_layout.hpp>
+#include "mip/HighsLpRelaxation.h"
 
 namespace highs::bilevel
 {
@@ -110,7 +111,8 @@ HiGHSBilevelSolver::setup_model(const Options& options,
         // Verbosity (-V) instead controls the AUXILIARY logging -- the PADM /
         // separation / probing LP solves -- which stay silent by default.
         problem_.configure(options.threads(), /*main model output=*/true,
-                           options.presolve());
+                           options.presolve(), options.parallel_tree(),
+                           options.random_seed(), options.highs_options());
 
         // KKT build + UL/LL presolve + complementarity registration +
         // thread-scheduler setup.
@@ -327,6 +329,27 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           "Time limit", std::to_string((long long)options.time_limit()) + " s");
         std::cout << lg::log_row("Threads",
                                  std::to_string((long long)options.threads()));
+        // Tree parallelism is its own switch (see Options::parallel_tree_);
+        // say so whenever there is more than one thread, so a -j run
+        // without it cannot be misread as a parallel tree search.
+        if (options.threads() > 1)
+          std::cout << lg::log_row("Tree search",
+                                   options.parallel_tree() ? "parallel"
+                                                           : "serial");
+        // The root LP methods that race at this thread count (one entry:
+        // no race); the Relaxation row in the Root block names the winner.
+        {
+          std::string methods;
+          for (const std::string& m :
+               HighsLpRelaxation::rootLpMethods(options.threads()))
+            methods += (methods.empty() ? "" : ", ") + m;
+          std::cout << lg::log_row("Root LP", methods);
+        }
+        if (options.random_seed() != 0)
+          std::cout << lg::log_row(
+            "Random seed", std::to_string((long long)options.random_seed()));
+        for (const auto& kv : options.highs_options())
+          std::cout << lg::log_row("HiGHS option", kv.first + "=" + kv.second);
         std::cout << lg::log_row("Branching", branching);
         // Restarts are NOT a knob: HighsMipSolverData::restartAllowed()
         // suppresses them for pure-pair models, and the only way they run

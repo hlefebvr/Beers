@@ -7,6 +7,7 @@
 
 #include "bilevel/data/env_flag.hpp"
 #include "bilevel/data/log_layout.hpp"
+#include "mip/HighsAuxiliarySolve.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,7 @@
 
 #include "Highs.h"
 #include "mip/HighsCutSafety.h"
+#include "mip/HighsLpRelaxation.h"
 #include "mip/HighsCutSense.h"
 #include "mip/HighsMipSolverData.h"
 
@@ -666,8 +668,17 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     const double t0 = mipsolver.timer_.read();
     const double tl = mipsolver.options_mip_->time_limit;
     Highs probe;
+    // Solved the way the root LP is solved (the relaxation's simplex
+    // settings), not as a default Highs: on opm2-z10-s4 the default probe
+    // took 62 s for an LP the root then solved in 19 s.
+    HighsLpRelaxation::applyRelaxationSolverOptions(probe,
+                                                    *mipsolver.options_mip_);
     probe.setOptionValue("output_flag", false);
-    probe.setOptionValue("threads", 1);
+    // No `threads` here: the solve goes through runAuxiliary(), which sets
+    // it to fit the calling thread (mip/HighsAuxiliarySolve.h).  A pinned
+    // threads=1 made this probe fail on every -j >= 2 run -- no EF row, a
+    // weaker root bound (interKP-500-100-4-3: 2415 vs 4212) and a 5x
+    // larger tree.
     if (tl < kHighsInf) {
       const double remaining = tl - t0;
       if (remaining <= 0) return 0;
@@ -678,8 +689,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     plainlp.bilevel_ = decltype(plainlp.bilevel_)();
     bool gate_violated = false;
     double margin = 0.0;
-    if (probe.passModel(plainlp) == HighsStatus::kOk &&
-        probe.run() == HighsStatus::kOk &&
+    const bool probe_errored =
+        probe.passModel(plainlp) != HighsStatus::kOk ||
+        runAuxiliary(probe) == HighsStatus::kError;
+    if (!probe_errored &&
         probe.getModelStatus() == HighsModelStatus::kOptimal) {
       double scale = 1.0;
       margin = sdGateMargin(d.block, d.ncol0, d.nl,
@@ -697,6 +710,15 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // root bound and the tree are untouched.
       if (envFrac("HBS_SD_DUAL_SEED", 1.0) != 0.0)
         mipdata.sd_plain_rootlpsol = probe.getSolution().col_value;
+      // Vacuous gate: keep the probe's basis to seed the first root LP
+      // (HighsMipSolverData::seedRootLpFromVacuousProbe).
+      mipdata.sd_gate_vacuous = !gate_violated && probe.getBasis().valid;
+      if (mipdata.sd_gate_vacuous) {
+        mipdata.sd_probe_basis = probe.getBasis();
+        mipdata.sd_probe_iters = probe.getInfo().simplex_iteration_count;
+      } else {
+        mipdata.sd_probe_basis = HighsBasis();
+      }
       if (sdVerbose())
         highsLogUser(log_options, HighsLogType::kInfo,
                    "[sd-root-agg] gate at plain optimum: margin %.6g -> %s "
@@ -704,6 +726,14 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                    margin, gate_violated ? "EF" : "VACUOUS, no EF",
                    mipsolver.timer_.read() - t0,
                    (long long)probe.getInfo().simplex_iteration_count);
+    } else if (probe_errored) {
+      // Never expected, and it silently costs the EF row and the dual seed
+      // (it did, at every -j >= 2, while the probe ran with threads=1), so
+      // it is reported outside verbose mode too.
+      highsLogUser(log_options, HighsLogType::kInfo, "%s",
+                   highs::bilevel::util::log_row(
+                       "Plain probe",
+                       "solve failed, corners only").c_str());
     } else {
       if (sdVerbose())
         highsLogUser(log_options, HighsLogType::kInfo,
@@ -716,7 +746,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       Highs ef;
       ef.setOptionValue("output_flag", false);
       ef.setOptionValue("presolve", kHighsOnString);
-      ef.setOptionValue("threads", 1);
+      // no `threads` (runAuxiliary, as for the probe above)
       if (tl < kHighsInf) {
         const double remaining = tl - ta;
         if (remaining <= 0) return 0;
@@ -743,7 +773,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
             ef_ok = false;
             break;
           }
-      if (ef_ok && ef.run() == HighsStatus::kOk &&
+      if (ef_ok && runAuxiliary(ef) == HighsStatus::kOk &&
           ef.getModelStatus() == HighsModelStatus::kOptimal) {
         have_agg_row = sdAggregateBlock(
             log_options, d.block, d.ncol0, d.nl, d.nrow0,

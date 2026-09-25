@@ -12,6 +12,8 @@
 #include <string>
 #include <iostream>
 #include <iomanip>
+#include <utility>
+#include <vector>
 
 namespace highs::bilevel
 {
@@ -41,6 +43,8 @@ namespace highs::bilevel
         , padm_node_freq_(50)
         , padm_node_min_depth_(0)
         , presolve_("choose")
+        , parallel_tree_(false)
+        , random_seed_(0)
       {}
 
       // setters (fluent)
@@ -66,6 +70,10 @@ namespace highs::bilevel
       Options& padm_node_freq(int v)              { padm_node_freq_ = v;              return *this; }
       Options& padm_node_min_depth(int v)         { padm_node_min_depth_ = v;         return *this; }
       Options& presolve(const std::string& v)     { presolve_ = v;                    return *this; }
+      Options& parallel_tree(bool v)              { parallel_tree_ = v;               return *this; }
+      Options& random_seed(int v)                 { random_seed_ = v;                 return *this; }
+      Options& add_highs_option(const std::string& name, const std::string& value)
+      { highs_options_.emplace_back(name, value);                             return *this; }
 
       // getters
       Real  time_limit()            const { return time_limit_; }
@@ -85,6 +93,10 @@ namespace highs::bilevel
       int   padm_node_freq()               const { return padm_node_freq_; }
       int   padm_node_min_depth()          const { return padm_node_min_depth_; }
       const std::string& presolve()        const { return presolve_; }
+      bool  parallel_tree()                const { return parallel_tree_; }
+      int   random_seed()                  const { return random_seed_; }
+      const std::vector<std::pair<std::string, std::string>>& highs_options() const
+      { return highs_options_; }
 
       // (The run configuration is now printed by the solver's grouped
       // print_config_banner(); the old flat print_options() dump is gone.)
@@ -119,6 +131,25 @@ namespace highs::bilevel
       /// debugging (HIGHS_COMPL_CUT_CHECK_SOL, presolve A/B) -- the
       /// HBS_PRESOLVE env knob this replaces was culled 2026-09-11.
       std::string presolve_;
+      /// Parallel TREE search (HiGHS option `parallel=on`).  OFF by default:
+      /// -j alone parallelises only the root heuristics and the side probe.
+      /// The HiGHS worker machinery needs `parallel == "on"` in addition to
+      /// `threads >= 2` (HighsMipSolver::getMaxNumWorkers), and nothing in
+      /// the driver set that after the HBS_HIGHS_OPTS passthrough was culled
+      /// (af3c2e732, 2026-09-11) -- so the tree code was unreachable.
+      bool  parallel_tree_;
+      /// HiGHS `random_seed` for the main KKT model (0 = HiGHS default).
+      /// Seeds the simplex tie-breaking, i.e. which vertex of the degenerate
+      /// optimal face the node LP lands on; that is the whole seed-to-seed
+      /// tree variance on pair models (docs: pair-branching noise floor).
+      int   random_seed_;
+      /// Raw HiGHS options for the main KKT model (--highs-option name=value,
+      /// repeatable), applied LAST in configure() so they override every
+      /// driver-set value.  A measurement/experiment passthrough, not a
+      /// tuning surface: it replaces the culled HBS_HIGHS_OPTS env hook with
+      /// a documented CLI route (e.g. mip_search_simulate_concurrency=true
+      /// runs the parallel round structure serially).
+      std::vector<std::pair<std::string, std::string>> highs_options_;
     };
 
   } // namespace core

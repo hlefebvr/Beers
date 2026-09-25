@@ -18,6 +18,8 @@
 #include <cstdlib>
 #include <stdlib.h>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/solver.h>
@@ -54,6 +56,16 @@ enum HighsBilevelExitCode : int {
   kExitInProgress = 6   // (not currently produced) solve() set no status
 };
 
+// getopt_long values for the long-only options (no short letter): any
+// value outside the char range works; these just have to be distinct from
+// every character in short_opts_ext.
+enum HighsBilevelLongOpt : int {
+  kOptParallelTree = 1001,  // --parallel-tree
+  kOptSeed         = 1002,  // --seed <n>
+  kOptHighsOption  = 1003,  // --highs-option name=value (repeatable)
+  kOptSerialTree   = 1004   // --serial-tree (force serial tree at j >= 2)
+};
+
 static int
 exit_code_of(highs::bilevel::core::StatusCode status)
 {
@@ -73,6 +85,18 @@ exit_code_of(highs::bilevel::core::StatusCode status)
 int
 main(int argc, char** argv)
 {
+  // HiPO wants serial BLAS and says so (openblas_set_num_threads(1) in
+  // IpxWrapper), but an OpenMP build of OpenBLAS -- the Debian/Ubuntu
+  // default -- re-reads omp_get_max_threads() of the CALLING thread on each
+  // call, and HiPO calls BLAS from HiGHS executor workers, whose OpenMP
+  // default is one thread per core.  A -j 4 root LP race then ran 22
+  // threads at 950% CPU, and the HiPO lane itself starved (0 IPM iterations
+  // in 8.6 s on ex9_50_50; 13 with this).  libgomp reads OMP_NUM_THREADS
+  // once, when libhighs_extras is first loaded, so set the default here,
+  // while the process is still single-threaded; a value the caller exported
+  // wins.  Nothing else in the solver uses OpenMP.
+  setenv("OMP_NUM_THREADS", "1", 0);
+
   using Real            = double;
   using Problem         = highs::bilevel::core::KktReformulation;
   using Solver          = highs::bilevel::core::HiGHSBilevelSolver;
@@ -90,6 +114,11 @@ main(int argc, char** argv)
     { "padm",                 required_argument, nullptr, 'P' },
     { "padm-penalty",         required_argument, nullptr, 'Q' },
     { "presolve",             required_argument, nullptr, 'p' },
+    // long-only options (no short letter): values above the char range
+    { "parallel-tree",        no_argument,       nullptr, kOptParallelTree },
+    { "serial-tree",          no_argument,       nullptr, kOptSerialTree },
+    { "seed",                 required_argument, nullptr, kOptSeed },
+    { "highs-option",         required_argument, nullptr, kOptHighsOption },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
     { nullptr, no_argument, nullptr, 0 }
@@ -114,7 +143,14 @@ main(int argc, char** argv)
   // `-r lp-lp`) is unrelated and very much alive.
   const bool  add_vis       = true;
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
-  int         threads = 1;         // >1 enables parallel probing + tree search
+  int         threads = 1;         // >1 enables parallel heuristics + probing
+  // Parallel TREE search. Tri-state: -1 = auto (DEFAULT ON at -j >= 2),
+  // 1 = forced on (--parallel-tree), 0 = forced off (--serial-tree). The
+  // effective bool is resolved from this and the thread count below.
+  int         parallel_tree_mode = -1;
+  int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
+  // --highs-option name=value, repeatable; applied to the KKT model last.
+  std::vector<std::pair<std::string, std::string>> highs_options;
   bool        verbose = false;
   // Complementarity bound tightening happens entirely inside HiGHS presolve
   // (HPresolve::complementarityBoundTighten); there is no external pass.
@@ -157,8 +193,16 @@ main(int argc, char** argv)
       "  -t, --time-limit <secs>   wall-clock limit\n"
       "  -r, --relaxation <mode>   lp-lp (default) | mip-lp\n"
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
-      "  -j, --threads <n>         parallel heuristics and probing (default 1).\n"
-      "                            Tree search is deliberately SERIAL.\n"
+      "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
+      "                            root probe and tree run in parallel BY DEFAULT.\n"
+      "      --parallel-tree       force parallel tree on (default at -j >= 2)\n"
+      "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
+      "                            (the side probe and the PADM portfolio are\n"
+      "                            opt-in in either mode:\n"
+      "                            HIGHS_COMPL_PROBE_BACKGROUND=1, HBS_PADM_PORTFOLIO=1)\n"
+      "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
+      "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
+      "                            last; repeatable (measurement passthrough)\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
       "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
@@ -210,6 +254,23 @@ main(int argc, char** argv)
         case 'i': instance_path = optarg;  break;
         case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
+        case kOptParallelTree: parallel_tree_mode = 1; break;
+        case kOptSerialTree:   parallel_tree_mode = 0; break;
+        case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
+        case kOptHighsOption:
+          {
+            const std::string kv(optarg);
+            const auto eq = kv.find('=');
+            if (eq == std::string::npos || eq == 0 || eq + 1 == kv.size())
+              {
+                std::cerr << "Invalid --highs-option '" << kv
+                          << "': expected name=value\n" << usage_string
+                          << std::endl;
+                return kExitError;
+              }
+            highs_options.emplace_back(kv.substr(0, eq), kv.substr(eq + 1));
+          }
+          break;
         case 'b':
           {
             std::string b(optarg);
@@ -302,6 +363,19 @@ main(int argc, char** argv)
     setenv("HBS_VERBOSE", "1", 1);
   else
     unsetenv("HBS_VERBOSE");
+  // Resolve the parallel-tree tri-state: auto (-1) turns it ON at -j >= 2.
+  // --serial-tree (mode 0) forces it off; --parallel-tree (mode 1) forces on
+  // (and warns if -j < 2, where the tree stays serial regardless).
+  const bool parallel_tree =
+      (parallel_tree_mode == 1) ||
+      (parallel_tree_mode == -1 && threads >= 2);
+  if (parallel_tree_mode == 1 && threads < 2)
+    std::cerr << "Warning: --parallel-tree needs -j >= 2; ignored at -j "
+              << threads << "\n";
+  // Parallel tree parallelises the TREE and nothing else.  The two other
+  // -j >= 2 features, the background side probe and the PADM portfolio, are
+  // opt-in in the library (HIGHS_COMPL_PROBE_BACKGROUND=1,
+  // HBS_PADM_PORTFOLIO=1), so root, presolve and heuristics match -j 1.
 
   if (instance_path.empty())
     {
@@ -327,7 +401,11 @@ main(int argc, char** argv)
         .padm_node_freq(padm_node_freq)
         .padm_node_min_depth(padm_node_min_depth)
         .presolve(presolve)
-        .threads(threads);
+        .threads(threads)
+        .parallel_tree(parallel_tree)
+        .random_seed(random_seed);
+      for (const auto& kv : highs_options)
+        options.add_highs_option(kv.first, kv.second);
 
       // Banner BEFORE the instance load (see print_config_banner).
       Solver::print_config_banner(options, relaxation);

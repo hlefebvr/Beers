@@ -23,10 +23,13 @@
 #ifndef BILEVEL_DATA_LOG_LAYOUT_HPP
 #define BILEVEL_DATA_LOG_LAYOUT_HPP 1
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <iomanip>
+#include <memory>
 #include <sstream>
 #include <string>
 #if !defined(_WIN32)
@@ -163,34 +166,30 @@ namespace highs::bilevel::util
   // Process-global and single-threaded by construction: these phases run
   // strictly one after another on the main thread, before the tree starts.
   // --------------------------------------------------------------------
-  inline double log_now()
-  {
-    using clock = std::chrono::steady_clock;
-    static const clock::time_point start = clock::now();
-    return std::chrono::duration<double>(clock::now() - start).count();
-  }
+  // Defined ONCE, in libhighs (log_layout.cpp), with the phase state below.
+  // As header inlines, each binary kept its own copy of the statics: the
+  // highs-bilevel executable's clock started in main, the library's at its
+  // own first call, so a block closed by the library printed a "total"
+  // smaller than the one before it (0.97s, then 0.93s).
+  double log_now();
 
   /// Anchors the process clock; call once, first thing in main, so "total
   /// elapsed" means elapsed since the program started rather than since the
   /// first phase happened to ask.
   inline void log_clock_start() { (void)log_now(); }
 
-  inline double& log_phase_mark()
-  {
-    static double mark = 0.0;
-    return mark;
-  }
-
-  inline bool& log_phase_open()
-  {
-    static bool open = false;
-    return open;
-  }
+  double& log_phase_mark();
+  bool& log_phase_open();
+  // Wall time a measured close left uncharged; the next phase takes it.
+  double& log_phase_carry();
 
   /// Opens a phase: call right after printing its title.
   inline void log_phase_begin()
   {
-    log_phase_mark() = log_now();
+    // Back-dated by what the previous close left uncharged, so the phase
+    // figures always add up to the total.
+    log_phase_mark() = log_now() - log_phase_carry();
+    log_phase_carry() = 0.0;
     log_phase_open() = true;
   }
 
@@ -202,7 +201,11 @@ namespace highs::bilevel::util
   /// whose work is interleaved with the next one's (the bilevel presolve runs
   /// its dual-side rules inside build_model, so the block cannot be closed
   /// before the KKT model is built), wall-since-title would charge it the
-  /// other phase's time.  The elapsed total is still the clock's.
+  /// other phase's time.  Its total is where its own work ended (previous
+  /// total + its figure), and the wall it did not claim is carried into the
+  /// NEXT phase's figure (log_phase_begin), which is where that work is
+  /// reported.  Charging it nowhere made "0.15s / 1.89s total" follow
+  /// "0.96s total".
   inline std::string log_phase_close_measured(double phase_secs);
 
   /// Closing a phase that is not open is a NO-OP, deliberately: the last
@@ -217,6 +220,7 @@ namespace highs::bilevel::util
     const double now = log_now();
     const double phase = now - log_phase_mark();
     log_phase_mark() = now;
+    log_phase_carry() = 0.0;
     log_phase_open() = false;
     return log_dim(log_secs(phase) + " / " + log_secs(now) + " total") + "\n";
   }
@@ -230,10 +234,16 @@ namespace highs::bilevel::util
     // whose correctness depends on its callers' ordering is one refactor away
     // from a wrong number in the log.
     if (!log_phase_open()) return std::string();
+    // The block ends where its own work ends: its total is the previous
+    // total plus its figure, so every close line adds up.  The wall it did
+    // not claim goes to the next block.
     const double now = log_now();
-    log_phase_mark() = now;
+    const double start = log_phase_mark();
+    const double end = std::min(now, start + phase_secs);
+    log_phase_carry() = now - end;
+    log_phase_mark() = end;
     log_phase_open() = false;
-    return log_dim(log_secs(phase_secs) + " / " + log_secs(now) + " total")
+    return log_dim(log_secs(end - start) + " / " + log_secs(end) + " total")
            + "\n";
   }
 
@@ -243,6 +253,31 @@ namespace highs::bilevel::util
   {
     return log_dim(" (" + text + ")");
   }
+
+  /// A row that is live while the work it reports runs, on an interactive
+  /// terminal: "  <label>  <spinner> <status()>  12s", redrawn in place every
+  /// 100 ms once the work has taken 0.5 s (a fast phase never flashes), and
+  /// erased by stop() so the row's final form prints where it stood.
+  ///
+  /// Terminal only, and never under -V: live_rows_enabled() is log_styled()
+  /// (a pipe or file -- every benchmark log -- stays byte-identical) and not
+  /// -V (whose traces would print across it).  Constructed while disabled it
+  /// does nothing.  `status` runs on the drawing thread, so what it reads
+  /// must be safe to read concurrently.
+  bool live_rows_enabled();
+  class LiveRow
+  {
+  public:
+    LiveRow(const std::string& label, std::function<std::string()> status);
+    ~LiveRow();
+    LiveRow(const LiveRow&) = delete;
+    LiveRow& operator=(const LiveRow&) = delete;
+    void stop();
+
+  private:
+    struct State;
+    std::unique_ptr<State> st_;
+  };
 
 }  // namespace highs::bilevel::util
 

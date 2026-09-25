@@ -482,11 +482,13 @@ below are the FUTURE ideas the review surfaced, parked here to pick up later.
   idea remains the complementary lever for hiding the rest.
 
   Parallel sweep RESOLVED (2026-07-17, commit 39b5db459): built as the
-  decision-bus fan-out (HIGHS_COMPL_PROBE_PAR) and measured on the 4-core
-  dev box -- identical decisions/results but NO wall gain (serial 13.0s,
-  k=2 14.4s, k=4 17.5s on xu800-2): dense-KKT probe LPs are memory-
-  bandwidth-bound, the same ceiling that sank parallel tree search.
-  Default OFF; re-measure before enabling on wide-memory hardware.
+  decision-bus fan-out (HIGHS_COMPL_PROBE_PAR).  Its 2026-07-17 "no wall
+  gain, bandwidth-bound" verdict measured a defect: the fan-out sliced only
+  the column pairs, and on xu / interKP / bmilplib every refutation is a
+  row pin, so worker 0 did the whole job.  FIXED 2026-09-22 (3947ac829a,
+  024cc31991): ~2x on 4 workers for small-LP families, identical
+  decisions; xu (1.8M-nz LP) really is bandwidth-bound and gains ~5 %.
+  Still default OFF pending a 434 sweep (docs/compl_probe.md).
   Related parked option: Gurobi-style concurrent root-LP algorithm racing
   -- not built, the KKT root LP is only ~1.5s (separation + probe dominate).
 

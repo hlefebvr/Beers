@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "Highs.h"
@@ -96,6 +98,20 @@ class HighsLpRelaxation {
   // global-domain reads, no shared-profiling calls. Not copied (in-class
   // default); set explicitly on the handed-over copy.
   bool side_thread_mode_ = false;
+  std::string root_lp_method_ = "dual simplex";
+  HighsInt root_lp_method_iters_ = -1;
+  double root_lp_ipm_time_ = 0.0;
+  double root_lp_crossover_time_ = 0.0;
+  HighsInt root_lp_crossover_iters_ = -1;
+  // Simplex work spent on the next solve outside lpsolver's own run: the race
+  // dual's discarded iterations and the winner's crossover pivots, or the SD
+  // probe's cold solve behind a vacuous-gate seed.  run() adds it to that
+  // solve's iteration count once, so numlpiters / avgSolveIters -- and the
+  // root-derived limits built on them (firstrootlpiters, avgrootlpiters:
+  // node LP, RENS/RINS, feasibility pump, root re-solve caps) -- see the
+  // cold solve's cost rather than a ~0-iteration warm finish.
+  HighsInt root_work_credit_iters_ = 0;
+  std::function<void()> root_lp_done_hook_;
   // Race-free dual-proof context for side-thread copies: a PRISTINE baseline
   // domain (the bg probe's spawn-time snapshot -- thread-private, without
   // pass-local decisions or the forced side, so computeDualProof folds those
@@ -292,6 +308,10 @@ class HighsLpRelaxation {
   const HighsInfo& getSolverInfo() const { return lpsolver.getInfo(); }
 
   int64_t getNumLpIterations() const { return numlpiters; }
+  // See root_work_credit_iters_.
+  void creditRootWork(HighsInt iters) {
+    if (iters > 0) root_work_credit_iters_ += iters;
+  }
 
   bool integerFeasible() const {
     if ((status == Status::kOptimal ||
@@ -437,7 +457,49 @@ class HighsLpRelaxation {
 
   Status resolveLp(HighsDomain* domain = nullptr);
 
+  // The simplex option block every relaxation instance gets (scaling, DSE
+  // carry, price / update settings, seed, tolerances).  Shared with the SD
+  // root aggregate's plain-LP probe so that LP is solved the way the root
+  // LP is (docs/root_lp_racing.md: opm2-z10-s4 probe 62 s vs root LP 19 s
+  // on the same LP under a default Highs).
+  static void applyRelaxationSolverOptions(Highs& h,
+                                           const HighsOptions& mip_options);
+
   Status run(bool resolve_on_error = true);
+
+  // Root LP racing (bilevel-only; docs/root_lp_racing.md).  At the main
+  // MIP's first basis-less root solve, dual simplex runs alone for a static
+  // grace period; if it has not finished, IPX / HiPO (and optionally primal
+  // simplex) lanes start on private copies of the LP and the first optimal
+  // finisher wins.  runRootRace returns the call status of the solve that
+  // left its result in lpsolver (an IPM winner's basis has been installed
+  // and re-solved warm).
+  bool rootRaceEligible(bool valid_basis, bool use_simplex,
+                        bool log_reason = true) const;
+  HighsStatus runRootRace(double this_time_limit);
+  // Whether the next run() would race: the same gate, evaluated on the
+  // current basis and mip_lp_solver, without the -V "not racing" line.
+  bool rootRaceWillArm() const;
+  // Root LP methods at `threads`, in display order, "Dual simplex" first;
+  // one entry means no race.  HiPO is listed only when it is available.
+  static std::vector<std::string> rootLpMethods(HighsInt threads);
+  // What solved the root LP, for the Root block's Relaxation row: the race
+  // winner, else dual simplex (or the IPM mip_lp_solver asks for).
+  // rootLpMethodIters() < 0 means the caller's own LP-iteration count is
+  // the right figure (the method ran on lpsolver itself).
+  void resetRootLpMethod();
+  const std::string& rootLpMethod() const { return root_lp_method_; }
+  HighsInt rootLpMethodIters() const { return root_lp_method_iters_; }
+  // For an IPM winner: its IPM and crossover wall time, and crossover
+  // iterations; rootLpCrossoverIters() < 0 when the winner was a simplex.
+  double rootLpIpmTime() const { return root_lp_ipm_time_; }
+  double rootLpCrossoverTime() const { return root_lp_crossover_time_; }
+  HighsInt rootLpCrossoverIters() const { return root_lp_crossover_iters_; }
+  // Called once, right after the next simplex solve returns (before run()
+  // logs anything about its status); the live Root row stops here.
+  void setRootLpDoneHook(std::function<void()> f) {
+    root_lp_done_hook_ = std::move(f);
+  }
 
   Highs& getLpSolver() { return lpsolver; }
   const Highs& getLpSolver() const { return lpsolver; }
