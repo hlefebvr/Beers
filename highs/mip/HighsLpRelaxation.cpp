@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <thread>
 
@@ -1620,6 +1622,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
           lpsolver.modelStatusToString(lpsolver.getModelStatus()).c_str());
       lpsolver.setOptionValue("solver", kSimplexString);
       use_simplex = true;
+      // The simplex fallback (possibly a race) solves this root, not the IPM.
+      if (!this->solved_first_lp) root_lp_method_ = "dual simplex";
+    } else if (!this->solved_first_lp) {
+      // The Relaxation row's count for an IPM root: its own iterations (the
+      // simplex count below stays -1 on this path).
+      root_lp_method_iters_ = lpsolver.getInfo().ipm_iteration_count;
     }
   }
   // Solve a COLD main-MIP LP that has NO OBJECTIVE with the PRIMAL simplex.
@@ -1675,6 +1683,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     if (fire && _saved_strategy != kSimplexStrategyPrimal) {
       lpsolver.setOptionValue("simplex_strategy", kSimplexStrategyPrimal);
       _root_primal_applied = true;
+      if (!this->solved_first_lp) root_lp_method_ = "primal simplex";
     }
   }
   if (use_simplex) {
@@ -1732,7 +1741,9 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   this->solved_first_lp = true;
   HighsInt itercount = -1;
   if (use_simplex) {
-    itercount = std::max(HighsInt{0}, info.simplex_iteration_count);
+    itercount = std::max(HighsInt{0}, info.simplex_iteration_count) +
+                root_work_credit_iters_;
+    root_work_credit_iters_ = 0;
     numlpiters += itercount;
 
     // Adaptive frozen-randvec guard: feed a windowed mean of warm node
@@ -2155,29 +2166,17 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
   const HighsInt nthreads =
       mo.threads > 0 ? mo.threads : (HighsInt)highs::parallel::num_threads();
   const double race_t0 = mipsolver.timer_.read();
-  // Phase 1: dual simplex alone for the grace period.
   const double grace = rootRaceGrace();
-  const double grace_limit =
-      std::min(this_time_limit, lpsolver.getRunTime() + grace);
-  lpsolver.setTimeLimitFast(grace_limit);
-  HighsStatus callstatus = lpsolver.optimizeLp();
   lpsolver.setTimeLimitFast(this_time_limit);
-  const bool grace_expired =
-      lpsolver.getModelStatus() == HighsModelStatus::kTimeLimit &&
-      mipsolver.timer_.read() < mo.time_limit;
-  if (!grace_expired) {
-    if (rootRaceLog())
-      highsLogUser(mo.log_options, HighsLogType::kInfo,
-                   "[root-race] dual simplex finished inside the %.2fs grace "
-                   "(%s, %d iterations, %.2fs); no race\n",
-                   grace,
-                   lpsolver.modelStatusToString(lpsolver.getModelStatus())
-                       .c_str(),
-                   (int)lpsolver.getInfo().simplex_iteration_count,
-                   mipsolver.timer_.read() - race_t0);
-    return callstatus;
-  }
-  // Phase 2: lanes on private copies; dual simplex continues from its basis.
+  // Dual simplex runs ONCE, start to finish, on this thread; the lanes join
+  // it after the grace period if it is still going.  Stopping it at the grace
+  // point and re-entering optimizeLp() looked free but is not: on
+  // supportcase19_50_50 the re-entered dual ran ~93 iterations/s against
+  // ~5,400/s uninterrupted and never finished (time limit against 73 s) --
+  // with no lanes at all (HBS_ROOT_RACE_LANES=none), so the restart alone.
+  // Lanes on private copies of the LP, set up before the dual starts:
+  // during a simplex solve the incumbent LP is moved into the solver, so it
+  // cannot be copied from another thread later.
   auto shared = std::make_shared<RootRaceShared>();
   // The callback stops a lane when another has won AND when the MIP's own
   // deadline has passed.  The deadline half is load-bearing: on
@@ -2197,8 +2196,6 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
           in->user_interrupt = true;
       };
   const HighsLp lp_copy = lpsolver.getLp();
-  const double remaining_wall =
-      std::max(0.0, mo.time_limit - mipsolver.timer_.read());
   std::vector<RootRaceLane> lanes;
   {
     const std::vector<std::string> names = rootRaceLaneNames();
@@ -2219,7 +2216,6 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
       // lane options silently measured a different solver.
       h.passOptions(lpsolver.getOptions());
       h.setOptionValue("output_flag", false);
-      if (remaining_wall > 0) h.setOptionValue("time_limit", remaining_wall);
       bool ok = true;
       if (name == "ipx") {
         ok = h.setOptionValue("solver", kIpxString) == HighsStatus::kOk;
@@ -2269,60 +2265,134 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
     }
   }
   if (lanes.empty()) return lpsolver.optimizeLp();  // nothing to race
-  for (size_t k = 0; k < lanes.size(); ++k) {
-    RootRaceLane& lane = lanes[k];
-    const int id = (int)k + 1;
-    lane.thread = std::thread([&lane, &lp_copy, shared, id, this]() {
-      highs::parallel::initialize_scheduler(lane.threads);
-      Highs& h = *lane.highs;
-      lane.profiling.reset(new HighsProfiling());
-      h.initializeSingleThreadedProfiling(lane.profiling.get());
-      const double t0 = mipsolver.timer_.read();
-      lane.clock->t0 = t0;
-      if (h.passModel(lp_copy) != HighsStatus::kOk) {
-        lane.run_status = HighsStatus::kError;
-        return;
-      }
-      lane.run_status = h.run();
-      lane.wall = mipsolver.timer_.read() - t0;
-      lane.status = h.getModelStatus();
-      const HighsInfo& info = h.getInfo();
-      lane.iters = info.simplex_iteration_count + info.ipm_iteration_count +
-                   info.crossover_iteration_count;
-      lane.ipm_iters = info.ipm_iteration_count;
-      lane.crossover_iters = info.crossover_iteration_count;
-      const double ipm_end = lane.clock->ipm_end.load();
-      lane.ipm_wall = ipm_end >= 0.0 ? ipm_end - t0 : lane.wall;
-      lane.crossover_wall = std::max(0.0, lane.wall - lane.ipm_wall);
-      if (lane.run_status != HighsStatus::kError &&
-          lane.status == HighsModelStatus::kOptimal && h.getBasis().valid) {
-        int expected = -1;
-        if (shared->winner.compare_exchange_strong(expected, id))
-          shared->stop.store(true, std::memory_order_release);
-      }
-    });
-  }
-  // Dual simplex continues on this thread, interruptible by a lane win.
-  lpsolver.setCallback(cb, nullptr);
+  // The launcher starts the lanes once the grace period has passed with the
+  // dual still running; a dual that finishes first cancels it, and the root
+  // pays only the copy above.
+  struct {
+    std::mutex m;
+    std::condition_variable cv;
+    bool dual_done = false;
+    bool lanes_started = false;
+  } launch;
+  std::thread launcher([&]() {
+    std::unique_lock<std::mutex> lk(launch.m);
+    if (launch.cv.wait_for(lk, std::chrono::duration<double>(grace),
+                           [&] { return launch.dual_done; }))
+      return;
+    launch.lanes_started = true;
+    const double remaining_wall =
+        std::max(0.0, mo.time_limit - mipsolver.timer_.read());
+    for (size_t k = 0; k < lanes.size(); ++k) {
+      RootRaceLane& lane = lanes[k];
+      const int id = (int)k + 1;
+      if (remaining_wall > 0)
+        lane.highs->setOptionValue("time_limit", remaining_wall);
+      lane.thread = std::thread([&lane, &lp_copy, shared, id, this]() {
+        highs::parallel::initialize_scheduler(lane.threads);
+        Highs& h = *lane.highs;
+        lane.profiling.reset(new HighsProfiling());
+        h.initializeSingleThreadedProfiling(lane.profiling.get());
+        const double t0 = mipsolver.timer_.read();
+        lane.clock->t0 = t0;
+        // LP presolve and HiPO's analyse/factorise do not poll the interrupt
+        // callback, so a lane that has entered them keeps the joining thread
+        // waiting until they finish.  Do not enter them at all once the race
+        // is decided (a dual that finishes just after the grace).
+        auto decided = [&] {
+          return shared->stop.load(std::memory_order_acquire);
+        };
+        if (decided()) {
+          lane.status = HighsModelStatus::kInterrupt;
+          return;
+        }
+        if (h.passModel(lp_copy) != HighsStatus::kOk) {
+          lane.run_status = HighsStatus::kError;
+          return;
+        }
+        if (decided()) {
+          lane.status = HighsModelStatus::kInterrupt;
+          return;
+        }
+        lane.run_status = h.run();
+        lane.wall = mipsolver.timer_.read() - t0;
+        lane.status = h.getModelStatus();
+        const HighsInfo& info = h.getInfo();
+        lane.iters = info.simplex_iteration_count + info.ipm_iteration_count +
+                     info.crossover_iteration_count;
+        lane.ipm_iters = info.ipm_iteration_count;
+        lane.crossover_iters = info.crossover_iteration_count;
+        const double ipm_end = lane.clock->ipm_end.load();
+        lane.ipm_wall = ipm_end >= 0.0 ? ipm_end - t0 : lane.wall;
+        lane.crossover_wall = std::max(0.0, lane.wall - lane.ipm_wall);
+        if (lane.run_status != HighsStatus::kError &&
+            lane.status == HighsModelStatus::kOptimal && h.getBasis().valid) {
+          int expected = -1;
+          if (shared->winner.compare_exchange_strong(expected, id))
+            shared->stop.store(true, std::memory_order_release);
+        }
+      });
+    }
+  });
+  // The dual stops early only when a lane has won; the MIP's deadline is its
+  // own time limit, so a root that runs out reports kTimeLimit as usual.
+  lpsolver.setCallback(
+      [shared](int, const std::string&, const HighsCallbackOutput*,
+               HighsCallbackInput* in, void*) {
+        if (shared->stop.load(std::memory_order_relaxed))
+          in->user_interrupt = true;
+      },
+      nullptr);
   lpsolver.startCallback(kCallbackSimplexInterrupt);
-  const double dual_t0 = mipsolver.timer_.read();
-  callstatus = lpsolver.optimizeLp();
-  const double dual_wall = mipsolver.timer_.read() - dual_t0;
+  HighsStatus callstatus = lpsolver.optimizeLp();
+  const double dual_wall = mipsolver.timer_.read() - race_t0;
   const HighsModelStatus dual_status = lpsolver.getModelStatus();
-  if (dual_status != HighsModelStatus::kInterrupt) {
+  const HighsInt dual_iters = lpsolver.getInfo().simplex_iteration_count;
+  {
+    std::lock_guard<std::mutex> lk(launch.m);
+    launch.dual_done = true;
+  }
+  launch.cv.notify_all();
+  launcher.join();
+  // The dual wins only with a verdict.  One that FAILED -- a solver error,
+  // kUnknown, kSolveError, an iteration limit -- must not stop lanes that may
+  // still deliver an optimal basis: they run on to their own finish, a lane
+  // win (which stops the rest) or the MIP deadline (their callback).  A time
+  // limit is the deadline itself, so it stops them as well.
+  const bool dual_conclusive =
+      callstatus != HighsStatus::kError &&
+      (dual_status == HighsModelStatus::kOptimal ||
+       dual_status == HighsModelStatus::kInfeasible ||
+       dual_status == HighsModelStatus::kUnbounded ||
+       dual_status == HighsModelStatus::kUnboundedOrInfeasible ||
+       dual_status == HighsModelStatus::kObjectiveBound ||
+       dual_status == HighsModelStatus::kObjectiveTarget ||
+       dual_status == HighsModelStatus::kTimeLimit);
+  if (dual_conclusive) {
     int expected = -1;
     shared->winner.compare_exchange_strong(expected, 0);
+    shared->stop.store(true, std::memory_order_release);
   }
-  shared->stop.store(true, std::memory_order_release);
   for (RootRaceLane& lane : lanes)
     if (lane.thread.joinable()) lane.thread.join();
+  shared->stop.store(true, std::memory_order_release);
   lpsolver.stopCallback(kCallbackSimplexInterrupt);
   lpsolver.setCallback(HighsCallbackFunctionType(), nullptr);
+  if (!launch.lanes_started) {
+    if (rootRaceLog())
+      highsLogUser(mo.log_options, HighsLogType::kInfo,
+                   "[root-race] %s finished inside the %.2fs grace "
+                   "(%s, %d iterations, %.2fs); no race\n",
+                   root_lp_method_.c_str(), grace,
+                   lpsolver.modelStatusToString(dual_status).c_str(),
+                   (int)lpsolver.getInfo().simplex_iteration_count, dual_wall);
+    return callstatus;
+  }
   const int winner = shared->winner.load();
   if (rootRaceLog()) {
     highsLogUser(mo.log_options, HighsLogType::kInfo,
-                 "[root-race] lane dual: %s, %d iterations, %.2fs after the "
-                 "%.2fs grace%s\n",
+                 "[root-race] lane %s: %s, %d iterations, %.2fs (lanes "
+                 "from %.2fs)%s\n",
+                 root_lp_method_ == "primal simplex" ? "primal" : "dual",
                  lpsolver.modelStatusToString(dual_status).c_str(),
                  (int)lpsolver.getInfo().simplex_iteration_count, dual_wall,
                  grace, winner == 0 ? "  <- winner" : "");
@@ -2360,6 +2430,12 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
       root_lp_crossover_time_ = lane.crossover_wall;
       root_lp_crossover_iters_ = lane.crossover_iters;
     }
+    // The dual's discarded iterations and the winner's own pivots are the
+    // simplex work behind this root; the warm re-solve below is ~0.
+    creditRootWork(std::max(HighsInt{0}, dual_iters) +
+                   std::max(HighsInt{0}, lane.name == "primal"
+                                             ? lane.iters
+                                             : lane.crossover_iters));
     lpsolver.setBasis(lane.highs->getBasis(),
                       "HighsLpRelaxation::runRootRace");
     callstatus = lpsolver.optimizeLp();
@@ -2373,9 +2449,9 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
                    (int)lpsolver.getInfo().simplex_iteration_count,
                    mipsolver.timer_.read() - race_t0);
   }
-  // winner == 0: dual's result stands.  winner == -1: dual hit its time
-  // limit and no lane produced an optimal basis; run() maps dual's status
-  // as today.
+  // winner == 0: dual's verdict stands.  winner == -1: the dual failed and no
+  // lane produced an optimal basis either; run() maps the dual's status and
+  // takes its usual error path.
   return callstatus;
 }
 

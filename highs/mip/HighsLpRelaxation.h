@@ -103,6 +103,14 @@ class HighsLpRelaxation {
   double root_lp_ipm_time_ = 0.0;
   double root_lp_crossover_time_ = 0.0;
   HighsInt root_lp_crossover_iters_ = -1;
+  // Simplex work spent on the next solve outside lpsolver's own run: the race
+  // dual's discarded iterations and the winner's crossover pivots, or the SD
+  // probe's cold solve behind a vacuous-gate seed.  run() adds it to that
+  // solve's iteration count once, so numlpiters / avgSolveIters -- and the
+  // root-derived limits built on them (firstrootlpiters, avgrootlpiters:
+  // node LP, RENS/RINS, feasibility pump, root re-solve caps) -- see the
+  // cold solve's cost rather than a ~0-iteration warm finish.
+  HighsInt root_work_credit_iters_ = 0;
   std::function<void()> root_lp_done_hook_;
   // Race-free dual-proof context for side-thread copies: a PRISTINE baseline
   // domain (the bg probe's spawn-time snapshot -- thread-private, without
@@ -300,6 +308,10 @@ class HighsLpRelaxation {
   const HighsInfo& getSolverInfo() const { return lpsolver.getInfo(); }
 
   int64_t getNumLpIterations() const { return numlpiters; }
+  // See root_work_credit_iters_.
+  void creditRootWork(HighsInt iters) {
+    if (iters > 0) root_work_credit_iters_ += iters;
+  }
 
   bool integerFeasible() const {
     if ((status == Status::kOptimal ||

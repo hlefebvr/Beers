@@ -142,18 +142,29 @@ static void applyBackgroundProbeResults(HighsMipSolverData& mipdata,
     if (queue_is_complete)
       mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
           mipdata.getDomain(), mipdata.feastol);
-    const int64_t killed = nodes_before - mipdata.nodequeue.numActiveNodes();
     mipdata.bgprobe_fixings_total += (int64_t)bgfix.size();
-    mipdata.bgprobe_nodes_killed += killed;
     // Report every time the side probe lands fixings on the tree. `removed`
     // is the DIRECT effect (open nodes that contradict a fixing, pruned now);
     // the larger, indirect effect is the tightened global domain shrinking
     // the nodes branched after this point, which shows up in the final node
-    // count rather than here.
-    highsLogUser(options.log_options, HighsLogType::kInfo,
-                 "[probe-bg] side-probe applied %d global fixings "
-                 "(removed %d open tree nodes directly)\n",
-                 (int)bgfix.size(), (int)killed);
+    // count rather than here.  With an incomplete queue (async tree) nothing
+    // is pruned here -- contradicting nodes are dropped as they are
+    // installed -- so there is no direct count to report, not a zero.
+    if (queue_is_complete) {
+      const int64_t killed =
+          nodes_before - mipdata.nodequeue.numActiveNodes();
+      mipdata.bgprobe_nodes_killed += killed;
+      highsLogUser(options.log_options, HighsLogType::kInfo,
+                   "[probe-bg] side-probe applied %d global fixings "
+                   "(removed %d open tree nodes directly)\n",
+                   (int)bgfix.size(), (int)killed);
+    } else {
+      mipdata.bgprobe_nodes_uncounted = true;
+      highsLogUser(options.log_options, HighsLogType::kInfo,
+                   "[probe-bg] side-probe applied %d global fixings "
+                   "(open nodes pruned at install, not counted)\n",
+                   (int)bgfix.size());
+    }
   }
   // Non-fixing by-products: the improving-solution lower bound folds
   // into every updateLowerBound call; harvested dual proofs get a
@@ -225,6 +236,7 @@ HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
       !options_mip_->mip_search_simulate_concurrency &&
       (!model_->bilevel_.pairs.empty() || !model_->bilevel_.row_pairs.empty()) &&
       highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
+  mipdata_->async_limits_live_ = async_tree;
   async_started = false;
   // Per-worker busy-time accounting (idleness diagnostic). resize preserves any
   // accumulation across restarts (max_num_workers is stable).
@@ -1025,8 +1037,11 @@ bool HighsTreeSearchDriver::run() {
     HighsInt plunge_limit;
     if (env_plunge_set)
       plunge_limit = env_plunge;
-    else if (max_num_workers > 1 &&
+    else if ((async_tree ? search_indices.size() > 1 : max_num_workers > 1) &&
              mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 1)
+      // The async tree's serial pre-phase (one worker, before the frontier
+      // gate arms) must stay the -j 1 search, full plunges included; the
+      // barrier loop keeps its rule.
       plunge_limit = 15;
     else
       plunge_limit = 100;
@@ -1245,8 +1260,14 @@ bool HighsTreeSearchDriver::run() {
         options_mip_->mip_best_bound_node_interval > 0
             ? options_mip_->mip_best_bound_node_interval
             : 10;
-    const HighsInt async_plunge = std::max(
-        HighsInt{1}, (HighsInt)highs::bilevel::util::hbs_env_int("HBS_PLUNGE", 100));
+    // HBS_PLUNGE means what it means in the barrier loop: a positive value
+    // forces the plunge length, and 0 / off / unset (hbs_env_int maps the
+    // off-words to 0) are "no override" -- here the async default of 100,
+    // not a forced 1-node best-first search (review backlog 3.13).
+    const HighsInt async_plunge_env = (HighsInt)std::max(
+        0, highs::bilevel::util::hbs_env_int("HBS_PLUNGE", 0));
+    const HighsInt async_plunge =
+        async_plunge_env > 0 ? async_plunge_env : HighsInt{100};
     const double heartbeat_secs =
         std::max(0.5, highs::bilevel::util::hbs_env_double(
                           "HBS_TREE_ASYNC_HEARTBEAT", 5.0));
@@ -1601,8 +1622,18 @@ bool HighsTreeSearchDriver::run() {
     // minimum, suboptimal nodes included); on a limit stop keep the frontier
     // in the soon-freed public queues and report its size via the override.
     // On natural termination the public queues are empty, so this is free.
+    // A tree that closed by INFEASIBILITY (a worker's global domain went
+    // infeasible: plunge() sets st.infeasible and stops without the pause
+    // that would otherwise clear the public queues) is not a limit stop, but
+    // its frontier is dead too and is cleared right below -- so drop it here
+    // instead of moving it node by node into a queue that is then emptied.
+    const bool tree_infeasible =
+        st.infeasible.load() || mipdata_->getDomain().infeasible();
     const bool limit_stop = mipdata_->checkLimits();
-    if (!limit_stop) {
+    if (tree_infeasible) {
+      for (HighsInt i = 0; i < k; ++i) st.pub[i]->clear();
+      mipdata_->display_open_nodes_override_ = -1;
+    } else if (!limit_stop) {
       for (HighsInt i = 0; i < k; ++i) {
         while (!st.pub[i]->empty()) {
           HighsNodeQueue::OpenNode n(st.pub[i]->popBestNode());
@@ -1616,12 +1647,11 @@ bool HighsTreeSearchDriver::run() {
       mipdata_->display_open_nodes_override_ =
           mipdata_->nodequeue.numActiveNodes() + open_pub;
     }
-    if (st.infeasible.load() || mipdata_->getDomain().infeasible()) {
+    if (tree_infeasible) {
       mipdata_->nodequeue.clear();
       mipdata_->pruned_treeweight = 1.0;
-    }
-    if (st.infeasible.load() || mipdata_->getDomain().infeasible())
       lb_pub = kHighsInf;
+    }
     mipdata_->updateLowerBound(std::min(
         {mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound(), lb_pub}));
     mipdata_->checkLimits();

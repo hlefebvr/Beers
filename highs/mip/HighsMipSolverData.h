@@ -261,6 +261,9 @@ struct HighsMipSolverData {
   // measured harmful: the row is the bound).  Consumed once by
   // seedRootLpFromVacuousProbe.
   HighsBasis sd_probe_basis;
+  // The probe's simplex iterations behind sd_probe_basis: credited to the
+  // seeded root solve (HighsLpRelaxation::creditRootWork).
+  HighsInt sd_probe_iters = 0;
   bool sd_gate_vacuous = false;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
@@ -442,7 +445,16 @@ struct HighsMipSolverData {
   // workers hold a const reference to this object.
   mutable std::atomic<double> async_upper_limit_{kHighsInf};
   mutable std::atomic<double> async_optimality_limit_{kHighsInf};
+  // Whether the atomics above are in use: only the ASYNCHRONOUS tree search
+  // shares incumbent limits between workers mid-round.  The barrier loop
+  // (plain MIPs, HBS_TREE_ASYNC=0, mip_search_simulate_concurrency) keeps
+  // upstream's semantics -- each worker prunes against its own copy until
+  // the round's sync -- which is what makes its per-seed node counts
+  // reproducible and equal to the simulated replay.  Set by the tree driver
+  // before any worker runs.
+  bool async_limits_live_ = false;
   void publishAsyncLimits(double upper_limit, double optimality_limit) const {
+    if (!async_limits_live_) return;
     double cur = async_upper_limit_.load(std::memory_order_relaxed);
     while (upper_limit < cur &&
            !async_upper_limit_.compare_exchange_weak(cur, upper_limit)) {
@@ -460,6 +472,9 @@ struct HighsMipSolverData {
   // Cumulative side-probe impact, reported at solve end (main thread only).
   int64_t bgprobe_fixings_total = 0;
   int64_t bgprobe_nodes_killed = 0;
+  // Some fixings landed on an incomplete queue (async tree), where no direct
+  // prune runs: bgprobe_nodes_killed then undercounts and is not reported.
+  bool bgprobe_nodes_uncounted = false;
   // --- Probe by-products beyond fixings (HBS_PROBE_ROOTLB / _DUALPROOF) ---
   // A dual proof harvested from a refuted probe LP: sum vals*x <= rhs, valid
   // for every improving solution (cutoff-conditional, the same class as the
@@ -483,6 +498,26 @@ struct HighsMipSolverData {
     std::mutex m;
     std::vector<HighsDomainChange> decisions;
     std::atomic<bool> proved{false};
+    // Pass-level effort gates.  A parallel pass lasts as long as its slowest
+    // worker, so one worker stopping alone saves no wall time and only drops
+    // the fixings the rest of its slice would find (nw04-0.100000, 4
+    // workers, per-worker gates: same probe time, 1788 instead of 2018
+    // decisions).  A loop therefore stops only once EVERY worker is idle in
+    // it -- its gate tripped, or past the loop -- like the serial pass,
+    // whose gates stop the whole pass.  Indexed by loop kind (0 = column,
+    // 1 = row pairs) and the loop's invocation number within the pass
+    // (every worker runs the same sequence); the stop latches.
+    static constexpr int kGateSlots = 8;
+    int num_workers = 1;
+    std::atomic<int> gate_idle[2][kGateSlots];
+    std::atomic<bool> gate_stop[2][kGateSlots];
+    ProbeShare() {
+      for (int k = 0; k < 2; ++k)
+        for (int s = 0; s < kGateSlots; ++s) {
+          gate_idle[k][s].store(0, std::memory_order_relaxed);
+          gate_stop[k][s].store(false, std::memory_order_relaxed);
+        }
+    }
   };
   // Improving-solution lower bound harvested from probe passes: every
   // solution takes one side of each pair, so opt(improving) >= min(zA, zB)
@@ -729,14 +764,13 @@ struct HighsMipSolverData {
     // pairs (the pre-2026-09-22 fan-out) left the whole productive loop on
     // worker 0 and the pass structurally serial.
     const std::vector<size_t>* row_order = nullptr;
-    // Effort-clock gates (tail abort, futility abort).  Off for the workers
-    // of a parallel root pass: their thresholds were tuned on the serial
-    // pass, where a futile stretch costs ~0 iterations and so ~0 effort,
-    // but a parallel worker's LP is re-optimised after every drained peer
-    // decision, its futile stretches accrue real effort, and the gates
-    // fired mid-slice (xu1000, 4 workers: three workers stopped after one
-    // decision each, 80 fixings lost, tree 4x).  The stall limits still
-    // bound futile work.
+    // Effort-clock gates (tail abort, futility abort), on for every pass.  A
+    // parallel worker runs them on a clock that leaves out the
+    // re-optimisation forced by applying peer decisions (gateElapsed in
+    // probePass): on the raw meter its futile stretches accrued that effort
+    // and the gates fired mid-slice (xu1000, 4 workers: three workers stopped
+    // after one decision each, 80 fixings lost, tree 4x), which is why they
+    // were once switched off for parallel passes altogether.
     bool effort_gates = true;
     // Absolute mipsolver.timer_ deadline: stops the pass once timer_.read()
     // reaches it -- the serial root probe passes the global time limit so a

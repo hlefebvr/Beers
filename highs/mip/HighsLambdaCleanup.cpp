@@ -7,6 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsLambdaCleanup.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
@@ -22,6 +23,12 @@
 // DEFAULT ON.  HBS_LAMBDA_CLEANUP=0 restores the un-cleaned pair scoring.
 // Flipped after a 434-instance measurement: +8 solved, zero lost, search
 // tree cut by 63%.  (full numbers: docs/lambda_cleanup.md)
+// Simplex iterations of the run that just returned: an errored run leaves
+// HighsInfo invalidated at -1, which must not be summed into the counters.
+static int64_t lastRunIters(const Highs& lp) {
+  return std::max<int64_t>(0, lp.getInfo().simplex_iteration_count);
+}
+
 bool lambdaCleanupEnabled() {
   static const bool on = [] {
     const char* e = std::getenv("HBS_LAMBDA_CLEANUP");
@@ -494,7 +501,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // Warm start from the retained basis is automatic (persistent instance,
   // presolve off, only costs and bounds changed).
   runAuxiliary(lp);
-  lp_iters_ += lp.getInfo().simplex_iteration_count;
+  lp_iters_ += lastRunIters(lp);
   HighsStatus run_status = HighsStatus::kOk;
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // The persistent warm basis degrades under the stream of exact ub=0
@@ -504,7 +511,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     ++retries_cold_;
     lp.clearSolver();
     run_status = runAuxiliary(lp);
-    lp_iters_ += lp.getInfo().simplex_iteration_count;
+    lp_iters_ += lastRunIters(lp);
   }
   // A kError run must not feed the prune below: its model status is not a
   // proof of anything.
@@ -518,6 +525,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // Status of the REAL system, before the mixed-row probe below can overwrite
   // it; the fallback counters classify against this.
   const HighsModelStatus st_real = lp.getModelStatus();
+  // The mixed-row probe below errored: this fallback is a failed solve, not
+  // an infeasible system, and is counted as one.
+  bool probe_errored = false;
   if (!ok) {
     // A proven-infeasible COLD solve of the self-contained system is a
     // subtree prune: stationarity has no primal columns, so "no dual point
@@ -555,7 +565,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       if (has_pure_dual_row) {
         lp.clearSolver();
         const HighsStatus probe_status = runAuxiliary(lp);
-        lp_iters_ += lp.getInfo().simplex_iteration_count;
+        probe_errored = probe_status == HighsStatus::kError;
+        lp_iters_ += lastRunIters(lp);
         if (probe_status != HighsStatus::kError &&
             lp.getModelStatus() == HighsModelStatus::kInfeasible) {
           ++infeas_prunes_;
@@ -569,7 +580,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // mixed-row probe above ran: lp.getModelStatus() here would be the
     // PROBE's status, which misattributes exactly the cases these counters
     // exist to explain.
-    if (st_real == HighsModelStatus::kInfeasible)
+    if (probe_errored)
+      ++fallback_error_;
+    else if (st_real == HighsModelStatus::kInfeasible)
       ++fallback_infeasible_;
     else if (st_real == HighsModelStatus::kIterationLimit)
       ++fallback_iterlimit_;
@@ -747,7 +760,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   }
 
   runAuxiliary(lp);
-  repair_lp_iters_ += lp.getInfo().simplex_iteration_count;
+  repair_lp_iters_ += lastRunIters(lp);
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // Same warm-basis degradation run() documents under streams of exact
     // ub=0 fixings; these LPs are tiny, so a cold re-solve is cheap.
@@ -759,7 +772,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
       repair_time_ += mipdata.mipsolver.timer_.read() - t0;
       return false;
     }
-    repair_lp_iters_ += lp.getInfo().simplex_iteration_count;
+    repair_lp_iters_ += lastRunIters(lp);
   }
   if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
     // With the elastic columns the row system alone can no longer be

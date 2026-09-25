@@ -26,13 +26,19 @@ first solve also arrives through `resolveLp` with that flag armed.
 
 1. **Gate** (`rootRaceEligible`): pair model, main MIP (no sub-MIP, no side
    thread), first root solve, no basis, `threads >= 2`, `HBS_ROOT_RACE` on,
-   LP within `HBS_ROOT_RACE_MAX_NNZ`.  j = 1 and plain MIPs never enter, so
-   their behaviour is byte-identical to today.  `-V` prints the reason
+   LP within `HBS_ROOT_RACE_MAX_NNZ`.  j = 1 and plain MIPs never enter the
+   race.  (j = 1 is still not byte-identical to the pre-branch solver: the
+   two root changes below apply at every thread count.)  `-V` prints the reason
    when the race is skipped.
-2. **Grace**: dual simplex runs alone on `lpsolver` for
-   `HBS_ROOT_RACE_GRACE` seconds (static 1.0 s; wall clock, hence
-   nondeterministic -- to become ticks).  Roughly 400 of the 434 curated
-   roots finish inside it and pay nothing.
+2. **Grace**: dual simplex runs on `lpsolver` exactly once, start to
+   finish; a launcher thread starts the lanes after `HBS_ROOT_RACE_GRACE`
+   seconds (static 1.0 s; wall clock, hence nondeterministic -- to become
+   ticks) if it is still running.  Roughly 400 of the 434 curated roots
+   finish inside it and pay only the LP copy the lanes would have used.
+   The dual is never stopped and re-entered: that was the first design,
+   and a re-entered dual can be crippled -- supportcase19_50_50 ran ~93
+   iterations/s after the restart against ~5,400/s uninterrupted, and hit
+   the time limit on an LP that plain dual solves in 73 s.
 3. **Lanes**: private copies of the LP, one `Highs` each on its own thread,
    **inheriting `lpsolver`'s entire option state** (`passOptions`) and
    overriding only solver, threads/parallel, crossover, output and the
@@ -40,12 +46,17 @@ first solve also arrives through `resolveLp` with that flag armed.
    different solver -- LP presolve above all.  Order ipx, hipo; HiPO takes
    the spare threads and `parallel=on` (under `choose` it goes serial on
    these models).  So j = 2 is dual+IPX, j = 3 dual+IPX+HiPO (1 thread),
-   j >= 4 gives HiPO the rest.  Dual simplex continues from its grace basis
-   on the main thread.
+   j >= 4 gives HiPO the rest.  The copies and the lane set-up happen before
+   the dual starts: during a simplex solve the incumbent LP is moved into
+   the solver and cannot be copied from another thread.
 4. **Finish**: first lane at Optimal with a valid basis wins (CAS); dual
    wins if it terminates first.  Losers stop through the simplex / IPM
-   interrupt callbacks, which also fire when the MIP's own deadline passes,
-   so the race cannot outlive `time_limit`.  All lanes are joined before
+   interrupt callbacks, which also fire when the MIP's own deadline passes.
+   A lane stops only where it polls, though: HiGHS LP presolve and HiPO's
+   analyse / factorisation steps never do, so the joining thread can wait
+   for one such step past a lane win, a dual finish or the deadline.  A
+   lane that has not reached them yet checks the stop flag first and skips
+   them.  All lanes are joined before
    shared state is touched.
 5. **Install**: the winner's basis goes into `lpsolver` and is re-solved
    warm (0 iterations in every observed case), the iteration-limit IPM
@@ -100,7 +111,7 @@ log -- never gets it (`log_styled()`), nor does `-V`, whose per-lane trace
 prints between the title and the row:
 
 ```
-[root-race] lane dual: Interrupted by user, 49442 iterations, 43.30s after the 1.00s grace
+[root-race] lane dual: Interrupted by user, 49442 iterations, 44.30s (lanes from 1.00s)
 [root-race] lane ipx (1 thread): Interrupted by user, 53 IPM (42.86s) + 0 crossover iterations (0.45s), 43.31s
 [root-race] lane hipo (2 threads): Optimal, 41 IPM (42.44s) + 2936 crossover iterations (0.84s), 43.28s  <- winner
 [root-race] winner hipo installed: warm re-solve Optimal, 0 iterations; race total 45.07s
@@ -124,6 +135,13 @@ every engine is back: its star is decided last.
 
 ## Two small root changes on the same branch
 
+Both apply at **every** thread count, j = 1 included, so j = 1 runs on
+SD-gated pair models are not byte-identical to earlier baselines: the probe
+solves differently (tolerances, scaling, pricing, seed), which can move the
+vacuity margin and the probe vertex, and a vacuous gate turns the first root
+LP into a warm solve.  Kept on purpose (review 2026-09-25); j = 1 is to be
+re-measured rather than compared against pre-branch runs.
+
 * **Probe with the relaxation's settings.**  The SD root aggregate gate's
   plain-LP probe ran in a default `Highs`.  The relaxation's option block is
   now `HighsLpRelaxation::applyRelaxationSolverOptions` and the probe uses
@@ -145,8 +163,9 @@ every engine is back: its star is decided last.
 4-core dev box under other load; TL 300 s (n3seq24 250 s, opm2 200 s);
 `-j N`; baseline = origin/bilevel.
 
-**j = 1 identity** -- objective, dual bound and node count equal on every
-instance:
+**j = 1 outcome** -- objective, dual bound and node count equal on every
+instance measured here (the same outcome, not a byte-identical run; see
+"Two small root changes" below):
 
 | instance | nodes base / new | total base / new | note |
 |---|---|---|---|

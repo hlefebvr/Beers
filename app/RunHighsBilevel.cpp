@@ -85,6 +85,18 @@ exit_code_of(highs::bilevel::core::StatusCode status)
 int
 main(int argc, char** argv)
 {
+  // HiPO wants serial BLAS and says so (openblas_set_num_threads(1) in
+  // IpxWrapper), but an OpenMP build of OpenBLAS -- the Debian/Ubuntu
+  // default -- re-reads omp_get_max_threads() of the CALLING thread on each
+  // call, and HiPO calls BLAS from HiGHS executor workers, whose OpenMP
+  // default is one thread per core.  A -j 4 root LP race then ran 22
+  // threads at 950% CPU, and the HiPO lane itself starved (0 IPM iterations
+  // in 8.6 s on ex9_50_50; 13 with this).  libgomp reads OMP_NUM_THREADS
+  // once, when libhighs_extras is first loaded, so set the default here,
+  // while the process is still single-threaded; a value the caller exported
+  // wins.  Nothing else in the solver uses OpenMP.
+  setenv("OMP_NUM_THREADS", "1", 0);
+
   using Real            = double;
   using Problem         = highs::bilevel::core::KktReformulation;
   using Solver          = highs::bilevel::core::HiGHSBilevelSolver;
@@ -373,8 +385,19 @@ main(int argc, char** argv)
   // HIGHS_COMPL_PROBE_BACKGROUND=1 to re-enable it under parallel tree).
   if (parallel_tree && threads >= 2)
     {
-      setenv("HIGHS_COMPL_PROBE_BACKGROUND", "0", 0);
-      setenv("HBS_PADM_PORTFOLIO", "0", 0);
+      // Recorded in HBS_DRIVER_DEFAULTS so the banner and [config] line do
+      // not report them as the caller's overrides (hbs_is_driver_default).
+      std::string driver_defaults;
+      for (const char* knob :
+           {"HIGHS_COMPL_PROBE_BACKGROUND", "HBS_PADM_PORTFOLIO"})
+        if (!std::getenv(knob))
+          {
+            setenv(knob, "0", 1);
+            driver_defaults += (driver_defaults.empty() ? "" : ",") +
+                               std::string(knob);
+          }
+      if (!driver_defaults.empty())
+        setenv("HBS_DRIVER_DEFAULTS", driver_defaults.c_str(), 1);
     }
 
   if (instance_path.empty())

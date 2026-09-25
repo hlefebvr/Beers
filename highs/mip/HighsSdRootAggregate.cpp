@@ -713,10 +713,12 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // Vacuous gate: keep the probe's basis to seed the first root LP
       // (HighsMipSolverData::seedRootLpFromVacuousProbe).
       mipdata.sd_gate_vacuous = !gate_violated && probe.getBasis().valid;
-      if (mipdata.sd_gate_vacuous)
+      if (mipdata.sd_gate_vacuous) {
         mipdata.sd_probe_basis = probe.getBasis();
-      else
+        mipdata.sd_probe_iters = probe.getInfo().simplex_iteration_count;
+      } else {
         mipdata.sd_probe_basis = HighsBasis();
+      }
       if (sdVerbose())
         highsLogUser(log_options, HighsLogType::kInfo,
                    "[sd-root-agg] gate at plain optimum: margin %.6g -> %s "
