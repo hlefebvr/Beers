@@ -464,6 +464,9 @@ struct HighsMipSolverData {
   // Cumulative side-probe impact, reported at solve end (main thread only).
   int64_t bgprobe_fixings_total = 0;
   int64_t bgprobe_nodes_killed = 0;
+  // Some fixings landed on an incomplete queue (async tree), where no direct
+  // prune runs: bgprobe_nodes_killed then undercounts and is not reported.
+  bool bgprobe_nodes_uncounted = false;
   // --- Probe by-products beyond fixings (HBS_PROBE_ROOTLB / _DUALPROOF) ---
   // A dual proof harvested from a refuted probe LP: sum vals*x <= rhs, valid
   // for every improving solution (cutoff-conditional, the same class as the

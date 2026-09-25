@@ -142,18 +142,29 @@ static void applyBackgroundProbeResults(HighsMipSolverData& mipdata,
     if (queue_is_complete)
       mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
           mipdata.getDomain(), mipdata.feastol);
-    const int64_t killed = nodes_before - mipdata.nodequeue.numActiveNodes();
     mipdata.bgprobe_fixings_total += (int64_t)bgfix.size();
-    mipdata.bgprobe_nodes_killed += killed;
     // Report every time the side probe lands fixings on the tree. `removed`
     // is the DIRECT effect (open nodes that contradict a fixing, pruned now);
     // the larger, indirect effect is the tightened global domain shrinking
     // the nodes branched after this point, which shows up in the final node
-    // count rather than here.
-    highsLogUser(options.log_options, HighsLogType::kInfo,
-                 "[probe-bg] side-probe applied %d global fixings "
-                 "(removed %d open tree nodes directly)\n",
-                 (int)bgfix.size(), (int)killed);
+    // count rather than here.  With an incomplete queue (async tree) nothing
+    // is pruned here -- contradicting nodes are dropped as they are
+    // installed -- so there is no direct count to report, not a zero.
+    if (queue_is_complete) {
+      const int64_t killed =
+          nodes_before - mipdata.nodequeue.numActiveNodes();
+      mipdata.bgprobe_nodes_killed += killed;
+      highsLogUser(options.log_options, HighsLogType::kInfo,
+                   "[probe-bg] side-probe applied %d global fixings "
+                   "(removed %d open tree nodes directly)\n",
+                   (int)bgfix.size(), (int)killed);
+    } else {
+      mipdata.bgprobe_nodes_uncounted = true;
+      highsLogUser(options.log_options, HighsLogType::kInfo,
+                   "[probe-bg] side-probe applied %d global fixings "
+                   "(open nodes pruned at install, not counted)\n",
+                   (int)bgfix.size());
+    }
   }
   // Non-fixing by-products: the improving-solution lower bound folds
   // into every updateLowerBound call; harvested dual proofs get a

@@ -563,12 +563,19 @@ restart:
 // output_flag-gated; none of it affects the solution or the model status.
 void HighsMipSolver::reportSolveDiagnostics() {
 // Cumulative side-probe impact (whenever it landed any fixings on the tree).
-if (!submip && mipdata_->bgprobe_fixings_total > 0)
-  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-               "[probe-bg] side-probe applied %lld global fixings total, "
-               "removed %lld open tree nodes directly\n",
-               (long long)mipdata_->bgprobe_fixings_total,
-               (long long)mipdata_->bgprobe_nodes_killed);
+if (!submip && mipdata_->bgprobe_fixings_total > 0) {
+  if (mipdata_->bgprobe_nodes_uncounted)
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[probe-bg] side-probe applied %lld global fixings total "
+                 "(open nodes pruned at install, not counted)\n",
+                 (long long)mipdata_->bgprobe_fixings_total);
+  else
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[probe-bg] side-probe applied %lld global fixings total, "
+                 "removed %lld open tree nodes directly\n",
+                 (long long)mipdata_->bgprobe_fixings_total,
+                 (long long)mipdata_->bgprobe_nodes_killed);
+}
 // Per-worker busy time / idleness (only meaningful when >1 worker ran).
 if (!submip && options_mip_->output_flag &&
     mipdata_->worker_busy_time_.size() > 1) {
