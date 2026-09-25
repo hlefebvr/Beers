@@ -2287,8 +2287,23 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
         h.initializeSingleThreadedProfiling(lane.profiling.get());
         const double t0 = mipsolver.timer_.read();
         lane.clock->t0 = t0;
+        // LP presolve and HiPO's analyse/factorise do not poll the interrupt
+        // callback, so a lane that has entered them keeps the joining thread
+        // waiting until they finish.  Do not enter them at all once the race
+        // is decided (a dual that finishes just after the grace).
+        auto decided = [&] {
+          return shared->stop.load(std::memory_order_acquire);
+        };
+        if (decided()) {
+          lane.status = HighsModelStatus::kInterrupt;
+          return;
+        }
         if (h.passModel(lp_copy) != HighsStatus::kOk) {
           lane.run_status = HighsStatus::kError;
+          return;
+        }
+        if (decided()) {
+          lane.status = HighsModelStatus::kInterrupt;
           return;
         }
         lane.run_status = h.run();

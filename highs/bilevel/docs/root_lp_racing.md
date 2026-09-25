@@ -51,8 +51,12 @@ first solve also arrives through `resolveLp` with that flag armed.
    the solver and cannot be copied from another thread.
 4. **Finish**: first lane at Optimal with a valid basis wins (CAS); dual
    wins if it terminates first.  Losers stop through the simplex / IPM
-   interrupt callbacks, which also fire when the MIP's own deadline passes,
-   so the race cannot outlive `time_limit`.  All lanes are joined before
+   interrupt callbacks, which also fire when the MIP's own deadline passes.
+   A lane stops only where it polls, though: HiGHS LP presolve and HiPO's
+   analyse / factorisation steps never do, so the joining thread can wait
+   for one such step past a lane win, a dual finish or the deadline.  A
+   lane that has not reached them yet checks the stop flag first and skips
+   them.  All lanes are joined before
    shared state is touched.
 5. **Install**: the winner's basis goes into `lpsolver` and is re-solved
    warm (0 iterations in every observed case), the iteration-limit IPM
