@@ -677,3 +677,133 @@ The root heuristics run as one consecutive chain -- greedy's completion (one fol
 **...and the point has to be GOOD ENOUGH, not merely present** (`HBS_HEUR_SKIP_GAP`, default 0.50). Existence alone is the other wrong half. On `neos-933966_50_50` greedy's completion produced a point at a 99.93% relative gap, and on the strength of that the chain both latched its stop and denied PADM the "no point yet" cap override: `padm-alt` fell from 25.45 s finding 12320 to 3.37 s finding nothing, and the 99.93% point shipped. So a point counts only when `(best - root_dual_bound) / max(1, |best|) <= HBS_HEUR_SKIP_GAP`, where `best` is the smallest objective in hand (tree incumbent and every found candidate; the KKT MIP is a minimisation). The denominator is absolute below 1 and relative above, matching the root-bound short-circuit in the same function, and it errs toward the old answer. Where the quality cannot be judged -- no finite root dual bound -- the old answer stands.
 
 **Sizing is about the tree, not about the root.** `1.5 * root_work` ties the budget to how hard the root LP was, which is backwards -- the budget exists to protect the TREE. It also has two tails: 39% of a `-t 300` limit on jarama and 28% on cuanza at the top, its 2 s floor on most of the set at the bottom. A fraction of the limit has neither. The measured payoff is the one-node instances: on `neos-5104907-jarama_0_100` the chain stops after the completion, skipping a padm-root that closes zero alternations and (before it was deleted) a bound-move sweep that with a large pool spent 156.58 s re-deriving the completion's OWN objective; the tree gets ~155 s instead of 1.5 s and the solve lands at the stated limit instead of 15-60% over it.
+
+## Root primal stack: DVS + complementarity RINS (2026-09-25, branch root-primal)
+
+Goal: hold the primal OPTIMUM at the root (99 instances of the curated set
+miss it in the baseline, primal-lab `miss99.txt`) and reduce the instances
+without any primal point, without regressing runtime.  Knob table:
+`solver_options.md`, "Root primal stack".  The work was done on the
+pa-* / rev-* experiment branches; this is the kept subset, re-measured.
+
+**Why PADM's point is stuck.** The root incumbent is mostly PADM's
+(70 of the 99 misses) and it is 1-opt optimal over its own complementarity
+pattern: 73-87% of single pair flips make the pinned LP infeasible.  64 of
+the 99 optima are found in the tree by the lambda overlay at an integral
+node LP with degenerate duals.  Two ways around the 1-opt wall:
+
+* **Dual-vertex search (DVS, `bilevel/core/dual_vertex_search`).** The
+  follower's dual polyhedron D does not depend on the leader.  Each vertex
+  support S of D gives a pinned KKT LP V(S) whose optimum is bilevel
+  feasible, so the optimum is min over vertices of V, and a simplex pivot
+  on D is the coordinated two-pair move single flips cannot make.  Walk:
+  start at the min-gap vertex of D at a point, neighbours = pivots of the
+  nonbasic duals ranked by the entering side's primal residual, each
+  evaluated as a warm pinned LP, best improvement with a tabu set, patience
+  300, dry window, degenerate-plateau exit, stop at the root dual bound.
+  From the ROOT LP point the min-gap vertex is the follower's dual optimum
+  at the root leader; when its pinned LP is infeasible an elastic-gap
+  feasibility phase walks D to a feasible pattern first.  DVS runs as the
+  seeded last engine (`HBS_DVS`), as an independent lane ahead of PADM on
+  coupling-heavy models (`HBS_DVS_LANE`), and as the end-of-root no-point
+  fallback (`HBS_DVS_FALLBACK`, with start presolve and dual-start IPM).
+* **Complementarity RINS (CLNS, `HighsPrimalHeuristics::complementarityLns`).**
+  The optimum differs from the root incumbent in 1-15 pairs and from the
+  root LP's satisfied sides in 0-9 (`HBS_CLNS_DIAG` over miss99).  Pin
+  every pair both points decide the same way on exactly one side (strict:
+  a doubly-zero pair is degenerate and its pin is the usual wrong one),
+  search the rest with `HighsSearch` in heuristic mode (pair branching,
+  propagation, the lambda overlay), and retry an exhaustively searched
+  neighbourhood with the least confident pins dropped (ladder).  Its
+  publishes must not trigger the nested probe pass nor the node-cadence
+  user-solution query (2AP05-5 fired the node heuristics 44 times from
+  inside the root before this was suppressed).  On xuLarge most of its cost
+  was the original-space repair LP of each publish (fresh Highs + presolve
+  per publish); `HBS_REPAIR_WARM` keeps one warm repair LP (0.57 -> 0.19 s
+  cold, 0.03 s warm).
+
+**History of the stack** (Mac, -j 1, 2 jobs, pa-* branches; miss99
+root_opt/root1, rest60 root_opt; base 1/30, 163):
+
+| arm | miss99 | rest60 | own time rest60 |
+|---|---|---|---|
+| DVS seeded alone | 45 / 68 | 161 | 16.9 s |
+| CLNS alone (2000 nodes, 0.5 s, ladder) | 50 / 65 | 161 | 23.0 s |
+| DVS + CLNS | 64 / 79 | 160 | 37 s |
+| + lane + fallback + no-point cap | 63-66 / 78-82 | 160 | -- |
+| + bound stop, lane-seed skip, warm repair, seeded dry 0.15, early fallback (pa-final) | 65-68 / 79-82 | 160 | 51.8 s (lane 11.9, seeded 8.0, PADM 11.7, CLNS 20.2) |
+
+rest60 "losses" are scorer artefacts: xuLarge1000-6, xuLarge900-5 and
+interKP-500-100-3-1 get root points BETTER than the reference optimum (the
+reference runs stopped inside the 0.01% gap), nursesched-sprint02 is 1091.5
+at the root in the base too.  noprim24 (-t 300): no_primal 19 -> 16 from the
+fallback (neos-934278_50_50, sing326_50_50, supportcase6_50_50) and the lane
+(neos-631710_50_50).
+
+**Determinism.**  The stack as first built stopped on WALL time (DVS caps
+and LP time limits, CLNS budget and ladder deadline, PADM no-point charge),
+so identical runs diverged under load.  Under `HBS_DETERMINISTIC` all of it
+is now budgeted by deterministic work: DVS by simplex ticks plus per-solve,
+per-iteration-row, per-FTRAN, per-presolve and per-IPM-iteration charges
+scaled by the model size (a warm pinned LP is ~10 iterations; its cost is
+the per-solve overhead ticks do not see), every DVS LP tick-clamped by a
+simplex interrupt callback; CLNS by search-LP and repair-LP ticks plus a
+per-node and per-publish charge, with the search LP and its lambda-cleanup
+LPs tick-clamped; the no-point cap by PADM's ticks.  The work models were
+fitted to the per-call wall on the M2 (DVS: predicted/actual median 0.93,
+p10 0.40, p90 1.34; CLNS: rms log error 0.75, 0.8 on xuLarge where its
+budget binds), so the tuned caps keep their wall meaning on that machine.
+Evidence: the recommended stack on 14 instances run alone, with 3 parallel
+jobs, and with 3 jobs plus 4 busy loops (wall up to 2x) gives identical
+nodes, LP iterations, heuristic LP iterations, root incumbents and primal
+bounds (14/14); the same binary with `HBS_DETERMINISTIC=0` diverges on 5 of
+14 between the idle and the 3-job run (air04's root incumbent and node
+count among them).  Side effect of the clamp: CLNS on sing326_50_50 spent
+86-90 s in ONE dive in wall mode (lambda-cleanup LPs of 700k-nonzero node
+LPs), now 3 s.  Two traps met on the way: HiGHS keeps the callback input
+across runs, so a clamp callback must assign `user_interrupt` both ways
+(a flag left set stopped the next solve at iteration 0); and an
+interrupted node LP must not enter HighsSearch's all-fixed recovery (fresh
+LP with presolve, primal simplex, IPM), which it now skips for kInterrupt.
+
+**Re-measured on branch root-primal** (M2, -j 1, 3 parallel jobs,
+`runs/rpc-*`; same binary knobs off vs the recommended stack):
+
+| | knobs off | recommended stack | pa-final (2 jobs, 1e-2 PADM step as here) |
+|---|---|---|---|
+| miss99 (-t 60) root_opt / root1 | 1 / 31 | **67 / 80** | 65-68 / 79-82 |
+| rest60 (-t 120) root_opt | 163 | 160 (the same three better-than-reference points) | 160 |
+| noprim24 (-t 300) no_primal | 20 | **16** (neos-934278, sing326, supportcase6, neos-631710) | 16 |
+| rest60 wall sgeo (1 s shift) | 1.292 | 1.410 | 1.282 -> 1.308-1.580 |
+| own time miss99: lane / seeded / fallback / PADM+alt / CLNS | -- | 24.5 / 9.5 / 10.8 / 20.3 / 21.5 s | 17.9 / 7.9 / 7.5 / 17.9 / 17.8 s |
+| own time rest60: lane / seeded / PADM+alt / CLNS | -- | 12.3 / 9.4 / 13.0 / 19.1 = 53.8 s | 11.9 / 8.0 / 11.7 / 20.2 = 51.8 s |
+
+Root-hit differences to pa-final's best run are xuLarge1000-3, eil33-2
+(miss here) and xuLarge700-9 (hit here) -- the instances that already moved
+between pa-final's own repeats.  Own time is higher mostly through load
+(3 parallel jobs here vs 2; PADM, whose code is unchanged, is +11%) and
+through the lane's cold starts: a clamp can only stop a simplex at an
+iteration, so an uninterruptible cold factorization is not bounded by the
+effort budget (ex9_50_50 lane: 1.2 effort s, 4.9 s wall).  A clamped
+candidate LP ends the walk as "move-infeasible"/"gap-lp-fail" rather than
+"time".
+
+**Dead ends (measured, not included):**
+* Complementarity dive (`HBS_COMPL_DIVE*`, dive ordering, feasibility lane,
+  lambda-overlay dive, continue): 43/57 at best, +10 s own time over rest60;
+  0 points on the no-primal set.
+* PADM post pass with path relinking (`HBS_PADM_POST`): 32/49, subsumed by
+  DVS + CLNS.  PADM basin-escape retry (`HBS_PADM_BASIN`): better root point
+  on 28/89 but 2-3 s on xuLarge; the 1e-4 PADM cut step does not fix the
+  sub-1% misses (the partial-minimum stall binds first).  1-flip pattern
+  search (`HBS_PATSEARCH`): finds nothing (PADM is 1-opt).
+* DVS: pinned LP over the primal block only (`HBS_DVS_SPLIT`, 1.8x cheaper
+  LPs, other trajectories, 62-63/77-78), objective cutoff on candidate LPs
+  (`HBS_DVS_CUTOFF`, 66/80), keeping a dual that leaves at a nonzero bound
+  (`HBS_DVS_LEAVEFIX`, hit-neutral, +6 s), dual-simplex option variants (no
+  change in ms/LP), the lane on every model (+2 root optima for +15 s lane
+  time), the lane point as PADM's cut (lost xuLarge600-7).
+* CLNS: RENS lane (pin root-LP-satisfied sides; 40/55 vs 38/55 for +5 s),
+  re-centred iterated RINS without the ladder (21 vs 20), no-good reuse,
+  pseudocost merge and conflict statistics across calls (pa-clnsreuse):
+  dead knobs, dropped.

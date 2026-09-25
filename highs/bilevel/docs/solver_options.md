@@ -432,7 +432,7 @@ that gate has never removed anything in practice.
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
-| `HBS_DETERMINISTIC` | default path — **13 live consumers** | never set in any of the 157 recorded runs (it is DEFAULT ON, so setting `=1` is a no-op; the informative arm is `=0`) | **POSITIVE and free:** measured on the full curated 434 at TL 300, `-j 1`, four images on a per-instance barrier — the same binary toggled solved 250 either way, **none gained, none lost**, at −0.7% geomean time and −0.3% geomean nodes. "Reproducibility here is free, not a trade" | `0` reverts to wall clock, **default 1** | Switches every heuristic/PADM budget from tick-denominated work to wall clock. The `=0` arm is the only way to A/B wall-clock against work budgets — that is the argument for keeping it |
+| `HBS_DETERMINISTIC` | default path — **13 live consumers**, plus the root primal stack's DVS / CLNS / PADM no-point budgets when those knobs are on (2026-09-25, see "Root primal stack") | never set in any of the 157 recorded runs (it is DEFAULT ON, so setting `=1` is a no-op; the informative arm is `=0`) | **POSITIVE and free:** measured on the full curated 434 at TL 300, `-j 1`, four images on a per-instance barrier — the same binary toggled solved 250 either way, **none gained, none lost**, at −0.7% geomean time and −0.3% geomean nodes. "Reproducibility here is free, not a trade" | `0` reverts to wall clock, **default 1** | Switches every heuristic/PADM budget from tick-denominated work to wall clock. The `=0` arm is the only way to A/B wall-clock against work budgets — that is the argument for keeping it |
 | `HBS_TICKS_PER_SEC` | default path (whenever `HBS_DETERMINISTIC` is on) | never set in any of the 157 recorded runs | the calibration's own tolerance is documented in `determinism.md`: a budget calibrated to T seconds lands within ~3x of T, and the constants are machine-specific | float, **default 2.1e8** | Simplex-ticks-per-second calibration; multiplies every seconds→ticks conversion on the default path |
 
 ### Root complementarity probe internals (`mip/HighsMipSolverData.cpp`, `ProbeEnvConfig`)
@@ -473,6 +473,58 @@ pairs after presolve), so the aggregate cannot move.
 | `HBS_PROBE_REDCOST` ★ | default path | `probe-eff-300` etc. (`=1`) | **POSITIVE as part of the recommended config** | `0` = off, **default 1 (on)** | Reduced-cost fixing from the duals of every new base optimum, not only the root's |
 | `HBS_PROBE_ITERLIMIT` | default path | `probe-knobsweep` (arm `=300`), `probe-iterlimit` (arms 100/200/300/600) | **POSITIVE, and 200 is the default because of it** (2026-09-16, `probe-iterlimit`, 91 probe-heavy instances, barrier-paired): on the 46 solved instances geomean total time 1.000/0.981/0.978/**0.959**/1.034 at 1000/600/300/200/100 and probe time 1.000/1.005/0.971/**0.947**/0.848 — a clear optimum at 200; below it the lost fixings cost the tree more than the probe saves. Exit gap on the 36 timed-out instances is NOT improved (every level ~8-9 better / 4-6 worse, means within 0.3 of 44.4): an earlier 8-better/2-worse reading for 300 did not replicate. Mechanism: refuting solves exit at 2-42 pivots median, so the cap only ever truncates open solves, which yield a z and no decision | int, **default 200** (`<= 0` → default) | Per-solve simplex iteration cap of the probe LPs (serial, parallel workers, background copy). **EXCEPTION since 0f6dd562e:** the pre-sniff copy runs at the hard-coded `kPresniffIterLimit` (1000), not at this value |
 | `HBS_PROBE_CAPOUT` | default path | `probe-knobsweep` (arm `=3`); a 434-instance arm is queued | **POSITIVE on probe time, neutral on outcome; default 3 because of it.** 434-instance arm `probe-capout-300` vs `probe-iter200-300` (same binary, CAPOUT the only difference): probe time 647 s -> 393 s (-39.2%); solved instances untouched -- 0 status flips, 0 objective disagreements, geomean total 0.9998, and NO instance moves by more than 2 s; TL exit gap 5 better / 3 worse with no demonstrable regression (nw04-0.1's +22.03 is a bistable instance where CAPOUT never fires -- `pauses=0`, probe pass byte-identical -- and drayage's +1.30 is inside the +-1.47 noise floor measured from a same-config repeat). Traced on the 19 instances where it actually fires: it costs decisions on exactly ONE (neos-686190, LP refutations 369 -> 17, fixings 1364 -> 1015) whose exit gap nevertheless IMPROVED 3.44 -> 2.35, and costs NOTHING on 12 others while cutting their probe time 69%. Known accepted cost: the neos-686190 fixings | int k, **default 3** | After k consecutive forced solves that hit the iteration cap, pause the LP (propagation-only) for 8 evals; a capping retry doubles the pause, a converging one resets it |
+
+### Root primal stack: dual-vertex search, complementarity RINS, warm repair (added 2026-09-25, branch `root-primal`)
+
+Three root primal heuristics and one certification speed-up, all default
+OFF.  Mechanisms, measurements and the dead ends are in `heuristics.md`
+("Root primal stack").  **Budgets:** every `*_TIME` / `*_DRY` / `*_CAP`
+below is in the unit every heuristic budget uses -- EFFORT seconds under
+`HBS_DETERMINISTIC` (default on: deterministic work at the calibrated tick
+rate, every LP tick-clamped, the `-t` wall only a safety net), wall seconds
+with `HBS_DETERMINISTIC=0`.  The work models are calibrated so that one
+effort second is about one wall second on the M2 laptop the defaults were
+tuned on.  Each call prints one stderr/stdout line with its own cost
+(`[dvs]`, `[dvs-lane]`, `[dvs-fallback]`, `[dvs-rootlp]`, `[clns]`: LPs, LP
+iterations, simplex ticks, `eff=` effort and `time=` wall).  DVS points
+publish under `Src` letter **`W`** ("Dual vertex search" in the root
+heuristics table).
+
+Recommended configuration (not the default yet):
+`HBS_DVS=1 HBS_DVS_LANE=1 HBS_DVS_FALLBACK=1 HBS_DVS_EARLY_FALLBACK=1
+HBS_DVS_SEEDED_DRY=0.15 HBS_PADM_NOPOINT_CAP=45 HBS_CLNS=1
+HBS_CLNS_NODES=2000 HBS_CLNS_TIME=0.5 HBS_CLNS_LADDER=0,0.1,0.25,0.5
+HBS_REPAIR_WARM=1`.  Measured on the M2 (`-j 1`, 3 parallel jobs, primal-lab
+`runs/rpc-*`): miss99 (-t 60) root_opt/root1 1/31 -> 67/80; rest60 (-t 120)
+root_opt 163 -> 160 (the three "losses" are root points BETTER than the
+reference optimum); noprim24 (-t 300) no_primal 20 -> 16.  With every knob
+off the binary is behaviour-identical to its base (309 of 310 miss99+rest60
+runs identical in nodes, LP iterations, heuristic LP iterations, root
+incumbent and primal bound; the other is ex10_50_50, time-limited at 60 s).
+
+| Variable | Gate | Values | Meaning |
+|---|---|---|---|
+| `HBS_DVS` | root portfolio pass, last engine before `inject_best` | `0`/`1`, default 0 | Seeded dual-vertex search from the best integral root candidate (`dual_vertex_search.{h,cpp}`, `KktHeuristics::dvs_root`); skipped when its source is the lane's own point and the lane walked out its neighbourhood, and never on the SD-exact path or with integer columns |
+| `HBS_DVS_TIME` | any DVS | budget seconds, default 1.0 | Cap per seeded call (and default lane / root-LP cap) |
+| `HBS_DVS_DRY` | any DVS | budget seconds, default 0.3 | Stop after this long without a new best |
+| `HBS_DVS_SEEDED_DRY` | `HBS_DVS=1` | budget seconds, default = `HBS_DVS_DRY` | Dry window of the seeded walk only; 0.15 recommended (95% of seeded improvements come within 0.07 s) |
+| `HBS_DVS_TABU` / `_CAND` / `_DEG` / `_ITERS` | any DVS | 300 / 30 / 3 / 5000 | Moves without a new global best; fresh LP evaluations per move (scan capped at 4x); same-support moves before a support change is forced; move cap |
+| `HBS_DVS_ROOTLP` | root portfolio pass, after PADM (skipped when the lane ran) | `0`/`1`, default 0 | DVS from the first root LP point with the elastic-gap feasibility phase (`run_relax`); the stand-alone measurement arm of the lane |
+| `HBS_DVS_START_PRESOLVE` / `HBS_DVS_DSTART_IPM` | `HBS_DVS_ROOTLP=1` | `0`/`1`, default 0 / 0 | Presolve the two cold start LPs / solve the dual start by IPM + crossover (under `HBS_DETERMINISTIC` bounded by an IPM iteration limit derived from the budget) |
+| `HBS_DVS_LANE` | root portfolio pass, primary seed only | `0`/`1`, default 0 | Root-LP DVS as an independent lane ahead of PADM where the completion does not open the chain (coupling > 0.10 or greedy-first off); its point competes in `inject_best` and, in hand, shrinks PADM's no-point cap.  The wall half of the chain's between-engine check is re-taken after it.  (`HBS_DVS_LANE_SEED` of the pa-stack branch is gone: only its independent mode 2 is kept) |
+| `HBS_DVS_LANE_TIME` | `HBS_DVS_LANE=1` | budget seconds, default `HBS_DVS_TIME` | Lane cap (no start presolve) |
+| `HBS_DVS_FALLBACK` | end of root (kRootDone; never reached with an infeasible root LP), no point after both portfolio passes | `0`/`1`, default 0 | Root-LP DVS once per solve in feasibility mode with start presolve + dual-start IPM |
+| `HBS_DVS_FALLBACK_TIME` | `HBS_DVS_FALLBACK=1` | budget seconds, default min(30, 0.1 * time limit) | Fallback cap, clamped to the effort and wall left |
+| `HBS_DVS_FALLBACK_PRESOLVE` / `_IPM` | `HBS_DVS_FALLBACK=1` | default 1 / 1 | Start presolve / dual-start IPM for the fallback |
+| `HBS_DVS_EARLY_FALLBACK` | `HBS_DVS_LANE=1` and `HBS_DVS_FALLBACK=1` | `0`/`1`, default 0 | The lane's cold start ran out of its cap (dual-start-fail / gap-lp-fail / time-nofeas) and no point is in hand: run the fallback right after the lane, ahead of PADM's no-point override |
+| `HBS_PADM_NOPOINT_CAP` | root PADM with no point in hand | budget seconds, default off | Caps PADM's "no point yet" override (whole remaining effort) IN TOTAL over padm-root + padm-alt; charged in PADM's simplex ticks under `HBS_DETERMINISTIC` (`HeurCandidate::effort`) |
+| `HBS_CLNS` | top of `runRootHeuristicsPass`, root only, before the first node, not in sub-MIPs | `0`/`1`, default 0 | Complementarity RINS (`HighsPrimalHeuristics::complementarityLns`): pin the pairs on which the incumbent and the root LP agree, search the restricted pair tree with `HighsSearch` in heuristic mode.  Suppresses the nested probe pass and the node-cadence user-solution query while it runs |
+| `HBS_CLNS_NODES` | `HBS_CLNS=1` | int, default 200 | Node limit per call (2000 recommended) |
+| `HBS_CLNS_TIME` | `HBS_CLNS=1` | budget seconds, default 1.0 | One budget for the whole ladder (0.5 recommended); checked between dives, and under `HBS_DETERMINISTIC` the search LP and its lambda-cleanup LPs are tick-clamped to what is left |
+| `HBS_CLNS_LADDER` | `HBS_CLNS=1` | comma list of unpin fractions, default `0` | An exhaustively searched neighbourhood is retried with that fraction of the least confident pins dropped; a capped run ends the ladder |
+| `HBS_CLNS_STRICT` | `HBS_CLNS=1` | `0`/`1`, default 1 | Pin only pairs both points decide on exactly one side (non-strict: 20/40 vs strict 35/52 on miss99 at 200 nodes) |
+| `HBS_CLNS_DIAG` | `HBS_CLNS=1` | set = on | End-of-solve `[clns-diag]` line: pattern distance of the final incumbent to the root references, RINS pins and how many were wrong |
+| `HBS_REPAIR_WARM` | original-space repair LP in `transformNewIntegerFeasibleSolution`, not in sub-MIPs | `0`/`1`, default 0 | One persistent repair LP per solve (presolve off), re-solved warm with only the bounds changed; same acceptance as the stock repair |
 
 ### Node complementarity-cut tuning (`-C node`/`both` only)
 
