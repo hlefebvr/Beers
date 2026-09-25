@@ -117,6 +117,11 @@ namespace highs::bilevel::core
       // Table row name of the candidate inject_best actually injected
       // (empty: nothing injected).  Drives the report table's "used" star.
       std::string injected_heur_;
+      // HBS_DVS_LANE: the last lane run walked out its neighbourhood (dry /
+      // stuck / patience) from the point it reported, so a seeded DVS from
+      // that very point would repeat the same walk.
+      bool dvs_lane_walked_out_ = false;
+      double dvs_lane_best_ = 1e300;
       Real greedy_secs_ = Real(0);         // wall time of the last greedy run
       // Cooperative cancel for the concurrent greedy root run: set once PADM
       // has finished and greedy has had its grace period, so a greedy pass much

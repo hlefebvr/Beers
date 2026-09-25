@@ -494,6 +494,7 @@ namespace highs::bilevel
           return obj < bar - Real(1e-6) * std::max(Real(1), std::fabs(bar));
         };
         bool chain_stop = false;
+        bool dvs_lane_ran = false;   // HBS_DVS_LANE ran this pass
         // The one stop that does NOT wait for a point: the user's wall
         // deadline.  data_out->running_time is the reading at callback ENTRY
         // and the chain can run for minutes after that, so the live wall has
@@ -720,6 +721,38 @@ namespace highs::bilevel
             cands.push_back(std::move(pc));
           };
 
+          // HBS_DVS_LANE=1 (default 0): root-LP DVS as a regular lane AHEAD
+          // of PADM, with the short cap (HBS_DVS_LANE_TIME, default
+          // HBS_DVS_TIME = 1 s, no start presolve), only where the completion
+          // does not open the chain (coupling-heavy models, coupling > 0.10,
+          // or greedy-first off) -- there PADM is otherwise the only
+          // producer.  The lane is INDEPENDENT: its point neither cuts nor
+          // seeds PADM, it competes in inject_best (and, as a point in hand,
+          // shrinks PADM's no-point cap via have_point()).  Measured and
+          // dropped (branch pa-stack): the lane point as PADM's objective cut
+          // lost xuLarge600-7 (the cut moves padm-alt out of its -139.00
+          // basin); the lane on every model (after the completion) added
+          // 2AP05-15/-22 for +15 s lane time over rest60.
+          static const bool dvs_lane =
+            ::highs::bilevel::util::hbs_env_on("HBS_DVS_LANE", false);
+          static const double dvs_lane_time = [] {
+            if (const char* v = std::getenv("HBS_DVS_LANE_TIME"))
+              return std::atof(v);
+            if (const char* v = std::getenv("HBS_DVS_TIME"))
+              return std::atof(v);
+            return 1.0;
+          }();
+          const bool completion_opens =
+            r_.heur_.greedy_first_ && r_.heur_.greedy_enabled_;
+          const auto run_dvs_lane = [&]()
+          {
+            if (!dvs_lane || completion_opens || stopped_at_bound || chain_stop)
+              return;
+            dvs_lane_ran = true;
+            dvs_rootlp(cands, data_out, dvs_lane_time, 0, 0, "dvs-lane");
+            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+          };
+
           // ORDER: completion, then PADM.  There is no longer a second
           // order to choose between -- the coupling gate disables greedy
           // entirely above its threshold, so a greedy that RUNS is always a
@@ -770,6 +803,14 @@ namespace highs::bilevel
           // through.  Over budget with a point -> the chain is done and the
           // tree gets the rest.  Over budget with nothing -> PADM still runs.
           chain_budget_check();
+          run_dvs_lane();
+          // The lane sits between the check above and PADM, so re-take the
+          // WALL half of it (only): PADM must not start once the lane has
+          // spent the -t deadline.  The pool half is deliberately not
+          // re-evaluated here -- a lane point must not newly stop PADM.
+          if (dvs_lane_ran && !chain_stop && wall_left_now() <= Real(0)
+              && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP", true))
+            chain_stop = true;
           run_padm_primary();
           // SECOND between-engine check: PADM is through.
           chain_budget_check();
@@ -984,7 +1025,7 @@ namespace highs::bilevel
         }
         static const bool dvs_rootlp_tail =
           ::highs::bilevel::util::hbs_env_on("HBS_DVS_ROOTLP", false);
-        if (!stopped_at_bound && dvs_rootlp_tail)
+        if (!stopped_at_bound && dvs_rootlp_tail && !dvs_lane_ran)
           dvs_rootlp(cands, data_out);
         // HBS_DVS: last engine, on the best candidate the chain produced.
         if (!stopped_at_bound)
@@ -1033,6 +1074,21 @@ namespace highs::bilevel
             src = &c;
         if (!src)
           return;
+        // The source is the DVS lane's own point and the lane ended by
+        // walking out its neighbourhood (dry / stuck / patience): the seeded
+        // walk restarts at the same vertex and repeats the lane's walk (0
+        // improvements in 41 such calls, 8.5 s, over miss99+rest60).  A lane
+        // cut off by its cap or a numerically moved vertex
+        // (move-infeasible) is still continued.
+        if (std::strcmp(src->tag, "[dvs-lane]") == 0
+            && r_.heur_.dvs_lane_walked_out_
+            && double(src->obj) == r_.heur_.dvs_lane_best_)
+          {
+            std::fprintf(stderr, "[dvs] src=%s src_obj=%.10g "
+                         "result=skip-lane-walked time=0.000\n",
+                         src->tag, double(src->obj));
+            return;
+          }
         HeurManager::HeurRunning live_mark(r_.heur_, "Dual vertex search");
         const auto t0 = std::chrono::steady_clock::now();
         const RealVector z = src->full.empty()
@@ -1143,7 +1199,8 @@ namespace highs::bilevel
         try { ok = fut.get(); }
         catch (const std::exception&) { ok = false; }
         HeurCandidate dc;
-        dc.tag = "[dvs-rootlp]";
+        dc.tag = std::strcmp(row, "dvs-lane") == 0 ? "[dvs-lane]"
+          : "[dvs-rootlp]";
         if (ok)
           {
             dc.found = true;
@@ -1170,6 +1227,14 @@ namespace highs::bilevel
                     st.t_dual_start, st.t_start_lp, P.time_cap,
                     int(P.start_presolve), st.t_lp, st.t_move, st.t_ftran,
                     st.cache_hits, double(dc.secs));
+          }
+        if (std::strcmp(row, "dvs-lane") == 0 && r_.heur_.dvs_)
+          {
+            const char* res = r_.heur_.dvs_->stats().result;
+            r_.heur_.dvs_lane_walked_out_ = dc.found
+              && (std::strcmp(res, "dry") == 0 || std::strcmp(res, "stuck") == 0
+                  || std::strcmp(res, "patience") == 0);
+            r_.heur_.dvs_lane_best_ = dc.found ? double(dc.obj) : 1e300;
           }
         r_.heur_.heur_results_.push_back(
           {row, dc.found, dc.found ? dc.obj : Real(0), dc.secs});
@@ -2917,6 +2982,7 @@ namespace highs::bilevel
         if (tag == "fj-burst")        return suffix("Feasibility jump", "burst");
         if (tag == "dvs")             return suffix("Dual vertex search", "");
         if (tag == "dvs-rootlp")      return suffix("Dual vertex search", "root LP");
+        if (tag == "dvs-lane")        return suffix("Dual vertex search", "lane");
         return tag;  // anything new shows its tag rather than vanishing
       }
 

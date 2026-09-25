@@ -258,7 +258,9 @@ namespace highs::bilevel
       // (min-gap vertex at the root LP = follower dual optimum at its
       // leader; elastic-gap feasibility phase when that pattern's pinned LP
       // is infeasible), so it can produce a first point.  HBS_DVS_ROOTLP
-      // runs it after PADM, never reading another lane's point.  Overrides
+      // runs it after PADM, never reading another lane's point;
+      // HBS_DVS_LANE runs it as a portfolio lane AHEAD of PADM (row
+      // "dvs-lane").  Overrides
       // (< 0 = read the env knobs): cap in seconds, start presolve,
       // dual-start IPM.  `row` names the heuristics-table row.
       void
