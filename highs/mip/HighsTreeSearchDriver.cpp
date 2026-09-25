@@ -1249,8 +1249,14 @@ bool HighsTreeSearchDriver::run() {
         options_mip_->mip_best_bound_node_interval > 0
             ? options_mip_->mip_best_bound_node_interval
             : 10;
-    const HighsInt async_plunge = std::max(
-        HighsInt{1}, (HighsInt)highs::bilevel::util::hbs_env_int("HBS_PLUNGE", 100));
+    // HBS_PLUNGE means what it means in the barrier loop: a positive value
+    // forces the plunge length, and 0 / off / unset (hbs_env_int maps the
+    // off-words to 0) are "no override" -- here the async default of 100,
+    // not a forced 1-node best-first search (review backlog 3.13).
+    const HighsInt async_plunge_env = (HighsInt)std::max(
+        0, highs::bilevel::util::hbs_env_int("HBS_PLUNGE", 0));
+    const HighsInt async_plunge =
+        async_plunge_env > 0 ? async_plunge_env : HighsInt{100};
     const double heartbeat_secs =
         std::max(0.5, highs::bilevel::util::hbs_env_double(
                           "HBS_TREE_ASYNC_HEARTBEAT", 5.0));
