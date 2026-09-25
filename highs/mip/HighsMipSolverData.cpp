@@ -5290,7 +5290,11 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
         src_at == std::string::npos
             ? std::string()
             : solutionSourceToString(solution_source, false),
-        (long long)nodequeue.numActiveNodes());
+        // Under the async tree the open nodes live in the workers' queues:
+        // the driver's pause sets the count, as for the tree table.
+        (long long)(display_open_nodes_override_ >= 0
+                        ? display_open_nodes_override_
+                        : nodequeue.numActiveNodes()));
   }
 }
 
@@ -5347,10 +5351,12 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
       !mipsolver.model_->bilevel_.pairs.empty() ||
       !mipsolver.model_->bilevel_.row_pairs.empty();
   const std::string compl_hdr0 = has_compl ? "  Complementarity |" : "";
-  // The tree view on a terminal (log_tree_view): its own table, pinned above
-  // the footer and left final in the scrollback, replaces this one; piped
-  // output and -V keep it.
-  const bool plot_view = highs::bilevel::util::log_tree_view() &&
+  // The tree view's table replaces this one while it records (every log
+  // but -V's, from the Branch-and-bound handover on): pinned and live on a
+  // terminal, printed final at the report.  Gated on the recording itself,
+  // not on the mode: a solve that never reaches the handover (an early
+  // limit, a timeless log) keeps this table rather than losing both.
+  const bool plot_view = highs::bilevel::util::log_tree_recording() &&
                          !mipsolver.submip &&
                          mipsolver.model_->bilevel_.from_bilevel_driver();
   const std::string compl_hdr1 = has_compl ? "  #Viol   MaxViol |" : "";

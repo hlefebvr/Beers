@@ -225,6 +225,17 @@ namespace highs::bilevel::util
       return 3 + live_inc_rows(f) +
              (f.chart ? 2 + curve_rows(rows) + 2 : 0);
     }
+    // The table (and chart) is pinned only while it fits with at least three
+    // rows of scrolling output left; otherwise only the footer is (the
+    // table is still recorded, and printed final).
+    bool table_pinned(const Footer& f, int rows)
+    {
+      return f.plot && 2 + plot_rows(f, rows) <= rows - 3;
+    }
+    int reserved_rows(const Footer& f, int rows)
+    {
+      return 2 + (table_pinned(f, rows) ? plot_rows(f, rows) : 0);
+    }
 
     // (Re)pins the bottom rows: the footer, plus the chart when it is on.
     // Growing the pinned area first prints that many newlines inside the
@@ -234,7 +245,7 @@ namespace highs::bilevel::util
     {
       int rows, cols;
       term_size(rows, cols);
-      const int want = 2 + (f.plot ? plot_rows(f, rows) : 0);   // rule + footer
+      const int want = reserved_rows(f, rows);   // [table,] rule, footer
       std::string s;
       if (f.rows != 0)
         for (int r = std::max(1, f.rows - f.reserved + 1); r <= f.rows; ++r)
@@ -666,15 +677,14 @@ namespace highs::bilevel::util
           int rows, cols;
           term_size(rows, cols);
           if (rows != f.rows || cols != f.cols ||
-              f.reserved != 2 + (f.plot ? plot_rows(f, rows) : 0))
+              f.reserved != reserved_rows(f, rows))
             set_region_locked(f);
-          // The pinned area, top down: a thin rule separating it from the
-          // scrolling output, the chart (HBS_BNB_PLOT), the footer row.
-          // The pinned area, top down: the chart (HBS_BNB_PLOT), a thin rule
-          // separating the footer from everything above it, the footer.
+          // The pinned area, top down: the tree view's table (and chart), a
+          // thin rule separating the footer from everything above it, the
+          // footer.
           std::string w = "\0337";
           int r = f.rows - f.reserved + 1;
-          if (f.plot)
+          if (table_pinned(f, f.rows))
             for (const std::string& l : compose_plot(f, f.rows, f.cols, true, false))
               w += "\033[" + std::to_string(r++) + ";1H\033[2K" + l;
           std::string rule;
@@ -694,7 +704,11 @@ namespace highs::bilevel::util
       term_size(rows, cols);
       if (rows < 4) return;   // no room for a pinned row
       set_region_locked(f);
-      std::atexit([] { log_footer_stop(); });
+      static const bool at_exit = [] {
+        std::atexit([] { (void)log_footer_stop(); });
+        return true;
+      }();
+      (void)at_exit;
 #if !defined(_WIN32)
       for (int sig : {SIGINT, SIGTERM, SIGHUP, SIGQUIT})
         {
@@ -726,7 +740,7 @@ namespace highs::bilevel::util
     if (!live_rows_enabled()) return;
     Footer& f = footer();
     std::lock_guard<std::mutex> lk(f.m);
-    if (f.stop) return;   // stopped for good (the report is printing)
+    if (f.stop) return;   // a stop is in progress (the report is next)
     f.stage = stage;
     f.stage_t0 = log_now();
     f.detail.clear();
@@ -817,30 +831,48 @@ namespace highs::bilevel::util
     f.time_limit = secs;
   }
 
-  void log_footer_stop()
+  std::string log_footer_stop()
   {
     Footer& f = footer();
     {
       std::lock_guard<std::mutex> lk(f.m);
-      if (f.stop) return;
+      if (f.stop) return std::string();
       f.stop = true;
     }
     f.cv.notify_all();
     if (f.thread.joinable()) f.thread.join();
     std::lock_guard<std::mutex> lk(f.m);
     restore_terminal();
-    f.running = false;
-    // The final table (and chart) stays in the scrollback -- or, piped, is
-    // the tree's whole record in the log: no terminal, so no width to fit.
+    // The final table (and chart), for the caller to log: it stays in the
+    // scrollback -- or, piped, is the tree's whole record in the log.  No
+    // terminal, no width to fit.
+    std::string table;
     if (f.plot && !f.points.empty())
       {
         const int cols = f.cols > 0 ? f.cols : 100000;
-        std::string w;
         for (const std::string& l : compose_plot(f, f.rows, cols, true, true))
-          w += l + "\n";
-        write_all(w);
-        f.plot = false;
+          table += l + "\n";
       }
+    // Back to the state before the first title, so a later solve in the
+    // same process (a test binary, a highspy session) gets its own footer
+    // and tree view.
+    f.running = false;
+    f.stop = false;
+    f.plot = f.chart = false;
+    f.points.clear();
+    f.incumbents.clear();
+    f.rows = f.cols = f.reserved = 0;
+    f.stage.clear();
+    f.detail.clear();
+    f.has_follower = f.follower_line = false;
+    return table;
+  }
+
+  bool log_tree_recording()
+  {
+    Footer& f = footer();
+    std::lock_guard<std::mutex> lk(f.m);
+    return f.plot;
   }
 
   // One live row at a time: the footer has one "what is running" slot.  A

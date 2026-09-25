@@ -1113,7 +1113,18 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   // the block), then the Branch-and-bound block closes on its time line (a
   // no-op when the root ended the solve).
   if (bl) {
-    highs::bilevel::util::log_footer_stop();
+    // Logged like every other line (log file, console switch, callbacks),
+    // one line at a time: a chart row with its escapes can outgrow a
+    // callback's message buffer as one block.
+    const std::string table = highs::bilevel::util::log_footer_stop();
+    size_t a = 0;
+    while (a < table.size()) {
+      const size_t b = table.find('\n', a);
+      const size_t e = b == std::string::npos ? table.size() : b;
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n",
+                   table.substr(a, e - a).c_str());
+      a = e + 1;
+    }
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
                  highs::bilevel::util::log_phase_close().c_str());
   }

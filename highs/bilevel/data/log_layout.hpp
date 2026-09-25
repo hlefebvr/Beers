@@ -278,7 +278,13 @@ namespace highs::bilevel::util
   /// What the stage is doing, when no LiveRow says it (the tree's snapshot).
   void log_footer_detail(const std::string& text);
   void log_footer_time_limit(double secs);
-  void log_footer_stop();
+  /// Gives the terminal back and returns the tree view's final table (and
+  /// chart), for the caller to log through its own channel; empty when
+  /// nothing was recorded.  Resets the footer for a later solve.
+  std::string log_footer_stop();
+  /// Whether the tree view is recording (log_plot_begin ran): only then
+  /// does it replace the tree table.
+  bool log_tree_recording();
   /// The tree view replaces HiGHS's tree table in every log but -V's (which
   /// keeps it as the diagnostic view): a table with a row for the root, one
   /// per strict improvement and one for the final state.  On a terminal it
