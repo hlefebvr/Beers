@@ -2331,13 +2331,28 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
   }
   launch.cv.notify_all();
   launcher.join();
-  if (dual_status != HighsModelStatus::kInterrupt) {
+  // The dual wins only with a verdict.  One that FAILED -- a solver error,
+  // kUnknown, kSolveError, an iteration limit -- must not stop lanes that may
+  // still deliver an optimal basis: they run on to their own finish, a lane
+  // win (which stops the rest) or the MIP deadline (their callback).  A time
+  // limit is the deadline itself, so it stops them as well.
+  const bool dual_conclusive =
+      callstatus != HighsStatus::kError &&
+      (dual_status == HighsModelStatus::kOptimal ||
+       dual_status == HighsModelStatus::kInfeasible ||
+       dual_status == HighsModelStatus::kUnbounded ||
+       dual_status == HighsModelStatus::kUnboundedOrInfeasible ||
+       dual_status == HighsModelStatus::kObjectiveBound ||
+       dual_status == HighsModelStatus::kObjectiveTarget ||
+       dual_status == HighsModelStatus::kTimeLimit);
+  if (dual_conclusive) {
     int expected = -1;
     shared->winner.compare_exchange_strong(expected, 0);
+    shared->stop.store(true, std::memory_order_release);
   }
-  shared->stop.store(true, std::memory_order_release);
   for (RootRaceLane& lane : lanes)
     if (lane.thread.joinable()) lane.thread.join();
+  shared->stop.store(true, std::memory_order_release);
   lpsolver.stopCallback(kCallbackSimplexInterrupt);
   lpsolver.setCallback(HighsCallbackFunctionType(), nullptr);
   if (!launch.lanes_started) {
@@ -2410,9 +2425,9 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
                    (int)lpsolver.getInfo().simplex_iteration_count,
                    mipsolver.timer_.read() - race_t0);
   }
-  // winner == 0: dual's result stands.  winner == -1: dual hit its time
-  // limit and no lane produced an optimal basis; run() maps dual's status
-  // as today.
+  // winner == 0: dual's verdict stands.  winner == -1: the dual failed and no
+  // lane produced an optimal basis either; run() maps the dual's status and
+  // takes its usual error path.
   return callstatus;
 }
 
