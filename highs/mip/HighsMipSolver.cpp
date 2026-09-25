@@ -328,6 +328,9 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
                    "%s\n%s\n",
                    highs::bilevel::util::log_phase_close().c_str(),
                    handover.c_str());
+      // The tree view's table still records the root's state and the
+      // final one (it replaces the tree table in every log but -V's).
+      highs::bilevel::util::log_plot_begin();
     }
   }
   profiling_->stop(kMipClockEvaluateRootNode);

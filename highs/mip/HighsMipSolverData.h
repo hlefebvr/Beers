@@ -153,13 +153,6 @@ struct HighsMipSolverData {
   double last_footer_time_ = -1e9;
   // Incumbent (internal space) of the last row of the tree chart's table.
   double last_plot_ub_ = kHighsInf;
-  // Share of complementarity pairs (column + row) the GLOBAL domain has
-  // settled, in percent: the dual fixed at zero, or the primal side / row
-  // pinned onto the pair's reference bound -- the propagation's own tests.
-  // One pass over the pairs; for the log's Root line (what presolve and
-  // probing settled -- it barely moves in the tree, whose pruned subtrees
-  // decide pairs only conditionally).  -1 when the model has none.
-  double complPairsDecidedPct() const;
   void publishTreeSnapshot(int solution_source, int64_t unflushed_nodes);
   // Follower objective at the current incumbent (bilevel, for the log).
   double follower_obj_ = 0.0;

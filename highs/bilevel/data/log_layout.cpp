@@ -169,7 +169,6 @@ namespace highs::bilevel::util
         long long nodes;
         double follower;
         bool has_follower;
-        double pairs;                   // % decided, < 0: no pairs
         char source;                    // incumbent's source letter, or 0
         long long open;                 // open nodes
       };
@@ -283,9 +282,10 @@ namespace highs::bilevel::util
       std::raise(sig);
     }
 
-    // " ●  stage 23s · total 31s / 300s  Root › Heuristics · PADM running":
+    // " ●  23s in Root · total 31s / 300s  › Heuristics · PADM running":
     // a pulsing dot, then all text grey (the footer is context, not
-    // content); the step is cut first when the row is narrow.
+    // content): the time in the current stage, the total, and what the
+    // stage is doing, which is cut first when the row is narrow.
     std::string compose_locked(Footer& f, int frame)
     {
       // Both clocks tick on the same whole second of the run clock: each
@@ -293,7 +293,7 @@ namespace highs::bilevel::util
       // falls between seconds), which read as the two drifting.
       const double now = std::floor(log_now());
       const double stage = std::max(0.0, now - std::floor(f.stage_t0));
-      std::string times = "stage " + secs_text(stage) +
+      std::string times = secs_text(stage) + " in " + f.stage +
                           " \u00b7 total " + secs_text(now);
       if (f.time_limit > 0 && f.time_limit < 1e8)
         times += " / " + secs_text(f.time_limit);
@@ -316,10 +316,10 @@ namespace highs::bilevel::util
       static const char* const kPulse[] = {"\u00b7", "\u2022", "\u25cf",
                                            "\u2022"};
       const int avail = f.cols - 1;   // never the last column: no autowrap
-      std::string text = "  " + times + "  " + f.stage;
+      std::string text = "  " + times;
       const int room = avail - 2 - visible_width(text);
-      if (!what.empty() && room > 5)
-        text += " \u203a " + cut_to(what, room - 3);
+      if (!what.empty() && room > 6)
+        text += "  \u203a " + cut_to(what, room - 4);
       std::string line = " " + log_brand(kPulse[(frame / 2) % 4]) +
                          log_dim(cut_to(text, avail - 2));
       return line;
@@ -327,12 +327,14 @@ namespace highs::bilevel::util
 
     std::string num_text(double v)
     {
+      if (v == 0.0) v = 0.0;   // no "-0"
       char b[32];
       std::snprintf(b, sizeof(b), "%.6g", v);
       return b;
     }
     std::string num_text10(double v)
     {
+      if (v == 0.0) v = 0.0;   // no "-0"
       char b[32];
       std::snprintf(b, sizeof(b), "%.10g", v);
       return b;
@@ -403,7 +405,8 @@ namespace highs::bilevel::util
       // The dashboard: a light header of column names (the line markers in
       // the lines' own styles), then one row for the root -- the state the
       // tree started from -- and one for now (the final state once done),
-      // nodes first.  Figures bold and right-aligned under their names.
+      // nodes first.  Figures in regular weight, right-aligned under their
+      // names.
       // Pairs decided is what presolve and probing settled: it barely moves
       // in the tree, whose pruned subtrees decide pairs only conditionally.
       // No tree-weight column: on these deep trees (open nodes at depth
@@ -411,27 +414,28 @@ namespace highs::bilevel::util
       // left only tracks the shallowest open node, not the work remaining.
       struct Col { std::string name, marker; };
       const bool with_follower = last.has_follower;
-      const bool with_pairs = last.pairs >= 0;
-      // src, time, nodes, gap, incumbent, bound, follower, open
+      // src, Time, Nodes, Open, Incumbent, Bound, Follower, Gap
       // The source letter's column has no header (the letter explains
       // itself next to the chart's steps); the rest are Title Case.
+      // The line markers tie columns to the chart's lines: without a chart
+      // there are none.
+      const bool marks = f.chart;
       std::vector<Col> dcols = {{"", ""},      {"Time", ""},
-                                {"Nodes", ""}, {"Gap", ""},
-                                {"Incumbent", brand("━")},
-                                {"Bound", bold("━")}};
-      if (with_follower) dcols.push_back({"Follower", fline ? dim("┄") : ""});
-      dcols.push_back({"Open", ""});
-      (void)with_pairs;
+                                {"Nodes", ""}, {"Open", ""},
+                                {"Incumbent", marks ? brand("━") : ""},
+                                {"Bound", marks ? bold("━") : ""}};
+      if (with_follower)
+        dcols.push_back({"Follower", marks && fline ? dim("┄") : ""});
+      dcols.push_back({"Gap", ""});
       auto figs = [&](const Footer::Point& p) {
         std::vector<std::string> v = {
             p.source ? std::string(1, p.source) : std::string(),
-            secs_text(std::floor(p.t)), grouped(p.nodes),
-            p.has_primal ? pct(p.gap) : "--",
+            secs_text(std::floor(p.t)), grouped(p.nodes), grouped(p.open),
             p.has_primal ? num_text10(p.primal) : "--", num_text10(p.dual)};
         if (with_follower)
           v.push_back(p.has_primal && p.has_follower ? num_text10(p.follower)
                                                      : "--");
-        v.push_back(grouped(p.open));
+        v.push_back(p.has_primal ? pct(p.gap) : "--");
         return v;
       };
       // The rows: the root (the state the tree started from, with its
@@ -460,7 +464,8 @@ namespace highs::bilevel::util
       std::vector<std::string> fl = figs(last);
       fl[0] = "";
       fl[1] = secs_text(std::floor(tnow));
-      table.push_back(fl);
+      // A single point (the root ended the solve) is the root row already.
+      if (P.size() > 1 || !final_view) table.push_back(fl);
       std::string head = "  ";
       std::vector<std::string> lines(table.size(), "  ");
       for (size_t k = 0; k < dcols.size(); ++k)
@@ -484,7 +489,7 @@ namespace highs::bilevel::util
             {
               const std::string& v = table[r][k];
               const std::string pad(w - int(v.size()), ' ');
-              lines[r] += (left ? bold(v) + pad : pad + bold(v)) + sep;
+              lines[r] += (left ? v + pad : pad + v) + sep;
             }
         }
       out.push_back(head);
@@ -728,12 +733,19 @@ namespace highs::bilevel::util
     if (!f.running) footer_start_locked(f);
   }
 
-  bool log_tree_view() { return live_rows_enabled(); }
+  // The tree view replaces the tree table everywhere but under -V (which
+  // keeps HiGHS's table as the diagnostic view): live and pinned on a
+  // terminal, and as the final table in a piped log.
+  bool log_tree_view()
+  {
+    static const bool on = !hbs_verbose();
+    return on;
+  }
 
   bool log_tree_chart()
   {
     static const bool on =
-        log_tree_view() && hbs_env_on("HBS_BNB_PLOT", false);
+        live_rows_enabled() && hbs_env_on("HBS_BNB_PLOT", false);
     return on;
   }
 
@@ -742,7 +754,8 @@ namespace highs::bilevel::util
     if (!log_tree_view()) return;
     Footer& f = footer();
     std::lock_guard<std::mutex> lk(f.m);
-    if (!f.running || f.stop) return;
+    // Recording does not need the footer: a piped log gets the final table.
+    if (f.stop || f.plot) return;
     f.plot = true;
     f.chart = log_tree_chart();
     f.points.clear();
@@ -750,25 +763,20 @@ namespace highs::bilevel::util
   }
 
   void log_plot_point(double dual, double primal, bool has_primal,
-                      double gap_pct, long long nodes, double pairs_pct,
-                      char source, const std::string& source_name,
-                      long long open_nodes)
+                      double gap_pct, long long nodes, char source,
+                      const std::string& source_name, long long open_nodes)
   {
     Footer& f = footer();
     std::lock_guard<std::mutex> lk(f.m);
     if (!f.plot) return;
     const double t = log_now();
-    if (source) f.incumbents.push_back({{t,          dual,           primal,
-                                         has_primal, gap_pct,        nodes,
-                                         f.follower, f.has_follower, pairs_pct,
-                                         source,     open_nodes},
-                                        source_name});
     // A point that brings an incumbent is never merged away: it carries
     // the source letter the chart marks its step with.
     const Footer::Point pt{t,          dual,           primal,
                            has_primal, gap_pct,        nodes,
-                           f.follower, f.has_follower, pairs_pct,
-                           source,     open_nodes};
+                           f.follower, f.has_follower, source,
+                           open_nodes};
+    if (source) f.incumbents.push_back({pt, source_name});
     if (!f.points.empty() && t - f.points.back().t < 0.05 &&
         f.points.back().has_primal == has_primal && !source &&
         !f.points.back().source)
@@ -822,12 +830,13 @@ namespace highs::bilevel::util
     std::lock_guard<std::mutex> lk(f.m);
     restore_terminal();
     f.running = false;
-    // The chart's last state stays in the scrollback, where the table's
-    // rows would have been.
+    // The final table (and chart) stays in the scrollback -- or, piped, is
+    // the tree's whole record in the log: no terminal, so no width to fit.
     if (f.plot && !f.points.empty())
       {
+        const int cols = f.cols > 0 ? f.cols : 100000;
         std::string w;
-        for (const std::string& l : compose_plot(f, f.rows, f.cols, true, true))
+        for (const std::string& l : compose_plot(f, f.rows, cols, true, true))
           w += l + "\n";
         write_all(w);
         f.plot = false;

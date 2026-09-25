@@ -266,7 +266,7 @@ namespace highs::bilevel::util
   /// The terminal footer: a status line pinned to the last row (a scroll
   /// region keeps every other line of output scrolling above it, unchanged)
   /// and redrawn every 100 ms --
-  ///   " ━━━━━━━━━━━━  stage 23s · total 31s / 300s  Root › Heuristics · PADM running"
+  ///   " ●  23s in Root · total 31s / 300s  › Heuristics · PADM running"
   /// Interactive terminals only and never under -V (live_rows_enabled());
   /// piped output -- every benchmark log -- never sees it.  It starts with
   /// the first block title, follows every title (log_title) and the
@@ -279,21 +279,22 @@ namespace highs::bilevel::util
   void log_footer_detail(const std::string& text);
   void log_footer_time_limit(double secs);
   void log_footer_stop();
-  /// The tree view, on an interactive terminal (never under -V): the tree
-  /// table gives way to a table pinned above the footer -- a row for the
-  /// root, one per strict improvement, the live state -- which stays in the
-  /// scrollback, final, when the tree is done.  HBS_BNB_PLOT=1 adds a chart
-  /// under it: incumbent and bound against time.  Piped output keeps the
-  /// tree table either way.  log_plot_begin() when the tree starts;
+  /// The tree view replaces HiGHS's tree table in every log but -V's (which
+  /// keeps it as the diagnostic view): a table with a row for the root, one
+  /// per strict improvement and one for the final state.  On a terminal it
+  /// is pinned above the footer and live while the tree runs; piped, it is
+  /// printed once, final, at the end of the Branch-and-bound block (the
+  /// dashboard's log_stats.py reads it there).  HBS_BNB_PLOT=1 adds a chart
+  /// under it on a terminal: incumbent and bound against time.
+  /// log_plot_begin() when the tree starts (or the root ends the solve);
   /// log_plot_point() with the current bounds (original sense) as often as
   /// they are read.
   bool log_tree_view();
   bool log_tree_chart();
   void log_plot_begin();
   void log_plot_point(double dual, double primal, bool has_primal,
-                      double gap_pct, long long nodes, double pairs_pct,
-                      char source, const std::string& source_name,
-                      long long open_nodes);
+                      double gap_pct, long long nodes, char source,
+                      const std::string& source_name, long long open_nodes);
   /// The follower's objective at the current incumbent (bilevel models):
   /// shown next to the incumbent on the tree view's dashboard lines and, when
   /// `plot_line` (it does not merely mirror the leader), as a dotted line on

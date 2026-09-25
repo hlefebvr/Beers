@@ -5155,7 +5155,7 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
   if (now - last_footer_time_ < 0.25 &&
       solution_source == kSolutionSourceNone)
     return;
-  if (!highs::bilevel::util::log_footer_active()) return;
+  if (!highs::bilevel::util::log_tree_view()) return;
   {
     last_footer_time_ = now;
     const int64_t shown_nodes = num_nodes + unflushed_nodes;
@@ -5203,7 +5203,7 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
     const size_t src_at = src_s.find_first_not_of(' ');
     highs::bilevel::util::log_plot_point(
         sense * flb, sense * fub, upper_bound != kHighsInf, fgap,
-        (long long)shown_nodes, complPairsDecidedPct(),
+        (long long)shown_nodes,
         src_at == std::string::npos ? '\0' : src_s[src_at],
         src_at == std::string::npos
             ? std::string()
@@ -7592,34 +7592,6 @@ void HighsMipSolverData::remapSdTemplate() {
   // empty template here means they stay silent rather than reverting to
   // original-space indices.
   dst = HighsLp::HighsSdTemplate();
-}
-
-double HighsMipSolverData::complPairsDecidedPct() const {
-  const auto& bl = mipsolver.model_->bilevel_;
-  const size_t total = bl.pairs.size() + bl.row_pairs.size();
-  if (total == 0) return -1.0;
-  const HighsDomain& dom = getDomain();
-  const double feastol = mipsolver.mipdata_->feastol;
-  const HighsInt ncol = (HighsInt)dom.col_upper_.size();
-  const HighsInt nrow = (HighsInt)dom.row_upper_.size();
-  size_t decided = 0;
-  for (const auto& p : bl.pairs) {
-    if (p.first < 0 || p.first >= ncol || p.second < 0 || p.second >= ncol)
-      continue;
-    const bool lam0 = dom.col_upper_[p.second] <= feastol;
-    const bool pinned = p.at_upper ? dom.col_lower_[p.first] >= p.bound_val - feastol
-                                   : dom.col_upper_[p.first] <= p.bound_val + feastol;
-    decided += lam0 || pinned;
-  }
-  for (const auto& p : bl.row_pairs) {
-    if (p.first < 0 || p.first >= nrow || p.second < 0 || p.second >= ncol)
-      continue;
-    const bool lam0 = dom.col_upper_[p.second] <= feastol;
-    const bool pinned = p.at_upper ? dom.row_lower_[p.first] >= p.bound_val - feastol
-                                   : dom.row_upper_[p.first] <= p.bound_val + feastol;
-    decided += lam0 || pinned;
-  }
-  return 100.0 * double(decided) / double(total);
 }
 
 void HighsMipSolverData::saveReportMipSolution(const double new_upper_limit) {
