@@ -1217,6 +1217,12 @@ namespace highs::bilevel
           P.time_cap = std::atof(s);
         if (const char* s = std::getenv("HBS_DVS_DRY"))
           P.dry_secs = std::atof(s);
+        // HBS_DVS_SEEDED_DRY: dry window of the SEEDED walk only (the lane
+        // and fallback keep HBS_DVS_DRY).  Over miss99 the last improvement
+        // of a seeded walk came <= 0.07 s after its start in 95% of the
+        // improving calls (max 0.27 s).
+        if (const char* s = std::getenv("HBS_DVS_SEEDED_DRY"))
+          P.dry_secs = std::atof(s);
         // heur_budget, NOT bnb_time_left: the latter is the tick budget
         // read against the callback-ENTRY snapshot, so it ignores the wall
         // the chain has already burnt (this runs last, after PADM) and let
