@@ -8,6 +8,7 @@
 #ifndef MIP_HIGHS_LAMBDA_CLEANUP_H_
 #define MIP_HIGHS_LAMBDA_CLEANUP_H_
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -18,6 +19,33 @@
 class Highs;
 class HighsDomain;
 struct HighsMipSolverData;
+
+// A statistics counter the parallel tree's workers bump concurrently (they
+// share one HighsLambdaCleanup through mipdata): relaxed atomic adds, read
+// by value.  Copyable, unlike std::atomic, so the owning struct keeps its
+// value semantics.  C++11 has no atomic<double>::fetch_add, hence the CAS.
+template <typename T>
+class HighsRelaxedStat {
+ public:
+  HighsRelaxedStat(T x = T()) : v_(x) {}
+  HighsRelaxedStat(const HighsRelaxedStat& o) : v_(o.get()) {}
+  HighsRelaxedStat& operator=(const HighsRelaxedStat& o) {
+    v_.store(o.get(), std::memory_order_relaxed);
+    return *this;
+  }
+  HighsRelaxedStat& operator+=(T d) {
+    T cur = v_.load(std::memory_order_relaxed);
+    while (!v_.compare_exchange_weak(cur, cur + d, std::memory_order_relaxed))
+      ;
+    return *this;
+  }
+  HighsRelaxedStat& operator++() { return *this += T(1); }
+  T get() const { return v_.load(std::memory_order_relaxed); }
+  operator T() const { return get(); }
+
+ private:
+  std::atomic<T> v_;
+};
 
 // HBS_LAMBDA_CLEANUP -- canonical dual values for complementarity pair
 // branching.  DEFAULT ON; HBS_LAMBDA_CLEANUP=0 disables it.
@@ -161,26 +189,27 @@ struct HighsLambdaCleanup {
   std::vector<HighsInt> pair_dual_col;
   std::vector<Row> rows;
 
-  // Cumulative stats, reported once at end of solve (plain members written
-  // from the search, same convention as the compl_prop_* counters).
-  int64_t calls_ = 0;
-  int64_t lp_iters_ = 0;
-  double time_ = 0.0;
-  int64_t fallbacks_ = 0;
-  int64_t fallback_infeasible_ = 0;
-  int64_t fallback_iterlimit_ = 0;
+  // Cumulative stats, reported once at end of solve.  Written from the
+  // search -- by every worker of the parallel tree at once -- hence relaxed
+  // atomics (HighsRelaxedStat).
+  HighsRelaxedStat<int64_t> calls_ = 0;
+  HighsRelaxedStat<int64_t> lp_iters_ = 0;
+  HighsRelaxedStat<double> time_ = 0.0;
+  HighsRelaxedStat<int64_t> fallbacks_ = 0;
+  HighsRelaxedStat<int64_t> fallback_infeasible_ = 0;
+  HighsRelaxedStat<int64_t> fallback_iterlimit_ = 0;
   // run() refused or failed outright (kError), e.g. a thread count the
   // calling thread's scheduler does not have -- never expected.
-  int64_t fallback_error_ = 0;
-  int64_t retries_cold_ = 0;
-  int64_t infeas_prunes_ = 0;
-  int64_t refused_ = 0;
-  int64_t gapzero_nodes_ = 0;
-  int64_t incumbent_attempts_ = 0;
-  int64_t incumbents_ = 0;
-  int64_t picks_changed_ = 0;
-  int64_t pairs_zeroed_ = 0;
-  int64_t pairs_violated_ = 0;
+  HighsRelaxedStat<int64_t> fallback_error_ = 0;
+  HighsRelaxedStat<int64_t> retries_cold_ = 0;
+  HighsRelaxedStat<int64_t> infeas_prunes_ = 0;
+  HighsRelaxedStat<int64_t> refused_ = 0;
+  HighsRelaxedStat<int64_t> gapzero_nodes_ = 0;
+  HighsRelaxedStat<int64_t> incumbent_attempts_ = 0;
+  HighsRelaxedStat<int64_t> incumbents_ = 0;
+  HighsRelaxedStat<int64_t> picks_changed_ = 0;
+  HighsRelaxedStat<int64_t> pairs_zeroed_ = 0;
+  HighsRelaxedStat<int64_t> pairs_violated_ = 0;
   // repairAtFixedPrimal (user-solution dual re-derivation) -- kept apart from
   // the SEARCH-side counters above so the two paths never blur.  That means
   // ALL of them, effort included: the repair used to add its simplex
