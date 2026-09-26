@@ -1223,6 +1223,9 @@ namespace highs::bilevel
         P.wall_cap = std::min(P.wall_cap,
                               std::max(1.0, kHeurWallFactor * P.time_cap) + 0.05);
         P.stop_gap = opt_gap_tol();
+        Real abs_gap = Real(1e-6);
+        r_.model_.getOptionValue("mip_abs_gap", abs_gap);
+        P.stop_abs_gap = double(abs_gap);
       }
 
       double

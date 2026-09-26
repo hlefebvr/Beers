@@ -798,7 +798,7 @@ OWN time: wall minus own time is 0.984 x the baseline's.  So the pass cut
 own time where it buys nothing, without touching what the hits need:
 
 * *Early exit at the root bound* (every stack heuristic, the solver's own
-  gap: DVS `stop_gap` = mip_rel_gap, CLNS the MIP prune test
+  gap max(mip_rel_gap x |obj|, mip_abs_gap): DVS `stop_gap` / `stop_abs_gap`, CLNS the MIP prune test
   `lower_bound > optimality_limit`, before every rung and after every
   dive).  Correct and cheap, but it rarely fires (3 CLNS stops, 1 seeded
   skip, 6 lane bound stops on easy.txt): root gaps are wide.
