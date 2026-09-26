@@ -257,7 +257,8 @@ namespace highs::bilevel
       // The solver's own optimality gap (mip_rel_gap): a point within it of
       // the root dual bound is what B&B would stop on.
       double opt_gap_tol() const;
-      // True when `obj` is within opt_gap_tol() of the root dual bound
+      // True when `obj` is within the solver's own gap
+      // max(opt_gap_tol() * |obj|, mip_abs_gap) of the root dual bound
       // (false without a usable bound or point): every root-primal-stack
       // heuristic skips / stops there (the heur_proves_optimal idiom).
       bool at_root_bound(double obj) const;

@@ -1239,7 +1239,18 @@ namespace highs::bilevel
         const double lb = double(r_.heur_.root_dual_bound_);
         if (!(std::fabs(lb) < 1e30) || !(std::fabs(obj) < 1e30))
           return false;
-        return obj - lb <= opt_gap_tol() * std::max(1.0, std::fabs(obj));
+        // The solver's own stop (HighsMipSolverData::computeNewUpperLimit
+        // for a continuous objective): lb >= ub - max(rel * |ub|, abs), with
+        // |ub| the original-space objective.  NOT rel * max(1, |ub|): below
+        // |ub| = 1 that is an absolute 1e-4 the solver does not grant, so
+        // the root stack would skip its engines (PADM, DVS, the whole
+        // portfolio under HBS_ROOT_OVERLAY) on a root the tree still has to
+        // close.  The integral-objective rounding only makes the solver
+        // stop earlier, so this test stays on the safe side of it.
+        Real abs_gap = Real(1e-6);
+        r_.model_.getOptionValue("mip_abs_gap", abs_gap);
+        return obj - lb <= std::max(opt_gap_tol() * std::fabs(obj),
+                                    double(abs_gap));
       }
 
       // DVS stops once its best point reaches the root dual bound (to 1e-9
