@@ -481,6 +481,11 @@ namespace highs::bilevel
         return effort() >= P.time_cap || (det_ && wall() >= wall_cap_);
       };
       auto elapsed = [&]() { return effort(); };
+      const auto dry_window = [&]() {
+        if (!(P.dry_rel > 0.0)) return P.dry_secs;
+        return std::min(P.dry_secs,
+                        std::max(P.dry_min, P.dry_rel * stats_.t_best));
+      };
       auto finish = [&](const char* res) {
         stats_.result = res;
         stats_.secs = wall();
@@ -606,7 +611,7 @@ namespace highs::bilevel
               res = phase1 ? "time-nofeas" : "time";
               break;
             }
-          if (!phase1 && elapsed() - stats_.t_best >= P.dry_secs)
+          if (!phase1 && elapsed() - stats_.t_best >= dry_window())
             {
               res = "dry";
               break;
@@ -641,6 +646,13 @@ namespace highs::bilevel
             {
               if (evaluated >= P.max_cand || scanned >= 4 * P.max_cand) break;
               if (out_of_time()) break;
+              // the dry window is enforced per candidate, not only between
+              // iterations: one iteration evaluates up to max_cand LPs, and
+              // on the larger models (xuLarge) that let a 0.3 dry window
+              // run to 0.7 after the last improvement
+              if (dry_per_cand_ && !phase1
+                  && elapsed() - stats_.t_best >= dry_window())
+                break;
               const int j = c.second;
               const double dir =
                 cstat_[j] == HighsBasisStatus::kUpper ? -1.0 : 1.0;
@@ -762,6 +774,16 @@ namespace highs::bilevel
               if (better(ev, best.e)) record(best);
               if (nin != in && better(ev, bestnew.e)) record(bestnew);
             }
+          // dry window spent inside this iteration: only a move to a new
+          // global best is still taken
+          if (dry_per_cand_ && !phase1
+              && elapsed() - stats_.t_best >= dry_window()
+              && !(best.j >= 0 && best.e.feas
+                   && best.e.v < best_obj_ - 1e-9 * std::max(1.0, std::fabs(best.e.v))))
+            {
+              res = "dry";
+              break;
+            }
           if (best.j < 0)
             {
               res = phase1 ? "stuck-nofeas" : "stuck";
@@ -874,6 +896,8 @@ namespace highs::bilevel
               best_obj_ = cur.v;
               best_full_ = cur_z;
               stall = 0;
+              stats_.max_dry = std::max(stats_.max_dry,
+                                        elapsed() - stats_.t_best);
               stats_.t_best = elapsed();
               if (at_bound())
                 {

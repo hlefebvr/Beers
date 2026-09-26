@@ -1334,12 +1334,13 @@ namespace highs::bilevel
                     "[dvs] src=%s src_obj=%.10g start=%.10g best=%.10g "
                     "result=%s iters=%d moves=%d improving=%d lps=%d "
                     "lp_iters=%lld ftran=%d t_best=%.3f t_lp=%.3f t_move=%.3f "
-                    "t_ftran=%.3f hits=%lld ticks=%.4g eff=%.3f time=%.3f\n",
+                    "t_ftran=%.3f hits=%lld ticks=%.4g eff=%.3f time=%.3f "
+                    "max_dry=%.3f\n",
                     src->tag, src_obj, st.start_obj, st.best_obj, st.result,
                     st.iters, st.moves, st.improving, st.lps,
                     (long long)st.lp_iters, st.ftran, st.t_best, st.t_lp,
                     st.t_move, st.t_ftran, st.cache_hits, st.ticks, st.effort,
-                    double(dc.secs));
+                    double(dc.secs), st.max_dry);
           }
         r_.heur_.record_heur_result(
           {"dvs", dc.found, dc.found ? dc.obj : Real(0), dc.secs});
@@ -1373,6 +1374,31 @@ namespace highs::bilevel
         P.dstart_ipm = ipm;
         if (const char* s = std::getenv("HBS_DVS_DRY"))
           P.dry_secs = std::atof(s);
+        // The lane's dry window (HBS_DVS_LANE_DRY, default HBS_DVS_DRY),
+        // relative (HBS_DVS_LANE_DRY_REL, default 1: the window is the time
+        // the walk took to its last new best, floored at HBS_DVS_LANE_DRY_MIN
+        // = 0.1 and capped at the lane dry).  Measured on easy.txt: 71 lane
+        // calls spent 16.8 of 23.1 effort seconds in the dry tail after
+        // their last improvement; the general* wins improve last at ~0.01.
+        if (std::strcmp(row, "dvs-lane") == 0)
+          {
+            static const double lane_dry = [] {
+              const char* v = std::getenv("HBS_DVS_LANE_DRY");
+              return v ? std::atof(v) : -1.0;
+            }();
+            static const double lane_dry_rel = [] {
+              const char* v = std::getenv("HBS_DVS_LANE_DRY_REL");
+              return v ? std::atof(v) : 1.0;
+            }();
+            static const double lane_dry_min = [] {
+              const char* v = std::getenv("HBS_DVS_LANE_DRY_MIN");
+              return v ? std::atof(v) : 0.1;
+            }();
+            if (lane_dry >= 0.0)
+              P.dry_secs = lane_dry;
+            P.dry_rel = lane_dry_rel;
+            P.dry_min = lane_dry_min;
+          }
         // effort budget AND live wall (heur_budget), as in dvs_root
         P.time_cap = double(r_.heur_.heur_budget(Real(P.time_cap), Real(0),
                                                  data_out));
@@ -1412,14 +1438,16 @@ namespace highs::bilevel
                     "t_feas=%.3f iters=%d moves=%d improving=%d lps=%d "
                     "lp_iters=%lld ftran=%d t_best=%.3f t_dstart=%.3f "
                     "t_startlp=%.3f cap=%.1f presolve=%d t_lp=%.3f t_move=%.3f "
-                    "t_ftran=%.3f hits=%lld ticks=%.4g eff=%.3f time=%.3f\n",
+                    "t_ftran=%.3f hits=%lld ticks=%.4g eff=%.3f time=%.3f "
+                    "max_dry=%.3f\n",
                     dc.tag, st.start_obj, st.best_obj, st.result, st.start_gap,
                     st.min_gap, st.feas_lps, st.feas_moves, st.t_feas,
                     st.iters, st.moves, st.improving, st.lps,
                     (long long)st.lp_iters, st.ftran, st.t_best,
                     st.t_dual_start, st.t_start_lp, P.time_cap,
                     int(P.start_presolve), st.t_lp, st.t_move, st.t_ftran,
-                    st.cache_hits, st.ticks, st.effort, double(dc.secs));
+                    st.cache_hits, st.ticks, st.effort, double(dc.secs),
+                    st.max_dry);
           }
         if (std::strcmp(row, "dvs-lane") == 0 && r_.heur_.dvs_)
           {

@@ -31,6 +31,7 @@
 #define HIGHS_BILEVEL_DUAL_VERTEX_SEARCH_H 1
 
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -58,6 +59,13 @@ namespace highs::bilevel
         // Without `det` they are wall seconds (and wall_cap is unused).
         double time_cap = 1.0;  // budget of the call
         double dry_secs = 0.3;  // stop after this long without a new best
+        // Relative dry window (dry_rel > 0): the window is
+        // min(dry_secs, max(dry_min, dry_rel * t_best)), t_best the time of
+        // the last new best since the call's start -- a walk that found its
+        // best early stops early, one still improving late keeps the full
+        // window.  0 = the constant dry_secs.
+        double dry_rel = 0.0;
+        double dry_min = 0.1;
         bool det = false;
         double ticks_per_sec = 2.1e8;
         double wall_cap = 1e300;
@@ -90,6 +98,10 @@ namespace highs::bilevel
         // secs: wall; effort: budget units (= secs without det); t_best,
         // t_feas: budget units; ticks: simplex ticks of all DVS LPs
         double secs = 0.0, effort = 0.0, t_best = 0.0, ticks = 0.0;
+        // longest stretch (budget units) between two consecutive new bests
+        // of the improvement walk: a dry window above it would have left
+        // the walk's result unchanged
+        double max_dry = 0.0;
         double start_obj = 1e300, best_obj = 1e300;
         const char* result = "none";
       };
@@ -141,6 +153,9 @@ namespace highs::bilevel
       void run_lp(Highs& m, double* t_acc, bool presolved = false);
       void install_clamp(Highs& m);
       bool det_ = false;
+      // HBS_DVS_DRY_CAND (default 1): check the dry window per candidate
+      bool dry_per_cand_ = ::getenv("HBS_DVS_DRY_CAND") == nullptr
+        || std::atoi(::getenv("HBS_DVS_DRY_CAND")) != 0;
       double tps_ = 2.1e8, cap_ = 1.0, wall_cap_ = 1e300;
       double work_ = 0.0;        // tick-equivalents charged this run
       double stop_tick_ = 1e300; // tick clamp of the running solve
