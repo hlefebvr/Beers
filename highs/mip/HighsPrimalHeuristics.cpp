@@ -855,11 +855,18 @@ int HighsPrimalHeuristics::complementarityLns(
     const char* v = std::getenv("HBS_HEUR_WALL_FACTOR");
     return v ? std::atof(v) : 2.0;
   }();
+  // Against the whole ladder when one is running (its budget and start),
+  // else against this call.
+  const double wall_budget =
+      md.clns_ladder_budget_ > 0.0 ? md.clns_ladder_budget_ : time_budget;
+  const double wall_t0 =
+      md.clns_ladder_budget_ > 0.0 ? md.clns_ladder_t0_ : t0;
   auto out_of_budget = [&]() {
     return effort() >= time_budget ||
            mipsolver.timer_.read() >= mipsolver.options_mip_->time_limit ||
            (det && wall_factor > 0.0 &&
-            mipsolver.timer_.read() - t0 >= wall_factor * time_budget + 0.05);
+            mipsolver.timer_.read() - wall_t0 >=
+                wall_factor * wall_budget + 0.05);
   };
   double stop_tick = kHighsInf;
   if (det) {

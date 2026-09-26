@@ -1243,14 +1243,16 @@ namespace highs::bilevel
         // default 2; <= 0 = off): the work model underestimates huge cold
         // LP solves / presolve / IPM starts (ex9_50_50: a 1 s lane took
         // 4.9 s, a 30 s fallback 33.8 s), so a call may not exceed
-        // factor x cap + 0.05 s of wall.  Only a safety net: within it the
-        // walk stays deterministic.
+        // max(1, factor x cap) + 0.05 s of wall (the floor keeps a cap that
+        // heur_budget shrank from turning the clamp into a load-dependent
+        // stop).  Only a safety net: within it the walk stays deterministic.
         static const double wall_factor = [] {
           const char* v = std::getenv("HBS_HEUR_WALL_FACTOR");
           return v ? std::atof(v) : 2.0;
         }();
         if (wall_factor > 0.0)
-          P.wall_cap = std::min(P.wall_cap, wall_factor * P.time_cap + 0.05);
+          P.wall_cap = std::min(P.wall_cap,
+                                std::max(1.0, wall_factor * P.time_cap) + 0.05);
         P.stop_gap = opt_gap_tol();
       }
 

@@ -6020,6 +6020,8 @@ bool HighsMipSolverData::runRootHeuristicsPass(
       // HBS_DETERMINISTIC (default on), wall seconds otherwise -- see
       // complementarityLns.
       const double effort0 = clns_effort_;
+      clns_ladder_budget_ = clns_time;
+      clns_ladder_t0_ = mipsolver.timer_.read();
       for (double f : ladder) {
         if (upper_limit == kHighsInf ||
             (HighsInt)incumbent.size() != mipsolver.numCol())
