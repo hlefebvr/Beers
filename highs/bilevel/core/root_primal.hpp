@@ -29,7 +29,7 @@ namespace highs { namespace bilevel { namespace core {
 
 /// Last-resort wall clamp of every DVS call and CLNS ladder under
 /// HBS_DETERMINISTIC: at most max(1, factor x cap) + 0.05 s of wall (DVS),
-/// factor x budget + 0.05 s (CLNS ladder).  A safety net against work
+/// max(1, factor x budget) + 0.05 s (CLNS ladder).  A safety net against work
 /// models that mis-rate a huge cold solve; within it the search stays
 /// deterministic.  At 2-3 it fired in normal operation and made root hits
 /// load-dependent.

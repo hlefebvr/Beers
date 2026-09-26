@@ -817,7 +817,7 @@ own time where it buys nothing, without touching what the hits need:
   (the lane's cold start costs about a root LP; ex9_50_50 spent 4.9 s in
   a 1 s lane); with no point the early fallback then runs at once
   (satellites2-40_50_50).  Behind every deterministic DVS call and CLNS
-  ladder sits a last-resort wall clamp (5 x the cap + 0.05 s).  It was
+  ladder sits a last-resort wall clamp (max(1 s, 5 x the cap) + 0.05 s).  It was
   tried at 2 and 3 first: the work model is ~3x low on some xuLarge CLNS
   rungs, and under 3 parallel jobs the clamp then cut xuLarge700-9's
   publishing rung in one repeat and not in the next -- a safety net that

@@ -335,7 +335,9 @@ int HighsPrimalHeuristics::complementarityLns(
     return work / tps;
   };
   // Hard wall safety clamp relative to the budget (kHeurWallFactor; det
-  // only -- in wall mode the budget IS wall).
+  // only -- in wall mode the budget IS wall), floored at 1 s like DVS's:
+  // a small budget (heur_budget shrank it, or a tiny HBS_CLNS_TIME) must
+  // not turn the safety net into a load-dependent stop of normal work.
   const double wall_factor = ::highs::bilevel::core::kHeurWallFactor;
   // Against the whole ladder when one is running (its budget and start),
   // else against this call.
@@ -347,7 +349,7 @@ int HighsPrimalHeuristics::complementarityLns(
     return effort() >= time_budget ||
            mipsolver.timer_.read() >= mipsolver.options_mip_->time_limit ||
            (det && mipsolver.timer_.read() - wall_t0 >=
-                wall_factor * wall_budget + 0.05);
+                std::max(1.0, wall_factor * wall_budget) + 0.05);
   };
   double stop_tick = kHighsInf;
   if (det) {
