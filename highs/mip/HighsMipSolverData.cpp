@@ -5848,44 +5848,6 @@ static void clockOff(HighsProfiling* profiling) {
 // the pass, so those become `return false` (carry on with the root
 // evaluation) and the infeasible/limit exits become `return true` (the caller
 // must stop the root clock and return).
-void HighsMipSolverData::clnsDiagReport() const {
-  const HighsInt n = mipsolver.numCol();
-  if ((HighsInt)clns_diag_rootlp_.size() != n ||
-      (HighsInt)incumbent.size() != n)
-    return;
-  const bool have_inc = (HighsInt)clns_diag_inc_.size() == n;
-  const double tol = 1e-6;
-  auto zm = [&](const ComplementarityPairValue& v) {
-    return (std::fabs(v.dual) <= tol ? 1 : 0) |
-           (std::fabs(v.primal) <= tol ? 2 : 0);
-  };
-  int np = 0, o_vs_r = 0, o_vs_i = 0, rviol = 0, rins_pins = 0, rins_bad = 0,
-      i_vs_r = 0;
-  for (HighsInt i = 0; i < numComplementarityPairs(); ++i) {
-    const auto vo = complementarityPairValue(i, incumbent);
-    const auto vr = complementarityPairValue(i, clns_diag_rootlp_);
-    if (!vo.valid || !vr.valid) continue;
-    ++np;
-    const int O = zm(vo), R = zm(vr);
-    if (R == 0) ++rviol;
-    if ((O & R) == 0 && R != 0) ++o_vs_r;
-    if (!have_inc) continue;
-    const int I = zm(complementarityPairValue(i, clns_diag_inc_));
-    if ((O & I) == 0) ++o_vs_i;
-    if ((I & R) == 0) ++i_vs_r;
-    const int m = (I == 3 || R == 3) ? 0 : (I & R);
-    if (m == 1 || m == 2) {
-      ++rins_pins;
-      if ((O & m) == 0) ++rins_bad;
-    }
-  }
-  printf(
-      "[clns-diag] pairs=%d rootlp_viol=%d opt_vs_rootlp=%d opt_vs_inc=%d "
-      "inc_vs_rootlp=%d rins_pins=%d rins_wrong=%d\n",
-      np, rviol, o_vs_r, have_inc ? o_vs_i : -1, have_inc ? i_vs_r : -1,
-      rins_pins, rins_bad);
-}
-
 void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
                                            const char* origin) {
   if (mipsolver.submip || !lambdaCleanupEnabled() || !lambda_cleanup_.built)
@@ -5991,11 +5953,6 @@ bool HighsMipSolverData::runRootHeuristicsPass(
       const char* p = std::getenv("HBS_CLNS_TIME");
       return p ? std::atof(p) : 1.0;
     }();
-    if (std::getenv("HBS_CLNS_DIAG") && !mipsolver.submip &&
-        clns_diag_rootlp_.empty()) {
-      clns_diag_rootlp_ = rootlpsol;
-      clns_diag_inc_ = incumbent;
-    }
     if (clns && !mipsolver.submip && numComplementarityPairs() > 0 &&
         num_nodes == num_nodes_before_run) {
       // Relaxation ladder (HBS_CLNS_LADDER, comma list of unpin fractions,

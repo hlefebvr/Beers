@@ -765,7 +765,6 @@ if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
 // is default-ON this would otherwise write to stdout on every solve of a
 // pair-carrying model, ignoring output_flag/log_options -- a behaviour
 // change for library consumers and for anything parsing solver output.
-if (!submip && std::getenv("HBS_CLNS_DIAG")) mipdata_->clnsDiagReport();
 if (!submip && lambdaCleanupEnabled() &&
     std::getenv("HBS_LAMBDA_CLEANUP_STATS")) {
   const auto& lc = mipdata_->lambda_cleanup_;

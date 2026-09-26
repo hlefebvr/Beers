@@ -709,7 +709,7 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   fallback (`HBS_DVS_FALLBACK`, with start presolve and dual-start IPM).
 * **Complementarity RINS (CLNS, `HighsPrimalHeuristics::complementarityLns`).**
   The optimum differs from the root incumbent in 1-15 pairs and from the
-  root LP's satisfied sides in 0-9 (`HBS_CLNS_DIAG` over miss99).  Pin
+  root LP's satisfied sides in 0-9 (the since-removed `HBS_CLNS_DIAG` instrument over miss99).  Pin
   every pair both points decide the same way on exactly one side (strict:
   a doubly-zero pair is degenerate and its pin is the usual wrong one),
   search the rest with `HighsSearch` in heuristic mode (pair branching,
