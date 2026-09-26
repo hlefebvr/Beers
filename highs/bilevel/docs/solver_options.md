@@ -490,11 +490,25 @@ iterations, simplex ticks, `eff=` effort and `time=` wall).  DVS points
 publish under `Src` letter **`W`** ("Dual vertex search" in the root
 heuristics table).
 
-Recommended configuration (not the default yet):
+Recommended configuration (not the default yet; 2026-09-26, branch
+`root-primal-budget`):
 `HBS_DVS=1 HBS_DVS_LANE=1 HBS_DVS_FALLBACK=1 HBS_DVS_EARLY_FALLBACK=1
-HBS_DVS_SEEDED_DRY=0.15 HBS_PADM_NOPOINT_CAP=45 HBS_CLNS=1
-HBS_CLNS_NODES=2000 HBS_CLNS_TIME=0.5 HBS_CLNS_LADDER=0,0.1,0.25,0.5
-HBS_REPAIR_WARM=1`.  Measured on the M2 (`-j 1`, 3 parallel jobs, primal-lab
+HBS_DVS_SEEDED_DRY=0.03 HBS_PADM_NOPOINT_CAP=45 HBS_CLNS=1
+HBS_CLNS_NODES=2000 HBS_CLNS_TIME=0.3 HBS_CLNS_LADDER=0,0.1,0.25,0.5
+HBS_REPAIR_WARM=1 HBS_ROOT_OVERLAY=1` -- the budget knobs below
+(`HBS_HEUR_WALL_FACTOR`, `HBS_DVS_DRY_CAND`, `HBS_DVS_LANE_DRY*`,
+`HBS_DVS_LANE_ROOTLP`, `HBS_CLNS_DRY_NODES`, `HBS_ROOT_OVERLAY_*`) carry
+their chosen values as defaults.  Against the same binary with every knob
+off (M2, primal-lab `runs/bud-Z*`, two repeats): miss99 root_opt/root1
+1/31 -> 62/75, rest60 root_opt 163 -> 160, noprim24 no_primal 20 -> 16,
+easy.txt (the 279 instances solved in 0.1-10 s) wall sgeo(1) x1.019 /
+x1.020, rest60 x1.007 / x1.004; own time of the stack on easy.txt 64.8 ->
+26.9 s against its 2026-09-25 form.  Runtime first: `HBS_CLNS_TIME=0.4
+HBS_DVS_LANE_DRY_MIN=0.1` keeps six more root optima (68/80: five
+xuLarge CLNS wins, one general lane win) for +5 s own time on easy.txt;
+the trade-off table is in `heuristics.md` ("Runtime budget pass").  The
+2026-09-25 form (`HBS_CLNS_TIME=0.5 HBS_DVS_SEEDED_DRY=0.15`, no overlay,
+budget knobs at their "off" values) measured as follows on the M2 (`-j 1`, 3 parallel jobs, primal-lab
 `runs/rpc-*`): miss99 (-t 60) root_opt/root1 1/31 -> 67/80; rest60 (-t 120)
 root_opt 163 -> 160 (the three "losses" are root points BETTER than the
 reference optimum); noprim24 (-t 300) no_primal 20 -> 16.  With every knob
@@ -525,6 +539,14 @@ incumbent and primal bound; the other is ex10_50_50, time-limited at 60 s).
 | `HBS_CLNS_STRICT` | `HBS_CLNS=1` | `0`/`1`, default 1 | Pin only pairs both points decide on exactly one side (non-strict: 20/40 vs strict 35/52 on miss99 at 200 nodes) |
 | `HBS_CLNS_DIAG` | `HBS_CLNS=1` | set = on | End-of-solve `[clns-diag]` line: pattern distance of the final incumbent to the root references, RINS pins and how many were wrong |
 | `HBS_REPAIR_WARM` | original-space repair LP in `transformNewIntegerFeasibleSolution`, not in sub-MIPs | `0`/`1`, default 0 | One persistent repair LP per solve (presolve off), re-solved warm with only the bounds changed; same acceptance as the stock repair |
+| `HBS_ROOT_OVERLAY` | first-root-LP and end-of-root heuristic call points (the latter only without an incumbent), not in sub-MIPs | `0`/`1`, default 0 | Lambda overlay (`HighsLambdaCleanup::run`, global domain) on the root LP point before the root heuristics, published via `addIncumbent`; an incumbent at the root bound skips the whole bilevel root portfolio (`[root-stack] skip-at-bound`).  One `[root-overlay]` line per call |
+| `HBS_ROOT_OVERLAY_MIN_ROOT` | `HBS_ROOT_OVERLAY=1`, first-root-LP call only | effort seconds, default 20 | Run the first-root-LP overlay only after a root LP of at least this effort (its ticks at the calibrated rate); below it the portfolio finds such points cheaply |
+| `HBS_ROOT_OVERLAY_CLAMP` | `HBS_ROOT_OVERLAY=1` | fraction, default 0.02 (<= 0 = unclamped) | Tick clamp of the overlay's cleanup LP as a fraction of the root LP's simplex ticks (floor 2e6); its certification repair LP gets 5x that and takes the cold presolved path |
+| `HBS_HEUR_WALL_FACTOR` | any DVS call, any CLNS ladder (deterministic mode) | float, default 5 (<= 0 = off) | Last-resort wall clamp: a DVS call may not exceed max(1, factor x cap) + 0.05 s of wall, a CLNS ladder factor x `HBS_CLNS_TIME` + 0.05 s.  At 2 and 3 it fired in normal operation (xuLarge700-9: CLNS wall 3.1-3.5x its effort) and made root hits load-dependent |
+| `HBS_DVS_DRY_CAND` | any DVS | `0`/`1`, default 1 | Check the dry window per candidate LP, not only between iterations (an iteration evaluates up to `HBS_DVS_CAND` LPs) |
+| `HBS_DVS_LANE_DRY` / `_REL` / `_MIN` | `HBS_DVS_LANE=1` | budget seconds, default `HBS_DVS_DRY` / factor, default 1 (0 = constant window) / budget seconds, default 0.05 (0.1 keeps one more root optimum, general30-20-10-20-20-10) | Relative lane dry window: min(`_DRY`, max(`_MIN`, `_REL` x time of the last new best)) |
+| `HBS_DVS_LANE_ROOTLP` | `HBS_DVS_LANE=1` | factor, default 4 (<= 0 = off) | Skip the lane when the root LP took more than factor x the lane cap in effort seconds (its ticks at the calibrated rate); with no point in hand the early fallback then runs straight away |
+| `HBS_CLNS_DRY_NODES` | `HBS_CLNS=1` | int, default 100 (0 = off) | Stop a CLNS rung after this many nodes without an improving publish (a capped run: it ends the ladder) |
 
 ### Node complementarity-cut tuning (`-C node`/`both` only)
 

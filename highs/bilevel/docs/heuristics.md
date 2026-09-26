@@ -788,6 +788,104 @@ effort budget (ex9_50_50 lane: 1.2 effort s, 4.9 s wall).  A clamped
 candidate LP ends the walk as "move-infeasible"/"gap-lp-fail" rather than
 "time".
 
+**Runtime budget pass (2026-09-26, branch root-primal-budget).**  On the
+full curated set (motherbase, 434, `-j 1`) the stack took root_opt 200 ->
+265 and no_primal 21 -> 18 at 352 = 352 solved, but common-solved sgeo(1)
+1.34 -> 1.50 (+12%), all of it on instances solved in 0.1-10 s.  On those
+279 instances (primal-lab `easy.txt`) the regression is exactly the stack's
+OWN time: wall minus own time is 0.984 x the baseline's.  So the pass cut
+own time where it buys nothing, without touching what the hits need:
+
+* *Early exit at the root bound* (every stack heuristic, the solver's own
+  gap: DVS `stop_gap` = mip_rel_gap, CLNS the MIP prune test
+  `lower_bound > optimality_limit`, before every rung and after every
+  dive).  Correct and cheap, but it rarely fires (3 CLNS stops, 1 seeded
+  skip, 6 lane bound stops on easy.txt): root gaps are wide.
+* *Dry windows where the cost was* (sized offline from the per-call lines,
+  which now carry `max_dry` / `max_dry_nodes`, then re-measured).  DVS
+  checked its dry window only between iterations of up to 30 LPs, so a
+  0.3 s window ran to 0.7 s on xuLarge; now per candidate.  The lane's
+  window is relative, min(0.3, max(0.1, time of the last new best)): the
+  general* lane wins improve last at ~0.01 s.  The seeded dry window
+  (95% of improvements within 0.07 s) is 0.03 in the configs below: no
+  root hit is lost down to 0.03 (offline and measured).  CLNS rungs stop
+  after 100 nodes without an improving publish (2AP05 ran every rung to
+  2000 nodes and published late or never): CLNS time on easy.txt 29.5 ->
+  15.9 s, one root hit lost (2AP05-20).
+* *Big-LP guards.*  No lane after a root LP of > 4 lane caps of effort
+  (the lane's cold start costs about a root LP; ex9_50_50 spent 4.9 s in
+  a 1 s lane); with no point the early fallback then runs at once
+  (satellites2-40_50_50).  Behind every deterministic DVS call and CLNS
+  ladder sits a last-resort wall clamp (5 x the cap + 0.05 s).  It was
+  tried at 2 and 3 first: the work model is ~3x low on some xuLarge CLNS
+  rungs, and under 3 parallel jobs the clamp then cut xuLarge700-9's
+  publishing rung in one repeat and not in the next -- a safety net that
+  fires in normal operation makes the root hits load-dependent.  (With the
+  root-LP skip and the overlay off, ex9_50_50's lane stops at 2.2 s wall
+  at factor 2 and at 3.4 s at 5, for 1 s of cap; the skip makes it moot.)
+* *The tree's node-0 overlay at the root* (`HBS_ROOT_OVERLAY`).  ex9 /
+  ex10_50_50's optimum is the root LP bound and the tree finds it at its
+  first node through the lambda overlay; the stack spent 30-60 s in the
+  fallback first.  Running the same overlay on the first root LP point
+  closes both at the root (ex9 34 -> 14.6 s, knobs off 18.9 s; ex10 time
+  limit -> 55.7 s at -t 60), and at the end of root it preempts the
+  fallback.  The overlay point satisfies rows only to feastol, so it goes
+  through addIncumbent and its repair LP, and both LPs are tick-clamped
+  relative to the root LP (0.02 / 0.1 x its ticks; the unclamped cleanup
+  LP ran 11 s on sing326/sing44_0_100, the warm unpresolved repair 7 s on
+  neos-2746589-doon_0_100 -- a capped repair takes the cold presolved
+  path; at 0.1 the clamped cleanups of noprim24's huge models still summed
+  to 95 s for nothing).  At the first root LP it only runs after a root LP
+  of >= 20 effort seconds: below that the portfolio finds such points
+  cheaply and the overlay was pure cost (5.1 s own time on easy.txt,
+  10.1 s on rest60, e.g. +2 s on bab2_0_100 for a root the completion
+  closes).
+
+Measured on the M2 (`-j 1`, 3 parallel jobs, nothing else running;
+primal-lab `runs/bud-*`, scored with `bud_score.py` / `bud_pair.py`).
+"orig" is the stack as it was (`HBS_DVS_SEEDED_DRY=0.15`, no overlay, the
+new defaults switched off: `HBS_DVS_DRY_CAND=0 HBS_DVS_LANE_DRY_REL=0
+HBS_CLNS_DRY_NODES=0 HBS_HEUR_WALL_FACTOR=0 HBS_DVS_LANE_ROOTLP=0`).  The
+other arms share `HBS_ROOT_OVERLAY=1 HBS_DVS_SEEDED_DRY=0.03`; LEAN (the
+recommended configuration) runs `HBS_CLNS_TIME=0.3` with the default lane
+dry floor 0.05, MID `HBS_CLNS_TIME=0.4 HBS_DVS_LANE_DRY_MIN=0.1`, FULL
+`HBS_CLNS_TIME=0.5 HBS_DVS_LANE_DRY_MIN=0.1`.  Wall ratios are
+common-solved sgeo(1) against a knobs-off run of the same binary,
+interleaved, two repeats; knobs-off repeats agree to 0.985-1.012, so read
++-1%.  Nodes, LP iterations and root hits are identical between repeats.
+
+| | orig | FULL | MID | **LEAN** |
+|---|---|---|---|---|
+| miss99 (-t 60) root_opt / root1 (knobs off 1 / 31) | 67 / 81 | 68 / 80 | 68 / 80 | 62 / 75 |
+| easy.txt (-t 60) root_opt (knobs off 150) | 212 | 211 | 211 | 206 |
+| rest60 (-t 120) root_opt (knobs off 163) | 160 | 160 | 160 | 160 |
+| noprim24 (-t 300) no_primal (knobs off 20) | 16 | 16 | 16 | **16** |
+| own time noprim24: lane / fallback / overlay | 58.9 / 369.9 / -- s | 4.1 / 204.0 / 94.6 s (clamp 0.1) | 5.0 / 313.6 / 27.8 s | 5.1 / 313.1 / 29.2 s |
+| easy.txt wall vs knobs off | 1.073 | 1.023 / 1.025 | 1.020-1.033 | **1.019 / 1.020** |
+| rest60 wall vs knobs off | 1.037 | 1.007 / 1.009 | 1.006 / 1.008 | **1.007 / 1.004** |
+| own time easy.txt (CLNS / lane / seeded) | 29.5 / 22.1 / 13.2 = 64.8 s | 15.9 / 12.1 / 5.6 = 33.6 s | 14.0 / 12.3 / 5.7 = 32.1 s | **11.9 / 9.4 / 5.6 = 26.9 s** |
+| own time rest60 (+ fallback, overlay) | 18.3 / 11.2 / 8.3 = 37.8 s | 8.5 / 6.2 / 3.9 + 0.5 = 19.0 s | 7.6 / 6.1 / 3.7 + 0.2 = 17.6 s | **6.6 / 5.2 / 3.7 + 0.2 = 15.7 s** |
+| own time miss99 (+ fallback, overlay) | 20.2 / 22.3 / 9.3 + 7.7 = 59.5 s | 14.2 / 10.7 / 3.6 + 0.3 = 28.8 s | 12.2 / 11.1 / 3.7 + 0.8 = 27.8 s | **10.2 / 8.9 / 3.6 + 0.6 = 23.2 s** |
+
+(FULL: branch state 72c238fe69 -- wall factor 2, per-call CLNS clamp --
+for easy/rest, b924c36876 for miss99; MID: b924c36876; LEAN:
+a8205cad92.  The later commits change nothing on these lists but the
+clamp's load-dependent cuts.  The MID miss99 run lost ex10_50_50 to the
+-t 60 limit -- its root LP alone takes 54-58 s -- so its 67 / 79 there is
+68 / 80 with ex10 counted as in FULL.)
+
+The own time falls by 49-59% against orig; the wall regression on the
+easy instances from +7.3% to +2%.  On easy.txt LP iterations (heuristic
+LPs included) are geo x1.08 against knobs off while nodes fall 5% (geo
+0.951-0.956).  LEAN's six lost root hits are five xuLarge CLNS wins
+(they need 0.3-0.5 effort s of CLNS) and general30-20-10-20-20-10 (lane
+dry floor 0.05; its lane improves after a 0.06 s gap): MID keeps them for
++5 s own time on easy.txt (+~0.5% wall).  What is left of LEAN's cost on
+easy.txt is mostly those families' hits' price: xuLarge (CLNS + lane
+~11 s over 17 instances) and the general* lanes (45 instances, ~0.05 s
+each, 17 root wins) -- the 0.1-1 s bin carries the whole remaining
+regression (x1.028; the 1-10 s bin is x1.004).
+
 **Dead ends (measured, not included):**
 * Complementarity dive (`HBS_COMPL_DIVE*`, dive ordering, feasibility lane,
   lambda-overlay dive, continue): 43/57 at best, +10 s own time over rest60;
