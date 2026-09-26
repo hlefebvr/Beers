@@ -391,6 +391,7 @@ set(highs_sources
     mip/HighsObjectiveFunction.cpp
     mip/HighsPathSeparator.cpp
     mip/HighsPrimalHeuristics.cpp
+    mip/HighsRootPrimal.cpp
     mip/HighsPseudocost.cpp
     mip/HighsRedcostFixing.cpp
     mip/HighsSearch.cpp

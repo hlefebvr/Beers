@@ -384,6 +384,11 @@ struct HighsMipSolverData {
   // around rootLambdaOverlay's addIncumbent only
   double repair_tick_cap_ = kHighsInf;
   void rootLambdaOverlay(const std::vector<double>& sol, const char* origin);
+  // the overlay's dispatch at the heuristic hook call points
+  void rootLambdaOverlayAtHook(ExternalMipSolutionQueryOrigin origin);
+  // HBS_CLNS ladder at the top of runRootHeuristicsPass; true = the
+  // solver's limits were hit (the caller returns)
+  bool runComplementarityLnsLadder(HighsMipWorker& worker);
   // Cleanup worker for the USER-SOLUTION path (candidate dual re-derivation
   // in repairAtFixedPrimal).  Deliberately NOT borrowed from a HighsSearch:
   // those are per-search precisely so concurrent workers never share an LP,
