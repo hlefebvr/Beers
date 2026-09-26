@@ -4500,7 +4500,12 @@ try_again:
         repair_lp_->changeRowsBounds(0, rm - 1, fixedModel.row_lower_.data(),
                                      fixedModel.row_upper_.data());
       }
-      repair_lp_->setOptionValue("time_limit", time_available);
+      // Highs' time_limit is checked against the instance's CUMULATIVE run
+      // time (as in HighsLpRelaxation::run), and this instance lives for the
+      // whole solve: offset by the run time it has already spent, or once
+      // that exceeds the time left every repair stops at iteration 0.
+      repair_lp_->setOptionValue("time_limit",
+                                 repair_lp_->getRunTime() + time_available);
       const double rticks0 = repair_lp_->cumulativeSyntheticTick();
       repair_lp_->run();
       repair_ticks_ += repair_lp_->cumulativeSyntheticTick() - rticks0;
