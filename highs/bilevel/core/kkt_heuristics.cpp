@@ -1427,9 +1427,11 @@ namespace highs::bilevel
         // The lane's dry window (HBS_DVS_LANE_DRY, default HBS_DVS_DRY),
         // relative (HBS_DVS_LANE_DRY_REL, default 1: the window is the time
         // the walk took to its last new best, floored at HBS_DVS_LANE_DRY_MIN
-        // = 0.1 and capped at the lane dry).  Measured on easy.txt: 71 lane
+        // = 0.05 and capped at the lane dry).  Measured on easy.txt: 71 lane
         // calls spent 16.8 of 23.1 effort seconds in the dry tail after
         // their last improvement; the general* wins improve last at ~0.01.
+        // A floor of 0.1 keeps one more root hit (general30-20-10-20-20-10
+        // improves after a 0.06 gap) for ~2.5 s more lane time on easy.txt.
         if (std::strcmp(row, "dvs-lane") == 0)
           {
             static const double lane_dry = [] {
@@ -1442,7 +1444,7 @@ namespace highs::bilevel
             }();
             static const double lane_dry_min = [] {
               const char* v = std::getenv("HBS_DVS_LANE_DRY_MIN");
-              return v ? std::atof(v) : 0.1;
+              return v ? std::atof(v) : 0.05;
             }();
             if (lane_dry >= 0.0)
               P.dry_secs = lane_dry;
