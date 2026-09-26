@@ -69,6 +69,11 @@ namespace highs::bilevel
         // stop as soon as the best point reaches this objective (the root
         // dual bound: nothing better exists); -inf = never
         double stop_obj = -1e300;
+        // ... to within the solver's own optimality gap: the walk stops once
+        // best - stop_obj <= stop_gap * max(1, |best|) (the heur_proves_optimal
+        // idiom, stop_gap = mip_rel_gap), i.e. at the point where the tree
+        // would declare the incumbent optimal anyway.  0 = the old 1e-9 test.
+        double stop_gap = 0.0;
       };
       struct Stats
       {

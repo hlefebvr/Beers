@@ -254,6 +254,13 @@ namespace highs::bilevel
                const HighsCallbackOutput* data_out);
       // The root dual bound DVS may stop at (-inf when there is none).
       double dvs_stop_obj() const;
+      // The solver's own optimality gap (mip_rel_gap): a point within it of
+      // the root dual bound is what B&B would stop on.
+      double opt_gap_tol() const;
+      // True when `obj` is within opt_gap_tol() of the root dual bound
+      // (false without a usable bound or point): every root-primal-stack
+      // heuristic skips / stops there (the heur_proves_optimal idiom).
+      bool at_root_bound(double obj) const;
       // Deterministic-effort vs wall budget of a DVS call (det_effort()).
       void dvs_budget_mode(DualVertexSearch::Params& P,
                            const HighsCallbackOutput* data_out) const;

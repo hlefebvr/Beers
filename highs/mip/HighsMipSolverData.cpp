@@ -5925,6 +5925,14 @@ bool HighsMipSolverData::runRootHeuristicsPass(
           break;
         const double left = clns_time - (clns_effort_ - effort0);
         if (left <= 0) break;
+        // Universal early exit: the incumbent already closes the root gap
+        // by the solver's own criterion (evaluateRootLp's prune test).
+        if (lower_bound > optimality_limit) {
+          printf("[clns] lane=rins result=skip-at-bound unpin=%.2f "
+                 "ub_before=%.10g lb=%.10g time=0.000\n",
+                 f, upper_bound, lower_bound);
+          break;
+        }
         const std::vector<double> inc = incumbent;
         const int res = heuristics.complementarityLns(worker, inc, rootlpsol,
                                                       clns_nodes, left, f);

@@ -277,6 +277,10 @@ namespace highs::bilevel
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30)
             || (after_pass && r_.heur_.last_pass_found_))
           return;
+        // the end-of-root bound is at least as tight as the first root
+        // LP's (the fallback stops at it, to the solver's gap)
+        if (std::fabs(data_out->mip_dual_bound) < Real(1e30))
+          r_.heur_.root_dual_bound_ = data_out->mip_dual_bound;
         std::vector<HeurCandidate> cands;
         r_.heur_.clear_heur_results();
         dvs_rootlp(cands, data_out, dvs_fallback_cap(),
@@ -830,6 +834,14 @@ namespace highs::bilevel
           {
             if (!dvs_lane || completion_opens || stopped_at_bound || chain_stop)
               return;
+            if (at_root_bound(double(best_point_obj())))
+              {
+                std::fprintf(stderr, "[dvs-lane] result=skip-at-bound "
+                             "best=%.10g time=0.000\n",
+                             double(best_point_obj()));
+                stopped_at_bound = true;
+                return;
+              }
             dvs_lane_ran = true;
             const std::size_t n0 = cands.size();
             dvs_rootlp(cands, data_out, dvs_lane_time, 0, 0, "dvs-lane");
@@ -1179,6 +1191,36 @@ namespace highs::bilevel
         P.det = det_effort();
         P.ticks_per_sec = det_ticks_per_sec();
         P.wall_cap = double(std::max(Real(0.05), r_.heur_.wall_left(data_out)));
+        // Hard wall safety clamp relative to the cap (HBS_HEUR_WALL_FACTOR,
+        // default 2; <= 0 = off): the work model underestimates huge cold
+        // LP solves / presolve / IPM starts (ex9_50_50: a 1 s lane took
+        // 4.9 s, a 30 s fallback 33.8 s), so a call may not exceed
+        // factor x cap + 0.05 s of wall.  Only a safety net: within it the
+        // walk stays deterministic.
+        static const double wall_factor = [] {
+          const char* v = std::getenv("HBS_HEUR_WALL_FACTOR");
+          return v ? std::atof(v) : 2.0;
+        }();
+        if (wall_factor > 0.0)
+          P.wall_cap = std::min(P.wall_cap, wall_factor * P.time_cap + 0.05);
+        P.stop_gap = opt_gap_tol();
+      }
+
+      double
+      KktHeuristics::opt_gap_tol() const
+      {
+        Real tol = Real(1e-4);
+        r_.model_.getOptionValue("mip_rel_gap", tol);
+        return double(tol);
+      }
+
+      bool
+      KktHeuristics::at_root_bound(double obj) const
+      {
+        const double lb = double(r_.heur_.root_dual_bound_);
+        if (!(std::fabs(lb) < 1e30) || !(std::fabs(obj) < 1e30))
+          return false;
+        return obj - lb <= opt_gap_tol() * std::max(1.0, std::fabs(obj));
       }
 
       // DVS stops once its best point reaches the root dual bound (to 1e-9
@@ -1205,6 +1247,16 @@ namespace highs::bilevel
             src = &c;
         if (!src)
           return;
+        // Universal early exit: the source (or the tree's incumbent) is
+        // already within the solver's gap of the root bound.
+        if (at_root_bound(double(src->obj))
+            || at_root_bound(double(data_out->mip_primal_bound)))
+          {
+            std::fprintf(stderr, "[dvs] src=%s src_obj=%.10g "
+                         "result=skip-at-bound time=0.000\n",
+                         src->tag, double(src->obj));
+            return;
+          }
         // The source is the DVS lane's own point and the lane ended by
         // walking out its neighbourhood (dry / stuck / patience): the seeded
         // walk restarts at the same vertex and repeats the lane's walk (0

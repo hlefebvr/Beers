@@ -561,7 +561,9 @@ namespace highs::bilevel
       // the best point attains the stop objective (root dual bound): no
       // better point exists, the rest of the walk is pure wall clock
       const auto at_bound = [&]() {
-        return best_obj_ <= P.stop_obj + 1e-9 * std::max(1.0, std::fabs(P.stop_obj));
+        return best_obj_ <= P.stop_obj + 1e-9 * std::max(1.0, std::fabs(P.stop_obj))
+          || best_obj_ - P.stop_obj
+               <= P.stop_gap * std::max(1.0, std::fabs(best_obj_));
       };
       if (cur.feas)
         {

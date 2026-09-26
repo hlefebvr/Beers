@@ -849,9 +849,17 @@ int HighsPrimalHeuristics::complementarityLns(
         k_publish * lp_size * double(md.addinc_calls_ - addinc_calls0);
     return work / tps;
   };
+  // Hard wall safety clamp relative to the budget (HBS_HEUR_WALL_FACTOR,
+  // default 2, <= 0 = off; det only -- in wall mode the budget IS wall).
+  static const double wall_factor = [] {
+    const char* v = std::getenv("HBS_HEUR_WALL_FACTOR");
+    return v ? std::atof(v) : 2.0;
+  }();
   auto out_of_budget = [&]() {
     return effort() >= time_budget ||
-           mipsolver.timer_.read() >= mipsolver.options_mip_->time_limit;
+           mipsolver.timer_.read() >= mipsolver.options_mip_->time_limit ||
+           (det && wall_factor > 0.0 &&
+            mipsolver.timer_.read() - t0 >= wall_factor * time_budget + 0.05);
   };
   double stop_tick = kHighsInf;
   if (det) {
@@ -893,6 +901,13 @@ int HighsPrimalHeuristics::complementarityLns(
                       left_ticks;
     }
     const HighsSearch::NodeResult r = heur.dive(left);
+    // Universal early exit: the incumbent now closes the root gap by the
+    // solver's own criterion (the prune test of evaluateRootLp) -- nothing
+    // this search can publish would be taken.
+    if (md.lower_bound > md.optimality_limit) {
+      death = "at-bound";
+      break;
+    }
     if (r == HighsSearch::NodeResult::kOpen) {
       death = "limit";
       break;
