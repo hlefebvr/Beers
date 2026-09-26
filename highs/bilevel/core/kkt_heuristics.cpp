@@ -2101,35 +2101,15 @@ namespace highs::bilevel
                  == ::highs::bilevel::util::hgs_num_vars(r_.model_))
           seed = data_out->mip_solution;
 
-        const auto ens0 = std::chrono::steady_clock::now();
         ensure_fj();
-        const Real ens_secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - ens0).count();
         const Real cap = fj_time_cap(data_out);
-        if (::highs::bilevel::util::hbs_env_on("HBS_FJ_DEBUG", false))
-          std::cerr << "[fj-setup] ensure_fj " << ens_secs
-                    << "s, cap handed to run() " << cap << "s\n";
 
-        const auto a0 = std::chrono::steady_clock::now();
-        Real in_lambda = Real(0);
         auto fut = std::async(std::launch::async,
-          [this, &seed, inc, cap, &in_lambda]
-          {
-            const auto l0 = std::chrono::steady_clock::now();
-            const bool r = r_.heur_.fj_->run(seed, inc,
-                                             *r_.heur_.fj_polisher_, cap);
-            in_lambda = std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - l0).count();
-            return r;
-          });
+          [this, &seed, inc, cap]
+          { return r_.heur_.fj_->run(seed, inc, *r_.heur_.fj_polisher_, cap); });
         bool found = false;
         try { found = fut.get(); }
         catch (const std::exception&) {}
-        if (::highs::bilevel::util::hbs_env_on("HBS_FJ_DEBUG", false))
-          std::cerr << "[fj-setup] async+get "
-                    << std::chrono::duration<Real>(
-                         std::chrono::steady_clock::now() - a0).count()
-                    << "s, of which inside the lambda " << in_lambda << "s\n";
         fc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
         if (found)
