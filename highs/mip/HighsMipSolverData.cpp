@@ -8113,10 +8113,25 @@ void HighsMipSolverData::queryExternalSolution(
       const char* p = std::getenv("HBS_ROOT_OVERLAY");
       return p && std::atoi(p) != 0;
     }();
+    // HBS_ROOT_OVERLAY_MIN_ROOT (effort seconds, default 20): at the first
+    // root LP only after an expensive root LP -- the regime where the root
+    // portfolio / lane / fallback cost tens of seconds too (ex9_50_50: root
+    // LP 35 effort s, ex10_50_50 ~130).  Below it the portfolio finds such
+    // a point cheaply itself and the overlay was pure cost on easy.txt /
+    // rest60 (root LP 1-17 effort s: neos-2746589-doon_0_100 +1.1 s,
+    // sing326/sing44_0_100 +0.8/+1.0 s for nothing, bab2_0_100 +2 s for a
+    // root the completion closes anyway).  The end-of-root call (no
+    // incumbent yet) is not gated.
+    static const double min_root = [] {
+      const char* p = std::getenv("HBS_ROOT_OVERLAY_MIN_ROOT");
+      return p ? std::atof(p) : 20.0;
+    }();
     if (root_overlay) {
       if (external_solution_query_origin ==
               kExternalMipSolutionQueryOriginRootFirstLp &&
-          firstlpsol.size() == static_cast<size_t>(mipsolver.numCol()))
+          firstlpsol.size() == static_cast<size_t>(mipsolver.numCol()) &&
+          firstlp_ticks_ >=
+              min_root * highs::bilevel::core::det_ticks_per_sec())
         rootLambdaOverlay(firstlpsol, "first");
       else if (external_solution_query_origin ==
                    kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
