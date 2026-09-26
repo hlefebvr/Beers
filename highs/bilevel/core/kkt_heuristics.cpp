@@ -830,6 +830,17 @@ namespace highs::bilevel
           }();
           const bool completion_opens =
             r_.heur_.greedy_first_ && r_.heur_.greedy_enabled_;
+          // Skip the lane when the root LP itself was expensive
+          // (HBS_DVS_LANE_ROOTLP, default 4; <= 0 = off): the lane's cold
+          // start LP costs about as much as the root LP, so a root LP of
+          // more than factor x the lane cap (in effort seconds: its simplex
+          // ticks at the calibrated rate) cannot fit the lane's cap -- the
+          // lane only burns its cap (and overruns it: ex9_50_50, root LP
+          // 14.8 s, lane 4.9 s against 1 s) and arms the early fallback.
+          static const double lane_rootlp_max = [] {
+            const char* v = std::getenv("HBS_DVS_LANE_ROOTLP");
+            return v ? std::atof(v) : 4.0;
+          }();
           const auto run_dvs_lane = [&]()
           {
             if (!dvs_lane || completion_opens || stopped_at_bound || chain_stop)
@@ -842,9 +853,6 @@ namespace highs::bilevel
                 stopped_at_bound = true;
                 return;
               }
-            dvs_lane_ran = true;
-            const std::size_t n0 = cands.size();
-            dvs_rootlp(cands, data_out, dvs_lane_time, 0, 0, "dvs-lane");
             // HBS_DVS_EARLY_FALLBACK (default 0, needs HBS_DVS_FALLBACK): the
             // lane found nothing because its cold start ran out of its short
             // cap (no presolve: satellites2-40 spends the whole 1 s in the
@@ -854,16 +862,39 @@ namespace highs::bilevel
             static const bool early_fb =
               ::highs::bilevel::util::hbs_env_on("HBS_DVS_EARLY_FALLBACK", false)
               && ::highs::bilevel::util::hbs_env_on("HBS_DVS_FALLBACK", false);
+            const double root_eff =
+              double(data_out->synthetic_ticks) / double(det_ticks_per_sec());
+            const bool skip_rootlp = lane_rootlp_max > 0.0
+              && root_eff > lane_rootlp_max * dvs_lane_time;
+            const std::size_t n0 = cands.size();
+            if (skip_rootlp)
+              {
+                // the cold start cannot fit the lane's cap: with no point in
+                // hand go straight to the early fallback (satellites2-40:
+                // root LP 7.8 s, the lane burnt 1.1 s in its start LPs
+                // before the fallback found the optimum)
+                std::fprintf(stderr, "[dvs-lane] result=skip-rootlp "
+                             "root_eff=%.3f cap=%.1f time=0.000\n",
+                             root_eff, dvs_lane_time);
+                if (!early_fb)
+                  return;
+              }
+            else
+              {
+                dvs_lane_ran = true;
+                dvs_rootlp(cands, data_out, dvs_lane_time, 0, 0, "dvs-lane");
+              }
             if (early_fb && (cands.size() == n0 || !cands.back().found)
                 && !have_point() && !r_.heur_.dvs_fallback_done_
-                && r_.heur_.dvs_)
+                && (skip_rootlp || r_.heur_.dvs_))
               {
-                const char* res = r_.heur_.dvs_->stats().result;
+                const char* res =
+                  skip_rootlp ? "skip-rootlp" : r_.heur_.dvs_->stats().result;
                 // the COLD START ran out (a start or gap LP hit the cap);
                 // not a feasibility walk that spent the cap on a gap
                 // plateau (time-nofeas: mine-90-10_50_50 is bilevel
                 // infeasible and would burn the whole fallback cap)
-                if (std::strcmp(res, "gap-lp-fail") == 0
+                if (skip_rootlp || std::strcmp(res, "gap-lp-fail") == 0
                     || std::strcmp(res, "dual-start-fail") == 0)
                   {
                     r_.heur_.dvs_fallback_done_ = true;
@@ -1439,7 +1470,7 @@ namespace highs::bilevel
                     "lp_iters=%lld ftran=%d t_best=%.3f t_dstart=%.3f "
                     "t_startlp=%.3f cap=%.1f presolve=%d t_lp=%.3f t_move=%.3f "
                     "t_ftran=%.3f hits=%lld ticks=%.4g eff=%.3f time=%.3f "
-                    "max_dry=%.3f\n",
+                    "root_eff=%.3f max_dry=%.3f\n",
                     dc.tag, st.start_obj, st.best_obj, st.result, st.start_gap,
                     st.min_gap, st.feas_lps, st.feas_moves, st.t_feas,
                     st.iters, st.moves, st.improving, st.lps,
@@ -1447,7 +1478,8 @@ namespace highs::bilevel
                     st.t_dual_start, st.t_start_lp, P.time_cap,
                     int(P.start_presolve), st.t_lp, st.t_move, st.t_ftran,
                     st.cache_hits, st.ticks, st.effort, double(dc.secs),
-                    st.max_dry);
+                    double(data_out->synthetic_ticks)
+                      / double(det_ticks_per_sec()), st.max_dry);
           }
         if (std::strcmp(row, "dvs-lane") == 0 && r_.heur_.dvs_)
           {
