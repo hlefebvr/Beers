@@ -5900,19 +5900,22 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
   const double ub0 = upper_bound;
   const char* res = "no-cleanup";
   std::vector<double> overlay(sol);
-  // Budget: the cleanup LP may spend HBS_ROOT_OVERLAY_CLAMP (default 0.1)
+  // Budget: the cleanup LP may spend HBS_ROOT_OVERLAY_CLAMP (default 0.02)
   // x the root LP's own simplex ticks, floored at 2e6 ticks (~0.01 effort
   // seconds), enforced as a tick clamp on its simplex (a clamped solve
   // falls back like an iteration-limit out); the certification repair LP
   // gets 5x that (presolved, ticks exclude the presolve).  Measured
   // unclamped: the cleanup LP of sing326_0_100 / sing44_0_100 ran 11 s
-  // (root LP 3.8 s) for nothing; the cleanups that produced an incumbent
-  // on easy.txt + miss99 used 0.1-5% of the root LP's ticks
-  // (ns1830653_0_100: 39%, dropped), their presolved repairs 4-10%
-  // (neos-2746589-doon_0_100: 157%, dropped -- its root closes anyway).
+  // (root LP 3.8 s) for nothing.  The cleanups that produced an incumbent
+  // on easy.txt + rest60 + miss99 used 0.005% (ex9/ex10_50_50) to 5% of
+  // the root LP's ticks (ns1830653_0_100: 39%, dropped), their presolved
+  // repairs 4-10% (neos-2746589-doon_0_100: 157%, dropped -- its root
+  // closes anyway).  At 0.1 the clamped cleanups on noprim24's huge models
+  // (neos-848589_0_100, neos-5114902-kasavu_50_50: 25-27 s each) summed to
+  // 95 s for nothing.
   static const double clamp_factor = [] {
     const char* p = std::getenv("HBS_ROOT_OVERLAY_CLAMP");
-    return p ? std::atof(p) : 0.1;
+    return p ? std::atof(p) : 0.02;
   }();
   HighsLambdaCleanupWorker& w = root_overlay_worker_;
   const double ticks0 = w.ticks();
