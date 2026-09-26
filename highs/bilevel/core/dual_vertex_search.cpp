@@ -84,16 +84,23 @@ namespace highs::bilevel
     void DualVertexSearch::run_lp(Highs& m, double* t_acc, bool presolved)
     {
       const double left = cap_ - effort();
+      // Highs' time_limit is checked against the instance's CUMULATIVE run
+      // time, and plp_/dlp_/elp_ persist across solves AND across DVS calls
+      // (lane, seeded walk, fallback): offset by the run time already spent,
+      // or the limit fires early -- at iteration 0 once a later call's
+      // budget is below what earlier calls spent.
+      const double run0 = m.getRunTime();
       if (det_)
         {
           // the budget is enforced in TICKS (deterministic); the wall
           // limit is only the -t safety net
-          m.setOptionValue("time_limit", std::max(0.05, wall_cap_ - wall()));
+          m.setOptionValue("time_limit",
+                           run0 + std::max(0.05, wall_cap_ - wall()));
           stop_tick_ = m.cumulativeSyntheticTick()
                        + std::max(1.0, left * tps_ / kTick);
         }
       else
-        m.setOptionValue("time_limit", std::max(0.05, left));
+        m.setOptionValue("time_limit", run0 + std::max(0.05, left));
       const double tk0 = m.cumulativeSyntheticTick();
       const auto tl0 = std::chrono::steady_clock::now();
       bool threw = false;
