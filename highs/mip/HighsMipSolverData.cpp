@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <random>
@@ -4477,7 +4478,11 @@ try_again:
       const char* p = std::getenv("HBS_REPAIR_WARM");
       return p && std::atoi(p) != 0;
     }();
-    if (repair_warm && !mipsolver.submip) {
+    // a capped repair (rootLambdaOverlay) takes the cold presolved path:
+    // the warm instance's first solve is a cold simplex over the whole
+    // original model without presolve (momentum1_0_100: 1.3e8 ticks vs
+    // 1.2e7 presolved; neos-2746589-doon_0_100: 6.5 s vs 1.5 s)
+    if (repair_warm && !mipsolver.submip && !(repair_tick_cap_ < kHighsInf)) {
       const HighsInt rn = fixedModel.num_col_, rm = fixedModel.num_row_;
       if (!repair_lp_ || repair_lp_->getNumCol() != rn ||
           repair_lp_->getNumRow() != rm) {
@@ -4556,6 +4561,19 @@ try_again:
     // Until a good decision can be made on whether to use simplex,
     // HiPO or IPX to solve an LP without a basis, use simplex
     tmpSolver.setOptionValue("solver", kSimplexString);
+    // a caller's tick cap for this one repair (rootLambdaOverlay)
+    const double tmp_stop_tick = repair_tick_cap_;
+    if (repair_tick_cap_ < kHighsInf) {
+      Highs* hp = &tmpSolver;
+      const double* stop = &tmp_stop_tick;
+      tmpSolver.setCallback(
+          [hp, stop](int, const std::string&, const HighsCallbackOutput*,
+                     HighsCallbackInput* data_in, void*) {
+            data_in->user_interrupt = hp->cumulativeSyntheticTick() > *stop;
+          },
+          nullptr);
+      tmpSolver.startCallback(kCallbackSimplexInterrupt);
+    }
     tmpSolver.optimizeLp();
     repair_ticks_ += tmpSolver.cumulativeSyntheticTick();
     this->total_repair_lp_iterations +=
@@ -5868,6 +5886,86 @@ void HighsMipSolverData::clnsDiagReport() const {
       rins_pins, rins_bad);
 }
 
+void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
+                                           const char* origin) {
+  if (mipsolver.submip || !lambdaCleanupEnabled() || !lambda_cleanup_.built)
+    return;
+  if (numComplementarityPairs() == 0 || getDomain().infeasible()) return;
+  // Universal early exit: the incumbent already closes the root gap.
+  if (upper_bound < kHighsInf && lower_bound > optimality_limit) return;
+  const double t0 = mipsolver.timer_.read();
+  const double feastol = mipsolver.options_mip_->mip_feasibility_tolerance;
+  for (HighsInt c : integer_cols)
+    if (std::fabs(sol[c] - std::round(sol[c])) > feastol) return;
+  const double ub0 = upper_bound;
+  const char* res = "no-cleanup";
+  std::vector<double> overlay(sol);
+  // Budget: the cleanup LP may spend HBS_ROOT_OVERLAY_CLAMP (default 0.1)
+  // x the root LP's own simplex ticks, floored at 2e6 ticks (~0.01 effort
+  // seconds), enforced as a tick clamp on its simplex (a clamped solve
+  // falls back like an iteration-limit out); the certification repair LP
+  // gets 5x that (presolved, ticks exclude the presolve).  Measured
+  // unclamped: the cleanup LP of sing326_0_100 / sing44_0_100 ran 11 s
+  // (root LP 3.8 s) for nothing; the cleanups that produced an incumbent
+  // on easy.txt + miss99 used 0.1-5% of the root LP's ticks
+  // (ns1830653_0_100: 39%, dropped), their presolved repairs 4-10%
+  // (neos-2746589-doon_0_100: 157%, dropped -- its root closes anyway).
+  static const double clamp_factor = [] {
+    const char* p = std::getenv("HBS_ROOT_OVERLAY_CLAMP");
+    return p ? std::atof(p) : 0.1;
+  }();
+  HighsLambdaCleanupWorker& w = root_overlay_worker_;
+  const double ticks0 = w.ticks();
+  const double rticks0 = repair_ticks_;
+  if (clamp_factor > 0.0) {
+    w.clamp = true;  // installed when the worker LP is (re)built
+    w.stop_tick = (w.lp ? w.lp->cumulativeSyntheticTick() : 0.0) +
+                  std::max(2e6, clamp_factor * firstlp_ticks_);
+  }
+  if (complementarityFeasible(overlay)) {
+    res = "lp-point";
+  } else {
+    std::vector<double> lc_dual, lc_float;
+    const HighsLambdaCleanup::Result r = lambda_cleanup_.run(
+        *this, getDomain(), sol, root_overlay_worker_, lc_dual, lc_float);
+    if (r == HighsLambdaCleanup::Result::kCleaned) {
+      const HighsLambdaCleanup& lc = lambda_cleanup_;
+      for (size_t c = 0; c < lc.float_cols.size(); ++c) {
+        const HighsInt mc = lc.float_cols[c];
+        if (mc >= 0 && mc < (HighsInt)overlay.size() && c < lc_float.size())
+          overlay[mc] = lc_float[c];
+      }
+      res = complementarityFeasible(overlay) ? "overlay" : "gap";
+    } else if (r == HighsLambdaCleanup::Result::kInfeasiblePrune) {
+      res = "infeasible";
+    }
+  }
+  if (std::strcmp(res, "overlay") == 0 || std::strcmp(res, "lp-point") == 0) {
+    // presolved-space objective; addIncumbent re-reads the transformed one
+    double obj = 0.0;
+    const std::vector<double>& cost = mipsolver.model_->col_cost_;
+    for (size_t c = 0; c < cost.size() && c < overlay.size(); ++c)
+      obj += cost[c] * overlay[c];
+    // the certification repair LP (the overlay satisfies rows only to
+    // feastol, so it always needs one) is clamped too: its first cold
+    // solve cost 7 s on neos-2746589-doon_0_100 (root LP 1.1 s)
+    if (clamp_factor > 0.0)
+      repair_tick_cap_ = std::max(2e6, 5.0 * clamp_factor * firstlp_ticks_);
+    addIncumbent(overlay, obj, kSolutionSourceBilevelLambdaOverlay);
+    repair_tick_cap_ = kHighsInf;
+    if (upper_bound >= ub0) res = std::strcmp(res, "overlay") == 0
+                                      ? "overlay-rejected"
+                                      : "lp-point-rejected";
+  }
+  printf("[root-overlay] origin=%s result=%s ub_before=%.10g "
+         "ub_after=%.10g lb=%.10g closed=%d ticks=%.4g rticks=%.4g "
+         "root_ticks=%.4g time=%.3f\n",
+         origin, res, ub0, upper_bound, lower_bound,
+         int(upper_bound < kHighsInf && lower_bound > optimality_limit),
+         w.ticks() - ticks0, repair_ticks_ - rticks0, firstlp_ticks_,
+         mipsolver.timer_.read() - t0);
+}
+
 bool HighsMipSolverData::runRootHeuristicsPass(
     HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
     HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
@@ -6446,6 +6544,9 @@ restart:
     return clockOff(profiling);
 
   firstlpsol = getLp().getSolution().col_value;
+  // simplex ticks of the root LP up to its first optimum (root-primal-stack
+  // budgets are scaled by it: HBS_ROOT_OVERLAY's clamp, the [clns] line)
+  firstlp_ticks_ = getLp().getLpSolver().cumulativeSyntheticTick();
   firstlpsolobj = getLp().getObjective();
   rootlpsolobj = firstlpsolobj;
 
@@ -8005,6 +8106,27 @@ void HighsMipSolverData::queryExternalSolution(
       break;
   }
   const bool use_hook = callback->mip_heuristic_hook && is_hook_point;
+  // HBS_ROOT_OVERLAY (default off): lambda overlay on the root LP point
+  // before the root heuristics see it (see rootLambdaOverlay).
+  if (use_hook) {
+    static const bool root_overlay = [] {
+      const char* p = std::getenv("HBS_ROOT_OVERLAY");
+      return p && std::atoi(p) != 0;
+    }();
+    if (root_overlay) {
+      if (external_solution_query_origin ==
+              kExternalMipSolutionQueryOriginRootFirstLp &&
+          firstlpsol.size() == static_cast<size_t>(mipsolver.numCol()))
+        rootLambdaOverlay(firstlpsol, "first");
+      else if (external_solution_query_origin ==
+                   kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
+               upper_bound == kHighsInf &&
+               rootlpsol.size() == static_cast<size_t>(mipsolver.numCol()))
+        // end of root only without a point: it then preempts the no-point
+        // fallback (with a point the tree's node 0 repeats it anyway)
+        rootLambdaOverlay(rootlpsol, "done");
+    }
+  }
   const bool use_callback =
       !use_hook && callback->user_callback &&
       callback->active[kCallbackMipUserSolution];

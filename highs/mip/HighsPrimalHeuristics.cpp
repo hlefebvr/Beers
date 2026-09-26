@@ -972,7 +972,7 @@ int HighsPrimalHeuristics::complementarityLns(
       "ub_after=%.10g pairs=%d pinned=%d skipped=%d free=%d nodes=%lld "
       "dives=%d iters=%lld addinc=%lld/%lld t_addinc=%.3f t_cert=%.3f "
       "ticks=%.4g rticks=%.4g size=%.0f eff=%.3f time=%.3f nodes_pub=%lld "
-      "eff_pub=%.3f max_dry_nodes=%lld\n",
+      "eff_pub=%.3f max_dry_nodes=%lld root_eff=%.3f\n",
       improved ? "published" : death, death, unpin_frac, ub_before,
       md.upper_bound, (int)npairs, n_pinned, n_skipped, n_free,
       (long long)nodes, dives, (long long)iters,
@@ -981,7 +981,7 @@ int HighsPrimalHeuristics::complementarityLns(
       md.addinc_time_ - addinc_t0, md.transform_time_ - transform_t0,
       search_ticks(), md.repair_ticks_ - rticks0, lp_size, eff, dt,
       (long long)nodes_pub, eff_pub, (long long)max_dry_nodes,
-      (long long)nodes_pub, eff_pub, (long long)max_dry_nodes);
+      md.firstlp_ticks_ / tps);
   return (improved ? 1 : 0) | (exhausted ? 2 : 0);
 }
 

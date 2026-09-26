@@ -476,7 +476,19 @@ namespace highs::bilevel
               return true;
           return false;
         };
-        bool stopped_at_bound = false;
+        // HBS_ROOT_OVERLAY (default off): the MIP side ran the lambda
+        // overlay on the root LP point before this callback, and the tree
+        // may already hold an incumbent at the root bound -- then the whole
+        // portfolio is pure cost (the tree closes at the root).
+        static const bool root_overlay =
+          ::highs::bilevel::util::hbs_env_on("HBS_ROOT_OVERLAY", false);
+        bool stopped_at_bound = root_overlay
+          && at_root_bound(double(data_out->mip_primal_bound));
+        if (stopped_at_bound)
+          std::fprintf(stderr, "[root-stack] skip-at-bound incumbent=%.10g "
+                       "bound=%.10g: root portfolio skipped\n",
+                       double(data_out->mip_primal_bound),
+                       double(r_.heur_.root_dual_bound_));
 
         // The SOFT budget for the whole consecutive chain (see
         // r_.heur_pool_size).  A fraction of the user's time limit, not a

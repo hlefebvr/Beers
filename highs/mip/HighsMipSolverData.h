@@ -371,6 +371,18 @@ struct HighsMipSolverData {
   // (re)presolve; each HighsSearch owns its persistent cleanup LP (see
   // HighsLambdaCleanupWorker), keyed to this structure's generation.
   HighsLambdaCleanup lambda_cleanup_;
+  // HBS_ROOT_OVERLAY (default off): the lambda overlay of HighsSearch's
+  // node evaluation, run on the ROOT LP point (global domain) right before
+  // the first-root-LP and end-of-root heuristic call points, so an overlay
+  // incumbent -- the tree's node-0 "D" -- is in hand before the root
+  // portfolio / fallback spend anything.  Own cleanup worker (persistent
+  // LP, warm across the two calls).
+  HighsLambdaCleanupWorker root_overlay_worker_;
+  double firstlp_ticks_ = 0.0;  // main-LP simplex ticks at the first root LP
+  // tick cap of the next certification repair LP (kHighsInf = none); set
+  // around rootLambdaOverlay's addIncumbent only
+  double repair_tick_cap_ = kHighsInf;
+  void rootLambdaOverlay(const std::vector<double>& sol, const char* origin);
   // Cleanup worker for the USER-SOLUTION path (candidate dual re-derivation
   // in repairAtFixedPrimal).  Deliberately NOT borrowed from a HighsSearch:
   // those are per-search precisely so concurrent workers never share an LP,
