@@ -857,7 +857,12 @@ namespace highs::bilevel
           {
             if (!dvs_lane || completion_opens || stopped_at_bound || chain_stop)
               return;
-            if (at_root_bound(double(best_point_obj())))
+            // Early exit: the tree's incumbent, or a candidate the MIP side
+            // ACCEPTS (heur_proves_optimal puts it through try_candidate --
+            // a point merely reporting a good objective may still be
+            // rejected), is within the solver's gap of the root bound.
+            if (at_root_bound(double(data_out->mip_primal_bound))
+                || heur_proves_optimal())
               {
                 std::fprintf(stderr, "[dvs-lane] result=skip-at-bound "
                              "best=%.10g time=0.000\n",
