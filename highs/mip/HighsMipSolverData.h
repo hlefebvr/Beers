@@ -381,7 +381,8 @@ struct HighsMipSolverData {
   HighsLambdaCleanupWorker root_overlay_worker_;
   double firstlp_ticks_ = 0.0;  // main-LP simplex ticks at the first root LP
   // tick cap of the next certification repair LP (kHighsInf = none); set
-  // around rootLambdaOverlay's addIncumbent only
+  // around rootLambdaOverlay's addIncumbent only, consumed (reset) at the
+  // top of the next transformNewIntegerFeasibleSolution
   double repair_tick_cap_ = kHighsInf;
   void rootLambdaOverlay(const std::vector<double>& sol, const char* origin);
   // the overlay's dispatch at the heuristic hook call points

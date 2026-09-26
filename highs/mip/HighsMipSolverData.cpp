@@ -4354,6 +4354,14 @@ void HighsMipSolverData::runSetup() {
 double HighsMipSolverData::transformNewIntegerFeasibleSolution(
     const std::vector<double>& sol,
     const bool possibly_store_as_new_incumbent) {
+  // A caller's repair tick cap (rootLambdaOverlay) applies to THIS
+  // transform only: consume it here, before anything below can recurse.
+  // The improving addIncumbent that follows fires complementarityRootProbe,
+  // whose own publishes come back through here -- they must get the
+  // ordinary (uncapped, warm when HBS_REPAIR_WARM) repair, not the
+  // overlay's small clamp.
+  const double repair_tick_cap = repair_tick_cap_;
+  repair_tick_cap_ = kHighsInf;
   HighsSolution solution;
   solution.col_value = sol;
   solution.value_valid = true;
@@ -4481,7 +4489,7 @@ try_again:
     // the warm instance's first solve is a cold simplex over the whole
     // original model without presolve (momentum1_0_100: 1.3e8 ticks vs
     // 1.2e7 presolved; neos-2746589-doon_0_100: 6.5 s vs 1.5 s)
-    if (repair_warm && !mipsolver.submip && !(repair_tick_cap_ < kHighsInf)) {
+    if (repair_warm && !mipsolver.submip && !(repair_tick_cap < kHighsInf)) {
       const HighsInt rn = fixedModel.num_col_, rm = fixedModel.num_row_;
       if (!repair_lp_ || repair_lp_->getNumCol() != rn ||
           repair_lp_->getNumRow() != rm) {
@@ -4566,8 +4574,8 @@ try_again:
     // HiPO or IPX to solve an LP without a basis, use simplex
     tmpSolver.setOptionValue("solver", kSimplexString);
     // a caller's tick cap for this one repair (rootLambdaOverlay)
-    const double tmp_stop_tick = repair_tick_cap_;
-    if (repair_tick_cap_ < kHighsInf) {
+    const double tmp_stop_tick = repair_tick_cap;
+    if (repair_tick_cap < kHighsInf) {
       Highs* hp = &tmpSolver;
       const double* stop = &tmp_stop_tick;
       tmpSolver.setCallback(
