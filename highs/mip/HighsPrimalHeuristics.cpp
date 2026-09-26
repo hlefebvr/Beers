@@ -878,6 +878,15 @@ int HighsPrimalHeuristics::complementarityLns(
   const char* death = "exhausted";
   bool exhausted = false;
   int dives = 0;
+  // node count / effort at the last improving publish (-1: none)
+  int64_t nodes_pub = -1;
+  double eff_pub = -1.0;
+  double ub_seen = md.upper_bound;
+  int64_t max_dry_nodes = 0;  // most nodes between two improving publishes
+  static const int64_t dry_nodes = [] {
+    const char* v = std::getenv("HBS_CLNS_DRY_NODES");
+    return v ? (int64_t)std::atoll(v) : (int64_t)100;
+  }();
   // Publishes go through addIncumbent; clns_active_ suppresses the nested
   // probe pass and the node-cadence user-solution query for the duration.
   const bool active_before = md.clns_active_;
@@ -887,10 +896,24 @@ int HighsPrimalHeuristics::complementarityLns(
       death = "deadline";
       break;
     }
-    const int64_t left = node_limit - heur.getLocalNodes();
+    int64_t left = node_limit - heur.getLocalNodes();
     if (left <= 0) {
       death = "nodes";
       break;
+    }
+    // HBS_CLNS_DRY_NODES (default 100, 0 = off): stop once this many nodes
+    // passed since the start or the last improving publish.  A dry stop is
+    // a capped run, so it also ends the ladder.  Measured (offline on the
+    // [clns] lines of miss99 + easy): 2AP05 rungs run to the 2000-node
+    // limit and publish late (1190-1828 nodes) or not at all.
+    if (dry_nodes > 0) {
+      const int64_t dry_left =
+          std::max<int64_t>(0, nodes_pub) + dry_nodes - heur.getLocalNodes();
+      if (dry_left <= 0) {
+        death = "dry";
+        break;
+      }
+      left = std::min(left, dry_left);
     }
     ++dives;
     if (det) {  // the dive's LPs may spend what is left, and no more
@@ -901,6 +924,13 @@ int HighsPrimalHeuristics::complementarityLns(
                       left_ticks;
     }
     const HighsSearch::NodeResult r = heur.dive(left);
+    if (md.upper_bound < ub_seen) {
+      ub_seen = md.upper_bound;
+      max_dry_nodes = std::max(max_dry_nodes,
+                               heur.getLocalNodes() - std::max<int64_t>(0, nodes_pub));
+      nodes_pub = heur.getLocalNodes();
+      eff_pub = effort();
+    }
     // Universal early exit: the incumbent now closes the root gap by the
     // solver's own criterion (the prune test of evaluateRootLp) -- nothing
     // this search can publish would be taken.
@@ -941,14 +971,17 @@ int HighsPrimalHeuristics::complementarityLns(
       "[clns] lane=rins result=%s end=%s unpin=%.2f ub_before=%.10g "
       "ub_after=%.10g pairs=%d pinned=%d skipped=%d free=%d nodes=%lld "
       "dives=%d iters=%lld addinc=%lld/%lld t_addinc=%.3f t_cert=%.3f "
-      "ticks=%.4g rticks=%.4g size=%.0f eff=%.3f time=%.3f\n",
+      "ticks=%.4g rticks=%.4g size=%.0f eff=%.3f time=%.3f nodes_pub=%lld "
+      "eff_pub=%.3f max_dry_nodes=%lld\n",
       improved ? "published" : death, death, unpin_frac, ub_before,
       md.upper_bound, (int)npairs, n_pinned, n_skipped, n_free,
       (long long)nodes, dives, (long long)iters,
       (long long)(md.addinc_improving_ - addinc_impr0),
       (long long)(md.addinc_calls_ - addinc_calls0),
       md.addinc_time_ - addinc_t0, md.transform_time_ - transform_t0,
-      search_ticks(), md.repair_ticks_ - rticks0, lp_size, eff, dt);
+      search_ticks(), md.repair_ticks_ - rticks0, lp_size, eff, dt,
+      (long long)nodes_pub, eff_pub, (long long)max_dry_nodes,
+      (long long)nodes_pub, eff_pub, (long long)max_dry_nodes);
   return (improved ? 1 : 0) | (exhausted ? 2 : 0);
 }
 
