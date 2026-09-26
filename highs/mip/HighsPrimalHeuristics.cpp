@@ -8,6 +8,7 @@
 #include "mip/HighsPrimalHeuristics.h"
 
 #include "bilevel/core/det_effort.hpp"
+#include "bilevel/core/root_primal.hpp"
 
 #include <numeric>
 #include <unordered_set>
@@ -690,15 +691,10 @@ int HighsPrimalHeuristics::complementarityLns(
   const HighsInt npairs = md.numComplementarityPairs();
   if (npairs == 0) return 0;
   const double tol = 1e-6;
-  // strict (default): pin only when BOTH points decide the pair the same
-  // way (exactly one zero side each); a doubly-zero pair in either point is
-  // degenerate there and its pin is the usual wrong one.  HBS_CLNS_STRICT=0
-  // also pins a side that is zero in both points when the other point is
-  // doubly zero.
-  static const bool strict = [] {
-    const char* p = std::getenv("HBS_CLNS_STRICT");
-    return !p || std::atoi(p) != 0;
-  }();
+  // Pin only when BOTH points decide the pair the same way (exactly one
+  // zero side each); a doubly-zero pair in either point is degenerate there
+  // and its pin is the usual wrong one (pinning the common zero side there
+  // too measured 20/40 vs 35/52 on miss99 at 200 nodes).
   const double t0 = mipsolver.timer_.read();
   const double ub_before = md.upper_bound;
   const double addinc_t0 = md.addinc_time_, transform_t0 = md.transform_time_;
@@ -741,9 +737,8 @@ int HighsPrimalHeuristics::complementarityLns(
     if (!va.valid || !vb.valid) continue;
     int m = zmask(va);
     const int mb = zmask(vb);
-    if (strict && (m == 3 || mb == 3)) m = 0;
+    if (m == 3 || mb == 3) m = 0;
     m &= mb;
-    if (m == 3) m = 0;  // a doubly-zero pair decides nothing: leave it free
     if (m == 0) {
       ++n_free;
       continue;
@@ -849,12 +844,9 @@ int HighsPrimalHeuristics::complementarityLns(
         k_publish * lp_size * double(md.addinc_calls_ - addinc_calls0);
     return work / tps;
   };
-  // Hard wall safety clamp relative to the budget (HBS_HEUR_WALL_FACTOR,
-  // default 5, <= 0 = off; det only -- in wall mode the budget IS wall).
-  static const double wall_factor = [] {
-    const char* v = std::getenv("HBS_HEUR_WALL_FACTOR");
-    return v ? std::atof(v) : 5.0;
-  }();
+  // Hard wall safety clamp relative to the budget (kHeurWallFactor; det
+  // only -- in wall mode the budget IS wall).
+  const double wall_factor = ::highs::bilevel::core::kHeurWallFactor;
   // Against the whole ladder when one is running (its budget and start),
   // else against this call.
   const double wall_budget =
@@ -864,8 +856,7 @@ int HighsPrimalHeuristics::complementarityLns(
   auto out_of_budget = [&]() {
     return effort() >= time_budget ||
            mipsolver.timer_.read() >= mipsolver.options_mip_->time_limit ||
-           (det && wall_factor > 0.0 &&
-            mipsolver.timer_.read() - wall_t0 >=
+           (det && mipsolver.timer_.read() - wall_t0 >=
                 wall_factor * wall_budget + 0.05);
   };
   double stop_tick = kHighsInf;
@@ -890,10 +881,11 @@ int HighsPrimalHeuristics::complementarityLns(
   double eff_pub = -1.0;
   double ub_seen = md.upper_bound;
   int64_t max_dry_nodes = 0;  // most nodes between two improving publishes
-  static const int64_t dry_nodes = [] {
-    const char* v = std::getenv("HBS_CLNS_DRY_NODES");
-    return v ? (int64_t)std::atoll(v) : (int64_t)100;
-  }();
+  // Dry-node stop: end the rung once this many nodes passed since its
+  // start or its last improving publish (a capped run: it ends the ladder).
+  // 2AP05 rungs run to the 2000-node limit and publish late (1190-1828
+  // nodes) or not at all.
+  const int64_t dry_nodes = 100;
   // Publishes go through addIncumbent; clns_active_ suppresses the nested
   // probe pass and the node-cadence user-solution query for the duration.
   const bool active_before = md.clns_active_;
@@ -908,12 +900,7 @@ int HighsPrimalHeuristics::complementarityLns(
       death = "nodes";
       break;
     }
-    // HBS_CLNS_DRY_NODES (default 100, 0 = off): stop once this many nodes
-    // passed since the start or the last improving publish.  A dry stop is
-    // a capped run, so it also ends the ladder.  Measured (offline on the
-    // [clns] lines of miss99 + easy): 2AP05 rungs run to the 2000-node
-    // limit and publish late (1190-1828 nodes) or not at all.
-    if (dry_nodes > 0) {
+    {
       const int64_t dry_left =
           std::max<int64_t>(0, nodes_pub) + dry_nodes - heur.getLocalNodes();
       if (dry_left <= 0) {
@@ -974,7 +961,8 @@ int HighsPrimalHeuristics::complementarityLns(
   if (improved && ub_before < kHighsInf)
     md.complprobeupperlimit = md.upper_limit;
   // one line per call with the heuristic's own cost
-  printf(
+  if (::highs::bilevel::core::root_primal_config().log)
+    printf(
       "[clns] lane=rins result=%s end=%s unpin=%.2f ub_before=%.10g "
       "ub_after=%.10g pairs=%d pinned=%d skipped=%d free=%d nodes=%lld "
       "dives=%d iters=%lld addinc=%lld/%lld t_addinc=%.3f t_cert=%.3f "

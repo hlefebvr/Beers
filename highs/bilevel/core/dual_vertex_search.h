@@ -70,10 +70,8 @@ namespace highs::bilevel
         double ticks_per_sec = 2.1e8;
         double wall_cap = 1e300;
         int deg_max = 3;        // degenerate (same-support) moves in a row
-        bool start_presolve = false;  // presolve the first (cold) pinned LP
-        // IPM for the cold dual start LP (only with start_presolve);
-        // -1 = read HBS_DVS_DSTART_IPM
-        int dstart_ipm = -1;
+        bool start_presolve = false;  // presolve the two cold start LPs
+        bool dstart_ipm = false;  // IPM for the dual start (start_presolve only)
         // stop as soon as the best point reaches this objective (the root
         // dual bound: nothing better exists); -inf = never
         double stop_obj = -1e300;
@@ -120,7 +118,7 @@ namespace highs::bilevel
       bool run(const std::vector<double>& z, double z_obj, const Params& p);
 
       // Search from an arbitrary (not necessarily bilevel-feasible) KKT
-      // vector, e.g. the root LP point (HBS_DVS_ROOTLP).  Start vertex =
+      // vector, e.g. the root LP point.  Start vertex =
       // min-gap vertex of D at z (= the follower's dual optimum at z's
       // leader).  If its pinned LP is infeasible, a FEASIBILITY phase walks
       // D minimising the elastic complementarity gap of the pattern
@@ -153,9 +151,6 @@ namespace highs::bilevel
       void run_lp(Highs& m, double* t_acc, bool presolved = false);
       void install_clamp(Highs& m);
       bool det_ = false;
-      // HBS_DVS_DRY_CAND (default 1): check the dry window per candidate
-      bool dry_per_cand_ = ::getenv("HBS_DVS_DRY_CAND") == nullptr
-        || std::atoi(::getenv("HBS_DVS_DRY_CAND")) != 0;
       double tps_ = 2.1e8, cap_ = 1.0, wall_cap_ = 1e300;
       double work_ = 0.0;        // tick-equivalents charged this run
       double stop_tick_ = 1e300; // tick clamp of the running solve

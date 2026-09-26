@@ -19,6 +19,7 @@
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "bilevel/core/det_effort.hpp"
+#include "bilevel/core/root_primal.hpp"
 #include "bilevel/data/env_flag.hpp"
 #include "bilevel/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
@@ -4474,10 +4475,8 @@ try_again:
     // publishes that miss the original-space tolerance by ~1e-5) differ in
     // a handful of pins, so the warm re-solve is a few iterations instead
     // of presolve + a cold simplex over the whole model per publish.
-    static const bool repair_warm = [] {
-      const char* p = std::getenv("HBS_REPAIR_WARM");
-      return p && std::atoi(p) != 0;
-    }();
+    const bool repair_warm =
+        highs::bilevel::core::root_primal_config().repair_warm;
     // a capped repair (rootLambdaOverlay) takes the cold presolved path:
     // the warm instance's first solve is a cold simplex over the whole
     // original model without presolve (momentum1_0_100: 1.3e8 ticks vs
@@ -5862,8 +5861,8 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
   const double ub0 = upper_bound;
   const char* res = "no-cleanup";
   std::vector<double> overlay(sol);
-  // Budget: the cleanup LP may spend HBS_ROOT_OVERLAY_CLAMP (default 0.02)
-  // x the root LP's own simplex ticks, floored at 2e6 ticks (~0.01 effort
+  // Budget: the cleanup LP may spend clamp_factor = 0.02 x the root LP's
+  // own simplex ticks, floored at 2e6 ticks (~0.01 effort
   // seconds), enforced as a tick clamp on its simplex (a clamped solve
   // falls back like an iteration-limit out); the certification repair LP
   // gets 5x that (presolved, ticks exclude the presolve).  Measured
@@ -5875,10 +5874,7 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
   // closes anyway).  At 0.1 the clamped cleanups on noprim24's huge models
   // (neos-848589_0_100, neos-5114902-kasavu_50_50: 25-27 s each) summed to
   // 95 s for nothing.
-  static const double clamp_factor = [] {
-    const char* p = std::getenv("HBS_ROOT_OVERLAY_CLAMP");
-    return p ? std::atof(p) : 0.02;
-  }();
+  const double clamp_factor = 0.02;
   HighsLambdaCleanupWorker& w = root_overlay_worker_;
   const double ticks0 = w.ticks();
   const double rticks0 = repair_ticks_;
@@ -5922,7 +5918,8 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
                                       ? "overlay-rejected"
                                       : "lp-point-rejected";
   }
-  printf("[root-overlay] origin=%s result=%s ub_before=%.10g "
+  if (highs::bilevel::core::root_primal_config().log)
+    printf("[root-overlay] origin=%s result=%s ub_before=%.10g "
          "ub_after=%.10g lb=%.10g closed=%d ticks=%.4g rticks=%.4g "
          "root_ticks=%.4g time=%.3f\n",
          origin, res, ub0, upper_bound, lower_bound,
@@ -5935,67 +5932,39 @@ bool HighsMipSolverData::runRootHeuristicsPass(
     HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
     HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
   if (rootlpsol.empty()) return false;
-  // COMPLEMENTARITY RINS (HBS_CLNS=1, default OFF): pin the pairs on which
+  // COMPLEMENTARITY RINS (HBS_CLNS, default OFF): pin the pairs on which
   // the incumbent and the root LP agree and search the restricted pair tree
-  // (HighsPrimalHeuristics::complementarityLns) under HBS_CLNS_NODES nodes
-  // (default 200) and HBS_CLNS_TIME seconds (default 1) per call.  Root
-  // only, before the first node, own log line.
+  // (HighsPrimalHeuristics::complementarityLns).  Root only, before the
+  // first node.  Relaxation ladder (HBS_CLNS_LADDER, unpin fractions): a
+  // neighbourhood searched EXHAUSTIVELY is retried with the least confident
+  // pins dropped; a run that hits its node/effort cap ends the ladder.  One
+  // budget (HBS_CLNS_TIME, budget seconds: effort seconds under
+  // HBS_DETERMINISTIC, see complementarityLns) over the whole ladder.
   {
-    static const bool clns = [] {
-      const char* p = std::getenv("HBS_CLNS");
-      return p && std::atoi(p) != 0;
-    }();
-    static const int64_t clns_nodes = [] {
-      const char* p = std::getenv("HBS_CLNS_NODES");
-      return p ? (int64_t)std::atoll(p) : (int64_t)200;
-    }();
-    static const double clns_time = [] {
-      const char* p = std::getenv("HBS_CLNS_TIME");
-      return p ? std::atof(p) : 1.0;
-    }();
-    if (clns && !mipsolver.submip && numComplementarityPairs() > 0 &&
+    const auto& rpc = highs::bilevel::core::root_primal_config();
+    if (rpc.clns && !mipsolver.submip && numComplementarityPairs() > 0 &&
         num_nodes == num_nodes_before_run) {
-      // Relaxation ladder (HBS_CLNS_LADDER, comma list of unpin fractions,
-      // default "0"): a neighbourhood searched EXHAUSTIVELY is retried with
-      // the least confident pins dropped; a run that hits its node/time cap
-      // ends the ladder.  One shared time budget over the whole ladder.
-      static const std::vector<double> ladder = [] {
-        std::vector<double> v;
-        const char* p = std::getenv("HBS_CLNS_LADDER");
-        const std::string str = p ? p : "0";
-        size_t pos = 0;
-        while (pos <= str.size()) {
-          size_t q = str.find(',', pos);
-          if (q == std::string::npos) q = str.size();
-          if (q > pos) v.push_back(std::atof(str.substr(pos, q - pos).c_str()));
-          pos = q + 1;
-        }
-        if (v.empty()) v.push_back(0.0);
-        return v;
-      }();
-      // HBS_CLNS_TIME is in budget units: effort seconds under
-      // HBS_DETERMINISTIC (default on), wall seconds otherwise -- see
-      // complementarityLns.
       const double effort0 = clns_effort_;
-      clns_ladder_budget_ = clns_time;
+      clns_ladder_budget_ = rpc.clns_time;
       clns_ladder_t0_ = mipsolver.timer_.read();
-      for (double f : ladder) {
+      for (double f : rpc.clns_ladder) {
         if (upper_limit == kHighsInf ||
             (HighsInt)incumbent.size() != mipsolver.numCol())
           break;
-        const double left = clns_time - (clns_effort_ - effort0);
+        const double left = rpc.clns_time - (clns_effort_ - effort0);
         if (left <= 0) break;
         // Universal early exit: the incumbent already closes the root gap
         // by the solver's own criterion (evaluateRootLp's prune test).
         if (lower_bound > optimality_limit) {
-          printf("[clns] lane=rins result=skip-at-bound unpin=%.2f "
-                 "ub_before=%.10g lb=%.10g time=0.000\n",
-                 f, upper_bound, lower_bound);
+          if (rpc.log)
+            printf("[clns] lane=rins result=skip-at-bound unpin=%.2f "
+                   "ub_before=%.10g lb=%.10g time=0.000\n",
+                   f, upper_bound, lower_bound);
           break;
         }
         const std::vector<double> inc = incumbent;
-        const int res = heuristics.complementarityLns(worker, inc, rootlpsol,
-                                                      clns_nodes, left, f);
+        const int res = heuristics.complementarityLns(
+            worker, inc, rootlpsol, rpc.clns_nodes, left, f);
         heuristics.flushStatistics(mipsolver, worker);
         if (checkLimits()) return true;
         if (!(res & 2)) break;
@@ -8071,12 +8040,10 @@ void HighsMipSolverData::queryExternalSolution(
   // HBS_ROOT_OVERLAY (default off): lambda overlay on the root LP point
   // before the root heuristics see it (see rootLambdaOverlay).
   if (use_hook) {
-    static const bool root_overlay = [] {
-      const char* p = std::getenv("HBS_ROOT_OVERLAY");
-      return p && std::atoi(p) != 0;
-    }();
-    // HBS_ROOT_OVERLAY_MIN_ROOT (effort seconds, default 20): at the first
-    // root LP only after an expensive root LP -- the regime where the root
+    const bool root_overlay =
+        highs::bilevel::core::root_primal_config().root_overlay;
+    // min_root (effort seconds): at the first root LP only after an
+    // expensive root LP -- the regime where the root
     // portfolio / lane / fallback cost tens of seconds too (ex9_50_50: root
     // LP 35 effort s, ex10_50_50 ~130).  Below it the portfolio finds such
     // a point cheaply itself and the overlay was pure cost on easy.txt /
@@ -8084,10 +8051,7 @@ void HighsMipSolverData::queryExternalSolution(
     // sing326/sing44_0_100 +0.8/+1.0 s for nothing, bab2_0_100 +2 s for a
     // root the completion closes anyway).  The end-of-root call (no
     // incumbent yet) is not gated.
-    static const double min_root = [] {
-      const char* p = std::getenv("HBS_ROOT_OVERLAY_MIN_ROOT");
-      return p ? std::atof(p) : 20.0;
-    }();
+    const double min_root = 20.0;
     if (root_overlay) {
       if (external_solution_query_origin ==
               kExternalMipSolutionQueryOriginRootFirstLp &&

@@ -8,7 +8,6 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.h>
 
 namespace highs::bilevel
@@ -496,8 +495,7 @@ namespace highs::bilevel
       };
       if (!ok_ || (int)z.size() != n_col_) return finish("unsupported");
       dstart_presolve_ = P.start_presolve;
-      dstart_ipm_ = P.dstart_ipm >= 0 ? P.dstart_ipm > 0
-                                      : ::highs::bilevel::util::hbs_env_on("HBS_DVS_DSTART_IPM", false);
+      dstart_ipm_ = P.dstart_ipm;
       if (!dual_start(z)) return finish("dual-start-fail");
       stats_.t_dual_start = elapsed();
       std::vector<char> in = support_of(lam_);
@@ -650,8 +648,7 @@ namespace highs::bilevel
               // iterations: one iteration evaluates up to max_cand LPs, and
               // on the larger models (xuLarge) that let a 0.3 dry window
               // run to 0.7 after the last improvement
-              if (dry_per_cand_ && !phase1
-                  && elapsed() - stats_.t_best >= dry_window())
+              if (!phase1 && elapsed() - stats_.t_best >= dry_window())
                 break;
               const int j = c.second;
               const double dir =
@@ -776,8 +773,7 @@ namespace highs::bilevel
             }
           // dry window spent inside this iteration: only a move to a new
           // global best is still taken
-          if (dry_per_cand_ && !phase1
-              && elapsed() - stats_.t_best >= dry_window()
+          if (!phase1 && elapsed() - stats_.t_best >= dry_window()
               && !(best.j >= 0 && best.e.feas
                    && best.e.v < best_obj_ - 1e-9 * std::max(1.0, std::fabs(best.e.v))))
             {

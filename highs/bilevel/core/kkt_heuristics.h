@@ -264,19 +264,22 @@ namespace highs::bilevel
       // Deterministic-effort vs wall budget of a DVS call (det_effort()).
       void dvs_budget_mode(DualVertexSearch::Params& P,
                            const HighsCallbackOutput* data_out) const;
+      // One DVS call on `z` (seeded when z_obj < inf, root-LP walk with the
+      // feasibility phase otherwise): budget clamp, run, candidate `tag`,
+      // heuristics-table `row`, cost line.  False when no budget was left.
+      bool dvs_call(std::vector<HeurCandidate>& cands,
+                    const HighsCallbackOutput* data_out,
+                    DualVertexSearch::Params& P, const RealVector& z,
+                    double z_obj, const char* tag, const char* row,
+                    const char* src_tag = nullptr);
       // DVS seeded from the ROOT LP point instead of a feasible candidate
       // (min-gap vertex at the root LP = follower dual optimum at its
       // leader; elastic-gap feasibility phase when that pattern's pinned LP
-      // is infeasible), so it can produce a first point.  HBS_DVS_ROOTLP
-      // runs it after PADM, never reading another lane's point;
-      // HBS_DVS_LANE runs it as a portfolio lane AHEAD of PADM (row
-      // "dvs-lane").  Overrides
-      // (< 0 = read the env knobs): cap in seconds, start presolve,
-      // dual-start IPM.  `row` names the heuristics-table row.
-      // HBS_DVS_FALLBACK (end of root, default off): root-LP DVS once more,
-      // in feasibility mode with a large cap, start presolve and dual-start
-      // IPM, when the whole root portfolio found nothing (row
-      // "dvs-fallback").  Once per solve.
+      // is infeasible), so it can produce a first point.  row "dvs-lane":
+      // HBS_DVS_LANE, a portfolio lane AHEAD of PADM; row "dvs-fallback":
+      // HBS_DVS_FALLBACK (end of root, or early after a lane whose cold
+      // start ran out) with a large cap, start presolve and dual-start IPM,
+      // when the root portfolio found nothing.  Once per solve.
       void
       dvs_fallback(const HighsCallbackOutput* data_out,
                    HighsCallbackInput* data_in, bool after_pass);
@@ -286,8 +289,7 @@ namespace highs::bilevel
       void
       dvs_rootlp(std::vector<HeurCandidate>& cands,
                  const HighsCallbackOutput* data_out,
-                 double cap = -1.0, int presolve = -1, int ipm = -1,
-                 const char* row = "dvs-rootlp");
+                 double cap, bool presolve, bool ipm, const char* row);
 
       // kNode: the node-level re-fires (PADM re-solve / rounding polish /
       // FJ burst) on the published node LP point, HIGHS_USERSOL_NODE_FREQ
