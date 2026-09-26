@@ -21,8 +21,10 @@
 ///
 ///         Start: the min-gap vertex of D at a bilevel-feasible point z
 ///         (cost_k = residual of pair k's primal side at z), i.e. the
-///         polish of z's own pattern.  Then best-improvement over the
-///         ranked pivot neighbours, tabu (visited bases) plateau moves.
+///         polish of z's own pattern.  Then first improvement over the
+///         pivot neighbours ranked by the entering side's residual (best
+///         of the scan when none improves), tabu (visited bases) plateau
+///         moves.
 ///
 ///         Every candidate is a plain LP optimum of the full KKT model with
 ///         pins, handed to the solver's acceptance gate like any polish.
