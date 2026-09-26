@@ -850,10 +850,10 @@ int HighsPrimalHeuristics::complementarityLns(
     return work / tps;
   };
   // Hard wall safety clamp relative to the budget (HBS_HEUR_WALL_FACTOR,
-  // default 3, <= 0 = off; det only -- in wall mode the budget IS wall).
+  // default 5, <= 0 = off; det only -- in wall mode the budget IS wall).
   static const double wall_factor = [] {
     const char* v = std::getenv("HBS_HEUR_WALL_FACTOR");
-    return v ? std::atof(v) : 3.0;
+    return v ? std::atof(v) : 5.0;
   }();
   // Against the whole ladder when one is running (its budget and start),
   // else against this call.

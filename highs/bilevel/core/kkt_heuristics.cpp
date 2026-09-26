@@ -1240,7 +1240,7 @@ namespace highs::bilevel
         P.ticks_per_sec = det_ticks_per_sec();
         P.wall_cap = double(std::max(Real(0.05), r_.heur_.wall_left(data_out)));
         // Hard wall safety clamp relative to the cap (HBS_HEUR_WALL_FACTOR,
-        // default 3; <= 0 = off): the work model underestimates huge cold
+        // default 5; <= 0 = off): the work model underestimates huge cold
         // LP solves / presolve / IPM starts (ex9_50_50: a 1 s lane took
         // 4.9 s, a 30 s fallback 33.8 s), so a call may not exceed
         // max(1, factor x cap) + 0.05 s of wall (the floor keeps a cap that
@@ -1248,7 +1248,7 @@ namespace highs::bilevel
         // stop).  Only a safety net: within it the walk stays deterministic.
         static const double wall_factor = [] {
           const char* v = std::getenv("HBS_HEUR_WALL_FACTOR");
-          return v ? std::atof(v) : 3.0;
+          return v ? std::atof(v) : 5.0;
         }();
         if (wall_factor > 0.0)
           P.wall_cap = std::min(P.wall_cap,
