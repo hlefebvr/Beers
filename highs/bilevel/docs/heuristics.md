@@ -699,7 +699,8 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   on D is the coordinated two-pair move single flips cannot make.  Walk:
   start at the min-gap vertex of D at a point, neighbours = pivots of the
   nonbasic duals ranked by the entering side's primal residual, each
-  evaluated as a warm pinned LP, best improvement with a tabu set, patience
+  evaluated as a warm pinned LP, first improvement in that order (best of
+  the scan when none improves) with a tabu set, patience
   300, dry window, degenerate-plateau exit, stop at the root dual bound.
   From the ROOT LP point the min-gap vertex is the follower's dual optimum
   at the root leader; when its pinned LP is infeasible an elastic-gap
@@ -905,3 +906,23 @@ regression (x1.028; the 1-10 s bin is x1.004).
   re-centred iterated RINS without the ladder (21 vs 20), no-good reuse,
   pseudocost merge and conflict statistics across calls (pa-clnsreuse):
   dead knobs, dropped.
+
+**Review pass (2026-09-26, branch rev2-design).**  One switch,
+`HBS_ROOT_PRIMAL=1`, replaces the 13-knob configuration (values: the MID
+arm above; `bilevel/core/root_primal.hpp`), settled A/B knobs became
+constants, and CLNS / the root overlay moved into `mip/HighsRootPrimal.cpp`
+(knob table: `solver_options.md`).  Measured changes (M2, `-j 1`, 2 jobs,
+MID config, primal-lab `runs/rv-*`):
+
+| change | miss99 root_opt/root1 | easy root_opt/root1 | rest60 root_opt | stack effort miss / easy / rest |
+|---|---|---|---|---|
+| before (best-improvement DVS) | 67 / 79 | 211 / 221 | 160 | 26.5 / 31.3 / 19.4 s |
+| **DVS first improvement** (kept) | **68 / 80** | **212 / 222** | 160 | **22.2 / 28.0 / 18.7 s** (lane 11.2 -> 6.8 / 13.8 -> 10.4 / 6.8 -> 6.1) |
+| + seeded dry clock started after the start LPs (dead) | 68 / 80 (DVS hits unchanged) | -- | -- | seeded +0.3 s on miss99 |
+
+First improvement: the scan is ranked by the entering side's residual, so
+the first improving neighbour is usually a good one; best improvement spent
+~30 pinned LPs per move and a capped xuLarge lane made 3-6 moves.  The
+dry-clock variant (4-8 seeded calls per set end "dry" at iters=0 because
+their start LPs outlast the 0.03 s window, 0.25 s each for nothing) buys
+nothing when those calls do walk.
