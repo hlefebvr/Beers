@@ -521,16 +521,16 @@ runtime +0.7% sgeo(1) / -0.8% sgeo(10), 138 = 138 solved.
 | Variable | Gate | Values (off / under `HBS_ROOT_PRIMAL=1`) | Meaning |
 |---|---|---|---|
 | `HBS_ROOT_PRIMAL` | -- | `0`/`1`, default 0 | The whole stack with the values in the third column |
-| `HBS_ROOT_PRIMAL_LOG` | any part | `0`/`1`, default 0 (`-V` implies it) | One line per call with the heuristic's own cost: `[dvs]`, `[dvs-lane]`, `[dvs-fallback]` (LPs, LP iterations, simplex ticks, `eff=` effort, `time=` wall), `[clns]`, `[root-overlay]`, `[root-stack]` |
+| `HBS_ROOT_PRIMAL_LOG` | any part | `0`/`1`, default 0 (`-V` implies it) | One line per call with the heuristic's own cost: `[dvs-seeded]`, `[dvs-rootlp]`, `[dvs-nopoint]` (LPs, LP iterations, simplex ticks, `eff=` effort, `time=` wall), `[clns]`, `[root-overlay]`, `[root-stack]` |
 | `HBS_DVS` | root portfolio pass, last engine before `inject_best` | 0 / 1 | Seeded dual-vertex search from the best integral root candidate (`dual_vertex_search.{h,cpp}`, `KktHeuristics::dvs_root`); skipped when its source is the lane's own point and the lane walked out its neighbourhood, never on the SD-exact path or with integer columns |
-| `HBS_DVS_LANE` | root portfolio pass, primary seed only | 0 / 1 | Root-LP DVS as an independent lane ahead of PADM where the completion does not open the chain (coupling > 0.10 or greedy-first off); its point competes in `inject_best` and, in hand, shrinks PADM's no-point cap.  Skipped when the root LP took more than 4x the lane cap in effort seconds |
-| `HBS_DVS_FALLBACK` | end of root (kRootDone), no point after both portfolio passes | 0 / 1 | Root-LP DVS once per solve in feasibility mode with start presolve + dual-start IPM |
-| `HBS_DVS_EARLY_FALLBACK` | `HBS_DVS_LANE` and `HBS_DVS_FALLBACK` | 0 / 1 | The lane's cold start ran out (`dual-start-fail` / `gap-lp-fail`, or the lane was skipped after an expensive root LP) and no point is in hand: run the fallback right after the lane, ahead of PADM's no-point override.  A lane that spent its cap on a gap plateau (`time-nofeas`) does not arm it |
+| `HBS_DVS_ROOTLP` | root portfolio pass, primary seed only | 0 / 1 | (Was `HBS_DVS_LANE`; the name `HBS_DVS_ROOTLP` had earlier belonged to the measurement arm this lane superseded, and is reused here because it is the same idea.)  Root-LP DVS as an independent lane ahead of PADM where the completion does not open the chain (coupling > 0.10 or greedy-first off); its point competes in `inject_best` and, in hand, shrinks PADM's no-point cap.  Skipped when the root LP took more than 4x the lane cap in effort seconds |
+| `HBS_DVS_NOPOINT` | end of root (kRootDone), no point after both portfolio passes | 0 / 1 | Root-LP DVS once per solve in feasibility mode with start presolve + dual-start IPM |
+| `HBS_DVS_EARLY_NOPOINT` | `HBS_DVS_ROOTLP` and `HBS_DVS_NOPOINT` | 0 / 1 | The lane's cold start ran out (`dual-start-fail` / `gap-lp-fail`, or the lane was skipped after an expensive root LP) and no point is in hand: run the fallback right after the lane, ahead of PADM's no-point override.  A lane that spent its cap on a gap plateau (`time-nofeas`) does not arm it |
 | `HBS_DVS_TIME` | seeded DVS and lane | budget s, 1.0 / 1.0 | Cap per call |
 | `HBS_DVS_DRY` | lane, fallback | budget s, 0.3 / 0.3 | Stop after this long without a new best (the lane's window is relative, see below) |
 | `HBS_DVS_SEEDED_DRY` | `HBS_DVS` | budget s, `HBS_DVS_DRY` / 0.03 | Dry window of the seeded walk (over miss99 the last improvement of a seeded walk came <= 0.07 s after its start in 95% of the improving calls) |
-| `HBS_DVS_LANE_DRY_MIN` | `HBS_DVS_LANE` | budget s, 0.05 / 0.1 | The lane's dry window is min(`HBS_DVS_DRY`, max(this, time of the last new best)) |
-| `HBS_DVS_FALLBACK_TIME` | `HBS_DVS_FALLBACK` | budget s, min(30, 0.1 x time limit) | Fallback cap, clamped to the effort and wall left |
+| `HBS_DVS_ROOTLP_DRY_MIN` | `HBS_DVS_ROOTLP` | budget s, 0.05 / 0.1 | The lane's dry window is min(`HBS_DVS_DRY`, max(this, time of the last new best)) |
+| `HBS_DVS_NOPOINT_TIME` | `HBS_DVS_NOPOINT` | budget s, min(30, 0.1 x time limit) | Fallback cap, clamped to the effort and wall left |
 | `HBS_DVS_MAX_NNZ` | `HBS_DVS` | int, 10000 / 10000 (<= 0 = off) | Skip the seeded walk above this many presolved nonzeros: over rpb-lean-434 / rpb-mid-434 it did 0 pivots and 1 LP in 97 of 97 calls there (74.9 s, 91% of the seeded lane's cost); the largest improving seeded call sits at 4 174 nonzeros |
 | `HBS_PADM_NOPOINT_CAP` | root PADM with no point in hand | budget s, off / 45 | Caps PADM's "no point yet" override (whole remaining effort) IN TOTAL over padm-root + padm-alt; charged in PADM's simplex ticks under `HBS_DETERMINISTIC` |
 | `HBS_CLNS` | top of `runRootHeuristicsPass`, root only, before the first node, not in sub-MIPs | 0 / 1 | Complementarity RINS (`HighsPrimalHeuristics::complementarityLns`, `mip/HighsRootPrimal.cpp`): pin the pairs both the incumbent and the root LP decide on the same single side, search the restricted pair tree with `HighsSearch` in heuristic mode; a rung stops after 100 nodes without an improving publish |
@@ -547,7 +547,7 @@ its expensive-root-LP skip (4x), the fallback's start presolve / dual-start
 IPM, CLNS strict pinning and its 100-node dry stop, the overlay clamp
 (0.02) and minimum root LP (20 effort s), and the wall safety factor
 (`kHeurWallFactor` = 5, `root_primal.hpp`).  Removed measurement arms:
-`HBS_DVS_ROOTLP` (superseded by the lane), `HBS_DVS_START_PRESOLVE`,
+`HBS_DVS_START_PRESOLVE`,
 `HBS_DVS_DSTART_IPM`, `HBS_DVS_LANE_TIME`, `HBS_DVS_LANE_DRY`,
 `HBS_DVS_LANE_DRY_REL`, `HBS_DVS_CAND` / `_TABU` / `_DEG` / `_ITERS`,
 `HBS_DVS_DRY_CAND`, `HBS_DVS_FALLBACK_PRESOLVE` / `_IPM`,

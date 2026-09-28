@@ -248,7 +248,7 @@ namespace highs::bilevel
 
       // Dual-vertex search (HBS_DVS, default off): pivot walk on the
       // follower's dual polyhedron from the best integral candidate
-      // (bilevel/core/dual_vertex_search.h).  Pushes a "[dvs]" candidate.
+      // (bilevel/core/dual_vertex_search.h).  Pushes a "[dvs-seeded]" candidate.
       void
       dvs_root(std::vector<HeurCandidate>& cands,
                const HighsCallbackOutput* data_out);
@@ -276,19 +276,19 @@ namespace highs::bilevel
       // DVS seeded from the ROOT LP point instead of a feasible candidate
       // (min-gap vertex at the root LP = follower dual optimum at its
       // leader; elastic-gap feasibility phase when that pattern's pinned LP
-      // is infeasible), so it can produce a first point.  row "dvs-lane":
-      // HBS_DVS_LANE, a portfolio lane AHEAD of PADM; row "dvs-fallback":
-      // HBS_DVS_FALLBACK (end of root, or early after a lane whose cold
+      // is infeasible), so it can produce a first point.  row "dvs-rootlp":
+      // HBS_DVS_ROOTLP, a portfolio lane AHEAD of PADM; row "dvs-nopoint":
+      // HBS_DVS_NOPOINT (end of root, or early after a lane whose cold
       // start ran out) with a large cap, start presolve and dual-start IPM,
       // when the root portfolio found nothing.  Once per solve.
       void
-      dvs_fallback(const HighsCallbackOutput* data_out,
+      dvs_nopoint(const HighsCallbackOutput* data_out,
                    HighsCallbackInput* data_in, bool after_pass);
-      // The fallback's cap: HBS_DVS_FALLBACK_TIME, default
+      // The fallback's cap: HBS_DVS_NOPOINT_TIME, default
       // min(30, 0.1 * time limit).
-      double dvs_fallback_cap() const;
+      double dvs_nopoint_cap() const;
       void
-      dvs_rootlp(std::vector<HeurCandidate>& cands,
+      dvs_from_rootlp(std::vector<HeurCandidate>& cands,
                  const HighsCallbackOutput* data_out,
                  double cap, bool presolve, bool ipm, const char* row);
 

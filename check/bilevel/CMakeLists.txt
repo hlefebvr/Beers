@@ -496,7 +496,7 @@ if(BUILD_BILEVEL)
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
             --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
             --instance "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
-            --expect-tag "[dvs-lane]" --expect-tag "[clns]"
+            --expect-tag "[dvs-rootlp]" --expect-tag "[clns]"
             --root-opt -201.5135135 --repeat 2
   )
   set_tests_properties(hbs_rootprimal_alive

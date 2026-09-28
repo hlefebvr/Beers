@@ -38,16 +38,16 @@ constexpr double kHeurWallFactor = 5.0;
 struct RootPrimalConfig
 {
   bool dvs = false;                 // HBS_DVS: seeded DVS, last engine
-  bool dvs_lane = false;            // HBS_DVS_LANE: root-LP DVS ahead of PADM
-  bool dvs_fallback = false;        // HBS_DVS_FALLBACK: end-of-root, no point
-  bool dvs_early_fallback = false;  // HBS_DVS_EARLY_FALLBACK (needs fallback)
+  bool dvs_rootlp = false;            // HBS_DVS_ROOTLP: root-LP DVS ahead of PADM
+  bool dvs_nopoint = false;        // HBS_DVS_NOPOINT: end-of-root, no point
+  bool dvs_early_nopoint = false;  // HBS_DVS_EARLY_NOPOINT (needs fallback)
   bool clns = false;                // HBS_CLNS: complementarity RINS
   bool root_overlay = false;        // HBS_ROOT_OVERLAY: lambda overlay at root
   double dvs_time = 1.0;            // HBS_DVS_TIME: seeded and lane cap
   double dvs_dry = 0.3;             // HBS_DVS_DRY: lane / fallback dry window
   double dvs_seeded_dry = 0.3;      // HBS_DVS_SEEDED_DRY: seeded dry window
-  double dvs_lane_dry_min = 0.05;   // HBS_DVS_LANE_DRY_MIN: relative-window floor
-  double dvs_fallback_time = -1.0;  // HBS_DVS_FALLBACK_TIME (< 0: min(30, 0.1 TL))
+  double dvs_rootlp_dry_min = 0.05;   // HBS_DVS_ROOTLP_DRY_MIN: relative-window floor
+  double dvs_nopoint_time = -1.0;  // HBS_DVS_NOPOINT_TIME (< 0: min(30, 0.1 TL))
   int64_t dvs_max_nnz = 10000;      // HBS_DVS_MAX_NNZ: seeded walk size gate (<= 0: off)
   double padm_nopoint_cap = -1.0;   // HBS_PADM_NOPOINT_CAP (< 0: off)
   int64_t clns_nodes = 200;         // HBS_CLNS_NODES: node limit per rung
@@ -85,20 +85,20 @@ root_primal_config()
     const bool all = hbs_env_on("HBS_ROOT_PRIMAL", false);
     RootPrimalConfig c;
     c.dvs = hbs_env_on("HBS_DVS", all);
-    c.dvs_lane = hbs_env_on("HBS_DVS_LANE", all);
-    c.dvs_fallback = hbs_env_on("HBS_DVS_FALLBACK", all);
-    c.dvs_early_fallback =
-      c.dvs_fallback && hbs_env_on("HBS_DVS_EARLY_FALLBACK", all);
+    c.dvs_rootlp = hbs_env_on("HBS_DVS_ROOTLP", all);
+    c.dvs_nopoint = hbs_env_on("HBS_DVS_NOPOINT", all);
+    c.dvs_early_nopoint =
+      c.dvs_nopoint && hbs_env_on("HBS_DVS_EARLY_NOPOINT", all);
     c.clns = hbs_env_on("HBS_CLNS", all);
     c.root_overlay = hbs_env_on("HBS_ROOT_OVERLAY", all);
     c.dvs_time = hbs_env_double("HBS_DVS_TIME", c.dvs_time);
     c.dvs_dry = hbs_env_double("HBS_DVS_DRY", c.dvs_dry);
     c.dvs_seeded_dry =
       hbs_env_double("HBS_DVS_SEEDED_DRY", all ? 0.03 : c.dvs_dry);
-    c.dvs_lane_dry_min =
-      hbs_env_double("HBS_DVS_LANE_DRY_MIN", all ? 0.1 : c.dvs_lane_dry_min);
-    c.dvs_fallback_time =
-      hbs_env_double("HBS_DVS_FALLBACK_TIME", c.dvs_fallback_time);
+    c.dvs_rootlp_dry_min =
+      hbs_env_double("HBS_DVS_ROOTLP_DRY_MIN", all ? 0.1 : c.dvs_rootlp_dry_min);
+    c.dvs_nopoint_time =
+      hbs_env_double("HBS_DVS_NOPOINT_TIME", c.dvs_nopoint_time);
     c.dvs_max_nnz = (int64_t)hbs_env_double("HBS_DVS_MAX_NNZ",
                                             double(c.dvs_max_nnz));
     // an off word disables the cap (hbs_env_double would read it as 0,

@@ -706,8 +706,8 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   at the root leader; when its pinned LP is infeasible an elastic-gap
   feasibility phase walks D to a feasible pattern first.  DVS runs as the
   seeded last engine (`HBS_DVS`), as an independent lane ahead of PADM on
-  coupling-heavy models (`HBS_DVS_LANE`), and as the end-of-root no-point
-  fallback (`HBS_DVS_FALLBACK`, with start presolve and dual-start IPM).
+  coupling-heavy models (`HBS_DVS_ROOTLP`), and as the end-of-root no-point
+  fallback (`HBS_DVS_NOPOINT`, with start presolve and dual-start IPM).
   The seeded walk is skipped above 10 000 presolved nonzeros
   (`HBS_DVS_MAX_NNZ`): there it did 0 pivots and 1 LP in 97 of 97 calls
   over rpb-lean-434 / rpb-mid-434 (74.9 s, 91% of the seeded lane's cost).
@@ -857,8 +857,8 @@ new defaults switched off: `HBS_DVS_DRY_CAND=0 HBS_DVS_LANE_DRY_REL=0
 HBS_CLNS_DRY_NODES=0 HBS_HEUR_WALL_FACTOR=0 HBS_DVS_LANE_ROOTLP=0`).  The
 other arms share `HBS_ROOT_OVERLAY=1 HBS_DVS_SEEDED_DRY=0.03`; LEAN (the
 recommended configuration) runs `HBS_CLNS_TIME=0.3` with the default lane
-dry floor 0.05, MID `HBS_CLNS_TIME=0.4 HBS_DVS_LANE_DRY_MIN=0.1`, FULL
-`HBS_CLNS_TIME=0.5 HBS_DVS_LANE_DRY_MIN=0.1`.  Wall ratios are
+dry floor 0.05, MID `HBS_CLNS_TIME=0.4 HBS_DVS_ROOTLP_DRY_MIN=0.1`, FULL
+`HBS_CLNS_TIME=0.5 HBS_DVS_ROOTLP_DRY_MIN=0.1`.  Wall ratios are
 common-solved sgeo(1) against a knobs-off run of the same binary,
 interleaved, two repeats; knobs-off repeats agree to 0.985-1.012, so read
 +-1%.  Nodes, LP iterations and root hits are identical between repeats.

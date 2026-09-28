@@ -226,7 +226,7 @@ namespace highs::bilevel
             r_.heur_.heur_root_attempted_ = true;   // before the pass, as above
             root_portfolio_pass(data_out, data_in);
             r_.heur_.heur_root_done_ = true;        // after the pass, as above
-            dvs_fallback(data_out, data_in, true);
+            dvs_nopoint(data_out, data_in, true);
             return;
           }
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
@@ -240,36 +240,36 @@ namespace highs::bilevel
             root_portfolio_pass(data_out, data_in);
             after_pass = true;
           }
-        dvs_fallback(data_out, data_in, after_pass);
+        dvs_nopoint(data_out, data_in, after_pass);
       }
 
       double
-      KktHeuristics::dvs_fallback_cap() const
+      KktHeuristics::dvs_nopoint_cap() const
       {
         // 30 s keeps every measured hit (5.6-26 s at -t 300) and halves the
         // burn where the start LP alone costs 40-55 s (ex9/ex10)
-        const double t = root_primal_config().dvs_fallback_time;
+        const double t = root_primal_config().dvs_nopoint_time;
         if (t >= 0.0)
           return t;
         return std::min(30.0,
           0.1 * double(r_.heur_.padm_opts_.bnb_time_limit));
       }
 
-      // HBS_DVS_FALLBACK (default off): the root is done (this call point is
+      // HBS_DVS_NOPOINT (default off): the root is done (this call point is
       // only reached when the root LP is not infeasible), the whole root
       // portfolio ran -- both passes -- and there is still NO point: run the
       // root-LP DVS once more, seeded at the last root point the portfolio
-      // saw, in feasibility mode with the large cap (dvs_fallback_cap,
+      // saw, in feasibility mode with the large cap (dvs_nopoint_cap,
       // clamped to the effort and wall left), start presolve and dual-start
       // IPM.  Once per solve.
       void
-      KktHeuristics::dvs_fallback(const HighsCallbackOutput* data_out,
+      KktHeuristics::dvs_nopoint(const HighsCallbackOutput* data_out,
                                   HighsCallbackInput* data_in,
                                   bool after_pass)
       {
-        if (!root_primal_config().dvs_fallback || r_.heur_.dvs_fallback_done_)
+        if (!root_primal_config().dvs_nopoint || r_.heur_.dvs_nopoint_done_)
           return;
-        r_.heur_.dvs_fallback_done_ = true;
+        r_.heur_.dvs_nopoint_done_ = true;
         // data_out is the ENTRY snapshot: a portfolio pass run in this same
         // callback may have injected a point it does not show yet.
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30)
@@ -285,8 +285,8 @@ namespace highs::bilevel
         // as in the root portfolio pass (stopped before the injection)
         ::highs::bilevel::util::LiveRow live_row(
           "Heuristics", [this] { return r_.heur_.heur_progress_text(); });
-        dvs_rootlp(cands, data_out, dvs_fallback_cap(), true, true,
-                   "dvs-fallback");
+        dvs_from_rootlp(cands, data_out, dvs_nopoint_cap(), true, true,
+                   "dvs-nopoint");
         live_row.stop();
         if (r_.heur_.heur_results_.empty())
           return;
@@ -565,7 +565,7 @@ namespace highs::bilevel
           return obj < bar - Real(1e-6) * std::max(Real(1), std::fabs(bar));
         };
         bool chain_stop = false;
-        bool dvs_lane_ran = false;   // HBS_DVS_LANE ran this pass
+        bool dvs_rootlp_ran = false;   // HBS_DVS_ROOTLP ran this pass
         // The one stop that does NOT wait for a point: the user's wall
         // deadline.  data_out->running_time is the reading at callback ENTRY
         // and the chain can run for minutes after that, so the live wall has
@@ -816,7 +816,15 @@ namespace highs::bilevel
             cands.push_back(std::move(pc));
           };
 
-          // HBS_DVS_LANE=1 (default 0): root-LP DVS as a regular lane AHEAD
+          // VOCABULARY.  The three DVS runs are named for WHAT THEY WALK
+          // FROM -- dvs-seeded / dvs-rootlp / dvs-nopoint, "DVS (seeded)" /
+          // "DVS (root LP)" / "DVS (no point)" in the table.  "the lane"
+          // below is this one, the root-LP lane; "the fallback" is the
+          // no-point run.  Both words are also the generic vocabulary for
+          // any portfolio member (greedy lane, FJ lane), which is why they
+          // are no longer the NAMES of these two.
+          //
+          // HBS_DVS_ROOTLP=1 (default 0): root-LP DVS as a regular lane AHEAD
           // of PADM, with the short cap (HBS_DVS_TIME, default 1 s, no start
           // presolve), only where the completion
           // does not open the chain (coupling-heavy models, coupling > 0.10,
@@ -828,21 +836,21 @@ namespace highs::bilevel
           // lost xuLarge600-7 (the cut moves padm-alt out of its -139.00
           // basin); the lane on every model (after the completion) added
           // 2AP05-15/-22 for +15 s lane time over rest60.
-          const bool dvs_lane = rpc.dvs_lane;
-          const double dvs_lane_time = rpc.dvs_time;
+          const bool dvs_rootlp = rpc.dvs_rootlp;
+          const double dvs_rootlp_time = rpc.dvs_time;
           const bool completion_opens =
             r_.heur_.greedy_first_ && r_.heur_.greedy_enabled_;
           // Skip the lane when the root LP itself was expensive: the lane's
           // cold start LP costs about as much as the root LP, so a root LP
-          // of more than lane_rootlp_max x the lane cap (in effort seconds:
+          // of more than rootlp_cost_max x the lane cap (in effort seconds:
           // its simplex ticks at the calibrated rate) cannot fit the lane's
           // cap -- the lane only burns its cap (and overruns it: ex9_50_50,
           // root LP 14.8 s, lane 4.9 s against 1 s) and arms the early
           // fallback.
-          const double lane_rootlp_max = 4.0;
-          const auto run_dvs_lane = [&]()
+          const double rootlp_cost_max = 4.0;
+          const auto run_dvs_rootlp = [&]()
           {
-            if (!dvs_lane || completion_opens || stopped_at_bound || chain_stop)
+            if (!dvs_rootlp || completion_opens || stopped_at_bound || chain_stop)
               return;
             // Early exit: the tree's incumbent, or a candidate the MIP side
             // ACCEPTS (heur_proves_optimal puts it through try_candidate --
@@ -852,57 +860,57 @@ namespace highs::bilevel
                 || heur_proves_optimal())
               {
                 if (rpc.log)
-                  std::fprintf(stderr, "[dvs-lane] result=skip-at-bound "
+                  std::fprintf(stderr, "[dvs-rootlp] result=skip-at-bound "
                                "best=%.10g time=0.000\n",
                                double(best_point_obj()));
                 stopped_at_bound = true;
                 return;
               }
-            // HBS_DVS_EARLY_FALLBACK (default 0, needs HBS_DVS_FALLBACK): the
+            // HBS_DVS_EARLY_NOPOINT (default 0, needs HBS_DVS_NOPOINT): the
             // lane found nothing because its cold start ran out of its short
             // cap (no presolve: satellites2-40 spends the whole 1 s in the
             // start LPs) and no point is in hand -> run the fallback
             // configuration NOW, ahead of PADM's no-point override, instead
             // of at the end of root.
-            const bool early_fb = rpc.dvs_early_fallback;
+            const bool early_fb = rpc.dvs_early_nopoint;
             const double root_eff =
               double(data_out->synthetic_ticks) / double(det_ticks_per_sec());
-            const bool skip_rootlp = root_eff > lane_rootlp_max * dvs_lane_time;
+            const bool skip_root_cost = root_eff > rootlp_cost_max * dvs_rootlp_time;
             const std::size_t n0 = cands.size();
-            if (skip_rootlp)
+            if (skip_root_cost)
               {
                 // the cold start cannot fit the lane's cap: with no point in
                 // hand go straight to the early fallback (satellites2-40:
                 // root LP 7.8 s, the lane burnt 1.1 s in its start LPs
                 // before the fallback found the optimum)
                 if (rpc.log)
-                  std::fprintf(stderr, "[dvs-lane] result=skip-rootlp "
+                  std::fprintf(stderr, "[dvs-rootlp] result=skip-root-cost "
                                "root_eff=%.3f cap=%.1f time=0.000\n",
-                               root_eff, dvs_lane_time);
+                               root_eff, dvs_rootlp_time);
                 if (!early_fb)
                   return;
               }
             else
               {
-                dvs_lane_ran = true;
-                dvs_rootlp(cands, data_out, dvs_lane_time, 0, 0, "dvs-lane");
+                dvs_rootlp_ran = true;
+                dvs_from_rootlp(cands, data_out, dvs_rootlp_time, 0, 0, "dvs-rootlp");
               }
             if (early_fb && (cands.size() == n0 || !cands.back().found)
-                && !have_point() && !r_.heur_.dvs_fallback_done_
-                && (skip_rootlp || r_.heur_.dvs_))
+                && !have_point() && !r_.heur_.dvs_nopoint_done_
+                && (skip_root_cost || r_.heur_.dvs_))
               {
                 const char* res =
-                  skip_rootlp ? "skip-rootlp" : r_.heur_.dvs_->stats().result;
+                  skip_root_cost ? "skip-root-cost" : r_.heur_.dvs_->stats().result;
                 // the COLD START ran out (a start or gap LP hit the cap);
                 // not a feasibility walk that spent the cap on a gap
                 // plateau (time-nofeas: mine-90-10_50_50 is bilevel
                 // infeasible and would burn the whole fallback cap)
-                if (skip_rootlp || std::strcmp(res, "gap-lp-fail") == 0
+                if (skip_root_cost || std::strcmp(res, "gap-lp-fail") == 0
                     || std::strcmp(res, "dual-start-fail") == 0)
                   {
-                    r_.heur_.dvs_fallback_done_ = true;
-                    dvs_rootlp(cands, data_out, dvs_fallback_cap(), true,
-                               true, "dvs-fallback");
+                    r_.heur_.dvs_nopoint_done_ = true;
+                    dvs_from_rootlp(cands, data_out, dvs_nopoint_cap(), true,
+                               true, "dvs-nopoint");
                   }
               }
             stopped_at_bound = stopped_at_bound || heur_proves_optimal();
@@ -958,12 +966,12 @@ namespace highs::bilevel
           // through.  Over budget with a point -> the chain is done and the
           // tree gets the rest.  Over budget with nothing -> PADM still runs.
           chain_budget_check();
-          run_dvs_lane();
+          run_dvs_rootlp();
           // The lane sits between the check above and PADM, so re-take the
           // WALL half of it (only): PADM must not start once the lane has
           // spent the -t deadline.  The pool half is deliberately not
           // re-evaluated here -- a lane point must not newly stop PADM.
-          if (dvs_lane_ran && !chain_stop && wall_left_now() <= Real(0)
+          if (dvs_rootlp_ran && !chain_stop && wall_left_now() <= Real(0)
               && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP", true))
             chain_stop = true;
           run_padm_primary();
@@ -1292,7 +1300,18 @@ namespace highs::bilevel
         P.time_cap = double(r_.heur_.heur_budget(Real(P.time_cap), Real(0),
                                                  data_out));
         if (!(P.time_cap > 0.05))
-          return false;
+          {
+            // The only skip that used to be SILENT even at -V: every gate in
+            // dvs_root/dvs_nopoint announces itself, but a call starved of
+            // budget returned here without a line, so the log showed neither
+            // a run nor a reason.  No table row either way -- a skip never
+            // reaches record_heur_result, which is what keeps the Heuristics
+            // table and the report tally counting runs, not attempts.
+            if (root_primal_config().log)
+              std::fprintf(stderr, "%s result=skip-budget cap=%.3f "
+                           "time=0.000\n", tag, P.time_cap);
+            return false;
+          }
         P.stop_obj = dvs_stop_obj();
         dvs_budget_mode(P, data_out);
         HeurManager::HeurRunning live_mark(r_.heur_, "DVS");
@@ -1374,7 +1393,7 @@ namespace highs::bilevel
             if (int64_t(nnz) > rpc.dvs_max_nnz)
               {
                 if (rpc.log)
-                  std::fprintf(stderr, "[dvs] result=skip-max-nnz nnz=%d "
+                  std::fprintf(stderr, "[dvs-seeded] result=skip-max-nnz nnz=%d "
                                "limit=%lld time=0.000\n", int(nnz),
                                (long long)rpc.dvs_max_nnz);
                 return;
@@ -1392,7 +1411,7 @@ namespace highs::bilevel
             || at_root_bound(double(data_out->mip_primal_bound)))
           {
             if (rpc.log)
-              std::fprintf(stderr, "[dvs] src=%s src_obj=%.10g "
+              std::fprintf(stderr, "[dvs-seeded] src=%s src_obj=%.10g "
                            "result=skip-at-bound time=0.000\n",
                            src->tag, double(src->obj));
             return;
@@ -1402,13 +1421,13 @@ namespace highs::bilevel
         // walk would restart at the same vertex and repeat the lane's walk.
         // A lane cut off by its cap or a numerically moved vertex
         // (move-infeasible) is still continued.
-        if (std::strcmp(src->tag, "[dvs-lane]") == 0
-            && r_.heur_.dvs_lane_walked_out_
-            && double(src->obj) == r_.heur_.dvs_lane_best_)
+        if (std::strcmp(src->tag, "[dvs-rootlp]") == 0
+            && r_.heur_.dvs_rootlp_walked_out_
+            && double(src->obj) == r_.heur_.dvs_rootlp_best_)
           {
             if (rpc.log)
-              std::fprintf(stderr, "[dvs] src=%s src_obj=%.10g "
-                           "result=skip-lane-walked time=0.000\n",
+              std::fprintf(stderr, "[dvs-seeded] src=%s src_obj=%.10g "
+                           "result=skip-rootlp-walked time=0.000\n",
                            src->tag, double(src->obj));
             return;
           }
@@ -1417,12 +1436,12 @@ namespace highs::bilevel
         DualVertexSearch::Params P;
         P.time_cap = rpc.dvs_time;
         P.dry_secs = rpc.dvs_seeded_dry;
-        dvs_call(cands, data_out, P, z, double(src->obj), "[dvs]", "dvs",
+        dvs_call(cands, data_out, P, z, double(src->obj), "[dvs-seeded]", "dvs-seeded",
                  src->tag);
       }
 
       void
-      KktHeuristics::dvs_rootlp(std::vector<HeurCandidate>& cands,
+      KktHeuristics::dvs_from_rootlp(std::vector<HeurCandidate>& cands,
                                 const HighsCallbackOutput* data_out,
                                 double cap, bool presolve, bool ipm,
                                 const char* row)
@@ -1433,33 +1452,33 @@ namespace highs::bilevel
         if (Dimension(seed.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
           return;
         const RootPrimalConfig& rpc = root_primal_config();
-        const bool lane = std::strcmp(row, "dvs-lane") == 0;
+        const bool rootlp = std::strcmp(row, "dvs-rootlp") == 0;
         DualVertexSearch::Params P;
         P.time_cap = cap;
         P.start_presolve = presolve;
         P.dstart_ipm = ipm;
         P.dry_secs = rpc.dvs_dry;
         // The lane's dry window is relative: the time the walk took to its
-        // last new best, floored at HBS_DVS_LANE_DRY_MIN and capped at
+        // last new best, floored at HBS_DVS_ROOTLP_DRY_MIN and capped at
         // HBS_DVS_DRY.  Measured on easy.txt: 71 lane calls spent 16.8 of
         // 23.1 effort seconds in the dry tail after their last improvement;
         // the general* wins improve last at ~0.01.
-        if (lane)
+        if (rootlp)
           {
             P.dry_rel = 1.0;
-            P.dry_min = rpc.dvs_lane_dry_min;
+            P.dry_min = rpc.dvs_rootlp_dry_min;
           }
-        const char* tag = lane ? "[dvs-lane]" : "[dvs-fallback]";
+        const char* tag = rootlp ? "[dvs-rootlp]" : "[dvs-nopoint]";
         if (!dvs_call(cands, data_out, P, seed, 1e300, tag, row))
           return;
-        if (lane && r_.heur_.dvs_)
+        if (rootlp && r_.heur_.dvs_)
           {
             const HeurCandidate& dc = cands.back();
             const char* res = r_.heur_.dvs_->stats().result;
-            r_.heur_.dvs_lane_walked_out_ = dc.found
+            r_.heur_.dvs_rootlp_walked_out_ = dc.found
               && (std::strcmp(res, "dry") == 0 || std::strcmp(res, "stuck") == 0
                   || std::strcmp(res, "patience") == 0);
-            r_.heur_.dvs_lane_best_ = dc.found ? double(dc.obj) : 1e300;
+            r_.heur_.dvs_rootlp_best_ = dc.found ? double(dc.obj) : 1e300;
           }
       }
 
@@ -3211,16 +3230,16 @@ namespace highs::bilevel
         // The suffix names WHAT THE WALK IS SEEDED FROM, not where in the
         // chain it sits.  "lane" and "fallback" named the call site, which
         // said nothing about the mechanism and was actively wrong for the
-        // fallback: its early call point (HBS_DVS_EARLY_FALLBACK, on under
+        // fallback: its early call point (HBS_DVS_EARLY_NOPOINT, on under
         // HBS_ROOT_PRIMAL) fires inside the lane, AHEAD of PADM, so a
         // position-based name would have read "end of root" for a run that
         // is not at the end of root.  On the 434-instance rpv2-300 run all
         // 14 fallback calls came from that early path and the kRootDone one
         // fired zero times.  The seed, by contrast, is the real mechanical
         // difference between the three and never moves.
-        if (tag == "dvs")             return suffix("DVS", "seeded");
-        if (tag == "dvs-lane")        return suffix("DVS", "root LP");
-        if (tag == "dvs-fallback")    return suffix("DVS", "no point");
+        if (tag == "dvs-seeded")             return suffix("DVS", "seeded");
+        if (tag == "dvs-rootlp")        return suffix("DVS", "root LP");
+        if (tag == "dvs-nopoint")    return suffix("DVS", "no point");
         return tag;  // anything new shows its tag rather than vanishing
       }
 
@@ -3237,7 +3256,7 @@ namespace highs::bilevel
           return kSolutionSourceBilevelPolish;
         if (tag.rfind("[padm", 0) == 0 || tag.rfind("padm", 0) == 0)
           return kSolutionSourceBilevelPadm;
-        if (tag.rfind("[dvs", 0) == 0 || tag.rfind("dvs", 0) == 0)
+        if (tag.rfind("[dvs", 0) == 0 || tag.rfind("dvs-seeded", 0) == 0)
           return kSolutionSourceBilevelVertex;
         return kSolutionSourceUserSolution;
       }
