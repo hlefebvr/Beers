@@ -91,6 +91,16 @@ enum MipSolutionSource : int {
   // Dual-vertex search (HBS_DVS, bilevel/core/dual_vertex_search): walks
   // pivots of the follower's dual polyhedron from a root point.
   kSolutionSourceBilevelVertex,  // W
+  // Complementarity RINS (HBS_CLNS, HighsRootPrimal.cpp): pins the pairs the
+  // incumbent and the root LP agree on and searches the restricted pair tree.
+  // It publishes through a HighsSearch dive, so before this letter existed it
+  // arrived as upstream's generic kSolutionSourceHeuristic ("H") and was
+  // indistinguishable from a stock HiGHS heuristic -- on the 434-instance
+  // rpv2-300 run "H" owned the node-0 incumbent on 45 instances, 33 of them
+  // CLNS and 12 upstream, so neither the tree table nor a log parser could
+  // attribute it.  "N" for LNS; every other bilevel lane already has a letter
+  // (G/O/A/W/D) and this was the only one left sharing.
+  kSolutionSourceBilevelComplRins,  // N
   kSolutionSourceCleanup,
   kSolutionSourceCount
 };
@@ -387,6 +397,9 @@ struct HighsMipSolverData {
   // HBS_CLNS ladder at the top of runRootHeuristicsPass; true = the
   // solver's limits were hit (the caller returns)
   bool runComplementarityLnsLadder(HighsMipWorker& worker);
+  // The ladder's row in the root Heuristics table, printed where the ladder
+  // RUNS: after the chain's table, before the complementarity probe.
+  void printComplementarityLnsRow(double ub_before, double secs) const;
   // Cleanup worker for the USER-SOLUTION path (candidate dual re-derivation
   // in repairAtFixedPrimal).  Deliberately NOT borrowed from a HighsSearch:
   // those are per-search precisely so concurrent workers never share an LP,

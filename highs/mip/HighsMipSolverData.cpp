@@ -294,6 +294,9 @@ std::string HighsMipSolverData::solutionSourceToString(
   } else if (solution_source == kSolutionSourceBilevelVertex) {
     if (code) return "W";
     return "Dual vertex search";
+  } else if (solution_source == kSolutionSourceBilevelComplRins) {
+    if (code) return "N";
+    return "Complementarity RINS";
   } else if (solution_source == kSolutionSourceHighsSolution) {
     if (code) return "Y";
     return "HiGHS solution";

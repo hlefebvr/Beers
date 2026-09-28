@@ -487,7 +487,13 @@ effort second is about one wall second on the M2 laptop the defaults were
 tuned on.  DVS points
 publish under `Src` letter **`W`** ("Dual vertex search" in the Src
 legend; "DVS", "DVS (lane)", "DVS (fallback)" in the root heuristics
-table).
+table).  CLNS publishes under **`N`** ("Complementarity RINS"; row
+"CLNS").  It used to arrive as the generic **`H`** because it publishes
+through a `HighsSearch` dive, which made it indistinguishable from a stock
+HiGHS heuristic -- on the 434-instance `rpv2-300` run `H` owned the node-0
+incumbent on 45 instances, 33 CLNS and 12 upstream.  Its table row is
+printed by the ladder itself, so it sits where the ladder RUNS: after the
+root chain's table, before the complementarity probe.
 
 **One switch: `HBS_ROOT_PRIMAL=1`** turns the whole stack on with its tuned
 values (the "MID" configuration of `heuristics.md`, "Runtime budget

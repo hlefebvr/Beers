@@ -51,6 +51,11 @@ class HighsSearch {
   HighsInt depthoffset;
   bool inbranching;
   bool inheuristic;
+  // MipSolutionSource of this search's incumbents while inheuristic.  Not
+  // initialised here: the enum lives in HighsMipSolverData.h, which includes
+  // THIS header, so the constant is not visible at this point.  Set to
+  // kSolutionSourceHeuristic in the constructor.
+  int heuristic_source;
   bool countTreeWeight;
 
  public:
@@ -193,6 +198,14 @@ class HighsSearch {
     this->inheuristic = inheuristic;
     if (inheuristic) childselrule = ChildSelectionRule::kHybridInferenceCost;
   }
+
+  // Which source letter this search's incumbents carry while inheuristic.
+  // Default kSolutionSourceHeuristic ("H", upstream's generic heuristic
+  // source); a named bilevel lane that publishes through a dive sets its own
+  // so the tree table and log parsers can attribute the point.  Only read on
+  // the inheuristic branches -- a tree search keeps Branching/EvaluateNode.
+  void setHeuristicSource(int source) { heuristic_source = source; }
+  int getHeuristicSource() const { return heuristic_source; }
 
   void addBoundExceedingConflict();
 

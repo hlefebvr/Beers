@@ -14,10 +14,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iomanip>
+#include <sstream>
 #include <vector>
 
 #include "bilevel/core/det_effort.hpp"
 #include "bilevel/core/root_primal.hpp"
+#include "bilevel/data/log_layout.hpp"
 #include "mip/HighsLambdaCleanup.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
@@ -40,6 +43,14 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   const double effort0 = clns_effort_;
   clns_ladder_budget_ = rpc.clns_time;
   clns_ladder_t0_ = mipsolver.timer_.read();
+  // One Heuristics-table row for the whole ladder, printed below.  The ladder
+  // runs AFTER the root chain's table (KktHeuristics::print_heuristics_table)
+  // and BEFORE the complementarity probe, so its row goes between them: the
+  // log reports the order things actually ran in.
+  const double clns_ub_before = upper_bound;
+  const double clns_t0 = mipsolver.timer_.read();
+  bool clns_ran = false;
+  bool clns_limit = false;
   for (double f : rpc.clns_ladder) {
     if (upper_limit == kHighsInf ||
         (HighsInt)incumbent.size() != mipsolver.numCol())
@@ -56,13 +67,48 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
       break;
     }
     const std::vector<double> inc = incumbent;
+    clns_ran = true;
     const int res = heuristics.complementarityLns(
         worker, inc, rootlpsol, rpc.clns_nodes, left, f);
     heuristics.flushStatistics(mipsolver, worker);
-    if (checkLimits()) return true;
+    if (checkLimits()) {
+      clns_limit = true;
+      break;
+    }
     if (!(res & 2)) break;
   }
-  return false;
+  if (clns_ran)
+    printComplementarityLnsRow(clns_ub_before,
+                               mipsolver.timer_.read() - clns_t0);
+  return clns_limit;
+}
+
+// The ladder's Heuristics-table row.  Geometry is
+// KktHeuristics::print_heuristics_table's row loop: two spaces, the
+// injection marker, the 17-wide name, the objective at ten significant
+// digits (a root incumbent that IS the reported optimum must read as equal
+// to it) and the seconds at four decimals.  CLNS publishes straight to
+// upper_bound rather than through the chain's candidate injection, so the
+// star means "this row moved the incumbent" -- which is the same thing the
+// chain's star reports.
+void HighsMipSolverData::printComplementarityLnsRow(double ub_before,
+                                                    double secs) const {
+  if (!mipsolver.options_mip_->output_flag) return;
+  namespace lg = ::highs::bilevel::util;
+  const bool improved = upper_bound < ub_before;
+  std::ostringstream obj;
+  if (improved)
+    obj << std::setprecision(10) << upper_bound;
+  else
+    obj << "--";
+  std::ostringstream t;
+  t << std::fixed << std::setprecision(4) << secs;
+  std::ostringstream row;
+  row << "  " << (improved ? lg::log_accent("*") : std::string(" ")) << " "
+      << std::left << std::setw(17) << "CLNS" << std::right << std::setw(16)
+      << obj.str() << std::setw(10) << t.str() << "\n";
+  highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo, "%s",
+               row.str().c_str());
 }
 
 void HighsMipSolverData::rootLambdaOverlayAtHook(
@@ -195,6 +241,9 @@ int HighsPrimalHeuristics::complementarityLns(
   HighsSearch heur(worker, pscost);
   HighsDomain& localdom = heur.getLocalDomain();
   heur.setHeuristic(true);
+  // Publish under CLNS's own letter instead of the generic "H": this dive is
+  // a named bilevel lane, and "H" is also every stock HiGHS heuristic.
+  heur.setHeuristicSource(kSolutionSourceBilevelComplRins);
 
   // zero-side mask of a pair value: bit 0 = dual side zero, bit 1 = primal
   auto zmask = [&](const HighsMipSolverData::ComplementarityPairValue& v) {

@@ -35,6 +35,7 @@ HighsSearch::HighsSearch(HighsMipWorker& mipworker, HighsPseudocost& pseudocost)
   sblpiterations = 0;
   upper_limit = kHighsInf;
   inheuristic = false;
+  heuristic_source = kSolutionSourceHeuristic;
   inbranching = false;
   countTreeWeight = true;
   childselrule = mipsolver.submip ? ChildSelectionRule::kHybridInferenceCost
@@ -633,7 +634,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
         if (lp->unscaledPrimalFeasible(status) && integerfeasible) {
           double cutoffbnd = getCutoffBound();
           addIncumbent(lp->getLpSolver().getSolution().col_value, solobj,
-                       inheuristic ? kSolutionSourceHeuristic
+                       inheuristic ? heuristic_source
                                    : kSolutionSourceBranching);
 
           if (getUpperLimit() < cutoffbnd)
@@ -1077,7 +1078,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             double cutoffbnd = getCutoffBound();
             addIncumbent(lp->getLpSolver().getSolution().col_value,
                          lp->getObjective(),
-                         inheuristic ? kSolutionSourceHeuristic
+                         inheuristic ? heuristic_source
                                      : kSolutionSourceEvaluateNode);
             if (getUpperLimit() < cutoffbnd)
               lp->setObjectiveLimit(getUpperLimit());
@@ -1624,7 +1625,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
             // improving overlay.  Quality only, never unsound.
             if (addIncumbent(overlay, lp->getObjective(),
                              inheuristic
-                                 ? kSolutionSourceHeuristic
+                                 ? heuristic_source
                                  : kSolutionSourceBilevelLambdaOverlay))
               ++lc.incumbents_;
             if (getUpperLimit() < cutoffbnd)
