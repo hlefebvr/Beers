@@ -1353,6 +1353,28 @@ namespace highs::bilevel
         const RootPrimalConfig& rpc = root_primal_config();
         if (!rpc.dvs || r_.sd_exact_mode())
           return;
+        // HBS_DVS_MAX_NNZ: the seeded walk is DEAD on big models, so do not
+        // pay its start LP there.  Measured over rpb-lean-434 and
+        // rpb-mid-434 (434 instances each, 2026-09-27): above 10 000
+        // presolved nonzeros the walk does 0 pivots and 1 LP in 97 of 97
+        // calls on both runs -- median walk iterations collapse 153 (< 1k
+        // nnz) -> 5 (1-10k) -> 0 (> 10k), median LPs 402 -> 94 -> 1 -- and
+        // those calls carry 74.9 s, 91% of this lane's whole cost, for one
+        // 0.15% move that owns no win.  The largest IMPROVING seeded call
+        // sits at 4 174 nonzeros, so the threshold keeps 2.4x margin.  The
+        // seeded lane's analogue of the lane's expensive-root-LP skip.
+        if (rpc.dvs_max_nnz > 0)
+          {
+            const HighsInt nnz = r_.model_.getLp().a_matrix_.value_.size();
+            if (int64_t(nnz) > rpc.dvs_max_nnz)
+              {
+                if (rpc.log)
+                  std::fprintf(stderr, "[dvs] result=skip-max-nnz nnz=%d "
+                               "limit=%lld time=0.000\n", int(nnz),
+                               (long long)rpc.dvs_max_nnz);
+                return;
+              }
+          }
         const HeurCandidate* src = nullptr;
         for (const HeurCandidate& c : cands)
           if (c.found && candidate_integral(c) && (!src || c.obj < src->obj))

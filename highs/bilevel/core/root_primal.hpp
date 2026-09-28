@@ -49,6 +49,7 @@ struct RootPrimalConfig
   double dvs_seeded_dry = 0.3;      // HBS_DVS_SEEDED_DRY: seeded dry window
   double dvs_lane_dry_min = 0.05;   // HBS_DVS_LANE_DRY_MIN: relative-window floor
   double dvs_fallback_time = -1.0;  // HBS_DVS_FALLBACK_TIME (< 0: min(30, 0.1 TL))
+  int64_t dvs_max_nnz = 10000;      // HBS_DVS_MAX_NNZ: seeded walk size gate (<= 0: off)
   double padm_nopoint_cap = -1.0;   // HBS_PADM_NOPOINT_CAP (< 0: off)
   int64_t clns_nodes = 200;         // HBS_CLNS_NODES: node limit per rung
   double clns_time = 1.0;           // HBS_CLNS_TIME: budget of the whole ladder
@@ -100,6 +101,8 @@ root_primal_config()
       hbs_env_double("HBS_DVS_LANE_DRY_MIN", all ? 0.1 : c.dvs_lane_dry_min);
     c.dvs_fallback_time =
       hbs_env_double("HBS_DVS_FALLBACK_TIME", c.dvs_fallback_time);
+    c.dvs_max_nnz = (int64_t)hbs_env_double("HBS_DVS_MAX_NNZ",
+                                            double(c.dvs_max_nnz));
     // an off word disables the cap (hbs_env_double would read it as 0,
     // i.e. NO no-point budget at all)
     {

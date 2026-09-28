@@ -708,6 +708,9 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   seeded last engine (`HBS_DVS`), as an independent lane ahead of PADM on
   coupling-heavy models (`HBS_DVS_LANE`), and as the end-of-root no-point
   fallback (`HBS_DVS_FALLBACK`, with start presolve and dual-start IPM).
+  The seeded walk is skipped above 10 000 presolved nonzeros
+  (`HBS_DVS_MAX_NNZ`): there it did 0 pivots and 1 LP in 97 of 97 calls
+  over rpb-lean-434 / rpb-mid-434 (74.9 s, 91% of the seeded lane's cost).
 * **Complementarity RINS (CLNS, `HighsPrimalHeuristics::complementarityLns`).**
   The optimum differs from the root incumbent in 1-15 pairs and from the
   root LP's satisfied sides in 0-9 (the since-removed `HBS_CLNS_DIAG` instrument over miss99).  Pin
