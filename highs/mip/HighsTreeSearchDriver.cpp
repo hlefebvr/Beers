@@ -1051,6 +1051,14 @@ bool HighsTreeSearchDriver::run() {
     root_node = false;
 
     // Sync statistics, check infeasibility, and flush nodes from worker queues.
+    // Pair models flush limit-aware: once a limit is hit the rest of a
+    // worker's node stack is abandoned (HighsSearch::abandonOpenNodes) and
+    // only its bound kept -- the loop then breaks on that limit below, since
+    // every limit is monotone.  Plain MIPs keep upstream's flush.
+    const bool pair_model = !model_->bilevel_.pairs.empty() ||
+                            !model_->bilevel_.row_pairs.empty();
+    double abandoned_lb = kHighsInf;
+    int64_t abandoned_open = 0;
     bool infeasible = false;
     for (HighsInt i : search_indices) {
       HighsMipWorker& worker = mipdata_->workers[i];
@@ -1058,7 +1066,15 @@ bool HighsTreeSearchDriver::run() {
         infeasible = true;
       }
       profiling_->start(kMipClockOpenNodesToQueue0);
-      worker.search_ptr_->openNodesToQueue(mipdata_->nodequeue);
+      if (pair_model) {
+        int64_t n = 0;
+        abandoned_lb = std::min(
+            abandoned_lb,
+            worker.search_ptr_->openNodesToQueue(mipdata_->nodequeue, &n));
+        abandoned_open += n;
+      } else {
+        worker.search_ptr_->openNodesToQueue(mipdata_->nodequeue);
+      }
       while (worker.nodequeue.numNodes() > 0) {
         HighsNodeQueue::OpenNode node =
             std::move(worker.nodequeue.popBestNode());
@@ -1080,8 +1096,12 @@ bool HighsTreeSearchDriver::run() {
       break;
     }
 
-    mipdata_->updateLowerBound(std::min(
-        mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound()));
+    mipdata_->updateLowerBound(
+        std::min({mipdata_->upper_bound,
+                  mipdata_->nodequeue.getBestLowerBound(), abandoned_lb}));
+    if (abandoned_open > 0)
+      mipdata_->display_open_nodes_override_ =
+          mipdata_->nodequeue.numActiveNodes() + abandoned_open;
 
     syncSolutions();
     rebaseWorkerLimits();
@@ -1091,6 +1111,7 @@ bool HighsTreeSearchDriver::run() {
     if (!submip) mipdata_->backgroundProbeSetCutoff(mipdata_->upper_limit);
 
     limit_reached = mipdata_->checkLimits();
+    assert(limit_reached || abandoned_open == 0);  // nodes dropped only at a limit
     if (limit_reached) {
       mipdata_->printDisplayLine();
       break;
@@ -1235,6 +1256,10 @@ bool HighsTreeSearchDriver::run() {
       std::atomic<bool> infeasible{false};
       std::atomic<int64_t> steals{0};
       std::atomic<int64_t> pauses{0};
+      // Node stacks dropped on a limit stop (HighsSearch::abandonOpenNodes):
+      // their bound and count, under gmx.
+      double abandoned_lb = kHighsInf;
+      int64_t abandoned_open = 0;
     } st;
     st.pub.reserve(k);
     for (HighsInt i = 0; i < k; ++i) {
@@ -1288,7 +1313,17 @@ bool HighsTreeSearchDriver::run() {
       HighsNodeQueue& live = W[i].nodequeue;
       if (live.numNodes() == 0) return;
       std::lock_guard<std::mutex> lk(st.gmx);
+      int64_t moved = 0;
       while (live.numNodes() > 0) {
+        // Each move re-links the node's whole domain-change stack, so a deep
+        // dive's worth of nodes takes seconds; at a limit (the worker loop
+        // stops right after) keep only their bound, as the flush does.
+        if (moved++ % 32 == 0 && W[i].search_ptr_->checkLocalLimits()) {
+          st.abandoned_lb = std::min(st.abandoned_lb, live.getBestLowerBound());
+          st.abandoned_open += live.numActiveNodes();
+          live.clear();
+          break;
+        }
         HighsNodeQueue::OpenNode n(live.popBestNode());
         st.pub[i]->emplaceNode(std::move(n.domchgstack),
                                std::move(n.branchings), n.lower_bound,
@@ -1405,8 +1440,18 @@ bool HighsTreeSearchDriver::run() {
           if (backtrackPlunge(i)) break;
         }
       }
-      if (worker.search_ptr_->hasNode())
-        worker.search_ptr_->openNodesToQueue(worker.nodequeue);
+      if (worker.search_ptr_->hasNode()) {
+        // Limit-aware: a stack left over at a limit is never processed (the
+        // worker loop stops right after the plunge), so keep only its bound.
+        int64_t n = 0;
+        const double lb =
+            worker.search_ptr_->openNodesToQueue(worker.nodequeue, &n);
+        if (n > 0) {
+          std::lock_guard<std::mutex> lk(st.gmx);
+          st.abandoned_lb = std::min(st.abandoned_lb, lb);
+          st.abandoned_open += n;
+        }
+      }
       drainLiveToPublic(i);
       {
         std::lock_guard<std::mutex> lk(st.stats_mx);
@@ -1490,6 +1535,8 @@ bool HighsTreeSearchDriver::run() {
       int64_t open = 0;
       {
         std::lock_guard<std::mutex> lk(st.gmx);
+        lb = std::min(lb, st.abandoned_lb);
+        open += st.abandoned_open;
         for (HighsInt i = 0; i < k; ++i) {
           lb = std::min(lb, st.pub[i]->getBestLowerBound());
           open += st.pubcount[i];
@@ -1605,8 +1652,8 @@ bool HighsTreeSearchDriver::run() {
     // the barrier loop leaves such nodes in the global queue and reports a
     // dual bound below the incumbent; dropping them here would report gap 0
     // where the true residual is the gap tolerance (review 2026-09-22, S2).
-    double lb_pub = kHighsInf;
-    int64_t open_pub = 0;
+    double lb_pub = st.abandoned_lb;
+    int64_t open_pub = st.abandoned_open;
     for (HighsInt i = 0; i < k; ++i) {
       lb_pub = std::min(lb_pub, st.pub[i]->getBestLowerBound());
       open_pub += st.pub[i]->numActiveNodes();
@@ -1630,6 +1677,10 @@ bool HighsTreeSearchDriver::run() {
     const bool tree_infeasible =
         st.infeasible.load() || mipdata_->getDomain().infeasible();
     const bool limit_stop = mipdata_->checkLimits();
+    // A worker abandons nodes only on checkLocalLimits, whose limits are all
+    // monotone and covered here once the statistics are flushed -- so the
+    // solve cannot end "Optimal" with unexplored nodes dropped.
+    assert(limit_stop || tree_infeasible || st.abandoned_open == 0);
     if (tree_infeasible) {
       for (HighsInt i = 0; i < k; ++i) st.pub[i]->clear();
       mipdata_->display_open_nodes_override_ = -1;
