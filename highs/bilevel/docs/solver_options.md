@@ -486,8 +486,13 @@ with `HBS_DETERMINISTIC=0`.  The work models are calibrated so that one
 effort second is about one wall second on the M2 laptop the defaults were
 tuned on.  DVS points
 publish under `Src` letter **`W`** ("Dual vertex search" in the Src
-legend; "DVS", "DVS (lane)", "DVS (fallback)" in the root heuristics
-table).  CLNS publishes under **`N`** ("Complementarity RINS"; row
+legend; "DVS (seeded)", "DVS (root LP)", "DVS (no point)" in the root
+heuristics table -- the suffix names WHAT THE WALK IS SEEDED FROM, which
+is the real difference between the three: an existing bilevel-feasible
+point, the root LP vertex, or nothing at all (feasibility phase first).
+It deliberately does not name the call site: `dvs-fallback`'s early call
+point fires inside the lane, ahead of PADM, so a position-based name
+would be wrong for it).  CLNS publishes under **`N`** ("Complementarity RINS"; row
 "CLNS").  It used to arrive as the generic **`H`** because it publishes
 through a `HighsSearch` dive, which made it indistinguishable from a stock
 HiGHS heuristic -- on the 434-instance `rpv2-300` run `H` owned the node-0

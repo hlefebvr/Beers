@@ -3207,9 +3207,20 @@ namespace highs::bilevel
         // DVS, like PADM: "Dual vertex search (fallback)" is 29 characters
         // against the table's 17-wide name column and pushed its figures
         // out of line (the W source letter's legend spells it out).
-        if (tag == "dvs")             return suffix("DVS", "");
-        if (tag == "dvs-lane")        return suffix("DVS", "lane");
-        if (tag == "dvs-fallback")    return suffix("DVS", "fallback");
+        //
+        // The suffix names WHAT THE WALK IS SEEDED FROM, not where in the
+        // chain it sits.  "lane" and "fallback" named the call site, which
+        // said nothing about the mechanism and was actively wrong for the
+        // fallback: its early call point (HBS_DVS_EARLY_FALLBACK, on under
+        // HBS_ROOT_PRIMAL) fires inside the lane, AHEAD of PADM, so a
+        // position-based name would have read "end of root" for a run that
+        // is not at the end of root.  On the 434-instance rpv2-300 run all
+        // 14 fallback calls came from that early path and the kRootDone one
+        // fired zero times.  The seed, by contrast, is the real mechanical
+        // difference between the three and never moves.
+        if (tag == "dvs")             return suffix("DVS", "seeded");
+        if (tag == "dvs-lane")        return suffix("DVS", "root LP");
+        if (tag == "dvs-fallback")    return suffix("DVS", "no point");
         return tag;  // anything new shows its tag rather than vanishing
       }
 
