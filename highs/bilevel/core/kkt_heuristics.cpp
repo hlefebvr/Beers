@@ -281,8 +281,13 @@ namespace highs::bilevel
           r_.heur_.root_dual_bound_ = data_out->mip_dual_bound;
         std::vector<HeurCandidate> cands;
         r_.heur_.clear_heur_results();
+        // up to 30 s: the Heuristics row is live meanwhile on a terminal,
+        // as in the root portfolio pass (stopped before the injection)
+        ::highs::bilevel::util::LiveRow live_row(
+          "Heuristics", [this] { return r_.heur_.heur_progress_text(); });
         dvs_rootlp(cands, data_out, dvs_fallback_cap(), true, true,
                    "dvs-fallback");
+        live_row.stop();
         if (r_.heur_.heur_results_.empty())
           return;
         inject_best(cands, data_in, data_out->mip_primal_bound);
@@ -1290,7 +1295,7 @@ namespace highs::bilevel
           return false;
         P.stop_obj = dvs_stop_obj();
         dvs_budget_mode(P, data_out);
-        HeurManager::HeurRunning live_mark(r_.heur_, "Dual vertex search");
+        HeurManager::HeurRunning live_mark(r_.heur_, "DVS");
         const bool seeded = z_obj < 1e300;
         bool ok = false;
         auto fut = std::async(std::launch::async, [&] {
@@ -3199,10 +3204,12 @@ namespace highs::bilevel
         if (tag == "fj-root")         return suffix("Feasibility jump", "");
         if (tag == "fj-node")         return suffix("Feasibility jump", "nodes");
         if (tag == "fj-burst")        return suffix("Feasibility jump", "burst");
-        if (tag == "dvs")             return suffix("Dual vertex search", "");
-        if (tag == "dvs-rootlp")      return suffix("Dual vertex search", "root LP");
-        if (tag == "dvs-lane")        return suffix("Dual vertex search", "lane");
-        if (tag == "dvs-fallback")    return suffix("Dual vertex search", "fallback");
+        // DVS, like PADM: "Dual vertex search (fallback)" is 29 characters
+        // against the table's 17-wide name column and pushed its figures
+        // out of line (the W source letter's legend spells it out).
+        if (tag == "dvs")             return suffix("DVS", "");
+        if (tag == "dvs-lane")        return suffix("DVS", "lane");
+        if (tag == "dvs-fallback")    return suffix("DVS", "fallback");
         return tag;  // anything new shows its tag rather than vanishing
       }
 

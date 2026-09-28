@@ -485,8 +485,9 @@ rate, every LP tick-clamped, the `-t` wall only a safety net), wall seconds
 with `HBS_DETERMINISTIC=0`.  The work models are calibrated so that one
 effort second is about one wall second on the M2 laptop the defaults were
 tuned on.  DVS points
-publish under `Src` letter **`W`** ("Dual vertex search" in the root
-heuristics table).
+publish under `Src` letter **`W`** ("Dual vertex search" in the Src
+legend; "DVS", "DVS (lane)", "DVS (fallback)" in the root heuristics
+table).
 
 **One switch: `HBS_ROOT_PRIMAL=1`** turns the whole stack on with its tuned
 values (the "MID" configuration of `heuristics.md`, "Runtime budget
