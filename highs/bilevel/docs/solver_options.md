@@ -525,7 +525,7 @@ runtime +0.7% sgeo(1) / -0.8% sgeo(10), 138 = 138 solved.
 | `HBS_CLNS_NODES` | `HBS_CLNS` | int, 200 / 2000 | Node limit per rung |
 | `HBS_CLNS_TIME` | `HBS_CLNS` | budget s, 1.0 / 0.4 | One budget for the whole ladder; under `HBS_DETERMINISTIC` the search LP and its lambda-cleanup LPs are tick-clamped to what is left |
 | `HBS_CLNS_LADDER` | `HBS_CLNS` | unpin fractions, `0` / `0,0.1,0.25,0.5` | An exhaustively searched neighbourhood is retried with that fraction of the least confident pins dropped; a capped run ends the ladder |
-| `HBS_REPAIR_WARM` | original-space repair LP in `transformNewIntegerFeasibleSolution`, not in sub-MIPs | 0 / 1 | One persistent repair LP per solve (presolve off), re-solved warm with only the bounds changed; same acceptance as the stock repair |
+| `HBS_REPAIR_WARM` | original-space repair LP in `transformNewIntegerFeasibleSolution`, not in sub-MIPs | 0 / 1 | One persistent repair LP per solve (presolved on its first solve only: a held basis skips presolve), re-solved warm with only the bounds changed; same acceptance as the stock repair |
 | `HBS_ROOT_OVERLAY` | first-root-LP call point (only after a root LP of >= 20 effort s) and end-of-root call point (only without an incumbent), not in sub-MIPs | 0 / 1 | Lambda overlay (`HighsLambdaCleanup::run`, global domain) on the root LP point before the root heuristics, published via `addIncumbent`; its cleanup LP is tick-clamped at 0.02 x the root LP's ticks (floor 2e6), its certification repair at 5x that.  An incumbent at the root bound skips the whole bilevel root portfolio |
 
 Fixed values that used to be knobs (2026-09-26 review, `rev2-design`):

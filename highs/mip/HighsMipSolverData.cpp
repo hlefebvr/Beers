@@ -4488,7 +4488,9 @@ try_again:
     // a capped repair (rootLambdaOverlay) takes the cold presolved path:
     // the warm instance's first solve is a cold simplex over the whole
     // original model without presolve (momentum1_0_100: 1.3e8 ticks vs
-    // 1.2e7 presolved; neos-2746589-doon_0_100: 6.5 s vs 1.5 s)
+    // 1.2e7 presolved; neos-2746589-doon_0_100: 6.5 s vs 1.5 s -- measured
+    // before the warm instance presolved its first solve, and a clamped
+    // repair must not leave the warm instance half-solved either way)
     if (repair_warm && !mipsolver.submip && !(repair_tick_cap < kHighsInf)) {
       const HighsInt rn = fixedModel.num_col_, rm = fixedModel.num_row_;
       if (!repair_lp_ || repair_lp_->getNumCol() != rn ||
@@ -4499,7 +4501,19 @@ try_again:
         if (!mipsolver.orig_model_->bilevel_.row_pairs.empty())
           tol = std::min(tol, 1e-7);
         repair_lp_->setOptionValue("primal_feasibility_tolerance", tol);
-        repair_lp_->setOptionValue("presolve", kHighsOffString);
+        // Presolve as the stock repair does (off only under
+        // mip_root_presolve_only).  HiGHS skips presolve whenever the
+        // instance holds a valid basis, so only the FIRST solve (or one
+        // after a failed solve lost the basis) is presolved and every
+        // later repair stays a warm simplex.  With presolve off the first
+        // solve was a cold simplex over the whole original model:
+        // supportcase12_0_100 (4.2M nonzeros) failed it after 111 035
+        // iterations, burning the rest of -t 300, where the presolved
+        // stock repair certifies the Completion point in 64 917.
+        repair_lp_->setOptionValue(
+            "presolve", mipsolver.options_mip_->mip_root_presolve_only
+                            ? kHighsOffString
+                            : kHighsChooseString);
         repair_lp_->setOptionValue("solver", kSimplexString);
         repair_lp_->passModel(std::move(fixedModel));
       } else {
