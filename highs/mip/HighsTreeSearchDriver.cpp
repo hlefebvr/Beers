@@ -1272,13 +1272,14 @@ bool HighsTreeSearchDriver::run() {
     // The busy-time profile covers exactly the workers that exist here.
     mipdata_->worker_busy_time_.resize(k);
     // The open nodes so far are in the global queue; they become worker 0's
-    // subtree and the others steal from it.  Suboptimal nodes (inside the
-    // gap tolerance) stay where they are: nobody processes them anyway.
-    while (!mipdata_->nodequeue.empty()) {
-      HighsNodeQueue::OpenNode n(mipdata_->nodequeue.popBestNode());
-      st.pub[0]->emplaceNode(std::move(n.domchgstack), std::move(n.branchings),
-                             n.lower_bound, n.estimate, n.depth);
-    }
+    // subtree and the others steal from it.  The queue is handed over whole:
+    // moving the nodes one by one re-links every domain change of every node
+    // into the per-column sets, O(open x depth) -- 24 s on the 5k open nodes
+    // of nexp-150-20-8-5_0_100 (depth ~1000 each), with no limit check
+    // inside.  The suboptimal nodes (inside the gap tolerance) come
+    // along; the public queues already hold such nodes after any pause's
+    // performBounding, and nothing pops them.
+    std::swap(*st.pub[0], mipdata_->nodequeue);
     st.pubcount[0] = st.pub[0]->numActiveNodes();
 
     const HighsInt async_bb_interval =
