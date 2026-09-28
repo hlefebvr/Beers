@@ -1,7 +1,7 @@
 /**
  *  @file   root_primal.hpp
  *  @brief  Configuration of the root primal stack: dual-vertex search (DVS),
- *          complementarity RINS (CLNS), warm repair LP, root lambda overlay
+ *          complementarity RINS (CLNS), root lambda overlay
  *          and the PADM no-point cap.
  *
  *  ONE switch, HBS_ROOT_PRIMAL=1, turns the whole stack on with its tuned
@@ -42,7 +42,6 @@ struct RootPrimalConfig
   bool dvs_fallback = false;        // HBS_DVS_FALLBACK: end-of-root, no point
   bool dvs_early_fallback = false;  // HBS_DVS_EARLY_FALLBACK (needs fallback)
   bool clns = false;                // HBS_CLNS: complementarity RINS
-  bool repair_warm = false;         // HBS_REPAIR_WARM: persistent repair LP
   bool root_overlay = false;        // HBS_ROOT_OVERLAY: lambda overlay at root
   double dvs_time = 1.0;            // HBS_DVS_TIME: seeded and lane cap
   double dvs_dry = 0.3;             // HBS_DVS_DRY: lane / fallback dry window
@@ -91,7 +90,6 @@ root_primal_config()
     c.dvs_early_fallback =
       c.dvs_fallback && hbs_env_on("HBS_DVS_EARLY_FALLBACK", all);
     c.clns = hbs_env_on("HBS_CLNS", all);
-    c.repair_warm = hbs_env_on("HBS_REPAIR_WARM", all);
     c.root_overlay = hbs_env_on("HBS_ROOT_OVERLAY", all);
     c.dvs_time = hbs_env_double("HBS_DVS_TIME", c.dvs_time);
     c.dvs_dry = hbs_env_double("HBS_DVS_DRY", c.dvs_dry);

@@ -4358,7 +4358,7 @@ double HighsMipSolverData::transformNewIntegerFeasibleSolution(
   // transform only: consume it here, before anything below can recurse.
   // The improving addIncumbent that follows fires complementarityRootProbe,
   // whose own publishes come back through here -- they must get the
-  // ordinary (uncapped, warm when HBS_REPAIR_WARM) repair, not the
+  // ordinary (uncapped) repair, not the
   // overlay's small clamp.
   const double repair_tick_cap = repair_tick_cap_;
   repair_tick_cap_ = kHighsInf;
@@ -4477,77 +4477,6 @@ try_again:
     this->total_repair_lp++;
     double time_available = std::max(
         mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.1);
-    // HBS_REPAIR_WARM (default off): keep ONE repair LP instance over the
-    // original model for the whole solve (presolve off) and re-solve it
-    // warm with only the bounds changed.  Successive repairs (heuristic
-    // publishes that miss the original-space tolerance by ~1e-5) differ in
-    // a handful of pins, so the warm re-solve is a few iterations instead
-    // of presolve + a cold simplex over the whole model per publish.
-    const bool repair_warm =
-        highs::bilevel::core::root_primal_config().repair_warm;
-    // a capped repair (rootLambdaOverlay) takes the cold presolved path:
-    // the warm instance's first solve is a cold simplex over the whole
-    // original model without presolve (momentum1_0_100: 1.3e8 ticks vs
-    // 1.2e7 presolved; neos-2746589-doon_0_100: 6.5 s vs 1.5 s -- measured
-    // before the warm instance presolved its first solve, and a clamped
-    // repair must not leave the warm instance half-solved either way)
-    if (repair_warm && !mipsolver.submip && !(repair_tick_cap < kHighsInf)) {
-      const HighsInt rn = fixedModel.num_col_, rm = fixedModel.num_row_;
-      if (!repair_lp_ || repair_lp_->getNumCol() != rn ||
-          repair_lp_->getNumRow() != rm) {
-        repair_lp_ = std::make_shared<Highs>();
-        repair_lp_->setOptionValue("output_flag", false);
-        double tol = mipsolver.options_mip_->mip_feasibility_tolerance;
-        if (!mipsolver.orig_model_->bilevel_.row_pairs.empty())
-          tol = std::min(tol, 1e-7);
-        repair_lp_->setOptionValue("primal_feasibility_tolerance", tol);
-        // Presolve as the stock repair does (off only under
-        // mip_root_presolve_only).  HiGHS skips presolve whenever the
-        // instance holds a valid basis, so only the FIRST solve (or one
-        // after a failed solve lost the basis) is presolved and every
-        // later repair stays a warm simplex.  With presolve off the first
-        // solve was a cold simplex over the whole original model:
-        // supportcase12_0_100 (4.2M nonzeros) failed it after 111 035
-        // iterations, burning the rest of -t 300, where the presolved
-        // stock repair certifies the Completion point in 64 917.
-        repair_lp_->setOptionValue(
-            "presolve", mipsolver.options_mip_->mip_root_presolve_only
-                            ? kHighsOffString
-                            : kHighsChooseString);
-        repair_lp_->setOptionValue("solver", kSimplexString);
-        repair_lp_->passModel(std::move(fixedModel));
-      } else {
-        repair_lp_->changeColsBounds(0, rn - 1, fixedModel.col_lower_.data(),
-                                     fixedModel.col_upper_.data());
-        repair_lp_->changeRowsBounds(0, rm - 1, fixedModel.row_lower_.data(),
-                                     fixedModel.row_upper_.data());
-      }
-      // Highs' time_limit is checked against the instance's CUMULATIVE run
-      // time (as in HighsLpRelaxation::run), and this instance lives for the
-      // whole solve: offset by the run time it has already spent, or once
-      // that exceeds the time left every repair stops at iteration 0.
-      repair_lp_->setOptionValue("time_limit",
-                                 repair_lp_->getRunTime() + time_available);
-      const double rticks0 = repair_lp_->cumulativeSyntheticTick();
-      repair_lp_->run();
-      repair_ticks_ += repair_lp_->cumulativeSyntheticTick() - rticks0;
-      this->total_repair_lp_iterations +=
-          repair_lp_->getInfo().simplex_iteration_count;
-      if (repair_lp_->getInfo().primal_solution_status ==
-          kSolutionStatusFeasible) {
-        this->total_repair_lp_feasible++;
-        solution = repair_lp_->getSolution();
-        for (const auto& cp : complementarity_zero_cols)
-          if (cp.first >= 0 && cp.first < (HighsInt)solution.col_value.size())
-            solution.col_value[cp.first] = cp.second;
-        if (!complementarity_zero_cols.empty())
-          calculateRowValuesQuad(*mipsolver.orig_model_, solution);
-        allow_try_again = false;
-        goto try_again;
-      }
-      allow_try_again = false;
-      goto try_again_done;
-    }
     // Highs instantiation
     Highs tmpSolver;
     tmpSolver.setProfiling(mipsolver.profiling_);

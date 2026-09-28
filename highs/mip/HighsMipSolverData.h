@@ -349,9 +349,6 @@ struct HighsMipSolverData {
   int64_t addinc_improving_ = 0;
   double addinc_time_ = 0.0;
   double transform_time_ = 0.0;
-  // HBS_REPAIR_WARM: persistent original-space repair LP (see
-  // transformNewIntegerFeasibleSolution); shared_ptr for the incomplete type
-  std::shared_ptr<Highs> repair_lp_;
   // Cumulative wall time in the MIP user-solution callback (which in the
   // bilevel wrapper runs the PADM root heuristic); reported as "padm" and
   // subtracted from "other" in the [root-timing] block.

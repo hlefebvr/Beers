@@ -723,8 +723,13 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   user-solution query (2AP05-5 fired the node heuristics 44 times from
   inside the root before this was suppressed).  On xuLarge most of its cost
   was the original-space repair LP of each publish (fresh Highs + presolve
-  per publish); `HBS_REPAIR_WARM` keeps one warm repair LP (0.57 -> 0.19 s
-  cold, 0.03 s warm).
+  per publish).  A persistent warm repair LP (`HBS_REPAIR_WARM`, 0.57 -> 0.19 s
+  cold, 0.03 s warm) was built and REMOVED 2026-09-28: once its first solve
+  had to be presolved (an unpresolved cold first solve lost
+  supportcase12_0_100's primal) and the stack's budgets were cut, it changed
+  no root hit, solve or status on miss99 / rest60 / easy (CLNS time 15.3 vs
+  17.1 s over miss99), not worth a second code path in the solver-wide
+  certification.
 
 **History of the stack** (Mac, -j 1, 2 jobs, pa-* branches; miss99
 root_opt/root1, rest60 root_opt; base 1/30, 163):
