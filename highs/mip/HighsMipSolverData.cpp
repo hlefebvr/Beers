@@ -4558,7 +4558,6 @@ try_again:
     }
   }
 
-try_again_done:
   const double transformed_solobj =
       static_cast<double>(static_cast<HighsInt>(mipsolver.orig_model_->sense_) *
                               mipsolver_quad_objective_value -

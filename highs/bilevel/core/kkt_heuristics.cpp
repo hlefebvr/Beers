@@ -3256,7 +3256,7 @@ namespace highs::bilevel
           return kSolutionSourceBilevelPolish;
         if (tag.rfind("[padm", 0) == 0 || tag.rfind("padm", 0) == 0)
           return kSolutionSourceBilevelPadm;
-        if (tag.rfind("[dvs", 0) == 0 || tag.rfind("dvs-seeded", 0) == 0)
+        if (tag.rfind("[dvs", 0) == 0 || tag.rfind("dvs", 0) == 0)
           return kSolutionSourceBilevelVertex;
         return kSolutionSourceUserSolution;
       }

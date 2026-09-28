@@ -1955,7 +1955,14 @@ HighsSearch::NodeResult HighsSearch::branch() {
   }
 
   if (currnode.branchingdecision.column == -1) {
-    if (lp->getLpSolver().getModelStatus() == HighsModelStatus::kInterrupt) {
+    // Gated on inheuristic: only CLNS's effort clamp is meant to produce
+    // this, but nothing STRUCTURALLY stops a kInterrupt reaching the tree's
+    // own lpsolver -- root-LP racing installs a kCallbackSimplexInterrupt on
+    // it (HighsLpRelaxation.cpp:2349) and a lane win leaves that status
+    // behind.  Closing a node as infeasible on a stale interrupt would
+    // discard a subtree, so the tree search must never take this path.
+    if (inheuristic &&
+        lp->getLpSolver().getModelStatus() == HighsModelStatus::kInterrupt) {
       // The node LP was stopped on purpose by a heuristic search's effort
       // clamp (complementarityLns): its budget is spent, so close this node
       // cheaply instead of re-solving it from scratch below (fresh LP with
