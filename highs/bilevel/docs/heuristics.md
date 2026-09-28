@@ -916,11 +916,23 @@ regression (x1.028; the 1-10 s bin is x1.004).
   dead knobs, dropped.
 
 **Review pass (2026-09-26, branch rev2-design).**  One switch,
-`HBS_ROOT_PRIMAL=1`, replaces the 13-knob configuration (values: the MID
+`HBS_ROOT_PRIMAL=1`, replaced the 13-knob configuration (values: the MID
 arm above; `bilevel/core/root_primal.hpp`), settled A/B knobs became
 constants, and CLNS / the root overlay moved into `mip/HighsRootPrimal.cpp`
 (knob table: `solver_options.md`).  Measured changes (M2, `-j 1`, 2 jobs,
 MID config, primal-lab `runs/rv-*`):
+
+**Default flip (2026-09-28).**  The umbrella is gone and the stack ships
+ON: every knob in `root_primal.hpp` now carries the MID value as its own
+default and acts purely as a DISABLE switch (`HBS_CLNS=0`, `HBS_DVS=0`,
+...).  Certified by `rpv2-300` on the 434-instance curated set -- 352 = 352
+solved, identical 299 opt / 53 infeas / 82 TL, 0 objective disagreements,
+0 primal-beats-dual, wall on the 352 common 1549.2 -> 1529.4 s (-1.28%),
+and the node-0 incumbent equal to the best known on 294 of 359 scored
+against 219 (61.0% -> 81.9%).  Dropping the umbrella also ends its name
+collision with `HighsLpRelaxation`'s cold-root primal-simplex gate, which
+reads the same `HBS_ROOT_PRIMAL` and is default on: `HBS_ROOT_PRIMAL=0`
+used to disable that too.
 
 | change | miss99 root_opt/root1 | easy root_opt/root1 | rest60 root_opt | stack effort miss / easy / rest |
 |---|---|---|---|---|

@@ -484,13 +484,13 @@ if(BUILD_BILEVEL)
   #    budgeted by deterministic effort).  general20-20-10-20-20-4: the lane
   #    finds the optimum at the root, CLNS searches an exhausted
   #    neighbourhood after it; 0.2 s.
-  #  * rootprimal_off: with the umbrella unset nothing of the stack runs
+  #  * rootprimal_off: with every part DISABLED nothing of the stack runs
   #    (the log knob is on, so any part that ran would print its line).
+  #    The stack is default ON, so this arm names each knob explicitly --
+  #    there is no umbrella switch to leave unset.
   # ---------------------------------------------------------------------------
   add_hbs_test(hbs_general20-20-10-20-20-4_rootprimal
                "benchmark-interdiction/general20-20-10-20-20-4" 60)
-  set_tests_properties(hbs_general20-20-10-20-20-4_rootprimal_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_ROOT_PRIMAL=1")
   add_test(
     NAME hbs_rootprimal_alive
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
@@ -500,7 +500,7 @@ if(BUILD_BILEVEL)
             --root-opt -201.5135135 --repeat 2
   )
   set_tests_properties(hbs_rootprimal_alive
-    PROPERTIES ENVIRONMENT "HBS_ROOT_PRIMAL=1;HBS_ROOT_PRIMAL_LOG=1")
+    PROPERTIES ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1")
   add_test(
     NAME hbs_rootprimal_off
     COMMAND $<TARGET_FILE:highs-bilevel-bin>
@@ -508,7 +508,7 @@ if(BUILD_BILEVEL)
             -r lp-lp -j 1 -t 30
   )
   set_tests_properties(hbs_rootprimal_off PROPERTIES
-    ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1"
+    ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1;HBS_DVS=0;HBS_DVS_ROOTLP=0;HBS_DVS_NOPOINT=0;HBS_CLNS=0;HBS_ROOT_OVERLAY=0"
     FAIL_REGULAR_EXPRESSION "\\[(dvs|clns|root-overlay|root-stack)"
     PASS_REGULAR_EXPRESSION "Status +Optimal")
 

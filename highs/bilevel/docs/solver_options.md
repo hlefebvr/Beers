@@ -500,15 +500,18 @@ incumbent on 45 instances, 33 CLNS and 12 upstream.  Its table row is
 printed by the ladder itself, so it sits where the ladder RUNS: after the
 root chain's table, before the complementarity probe.
 
-**One switch: `HBS_ROOT_PRIMAL=1`** turns the whole stack on with its tuned
-values (the "MID" configuration of `heuristics.md`, "Runtime budget
-pass"); the configuration is read in one place,
-`bilevel/core/root_primal.hpp`.  Unset, every part is off and the binary is
-behaviour-identical to one without the stack.  Every part keeps its own
-override, so `HBS_ROOT_PRIMAL=1 HBS_CLNS=0` is the stack without CLNS and
-`HBS_DVS=1` alone the seeded DVS with the stand-alone defaults.  The
-per-call cost lines print with `-V` or `HBS_ROOT_PRIMAL_LOG=1` only, like
-every other bracket-tagged diagnostic.
+**The stack is DEFAULT ON and there is no umbrella switch.**  Every knob
+below is a DISABLE switch: unset means the shipped value, and `HBS_CLNS=0`
+is the stack without CLNS, `HBS_DVS=0` without the seeded walk.  The
+configuration is read in one place, `bilevel/core/root_primal.hpp`, where
+each knob's default IS the shipped value (the "MID" configuration of
+`heuristics.md`, "Runtime budget pass").
+
+`HBS_ROOT_PRIMAL` was the umbrella while the stack was opt-in and no
+longer names anything here -- it is `HighsLpRelaxation`'s unrelated
+cold-root primal-simplex gate (the two shared a name, so `=0` silently
+disabled that gate too).  The per-call cost lines print with `-V` or
+`HBS_ROOT_PRIMAL_LOG=1` only, like every other bracket-tagged diagnostic.
 
 Measured (M2, `-j 1`, primal-lab, the MID configuration against the same
 binary with every knob off): miss99 (-t 60) root_opt/root1 1/31 -> 68/80,
@@ -518,9 +521,8 @@ own effort of the stack 22 s on miss99, 19 s on rest60, 28 s on easy.txt
 (279 instances).  motherbase curated-espresso 155: root optimum 77 -> 110,
 runtime +0.7% sgeo(1) / -0.8% sgeo(10), 138 = 138 solved.
 
-| Variable | Gate | Values (off / under `HBS_ROOT_PRIMAL=1`) | Meaning |
+| Variable | Gate | Values (shipped default first; every knob DISABLES) | Meaning |
 |---|---|---|---|
-| `HBS_ROOT_PRIMAL` | -- | `0`/`1`, default 0 | The whole stack with the values in the third column |
 | `HBS_ROOT_PRIMAL_LOG` | any part | `0`/`1`, default 0 (`-V` implies it) | One line per call with the heuristic's own cost: `[dvs-seeded]`, `[dvs-rootlp]`, `[dvs-nopoint]` (LPs, LP iterations, simplex ticks, `eff=` effort, `time=` wall), `[clns]`, `[root-overlay]`, `[root-stack]` |
 | `HBS_DVS` | root portfolio pass, last engine before `inject_best` | 0 / 1 | Seeded dual-vertex search from the best integral root candidate (`dual_vertex_search.{h,cpp}`, `KktHeuristics::dvs_root`); skipped when its source is the lane's own point and the lane walked out its neighbourhood, never on the SD-exact path or with integer columns |
 | `HBS_DVS_ROOTLP` | root portfolio pass, primary seed only | 0 / 1 | (Was `HBS_DVS_LANE`; the name `HBS_DVS_ROOTLP` had earlier belonged to the measurement arm this lane superseded, and is reused here because it is the same idea.)  Root-LP DVS as an independent lane ahead of PADM where the completion does not open the chain (coupling > 0.10 or greedy-first off); its point competes in `inject_best` and, in hand, shrinks PADM's no-point cap.  Skipped when the root LP took more than 4x the lane cap in effort seconds |

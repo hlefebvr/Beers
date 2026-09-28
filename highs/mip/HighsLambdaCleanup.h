@@ -100,6 +100,13 @@ struct HighsLambdaCleanupWorker {
   // values, as an iteration-limit out does).  The tree search never sets it.
   bool clamp = false;
   double stop_tick = 1e300;
+  // The clamp's BUDGET, in ticks of whichever LP is current.  stop_tick is
+  // expressed in the running LP's own counter, and buildWorkerLp replaces
+  // that LP with one whose counter restarts at 0 (the old count rolls into
+  // ticks_retired) -- so a stop_tick set before a rebuild would allow the
+  // retired count on top of the budget, exactly in the huge-cold-solve case
+  // the clamp exists for.  Kept so the rebuild can re-derive stop_tick.
+  double tick_budget = 0.0;
   // Simplex ticks of LPs this worker has already discarded (rebuilds).
   double ticks_retired = 0.0;
   // Simplex ticks of every cleanup LP this worker has solved.

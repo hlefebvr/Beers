@@ -557,7 +557,18 @@ FjEngine::best_jump(int j, Real& best_t, Real& gain)
                 ev_.push_back({cv_t_[e], cv_d_[e]});
               for (const auto& e : ng_) ev_.push_back(e);
               if (zero_cand) ev_.push_back({0.0, 0.0});
-              if (ev_.empty()) return false;
+              // Empty is NOT "no move": events are pruned at push (t <= lo
+              // folded into base_slope, t > hi dropped) and the t = 0 marker
+              // is pruned too whenever lo >= 0, so a column whose every kink
+              // lies outside [lo, hi] arrives here with no events and its
+              // DOMAIN BOUNDS still unevaluated -- consider(t_start)/
+              // consider(hi) below are unconditional candidates, exactly as
+              // the fast path's push_cand(lo)/push_cand(hi) are.  Returning
+              // false here dropped them, so the two paths disagreed and
+              // HBS_FJ_SORT_SWEEP=1, documented as the reference, could
+              // answer worse than the default.  The guard is only needed to
+              // protect ev_.front() in the lo = -inf branch just below.
+              if (ev_.empty() && !(lo > -kInf)) return false;
               std::sort(ev_.begin(), ev_.end());
 
               // anchor at the domain start (virtual when lb = -inf)

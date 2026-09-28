@@ -290,8 +290,18 @@ namespace highs::bilevel
           applied_[k] = in[k];
           const int dc = first_dual_ + k;
           if (in[k]) plp_->changeColBounds(dc, dlo_[k], dhi_[k]);
-          else plp_->changeColBounds(dc, std::min(dlo_[k], 0.0),
-                                     std::min(dhi_[k], 0.0));
+          else {
+            // Out of support the dual is ZERO by complementarity, so pin it
+            // there -- projected onto the column's own range so a dual that
+            // cannot reach 0 pins to its nearest bound instead of getting
+            // bounds outside its range.  min(lo,0)/min(hi,0) only pinned
+            // when dlo_ == 0: a FREE dual (dlo_ < 0, which equality
+            // lower-level rows produce) came out as [dlo_, 0] -- not pinned
+            // at all, so V(S) could return a non-complementary point that
+            // only addIncumbent's certification rejects later.
+            const double z = std::max(dlo_[k], std::min(dhi_[k], 0.0));
+            plp_->changeColBounds(dc, z, z);
+          }
           if (s.kind == 1)
             dirty.push_back(s.idx);
           else
@@ -425,8 +435,11 @@ namespace highs::bilevel
           e_applied_[k] = in[k];
           const int dc = first_dual_ + k;
           if (in[k]) elp_->changeColBounds(dc, dlo_[k], dhi_[k]);
-          else elp_->changeColBounds(dc, std::min(dlo_[k], 0.0),
-                                     std::min(dhi_[k], 0.0));
+          else {
+            // mirror of the pinned-LP branch above
+            const double z = std::max(dlo_[k], std::min(dhi_[k], 0.0));
+            elp_->changeColBounds(dc, z, z);
+          }
         }
       std::vector<double> cost(n_col_, 0.0);
       double off = 0.0;
@@ -577,9 +590,20 @@ namespace highs::bilevel
       };
       if (cur.feas)
         {
-          // the dry clock starts with the walk, not with the (possibly
-          // expensive, cold) start solves
-          if (relax) stats_.t_feas = stats_.t_best = elapsed();
+          // The dry clock starts with the WALK, not with the (possibly
+          // expensive, cold) start solves.  This has to happen on BOTH
+          // paths: t_best defaults to 0, so a seeded walk was measuring its
+          // dry window from the call start and charging the dual-start LP,
+          // the zero-cost re-solve and the pinned start LP against it.  With
+          // the seeded window at 0.03 effort seconds that truncates or kills
+          // the walk outright as soon as the start solves are not trivial --
+          // lotsize_0_100 returns result=dry with iters=0 and start solves
+          // of 0.031, and t_best printed 0.000 on every seeded call in the
+          // 434-instance rpv2-300 archive.  t_feas stays relax-only: it
+          // means "time to reach feasibility", which is -1 by construction
+          // for a walk that starts feasible.
+          if (relax) stats_.t_feas = elapsed();
+          stats_.t_best = elapsed();
           phase1 = false;
           best_obj_ = cur.v;
           best_full_ = cur_z;

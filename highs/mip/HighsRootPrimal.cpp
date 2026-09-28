@@ -167,8 +167,9 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
   const double rticks0 = repair_ticks_;
   if (clamp_factor > 0.0) {
     w.clamp = true;  // installed when the worker LP is (re)built
-    w.stop_tick = (w.lp ? w.lp->cumulativeSyntheticTick() : 0.0) +
-                  std::max(2e6, clamp_factor * firstlp_ticks_);
+    w.tick_budget = std::max(2e6, clamp_factor * firstlp_ticks_);
+    w.stop_tick =
+        (w.lp ? w.lp->cumulativeSyntheticTick() : 0.0) + w.tick_budget;
   }
   if (complementarityFeasible(overlay)) {
     res = "lp-point";
@@ -455,10 +456,18 @@ int HighsPrimalHeuristics::complementarityLns(
       const double left_ticks =
           std::max(1.0, (time_budget - effort()) * tps / k_tick);
       stop_tick = heurlp.getLpSolver().cumulativeSyntheticTick() + left_ticks;
-      lcw.stop_tick = (lcw.lp ? lcw.ticks() - lcw.ticks_retired : 0.0) +
-                      left_ticks;
+      lcw.tick_budget = left_ticks;
+      lcw.stop_tick =
+          (lcw.lp ? lcw.ticks() - lcw.ticks_retired : 0.0) + left_ticks;
     }
-    const HighsSearch::NodeResult r = heur.dive(left);
+    // dive() takes an ABSOLUTE cumulative node limit (it tests
+    // `nnodes >= nodeLim` against the search's running count), not a
+    // remaining budget -- HighsTreeSearchDriver converts the same way.
+    // Passing the remainder made the limit already true on entry after the
+    // first dive, so each call processed a node or two and returned
+    // kBranched: the rung's work was unchanged but it was split into ~n/2
+    // dive() invocations, each repeating the per-dive setup.
+    const HighsSearch::NodeResult r = heur.dive(heur.getLocalNodes() + left);
     if (md.upper_bound < ub_seen) {
       ub_seen = md.upper_bound;
       max_dry_nodes = std::max(max_dry_nodes,

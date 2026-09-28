@@ -264,6 +264,9 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
                           bool elastic = false) {
   if (worker.lp) worker.ticks_retired += worker.lp->cumulativeSyntheticTick();
   worker.lp.reset(new Highs());
+  // the fresh LP's counter starts at 0, so the clamp's stop is the budget
+  if (worker.clamp && worker.tick_budget > 0.0)
+    worker.stop_tick = worker.tick_budget;
   if (worker.clamp) {
     Highs* hp = worker.lp.get();
     const double* stop = &worker.stop_tick;
