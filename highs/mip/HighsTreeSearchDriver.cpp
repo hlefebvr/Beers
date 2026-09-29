@@ -912,19 +912,9 @@ bool HighsTreeSearchDriver::parallelArmed() {
     if (parallel_armed) return true;
     if (max_num_workers <= 1 || submip) return false;
     if (async_tree) {
-      // Frontier gate, plus an OPT-IN probe gate (HBS_TREE_ASYNC_WAIT_PROBE=1,
-      // default off): while a background probe runs its first sweep the tree
-      // stays on this one worker and the others spawn once the sweep's
-      // fixings have landed.  Measured 2026-09-22 against background-only
-      // without the gate: no consistent gain -- kp500 3.2 vs 3.0 s, xu1000 and
-      // xu800 the sweep outlasts the tree so nothing changes, or10x500 /
-      // mod010 within single-seed noise -- because the three idle workers cost
-      // more than the bounded early exploration saves.  Kept as a knob for
-      // the probe-policy experiments, not as behaviour.
-      static const bool wait_probe =
-          highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC_WAIT_PROBE", false);
-      if (mipdata_->nodequeue.numActiveNodes() >= async_min_open &&
-          (!wait_probe || mipdata_->backgroundProbeRampReady())) {
+      // Frontier gate only.  The root probe has already run before the tree,
+      // so there is no probe sweep worth holding the other workers back for.
+      if (mipdata_->nodequeue.numActiveNodes() >= async_min_open) {
         parallel_armed = true;
         async_armed_at_node = mipdata_->num_nodes;
       }
@@ -1300,8 +1290,7 @@ bool HighsTreeSearchDriver::run() {
         std::max(0.5, highs::bilevel::util::hbs_env_double(
                           "HBS_TREE_ASYNC_HEARTBEAT", 5.0));
     double last_pause_time = timer_.read();
-    const bool probe_slot = !submip && mipdata_->bgprobe_active_ &&
-        highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC_PROBE_SLOT", false);
+    const bool probe_slot = !submip && mipdata_->bgprobe_active_;
 
     auto setHeuristicWorkers = [&]() {
       const HighsInt num_heur = mipdata_->upper_bound < kHighsInf
@@ -1601,7 +1590,7 @@ bool HighsTreeSearchDriver::run() {
           park(i);
           continue;
         }
-        // Probe slot (HBS_TREE_ASYNC_PROBE_SLOT=1, default off): the last
+        // Probe slot (whenever the background probe is active): the last
         // worker yields its core to the background probe while a sweep is
         // running -- it takes no node, counts as idle (its public queue is
         // stolen from), and resumes when the sweep ends.  Keeps k threads

@@ -2756,7 +2756,6 @@ void HighsMipSolverData::backgroundProbeLoop(
                                     bgprobe_cancel_, found, cfg, sinks);
       bgprobe_busy_.store(false, std::memory_order_release);
       ++sweeps_done;
-      bgprobe_first_sweep_done_.store(true, std::memory_order_release);
       // Publish the by-products: monotone atomic max for the bound, the
       // shared queue (with a total cap) for the proofs.
       if (sweep_lb > -kHighsInf) {
@@ -2854,8 +2853,8 @@ size_t HighsMipSolverData::complProbeStallLimit(size_t total_pairs) {
 // Opt-in (HIGHS_COMPL_PROBE_BACKGROUND=1), at any -j >= 2 and in either tree
 // mode: measured neutral (back-probe-300 vs parprereq-ptree-300, 354 = 354
 // solved) and pending a decision to turn it on by default or remove it.  Off,
-// the (parallel) root probe does the probing.  When on, the side probe owns
-// complementarity probing, so the serial root probe can be skipped.
+// the (parallel) root probe does the probing.  When on, the root probe still
+// runs before the tree and the side probe owns the mid-search re-sweeps.
 bool HighsMipSolverData::complementarityBackgroundEnabled() const {
   if (highs::parallel::num_threads() < 2) return false;  // needs a spare thread
   return highs::bilevel::util::hbs_env_on("HIGHS_COMPL_PROBE_BACKGROUND",
@@ -2863,7 +2862,7 @@ bool HighsMipSolverData::complementarityBackgroundEnabled() const {
 }
 
 // Spawn the fully independent background side-probe thread. No-op unless enabled
-// (complementarityBackgroundEnabled: default-on for j>=2), complementarity pairs
+// (complementarityBackgroundEnabled: opt-in, j>=2), complementarity pairs
 // exist, and an incumbent is available (probing needs a finite cutoff -- for
 // LP-LP it comes from the root heuristics, which have run by now).
 void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
@@ -2916,7 +2915,6 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
 
   bgprobe_cancel_.store(false);
   bgprobe_proved_.store(false);
-  bgprobe_first_sweep_done_.store(false, std::memory_order_relaxed);
   bgprobe_cutoff_.store(upper_limit, std::memory_order_relaxed);
   bgprobe_improving_lb_.store(-kHighsInf, std::memory_order_relaxed);
   bgprobe_active_ = true;
@@ -2941,9 +2939,6 @@ void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
 // Stop and join the fully independent background side-probe (tree termination or
 // restart). Sets cancel first so the loop exits promptly, then joins.
 void HighsMipSolverData::stopBackgroundProbe() {
-  // A gate waiting for the first sweep must not wait on a thread that is
-  // being torn down.
-  bgprobe_first_sweep_done_.store(true, std::memory_order_release);
   if (!bgprobe_active_) return;
   bgprobe_cancel_.store(true, std::memory_order_relaxed);
   {
@@ -2973,13 +2968,10 @@ void HighsMipSolverData::stopBackgroundProbe() {
 // copy of the master domain.  Called at a sync point with the parallel lock
 // off; only when the incumbent improved or the global pool grew since the
 // last refresh, because the copy is an LP-sized allocation plus one
-// re-solve.  HBS_PROBE_BG_REFRESH=0 disables (A/B).
+// re-solve.
 void HighsMipSolverData::backgroundProbeRefresh(
     const HighsLpRelaxation& lp_template) {
   if (!bgprobe_active_) return;
-  static const bool enabled =
-      highs::bilevel::util::hbs_env_on("HBS_PROBE_BG_REFRESH", true);
-  if (!enabled) return;
   const HighsInt ncuts = getCutPool().getNumCuts();
   if (!(upper_limit < bgprobe_refresh_cutoff_) && ncuts == bgprobe_refresh_ncuts_)
     return;
@@ -3065,17 +3057,11 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // re-enters here; that nested pass must be a no-op (see clns_active_).
   if (clns_active_) return 0;
   const int mode = complProbeMode();
-  // SERIAL-FIRST (default since 2026-07-17): the serial root probe runs at
-  // every thread count; at j>=2 the background side-probe then owns the
-  // mid-search re-sweeps (it sees the serial fixings in its spawn snapshot
-  // and re-arms on incumbent improvement).  HIGHS_COMPL_PROBE_SERIAL=0
-  // restores bg-only probing (A/B).
+  // SERIAL-FIRST: the root probe runs before the tree at every thread
+  // count; at j>=2 the background side-probe, when enabled, then owns the
+  // mid-search re-sweeps (it sees the root fixings in its spawn snapshot
+  // and re-arms on incumbent improvement).
   // (decision rationale + measurements: docs/compl_probe.md)
-  static const bool serial_first = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_SERIAL");
-    return !p || std::atoi(p) != 0;
-  }();
-  if (complementarityBackgroundEnabled() && !serial_first) return 0;
   // Cumulative wall-clock budget (seconds) across all probe passes of a
   // run: probing re-fires on every incumbent improvement, and a single
   // pass is O(pairs) domain propagations plus warm-started LP re-solves.
@@ -3194,24 +3180,12 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // By-products (shared with the background side-probe), always harvested.
   double improving_lb = -kHighsInf;
   std::vector<ProbeProof> proofs;
-  // Parallel root pass (HIGHS_COMPL_PROBE_PAR = N workers): fan the
-  // value-ordered scan out round-robin across k workers (private detached
-  // domains + hardened LP copies, coupled through the decision bus).
-  // DEFAULT ON for j>=2 (auto): the env is now an override -- unset means
-  // "use all j threads", =0 forces the serial pass, =N pins N workers.
-  // (measurements: docs/compl_probe.md; the earlier default-off note was a
-  // 4-core bandwidth-bound reading, superseded by the parallel-prereqs
-  // default.)
-  static const int par_env = [] {
-    const char* p = std::getenv("HIGHS_COMPL_PROBE_PAR");
-    return p ? std::atoi(p) : -1;  // -1 = auto (default on at j>=2)
-  }();
+  // Parallel root pass at j>=2: fan the value-ordered scan out round-robin
+  // across all j threads (private detached domains + hardened LP copies,
+  // coupled through the decision bus).  (measurements: docs/compl_probe.md)
   int num_workers = 1;
-  if (par_env != 0 && !seed_pseudocost && use_lp && pairs.size() >= 64) {
-    const int nt = (int)highs::parallel::num_threads();
-    if (nt >= 2)
-      num_workers = std::min(nt, par_env > 0 ? par_env : nt);  // auto -> nt
-  }
+  if (!seed_pseudocost && use_lp && pairs.size() >= 64)
+    num_workers = std::max(1, (int)highs::parallel::num_threads());
   bool proved_no_improvement = false;
   if (num_workers > 1) {
     ProbeShare share;

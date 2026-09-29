@@ -455,17 +455,10 @@ struct HighsMipSolverData {
   std::atomic<bool> bgprobe_cancel_{false};
   std::atomic<double> bgprobe_cutoff_{kHighsInf};
   std::atomic<bool> bgprobe_proved_{false};
-  // Set once the side probe's FIRST sweep has completed (or the thread is
-  // torn down).  The asynchronous tree search gates its worker ramp on it
-  // (HBS_TREE_ASYNC_WAIT_PROBE): the tree starts at once on one worker while
-  // the root sweep runs beside it, and the other workers spawn only after
-  // that sweep's fixings have landed -- so the exploration done on the
-  // unfixed root is bounded by one worker's worth instead of k workers'.
-  std::atomic<bool> bgprobe_first_sweep_done_{false};
-  // True while a sweep is running (probePass in flight).  The asynchronous
-  // tree search can dedicate one worker slot to the probe
-  // (HBS_TREE_ASYNC_PROBE_SLOT): that worker takes no nodes while this is
-  // set, so k threads stay busy instead of k+1 on k cores.
+  // True while a sweep is running (probePass in flight).  The side probe is
+  // a raw std::thread outside the -j scheduler, so the asynchronous tree
+  // search gives it one worker slot: the last worker takes no nodes while
+  // this is set, so k threads stay busy on k cores instead of k+1.
   std::atomic<bool> bgprobe_busy_{false};
   bool bgprobe_active_ = false;
   // Refresh slot (under bgprobe_mutex_): the tree side hands the probe a
@@ -483,10 +476,6 @@ struct HighsMipSolverData {
   double bgprobe_refresh_cutoff_ = kHighsInf;   // upper_limit at last refresh
   HighsInt bgprobe_refresh_ncuts_ = -1;         // global pool size at last refresh
   void backgroundProbeRefresh(const HighsLpRelaxation& lp_template);
-  bool backgroundProbeRampReady() const {
-    return !bgprobe_active_ ||
-           bgprobe_first_sweep_done_.load(std::memory_order_acquire);
-  }
   // Anything queued by the side probe that the tree has not consumed yet
   // (fixings, dual proofs, a no-improvement proof).  Cheap poll used by the
   // asynchronous tree search to decide whether a pause is worth taking.
@@ -546,8 +535,7 @@ struct HighsMipSolverData {
     std::vector<double> vals;
     double rhs;
   };
-  // Cross-worker decision bus for the parallel root probe pass
-  // (HIGHS_COMPL_PROBE_PAR): each worker pushes the decisions it finds and
+  // Cross-worker decision bus for the parallel root probe pass: each worker pushes the decisions it finds and
   // drains the others' at pair boundaries, so the refutation cascade
   // couples across slices. All decisions are globally cutoff-valid
   // regardless of discovery order (the preserved slice-fan-out validity
