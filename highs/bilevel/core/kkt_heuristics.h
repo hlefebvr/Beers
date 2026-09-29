@@ -244,8 +244,8 @@ namespace highs::bilevel
                             HighsCallbackInput* data_in);
 
       // One full portfolio pass (greedy completion, polish, PADM, the
-      // alternate-seed re-runs, DVS, injection, report table) from the
-      // point published in data_out->mip_solution.  Callers own the latch
+      // alternate-seed re-runs, the PADM lanes at -j >= 2, DVS, injection,
+      // report table) from the point published in data_out->mip_solution.  Callers own the latch
       // and the once-per-seed policy above.
       void
       root_portfolio_pass(const HighsCallbackOutput* data_out,

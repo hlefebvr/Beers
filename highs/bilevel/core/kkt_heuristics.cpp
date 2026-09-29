@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
 #include <future>
 #include <iomanip>
 #include <limits>
@@ -622,6 +623,126 @@ namespace highs::bilevel
           chain_stop = true;
           return true;
         };
+
+        // ---- PADM twin lanes (HBS_PADM_LANES) ----------------------------
+        // At -j >= 2, cold PADM runs start HERE, beside the serial chain
+        // below, each on its own instance from the published root LP point
+        // (never the alternate seed): "dual first" seeds the root DUALS, so
+        // the alternation opens on the primal block; "scale-aware" seeds the
+        // primal and opens at the scale-aware penalty.  The first at
+        // -j >= 2, both at -j >= 3.  The chain is lane 0 and runs exactly as
+        // it does without them.  The lanes join before DVS and are appended
+        // to `cands` after the chain's candidates, in this fixed order, so
+        // inject_best's stable sort hands an objective tie to the chain,
+        // then to the first lane.  Budget: the pass-entry soft pool (plus
+        // the wall clamp), and NEVER charged to heur_spent_ -- the sepa
+        // lane's `heur_pool_left() <= 0` gate reads it.
+        //
+        // HBS_PADM_LANES=2 is the sequential measurement arm: the same two
+        // runs with the same budgets, one after the other on the pass's
+        // timeline after the alternate pass, at any -j.
+        // (design record: docs/heuristics.md, "PADM twin lanes (2026-09-29)")
+        struct LaneDef
+        {
+          PadmVariant variant;
+          const char* tag;
+          const char* row;
+        };
+        const LaneDef lane_defs[2] = {
+          {PadmVariant(true, 1, 0), "[padm-dual-first]",  "padm-dual-first"},
+          {PadmVariant(true, 0, 1), "[padm-scale-aware]", "padm-scale-aware"},
+        };
+        // Joined in the destructor on every exit, the throwing ones
+        // included: the futures reference `specs` and `stop`, and a lane
+        // must never outlive this pass (nor the KktHeuristics temporary its
+        // lambda captures).
+        struct PadmLanes
+        {
+          std::atomic<bool> stop{false};
+          std::vector<PadmLaneSpec> specs;
+          std::future<HeurCandidate> fut[2];
+          bool* live = nullptr;
+          ~PadmLanes()
+          {
+            stop.store(true);
+            for (std::future<HeurCandidate>& f : fut)
+              if (f.valid())
+                f.wait();
+            if (live)
+              *live = false;
+          }
+        } lanes;
+        const int lanes_mode =
+          ::highs::bilevel::util::hbs_env_int("HBS_PADM_LANES", 1);
+        const bool lanes_seq = lanes_mode == 2;
+        const int host_threads = int(r_.heur_.padm_opts_.threads);
+        int n_lanes = 0;
+        if (lanes_mode == 1)
+          n_lanes = host_threads >= 3 ? 2 : (host_threads >= 2 ? 1 : 0);
+        else if (lanes_seq)
+          n_lanes = 2;
+        if (n_lanes > 0)
+          {
+            // Each lane instance is a full InstanceData copy plus two HiGHS
+            // models, so a model above the nnz gate gets none.
+            const double max_nnz = ::highs::bilevel::util::hbs_env_double(
+              "HBS_PADM_LANES_MAX_NNZ", 5e6);
+            const double nnz = double(r_.model_.getLp().a_matrix_.numNz());
+            std::string skip;
+            if (r_.heur_.padm_opts_.mode == 0)
+              skip = "PADM off";
+            else if (stopped_at_bound)
+              skip = "incumbent at the root bound";
+            else if (Dimension(data_out->mip_solution.size())
+                     != ::highs::bilevel::util::hgs_num_vars(r_.model_))
+              skip = "no root point";
+            else if (max_nnz > 0.0 && nnz > max_nnz)
+              {
+                std::ostringstream os;
+                os << "KKT model nnz " << std::setprecision(10) << nnz
+                   << " > HBS_PADM_LANES_MAX_NNZ " << max_nnz;
+                skip = os.str();
+              }
+            else if (wall_left_now() <= Real(0))
+              skip = "no wall time left";
+            if (!skip.empty())
+              {
+                n_lanes = 0;
+                if (::highs::bilevel::util::hbs_verbose())
+                  std::cerr << "[padm-lanes] skipped: " << skip << "\n";
+              }
+          }
+        if (n_lanes > 0)
+          {
+            const PadmBuildInputs build = padm_build_inputs();
+            for (int k = 0; k < n_lanes; ++k)
+              lanes.specs.push_back(padm_lane_spec(
+                data_out, lane_defs[k].variant, lane_defs[k].tag,
+                &lanes.stop, build));
+            if (!lanes_seq)
+              {
+                r_.heur_.padm_lanes_live_ = true;
+                lanes.live = &r_.heur_.padm_lanes_live_;
+                for (int k = 0; k < n_lanes; ++k)
+                  {
+                    const PadmLaneSpec* sp = &lanes.specs[k];
+                    // a thread that cannot start is a lane that did not run
+                    try
+                      {
+                        lanes.fut[k] = std::async(std::launch::async,
+                          [this, sp] { return padm_run_lane(*sp); });
+                      }
+                    catch (const std::exception&) {}
+                  }
+              }
+          }
+        // The chain attained the root bound: nothing a lane finds can beat
+        // it, so stop them (PadmReformulation::set_stop_flag -- they stop at
+        // the next simplex iteration of a block LP).
+        const auto stop_lanes_at_bound = [&]() {
+          if (stopped_at_bound)
+            lanes.stop.store(true);
+        };
         {
           // silence native PADM solver output; each heuristic records its
           // result, and one aggregated table is printed below.
@@ -949,11 +1070,13 @@ namespace highs::bilevel
           //     chain.
           run_greedy_completion();
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+          stop_lanes_at_bound();
           // FIRST between-engine check: the completion (and its polish) are
           // through.  Over budget with a point -> the chain is done and the
           // tree gets the rest.  Over budget with nothing -> PADM still runs.
           chain_budget_check();
           run_dvs_rootlp();
+          stop_lanes_at_bound();
           // The lane sits between the check above and PADM, so re-take the
           // WALL half of it (only): PADM must not start once the lane has
           // spent the -t deadline.  The pool half is deliberately not
@@ -1072,40 +1195,55 @@ namespace highs::bilevel
 
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
 
-          // HBS_PADM_TWINS (experiment, default 0): cold PADM twins after
-          // the seeded chain, each a padm_run_lane from the root point
-          // alone, bit 1 = configured seed side, bit 2 = flipped seed side,
-          // bit 4 = scale-aware opening penalty.  They compete in
-          // inject_best like any candidate; HBS_HEUR_ATTR says per twin
-          // whether it beat the seeded run.  Outside the soft pool.
-          const int twins = ::highs::bilevel::util::hbs_env_int(
-            "HBS_PADM_TWINS", 0);
-          if (twins != 0 && r_.heur_.padm_opts_.mode != 0 && !stopped_at_bound
-              && Dimension(data_out->mip_solution.size())
-                   == ::highs::bilevel::util::hgs_num_vars(r_.model_))
+          stop_lanes_at_bound();
+
+          // Join the PADM lanes, in fixed lane order whatever their finish
+          // order (the table rows and HBS_HEUR_ATTR list them that way),
+          // inside the silencer and before DVS.
+          if (n_lanes > 0)
             {
-              struct TwinSpec { int bit; const char* tag; const char* row;
-                                PadmVariant v; };
-              const int flipped = r_.heur_.padm_opts_.seed_primal ? 1 : 0;
-              const TwinSpec specs[] = {
-                {1, "[padm-cold]",      "padm-cold",      {true, -1,      -1}},
-                {2, "[padm-cold-flip]", "padm-cold-flip", {true, flipped, -1}},
-                {4, "[padm-cold-sa]",   "padm-cold-sa",   {true, -1,       1}},
-              };
-              const PadmBuildInputs build = padm_build_inputs();
-              for (const TwinSpec& t : specs)
+              const bool stop_raised = lanes.stop.load();
+              for (int k = 0; k < n_lanes; ++k)
                 {
-                  if (!(twins & t.bit) || wall_left_now() <= Real(0))
-                    continue;
-                  const PadmLaneSpec L =
-                    padm_lane_spec(data_out, t.v, t.tag, nullptr, build);
-                  auto tfut = std::async(std::launch::async,
-                    [this, &L] { return padm_run_lane(L); });
-                  HeurCandidate c = tfut.get();
+                  HeurCandidate c;
+                  c.tag = lane_defs[k].tag;
+                  c.producer = HeurCandidate::Producer::kPadm;
+                  try
+                    {
+                      if (lanes_seq)
+                        {
+                          if (stopped_at_bound || wall_left_now() <= Real(0))
+                            continue;
+                          // own thread, as every lane: threads = 1 there
+                          const PadmLaneSpec* sp = &lanes.specs[k];
+                          auto sfut = std::async(std::launch::async,
+                            [this, sp] { return padm_run_lane(*sp); });
+                          c = sfut.get();
+                        }
+                      else if (lanes.fut[k].valid())
+                        c = lanes.fut[k].get();
+                      else
+                        continue;   // never started
+                    }
+                  catch (const std::exception&) {}
                   r_.heur_.record_heur_result(
-                    {t.row, c.found, c.found ? c.obj : Real(0), c.secs});
+                    {lane_defs[k].row, c.found, c.found ? c.obj : Real(0),
+                     c.secs});
+                  if (::highs::bilevel::util::hbs_verbose())
+                    {
+                      std::ostringstream os;
+                      os << "[padm-lanes] " << lane_defs[k].row
+                         << " secs=" << std::setprecision(4) << c.secs
+                         << " effort=" << c.effort
+                         << " found=" << (c.found ? 1 : 0)
+                         << " obj=" << std::setprecision(10)
+                         << (c.found ? c.obj : Real(0))
+                         << " stop=" << (stop_raised ? 1 : 0) << "\n";
+                      std::cerr << os.str();
+                    }
                   cands.push_back(std::move(c));
                 }
+              r_.heur_.padm_lanes_live_ = false;
               stopped_at_bound = stopped_at_bound || heur_proves_optimal();
             }
         }
@@ -2330,6 +2468,7 @@ namespace highs::bilevel
         // .get()); reset it here so an early bail-out cannot leave a STALE
         // time from a previous run for the join-side charge to re-bill.
         r_.heur_.greedy_secs_ = Real(0);
+        r_.heur_.greedy_effort_ = Real(0);
         if (!r_.heur_.greedy_)
           return false;
         if (Index(data_out->mip_solution.size()) < r_.data_.num_primal_vars)
@@ -2394,6 +2533,7 @@ namespace highs::bilevel
         // clock, so without this the LPs are never bounded by the real
         // remaining time (see BilevelGreedy::set_wall_deadline).
         r_.heur_.greedy_->set_wall_deadline(r_.heur_.wall_left(data_out));
+        const double ticks0 = r_.heur_.greedy_->synthetic_ticks();
         bool found = false;
         try
           {
@@ -2407,6 +2547,8 @@ namespace highs::bilevel
           }
         r_.heur_.greedy_secs_ = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
+        r_.heur_.greedy_effort_ = Real(std::max(0.0,
+          r_.heur_.greedy_->synthetic_ticks() - ticks0) / det_ticks_per_sec());
         return found;
       }
 
@@ -2423,7 +2565,11 @@ namespace highs::bilevel
         // once per run, after the future's synchronization, and it cannot
         // race the seed-pass rewind (greedy_compute_root resets greedy_secs_
         // on entry, so a bailed-out lane charges 0).
-        r_.heur_.charge_heur_spent(r_.heur_.greedy_secs_);
+        // Its simplex work instead while the PADM lanes run beside it (see
+        // padm_lanes_live_): the wall is then load-dependent.
+        r_.heur_.charge_heur_spent(
+          r_.heur_.padm_lanes_live_ && det_effort() ? r_.heur_.greedy_effort_
+                                                    : r_.heur_.greedy_secs_);
         if (!r_.heur_.greedy_)
           return c;
         const Real obj = found ? r_.heur_.greedy_->best_obj() : Real(0);
@@ -2767,9 +2913,8 @@ namespace highs::bilevel
         if (tag == "padm-root")       return suffix("PADM", "");
         if (tag == "padm-alt")        return suffix("PADM", "alt");
         if (tag == "padm-node")       return suffix("PADM", "nodes");
-        if (tag == "padm-cold")       return suffix("PADM", "cold");
-        if (tag == "padm-cold-flip")  return suffix("PADM", "cold flip");
-        if (tag == "padm-cold-sa")    return suffix("PADM", "cold sa");
+        if (tag == "padm-dual-first")  return suffix("PADM", "dual first");
+        if (tag == "padm-scale-aware") return suffix("PADM", "scale-aware");
         // DVS, like PADM: "Dual vertex search (fallback)" is 29 characters
         // against the table's 17-wide name column and pushed its figures
         // out of line (the W source letter's legend spells it out).
@@ -2844,12 +2989,19 @@ namespace highs::bilevel
         for (const auto& h : r_.heur_.heur_results_)
           {
             const bool injected = h.name == r_.heur_.injected_heur_;
+            const std::string name = display_heur_name(h.name);
+            const std::string obj =
+              h.has_obj ? num(h.obj, 10, false) : std::string("--");
+            // A name longer than its 17-wide column ("PADM (scale-aware)")
+            // borrows from the objective's field, so the figures stay in
+            // line.
+            const int obj_w = name.size() <= 17 ? 16
+              : std::max(int(obj.size()) + 1, 33 - int(name.size()));
             std::cout << "  " << (injected ? lg::log_accent("*")
                                            : std::string(" "))
                       << " " << std::left << std::setw(17)
-                      << display_heur_name(h.name) << std::right
-                      << std::setw(16)
-                      << (h.has_obj ? num(h.obj, 10, false) : std::string("--"))
+                      << name << std::right
+                      << std::setw(obj_w) << obj
                       << std::setw(10) << num(h.secs, 4, true) << "\n";
           }
         std::cout.flags(f);
