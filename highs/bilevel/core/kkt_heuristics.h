@@ -21,8 +21,11 @@
 #ifndef HIGHS_BILEVEL_KKT_HEURISTICS_H
 #define HIGHS_BILEVEL_KKT_HEURISTICS_H 1
 
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -150,6 +153,15 @@ namespace highs::bilevel
       // Gate HBS_PADM_DUAL_BOUNDS, default on.
       void
       apply_padm_dual_bounds(PadmProblem& p) const;
+
+      // The KKT model's dual column bounds, in 2nd-block order.
+      void
+      padm_dual_bound_snapshot(RealVector& lb, RealVector& ub) const;
+
+      // restrict_dual_columns plus its HBS_PADM_DEBUG line.
+      static void
+      restrict_padm_duals(PadmProblem& p, const RealVector& lb,
+                          const RealVector& ub, std::size_t num_pinned);
 
       void
       ensure_padm_problem();
@@ -428,14 +440,98 @@ namespace highs::bilevel
       // is in hand).  `pass_best` is the best objective earlier engines of
       // the same pass handed PADM (greedy seed, an earlier PADM run): the
       // improvement rounds cut below min(own best, pass_best), and the run
-      // lowers it to its own best on return.
-      //
-      // PadmVariant (HBS_PADM_TWINS experiment): `cold` ignores the greedy
-      // seed and its cut and runs on a FRESH problem instance (no warm
-      // bases, no cut row) so the twin is the run PADM would make from the
-      // root point alone; `seed_side` overrides padm_opts_.seed_primal
-      // (-1 configured, 0 primal, 1 dual); `penalty` overrides the opening
-      // penalty (-1 configured policy, 0 low, 1 scale-aware).
+      // lowers it to its own best on return.  Runs on the persistent
+      // instance and owns the manager side effects (heur_spent_ charge,
+      // heuristics-table row, the node-run penalty padm_penalty0_).
+      HeurCandidate
+      padm_run_root(const HighsCallbackOutput* data_out, Real& pass_best,
+                    Real min_cap = Real(0),
+                    const char* tag = "[padm-root]",
+                    const char* row = "padm-root");
+
+      // What a PADM instance build reads off the KKT model: the certified
+      // integer columns (apply_padm_integrality) and, under
+      // HBS_PADM_DUAL_BOUNDS, the dual column bounds
+      // (apply_padm_dual_bounds).  Taken on the calling (MIP) thread, so a
+      // build on another thread never reads model_.
+      struct PadmBuildInputs
+      {
+        std::vector<Index> int_cols;
+        bool dual_bounds = false;
+        RealVector dual_lb, dual_ub;
+        std::size_t num_pinned = 0;   // LL-presolve zero pins (debug line)
+      };
+      PadmBuildInputs
+      padm_build_inputs() const;
+
+      // A fresh, fully built PADM instance on `threads` HiGHS threads, output
+      // off.  `in` == nullptr reads the KKT model directly
+      // (apply_padm_integrality / apply_padm_dual_bounds, calling thread
+      // only); otherwise the prepared inputs are applied, which is safe on
+      // any thread.
+      std::unique_ptr<PadmProblem>
+      build_padm_instance(IntValue threads, const PadmBuildInputs* in) const;
+
+      // The scale-aware opening penalty 64 * max(1, ul) / max(1, ll), with
+      // ul / ll the largest |coefficient| of the leader / follower
+      // objective.  Reads data_ only.
+      Real
+      padm_penalty_auto() const;
+
+      // Root PADM options for an effort budget `time_cap` (ticks under
+      // HBS_DETERMINISTIC), the wall stop `wall_cap` and the opening
+      // penalty, plus the zero-alternation progress probe (HBS_PADM_PROBE,
+      // HBS_PADM_PROBE_MAX).  Shared by padm_run_root and padm_run_lane.
+      PadmSolver::Options
+      padm_root_options(Real time_cap, Real wall_cap, Real penalty0) const;
+
+      // One root PADM run on the instance in `slot`, shared by the serial
+      // run and the lanes.  The low-open stall rescue (rerun at
+      // penalty_auto on a rebuilt instance when the run gave up in the
+      // MAX_PENALTY_PARAM_REACHED stall without a point) replaces `slot`.
+      // No manager state is touched: the caller records, charges and
+      // packages the result.
+      struct PadmRunSpec
+      {
+        const RealVector* seed = nullptr;   // warm start
+        bool seed_first = true;             // warmstart_1st, else warmstart_2nd
+        Real penalty0 = Real(1);
+        Real penalty_auto = Real(64);
+        bool rescue = false;                // low-open stall rescue armed
+        Real time_cap = Real(0);            // effort budget, seconds
+        Real wall_cap = Real(1);            // PADM time_limit, seconds
+        Real effort_left = Real(0);         // bnb_time_left at the call
+        // the -t wall deadline: wall_left seconds were left at wall_anchor
+        std::chrono::steady_clock::time_point wall_anchor;
+        Real wall_left = Real(0);
+        bool cut = false;                   // re-arm this cut on a rescue
+        Real cut_rhs = Real(0);
+        IntValue threads = 1;               // rescue rebuild
+        const PadmBuildInputs* build = nullptr;   // rescue rebuild inputs
+        const std::atomic<bool>* stop = nullptr;  // rescue rebuild stop flag
+        bool quiet = false;                 // PADM progress lines off
+        std::string dbg = "padm-root-dbg";  // HBS_PADM_DEBUG line prefix
+      };
+      struct PadmRunResult
+      {
+        bool found = false;
+        bool gave_up = false;       // an exception ended the run
+        Real obj = Real(1e300);
+        RealVector xy, duals;
+        Real secs = Real(0);        // wall since `t0`
+        Real effort = Real(0);      // deterministic work (wall otherwise)
+      };
+      PadmRunResult
+      padm_run_core(std::unique_ptr<PadmProblem>& slot, PadmRunSpec spec,
+                    Real& pass_best,
+                    std::chrono::steady_clock::time_point t0);
+
+      // A root PADM LANE: a COLD run on its own instance, from the root LP
+      // point alone -- no greedy warm start, no objective cut, no warm
+      // bases (`cold`, which padm_run_lane requires).  `seed_side` picks
+      // the block the root point seeds (-1 configured, 0 primal:
+      // warmstart_1st, 1 dual: warmstart_2nd) and `penalty` the opening
+      // penalty (-1/0 the low open, 1 the scale-aware value).
       struct PadmVariant
       {
         bool cold;
@@ -444,12 +540,36 @@ namespace highs::bilevel
         PadmVariant() : cold(false), seed_side(-1), penalty(-1) {}
         PadmVariant(bool c, int s, int p) : cold(c), seed_side(s), penalty(p) {}
       };
+      struct PadmLaneSpec
+      {
+        PadmVariant variant;
+        const char* tag = "";
+        RealVector root_point;      // the published KKT root LP point
+        Real time_cap = Real(0);    // effort budget, seconds
+        Real effort_left = Real(0); // bnb_time_left at launch
+        std::chrono::steady_clock::time_point wall_anchor;  // as PadmRunSpec
+        Real wall_left = Real(0);
+        PadmBuildInputs build;
+        const std::atomic<bool>* stop = nullptr;
+      };
+      // Thread-safe by construction: reads data_ and padm_opts_ (both fixed
+      // during the pass) and the spec, builds and destroys its own
+      // instance on the calling thread (threads = 1: run it on a fresh
+      // thread, whose HiGHS scheduler is its own), prints nothing to
+      // std::cout, and touches no manager state -- no padm_problem_, no
+      // heur_spent_, no heuristics-table row, no injection.  Every failure,
+      // bad_alloc included, returns an empty candidate.
       HeurCandidate
-      padm_run_root(const HighsCallbackOutput* data_out, Real& pass_best,
-                    Real min_cap = Real(0),
-                    const char* tag = "[padm-root]",
-                    const char* row = "padm-root",
-                    PadmVariant variant = PadmVariant());
+      padm_run_lane(const PadmLaneSpec& spec);
+
+      // A lane's spec, on the calling (MIP) thread: the published root
+      // point, the budget (the pass-entry soft pool heur_pool_, or the -P
+      // time limit when one is set, through heur_budget), the -t wall
+      // anchor, the build inputs and the stop flag.
+      PadmLaneSpec
+      padm_lane_spec(const HighsCallbackOutput* data_out, PadmVariant variant,
+                     const char* tag, const std::atomic<bool>* stop,
+                     const PadmBuildInputs& build) const;
 
       // Greedy compute step (thread-safe: reads data_out and data_, solves
       // its own follower LP, writes only into greedy_; never touches data_in

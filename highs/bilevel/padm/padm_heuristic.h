@@ -130,6 +130,8 @@ namespace highs::bilevel
       RealVector   primal_solution()           const
       { return incumbent_solution_.empty() ? solution_1st_prev_ : incumbent_solution_; }
       const RealVector& incumbent_solution_2nd() const { return incumbent_solution_2nd_; }
+      /// The instance's external stop request (PadmReformulation::set_stop_flag).
+      bool          stop_requested()            const { return problem_.stop_requested(); }
       //@}
 
       /**
@@ -301,8 +303,17 @@ namespace highs::bilevel
        * @brief  Data passed to Visitor at each event point.
        */
 
+      /// Progress-line sink: std::cout, or a buffer-less stream that drops
+      /// everything under Options::quiet().  Per instance, so concurrent
+      /// runs never share stream state.
+      std::ostream&
+      out() { return quiet_ ? null_out_ : std::cout; }
+
       /// The relaxed (and successively tightened) MIQP-QP bilevel problem
       Problem& problem_;
+
+      bool         quiet_ = false;
+      std::ostream null_out_{nullptr};
 
       /// Sub-algorithm: Solver termination criterion.
       Terminator terminator_;
@@ -450,6 +461,15 @@ namespace highs::bilevel
 	// decide how many ADM alternations run.
 	if (options.tick_limit() > 0.0
 	    && heuristic.ticks_used() > options.tick_limit())
+	  {
+	    status_code = StatusCode::TIME_LIMIT_REACHED;
+	    return true;
+	  }
+
+	// External stop request (PadmReformulation::set_stop_flag): the
+	// caller no longer needs this run.  Reported as a time-out, so an
+	// improvement phase still returns the incumbent it holds.
+	if (heuristic.stop_requested())
 	  {
 	    status_code = StatusCode::TIME_LIMIT_REACHED;
 	    return true;
