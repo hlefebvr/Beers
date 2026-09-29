@@ -371,6 +371,14 @@ namespace highs::bilevel
       { return !has_objective_cut_ && !mip_1st_; }
 
       /**
+       *  @brief  Whether the 1st block is solved as a MIP (imposed
+       *          integrality, impose_integrality).  Its solves are then
+       *          not bounded by the tick clamp -- only by the wall limit.
+       */
+      bool
+      first_block_is_mip() const { return mip_1st_; }
+
+      /**
        *  @brief  External stop request for a run on this instance.
        *
        *  Owned by the caller and outliving every solve on this instance

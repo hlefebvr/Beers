@@ -669,6 +669,9 @@ namespace highs::bilevel
                 f.wait();
           }
         } lanes;
+        // The joined lane candidates, held apart until the chain's own DVS
+        // has run (see the join).
+        std::vector<HeurCandidate> lane_cands;
         const int lanes_mode =
           ::highs::bilevel::util::hbs_env_int("HBS_PADM_LANES", 1);
         const bool lanes_seq = lanes_mode == 2;
@@ -1251,14 +1254,38 @@ namespace highs::bilevel
                   // The chain already holds a point within the gap: keep
                   // the row (without its objective), drop the candidate.
                   if (!stop_raised)
-                    cands.push_back(std::move(c));
+                    lane_cands.push_back(std::move(c));
                 }
-              stopped_at_bound = stopped_at_bound || heur_proves_optimal();
             }
         }
-        // HBS_DVS: last engine, on the best candidate the chain produced.
+        // HBS_DVS: last engine, on the best candidate the CHAIN produced --
+        // the lane candidates are not in `cands` yet, so this call is the
+        // one a lanes-off pass makes.  A lane's better objective is not a
+        // better DVS seed: on 2AP05-2 the dual-seed lane's -29.5 walks to
+        // nothing while padm-root's -25.75 walks to the optimum -47.375.
+        // The chain's DVS source objective: dvs_root's own pick.
+        Real chain_src = std::numeric_limits<Real>::infinity();
+        for (const HeurCandidate& c : cands)
+          if (c.found && candidate_integral(c) && c.obj < chain_src)
+            chain_src = c.obj;
         if (!stopped_at_bound)
           dvs_root(cands, data_out);
+        // Then the lanes: appended (they compete in inject_best), and when
+        // the best of them strictly beats the chain's own DVS source, a
+        // second seeded DVS from it -- same cap and parameters, its own row
+        // "dvs-lane" (a second "dvs-seeded" row would share the injection
+        // star by name), src=<lane tag> on the -V line.  That chaining
+        // is what took xuLarge500-1 and xuLarge600-7 to their optimum.
+        if (!lane_cands.empty())
+          {
+            const std::size_t first_lane = cands.size();
+            for (HeurCandidate& c : lane_cands)
+              cands.push_back(std::move(c));
+            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+            if (!stopped_at_bound)
+              dvs_root(cands, data_out, first_lane, chain_src,
+                       "[dvs-lane]", "dvs-lane");
+          }
         r_.heur_.last_pass_found_ = false;
         for (const HeurCandidate& c : cands)
           r_.heur_.last_pass_found_ = r_.heur_.last_pass_found_ || c.found;
@@ -1440,7 +1467,9 @@ namespace highs::bilevel
 
       void
       KktHeuristics::dvs_root(std::vector<HeurCandidate>& cands,
-                              const HighsCallbackOutput* data_out)
+                              const HighsCallbackOutput* data_out,
+                              std::size_t first, Real beat,
+                              const char* tag, const char* row)
       {
         const RootPrimalConfig& rpc = root_primal_config();
         if (!rpc.dvs || r_.sd_exact_mode())
@@ -1468,9 +1497,13 @@ namespace highs::bilevel
               }
           }
         const HeurCandidate* src = nullptr;
-        for (const HeurCandidate& c : cands)
-          if (c.found && candidate_integral(c) && (!src || c.obj < src->obj))
-            src = &c;
+        for (std::size_t i = first; i < cands.size(); ++i)
+          {
+            const HeurCandidate& c = cands[i];
+            if (c.found && candidate_integral(c) && c.obj < beat
+                && (!src || c.obj < src->obj))
+              src = &c;
+          }
         if (!src)
           return;
         // Universal early exit: the source (or the tree's incumbent) is
@@ -1504,8 +1537,7 @@ namespace highs::bilevel
         DualVertexSearch::Params P;
         P.time_cap = rpc.dvs_time;
         P.dry_secs = rpc.dvs_seeded_dry;
-        dvs_call(cands, data_out, P, z, double(src->obj), "[dvs-seeded]", "dvs-seeded",
-                 src->tag);
+        dvs_call(cands, data_out, P, z, double(src->obj), tag, row, src->tag);
       }
 
       void
@@ -2285,7 +2317,10 @@ namespace highs::bilevel
                   std::cerr << "[" << spec.dbg << "] stall give-up detected after "
                             << elapsed << "s, rescue at penalty="
                             << spec.penalty_auto << " cap=" << rescue_cap << "s\n";
-                if (rescue_cap >= Real(1))
+                // What is left of the run's own wall cap (a lane's; +inf on
+                // the serial path, where the min below is a no-op).
+                const Real run_wall_left = spec.run_wall_cap - elapsed;
+                if (rescue_cap >= Real(1) && run_wall_left > Real(0))
                   {
                     // same denomination as the first attempt: budget in
                     // ticks (det mode), wall stays the outer deadline
@@ -2293,9 +2328,9 @@ namespace highs::bilevel
                       spec.wall_left - since(spec.wall_anchor);
                     padm_options
                       .initial_penalty_param(spec.penalty_auto)
-                      .time_limit(det_effort()
+                      .time_limit(std::min(run_wall_left, det_effort()
                         ? std::max(Real(1), wall_left_now - elapsed)
-                        : rescue_cap)
+                        : rescue_cap))
                       .tick_limit(det_effort()
                         ? double(rescue_cap) * det_ticks_per_sec()
                         : 0.0);
@@ -2428,9 +2463,10 @@ namespace highs::bilevel
                   : (scale_aware ? spec.penalty_auto : Real(1));
                 // The rescue re-runs at the scale-aware value, which a
                 // scale-aware open has already run.  For the low open it
-                // is padm_run_root's rescue unchanged: it may spend a
-                // second full lane budget while the MIP thread waits at the
-                // join, and its wall clamp `wall_left_now - elapsed`
+                // is padm_run_root's rescue with a second full TICK budget
+                // (the MIP thread may wait for it at the join), but bounded
+                // by what is left of the lane's wall cap (run_wall_cap
+                // below); its -t clamp `wall_left_now - elapsed`
                 // subtracts the elapsed time once more although wall_left_now
                 // is already measured from the anchor (inherited from the
                 // serial path, where changing it would break -j 1 identity;
@@ -2439,12 +2475,33 @@ namespace highs::bilevel
                 spec.time_cap = L.time_cap;
                 spec.wall_anchor = L.wall_anchor;
                 spec.wall_left = L.wall_left;
-                spec.wall_cap = det_effort()
-                  ? std::max(Real(1), L.wall_left
-                      - std::chrono::duration<Real>(
-                          std::chrono::steady_clock::now()
-                          - L.wall_anchor).count())
-                  : L.time_cap;
+                // Wall cap of the whole lane, from t0 (the build counts):
+                // the lane's budget itself, in wall seconds, whatever its
+                // 1st block is.  The tick budget cannot be what bounds a
+                // lane: a MIP 1st block (imposed integrality) is not
+                // tick-clamped at all, and an LP block solve is clamped only
+                // while the progress probe is armed and is otherwise checked
+                // between solves, at a tick rate the calibration can
+                // overestimate several-fold on exactly the models where it
+                // matters.  Measured on OR30x250-0.25_9.dat-0 (LP 1st
+                // block, -t 120, 6 s pool): ONE 1st-block solve ran 1.3e9
+                // ticks in 30 s; s100_0_100 (-t 300, 14.8 s pool): 3.7
+                // effort-seconds in 52.9 s.  A lane is extra work beside the
+                // chain, so its wall is bounded by its budget -- the lane
+                // result is then wall-dependent where the cap binds, like
+                // the serial padm-root on a MIP 1st block; where it does not
+                // bind (every lane on the check set) it stays tick-exact.
+                // Always within the -t wall.
+                const Real lane_cap = L.time_cap;
+                spec.run_wall_cap = lane_cap;
+                const Real wall_left_now = L.wall_left
+                  - std::chrono::duration<Real>(
+                      std::chrono::steady_clock::now()
+                      - L.wall_anchor).count();
+                spec.wall_cap = std::max(Real(0),
+                  std::min(det_effort() ? std::max(Real(1), wall_left_now)
+                                        : L.time_cap,
+                           lane_cap - since_t0()));
                 spec.effort_left = L.effort_left;
                 spec.threads = IntValue(1);
                 spec.build = L.build;
@@ -2453,6 +2510,11 @@ namespace highs::bilevel
                 // "[padm-dual-first]" -> "padm-dual-first-dbg"
                 const std::string tag(L.tag);
                 spec.dbg = tag.substr(1, tag.size() - 2) + "-dbg";
+                if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+                  std::cerr << "[" << spec.dbg << "] mip_1st="
+                            << (problem->first_block_is_mip() ? 1 : 0)
+                            << " budget=" << L.time_cap
+                            << "s wall_cap=" << spec.run_wall_cap << "s\n";
                 Real lane_best = std::numeric_limits<Real>::infinity();
                 PadmRunResult res =
                   padm_run_core(problem, spec, lane_best, t0);
@@ -2941,6 +3003,7 @@ namespace highs::bilevel
         // fired zero times.  The seed, by contrast, is the real mechanical
         // difference between the three and never moves.
         if (tag == "dvs-seeded")             return suffix("DVS", "seeded");
+        if (tag == "dvs-lane")               return suffix("DVS", "lane");
         if (tag == "dvs-rootlp")        return suffix("DVS", "root LP");
         if (tag == "dvs-nopoint")    return suffix("DVS", "no point");
         return tag;  // anything new shows its tag rather than vanishing

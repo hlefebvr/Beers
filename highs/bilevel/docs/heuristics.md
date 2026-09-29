@@ -40,7 +40,24 @@ Mechanism:
 * Budget: the pass-entry soft pool (`heur_pool_`), through `heur_budget`
   and the -t wall clamp like every engine; no no-point override, and never
   charged to `heur_spent_`, whose `heur_pool_left() <= 0` gates the sepa
-  lane's completion.
+  lane's completion.  The budget is both the lane's tick budget and its
+  WALL cap (from lane start, the build and the stall rescue included; the
+  rescue gets what is left of it, not a second cap).  The wall cap is the
+  budget itself, not the DVS-style 5x safety net, because ticks do not
+  bound a lane: a MIP 1st block (imposed integrality) is never
+  tick-clamped, and an LP block solve is clamped only while the progress
+  probe is armed and is otherwise checked between solves, at a tick rate
+  the calibration can overestimate several-fold.  Measured (espresso
+  `padmlanes-j4-esp-300`, before the cap): OR30x250-0.25_9.dat-0 lanes of
+  299.9 s and 56.6 s against a 15 s pool -- its 1st block is an LP, and ONE
+  of its solves ran 1.3e9 ticks in 30 s at `-t 120`; s250r10_0_100 62.5 s,
+  s100_0_100 53.2 s, supportcase6_0_100 17.1 s.  With the cap: OR30x250 at
+  `-t 120` lanes 6.0 s each (pool 6 s), s100 at `-t 300` 15.2 / 11.3 s
+  (pool 14.8 s).  A lane result is wall-dependent where the cap binds, like
+  the serial padm-root on a MIP 1st block; where it does not bind (every
+  lane on the check set) it stays tick-exact.  The MIP thread waits at the
+  join, so a lane that uses its whole budget adds up to one pool to the
+  root: OR30x250 at `-t 120` root 0.93 s without lanes, 6.94 s with.
 * At-bound stop: no lanes when the pre-pass check already has an incumbent at
   the root bound; once the chain attains the bound, a stop flag on each lane
   instance (`PadmReformulation::set_stop_flag`) interrupts the running block
@@ -55,6 +72,16 @@ Mechanism:
   finish order -- the table rows and `HBS_HEUR_ATTR` list them that way.
   inject_best keeps the best objective; its sort is stable, so a tie goes to
   the chain, then to the first lane.
+* DVS from both sources: the seeded walk runs FIRST from the chain's own
+  best candidate, before the lane candidates are appended -- exactly the
+  call a lanes-off pass makes -- and THEN, only when the best lane point is
+  strictly better than that source, once more from the lane point (row
+  `dvs-lane`, "DVS (lane)", same cap and parameters, src=<lane tag> on the
+  -V line).  Both compete in inject_best.  A better objective is not a
+  better DVS seed: on 2AP05-2 the dual-seed lane's -29.5 walks to nothing
+  while padm-root's -25.75 walks to the optimum -47.375 (the `-j 1` path);
+  on 2AP05-15 the lane's -46.4 walks to -49.6 where the chain's source
+  reaches -46.27.
 * Memory gate `HBS_PADM_LANES_MAX_NNZ` (5e6 KKT nnz): each lane instance is a
   full InstanceData copy plus two HiGHS models.
 * `HBS_PADM_LANES=2` is the measurement arm: the same two runs with the same
@@ -72,8 +99,9 @@ does NOT guarantee is the chain's OUTCOME.  The lanes can move it through:
   considered and rejected: it would put effort seconds into the wall-charged
   `heur_spent_` that `chain_budget_check` and the sepa gate also read.)
 * `chain_stop`, the between-engine stop, through the same wall draws.
-* DVS (seeded) and CLNS after the pass, which start from the best candidate
-  or incumbent -- a lane point seeds them.
+* DVS (lane) and CLNS after the pass, which start from the best lane point
+  or the best incumbent (DVS (seeded) always starts from the chain's own
+  source).
 
 Measured before the lanes (the twin experiment, `-t 60 -j 1`, the 81
 instances whose node-0 incumbent misses the optimum): the greedy seed is

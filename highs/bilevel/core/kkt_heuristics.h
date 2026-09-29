@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -252,11 +253,18 @@ namespace highs::bilevel
                           HighsCallbackInput* data_in);
 
       // Dual-vertex search (HBS_DVS, default off): pivot walk on the
-      // follower's dual polyhedron from the best integral candidate
-      // (bilevel/core/dual_vertex_search.h).  Pushes a "[dvs-seeded]" candidate.
+      // follower's dual polyhedron from the best integral candidate among
+      // cands[first..] whose objective is strictly below `beat`
+      // (bilevel/core/dual_vertex_search.h).  Pushes a `tag` candidate and
+      // a `row` table row ("[dvs-seeded]" / "dvs-seeded" from the chain,
+      // "[dvs-lane]" / "dvs-lane" from a PADM lane point).
       void
       dvs_root(std::vector<HeurCandidate>& cands,
-               const HighsCallbackOutput* data_out);
+               const HighsCallbackOutput* data_out,
+               std::size_t first = 0,
+               Real beat = std::numeric_limits<Real>::infinity(),
+               const char* tag = "[dvs-seeded]",
+               const char* row = "dvs-seeded");
       // The root dual bound DVS may stop at (-inf when there is none).
       double dvs_stop_obj() const;
       // The solver's own optimality gap (mip_rel_gap): a point within it of
@@ -503,6 +511,9 @@ namespace highs::bilevel
         Real time_cap = Real(0);            // effort budget, seconds
         Real wall_cap = Real(1);            // PADM time_limit, seconds
         Real effort_left = Real(0);         // bnb_time_left at the call
+        // Wall seconds since the run's t0 the whole run -- stall rescue
+        // included -- may take (+inf: none; the lanes set it).
+        Real run_wall_cap = std::numeric_limits<Real>::infinity();
         // the -t wall deadline: wall_left seconds were left at wall_anchor
         std::chrono::steady_clock::time_point wall_anchor;
         Real wall_left = Real(0);
