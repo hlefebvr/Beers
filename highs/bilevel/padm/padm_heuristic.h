@@ -132,6 +132,17 @@ namespace highs::bilevel
       const RealVector& incumbent_solution_2nd() const { return incumbent_solution_2nd_; }
       /// The instance's external stop request (PadmReformulation::set_stop_flag).
       bool          stop_requested()            const { return problem_.stop_requested(); }
+      /// Which limit ended the last resume() on a time-out (NONE: it ended
+      /// otherwise).  WALL only with a tick budget set: the wall limit
+      /// fired while ticks were left, so the result depends on timing.
+      enum class StopLimit { NONE, TICKS, WALL, STOP_FLAG };
+      StopLimit     stop_limit()                const { return stop_limit_; }
+      static const char* stop_limit_name(StopLimit l)
+      {
+        return l == StopLimit::TICKS ? "ticks"
+             : l == StopLimit::WALL ? "wall"
+             : l == StopLimit::STOP_FLAG ? "stop" : "none";
+      }
       //@}
 
       /**
@@ -290,14 +301,17 @@ namespace highs::bilevel
       /**
        *  @brief  Deterministic counterpart of the probe clamp above: the
        *          synthetic-tick allowance for the NEXT sub-solve while the
-       *          progress probe is armed; 0 = unclamped.
+       *          progress probe is armed, and under
+       *          Options::clamp_every_solve() on every solve the run's
+       *          remaining tick budget (the smaller of the two); 0 =
+       *          unclamped.
        *
-       *  Floored at one tick so an already-exhausted probe still translates
-       *  into an (immediate, deterministic) interrupt rather than silently
-       *  unclamping the solve.
+       *  Floored at one tick so an already-exhausted allowance still
+       *  translates into an (immediate, deterministic) interrupt rather
+       *  than silently unclamping the solve.
        */
       double
-      probe_tick_clamp(const Options& options) const;
+      solve_tick_clamp(const Options& options) const;
 
       /**
        * @brief  Data passed to Visitor at each event point.
@@ -313,6 +327,7 @@ namespace highs::bilevel
       Problem& problem_;
 
       bool         quiet_ = false;
+      StopLimit    stop_limit_ = StopLimit::NONE;
       std::ostream null_out_{nullptr};
 
       /// Sub-algorithm: Solver termination criterion.

@@ -40,24 +40,33 @@ Mechanism:
 * Budget: the pass-entry soft pool (`heur_pool_`), through `heur_budget`
   and the -t wall clamp like every engine; no no-point override, and never
   charged to `heur_spent_`, whose `heur_pool_left() <= 0` gates the sepa
-  lane's completion.  The budget is both the lane's tick budget and its
-  WALL cap (from lane start, the build and the stall rescue included; the
-  rescue gets what is left of it, not a second cap).  The wall cap is the
-  budget itself, not the DVS-style 5x safety net, because ticks do not
-  bound a lane: a MIP 1st block (imposed integrality) is never
-  tick-clamped, and an LP block solve is clamped only while the progress
-  probe is armed and is otherwise checked between solves, at a tick rate
-  the calibration can overestimate several-fold.  Measured (espresso
-  `padmlanes-j4-esp-300`, before the cap): OR30x250-0.25_9.dat-0 lanes of
-  299.9 s and 56.6 s against a 15 s pool -- its 1st block is an LP, and ONE
-  of its solves ran 1.3e9 ticks in 30 s at `-t 120`; s250r10_0_100 62.5 s,
-  s100_0_100 53.2 s, supportcase6_0_100 17.1 s.  With the cap: OR30x250 at
-  `-t 120` lanes 6.0 s each (pool 6 s), s100 at `-t 300` 15.2 / 11.3 s
-  (pool 14.8 s).  A lane result is wall-dependent where the cap binds, like
-  the serial padm-root on a MIP 1st block; where it does not bind (every
-  lane on the check set) it stays tick-exact.  The MIP thread waits at the
-  join, so a lane that uses its whole budget adds up to one pool to the
-  root: OR30x250 at `-t 120` root 0.93 s without lanes, 6.94 s with.
+  lane's completion.  **A lane's result is a function of its tick budget
+  only; the wall cap is a safety net at 2x the budget and a lane it cuts
+  contributes nothing.**  Every LP block solve of a lane is tick-clamped to
+  the run's remaining budget (`Options::clamp_every_solve`; the serial
+  padm-root leaves it off, where it would cut a block solve that today
+  finishes and is only then judged against the budget), so the tick budget
+  ends the run.  The wall cap, `kLaneWallFactor` = 2 x the budget from lane
+  start (build and stall rescue included; the rescue gets what is left of
+  it), within the -t wall, fires only when the tick calibration mis-rates
+  the lane's work by more than 2x, or on a MIP 1st block (imposed
+  integrality), whose solves cannot be tick-clamped and keep their wall
+  time limit -- such lanes are wall-bounded and fall under the same rule.
+  PADM records which limit ended the run (`PadmHeuristic::stop_limit`:
+  ticks / wall / stop flag); a wall-cut lane keeps its table row without
+  objective and its candidate is dropped, exactly like the at-bound stop
+  below.  Measured (espresso `padmlanes-j4-esp-300`, before any wall cap):
+  OR30x250-0.25_9.dat-0 lanes of 299.9 s and 56.6 s against a 15 s pool --
+  its 1st block is an LP, and ONE of its solves ran 1.3e9 ticks in 30 s at
+  `-t 120`, ~5x slower than the calibration; s250r10_0_100 62.5 s,
+  s100_0_100 53.2 s, supportcase6_0_100 17.1 s.  With the safety net:
+  OR30x250 at `-t 120` both lanes wall-cut at 12.0 s (pool 6 s) and
+  dropped, identically idle and under four CPU hogs; s100 at `-t 300` the
+  dual-seed lane wall-cut at 29.9 s (its cold 1st-block solve spends the
+  wall outside simplex ticks: 1.06 effort-s), the penalty lane ended by the
+  progress probe at 12.8 s.  The MIP thread waits at the join, so a lane
+  that runs to its cap adds up to 2 pools to the root: OR30x250 at `-t 120`
+  root 0.79 s without lanes, 12.85 s with.
 * At-bound stop: no lanes when the pre-pass check already has an incumbent at
   the root bound; once the chain attains the bound, a stop flag on each lane
   instance (`PadmReformulation::set_stop_flag`) interrupts the running block

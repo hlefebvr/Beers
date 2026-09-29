@@ -98,6 +98,15 @@ namespace highs::bilevel
       /// thread; a run on another thread (the root PADM lanes) must not
       /// write the process-global std::cout at all.
       bool          quiet()                        const { return quiet_; }
+      /// Tick-clamp EVERY LP block solve to the run's remaining tick budget
+      /// (tick_limit() minus the ticks used), not only the probe's first
+      /// alternation, so the tick budget -- never the wall -- is what ends
+      /// the run.  For the root PADM lanes.  Off on the serial path: there
+      /// it would cut a block solve mid-run that today finishes and is
+      /// only then judged against the budget, changing its result.  A MIP
+      /// 1st block cannot be tick-clamped (PadmReformulation::solve_1st)
+      /// and keeps its wall time limit.
+      bool          clamp_every_solve()            const { return clamp_every_solve_; }
       //@}
 
       /** @name  Setter methods. */
@@ -178,6 +187,9 @@ namespace highs::bilevel
       Options& quiet(bool quiet)
       { quiet_ = quiet; return *this; }
 
+      Options& clamp_every_solve(bool v)
+      { clamp_every_solve_ = v; return *this; }
+
       //@}
 
 
@@ -205,6 +217,7 @@ namespace highs::bilevel
 	compute_hpr_bound_            = true;
 	ipm_init_                     = false;
 	quiet_                        = false;
+	clamp_every_solve_            = false;
       } // reset_impl
 
       /// Maximum number of iterations.
@@ -267,6 +280,9 @@ namespace highs::bilevel
 
       /// No std::cout output (see quiet()).
       bool quiet_;
+
+      /// Tick-clamp every block solve (see clamp_every_solve()).
+      bool clamp_every_solve_;
 
     }; // class Options
 

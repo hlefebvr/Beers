@@ -1231,7 +1231,8 @@ namespace highs::bilevel
                   // and attributes as NONE, so its point cannot read as an
                   // improvement the injection then ignored; the -V line
                   // still carries the value it held.
-                  const bool keep = c.found && !stop_raised;
+                  const bool dropped = stop_raised || c.wall_cut;
+                  const bool keep = c.found && !dropped;
                   r_.heur_.record_heur_result(
                     {lane_defs[k].row, keep, keep ? c.obj : Real(0), c.secs});
                   if (::highs::bilevel::util::hbs_verbose())
@@ -1243,17 +1244,22 @@ namespace highs::bilevel
                          << " found=" << (c.found ? 1 : 0)
                          << " obj=" << std::setprecision(10)
                          << (c.found ? c.obj : Real(0))
-                         << " stop=" << (stop_raised ? 1 : 0) << "\n";
+                         << " stop=" << (stop_raised ? 1 : 0)
+                         << " wall_cut=" << (c.wall_cut ? 1 : 0)
+                         << (dropped ? " dropped" : "") << "\n";
                       std::cerr << os.str();
                     }
-                  // A lane cut short by the stop flag holds whatever point
-                  // it had reached when the flag landed -- a function of
-                  // thread timing, not of work -- and at the bound it would
-                  // sort first and could take the injection, so the
+                  // A lane cut short by the stop flag or by its wall safety
+                  // net holds whatever point it had reached when the stop
+                  // landed -- a function of thread timing and load, not of
+                  // its tick budget -- and it could take the injection
+                  // (at the bound it would even sort first), so the
                   // incumbent and the star would change from run to run.
-                  // The chain already holds a point within the gap: keep
-                  // the row (without its objective), drop the candidate.
-                  if (!stop_raised)
+                  // At the bound the chain already holds a point within the
+                  // gap; after a wall cut the lane simply contributes
+                  // nothing.  Keep the row (without its objective), drop
+                  // the candidate.
+                  if (!dropped)
                     lane_cands.push_back(std::move(c));
                 }
             }
@@ -2265,7 +2271,7 @@ namespace highs::bilevel
         };
         PadmSolver::Options padm_options =
           padm_root_options(spec.time_cap, spec.wall_cap, spec.penalty0);
-        padm_options.quiet(spec.quiet);
+        padm_options.quiet(spec.quiet).clamp_every_solve(spec.clamp_every);
         const auto padm_attempt = [&](PadmSolver& p) {
           p.set_external_incumbent(pass_best);
           if (spec.seed_first)
@@ -2377,12 +2383,15 @@ namespace highs::bilevel
                     << " penalty_updates=" << padm.penalty_updates()
                     << " improvement_rounds=" << padm.improvement_rounds()
                     << " exit=" << PadmSolver::exit_msg(padm.status_code())
+                    << " limit=" << PadmSolver::stop_limit_name(padm.stop_limit())
                     << "\n";
 
         res.secs = since(t0);
         res.effort = padm_effort(res.secs);
         RealVector xy = padm.primal_solution();
         RealVector duals = padm.incumbent_solution_2nd();
+        res.wall_cut =
+          padm.stop_limit() == PadmSolver::StopLimit::WALL;
         res.found = padm.best_upper_bound() < Real(1e40)
           && Index(xy.size()) >= r_.data_.num_primal_vars
           && Index(duals.size()) == n_duals;
@@ -2482,24 +2491,21 @@ namespace highs::bilevel
                 spec.time_cap = L.time_cap;
                 spec.wall_anchor = L.wall_anchor;
                 spec.wall_left = L.wall_left;
-                // Wall cap of the whole lane, from t0 (the build counts):
-                // the lane's budget itself, in wall seconds, whatever its
-                // 1st block is.  The tick budget cannot be what bounds a
-                // lane: a MIP 1st block (imposed integrality) is not
-                // tick-clamped at all, and an LP block solve is clamped only
-                // while the progress probe is armed and is otherwise checked
-                // between solves, at a tick rate the calibration can
-                // overestimate several-fold on exactly the models where it
-                // matters.  Measured on OR30x250-0.25_9.dat-0 (LP 1st
-                // block, -t 120, 6 s pool): ONE 1st-block solve ran 1.3e9
-                // ticks in 30 s; s100_0_100 (-t 300, 14.8 s pool): 3.7
-                // effort-seconds in 52.9 s.  A lane is extra work beside the
-                // chain, so its wall is bounded by its budget -- the lane
-                // result is then wall-dependent where the cap binds, like
-                // the serial padm-root on a MIP 1st block; where it does not
-                // bind (every lane on the check set) it stays tick-exact.
-                // Always within the -t wall.
-                const Real lane_cap = L.time_cap;
+                // TICKS stop a lane: every LP block solve is tick-clamped to
+                // the run's remaining budget (clamp_every_solve below), so
+                // its result is a function of its tick budget only.  The
+                // wall cap is a SAFETY NET at kLaneWallFactor x the budget,
+                // counted from t0 (build and stall rescue included), within
+                // the -t wall; it fires only when the tick calibration
+                // mis-rates the lane's work by more than that factor --
+                // OR30x250-0.25_9.dat-0 runs one 1st-block LP at ~5x (1.3e9
+                // ticks in 30 s against a 6 s pool at -t 120) -- or on a
+                // MIP 1st block (imposed integrality), which cannot be
+                // tick-clamped and keeps its wall time limit.  A lane the
+                // wall cuts holds a timing-dependent point and contributes
+                // nothing (its candidate is dropped at the join).
+                const Real lane_cap =
+                  std::max(Real(1), kLaneWallFactor * L.time_cap);
                 spec.run_wall_cap = lane_cap;
                 const Real wall_left_now = L.wall_left
                   - std::chrono::duration<Real>(
@@ -2514,6 +2520,7 @@ namespace highs::bilevel
                 spec.build = L.build;
                 spec.stop = L.stop;
                 spec.quiet = true;
+                spec.clamp_every = true;
                 // "[padm-dual-first]" -> "padm-dual-first-dbg"
                 const std::string tag(L.tag);
                 spec.dbg = tag.substr(1, tag.size() - 2) + "-dbg";
@@ -2526,6 +2533,7 @@ namespace highs::bilevel
                 PadmRunResult res =
                   padm_run_core(problem, spec, lane_best, t0);
                 cand.effort = res.effort;
+                cand.wall_cut = res.wall_cut;
                 if (res.found)
                   {
                     cand.found = true;

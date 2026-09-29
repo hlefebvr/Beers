@@ -523,6 +523,7 @@ namespace highs::bilevel
         const PadmBuildInputs* build = nullptr;   // rescue rebuild inputs
         const std::atomic<bool>* stop = nullptr;  // rescue rebuild stop flag
         bool quiet = false;                 // PADM progress lines off
+        bool clamp_every = false;           // Options::clamp_every_solve (lanes)
         std::string dbg = "padm-root-dbg";  // HBS_PADM_DEBUG line prefix
       };
       struct PadmRunResult
@@ -533,11 +534,19 @@ namespace highs::bilevel
         RealVector xy, duals;
         Real secs = Real(0);        // wall since `t0`
         Real effort = Real(0);      // deterministic work (wall otherwise)
+        bool wall_cut = false;      // a wall limit, not the tick budget,
+                                    // ended the run (StopLimit::WALL)
       };
       PadmRunResult
       padm_run_core(std::unique_ptr<PadmProblem>& slot, PadmRunSpec spec,
                     Real& pass_best,
                     std::chrono::steady_clock::time_point t0);
+
+      // A lane's wall safety net, as a multiple of its tick budget in
+      // seconds (see padm_run_lane): fires only when the tick calibration
+      // mis-rates the lane's work by more than 2x (OR30x250-0.25_9.dat-0:
+      // ~5x), or on a MIP 1st block, which ticks cannot clamp.
+      static constexpr double kLaneWallFactor = 2.0;
 
       // A root PADM LANE: a COLD run on its own instance, from the root LP
       // point alone -- no greedy warm start, no objective cut, no warm

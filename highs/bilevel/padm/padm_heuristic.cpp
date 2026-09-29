@@ -101,7 +101,7 @@ PadmHeuristic::resume(const Options& options)
 	    // i.e. compute exact lower-level duals for the seeded x first
 	    problem_.seed_1st_solution(warmstart_1st_);
 	    problem_.update_2nd();
-	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options), probe_tick_clamp(options));
+	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options), solve_tick_clamp(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(initial_exit_code);
 	  }
 	else if (!warmstart_2nd_.empty())
@@ -114,7 +114,7 @@ PadmHeuristic::resume(const Options& options)
 	  }
 	else
 	  {
-	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options), probe_tick_clamp(options));
+	    MIPSolverExitCode initial_exit_code = problem_.solve_2nd(remaining_time(options), solve_tick_clamp(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(initial_exit_code);
 	  }
 	initial_solution_time_ = std::chrono::steady_clock::now() - time_resume_;
@@ -141,7 +141,7 @@ PadmHeuristic::resume(const Options& options)
 	    // update and solve 1st PADM problem
 	    problem_.update_1st(penalty_parameter_);
 	    TimePoint solver_time_start = std::chrono::steady_clock::now();
-	    MIPSolverExitCode exit_code_1st = problem_.solve_1st(remaining_time(options), probe_tick_clamp(options));
+	    MIPSolverExitCode exit_code_1st = problem_.solve_1st(remaining_time(options), solve_tick_clamp(options));
 	    status_code_ = padm_1st_exit_code_to_status_code(exit_code_1st);
 	    // the eps-optimality certificate below reasons about the 1ST model
 	    // only, so remember which solve produced an infeasible status
@@ -159,7 +159,7 @@ PadmHeuristic::resume(const Options& options)
 	    // update and solve 2nd PADM problem
 	    problem_.update_2nd();
 	    solver_time_start = std::chrono::steady_clock::now();
-	    MIPSolverExitCode exit_code_2nd = problem_.solve_2nd(remaining_time(options), probe_tick_clamp(options));
+	    MIPSolverExitCode exit_code_2nd = problem_.solve_2nd(remaining_time(options), solve_tick_clamp(options));
 	    status_code_ = padm_2nd_exit_code_to_status_code(exit_code_2nd);
 	    if (status_code_ == StatusCode::INFEASIBILITY_DETECTED
 		|| status_code_ == StatusCode::SECOND_PADM_UNBOUNDED)
@@ -229,6 +229,23 @@ PadmHeuristic::resume(const Options& options)
 		    inner_iteration_ = Count(0);
 		  }
 	      }
+	  }
+
+	// Which limit ended the loop, before the improvement tail below
+	// rewrites a time-out into FEASIBLE_POINT_FOUND: the stop flag, the
+	// tick budget (spent), or the wall (a time-out with ticks to spare --
+	// the time limit or a sub-solve's wall limit fired first).  Without a
+	// tick budget every time-out is the budget itself, never "wall".
+	stop_limit_ = StopLimit::NONE;
+	if (status_code_ == StatusCode::TIME_LIMIT_REACHED)
+	  {
+	    if (stop_requested())
+	      stop_limit_ = StopLimit::STOP_FLAG;
+	    else if (options.tick_limit() > 0.0
+		     && ticks_used() < options.tick_limit())
+	      stop_limit_ = StopLimit::WALL;
+	    else
+	      stop_limit_ = StopLimit::TICKS;
 	  }
 
 	// improvement phase: once the cut is active, the loop can only exit via
@@ -565,7 +582,7 @@ PadmHeuristic::compute_hpr_bound_(const Options& options)
 	  }
 	problem_.update_1st(Real(0));
 	TimePoint solver_time_start = std::chrono::steady_clock::now();
-	MIPSolverExitCode exit_code = problem_.solve_1st(remaining_time(options), probe_tick_clamp(options));
+	MIPSolverExitCode exit_code = problem_.solve_1st(remaining_time(options), solve_tick_clamp(options));
 	subsolver_time_ += std::chrono::steady_clock::now() - solver_time_start;
 
 	switch (exit_code)
@@ -717,7 +734,7 @@ PadmHeuristic::remaining_time(const Options& options)
 	// verdict into a budget that actually bites.
 	//
 	// Under HBS_DETERMINISTIC the clamp is enforced in TICKS instead
-	// (probe_tick_clamp -> PadmReformulation::arm_tick_clamp): converting
+	// (solve_tick_clamp -> PadmReformulation::arm_tick_clamp): converting
 	// probe ticks to seconds at the reference rate makes the truncation
 	// point a race against machine speed, and on xuLarge1000-1 that race
 	// alone flipped the whole B&B tree between 119 and 557 nodes
@@ -734,12 +751,21 @@ PadmHeuristic::remaining_time(const Options& options)
       }
 
 double
-PadmHeuristic::probe_tick_clamp(const Options& options) const
+PadmHeuristic::solve_tick_clamp(const Options& options) const
       {
 	if (!highs::bilevel::core::det_effort()) return 0.0;
+	double clamp = 0.0;
 	if (options.probe_tick_limit() > 0.0 && iteration_ == Count(0))
-	  return std::max(1.0, options.probe_tick_limit() - ticks_used());
-	return 0.0;
+	  clamp = std::max(1.0, options.probe_tick_limit() - ticks_used());
+	// Every block solve, the run's remaining tick budget: a solve already
+	// over it is interrupted at once (floor 1 tick) and the terminator's
+	// tick check then ends the run, exactly as on tick_limit today.
+	if (options.clamp_every_solve() && options.tick_limit() > 0.0)
+	  {
+	    const double left = std::max(1.0, options.tick_limit() - ticks_used());
+	    clamp = clamp > 0.0 ? std::min(clamp, left) : left;
+	  }
+	return clamp;
       }
 
   } // namespace padm_heuristic
