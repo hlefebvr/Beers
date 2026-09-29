@@ -1224,9 +1224,13 @@ namespace highs::bilevel
                         continue;   // never started
                     }
                   catch (const std::exception&) {}
+                  // A dropped lane (below) shows no objective in the table
+                  // and attributes as NONE, so its point cannot read as an
+                  // improvement the injection then ignored; the -V line
+                  // still carries the value it held.
+                  const bool keep = c.found && !stop_raised;
                   r_.heur_.record_heur_result(
-                    {lane_defs[k].row, c.found, c.found ? c.obj : Real(0),
-                     c.secs});
+                    {lane_defs[k].row, keep, keep ? c.obj : Real(0), c.secs});
                   if (::highs::bilevel::util::hbs_verbose())
                     {
                       std::ostringstream os;
@@ -1245,7 +1249,7 @@ namespace highs::bilevel
                   // sort first and could take the injection, so the
                   // incumbent and the star would change from run to run.
                   // The chain already holds a point within the gap: keep
-                  // the row, drop the candidate.
+                  // the row (without its objective), drop the candidate.
                   if (!stop_raised)
                     cands.push_back(std::move(c));
                 }
@@ -2920,8 +2924,8 @@ namespace highs::bilevel
         if (tag == "padm-root")       return suffix("PADM", "");
         if (tag == "padm-alt")        return suffix("PADM", "alt");
         if (tag == "padm-node")       return suffix("PADM", "nodes");
-        if (tag == "padm-dual-first")  return suffix("PADM", "dual start");
-        if (tag == "padm-scale-aware") return suffix("PADM", "sa penalty");
+        if (tag == "padm-dual-first")  return suffix("PADM", "dual seed");
+        if (tag == "padm-scale-aware") return suffix("PADM", "penalty");
         // DVS, like PADM: "Dual vertex search (fallback)" is 29 characters
         // against the table's 17-wide name column and pushed its figures
         // out of line (the W source letter's legend spells it out).

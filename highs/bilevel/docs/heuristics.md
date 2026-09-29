@@ -15,7 +15,7 @@ Mechanism:
 
 * Launched at pass entry, after the at-bound skip and before the completion,
   each on its own `std::async` thread: `padm-dual-first` ("PADM (dual
-  start)") at `-j >= 2`, `padm-scale-aware` ("PADM (sa penalty)") as well at
+  seed)") at `-j >= 2`, `padm-scale-aware` ("PADM (penalty)") as well at
   `-j >= 3`.  Both start from the published root LP point (never the SD-free
   alternate point), without the greedy warm start or its objective cut.
   `padm-dual-first` seeds the root DUALS (`warmstart_2nd`, so the
