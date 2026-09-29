@@ -67,7 +67,7 @@ Mechanism:
   point it holds depends on when the flag landed, and at the bound it would
   sort first and could take the injection, so the incumbent would change
   from run to run -- while the chain already holds a point within the gap.
-* Join: before DVS and inside the silencer, the lane candidates are appended
+* Join: after the chain's own seeded DVS and inside the silencer, the lane candidates are appended
   after the chain's in the fixed order dual-first, scale-aware, whatever the
   finish order -- the table rows and `HBS_HEUR_ATTR` list them that way.
   inject_best keeps the best objective; its sort is stable, so a tie goes to

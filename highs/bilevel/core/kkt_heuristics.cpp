@@ -627,7 +627,7 @@ namespace highs::bilevel
         // -j >= 2, both at -j >= 3.  The chain is lane 0: the lanes never
         // write its state, and its engines and their order are unchanged
         // (what the lanes can still move is listed in the design record).
-        // The lanes join before DVS and are appended
+        // The lanes join after the chain's seeded DVS and are appended
         // to `cands` after the chain's candidates, in this fixed order, so
         // inject_best's stable sort hands an objective tie to the chain,
         // then to the first lane.  Budget: the pass-entry soft pool (plus
@@ -1199,7 +1199,7 @@ namespace highs::bilevel
 
           // Join the PADM lanes, in fixed lane order whatever their finish
           // order (the table rows and HBS_HEUR_ATTR list them that way),
-          // inside the silencer and before DVS.
+          // inside the silencer, after the chain's own seeded DVS.
           if (n_lanes > 0)
             {
               // Only the at-bound stop can have raised it by here.
@@ -1490,8 +1490,8 @@ namespace highs::bilevel
             if (int64_t(nnz) > rpc.dvs_max_nnz)
               {
                 if (rpc.log)
-                  std::fprintf(stderr, "[dvs-seeded] result=skip-max-nnz nnz=%d "
-                               "limit=%lld time=0.000\n", int(nnz),
+                  std::fprintf(stderr, "%s result=skip-max-nnz nnz=%d "
+                               "limit=%lld time=0.000\n", tag, int(nnz),
                                (long long)rpc.dvs_max_nnz);
                 return;
               }
@@ -1512,9 +1512,9 @@ namespace highs::bilevel
             || at_root_bound(double(data_out->mip_primal_bound)))
           {
             if (rpc.log)
-              std::fprintf(stderr, "[dvs-seeded] src=%s src_obj=%.10g "
+              std::fprintf(stderr, "%s src=%s src_obj=%.10g "
                            "result=skip-at-bound time=0.000\n",
-                           src->tag, double(src->obj));
+                           tag, src->tag, double(src->obj));
             return;
           }
         // The source is the DVS lane's own point and the lane ended by
@@ -1527,9 +1527,9 @@ namespace highs::bilevel
             && double(src->obj) == r_.heur_.dvs_rootlp_best_)
           {
             if (rpc.log)
-              std::fprintf(stderr, "[dvs-seeded] src=%s src_obj=%.10g "
+              std::fprintf(stderr, "%s src=%s src_obj=%.10g "
                            "result=skip-rootlp-walked time=0.000\n",
-                           src->tag, double(src->obj));
+                           tag, src->tag, double(src->obj));
             return;
           }
         const RealVector z = src->full.empty()
@@ -2318,10 +2318,25 @@ namespace highs::bilevel
                             << elapsed << "s, rescue at penalty="
                             << spec.penalty_auto << " cap=" << rescue_cap << "s\n";
                 // What is left of the run's own wall cap (a lane's; +inf on
-                // the serial path, where the min below is a no-op).
-                const Real run_wall_left = spec.run_wall_cap - elapsed;
-                if (rescue_cap >= Real(1) && run_wall_left > Real(0))
+                // the serial path, where every min below is a no-op).  A
+                // lane with under a second left skips the rescue: the
+                // rebuild alone would eat it.
+                if (rescue_cap >= Real(1)
+                    && spec.run_wall_cap - elapsed >= Real(1))
                   {
+                    // Build the replacement instance locally and only adopt
+                    // it once fully built: if the rebuild throws, the old
+                    // instance must stay valid rather than end up null
+                    // (else node-level PADM is silently disabled).
+                    std::unique_ptr<PadmProblem> fresh =
+                      build_padm_instance(spec.threads, spec.build,
+                                          spec.quiet);
+                    fresh->set_stop_flag(spec.stop);
+                    // The rebuild counts against the lane's wall cap: take
+                    // what is left AFTER it, so the rescue cannot overrun
+                    // the cap by the build time.
+                    const Real run_wall_left =
+                      std::max(Real(0.05), spec.run_wall_cap - since(t0));
                     // same denomination as the first attempt: budget in
                     // ticks (det mode), wall stays the outer deadline
                     const Real wall_left_now =
@@ -2334,14 +2349,6 @@ namespace highs::bilevel
                       .tick_limit(det_effort()
                         ? double(rescue_cap) * det_ticks_per_sec()
                         : 0.0);
-                    // Build the replacement instance locally and only adopt
-                    // it once fully built: if the rebuild throws, the old
-                    // instance must stay valid rather than end up null
-                    // (else node-level PADM is silently disabled).
-                    std::unique_ptr<PadmProblem> fresh =
-                      build_padm_instance(spec.threads, spec.build,
-                                          spec.quiet);
-                    fresh->set_stop_flag(spec.stop);
                     // the rebuild drops the greedy-first cut with the old
                     // instance; re-arm it or the rescue searches the uncut
                     // HPR and can only re-find the seeded point
