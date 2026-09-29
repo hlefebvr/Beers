@@ -157,6 +157,9 @@ FBBT); batching (default every 8th) removes that without losing decisions.
 
 ## Z-history re-sweep ordering (from HighsMipSolverData.cpp, backgroundProbeLoop)
 
+(Code removed 2026-09-29 with the background side-probe; see
+`solver_options.md`, "Removed options".)
+
 Re-sweeps previously reused the stale spawn-time value order -- measured
 waste on xu800-2: follow-up sweeps of 588 evals/11 finds, then 252/0 twice.
 
@@ -367,6 +370,9 @@ question; the wall gain is bounded by the probe's share of the solve,
 which is largest exactly on the xu class where it does not scale.
 
 ## Mid-search probe passes: instance-dependent sign (from HighsMipSolverData.cpp, HIGHS_COMPL_PROBE bitmask)
+
+(Bits 3/4 removed 2026-09-29 together with the background side-probe; see
+`solver_options.md`, "Removed options".)
 
 Mid-search passes (bit 3) are opt-in: their cutoff-valid decisions reshape
 the tree with instance-dependent sign (interdiction40-7 bound 48->58 at 60s,

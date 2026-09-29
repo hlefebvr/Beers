@@ -98,103 +98,6 @@ bool HighsTreeSearchDriver::diveWorker(HighsInt i, HighsInt nodeLim) {
   return nodeLim != kHighsIInf && worker.search_ptr_->nnodes >= diveNodeLim;
 }
 
-// Apply background side-probe fixings (main thread is the sole domain
-// writer): add them to the global domain, propagate, and prune the
-// now-redundant open nodes. A separate prune from the barrier's own prune so
-// the node-kill count is attributable to the probe (logged when it kills
-// nodes). A proof of no improvement below the cutoff closes the tree.
-//
-// Called from HighsMipSolver::run at the sync barrier and only when !submip.
-// Kept out of run() because none of it is vanilla-path code: it is inert
-// unless the model carries complementarity pairs and the side probe is armed
-// (j >= 2), so on a plain MIP it is 60 lines run() has to be read past.
-//
-// `queue_is_complete`: whether mipdata.nodequeue holds EVERY open node of the
-// search.  HighsNodeQueue::pruneInfeasibleNodes does two things: it prunes
-// queued nodes that contradict the tightened global domain, and it LIFTS a
-// column bound into the global domain when every queued node shares it.
-// The lift is valid only over the complete frontier.  The barrier loop calls
-// this at a barrier, where every worker has spilled into the global queue;
-// the asynchronous loop keeps the frontier in per-worker public queues and
-// the global queue holds at most a few leftover nodes, so the lift there
-// tightened the GLOBAL domain from a handful of nodes and cut off the
-// optimum (OR10x250-0.50_1.dat-50 with background-only probing: col 261
-// ub := 0.044 against an optimal value of 1; caught by HighsDebugSol).  With
-// `queue_is_complete == false` the queue is left alone; nodes that
-// contradict the new fixings are pruned when they are installed.
-static void applyBackgroundProbeResults(HighsMipSolverData& mipdata,
-                                        const HighsOptions& options,
-                                        const bool queue_is_complete) {
-  std::vector<HighsDomainChange> bgfix;
-  const bool bgproved = mipdata.backgroundProbeDrain(bgfix);
-  if (bgproved) {
-    mipdata.getDomain().markInfeasible();
-    highsLogUser(options.log_options, HighsLogType::kInfo,
-                 "[probe-bg] side-probe proved no improvement below the "
-                 "cutoff -> tree closed\n");
-  } else if (!bgfix.empty()) {
-    const int64_t nodes_before = mipdata.nodequeue.numActiveNodes();
-    for (const auto& d : bgfix) {
-      if (mipdata.getDomain().infeasible()) break;
-      mipdata.getDomain().changeBound(d, HighsDomain::Reason::unspecified());
-    }
-    if (!mipdata.getDomain().infeasible()) mipdata.getDomain().propagate();
-    if (queue_is_complete)
-      mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
-          mipdata.getDomain(), mipdata.feastol);
-    mipdata.bgprobe_fixings_total += (int64_t)bgfix.size();
-    // Report every time the side probe lands fixings on the tree. `removed`
-    // is the DIRECT effect (open nodes that contradict a fixing, pruned now);
-    // the larger, indirect effect is the tightened global domain shrinking
-    // the nodes branched after this point, which shows up in the final node
-    // count rather than here.  With an incomplete queue (async tree) nothing
-    // is pruned here -- contradicting nodes are dropped as they are
-    // installed -- so there is no direct count to report, not a zero.
-    if (queue_is_complete) {
-      const int64_t killed =
-          nodes_before - mipdata.nodequeue.numActiveNodes();
-      mipdata.bgprobe_nodes_killed += killed;
-      highsLogUser(options.log_options, HighsLogType::kInfo,
-                   "[probe-bg] side-probe applied %d global fixings "
-                   "(removed %d open tree nodes directly)\n",
-                   (int)bgfix.size(), (int)killed);
-    } else {
-      mipdata.bgprobe_nodes_uncounted = true;
-      highsLogUser(options.log_options, HighsLogType::kInfo,
-                   "[probe-bg] side-probe applied %d global fixings "
-                   "(open nodes pruned at install, not counted)\n",
-                   (int)bgfix.size());
-    }
-  }
-  // Non-fixing by-products: the improving-solution lower bound folds
-  // into every updateLowerBound call; harvested dual proofs get a
-  // one-shot FBBT against the global domain (same cutoff-valid class
-  // as the fixings), then the domain re-propagates.
-  std::vector<HighsMipSolverData::ProbeProof> bgproofs;
-  const double bg_improving_lb =
-      mipdata.backgroundProbeDrainByproducts(bgproofs);
-  if (bg_improving_lb != -kHighsInf)
-    mipdata.updateProbeImprovingLb(bg_improving_lb);
-  if (!bgproofs.empty() && !mipdata.getDomain().infeasible()) {
-    HighsInt proof_changes = 0;
-    for (const auto& proof : bgproofs) {
-      if (mipdata.getDomain().infeasible()) break;
-      proof_changes += mipdata.applyProbeProofFBBT(proof);
-    }
-    if (proof_changes) {
-      if (!mipdata.getDomain().infeasible()) mipdata.getDomain().propagate();
-      if (queue_is_complete)
-        mipdata.pruned_treeweight += mipdata.nodequeue.pruneInfeasibleNodes(
-            mipdata.getDomain(), mipdata.feastol);
-      highsLogUser(options.log_options, HighsLogType::kInfo,
-                   "[probe-bg] %d dual proofs tightened %d global "
-                   "bounds\n",
-                   (int)bgproofs.size(), (int)proof_changes);
-    }
-  }
-}
-
-
 // HBS_NODE_PROFILE driver-segment timing (serial): RAII accumulator.
 static const bool _drv_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
 struct DrvTimer {
@@ -560,10 +463,6 @@ HighsTreeSearchDriver::RestartVote HighsTreeSearchDriver::checkRestart(const Hig
 void HighsTreeSearchDriver::performRestart() {
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "\nRestarting search from the root node\n");
-    // The side-probe's root-domain snapshot is stale after a restart
-    // (re-presolve may renumber columns); stop it here and let the post-restart
-    // root eval re-spawn it with a fresh snapshot.
-    mipdata_->stopBackgroundProbe();
     mipdata_->performRestart();
     profiling_->stop(kMipClockSearch);
 }
@@ -1096,10 +995,6 @@ bool HighsTreeSearchDriver::run() {
     syncSolutions();
     rebaseWorkerLimits();
 
-    // Re-arm the background side-probe with the latest incumbent (tighter
-    // cutoff -> more refutations). Monotone; no-op if the probe is inactive.
-    if (!submip) mipdata_->backgroundProbeSetCutoff(mipdata_->upper_limit);
-
     // Nodes were dropped only because a limit fired inside the flush (which
     // set the model status); stop even if this re-check disagrees -- a user
     // interrupt callback need not answer the same twice.
@@ -1123,10 +1018,6 @@ bool HighsTreeSearchDriver::run() {
         mipdata_->getDomain(), mipdata_->feastol);
     profiling_->stop(kMipClockPruneInfeasibleNodes);
 
-    // Side-probe fixings and by-products land here, at the barrier (see
-    // applyBackgroundProbeResults above the definition of run()).
-    if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_, /*queue_is_complete=*/true);
-
     if (mipdata_->getDomain().infeasible()) {
       mipdata_->nodequeue.clear();
       for (HighsMipWorker& w : mipdata_->workers) w.nodequeue.clear();
@@ -1147,14 +1038,9 @@ bool HighsTreeSearchDriver::run() {
                               mipdata_->nodequeue.numNodes() > num_workers;
     resetGlobalDomain(spawn_more_workers,
                       mipdata_->hasMultipleWorkers());
-    if (!submip) mipdata_->backgroundProbeRefresh(mipdata_->getLp());
 
-    if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes)) {
-      // Side-probe's root snapshot is stale after a restart; stop+join it here,
-      // the post-restart root eval re-spawns it fresh.
-      mipdata_->stopBackgroundProbe();
+    if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes))
       return true;
-    }
 
     if (spawn_more_workers) {
       HighsInt new_max_num_workers =
@@ -1207,11 +1093,10 @@ bool HighsTreeSearchDriver::run() {
   //    (async_upper_limit_) and every worker prunes against them at its next
   //    node.  Nothing else is shared between pauses.
   //  * Everything else moves at a PAUSE: the solutions themselves (the serial
-  //    addIncumbent, which also drives root reduced-cost tightenings and the
-  //    probe cutoff), side-probe fixings and dual proofs, cut / pseudocost /
-  //    global-domain sync, bounding of every queue against the new cutoff,
-  //    display, limits, the node-heuristic hook.  Pauses are event-driven (a
-  //    buffered solution, probe output) plus a heartbeat; workers park at
+  //    addIncumbent, which also drives root reduced-cost tightenings), cut /
+  //    pseudocost / global-domain sync, bounding of every queue against the
+  //    new cutoff, display, limits, the node-heuristic hook.  Pauses are
+  //    event-driven (a buffered solution) plus a heartbeat; workers park at
   //    their next plunge end, so a pause costs one plunge of straggling and
   //    happens a handful of times per solve instead of every plunge.
   //  * Soundness invariant: every fact in a worker's global-domain copy is
@@ -1290,7 +1175,6 @@ bool HighsTreeSearchDriver::run() {
         std::max(0.5, highs::bilevel::util::hbs_env_double(
                           "HBS_TREE_ASYNC_HEARTBEAT", 5.0));
     double last_pause_time = timer_.read();
-    const bool probe_slot = !submip && mipdata_->bgprobe_active_;
 
     auto setHeuristicWorkers = [&]() {
       const HighsInt num_heur = mipdata_->upper_bound < kHighsInf
@@ -1483,13 +1367,10 @@ bool HighsTreeSearchDriver::run() {
       while (st.parked.load() < st.running.load())
         std::this_thread::sleep_for(std::chrono::microseconds(50));
       mip_.setParallelLock(false);
-      // Solutions first: addIncumbent broadcasts the bounds to every worker,
-      // runs the root reduced-cost tightenings into the master domain and
-      // re-arms the side probe's cutoff.
+      // Solutions first: addIncumbent broadcasts the bounds to every worker
+      // and runs the root reduced-cost tightenings into the master domain.
       syncSolutions();
       rebaseWorkerLimits();
-      if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_, /*queue_is_complete=*/false);
-      if (!submip) mipdata_->backgroundProbeSetCutoff(mipdata_->upper_limit);
       std::vector<HighsInt> all(k);
       std::iota(all.begin(), all.end(), 0);
       syncPools(all);
@@ -1512,10 +1393,6 @@ bool HighsTreeSearchDriver::run() {
         // Every worker copy of the global domain back to the master's
         // (serial; workers hold no node here).
         resetGlobalDomain(/*force=*/true, /*resetWorkers=*/true);
-        // The probe's next sweep should refute from the current relaxation
-        // (global-pool cuts) and the current master domain, not the root
-        // snapshot.  Worker 0's LP has just been reset to the master domain.
-        if (!submip) mipdata_->backgroundProbeRefresh(mipdata_->getLp());
         // The bilevel node-heuristic hook (node PADM & co.) runs on the main
         // thread with the lock off, so only here.
         if (!submip)
@@ -1581,28 +1458,12 @@ bool HighsTreeSearchDriver::run() {
       while (!st.stop.load()) {
         if (i == 0) {
           if (st.pause_req.load() > 0 ||
-              timer_.read() - last_pause_time >= heartbeat_secs ||
-              (!submip && mipdata_->backgroundProbePending())) {
+              timer_.read() - last_pause_time >= heartbeat_secs) {
             pauseAndSync();
             if (st.stop.load()) break;
           }
         } else if (st.pausing.load()) {
           park(i);
-          continue;
-        }
-        // Probe slot (whenever the background probe is active): the last
-        // worker yields its core to the background probe while a sweep is
-        // running -- it takes no node, counts as idle (its public queue is
-        // stolen from), and resumes when the sweep ends.  Keeps k threads
-        // busy on k cores instead of k tree workers plus the probe thread.
-        if (probe_slot && i == k - 1 &&
-            mipdata_->bgprobe_busy_.load(std::memory_order_acquire)) {
-          if (!counted_idle) {
-            std::lock_guard<std::mutex> lk(st.gmx);
-            ++st.idle;
-            counted_idle = true;
-          }
-          std::this_thread::sleep_for(std::chrono::milliseconds(1));
           continue;
         }
         if (takeNode(i, node, counted_idle)) {
@@ -1637,7 +1498,6 @@ bool HighsTreeSearchDriver::run() {
     // Final bookkeeping: buffered solutions, leftover nodes back into the
     // global queue (a time limit leaves some), bound and display.
     syncSolutions();
-    if (!submip) applyBackgroundProbeResults(*mipdata_, *options_mip_, /*queue_is_complete=*/false);
     // Active nodes only: the suboptimal ones (inside the gap tolerance) are
     // unlinked from both pop trees -- popping them would spin on node -1 --
     // and nothing would process them anyway.  Their LOWER BOUNDS still count:

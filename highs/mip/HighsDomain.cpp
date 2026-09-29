@@ -2629,8 +2629,8 @@ bool HighsDomain::propagate() {
 
   // Scratch space for the bound changes a propagation round deduces; reuse a
   // per-object buffer (it only ever grows) instead of a per-call allocation.
-  // Per-object, NOT static: the background side-probe propagates on its own
-  // private HighsDomain copy concurrently with the main tree thread, and
+  // Per-object, NOT static: the parallel root probe's workers propagate on
+  // their own private HighsDomain copies concurrently, and
   // propagate() is not re-entrant on a single domain, so one buffer per
   // domain is safe. (perf measurements: docs/misc.md)
   if (changedboundbuf_.size() < changedboundsize)
@@ -2968,9 +2968,9 @@ bool HighsDomain::propagateComplementarity() {
 
   static const bool prop_verbose =
       std::getenv("HIGHS_COMPL_PROP_VERBOSE") != nullptr;
-  // Atomics: this runs on the main tree thread AND on the background
-  // side-probe's private domain copy concurrently (TSAN-confirmed race as
-  // plain statics).
+  // Atomics: this runs concurrently on the private domain copies of the
+  // parallel root probe's workers and the tree workers (TSAN-confirmed race
+  // as plain statics).
   static std::atomic<size_t> prop_calls{0}, prop_changes{0};
   const size_t my_call =
       1 + prop_calls.fetch_add(1, std::memory_order_relaxed);

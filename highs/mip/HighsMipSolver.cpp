@@ -101,13 +101,6 @@ void HighsMipSolver::reportRunBanner() {
   const int nthreads = highs::parallel::num_threads();
   const bool has_pairs = !model_->bilevel_.pairs.empty() ||
                          !model_->bilevel_.row_pairs.empty();
-  // The real parallel probe is the background side-probe (default-on for
-  // j>=2); it owns complementarity probing and reports here.  Single-sourced
-  // with the actual gate
-  // (HighsMipSolverData::complementarityBackgroundEnabled: j>=2 unless
-  // HIGHS_COMPL_PROBE_BACKGROUND overrides).
-  const bool probe_par =
-      has_pairs && mipdata_->complementarityBackgroundEnabled();
   const bool tree_on = getMaxNumWorkers() > 1;
   // PADM portfolio is a wrapper-side root heuristic (LP-LP / complementarity
   // path); report its intended state from the same signals: opt-in, >1 thread
@@ -119,7 +112,6 @@ void HighsMipSolver::reportRunBanner() {
       tree_on && has_pairs &&
       highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
   std::cout << "[parallel] threads=" << nthreads
-            << "  probing=" << (probe_par ? "on" : "off")
             << "  padm-portfolio=" << (padm_portfolio ? "on" : "off")
             << "  tree-search=" << (tree_on ? "on" : "off");
   if (tree_on) std::cout << (tree_async ? " (async)" : " (barrier)");
@@ -148,9 +140,7 @@ void HighsMipSolver::reportRunBanner() {
             << " freq=" << options_mip_->mip_complementarity_cut_frequency
             << " globalize=" << ev("HIGHS_COMPL_GLOBALIZE", "2")
             << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";
-  std::cout << "[config] probe-bg="
-            << ev("HIGHS_COMPL_PROBE_BACKGROUND", "auto")
-            << " padm-portfolio=" << ev("HBS_PADM_PORTFOLIO", "auto")
+  std::cout << "[config] padm-portfolio=" << ev("HBS_PADM_PORTFOLIO", "auto")
             << "\n";
 }
 
@@ -300,9 +290,6 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
                       + " side" +
                       (mipdata_->root_probe_decisions_ == 1 ? "" : "s") +
                       " decided";
-      if (mipdata_->bgprobe_fixings_total)
-        v += ", " + std::to_string((long long)mipdata_->bgprobe_fixings_total) +
-             " from the background probe";
       v += highs::bilevel::util::log_paren(
           highs::bilevel::util::log_secs(mipdata_->root_probe_time_));
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
@@ -548,13 +535,6 @@ restart:
                                  ? mipdata_->incumbent_source_
                                  : kSolutionSourceNone);
 
-  // Start the background side-probe (default-on for j>=2; the serial root probe
-  // is skipped in that case, so the tree starts immediately and the side probe
-  // front-loads the same fixings concurrently). Root eval (incl. any internal
-  // restart) is complete and the incumbent exists, so the probe has a valid
-  // cutoff and a stable root-domain snapshot; its fixings apply at the barrier.
-  if (!submip) mipdata_->startBackgroundProbe(mipdata_->getLp());
-
   // The tree search itself (workers, per-node steps, sync, restarts, both
   // loops) lives in HighsTreeSearchDriver; one instance per root evaluation.
   {
@@ -566,25 +546,11 @@ restart:
 }
 
 // Diagnostic and instrumentation reporting at the end of a solve: the
-// cumulative side-probe impact, the per-worker busy/idle profile, the final
+// per-worker busy/idle profile, the final
 // per-separator cut totals flush, the HBS_NODE_PROFILE breakdown and the
 // HBS_LAMBDA_CLEANUP_STATS line.  Everything here is either env-gated or
 // output_flag-gated; none of it affects the solution or the model status.
 void HighsMipSolver::reportSolveDiagnostics() {
-// Cumulative side-probe impact (whenever it landed any fixings on the tree).
-if (!submip && mipdata_->bgprobe_fixings_total > 0) {
-  if (mipdata_->bgprobe_nodes_uncounted)
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "[probe-bg] side-probe applied %lld global fixings total "
-                 "(open nodes pruned at install, not counted)\n",
-                 (long long)mipdata_->bgprobe_fixings_total);
-  else
-    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                 "[probe-bg] side-probe applied %lld global fixings total, "
-                 "removed %lld open tree nodes directly\n",
-                 (long long)mipdata_->bgprobe_fixings_total,
-                 (long long)mipdata_->bgprobe_nodes_killed);
-}
 // Per-worker busy time / idleness (only meaningful when >1 worker ran).
 if (!submip && options_mip_->output_flag &&
     mipdata_->worker_busy_time_.size() > 1) {
@@ -977,8 +943,6 @@ if (modelstatus_ == HighsModelStatus::kNotset ||
 }
 
 void HighsMipSolver::cleanupSolve() {
-  // Catch-all: stop and join the background side-probe on every exit path.
-  mipdata_->stopBackgroundProbe();
   reportSolveDiagnostics();
   for (HighsMipWorker& worker : mipdata_->workers) {
     assert(worker.solutions_.empty());

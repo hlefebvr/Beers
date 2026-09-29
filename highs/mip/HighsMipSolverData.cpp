@@ -97,8 +97,6 @@ constexpr double kFallbackEffortFrac = 1.0;    // was HBS_PROBE_FALLBACK_FRAC
 constexpr double kFallbackFutileSecs = 2.0;    // was HBS_PROBE_FALLBACK_FUTILE
 struct ProbeEnvConfig {
   bool trace;          // HBS_PROBE_TRACE: probe tracing/time-split diagnostics
-  bool stream;         // HBS_PROBE_STREAM: bg probe streams fixings (dflt on)
-  bool zorder;         // HBS_PROBE_ZORDER: z-history re-sweep order (dflt on)
   // HBS_PROBE_TAIL_MIN (effort-secs, 0 = off, default 2): abort a pass once
   // the effort since its last decision exceeds max(TAIL_MIN,
   // kProbeTailFrac x effort spent up to that decision).
@@ -136,10 +134,6 @@ const ProbeEnvConfig& probeEnv() {
     auto flagSet = [](const char* name) {  // set at all -> true
       return std::getenv(name) != nullptr;
     };
-    auto flagDefaultOn = [](const char* name) {  // unset or nonzero -> true
-      const char* p = std::getenv(name);
-      return !p || std::atoi(p) != 0;
-    };
     auto intKnob = [](const char* name, int dflt) {
       const char* p = std::getenv(name);
       return p ? std::atoi(p) : dflt;
@@ -149,8 +143,6 @@ const ProbeEnvConfig& probeEnv() {
       return p ? std::atof(p) : dflt;
     };
     c.trace = flagSet("HBS_PROBE_TRACE");
-    c.stream = flagDefaultOn("HBS_PROBE_STREAM");
-    c.zorder = flagDefaultOn("HBS_PROBE_ZORDER");
     c.tail_min = dblKnob("HBS_PROBE_TAIL_MIN", 2.0);
     c.capout = intKnob("HBS_PROBE_CAPOUT", 3);
     c.iter_limit = intKnob("HBS_PROBE_ITERLIMIT", 200);
@@ -1222,11 +1214,10 @@ void HighsMipSolverData::complementarityAddRootRedcost(
 
 // HIGHS_COMPL_PROBE bitmask: bit 0 = column-pair probing (the column loop,
 // its pre-sniff, its fallback and its share of the propagation sweep), bit 1
-// = row-pin probing, bit 2 = LP-backed probes, bit 3 = also probe
-// mid-search (per incumbent improvement), bit 4 = row pins even after the
-// tree started; 0 disables.  Default 7: mid-search passes are opt-in --
-// their cutoff-valid decisions reshape the tree with instance-dependent
-// sign.  (Until 2026-09-17 bit 0 had no consumer and =2 still probed the
+// = row-pin probing, bit 2 = LP-backed probes; 0 disables.  Default 7.
+// Passes run only while the tree is empty (the mid-search bits 3/4 and the
+// background side-probe were removed 2026-09-29, measured neutral).
+// (Until 2026-09-17 bit 0 had no consumer and =2 still probed the
 // column pairs -- review backlog 3.12.)  (measurements: docs/compl_probe.md)
 static int complProbeMode() {
   static const int v = [] {
@@ -1255,8 +1246,7 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   complprobelp->setProfiling(mipsolver.profiling_);
   // Per-solve simplex iteration cap of the probe LP (a limited-out solve
   // returns no bound: kError -> z=-inf, no decision).  HBS_PROBE_ITERLIMIT
-  // overrides the historical 1000; the background copy applies the same
-  // value (startBackgroundProbe).
+  // overrides the historical 1000.
   complprobelp->setIterationLimit(probeEnv().iter_limit);
   if (probeEnv().trace && probeEnv().iter_limit != 1000)
     fprintf(stderr, "[probe] per-solve iteration limit %d\n",
@@ -1281,10 +1271,10 @@ void HighsMipSolverData::complementarityProbeSeedLp(
 }
 
 // Apply the root reduced-cost caps to `dom` under `cutoff`. Shared by the serial
-// root probe (complementarityRootProbe) and the background side-probe so the
-// latter cascades identically (the caps are what make refutations appear --
-// without them the probe finds ~nothing). Reads only root snapshots, so it is
-// safe to call from the side thread.
+// root probe (complementarityRootProbe) and the parallel pass's workers so they
+// cascade identically (the caps are what make refutations appear -- without
+// them the probe finds ~nothing). Reads only root snapshots, so it is safe to
+// call from a worker thread.
 void HighsMipSolverData::applyRootRedcostCaps(HighsDomain& dom, double cutoff) {
   const HighsLp* model = mipsolver.model_;
   const auto& pairs = model->bilevel_.pairs;
@@ -1416,7 +1406,7 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
 }
 
 // THE one complementarity probe pass, shared by the serial root probe and the
-// background side-probe. On CALLER-OWNED copies under `cutoff`: applies the
+// parallel pass's workers. On CALLER-OWNED copies under `cutoff`: applies the
 // reduced-cost caps, warms the LP against the capped base domain (so forced
 // re-solves terminate at the objective bound instead of solving cold to the
 // true optimum), then evaluates BOTH sides of each column pair (and row pin) on
@@ -1441,14 +1431,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // parameter list; per-field semantics documented on the structs in the
   // header).
   const bool seed_pseudocost = config.seed_pseudocost;
-  const bool force_row_pins = config.force_row_pins;
-  const bool stream_live = config.stream_live;
   const bool do_row_pairs = config.do_row_pairs;
   const std::vector<size_t>* const row_order = config.row_order;
   const double deadline = config.deadline;
   double* const improving_lb = outputs.improving_lb;
   std::vector<ProbeProof>* const proofs = outputs.proofs;
-  std::vector<double>* const pair_z = outputs.pair_z;
   std::vector<double>* const pair_minz = outputs.pair_minz;
   ProbeShare* const share = outputs.share;
   if (probeEnv().trace)
@@ -1825,14 +1812,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       tail_seen = true;
       tail_last_dec = gateElapsed();
     }
-    // Live streaming (HBS_PROBE_STREAM): the background side-probe publishes each
-    // fixing to bgprobe_queue_ the moment it is found, so the main tree thread
-    // applies it at its next coordination point instead of waiting for the whole
-    // pass to finish. Globally valid + cutoff-monotone, so safe to inject anytime.
-    if (stream_live) {
-      std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-      bgprobe_queue_.push_back(side);
-    }
     // Parallel root pass: publish to the cross-worker bus (peers drain at
     // their pair boundaries; our own push comes back and is skipped by the
     // already-tight guard).
@@ -2057,8 +2036,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // Valid for any restriction of the LP the duals came from -- the forced
   // LPs are restrictions of it.
   const bool allow_row_pins_rc =
-      do_row_pairs && (mode & 2) &&
-      (force_row_pins || num_nodes == num_nodes_before_run || (mode & 16));
+      do_row_pairs && (mode & 2) && num_nodes == num_nodes_before_run;
   auto redcostFix = [&](const std::vector<HighsBasisStatus>& cst,
                         const std::vector<double>& cval,
                         const std::vector<double>& cdual,
@@ -2323,13 +2301,6 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       const double pairV = std::min(zA, zB);
       if (pairV > *improving_lb && pairV < cutoff) *improving_lb = pairV;
     }
-    // Re-sweep ordering signal: the pair's best finite forced objective.
-    // Decided pairs are re-scan-guarded anyway; +inf (refuted) not stored.
-    if (pair_z && i < pair_z->size()) {
-      const double zbest = std::max(zA, zB);
-      if (zbest > -kHighsInf && zbest < kHighsInf && zbest > (*pair_z)[i])
-        (*pair_z)[i] = zbest;
-    }
     // Two-sided branching value of this pair.  Only meaningful when BOTH
     // sides produced a finite bound (an aborted / witness-skipped side is
     // -inf and says nothing); a refuted side (+inf) means the pair is being
@@ -2364,16 +2335,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   gateEnter(1);
   GateLoopScope gate_scope{gateLeave};
   openTailWindow();
-  // Row-pin decisions change global ROW bounds. The serial root probe applies
-  // them directly to the live domain, so it only pins while the tree is empty
-  // (num_nodes guard; bit 4 overrides). The background side-probe (force_row_pins)
-  // instead queues every decision for application at the sync barrier -- the same
-  // safe global point as its column fixings -- so it may pin mid-search too. On
-  // instances whose refutations come entirely from row pins (e.g. bmilplib_460_5),
-  // this is what makes the side-probe productive at all.
+  // Row-pin decisions change global ROW bounds and are applied directly to
+  // the live domain, so they are only made while the tree is empty (every
+  // probe pass runs then; the guard states the invariant).
   const bool allow_row_pins =
-      do_row_pairs && (mode & 2) &&
-      (force_row_pins || num_nodes == num_nodes_before_run || (mode & 16));
+      do_row_pairs && (mode & 2) && num_nodes == num_nodes_before_run;
   size_t missA_r = 0, missB_r = 0;      // row-loop per-side consecutive misses
   bool abortA_r = false, abortB_r = false;
   const size_t num_row_iter = row_order ? row_order->size() : row_pairs.size();
@@ -2645,166 +2611,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   return proved;
 }
 
-// Background side-probe thread body. FIRST initialises this thread's own
-// thread-local HiGHS scheduler (a private 1-worker executor, no extra threads):
-// resolveLp needs a worker deque, and a raw thread has none until this runs --
-// that was the earlier crash. Then it keeps probing the private (root snapshot)
-// domain+LP under the latest incumbent cutoff, re-arming when the tree tightens
-// it, until cancelled or root closure is proved. Fully independent of the tree
-// (no plunge/barrier coupling); fixings go to bgprobe_queue_ for the main thread
-// to apply at the sync barrier.
-void HighsMipSolverData::backgroundProbeLoop(
-    std::shared_ptr<HighsDomain> dom_sp, std::shared_ptr<HighsLpRelaxation> lp_sp,
-    std::shared_ptr<HighsProfiling> prof_sp, const std::vector<size_t>& order,
-    size_t stall_limit, const HighsDomain* proof_baseline) {
-  // resolveLp needs a worker deque; a raw std::thread has none until it gets its
-  // own thread-local executor. One private worker is enough (the LP solve itself
-  // is serial and produces identical results to the main scheduler).
-  highs::parallel::initialize_scheduler(1);
-  double last_cutoff = kHighsInf;
-  bool sweep_again = false;  // last sweep at the current cutoff landed fixings
-  // Z-history re-sweep ordering (HBS_PROBE_ZORDER, default on): each pair's
-  // best forced-LP objective from prior sweeps is monotone under a
-  // tightening domain, so descending-z order front-loads the pairs a tighter
-  // cutoff refutes next; -inf (never bounded) sorts last (stable sort).
-  // Pure aggressiveness knob, thread-private.
-  // (measurements: docs/compl_probe.md)
-  const bool zorder_on = probeEnv().zorder;
-  std::vector<double> pair_z(
-      mipsolver.model_->bilevel_.pairs.size(), -kHighsInf);
-  std::vector<size_t> zorder;
-  size_t sweeps_done = 0;
-  while (!bgprobe_cancel_.load(std::memory_order_relaxed)) {
-    const double cutoff = bgprobe_cutoff_.load(std::memory_order_relaxed);
-    // Sweep when the cutoff just tightened (fresh work) OR the previous sweep at
-    // this cutoff landed fixings. One sweep is NOT the fixpoint: the yield-stall
-    // truncates its dead tail, and a fixing recorded late in `order` tightens
-    // columns an earlier sweep already passed -- so re-sweeping the (now tighter)
-    // `dom` at the same cutoff can only refute more. Idle only once a sweep adds
-    // nothing new. Terminates: each fixing collapses a pair column to its bound
-    // (re-probe guarded), so total fixings <= #pair-columns and `found` empties
-    // out. The side thread is otherwise asleep, so iterating to the fixpoint is
-    // free wall-clock. Accumulated `dom` tightenings from a looser cutoff stay
-    // valid, so a later tighter-cutoff sweep just finds still more.
-    // Take a pending refresh (fresh LP copy with the global pool's cuts and
-    // a fresh master-domain copy) before deciding on a sweep; see
-    // backgroundProbeRefresh.  Swapped only here, between sweeps.
-    {
-      // Take the slot under the mutex, destroy the OLD copies outside it:
-      // the tree side polls this mutex after every plunge
-      // (backgroundProbePending), and an LP-sized destructor under it would
-      // stall every worker for its duration.
-      std::shared_ptr<HighsLpRelaxation> new_lp;
-      std::shared_ptr<HighsDomain> new_dom;
-      std::shared_ptr<HighsProfiling> new_prof;
-      {
-        std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-        if (bgprobe_refresh_lp_) {
-          new_lp = std::move(bgprobe_refresh_lp_);
-          new_dom = std::move(bgprobe_refresh_dom_);
-          new_prof = std::move(bgprobe_refresh_prof_);
-          bgprobe_refresh_lp_.reset();
-          bgprobe_refresh_dom_.reset();
-          bgprobe_refresh_prof_.reset();
-        }
-      }
-      if (new_lp) {
-        lp_sp = std::move(new_lp);    // old LP destroyed here, unlocked;
-        dom_sp = std::move(new_dom);  // before its profiling object below
-        prof_sp = std::move(new_prof);
-        // The refreshed domain is at least as tight as anything a sweep at
-        // the current cutoff has seen, so treat it as fresh work.
-        sweep_again = true;
-      }
-    }
-    HighsDomain& dom = *dom_sp;
-    HighsLpRelaxation& lp = *lp_sp;
-    if (cutoff < last_cutoff || sweep_again) {
-      last_cutoff = cutoff;
-      std::vector<HighsDomainChange> found;
-      // Publish each fixing live (inside probePass) as it is found rather than
-      // batching the whole sweep to the queue at pass-end, so the main tree
-      // thread prunes on them during search instead of after the pass. Default
-      // ON for the background probe (j>=2); HBS_PROBE_STREAM=0 reverts to batch.
-      const bool stream = probeEnv().stream;
-      // By-products (shared with the serial probe): the improving-solution
-      // bound and the refutation dual proofs are always harvested.
-      // Proof context: pristine spawn snapshot as baseline + this sweep's
-      // cutoff (the objective limit the forced solves run under).
-      if (proof_baseline) lp.setSideThreadProofContext(proof_baseline, cutoff);
-      double sweep_lb = -kHighsInf;
-      std::vector<ProbeProof> sweep_proofs;
-      // First sweep: spawn-time value order. Re-sweeps: descending best-z.
-      const std::vector<size_t>* use_order = &order;
-      if (zorder_on && sweeps_done > 0) {
-        zorder = order;
-        std::stable_sort(zorder.begin(), zorder.end(),
-                         [&](size_t a, size_t b) {
-                           return pair_z[a] > pair_z[b];
-                         });
-        use_order = &zorder;
-      }
-      ProbePassConfig cfg;
-      cfg.force_row_pins = true;  // decisions queue to the sync barrier
-      cfg.stream_live = stream;
-      ProbePassOutputs sinks;
-      sinks.improving_lb = &sweep_lb;
-      sinks.proofs = proof_baseline ? &sweep_proofs : nullptr;
-      sinks.pair_z = zorder_on ? &pair_z : nullptr;
-      bgprobe_busy_.store(true, std::memory_order_release);
-      const bool proved = probePass(dom, &lp, cutoff, *use_order, stall_limit,
-                                    bgprobe_cancel_, found, cfg, sinks);
-      bgprobe_busy_.store(false, std::memory_order_release);
-      ++sweeps_done;
-      // Publish the by-products: monotone atomic max for the bound, the
-      // shared queue (with a total cap) for the proofs.
-      if (sweep_lb > -kHighsInf) {
-        double cur = bgprobe_improving_lb_.load(std::memory_order_relaxed);
-        while (sweep_lb > cur &&
-               !bgprobe_improving_lb_.compare_exchange_weak(
-                   cur, sweep_lb, std::memory_order_relaxed)) {
-        }
-      }
-      if (!sweep_proofs.empty()) {
-        std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-        constexpr size_t kProofQueueCap = 1024;
-        for (auto& p : sweep_proofs) {
-          if (bgprobe_proofs_.size() >= kProofQueueCap) break;
-          bgprobe_proofs_.push_back(std::move(p));
-        }
-      }
-      sweep_again = !found.empty();
-      if (!found.empty()) {
-        if (probeEnv().trace)
-          fprintf(stderr, "[probe-bg] sweep found %zu fixings (cutoff=%g)%s\n",
-                  found.size(), cutoff, stream ? " [streamed live]" : "");
-        if (!stream) {  // streaming already pushed each fixing as it was found
-          std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-          for (const auto& d : found) bgprobe_queue_.push_back(d);
-        }
-      }
-      if (proved) {
-        bgprobe_proved_.store(true, std::memory_order_relaxed);
-        return;
-      }
-    } else {
-      // Idle until the cutoff is re-armed or the probe is torn down. The
-      // timeout is only a safety net against a lost notify; the notify from
-      // backgroundProbeSetCutoff/stopBackgroundProbe is the wake path.
-      std::unique_lock<std::mutex> lk(bgprobe_mutex_);
-      bgprobe_cv_.wait_for(lk, std::chrono::milliseconds(200), [&] {
-        return bgprobe_cancel_.load(std::memory_order_relaxed) ||
-               bgprobe_cutoff_.load(std::memory_order_relaxed) < last_cutoff;
-      });
-    }
-  }
-}
-
 // Yield-stall limit for ONE complementarity probe pass -- the number of
 // consecutive probes without a recorded decision that ends the pass. Single
-// source of truth for the serial root probe and the background side-probe
-// (the two formulas used to be duplicated, and the side-probe's copy ignored
-// the env knobs even though the comment claimed otherwise).
+// source of truth for every probe pass.
 //
 //   stall_limit = max(_STALL_MIN, min(_STALL_MAX, _STALL_FRAC * total_pairs))
 //
@@ -2850,220 +2659,15 @@ size_t HighsMipSolverData::complProbeStallLimit(size_t total_pairs) {
   return std::max(stall_floor, scaled);
 }
 
-// Opt-in (HIGHS_COMPL_PROBE_BACKGROUND=1), at any -j >= 2 and in either tree
-// mode: measured neutral (back-probe-300 vs parprereq-ptree-300, 354 = 354
-// solved) and pending a decision to turn it on by default or remove it.  Off,
-// the (parallel) root probe does the probing.  When on, the root probe still
-// runs before the tree and the side probe owns the mid-search re-sweeps.
-bool HighsMipSolverData::complementarityBackgroundEnabled() const {
-  if (highs::parallel::num_threads() < 2) return false;  // needs a spare thread
-  return highs::bilevel::util::hbs_env_on("HIGHS_COMPL_PROBE_BACKGROUND",
-                                          false);
-}
-
-// Spawn the fully independent background side-probe thread. No-op unless enabled
-// (complementarityBackgroundEnabled: opt-in, j>=2), complementarity pairs
-// exist, and an incumbent is available (probing needs a finite cutoff -- for
-// LP-LP it comes from the root heuristics, which have run by now).
-void HighsMipSolverData::startBackgroundProbe(HighsLpRelaxation& rootlp) {
-  if (bgprobe_active_) return;
-  if (!complementarityBackgroundEnabled()) return;
-  const HighsLp* model = mipsolver.model_;
-  if (model->bilevel_.pairs.empty()) return;
-  if (upper_limit == kHighsInf || getDomain().infeasible()) return;
-
-  const auto& pairs = model->bilevel_.pairs;
-  // Private copies owned by the thread (kept alive via shared_ptr capture).
-  auto dom = std::make_shared<HighsDomain>(getDomain());
-  // Copying a domain silently re-registered the copy with the SHARED
-  // cut/conflict pools, so main-thread pool callbacks (addCut/deleteCutNow/
-  // performAging) mutated this domain cross-thread -- and its destructor
-  // unregistered from the shared list on the bg thread. Detach on the main
-  // thread, before the hand-over: the probe loses only cut/conflict-row
-  // propagation (measured ~zero refutations from propagation anyway; the LP
-  // copy still carries the cut rows for the LP-backed refutations).
-  dom->detachFromPools();
-  // Prefer the seeded probe LP (complprobelp: dual-feasible root basis + cuts,
-  // the same the serial probe refutes from) over a raw getLp() copy.
-  auto lp = complprobelp
-                ? std::make_shared<HighsLpRelaxation>(*complprobelp)
-                : std::make_shared<HighsLpRelaxation>(rootlp);
-  // Side-thread hardening: never touch shared MIP state from run/resolveLp
-  // (addIncumbent/trySolution, cliquetable, live global domain, shared
-  // profiling) and never enter the IPM/presolve recovery re-solves.
-  lp->setSideThreadMode();
-  lp->setNoRecoveryResolve();
-  // Private single-threaded profiling: solveLp dereferences the profiling
-  // pointer unconditionally, but the shared mipsolver.profiling_ must not be
-  // mutated from the side thread. Kept alive via the shared_ptr capture.
-  auto prof = std::make_shared<HighsProfiling>();
-  lp->getLpSolver().initializeSingleThreadedProfiling(prof.get());
-  lp->setIterationLimit(probeEnv().iter_limit);
-  // Same probe-LP tuning as complementarityProbeSeedLp: perturbation stays
-  // ON (load-bearing bailout trigger -- see the comment there).
-  // Value-ordered scan (largest |root-LP value| first): shared with the serial
-  // root probe -- free upside on the side.
-  auto order =
-      std::make_shared<std::vector<size_t>>(complementarityProbeOrder());
-  const size_t stall_limit = complProbeStallLimit(pairs.size());
-  // Pristine spawn-time snapshot: the dual-proof baseline (computeDualProof
-  // folds the forced side and sweep-local decisions against it, globalizing
-  // the proof). Detached like the working copy -- a registered copy would
-  // re-open the shared-pool race -- and never propagated, only read.
-  auto proof_baseline = std::make_shared<HighsDomain>(getDomain());
-  proof_baseline->detachFromPools();
-
-  bgprobe_cancel_.store(false);
-  bgprobe_proved_.store(false);
-  bgprobe_cutoff_.store(upper_limit, std::memory_order_relaxed);
-  bgprobe_improving_lb_.store(-kHighsInf, std::memory_order_relaxed);
-  bgprobe_active_ = true;
-  bgprobe_refresh_cutoff_ = upper_limit;
-  bgprobe_refresh_ncuts_ = getCutPool().getNumCuts();
-  {
-    std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-    bgprobe_refresh_lp_.reset();
-    bgprobe_refresh_dom_.reset();
-    bgprobe_refresh_prof_.reset();
-  }
-  bgprobe_thread_ = std::thread(
-      [this, dom, lp, prof, order, stall_limit, proof_baseline]() {
-        backgroundProbeLoop(dom, lp, prof, *order, stall_limit,
-                            proof_baseline.get());
-      });
-  if (probeEnv().trace)
-    fprintf(stderr, "[probe-bg] started (%zu pairs, cutoff=%g)\n", pairs.size(),
-            upper_limit);
-}
-
-// Stop and join the fully independent background side-probe (tree termination or
-// restart). Sets cancel first so the loop exits promptly, then joins.
-void HighsMipSolverData::stopBackgroundProbe() {
-  if (!bgprobe_active_) return;
-  bgprobe_cancel_.store(true, std::memory_order_relaxed);
-  {
-    // Empty lock: pairs the atomic store with the waiter's locked predicate
-    // check so the notify cannot land in the check-then-wait window.
-    std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-  }
-  bgprobe_cv_.notify_all();
-  if (bgprobe_thread_.joinable()) bgprobe_thread_.join();
-  bgprobe_active_ = false;
-  // The improving bound is a pure objective value -- keep it across the
-  // teardown (it offset-round-trips through any following restart). Queued
-  // fixings/proofs hold presolved-space indices and must be dropped.
-  updateProbeImprovingLb(
-      bgprobe_improving_lb_.load(std::memory_order_relaxed));
-  bgprobe_improving_lb_.store(-kHighsInf, std::memory_order_relaxed);
-  std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-  bgprobe_queue_.clear();
-  bgprobe_proofs_.clear();
-}
-
-// Re-arm the side probe with a tightened cutoff (called on incumbent
-// improvement). Monotone: only ever lowers the stored cutoff.
-// Hand the side probe a fresh LP (the caller's relaxation, minus its
-// worker-private cut rows -- the same construction that seeds a new worker
-// -- so model rows plus every cut of the GLOBAL pool) and a fresh detached
-// copy of the master domain.  Called at a sync point with the parallel lock
-// off; only when the incumbent improved or the global pool grew since the
-// last refresh, because the copy is an LP-sized allocation plus one
-// re-solve.
-void HighsMipSolverData::backgroundProbeRefresh(
-    const HighsLpRelaxation& lp_template) {
-  if (!bgprobe_active_) return;
-  const HighsInt ncuts = getCutPool().getNumCuts();
-  if (!(upper_limit < bgprobe_refresh_cutoff_) && ncuts == bgprobe_refresh_ncuts_)
-    return;
-  if (getDomain().infeasible()) return;
-  auto lp = std::make_shared<HighsLpRelaxation>(lp_template);
-  // Private profiling FIRST: the copy carries the template's (main-thread)
-  // profiling pointer in its inner Highs, which must not be mutated from the
-  // side thread, and initializeProfiling asserts on an already-set one.
-  // removeWorkerSpecificRows re-solves, so it runs after the swap too.
-  auto prof = std::make_shared<HighsProfiling>();
-  lp->getLpSolver().clearProfiling();
-  lp->getLpSolver().initializeSingleThreadedProfiling(prof.get());
-  lp->setProfiling(prof.get());
-  lp->removeWorkerSpecificRows();
-  lp->setSideThreadMode();
-  lp->setNoRecoveryResolve();
-  lp->setIterationLimit(probeEnv().iter_limit);
-  auto dom = std::make_shared<HighsDomain>(getDomain());
-  dom->detachFromPools();
-  bgprobe_refresh_cutoff_ = upper_limit;
-  bgprobe_refresh_ncuts_ = ncuts;
-  std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-  bgprobe_refresh_lp_ = std::move(lp);
-  bgprobe_refresh_dom_ = std::move(dom);
-  bgprobe_refresh_prof_ = std::move(prof);
-}
-
-void HighsMipSolverData::backgroundProbeSetCutoff(double cutoff) {
-  if (!bgprobe_active_) return;
-  double cur = bgprobe_cutoff_.load(std::memory_order_relaxed);
-  bool lowered = false;
-  while (cutoff < cur) {
-    if (bgprobe_cutoff_.compare_exchange_weak(cur, cutoff,
-                                              std::memory_order_relaxed)) {
-      lowered = true;
-      break;
-    }
-  }
-  if (lowered) {
-    {
-      // Empty lock: see stopBackgroundProbe -- prevents the lost-wakeup
-      // window between the waiter's predicate check and its wait.
-      std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-    }
-    bgprobe_cv_.notify_all();
-  }
-}
-
-// Move any queued fixings to `out` (main thread, at the sync barrier). Returns
-// whether the side probe proved root closure.
-bool HighsMipSolverData::backgroundProbeDrain(
-    std::vector<HighsDomainChange>& out) {
-  {
-    std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-    out.swap(bgprobe_queue_);
-    bgprobe_queue_.clear();
-  }
-  return bgprobe_proved_.load(std::memory_order_relaxed);
-}
-
-bool HighsMipSolverData::backgroundProbePending() {
-  if (bgprobe_proved_.load(std::memory_order_relaxed)) return true;
-  if (bgprobe_improving_lb_.load(std::memory_order_relaxed) >
-      compl_probe_improving_lb_)
-    return true;
-  std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-  return !bgprobe_queue_.empty() || !bgprobe_proofs_.empty();
-}
-
-double HighsMipSolverData::backgroundProbeDrainByproducts(
-    std::vector<ProbeProof>& proofs) {
-  {
-    std::lock_guard<std::mutex> lk(bgprobe_mutex_);
-    proofs.swap(bgprobe_proofs_);
-    bgprobe_proofs_.clear();
-  }
-  return bgprobe_improving_lb_.load(std::memory_order_relaxed);
-}
-
 HighsInt HighsMipSolverData::complementarityRootProbe(
     HighsLpRelaxation* rootlp) {
   // CLNS publishes through addIncumbent, whose improved-incumbent branch
   // re-enters here; that nested pass must be a no-op (see clns_active_).
   if (clns_active_) return 0;
   const int mode = complProbeMode();
-  // SERIAL-FIRST: the root probe runs before the tree at every thread
-  // count; at j>=2 the background side-probe, when enabled, then owns the
-  // mid-search re-sweeps (it sees the root fixings in its spawn snapshot
-  // and re-arms on incumbent improvement).
-  // (decision rationale + measurements: docs/compl_probe.md)
   // Cumulative wall-clock budget (seconds) across all probe passes of a
-  // run: probing re-fires on every incumbent improvement, and a single
+  // run: probing re-fires on every incumbent improvement found while the
+  // tree is empty (root processing, post-restart), and a single
   // pass is O(pairs) domain propagations plus warm-started LP re-solves.
   static const double budget = [] {
     const char* p = std::getenv("HIGHS_COMPL_PROBE_TIME");
@@ -3086,9 +2690,9 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   }
   if (!(mode & 3) || budget <= 0 || complprobetime >= pass_budget) return 0;
   if (upper_limit == kHighsInf || getDomain().infeasible()) return 0;
-  // Probe passes run while the tree is empty (initial root processing,
-  // post-restart); mid-search passes are opt-in via bit 3.
-  if (num_nodes != num_nodes_before_run && !(mode & 8)) return 0;
+  // Probe passes run only while the tree is empty (initial root
+  // processing, post-restart).
+  if (num_nodes != num_nodes_before_run) return 0;
   const HighsLp* model = mipsolver.model_;
   const auto& pairs = model->bilevel_.pairs;
   const auto& row_pairs = model->bilevel_.row_pairs;
@@ -3167,17 +2771,17 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // All probing happens on a private copy of the global domain; only the
   // recorded decisions are applied back to the global domain at the end.
   HighsDomain probedom(getDomain());
-  // Value-ordered scan (shared with the background side-probe): finds more
+  // Value-ordered scan: finds more
   // decisions on some instances, never fewer -- ordering is aggressiveness, not
   // validity.
   const std::vector<size_t> order = complementarityProbeOrder();
-  // Yield-stall limit (HIGHS_COMPL_PROBE_STALL_FRAC / _MIN / _MAX) -- shared
-  // with the background side-probe via complProbeStallLimit.
+  // Yield-stall limit (HIGHS_COMPL_PROBE_STALL_FRAC / _MIN / _MAX), see
+  // complProbeStallLimit.
   const size_t total_pairs = pairs.size() + row_pairs.size();
   const size_t stall_limit = complProbeStallLimit(total_pairs);
   std::atomic<bool> no_cancel{false};
   std::vector<HighsDomainChange> decisions;
-  // By-products (shared with the background side-probe), always harvested.
+  // By-products, always harvested.
   double improving_lb = -kHighsInf;
   std::vector<ProbeProof> proofs;
   // Parallel root pass at j>=2: fan the value-ordered scan out round-robin
@@ -3287,12 +2891,9 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       fprintf(stderr, "[probe-par] %d workers, %zu decisions merged\n",
               num_workers, decisions.size());
   } else {
-    // THE shared probe pass -- identical code to the background side-probe.
-    // The serial root probe applies its decisions directly to the live
-    // domain, so it keeps the num_nodes guard on row pins
-    // (force_row_pins=false). On this path run() builds refutation proofs
-    // against the LIVE global domain (main thread), so they are already
-    // globalized.
+    // THE shared probe pass, serially.  On this path run() builds
+    // refutation proofs against the LIVE global domain (main thread), so
+    // they are already globalized.
     ProbePassConfig cfg;
     cfg.seed_pseudocost = seed_pseudocost;
     cfg.deadline = probe_deadline;
@@ -4699,29 +4300,6 @@ double HighsMipSolverData::percentageInactiveIntegers() const {
 }
 
 void HighsMipSolverData::performRestart() {
-  // This function rebuilds presolvedModel, postSolveStack, the complroot*
-  // state and the global domain -- and mipsolver.model_ points AT
-  // presolvedModel, which the side probe's probePass reads throughout its
-  // sweep (bilevel_.pairs, in particular).  Running the two concurrently is a
-  // data race on the model the probe is deciding against.
-  //
-  // It cannot happen today, and this call is a NO-OP on both paths rather
-  // than a fix; it is here so the ordering is a property of this function
-  // instead of a property of who happens to call it:
-  //   * HighsMipSolver.cpp's performRestart lambda calls
-  //     stopBackgroundProbe() on the line before, and the sole `goto restart`
-  //     does too;
-  //   * performRootRestart runs inside evaluateRootNode, i.e. inside
-  //     runRootRestartPhase, which completes before the only
-  //     startBackgroundProbe() call.
-  // MEASURED (2026-09-09) at every performRestart entry: bgprobe_active == 0
-  // on 9 restarts over 4 curated instances in `-r mip-lp -j 8`, with the
-  // probe demonstrably live in that configuration (general30-30-30-20-20-9:
-  // 3 probe spawns against 3 restarts -- without that control the reading
-  // would be vacuous).  `-r lp-lp -j 8` restarts zero times on those
-  // instances, so mip-lp is where this is observable at all.
-  // stopBackgroundProbe() returns immediately when !bgprobe_active_.
-  stopBackgroundProbe();
   HighsBasis root_basis;
   HighsPseudocostInitialization pscostinit(
       getPseudoCost(), mipsolver.options_mip_->mip_pscost_minreliable,

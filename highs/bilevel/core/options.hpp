@@ -132,7 +132,7 @@ namespace highs::bilevel
       /// HBS_PRESOLVE env knob this replaces was culled 2026-09-11.
       std::string presolve_;
       /// Parallel TREE search (HiGHS option `parallel=on`).  OFF by default:
-      /// -j alone parallelises only the root heuristics and the side probe.
+      /// -j alone parallelises only the root heuristics and the root probe.
       /// The HiGHS worker machinery needs `parallel == "on"` in addition to
       /// `threads >= 2` (HighsMipSolver::getMaxNumWorkers), and nothing in
       /// the driver set that after the HBS_HIGHS_OPTS passthrough was culled

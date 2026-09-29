@@ -731,11 +731,6 @@ KktReformulation::run_mip(Real time_limit, int branching_rule,
               bool complementarity_cuts)
       {
         ::highs::bilevel::util::hgs_param(model_, util::SolverRealParam::TIME_LIMIT, time_limit, false);
-        // Parallelism (-j sets the thread count; N>1 needed for both):
-        //  - background side-probe: on by default for -j N (opt out with
-        //    HIGHS_COMPL_PROBE_BACKGROUND=0) -- runs the complementarity probe
-        //    concurrently with the tree instead of the serial root probe
-        //    blocking the root ~5s,
         // Parallel MIP TREE search is deliberately unreachable: it is not
         // auto-enabled by -j, it measured negative on <=4 cores (node
         // inflation, net slower), and the env hook that could opt into it
