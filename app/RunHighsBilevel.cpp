@@ -371,10 +371,10 @@ main(int argc, char** argv)
   if (parallel_tree_mode == 1 && threads < 2)
     std::cerr << "Warning: --parallel-tree needs -j >= 2; ignored at -j "
               << threads << "\n";
-  // Parallel tree parallelises the TREE and nothing else.  The other
-  // -j >= 2 feature, the background side probe, is opt-in in the library
-  // (HIGHS_COMPL_PROBE_BACKGROUND=1), so root, presolve and heuristics
-  // match -j 1.
+  // Parallel tree parallelises the TREE.  The background side probe is
+  // opt-in in the library (HIGHS_COMPL_PROBE_BACKGROUND=1); the parallel
+  // root probe and the root LP race are on at -j >= 2.  The root heuristic
+  // chain is the same at every thread count.
 
   if (instance_path.empty())
     {

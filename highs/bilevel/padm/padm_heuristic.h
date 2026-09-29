@@ -119,8 +119,6 @@ namespace highs::bilevel
       StatusCode   status_code()               const { return status_code_; }
       Real          rel_strong_duality_error()  const { return rel_strong_duality_error_; }
       Real          best_upper_bound()          const { return best_upper_bound_; }
-      Real          lower_bound()               const { return lower_bound_; }
-      bool          has_lower_bound()           const { return has_lower_bound_; }
       Real          penalty_parameter()         const { return penalty_parameter_; }
       Count         penalty_updates()           const { return penalty_updates_; }
       TimePoint    time_resume()               const { return time_resume_; }

@@ -420,7 +420,7 @@ namespace highs::bilevel
       // KktReformulation parsed.  A copy (not a shared ref) is required because
       // model building mutates the instance (ModelBuilder::dual_lower_level_native
       // takes a non-const InstanceData&, and SparseMatrix caches unique
-      // indices lazily), and portfolio workers build concurrently.
+      // indices lazily).
       InstanceData data_;
       IndexVector map_Gl_index_to_Gl_unique_pos_;
       RelaxationMode relaxation_mode_;

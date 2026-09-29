@@ -3,8 +3,9 @@
 /// @brief  Heuristics orchestration for the KKT reformulation, driven by
 ///         the MIP core through HighsMipHeuristicHook (run_heuristics):
 ///         the root chain (greedy follower-response completion, its polish,
-///         PADM, the alternate-seed re-runs, DVS) on the first root LP point, the cheap per-separation-round lane, the
-///         once-per-seed end-of-root re-run, the node-level re-fires with
+///         PADM, the alternate-seed re-runs, DVS) on the first root LP
+///         point, the cheap per-separation-round lane, the once-per-seed
+///         end-of-root re-run, the node-level re-fires with
 ///         their budget/backoff scaffolding, candidate injection/polish,
 ///         and the heur_results_ reporting.
 ///

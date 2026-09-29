@@ -19,7 +19,6 @@
 #include "mip/HighsMipSolverData.h"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -1916,7 +1915,7 @@ namespace highs::bilevel
         // Fold this run's best into the pass best -- also on the give-up
         // path: a run that found a point and then threw has still found it.
         const auto note_pass_best = [&] {
-          if (padm_up && padm_up->best_upper_bound() < Real(1e40))
+          if (padm_up->best_upper_bound() < Real(1e40))
             pass_best = std::min(pass_best, padm_up->best_upper_bound());
         };
         const auto padm_root_giveup = [&] {
@@ -2147,8 +2146,7 @@ namespace highs::bilevel
         bool found = false;
         try
           {
-            found = r_.heur_.greedy_->run(leader, incumbent, cap, nullptr,
-                                    target);
+            found = r_.heur_.greedy_->run(leader, incumbent, cap, target);
           }
         catch (const std::exception& e)
           {

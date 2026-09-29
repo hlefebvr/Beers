@@ -28,7 +28,6 @@
 #define HIGHS_BILEVEL_HEUR_MANAGER_H 1
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <iomanip>
@@ -231,23 +230,15 @@ namespace highs::bilevel::core
       // per-engine cap is tick-denominated, this one is not.  See the
       // pool draw in kkt_heuristics.hpp, padm_run_root.
       Real heur_pool_ = Real(0);      // total pool, WALL seconds
-      // Drawn down by each heuristic in turn.  Atomic because the greedy
-      // completion LOADS it on its own thread (heur_pool_left, in the
-      // capped-completion config) -- the atomic buys tear-free
-      // cross-thread reads, nothing more.  Writer
-      // discipline: ONLY the main thread assigns or charges.  The greedy
-      // lane's own cost lands at the JOIN (greedy_candidate), never
-      // lane-side: a lane-side charge raced the seed-pass rewind in
-      // run_root_heuristic_chain, so whether both passes' greedy spend
-      // survived the rewind depended on thread timing.
-      std::atomic<Real> heur_spent_{Real(0)};
-      // The one mutation that is not a plain assignment.  load+store (no
-      // CAS) is exact because of the single-writer discipline above.
-      void charge_heur_spent(Real s)
-      {
-        heur_spent_.store(heur_spent_.load(std::memory_order_relaxed) + s,
-                          std::memory_order_relaxed);
-      }
+      // Drawn down by each heuristic in turn, by the main thread only.  The
+      // greedy completion READS it on its own thread (heur_pool_left, in the
+      // capped-completion config), but every such std::async is joined
+      // before the main thread charges again, so the future's
+      // synchronisation orders the accesses.  The greedy cost itself lands
+      // at the JOIN (greedy_candidate), never on the async thread: a
+      // thread-side charge raced the seed-pass rewind.
+      Real heur_spent_ = Real(0);
+      void charge_heur_spent(Real s) { heur_spent_ += s; }
 
       // ATTRIBUTION MODE (HBS_HEUR_ALL, default OFF).
       //
@@ -443,7 +434,7 @@ namespace highs::bilevel::core
         for (auto it = heur_running_.begin(); it != heur_running_.end(); ++it)
           if (*it == name) { heur_running_.erase(it); break; }
       }
-      // "PADM, Feasibility jump running · 2 done, best -0.1174136655"
+      // "PADM running · 2 done, best -0.1174136655"
       std::string heur_progress_text()
       {
         std::lock_guard<std::mutex> lk(heur_progress_mutex_);

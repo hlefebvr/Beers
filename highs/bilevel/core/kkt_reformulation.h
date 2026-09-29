@@ -354,9 +354,9 @@ namespace highs::bilevel
       using CoutSilencer    = HeurManager::CoutSilencer;
 
       // Decide which root-heuristic engines run: greedy, the greedy
-      // coupling gate, rounding and its node variant, with the console notes that document each default.
-      // Writes the engine flags on *this; the caller applies the mode /
-      // relaxation early-outs on top.
+      // coupling gate, rounding and its node variant, with the console
+      // notes that document each default.  Writes the engine flags on
+      // *this; the caller applies the mode / relaxation early-outs on top.
       void
       configure_root_heuristic_engines(const PadmRootOptions& opts);
 
@@ -675,7 +675,7 @@ namespace highs::bilevel
         /// but silent: a new or renamed tag changed which candidates get
         /// polished with no compile-time signal, and the failure mode is a
         /// lane quietly losing its polish.  That happened twice -- the
-        /// parallel greedy lanes at -j >= 2, and the OFF arm of
+        /// since-removed parallel greedy lanes, and the OFF arm of
         /// HBS_ROUND_CAND_GREEDY_ONLY.  A typed field makes the next one a
         /// compile error.
         enum class Producer { kUnknown, kGreedy, kPadm, kRound };

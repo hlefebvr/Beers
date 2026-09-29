@@ -66,8 +66,9 @@ already 0.
    only because those columns are integral at every bilevel feasible
    point, so none is removed. Any FUTURE 1st-block restriction must meet
    the same standard: one that merely helps the heuristic (a node bound
-   fixing, a heuristic-only cut) would silently invalidate this bound, and
-   the improvement phase stops on it.
+   fixing, a heuristic-only cut) would silently invalidate this bound.
+   The bound is report-only today (the PADM log line); the phase itself
+   stops because the 1st model is infeasible, not because of the bound.
 3. A cut must actually be in force (improvement_rounds_ > 0).
 
 Expect this to fire rarely. Infeasibility requires

@@ -51,7 +51,6 @@ BilevelGreedy::set_wall_deadline(Real secs_left)
 
 bool
 BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_cap,
-            const std::atomic<bool>* cancel,
             Real target)
         {
           if (!ok_) return false;
@@ -173,7 +172,6 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
               const std::vector<Real>* seed = seeds[si];
               std::vector<Real> l, f;
               Real F;
-              if (cancel && cancel->load(std::memory_order_relaxed)) break;
               const Real left = time_cap - std::chrono::duration<Real>(
                 std::chrono::steady_clock::now() - t0).count();
               if (left <= Real(0)) break;
@@ -196,7 +194,7 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
                 std::cerr << "[greedy-dbg] n_seeds=" << n_seeds << " si=" << si
                           << " time_cap=" << time_cap << " left=" << left
                           << " remaining=" << remaining << "\n";
-              if (search_from(*seed, l, f, F, remaining, dbg, cancel) &&
+              if (search_from(*seed, l, f, F, remaining, dbg) &&
                   F < best_F)
                 {
                   best_F = F;
@@ -233,8 +231,7 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
           // HBS_FC_HPR_SEED=0 turns it off.
           if (!have_feasible
               && !fc_coupling_.empty()
-              && ::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true)
-              && !(cancel && cancel->load(std::memory_order_relaxed)))
+              && ::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true))
             {
               const Real left = time_cap - std::chrono::duration<Real>(
                 std::chrono::steady_clock::now() - t0).count();
@@ -250,7 +247,7 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
                   Real F;
                   const Real hleft = time_cap - std::chrono::duration<Real>(
                     std::chrono::steady_clock::now() - t0).count();
-                  if (search_from(hpr, l, f, F, hleft, dbg, cancel)
+                  if (search_from(hpr, l, f, F, hleft, dbg)
                       && F < best_F)
                     {
                       best_F = F;
@@ -382,7 +379,7 @@ BilevelGreedy::detect(const Highs& src)
 bool
 BilevelGreedy::search_from(const std::vector<Real>& seed, std::vector<Real>& out_l,
                       std::vector<Real>& out_f, Real& out_F, Real time_cap,
-                      bool dbg, const std::atomic<bool>* cancel)
+                      bool dbg)
         {
           const auto t0 = std::chrono::steady_clock::now();
           have_pending_duals_ = false;
@@ -441,9 +438,9 @@ void
 BilevelGreedy::build_follower(const Highs& src)
         {
           foll_.reset(new Highs());
-          // Shared aux-LP preamble: silent, single-threaded (greedy may run
-          // concurrently with PADM's root portfolio, so keep its LP off the
-          // shared work-stealing pool).  presolve_off=false: THIS site's
+          // Shared aux-LP preamble: silent, single-threaded (greedy runs on
+          // its own async thread, so keep its LP off the shared
+          // work-stealing pool).  presolve_off=false: THIS site's
           // presolve is decided by the mode logic right below.
           ::highs::bilevel::util::hgs_aux_lp(*foll_, 1,
                                              /*presolve_off=*/false);
