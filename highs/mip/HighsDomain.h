@@ -309,7 +309,7 @@ class HighsDomain {
 
   std::vector<std::pair<HighsInt, HighsInt>> propRowNumChangedBounds_;
   // Reusable scratch for propagate()'s deduced bound changes; grows only.
-  // Per-object so the side-probe's private domain copy has its own.
+  // Per-object so each concurrent private domain copy has its own.
   std::vector<HighsDomainChange> changedboundbuf_;
 
   std::vector<HighsDomainChange> domchgstack_;
@@ -669,8 +669,8 @@ class HighsDomain {
   // it over: the element destructors unregister here, and the detached domain
   // simply loses cut/conflict-row propagation (weaker bounds, never wrong
   // ones). Any stored domchg reasons referring to pool propagators must no
-  // longer be reachable (the background probe never backtracks past its own
-  // branching marks, so the copied stack prefix is never popped).
+  // longer be reachable (probePass never backtracks past its own branching
+  // marks, so the copied stack prefix is never popped).
   void detachFromPools() {
     cutpoolpropagation.clear();
     conflictPoolPropagation.clear();

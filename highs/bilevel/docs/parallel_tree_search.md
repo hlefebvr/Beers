@@ -20,7 +20,7 @@ primitives, restart vote, barrier loop and async loop -- lives there and
 |---|---|---|
 | every node, lock-free | the incumbent OBJECTIVE (upper limit, optimality limit) | the accepting worker CAS-mins two atomics the moment its `addIncumbent` accepts a point that `complementarityFeasible` (the serial acceptance's test) also passes; every worker's `getUpperLimit()` returns the min of its own copy and the atomic. At every sync the atomics and all worker copies are re-based from mipdata's accepted limits (`rebaseWorkerLimits`), which also covers the restart offset re-basing |
 | on demand | open nodes | each worker has a LIVE queue (`worker.nodequeue`, written by `HighsSearch` during a plunge, owner-only) and a PUBLIC queue it drains into at every plunge end; refill from the own public queue by estimate, every `mip_best_bound_node_interval` refills the node with the smallest lower bound over ALL public queues, idle workers steal the best-bound node of the fullest public queue.  ONE mutex for all public-queue traffic and the idle count -- a few operations per 100-node plunge |
-| at a pause (rare) | the side probe's LP and domain (refreshed to the current global-pool cuts and master domain when the incumbent improved or the pool grew; `HBS_PROBE_BG_REFRESH`), the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings, probe cutoff), side-probe fixings and dual proofs, cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook | triggered by a buffered solution, pending probe output, or a heartbeat (`HBS_TREE_ASYNC_HEARTBEAT`, 5 s); workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
+| at a pause (rare) | the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings), cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook | triggered by a buffered solution or a heartbeat (`HBS_TREE_ASYNC_HEARTBEAT`, 5 s); workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
 | never | conflict clauses (analysis is disabled on pair models, the pool is empty), λ-cleanup state, node estimates, reliability counters, subroot solution, dual proofs under row-active pins (subtree-valid), any private tightening of a worker's global-domain copy | -- |
 
 **Soundness invariant.** Every fact in a worker's global-domain copy is
@@ -207,7 +207,7 @@ for its whole duration (xu1000 5.3 s of 14, air04 2.6 of 11).  Why not
 start the tree during the probe and drop whatever the probe later proves
 redundant?  Answer from the probe-policy logs (`scratchpad/prereq/
 probepol`, `-j 4 --parallel-tree`, background-only = HIGHS_COMPL_PROBE_
-BACKGROUND=1 HIGHS_COMPL_PROBE_SERIAL=0):
+BACKGROUND=1 with the serial root probe skipped, a mode removed 2026-09-29):
 
 * **The pause already deletes everything the probe proves dead.**  Every
   open node gets the fixings propagated; a node whose branching contradicts
@@ -234,7 +234,7 @@ BACKGROUND=1 HIGHS_COMPL_PROBE_SERIAL=0):
   from root bound 4211 instead of the 6282 the applied fixings give.
 
 Consequence: the lever is a faster probe, not tree surgery.  The parallel
-root probe (HIGHS_COMPL_PROBE_PAR, fixed the same day, `compl_probe.md`)
+root probe (fixed the same day, `compl_probe.md`)
 gives ~2x on 4 workers where the LP is small and ~1.05x on xu, where the
 1.8M-nz LP is memory-bandwidth-bound -- exactly the class where the probe
 is the largest share of wall.  On xu the honest position is that the

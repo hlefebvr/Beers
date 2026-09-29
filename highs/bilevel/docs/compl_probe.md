@@ -157,6 +157,9 @@ FBBT); batching (default every 8th) removes that without losing decisions.
 
 ## Z-history re-sweep ordering (from HighsMipSolverData.cpp, backgroundProbeLoop)
 
+(Code removed 2026-09-29 with the background side-probe; see
+`solver_options.md`, "Removed options".)
+
 Re-sweeps previously reused the stale spawn-time value order -- measured
 waste on xu800-2: follow-up sweeps of 588 evals/11 finds, then 252/0 twice.
 
@@ -169,8 +172,8 @@ probing let the tree start un-fixed and inflated it on every probe-decisive
 instance (bmilplib_410_8 3 -> 185 nodes, general20-9 187 -> 550, xu600 21
 -> 215, xu800 194 -> 432 + ~28% wall, xu1000 95 -> 288); serial-first
 matched or beat bg-only wall on 12/14 and even sharpened xu800 to the exact
-optimum. HIGHS_COMPL_PROBE_SERIAL=0 restores bg-only probing (A/B); =1
-forces serial (now redundant).
+optimum. Serial-first is unconditional; the bg-only mode and its
+HIGHS_COMPL_PROBE_SERIAL switch were removed 2026-09-29.
 
 ## Serial probe deadline (from HighsMipSolverData.cpp, complementarityRootProbe)
 
@@ -280,7 +283,7 @@ maxSepaRounds without lifting the bound (eil33 -j2 with parallel probing:
 root never converges). The per-setup reset is gated on compl_probe_rearm_:
 the eil33 case is a CHANGED rebuild, so its re-arm is preserved.
 
-## Parallel root pass (HIGHS_COMPL_PROBE_PAR): re-measured 2026-09-22
+## Parallel root pass: re-measured 2026-09-22
 
 The 2026-07-17 verdict ("net-neutral-to-loss, bandwidth-bound: xu800-2
 serial 13.0 s, k=2 14.4 s, k=4 17.5 s") measured a defect, not bandwidth.
@@ -367,6 +370,9 @@ question; the wall gain is bounded by the probe's share of the solve,
 which is largest exactly on the xu class where it does not scale.
 
 ## Mid-search probe passes: instance-dependent sign (from HighsMipSolverData.cpp, HIGHS_COMPL_PROBE bitmask)
+
+(Bits 3/4 removed 2026-09-29 together with the background side-probe; see
+`solver_options.md`, "Removed options".)
 
 Mid-search passes (bit 3) are opt-in: their cutoff-valid decisions reshape
 the tree with instance-dependent sign (interdiction40-7 bound 48->58 at 60s,

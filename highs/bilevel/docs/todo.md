@@ -475,8 +475,8 @@ below are the FUTURE ideas the review surfaced, parked here to pick up later.
   SERIAL-FIRST is now the default at every thread count -- bg-only probing
   inflated the tree on every probe-decisive instance and the blocking-pass
   cost that once justified it collapsed under first-crossing + DECPROP.
-  HIGHS_COMPL_PROBE_SERIAL=0 restores bg-only for A/B. The bg side-probe
-  still owns mid-search re-sweeps. Consequence for the parallel sweep: its
+  The bg side-probe then owned the mid-search re-sweeps (removed
+  2026-09-29 with the whole side-probe, measured neutral). Consequence for the parallel sweep: its
   target is now the (blocking) serial pass, 13-25s on xu -- 2-3 workers
   would cut root blocking to ~5-10s, and the early-start-inside-root-eval
   idea remains the complementary lever for hiding the rest.

@@ -93,7 +93,7 @@ class HighsLpRelaxation {
   bool adjustSymBranchingCol;
   bool solved_first_lp;
   HighsMipWorker* worker_;
-  // Side-thread copy (background probe): run/resolveLp must never touch
+  // Side-thread copy (a parallel root-probe worker): run/resolveLp must never touch
   // shared MIP state -- no addIncumbent/trySolution, no cliquetable or live
   // global-domain reads, no shared-profiling calls. Not copied (in-class
   // default); set explicitly on the handed-over copy.
@@ -113,7 +113,7 @@ class HighsLpRelaxation {
   HighsInt root_work_credit_iters_ = 0;
   std::function<void()> root_lp_done_hook_;
   // Race-free dual-proof context for side-thread copies: a PRISTINE baseline
-  // domain (the bg probe's spawn-time snapshot -- thread-private, without
+  // domain (the worker's pass-start snapshot -- thread-private, without
   // pass-local decisions or the forced side, so computeDualProof folds those
   // into the rhs and the proof globalizes) and the cutoff the LP solves
   // under. When unset, side-thread copies build no proofs at all (the
@@ -324,7 +324,8 @@ class HighsLpRelaxation {
 
   void setMipWorker(HighsMipWorker& worker) { worker_ = &worker; };
 
-  // Mark this relaxation as a detached side-thread copy (background probe).
+  // Mark this relaxation as a detached side-thread copy (parallel root-probe
+  // worker).
   void setSideThreadMode() { side_thread_mode_ = true; }
 
   // Enable dual-proof harvest on a side-thread copy: `baseline` must be a

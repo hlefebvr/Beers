@@ -23,8 +23,7 @@ namespace {
 // A column-space refusal disables this separator for the WHOLE solve, so it
 // must never be silent (debugging history: docs/sd_capacity_bound.md).
 // Report once per process under the existing debug env -- atomic because
-// separation runs on the tree thread and on the background probe's private
-// copy concurrently.
+// separation runs on several tree workers concurrently.
 void reportCapBoundRefusal(HighsInt model_num_col, HighsInt published_num_col) {
   // Env check FIRST: consuming the once-flag before knowing whether we are
   // allowed to print would burn the single report on a run that stays silent.

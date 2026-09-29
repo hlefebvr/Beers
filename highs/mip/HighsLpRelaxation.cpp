@@ -924,7 +924,8 @@ bool HighsLpRelaxation::rowBoundsLocallyModified() const {
   return rowBoundsLocallyModified(mipsolver.mipdata_->getDomain());
 }
 
-// Baseline-parameter variant: side-thread copies (background probe) compare
+// Baseline-parameter variant: side-thread copies (parallel root-probe
+// workers) compare
 // against their thread-private pristine snapshot instead of the live global
 // domain (whose row bounds the main thread mutates concurrently).
 bool HighsLpRelaxation::rowBoundsLocallyModified(
@@ -1443,7 +1444,7 @@ CouplingStatsAgg g_coupling_stats;
 void HighsLpRelaxation::recordCouplingStats() const {
   static const bool enabled = std::getenv("HBS_COUPLING_STATS") != nullptr;
   if (!enabled) return;
-  // Side-thread copies solve background-probe LPs, not real node bounds.
+  // Side-thread copies solve probe LPs, not real node bounds.
   if (side_thread_mode_) return;
 
   CouplingStatsAgg& S = g_coupling_stats;
@@ -1687,8 +1688,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     }
   }
   if (use_simplex) {
-    // Side-thread copies (background probe) must not mutate the shared
-    // profiling object (setSubMip flips shared state).
+    // Side-thread copies (parallel root-probe workers) must not mutate the
+    // shared profiling object (setSubMip flips shared state).
     if (!side_thread_mode_) {
       const bool profiling_submip = mipsolver.profiling_->isSubMip();
       mipsolver.profiling_->setSubMip(mipsolver.submip);
