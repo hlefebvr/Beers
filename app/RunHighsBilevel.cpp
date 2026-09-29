@@ -372,7 +372,7 @@ main(int argc, char** argv)
     std::cerr << "Warning: --parallel-tree needs -j >= 2; ignored at -j "
               << threads << "\n";
   // Parallel tree parallelises the TREE and nothing else.  The PADM
-  // portfolio is opt-in in the library (HBS_PADM_PORTFOLIO=1), so root
+  // portfolio is opt-in in the library (HBS_PADM_PORTFOLIO=1), so root,
   // presolve and heuristics match -j 1 apart from the parallel root probe
   // and the root LP race.
 

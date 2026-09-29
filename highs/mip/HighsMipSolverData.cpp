@@ -2771,9 +2771,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // All probing happens on a private copy of the global domain; only the
   // recorded decisions are applied back to the global domain at the end.
   HighsDomain probedom(getDomain());
-  // Value-ordered scan: finds more
-  // decisions on some instances, never fewer -- ordering is aggressiveness, not
-  // validity.
+  // Value-ordered scan: finds more decisions on some instances, never fewer
+  // -- ordering is aggressiveness, not validity.
   const std::vector<size_t> order = complementarityProbeOrder();
   // Yield-stall limit (HIGHS_COMPL_PROBE_STALL_FRAC / _MIN / _MAX), see
   // complProbeStallLimit.

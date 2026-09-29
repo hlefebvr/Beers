@@ -10,7 +10,6 @@
 #define HIGHS_MIP_SOLVER_DATA_H_
 
 #include <atomic>
-#include <condition_variable>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -443,7 +442,7 @@ struct HighsMipSolverData {
   // (HighsMipWorker::addIncumbent) and every worker's HighsSearch reads the
   // minimum of its own copy and these (getUpperLimit / getOptimalityLimit).
   // The solution itself, and everything the incumbent bookkeeping touches
-  // (root reduced-cost tightenings, probe cutoff, queue bounding), waits
+  // (root reduced-cost tightenings, queue bounding), waits
   // for the next pause, where the usual serial addIncumbent runs.  Mutable:
   // workers hold a const reference to this object.
   mutable std::atomic<double> async_upper_limit_{kHighsInf};
@@ -484,9 +483,9 @@ struct HighsMipSolverData {
     std::vector<double> vals;
     double rhs;
   };
-  // Cross-worker decision bus for the parallel root probe pass: each worker pushes the decisions it finds and
-  // drains the others' at pair boundaries, so the refutation cascade
-  // couples across slices. All decisions are globally cutoff-valid
+  // Cross-worker decision bus for the parallel root probe pass: each worker
+  // pushes the decisions it finds and drains the others' at pair boundaries,
+  // so the refutation cascade couples across slices. All decisions are globally cutoff-valid
   // regardless of discovery order (the preserved slice-fan-out validity
   // argument), so the bus is the only synchronization. `proved` is set on
   // root closure and doubles as the workers' cancel flag.
@@ -649,7 +648,6 @@ struct HighsMipSolverData {
 
   HighsMipSolverData(HighsMipSolver& mipsolver);
 
-
   bool solutionRowFeasible(const std::vector<double>& solution) const;
   HighsModelStatus feasibilityJump();
   HighsModelStatus trivialHeuristics();
@@ -713,7 +711,8 @@ struct HighsMipSolverData {
   // propagate, optionally re-solve a private LP copy against the cutoff,
   // and when the probe is refuted apply the opposite side globally.
   // Marks the global domain infeasible when no improving solution exists.
-  // Runs once per incumbent improvement; rootlp (when available) seeds
+  // Runs once per incumbent improvement while the tree is empty; rootlp
+  // (when available) seeds
   // the private LP copy on first use.  Returns the number of decided
   // sides.
   HighsInt complementarityRootProbe(HighsLpRelaxation* rootlp = nullptr);

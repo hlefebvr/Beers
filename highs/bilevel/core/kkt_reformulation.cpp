@@ -731,12 +731,6 @@ KktReformulation::run_mip(Real time_limit, int branching_rule,
               bool complementarity_cuts)
       {
         ::highs::bilevel::util::hgs_param(model_, util::SolverRealParam::TIME_LIMIT, time_limit, false);
-        // Parallel MIP TREE search is deliberately unreachable: it is not
-        // auto-enabled by -j, it measured negative on <=4 cores (node
-        // inflation, net slower), and the env hook that could opt into it
-        // (HBS_HIGHS_OPTS="parallel=on") was deleted 2026-09-11.  Setting
-        // the HiGHS `parallel` option from library code is still possible;
-        // nothing in this binary does it.
         ::highs::bilevel::util::hgs_set_int_option(model_, "mip_complementarity_branching_rule",
                              branching_rule);
         ::highs::bilevel::util::hgs_set_bool_option(model_, "mip_complementarity_root_cuts",
