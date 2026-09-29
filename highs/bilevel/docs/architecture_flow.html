@@ -428,8 +428,7 @@
       <div class="lanes">
         <div class="lane c"><b>Greedy</b> follower response<span class="sub">fix x, solve the true follower LP → bilevel feasible by construction, duals complete the KKT point; disabled above the coupling threshold, where PADM dominates it</span></div>
         <div class="lane c"><b>Candidate polish</b><span class="sub">each greedy candidate is rounded/re-solved where it is built; the polished point — objective and warm-start vectors — is promoted to PADM's seed</span></div>
-        <div class="lane c"><b>PADM</b> portfolio<span class="sub">alternate primal/dual blocks with penalties; N diversified workers, shared incumbent</span></div>
-        <div class="lane c"><b>Pair-aware FJ</b> (off at −j 1)<span class="sub">exact 1-D breakpoint minimizer for the concave min(a,b) violation</span></div>
+        <div class="lane c"><b>PADM</b><span class="sub">alternate primal/dual blocks with penalties; opens at the greedy point with its objective cut, then improvement rounds</span></div>
       </div>
     </div>
 
