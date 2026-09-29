@@ -42,12 +42,13 @@ Mechanism:
   charged to `heur_spent_`, whose `heur_pool_left() <= 0` gates the sepa
   lane's completion.  **A lane's result is a function of its tick budget
   only; the wall cap is a safety net at 2x the budget and a lane it cuts
-  contributes nothing.**  Lanes run only where ticks bound the work: LP
-  1st block, simplex init.  A MIP 1st block (certified integer leader
-  columns) and IPM init (`HBS_PADM_IPM` / `PADM_IPM_INIT`) skip the lanes,
-  decided on the MIP thread before launch and logged under `-V`: their
-  solves advance no ticks, so a lane there could only run to its wall net
-  and be dropped, up to two pools for nothing.  The stall rescue gets what
+  contributes nothing.**  MIP 1st blocks (certified integer leader
+  columns) and IPM init (`HBS_PADM_IPM` / `PADM_IPM_INIT`) count no ticks;
+  such a lane is bounded by the wall safety net only; if it completes on
+  its own its point is kept (deterministic), if the net cuts it the point
+  is dropped (rndgraph-80_1-3-3_007, a binary SD-exact leader: the lane
+  completes in 0.17 s and takes node 0 from 7.125 to 6.514).  The stall
+  rescue gets what
   the first attempt left of the ONE tick budget, gated on at least one
   effort-second of it (never on wall).  Every LP block solve of a lane is
   tick-clamped to

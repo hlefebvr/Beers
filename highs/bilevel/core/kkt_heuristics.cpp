@@ -703,17 +703,6 @@ namespace highs::bilevel
                    << " > HBS_PADM_LANES_MAX_NNZ " << max_nnz;
                 skip = os.str();
               }
-            // Lanes run only where ticks bound the work: a MIP 1st block
-            // (certified integer columns -> apply_padm_integrality) advances
-            // no ticks in its solves, nor does a barrier first solve, so
-            // such a lane could only run to its wall net and be dropped.
-            else if (!certified_integer_primal_cols().empty())
-              skip = "MIP 1st block (integer leader columns): ticks cannot "
-                     "bound it";
-            else if (r_.heur_.padm_opts_.ipm_init
-                     || ::highs::bilevel::util::hbs_env_on("PADM_IPM_INIT",
-                                                           false))
-              skip = "IPM init: barrier solves count no ticks";
             else if (wall_left_now() <= Real(0))
               skip = "no wall time left";
             if (!skip.empty())
@@ -2513,11 +2502,13 @@ namespace highs::bilevel
                 // the -t wall; it fires only when the tick calibration
                 // mis-rates the lane's work by more than that factor --
                 // OR30x250-0.25_9.dat-0 runs one 1st-block LP at ~5x (1.3e9
-                // ticks in 30 s against a 6 s pool at -t 120) -- or on a
-                // MIP 1st block (imposed integrality), which cannot be
-                // tick-clamped and keeps its wall time limit.  A lane the
-                // wall cuts holds a timing-dependent point and contributes
-                // nothing (its candidate is dropped at the join).
+                // ticks in 30 s against a 6 s pool at -t 120).  MIP 1st
+                // blocks (imposed integrality) and IPM init count no ticks:
+                // such a lane is bounded by this net only -- if it completes
+                // on its own its point is kept (deterministic), if the net
+                // cuts it the point is dropped.  A lane the wall cuts holds
+                // a timing-dependent point and contributes nothing (its
+                // candidate is dropped at the join).
                 const Real lane_cap =
                   std::max(Real(1), kLaneWallFactor * L.time_cap);
                 spec.run_wall_cap = lane_cap;
