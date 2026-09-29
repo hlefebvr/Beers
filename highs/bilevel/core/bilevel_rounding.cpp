@@ -143,8 +143,8 @@ BilevelRounding::build_polish()
           num_cols_ = Index(lp.num_col_);
 
           polish_.reset(new Highs());
-          // single-threaded: may run concurrently with the PADM portfolio,
-          // keep it off the shared work-stealing pool
+          // single-threaded: runs on its own async thread, keep it off the
+          // shared work-stealing pool
           ::highs::bilevel::util::hgs_aux_lp(*polish_, 1,
                                              /*presolve_off=*/true,
                                              /*time_limit=*/0.0,

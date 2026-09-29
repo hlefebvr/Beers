@@ -111,13 +111,6 @@ namespace highs::bilevel
         // polish per instance).
         const std::string& decode_key(const std::vector<Real>& point);
 
-        /// Absolute cumulative deterministic work done by the polish solver.
-        /// Public so callers that drive this class inside their own budget
-        /// (the FJ burst) can measure their share of it.
-        double
-        polish_ticks() const
-        { return polish_ ? polish_->cumulativeSyntheticTick() : 0.0; }
-
       private:
         // Budget left, in the seconds the caller's cap is written in.
         //

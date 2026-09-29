@@ -1,5 +1,8 @@
 # Brief: make the bilevel root heuristics first-class
 
+> Note 2026-09-29: FJ, the PADM portfolio and the `-j >= 2` greedy lanes
+> (`greedy_first_`, `fj-root`) were removed; see `heuristics.md`.
+
 ## Target
 
 Two things, in this order:

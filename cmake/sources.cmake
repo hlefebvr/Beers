@@ -403,7 +403,6 @@ set(highs_sources
     mip/HighsSdRootAggregate.cpp
     mip/HighsSdCapBoundCuts.cpp
     mip/HighsTransformedLp.cpp
-    bilevel/core/bilevel_fj.cpp
     bilevel/core/bilevel_greedy.cpp
     bilevel/core/bilevel_rounding.cpp
     bilevel/core/dual_vertex_search.cpp
@@ -568,7 +567,6 @@ set(highs_headers
     mip/HighsSdRootAggregate.h
     mip/HighsTransformedLp.h
     mip/MipTimer.h
-    bilevel/core/bilevel_fj.h
     bilevel/core/bilevel_greedy.h
     bilevel/core/bilevel_rounding.h
     bilevel/core/dual_vertex_search.h

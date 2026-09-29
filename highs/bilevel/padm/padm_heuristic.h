@@ -18,6 +18,7 @@
 #include <iostream>
 #include <iomanip>
 #include <cmath>
+#include <limits>
 #include <cstdlib>
 
 #include <bilevel/core/det_effort.hpp>
@@ -30,7 +31,6 @@
 #include <bilevel/padm/options.hpp>
 #include <bilevel/padm/default_terminator.hpp>
 #include <bilevel/padm/status_codes.hpp>
-#include <bilevel/padm/shared_incumbent.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
@@ -119,8 +119,6 @@ namespace highs::bilevel
       StatusCode   status_code()               const { return status_code_; }
       Real          rel_strong_duality_error()  const { return rel_strong_duality_error_; }
       Real          best_upper_bound()          const { return best_upper_bound_; }
-      Real          lower_bound()               const { return lower_bound_; }
-      bool          has_lower_bound()           const { return has_lower_bound_; }
       Real          penalty_parameter()         const { return penalty_parameter_; }
       Count         penalty_updates()           const { return penalty_updates_; }
       TimePoint    time_resume()               const { return time_resume_; }
@@ -155,18 +153,13 @@ namespace highs::bilevel
       warmstart_1st(const RealVector& primals);
 
       /**
-       *  @brief  Share a global incumbent across a PADM portfolio.
+       *  @brief  An incumbent objective known from outside this run.
        *
-       *  When set (non-null), improving points found here are published to it,
-       *  and the improvement-round objective cut is taken against the global
-       *  best (across all portfolio workers), not just this run's own best.
+       *  The improvement-round objective cut is taken against
+       *  min(this run's own best, ub), so a run that follows an earlier
+       *  engine of the same chain cuts below that engine's point too.
        */
-      using Shared = SharedIncumbent;
-      void set_shared_incumbent(Shared* shared) { shared_incumbent_ = shared; }
-
-      /// Suppress this run's stdout (portfolio workers print nothing; the
-      /// caller reports the winning point).
-      void set_quiet(bool quiet) { quiet_ = quiet; }
+      void set_external_incumbent(Real ub) { external_incumbent_ = ub; }
 
       /**
        * @brief  Exit message of iteration
@@ -365,10 +358,9 @@ namespace highs::bilevel
       RealVector warmstart_1st_;      //< External primal warm start (opens with the 2nd problem)
       //@}
 
-      /// Portfolio sharing (null = standalone run). Set via setters after
+      /// See set_external_incumbent (+inf = none).  Set via the setter after
       /// construction, so not touched by reset().
-      SharedIncumbent* shared_incumbent_ = nullptr;
-      bool quiet_ = false;  //< Suppress stdout (portfolio workers)
+      Real external_incumbent_ = std::numeric_limits<Real>::infinity();
 
       /** @name  Time measurement. */
       //@{

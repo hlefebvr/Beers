@@ -27,7 +27,6 @@
 #define HIGHS_BILEVEL_BILEVEL_GREEDY_H 1
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -150,7 +149,6 @@ namespace highs::bilevel
 
         bool
         run(const std::vector<Real>& leader0, Real incumbent, Real time_cap,
-            const std::atomic<bool>* cancel = nullptr,
             Real target = -std::numeric_limits<Real>::infinity());
 
         const std::vector<Real>& best_primal() const { return best_primal_; }
@@ -178,7 +176,7 @@ namespace highs::bilevel
         bool
         search_from(const std::vector<Real>& seed, std::vector<Real>& out_l,
                       std::vector<Real>& out_f, Real& out_F, Real time_cap,
-                      bool dbg, const std::atomic<bool>* cancel = nullptr);
+                      bool dbg);
 
         // follower LP over the LL rows only, with the leader kept as fixed
         // columns (C-coefficients act as constants once the bounds pin them)

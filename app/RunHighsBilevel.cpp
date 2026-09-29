@@ -197,9 +197,8 @@ main(int argc, char** argv)
       "                            root probe and tree run in parallel BY DEFAULT.\n"
       "      --parallel-tree       force parallel tree on (default at -j >= 2)\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
-      "                            (the side probe and the PADM portfolio are\n"
-      "                            opt-in in either mode:\n"
-      "                            HIGHS_COMPL_PROBE_BACKGROUND=1, HBS_PADM_PORTFOLIO=1)\n"
+      "                            (the side probe is opt-in in either mode:\n"
+      "                            HIGHS_COMPL_PROBE_BACKGROUND=1)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
       "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
       "                            last; repeatable (measurement passthrough)\n"
@@ -372,10 +371,10 @@ main(int argc, char** argv)
   if (parallel_tree_mode == 1 && threads < 2)
     std::cerr << "Warning: --parallel-tree needs -j >= 2; ignored at -j "
               << threads << "\n";
-  // Parallel tree parallelises the TREE and nothing else.  The two other
-  // -j >= 2 features, the background side probe and the PADM portfolio, are
-  // opt-in in the library (HIGHS_COMPL_PROBE_BACKGROUND=1,
-  // HBS_PADM_PORTFOLIO=1), so root, presolve and heuristics match -j 1.
+  // Parallel tree parallelises the TREE.  The background side probe is
+  // opt-in in the library (HIGHS_COMPL_PROBE_BACKGROUND=1); the parallel
+  // root probe and the root LP race are on at -j >= 2.  The root heuristic
+  // chain is the same at every thread count.
 
   if (instance_path.empty())
     {

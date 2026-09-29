@@ -19,7 +19,6 @@
 #include "mip/HighsMipSolverData.h"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -41,10 +40,8 @@
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/core/bilevel_greedy.h>
 #include <bilevel/core/bilevel_rounding.h>
-#include <bilevel/core/bilevel_fj.h>
 #include <bilevel/padm/padm_reformulation.h>
 #include <bilevel/padm/padm_heuristic.h>
-#include <bilevel/padm/padm_portfolio.hpp>
 #include "bilevel/core/det_effort.hpp"
 #include "bilevel/core/root_primal.hpp"
 
@@ -111,8 +108,8 @@ namespace highs::bilevel
         // LP with useful basis so presolve not used" -- `-V` runs averaged
         // 64.8 MB/run against 3.5 MB without it, 84% of the whole results
         // archive.  Every other internal solver the fork builds is already
-        // silent (greedy hardwires 0, rounding uses its own debug_ gate) and
-        // the portfolio path below already passed false; this was the outlier.
+        // silent (greedy hardwires 0, rounding uses its own debug_ gate);
+        // this was the outlier.
         // PADM block logging keeps its own dedicated opt-in, PADM_SOLVER_LOG,
         // which build_models() applies after this call and so still wins.
         r_.heur_.padm_problem_->configure_models(IntValue(r_.heur_.padm_opts_.threads),
@@ -120,23 +117,6 @@ namespace highs::bilevel
         r_.heur_.padm_problem_->build_models();
         apply_padm_integrality(*r_.heur_.padm_problem_);
         apply_padm_dual_bounds(*r_.heur_.padm_problem_);
-      }
-
-      void
-      KktHeuristics::ensure_padm_portfolio(int n)
-      {
-        if (Index(r_.heur_.padm_portfolio_problems_.size()) == Index(n)) return;
-        r_.heur_.padm_portfolio_problems_.clear();
-        for (int i = 0; i < n; ++i)
-          {
-            std::unique_ptr<PadmProblem> p(
-              new PadmProblem(r_.data_, RelaxationMode::LP_LP));
-            p->configure_models(IntValue(1), false);
-            p->build_models();
-            apply_padm_integrality(*p);
-            apply_padm_dual_bounds(*p);
-            r_.heur_.padm_portfolio_problems_.push_back(std::move(p));
-          }
       }
 
       void
@@ -362,7 +342,6 @@ namespace highs::bilevel
           CoutSilencer silence;
           if (r_.heur_.greedy_enabled_)
             {
-              r_.heur_.greedy_cancel_.store(false);
               // fresh thread: aux solves must not run on the engine thread
               // (thread-local scheduler mismatch; see polish_candidate)
               auto gfut = std::async(std::launch::async,
@@ -409,34 +388,12 @@ namespace highs::bilevel
         // The incumbent as this pass STARTS -- what a winning candidate is
         // measured against (see inject_best).
         const Real entry_primal_bound = data_out->mip_primal_bound;
-        // Each peer COMPUTES in isolation (own models / own thread, no
-        // data_in access): greedy and rounding overlap the PADM
-        // portfolio on side threads, the manager then collects all
-        // candidates and injects the best through one setSolution.
-        // HBS_GREEDY_PARALLEL=0 forces the side lanes sequential.
-        const bool parallel =
-          ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_PARALLEL", true);
-        // Lane plan (j = padm_opts_.threads):
-        //   j == 1: sequential -- PADM, then FJ seeded from the best
-        //           candidate (fj_root below).
-        //   j >= 2: FJ gets its own lane, running from the start:
-        //           UNSEEDED until PADM publishes a first incumbent to
-        //           the bus, then adopting it as seed + cutoff.  PADM
-        //           workers ladder-resume on FJ improvements.
-        //   greedy: own lane only at j >= 3 (FJ outranks it at j == 2);
-        //           at j == 2 it runs as a filler after FJ's lane ends.
-        const bool fj_par = r_.heur_.fj_enabled_ && parallel
-          && r_.heur_.padm_opts_.threads >= 2
-          && ::highs::bilevel::util::hbs_env_on("HBS_FJ_PAR", true);
-        // greedy-first owns the greedy run itself (below), so the lane
-        // machinery must not fire a second one
-        const bool greedy_lane = r_.heur_.greedy_enabled_ && !r_.heur_.greedy_first_
-          && (!fj_par || r_.heur_.padm_opts_.threads >= 3);
-        HeurBus bus;
-        // Budget the FJ lanes only when the engine is enabled -- the cap
-        // computation is harmless but used nowhere without it (Appendix A
-        // residue: it used to run unconditionally).
-        const Real fj_cap = r_.heur_.fj_enabled_ ? fj_time_cap(data_out) : Real(0);        std::vector<HeurCandidate> cands;
+        // The best objective an earlier engine of THIS pass handed PADM (a
+        // greedy seed, an earlier PADM run): padm_run_root lowers it, and
+        // every PADM improvement round cuts below it -- so padm-alt cuts
+        // against padm-root's best, not only its own.
+        Real padm_pass_best = std::numeric_limits<Real>::infinity();
+        std::vector<HeurCandidate> cands;
 
         // The root DUAL bound published with this call is valid whenever
         // it fires -- at kFirstRootLp it is the plain root LP bound (cuts
@@ -614,26 +571,6 @@ namespace highs::bilevel
           // silence native PADM solver output; each heuristic records its
           // result, and one aggregated table is printed below.
           CoutSilencer silence;
-          std::future<bool> gfut;
-          std::future<HeurCandidate> fjfut;
-          r_.heur_.greedy_cancel_.store(false);
-          if (greedy_lane && parallel)
-            gfut = std::async(std::launch::async,
-                              [this, data_out]
-                              { return greedy_compute_root(data_out); });
-          if (fj_par)
-            {
-              bus.helpers_.fetch_add(1);
-              fjfut = std::async(std::launch::async,
-                [this, data_out, &bus, fj_cap]
-                {
-                  HeurCandidate c;
-                  try { c = fj_root_bus(data_out, &bus, fj_cap); }
-                  catch (const std::exception&) {}
-                  bus.helpers_.fetch_sub(1);
-                  return c;
-                });
-            }
 
           // Greedy first: complete the root LP leader point to the
           // follower's rational response BEFORE PADM starts, so PADM
@@ -739,9 +676,8 @@ namespace highs::bilevel
 
           const auto run_greedy_completion = [&]()
           {
-            if (!(r_.heur_.greedy_first_ && r_.heur_.greedy_enabled_))
+            if (!r_.heur_.greedy_enabled_)
               return;
-            r_.heur_.greedy_cancel_.store(false);
             // own thread: an aux solve on the engine thread hits the
             // thread-local scheduler mismatch (see polish_candidate)
             auto sfut = std::async(std::launch::async,
@@ -758,7 +694,7 @@ namespace highs::bilevel
             // that must not take a worse point than what is in hand: PADM's
             // objective cut (add_or_update_objective_cut REPLACES the rhs, so
             // a dominated seed LOOSENS it between padm-root and padm-alt),
-            // the shared-bus publish, and warmstart_1st.
+            // the pass best PADM cuts below, and warmstart_1st.
             //
             // The bar is best_point_obj(), NOT data_out->mip_primal_bound.
             // At the root pass the MIP bound is inf, so a bar built from it
@@ -809,9 +745,7 @@ namespace highs::bilevel
             // spent the pool, but a run floored at 1 s is not an attempt.
             const bool had_point = have_point();
             HeurCandidate pc = padm_run_root(
-              data_out, &bus, fj_par ? fj_cap : Real(0),
-              (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
-              padm_min_cap());
+              data_out, padm_pass_best, padm_min_cap());
             padm_charge_nopoint(pc, had_point);
             cands.push_back(std::move(pc));
           };
@@ -820,15 +754,14 @@ namespace highs::bilevel
           // FROM -- dvs-seeded / dvs-rootlp / dvs-nopoint, "DVS (seeded)" /
           // "DVS (root LP)" / "DVS (no point)" in the table.  "the lane"
           // below is this one, the root-LP lane; "the fallback" is the
-          // no-point run.  Both words are also the generic vocabulary for
-          // any portfolio member (greedy lane, FJ lane), which is why they
-          // are no longer the NAMES of these two.
+          // no-point run.  Neither word is the NAME of a run: the names say
+          // what the walk starts from.
           //
           // HBS_DVS_ROOTLP=1 (default 0): root-LP DVS as a regular lane AHEAD
           // of PADM, with the short cap (HBS_DVS_TIME, default 1 s, no start
           // presolve), only where the completion
           // does not open the chain (coupling-heavy models, coupling > 0.10,
-          // or greedy-first off) -- there PADM is otherwise the only
+          // or HBS_GREEDY=0) -- there PADM is otherwise the only
           // producer.  The lane is INDEPENDENT: its point neither cuts nor
           // seeds PADM, it competes in inject_best (and, as a point in hand,
           // shrinks PADM's no-point cap via have_point()).  Measured and
@@ -838,8 +771,7 @@ namespace highs::bilevel
           // 2AP05-15/-22 for +15 s lane time over rest60.
           const bool dvs_rootlp = rpc.dvs_rootlp;
           const double dvs_rootlp_time = rpc.dvs_time;
-          const bool completion_opens =
-            r_.heur_.greedy_first_ && r_.heur_.greedy_enabled_;
+          const bool completion_opens = r_.heur_.greedy_enabled_;
           // Skip the lane when the root LP itself was expensive: the lane's
           // cold start LP costs about as much as the root LP, so a root LP
           // of more than rootlp_cost_max x the lane cap (in effort seconds:
@@ -1013,9 +945,8 @@ namespace highs::bilevel
               alt.mip_solution_alt.clear();
               const Real spent_primary = r_.heur_.heur_spent_;
               r_.heur_.heur_spent_ = heur_spent_before_seed_pass;
-              // Save the primary pass's greedy seed: every consumer
-              // downstream (fj_padm_ladder, node PADM) must keep seeing
-              // it, so the alternate pass only borrows the slot.
+              // Save the primary pass's greedy seed: node PADM must keep
+              // seeing it, so the alternate pass only borrows the slot.
               const bool  save_have = r_.heur_.have_greedy_seed_;
               const Real  save_obj  = r_.heur_.greedy_seed_obj_;
               RealVector  save_xy   = r_.heur_.greedy_seed_xy_;
@@ -1028,9 +959,8 @@ namespace highs::bilevel
               // first and drawn the pool down).
               const auto run_greedy_alt = [&]()
               {
-                if (!(r_.heur_.greedy_first_ && r_.heur_.greedy_enabled_))
+                if (!r_.heur_.greedy_enabled_)
                   return;
-                r_.heur_.greedy_cancel_.store(false);
                 auto afut = std::async(std::launch::async,
                   [this, &alt]
                   { return greedy_compute_root(&alt); });
@@ -1062,9 +992,7 @@ namespace highs::bilevel
                   return;
                 const bool had_point = have_point();
                 HeurCandidate ap = padm_run_root(
-                  &alt, &bus, fj_par ? fj_cap : Real(0),
-                  (greedy_lane && parallel ? 1 : 0) + (fj_par ? 1 : 0),
-                  padm_min_cap(),
+                  &alt, padm_pass_best, padm_min_cap(),
                   "[padm-alt]", "padm-alt");
                 padm_charge_nopoint(ap, had_point);
                 cands.push_back(std::move(ap));
@@ -1086,105 +1014,6 @@ namespace highs::bilevel
             }
 
           chain_budget_check();
-
-          if (greedy_lane)
-            {
-              bool gfound = false;
-              if (parallel)
-                {
-                  // Greedy overlaps PADM for free; cap its TOTAL wall at
-                  // a small multiple of PADM's runtime, then cancel
-                  // (cancel is safe: greedy yields valid intermediate
-                  // points, so it returns a less-refined feasible point,
-                  // never junk).  total = max(HBS_GREEDY_MIN_SECS=2,
-                  // HBS_GREEDY_PADM_MULT=1.5 * padm_secs); grace =
-                  // total - padm_secs.  The engine's internal cap remains
-                  // a hard backstop.  (motivation: docs/heuristics.md)
-                  Real mult = Real(1.5), floor_s = Real(2);
-                  if (const char* p = std::getenv("HBS_GREEDY_PADM_MULT"))
-                    mult = Real(std::atof(p));
-                  if (const char* p = std::getenv("HBS_GREEDY_MIN_SECS"))
-                    floor_s = Real(std::atof(p));
-                  Real padm_secs = Real(0);
-                  for (const auto& r : r_.heur_.heur_results_)
-                    if (r.name == "padm-root") padm_secs = r.secs;
-                  const Real total = std::max(floor_s, mult * padm_secs);
-                  const Real grace = std::max(Real(0), total - padm_secs);
-                  if (gfut.wait_for(std::chrono::duration<double>(
-                          double(grace))) != std::future_status::ready)
-                    r_.heur_.greedy_cancel_.store(true);
-                  try { gfound = gfut.get(); }
-                  catch (const std::exception&) { gfound = false; }
-                }
-              else
-                {
-                  // sequential still needs a fresh thread: an aux solve
-                  // on the engine thread hits the thread-local
-                  // scheduler mismatch (see polish_candidate)
-                  auto sfut = std::async(std::launch::async,
-                    [this, data_out]
-                    { return greedy_compute_root(data_out); });
-                  try { gfound = sfut.get(); }
-                  catch (const std::exception&) { gfound = false; }
-                }
-              polish_and_push(greedy_candidate(gfound),
-                              "[round-cand-lane]");
-            }
-
-          stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-
-          if (fj_par)
-            {
-              HeurCandidate fc;
-              try { fc = fjfut.get(); }
-              catch (const std::exception&) {}
-              r_.heur_.record_heur_result(
-                {"fj-root", fc.found, fc.found ? fc.obj : Real(0),
-                 fc.secs});
-              cands.push_back(std::move(fc));
-
-              // greedy filler at j == 2: FJ outranked it off its lane,
-              // but an early FJ exit leaves budget -- spend a short
-              // grace on greedy's completion, cancellable as usual
-              if (r_.heur_.greedy_enabled_ && !greedy_lane &&
-                  !r_.heur_.greedy_first_)  // greedy-first already ran it
-                {
-                  r_.heur_.greedy_cancel_.store(false);
-                  auto sfut = std::async(std::launch::async,
-                    [this, data_out]
-                    { return greedy_compute_root(data_out); });
-                  Real floor_s = Real(2);
-                  if (const char* p = std::getenv("HBS_GREEDY_MIN_SECS"))
-                    floor_s = Real(std::atof(p));
-                  if (sfut.wait_for(std::chrono::duration<double>(
-                          double(floor_s))) != std::future_status::ready)
-                    r_.heur_.greedy_cancel_.store(true);
-                  bool gfound = false;
-                  try { gfound = sfut.get(); }
-                  catch (const std::exception&) {}
-                  polish_and_push(greedy_candidate(gfound),
-                                  "[round-cand-lane]");
-                }
-            }
-          else if (r_.heur_.fj_enabled_ && r_.heur_.padm_opts_.threads >= 2
-                   && !(stopped_at_bound || heur_proves_optimal()))
-            {
-              // Root FJ is DISABLED at j == 1 (serial FJ after PADM
-              // rarely beats it; node bursts cover hard instances).
-              // This sequential fallback fires only when the parallel
-              // lane was explicitly turned off (HBS_FJ_PAR=0) while
-              // still threaded.  FJ is seeded at the best candidate with
-              // the objective-cutoff row armed; unseeded it hunts from
-              // the root LP point.  (rationale: docs/heuristics.md)
-              HeurCandidate fc = fj_root(cands, data_out);
-              // option B, restructured: an fj-root HIT proves the
-              // basin has more to give -- alternate PADM re-solves
-              // and further bursts from it.  A dry fj-root is the
-              // pre-B behavior bit-for-bit (no burst tax).
-              if (fc.found)
-                fj_padm_ladder(fc, data_out, &bus);
-              cands.push_back(std::move(fc));
-            }
 
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
         }
@@ -1491,7 +1320,7 @@ namespace highs::bilevel
                     << data_out->mip_solution.size() << "\n";
         stratcut_diag("node", data_out);
         // Warm-up gate for ALL node heuristics (PADM re-solve / rounding
-        // polish / FJ burst): hold off until the search has run past
+        // polish): hold off until the search has run past
         // HBS_NODE_HEUR_START (default 5s). Easy instances finish inside
         // the warm-up and never pay; only genuinely hard instances, still
         // running after it, get node-level heuristic effort.
@@ -1504,10 +1333,9 @@ namespace highs::bilevel
             r_.heur_.node_heur_improved_this_call_ = false;
             padm_run_node(data_out, data_in);
             round_run_node(data_out, data_in);
-            fj_run_node(data_out, data_in);
             // Hard-stop bookkeeping: only genuine RUNS (past each
             // heuristic's budget/backoff/dedup guards) count toward the
-            // dry streak; a callback where all three were skipped is not a
+            // dry streak; a callback where both were skipped is not a
             // "dry pass".  An improvement resets the streak.
             //
             // NO-INCUMBENT EXEMPTION.  "No improvement" presupposes an
@@ -1649,76 +1477,6 @@ namespace highs::bilevel
                                                 full.data());
               }
             injected_obj = r_.heur_.rounding_->best_obj();
-            return injected ? 1 : 0;
-          });
-      }
-
-      void
-      KktHeuristics::fj_run_node(const HighsCallbackOutput* data_out,
-                  HighsCallbackInput* data_in)
-      {
-        // (Warm-up time gate is applied once for all node heuristics in the
-        // Dive-origin handler; see HBS_NODE_HEUR_START.)
-        node_heur_scaffold(
-          r_.heur_.fj_nodes_enabled_, data_out, "[fj-node]", r_.heur_.fj_node_secs_,
-          r_.heur_.fj_node_runs_, r_.heur_.fj_node_seen_, r_.heur_.fj_node_backoff_,
-          r_.heur_.fj_node_nonimp_,
-          [&] {
-            ensure_fj();
-            // Node-pattern dedup BEFORE paying the burst (decode-only,
-            // engine thread ok): revisiting the same pinned face never pays
-            // twice.
-            const std::string key =
-              r_.heur_.fj_polisher_->decode_key(data_out->mip_solution);
-            return r_.heur_.fj_node_sigmas_.insert(key).second;
-          },
-          [&](Real pool, Real& injected_obj) -> int {
-            Real cap = Real(1);
-            if (const char* s = std::getenv("HBS_FJ_NODE_SECS"))
-              cap = Real(std::atof(s));
-            cap = std::max(Real(0.1),
-              std::min(cap, std::min(pool - r_.heur_.fj_node_secs_,
-                r_.heur_.bnb_time_left(data_out))));
-
-            // Arm the cutoff at the current incumbent so any FJ hit is a
-            // strict improvement (mirrors fj_root's `inc`).
-            const Real ub = data_out->mip_primal_bound;
-            const bool have_ub = std::fabs(ub) < Real(1e30);
-            const Real inc = have_ub ? ub : Real(1e300);
-
-            const auto t0 = std::chrono::steady_clock::now();
-            RealVector seed = data_out->mip_solution;
-            auto fut = std::async(std::launch::async,
-              [this, &seed, inc, cap]
-              { return r_.heur_.fj_->run(seed, inc, *r_.heur_.fj_polisher_, cap); });
-            bool found = false;
-            try { found = fut.get(); }
-            catch (const std::exception&) {}
-            const Real secs = det_effort()
-              ? cap  // deterministic: charge the cap (see round_run_node)
-              : std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - t0).count();
-            r_.heur_.fj_node_secs_ += secs;
-            ++r_.heur_.fj_node_runs_;
-
-            const bool improved = found
-              && (!have_ub
-                  || r_.heur_.fj_->best_obj()
-                       < ub - Real(1e-6) * std::max(Real(1), std::fabs(ub)));
-            bool injected = false;
-            if (improved)
-              {
-                const RealVector& full = r_.heur_.fj_->best_full();
-                // the real verdict, not "recorded" (see round_run_node).
-                // The pair-aware FJ has no letter of its own, so it reports
-                // as the generic user solution -- but the field PERSISTS
-                // between callbacks, so it has to be reset explicitly or the
-                // point inherits the lane of whoever injected last.
-                data_in->user_solution_source = -1;
-                injected = data_in->trySolution(HighsInt(full.size()),
-                                                full.data());
-              }
-            injected_obj = r_.heur_.fj_->best_obj();
             return injected ? 1 : 0;
           });
       }
@@ -1943,8 +1701,8 @@ namespace highs::bilevel
                 pc.found = true;
                 pc.obj = obj;
                 pc.full = r_.heur_.rounding_->best_full();
-                // Also keep the split halves: PADM's seed consumers
-                // (warmstart_1st, the bus publish) take xy/duals, not `full`.
+                // Also keep the split halves: PADM's seed consumer
+                // (warmstart_1st) takes xy/duals, not `full`.
                 split_kkt_solution(pc.full, pc.xy, pc.duals);
               }
           }
@@ -1954,360 +1712,6 @@ namespace highs::bilevel
           {std::string(tag).substr(1, std::strlen(tag) - 2),
            pc.found, pc.found ? pc.obj : Real(0), pc.secs});
         return pc;
-      }
-
-      KktHeuristics::Real
-      KktHeuristics::fj_time_cap(const HighsCallbackOutput* data_out) const
-      {
-        Real cap = Real(2);
-        if (const char* s = std::getenv("HBS_FJ_SECS"))
-          cap = Real(std::atof(s));
-        return r_.heur_.heur_budget(cap, Real(0.5), data_out);
-      }
-
-      void
-      KktHeuristics::ensure_fj()
-      {
-        // FJ owns its polish instance: its lane runs concurrently with the
-        // rounding lane, and BilevelRounding mutates its polish model's
-        // bounds per run -- sharing would race
-        if (!r_.heur_.fj_polisher_)
-          r_.heur_.fj_polisher_.reset(new rounding::BilevelRounding(
-            r_.model_, r_.compl_pairs_, r_.compl_row_pairs_,
-            r_.compl_at_upper_, r_.compl_bound_val_));
-        if (!r_.heur_.fj_)
-          r_.heur_.fj_.reset(new fj::FjHeuristic(r_.model_, r_.compl_pairs_,
-                                         r_.compl_row_pairs_,
-                                         r_.compl_at_upper_,
-                                         r_.compl_bound_val_));
-      }
-
-      KktHeuristics::HeurCandidate
-      KktHeuristics::fj_root_bus(const HighsCallbackOutput* data_out, HeurBus* bus,
-                  Real cap)
-      {
-        HeurManager::HeurRunning live_mark(r_.heur_, "Feasibility jump");
-        HeurCandidate fc;
-        fc.tag = "[fj-root]";
-        fc.producer = HeurCandidate::Producer::kFj;
-        const auto t0 = std::chrono::steady_clock::now();
-        ensure_fj();
-
-        RealVector seed;
-        if (Dimension(data_out->mip_solution.size())
-            == ::highs::bilevel::util::hgs_num_vars(r_.model_))
-          seed = data_out->mip_solution;
-
-        const Index n_duals = r_.data_.num_ll_duals();
-        auto publish = [this, bus, n_duals](Real obj, const RealVector& f)
-        {
-          RealVector xy(f.begin(), f.begin() + r_.data_.num_primal_vars);
-          RealVector duals(f.begin() + r_.first_dual_var_idx_,
-                            f.begin() + r_.first_dual_var_idx_ + n_duals);
-          bus->publish(obj, xy, duals);
-        };
-        auto snapshot = [this, bus](long& seen, Real& obj,
-                                    RealVector& full) -> bool
-        {
-          const long e = bus->epoch_.load(std::memory_order_acquire);
-          if (e == seen)
-            return false;
-          seen = e;
-          Real ub;
-          RealVector s1, s2;
-          if (!bus->best(ub, s1, s2)
-              || Index(s1.size()) < r_.data_.num_primal_vars)
-            return false;
-          obj = ub;
-          full = assemble_kkt_solution(s1, s2);
-          return true;
-        };
-
-        bool found = false;
-        try
-          {
-            found = r_.heur_.fj_->run(seed, Real(1e300), *r_.heur_.fj_polisher_, cap,
-                             publish, snapshot);
-          }
-        catch (const std::exception&) {}
-        fc.secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
-        if (found)
-          {
-            fc.found = true;
-            fc.obj = r_.heur_.fj_->best_obj();
-            fc.full = r_.heur_.fj_->best_full();
-          }
-        return fc;
-      }
-
-      KktHeuristics::HeurCandidate
-      KktHeuristics::fj_root(const std::vector<HeurCandidate>& cands,
-              const HighsCallbackOutput* data_out)
-      {
-        HeurManager::HeurRunning live_mark(r_.heur_, "Feasibility jump");
-        HeurCandidate fc;
-        fc.tag = "[fj-root]";
-        fc.producer = HeurCandidate::Producer::kFj;
-        const auto t0 = std::chrono::steady_clock::now();
-
-        const HeurCandidate* best = nullptr;
-        for (const auto& c : cands)
-          if (c.found && (!best || c.obj < best->obj))
-            best = &c;
-        RealVector seed;
-        Real inc = Real(1e300);
-        if (best)
-          {
-            seed = best->full.empty()
-              ? assemble_kkt_solution(best->xy, best->duals)
-              : best->full;
-            inc = best->obj;
-          }
-        else if (Dimension(data_out->mip_solution.size())
-                 == ::highs::bilevel::util::hgs_num_vars(r_.model_))
-          seed = data_out->mip_solution;
-
-        ensure_fj();
-        const Real cap = fj_time_cap(data_out);
-
-        auto fut = std::async(std::launch::async,
-          [this, &seed, inc, cap]
-          { return r_.heur_.fj_->run(seed, inc, *r_.heur_.fj_polisher_, cap); });
-        bool found = false;
-        try { found = fut.get(); }
-        catch (const std::exception&) {}
-        fc.secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - t0).count();
-        if (found)
-          {
-            fc.found = true;
-            fc.obj = r_.heur_.fj_->best_obj();
-            fc.full = r_.heur_.fj_->best_full();
-          }
-        r_.heur_.record_heur_result(
-          {"fj-root", fc.found, fc.found ? fc.obj : Real(0), fc.secs});
-        return fc;
-      }
-
-      void
-      KktHeuristics::fj_padm_ladder(HeurCandidate& fc,
-                     const HighsCallbackOutput* data_out, HeurBus* bus)
-      {
-        if (r_.heur_.padm_opts_.mode == 0)
-          return;   // PADM disabled: nothing to alternate with
-        const bool enabled =
-          ::highs::bilevel::util::hbs_env_on("HBS_FJ_BURST", true);
-        if (!enabled || fc.full.empty())
-          return;
-        Real burst_secs = Real(0.5);
-        if (const char* s = std::getenv("HBS_FJ_BURST_SECS"))
-          burst_secs = Real(std::atof(s));
-        const int max_rounds =
-          ::highs::bilevel::util::hbs_env_int("HBS_FJ_BURST_MAX", 4);
-        // root-time tax cap: cumulative burst wall stays under this
-        // fraction of the remaining B&B time, so ladder bursts only run
-        // where they are effectively free (measurement: docs/heuristics.md)
-        Real burst_frac = Real(0.02);
-        if (const char* s = std::getenv("HBS_FJ_BURST_FRAC"))
-          burst_frac = Real(std::atof(s));
-        // B+: hand FJ's learned per-pair difficulty profile (cumulative
-        // GLS bump counts) to PADM as per-pair penalty weights for the
-        // re-solves.  HBS_PADM_PW=0 keeps the re-solves uniform.
-        const bool pw_enabled =
-          ::highs::bilevel::util::hbs_env_on("HBS_PADM_PW", true);
-        Real pw_cap = Real(10);
-        if (const char* s = std::getenv("HBS_PADM_PW_CAP"))
-          pw_cap = std::max(Real(1), Real(std::atof(s)));
-        const Index n_duals = r_.data_.num_ll_duals();
-        bool pw_set = false;
-        auto apply_fj_weights = [&]() {
-          if (!pw_enabled) return;
-          // fold both pair kinds onto the shared dual index space
-          // (dual column - first_dual_var_idx_ = 2nd-model variable)
-          std::vector<Real> cnt(n_duals, Real(0));
-          std::vector<char> covered(n_duals, 0);
-          const auto& cb = r_.heur_.fj_->bump_counts_cpair();
-          for (size_t k = 0; k < cb.size(); ++k)
-            {
-              const Index d = r_.compl_pairs_[k].second - r_.first_dual_var_idx_;
-              if (d >= 0 && d < n_duals)
-                { cnt[d] += cb[k]; covered[d] = 1; }
-            }
-          const auto& rb = r_.heur_.fj_->bump_counts_rpair();
-          for (size_t k = 0; k < rb.size(); ++k)
-            {
-              const Index d = r_.compl_row_pairs_[k].second
-                - r_.first_dual_var_idx_;
-              if (d >= 0 && d < n_duals)
-                { cnt[d] += rb[k]; covered[d] = 1; }
-            }
-          Real mean = Real(0), maxc = Real(0);
-          Index ncov = 0;
-          for (Index i = 0; i < n_duals; ++i)
-            if (covered[i])
-              {
-                mean += cnt[i];
-                maxc = std::max(maxc, cnt[i]);
-                ++ncov;
-              }
-          if (ncov == 0 || maxc <= Real(0))
-            return;   // no signal: stay on the uniform path
-          mean /= Real(ncov);
-          // self-normalizing: mean weight ~1 keeps the penalty ramp
-          // semantics comparable to the uniform run
-          RealVector w(n_duals, Real(1));
-          for (Index i = 0; i < n_duals; ++i)
-            if (covered[i])
-              w[i] = std::min(pw_cap, std::max(Real(1) / pw_cap,
-                (Real(1) + cnt[i]) / (Real(1) + mean)));
-          pw_set = r_.heur_.padm_problem_->set_penalty_weights(w);
-          if (pw_set &&
-              ::highs::bilevel::util::hbs_env_on("HBS_FJ_DEBUG", false))
-            std::fprintf(stderr,
-              "[padm-pw] weights set: %d duals covered, max count %g, "
-              "mean %g\n", int(ncov), double(maxc), double(mean));
-        };
-        ensure_padm_problem();
-        ensure_fj();
-
-        const auto t0 = std::chrono::steady_clock::now();
-        auto elapsed = [&] {
-          return std::chrono::duration<Real>(
-            std::chrono::steady_clock::now() - t0).count();
-        };
-        // one root budget for the whole heuristic phase: the same cap
-        // PADM's own run used, minus what the serial heuristics already
-        // spent (their rows are all recorded by this point)
-        Real time_cap = r_.heur_.padm_opts_.time_limit;
-        if (time_cap <= Real(0))
-          time_cap = Real(0.1) * r_.heur_.padm_opts_.bnb_time_limit;
-        time_cap = std::min(time_cap, r_.heur_.bnb_time_left(data_out));
-        for (const auto& r : r_.heur_.heur_results_)
-          time_cap -= r.secs;
-
-        Real best = fc.obj;
-        RealVector best_full = fc.full;
-        RealVector xy, duals;   // set when a p2 re-solve wins the round
-        int improved = 0;
-        Real burst_spent = Real(0);
-        for (int round = 0; round < max_rounds; ++round)
-          {
-            // PADM re-solve from the current FJ basin (the ladder is
-            // entered holding a hit), cut below its value
-            const Real left = time_cap - elapsed();
-            if (left < Real(0.5))
-              break;
-            apply_fj_weights();
-            PadmSolver p2(*r_.heur_.padm_problem_);
-            if (bus)
-              p2.set_shared_incumbent(bus);
-            typename PadmSolver::Options o2;
-            o2.time_limit(IntValue(std::max(Real(1), left)))
-              .max_iteration(IntValue(r_.heur_.padm_opts_.max_iteration))
-              .initial_penalty_param(r_.heur_.padm_ladder_penalty_)
-              .terminate_first_feasible(r_.heur_.padm_opts_.mode == 1)
-              .objective_cut(r_.heur_.padm_opts_.mode == 3)
-                  .compute_hpr_bound(false)
-              .strong_duality_error_tol(Real(1e-8));
-            if (!best_full.empty())
-              {
-                RealVector bxy(best_full.begin(),
-                                best_full.begin() + r_.data_.num_primal_vars);
-                p2.warmstart_1st(bxy);
-              }
-            try { p2.solve(o2); }
-            catch (const std::exception&) { break; }
-            const RealVector p_xy = p2.primal_solution();
-            const RealVector& p_d = p2.incumbent_solution_2nd();
-            if (p2.best_upper_bound()
-                  < best - Real(1e-6) * std::max(Real(1), std::fabs(best))
-                && Index(p_xy.size()) >= r_.data_.num_primal_vars
-                && Index(p_d.size()) == n_duals)
-              {
-                best = p2.best_upper_bound();
-                xy = p_xy;
-                duals = p_d;
-                best_full.clear();
-                ++improved;
-              }
-            // else: the next burst continues from the burst point; the
-            // sigma dedup makes it explore new faces, not replay
-
-            const Real used = elapsed();
-            const Real b_secs = std::min(burst_secs, time_cap - used);
-            if (b_secs < Real(0.25))
-              break;
-            if (burst_frac > Real(0))
-              {
-                // heur_clock, not running_time: under HBS_DETERMINISTIC the
-                // admission budgets are tick-denominated, and a wall-clock
-                // read here would let machine speed decide whether a burst
-                // fires (and thus reshape the tree).
-                const Real bnb_left = r_.heur_.bnb_time_left(data_out) - used;
-                if (burst_spent + b_secs > burst_frac * bnb_left)
-                  {
-                    if (::highs::bilevel::util::hbs_env_on("HBS_FJ_DEBUG",
-                                                           false))
-                      std::fprintf(stderr,
-                        "[fj-burst] gated: budget (%.2fs + %.2fs > "
-                        "%.0f%% of %.1fs left)\n",
-                        double(burst_spent), double(b_secs),
-                        double(100 * burst_frac), double(bnb_left));
-                    break;
-                  }
-              }
-            const RealVector seed = best_full.empty()
-              ? assemble_kkt_solution(xy, duals) : best_full;
-            const Real inc = best;
-            // fresh thread for the burst (scheduler rule)
-            const auto burst_t0 = std::chrono::steady_clock::now();
-            auto fut = std::async(std::launch::async,
-              [this, &seed, inc, b_secs]
-              { return r_.heur_.fj_->run(seed, inc, *r_.heur_.fj_polisher_, b_secs); });
-            bool hit = false;
-            try { hit = fut.get(); }
-            catch (const std::exception&) {}
-            burst_spent += std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - burst_t0).count();
-            if (!hit)
-              break;   // FJ dry: the alternation has converged
-            ++improved;
-            best = r_.heur_.fj_->best_obj();
-            best_full = r_.heur_.fj_->best_full();
-            if (bus)
-              {
-                RealVector bxy(best_full.begin(),
-                                best_full.begin() + r_.data_.num_primal_vars);
-                RealVector bd(best_full.begin() + r_.first_dual_var_idx_,
-                               best_full.begin() + r_.first_dual_var_idx_
-                                 + n_duals);
-                bus->publish(best, bxy, bd);
-              }
-          }
-        // the PADM instance is persistent (node runs reuse it):
-        // leave it on the uniform path
-        if (pw_set)
-          r_.heur_.padm_problem_->clear_penalty_weights();
-        if (improved > 0)
-          {
-            fc.obj = best;
-            // The candidate now carries the LADDER's point, not fj-root's:
-            // retag so an injection stars the fj-burst row (whose printed
-            // objective is what the B&B received), not the stale fj-root
-            // row.
-            fc.tag = "[fj-burst]";
-            fc.producer = HeurCandidate::Producer::kFj;
-            if (best_full.empty())
-              {
-                fc.full.clear();
-                fc.xy = std::move(xy);
-                fc.duals = std::move(duals);
-              }
-            else
-              fc.full = std::move(best_full);
-            r_.heur_.record_heur_result({"fj-burst", true, best, elapsed()});
-          }
       }
 
       void
@@ -2339,9 +1743,8 @@ namespace highs::bilevel
       }
 
       KktHeuristics::HeurCandidate
-      KktHeuristics::padm_run_root(const HighsCallbackOutput* data_out, HeurBus* bus,
-                    Real ladder_secs, int reserved_lanes,
-                    Real min_cap,
+      KktHeuristics::padm_run_root(const HighsCallbackOutput* data_out,
+                    Real& pass_best, Real min_cap,
                     const char* tag,
                     const char* row)
       {
@@ -2385,11 +1788,6 @@ namespace highs::bilevel
         // genuinely near-complementary, where the low-penalty ramp would
         // only stall.
         r_.heur_.padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
-        // fj_padm_ladder re-solves warmstart from an FJ-improved point, a
-        // root-like basin search -- unlike node re-seeds they want the
-        // penalty that actually opened the root run, not the scale-aware
-        // node value; updated below if the stall rescue fires.
-        r_.heur_.padm_ladder_penalty_ = penalty0;
 
         Real time_cap = r_.heur_.padm_opts_.time_limit;
         if (time_cap <= Real(0))
@@ -2460,120 +1858,20 @@ namespace highs::bilevel
 
         const auto padm_t0 = std::chrono::steady_clock::now();
 
-        // --- Parallel PADM portfolio (threads>1): run n_workers diversified
-        // instances concurrently, sharing a global incumbent; each worker's
-        // improvement rounds cut against the portfolio-wide best. ---
-        // Portfolio opt-in (HBS_PADM_PORTFOLIO=1), at any -j >= 2 and in
-        // either tree mode: never measured under the parallel tree, pending
-        // a decision to turn it on by default or remove it.  Off, PADM runs
-        // as the single serial chain, as at -j 1.
-        const bool portfolio_enabled =
-          ::highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", false);
-        // Reserve threads for the concurrently running side lanes (greedy,
-        // FJ), so side-lanes + portfolio(j - reserved) = j threads total.
-        const int n_workers = std::max(
-            1, int(r_.heur_.padm_opts_.threads) - reserved_lanes);
-        if (n_workers > 1 && portfolio_enabled)
-          {
-            // node-level PADM (fired later during the search) reuses the
-            // persistent single instance, so build it here too.
-            ensure_padm_problem();
-            ensure_padm_portfolio(n_workers);
-            using Portfolio = padm_heuristic::PadmPortfolio;
-            HeurBus& shared = *bus;
-            std::vector<typename Portfolio::Entry> entries(n_workers);
-            for (int i = 0; i < n_workers; ++i)
-              {
-                // Diversify by worker over three INDEPENDENT binary axes, one
-                // per bit of the worker index, so the first eight workers are
-                // pairwise distinct by construction:
-                //
-                //   bit 0 (i%2)      penalty: low open / scale-aware
-                //   bit 1 ((i/2)%2)  seed side: configured / flipped
-                //   bit 2 ((i/4)%2)  ipm init: configured / toggled
-                //
-                // Axes TOGGLE rather than assign, so workers stay distinct
-                // when the user has already flipped a default.
-                // (collision history: docs/heuristics.md)
-                const bool seed_primal = ((i / 2) % 2) ? !r_.heur_.padm_opts_.seed_primal
-                                                       : r_.heur_.padm_opts_.seed_primal;
-                const bool ipm = ((i / 4) % 2) ? !r_.heur_.padm_opts_.ipm_init
-                                               : r_.heur_.padm_opts_.ipm_init;
-                // penalty axis: even workers open low (better basins on
-                // interdiction-type models), odd workers keep the
-                // scale-aware start (the stall-proof fast-feasibility
-                // fallback); a forced -Q value pins every worker.
-                const Real worker_penalty = user_penalty ? penalty0
-                  : ((i % 2) ? penalty_auto : Real(1));
-                entries[i].problem = r_.heur_.padm_portfolio_problems_[i].get();
-                // IPM-initialized lanes accrue NO synthetic ticks (the tick
-                // clamp fires in HEkk::bailout, simplex only), so the
-                // widened deterministic wall_cap would leave them bounded
-                // only by the whole -t budget and Portfolio::run joins all
-                // workers (review finding M2).  Keep the classic per-
-                // heuristic cap for those lanes; the simplex lanes stay on
-                // ticks + outer deadline.
-                const Real lane_wall_cap = ipm ? time_cap : wall_cap;
-                entries[i].options
-                  .time_limit(IntValue(lane_wall_cap))
-                  .tick_limit(budget_ticks)
-                  .max_iteration(IntValue(r_.heur_.padm_opts_.max_iteration))
-                  .initial_penalty_param(worker_penalty)
-                  .terminate_first_feasible(r_.heur_.padm_opts_.mode == 1)
-                  .objective_cut(r_.heur_.padm_opts_.mode == 3)
-                  .ipm_init(ipm)
-                  .compute_hpr_bound(false)
-                  .probe_tick_limit(probe_ticks)
-                  .strong_duality_error_tol(Real(1e-8));
-                if (seed_primal)
-                  entries[i].seed = [root_primals](typename Portfolio::Heur& h)
-                    { h.warmstart_1st(root_primals); };
-                else
-                  entries[i].seed = [root_duals](typename Portfolio::Heur& h)
-                    { h.warmstart_2nd(root_duals); };
-              }
-            Portfolio::run(entries, shared, double(ladder_secs));
-
-            const Real padm_secs = std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - padm_t0).count();
-            // read under the bus mutex: the FJ lane may still be publishing
-            Real ub;
-            RealVector s1, s2;
-            const bool have_incumbent = shared.best(ub, s1, s2)
-              && Index(s1.size()) >= r_.data_.num_primal_vars
-              && Index(s2.size()) == n_duals;
-            r_.heur_.record_heur_result(
-              {row, have_incumbent, have_incumbent ? ub : Real(0),
-               padm_secs});
-            cand.secs = padm_secs;   // also without a point: the no-point cap
-            // the portfolio's workers run on their own instances; charge
-            // wall (-j >= 2 only, never deterministic at that boundary)
-            cand.effort = padm_secs;
-            if (!have_incumbent) return cand;
-            cand.found = true;
-            cand.obj   = ub;
-            cand.secs  = padm_secs;
-            cand.xy    = std::move(s1);
-            cand.duals = std::move(s2);
-            return cand;
-          }
-
         // persistent: the value-function cut loop may have built the
         // instance already, and node runs re-invoke PADM on it, so all
         // later solves warm-start off the existing bases
         ensure_padm_problem();
         // greedy-first: a bilevel feasible point already exists, so PADM
         // starts in improvement mode -- seeded at that point and with the
-        // 1st model cut below its value.  Publishing it to the bus makes
-        // later improvement rounds cut against it too.
+        // 1st model cut below its value.  Folding it into the pass best
+        // makes later improvement rounds cut against it too.
         const Real greedy_cut_rhs = r_.heur_.greedy_seed_obj_
           - Real(1e-4) * std::max(Real(1), std::fabs(r_.heur_.greedy_seed_obj_));
         if (r_.heur_.have_greedy_seed_)
           {
             r_.heur_.padm_problem_->add_or_update_objective_cut(greedy_cut_rhs);
-            if (bus)
-              bus->publish(r_.heur_.greedy_seed_obj_, r_.heur_.greedy_seed_xy_,
-                           r_.heur_.greedy_seed_duals_);
+            pass_best = std::min(pass_best, r_.heur_.greedy_seed_obj_);
           }
         // the retry constructs a fresh solver (PadmHeuristic::reset runs
         // only in the constructor -- a second solve() on the same object
@@ -2605,11 +1903,7 @@ namespace highs::bilevel
           // feasibility tolerance, so only near-exact KKT points survive
           .strong_duality_error_tol(Real(1e-8));
         const auto padm_attempt = [&](PadmSolver& p) {
-          // serial path feeds the bus too: improvements publish
-          // incrementally so a parallel FJ lane can adopt them the moment
-          // they exist
-          if (bus)
-            p.set_shared_incumbent(bus);
+          p.set_external_incumbent(pass_best);
           if (r_.heur_.have_greedy_seed_)
             p.warmstart_1st(r_.heur_.greedy_seed_xy_);
           else if (r_.heur_.padm_opts_.seed_primal)
@@ -2618,7 +1912,14 @@ namespace highs::bilevel
             p.warmstart_2nd(root_duals);
           p.solve(padm_options);
         };
+        // Fold this run's best into the pass best -- also on the give-up
+        // path: a run that found a point and then threw has still found it.
+        const auto note_pass_best = [&] {
+          if (padm_up->best_upper_bound() < Real(1e40))
+            pass_best = std::min(pass_best, padm_up->best_upper_bound());
+        };
         const auto padm_root_giveup = [&] {
+          note_pass_best();
           const Real padm_secs = std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - padm_t0).count();
           r_.heur_.record_heur_result({row, false, Real(0), padm_secs});
@@ -2694,7 +1995,6 @@ namespace highs::bilevel
                     r_.heur_.padm_problem_ = std::move(fresh);
                     padm_up.reset(new PadmSolver(*r_.heur_.padm_problem_));
                     padm_attempt(*padm_up);
-                    r_.heur_.padm_ladder_penalty_ = penalty_auto;
                   }
               }
           }
@@ -2706,6 +2006,7 @@ namespace highs::bilevel
           {
             return padm_root_giveup();
           }
+        note_pass_best();
         PadmSolver& padm = *padm_up;
         if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
           std::cerr << "[padm-root-dbg] iters=" << padm.iteration()
@@ -2761,9 +2062,6 @@ namespace highs::bilevel
         cand.effort = padm_effort(padm_secs);
         if (!have_incumbent)
           return cand;
-        // option B (FJ-burst basin hopping) moved to fj_padm_ladder: it now
-        // fires only off a serial fj-root HIT, so PADM's own candidate step
-        // carries no burst logic (and no dry-burst tax)
         cand.found = true;
         cand.obj   = padm.best_upper_bound();
         cand.secs  = padm_secs;
@@ -2848,8 +2146,7 @@ namespace highs::bilevel
         bool found = false;
         try
           {
-            found = r_.heur_.greedy_->run(leader, incumbent, cap, &r_.heur_.greedy_cancel_,
-                                    target);
+            found = r_.heur_.greedy_->run(leader, incumbent, cap, target);
           }
         catch (const std::exception& e)
           {
@@ -3215,14 +2512,10 @@ namespace highs::bilevel
         if (tag == "greedy-sepa")     return suffix("Completion", "sepa");
         if (tag == "round-cand")      return suffix("Polish", "");
         if (tag == "round-cand-alt")  return suffix("Polish", "alt");
-        if (tag == "round-cand-lane") return suffix("Polish", "lane");
         if (tag == "round-node")      return suffix("Polish", "nodes");
         if (tag == "padm-root")       return suffix("PADM", "");
         if (tag == "padm-alt")        return suffix("PADM", "alt");
         if (tag == "padm-node")       return suffix("PADM", "nodes");
-        if (tag == "fj-root")         return suffix("Feasibility jump", "");
-        if (tag == "fj-node")         return suffix("Feasibility jump", "nodes");
-        if (tag == "fj-burst")        return suffix("Feasibility jump", "burst");
         // DVS, like PADM: "Dual vertex search (fallback)" is 29 characters
         // against the table's 17-wide name column and pushed its figures
         // out of line (the W source letter's legend spells it out).
@@ -3319,8 +2612,6 @@ namespace highs::bilevel
           rows.push_back({"padm-node", (long long)r_.heur_.padm_node_runs_});
         if (r_.heur_.round_node_runs_)
           rows.push_back({"round-node", (long long)r_.heur_.round_node_runs_});
-        if (r_.heur_.fj_node_runs_)
-          rows.push_back({"fj-node", (long long)r_.heur_.fj_node_runs_});
         if (rows.empty()) return;
         long long total = 0;
         for (const auto& r : rows) total += r.second;

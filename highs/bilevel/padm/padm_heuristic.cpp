@@ -67,9 +67,8 @@ PadmHeuristic::solve(const Options& options)
 	// the objective cut requires a linear upper-level objective
 	if (objective_cut_enabled_ && !problem_.ul_objective_is_linear())
 	  {
-	    if (!quiet_)
-	      std::cout << "WARNING: The objective cut requires a linear upper-level "
-			<< "objective. Objective cut disabled." << std::endl;
+	    std::cout << "WARNING: The objective cut requires a linear upper-level "
+		      << "objective. Objective cut disabled." << std::endl;
 	    objective_cut_enabled_ = false;
 	  }
 
@@ -198,7 +197,7 @@ PadmHeuristic::resume(const Options& options)
 		  }
 		else
 		  {
-		    if (!is_partial_minimum_ && !quiet_)
+		    if (!is_partial_minimum_)
 		      {
 			std::cout << "\nTerminate with first bilevel feasible point."  << std::endl;
 		      }
@@ -215,8 +214,7 @@ PadmHeuristic::resume(const Options& options)
 		  }
 		else
 		  {
-		    if (!quiet_)
-		      std::cout << "\nObjective does not improve. Terminate." << std::endl;
+		    std::cout << "\nObjective does not improve. Terminate." << std::endl;
 		    status_code_ = StatusCode::FEASIBLE_POINT_FOUND;
 		  }
 	      }
@@ -259,7 +257,7 @@ PadmHeuristic::resume(const Options& options)
 	    // 2. the 1st model is a RELAXATION of the bilevel feasible set: any
 	    //    future 1st-block restriction that merely helps the heuristic
 	    //    (a node bound fixing, a heuristic-only cut) silently invalidates
-	    //    this bound, which PadmPortfolio::run consumes;
+	    //    this bound;
 	    // 3. a cut is actually in force (improvement_rounds_ > 0).
 	    // (full argument + fire-rate measurement: docs/heuristics.md)
 	    if (status_code_ == StatusCode::INFEASIBILITY_DETECTED
@@ -269,12 +267,11 @@ PadmHeuristic::resume(const Options& options)
 		lower_bound_ = has_lower_bound_
 		  ? std::max(lower_bound_, last_cut_rhs_) : last_cut_rhs_;
 		has_lower_bound_ = true;
-		if (!quiet_)
-		  std::cout << "\nObjective cut renders the HPR infeasible: "
-			    << "incumbent is eps-optimal (lower bound "
-			    << lower_bound_ << ")." << std::endl;
+		std::cout << "\nObjective cut renders the HPR infeasible: "
+			  << "incumbent is eps-optimal (lower bound "
+			  << lower_bound_ << ")." << std::endl;
 	      }
-	    else if (!quiet_)
+	    else
 	      {
 		std::cout << "\nImprovement phase ended (" << exit_msg(status_code_)
 			  << "). Returning incumbent." << std::endl;
@@ -391,8 +388,7 @@ PadmHeuristic::padm_1st_exit_code_to_status_code(MIPSolverExitCode exit_code)
 	  case MIPSolverExitCode::NUMERIC:
 	    return StatusCode::NUMERIC;
 	  case MIPSolverExitCode::SUBOPTIMAL: // suboptimal termination, this is not too much of a problem
-	    if (!quiet_)
-	      std::cout << "WARNING: 1st PADM only solved to suboptimality!" << std::endl;
+	    std::cout << "WARNING: 1st PADM only solved to suboptimality!" << std::endl;
 	    // HiGHS did not certify this point: eval_bilevel_feasible must
 	    // verify primal feasibility before believing the gap (3.4)
 	    last_solve_uncertified_ = true;
@@ -438,8 +434,7 @@ PadmHeuristic::padm_2nd_exit_code_to_status_code(MIPSolverExitCode exit_code)
 	  case MIPSolverExitCode::NUMERIC:
 	    return StatusCode::NUMERIC;
 	  case MIPSolverExitCode::SUBOPTIMAL: // suboptimal termination, this may be not to much of a problem
-	    if (!quiet_)
-	      std::cout << "WARNING: 2nd PADM only solved to suboptimality!" << std::endl;
+	    std::cout << "WARNING: 2nd PADM only solved to suboptimality!" << std::endl;
 	    // the DUAL block is uncertified here; the gap is then untrustworthy
 	    // for the same reason, so re-check the primal side too (3.4)
 	    last_solve_uncertified_ = true;
@@ -524,12 +519,11 @@ PadmHeuristic::eval_bilevel_feasible()
 	if (is_bilevel_feasible_ && last_solve_uncertified_
 	    && problem_.first_model_primal_infeasibility() > Real(1e-6))
 	  {
-	    if (!quiet_)
-	      std::cout << "WARNING: discarding an uncertified iterate whose "
-			   "strong-duality gap looks feasible but whose 1st "
-			   "model is primal infeasible by "
-			<< problem_.first_model_primal_infeasibility()
-			<< std::endl;
+	    std::cout << "WARNING: discarding an uncertified iterate whose "
+			 "strong-duality gap looks feasible but whose 1st "
+			 "model is primal infeasible by "
+		      << problem_.first_model_primal_infeasibility()
+		      << std::endl;
 	    is_bilevel_feasible_ = false;
 	  }
       }
@@ -545,10 +539,6 @@ PadmHeuristic::eval_best_upper_bound()
 	    // the matching duals to assemble a KKT-space point
 	    incumbent_solution_ = problem_.solution_1st();
 	    incumbent_solution_2nd_ = problem_.solution_2nd();
-	    // portfolio: publish to the shared global incumbent
-	    if (shared_incumbent_)
-	      shared_incumbent_->publish(best_upper_bound_, incumbent_solution_,
-					  incumbent_solution_2nd_);
 	  }
       }
 
@@ -566,11 +556,10 @@ PadmHeuristic::compute_hpr_bound_(const Options& options)
 	// standalone path honest.
 	if (!problem_.first_model_is_plain_hpr())
 	  {
-	    if (!quiet_)
-	      std::cout << "HPR lower bound skipped: the 1st model is "
-			   "restricted (objective cut and/or imposed "
-			   "integrality), so its optimum is not a bound."
-			<< std::endl << std::endl;
+	    std::cout << "HPR lower bound skipped: the 1st model is "
+			 "restricted (objective cut and/or imposed "
+			 "integrality), so its optimum is not a bound."
+		      << std::endl << std::endl;
 	    return;
 	  }
 	problem_.update_1st(Real(0));
@@ -584,8 +573,7 @@ PadmHeuristic::compute_hpr_bound_(const Options& options)
 	    problem_.eval_upper_level_objective_value();
 	    lower_bound_ = problem_.ul_objective_value();
 	    has_lower_bound_ = true;
-	    if (!quiet_)
-	      std::cout << "HPR lower bound: " << lower_bound_ << std::endl << std::endl;
+	    std::cout << "HPR lower bound: " << lower_bound_ << std::endl << std::endl;
 	    break;
 	  case MIPSolverExitCode::INFEASIBLE:
 	    // HPR infeasible -> bilevel problem infeasible
@@ -597,9 +585,8 @@ PadmHeuristic::compute_hpr_bound_(const Options& options)
 	  default:
 	    // unbounded HPR objective, suboptimal termination, numerical
 	    // trouble, ...: no valid bound, continue without one
-	    if (!quiet_)
-	      std::cout << "HPR relaxation provides no lower bound (solver status "
-			<< IntValue(exit_code) << ")." << std::endl << std::endl;
+	    std::cout << "HPR relaxation provides no lower bound (solver status "
+		      << IntValue(exit_code) << ")." << std::endl << std::endl;
 	    break;
 	  }
       }
@@ -607,19 +594,15 @@ PadmHeuristic::compute_hpr_bound_(const Options& options)
 void
 PadmHeuristic::begin_improvement_round()
       {
-	// Portfolio: cut against the GLOBAL best incumbent, so a lagging worker
-	// immediately targets below the portfolio-wide leader rather than only
-	// its own local best.  The former localization layers (relative x box /
-	// fixed complementarity pattern) were removed 2026-08-10 as measured
-	// no-op-or-loss, which also makes the eps-optimality certificate
-	// unconditional.  (measurements + rationale: docs/heuristics.md)
+	// Cut against the best incumbent known, this run's own or an external
+	// one (set_external_incumbent).  The former localization layers
+	// (relative x box / fixed complementarity pattern) were removed
+	// 2026-08-10 as measured no-op-or-loss, which also makes the
+	// eps-optimality certificate unconditional.
+	// (measurements + rationale: docs/heuristics.md)
 	Real cut_base = best_upper_bound_;
-	if (shared_incumbent_)
-	  {
-	    Real g_ub;
-	    if (shared_incumbent_->best(g_ub) && g_ub < cut_base)
-	      cut_base = g_ub;
-	  }
+	if (external_incumbent_ < cut_base)
+	  cut_base = external_incumbent_;
 	const Real cut_rhs = cut_base
 	  - objective_cut_rel_eps_ * std::max(Real(1), std::fabs(cut_base));
 	problem_.add_or_update_objective_cut(cut_rhs);
@@ -631,10 +614,9 @@ PadmHeuristic::begin_improvement_round()
 	stalled_penalty_updates_ = Count(0);
 	solution_at_penalty_update_.clear();
 	++improvement_rounds_;
-	if (!quiet_)
-	  std::cout << "\nImprovement round " << improvement_rounds_
-		    << ": cutting off incumbent " << cut_base
-		    << " (objective cut <= " << cut_rhs << ")." << std::endl;
+	std::cout << "\nImprovement round " << improvement_rounds_
+		  << ": cutting off incumbent " << cut_base
+		  << " (objective cut <= " << cut_rhs << ")." << std::endl;
       }
 
 void
@@ -704,16 +686,9 @@ PadmHeuristic::update_penalty_parameter(const Options& options)
 
 	    if (stalled_penalty_updates_ >= options.stalled_penalty_jump())
 	      {
-		// quiet_ is not cosmetic here: portfolio workers run this
-		// concurrently while the root pass has std::cout redirected
-		// into ONE std::ostringstream (KktHeuristics CoutSilencer), and
-		// concurrent writes to that buffer corrupt the heap (SIGABRT in
-		// basic_string::__grow_by under update_penalty_parameter, seen
-		// on 2AP05-1 at -j 4).  Every print in this class must be gated.
-		if (!quiet_)
-		  std::cout << "\nIterate ignored " << stalled_penalty_updates_
-			    << " consecutive penalty updates. Jumping to max penalty "
-			    << options.max_penalty_parameter() << "." << std::endl;
+		std::cout << "\nIterate ignored " << stalled_penalty_updates_
+			  << " consecutive penalty updates. Jumping to max penalty "
+			  << options.max_penalty_parameter() << "." << std::endl;
 		penalty_parameter_ = options.max_penalty_parameter();
 		stalled_penalty_updates_ = Count(0);
 		++penalty_updates_;

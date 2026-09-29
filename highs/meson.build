@@ -291,7 +291,6 @@ _srcs = [
     'mip/HighsSdCapBoundCuts.cpp',
     'mip/HighsSdRootAggregate.cpp',
     'mip/HighsTransformedLp.cpp',
-    'bilevel/core/bilevel_fj.cpp',
     'bilevel/core/bilevel_greedy.cpp',
     'bilevel/core/bilevel_rounding.cpp',
     'bilevel/core/dual_vertex_search.cpp',

@@ -46,13 +46,6 @@ reproducible wherever it does not bite) is the intended follow-up; it is
 deliberately NOT bundled with det_effort because it would change behaviour
 on the reference machine too and wants its own validation.
 
-## FJ steps-per-second calibration (from det_effort.hpp, det_fj_steps_per_sec())
-
-Measured median over interdiction45-3 / 2AP05-1 / weish10 (observed range
-2.1e5 .. 4.7e5, i.e. a 2.2x spread, comparable to the tick rate's 3.0x). An
-earlier placeholder of 2.0e6 was 6.7x too high, which would have let every
-FJ burst overrun its cap by that factor.
-
 ## PADM hard wall-stop bug history (from padm/default_terminator.hpp, terminate())
 
 The wall-clock check used to be the `else` branch of the tick check, so a
