@@ -774,8 +774,10 @@ void HighsSearch::currentNodeToQueue(HighsNodeQueue& nodequeue) {
   nodestack.back().opensubtrees = 0;
 }
 
-void HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue) {
-  if (nodestack.empty()) return;
+double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
+                                     int64_t* abandoned) {
+  if (abandoned) *abandoned = 0;
+  if (nodestack.empty()) return kHighsInf;
 
   // get the basis of the node highest up in the tree
   std::shared_ptr<const HighsBasis> basis;
@@ -788,7 +790,14 @@ void HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue) {
 
   if (nodestack.back().opensubtrees == 0) backtrack(false);
 
+  double abandoned_lb = kHighsInf;
+  int64_t num_queued = 0;
   while (!nodestack.empty()) {
+    // Checked before the node on top is queued, so it is among the dropped.
+    if (abandoned && num_queued++ % 32 == 0 && checkLimits()) {
+      abandoned_lb = abandonOpenNodes(*abandoned);
+      break;
+    }
     auto oldchangedcols = localdom.getChangedCols().size();
     bool prune = nodestack.back().lower_bound > getCutoffBound();
     if (!prune) {
@@ -822,6 +831,33 @@ void HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue) {
       lp->setStoredBasis(std::move(basis));
     lp->recoverBasis();
   }
+  return abandoned_lb;
+}
+
+// openNodesToQueue costs O(depth) per open node -- a re-propagation on every
+// backtrack plus a reduced domain-change stack per queued node -- so a stack
+// of depth d costs O(d^2) time and memory.  Pair models dive that deep: on
+// nexp-150-20-8-5_0_100 (pure LP-LP, 21k pairs) each pair branch costs one
+// degenerate pivot on a flat bound, so a dive runs ~1000 levels before the
+// bound reaches the cutoff, every level leaving an open sibling; queueing
+// such a stack re-propagates all 21k pairs per level and took 10+ s past -t
+// on the Mac (40 s on motherbase at -t 300).  On a limit stop those
+// nodes are never processed, so only their bound matters: every open subtree
+// hangs below a stack entry whose lower bound it inherits, and the minimum
+// over those entries is a valid (if slightly weaker) dual bound.
+double HighsSearch::abandonOpenNodes(int64_t& num_open) {
+  double lb = kHighsInf;
+  num_open = 0;
+  for (const NodeData& nodeData : nodestack) {
+    if (nodeData.opensubtrees == 0) continue;
+    lb = std::min(lb, nodeData.lower_bound);
+    ++num_open;  // one queued node per entry, as openNodesToQueue makes
+  }
+  if (nodestack.empty()) return lb;
+  nodestack.clear();
+  localdom.backtrackToGlobal();
+  lp->flushDomain(localdom);
+  return lb;
 }
 
 void HighsSearch::flushStatistics(HighsMipSolver& mipsolver) {

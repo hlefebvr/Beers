@@ -2028,7 +2028,6 @@ struct RootRaceLane {
   std::unique_ptr<HighsProfiling> profiling;
   HighsModelStatus status = HighsModelStatus::kNotset;
   HighsStatus run_status = HighsStatus::kOk;
-  HighsInt iters = 0;
   HighsInt ipm_iters = 0;
   HighsInt crossover_iters = 0;
   double wall = 0.0;
@@ -2071,12 +2070,11 @@ std::string raceSecs(double t) {
 std::string rootLpMethodLabel(const std::string& name) {
   if (name == "ipx") return "IPX";
   if (name == "hipo") return "HiPO";
-  if (name == "primal") return "primal simplex";
   return "dual simplex";
 }
-// Lane set: HBS_ROOT_RACE_LANES overrides (comma list of ipx,hipo,primal;
-// dual is implicit and always runs on lpsolver).  Default order ipx, hipo;
-// primal is the measured-later candidate and stays opt-in.
+// Lane set: HBS_ROOT_RACE_LANES overrides (comma list of ipx,hipo; dual is
+// implicit and always runs on lpsolver).  Default order ipx, hipo.  A
+// primal-simplex lane was measured out (docs/root_lp_racing.md) and removed.
 std::vector<std::string> rootRaceLaneNames() {
   static const std::vector<std::string> v = [] {
     std::vector<std::string> out;
@@ -2146,7 +2144,7 @@ std::vector<std::string> HighsLpRelaxation::rootLpMethods(HighsInt threads) {
         return h.setOptionValue("solver", kHipoString) == HighsStatus::kOk;
       }();
       if (!hipo_ok) continue;
-    } else if (name != "ipx" && name != "primal") {
+    } else if (name != "ipx") {
       continue;
     }
     out.push_back(rootLpMethodLabel(name));
@@ -2236,9 +2234,6 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
           if (n != "hipo") ++others;
         lane.threads =
             std::max<HighsInt>(1, spare - std::min(others, spare - 1));
-      } else if (name == "primal") {
-        h.setOptionValue("solver", kSimplexString);
-        h.setOptionValue("simplex_strategy", (HighsInt)kSimplexStrategyPrimal);
       } else {
         ok = false;
       }
@@ -2321,8 +2316,6 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
         lane.wall = mipsolver.timer_.read() - t0;
         lane.status = h.getModelStatus();
         const HighsInfo& info = h.getInfo();
-        lane.iters = info.simplex_iteration_count + info.ipm_iteration_count +
-                     info.crossover_iteration_count;
         lane.ipm_iters = info.ipm_iteration_count;
         lane.crossover_iters = info.crossover_iteration_count;
         const double ipm_end = lane.clock->ipm_end.load();
@@ -2407,15 +2400,12 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
                    lane.name.c_str(), (int)lane.threads,
                    lane.threads == 1 ? "" : "s",
                    lane.highs->modelStatusToString(lane.status).c_str(),
-                   lane.name == "primal"
-                       ? (std::to_string((int)lane.iters) + " iterations")
-                             .c_str()
-                       : (std::to_string((int)lane.ipm_iters) + " IPM (" +
-                          raceSecs(lane.ipm_wall) + ") + " +
-                          std::to_string((int)lane.crossover_iters) +
-                          " crossover iterations (" +
-                          raceSecs(lane.crossover_wall) + ")")
-                             .c_str(),
+                   (std::to_string((int)lane.ipm_iters) + " IPM (" +
+                    raceSecs(lane.ipm_wall) + ") + " +
+                    std::to_string((int)lane.crossover_iters) +
+                    " crossover iterations (" +
+                    raceSecs(lane.crossover_wall) + ")")
+                       .c_str(),
                    lane.wall, winner == (int)k + 1 ? "  <- winner" : "");
     }
   }
@@ -2427,19 +2417,14 @@ HighsStatus HighsLpRelaxation::runRootRace(double this_time_limit) {
     // The Relaxation row reports the winner's own work: the warm re-solve
     // below is 0 iterations and dual's interrupted run is not the answer.
     root_lp_method_ = rootLpMethodLabel(lane.name);
-    root_lp_method_iters_ =
-        lane.name == "primal" ? lane.iters : lane.ipm_iters;
-    if (lane.name != "primal") {
-      root_lp_ipm_time_ = lane.ipm_wall;
-      root_lp_crossover_time_ = lane.crossover_wall;
-      root_lp_crossover_iters_ = lane.crossover_iters;
-    }
+    root_lp_method_iters_ = lane.ipm_iters;
+    root_lp_ipm_time_ = lane.ipm_wall;
+    root_lp_crossover_time_ = lane.crossover_wall;
+    root_lp_crossover_iters_ = lane.crossover_iters;
     // The dual's discarded iterations and the winner's own pivots are the
     // simplex work behind this root; the warm re-solve below is ~0.
     creditRootWork(std::max(HighsInt{0}, dual_iters) +
-                   std::max(HighsInt{0}, lane.name == "primal"
-                                             ? lane.iters
-                                             : lane.crossover_iters));
+                   std::max(HighsInt{0}, lane.crossover_iters));
     lpsolver.setBasis(lane.highs->getBasis(),
                       "HighsLpRelaxation::runRootRace");
     callstatus = lpsolver.optimizeLp();

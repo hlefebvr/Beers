@@ -233,7 +233,17 @@ class HighsSearch {
 
   HighsInt getCurrentDepth() const { return nodestack.size() + depthoffset; }
 
-  void openNodesToQueue(HighsNodeQueue& nodequeue);
+  // With `abandoned` set (pair models), the limits are checked while the
+  // stack is queued, and once one is hit the rest is dropped: `abandoned`
+  // receives their count and the return value their smallest lower bound
+  // (kHighsInf if nothing was dropped).  See abandonOpenNodes for why.
+  double openNodesToQueue(HighsNodeQueue& nodequeue,
+                          int64_t* abandoned = nullptr);
+
+  // Limit stop: drop the open subtrees on the node stack instead of queueing
+  // them, and return the smallest lower bound among them (kHighsInf if none);
+  // `num_open` receives their count.  See the definition for why.
+  double abandonOpenNodes(int64_t& num_open);
 
   void currentNodeToQueue(HighsNodeQueue& nodequeue);
 
