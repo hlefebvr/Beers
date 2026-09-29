@@ -66,8 +66,8 @@ first solve also arrives through `resolveLp` with that flag armed.
    drops out.
 
 Knobs: `HBS_ROOT_RACE` (default on at j >= 2), `HBS_ROOT_RACE_GRACE`
-(1.0 s), `HBS_ROOT_RACE_LANES` (default `ipx,hipo`; `primal` exists and is
-**not** in the default set, see below), `HBS_ROOT_RACE_MAX_NNZ` (50e6, so
+(1.0 s), `HBS_ROOT_RACE_LANES` (default `ipx,hipo`; the primal-simplex
+lane was removed, see below), `HBS_ROOT_RACE_MAX_NNZ` (50e6, so
 no copies of a 1.4M-row model on a 16 GB box).
 
 ## Log
@@ -210,9 +210,9 @@ winner's warm re-solve was 0 iterations in every run.
 
 * **Primal simplex is out as a lane.**  On the dumped root LPs it stalls in
   phase 1 (ex10: 70k phase-1 infeasibilities at the start, still 11.6k
-  after 400 s; neos-631710_50_50 385 s against dual's 120 s).  The lane
-  exists (`HBS_ROOT_RACE_LANES=...,primal`) and costs nothing, but it is
-  not in the default set.
+  after 400 s; neos-631710_50_50 385 s against dual's 120 s).  It was
+  never in the default set and was removed in the 2026-09 cleanup; an
+  unknown name in `HBS_ROOT_RACE_LANES` is logged as unavailable and skipped.
 * **HiPO fails outright on some instances**: netdiversion returns "Solve
   error" after 45 s.  It drops out and IPX wins, which is the intended
   behaviour, but a HiPO-only lane set would be unsafe.
