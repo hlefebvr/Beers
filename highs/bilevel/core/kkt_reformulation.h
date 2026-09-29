@@ -67,10 +67,8 @@
 #include <bilevel/core/lambda_bound_oracle.hpp>
 #include <bilevel/core/bilevel_greedy.h>
 #include <bilevel/core/bilevel_rounding.h>
-#include <bilevel/core/bilevel_fj.h>
 #include <bilevel/padm/padm_reformulation.h>
 #include <bilevel/padm/padm_heuristic.h>
-#include <bilevel/padm/padm_portfolio.hpp>
 #include "bilevel/core/det_effort.hpp"
 
 namespace highs::bilevel
@@ -355,9 +353,8 @@ namespace highs::bilevel
       using HeurResult      = HeurManager::HeurResult;
       using CoutSilencer    = HeurManager::CoutSilencer;
 
-      // Decide which root-heuristic engines run: thread policy,
-      // greedy-first, the greedy coupling gate, rounding, FJ and their node
-      // variants, with the console notes that document each default.
+      // Decide which root-heuristic engines run: greedy, the greedy
+      // coupling gate, rounding and its node variant, with the console notes that document each default.
       // Writes the engine flags on *this; the caller applies the mode /
       // relaxation early-outs on top.
       void
@@ -370,7 +367,7 @@ namespace highs::bilevel
       install_greedy(const PadmRootOptions& opts);
 
       // Root-heuristic manager setup: registers the single user-solution
-      // callback under which every root heuristic (PADM portfolio, greedy
+      // callback under which every root heuristic (PADM, greedy
       // follower-response, LP-point rounding) runs as an isolated peer; the
       // manager collects their candidates and injects the best one.
       void
@@ -681,7 +678,7 @@ namespace highs::bilevel
         /// parallel greedy lanes at -j >= 2, and the OFF arm of
         /// HBS_ROUND_CAND_GREEDY_ONLY.  A typed field makes the next one a
         /// compile error.
-        enum class Producer { kUnknown, kGreedy, kPadm, kRound, kFj };
+        enum class Producer { kUnknown, kGreedy, kPadm, kRound };
         Producer producer = Producer::kUnknown;
         const char* tag = "";
         bool found = false;
@@ -701,12 +698,6 @@ namespace highs::bilevel
         enum class Cert { kUnknown, kRejected, kAccepted };
         Cert cert = Cert::kUnknown;
       };
-
-      // Cross-heuristic bus type: the portfolio's shared incumbent, extended
-      // with an epoch counter (see shared_incumbent.hpp).  PADM workers and
-      // FJ publish improving points here; PADM improvement rounds cut below
-      // the bus best, FJ adopts better bus points as seed + cutoff.
-      using HeurBus = padm_heuristic::PadmPortfolio::Incumbent;
 
       // Adapter the MIP core calls back through (Highs::setMipHeuristicHook,
       // installed by setup_root_heuristics).  Not owned by HiGHS; this

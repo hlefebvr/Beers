@@ -109,18 +109,11 @@ void HighsMipSolver::reportRunBanner() {
   const bool probe_par =
       has_pairs && mipdata_->complementarityBackgroundEnabled();
   const bool tree_on = getMaxNumWorkers() > 1;
-  // PADM portfolio is a wrapper-side root heuristic (LP-LP / complementarity
-  // path); report its intended state from the same signals: opt-in, >1 thread
-  // (KktHeuristics' gate).
-  const bool padm_portfolio =
-      has_pairs && nthreads > 1 &&
-      highs::bilevel::util::hbs_env_on("HBS_PADM_PORTFOLIO", false);
   const bool tree_async =
       tree_on && has_pairs &&
       highs::bilevel::util::hbs_env_on("HBS_TREE_ASYNC", true);
   std::cout << "[parallel] threads=" << nthreads
             << "  probing=" << (probe_par ? "on" : "off")
-            << "  padm-portfolio=" << (padm_portfolio ? "on" : "off")
             << "  tree-search=" << (tree_on ? "on" : "off");
   if (tree_on) std::cout << (tree_async ? " (async)" : " (barrier)");
   std::cout << '\n';
@@ -149,9 +142,7 @@ void HighsMipSolver::reportRunBanner() {
             << " globalize=" << ev("HIGHS_COMPL_GLOBALIZE", "2")
             << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";
   std::cout << "[config] probe-bg="
-            << ev("HIGHS_COMPL_PROBE_BACKGROUND", "auto")
-            << " padm-portfolio=" << ev("HBS_PADM_PORTFOLIO", "auto")
-            << "\n";
+            << ev("HIGHS_COMPL_PROBE_BACKGROUND", "auto") << "\n";
 }
 
 namespace {

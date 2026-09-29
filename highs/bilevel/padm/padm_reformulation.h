@@ -236,33 +236,6 @@ namespace highs::bilevel
       configure_models(IntValue threads, bool output);
 
       /**
-       *  @brief  Per-pair penalty weights (option B+).
-       *
-       *  Per-pair weights expand the strong-duality gap into its
-       *  complementarity products,
-       *
-       *    gap = sum_i w_i lambda_i (b - Cx - Dy)_i
-       *        + sum_j w_lb,j lambda_lb,j (y_j - lb_j)
-       *        + sum_j w_ub,j lambda_ub,j (ub_j - y_j),
-       *
-       *  which stays linear per block, so both models remain LPs.  The
-       *  weight vector is indexed like the 2nd model's variables:
-       *  lower-level rows, then lb duals, then ub duals.
-       *
-       *  Bilevel feasibility keeps being decided by the TRUE (unweighted)
-       *  gap, so weights only steer the alternation, never soundness; all
-       *  weights 1 is mathematically equivalent to the uniform path.
-       *  Linear lower level only (no Gl terms); returns false and stays
-       *  uniform otherwise.  Must be called after build_models(), with the
-       *  models unrestricted (the cached bounds must be the real ones).
-       *  (derivation vs the uniform identity: docs/heuristics.md)
-       */
-      bool
-      set_penalty_weights(const RealVector& weights);
-
-      void clear_penalty_weights() { pw_active_ = false; }
-
-      /**
        *  @brief  Update the objective of the 1st padm model.
        */
       void
@@ -470,14 +443,6 @@ namespace highs::bilevel
       bool models_built_ = false;    //< build_models() already ran (persistent reuse)
       bool ipm_pending_1st_ = false; //< Solve the 1st model's first solve by barrier
       bool ipm_pending_2nd_ = false; //< Solve the 2nd model's first solve by barrier
-      bool pw_active_ = false;  //< Per-pair penalty weights in effect (option B+)
-      RealVector pw_;          //< The weights, indexed like the 2nd model's vars
-      RealVector pw_b_;        //< Dense lower-level rhs (built on first set)
-      std::vector<char> pw_eq_row_; //< 1 for equality lower-level rows
-      RealVector pw_lb_;       //< Original bounds of the bound-paired variables
-      RealVector pw_ub_;
-      RealVector pw_act_;      //< Scratch: dense lower-level row activities
-      Real weighted_gap_ = Real(0); //< Weighted gap of the last 2nd solve
       //@}
 
       /** @name  Scalar algorithmic data. */
