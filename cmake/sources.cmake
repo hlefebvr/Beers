@@ -391,6 +391,7 @@ set(highs_sources
     mip/HighsObjectiveFunction.cpp
     mip/HighsPathSeparator.cpp
     mip/HighsPrimalHeuristics.cpp
+    mip/HighsRootPrimal.cpp
     mip/HighsPseudocost.cpp
     mip/HighsRedcostFixing.cpp
     mip/HighsSearch.cpp
@@ -405,6 +406,7 @@ set(highs_sources
     bilevel/core/bilevel_fj.cpp
     bilevel/core/bilevel_greedy.cpp
     bilevel/core/bilevel_rounding.cpp
+    bilevel/core/dual_vertex_search.cpp
     bilevel/core/dual_bound_provider.cpp
     bilevel/core/gated_network_structure.cpp
     bilevel/core/heur_manager.cpp
@@ -569,6 +571,7 @@ set(highs_headers
     bilevel/core/bilevel_fj.h
     bilevel/core/bilevel_greedy.h
     bilevel/core/bilevel_rounding.h
+    bilevel/core/dual_vertex_search.h
     bilevel/core/dual_bound_provider.h
     bilevel/core/gated_network_structure.h
     bilevel/core/heur_manager.h
