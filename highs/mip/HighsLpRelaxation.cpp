@@ -1973,6 +1973,10 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     }
     case HighsModelStatus::kTimeLimit:
       return Status::kError;
+    case HighsModelStatus::kInterrupt:
+      // a heuristic's tick clamp (complementarityLns) stopped the solve on
+      // purpose: an error for the search, but not an unexpected status
+      return Status::kError;
     default:
       // printf("error: lpsolver stopped with unexpected status %"
       // HIGHSINT_FORMAT "\n",

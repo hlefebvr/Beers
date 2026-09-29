@@ -88,6 +88,19 @@ enum MipSolutionSource : int {
   // instances and improves on the root by a median 6.3%, with no way to say
   // how much of that is ours.  "D" because lambda are the duals it repairs.
   kSolutionSourceBilevelLambdaOverlay,  // D
+  // Dual-vertex search (HBS_DVS, bilevel/core/dual_vertex_search): walks
+  // pivots of the follower's dual polyhedron from a root point.
+  kSolutionSourceBilevelVertex,  // W
+  // Complementarity RINS (HBS_CLNS, HighsRootPrimal.cpp): pins the pairs the
+  // incumbent and the root LP agree on and searches the restricted pair tree.
+  // It publishes through a HighsSearch dive, so before this letter existed it
+  // arrived as upstream's generic kSolutionSourceHeuristic ("H") and was
+  // indistinguishable from a stock HiGHS heuristic -- on the 434-instance
+  // rpv2-300 run "H" owned the node-0 incumbent on 45 instances, 33 of them
+  // CLNS and 12 upstream, so neither the tree table nor a log parser could
+  // attribute it.  "N" for LNS; every other bilevel lane already has a letter
+  // (G/O/A/W/D) and this was the only one left sharing.
+  kSolutionSourceBilevelComplRins,  // N
   kSolutionSourceCleanup,
   kSolutionSourceCount
 };
@@ -321,6 +334,31 @@ struct HighsMipSolverData {
   // Sides the serial root probe decided, summed over its passes -- the Root
   // block reports the probe next to what it cost (HighsMipSolver::run).
   int64_t root_probe_decisions_ = 0;
+  // Complementarity LNS (HBS_CLNS, HighsPrimalHeuristics::complementarityLns).
+  // clns_active_ is set while its heuristic HighsSearch runs: that search
+  // publishes through addIncumbent, whose improved-incumbent branch would
+  // re-enter complementarityRootProbe (nested probe pass), and its nodes are
+  // not tree nodes, so they must neither fire the node-cadence user-solution
+  // query (the bilevel node heuristics and their dry-streak switch-off) nor
+  // consume its cadence counter.  Both are skipped while the flag is set.
+  bool clns_active_ = false;
+  double clns_time_ = 0.0;  // cumulative wall in complementarityLns
+  double clns_effort_ = 0.0;  // cumulative budget units (see complementarityLns)
+  // The running ladder's whole budget and wall start: the hard wall clamp
+  // (HBS_HEUR_WALL_FACTOR) is taken against the ladder, not against one
+  // rung's leftover (a small leftover made the clamp fire under load).
+  double clns_ladder_budget_ = 0.0;
+  double clns_ladder_t0_ = 0.0;
+  // Simplex ticks of the original-space repair LPs (transform), so a
+  // heuristic that publishes can charge its certification deterministically.
+  double repair_ticks_ = 0.0;
+  // addIncumbent profile for the [clns] line: calls, improving calls, wall
+  // in addIncumbent and in its original-space transform (postsolve,
+  // feasibility check, repair LP).
+  int64_t addinc_calls_ = 0;
+  int64_t addinc_improving_ = 0;
+  double addinc_time_ = 0.0;
+  double transform_time_ = 0.0;
   // Cumulative wall time in the MIP user-solution callback (which in the
   // bilevel wrapper runs the PADM root heuristic); reported as "padm" and
   // subtracted from "other" in the [root-timing] block.
@@ -341,6 +379,27 @@ struct HighsMipSolverData {
   // (re)presolve; each HighsSearch owns its persistent cleanup LP (see
   // HighsLambdaCleanupWorker), keyed to this structure's generation.
   HighsLambdaCleanup lambda_cleanup_;
+  // HBS_ROOT_OVERLAY (default off): the lambda overlay of HighsSearch's
+  // node evaluation, run on the ROOT LP point (global domain) right before
+  // the first-root-LP and end-of-root heuristic call points, so an overlay
+  // incumbent -- the tree's node-0 "D" -- is in hand before the root
+  // portfolio / fallback spend anything.  Own cleanup worker (persistent
+  // LP, warm across the two calls).
+  HighsLambdaCleanupWorker root_overlay_worker_;
+  double firstlp_ticks_ = 0.0;  // main-LP simplex ticks at the first root LP
+  // tick cap of the next certification repair LP (kHighsInf = none); set
+  // around rootLambdaOverlay's addIncumbent only, consumed (reset) at the
+  // top of the next transformNewIntegerFeasibleSolution
+  double repair_tick_cap_ = kHighsInf;
+  void rootLambdaOverlay(const std::vector<double>& sol, const char* origin);
+  // the overlay's dispatch at the heuristic hook call points
+  void rootLambdaOverlayAtHook(ExternalMipSolutionQueryOrigin origin);
+  // HBS_CLNS ladder at the top of runRootHeuristicsPass; true = the
+  // solver's limits were hit (the caller returns)
+  bool runComplementarityLnsLadder(HighsMipWorker& worker);
+  // The ladder's row in the root Heuristics table, printed where the ladder
+  // RUNS: after the chain's table, before the complementarity probe.
+  void printComplementarityLnsRow(double ub_before, double secs) const;
   // Cleanup worker for the USER-SOLUTION path (candidate dual re-derivation
   // in repairAtFixedPrimal).  Deliberately NOT borrowed from a HighsSearch:
   // those are per-search precisely so concurrent workers never share an LP,

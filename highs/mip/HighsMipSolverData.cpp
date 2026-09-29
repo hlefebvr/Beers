@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <random>
@@ -18,6 +19,7 @@
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "bilevel/core/det_effort.hpp"
+#include "bilevel/core/root_primal.hpp"
 #include "bilevel/data/env_flag.hpp"
 #include "bilevel/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
@@ -289,6 +291,12 @@ std::string HighsMipSolverData::solutionSourceToString(
   } else if (solution_source == kSolutionSourceBilevelLambdaOverlay) {
     if (code) return "D";
     return "Lambda overlay";
+  } else if (solution_source == kSolutionSourceBilevelVertex) {
+    if (code) return "W";
+    return "Dual vertex search";
+  } else if (solution_source == kSolutionSourceBilevelComplRins) {
+    if (code) return "N";
+    return "Complementarity RINS";
   } else if (solution_source == kSolutionSourceHighsSolution) {
     if (code) return "Y";
     return "HiGHS solution";
@@ -3053,6 +3061,9 @@ double HighsMipSolverData::backgroundProbeDrainByproducts(
 
 HighsInt HighsMipSolverData::complementarityRootProbe(
     HighsLpRelaxation* rootlp) {
+  // CLNS publishes through addIncumbent, whose improved-incumbent branch
+  // re-enters here; that nested pass must be a no-op (see clns_active_).
+  if (clns_active_) return 0;
   const int mode = complProbeMode();
   // SERIAL-FIRST (default since 2026-07-17): the serial root probe runs at
   // every thread count; at j>=2 the background side-probe then owns the
@@ -4346,6 +4357,14 @@ void HighsMipSolverData::runSetup() {
 double HighsMipSolverData::transformNewIntegerFeasibleSolution(
     const std::vector<double>& sol,
     const bool possibly_store_as_new_incumbent) {
+  // A caller's repair tick cap (rootLambdaOverlay) applies to THIS
+  // transform only: consume it here, before anything below can recurse.
+  // The improving addIncumbent that follows fires complementarityRootProbe,
+  // whose own publishes come back through here -- they must get the
+  // ordinary (uncapped) repair, not the
+  // overlay's small clamp.
+  const double repair_tick_cap = repair_tick_cap_;
+  repair_tick_cap_ = kHighsInf;
   HighsSolution solution;
   solution.col_value = sol;
   solution.value_valid = true;
@@ -4500,7 +4519,21 @@ try_again:
     // Until a good decision can be made on whether to use simplex,
     // HiPO or IPX to solve an LP without a basis, use simplex
     tmpSolver.setOptionValue("solver", kSimplexString);
+    // a caller's tick cap for this one repair (rootLambdaOverlay)
+    const double tmp_stop_tick = repair_tick_cap;
+    if (repair_tick_cap < kHighsInf) {
+      Highs* hp = &tmpSolver;
+      const double* stop = &tmp_stop_tick;
+      tmpSolver.setCallback(
+          [hp, stop](int, const std::string&, const HighsCallbackOutput*,
+                     HighsCallbackInput* data_in, void*) {
+            data_in->user_interrupt = hp->cumulativeSyntheticTick() > *stop;
+          },
+          nullptr);
+      tmpSolver.startCallback(kCallbackSimplexInterrupt);
+    }
     tmpSolver.optimizeLp();
+    repair_ticks_ += tmpSolver.cumulativeSyntheticTick();
     this->total_repair_lp_iterations +=
         tmpSolver.getInfo().simplex_iteration_count;
     if (tmpSolver.getInfo().primal_solution_status == kSolutionStatusFeasible) {
@@ -4986,6 +5019,13 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                                       const bool print_display_line,
                                       const bool is_user_solution) {
   assert(!parallelLockActive());
+  // profile for the [clns] cost line (cheap; no behaviour depends on it)
+  ++addinc_calls_;
+  struct AddIncTimer {
+    HighsMipSolverData& md;
+    double t0;
+    ~AddIncTimer() { md.addinc_time_ += md.mipsolver.timer_.read() - t0; }
+  } addinc_timer{*this, mipsolver.timer_.read()};
   // Reject solutions that violate complementarity, column pairs and row pairs
   // alike (for a row pair the residual of the inequality row must be
   // complementary to its dual column).
@@ -5004,10 +5044,12 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
   const bool get_transformed_solution =
       possibly_store_as_new_incumbent || execute_mip_solution_callback;
   // Get the transformed objective and solution if required
+  const double t_transform0 = mipsolver.timer_.read();
   const double transformed_solobj =
       get_transformed_solution ? transformNewIntegerFeasibleSolution(
                                      sol, possibly_store_as_new_incumbent)
                                : 0;
+  transform_time_ += mipsolver.timer_.read() - t_transform0;
   const bool highs_solution_report = false;
   if (solution_source == kSolutionSourceHighsSolution && highs_solution_report
       //&& possibly_store_as_new_incumbent
@@ -5052,6 +5094,7 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
     if (!is_user_solution && !mipsolver.submip)
       saveReportMipSolution(new_upper_limit);
     if (new_upper_limit < upper_limit) {
+      ++addinc_improving_;
       ++numImprovingSols;
       upper_limit = new_upper_limit;
       optimality_limit =
@@ -5766,6 +5809,8 @@ bool HighsMipSolverData::runRootHeuristicsPass(
     HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
     HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
   if (rootlpsol.empty()) return false;
+  // Complementarity RINS (HBS_CLNS / HBS_ROOT_PRIMAL, HighsRootPrimal.cpp)
+  if (runComplementarityLnsLadder(worker)) return true;
   if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
 
   if (mipsolver.options_mip_->mip_heuristic_run_root_reduced_cost) {
@@ -6270,6 +6315,9 @@ restart:
     return clockOff(profiling);
 
   firstlpsol = getLp().getSolution().col_value;
+  // simplex ticks of the root LP up to its first optimum (root-primal-stack
+  // budgets are scaled by it: HBS_ROOT_OVERLAY's clamp, the [clns] line)
+  firstlp_ticks_ = getLp().getLpSolver().cumulativeSyntheticTick();
   firstlpsolobj = getLp().getObjective();
   rootlpsolobj = firstlpsolobj;
 
@@ -7784,6 +7832,7 @@ bool HighsMipSolverData::interruptFromCallbackWithData(
 void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
     const HighsInt depth) {
   if (usersol_node_freq_ <= 0) return;
+  if (clns_active_) return;  // CLNS search nodes are not tree nodes
   if (depth < usersol_min_depth_) return;
   // The callback machinery is main-thread-only (addIncumbent asserts
   // !parallelLockActive()); dive() also runs on parallel workers, so skip
@@ -7828,6 +7877,8 @@ void HighsMipSolverData::queryExternalSolution(
       break;
   }
   const bool use_hook = callback->mip_heuristic_hook && is_hook_point;
+  // Root lambda overlay (HBS_ROOT_OVERLAY / HBS_ROOT_PRIMAL, HighsRootPrimal.cpp)
+  if (use_hook) rootLambdaOverlayAtHook(external_solution_query_origin);
   const bool use_callback =
       !use_hook && callback->user_callback &&
       callback->active[kCallbackMipUserSolution];

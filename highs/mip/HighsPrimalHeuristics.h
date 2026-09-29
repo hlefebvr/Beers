@@ -47,6 +47,19 @@ class HighsPrimalHeuristics {
 
   void RINS(HighsMipWorker& worker, const std::vector<double>& relaxationsol);
 
+  // Complementarity RINS (HBS_CLNS, default OFF): pin the zero side of every
+  // pair on which the incumbent `inc` and the root LP point `rootlp` agree,
+  // leave the rest free, drop the least confident `unpin_frac` of those
+  // pins, and search the restricted pair tree with HighsSearch in heuristic
+  // mode (pair branching, propagation and the lambda-overlay all apply)
+  // under a node limit and a time budget.  Returns bit 0 = improved the
+  // incumbent, bit 1 = neighbourhood searched exhaustively.
+  int complementarityLns(HighsMipWorker& worker,
+                         const std::vector<double>& inc,
+                         const std::vector<double>& rootlp,
+                         int64_t node_limit, double time_budget,
+                         double unpin_frac);
+
   void feasibilityPump(HighsMipWorker& worker);
 
   void centralRounding(HighsMipWorker& worker);

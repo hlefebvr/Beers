@@ -45,6 +45,7 @@
 #include <bilevel/core/bilevel_fj.h>
 #include <bilevel/core/bilevel_greedy.h>
 #include <bilevel/core/bilevel_rounding.h>
+#include <bilevel/core/dual_vertex_search.h>
 #include <bilevel/core/det_effort.hpp>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/instance_data.h>
@@ -116,6 +117,16 @@ namespace highs::bilevel::core
       // Table row name of the candidate inject_best actually injected
       // (empty: nothing injected).  Drives the report table's "used" star.
       std::string injected_heur_;
+      // HBS_DVS_ROOTLP: the last lane run walked out its neighbourhood (dry /
+      // stuck / patience) from the point it reported, so a seeded DVS from
+      // that very point would repeat the same walk.
+      bool dvs_rootlp_walked_out_ = false;
+      double dvs_rootlp_best_ = 1e300;
+      // HBS_DVS_NOPOINT: once per solve; did the last root_portfolio_pass
+      // produce a point (data_out at the end-of-root call is the ENTRY
+      // snapshot and does not show a point that pass injected)?
+      bool dvs_nopoint_done_ = false;
+      bool last_pass_found_ = false;
       Real greedy_secs_ = Real(0);         // wall time of the last greedy run
       // Cooperative cancel for the concurrent greedy root run: set once PADM
       // has finished and greedy has had its grace period, so a greedy pass much
@@ -293,6 +304,8 @@ namespace highs::bilevel::core
       // there).  Reuses compl_pairs_/compl_row_pairs_ directly.
       bool rounding_enabled_ = false;
       std::unique_ptr<rounding::BilevelRounding> rounding_;
+      // Dual-vertex search (HBS_DVS, default off): built lazily.
+      std::unique_ptr<DualVertexSearch> dvs_;
 
       // pair-aware Feasibility Jump (root peer, seeded from the best
       // candidate; see bilevel_fj.hpp).  Owns a dedicated polisher: its

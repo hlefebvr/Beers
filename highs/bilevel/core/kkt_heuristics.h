@@ -246,6 +246,52 @@ namespace highs::bilevel
       root_portfolio_pass(const HighsCallbackOutput* data_out,
                           HighsCallbackInput* data_in);
 
+      // Dual-vertex search (HBS_DVS, default off): pivot walk on the
+      // follower's dual polyhedron from the best integral candidate
+      // (bilevel/core/dual_vertex_search.h).  Pushes a "[dvs-seeded]" candidate.
+      void
+      dvs_root(std::vector<HeurCandidate>& cands,
+               const HighsCallbackOutput* data_out);
+      // The root dual bound DVS may stop at (-inf when there is none).
+      double dvs_stop_obj() const;
+      // The solver's own optimality gap (mip_rel_gap): a point within it of
+      // the root dual bound is what B&B would stop on.
+      double opt_gap_tol() const;
+      // True when `obj` is within the solver's own gap
+      // max(opt_gap_tol() * |obj|, mip_abs_gap) of the root dual bound
+      // (false without a usable bound or point): every root-primal-stack
+      // heuristic skips / stops there (the heur_proves_optimal idiom).
+      bool at_root_bound(double obj) const;
+      // Deterministic-effort vs wall budget of a DVS call (det_effort()).
+      void dvs_budget_mode(DualVertexSearch::Params& P,
+                           const HighsCallbackOutput* data_out) const;
+      // One DVS call on `z` (seeded when z_obj < inf, root-LP walk with the
+      // feasibility phase otherwise): budget clamp, run, candidate `tag`,
+      // heuristics-table `row`, cost line.  False when no budget was left.
+      bool dvs_call(std::vector<HeurCandidate>& cands,
+                    const HighsCallbackOutput* data_out,
+                    DualVertexSearch::Params& P, const RealVector& z,
+                    double z_obj, const char* tag, const char* row,
+                    const char* src_tag = nullptr);
+      // DVS seeded from the ROOT LP point instead of a feasible candidate
+      // (min-gap vertex at the root LP = follower dual optimum at its
+      // leader; elastic-gap feasibility phase when that pattern's pinned LP
+      // is infeasible), so it can produce a first point.  row "dvs-rootlp":
+      // HBS_DVS_ROOTLP, a portfolio lane AHEAD of PADM; row "dvs-nopoint":
+      // HBS_DVS_NOPOINT (end of root, or early after a lane whose cold
+      // start ran out) with a large cap, start presolve and dual-start IPM,
+      // when the root portfolio found nothing.  Once per solve.
+      void
+      dvs_nopoint(const HighsCallbackOutput* data_out,
+                   HighsCallbackInput* data_in, bool after_pass);
+      // The fallback's cap: HBS_DVS_NOPOINT_TIME, default
+      // min(30, 0.1 * time limit).
+      double dvs_nopoint_cap() const;
+      void
+      dvs_from_rootlp(std::vector<HeurCandidate>& cands,
+                 const HighsCallbackOutput* data_out,
+                 double cap, bool presolve, bool ipm, const char* row);
+
       // kNode: the node-level re-fires (PADM re-solve / rounding polish /
       // FJ burst) on the published node LP point, HIGHS_USERSOL_NODE_FREQ
       // cadence -- the legacy Dive-origin body, unchanged.

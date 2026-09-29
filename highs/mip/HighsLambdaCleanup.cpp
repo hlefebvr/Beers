@@ -254,11 +254,30 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
 // unit-priced slack column, so the LP measures the smallest achievable row
 // violation instead of being handed feastol of it for free.  run() passes
 // false and gets the feastol-widened pure-feasibility LP it has always had.
+double HighsLambdaCleanupWorker::ticks() const {
+  return ticks_retired + (lp ? lp->cumulativeSyntheticTick() : 0.0);
+}
+
 static void buildWorkerLp(const HighsLambdaCleanup& lc,
                           const HighsMipSolverData& mipdata,
                           HighsLambdaCleanupWorker& worker,
                           bool elastic = false) {
+  if (worker.lp) worker.ticks_retired += worker.lp->cumulativeSyntheticTick();
   worker.lp.reset(new Highs());
+  // the fresh LP's counter starts at 0, so the clamp's stop is the budget
+  if (worker.clamp && worker.tick_budget > 0.0)
+    worker.stop_tick = worker.tick_budget;
+  if (worker.clamp) {
+    Highs* hp = worker.lp.get();
+    const double* stop = &worker.stop_tick;
+    hp->setCallback(
+        [hp, stop](int, const std::string&, const HighsCallbackOutput*,
+                   HighsCallbackInput* data_in, void*) {
+          data_in->user_interrupt = hp->cumulativeSyntheticTick() > *stop;
+        },
+        nullptr);
+    hp->startCallback(kCallbackSimplexInterrupt);
+  }
   worker.generation = lc.generation;
   worker.elastic = elastic;
   worker.cost_cols.clear();
