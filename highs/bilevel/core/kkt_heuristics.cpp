@@ -1016,6 +1016,37 @@ namespace highs::bilevel
           chain_budget_check();
 
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+
+          // HBS_PADM_TWINS (experiment, default 0): cold PADM twins after
+          // the seeded chain, each on a fresh instance from the root point
+          // alone, bit 1 = configured seed side, bit 2 = flipped seed side,
+          // bit 4 = scale-aware opening penalty.  They compete in
+          // inject_best like any candidate; HBS_HEUR_ATTR says per twin
+          // whether it beat the seeded run.  Not budgeted by the soft pool
+          // -- the wall deadline is the only stop -- so the rows measure
+          // the twin's own cost.
+          const int twins = ::highs::bilevel::util::hbs_env_int(
+            "HBS_PADM_TWINS", 0);
+          if (twins != 0 && r_.heur_.padm_opts_.mode != 0 && !stopped_at_bound)
+            {
+              struct TwinSpec { int bit; const char* tag; const char* row;
+                                PadmVariant v; };
+              const int flipped = r_.heur_.padm_opts_.seed_primal ? 1 : 0;
+              const TwinSpec specs[] = {
+                {1, "[padm-cold]",      "padm-cold",      {true, -1,      -1}},
+                {2, "[padm-cold-flip]", "padm-cold-flip", {true, flipped, -1}},
+                {4, "[padm-cold-sa]",   "padm-cold-sa",   {true, -1,       1}},
+              };
+              for (const TwinSpec& t : specs)
+                {
+                  if (!(twins & t.bit) || wall_left_now() <= Real(0))
+                    continue;
+                  Real twin_best = std::numeric_limits<Real>::infinity();
+                  cands.push_back(padm_run_root(data_out, twin_best, Real(0),
+                                                t.tag, t.row, t.v));
+                }
+              stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+            }
         }
         // HBS_DVS: last engine, on the best candidate the chain produced.
         if (!stopped_at_bound)
@@ -1746,7 +1777,8 @@ namespace highs::bilevel
       KktHeuristics::padm_run_root(const HighsCallbackOutput* data_out,
                     Real& pass_best, Real min_cap,
                     const char* tag,
-                    const char* row)
+                    const char* row,
+                    PadmVariant variant)
       {
         HeurManager::HeurRunning live_mark(r_.heur_, "PADM");
         HeurCandidate cand;
@@ -1754,6 +1786,35 @@ namespace highs::bilevel
         cand.producer = HeurCandidate::Producer::kPadm;
         if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
           return cand;  // no root point available
+        // The greedy seed (warm start + objective cut) is the chain's
+        // default; a cold twin runs from the root point alone.
+        const bool seeded = r_.heur_.have_greedy_seed_ && !variant.cold;
+        const bool seed_primal = variant.seed_side < 0
+          ? r_.heur_.padm_opts_.seed_primal : variant.seed_side == 0;
+        // A cold twin gets a FRESH problem instance for the duration of the
+        // call -- no warm bases and no cut row from the seeded run -- and the
+        // persistent instance (node runs, later passes) comes back untouched,
+        // whatever path returns.  Built like the stall rescue's replacement.
+        std::unique_ptr<PadmProblem> saved_problem;
+        struct RestoreProblem
+        {
+          std::unique_ptr<PadmProblem>* slot;
+          std::unique_ptr<PadmProblem>* saved;
+          bool active;
+          ~RestoreProblem() { if (active) *slot = std::move(*saved); }
+        } restore{&r_.heur_.padm_problem_, &saved_problem, false};
+        if (variant.cold)
+          {
+            std::unique_ptr<PadmProblem> fresh(
+              new PadmProblem(r_.data_, RelaxationMode::LP_LP));
+            fresh->configure_models(IntValue(r_.heur_.padm_opts_.threads), false);
+            fresh->build_models();
+            apply_padm_integrality(*fresh);
+            apply_padm_dual_bounds(*fresh);
+            saved_problem = std::move(r_.heur_.padm_problem_);
+            r_.heur_.padm_problem_ = std::move(fresh);
+            restore.active = true;
+          }
 
         const Index n_duals = r_.data_.num_ll_duals();
         RealVector root_duals(n_duals);
@@ -1783,11 +1844,13 @@ namespace highs::bilevel
             penalty_auto = Real(64) * std::max(Real(1), ul_scale)
               / std::max(Real(1), ll_scale);
           }
-        Real penalty0 = user_penalty ? r_.heur_.padm_opts_.initial_penalty : Real(1);
+        Real penalty0 = user_penalty ? r_.heur_.padm_opts_.initial_penalty
+          : (variant.penalty == 1 ? penalty_auto : Real(1));
         // Node runs keep the scale-aware start: node LP re-seeds are
         // genuinely near-complementary, where the low-penalty ramp would
-        // only stall.
-        r_.heur_.padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
+        // only stall.  A twin leaves the node policy alone.
+        if (!variant.cold)
+          r_.heur_.padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
 
         Real time_cap = r_.heur_.padm_opts_.time_limit;
         if (time_cap <= Real(0))
@@ -1868,7 +1931,7 @@ namespace highs::bilevel
         // makes later improvement rounds cut against it too.
         const Real greedy_cut_rhs = r_.heur_.greedy_seed_obj_
           - Real(1e-4) * std::max(Real(1), std::fabs(r_.heur_.greedy_seed_obj_));
-        if (r_.heur_.have_greedy_seed_)
+        if (seeded)
           {
             r_.heur_.padm_problem_->add_or_update_objective_cut(greedy_cut_rhs);
             pass_best = std::min(pass_best, r_.heur_.greedy_seed_obj_);
@@ -1904,9 +1967,9 @@ namespace highs::bilevel
           .strong_duality_error_tol(Real(1e-8));
         const auto padm_attempt = [&](PadmSolver& p) {
           p.set_external_incumbent(pass_best);
-          if (r_.heur_.have_greedy_seed_)
+          if (seeded)
             p.warmstart_1st(r_.heur_.greedy_seed_xy_);
-          else if (r_.heur_.padm_opts_.seed_primal)
+          else if (seed_primal)
             p.warmstart_1st(root_primals);
           else
             p.warmstart_2nd(root_duals);
@@ -1987,7 +2050,7 @@ namespace highs::bilevel
                     // the rebuild drops the greedy-first cut with the old
                     // instance; re-arm it or the rescue searches the uncut
                     // HPR and can only re-find the seeded point
-                    if (r_.heur_.have_greedy_seed_)
+                    if (seeded)
                       fresh->add_or_update_objective_cut(greedy_cut_rhs);
                     padm_ticks += r_.heur_.padm_problem_->synthetic_ticks()
                                   - padm_ticks0;
@@ -2516,6 +2579,9 @@ namespace highs::bilevel
         if (tag == "padm-root")       return suffix("PADM", "");
         if (tag == "padm-alt")        return suffix("PADM", "alt");
         if (tag == "padm-node")       return suffix("PADM", "nodes");
+        if (tag == "padm-cold")       return suffix("PADM", "cold");
+        if (tag == "padm-cold-flip")  return suffix("PADM", "cold flip");
+        if (tag == "padm-cold-sa")    return suffix("PADM", "cold sa");
         // DVS, like PADM: "Dual vertex search (fallback)" is 29 characters
         // against the table's 17-wide name column and pushed its figures
         // out of line (the W source letter's legend spells it out).

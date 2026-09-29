@@ -429,11 +429,27 @@ namespace highs::bilevel
       // the same pass handed PADM (greedy seed, an earlier PADM run): the
       // improvement rounds cut below min(own best, pass_best), and the run
       // lowers it to its own best on return.
+      //
+      // PadmVariant (HBS_PADM_TWINS experiment): `cold` ignores the greedy
+      // seed and its cut and runs on a FRESH problem instance (no warm
+      // bases, no cut row) so the twin is the run PADM would make from the
+      // root point alone; `seed_side` overrides padm_opts_.seed_primal
+      // (-1 configured, 0 primal, 1 dual); `penalty` overrides the opening
+      // penalty (-1 configured policy, 0 low, 1 scale-aware).
+      struct PadmVariant
+      {
+        bool cold;
+        int  seed_side;
+        int  penalty;
+        PadmVariant() : cold(false), seed_side(-1), penalty(-1) {}
+        PadmVariant(bool c, int s, int p) : cold(c), seed_side(s), penalty(p) {}
+      };
       HeurCandidate
       padm_run_root(const HighsCallbackOutput* data_out, Real& pass_best,
                     Real min_cap = Real(0),
                     const char* tag = "[padm-root]",
-                    const char* row = "padm-root");
+                    const char* row = "padm-root",
+                    PadmVariant variant = PadmVariant());
 
       // Greedy compute step (thread-safe: reads data_out and data_, solves
       // its own follower LP, writes only into greedy_; never touches data_in
