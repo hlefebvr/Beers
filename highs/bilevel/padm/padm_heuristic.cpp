@@ -233,8 +233,10 @@ PadmHeuristic::resume(const Options& options)
 
 	// Which limit ended the loop, before the improvement tail below
 	// rewrites a time-out into FEASIBLE_POINT_FOUND: the stop flag, the
-	// tick budget (spent), or the wall (a time-out with ticks to spare --
-	// the time limit or a sub-solve's wall limit fired first).  Without a
+	// tick budget (spent), a sub-solve's non-time stop (iteration limit,
+	// cutoff, out of memory, an interrupt without the flag, ...: OTHER),
+	// or the wall (a time-out with ticks to spare -- the run's time limit,
+	// the -t deadline or a sub-solve's wall limit fired first).  Without a
 	// tick budget every time-out is the budget itself, never "wall".
 	stop_limit_ = StopLimit::NONE;
 	if (status_code_ == StatusCode::TIME_LIMIT_REACHED)
@@ -243,7 +245,10 @@ PadmHeuristic::resume(const Options& options)
 	      stop_limit_ = StopLimit::STOP_FLAG;
 	    else if (options.tick_limit() > 0.0
 		     && ticks_used() < options.tick_limit())
-	      stop_limit_ = StopLimit::WALL;
+	      stop_limit_ = (last_exit_code_ == MIPSolverExitCode::TIME_LIMIT
+			     || last_exit_code_ == MIPSolverExitCode::OPTIMAL
+			     || last_exit_code_ == MIPSolverExitCode::SUBOPTIMAL)
+		? StopLimit::WALL : StopLimit::OTHER;
 	    else
 	      stop_limit_ = StopLimit::TICKS;
 	  }
@@ -388,6 +393,7 @@ PadmHeuristic::configure(const Options& options)
 StatusCode
 PadmHeuristic::padm_1st_exit_code_to_status_code(MIPSolverExitCode exit_code)
       {
+	last_exit_code_ = exit_code;
 	switch(exit_code)
 	  {
 	  case MIPSolverExitCode::OPTIMAL:
@@ -433,6 +439,7 @@ PadmHeuristic::padm_1st_exit_code_to_status_code(MIPSolverExitCode exit_code)
 StatusCode
 PadmHeuristic::padm_2nd_exit_code_to_status_code(MIPSolverExitCode exit_code)
       {
+	last_exit_code_ = exit_code;
 	switch(exit_code)
 	  {
 	  case MIPSolverExitCode::OPTIMAL: // optimal

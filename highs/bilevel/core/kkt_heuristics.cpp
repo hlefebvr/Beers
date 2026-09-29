@@ -703,6 +703,17 @@ namespace highs::bilevel
                    << " > HBS_PADM_LANES_MAX_NNZ " << max_nnz;
                 skip = os.str();
               }
+            // Lanes run only where ticks bound the work: a MIP 1st block
+            // (certified integer columns -> apply_padm_integrality) advances
+            // no ticks in its solves, nor does a barrier first solve, so
+            // such a lane could only run to its wall net and be dropped.
+            else if (!certified_integer_primal_cols().empty())
+              skip = "MIP 1st block (integer leader columns): ticks cannot "
+                     "bound it";
+            else if (r_.heur_.padm_opts_.ipm_init
+                     || ::highs::bilevel::util::hbs_env_on("PADM_IPM_INIT",
+                                                           false))
+              skip = "IPM init: barrier solves count no ticks";
             else if (wall_left_now() <= Real(0))
               skip = "no wall time left";
             if (!skip.empty())
@@ -2316,19 +2327,21 @@ namespace highs::bilevel
                 // persistent instance the rebuild also hands node-level PADM
                 // a clean instance.  (measured dead ends: docs/heuristics.md)
                 const Real elapsed = since(t0);
-                const Real rescue_cap = std::min(spec.time_cap,
-                  spec.effort_left - elapsed);
+                // A lane (clamp_every) has ONE tick budget: the rescue gets
+                // what the first attempt left of it, in ticks, so whether
+                // and how long it runs never depends on the wall.
+                const Real rescue_cap = spec.clamp_every
+                  ? spec.time_cap - padm_effort(elapsed)
+                  : std::min(spec.time_cap, spec.effort_left - elapsed);
                 if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG",
                                                        false))
                   std::cerr << "[" << spec.dbg << "] stall give-up detected after "
                             << elapsed << "s, rescue at penalty="
                             << spec.penalty_auto << " cap=" << rescue_cap << "s\n";
-                // What is left of the run's own wall cap (a lane's; +inf on
-                // the serial path, where every min below is a no-op).  A
-                // lane with under a second left skips the rescue: the
-                // rebuild alone would eat it.
-                if (rescue_cap >= Real(1)
-                    && spec.run_wall_cap - elapsed >= Real(1))
+                // The gate is in effort (ticks under HBS_DETERMINISTIC),
+                // never in wall: a lane's wall safety net covers the rescue
+                // too, and a rescue it cuts is dropped with the lane.
+                if (rescue_cap >= Real(1))
                   {
                     // Build the replacement instance locally and only adopt
                     // it once fully built: if the rebuild throws, the old
@@ -2338,7 +2351,8 @@ namespace highs::bilevel
                       build_padm_instance(spec.threads, spec.build,
                                           spec.quiet);
                     fresh->set_stop_flag(spec.stop);
-                    // The rebuild counts against the lane's wall cap: take
+                    // The rebuild counts against the lane's wall cap (+inf
+                    // on the serial path, where the min is a no-op): take
                     // what is left AFTER it, so the rescue cannot overrun
                     // the cap by the build time.
                     const Real run_wall_left =

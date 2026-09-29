@@ -133,15 +133,19 @@ namespace highs::bilevel
       /// The instance's external stop request (PadmReformulation::set_stop_flag).
       bool          stop_requested()            const { return problem_.stop_requested(); }
       /// Which limit ended the last resume() on a time-out (NONE: it ended
-      /// otherwise).  WALL only with a tick budget set: the wall limit
-      /// fired while ticks were left, so the result depends on timing.
-      enum class StopLimit { NONE, TICKS, WALL, STOP_FLAG };
+      /// otherwise).  WALL only with a tick budget set: a wall limit (the
+      /// run's time limit, the -t deadline, a sub-solve's time limit) fired
+      /// while ticks were left, so the result depends on timing.  OTHER: a
+      /// sub-solve's non-time stop (iteration limit, cutoff, out of memory,
+      /// an interrupt without the stop flag) with ticks left.
+      enum class StopLimit { NONE, TICKS, WALL, STOP_FLAG, OTHER };
       StopLimit     stop_limit()                const { return stop_limit_; }
       static const char* stop_limit_name(StopLimit l)
       {
         return l == StopLimit::TICKS ? "ticks"
              : l == StopLimit::WALL ? "wall"
-             : l == StopLimit::STOP_FLAG ? "stop" : "none";
+             : l == StopLimit::STOP_FLAG ? "stop"
+             : l == StopLimit::OTHER ? "other" : "none";
       }
       //@}
 
@@ -328,6 +332,7 @@ namespace highs::bilevel
 
       bool         quiet_ = false;
       StopLimit    stop_limit_ = StopLimit::NONE;
+      MIPSolverExitCode last_exit_code_ = MIPSolverExitCode::OPTIMAL; //< last sub-solve
       std::ostream null_out_{nullptr};
 
       /// Sub-algorithm: Solver termination criterion.

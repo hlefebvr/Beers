@@ -42,20 +42,27 @@ Mechanism:
   charged to `heur_spent_`, whose `heur_pool_left() <= 0` gates the sepa
   lane's completion.  **A lane's result is a function of its tick budget
   only; the wall cap is a safety net at 2x the budget and a lane it cuts
-  contributes nothing.**  Every LP block solve of a lane is tick-clamped to
+  contributes nothing.**  Lanes run only where ticks bound the work: LP
+  1st block, simplex init.  A MIP 1st block (certified integer leader
+  columns) and IPM init (`HBS_PADM_IPM` / `PADM_IPM_INIT`) skip the lanes,
+  decided on the MIP thread before launch and logged under `-V`: their
+  solves advance no ticks, so a lane there could only run to its wall net
+  and be dropped, up to two pools for nothing.  The stall rescue gets what
+  the first attempt left of the ONE tick budget, gated on at least one
+  effort-second of it (never on wall).  Every LP block solve of a lane is
+  tick-clamped to
   the run's remaining budget (`Options::clamp_every_solve`; the serial
   padm-root leaves it off, where it would cut a block solve that today
   finishes and is only then judged against the budget), so the tick budget
   ends the run.  The wall cap, `kLaneWallFactor` = 2 x the budget from lane
   start (build and stall rescue included; the rescue gets what is left of
   it), within the -t wall, fires only when the tick calibration mis-rates
-  the lane's work by more than 2x, or on a MIP 1st block (imposed
-  integrality), whose solves cannot be tick-clamped and keep their wall
-  time limit -- such lanes are wall-bounded and fall under the same rule.
-  PADM records which limit ended the run (`PadmHeuristic::stop_limit`:
-  ticks / wall / stop flag); a wall-cut lane keeps its table row without
-  objective and its candidate is dropped, exactly like the at-bound stop
-  below.  Measured (espresso `padmlanes-j4-esp-300`, before any wall cap):
+  the lane's work by more than 2x.  PADM records which limit ended the run
+  (`PadmHeuristic::stop_limit`: ticks / wall / stop flag / other -- other =
+  a sub-solve's iteration limit, cutoff, out of memory or unflagged
+  interrupt with ticks left, whose point is kept); a wall-cut lane -- by the
+  safety net or by the -t deadline -- keeps its table row without objective
+  and its candidate is dropped, exactly like the at-bound stop below.  Measured (espresso `padmlanes-j4-esp-300`, before any wall cap):
   OR30x250-0.25_9.dat-0 lanes of 299.9 s and 56.6 s against a 15 s pool --
   its 1st block is an LP, and ONE of its solves ran 1.3e9 ticks in 30 s at
   `-t 120`, ~5x slower than the calibration; s250r10_0_100 62.5 s,
