@@ -15,6 +15,7 @@
 // includes
 // ----------------------------------------------------------------------------
 
+#include <atomic>
 #include <map>
 #include <string>
 #include <set>
@@ -370,6 +371,41 @@ namespace highs::bilevel
       { return !has_objective_cut_ && !mip_1st_; }
 
       /**
+       *  @brief  Whether the 1st block is solved as a MIP (imposed
+       *          integrality, impose_integrality).  Its solves are then
+       *          not bounded by the tick clamp -- only by the wall limit.
+       */
+      bool
+      first_block_is_mip() const { return mip_1st_; }
+
+      /**
+       *  @brief  External stop request for a run on this instance.
+       *
+       *  Owned by the caller and outliving every solve on this instance
+       *  (nullptr = none, the default).  Once it reads true, every LP
+       *  sub-solve is interrupted at its next simplex iteration (the
+       *  arm_tick_clamp callback path; the interrupt maps to TIME_LIMIT)
+       *  and PadmHeuristic's terminator ends the alternation at its next
+       *  check.  A MIP 1st block (imposed integrality) is not interrupted
+       *  mid-solve -- the stop then lands when that solve returns.  Used by
+       *  the root PADM lanes, which stop once the serial chain has
+       *  attained the root bound.
+       */
+      void set_stop_flag(const std::atomic<bool>* flag) { stop_flag_ = flag; }
+
+      /**
+       *  @brief  Nothing from this instance reaches std::cout.
+       *
+       *  Set before build_models(): the PADM_SOLVER_LOG diagnostics (the
+       *  [padm-debug] dump and HiGHS output on both models) are skipped and
+       *  both models' output is forced off.  For a run off the MIP thread,
+       *  which must not write the process-global std::cout.
+       */
+      void set_quiet(bool quiet) { quiet_ = quiet; }
+      bool stop_requested() const
+      { return stop_flag_ && stop_flag_->load(std::memory_order_relaxed); }
+
+      /**
        *  @brief  Largest primal-row/bound violation of the 1st model's
        *          current solution.
        *
@@ -443,6 +479,8 @@ namespace highs::bilevel
       bool models_built_ = false;    //< build_models() already ran (persistent reuse)
       bool ipm_pending_1st_ = false; //< Solve the 1st model's first solve by barrier
       bool ipm_pending_2nd_ = false; //< Solve the 2nd model's first solve by barrier
+      const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
+      bool quiet_ = false;           //< see set_quiet
       //@}
 
       /** @name  Scalar algorithmic data. */

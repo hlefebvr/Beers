@@ -689,6 +689,10 @@ namespace highs::bilevel
         /// seconds otherwise.  Set by padm_run_root only (the
         /// HBS_PADM_NOPOINT_CAP charge); 0 elsewhere.
         Real effort = Real(0);
+        /// A root PADM lane that a wall limit (its safety net or the -t
+        /// deadline) cut before its tick budget: its point depends on
+        /// timing and is not offered (padm_run_lane, the lane join).
+        bool wall_cut = false;
         RealVector xy, duals, full;
         // Memo of the MIP side's acceptance verdict on this point (see
         // HighsCallbackInput::trySolution), so a candidate that the

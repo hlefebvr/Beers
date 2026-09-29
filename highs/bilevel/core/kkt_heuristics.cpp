@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
 #include <future>
 #include <iomanip>
 #include <limits>
@@ -70,53 +71,102 @@ namespace highs::bilevel
       }
 
       void
-      KktHeuristics::apply_padm_dual_bounds(PadmProblem& p) const
+      KktHeuristics::padm_dual_bound_snapshot(RealVector& lb,
+                                              RealVector& ub) const
       {
-        if (!::highs::bilevel::util::hbs_env_on("HBS_PADM_DUAL_BOUNDS", true))
-          return;
         const Index n_duals = r_.data_.num_ll_duals();
-        RealVector lb(n_duals), ub(n_duals);
+        lb.assign(n_duals, Real(0));
+        ub.assign(n_duals, Real(0));
         for (Index k = 0; k < n_duals; ++k)
           {
             const Index col = r_.first_dual_var_idx_ + k;
             lb[k] = ::highs::bilevel::util::hgs_lb(r_.model_, col);
             ub[k] = ::highs::bilevel::util::hgs_ub(r_.model_, col);
           }
+      }
+
+      void
+      KktHeuristics::restrict_padm_duals(PadmProblem& p, const RealVector& lb,
+                                         const RealVector& ub,
+                                         std::size_t num_pinned)
+      {
         const Count n = p.restrict_dual_columns(lb, ub);
         // stderr: the root heuristics build their PADM instances inside a
         // CoutSilencer, which would swallow a std::cout line here.
         if (n > 0 && ::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
-          std::cerr << "[padm-dbg] adopted " << n << " of " << n_duals
+          std::cerr << "[padm-dbg] adopted " << n << " of " << lb.size()
                     << " KKT dual column bound(s) in the 2nd block ("
-                    << r_.ll_presolve_.pinned_dual_ids().size()
+                    << num_pinned
                     << " of them LL-presolve zero pins)\n";
+      }
+
+      void
+      KktHeuristics::apply_padm_dual_bounds(PadmProblem& p) const
+      {
+        if (!::highs::bilevel::util::hbs_env_on("HBS_PADM_DUAL_BOUNDS", true))
+          return;
+        RealVector lb, ub;
+        padm_dual_bound_snapshot(lb, ub);
+        restrict_padm_duals(p, lb, ub, r_.ll_presolve_.pinned_dual_ids().size());
+      }
+
+      KktHeuristics::PadmBuildInputs
+      KktHeuristics::padm_build_inputs() const
+      {
+        PadmBuildInputs in;
+        in.int_cols = certified_integer_primal_cols();
+        in.dual_bounds =
+          ::highs::bilevel::util::hbs_env_on("HBS_PADM_DUAL_BOUNDS", true);
+        if (in.dual_bounds)
+          {
+            padm_dual_bound_snapshot(in.dual_lb, in.dual_ub);
+            in.num_pinned = r_.ll_presolve_.pinned_dual_ids().size();
+          }
+        return in;
+      }
+
+      std::unique_ptr<KktHeuristics::PadmProblem>
+      KktHeuristics::build_padm_instance(IntValue threads,
+                                         const PadmBuildInputs* in,
+                                         bool quiet) const
+      {
+        std::unique_ptr<PadmProblem> p(
+          new PadmProblem(r_.data_, RelaxationMode::LP_LP));
+        // Output stays OFF regardless of -V.  -V is the HOST solve's
+        // verbosity; PADM's two block LPs are internal machinery re-solved
+        // once per ADM iteration, so forwarding it printed a full HiGHS
+        // solve banner per iteration per block.  Measured: on
+        // ctg-paper-defaults-R the single log for exp-1-500-5-5_50_50
+        // reached 37 MB, 65205 copies of "Solving LP with useful basis so
+        // presolve not used" -- `-V` runs averaged 64.8 MB/run against
+        // 3.5 MB without it, 84% of the whole results archive.  PADM block
+        // logging keeps its own dedicated opt-in, PADM_SOLVER_LOG, which
+        // build_models() applies after this call and so still wins -- unless
+        // `quiet` (a run off the MIP thread, see set_quiet).
+        p->configure_models(threads, false);
+        p->set_quiet(quiet);
+        p->build_models();
+        if (!in)
+          {
+            apply_padm_integrality(*p);
+            apply_padm_dual_bounds(*p);
+            return p;
+          }
+        if (!in->int_cols.empty())
+          p->impose_integrality(in->int_cols);
+        if (in->dual_bounds)
+          restrict_padm_duals(*p, in->dual_lb, in->dual_ub, in->num_pinned);
+        return p;
       }
 
       void
       KktHeuristics::ensure_padm_problem()
       {
         if (r_.heur_.padm_problem_) return;
-        r_.heur_.padm_problem_.reset(new PadmProblem(r_.data_, RelaxationMode::LP_LP));
         // same thread count as the host solve: HiGHS has one global thread
-        // scheduler and a mismatching LP solve breaks later ones.
-        //
-        // Output stays OFF regardless of -V.  -V is the HOST solve's verbosity;
-        // PADM's two block LPs are internal machinery re-solved once per ADM
-        // iteration, so forwarding it printed a full HiGHS solve banner per
-        // iteration per block.  Measured: on ctg-paper-defaults-R the single
-        // log for exp-1-500-5-5_50_50 reached 37 MB, 65205 copies of "Solving
-        // LP with useful basis so presolve not used" -- `-V` runs averaged
-        // 64.8 MB/run against 3.5 MB without it, 84% of the whole results
-        // archive.  Every other internal solver the fork builds is already
-        // silent (greedy hardwires 0, rounding uses its own debug_ gate);
-        // this was the outlier.
-        // PADM block logging keeps its own dedicated opt-in, PADM_SOLVER_LOG,
-        // which build_models() applies after this call and so still wins.
-        r_.heur_.padm_problem_->configure_models(IntValue(r_.heur_.padm_opts_.threads),
-                                           false);
-        r_.heur_.padm_problem_->build_models();
-        apply_padm_integrality(*r_.heur_.padm_problem_);
-        apply_padm_dual_bounds(*r_.heur_.padm_problem_);
+        // scheduler and a mismatching LP solve breaks later ones
+        r_.heur_.padm_problem_ = build_padm_instance(
+          IntValue(r_.heur_.padm_opts_.threads), nullptr);
       }
 
       void
@@ -567,6 +617,132 @@ namespace highs::bilevel
           chain_stop = true;
           return true;
         };
+
+        // ---- PADM twin lanes (HBS_PADM_LANES) ----------------------------
+        // At -j >= 2, cold PADM runs start HERE, beside the serial chain
+        // below, each on its own instance from the published root LP point
+        // (never the alternate seed): "dual first" seeds the root DUALS, so
+        // the alternation opens on the primal block; "scale-aware" seeds the
+        // primal and opens at the scale-aware penalty.  The first at
+        // -j >= 2, both at -j >= 3.  The chain is lane 0: the lanes never
+        // write its state, and its engines and their order are unchanged
+        // (what the lanes can still move is listed in the design record).
+        // The lanes join after the chain's seeded DVS and are appended
+        // to `cands` after the chain's candidates, in this fixed order, so
+        // inject_best's stable sort hands an objective tie to the chain,
+        // then to the first lane.  Budget: the pass-entry soft pool (plus
+        // the wall clamp), and NEVER charged to heur_spent_ -- the sepa
+        // lane's `heur_pool_left() <= 0` gate reads it.
+        //
+        // HBS_PADM_LANES=2 is the sequential measurement arm: the same two
+        // runs with the same budgets, one after the other on the pass's
+        // timeline after the alternate pass, at any -j.  0 is off; any
+        // other value means 1.
+        // (design record: docs/heuristics.md, "PADM twin lanes (2026-09-29)")
+        struct LaneDef
+        {
+          bool seed_duals;    // root duals seed the 2nd block, else primal
+          bool scale_aware;   // scale-aware opening penalty, else low
+          const char* tag;
+          const char* row;
+        };
+        const LaneDef lane_defs[2] = {
+          {true,  false, "[padm-dual-first]",  "padm-dual-first"},
+          {false, true,  "[padm-scale-aware]", "padm-scale-aware"},
+        };
+        // Joined in the destructor on every exit, the throwing ones
+        // included: the futures reference `specs`, `root_point`, `build`
+        // and `stop`, and a lane must never outlive this pass (nor the
+        // KktHeuristics temporary its lambda captures).
+        struct PadmLanes
+        {
+          std::atomic<bool> stop{false};
+          RealVector root_point;     // one copy, shared read-only by the lanes
+          PadmBuildInputs build;     // ditto
+          std::vector<PadmLaneSpec> specs;
+          std::future<HeurCandidate> fut[2];
+          ~PadmLanes()
+          {
+            stop.store(true);
+            for (std::future<HeurCandidate>& f : fut)
+              if (f.valid())
+                f.wait();
+          }
+        } lanes;
+        // The joined lane candidates, held apart until the chain's own DVS
+        // has run (see the join).
+        std::vector<HeurCandidate> lane_cands;
+        const int lanes_mode =
+          ::highs::bilevel::util::hbs_env_int("HBS_PADM_LANES", 1);
+        const bool lanes_seq = lanes_mode == 2;
+        const int host_threads = int(r_.heur_.padm_opts_.threads);
+        int n_lanes = 0;
+        if (lanes_seq)
+          n_lanes = 2;
+        else if (lanes_mode != 0)
+          n_lanes = host_threads >= 3 ? 2 : (host_threads >= 2 ? 1 : 0);
+        if (n_lanes > 0)
+          {
+            // Each lane instance is a full InstanceData copy plus two HiGHS
+            // models, so a model above the nnz gate gets none.
+            const double max_nnz = ::highs::bilevel::util::hbs_env_double(
+              "HBS_PADM_LANES_MAX_NNZ", 5e6);
+            const double nnz = double(r_.model_.getLp().a_matrix_.numNz());
+            std::string skip;
+            if (r_.heur_.padm_opts_.mode == 0)
+              skip = "PADM off";
+            else if (stopped_at_bound)
+              skip = "incumbent at the root bound";
+            else if (Dimension(data_out->mip_solution.size())
+                     != ::highs::bilevel::util::hgs_num_vars(r_.model_))
+              skip = "no root point";
+            else if (max_nnz > 0.0 && nnz > max_nnz)
+              {
+                std::ostringstream os;
+                os << "KKT model nnz " << std::setprecision(10) << nnz
+                   << " > HBS_PADM_LANES_MAX_NNZ " << max_nnz;
+                skip = os.str();
+              }
+            else if (wall_left_now() <= Real(0))
+              skip = "no wall time left";
+            if (!skip.empty())
+              {
+                n_lanes = 0;
+                if (::highs::bilevel::util::hbs_verbose())
+                  std::cerr << "[padm-lanes] skipped: " << skip << "\n";
+              }
+          }
+        if (n_lanes > 0)
+          {
+            lanes.root_point = data_out->mip_solution;
+            lanes.build = padm_build_inputs();
+            for (int k = 0; k < n_lanes; ++k)
+              lanes.specs.push_back(padm_lane_spec(
+                data_out, lane_defs[k].seed_duals, lane_defs[k].scale_aware,
+                lane_defs[k].tag, &lanes.stop, lanes.root_point,
+                lanes.build));
+            if (!lanes_seq)
+              {
+                for (int k = 0; k < n_lanes; ++k)
+                  {
+                    const PadmLaneSpec* sp = &lanes.specs[k];
+                    // a thread that cannot start is a lane that did not run
+                    try
+                      {
+                        lanes.fut[k] = std::async(std::launch::async,
+                          [this, sp] { return padm_run_lane(*sp); });
+                      }
+                    catch (const std::exception&) {}
+                  }
+              }
+          }
+        // The chain attained the root bound: nothing a lane finds can beat
+        // it, so stop them (PadmReformulation::set_stop_flag -- they stop at
+        // the next simplex iteration of a block LP).
+        const auto stop_lanes_at_bound = [&]() {
+          if (stopped_at_bound)
+            lanes.stop.store(true);
+        };
         {
           // silence native PADM solver output; each heuristic records its
           // result, and one aggregated table is printed below.
@@ -894,11 +1070,13 @@ namespace highs::bilevel
           //     chain.
           run_greedy_completion();
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+          stop_lanes_at_bound();
           // FIRST between-engine check: the completion (and its polish) are
           // through.  Over budget with a point -> the chain is done and the
           // tree gets the rest.  Over budget with nothing -> PADM still runs.
           chain_budget_check();
           run_dvs_rootlp();
+          stop_lanes_at_bound();
           // The lane sits between the check above and PADM, so re-take the
           // WALL half of it (only): PADM must not start once the lane has
           // spent the -t deadline.  The pool half is deliberately not
@@ -1016,10 +1194,104 @@ namespace highs::bilevel
           chain_budget_check();
 
           stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+
+          stop_lanes_at_bound();
+
+          // Join the PADM lanes, in fixed lane order whatever their finish
+          // order (the table rows and HBS_HEUR_ATTR list them that way),
+          // inside the silencer, after the chain's own seeded DVS.
+          if (n_lanes > 0)
+            {
+              // Only the at-bound stop can have raised it by here.
+              const bool stop_raised = lanes.stop.load();
+              for (int k = 0; k < n_lanes; ++k)
+                {
+                  HeurCandidate c;
+                  c.tag = lane_defs[k].tag;
+                  c.producer = HeurCandidate::Producer::kPadm;
+                  try
+                    {
+                      if (lanes_seq)
+                        {
+                          if (stopped_at_bound || wall_left_now() <= Real(0))
+                            continue;
+                          // own thread, as every lane: threads = 1 there
+                          const PadmLaneSpec* sp = &lanes.specs[k];
+                          auto sfut = std::async(std::launch::async,
+                            [this, sp] { return padm_run_lane(*sp); });
+                          c = sfut.get();
+                        }
+                      else if (lanes.fut[k].valid())
+                        c = lanes.fut[k].get();
+                      else
+                        continue;   // never started
+                    }
+                  catch (const std::exception&) {}
+                  // A dropped lane (below) shows no objective in the table
+                  // and attributes as NONE, so its point cannot read as an
+                  // improvement the injection then ignored; the -V line
+                  // still carries the value it held.
+                  const bool dropped = stop_raised || c.wall_cut;
+                  const bool keep = c.found && !dropped;
+                  r_.heur_.record_heur_result(
+                    {lane_defs[k].row, keep, keep ? c.obj : Real(0), c.secs});
+                  if (::highs::bilevel::util::hbs_verbose())
+                    {
+                      std::ostringstream os;
+                      os << "[padm-lanes] " << lane_defs[k].row
+                         << " secs=" << std::setprecision(4) << c.secs
+                         << " effort=" << c.effort
+                         << " found=" << (c.found ? 1 : 0)
+                         << " obj=" << std::setprecision(10)
+                         << (c.found ? c.obj : Real(0))
+                         << " stop=" << (stop_raised ? 1 : 0)
+                         << " wall_cut=" << (c.wall_cut ? 1 : 0)
+                         << (dropped ? " dropped" : "") << "\n";
+                      std::cerr << os.str();
+                    }
+                  // A lane cut short by the stop flag or by its wall safety
+                  // net holds whatever point it had reached when the stop
+                  // landed -- a function of thread timing and load, not of
+                  // its tick budget -- and it could take the injection
+                  // (at the bound it would even sort first), so the
+                  // incumbent and the star would change from run to run.
+                  // At the bound the chain already holds a point within the
+                  // gap; after a wall cut the lane simply contributes
+                  // nothing.  Keep the row (without its objective), drop
+                  // the candidate.
+                  if (!dropped)
+                    lane_cands.push_back(std::move(c));
+                }
+            }
         }
-        // HBS_DVS: last engine, on the best candidate the chain produced.
+        // HBS_DVS: last engine, on the best candidate the CHAIN produced --
+        // the lane candidates are not in `cands` yet, so this call is the
+        // one a lanes-off pass makes.  A lane's better objective is not a
+        // better DVS seed: on 2AP05-2 the dual-seed lane's -29.5 walks to
+        // nothing while padm-root's -25.75 walks to the optimum -47.375.
+        // The chain's DVS source objective: dvs_root's own pick.
+        Real chain_src = std::numeric_limits<Real>::infinity();
+        for (const HeurCandidate& c : cands)
+          if (c.found && candidate_integral(c) && c.obj < chain_src)
+            chain_src = c.obj;
         if (!stopped_at_bound)
           dvs_root(cands, data_out);
+        // Then the lanes: appended (they compete in inject_best), and when
+        // the best of them strictly beats the chain's own DVS source, a
+        // second seeded DVS from it -- same cap and parameters, its own row
+        // "dvs-lane" (a second "dvs-seeded" row would share the injection
+        // star by name), src=<lane tag> on the -V line.  That chaining
+        // is what took xuLarge500-1 and xuLarge600-7 to their optimum.
+        if (!lane_cands.empty())
+          {
+            const std::size_t first_lane = cands.size();
+            for (HeurCandidate& c : lane_cands)
+              cands.push_back(std::move(c));
+            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+            if (!stopped_at_bound)
+              dvs_root(cands, data_out, first_lane, chain_src,
+                       "[dvs-lane]", "dvs-lane");
+          }
         r_.heur_.last_pass_found_ = false;
         for (const HeurCandidate& c : cands)
           r_.heur_.last_pass_found_ = r_.heur_.last_pass_found_ || c.found;
@@ -1201,7 +1473,9 @@ namespace highs::bilevel
 
       void
       KktHeuristics::dvs_root(std::vector<HeurCandidate>& cands,
-                              const HighsCallbackOutput* data_out)
+                              const HighsCallbackOutput* data_out,
+                              std::size_t first, Real beat,
+                              const char* tag, const char* row)
       {
         const RootPrimalConfig& rpc = root_primal_config();
         if (!rpc.dvs || r_.sd_exact_mode())
@@ -1222,16 +1496,20 @@ namespace highs::bilevel
             if (int64_t(nnz) > rpc.dvs_max_nnz)
               {
                 if (rpc.log)
-                  std::fprintf(stderr, "[dvs-seeded] result=skip-max-nnz nnz=%d "
-                               "limit=%lld time=0.000\n", int(nnz),
+                  std::fprintf(stderr, "%s result=skip-max-nnz nnz=%d "
+                               "limit=%lld time=0.000\n", tag, int(nnz),
                                (long long)rpc.dvs_max_nnz);
                 return;
               }
           }
         const HeurCandidate* src = nullptr;
-        for (const HeurCandidate& c : cands)
-          if (c.found && candidate_integral(c) && (!src || c.obj < src->obj))
-            src = &c;
+        for (std::size_t i = first; i < cands.size(); ++i)
+          {
+            const HeurCandidate& c = cands[i];
+            if (c.found && candidate_integral(c) && c.obj < beat
+                && (!src || c.obj < src->obj))
+              src = &c;
+          }
         if (!src)
           return;
         // Universal early exit: the source (or the tree's incumbent) is
@@ -1240,9 +1518,9 @@ namespace highs::bilevel
             || at_root_bound(double(data_out->mip_primal_bound)))
           {
             if (rpc.log)
-              std::fprintf(stderr, "[dvs-seeded] src=%s src_obj=%.10g "
+              std::fprintf(stderr, "%s src=%s src_obj=%.10g "
                            "result=skip-at-bound time=0.000\n",
-                           src->tag, double(src->obj));
+                           tag, src->tag, double(src->obj));
             return;
           }
         // The source is the DVS lane's own point and the lane ended by
@@ -1255,9 +1533,9 @@ namespace highs::bilevel
             && double(src->obj) == r_.heur_.dvs_rootlp_best_)
           {
             if (rpc.log)
-              std::fprintf(stderr, "[dvs-seeded] src=%s src_obj=%.10g "
+              std::fprintf(stderr, "%s src=%s src_obj=%.10g "
                            "result=skip-rootlp-walked time=0.000\n",
-                           src->tag, double(src->obj));
+                           tag, src->tag, double(src->obj));
             return;
           }
         const RealVector z = src->full.empty()
@@ -1265,8 +1543,7 @@ namespace highs::bilevel
         DualVertexSearch::Params P;
         P.time_cap = rpc.dvs_time;
         P.dry_secs = rpc.dvs_seeded_dry;
-        dvs_call(cands, data_out, P, z, double(src->obj), "[dvs-seeded]", "dvs-seeded",
-                 src->tag);
+        dvs_call(cands, data_out, P, z, double(src->obj), tag, row, src->tag);
       }
 
       void
@@ -1742,68 +2019,25 @@ namespace highs::bilevel
         if (std::string(where) == "node") ++r_.heur_.sc_diag_nodes_;
       }
 
-      KktHeuristics::HeurCandidate
-      KktHeuristics::padm_run_root(const HighsCallbackOutput* data_out,
-                    Real& pass_best, Real min_cap,
-                    const char* tag,
-                    const char* row)
+      KktHeuristics::Real
+      KktHeuristics::padm_penalty_auto() const
       {
-        HeurManager::HeurRunning live_mark(r_.heur_, "PADM");
-        HeurCandidate cand;
-        cand.tag = tag;
-        cand.producer = HeurCandidate::Producer::kPadm;
-        if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
-          return cand;  // no root point available
+        Real ul_scale = Real(0);
+        for (Count p = 0; p < r_.data_.cu.num_nonzeros(); ++p)
+          ul_scale = std::max(ul_scale, std::fabs(r_.data_.cu.value(p)));
+        for (Count p = 0; p < r_.data_.du.num_nonzeros(); ++p)
+          ul_scale = std::max(ul_scale, std::fabs(r_.data_.du.value(p)));
+        Real ll_scale = Real(0);
+        for (Count p = 0; p < r_.data_.dl.num_nonzeros(); ++p)
+          ll_scale = std::max(ll_scale, std::fabs(r_.data_.dl.value(p)));
+        return Real(64) * std::max(Real(1), ul_scale)
+          / std::max(Real(1), ll_scale);
+      }
 
-        const Index n_duals = r_.data_.num_ll_duals();
-        RealVector root_duals(n_duals);
-        for (Index k = 0; k < n_duals; ++k)
-          root_duals[k] = data_out->mip_solution[r_.first_dual_var_idx_ + k];
-        RealVector root_primals(r_.data_.num_primal_vars);
-        for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
-          root_primals[v] = data_out->mip_solution[v];
-
-        // Penalty policy: the root run OPENS LOW (standalone value 1, better
-        // basins) and keeps the scale-aware value as the stall fallback; a
-        // user -Q value pins both.  The scale-aware value buys fast
-        // feasibility at the cost of freezing the first basin.
-        // (2026-08-09 measurements: docs/heuristics.md)
-        const bool user_penalty = r_.heur_.padm_opts_.initial_penalty > Real(0);
-        Real penalty_auto = Real(0);
-        if (!user_penalty)
-          {
-            Real ul_scale = Real(0);
-            for (Count p = 0; p < r_.data_.cu.num_nonzeros(); ++p)
-              ul_scale = std::max(ul_scale, std::fabs(r_.data_.cu.value(p)));
-            for (Count p = 0; p < r_.data_.du.num_nonzeros(); ++p)
-              ul_scale = std::max(ul_scale, std::fabs(r_.data_.du.value(p)));
-            Real ll_scale = Real(0);
-            for (Count p = 0; p < r_.data_.dl.num_nonzeros(); ++p)
-              ll_scale = std::max(ll_scale, std::fabs(r_.data_.dl.value(p)));
-            penalty_auto = Real(64) * std::max(Real(1), ul_scale)
-              / std::max(Real(1), ll_scale);
-          }
-        Real penalty0 = user_penalty ? r_.heur_.padm_opts_.initial_penalty : Real(1);
-        // Node runs keep the scale-aware start: node LP re-seeds are
-        // genuinely near-complementary, where the low-penalty ramp would
-        // only stall.
-        r_.heur_.padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
-
-        Real time_cap = r_.heur_.padm_opts_.time_limit;
-        if (time_cap <= Real(0))
-          {
-            time_cap = r_.heur_.heur_pool_ > Real(0)
-              ? r_.heur_.heur_pool_left()
-              : Real(0.1) * r_.heur_.padm_opts_.bnb_time_limit;
-            // `min_cap` is the caller's "no point exists yet" override: the
-            // completions may have spent the whole soft pool without
-            // producing anything, and a PADM run floored at 1 s is not an
-            // attempt.  heur_budget still clamps it to the effort and the
-            // wall clock actually left.
-            time_cap = std::max(time_cap, min_cap);
-          }
-        time_cap = r_.heur_.heur_budget(time_cap, Real(1), data_out);
-
+      KktHeuristics::PadmSolver::Options
+      KktHeuristics::padm_root_options(Real time_cap, Real wall_cap,
+                                       Real penalty0) const
+      {
         // Deterministic budget denomination (HBS_DETERMINISTIC, default on):
         // the BUDGET is time_cap converted to synthetic ticks, and the
         // wall-clock limit is only the truncate-only OUTER deadline of the
@@ -1816,12 +2050,6 @@ namespace highs::bilevel
         const double budget_ticks = det_effort()
           ? double(time_cap) * det_ticks_per_sec()
           : 0.0;
-        // LIVE wall, not the callback-entry snapshot: PADM is engine #2 or
-        // later, so a cap built from d->running_time would be counted from a
-        // clock that stopped before the engines ahead of it ran.
-        const Real wall_cap = det_effort()
-          ? std::max(Real(1), r_.heur_.wall_left(data_out))
-          : time_cap;
 
         // Progress probe: abort a run that has closed ZERO ADM alternations.
         // A quarter of what PADM is about to be given, AND an absolute
@@ -1856,38 +2084,7 @@ namespace highs::bilevel
           ? double(probe_secs) * det_ticks_per_sec()
           : 0.0;
 
-        const auto padm_t0 = std::chrono::steady_clock::now();
-
-        // persistent: the value-function cut loop may have built the
-        // instance already, and node runs re-invoke PADM on it, so all
-        // later solves warm-start off the existing bases
-        ensure_padm_problem();
-        // greedy-first: a bilevel feasible point already exists, so PADM
-        // starts in improvement mode -- seeded at that point and with the
-        // 1st model cut below its value.  Folding it into the pass best
-        // makes later improvement rounds cut against it too.
-        const Real greedy_cut_rhs = r_.heur_.greedy_seed_obj_
-          - Real(1e-4) * std::max(Real(1), std::fabs(r_.heur_.greedy_seed_obj_));
-        if (r_.heur_.have_greedy_seed_)
-          {
-            r_.heur_.padm_problem_->add_or_update_objective_cut(greedy_cut_rhs);
-            pass_best = std::min(pass_best, r_.heur_.greedy_seed_obj_);
-          }
-        // the retry constructs a fresh solver (PadmHeuristic::reset runs
-        // only in the constructor -- a second solve() on the same object
-        // would inherit the stall counters that caused the give-up)
-        std::unique_ptr<PadmSolver> padm_up(new PadmSolver(*r_.heur_.padm_problem_));
-        // Deterministic work of this call for cand.effort: the PADM
-        // instance's cumulative simplex ticks, carried across the stall
-        // rescue's rebuild of the instance.
-        double padm_ticks = 0.0;
-        double padm_ticks0 = r_.heur_.padm_problem_->synthetic_ticks();
-        const auto padm_effort = [&](Real wall_secs) {
-          const double t = padm_ticks
-            + (r_.heur_.padm_problem_->synthetic_ticks() - padm_ticks0);
-          return det_effort() ? Real(t / det_ticks_per_sec()) : wall_secs;
-        };
-        typename PadmSolver::Options padm_options;
+        PadmSolver::Options padm_options;
         padm_options
           .time_limit(wall_cap)
           .tick_limit(budget_ticks)
@@ -1902,121 +2099,108 @@ namespace highs::bilevel
           // the fork's addIncumbent tests each pair side against the MIP
           // feasibility tolerance, so only near-exact KKT points survive
           .strong_duality_error_tol(Real(1e-8));
-        const auto padm_attempt = [&](PadmSolver& p) {
-          p.set_external_incumbent(pass_best);
-          if (r_.heur_.have_greedy_seed_)
-            p.warmstart_1st(r_.heur_.greedy_seed_xy_);
-          else if (r_.heur_.padm_opts_.seed_primal)
-            p.warmstart_1st(root_primals);
-          else
-            p.warmstart_2nd(root_duals);
-          p.solve(padm_options);
-        };
-        // Fold this run's best into the pass best -- also on the give-up
-        // path: a run that found a point and then threw has still found it.
-        const auto note_pass_best = [&] {
-          if (padm_up->best_upper_bound() < Real(1e40))
-            pass_best = std::min(pass_best, padm_up->best_upper_bound());
-        };
-        const auto padm_root_giveup = [&] {
-          note_pass_best();
-          const Real padm_secs = std::chrono::duration<Real>(
-            std::chrono::steady_clock::now() - padm_t0).count();
-          r_.heur_.record_heur_result({row, false, Real(0), padm_secs});
-          cand.secs = padm_secs;   // the no-point cap charges it
-          cand.effort = padm_effort(padm_secs);
-          return cand;
-        };
-        try
-          {
-            padm_attempt(*padm_up);
-            // Low-open stall fallback: rerun once from the scale-aware start
-            // when the low open gave up in the MAX_PENALTY_PARAM_REACHED
-            // stall -- the case this rescue exists for.  A TIME-OUT is
-            // excluded: `best_upper_bound() >= 1e40` alone cannot tell the two
-            // apart, and on a model too large to complete a single ADM
-            // iteration inside the cap the rescue rebuilds the whole PADM
-            // instance and burns a second full cap for nothing.
-            // (measurements: docs/heuristics.md)
-            if (!user_penalty && padm_up->best_upper_bound() >= Real(1e40) &&
-                padm_up->status_code() ==
-                  ::highs::bilevel::padm_heuristic::StatusCode::
-                    MAX_PENALTY_PARAM_REACHED)
-              {
-                // The failed attempt poisoned the persistent instance
-                // (re-solving on it reproduces the stall or hits numerical
-                // trouble), so rebuild the problem outright; the rescue gets
-                // the FULL original cap, clamped against the remaining B&B
-                // budget.  The rebuild also hands node-level PADM a clean
-                // instance.  (measured dead ends: docs/heuristics.md)
-                const Real elapsed = std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - padm_t0).count();
-                const Real rescue_cap = std::min(time_cap,
-                  r_.heur_.bnb_time_left(data_out) - elapsed);
-                if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG",
-                                                       false))
-                  std::cerr << "[padm-root-dbg] stall give-up detected after "
-                            << elapsed << "s, rescue at penalty="
-                            << penalty_auto << " cap=" << rescue_cap << "s\n";
-                if (rescue_cap >= Real(1))
-                  {
-                    // same denomination as the first attempt: budget in
-                    // ticks (det mode), wall stays the outer deadline
-                    padm_options
-                      .initial_penalty_param(penalty_auto)
-                      .time_limit(det_effort()
-                        ? std::max(Real(1), r_.heur_.wall_left(data_out) - elapsed)
-                        : rescue_cap)
-                      .tick_limit(det_effort()
-                        ? double(rescue_cap) * det_ticks_per_sec()
-                        : 0.0);
-                    // Build the replacement instance locally and only adopt
-                    // it once fully built: if the rebuild throws, the old
-                    // padm_problem_ must stay valid rather than end up null
-                    // (else node-level PADM is silently disabled).
-                    std::unique_ptr<PadmProblem> fresh(
-                      new PadmProblem(r_.data_, RelaxationMode::LP_LP));
-                    // output off regardless of -V, same rationale as
-                    // ensure_padm_problem(): this is the NODE-level rebuild,
-                    // the site that produced the 37 MB logs.
-                    fresh->configure_models(IntValue(r_.heur_.padm_opts_.threads),
-                                            false);
-                    fresh->build_models();
-                    apply_padm_integrality(*fresh);
-                    apply_padm_dual_bounds(*fresh);
-                    // the rebuild drops the greedy-first cut with the old
-                    // instance; re-arm it or the rescue searches the uncut
-                    // HPR and can only re-find the seeded point
-                    if (r_.heur_.have_greedy_seed_)
-                      fresh->add_or_update_objective_cut(greedy_cut_rhs);
-                    padm_ticks += r_.heur_.padm_problem_->synthetic_ticks()
-                                  - padm_ticks0;
-                    padm_ticks0 = fresh->synthetic_ticks();
-                    r_.heur_.padm_problem_ = std::move(fresh);
-                    padm_up.reset(new PadmSolver(*r_.heur_.padm_problem_));
-                    padm_attempt(*padm_up);
-                  }
-              }
-          }
-        catch (const highs::bilevel::util::DefaultException&)
-          {
-            return padm_root_giveup();
-          }
-        catch (const std::exception&)
-          {
-            return padm_root_giveup();
-          }
-        note_pass_best();
-        PadmSolver& padm = *padm_up;
-        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
-          std::cerr << "[padm-root-dbg] iters=" << padm.iteration()
-                    << " penalty_updates=" << padm.penalty_updates()
-                    << " improvement_rounds=" << padm.improvement_rounds()
-                    << " exit=" << PadmSolver::exit_msg(padm.status_code())
-                    << "\n";
+        return padm_options;
+      }
 
-        const Real padm_secs = std::chrono::duration<Real>(
-          std::chrono::steady_clock::now() - padm_t0).count();
+      KktHeuristics::HeurCandidate
+      KktHeuristics::padm_run_root(const HighsCallbackOutput* data_out,
+                    Real& pass_best, Real min_cap,
+                    const char* tag,
+                    const char* row)
+      {
+        HeurManager::HeurRunning live_mark(r_.heur_, "PADM");
+        HeurCandidate cand;
+        cand.tag = tag;
+        cand.producer = HeurCandidate::Producer::kPadm;
+        if (Dimension(data_out->mip_solution.size()) != ::highs::bilevel::util::hgs_num_vars(r_.model_))
+          return cand;  // no root point available
+
+        const Index n_duals = r_.data_.num_ll_duals();
+        RealVector root_duals(n_duals);
+        for (Index k = 0; k < n_duals; ++k)
+          root_duals[k] = data_out->mip_solution[r_.first_dual_var_idx_ + k];
+        RealVector root_primals(r_.data_.num_primal_vars);
+        for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
+          root_primals[v] = data_out->mip_solution[v];
+
+        // Penalty policy: the root run OPENS LOW (standalone value 1, better
+        // basins) and keeps the scale-aware value as the stall fallback; a
+        // user -Q value pins both.  The scale-aware value buys fast
+        // feasibility at the cost of freezing the first basin.
+        // (2026-08-09 measurements: docs/heuristics.md)
+        const bool user_penalty = r_.heur_.padm_opts_.initial_penalty > Real(0);
+        const Real penalty_auto = user_penalty ? Real(0) : padm_penalty_auto();
+        const Real penalty0 = user_penalty ? r_.heur_.padm_opts_.initial_penalty : Real(1);
+        // Node runs keep the scale-aware start: node LP re-seeds are
+        // genuinely near-complementary, where the low-penalty ramp would
+        // only stall.
+        r_.heur_.padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
+
+        Real time_cap = r_.heur_.padm_opts_.time_limit;
+        if (time_cap <= Real(0))
+          {
+            time_cap = r_.heur_.heur_pool_ > Real(0)
+              ? r_.heur_.heur_pool_left()
+              : Real(0.1) * r_.heur_.padm_opts_.bnb_time_limit;
+            // `min_cap` is the caller's "no point exists yet" override: the
+            // completions may have spent the whole soft pool without
+            // producing anything, and a PADM run floored at 1 s is not an
+            // attempt.  heur_budget still clamps it to the effort and the
+            // wall clock actually left.
+            time_cap = std::max(time_cap, min_cap);
+          }
+        time_cap = r_.heur_.heur_budget(time_cap, Real(1), data_out);
+
+        PadmRunSpec spec;
+        spec.time_cap = time_cap;
+        // LIVE wall, not the callback-entry snapshot: PADM is engine #2 or
+        // later, so a cap built from d->running_time would be counted from a
+        // clock that stopped before the engines ahead of it ran.
+        spec.wall_anchor = std::chrono::steady_clock::now();
+        spec.wall_left = r_.heur_.wall_left(data_out);
+        spec.wall_cap = det_effort() ? std::max(Real(1), spec.wall_left)
+                                     : time_cap;
+        spec.effort_left = r_.heur_.bnb_time_left(data_out);
+        spec.penalty0 = penalty0;
+        spec.penalty_auto = penalty_auto;
+        spec.rescue = !user_penalty;
+        spec.threads = IntValue(r_.heur_.padm_opts_.threads);
+
+        const auto padm_t0 = std::chrono::steady_clock::now();
+
+        // persistent: the value-function cut loop may have built the
+        // instance already, and node runs re-invoke PADM on it, so all
+        // later solves warm-start off the existing bases
+        ensure_padm_problem();
+        // greedy-first: a bilevel feasible point already exists, so PADM
+        // starts in improvement mode -- seeded at that point and with the
+        // 1st model cut below its value.  Folding it into the pass best
+        // makes later improvement rounds cut against it too.
+        const bool seeded = r_.heur_.have_greedy_seed_;
+        const Real greedy_cut_rhs = r_.heur_.greedy_seed_obj_
+          - Real(1e-4) * std::max(Real(1), std::fabs(r_.heur_.greedy_seed_obj_));
+        if (seeded)
+          {
+            r_.heur_.padm_problem_->add_or_update_objective_cut(greedy_cut_rhs);
+            pass_best = std::min(pass_best, r_.heur_.greedy_seed_obj_);
+          }
+        const bool seed_primal = r_.heur_.padm_opts_.seed_primal;
+        spec.seed = seeded ? &r_.heur_.greedy_seed_xy_
+                           : (seed_primal ? &root_primals : &root_duals);
+        spec.seed_first = seeded || seed_primal;
+        spec.cut = seeded;
+        spec.cut_rhs = greedy_cut_rhs;
+
+        PadmRunResult res =
+          padm_run_core(r_.heur_.padm_problem_, spec, pass_best, padm_t0);
+        cand.secs = res.secs;   // also without a point: the no-point cap charges it
+        cand.effort = res.effort;
+        if (res.gave_up)
+          {
+            r_.heur_.record_heur_result({row, false, Real(0), res.secs});
+            return cand;
+          }
+
         // Pool draw: WALL seconds, matching the pool itself.
         //
         // This used to charge deterministic pseudo-seconds under det mode,
@@ -2048,25 +2232,331 @@ namespace highs::bilevel
         // at that boundary.  HBS_DETERMINISTIC still governs every per-engine
         // budget; this is the one place the wall decides, and it decides a
         // stop, never an allowance.
-        r_.heur_.charge_heur_spent(padm_secs);
-        RealVector xy = padm.primal_solution();
-        RealVector duals = padm.incumbent_solution_2nd();
-        bool have_incumbent = padm.best_upper_bound() < Real(1e40)
-          && Index(xy.size()) >= r_.data_.num_primal_vars
-          && Index(duals.size()) == n_duals;
+        r_.heur_.charge_heur_spent(res.secs);
         r_.heur_.record_heur_result(
-          {row, have_incumbent,
-           have_incumbent ? padm.best_upper_bound() : Real(0), padm_secs});
-        // secs also without a point: HBS_PADM_NOPOINT_CAP charges it
-        cand.secs = padm_secs;
-        cand.effort = padm_effort(padm_secs);
-        if (!have_incumbent)
+          {row, res.found, res.found ? res.obj : Real(0), res.secs});
+        if (!res.found)
           return cand;
         cand.found = true;
-        cand.obj   = padm.best_upper_bound();
-        cand.secs  = padm_secs;
-        cand.xy    = std::move(xy);
-        cand.duals = std::move(duals);
+        cand.obj   = res.obj;
+        cand.xy    = std::move(res.xy);
+        cand.duals = std::move(res.duals);
+        return cand;
+      }
+
+      KktHeuristics::PadmRunResult
+      KktHeuristics::padm_run_core(std::unique_ptr<PadmProblem>& slot,
+                                   PadmRunSpec spec, Real& pass_best,
+                                   std::chrono::steady_clock::time_point t0)
+      {
+        PadmRunResult res;
+        const Index n_duals = r_.data_.num_ll_duals();
+        const auto since = [](std::chrono::steady_clock::time_point a) {
+          return std::chrono::duration<Real>(
+            std::chrono::steady_clock::now() - a).count();
+        };
+        // the retry constructs a fresh solver (PadmHeuristic::reset runs
+        // only in the constructor -- a second solve() on the same object
+        // would inherit the stall counters that caused the give-up)
+        std::unique_ptr<PadmSolver> padm_up(new PadmSolver(*slot));
+        // Deterministic work of this call for the effort: the PADM
+        // instance's cumulative simplex ticks, carried across the stall
+        // rescue's rebuild of the instance.
+        double padm_ticks = 0.0;
+        double padm_ticks0 = slot->synthetic_ticks();
+        const auto padm_effort = [&](Real wall_secs) {
+          const double t = padm_ticks
+            + (slot->synthetic_ticks() - padm_ticks0);
+          return det_effort() ? Real(t / det_ticks_per_sec()) : wall_secs;
+        };
+        PadmSolver::Options padm_options =
+          padm_root_options(spec.time_cap, spec.wall_cap, spec.penalty0);
+        padm_options.quiet(spec.quiet).clamp_every_solve(spec.clamp_every);
+        const auto padm_attempt = [&](PadmSolver& p) {
+          p.set_external_incumbent(pass_best);
+          if (spec.seed_first)
+            p.warmstart_1st(*spec.seed);
+          else
+            p.warmstart_2nd(*spec.seed);
+          p.solve(padm_options);
+        };
+        // Fold this run's best into the pass best -- also on the give-up
+        // path: a run that found a point and then threw has still found it.
+        const auto note_pass_best = [&] {
+          if (padm_up->best_upper_bound() < Real(1e40))
+            pass_best = std::min(pass_best, padm_up->best_upper_bound());
+        };
+        const auto padm_giveup = [&] {
+          note_pass_best();
+          res.gave_up = true;
+          res.secs = since(t0);
+          res.effort = padm_effort(res.secs);
+          return res;
+        };
+        try
+          {
+            padm_attempt(*padm_up);
+            // Low-open stall fallback: rerun once from the scale-aware start
+            // when the low open gave up in the MAX_PENALTY_PARAM_REACHED
+            // stall -- the case this rescue exists for.  A TIME-OUT is
+            // excluded: `best_upper_bound() >= 1e40` alone cannot tell the two
+            // apart, and on a model too large to complete a single ADM
+            // iteration inside the cap the rescue rebuilds the whole PADM
+            // instance and burns a second full cap for nothing.
+            // (measurements: docs/heuristics.md)
+            if (spec.rescue && padm_up->best_upper_bound() >= Real(1e40) &&
+                padm_up->status_code() ==
+                  ::highs::bilevel::padm_heuristic::StatusCode::
+                    MAX_PENALTY_PARAM_REACHED)
+              {
+                // The failed attempt poisoned the instance (re-solving on it
+                // reproduces the stall or hits numerical trouble), so rebuild
+                // the problem outright; the rescue gets the FULL original
+                // cap, clamped against the remaining B&B budget.  On the
+                // persistent instance the rebuild also hands node-level PADM
+                // a clean instance.  (measured dead ends: docs/heuristics.md)
+                const Real elapsed = since(t0);
+                // A lane (clamp_every) has ONE tick budget: the rescue gets
+                // what the first attempt left of it, in ticks, so whether
+                // and how long it runs never depends on the wall.
+                const Real rescue_cap = spec.clamp_every
+                  ? spec.time_cap - padm_effort(elapsed)
+                  : std::min(spec.time_cap, spec.effort_left - elapsed);
+                if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG",
+                                                       false))
+                  std::cerr << "[" << spec.dbg << "] stall give-up detected after "
+                            << elapsed << "s, rescue at penalty="
+                            << spec.penalty_auto << " cap=" << rescue_cap << "s\n";
+                // The gate is in effort (ticks under HBS_DETERMINISTIC),
+                // never in wall: a lane's wall safety net covers the rescue
+                // too, and a rescue it cuts is dropped with the lane.
+                if (rescue_cap >= Real(1))
+                  {
+                    // Build the replacement instance locally and only adopt
+                    // it once fully built: if the rebuild throws, the old
+                    // instance must stay valid rather than end up null
+                    // (else node-level PADM is silently disabled).
+                    std::unique_ptr<PadmProblem> fresh =
+                      build_padm_instance(spec.threads, spec.build,
+                                          spec.quiet);
+                    fresh->set_stop_flag(spec.stop);
+                    // The rebuild counts against the lane's wall cap (+inf
+                    // on the serial path, where the min is a no-op): take
+                    // what is left AFTER it, so the rescue cannot overrun
+                    // the cap by the build time.
+                    const Real run_wall_left =
+                      std::max(Real(0.05), spec.run_wall_cap - since(t0));
+                    // same denomination as the first attempt: budget in
+                    // ticks (det mode), wall stays the outer deadline
+                    const Real wall_left_now =
+                      spec.wall_left - since(spec.wall_anchor);
+                    padm_options
+                      .initial_penalty_param(spec.penalty_auto)
+                      .time_limit(std::min(run_wall_left, det_effort()
+                        ? std::max(Real(1), wall_left_now - elapsed)
+                        : rescue_cap))
+                      .tick_limit(det_effort()
+                        ? double(rescue_cap) * det_ticks_per_sec()
+                        : 0.0);
+                    // the rebuild drops the greedy-first cut with the old
+                    // instance; re-arm it or the rescue searches the uncut
+                    // HPR and can only re-find the seeded point
+                    if (spec.cut)
+                      fresh->add_or_update_objective_cut(spec.cut_rhs);
+                    padm_ticks += slot->synthetic_ticks() - padm_ticks0;
+                    padm_ticks0 = fresh->synthetic_ticks();
+                    slot = std::move(fresh);
+                    padm_up.reset(new PadmSolver(*slot));
+                    padm_attempt(*padm_up);
+                  }
+              }
+          }
+        catch (const highs::bilevel::util::DefaultException&)
+          {
+            return padm_giveup();
+          }
+        catch (const std::exception&)
+          {
+            return padm_giveup();
+          }
+        note_pass_best();
+        PadmSolver& padm = *padm_up;
+        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+          std::cerr << "[" << spec.dbg << "] iters=" << padm.iteration()
+                    << " penalty_updates=" << padm.penalty_updates()
+                    << " improvement_rounds=" << padm.improvement_rounds()
+                    << " exit=" << PadmSolver::exit_msg(padm.status_code())
+                    << " limit=" << PadmSolver::stop_limit_name(padm.stop_limit())
+                    << "\n";
+
+        res.secs = since(t0);
+        res.effort = padm_effort(res.secs);
+        RealVector xy = padm.primal_solution();
+        RealVector duals = padm.incumbent_solution_2nd();
+        res.wall_cut =
+          padm.stop_limit() == PadmSolver::StopLimit::WALL;
+        res.found = padm.best_upper_bound() < Real(1e40)
+          && Index(xy.size()) >= r_.data_.num_primal_vars
+          && Index(duals.size()) == n_duals;
+        if (!res.found)
+          return res;
+        res.obj   = padm.best_upper_bound();
+        res.xy    = std::move(xy);
+        res.duals = std::move(duals);
+        return res;
+      }
+
+      KktHeuristics::PadmLaneSpec
+      KktHeuristics::padm_lane_spec(const HighsCallbackOutput* data_out,
+                                    bool seed_duals, bool scale_aware,
+                                    const char* tag,
+                                    const std::atomic<bool>* stop,
+                                    const RealVector& root_point,
+                                    const PadmBuildInputs& build) const
+      {
+        PadmLaneSpec L;
+        L.seed_duals = seed_duals;
+        L.scale_aware = scale_aware;
+        L.tag = tag;
+        L.root_point = &root_point;
+        // The pass-entry soft pool -- not its leftovers, and never charged
+        // back -- clamped like every engine to the effort and wall left.
+        Real cap = r_.heur_.padm_opts_.time_limit;
+        if (cap <= Real(0))
+          cap = r_.heur_.heur_pool_ > Real(0)
+            ? r_.heur_.heur_pool_
+            : Real(0.1) * r_.heur_.padm_opts_.bnb_time_limit;
+        L.time_cap = r_.heur_.heur_budget(cap, Real(1), data_out);
+        L.effort_left = r_.heur_.bnb_time_left(data_out);
+        L.wall_anchor = std::chrono::steady_clock::now();
+        L.wall_left = r_.heur_.wall_left(data_out);
+        L.build = &build;
+        L.stop = stop;
+        return L;
+      }
+
+      KktHeuristics::HeurCandidate
+      KktHeuristics::padm_run_lane(const PadmLaneSpec& L)
+      {
+        HeurManager::HeurRunning live_mark(r_.heur_, "PADM");
+        HeurCandidate cand;
+        cand.tag = L.tag;
+        cand.producer = HeurCandidate::Producer::kPadm;
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto since_t0 = [&] {
+          return std::chrono::duration<Real>(
+            std::chrono::steady_clock::now() - t0).count();
+        };
+        // Everything below may throw -- a bad_alloc building the instance
+        // on a large model included.  A lane that fails yields no
+        // candidate; it never unwinds into the pass that joins it.
+        try
+          {
+            // fresh thread: threads = 1 is this thread's own scheduler
+            std::unique_ptr<PadmProblem> problem =
+              build_padm_instance(IntValue(1), L.build, true);
+            problem->set_stop_flag(L.stop);
+            if (!problem->stop_requested())
+              {
+                const Index n_duals = r_.data_.num_ll_duals();
+                const bool seed_first = !L.seed_duals;
+                const RealVector& root = *L.root_point;
+                RealVector seed;
+                if (seed_first)
+                  seed.assign(root.begin(),
+                              root.begin() + r_.data_.num_primal_vars);
+                else
+                  seed.assign(root.begin() + r_.first_dual_var_idx_,
+                              root.begin() + r_.first_dual_var_idx_ + n_duals);
+
+                const bool user_penalty =
+                  r_.heur_.padm_opts_.initial_penalty > Real(0);
+                const bool scale_aware = L.scale_aware;
+                PadmRunSpec spec;
+                spec.seed = &seed;
+                spec.seed_first = seed_first;
+                spec.penalty_auto =
+                  user_penalty ? Real(0) : padm_penalty_auto();
+                spec.penalty0 = user_penalty
+                  ? r_.heur_.padm_opts_.initial_penalty
+                  : (scale_aware ? spec.penalty_auto : Real(1));
+                // The rescue re-runs at the scale-aware value, which a
+                // scale-aware open has already run.  For the low open it
+                // is padm_run_root's rescue with a second full TICK budget
+                // (the MIP thread may wait for it at the join), but bounded
+                // by what is left of the lane's wall cap (run_wall_cap
+                // below); its -t clamp `wall_left_now - elapsed`
+                // subtracts the elapsed time once more although wall_left_now
+                // is already measured from the anchor (inherited from the
+                // serial path, where changing it would break -j 1 identity;
+                // it only makes the clamp stricter).
+                spec.rescue = !user_penalty && !scale_aware;
+                spec.time_cap = L.time_cap;
+                spec.wall_anchor = L.wall_anchor;
+                spec.wall_left = L.wall_left;
+                // TICKS stop a lane: every LP block solve is tick-clamped to
+                // the run's remaining budget (clamp_every_solve below), so
+                // its result is a function of its tick budget only.  The
+                // wall cap is a SAFETY NET at kLaneWallFactor x the budget,
+                // counted from t0 (build and stall rescue included), within
+                // the -t wall; it fires only when the tick calibration
+                // mis-rates the lane's work by more than that factor --
+                // OR30x250-0.25_9.dat-0 runs one 1st-block LP at ~5x (1.3e9
+                // ticks in 30 s against a 6 s pool at -t 120).  MIP 1st
+                // blocks (imposed integrality) and IPM init count no ticks:
+                // such a lane is bounded by this net only -- if it completes
+                // on its own its point is kept (deterministic), if the net
+                // cuts it the point is dropped.  A lane the wall cuts holds
+                // a timing-dependent point and contributes nothing (its
+                // candidate is dropped at the join).
+                const Real lane_cap =
+                  std::max(Real(1), kLaneWallFactor * L.time_cap);
+                spec.run_wall_cap = lane_cap;
+                const Real wall_left_now = L.wall_left
+                  - std::chrono::duration<Real>(
+                      std::chrono::steady_clock::now()
+                      - L.wall_anchor).count();
+                spec.wall_cap = std::max(Real(0),
+                  std::min(det_effort() ? std::max(Real(1), wall_left_now)
+                                        : L.time_cap,
+                           lane_cap - since_t0()));
+                spec.effort_left = L.effort_left;
+                spec.threads = IntValue(1);
+                spec.build = L.build;
+                spec.stop = L.stop;
+                spec.quiet = true;
+                spec.clamp_every = true;
+                // "[padm-dual-first]" -> "padm-dual-first-dbg"
+                const std::string tag(L.tag);
+                spec.dbg = tag.substr(1, tag.size() - 2) + "-dbg";
+                if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+                  std::cerr << "[" << spec.dbg << "] mip_1st="
+                            << (problem->first_block_is_mip() ? 1 : 0)
+                            << " budget=" << L.time_cap
+                            << "s wall_cap=" << spec.run_wall_cap << "s\n";
+                Real lane_best = std::numeric_limits<Real>::infinity();
+                PadmRunResult res =
+                  padm_run_core(problem, spec, lane_best, t0);
+                cand.effort = res.effort;
+                cand.wall_cut = res.wall_cut;
+                if (res.found)
+                  {
+                    cand.found = true;
+                    cand.obj   = res.obj;
+                    cand.xy    = std::move(res.xy);
+                    cand.duals = std::move(res.duals);
+                  }
+              }
+          }
+        catch (...)
+          {
+            cand.found = false;
+            cand.obj = Real(1e300);
+            cand.xy.clear();
+            cand.duals.clear();
+          }
+        // the instance is gone by here: its teardown is lane time too
+        cand.secs = since_t0();
         return cand;
       }
 
@@ -2516,6 +3006,8 @@ namespace highs::bilevel
         if (tag == "padm-root")       return suffix("PADM", "");
         if (tag == "padm-alt")        return suffix("PADM", "alt");
         if (tag == "padm-node")       return suffix("PADM", "nodes");
+        if (tag == "padm-dual-first")  return suffix("PADM", "dual seed");
+        if (tag == "padm-scale-aware") return suffix("PADM", "penalty");
         // DVS, like PADM: "Dual vertex search (fallback)" is 29 characters
         // against the table's 17-wide name column and pushed its figures
         // out of line (the W source letter's legend spells it out).
@@ -2531,6 +3023,7 @@ namespace highs::bilevel
         // fired zero times.  The seed, by contrast, is the real mechanical
         // difference between the three and never moves.
         if (tag == "dvs-seeded")             return suffix("DVS", "seeded");
+        if (tag == "dvs-lane")               return suffix("DVS", "lane");
         if (tag == "dvs-rootlp")        return suffix("DVS", "root LP");
         if (tag == "dvs-nopoint")    return suffix("DVS", "no point");
         return tag;  // anything new shows its tag rather than vanishing

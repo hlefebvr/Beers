@@ -5,6 +5,142 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 # Staged: root/node heuristics (from source comments)
 
+## PADM twin lanes (2026-09-29)
+
+At `-j >= 2` the root portfolio pass runs cold PADM **lanes** beside the
+serial chain (`HBS_PADM_LANES`, default 1).  The chain -- completion, polish,
+padm-root, the alternate-seed pass, DVS -- is lane 0.
+
+Mechanism:
+
+* Launched at pass entry, after the at-bound skip and before the completion,
+  each on its own `std::async` thread: `padm-dual-first` ("PADM (dual
+  seed)") at `-j >= 2`, `padm-scale-aware` ("PADM (penalty)") as well at
+  `-j >= 3`.  Both start from the published root LP point (never the SD-free
+  alternate point), without the greedy warm start or its objective cut.
+  `padm-dual-first` seeds the root DUALS (`warmstart_2nd`, so the
+  alternation opens on the primal block) at the low opening penalty, with
+  the low-open stall rescue -- which can spend a second lane budget while
+  the MIP thread waits at the join; `padm-scale-aware` seeds the root primal
+  at the scale-aware penalty.
+* Each lane builds its own PADM instance on its own thread with
+  `threads = 1` (a fresh thread has its own HiGHS scheduler), from build
+  inputs snapshotted off the KKT model on the MIP thread (one copy of those
+  and of the root point per pass, shared read-only), and destroys it when
+  the run returns.  Nothing is cached across passes: PadmReformulation
+  cannot remove an objective cut, and a reused instance would carry warm
+  bases, so a lane stays cold on the second (`root_done_portfolio`) pass
+  only by rebuilding.  `padm_run_lane` touches no manager state -- no
+  `padm_problem_`, no pool draw, no table row, no injection; the MIP thread
+  records the rows at the join.  Lane instances are quiet (PADM's progress
+  lines and `PADM_SOLVER_LOG` both off), so nothing writes the
+  process-global `std::cout` the MIP thread has swapped for a
+  `CoutSilencer`; every exception (bad_alloc on a giant included) becomes
+  an empty candidate.
+* Budget: the pass-entry soft pool (`heur_pool_`), through `heur_budget`
+  and the -t wall clamp like every engine; no no-point override, and never
+  charged to `heur_spent_`, whose `heur_pool_left() <= 0` gates the sepa
+  lane's completion.  **A lane's result is a function of its tick budget
+  only; the wall cap is a safety net at 2x the budget and a lane it cuts
+  contributes nothing.**  MIP 1st blocks (certified integer leader
+  columns) and IPM init (`HBS_PADM_IPM` / `PADM_IPM_INIT`) count no ticks;
+  such a lane is bounded by the wall safety net only; if it completes on
+  its own its point is kept (deterministic), if the net cuts it the point
+  is dropped (rndgraph-80_1-3-3_007, a binary SD-exact leader: the lane
+  completes in 0.17 s and takes node 0 from 7.125 to 6.514).  The stall
+  rescue gets what the first attempt left of the ONE tick budget, gated
+  on at least one effort-second of it (never on wall).  Every LP block
+  solve of a lane is tick-clamped to the run's remaining budget (`Options::clamp_every_solve`; the serial
+  padm-root leaves it off, where it would cut a block solve that today
+  finishes and is only then judged against the budget), so the tick budget
+  ends the run.  The wall cap, `kLaneWallFactor` = 2 x the budget from lane
+  start (build and stall rescue included; the rescue gets what is left of
+  it), within the -t wall, fires only when the tick calibration mis-rates
+  the lane's work by more than 2x.  PADM records which limit ended the run
+  (`PadmHeuristic::stop_limit`: ticks / wall / stop flag / other -- other =
+  a sub-solve's iteration limit, cutoff, out of memory or unflagged
+  interrupt with ticks left, whose point -- one from a completed,
+  feasibility-checked iteration -- is kept; out of memory is the one
+  non-deterministic member of that list); a wall-cut lane -- by the safety
+  net or by the -t deadline -- keeps its table row without objective and
+  its candidate is dropped, exactly like the at-bound stop below.
+  Measured (espresso `padmlanes-j4-esp-300`, before any wall cap):
+  OR30x250-0.25_9.dat-0 lanes of 299.9 s and 56.6 s against a 15 s pool --
+  its 1st block is an LP, and ONE of its solves ran 1.3e9 ticks in 30 s at
+  `-t 120`, ~5x slower than the calibration; s250r10_0_100 62.5 s,
+  s100_0_100 53.2 s, supportcase6_0_100 17.1 s.  With the safety net:
+  OR30x250 at `-t 120` both lanes wall-cut at 12.0 s (pool 6 s) and
+  dropped, identically idle and under four CPU hogs; s100 at `-t 300` the
+  dual-seed lane wall-cut at 29.9 s (its cold 1st-block solve spends the
+  wall outside simplex ticks: 1.06 effort-s), the penalty lane ended by the
+  progress probe at 12.8 s.  The MIP thread waits at the join, so a lane
+  that runs to its cap adds up to 2 pools to the root: OR30x250 at `-t 120`
+  root 0.79 s without lanes, 12.85 s with.
+* At-bound stop: no lanes when the pre-pass check already has an incumbent at
+  the root bound; once the chain attains the bound, a stop flag on each lane
+  instance (`PadmReformulation::set_stop_flag`) interrupts the running block
+  LP at its next simplex iteration and ends the alternation (a MIP 1st block,
+  under imposed integrality, is only stopped when its solve returns).  A
+  stopped lane's row is still recorded, but its candidate is DROPPED: the
+  point it holds depends on when the flag landed, and at the bound it would
+  sort first and could take the injection, so the incumbent would change
+  from run to run -- while the chain already holds a point within the gap.
+* Join: after the chain's own seeded DVS and inside the silencer, the lane candidates are appended
+  after the chain's in the fixed order dual-first, scale-aware, whatever the
+  finish order -- the table rows and `HBS_HEUR_ATTR` list them that way.
+  inject_best keeps the best objective; its sort is stable, so a tie goes to
+  the chain, then to the first lane.
+* DVS from both sources: the seeded walk runs FIRST from the chain's own
+  best candidate, before the lane candidates are appended -- exactly the
+  call a lanes-off pass makes -- and THEN, only when the best lane point is
+  strictly better than that source, once more from the lane point (row
+  `dvs-lane`, "DVS (lane)", same cap and parameters, src=<lane tag> on the
+  -V line).  Both compete in inject_best.  A better objective is not a
+  better DVS seed: on 2AP05-2 the dual-seed lane's -29.5 walks to nothing
+  while padm-root's -25.75 walks to the optimum -47.375 (the `-j 1` path);
+  on 2AP05-15 the lane's -46.4 walks to -49.6 where the chain's source
+  reaches -46.27.
+* Memory gate `HBS_PADM_LANES_MAX_NNZ` (5e6 KKT nnz): each lane instance is a
+  full InstanceData copy plus two HiGHS models.
+* `HBS_PADM_LANES=2` is the measurement arm: the same two runs with the same
+  budgets, one after the other after the alternate pass, at any `-j`.
+
+What the code GUARANTEES: the lanes never write chain state, and the serial
+chain's engines, their order and their budget rules are unchanged.  What it
+does NOT guarantee is the chain's OUTCOME.  The lanes can move it through:
+
+* padm-root's (and padm-alt's) cap, through the completion's WALL draw on
+  the pool: lane contention for memory bandwidth can slow the completion,
+  and padm-root is capped by `heur_pool_left()`.  Same mechanism as machine
+  load at `-j 1`; accepted, and the nnz gate keeps lanes off the giants
+  where the completion is heavy.  (A tick-denominated completion draw was
+  considered and rejected: it would put effort seconds into the wall-charged
+  `heur_spent_` that `chain_budget_check` and the sepa gate also read.)
+* `chain_stop`, the between-engine stop, through the same wall draws.
+* DVS (lane) and CLNS after the pass, which start from the best lane point
+  or the best incumbent (DVS (seeded) always starts from the chain's own
+  source).
+
+Measured before the lanes (the twin experiment, `-t 60 -j 1`, the 81
+instances whose node-0 incumbent misses the optimum): the greedy seed is
+neutral for PADM's basin -- a cold twin from the same seed side ties the
+seeded padm-root on 21 of 23 and never wins; the duals-first and the
+scale-aware twins add 4 root optima (2AP05-15, xuLarge1000-3, xuLarge500-1,
+xuLarge600-7) and lose none; no twin produced a point where the seeded run
+found none.
+
+OBSERVED with the lanes (18-instance check set, `-t 60`): the chain's own
+rows were identical with and without lanes on all 18; the node-0 incumbent
+was never worse, better on 3 at `-j 2` (one lane) and 6 at `-j 4`; at
+`-j 4` 2AP05-15, xuLarge500-1 and xuLarge600-7 reach their optimum at node 0,
+xuLarge1000-3 gets the scale-aware lane's -144.695 (as at `-j 1`) but CLNS
+finishes at -144.737 there instead of the optimum -144.847 it reaches from
+the same seed at `-j 1`.  Lane runs cost 0.002-4.2 s each.  Re-running three
+of them at `-j 4` under four CPU hogs gave identical lane objectives and root
+incumbents.  `ex9_0_100 -j 4 -t 120` (the completion attains the root
+bound): root block 10.04 s without lanes, 10.09 s with; both lanes stopped
+at 1.5 / 1.3 s, next to the completion's 1.5 s.
+
 ## FJ and the PADM portfolio removed 2026-09-29
 
 Deleted: the pair-aware Feasibility Jump engine (`bilevel_fj.*`: root run,

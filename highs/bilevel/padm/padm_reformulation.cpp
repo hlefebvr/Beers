@@ -11,6 +11,8 @@
 
 #include <bilevel/padm/padm_reformulation.h>
 
+#include <limits>
+
 namespace highs::bilevel
 {
   namespace padm_heuristic
@@ -72,8 +74,14 @@ PadmReformulation::build_models()
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
 	  }
 
-	// diagnostics: enable solver logging via environment variable
-	if (::highs::bilevel::util::hbs_env_on("PADM_SOLVER_LOG", false))
+	// diagnostics: enable solver logging via environment variable --
+	// never on a quiet instance (set_quiet), whose output stays off
+	if (quiet_)
+	  {
+	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
+	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
+	  }
+	else if (::highs::bilevel::util::hbs_env_on("PADM_SOLVER_LOG", false))
 	  {
 	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
@@ -104,14 +112,19 @@ PadmReformulation::build_models()
 void
 PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
       {
-	const double stop_tick = m.cumulativeSyntheticTick() + tick_clamp;
+	// tick_clamp <= 0: no tick cap, only the stop flag (set_stop_flag)
+	const double stop_tick = tick_clamp > 0.0
+	  ? m.cumulativeSyntheticTick() + tick_clamp
+	  : std::numeric_limits<double>::infinity();
 	Highs* mp = &m;
+	const std::atomic<bool>* flag = stop_flag_;
 	m.setCallback(
-	  [mp, stop_tick](int, const std::string&,
-			  const HighsCallbackOutput*,
-			  HighsCallbackInput* data_in, void*)
+	  [mp, stop_tick, flag](int, const std::string&,
+				const HighsCallbackOutput*,
+				HighsCallbackInput* data_in, void*)
 	  {
-	    if (mp->cumulativeSyntheticTick() > stop_tick)
+	    if (mp->cumulativeSyntheticTick() > stop_tick
+		|| (flag && flag->load(std::memory_order_relaxed)))
 	      data_in->user_interrupt = true;
 	  },
 	  nullptr);
@@ -149,7 +162,7 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	// tick clamp: LP solves only -- a MIP 1st block solves its node LPs
 	// on internal Highs instances whose ticks the outer counter never
 	// sees, so the clamp could not fire there anyway
-	const bool clamp_1st = tick_clamp > 0.0 && !mip_1st_;
+	const bool clamp_1st = (tick_clamp > 0.0 || stop_flag_) && !mip_1st_;
 	if (clamp_1st) arm_tick_clamp(model_1st_, tick_clamp);
 	// MIP 1st block (imposed certified integrality): no basis/tree to
 	// re-solve warm from, so seed the previous iterate as a MIP start --
@@ -198,7 +211,7 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
 	  }
 	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverRealParam::TIME_LIMIT, Real(time_limit), false);
-	const bool clamp_2nd = tick_clamp > 0.0;
+	const bool clamp_2nd = tick_clamp > 0.0 || stop_flag_;
 	if (clamp_2nd) arm_tick_clamp(model_2nd_, tick_clamp);
 	try
 	  {
