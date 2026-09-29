@@ -425,13 +425,20 @@
     <div class="step c">
       <div class="step-head"><h3>Root heuristics (solver-driven hook)</h3><span class="chip c">CUSTOM</span><span class="file">HighsMipHeuristicHook.h · core/heur_manager, kkt_heuristics</span></div>
       <p>The MIP core invokes the hook at its <b>native heuristic timings</b>: the first root LP (before any separation), each separation round's re-solved point while no incumbent exists, root done, and every K-th node. The engines run as a <b>chain under one soft wall budget</b> (checked between engines), ordered by the leader↔follower coupling gate; every candidate is <b>re-certified MIP-side</b>, never trusted.</p>
-      <div class="lanes">
-        <div class="lane c"><span class="order">1</span><b>CLNS</b> — complementarity RINS<span class="sub">pin every pair the incumbent and root LP decide the same way, search the restricted pair tree with HighsSearch in heuristic mode; a ladder retries an exhausted neighbourhood with the least confident pins dropped. Runs first, root only</span></div>
-        <div class="lane c"><span class="order">2</span><b>DVS lane</b> — dual-vertex search<span class="sub">from the root LP point, ahead of PADM on coupling-heavy models</span></div>
-        <div class="lane c"><span class="order">3</span><b>Greedy</b> follower response<span class="sub">fix x, solve the true follower LP → bilevel feasible by construction, duals complete the KKT point; disabled above the coupling threshold, where PADM dominates it</span></div>
-        <div class="lane c"><span class="order">4</span><b>Candidate polish</b><span class="sub">each greedy candidate is rounded/re-solved where it is built; the polished point — objective and warm-start vectors — is promoted to PADM's seed</span></div>
-        <div class="lane c"><span class="order">5</span><b>PADM</b><span class="sub">alternate primal/dual blocks with penalties; one run, seeded by the polished point (the parallel portfolio is removed)</span></div>
-        <div class="lane c"><span class="order">6</span><b>DVS seeded</b><span class="sub">walk the follower dual polyhedron from the best point; skipped on large presolved models. A no-point fallback fires at end of root</span></div>
+      <div class="lane-group">
+        <div class="group-head"><span class="seq">hook</span><b>The bilevel engine chain</b><span class="file">core/kkt_heuristics · one soft wall budget, checked between engines</span></div>
+        <div class="lanes">
+          <div class="lane c"><span class="order">1</span><b>Greedy</b> follower response<span class="sub">fix x, solve the true follower LP → bilevel feasible by construction, duals complete the KKT point; disabled above the coupling threshold, where PADM dominates it. Each candidate is <b>polished</b> where it is built, and the polished point — objective and warm-start vectors — becomes PADM's seed</span></div>
+          <div class="lane c"><span class="order">2</span><b>DVS lane</b> — from the root LP point<span class="sub">runs on coupling-heavy models, skipped after an expensive root LP</span></div>
+          <div class="lane c"><span class="order">3</span><b>PADM</b><span class="sub">alternate primal/dual blocks with penalties; root then alt run, seeded by the polished point (the parallel portfolio is removed)</span></div>
+          <div class="lane c"><span class="order">4</span><b>DVS seeded</b><span class="sub">walk the follower dual polyhedron from the best point in hand; skipped on large presolved models. A no-point fallback fires at end of root</span></div>
+        </div>
+      </div>
+      <div class="lane-group">
+        <div class="group-head"><span class="seq">later</span><b>CLNS — complementarity RINS</b><span class="file">HighsRootPrimal.cpp · first in the native root-heuristics pass, root only</span></div>
+        <div class="lanes">
+          <div class="lane c"><b>Restricted pair-tree search</b><span class="sub">pin every pair the incumbent and the root LP point decide the same way, search the rest with HighsSearch in heuristic mode (pair branching, propagation, λ overlay); a ladder retries an exhaustively searched neighbourhood with the least confident pins dropped. Runs at a later root stage than the hook chain above, ahead of the stock reduced-cost / RENS / feasibility-pump heuristics</span></div>
+        </div>
       </div>
       <p style="margin-top:10px"><b>Why DVS exists:</b> PADM's point is 1-opt optimal over its own complementarity pattern — most single pair flips make the pinned LP infeasible. The follower's dual polyhedron doesn't depend on the leader, so each of its vertices gives a pinned KKT LP whose optimum is bilevel feasible, and a <b>simplex pivot on that polyhedron</b> is the coordinated two-pair move single flips cannot express.</p>
     </div>
