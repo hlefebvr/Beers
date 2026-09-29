@@ -2,10 +2,10 @@
 /// @file
 /// @brief  Heuristics orchestration for the KKT reformulation, driven by
 ///         the MIP core through HighsMipHeuristicHook (run_heuristics):
-///         the root portfolio (PADM portfolio, greedy follower-response,
-///         LP-point rounding, Feasibility Jump, the FJ/PADM ladder) on the
-///         first root LP point, the cheap per-separation-round lane, the
-///         once-per-seed end-of-root re-run, the node-level re-fires with
+///         the root chain (greedy follower-response completion, its polish,
+///         PADM, the alternate-seed re-runs, DVS) on the first root LP
+///         point, the cheap per-separation-round lane, the once-per-seed
+///         end-of-root re-run, the node-level re-fires with
 ///         their budget/backoff scaffolding, candidate injection/polish,
 ///         and the heur_results_ reporting.
 ///
@@ -35,7 +35,7 @@
 #include "mip/HighsMipHeuristicHook.h"
 
 // The complete KktReformulation: KktHeuristics names its (private, friend-
-// accessible) nested types -- HeurCandidate, SdExactLink, ComplKind, HeurBus,
+// accessible) nested types -- HeurCandidate, SdExactLink, ComplKind,
 // PadmProblem, ... -- in these declarations, which requires the full type, not
 // a forward declaration.  This is one-directional: kkt_reformulation.hpp no
 // longer includes this header (it forward-declares KktHeuristics for the friend
@@ -52,7 +52,7 @@ namespace highs::bilevel
 
     // The component works through the owner's members (friendship): all
     // heuristic state (padm_opts_, heur_results_, the node budgets and
-    // backoffs, the cached PADM problems, greedy/rounding/FJ engines)
+    // backoffs, the cached PADM problem, greedy/rounding engines)
     // stays declared on the Reformulation, so the split moves CODE, not
     // data.  A plain class holding a fat reference to the complete
     // KktReformulation (compare HighsPrimalHeuristics / HighsMipSolverData&):
@@ -89,7 +89,6 @@ namespace highs::bilevel
       using GreedyHeuristic = KktReformulation::GreedyHeuristic;
       using HeurCandidate = KktReformulation::HeurCandidate;
       using SdExactLink   = KktReformulation::SdExactLink;
-      using HeurBus       = KktReformulation::HeurBus;
       using CoutSilencer  = KktReformulation::CoutSilencer;
 
 
@@ -154,12 +153,6 @@ namespace highs::bilevel
 
       void
       ensure_padm_problem();
-
-      // Build N distinct PADM problems for the root portfolio (cached). Each
-      // solves its subproblems single-threaded (the portfolio uses the cores;
-      // per-solve parallelism would oversubscribe).
-      void
-      ensure_padm_portfolio(int n);
 
       // ---- Solver-driven heuristic entry (HighsMipHeuristicHook) ----------
       //
@@ -229,8 +222,8 @@ namespace highs::bilevel
       // the throttle -- no cadence), so on any solve where the portfolio
       // already produced a point this never runs at all.  Producers: the
       // greedy follower COMPLETION and the LP-point rounding -- the two
-      // whose cost is a handful of LP solves; PADM and FJ stay on the
-      // one-shot portfolio passes.  A pair-side face dedup keeps a stalling
+      // whose cost is a handful of LP solves; PADM stays on the one-shot
+      // portfolio passes.  A pair-side face dedup keeps a stalling
       // separation loop from paying twice for the same answer, and the
       // shared root pool -- re-grown with the separation work done so far,
       // same HBS_HEUR_POOL_K sizing -- bounds the lane's total spend.
@@ -238,8 +231,8 @@ namespace highs::bilevel
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in);
 
-      // One full portfolio pass (PADM portfolio, greedy, rounding, FJ, the
-      // alternate-seed re-runs, polish, injection, report table) from the
+      // One full portfolio pass (greedy completion, polish, PADM, the
+      // alternate-seed re-runs, DVS, injection, report table) from the
       // point published in data_out->mip_solution.  Callers own the latch
       // and the once-per-seed policy above.
       void
@@ -292,19 +285,18 @@ namespace highs::bilevel
                  const HighsCallbackOutput* data_out,
                  double cap, bool presolve, bool ipm, const char* row);
 
-      // kNode: the node-level re-fires (PADM re-solve / rounding polish /
-      // FJ burst) on the published node LP point, HIGHS_USERSOL_NODE_FREQ
+      // kNode: the node-level re-fires (PADM re-solve / rounding polish)
+      // on the published node LP point, HIGHS_USERSOL_NODE_FREQ
       // cadence -- the legacy Dive-origin body, unchanged.
       void
       node_heuristics(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in);
 
-      // Lazy construction of the shared rounding instance (mirrors
-      // ensure_fj; FJ keeps its own polisher, see the note there).
+      // Lazy construction of the shared rounding instance.
       void
       ensure_rounding();
 
-      // Shared scaffold of the three node heuristics (padm/round/fj):
+      // Shared scaffold of the node heuristics (padm/round):
       // published-point check, cumulative wall pool (5% of the B&B limit),
       // skip cadence with exponential backoff after dry runs, and the
       // injected/dry bookkeeping plus the one-line report.  Engine-specific
@@ -336,21 +328,6 @@ namespace highs::bilevel
       void
       round_run_node(const HighsCallbackOutput* data_out,
                      HighsCallbackInput* data_in);
-
-      // Node-level FJ burst: seed a short pair-aware Feasibility Jump walk
-      // from the published node LP point (branching has pinned pair sides,
-      // so it is a well-supported basin), polish, and inject any strict
-      // global improvement. The node point is only a seed -- FJ + polish
-      // certify a fresh globally feasible bilevel point -- so no
-      // subtree-validity concern, same as round_run_node. Budgeted
-      // identically (cumulative wall pool, exponential backoff on dry runs,
-      // node-pattern dedup). Inline on the engine thread; the FJ loop and
-      // its polish LPs run on a fresh thread (scheduler rule). Reuses the
-      // root FJ engine/polisher, which are idle by node time (the root
-      // lanes joined before the B&B began diving).
-      void
-      fj_run_node(const HighsCallbackOutput* data_out,
-                  HighsCallbackInput* data_in);
 
       // A candidate is only worth OFFERING if it is integral on the KKT
       // model's integer columns (SD-exact binarized leader, MIP-LP integer
@@ -417,8 +394,7 @@ namespace highs::bilevel
       // instances with no SD alternate seed, silently voiding an ablation.
       //
       // Called where a greedy candidate is built, on that candidate -- from
-      // the primary completion, the alternate-seed completion, and the two
-      // parallel greedy lanes.
+      // the primary completion and the alternate-seed completion.
       //
       // NOT from the sepa lane, which also builds [greedy-sepa] candidates
       // with producer == kGreedy and has never polished them.  That predates
@@ -439,39 +415,6 @@ namespace highs::bilevel
                        const HighsCallbackOutput* data_out,
                        const char* tag = "[round-cand]");
 
-      Real
-      fj_time_cap(const HighsCallbackOutput* data_out) const;
-
-      void
-      ensure_fj();
-
-      // Pair-aware FJ bus lane (j >= 2): runs from the start of the root
-      // phase on its own thread, UNSEEDED (root LP point) until PADM
-      // publishes a first incumbent to the bus, which it adopts as seed +
-      // cutoff; its own certified improvements are published back so PADM
-      // improvement rounds cut below them and ladder-resumes fire.
-      HeurCandidate
-      fj_root_bus(const HighsCallbackOutput* data_out, HeurBus* bus,
-                  Real cap);
-
-      // Pair-aware FJ root run (sequential, j == 1): seed at the best found
-      // candidate (cutoff armed -> any hit is a strict improvement) or,
-      // with no candidate, at the root LP point hunting a first incumbent.
-      // Main thread orchestration; the FJ loop and its polish LPs run on a
-      // fresh thread (scheduler rule).
-      HeurCandidate
-      fj_root(const std::vector<HeurCandidate>& cands,
-              const HighsCallbackOutput* data_out);
-
-      // FJ/PADM coupling ladder: only an fj-root HIT buys it -- PADM
-      // re-solves warm from the FJ point under a tighter objective cut, a
-      // further burst hunts from the improved basin, repeating until either
-      // side comes back dry.  Mutates `fc` in place when the ladder improves
-      // it.  (option-B restructure history + measurements: docs/heuristics.md)
-      void
-      fj_padm_ladder(HeurCandidate& fc,
-                     const HighsCallbackOutput* data_out, HeurBus* bus);
-
       // Diagnostic (HBS_STRATCUT_DIAG): report the strategy-value family cut
       // violation at the LP solution the fork publishes (KKT root LP, then a
       // capped number of node LPs).  violation > 0 at a point means a family
@@ -481,16 +424,20 @@ namespace highs::bilevel
       void
       stratcut_diag(const char* where, const HighsCallbackOutput* data_out);
 
+      // Root PADM run from the published point (greedy seed + cut when one
+      // is in hand).  `pass_best` is the best objective earlier engines of
+      // the same pass handed PADM (greedy seed, an earlier PADM run): the
+      // improvement rounds cut below min(own best, pass_best), and the run
+      // lowers it to its own best on return.
       HeurCandidate
-      padm_run_root(const HighsCallbackOutput* data_out, HeurBus* bus,
-                    Real ladder_secs, int reserved_lanes,
+      padm_run_root(const HighsCallbackOutput* data_out, Real& pass_best,
                     Real min_cap = Real(0),
                     const char* tag = "[padm-root]",
                     const char* row = "padm-root");
 
       // Greedy compute step (thread-safe: reads data_out and data_, solves
       // its own follower LP, writes only into greedy_; never touches data_in
-      // or model_).  Safe to run concurrently with PADM's root portfolio.
+      // or model_), so it runs on its own async thread.
       // Threshold is the host primal bound only; the final best-of decision
       // against PADM's injected objective happens in the inject step.
       bool
@@ -532,7 +479,7 @@ namespace highs::bilevel
       // McCormick columns (if any) follow from their defining rows.
       /// Inverse of assemble_kkt_solution: recover (xy, duals) from a full
       /// KKT vector.  polish_candidate fills only `full`, and PADM's seed
-      /// consumers (warmstart_1st, the bus publish) need the split halves.
+      /// consumer (warmstart_1st) needs the split halves.
       void
       split_kkt_solution(const RealVector& full,
                          RealVector& xy, RealVector& duals) const;

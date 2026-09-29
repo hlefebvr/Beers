@@ -33,8 +33,7 @@ namespace highs::bilevel
   //  system_clock step (NTP, manual set, container clock sync) therefore has
   //  no upside here and two failure modes: a backwards step inflates
   //  remaining_time so PADM outlives the caller's -t, and a forwards step
-  //  fires the terminator's hard wall stop early.  PadmPortfolio already used
-  //  steady_clock, so the two used to disagree about "now".
+  //  fires the terminator's hard wall stop early.
   struct TimeTraits
   {
     using Real         = double;

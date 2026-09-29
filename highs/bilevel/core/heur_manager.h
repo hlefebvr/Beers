@@ -3,10 +3,10 @@
 /// @brief  HeurManager: every piece of ROOT/NODE heuristic state the KKT
 ///         solve carries, extracted out of KktReformulation.  Motivation
 ///         (owner question that triggered this): the reformulation had no
-///         business owning a greedy cancel flag -- KktHeuristics is a
+///         business owning heuristic state -- KktHeuristics is a
 ///         stateless behaviour view, so ALL heuristic state had accreted on
 ///         the reformulation.  This struct now owns it: engine instances
-///         (PADM problem + portfolio, greedy, rounding, FJ), engine flags,
+///         (PADM problem, greedy, rounding, DVS), engine flags,
 ///         seeds, the root latches, the wall/pool budget state and its
 ///         methods, node-level backoff counters, and the results table.
 ///
@@ -28,7 +28,6 @@
 #define HIGHS_BILEVEL_HEUR_MANAGER_H 1
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <iomanip>
@@ -42,7 +41,6 @@
 
 #include "Highs.h"
 
-#include <bilevel/core/bilevel_fj.h>
 #include <bilevel/core/bilevel_greedy.h>
 #include <bilevel/core/bilevel_rounding.h>
 #include <bilevel/core/dual_vertex_search.h>
@@ -128,15 +126,10 @@ namespace highs::bilevel::core
       bool dvs_nopoint_done_ = false;
       bool last_pass_found_ = false;
       Real greedy_secs_ = Real(0);         // wall time of the last greedy run
-      // Cooperative cancel for the concurrent greedy root run: set once PADM
-      // has finished and greedy has had its grace period, so a greedy pass much
-      // longer than PADM is abandoned instead of blocking the callback.
-      std::atomic<bool> greedy_cancel_{false};
       std::unique_ptr<GreedyHeuristic> greedy_;
 
       // Greedy runs ahead of PADM and its point becomes PADM's warm start +
-      // objective cut (default at -j 1, see setup_root_heuristics).
-      bool       greedy_first_ = false;
+      // objective cut (see configure_root_heuristic_engines).
       bool       have_greedy_seed_ = false;
       Real       greedy_seed_obj_ = Real(1e300);
       RealVector greedy_seed_xy_;
@@ -237,23 +230,15 @@ namespace highs::bilevel::core
       // per-engine cap is tick-denominated, this one is not.  See the
       // pool draw in kkt_heuristics.hpp, padm_run_root.
       Real heur_pool_ = Real(0);      // total pool, WALL seconds
-      // Drawn down by each heuristic in turn.  Atomic because the async
-      // greedy lane LOADS it (heur_pool_left, in the capped-completion
-      // config) while the main thread charges other engines -- the atomic
-      // buys tear-free cross-thread reads, nothing more.  Writer
-      // discipline: ONLY the main thread assigns or charges.  The greedy
-      // lane's own cost lands at the JOIN (greedy_candidate), never
-      // lane-side: a lane-side charge raced the seed-pass rewind in
-      // run_root_heuristic_chain, so whether both passes' greedy spend
-      // survived the rewind depended on thread timing.
-      std::atomic<Real> heur_spent_{Real(0)};
-      // The one mutation that is not a plain assignment.  load+store (no
-      // CAS) is exact because of the single-writer discipline above.
-      void charge_heur_spent(Real s)
-      {
-        heur_spent_.store(heur_spent_.load(std::memory_order_relaxed) + s,
-                          std::memory_order_relaxed);
-      }
+      // Drawn down by each heuristic in turn, by the main thread only.  The
+      // greedy completion READS it on its own thread (heur_pool_left, in the
+      // capped-completion config), but every such std::async is joined
+      // before the main thread charges again, so the future's
+      // synchronisation orders the accesses.  The greedy cost itself lands
+      // at the JOIN (greedy_candidate), never on the async thread: a
+      // thread-side charge raced the seed-pass rewind.
+      Real heur_spent_ = Real(0);
+      void charge_heur_spent(Real s) { heur_spent_ += s; }
 
       // ATTRIBUTION MODE (HBS_HEUR_ALL, default OFF).
       //
@@ -307,23 +292,6 @@ namespace highs::bilevel::core
       // Dual-vertex search (HBS_DVS, default off): built lazily.
       std::unique_ptr<DualVertexSearch> dvs_;
 
-      // pair-aware Feasibility Jump (root peer, seeded from the best
-      // candidate; see bilevel_fj.hpp).  Owns a dedicated polisher: its
-      // lane overlaps the rounding lane, which mutates rounding_'s model.
-      bool fj_enabled_ = false;
-      std::unique_ptr<fj::FjHeuristic> fj_;
-      std::unique_ptr<rounding::BilevelRounding> fj_polisher_;
-
-      // node-level FJ bursts (Dive origin), round_run_node-style budgeting
-      // plus a node-pattern dedup across fires; reuses fj_/fj_polisher_.
-      bool  fj_nodes_enabled_ = false;
-      Real  fj_node_secs_ = Real(0);
-      Count fj_node_runs_ = Count(0);
-      Count fj_node_seen_ = Count(0);
-      Count fj_node_backoff_ = Count(1);
-      Count fj_node_nonimp_ = Count(0);
-      std::unordered_set<std::string> fj_node_sigmas_;
-
       // node-level rounding re-fires (Dive origin), padm_run_node-style
       // budgeting plus a sigma dedup across fires
       bool  round_nodes_enabled_ = false;
@@ -334,7 +302,7 @@ namespace highs::bilevel::core
       Count round_node_nonimp_ = Count(0);
       std::unordered_set<std::string> round_node_sigmas_;
 
-      // Shared hard-stop for ALL node heuristics (padm/round/fj-node): after
+      // Shared hard-stop for ALL node heuristics (padm/round-node): after
       // node_heur_dry_max_ CONSECUTIVE Dive callbacks in which at least one
       // node heuristic actually ran but NONE improved the incumbent, latch
       // them all off for the rest of the solve.  Conservative: never fires
@@ -416,14 +384,14 @@ namespace highs::bilevel::core
       // effort left, floored so a nearly-exhausted budget still buys one
       // usable attempt rather than a degenerate zero-length run.  Written out
       // by hand at seven sites before this; the floor is the part that varies
-      // (1s everywhere except fj_time_cap's 0.5s), so it is a parameter.
+      // (1s everywhere except DVS's 0), so it is a parameter.
       Real heur_budget(Real cap, Real floor,
                        const HighsCallbackOutput* d) const;
 
-      // Sum of the three per-engine wall accumulators, i.e. total node-heur
+      // Sum of the per-engine wall accumulators, i.e. total node-heur
       // wall so far.  Cheap to recompute from the existing *_secs_ members.
       Real node_heur_wall() const
-      { return padm_node_secs_ + round_node_secs_ + fj_node_secs_; }
+      { return padm_node_secs_ + round_node_secs_; }
       bool node_heur_pool_exhausted() const;
 
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
@@ -466,7 +434,7 @@ namespace highs::bilevel::core
         for (auto it = heur_running_.begin(); it != heur_running_.end(); ++it)
           if (*it == name) { heur_running_.erase(it); break; }
       }
-      // "PADM, Feasibility jump running · 2 done, best -0.1174136655"
+      // "PADM running · 2 done, best -0.1174136655"
       std::string heur_progress_text()
       {
         std::lock_guard<std::mutex> lk(heur_progress_mutex_);
@@ -512,11 +480,7 @@ namespace highs::bilevel::core
         ~CoutSilencer() { std::cout.rdbuf(old_); }
       };
 
-      // Distinct problems for the parallel root PADM portfolio (one per worker,
-      // single-threaded subproblems); built once, cached across invocations.
-      std::vector<std::unique_ptr<PadmProblem>> padm_portfolio_problems_;
       Real  padm_penalty0_ = Real(64);  // scale-aware penalty; node re-seeds use it
-      Real  padm_ladder_penalty_ = Real(1);  // penalty that opened the last root run
       Real  padm_node_secs_ = Real(0);  // cumulative node-run wall clock
       Count padm_node_runs_ = Count(0);
       Count padm_node_seen_ = Count(0); // published node points seen

@@ -174,7 +174,7 @@ m_new is always recomputed from the current link, so no wrong row is emitted
 
 ## HBS_SD_CAPBOUND eager knob vs the lazy separator (from kkt_reformulation.hpp, enable_sd_exact_mode)
 
-The eager knob is not how the feature is meant to be used: no incumbent exists at BUILD time, and rather than stand up a second heuristic just to invent one, the tightening is done by HighsSdCapBoundCuts during the search -- it reads mipdata.upper_bound, exactly the incumbent the existing heuristic stack (PADM, greedy, rounding, FJ) already produces, and re-emits a stronger row on every improvement. Measured: the lazy path alone closes 23 of 24 rndgraph-50/80 stems at 60 s, versus 21 for the eager knob fed a hand-supplied Z.
+The eager knob is not how the feature is meant to be used: no incumbent exists at BUILD time, and rather than stand up a second heuristic just to invent one, the tightening is done by HighsSdCapBoundCuts during the search -- it reads mipdata.upper_bound, exactly the incumbent the existing heuristic stack (PADM, greedy, rounding) already produces, and re-emits a stronger row on every improvement. Measured: the lazy path alone closes 23 of 24 rndgraph-50/80 stems at 60 s, versus 21 for the eager knob fed a hand-supplied Z.
 
 ## Binarization certificate: adversarial review 2026-08-04 (from kkt_reformulation.hpp, leader_binarization_certified)
 

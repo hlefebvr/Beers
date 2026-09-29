@@ -831,39 +831,23 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
 void
 KktReformulation::configure_root_heuristic_engines(const PadmRootOptions& opts)
       {
-        // Greedy follower-response heuristic, peer of PADM.  Thread policy:
-        //   j == 1 : PADM only (greedy off) -- no spare thread to run it on
-        //            ... except that greedy-first (below) turns it back on.
-        //   j >= 2 : greedy runs FIRST (one follower LP), then the PADM
-        //            portfolio gets all j threads (see n_workers in
-        //            padm_run_root); the old j-1 split belonged to the lane
-        //            plan that greedy-first replaced.
-        // HBS_GREEDY=0 opts out entirely.
-        heur_.greedy_enabled_ = opts.threads >= 2;
-        // Greedy-first is the DEFAULT at every thread count.  It targets
-        // large pure-continuous LP-LP models where PADM does not complete a
-        // single ADM alternation inside its cap (measured iters=0 on 28 of
-        // 31 such instances, unchanged at 4x the cap) while greedy needs one
-        // follower LP.
+        // Greedy follower-response heuristic, peer of PADM, at every thread
+        // count.  It runs FIRST, ahead of PADM: it targets large
+        // pure-continuous LP-LP models where PADM does not complete a single
+        // ADM alternation inside its cap (measured iters=0 on 28 of 31 such
+        // instances, unchanged at 4x the cap) while greedy needs one
+        // follower LP, and its point opens PADM warm-started with its
+        // objective already cut off.
         //
-        // It used to default to -j 1 only, with greedy on its own LANE at
-        // -j >= 2 so it overlapped PADM "for free".  That overlap was not
-        // free: PADM then STARTS with no point in hand, by construction, so
-        // padm_run_root's "no point exists yet" override hands it the whole
-        // remaining -t budget (min_cap = bnb_time_left) and it runs without
-        // the greedy seed cut.  Measured on air04-0.1 at -j 4: 396 s of a
-        // 400 s limit in the root PADM portfolio, 31 tree nodes, time limit
-        // -- against 20 s to optimality at -j 1.  Greedy-first at -j 4: 11.5 s.
-        // The completion the lane was hiding costs 0.02 s there; the
-        // expensive completions (170-254 s, coupling-heavy) are gone anyway,
-        // removed by the coupling gate below.  HBS_GREEDY_FIRST=0 restores
-        // the lane plan.
-        heur_.greedy_first_ = ::highs::bilevel::util::hbs_env_on(
-          "HBS_GREEDY_FIRST", true);
-        if (heur_.greedy_first_)
-          heur_.greedy_enabled_ = true;
-        if (!::highs::bilevel::util::hbs_env_on("HBS_GREEDY", true))
-          heur_.greedy_enabled_ = false;
+        // Running it CONCURRENTLY with PADM instead was measured and is
+        // gone: PADM then starts with no point in hand, so padm_run_root's
+        // "no point exists yet" override hands it the whole remaining -t
+        // budget (min_cap = bnb_time_left) without the greedy seed cut.  On
+        // air04-0.1 at -j 4 that was 396 s of a 400 s limit in root PADM,
+        // 31 tree nodes, time limit -- against 11.5 s with greedy first.
+        // HBS_GREEDY=0 opts out.
+        heur_.greedy_enabled_ =
+          ::highs::bilevel::util::hbs_env_on("HBS_GREEDY", true);
 
         // ---- Coupling gate -------------------------------------------------
         // Greedy completes a fixed leader to the follower's response.  What
@@ -1038,52 +1022,15 @@ KktReformulation::configure_root_heuristic_engines(const PadmRootOptions& opts)
         //                each found candidate's own complementarity pattern.
         //                45.4 s, and it STAYS ON -- see the polish asymmetry
         //                at its call site.
-        // Node re-fires now default OFF -- see the FJ/node-heuristic note
-        // below.  HBS_ROUND_NODES=1 restores them.
+        // Node re-fires default OFF.  HBS_ROUND_NODES=1 restores them.
         heur_.round_nodes_enabled_ =
           heur_.rounding_enabled_ &&
           ::highs::bilevel::util::hbs_env_on("HBS_ROUND_NODES", false);
 
-        // Pair-aware Feasibility Jump, seeded from the best root candidate
-        // (needs the rounding polisher).  DEFAULT OFF (2026-07-30, measured
-        // dry-or-negative at -j 1); kept one flag away (HBS_FJ=1) because
-        // the -j >= 2 bus-lane regime was not covered -- re-measure before
-        // trusting.  (measurement table: docs/heuristics.md)
-        heur_.fj_enabled_ = heur_.rounding_enabled_ &&
-                      ::highs::bilevel::util::hbs_env_on("HBS_FJ", false);
-        // What heur_.fj_enabled_=false suppresses depends on the thread count:
-        // root FJ is independently gated on threads >= 2, so at -j 1 this
-        // flag only controls the node-level FJ burst (HBS_FJ=1 will NOT
-        // bring root FJ back at -j 1).
-        if (opts.mode != 0 && !heur_.fj_enabled_ && heur_.rounding_enabled_ &&
-            ::highs::bilevel::util::hbs_verbose())
-          {
-            // NB: heur_.padm_opts_ is only assigned below -- read the incoming opts
-            if (opts.threads >= 2)
-              std::cout << "[fj] off by default: root FJ and node bursts "
-                           "(HBS_FJ=1 enables)\n";
-            else
-              std::cout << "[fj] node bursts off by default (HBS_FJ=1 "
-                           "enables them; root FJ is separately disabled at "
-                           "-j 1 regardless)\n";
-          }
         if (opts.mode != 0 && !heur_.round_nodes_enabled_ &&
             heur_.rounding_enabled_ && ::highs::bilevel::util::hbs_verbose())
           std::cout << "[round-node] off by default (HBS_ROUND_NODES=1 "
                        "enables)\n";
-
-        // Node-level FJ burst (Dive origin): seed a short pair-aware FJ walk
-        // from the published node LP point, polish, inject any strict global
-        // improvement -- a distinct primal move from padm_run_node (penalty
-        // re-solve) and round_run_node (single-sigma polish). Inline like
-        // its siblings, same budget/backoff/dedup scaffolding. Default ON
-        // (needs the FJ engine, so gated on heur_.fj_enabled_); the shared node
-        // warm-up gate (HBS_NODE_HEUR_START) keeps it off easy instances.
-        // HBS_FJ_NODE=0 to disable.
-        heur_.fj_nodes_enabled_ =
-          heur_.fj_enabled_ &&
-          ::highs::bilevel::util::hbs_env_on("HBS_FJ_NODE", true);
-
       }
 
 void
@@ -1167,7 +1114,7 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
         // gated to nodes at or below a minimum depth; node-level rounding
         // consumes the same publications, so it keeps them on when PADM is
         // disabled
-        if ((opts.mode != 0 || heur_.round_nodes_enabled_ || heur_.fj_nodes_enabled_) &&
+        if ((opts.mode != 0 || heur_.round_nodes_enabled_) &&
             opts.node_freq > 0)
           setenv("HIGHS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);

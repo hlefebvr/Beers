@@ -448,11 +448,10 @@ limitations become load-bearing and must be finished first:
   gains a row case.
 - **Heuristics**: all primal heuristics are disabled wholesale under pairs
   (`HighsPrimalHeuristics.cpp:39-42`, `HighsFeasibilityJump.cpp:14-17`), so
-  nothing to do there. The wrapper-side rounding/FJ/PADM heuristics consume
+  nothing to do there. The wrapper-side rounding/PADM heuristics consume
   the *wrapper's own original-space* lists (`kkt_heuristics.hpp:423-426`,
-  `bilevel_rounding.hpp:69-76`, `bilevel_fj.hpp:68-122`), which this design
-  leaves untouched (§2.4). The PADM weight folding
-  (`kkt_heuristics.hpp:960-976`) likewise reads wrapper lists only.
+  `bilevel_rounding.hpp:69-76`), which this design leaves untouched
+  (§2.4).
 - **Restart**: pure pair models never restart (`restartAllowed`,
   `HighsMipSolverData.cpp:3968-3988`), which covers the sorrell3 class; for
   mixed models the pair/template move-out/move-back (`:4087-4118`) must carry

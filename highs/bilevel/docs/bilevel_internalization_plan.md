@@ -53,7 +53,7 @@ solver. The wrapper repo stays intact as a multi-solver harness for the
 highs/bilevel/
   core/   BilevelSolverData.{h,cpp}, bilevel_reformulation, bilevel_solver,
           strategy_cuts, bilevel_greedy, bilevel_options.h, status_codes.h
-  padm/   padm_reformulation, padm_heuristic, padm_portfolio, shared_incumbent, ...
+  padm/   padm_reformulation, padm_heuristic, ...
   data/   instance_data, aux_file_parser, aux_data, sparse_matrix, sparse_vector,
           variable_vector, model_builder, mps_aux_data_factory, model_sanity_checker,
           solution_handler, solution_checker, solver_parameters, pbc, file_handling,
