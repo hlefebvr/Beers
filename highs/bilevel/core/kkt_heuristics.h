@@ -545,7 +545,7 @@ namespace highs::bilevel
       // A lane's wall safety net, as a multiple of its tick budget in
       // seconds (see padm_run_lane): fires only when the tick calibration
       // mis-rates the lane's work by more than 2x (OR30x250-0.25_9.dat-0:
-      // ~5x), or on a MIP 1st block, which ticks cannot clamp.
+      // ~5x), or on a MIP 1st block or IPM init, which count no ticks.
       static constexpr double kLaneWallFactor = 2.0;
 
       // A root PADM LANE: a COLD run on its own instance, from the root LP

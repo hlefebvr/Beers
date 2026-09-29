@@ -48,11 +48,9 @@ Mechanism:
   its own its point is kept (deterministic), if the net cuts it the point
   is dropped (rndgraph-80_1-3-3_007, a binary SD-exact leader: the lane
   completes in 0.17 s and takes node 0 from 7.125 to 6.514).  The stall
-  rescue gets what
-  the first attempt left of the ONE tick budget, gated on at least one
-  effort-second of it (never on wall).  Every LP block solve of a lane is
-  tick-clamped to
-  the run's remaining budget (`Options::clamp_every_solve`; the serial
+  rescue gets what the first attempt left of the ONE tick budget, gated
+  on at least one effort-second of it (never on wall).  Every LP block
+  solve of a lane is tick-clamped to the run's remaining budget (`Options::clamp_every_solve`; the serial
   padm-root leaves it off, where it would cut a block solve that today
   finishes and is only then judged against the budget), so the tick budget
   ends the run.  The wall cap, `kLaneWallFactor` = 2 x the budget from lane
@@ -61,9 +59,12 @@ Mechanism:
   the lane's work by more than 2x.  PADM records which limit ended the run
   (`PadmHeuristic::stop_limit`: ticks / wall / stop flag / other -- other =
   a sub-solve's iteration limit, cutoff, out of memory or unflagged
-  interrupt with ticks left, whose point is kept); a wall-cut lane -- by the
-  safety net or by the -t deadline -- keeps its table row without objective
-  and its candidate is dropped, exactly like the at-bound stop below.  Measured (espresso `padmlanes-j4-esp-300`, before any wall cap):
+  interrupt with ticks left, whose point -- one from a completed,
+  feasibility-checked iteration -- is kept; out of memory is the one
+  non-deterministic member of that list); a wall-cut lane -- by the safety
+  net or by the -t deadline -- keeps its table row without objective and
+  its candidate is dropped, exactly like the at-bound stop below.
+  Measured (espresso `padmlanes-j4-esp-300`, before any wall cap):
   OR30x250-0.25_9.dat-0 lanes of 299.9 s and 56.6 s against a 15 s pool --
   its 1st block is an LP, and ONE of its solves ran 1.3e9 ticks in 30 s at
   `-t 120`, ~5x slower than the calibration; s250r10_0_100 62.5 s,
