@@ -74,8 +74,14 @@ PadmReformulation::build_models()
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
 	  }
 
-	// diagnostics: enable solver logging via environment variable
-	if (::highs::bilevel::util::hbs_env_on("PADM_SOLVER_LOG", false))
+	// diagnostics: enable solver logging via environment variable --
+	// never on a quiet instance (set_quiet), whose output stays off
+	if (quiet_)
+	  {
+	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
+	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(0), false);
+	  }
+	else if (::highs::bilevel::util::hbs_env_on("PADM_SOLVER_LOG", false))
 	  {
 	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::OUTPUT_FLAG, IntValue(1), false);

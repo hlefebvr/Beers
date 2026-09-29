@@ -127,13 +127,24 @@ namespace highs::bilevel
 
       std::unique_ptr<KktHeuristics::PadmProblem>
       KktHeuristics::build_padm_instance(IntValue threads,
-                                         const PadmBuildInputs* in) const
+                                         const PadmBuildInputs* in,
+                                         bool quiet) const
       {
         std::unique_ptr<PadmProblem> p(
           new PadmProblem(r_.data_, RelaxationMode::LP_LP));
-        // output off regardless of -V, same rationale as
-        // ensure_padm_problem()
+        // Output stays OFF regardless of -V.  -V is the HOST solve's
+        // verbosity; PADM's two block LPs are internal machinery re-solved
+        // once per ADM iteration, so forwarding it printed a full HiGHS
+        // solve banner per iteration per block.  Measured: on
+        // ctg-paper-defaults-R the single log for exp-1-500-5-5_50_50
+        // reached 37 MB, 65205 copies of "Solving LP with useful basis so
+        // presolve not used" -- `-V` runs averaged 64.8 MB/run against
+        // 3.5 MB without it, 84% of the whole results archive.  PADM block
+        // logging keeps its own dedicated opt-in, PADM_SOLVER_LOG, which
+        // build_models() applies after this call and so still wins -- unless
+        // `quiet` (a run off the MIP thread, see set_quiet).
         p->configure_models(threads, false);
+        p->set_quiet(quiet);
         p->build_models();
         if (!in)
           {
@@ -152,27 +163,10 @@ namespace highs::bilevel
       KktHeuristics::ensure_padm_problem()
       {
         if (r_.heur_.padm_problem_) return;
-        r_.heur_.padm_problem_.reset(new PadmProblem(r_.data_, RelaxationMode::LP_LP));
         // same thread count as the host solve: HiGHS has one global thread
-        // scheduler and a mismatching LP solve breaks later ones.
-        //
-        // Output stays OFF regardless of -V.  -V is the HOST solve's verbosity;
-        // PADM's two block LPs are internal machinery re-solved once per ADM
-        // iteration, so forwarding it printed a full HiGHS solve banner per
-        // iteration per block.  Measured: on ctg-paper-defaults-R the single
-        // log for exp-1-500-5-5_50_50 reached 37 MB, 65205 copies of "Solving
-        // LP with useful basis so presolve not used" -- `-V` runs averaged
-        // 64.8 MB/run against 3.5 MB without it, 84% of the whole results
-        // archive.  Every other internal solver the fork builds is already
-        // silent (greedy hardwires 0, rounding uses its own debug_ gate);
-        // this was the outlier.
-        // PADM block logging keeps its own dedicated opt-in, PADM_SOLVER_LOG,
-        // which build_models() applies after this call and so still wins.
-        r_.heur_.padm_problem_->configure_models(IntValue(r_.heur_.padm_opts_.threads),
-                                           false);
-        r_.heur_.padm_problem_->build_models();
-        apply_padm_integrality(*r_.heur_.padm_problem_);
-        apply_padm_dual_bounds(*r_.heur_.padm_problem_);
+        // scheduler and a mismatching LP solve breaks later ones
+        r_.heur_.padm_problem_ = build_padm_instance(
+          IntValue(r_.heur_.padm_opts_.threads), nullptr);
       }
 
       void
@@ -630,8 +624,10 @@ namespace highs::bilevel
         // (never the alternate seed): "dual first" seeds the root DUALS, so
         // the alternation opens on the primal block; "scale-aware" seeds the
         // primal and opens at the scale-aware penalty.  The first at
-        // -j >= 2, both at -j >= 3.  The chain is lane 0 and runs exactly as
-        // it does without them.  The lanes join before DVS and are appended
+        // -j >= 2, both at -j >= 3.  The chain is lane 0: the lanes never
+        // write its state, and its engines and their order are unchanged
+        // (what the lanes can still move is listed in the design record).
+        // The lanes join before DVS and are appended
         // to `cands` after the chain's candidates, in this fixed order, so
         // inject_best's stable sort hands an objective tie to the chain,
         // then to the first lane.  Budget: the pass-entry soft pool (plus
@@ -640,36 +636,37 @@ namespace highs::bilevel
         //
         // HBS_PADM_LANES=2 is the sequential measurement arm: the same two
         // runs with the same budgets, one after the other on the pass's
-        // timeline after the alternate pass, at any -j.
+        // timeline after the alternate pass, at any -j.  0 is off; any
+        // other value means 1.
         // (design record: docs/heuristics.md, "PADM twin lanes (2026-09-29)")
         struct LaneDef
         {
-          PadmVariant variant;
+          bool seed_duals;    // root duals seed the 2nd block, else primal
+          bool scale_aware;   // scale-aware opening penalty, else low
           const char* tag;
           const char* row;
         };
         const LaneDef lane_defs[2] = {
-          {PadmVariant(true, 1, 0), "[padm-dual-first]",  "padm-dual-first"},
-          {PadmVariant(true, 0, 1), "[padm-scale-aware]", "padm-scale-aware"},
+          {true,  false, "[padm-dual-first]",  "padm-dual-first"},
+          {false, true,  "[padm-scale-aware]", "padm-scale-aware"},
         };
         // Joined in the destructor on every exit, the throwing ones
-        // included: the futures reference `specs` and `stop`, and a lane
-        // must never outlive this pass (nor the KktHeuristics temporary its
-        // lambda captures).
+        // included: the futures reference `specs`, `root_point`, `build`
+        // and `stop`, and a lane must never outlive this pass (nor the
+        // KktHeuristics temporary its lambda captures).
         struct PadmLanes
         {
           std::atomic<bool> stop{false};
+          RealVector root_point;     // one copy, shared read-only by the lanes
+          PadmBuildInputs build;     // ditto
           std::vector<PadmLaneSpec> specs;
           std::future<HeurCandidate> fut[2];
-          bool* live = nullptr;
           ~PadmLanes()
           {
             stop.store(true);
             for (std::future<HeurCandidate>& f : fut)
               if (f.valid())
                 f.wait();
-            if (live)
-              *live = false;
           }
         } lanes;
         const int lanes_mode =
@@ -677,10 +674,10 @@ namespace highs::bilevel
         const bool lanes_seq = lanes_mode == 2;
         const int host_threads = int(r_.heur_.padm_opts_.threads);
         int n_lanes = 0;
-        if (lanes_mode == 1)
-          n_lanes = host_threads >= 3 ? 2 : (host_threads >= 2 ? 1 : 0);
-        else if (lanes_seq)
+        if (lanes_seq)
           n_lanes = 2;
+        else if (lanes_mode != 0)
+          n_lanes = host_threads >= 3 ? 2 : (host_threads >= 2 ? 1 : 0);
         if (n_lanes > 0)
           {
             // Each lane instance is a full InstanceData copy plus two HiGHS
@@ -714,15 +711,15 @@ namespace highs::bilevel
           }
         if (n_lanes > 0)
           {
-            const PadmBuildInputs build = padm_build_inputs();
+            lanes.root_point = data_out->mip_solution;
+            lanes.build = padm_build_inputs();
             for (int k = 0; k < n_lanes; ++k)
               lanes.specs.push_back(padm_lane_spec(
-                data_out, lane_defs[k].variant, lane_defs[k].tag,
-                &lanes.stop, build));
+                data_out, lane_defs[k].seed_duals, lane_defs[k].scale_aware,
+                lane_defs[k].tag, &lanes.stop, lanes.root_point,
+                lanes.build));
             if (!lanes_seq)
               {
-                r_.heur_.padm_lanes_live_ = true;
-                lanes.live = &r_.heur_.padm_lanes_live_;
                 for (int k = 0; k < n_lanes; ++k)
                   {
                     const PadmLaneSpec* sp = &lanes.specs[k];
@@ -1202,6 +1199,7 @@ namespace highs::bilevel
           // inside the silencer and before DVS.
           if (n_lanes > 0)
             {
+              // Only the at-bound stop can have raised it by here.
               const bool stop_raised = lanes.stop.load();
               for (int k = 0; k < n_lanes; ++k)
                 {
@@ -1241,9 +1239,16 @@ namespace highs::bilevel
                          << " stop=" << (stop_raised ? 1 : 0) << "\n";
                       std::cerr << os.str();
                     }
-                  cands.push_back(std::move(c));
+                  // A lane cut short by the stop flag holds whatever point
+                  // it had reached when the flag landed -- a function of
+                  // thread timing, not of work -- and at the bound it would
+                  // sort first and could take the injection, so the
+                  // incumbent and the star would change from run to run.
+                  // The chain already holds a point within the gap: keep
+                  // the row, drop the candidate.
+                  if (!stop_raised)
+                    cands.push_back(std::move(c));
                 }
-              r_.heur_.padm_lanes_live_ = false;
               stopped_at_bound = stopped_at_bound || heur_proves_optimal();
             }
         }
@@ -2295,7 +2300,8 @@ namespace highs::bilevel
                     // instance must stay valid rather than end up null
                     // (else node-level PADM is silently disabled).
                     std::unique_ptr<PadmProblem> fresh =
-                      build_padm_instance(spec.threads, spec.build);
+                      build_padm_instance(spec.threads, spec.build,
+                                          spec.quiet);
                     fresh->set_stop_flag(spec.stop);
                     // the rebuild drops the greedy-first cut with the old
                     // instance; re-arm it or the rescue searches the uncut
@@ -2344,14 +2350,17 @@ namespace highs::bilevel
 
       KktHeuristics::PadmLaneSpec
       KktHeuristics::padm_lane_spec(const HighsCallbackOutput* data_out,
-                                    PadmVariant variant, const char* tag,
+                                    bool seed_duals, bool scale_aware,
+                                    const char* tag,
                                     const std::atomic<bool>* stop,
+                                    const RealVector& root_point,
                                     const PadmBuildInputs& build) const
       {
         PadmLaneSpec L;
-        L.variant = variant;
+        L.seed_duals = seed_duals;
+        L.scale_aware = scale_aware;
         L.tag = tag;
-        L.root_point = data_out->mip_solution;
+        L.root_point = &root_point;
         // The pass-entry soft pool -- not its leftovers, and never charged
         // back -- clamped like every engine to the effort and wall left.
         Real cap = r_.heur_.padm_opts_.time_limit;
@@ -2363,7 +2372,7 @@ namespace highs::bilevel
         L.effort_left = r_.heur_.bnb_time_left(data_out);
         L.wall_anchor = std::chrono::steady_clock::now();
         L.wall_left = r_.heur_.wall_left(data_out);
-        L.build = build;
+        L.build = &build;
         L.stop = stop;
         return L;
       }
@@ -2385,29 +2394,26 @@ namespace highs::bilevel
         // candidate; it never unwinds into the pass that joins it.
         try
           {
-            if (!L.variant.cold)
-              return cand;   // a lane never shares a seed or an instance
             // fresh thread: threads = 1 is this thread's own scheduler
             std::unique_ptr<PadmProblem> problem =
-              build_padm_instance(IntValue(1), &L.build);
+              build_padm_instance(IntValue(1), L.build, true);
             problem->set_stop_flag(L.stop);
             if (!problem->stop_requested())
               {
                 const Index n_duals = r_.data_.num_ll_duals();
-                const bool seed_first = L.variant.seed_side < 0
-                  ? r_.heur_.padm_opts_.seed_primal : L.variant.seed_side == 0;
+                const bool seed_first = !L.seed_duals;
+                const RealVector& root = *L.root_point;
                 RealVector seed;
                 if (seed_first)
-                  seed.assign(L.root_point.begin(),
-                              L.root_point.begin() + r_.data_.num_primal_vars);
+                  seed.assign(root.begin(),
+                              root.begin() + r_.data_.num_primal_vars);
                 else
-                  seed.assign(L.root_point.begin() + r_.first_dual_var_idx_,
-                              L.root_point.begin() + r_.first_dual_var_idx_
-                                + n_duals);
+                  seed.assign(root.begin() + r_.first_dual_var_idx_,
+                              root.begin() + r_.first_dual_var_idx_ + n_duals);
 
                 const bool user_penalty =
                   r_.heur_.padm_opts_.initial_penalty > Real(0);
-                const bool scale_aware = L.variant.penalty == 1;
+                const bool scale_aware = L.scale_aware;
                 PadmRunSpec spec;
                 spec.seed = &seed;
                 spec.seed_first = seed_first;
@@ -2416,8 +2422,15 @@ namespace highs::bilevel
                 spec.penalty0 = user_penalty
                   ? r_.heur_.padm_opts_.initial_penalty
                   : (scale_aware ? spec.penalty_auto : Real(1));
-                // the rescue re-runs at the scale-aware value, which a
-                // scale-aware open has already run
+                // The rescue re-runs at the scale-aware value, which a
+                // scale-aware open has already run.  For the low open it
+                // is padm_run_root's rescue unchanged: it may spend a
+                // second full lane budget while the MIP thread waits at the
+                // join, and its wall clamp `wall_left_now - elapsed`
+                // subtracts the elapsed time once more although wall_left_now
+                // is already measured from the anchor (inherited from the
+                // serial path, where changing it would break -j 1 identity;
+                // it only makes the clamp stricter).
                 spec.rescue = !user_penalty && !scale_aware;
                 spec.time_cap = L.time_cap;
                 spec.wall_anchor = L.wall_anchor;
@@ -2430,10 +2443,12 @@ namespace highs::bilevel
                   : L.time_cap;
                 spec.effort_left = L.effort_left;
                 spec.threads = IntValue(1);
-                spec.build = &L.build;
+                spec.build = L.build;
                 spec.stop = L.stop;
                 spec.quiet = true;
-                spec.dbg = std::string("padm-lane-dbg ") + L.tag;
+                // "[padm-dual-first]" -> "padm-dual-first-dbg"
+                const std::string tag(L.tag);
+                spec.dbg = tag.substr(1, tag.size() - 2) + "-dbg";
                 Real lane_best = std::numeric_limits<Real>::infinity();
                 PadmRunResult res =
                   padm_run_core(problem, spec, lane_best, t0);
@@ -2468,7 +2483,6 @@ namespace highs::bilevel
         // .get()); reset it here so an early bail-out cannot leave a STALE
         // time from a previous run for the join-side charge to re-bill.
         r_.heur_.greedy_secs_ = Real(0);
-        r_.heur_.greedy_effort_ = Real(0);
         if (!r_.heur_.greedy_)
           return false;
         if (Index(data_out->mip_solution.size()) < r_.data_.num_primal_vars)
@@ -2533,7 +2547,6 @@ namespace highs::bilevel
         // clock, so without this the LPs are never bounded by the real
         // remaining time (see BilevelGreedy::set_wall_deadline).
         r_.heur_.greedy_->set_wall_deadline(r_.heur_.wall_left(data_out));
-        const double ticks0 = r_.heur_.greedy_->synthetic_ticks();
         bool found = false;
         try
           {
@@ -2547,8 +2560,6 @@ namespace highs::bilevel
           }
         r_.heur_.greedy_secs_ = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        r_.heur_.greedy_effort_ = Real(std::max(0.0,
-          r_.heur_.greedy_->synthetic_ticks() - ticks0) / det_ticks_per_sec());
         return found;
       }
 
@@ -2565,11 +2576,7 @@ namespace highs::bilevel
         // once per run, after the future's synchronization, and it cannot
         // race the seed-pass rewind (greedy_compute_root resets greedy_secs_
         // on entry, so a bailed-out lane charges 0).
-        // Its simplex work instead while the PADM lanes run beside it (see
-        // padm_lanes_live_): the wall is then load-dependent.
-        r_.heur_.charge_heur_spent(
-          r_.heur_.padm_lanes_live_ && det_effort() ? r_.heur_.greedy_effort_
-                                                    : r_.heur_.greedy_secs_);
+        r_.heur_.charge_heur_spent(r_.heur_.greedy_secs_);
         if (!r_.heur_.greedy_)
           return c;
         const Real obj = found ? r_.heur_.greedy_->best_obj() : Real(0);
@@ -2913,8 +2920,8 @@ namespace highs::bilevel
         if (tag == "padm-root")       return suffix("PADM", "");
         if (tag == "padm-alt")        return suffix("PADM", "alt");
         if (tag == "padm-node")       return suffix("PADM", "nodes");
-        if (tag == "padm-dual-first")  return suffix("PADM", "dual first");
-        if (tag == "padm-scale-aware") return suffix("PADM", "scale-aware");
+        if (tag == "padm-dual-first")  return suffix("PADM", "dual start");
+        if (tag == "padm-scale-aware") return suffix("PADM", "sa penalty");
         // DVS, like PADM: "Dual vertex search (fallback)" is 29 characters
         // against the table's 17-wide name column and pushed its figures
         // out of line (the W source letter's legend spells it out).
@@ -2989,19 +2996,12 @@ namespace highs::bilevel
         for (const auto& h : r_.heur_.heur_results_)
           {
             const bool injected = h.name == r_.heur_.injected_heur_;
-            const std::string name = display_heur_name(h.name);
-            const std::string obj =
-              h.has_obj ? num(h.obj, 10, false) : std::string("--");
-            // A name longer than its 17-wide column ("PADM (scale-aware)")
-            // borrows from the objective's field, so the figures stay in
-            // line.
-            const int obj_w = name.size() <= 17 ? 16
-              : std::max(int(obj.size()) + 1, 33 - int(name.size()));
             std::cout << "  " << (injected ? lg::log_accent("*")
                                            : std::string(" "))
                       << " " << std::left << std::setw(17)
-                      << name << std::right
-                      << std::setw(obj_w) << obj
+                      << display_heur_name(h.name) << std::right
+                      << std::setw(16)
+                      << (h.has_obj ? num(h.obj, 10, false) : std::string("--"))
                       << std::setw(10) << num(h.secs, 4, true) << "\n";
           }
         std::cout.flags(f);

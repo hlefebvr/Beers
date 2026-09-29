@@ -384,6 +384,16 @@ namespace highs::bilevel
        *  attained the root bound.
        */
       void set_stop_flag(const std::atomic<bool>* flag) { stop_flag_ = flag; }
+
+      /**
+       *  @brief  Nothing from this instance reaches std::cout.
+       *
+       *  Set before build_models(): the PADM_SOLVER_LOG diagnostics (the
+       *  [padm-debug] dump and HiGHS output on both models) are skipped and
+       *  both models' output is forced off.  For a run off the MIP thread,
+       *  which must not write the process-global std::cout.
+       */
+      void set_quiet(bool quiet) { quiet_ = quiet; }
       bool stop_requested() const
       { return stop_flag_ && stop_flag_->load(std::memory_order_relaxed); }
 
@@ -462,6 +472,7 @@ namespace highs::bilevel
       bool ipm_pending_1st_ = false; //< Solve the 1st model's first solve by barrier
       bool ipm_pending_2nd_ = false; //< Solve the 2nd model's first solve by barrier
       const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
+      bool quiet_ = false;           //< see set_quiet
       //@}
 
       /** @name  Scalar algorithmic data. */

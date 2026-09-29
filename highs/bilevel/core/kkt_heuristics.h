@@ -245,8 +245,8 @@ namespace highs::bilevel
 
       // One full portfolio pass (greedy completion, polish, PADM, the
       // alternate-seed re-runs, the PADM lanes at -j >= 2, DVS, injection,
-      // report table) from the point published in data_out->mip_solution.  Callers own the latch
-      // and the once-per-seed policy above.
+      // report table) from the point published in data_out->mip_solution.
+      // Callers own the latch and the once-per-seed policy above.
       void
       root_portfolio_pass(const HighsCallbackOutput* data_out,
                           HighsCallbackInput* data_in);
@@ -468,9 +468,11 @@ namespace highs::bilevel
       // off.  `in` == nullptr reads the KKT model directly
       // (apply_padm_integrality / apply_padm_dual_bounds, calling thread
       // only); otherwise the prepared inputs are applied, which is safe on
-      // any thread.
+      // any thread.  `quiet` also overrides PADM_SOLVER_LOG
+      // (PadmReformulation::set_quiet).
       std::unique_ptr<PadmProblem>
-      build_padm_instance(IntValue threads, const PadmBuildInputs* in) const;
+      build_padm_instance(IntValue threads, const PadmBuildInputs* in,
+                          bool quiet = false) const;
 
       // The scale-aware opening penalty 64 * max(1, ul) / max(1, ll), with
       // ul / ll the largest |coefficient| of the leader / follower
@@ -528,28 +530,22 @@ namespace highs::bilevel
 
       // A root PADM LANE: a COLD run on its own instance, from the root LP
       // point alone -- no greedy warm start, no objective cut, no warm
-      // bases (`cold`, which padm_run_lane requires).  `seed_side` picks
-      // the block the root point seeds (-1 configured, 0 primal:
-      // warmstart_1st, 1 dual: warmstart_2nd) and `penalty` the opening
-      // penalty (-1/0 the low open, 1 the scale-aware value).
-      struct PadmVariant
-      {
-        bool cold;
-        int  seed_side;
-        int  penalty;
-        PadmVariant() : cold(false), seed_side(-1), penalty(-1) {}
-        PadmVariant(bool c, int s, int p) : cold(c), seed_side(s), penalty(p) {}
-      };
+      // bases.  `seed_duals` seeds the root duals (warmstart_2nd, the
+      // alternation opens on the primal block), else the root primal
+      // (warmstart_1st); `scale_aware` opens at padm_penalty_auto, else at
+      // the low value 1.  `root_point` and `build` point at ONE copy owned
+      // by the pass (read-only while the lanes run).
       struct PadmLaneSpec
       {
-        PadmVariant variant;
+        bool seed_duals = false;
+        bool scale_aware = false;
         const char* tag = "";
-        RealVector root_point;      // the published KKT root LP point
+        const RealVector* root_point = nullptr;  // published KKT root LP point
         Real time_cap = Real(0);    // effort budget, seconds
         Real effort_left = Real(0); // bnb_time_left at launch
         std::chrono::steady_clock::time_point wall_anchor;  // as PadmRunSpec
         Real wall_left = Real(0);
-        PadmBuildInputs build;
+        const PadmBuildInputs* build = nullptr;
         const std::atomic<bool>* stop = nullptr;
       };
       // Thread-safe by construction: reads data_ and padm_opts_ (both fixed
@@ -567,8 +563,10 @@ namespace highs::bilevel
       // time limit when one is set, through heur_budget), the -t wall
       // anchor, the build inputs and the stop flag.
       PadmLaneSpec
-      padm_lane_spec(const HighsCallbackOutput* data_out, PadmVariant variant,
-                     const char* tag, const std::atomic<bool>* stop,
+      padm_lane_spec(const HighsCallbackOutput* data_out, bool seed_duals,
+                     bool scale_aware, const char* tag,
+                     const std::atomic<bool>* stop,
+                     const RealVector& root_point,
                      const PadmBuildInputs& build) const;
 
       // Greedy compute step (thread-safe: reads data_out and data_, solves

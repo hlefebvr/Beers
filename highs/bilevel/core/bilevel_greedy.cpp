@@ -720,13 +720,6 @@ BilevelGreedy::hpr_leader(Real time_limit, std::vector<Real>& out)
           return true;
         }
 
-double
-BilevelGreedy::synthetic_ticks() const
-        {
-          return (foll_ ? foll_->cumulativeSyntheticTick() : 0.0)
-            + (fc_hpr_ ? fc_hpr_->cumulativeSyntheticTick() : 0.0);
-        }
-
 void
 BilevelGreedy::give_budget(Highs& m, Real budget) const
         {

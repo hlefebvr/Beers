@@ -154,9 +154,6 @@ namespace highs::bilevel
         const std::vector<Real>& best_primal() const { return best_primal_; }
         const std::vector<Real>& best_duals()  const { return best_duals_; }
         Real best_obj() const { return best_obj_; }
-        /// Cumulative simplex work of this engine's LPs (the follower LP and
-        /// the HPR seed LP), in synthetic ticks.
-        double synthetic_ticks() const;
 
         // ---- completion diagnostics ------------------------------------
         /// which leader seed produced the completion ("root-lp" / "hpr")

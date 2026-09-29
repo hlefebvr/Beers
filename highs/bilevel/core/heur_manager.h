@@ -126,15 +126,6 @@ namespace highs::bilevel::core
       bool dvs_nopoint_done_ = false;
       bool last_pass_found_ = false;
       Real greedy_secs_ = Real(0);         // wall time of the last greedy run
-      // Its simplex work, in effort seconds (ticks at det_ticks_per_sec);
-      // lane-local like greedy_secs_ until the join.
-      Real greedy_effort_ = Real(0);
-      // Root PADM lanes (HBS_PADM_LANES) are running concurrently with the
-      // chain.  Main thread only.  While set under HBS_DETERMINISTIC the
-      // completion's pool draw is its effort, not its wall: the lanes
-      // contend for memory bandwidth, and a wall charge would hand padm-root
-      // and padm-alt a load-dependent cap through heur_pool_left().
-      bool padm_lanes_live_ = false;
       std::unique_ptr<GreedyHeuristic> greedy_;
 
       // Greedy runs ahead of PADM and its point becomes PADM's warm start +
