@@ -1053,8 +1053,8 @@ bool HighsTreeSearchDriver::run() {
     // Sync statistics, check infeasibility, and flush nodes from worker queues.
     // Pair models flush limit-aware: once a limit is hit the rest of a
     // worker's node stack is abandoned (HighsSearch::abandonOpenNodes) and
-    // only its bound kept -- the loop then breaks on that limit below, since
-    // every limit is monotone.  Plain MIPs keep upstream's flush.
+    // only its bound kept -- and the loop then stops below.  Plain MIPs keep
+    // upstream's flush.
     const bool pair_model = !model_->bilevel_.pairs.empty() ||
                             !model_->bilevel_.row_pairs.empty();
     double abandoned_lb = kHighsInf;
@@ -1110,8 +1110,10 @@ bool HighsTreeSearchDriver::run() {
     // cutoff -> more refutations). Monotone; no-op if the probe is inactive.
     if (!submip) mipdata_->backgroundProbeSetCutoff(mipdata_->upper_limit);
 
-    limit_reached = mipdata_->checkLimits();
-    assert(limit_reached || abandoned_open == 0);  // nodes dropped only at a limit
+    // Nodes were dropped only because a limit fired inside the flush (which
+    // set the model status); stop even if this re-check disagrees -- a user
+    // interrupt callback need not answer the same twice.
+    limit_reached = mipdata_->checkLimits() || abandoned_open > 0;
     if (limit_reached) {
       mipdata_->printDisplayLine();
       break;
