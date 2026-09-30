@@ -4222,7 +4222,17 @@ bool HighsMipSolverData::isPurePairModel() const {
           !mipsolver.model_->bilevel_.row_pairs.empty());
 }
 
-bool HighsMipSolverData::restartAllowed() const {
+// HBS_PAIR_RESTART (evaluation knob, default 0): 0 = pure-pair models never
+// restart, 1 = root and tree restarts with the stock triggers, 2 = tree
+// restarts only.  Exists to measure what the ban costs or saves on the
+// current code (branch pair-restart-eval).
+static int pairRestartMode() {
+  static const int v = (int)highs::bilevel::util::hbs_env_int(
+      "HBS_PAIR_RESTART", 0);
+  return v;
+}
+
+bool HighsMipSolverData::restartAllowed(bool tree) const {
   if (!mipsolver.options_mip_->mip_allow_restart) return false;
   // A previous restart's rebuild came back byte-identical (pair-carrying
   // models only): further restarts from this state are provably dry and
@@ -4234,7 +4244,12 @@ bool HighsMipSolverData::restartAllowed() const {
   // the incremental root process, and the dose-response measurement showed
   // every rule degrades per rebuild.  MIP-LP models (numintegercols > 0)
   // keep stock behavior. (dose-response measurements: docs/restart_policy.md)
-  if (isPurePairModel()) return false;
+  if (isPurePairModel()) {
+    const int mode = pairRestartMode();
+    if (mode == 1) return true;
+    if (mode == 2) return tree;
+    return false;
+  }
   // The former bound-pair soundness quarantine (no restarts while bound-aware
   // column pairs are present) is retired: its trigger was root-caused to
   // implication RECORDING (row-bound stack entries harvested as column
@@ -4306,6 +4321,18 @@ void HighsMipSolverData::performRestart() {
 
   mipsolver.pscostinit = &pscostinit;
   ++numRestarts;
+  // [pair-restart] diagnostic (pair models only, so pair-free MIPs and the
+  // default ban print nothing): model size before and after the rebuild.
+  const bool pair_diag = !mipsolver.submip &&
+                         (!mipsolver.model_->bilevel_.pairs.empty() ||
+                          !mipsolver.model_->bilevel_.row_pairs.empty());
+  const HighsInt diag_cols0 = presolvedModel.num_col_;
+  const HighsInt diag_rows0 = presolvedModel.num_row_;
+  const HighsInt diag_nnz0 = presolvedModel.a_matrix_.numNz();
+  const size_t diag_pairs0 = mipsolver.model_->bilevel_.pairs.size();
+  const size_t diag_rpairs0 = mipsolver.model_->bilevel_.row_pairs.size();
+  const double diag_pct = percentageInactiveIntegers();
+  const int64_t diag_nodes = num_nodes;
   num_leaves_before_run = num_leaves;
   num_nodes_before_run = num_nodes;
   total_lp_iterations_before_run = total_lp_iterations;
@@ -4475,6 +4502,18 @@ void HighsMipSolverData::performRestart() {
   if (rebuild_unchanged && (!mipsolver.model_->bilevel_.pairs.empty() ||
                             !mipsolver.model_->bilevel_.row_pairs.empty()))
     restart_sig_stalled_ = true;
+  if (pair_diag)
+    highsLogUser(
+        mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+        "[pair-restart] #%d at node %lld (%.1f%% resolved): cols %d->%d "
+        "rows %d->%d nnz %d->%d pairs %zu->%zu row-pairs %zu->%zu%s\n",
+        (int)numRestarts, (long long)diag_nodes, diag_pct, (int)diag_cols0,
+        (int)presolvedModel.num_col_, (int)diag_rows0,
+        (int)presolvedModel.num_row_, (int)diag_nnz0,
+        (int)presolvedModel.a_matrix_.numNz(), diag_pairs0,
+        mipsolver.model_->bilevel_.pairs.size(), diag_rpairs0,
+        mipsolver.model_->bilevel_.row_pairs.size(),
+        rebuild_unchanged ? " (unchanged)" : "");
 
   if (mipsolver.modelstatus_ != HighsModelStatus::kNotset) {
     // transform the objective limit to the current model

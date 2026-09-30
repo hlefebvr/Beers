@@ -869,9 +869,10 @@ struct HighsMipSolverData {
   // from stock MIP. One definition, so the restart gates and the log
   // wording that names the regime cannot drift apart.
   bool isPurePairModel() const;
-  // Effective restart permission: mip_allow_restart, minus the pure-pair /
-  // value-based-branching regime where restarts are net-harmful (see impl).
-  bool restartAllowed() const;
+  // Effective restart permission: mip_allow_restart, minus the pure-pair
+  // regime where restarts are banned by default (see impl).  `tree` = the
+  // caller is a tree-restart site (HBS_PAIR_RESTART=2 allows only those).
+  bool restartAllowed(bool tree = false) const;
   void performRestart();
   bool checkSolution(const std::vector<double>& solution) const;
   // One complementarity pair evaluated at a column solution.  The primal side

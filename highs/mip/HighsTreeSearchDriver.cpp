@@ -388,7 +388,7 @@ bool HighsTreeSearchDriver::nodesInstalled() {
 HighsTreeSearchDriver::RestartVote HighsTreeSearchDriver::checkRestart(const HighsMipWorker& worker,
                           HighsInt numWorkerVotes) {
     int64_t nNodes = worker.search_ptr_->nnodes + mipdata_->num_nodes;
-    if (!submip && nNodes >= nextCheck && mipdata_->restartAllowed()) {
+    if (!submip && nNodes >= nextCheck && mipdata_->restartAllowed(true)) {
       const HighsInt nTreeRestarts =
           mipdata_->numRestarts - mipdata_->numRestartsRoot;
       const HighsCDouble treeWeight =
@@ -481,7 +481,7 @@ bool HighsTreeSearchDriver::checkWorkerRestartVotes(const std::vector<RestartVot
       }
     }
     bool forcedRestart = false;
-    if (mipdata_->restartAllowed() && numVoters >= 2 &&
+    if (mipdata_->restartAllowed(true) && numVoters >= 2 &&
         numRestartVotes / static_cast<double>(numVoters) >= 0.25) {
       forcedRestart = true;
     }
