@@ -837,6 +837,8 @@ bool HighsTreeSearchDriver::parallelArmed() {
 }
 
 bool HighsTreeSearchDriver::run() {
+  // Incumbent at tree start: reference for HBS_PAIR_RESTART=3.
+  const double pair_restart_ref_ub = mipdata_->upper_bound;
   // Main solve loop
   std::vector<HighsInt> search_indices(1, 0);
   search_indices.reserve(max_num_workers);
@@ -1041,6 +1043,20 @@ bool HighsTreeSearchDriver::run() {
 
     if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes))
       return true;
+
+    if (mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub)) {
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "[pair-restart] incumbent trigger at node %lld: %.10g -> "
+                   "%.10g, dual bound %.10g, pruned tree weight %.3f\n",
+                   (long long)mipdata_->num_nodes,
+                   pair_restart_ref_ub + mip_.model_->offset_,
+                   mipdata_->upper_bound + mip_.model_->offset_,
+                   mipdata_->lower_bound + mip_.model_->offset_,
+                   double(mipdata_->pruned_treeweight));
+      ++mipdata_->pair_inc_restarts_;
+      performRestart();
+      return true;
+    }
 
     if (spawn_more_workers) {
       HighsInt new_max_num_workers =

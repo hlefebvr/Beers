@@ -873,6 +873,12 @@ struct HighsMipSolverData {
   // regime where restarts are banned by default (see impl).  `tree` = the
   // caller is a tree-restart site (HBS_PAIR_RESTART=2 allows only those).
   bool restartAllowed(bool tree = false) const;
+  // HBS_PAIR_RESTART=3: restart a pure-pair model once the tree has improved
+  // the incumbent by a large share of the gap since the last (re)build, so
+  // presolve and the cutoff-driven root probe re-run under the new cutoff.
+  // `ref_ub` = upper_bound when this tree started.
+  bool pairIncumbentRestartDue(double ref_ub) const;
+  HighsInt pair_inc_restarts_ = 0;
   void performRestart();
   bool checkSolution(const std::vector<double>& solution) const;
   // One complementarity pair evaluated at a column solution.  The primal side

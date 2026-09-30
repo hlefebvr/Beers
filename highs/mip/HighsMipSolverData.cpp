@@ -3079,6 +3079,7 @@ void HighsMipSolverData::init() {
   maxTreeSizeLog2 = 0;
   numRestarts = 0;
   numRestartsRoot = 0;
+  pair_inc_restarts_ = 0;
   numImprovingSols = 0;
   pruned_treeweight = 0;
   avgrootlpiters = 0;
@@ -4224,12 +4225,38 @@ bool HighsMipSolverData::isPurePairModel() const {
 
 // HBS_PAIR_RESTART (evaluation knob, default 0): 0 = pure-pair models never
 // restart, 1 = root and tree restarts with the stock triggers, 2 = tree
-// restarts only.  Exists to measure what the ban costs or saves on the
+// restarts only, 3 = no stock trigger, restart only after a significant
+// tree improvement of the incumbent (pairIncumbentRestartDue).  Exists to measure what the ban costs or saves on the
 // current code (branch pair-restart-eval).
 static int pairRestartMode() {
   static const int v = (int)highs::bilevel::util::hbs_env_int(
       "HBS_PAIR_RESTART", 0);
   return v;
+}
+
+bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub) const {
+  if (pairRestartMode() != 3 || mipsolver.submip || !isPurePairModel())
+    return false;
+  if (!mipsolver.options_mip_->mip_allow_restart || restart_sig_stalled_)
+    return false;
+  if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
+  // HBS_PAIR_RESTART_GAPFRAC (default 0.25): share of the gap at tree start
+  // the incumbent must have closed; HBS_PAIR_RESTART_MAX (default 2): cap on
+  // incumbent-triggered restarts per solve; HBS_PAIR_RESTART_TREEWT (default
+  // 0.5): skip once this much tree weight is pruned (the tree is nearly done
+  // and a rebuild would throw it away).
+  static const double gapfrac =
+      highs::bilevel::util::hbs_env_double("HBS_PAIR_RESTART_GAPFRAC", 0.25);
+  static const HighsInt max_restarts = (HighsInt)highs::bilevel::util::
+      hbs_env_int("HBS_PAIR_RESTART_MAX", 2);
+  static const double max_treewt =
+      highs::bilevel::util::hbs_env_double("HBS_PAIR_RESTART_TREEWT", 0.5);
+  if (pair_inc_restarts_ >= max_restarts) return false;
+  if (ref_ub == kHighsInf || !(upper_bound < ref_ub)) return false;
+  if (double(pruned_treeweight) >= max_treewt) return false;
+  const double gap = ref_ub - lower_bound;
+  if (!(gap > 0)) return false;
+  return ref_ub - upper_bound >= gapfrac * gap;
 }
 
 bool HighsMipSolverData::restartAllowed(bool tree) const {
