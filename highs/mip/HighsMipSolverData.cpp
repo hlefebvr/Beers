@@ -4209,8 +4209,8 @@ try_again:
         // ticks.  A lost warm solve (capped, or an outcome other than
         // optimal / infeasible / time limit) is redone cold on a rebuilt
         // LP, which becomes the next warm start -- unless the caller's tick
-        // cap is used up, in which case the warm result stands and is
-        // rejected like any failed repair.
+        // cap is used up, in which case the warm result stands and goes
+        // through the same check as any repair result.
         const double warm_tick_cap =
             std::min(repair_tick_cap,
                      std::max(kRepairWarmTickFloor,

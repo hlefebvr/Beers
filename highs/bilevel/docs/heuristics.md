@@ -855,7 +855,8 @@ lost warm solve (clamped, or an outcome other than optimal / infeasible /
 time limit) costs at most that clamp and is redone cold on a rebuilt LP,
 which becomes the next warm start; when the caller's tick cap
 (`repair_tick_cap_`, the root overlay) has no room left for the redo, the
-warm result stands and is rejected like any failed repair.  The caller's cap
+warm result stands and goes through the same check as any repair result.
+The caller's cap
 covers both solves, and `repair_ticks_` charges both.  Deterministic: the
 warm path and the fallback depend on ticks and the publish sequence only.
 A warm solve can end on another optimal vertex, so the repaired objective
@@ -874,12 +875,12 @@ infeasible repairs that presolve alone decides).  At -t 300 the warm solve
 is lost on every repair of neos-4722843-widden_0_100 / _50_50 (4 of 5, 12
 of 13): 0.47-0.51 s per repair against 0.32-0.36 s cold.  The remaining
 cost is the cold first repair's presolve (0.75 s on xuLarge1000, invisible
-to ticks); at the default CLNS budget that first repair is CLNS's single
-publish.  With a larger CLNS budget the saving grows: at `HBS_CLNS_TIME=1`
-CLNS's `t_cert` over real28 is 10.4 -> 4.8 s and root_opt 4 -> 5 of 28
-(xuLarge1000-8), at `=2` 12.9 -> 4.9 s (root_opt 6 = 6).
+to ticks); at a 0.4 ladder budget that first repair is CLNS's single
+publish.  The saving grows with the CLNS budget: at the shipped
+`HBS_CLNS_TIME=1` CLNS's `t_cert` over real28 is 10.4 -> 4.8 s and root_opt
+4 -> 5 of 28 (xuLarge1000-8), at `=2` 12.9 -> 4.9 s (root_opt 6 = 6).
 
-**CLNS ladder budget 1.0 (2026-09-30, `HBS_CLNS_TIME`, was 0.4).**  On the
+**CLNS ladder budget 0.4 -> 1.0 (2026-09-30, `HBS_CLNS_TIME`).**  On the
 xuLarge root misses CLNS is budget-limited, not mechanism-limited: 0.4 effort
 s buys ~10 sub-MIP nodes on those 1.3M-nonzero models and the optimum
 appears at node 16-92 (0.4-2.8 effort s); at 8 effort s it hits all six
@@ -890,11 +891,13 @@ each, 4-6 publishes), which the persistent repair LP removes.  434 run
 272 -> 277 of 299 (eil33-2_0_100, xuLarge1000-3, xuLarge1000-8,
 xuLarge500-1, xuLarge600-7; 0 losses), common sgeo(1) 1.37 v 1.36,
 sgeo(10) 2.43 v 2.42, median wall delta 0.000 s, 8 faster / 14 slower by
-more than 5% of 296 solved-both; over the solved-by-both instances +0.4%
+more than 5% of the 296 optimal-by-both instances with a parsed timing
+line; over the solved-by-both instances +0.4%
 sgeo at both shifts, concentrated on the 1-10 s bin (root-optimal xuLarge
 searching bigger neighbourhoods), flat above 10 s.  CLNS own time 143 ->
-189 s over the 434.  Budget 2 gets the sixth xuLarge (1000-1, node 92)
-for about twice the cost and was not taken.  The arm also carries the
+189 s over the 434.  Budget 2 adds xuLarge1000-10 (5 of the 6 xuLarge
+root misses) for about twice the cost and was not taken; xuLarge1000-1
+(optimum at node 92) needs budget 8.  The arm also carries the
 probe-knob-cull, heur-cleanup and parallel-cleanup merges, which have no
 -j 1 434 run of their own.
 

@@ -393,10 +393,11 @@ struct HighsMipSolverData {
   // The certification repair LP of transformNewIntegerFeasibleSolution, kept
   // across repairs (HBS_REPAIR_PERSIST, default on): orig_model_ with
   // integrality and bilevel_.pairs / row_pairs cleared, created on the first
-  // repair and held for this object's lifetime.  orig_model_ is fixed over
-  // that lifetime (set once in init(), restarts re-presolve model_ only), so
-  // the LP never goes stale; each repair sets its bounds and re-solves warm
-  // from the held basis.
+  // repair and rebuilt when it holds no basis, a warm solve is lost, or a
+  // bound change fails.  orig_model_ is fixed over this object's lifetime
+  // (set once in init(), restarts re-presolve model_ only), so the LP never
+  // goes stale; each repair sets its bounds and re-solves warm from the
+  // held basis.
   std::unique_ptr<Highs> repair_lp_;
   // the running repair's stop tick on its LP's cumulative tick counter
   double repair_stop_tick_ = kHighsInf;
