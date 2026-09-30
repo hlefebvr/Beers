@@ -41,7 +41,8 @@ struct RootPrimalConfig
   // the shipped configuration, certified on the 434-instance curated set
   // (run rpv2-300: 352 = 352 solved, 0 objective disagreements, -1.28% wall,
   // node-0 incumbent equal to the best known on 294 of 359 scored against
-  // 219).  There is no umbrella switch: it existed only while the stack was
+  // 219; clns_time 1.0 by run repairwarm-clns1-300: 352 = 352, root
+  // optimum 272 -> 277 of 299, sgeo(1) 1.37 v 1.36).  There is no umbrella switch: it existed only while the stack was
   // opt-in, and its name collided with HighsLpRelaxation's unrelated
   // HBS_ROOT_PRIMAL cold-root simplex gate.
   bool dvs = true;                  // HBS_DVS: seeded DVS, last engine
@@ -58,7 +59,7 @@ struct RootPrimalConfig
   int64_t dvs_max_nnz = 10000;      // HBS_DVS_MAX_NNZ: seeded walk size gate (<= 0: off)
   double padm_nopoint_cap = 45.0;   // HBS_PADM_NOPOINT_CAP (< 0: off)
   int64_t clns_nodes = 2000;        // HBS_CLNS_NODES: node limit per rung
-  double clns_time = 0.4;           // HBS_CLNS_TIME: budget of the whole ladder
+  double clns_time = 1.0;           // HBS_CLNS_TIME: budget of the whole ladder
   // HBS_CLNS_LADDER: unpin fractions
   std::vector<double> clns_ladder{0.0, 0.1, 0.25, 0.5};
   // Per-call cost lines ([dvs*], [clns], [root-overlay], [root-stack]):

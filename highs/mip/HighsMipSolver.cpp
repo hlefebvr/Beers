@@ -1493,7 +1493,7 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
   // Column-based complementarity pairs: bound/row/integrality feasibility
   // does not imply complementarity (x_i*lam_i != 0 for a KKT pair).  The
   // repair LP in transformNewIntegerFeasibleSolution clears bilevel_.pairs /
-  // bilevel_.row_pairs on its throwaway model copy, so a repaired point has
+  // bilevel_.row_pairs on its own model, so a repaired point has
   // zero complementarity enforcement unless this function rejects it here.
   for (const auto& pair : lp->bilevel_.pairs) {
     if (pair.first >= (HighsInt)col_value.size() ||
