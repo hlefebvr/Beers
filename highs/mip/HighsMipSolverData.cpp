@@ -3930,18 +3930,17 @@ void HighsMipSolverData::runSetup() {
 
 // HBS_REPAIR_PERSIST (default on): one persistent certification repair LP
 // per HighsMipSolverData, re-solved warm; off = a fresh LP per repair.
-// Either way the first (cold) solve presolves unless
-// mip_root_presolve_only: HiGHS skips presolve whenever the LP holds a
-// basis, so the warm re-solves of the persistent LP never presolve.  An
-// unpresolved cold first solve is cheaper on xuLarge (0.14 vs 0.77 s) but
-// fails supportcase12_0_100's repair after 1e5 iterations at -t 300,
-// where the presolved solve certifies in 64 491.
+// Either way a cold solve presolves unless mip_root_presolve_only: HiGHS
+// skips presolve whenever the LP holds a basis, so the warm re-solves of the
+// persistent LP never presolve.  An unpresolved cold solve is cheaper on
+// xuLarge1000-1 (0.14 vs 0.77 s) but fails supportcase12_0_100's repair
+// after 101 863 iterations at -t 300, where the presolved solve certifies in
+// 64 491 (2026-09-30).
 // A warm repair solve may spend this many times the persistent LP's last
-// cold solve's ticks, and at least the floor (see
+// optimal cold solve's ticks, and at least the floor (see
 // transformNewIntegerFeasibleSolution).
 static const double kRepairWarmTickFactor = 2.0;
 static const double kRepairWarmTickFloor = 1e6;
-static const int kRepairWarmMaxLost = 3;
 
 static bool repairPersist() {
   static const bool on =
@@ -4056,7 +4055,7 @@ try_again:
   double mipsolver_objective_value = double(mipsolver_quad_objective_value);
   if (!feasible && allow_try_again) {
     const HighsLp& orig_lp = *mipsolver.orig_model_;
-    // The repair LP is orig_model_ as a pure LP (see repairLpModel) with
+    // The repair LP is orig_model_ as a pure LP (see newRepairLp) with
     // these bounds: orig_model_'s, tightened below.
     std::vector<double> col_lower = orig_lp.col_lower_;
     std::vector<double> col_upper = orig_lp.col_upper_;
@@ -4178,55 +4177,40 @@ try_again:
       solve_repair(*repair, repair_tick_cap);
     } else {
       double cold_tick_cap = repair_tick_cap;
-      // after kRepairWarmMaxLost warm solves in a row were lost, every
-      // repair is cold (the held LP is rebuilt at its bounds)
-      if (repair_lp_ && repair_warm_lost_streak_ >= kRepairWarmMaxLost)
+      // A held LP without a basis (a presolved solve that ends infeasible,
+      // interrupted or at the time limit clears it) would only presolve
+      // again under the warm cap: rebuild it for a cold solve.
+      if (repair_lp_ && !repair_lp_->getBasis().valid) {
         repair_lp_.reset();
+        ++repair_no_basis_;
+      }
       if (repair_lp_) {
-        // Move only the bounds that differ from what the LP holds: last
-        // repair's pins and fixings go back to orig_model_'s values, this
-        // repair's are applied, and the basis survives for the warm solve.
-        std::vector<HighsInt> idx;
-        std::vector<double> lo, up;
-        for (HighsInt i = 0; i != orig_lp.num_col_; ++i) {
-          if (col_lower[i] == repair_col_lower_[i] &&
-              col_upper[i] == repair_col_upper_[i])
-            continue;
-          idx.push_back(i);
-          lo.push_back(col_lower[i]);
-          up.push_back(col_upper[i]);
-        }
-        if (!idx.empty())
-          repair_lp_->changeColsBounds((HighsInt)idx.size(), idx.data(),
-                                       lo.data(), up.data());
-        idx.clear();
-        lo.clear();
-        up.clear();
-        for (HighsInt i = 0; i != orig_lp.num_row_; ++i) {
-          if (row_lower[i] == repair_row_lower_[i] &&
-              row_upper[i] == repair_row_upper_[i])
-            continue;
-          idx.push_back(i);
-          lo.push_back(row_lower[i]);
-          up.push_back(row_upper[i]);
-        }
-        if (!idx.empty())
-          repair_lp_->changeRowsBounds((HighsInt)idx.size(), idx.data(),
-                                       lo.data(), up.data());
-        repair_col_lower_ = col_lower;
-        repair_col_upper_ = col_upper;
-        repair_row_lower_ = row_lower;
-        repair_row_upper_ = row_upper;
-        // The warm solve may spend kRepairWarmTickFactor x the last cold
-        // solve's ticks (floor kRepairWarmTickFloor).  Beyond that the new
-        // point is far from the held basis and the unpresolved warm solve
-        // loses to a presolved cold one: neos-4722843-widden_0_100's warm
-        // repairs ran 40-84x the cold solve's ticks (3.1 s against 1.4 s
-        // cold), while every other warm repair over xu6 / real28 / hitdvs
-        // stayed within 0.64x (xuLarge) of its cold solve or under 1.1e5
+        assert(repair_lp_->getNumCol() == orig_lp.num_col_ &&
+               repair_lp_->getNumRow() == orig_lp.num_row_);
+        const bool bounds_ok =
+            repair_lp_->changeColsBounds(0, orig_lp.num_col_ - 1,
+                                         col_lower.data(), col_upper.data()) ==
+                HighsStatus::kOk &&
+            (orig_lp.num_row_ == 0 ||
+             repair_lp_->changeRowsBounds(0, orig_lp.num_row_ - 1,
+                                          row_lower.data(),
+                                          row_upper.data()) ==
+                 HighsStatus::kOk);
+        if (!bounds_ok) repair_lp_.reset();
+      }
+      if (repair_lp_) {
+        // The warm solve may spend kRepairWarmTickFactor x the last optimal
+        // cold solve's ticks (floor kRepairWarmTickFloor).  Beyond that the
+        // new point is far from the held basis and the unpresolved warm
+        // solve loses to a presolved cold one: neos-4722843-widden_0_100's
+        // warm repairs ran 40-84x the cold solve's ticks (3.1 s against
+        // 1.4 s cold), while every other warm repair over xu6 / real28 /
+        // hitdvs stayed within 0.64x of its cold solve or under 1.1e5
         // ticks.  A lost warm solve (capped, or an outcome other than
         // optimal / infeasible / time limit) is redone cold on a rebuilt
-        // LP, which becomes the new warm start.
+        // LP, which becomes the next warm start -- unless the caller's tick
+        // cap is used up, in which case the warm result stands and is
+        // rejected like any failed repair.
         const double warm_tick_cap =
             std::min(repair_tick_cap,
                      std::max(kRepairWarmTickFloor,
@@ -4238,23 +4222,19 @@ try_again:
                         : st != HighsModelStatus::kOptimal &&
                               st != HighsModelStatus::kInfeasible &&
                               st != HighsModelStatus::kTimeLimit;
-        if (warm_lost) {
+        if (warm_lost && repair_tick_cap - ticks > 0.0) {
           repair_lp_.reset();
-          ++repair_warm_lost_streak_;
+          ++repair_cold_redo_;
           cold_tick_cap = repair_tick_cap - ticks;
-        } else {
-          repair_warm_lost_streak_ = 0;
         }
       }
       if (!repair_lp_) {
         repair_lp_.reset(newRepairLp(mipsolver, col_lower, col_upper,
                                      row_lower, row_upper,
                                      &repair_stop_tick_));
-        repair_col_lower_ = std::move(col_lower);
-        repair_col_upper_ = std::move(col_upper);
-        repair_row_lower_ = std::move(row_lower);
-        repair_row_upper_ = std::move(row_upper);
-        repair_cold_ticks_ = solve_repair(*repair_lp_, cold_tick_cap);
+        const double ticks = solve_repair(*repair_lp_, cold_tick_cap);
+        if (repair_lp_->getModelStatus() == HighsModelStatus::kOptimal)
+          repair_cold_ticks_ = ticks;
       }
       repair = repair_lp_.get();
     }
@@ -4262,9 +4242,10 @@ try_again:
     this->total_repair_lp_iterations += repair_iters;
     if (highs::bilevel::util::hbs_verbose())
       snprintf(repair_trace, sizeof(repair_trace),
-               "[repair] n=%d persist=%d warm_lost=%d status=%s iters=%d "
-               "ticks=%.4g time=%.3f",
+               "[repair] n=%d persist=%d warm_lost=%d no_basis=%lld "
+               "cold_redo=%lld status=%s iters=%d ticks=%.4g time=%.3f",
                int(total_repair_lp), int(repairPersist()), int(warm_lost),
+               (long long)repair_no_basis_, (long long)repair_cold_redo_,
                repair->modelStatusToString(repair->getModelStatus()).c_str(),
                int(repair_iters), repair_ticks,
                mipsolver.timer_.read() - repair_t0);
