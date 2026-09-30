@@ -815,13 +815,55 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   user-solution query (2AP05-5 fired the node heuristics 44 times from
   inside the root before this was suppressed).  On xuLarge most of its cost
   was the original-space repair LP of each publish (fresh Highs + presolve
-  per publish).  A persistent warm repair LP (`HBS_REPAIR_WARM`, 0.57 -> 0.19 s
-  cold, 0.03 s warm) was built and REMOVED 2026-09-28: once its first solve
-  had to be presolved (an unpresolved cold first solve lost
-  supportcase12_0_100's primal) and the stack's budgets were cut, it changed
-  no root hit, solve or status on miss99 / rest60 / easy (CLNS time 15.3 vs
-  17.1 s over miss99), not worth a second code path in the solver-wide
-  certification.
+  per publish); see "Persistent certification repair LP" below.
+
+**Persistent certification repair LP** (`HBS_REPAIR_PERSIST`, default on;
+`transformNewIntegerFeasibleSolution`).  A publish that fails
+`solutionFeasible` on the raw point (heuristic points meet rows only to
+feastol, so nearly every heuristic publish) gets a repair LP: `orig_model_`
+as a pure LP, one side of every complementarity pair pinned, integers fixed
+to their rounded values.  Each `HighsMipSolverData` keeps ONE such `Highs`
+object (`repair_lp_`), built on the first repair; later repairs move only
+the column/row bounds that differ from what it holds (`changeColsBounds` /
+`changeRowsBounds` against the mirrors `repair_{col,row}_{lower,upper}_`)
+and re-solve warm.  Safe to keep for the object's lifetime: `orig_model_` is
+set once in `init()` and restarts re-presolve `model_` only; sub-MIPs have
+their own `HighsMipSolverData` and so their own LP over their own model; it
+is destroyed with the MIP data.  Options are the fresh LP's (output off,
+simplex, primal feasibility tolerance = `mip_feasibility_tolerance`, capped
+at 1e-7 with row pairs, presolve unless `mip_root_presolve_only`, the MIP's
+profiling); `time_limit` is set per solve on the instance's cumulative run
+clock.  The first (cold) solve presolves; HiGHS skips presolve whenever the
+LP holds a basis, so warm solves never do.  An unpresolved cold first solve
+was measured and rejected: 0.14 vs 0.77 s on xuLarge1000-1, but at -t 300
+supportcase12_0_100's repair failed after 101 863 iterations where the
+presolved solve certifies in 64 491 (the same failure that sank the earlier
+`HBS_REPAIR_WARM`, removed 2026-09-28).  A warm solve is tick-clamped at 2x
+the last cold solve's ticks (floor 1e6): neos-4722843-widden_0_100's
+successive incumbents are far apart and its warm repairs ran 40-84x the
+cold ticks (3.1 s against 1.4 s cold), while every other warm repair over
+xu6 / real28 / hitdvs stayed within 0.64x of its cold solve or under 1.1e5
+ticks.  A lost warm solve (clamped, or an outcome other than optimal /
+infeasible / time limit) is redone cold on a rebuilt LP, which becomes the
+next warm start; after 3 lost warm solves in a row every repair is cold.
+The caller's tick cap (`repair_tick_cap_`, the root overlay) covers both
+solves, and `repair_ticks_` charges both.  Deterministic: the warm path and
+the fallback depend on ticks and the publish sequence only.  A warm solve
+can end on another optimal vertex, so the repaired objective may differ in
+the last bits (2AP05-1: -37.999999999999993 vs -38), which moves the tree
+(19 801 -> 19 853 nodes) but not the optimum.
+
+Measured (-t 60, -j 1, 3 jobs, same binary on vs off, 2026-09-30): identical
+status / primal / dual / repair counts / heuristic objectives on xu6 + real28
++ hitdvs + ident12 (195 instances) except the 2AP05-1/-15 node counts above;
+repair iterations 29 142 -> 15 840; xu6 wall 71.5 -> 64.2 s (xuLarge1000-1
+16.7 -> 15.2 s: warm repairs 0.025 s against 0.7-0.8 s cold), real28 223.1
+-> 215.3 s, hitdvs 321.5 -> 320.5 s.  The remaining cost is the cold first
+repair's presolve (0.75 s on xuLarge1000, invisible to ticks); at the
+default CLNS budget that first repair is CLNS's single publish.  With a
+larger CLNS budget the saving grows: at `HBS_CLNS_TIME=1` CLNS's `t_cert`
+over real28 is 10.4 -> 4.8 s and root_opt 4 -> 5 of 28, at `=2` 12.9 -> 4.9 s
+(root_opt 6 = 6).
 
 **History of the stack** (Mac, -j 1, 2 jobs, pa-* branches; miss99
 root_opt/root1, rest60 root_opt; base 1/30, 163):
@@ -933,9 +975,9 @@ own time where it buys nothing, without touching what the hits need:
   fallback.  The overlay point satisfies rows only to feastol, so it goes
   through addIncumbent and its repair LP, and both LPs are tick-clamped
   relative to the root LP (0.02 / 0.1 x its ticks; the unclamped cleanup
-  LP ran 11 s on sing326/sing44_0_100, the warm unpresolved repair 7 s on
-  neos-2746589-doon_0_100 -- a capped repair takes the cold presolved
-  path; at 0.1 the clamped cleanups of noprim24's huge models still summed
+  LP ran 11 s on sing326/sing44_0_100, `HBS_REPAIR_WARM`'s unpresolved
+  first repair 7 s on neos-2746589-doon_0_100; the cap covers the warm
+  solve and any cold redo of the persistent repair LP; at 0.1 the clamped cleanups of noprim24's huge models still summed
   to 95 s for nothing).  At the first root LP it only runs after a root LP
   of >= 20 effort seconds: below that the portfolio finds such points
   cheaply and the overlay was pure cost (5.1 s own time on easy.txt,
