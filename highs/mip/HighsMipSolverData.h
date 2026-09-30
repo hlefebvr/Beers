@@ -876,8 +876,9 @@ struct HighsMipSolverData {
   // HBS_PAIR_RESTART=3: restart a pure-pair model once the tree has improved
   // the incumbent by a large share of the gap since the last (re)build, so
   // presolve and the cutoff-driven root probe re-run under the new cutoff.
-  // `ref_ub` = upper_bound when this tree started.
-  bool pairIncumbentRestartDue(double ref_ub) const;
+  // `ref_ub` / `ref_lb` = upper_bound / lower_bound when this tree started
+  // (both frozen, so the yardstick does not shrink as the dual bound rises).
+  bool pairIncumbentRestartDue(double ref_ub, double ref_lb) const;
   HighsInt pair_inc_restarts_ = 0;
   void performRestart();
   bool checkSolution(const std::vector<double>& solution) const;

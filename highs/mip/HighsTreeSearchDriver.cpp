@@ -837,8 +837,10 @@ bool HighsTreeSearchDriver::parallelArmed() {
 }
 
 bool HighsTreeSearchDriver::run() {
-  // Incumbent at tree start: reference for HBS_PAIR_RESTART=3.
+  // Incumbent and dual bound at tree start: references for
+  // HBS_PAIR_RESTART=3.
   const double pair_restart_ref_ub = mipdata_->upper_bound;
+  const double pair_restart_ref_lb = mipdata_->lower_bound;
   // Main solve loop
   std::vector<HighsInt> search_indices(1, 0);
   search_indices.reserve(max_num_workers);
@@ -1044,14 +1046,22 @@ bool HighsTreeSearchDriver::run() {
     if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes))
       return true;
 
-    if (mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub)) {
+    if (mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub,
+                                          pair_restart_ref_lb)) {
+      // Report in the user's objective sense (the MIP core minimizes).
+      const double sgn =
+          mip_.orig_model_->sense_ == ObjSense::kMaximize ? -1.0 : 1.0;
+      const double off = mip_.model_->offset_;
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                    "[pair-restart] incumbent trigger at node %lld: %.10g -> "
-                   "%.10g, dual bound %.10g, pruned tree weight %.3f\n",
+                   "%.10g (%.1f%% of the tree-start gap to %.10g), pruned "
+                   "tree weight %.3f\n",
                    (long long)mipdata_->num_nodes,
-                   pair_restart_ref_ub + mip_.model_->offset_,
-                   mipdata_->upper_bound + mip_.model_->offset_,
-                   mipdata_->lower_bound + mip_.model_->offset_,
+                   sgn * (pair_restart_ref_ub + off),
+                   sgn * (mipdata_->upper_bound + off),
+                   100.0 * (pair_restart_ref_ub - mipdata_->upper_bound) /
+                       (pair_restart_ref_ub - pair_restart_ref_lb),
+                   sgn * (pair_restart_ref_lb + off),
                    double(mipdata_->pruned_treeweight));
       ++mipdata_->pair_inc_restarts_;
       performRestart();
