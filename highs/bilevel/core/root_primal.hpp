@@ -58,7 +58,7 @@ struct RootPrimalConfig
   int64_t dvs_max_nnz = 10000;      // HBS_DVS_MAX_NNZ: seeded walk size gate (<= 0: off)
   double padm_nopoint_cap = 45.0;   // HBS_PADM_NOPOINT_CAP (< 0: off)
   int64_t clns_nodes = 2000;        // HBS_CLNS_NODES: node limit per rung
-  double clns_time = 0.4;           // HBS_CLNS_TIME: budget of the whole ladder
+  double clns_time = 1.0;           // HBS_CLNS_TIME: budget of the whole ladder
   // HBS_CLNS_LADDER: unpin fractions
   std::vector<double> clns_ladder{0.0, 0.1, 0.25, 0.5};
   // Per-call cost lines ([dvs*], [clns], [root-overlay], [root-stack]):

@@ -879,6 +879,25 @@ publish.  With a larger CLNS budget the saving grows: at `HBS_CLNS_TIME=1`
 CLNS's `t_cert` over real28 is 10.4 -> 4.8 s and root_opt 4 -> 5 of 28
 (xuLarge1000-8), at `=2` 12.9 -> 4.9 s (root_opt 6 = 6).
 
+**CLNS ladder budget 1.0 (2026-09-30, `HBS_CLNS_TIME`, was 0.4).**  On the
+xuLarge root misses CLNS is budget-limited, not mechanism-limited: 0.4 effort
+s buys ~10 sub-MIP nodes on those 1.3M-nonzero models and the optimum
+appears at node 16-92 (0.4-2.8 effort s); at 8 effort s it hits all six
+exactly.  Its cost was the cold repair LP per intermediate publish (~1.1 s
+each, 4-6 publishes), which the persistent repair LP removes.  434 run
+`repairwarm-clns1-300` (persistent repair LP + budget 1, -t 300, -j 1,
+--jobs 3) vs `rpv2-defaults-300`: SOUND, 352 = 352 solved, root optimum
+272 -> 277 of 299 (eil33-2_0_100, xuLarge1000-3, xuLarge1000-8,
+xuLarge500-1, xuLarge600-7; 0 losses), common sgeo(1) 1.37 v 1.36,
+sgeo(10) 2.43 v 2.42, median wall delta 0.000 s, 8 faster / 14 slower by
+more than 5% of 296 solved-both; over the solved-by-both instances +0.4%
+sgeo at both shifts, concentrated on the 1-10 s bin (root-optimal xuLarge
+searching bigger neighbourhoods), flat above 10 s.  CLNS own time 143 ->
+189 s over the 434.  Budget 2 gets the sixth xuLarge (1000-1, node 92)
+for about twice the cost and was not taken.  The arm also carries the
+probe-knob-cull, heur-cleanup and parallel-cleanup merges, which have no
+-j 1 434 run of their own.
+
 **History of the stack** (Mac, -j 1, 2 jobs, pa-* branches; miss99
 root_opt/root1, rest60 root_opt; base 1/30, 163):
 
