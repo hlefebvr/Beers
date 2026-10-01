@@ -388,7 +388,7 @@ bool HighsTreeSearchDriver::nodesInstalled() {
 HighsTreeSearchDriver::RestartVote HighsTreeSearchDriver::checkRestart(const HighsMipWorker& worker,
                           HighsInt numWorkerVotes) {
     int64_t nNodes = worker.search_ptr_->nnodes + mipdata_->num_nodes;
-    if (!submip && nNodes >= nextCheck && mipdata_->restartAllowed(true)) {
+    if (!submip && nNodes >= nextCheck && mipdata_->restartAllowed()) {
       const HighsInt nTreeRestarts =
           mipdata_->numRestarts - mipdata_->numRestartsRoot;
       const HighsCDouble treeWeight =
@@ -414,14 +414,6 @@ HighsTreeSearchDriver::RestartVote HighsTreeSearchDriver::checkRestart(const Hig
       bool doRestart = false;
 
       const double fixingRate = mipdata_->percentageInactiveIntegers();
-
-      // Pure pair models: gate tree restarts on the same >= 10%
-      // resolved-since-last-rebuild signal the root restart uses, else the
-      // rebuild is byte-identical and restarts loop forever.  kNoHugeTree
-      // resets the vote counter so the vote can rebuild if fixings arrive.
-      // (rationale + measurements: docs/restart_policy.md)
-      if (mipdata_->isPurePairModel() && fixingRate < 10.0)
-        return RestartVote::kNoHugeTree;
 
       double activeIntegerRatio = 1.0 - fixingRate / 100.0;
       activeIntegerRatio *= activeIntegerRatio;
@@ -481,7 +473,7 @@ bool HighsTreeSearchDriver::checkWorkerRestartVotes(const std::vector<RestartVot
       }
     }
     bool forcedRestart = false;
-    if (mipdata_->restartAllowed(true) && numVoters >= 2 &&
+    if (mipdata_->restartAllowed() && numVoters >= 2 &&
         numRestartVotes / static_cast<double>(numVoters) >= 0.25) {
       forcedRestart = true;
     }
@@ -837,8 +829,8 @@ bool HighsTreeSearchDriver::parallelArmed() {
 }
 
 bool HighsTreeSearchDriver::run() {
-  // Incumbent and dual bound at tree start: references for
-  // HBS_PAIR_RESTART=3.
+  // Incumbent and dual bound at tree start: references for the pure-pair
+  // incumbent restart (pairIncumbentRestartDue).
   const double pair_restart_ref_ub = mipdata_->upper_bound;
   const double pair_restart_ref_lb = mipdata_->lower_bound;
   // Main solve loop

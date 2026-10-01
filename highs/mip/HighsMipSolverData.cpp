@@ -4223,21 +4223,17 @@ bool HighsMipSolverData::isPurePairModel() const {
           !mipsolver.model_->bilevel_.row_pairs.empty());
 }
 
-// HBS_PAIR_RESTART (evaluation knob, default 0): 0 = pure-pair models never
-// restart, 1 = root and tree restarts with the stock triggers, 2 = tree
-// restarts only, 3 = no stock trigger, restart only after a significant
-// tree improvement of the incumbent (pairIncumbentRestartDue).  Exists to measure what the ban costs or saves on the
-// current code (branch pair-restart-eval).
-static int pairRestartMode() {
-  static const int v = (int)highs::bilevel::util::hbs_env_int(
-      "HBS_PAIR_RESTART", 0);
-  return v;
-}
-
+// Pure-pair models never take the stock restart triggers (restartAllowed);
+// their one restart path is this incumbent trigger.  We usually find the
+// optimum at the root, so a ROOT restart has nothing new to work with; a
+// large improvement found in the TREE gives presolve and the cutoff-driven
+// root probe a new cutoff.  HBS_PAIR_RESTART=0 turns it off.
+// (measurements: docs/restart_policy.md)
 bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
                                                  double ref_lb) const {
-  if (pairRestartMode() != 3 || mipsolver.submip || !isPurePairModel())
-    return false;
+  static const bool enabled =
+      highs::bilevel::util::hbs_env_on("HBS_PAIR_RESTART", true);
+  if (!enabled || mipsolver.submip || !isPurePairModel()) return false;
   if (!mipsolver.options_mip_->mip_allow_restart || restart_sig_stalled_)
     return false;
   if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
@@ -4261,24 +4257,20 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   return ref_ub - upper_bound >= gapfrac * gap;
 }
 
-bool HighsMipSolverData::restartAllowed(bool tree) const {
+bool HighsMipSolverData::restartAllowed() const {
   if (!mipsolver.options_mip_->mip_allow_restart) return false;
   // A previous restart's rebuild came back byte-identical (pair-carrying
   // models only): further restarts from this state are provably dry and
   // the level-based trigger would re-fire them forever.  See
   // restart_sig_stalled_ in the header.
   if (restart_sig_stalled_) return false;
-  // Pure complementarity model: restarts are disabled outright, for every
-  // pair-branching rule -- pair branching depends on the basis lineage of
-  // the incremental root process, and the dose-response measurement showed
-  // every rule degrades per rebuild.  MIP-LP models (numintegercols > 0)
-  // keep stock behavior. (dose-response measurements: docs/restart_policy.md)
-  if (isPurePairModel()) {
-    const int mode = pairRestartMode();
-    if (mode == 1) return true;
-    if (mode == 2) return tree;
-    return false;
-  }
+  // Pure complementarity model: no stock restart triggers (root fixing-rate
+  // or tree huge-tree / vote).  Measured on the current code they almost
+  // only fire at the root, where we usually already hold the optimum, and
+  // do not pay; the one restart path for these models is the incumbent
+  // trigger, pairIncumbentRestartDue.  MIP-LP models (numintegercols > 0)
+  // keep stock behavior.  (measurements: docs/restart_policy.md)
+  if (isPurePairModel()) return false;
   // The former bound-pair soundness quarantine (no restarts while bound-aware
   // column pairs are present) is retired: its trigger was root-caused to
   // implication RECORDING (row-bound stack entries harvested as column

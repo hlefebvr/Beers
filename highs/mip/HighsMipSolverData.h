@@ -869,13 +869,13 @@ struct HighsMipSolverData {
   // from stock MIP. One definition, so the restart gates and the log
   // wording that names the regime cannot drift apart.
   bool isPurePairModel() const;
-  // Effective restart permission: mip_allow_restart, minus the pure-pair
-  // regime where restarts are banned by default (see impl).  `tree` = the
-  // caller is a tree-restart site (HBS_PAIR_RESTART=2 allows only those).
-  bool restartAllowed(bool tree = false) const;
-  // HBS_PAIR_RESTART=3: restart a pure-pair model once the tree has improved
-  // the incumbent by a large share of the gap since the last (re)build, so
-  // presolve and the cutoff-driven root probe re-run under the new cutoff.
+  // Permission for the STOCK restart triggers: mip_allow_restart, minus
+  // pure-pair models, which restart only via pairIncumbentRestartDue.
+  bool restartAllowed() const;
+  // Restart a pure-pair model once the tree has improved the incumbent by a
+  // large share of the gap since the last (re)build, so presolve and the
+  // cutoff-driven root probe re-run under the new cutoff (HBS_PAIR_RESTART,
+  // default on).
   // `ref_ub` / `ref_lb` = upper_bound / lower_bound when this tree started
   // (both frozen, so the yardstick does not shrink as the dual bound rises).
   bool pairIncumbentRestartDue(double ref_ub, double ref_lb) const;

@@ -354,9 +354,10 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         for (const auto& kv : options.highs_options())
           std::cout << lg::log_row("HiGHS option", kv.first + "=" + kv.second);
         std::cout << lg::log_row("Branching", branching);
-        // Restarts are NOT a knob: HighsMipSolverData::restartAllowed()
-        // suppresses them for pure-pair models, and the only way they run
-        // stock is the SD-exact certificate binarizing the leader -- which
+        // Restarts are NOT a CLI option: pure-pair models restart only on a
+        // large tree improvement of the incumbent (HBS_PAIR_RESTART, logged
+        // as "[pair-restart] incumbent trigger"), and they run stock only
+        // when the SD-exact certificate binarizes the leader -- which
         // announces itself with its own line.  (docs/restart_policy.md)
         std::cout << lg::log_row(
           "Compl. cuts",
