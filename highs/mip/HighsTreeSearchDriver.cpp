@@ -1039,9 +1039,9 @@ bool HighsTreeSearchDriver::run() {
       return true;
 
     // Pure-pair incumbent restart: serial tree only (certified at -j 1).  The
-    // async tree's single-worker pre-phase runs this same loop and is
-    // excluded explicitly; nodeLim as for the vote path above.
-    if (!async_tree && nodeLim == kHighsIInf &&
+    // async tree's single-worker pre-phase and the multi-worker barrier loop
+    // (HBS_TREE_ASYNC=0) run this same loop and are excluded explicitly.
+    if (!async_tree && max_num_workers == 1 &&
         mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub,
                                           pair_restart_ref_lb)) {
       // Report in the user's objective sense (the MIP core minimizes).
