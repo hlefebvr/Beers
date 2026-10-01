@@ -415,14 +415,6 @@ HighsTreeSearchDriver::RestartVote HighsTreeSearchDriver::checkRestart(const Hig
 
       const double fixingRate = mipdata_->percentageInactiveIntegers();
 
-      // Pure pair models: gate tree restarts on the same >= 10%
-      // resolved-since-last-rebuild signal the root restart uses, else the
-      // rebuild is byte-identical and restarts loop forever.  kNoHugeTree
-      // resets the vote counter so the vote can rebuild if fixings arrive.
-      // (rationale + measurements: docs/restart_policy.md)
-      if (mipdata_->isPurePairModel() && fixingRate < 10.0)
-        return RestartVote::kNoHugeTree;
-
       double activeIntegerRatio = 1.0 - fixingRate / 100.0;
       activeIntegerRatio *= activeIntegerRatio;
       bool hugeTree = false;
@@ -837,6 +829,10 @@ bool HighsTreeSearchDriver::parallelArmed() {
 }
 
 bool HighsTreeSearchDriver::run() {
+  // Incumbent and dual bound at tree start: references for the pure-pair
+  // incumbent restart (pairIncumbentRestartDue).
+  const double pair_restart_ref_ub = mipdata_->upper_bound;
+  const double pair_restart_ref_lb = mipdata_->lower_bound;
   // Main solve loop
   std::vector<HighsInt> search_indices(1, 0);
   search_indices.reserve(max_num_workers);
@@ -1042,6 +1038,32 @@ bool HighsTreeSearchDriver::run() {
     if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes))
       return true;
 
+    // Pure-pair incumbent restart: serial tree only (certified at -j 1).  The
+    // async tree's single-worker pre-phase and the multi-worker barrier loop
+    // (HBS_TREE_ASYNC=0) run this same loop and are excluded explicitly.
+    if (!async_tree && max_num_workers == 1 &&
+        mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub,
+                                          pair_restart_ref_lb)) {
+      // Report in the user's objective sense (the MIP core minimizes).
+      const double sgn =
+          mip_.orig_model_->sense_ == ObjSense::kMaximize ? -1.0 : 1.0;
+      const double off = mip_.model_->offset_;
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "[pair-restart] incumbent trigger at node %lld: %.10g -> "
+                   "%.10g (%.1f%% of the tree-start gap to %.10g), pruned "
+                   "tree weight %.3f\n",
+                   (long long)mipdata_->num_nodes,
+                   sgn * (pair_restart_ref_ub + off),
+                   sgn * (mipdata_->upper_bound + off),
+                   100.0 * (pair_restart_ref_ub - mipdata_->upper_bound) /
+                       (pair_restart_ref_ub - pair_restart_ref_lb),
+                   sgn * (pair_restart_ref_lb + off),
+                   double(mipdata_->pruned_treeweight));
+      ++mipdata_->pair_inc_restarts_;
+      performRestart();
+      return true;
+    }
+
     if (spawn_more_workers) {
       HighsInt new_max_num_workers =
           std::min(static_cast<HighsInt>(mipdata_->nodequeue.numNodes()),
@@ -1106,8 +1128,9 @@ bool HighsTreeSearchDriver::run() {
   //    between workers decodes to a subproblem that differs from the
   //    original by a region holding no improving solution -- wasted work at
   //    worst, never a lost optimum.  Each pause re-equalises the copies.
-  //  * No tree restarts in this mode (pure-pair models never restart anyway;
-  //    the estimator would need aggregated per-worker statistics).
+  //  * No tree restarts in this mode (pure-pair models restart only via the
+  //    serial-loop incumbent trigger, which the async tree skips; the stock
+  //    estimator would need aggregated per-worker statistics).
   //  * Not deterministic: who steals what depends on timing.  Measure with
   //    several seeds, or with mip_search_simulate_concurrency under the
   //    barrier loop for the tree-growth half.

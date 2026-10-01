@@ -3,9 +3,47 @@
 Design rationale, experiment results, and decision records migrated from
 source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
+## Current policy (2026-10-01): pure-pair models restart only on a large tree improvement
+
+Pure-pair models (no integer columns, complementarity pairs present) never
+take the stock restart triggers (`restartAllowed()` returns false); their one
+restart path is `pairIncumbentRestartDue` (`HBS_PAIR_RESTART`, default on,
+`_GAPFRAC` 0.25, `_MAX` 2, `_TREEWT` 0.5; see `solver_options.md`).
+
+Why, measured on the current code (branch `pair-restart-eval`, `-j 1`,
+`-t 300`; wall times were taken on a loaded box, node counts are
+deterministic and are the metric):
+
+* **Stock triggers on (espresso, `pairrestart-m1-esp-300` vs `-m0-`):** 69/155
+  instances restart, 99 of 101 restarts at the ROOT (the "anything resolved on
+  the first pass" clause); first rebuild -14% nonzeros median; 138 = 138
+  solved, 0 flips. Restarted solved instances: node sgeo(10) 0.938 (16 better,
+  7 worse by >1.2x: OR10x500-0.50_6 x5.2, OR5x500-0.25_2 x4.9, air04-0.1 x1.8,
+  lseu-0.9 x1.7, interKP-500 x1.2-1.26). Time-limit duals 4 better / 2 worse.
+  So the August blow-up (below) is gone, but root restarts do not pay: we
+  usually already hold the optimum at the root, so a root rebuild has nothing
+  new to work with.
+* **Stock tree trigger only (`pairrestart-m2-esp-300`):** fires on 3/155
+  (irp, mod010, nw04, all time-limit), rebuilds -3.7% nonzeros, effects
+  mixed. Too little global information accumulates in a pair-model tree
+  (conflict analysis is off, pair decisions are local) to make a rebuild
+  worthwhile without a new incumbent.
+* **Incumbent trigger (`pairrestart-m3g25-300` vs `pairrestart-m0-300`,
+  434):** 352 = 352, 0 flips, 0 disagreements; fires on 5 time-limit
+  instances, all 5 end with a better dual bound, 3 with a better primal;
+  everything else node-identical. Mechanism: l152lav's post-restart probe
+  decides 208 sides instead of 107 under the new cutoff; nw04's rebuild drops
+  ~6000 pairs by reduced-cost fixing. `_GAPFRAC=0.10` fires on 13 and hurts
+  solved instances (2AP05-8 x2.66, xuLarge1000-1 x1.54 nodes).
+
+The August rationale below ("basis lineage") predates the lambda cleanup and
+was refuted by the 2026-08-14 fresh-model oracle (the rebuilt interKP model
+solved standalone, nothing carried, was still ~38x worse: the harm lived in
+the rebuilt model, not in lost state). Both sections are kept as history.
+
 # Staged: restart policy (from source comments)
 
-## Pure-pair restart suppression measurements (from solver.hpp, print_config_banner())
+## (History, 2026-08) Pure-pair restart suppression measurements (from solver.hpp, print_config_banner())
 
 The banner no longer has a "Restarts" row (removed 2026-09-20: restarts are
 not configurable from the CLI, so the row reported state, not a knob).  What
@@ -23,7 +61,10 @@ run stock even though the relaxation was LP-LP.  That path prints
 (N linking vars binarized, complementarity dropped)".
 # Restart policy — narratives moved from highs/mip (staging)
 
-## Tree-restart yield gate for pure pair models (from HighsMipSolver.cpp, restart vote / huge-tree check)
+## (History) Tree-restart yield gate for pure pair models (from HighsMipSolver.cpp, restart vote / huge-tree check)
+
+(The gate was unreachable behind the pure-pair ban and was removed
+2026-10-01; the incumbent trigger has its own cap, `HBS_PAIR_RESTART_MAX`.)
 
 A huge-tree verdict answers "is continuing hopeless?", but a restart is only
 the right response when re-presolving will bake something in. For integer
@@ -41,7 +82,7 @@ after a rebuild it measures exactly the new material). Returning kNoHugeTree
 resets the vote counter and re-baselines the gap/tree trackers, so the vote
 can rebuild if fixings do arrive.
 
-## Restart dose-response on pure pair models (from HighsMipSolverData.cpp, restartAllowed)
+## (History, 2026-08-07) Restart dose-response on pure pair models (from HighsMipSolverData.cpp, restartAllowed)
 
 Pure complementarity model: restarts are disabled outright, for every
 pair-branching rule. Pair branching depends on the basis lineage the search

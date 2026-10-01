@@ -3079,6 +3079,7 @@ void HighsMipSolverData::init() {
   maxTreeSizeLog2 = 0;
   numRestarts = 0;
   numRestartsRoot = 0;
+  pair_inc_restarts_ = 0;
   numImprovingSols = 0;
   pruned_treeweight = 0;
   avgrootlpiters = 0;
@@ -4364,6 +4365,40 @@ bool HighsMipSolverData::isPurePairModel() const {
           !mipsolver.model_->bilevel_.row_pairs.empty());
 }
 
+// Pure-pair models never take the stock restart triggers (restartAllowed);
+// their one restart path is this incumbent trigger.  We usually find the
+// optimum at the root, so a ROOT restart has nothing new to work with; a
+// large improvement found in the TREE gives presolve and the cutoff-driven
+// root probe a new cutoff.  HBS_PAIR_RESTART=0 turns it off.
+// (measurements: docs/restart_policy.md)
+bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
+                                                 double ref_lb) const {
+  static const bool enabled =
+      highs::bilevel::util::hbs_env_on("HBS_PAIR_RESTART", true);
+  if (!enabled || mipsolver.submip || !isPurePairModel()) return false;
+  if (!mipsolver.options_mip_->mip_allow_restart || restart_sig_stalled_)
+    return false;
+  if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
+  // HBS_PAIR_RESTART_GAPFRAC (default 0.25): share of the gap at tree start,
+  // ref_ub - ref_lb, the incumbent must have closed since then (a primal-only
+  // test against a fixed yardstick); HBS_PAIR_RESTART_MAX (default 2): cap on
+  // incumbent-triggered restarts per solve; HBS_PAIR_RESTART_TREEWT (default
+  // 0.5): skip once this much tree weight is pruned (the tree is nearly done
+  // and a rebuild would throw it away).
+  static const double gapfrac =
+      highs::bilevel::util::hbs_env_double("HBS_PAIR_RESTART_GAPFRAC", 0.25);
+  static const HighsInt max_restarts = (HighsInt)highs::bilevel::util::
+      hbs_env_int("HBS_PAIR_RESTART_MAX", 2);
+  static const double max_treewt =
+      highs::bilevel::util::hbs_env_double("HBS_PAIR_RESTART_TREEWT", 0.5);
+  if (pair_inc_restarts_ >= max_restarts) return false;
+  if (ref_ub == kHighsInf || !(upper_bound < ref_ub)) return false;
+  if (double(pruned_treeweight) >= max_treewt) return false;
+  const double gap = ref_ub - ref_lb;
+  if (!(gap > 0) || gap == kHighsInf) return false;
+  return ref_ub - upper_bound >= gapfrac * gap;
+}
+
 bool HighsMipSolverData::restartAllowed() const {
   if (!mipsolver.options_mip_->mip_allow_restart) return false;
   // A previous restart's rebuild came back byte-identical (pair-carrying
@@ -4371,11 +4406,12 @@ bool HighsMipSolverData::restartAllowed() const {
   // the level-based trigger would re-fire them forever.  See
   // restart_sig_stalled_ in the header.
   if (restart_sig_stalled_) return false;
-  // Pure complementarity model: restarts are disabled outright, for every
-  // pair-branching rule -- pair branching depends on the basis lineage of
-  // the incremental root process, and the dose-response measurement showed
-  // every rule degrades per rebuild.  MIP-LP models (numintegercols > 0)
-  // keep stock behavior. (dose-response measurements: docs/restart_policy.md)
+  // Pure complementarity model: no stock restart triggers (root fixing-rate
+  // or tree huge-tree / vote).  Measured on the current code they almost
+  // only fire at the root, where we usually already hold the optimum, and
+  // do not pay; the one restart path for these models is the incumbent
+  // trigger, pairIncumbentRestartDue.  MIP-LP models (numintegercols > 0)
+  // keep stock behavior.  (measurements: docs/restart_policy.md)
   if (isPurePairModel()) return false;
   // The former bound-pair soundness quarantine (no restarts while bound-aware
   // column pairs are present) is retired: its trigger was root-caused to
@@ -4448,6 +4484,24 @@ void HighsMipSolverData::performRestart() {
 
   mipsolver.pscostinit = &pscostinit;
   ++numRestarts;
+  // [pair-restart] rebuild line: model size before and after every rebuild
+  // of a pair-carrying model (whichever trigger fired); pair-free models skip
+  // the bookkeeping entirely.
+  const bool pair_diag = !mipsolver.submip &&
+                         (!mipsolver.model_->bilevel_.pairs.empty() ||
+                          !mipsolver.model_->bilevel_.row_pairs.empty());
+  HighsInt diag_cols0 = 0, diag_rows0 = 0, diag_nnz0 = 0;
+  size_t diag_pairs0 = 0, diag_rpairs0 = 0;
+  double diag_pct = 0.0;
+  const int64_t diag_nodes = num_nodes;
+  if (pair_diag) {
+    diag_cols0 = presolvedModel.num_col_;
+    diag_rows0 = presolvedModel.num_row_;
+    diag_nnz0 = presolvedModel.a_matrix_.numNz();
+    diag_pairs0 = mipsolver.model_->bilevel_.pairs.size();
+    diag_rpairs0 = mipsolver.model_->bilevel_.row_pairs.size();
+    diag_pct = percentageInactiveIntegers();
+  }
   num_leaves_before_run = num_leaves;
   num_nodes_before_run = num_nodes;
   total_lp_iterations_before_run = total_lp_iterations;
@@ -4617,6 +4671,20 @@ void HighsMipSolverData::performRestart() {
   if (rebuild_unchanged && (!mipsolver.model_->bilevel_.pairs.empty() ||
                             !mipsolver.model_->bilevel_.row_pairs.empty()))
     restart_sig_stalled_ = true;
+  if (pair_diag)
+    highsLogUser(
+        mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+        "[pair-restart] #%d at node %lld (%.1f%% resolved): cols %d->%d "
+        "rows %d->%d nnz %d->%d pairs %zu->%zu row-pairs %zu->%zu%s\n",
+        (int)numRestarts, (long long)diag_nodes, diag_pct, (int)diag_cols0,
+        (int)presolvedModel.num_col_, (int)diag_rows0,
+        (int)presolvedModel.num_row_, (int)diag_nnz0,
+        (int)presolvedModel.a_matrix_.numNz(), diag_pairs0,
+        mipsolver.model_->bilevel_.pairs.size(), diag_rpairs0,
+        mipsolver.model_->bilevel_.row_pairs.size(),
+        mipsolver.modelstatus_ != HighsModelStatus::kNotset
+            ? " (solved by the restart presolve)"
+            : (rebuild_unchanged ? " (unchanged)" : ""));
 
   if (mipsolver.modelstatus_ != HighsModelStatus::kNotset) {
     // transform the objective limit to the current model
