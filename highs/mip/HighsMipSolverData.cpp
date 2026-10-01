@@ -4342,18 +4342,24 @@ void HighsMipSolverData::performRestart() {
 
   mipsolver.pscostinit = &pscostinit;
   ++numRestarts;
-  // [pair-restart] diagnostic (pair models only, so pair-free MIPs and the
-  // default ban print nothing): model size before and after the rebuild.
+  // [pair-restart] rebuild line: model size before and after every rebuild
+  // of a pair-carrying model (whichever trigger fired); pair-free models skip
+  // the bookkeeping entirely.
   const bool pair_diag = !mipsolver.submip &&
                          (!mipsolver.model_->bilevel_.pairs.empty() ||
                           !mipsolver.model_->bilevel_.row_pairs.empty());
-  const HighsInt diag_cols0 = presolvedModel.num_col_;
-  const HighsInt diag_rows0 = presolvedModel.num_row_;
-  const HighsInt diag_nnz0 = presolvedModel.a_matrix_.numNz();
-  const size_t diag_pairs0 = mipsolver.model_->bilevel_.pairs.size();
-  const size_t diag_rpairs0 = mipsolver.model_->bilevel_.row_pairs.size();
-  const double diag_pct = percentageInactiveIntegers();
+  HighsInt diag_cols0 = 0, diag_rows0 = 0, diag_nnz0 = 0;
+  size_t diag_pairs0 = 0, diag_rpairs0 = 0;
+  double diag_pct = 0.0;
   const int64_t diag_nodes = num_nodes;
+  if (pair_diag) {
+    diag_cols0 = presolvedModel.num_col_;
+    diag_rows0 = presolvedModel.num_row_;
+    diag_nnz0 = presolvedModel.a_matrix_.numNz();
+    diag_pairs0 = mipsolver.model_->bilevel_.pairs.size();
+    diag_rpairs0 = mipsolver.model_->bilevel_.row_pairs.size();
+    diag_pct = percentageInactiveIntegers();
+  }
   num_leaves_before_run = num_leaves;
   num_nodes_before_run = num_nodes;
   total_lp_iterations_before_run = total_lp_iterations;
@@ -4534,7 +4540,9 @@ void HighsMipSolverData::performRestart() {
         (int)presolvedModel.a_matrix_.numNz(), diag_pairs0,
         mipsolver.model_->bilevel_.pairs.size(), diag_rpairs0,
         mipsolver.model_->bilevel_.row_pairs.size(),
-        rebuild_unchanged ? " (unchanged)" : "");
+        mipsolver.modelstatus_ != HighsModelStatus::kNotset
+            ? " (solved by the restart presolve)"
+            : (rebuild_unchanged ? " (unchanged)" : ""));
 
   if (mipsolver.modelstatus_ != HighsModelStatus::kNotset) {
     // transform the objective limit to the current model

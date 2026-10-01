@@ -1038,7 +1038,11 @@ bool HighsTreeSearchDriver::run() {
     if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes))
       return true;
 
-    if (mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub,
+    // Pure-pair incumbent restart: serial tree only (certified at -j 1).  The
+    // async tree's single-worker pre-phase runs this same loop and is
+    // excluded explicitly; nodeLim as for the vote path above.
+    if (!async_tree && nodeLim == kHighsIInf &&
+        mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub,
                                           pair_restart_ref_lb)) {
       // Report in the user's objective sense (the MIP core minimizes).
       const double sgn =
@@ -1124,8 +1128,9 @@ bool HighsTreeSearchDriver::run() {
   //    between workers decodes to a subproblem that differs from the
   //    original by a region holding no improving solution -- wasted work at
   //    worst, never a lost optimum.  Each pause re-equalises the copies.
-  //  * No tree restarts in this mode (pure-pair models never restart anyway;
-  //    the estimator would need aggregated per-worker statistics).
+  //  * No tree restarts in this mode (pure-pair models restart only via the
+  //    serial-loop incumbent trigger, which the async tree skips; the stock
+  //    estimator would need aggregated per-worker statistics).
   //  * Not deterministic: who steals what depends on timing.  Measure with
   //    several seeds, or with mip_search_simulate_concurrency under the
   //    barrier loop for the tree-growth half.

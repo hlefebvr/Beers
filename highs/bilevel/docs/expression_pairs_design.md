@@ -452,8 +452,10 @@ limitations become load-bearing and must be finished first:
   the *wrapper's own original-space* lists (`kkt_heuristics.hpp:423-426`,
   `bilevel_rounding.hpp:69-76`), which this design leaves untouched
   (§2.4).
-- **Restart**: pure pair models never restart (`restartAllowed`,
-  `HighsMipSolverData.cpp:3968-3988`), which covers the sorrell3 class; for
+- **Restart**: pure pair models never take the stock restart triggers
+  (`restartAllowed`); since 2026-10-01 they restart only via the serial-tree
+  incumbent trigger (`pairIncumbentRestartDue`), which rebuilds through the
+  same move-out/move-back path, so the note below applies to it too; for
   mixed models the pair/template move-out/move-back (`:4087-4118`) must carry
   the extended struct, and `percentageInactiveIntegers`' resolved-pair test
   (`:3990-4030`) gains the row-typed dual case.

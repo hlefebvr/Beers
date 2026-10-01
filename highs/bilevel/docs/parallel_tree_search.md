@@ -63,8 +63,10 @@ queue is empty the tree is exhausted (nothing can be pushed by an idle
 worker).  A stop request (time limit, infeasible domain) makes workers leave
 at their next plunge end; the pause waits for `parked >= running`.
 
-**Not in this mode:** tree restarts (pure-pair models never restart; the
-huge-tree estimator would need aggregated per-worker statistics),
+**Not in this mode:** tree restarts (pure-pair models restart only via the
+serial-tree incumbent trigger `HBS_PAIR_RESTART`, which the async tree skips,
+its single-worker pre-phase included; the stock huge-tree estimator would
+need aggregated per-worker statistics),
 determinism (who steals what depends on timing -- measure with several
 seeds), per-node publication of LP points to the heuristic hook (the hook
 runs at pauses only).
