@@ -393,6 +393,24 @@ struct HighsMipSolverData {
   // around rootLambdaOverlay's addIncumbent only, consumed (reset) at the
   // top of the next transformNewIntegerFeasibleSolution
   double repair_tick_cap_ = kHighsInf;
+  // The certification repair LP of transformNewIntegerFeasibleSolution, kept
+  // across repairs (HBS_REPAIR_PERSIST, default on): orig_model_ with
+  // integrality and bilevel_.pairs / row_pairs cleared, created on the first
+  // repair and rebuilt when it holds no basis, a warm solve is lost, or a
+  // bound change fails.  orig_model_ is fixed over this object's lifetime
+  // (set once in init(), restarts re-presolve model_ only), so the LP never
+  // goes stale; each repair sets its bounds and re-solves warm from the
+  // held basis.
+  std::unique_ptr<Highs> repair_lp_;
+  // the running repair's stop tick on its LP's cumulative tick counter
+  double repair_stop_tick_ = kHighsInf;
+  // ticks of repair_lp_'s last optimal cold solve, the yardstick of its warm
+  // solves
+  double repair_cold_ticks_ = 0.0;
+  // -V counters: repairs that found repair_lp_ without a basis (solved cold
+  // on a rebuilt LP), and warm solves redone cold
+  int64_t repair_no_basis_ = 0;
+  int64_t repair_cold_redo_ = 0;
   void rootLambdaOverlay(const std::vector<double>& sol, const char* origin);
   // the overlay's dispatch at the heuristic hook call points
   void rootLambdaOverlayAtHook(ExternalMipSolutionQueryOrigin origin);

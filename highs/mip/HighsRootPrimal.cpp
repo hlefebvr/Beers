@@ -28,7 +28,7 @@
 #include "mip/HighsSearch.h"
 
 bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
-  // COMPLEMENTARITY RINS (HBS_CLNS, default OFF): pin the pairs on which
+  // COMPLEMENTARITY RINS (HBS_CLNS, default on): pin the pairs on which
   // the incumbent and the root LP agree and search the restricted pair tree
   // (HighsPrimalHeuristics::complementarityLns).  Root only, before the
   // first node.  Relaxation ladder (HBS_CLNS_LADDER, unpin fractions): a
