@@ -76,6 +76,15 @@ struct HighsCallbackOutput {
   // Empty whenever no such point exists, in which case every consumer sees
   // exactly the pre-existing single-point behaviour.
   std::vector<double> mip_solution_alt;
+  // Fork addition, C++ side only (ignored by the C conversion, like
+  // mip_solution_alt): the EFFECTIVE box of every ORIGINAL column -- the
+  // presolved model's bounds mapped back to original space and intersected
+  // with the original bounds (HighsMipSolverData::computeEffectiveOrigBounds,
+  // which states when they are valid).  Published to the heuristic hook
+  // only; null whenever no such box is available, in which case consumers
+  // keep the original model's bounds.
+  const std::vector<double>* effective_col_lower = nullptr;
+  const std::vector<double>* effective_col_upper = nullptr;
   HighsInt cutpool_num_col;
   HighsInt cutpool_num_cut;
   std::vector<HighsInt> cutpool_start;

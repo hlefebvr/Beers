@@ -278,6 +278,31 @@ PadmReformulation::restrict_dual_columns(const RealVector& lb, const RealVector&
 	return n_tightened;
       }
 
+PadmReformulation::Count
+PadmReformulation::restrict_primal_columns(const RealVector& lb, const RealVector& ub)
+      {
+	require(models_built_);
+	require(lb.size() == ub.size());
+	const Index n_cols = ::highs::bilevel::util::hgs_num_vars(model_1st_);
+	const Index n = std::min(Index(lb.size()), n_cols);
+	Count n_tightened = Count(0);
+	for (Index k = Index(0); k < n; ++k)
+	  {
+	    const Real cl = ::highs::bilevel::util::hgs_lb(model_1st_, k);
+	    const Real cu = ::highs::bilevel::util::hgs_ub(model_1st_, k);
+	    const Real nl = std::max(cl, lb[k]);
+	    const Real nu = std::min(cu, ub[k]);
+	    if (nl > nu) continue;   // never cross a box (numerical dust)
+	    if (nl > cl || nu < cu)
+	      {
+		::highs::bilevel::util::hgs_check(model_1st_.changeColBounds(HighsInt(k), nl, nu),
+			  "restrict_primal_columns");
+		++n_tightened;
+	      }
+	  }
+	return n_tightened;
+      }
+
 void
 PadmReformulation::seed_1st_solution(const RealVector& primals)
       {

@@ -7620,6 +7620,84 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
                         kExternalMipSolutionQueryOriginDive);
 }
 
+// The presolved model's column boxes, mapped back to ORIGINAL space, for the
+// external heuristics (published through the hook's data_out).
+//
+// VALIDITY.  While any complementarity pair is alive, HPresolve blocks every
+// DUAL reduction (dominatedColumns, dualFixing, singletonColStuffing,
+// removeDependentFreeCols, ...: they are all gated on hasComplementarity()),
+// so every bound presolve committed is a FEASIBILITY consequence: it holds at
+// every feasible point of the MIP as handed over -- the same class of bound
+// the heuristics' certification gate already assumes.  Hence the gate at the
+// call site (publish only while pairs are alive), and hence computing ONCE,
+// from the first presolve: a restart's presolve sees cutoff-driven fixings
+// (the incumbent bound), which are optimality-conditional, so the boxes are
+// deliberately NOT refreshed there.
+//
+// Per original column j, from the affine postsolve map
+// (HighsPostsolveStack::buildAffinePrimalMap, x_orig = c + sum a_k w_k):
+//   removed-fixed (no linear part)  -> [c, c]
+//   identity / linear transform / multi-column affine recovery
+//                                    -> interval of c + a'w over the presolved
+//                                       column boxes
+//   poisoned recovery (ForcingColumn / DuplicateColumn) or no entry
+//                                    -> the original bound
+// always intersected with the original bounds, so never looser.  A crossed
+// intersection (numerical) keeps the original bounds for that column.
+void HighsMipSolverData::computeEffectiveOrigBounds() {
+  eff_orig_bounds_computed_ = true;
+  eff_orig_col_lower_.clear();
+  eff_orig_col_upper_.clear();
+  const HighsLp& orig = *mipsolver.orig_model_;
+  const HighsLp& pres = *mipsolver.model_;
+  if (pres.bilevel_.pairs.empty() && pres.bilevel_.row_pairs.empty()) return;
+  const HighsInt n = orig.num_col_;
+  const double t_start = mipsolver.timer_.read();
+  std::vector<double> lo = orig.col_lower_, hi = orig.col_upper_;
+  if (mipsolver.model_ == mipsolver.orig_model_) {
+    // presolve off: the solving model IS the original model
+    eff_orig_col_lower_ = std::move(lo);
+    eff_orig_col_upper_ = std::move(hi);
+    return;
+  }
+  std::vector<HighsInt> cols(n);
+  for (HighsInt j = 0; j < n; ++j) cols[j] = j;
+  presolve::HighsPostsolveStack::AffinePrimalMap amap;
+  if (!postSolveStack.buildAffinePrimalMap(cols, amap)) return;
+  for (const auto& kv : amap.expr) {
+    const HighsInt j = kv.first;
+    const auto& e = kv.second;
+    if (j < 0 || j >= n || e.poisoned) continue;
+    double l = e.constant, u = e.constant;
+    for (const auto& t : e.lin) {
+      const HighsInt k = t.first;
+      const double a = t.second;
+      if (k < 0 || k >= pres.num_col_ || a == 0.0) continue;
+      const double wl = pres.col_lower_[k], wu = pres.col_upper_[k];
+      if (a > 0) {
+        l = (l <= -kHighsInf || wl <= -kHighsInf) ? -kHighsInf : l + a * wl;
+        u = (u >= kHighsInf || wu >= kHighsInf) ? kHighsInf : u + a * wu;
+      } else {
+        l = (l <= -kHighsInf || wu >= kHighsInf) ? -kHighsInf : l + a * wu;
+        u = (u >= kHighsInf || wl <= -kHighsInf) ? kHighsInf : u + a * wl;
+      }
+    }
+    const double nl = std::max(l, lo[j]);
+    const double nu = std::min(u, hi[j]);
+    if (nl > nu + mipsolver.options_mip_->primal_feasibility_tolerance)
+      continue;  // numerically crossed: keep the original box
+    lo[j] = std::min(nl, nu);
+    hi[j] = nu;
+  }
+  eff_orig_col_lower_ = std::move(lo);
+  eff_orig_col_upper_ = std::move(hi);
+  if (highs::bilevel::util::hbs_verbose())
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "[eff-bounds] effective boxes for %d original columns "
+                 "(%.2fs)\n",
+                 (int)n, mipsolver.timer_.read() - t_start);
+}
+
 void HighsMipSolverData::queryExternalSolution(
     const double mipsolver_objective_value,
     const ExternalMipSolutionQueryOrigin external_solution_query_origin) {
@@ -7783,12 +7861,38 @@ void HighsMipSolverData::queryExternalSolution(
       CallbackInvocationScope _cb_scope{*this, callback,
                                         external_solution_query_origin,
                                         mipsolver.timer_.read()};
-      if (use_hook)
+      if (use_hook) {
+        // Effective original-column boxes (computeEffectiveOrigBounds):
+        // computed once, at the first hook call of the solve (normally
+        // kFirstRootLp) and only from the FIRST presolve -- never after a
+        // restart, whose presolve has seen cutoff-driven fixings.  Published
+        // only while the solving model still carries complementarity pairs:
+        // once the last pair is gone, dual reductions are open again and the
+        // boxes are no longer feasibility-valid for what follows.
+        if (!eff_orig_bounds_computed_) {
+          if (numRestarts == 0)
+            computeEffectiveOrigBounds();
+          else
+            eff_orig_bounds_computed_ = true;  // too late: publish nothing
+        }
+        const bool pairs_alive = !mipsolver.model_->bilevel_.pairs.empty() ||
+                                 !mipsolver.model_->bilevel_.row_pairs.empty();
+        const bool publish_eff =
+            pairs_alive && !eff_orig_col_lower_.empty() &&
+            eff_orig_col_lower_.size() ==
+                static_cast<size_t>(mipsolver.orig_model_->num_col_);
+        callback->data_out.effective_col_lower =
+            publish_eff ? &eff_orig_col_lower_ : nullptr;
+        callback->data_out.effective_col_upper =
+            publish_eff ? &eff_orig_col_upper_ : nullptr;
         callback->mip_heuristic_hook->runHeuristics(
             call_point, callback->data_out, callback->data_in);
-      else
+        callback->data_out.effective_col_lower = nullptr;
+        callback->data_out.effective_col_upper = nullptr;
+      } else {
         interrupt = callback->callbackAction(kCallbackMipUserSolution,
                                              "MIP User solution");
+      }
     }
     // NO header re-print here.  A root-call-point invocation may write its own
     // log block (the bilevel root heuristics table) between two tree display

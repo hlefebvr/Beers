@@ -159,9 +159,30 @@ namespace highs::bilevel
       void
       apply_padm_dual_bounds(PadmProblem& p) const;
 
-      // The KKT model's dual column bounds, in 2nd-block order.
+      // The KKT model's dual column bounds, in 2nd-block order -- the
+      // EFFECTIVE ones once adopted (adopt_effective_bounds).
       void
       padm_dual_bound_snapshot(RealVector& lb, RealVector& ub) const;
+
+      // The effective primal-column boxes for PADM's 1st block; left empty
+      // while no effective bounds were published.
+      void
+      padm_primal_bound_snapshot(RealVector& lb, RealVector& ub) const;
+
+      // Adopt the MIP core's effective original-column boxes (published
+      // through the hook while complementarity pairs are alive) as the
+      // EFFECTIVE KKT bounds = model_ bounds intersected with them, once, at
+      // the first call that carries them.  Intersection only: never looser
+      // than model_.  The validity argument (every presolve-committed bound
+      // is a feasibility consequence while dual reductions are blocked) is
+      // stated where they are computed,
+      // HighsMipSolverData::computeEffectiveOrigBounds.
+      void
+      adopt_effective_bounds(const HighsCallbackOutput* data_out);
+
+      // Effective bound of KKT column `col` (model_'s when none adopted).
+      Real eff_lb(Index col) const;
+      Real eff_ub(Index col) const;
 
       // restrict_dual_columns plus its HBS_PADM_DEBUG line.
       static void
@@ -472,6 +493,8 @@ namespace highs::bilevel
         bool dual_bounds = false;
         RealVector dual_lb, dual_ub;
         std::size_t num_pinned = 0;   // LL-presolve zero pins (debug line)
+        // Effective primal boxes for the 1st block; empty = none published.
+        RealVector primal_lb, primal_ub;
       };
       PadmBuildInputs
       padm_build_inputs() const;

@@ -374,6 +374,12 @@ struct HighsMipSolverData {
   // time.  Keeps the solving report from mislabelling node work as "root
   // heuristics".
   double user_solution_cb_node_time_ = 0.0;
+  // Effective original-space column boxes for the heuristic hook
+  // (computeEffectiveOrigBounds): computed once, at the first kFirstRootLp
+  // hook call of the solve; empty when unavailable.
+  bool eff_orig_bounds_computed_ = false;
+  std::vector<double> eff_orig_col_lower_, eff_orig_col_upper_;
+  void computeEffectiveOrigBounds();
   // NOTE: the *_time_ accumulators above are read via before/after deltas in
   // the [root-timing] block and must stay purely cumulative -- do NOT reset
   // them in runSetup (internal restarts call runSetup mid-root evaluation).
