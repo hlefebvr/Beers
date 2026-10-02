@@ -45,6 +45,69 @@ KktReformulation::run_bilevel_presolve()
         bilevel_presolve_done_ = true;
       }
 
+// The reformulation-model presolve phase.  Ordering is load-bearing; the
+// two invariants it owns are stated on the declaration.
+void
+KktReformulation::presolve_reformulation_model()
+      {
+        // C1 dual-side application: zero the dual columns of dead rows,
+        // released bounds and fixed vars' opposite-side bounds, so
+        // add_complementarity_pairs' existing "ub <= 1e-8" guard skips the
+        // corresponding pairs (Delta k).
+        ll_presolve_.apply_dual_side(model_, data_, first_dual_var_idx_);
+        // The two lambda-ub sources, in the one order that composes.
+        mint_lambda_bounds();
+        // C1.d commit: zero the mu of follower bounds -- BOTH sides, mu_ub and
+        // mu_lb -- already implied by a singleton LL row, so
+        // add_complementarity_pairs' "ub <= 1e-8" guard
+        // skips their pairs.  Deliberately LAST of the dual-bound mutations
+        // that can PIN A WITNESS LAMBDA TO 0 (dead rows, lambda_fbbt_commit,
+        // the closed form above): a witness whose lambda is pinned to 0 can no
+        // longer absorb mu.
+        //
+        // It is NOT last overall, and does not need to be.  enable_sd_exact_mode
+        // (build_model, after this phase) and the opt-in Slater caps still
+        // write LL-row dual ubs
+        // afterwards -- on the gated-network family they land on C1.d's own
+        // witness rows -- and that is safe because their certificates
+        // re-derive on the follower LP C1.d reduces (which has the SAME
+        // feasible set: the dropped ub was redundant).  The one configuration
+        // with no such re-derivation is HBS_SD_CAPBOUND=<Z>, the
+        // OPTIMALITY-valid capacity provider, and C1.d stands down there
+        // rather than compose two independent "SOME optimal ..." claims.
+        // (full statement of the invariant, and why a re-check cannot replace
+        //  the stand-down: ll_presolve.hpp apply_dominated)
+        // closed_form_bound_ (set by mint_lambda_bounds above) is
+        // the ONE pre-C1.d lambda-ub source that is only representative-valid,
+        // so it is what decides whether a finite witness ub needs the
+        // absorption argument at all.  Empty when the closed form never ran,
+        // which correctly means "no representative-valid ub exists".
+        ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_,
+                                     /*witness_ubs_final=*/
+                                     !(capbound_experiment_Z() > 0.0),
+                                     closed_form_bound_);
+        // Audit only, off by default and OUTSIDE apply_dominated's loop:
+        // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
+        // witness lambda whose committed ub is only REPRESENTATIVE-valid.
+        if (std::getenv("HBS_C1D_ABSORB_STATS")) report_c1d_absorption();
+      }
+
+void
+KktReformulation::mint_lambda_bounds()
+      {
+        // C3: stationarity interval FBBT over the dual columns; commits
+        // finite lambda/mu upper bounds onto the KKT model (master-valid;
+        // feeds McCormick/SD/Balas).  HBS_LAMBDA_FBBT=off disables.
+        ll_presolve_.lambda_fbbt_commit(model_, data_, first_dual_var_idx_);
+        // Closed-form lambda upper bounds for singleton leader-coupled rows
+        // (lambda_bound_derivation.hpp -- no LPs, no fingerprint). Applied
+        // here, before any McCormick/SD machinery reads them, so every
+        // consumer sees them. TIGHTEN ONLY: ll_presolve's dual zeroing and the FBBT
+        // commit above may already be stronger on a given column.
+        // HBS_LAMBDA_DERIVED=0 disables.
+        derive_and_apply_lambda_bounds();
+      }
+
 // The size and the coefficient ranges are printed HERE, in block shape,
 // instead of by Highs::reportModelStats and
 // assessExcessiveObjectiveBoundScaling -- those print a semicolon-separated
@@ -127,54 +190,12 @@ KktReformulation::build_model()
         // Add dual lower-level variables and stationarity constraints
         first_dual_var_idx_ = ::highs::bilevel::util::hgs_num_vars(model_);
         ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_);
-        // C1 dual-side application: zero the dual columns of dead rows,
-        // released bounds and fixed vars' opposite-side bounds, so
-        // add_complementarity_pairs' existing "ub <= 1e-8" guard skips the
-        // corresponding pairs (Delta k).
-        ll_presolve_.apply_dual_side(model_, data_, first_dual_var_idx_);
-        // C3: stationarity interval FBBT over the dual columns; commits
-        // finite lambda/mu upper bounds onto the KKT model (master-valid;
-        // feeds McCormick/OBBT/SD/Balas).  HBS_LAMBDA_FBBT=off disables.
-        ll_presolve_.lambda_fbbt_commit(model_, data_, first_dual_var_idx_);
-        // Closed-form lambda upper bounds for singleton leader-coupled rows
-        // (lambda_bound_derivation.hpp -- no LPs, no fingerprint). Applied
-        // here, before any McCormick/SD machinery reads them, so every
-        // consumer sees them. TIGHTEN ONLY: ll_presolve's dual zeroing and the FBBT
-        // commit above may already be stronger on a given column.
-        // HBS_LAMBDA_DERIVED=0 disables.
-        derive_and_apply_lambda_bounds();
-        // C1.d commit: zero the mu of follower bounds -- BOTH sides, mu_ub and
-        // mu_lb -- already implied by a singleton LL row, so
-        // add_complementarity_pairs' "ub <= 1e-8" guard
-        // skips their pairs.  Deliberately LAST of the dual-bound mutations
-        // that can PIN A WITNESS LAMBDA TO 0 (dead rows, lambda_fbbt_commit,
-        // the closed form above): a witness whose lambda is pinned to 0 can no
-        // longer absorb mu.
-        //
-        // It is NOT last overall, and does not need to be.  enable_sd_exact_mode
-        // below and the opt-in Slater caps still write LL-row dual ubs
-        // afterwards -- on the gated-network family they land on C1.d's own
-        // witness rows -- and that is safe because their certificates
-        // re-derive on the follower LP C1.d reduces (which has the SAME
-        // feasible set: the dropped ub was redundant).  The one configuration
-        // with no such re-derivation is HBS_SD_CAPBOUND=<Z>, the
-        // OPTIMALITY-valid capacity provider, and C1.d stands down there
-        // rather than compose two independent "SOME optimal ..." claims.
-        // (full statement of the invariant, and why a re-check cannot replace
-        //  the stand-down: ll_presolve.hpp apply_dominated)
-        // closed_form_bound_ (set by derive_and_apply_lambda_bounds above) is
-        // the ONE pre-C1.d lambda-ub source that is only representative-valid,
-        // so it is what decides whether a finite witness ub needs the
-        // absorption argument at all.  Empty when the closed form never ran,
-        // which correctly means "no representative-valid ub exists".
-        ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_,
-                                     /*witness_ubs_final=*/
-                                     !(capbound_experiment_Z() > 0.0),
-                                     closed_form_bound_);
-        // Audit only, off by default and OUTSIDE apply_dominated's loop:
-        // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
-        // witness lambda whose committed ub is only REPRESENTATIVE-valid.
-        if (std::getenv("HBS_C1D_ABSORB_STATS")) report_c1d_absorption();
+        // The bilevel presolve's dual-side commits, now that the dual
+        // columns they talk about exist.  Must run BEFORE
+        // add_complementarity_pairs() -- a dual ub at <= 1e-8 means the pair
+        // is never registered (Delta k).  (phase contract + the two
+        // ordering invariants: kkt_reformulation.h)
+        presolve_reformulation_model();
         // HBS_SD_EXACT (default on, strict certificate gate): when the
         // STRUCTURE certifies the linking leader vars are implied binary,
         // add the exact SD row, re-declare the linking vars (only) as

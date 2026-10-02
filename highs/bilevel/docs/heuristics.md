@@ -320,6 +320,7 @@ C1.d skips against the other model's bounds, i.e. reintroduce the very
 disagreement being closed). Applied as an INTERSECTION so it can never loosen
 a bound -- in particular never clamps an `=`-row lambda the KKT model leaves
 free. Ordering is safe by construction: every source runs in `build_model()`
+(the λ-ub sources in its `presolve_reformulation_model()` phase)
 or the solver setup phases, all before `Highs::run()`, hence before any PADM
 instance is built in the root callback.
 
