@@ -1013,6 +1013,28 @@ BilevelGreedy::finish_duals(const std::vector<Real>& leader, Real time_limit,
           ++sel_checked_;
           if (!dual_violates_box(out)) return;
           ++sel_violated_;
+          if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
+              ::highs::bilevel::util::hbs_verbose())
+            {
+              // magnitude: max absolute excess over the effective box, and
+              // the same relative to 1 + |bound|
+              Real mabs = 0, mrel = 0, mb = 0;
+              Index mk = -1, nviol = 0;
+              for (size_t k = 0; k < out.size(); ++k)
+                {
+                  Real e = 0, b = 0;
+                  if (out[k] < eff_dlo_[k]) { e = eff_dlo_[k] - out[k]; b = eff_dlo_[k]; }
+                  else if (out[k] > eff_dhi_[k]) { e = out[k] - eff_dhi_[k]; b = eff_dhi_[k]; }
+                  if (e <= 0) continue;
+                  ++nviol;
+                  if (e > mabs) { mabs = e; mk = Index(k); mb = b; }
+                  mrel = std::max(mrel, e / (Real(1) + std::fabs(b)));
+                }
+              std::cerr << "[greedy-sel] violation: " << nviol
+                        << " column(s), max abs " << mabs << " (local dual "
+                        << mk << ", bound " << mb << "), max rel " << mrel
+                        << "\n";
+            }
           const Real lp1_obj = Real(foll_->getInfo().objective_function_value);
           std::vector<Real> sel;
           if (select_duals(leader, lp1_obj, std::max(Real(1), time_limit), sel))

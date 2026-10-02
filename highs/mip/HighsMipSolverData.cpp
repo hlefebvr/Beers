@@ -7623,25 +7623,41 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
 // The presolved model's column boxes, mapped back to ORIGINAL space, for the
 // external heuristics (published through the hook's data_out).
 //
-// VALIDITY.  While any complementarity pair is alive, HPresolve blocks every
-// DUAL reduction (dominatedColumns, dualFixing, singletonColStuffing,
-// removeDependentFreeCols, ...: they are all gated on hasComplementarity()),
-// so every bound presolve committed is a FEASIBILITY consequence: it holds at
-// every feasible point of the MIP as handed over -- the same class of bound
-// the heuristics' certification gate already assumes.  Hence the gate at the
-// call site (publish only while pairs are alive), and hence computing ONCE,
-// from the first presolve: a restart's presolve sees cutoff-driven fixings
-// (the incumbent bound), which are optimality-conditional, so the boxes are
-// deliberately NOT refreshed there.
+// VALIDITY -- what "presolve-valid" means for a BACK-MAP.  A box published
+// here must hold at every feasible point of the ORIGINAL model, which is a
+// stronger claim than "presolve kept an optimal solution".  Two kinds of
+// presolve fact qualify:
+//   * bound TIGHTENINGS while any complementarity pair is alive: HPresolve
+//     then blocks every DUAL reduction (dominatedColumns, dualFixing,
+//     singletonColStuffing, removeDependentFreeCols, ...: all gated on
+//     hasComplementarity()), so each tightening is a feasibility consequence;
+//   * FORCED removals: removedFixedCol (the bounds had collapsed) and the
+//     substitution / doubleton / slack recoveries, which are equalities.
+// NOT valid: a CHOSEN fixing (fixedColAtLower / AtUpper / AtZero), where
+// presolve PICKED a value among several feasible ones.  The motivating case:
+// a retired pair's mu loses member protection, its only row disappears, and
+// the now EMPTY zero-cost column is fixed at its lower bound 0 -- "any value
+// works" in the presolved model, but in the original model that mu can be
+// positive at a feasible point (sing44_0_100: 12795 mu pins of this kind,
+// violated by greedy's gate-accepted duals by up to 3.1e5).  The flag lives
+// on the affine map (AffinePrimalMap::Expr::chosen) and contaminates every
+// expression composed from a chosen column.  (The SD template remap may use
+// chosen constants: it works in PRESOLVED space, whose feasible set already
+// contains the choice.)
+//
+// The boxes are computed ONCE, from the first presolve, and published only
+// while pairs are alive (call site): a restart's presolve sees cutoff-driven
+// fixings (the incumbent bound), which are optimality-conditional, so the
+// boxes are deliberately NOT refreshed there.
 //
 // Per original column j, from the affine postsolve map
 // (HighsPostsolveStack::buildAffinePrimalMap, x_orig = c + sum a_k w_k):
-//   removed-fixed (no linear part)  -> [c, c]
+//   forced removal (no linear part)  -> [c, c]
 //   identity / linear transform / multi-column affine recovery
 //                                    -> interval of c + a'w over the presolved
 //                                       column boxes
-//   poisoned recovery (ForcingColumn / DuplicateColumn) or no entry
-//                                    -> the original bound
+//   chosen (or composed from chosen), poisoned recovery (ForcingColumn /
+//   DuplicateColumn) or no entry     -> the original bound
 // always intersected with the original bounds, so never looser.  A crossed
 // intersection (numerical) keeps the original bounds for that column.
 void HighsMipSolverData::computeEffectiveOrigBounds() {
@@ -7662,12 +7678,28 @@ void HighsMipSolverData::computeEffectiveOrigBounds() {
   }
   std::vector<HighsInt> cols(n);
   for (HighsInt j = 0; j < n; ++j) cols[j] = j;
+  HighsInt n_chosen = 0, n_const_forced = 0, n_const_lower = 0,
+           n_const_upper = 0, n_const_zero = 0, n_const_comp_forced = 0,
+           n_const_comp_chosen = 0;
   presolve::HighsPostsolveStack::AffinePrimalMap amap;
   if (!postSolveStack.buildAffinePrimalMap(cols, amap)) return;
   for (const auto& kv : amap.expr) {
     const HighsInt j = kv.first;
     const auto& e = kv.second;
     if (j < 0 || j >= n || e.poisoned) continue;
+    if (e.lin.empty()) {
+      // census of the constant recoveries, by record kind (diagnostic)
+      if (e.fix_type == (int)HighsBasisStatus::kNonbasic) ++n_const_forced;
+      else if (e.fix_type == (int)HighsBasisStatus::kLower) ++n_const_lower;
+      else if (e.fix_type == (int)HighsBasisStatus::kUpper) ++n_const_upper;
+      else if (e.fix_type == (int)HighsBasisStatus::kZero) ++n_const_zero;
+      else if (e.chosen) ++n_const_comp_chosen;
+      else ++n_const_comp_forced;
+    }
+    if (e.chosen) {
+      ++n_chosen;
+      continue;  // a CHOSEN value is not a bound of the original model
+    }
     double l = e.constant, u = e.constant;
     for (const auto& t : e.lin) {
       const HighsInt k = t.first;
@@ -7691,11 +7723,18 @@ void HighsMipSolverData::computeEffectiveOrigBounds() {
   }
   eff_orig_col_lower_ = std::move(lo);
   eff_orig_col_upper_ = std::move(hi);
-  if (highs::bilevel::util::hbs_verbose())
+  if (highs::bilevel::util::hbs_verbose() ||
+      highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "[eff-bounds] effective boxes for %d original columns "
-                 "(%.2fs)\n",
-                 (int)n, mipsolver.timer_.read() - t_start);
+                 "(%.2fs); constant recoveries: removedFixedCol %d, "
+                 "fixedColAtLower %d, AtUpper %d, AtZero %d, composed forced "
+                 "%d, composed chosen %d; %d chosen expression(s) skipped\n",
+                 (int)n, mipsolver.timer_.read() - t_start,
+                 (int)n_const_forced, (int)n_const_lower,
+                 (int)n_const_upper, (int)n_const_zero,
+                 (int)n_const_comp_forced, (int)n_const_comp_chosen,
+                 (int)n_chosen);
 }
 
 void HighsMipSolverData::queryExternalSolution(

@@ -871,6 +871,22 @@ class HighsPostsolveStack {
       std::vector<std::pair<HighsInt, double>> lin;  // (presolved col, coef)
       double constant = 0.0;
       bool poisoned = false;
+      // FORCED vs CHOSEN recovery.  The expression is an exact identity at
+      // every feasible point of the PRESOLVED model either way, but a
+      // CHOSEN one encodes a value presolve PICKED rather than one the
+      // constraints forced: a FixedCol record other than removedFixedCol
+      // (fixedColAtLower / AtUpper / AtZero -- empty columns, dominated
+      // columns, dual fixing, forcing-row fixings, the complementarity
+      // member empty-column rule), or any expression composed from one.
+      // Consumers that map presolved BOUNDS back to the ORIGINAL space
+      // (HighsMipSolverData::computeEffectiveOrigBounds) must not treat a
+      // chosen value as a bound of the original feasible set; consumers
+      // that only need an identity in presolved space (remapSdTemplate) may
+      // ignore the flag.
+      bool chosen = false;
+      // Diagnostic: for a FixedCol-defined column, its fixType (as int,
+      // HighsBasisStatus); -1 otherwise.
+      int fix_type = -1;
       // First poisoning mechanism on the recovery chain and the ORIGINAL
       // column it fired on (the offending column, not necessarily this one).
       PoisonCause cause = PoisonCause::kNone;
