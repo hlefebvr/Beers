@@ -332,13 +332,12 @@
         <div class="lane c"><span class="order">2</span><b>Dual block</b><span class="sub">dual columns (λ, µ) + stationarity rows</span></div>
       </div>
       <div class="lane-group">
-        <div class="group-head"><span class="seq">3–6</span><b>Dual-bound commit block</b><span class="file">must precede pair registration — a dual ub ≤ 1e-8 means the pair is never created (Δk); C1.d strictly last among witness-λ-pinning mutations</span></div>
+        <div class="group-head"><span class="seq">3–6</span><b><code>presolve_reformulation_model()</code></b><span class="file">owns both invariants: every commit precedes pair registration — a dual ub ≤ 1e-8 means the pair is never created (Δk) — and C1.d is last among witness-λ-pinning mutations</span></div>
         <div class="lanes">
           <div class="lane c"><span class="order">3</span><b>C1 dual-side commit</b><span class="sub">apply_dual_side: zero λ/µ of dead rows, released bounds, fixed vars → their pairs get skipped</span></div>
-          <div class="lane c"><span class="order">4</span><b>C3 λ-ub FBBT</b><span class="fix">↻ fixpoint</span><span class="sub">lambda_fbbt_commit: fixpoint stationarity-interval FBBT over the dual columns, commits finite λ/µ upper bounds — fuel for SD, McCormick, Balas cuts. Runs here, not in HPresolve, because the consumers are pre-run: the box-arithmetic SD corners/facets and the heuristic dual spaces read these bounds before Highs::run(). (The fixed-side-µ exemption could be threaded into HPresolve as an annotation — plumbing, not a blocker)</span></div>
-          <div class="lane c"><span class="order">5</span><b>Closed-form λ bounds</b><span class="sub">singleton leader-coupled rows, tighten-only (lambda_bound_derivation.hpp)</span></div>
+          <div class="lane c"><span class="order">4</span><b>C3 λ-ub FBBT</b> <span class="order">mint_lambda_bounds()</span><span class="fix">↻ fixpoint</span><span class="sub">lambda_fbbt_commit: fixpoint stationarity-interval FBBT over the dual columns, commits finite λ/µ upper bounds — fuel for SD, McCormick, Balas cuts. Runs here, not in HPresolve, because the consumers are pre-run: the box-arithmetic SD corners/facets and the heuristic dual spaces read these bounds before Highs::run(). (The fixed-side-µ exemption could be threaded into HPresolve as an annotation — plumbing, not a blocker)</span></div>
+          <div class="lane c"><span class="order">5</span><b>Closed-form λ bounds</b> <span class="order">mint_lambda_bounds()</span><span class="sub">singleton leader-coupled rows, tighten-only; representative-valid where C3 is globally valid, which is what decides whether C1.d needs its absorption argument (lambda_bound_derivation)</span></div>
           <div class="lane c"><span class="order">6</span><b>C1.d commit</b><span class="sub">apply_dominated — deliberately after every mutation that can pin a witness λ to 0</span></div>
-          <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Name the phase: presolve_kkt_model()</b><span class="sub">own the 3→6 sequence in one function (invariant becomes local), with mint_lambda_bounds() wrapping C3 + the closed form — the KKT-model presolve is here to stay, so name it; a future HPresolve C3-refresh then has an obvious sibling</span></div>
         </div>
       </div>
       <p style="margin-top:10px">Then <b>register the pairs</b> on <code>HighsLp::bilevel_</code> (row pairs + column pairs, trivially satisfied ones skipped) — unless the exact-SD gate fired (implied-binary gated networks), which certifies follower optimality without any pairs.</p>
@@ -530,7 +529,7 @@
 </section>
 
 <footer>
-  Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>b93bfb684</code>, branch <code>bilevel</code>.
+  Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>29157bfba</code>, branch <code>bilevel</code>.
 </footer>
 </div>
 <script>
