@@ -6255,10 +6255,11 @@ restart:
   // and switching the read is not obviously better -- it would also stop
   // taking rounds on instances whose template survives. Backlog 6.3.
   //
-  // Since the build-time coverage gate is gone the template is installed
-  // even where it is uncovered on its own stored boxes; such a template
-  // takes no extra rounds (sdTemplateCoveredOnStoredBoxes), exactly as when
-  // it was not installed at all.
+  // Same PROTECTION POLICY as HPresolve's template veto: the extra rounds
+  // are a cost spent only where the template's stored boxes already prove
+  // the block derivable (sdTemplateCoveredOnStoredBoxes).  A template that
+  // fails that test is still installed and still judged at the root -- it
+  // just does not buy root rounds before the root has spoken.
   const HighsLp::HighsSdTemplate& orig_sdt =
       mipsolver.orig_model_->bilevel_.sd_template;
   const bool hasSdTemplate =

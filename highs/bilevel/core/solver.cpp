@@ -56,14 +56,6 @@ HiGHSBilevelSolver::solve(const Options& options)
         run_native_bnb(options, prep_total);
       }
 
-HiGHSBilevelSolver::SdPrecedence
-HiGHSBilevelSolver::resolve_sd_precedence(const Options& options)
-      {
-        SdPrecedence p;
-        p.vis_on = options.add_initial_vis();
-        return p;
-      }
-
 void
 HiGHSBilevelSolver::stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
                   const char* label)
@@ -183,15 +175,13 @@ void
 HiGHSBilevelSolver::configure_cuts(const Options& options,
                      std::vector<std::pair<std::string, Real>>& prep_phases)
       {
-        const SdPrecedence sd = resolve_sd_precedence(options);
-
-        // Optionally strengthen the LP relaxation with a linearized SD cut
-        // and initial McCormick overestimators.
+        // The SD root-aggregation template: unconditional, no option.
         //
         // Skipped when HBS_SD_EXACT fired: the exact persistent row already
-        // supersedes -R, and combining them produced a wrong Infeasible
-        // verdict.  (rationale + measurements: docs/sd_lazy_modes.md)
-        if (sd.vis_on && problem_.sd_exact_mode())
+        // supersedes the root aggregation, and combining them produced a
+        // wrong Infeasible verdict.  (rationale + measurements:
+        // docs/sd_lazy_modes.md)
+        if (problem_.sd_exact_mode())
           {
             // Detail behind the "implied-binary leader" line the SD-exact
             // path already printed: -V material.
@@ -200,7 +190,7 @@ HiGHSBilevelSolver::configure_cuts(const Options& options,
                            "supersedes it, and combining the two produced a "
                            "wrong Infeasible verdict when tried.\n";
           }
-        else if (sd.vis_on)
+        else
           {
             // Every corner is derived from committed column bounds, so no
             // bound LP is solved and no separation model is built.  The
@@ -360,10 +350,8 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         // HBS_SD_EXACT outranks it where its certificate holds, but that is
         // per-instance STATE decided after this banner -- the firing path
         // prints its own line.  (docs/sd_lazy_modes.md)
-        std::cout << lg::log_row(
-          "Strong duality", resolve_sd_precedence(options).vis_on
-                                ? "root aggregation (permanent model rows)"
-                                : "off");
+        std::cout << lg::log_row("Strong duality",
+                                 "root aggregation (permanent model rows)");
         if (options.padm_mode() == 0)
           std::cout << lg::log_row("PADM", "off");
         else

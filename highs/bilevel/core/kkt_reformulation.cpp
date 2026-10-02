@@ -1209,15 +1209,44 @@ KktReformulation::setup_sd_aggregate_root_template()
             b_of = b_of_vector();
           }
 
-        Count links = 0;
+        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        auto is_point = [inf](Real lo, Real hi) {
+          return lo == hi && lo > -inf && lo < inf;
+        };
+        // Terms the constant-factor fold moves into the base form, merged
+        // into it after the loop (only when there is any, so a template
+        // with nothing to fold keeps its base form byte for byte).
+        std::map<Index, Real> folded_base;
+        Count links = 0, folded = 0;
         for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
           {
             const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
             if (C_i.num_nonzeros() == 0) continue;
-            // Every coupled row gets a link, C1.e's empty-D rows included:
-            // their lambda is [0, 0], so the link disappears in presolved
-            // space (remapSdTemplate's links_zero, or the root's
-            // constant-factor fold when the column survives presolve).
+            // CONSTANT-FACTOR FOLD on the STORED boxes -- the same rule the
+            // root applies on live (presolved) intersect stored boxes
+            // (HighsSdRootAggregate, foldConstantSdLinks; the arithmetic is
+            // duplicated there in presolved space).  z_p = lambda_p*(C_p x)
+            // with lambda_p in [c, c] is c*(C_p x) exactly, and with C_p x in
+            // [e, e] it is e*lambda_p exactly, at every point of the model:
+            // the term is MOVED into the base form, not estimated away.
+            // c = 0 (C1.e's empty-D rows, dead rows: lambda committed to
+            // [0, 0]) emits nothing at all.
+            const Real ulo = vi_lam_lo_[p], uhi = vi_lam_hi_[p];
+            if (is_point(ulo, uhi))
+              {
+                if (ulo != Real(0.0))
+                  for (Count e = 0; e < C_i.num_nonzeros(); ++e)
+                    folded_base[C_i.index(e)] += ulo * C_i.value(e);
+                ++folded;
+                continue;
+              }
+            if (is_point(vi_cix_minus_[p], vi_cix_plus_[p]))
+              {
+                if (vi_cix_minus_[p] != Real(0.0))
+                  folded_base[data_.num_primal_vars + p] += vi_cix_minus_[p];
+                ++folded;
+                continue;
+              }
             HighsLp::HighsSdLink lk;
             lk.u_col = (HighsInt)(data_.num_primal_vars + p);
             lk.expr_index.assign(C_i.indices().begin(), C_i.indices().end());
@@ -1242,6 +1271,19 @@ KktReformulation::setup_sd_aggregate_root_template()
             t.links.push_back(std::move(lk));
             ++links;
           }
+        if (!folded_base.empty())
+          {
+            for (size_t k = 0; k < t.base_index.size(); ++k)
+              folded_base[t.base_index[k]] += t.base_value[k];
+            t.base_index.clear();
+            t.base_value.clear();
+            for (const auto& kv : folded_base)
+              {
+                if (kv.second == Real(0.0)) continue;
+                t.base_index.push_back((HighsInt)kv.first);
+                t.base_value.push_back(kv.second);
+              }
+          }
 
         ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
                                           "setSdTemplate(aggregate-root)");
@@ -1250,12 +1292,15 @@ KktReformulation::setup_sd_aggregate_root_template()
         // the link list and the corner DATA computed from committed column
         // bounds.  No rows enter the KKT model here; the aggregate and the
         // corner rows are appended post-presolve (HighsSdRootAggregate),
-        // which the Extended form. row of the same block reports.
+        // which the SD root block row of the same block reports.
         std::cout << ::highs::bilevel::util::log_row(
           "SD template",
           std::to_string((long long)links) + " link" +
-            (links == 1 ? "" : "s") + ", compl forms " +
-            (with_compl ? "on" : "off"));
+            (links == 1 ? "" : "s") +
+            (folded ? " (" + std::to_string((long long)folded) +
+                        " folded: constant factor)"
+                    : std::string()) +
+            ", compl forms " + (with_compl ? "on" : "off"));
       }
 
 void

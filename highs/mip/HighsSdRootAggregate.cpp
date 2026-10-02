@@ -274,9 +274,12 @@ void sdLinkBoxes(const HighsLp& base, const HighsLp::HighsSdLink& lk,
 // (links_folded / links_expr_folded) -- and the link is dropped.  This is
 // not the forbidden term drop (an incomplete sum is not a valid
 // inequality): nothing is estimated away, the sum is unchanged at every
-// feasible point.  Typical case: C1.e's empty-D rows (lambda committed to
-// [0, 0]) and dead rows whose dual column survives presolve, and any link
-// whose u or expr box presolve collapsed without removing the columns.
+// feasible point.  The SAME rule already ran at template construction on
+// the stored boxes alone (KktReformulation::setup_sd_aggregate_root_template,
+// original-space indices -- e.g. C1.e's and dead rows' [0, 0] lambdas never
+// become links); here it catches what presolve collapsed since: a link
+// whose live u or expr box became a point without the columns being
+// removed.
 // The compl-substituted data of a folded link goes with it (no z, so no
 // facet of any family).  A constant v box is NOT folded: z = b*u - u*v
 // holds only at complementary points -- fine for a facet, not for an exact

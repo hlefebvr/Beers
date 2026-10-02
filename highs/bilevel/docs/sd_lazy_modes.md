@@ -46,7 +46,8 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## -R vs HBS_SD_EXACT interaction (from solver.hpp, solve())
 
--R (add_initial_vis) is skipped when HBS_SD_EXACT fired: the SD block (in its
+The SD root aggregation (formerly -R / add_initial_vis; the option is
+deleted and the block unconditional) is skipped when HBS_SD_EXACT fired: the SD block (in its
 historical static-z form, add_linearized_sd -- deleted 2026-09) was
 found (empirically, the same way as the HBS_LAZY_SD interaction) to produce a
 wrong "Infeasible" verdict on a real inter-fire instance with a known true

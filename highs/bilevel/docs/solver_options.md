@@ -759,7 +759,9 @@ The banner used to read HBS_LAZY_SD alone and printed "Strong duality on
 (root: off, node: on)" on every -R run, which is simply false: it is the env
 state, not what runs. The banner is printed before the branch is chosen, so
 it cannot observe the outcome -- it had to reproduce the same precedence
-itself.  `SdPrecedence` survives as the one-field carrier of that lesson.
+itself.  (`SdPrecedence`, the one-field carrier of that lesson, and
+`Options::add_initial_vis` are deleted: with no option left, the banner
+prints the one mechanism unconditionally.)
 
 ## -t budget semantics change (from solver.hpp, run_native_bnb())
 
@@ -778,6 +780,6 @@ with the lazy SD branch.
 
 The static SD block (-R) is the DEFAULT since 2026-08-08: measured +5
 solved and ~1.3x faster than the lazy separator over 434 curated instances
-at 300s. -R is kept as an accepted no-op for old scripts.  Since 2026-09 it
-is also UNCONDITIONAL: --no-initial-vis (-X) opted back out to the lazy
+at 300s. -R was later kept as an accepted no-op, and is now REJECTED as an
+invalid option (removed with -X).  Since 2026-09 the block is UNCONDITIONAL: --no-initial-vis (-X) opted back out to the lazy
 path, and that path is deleted.

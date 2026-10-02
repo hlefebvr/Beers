@@ -91,24 +91,6 @@ namespace highs::bilevel
     private:
 
       // ------------------------------------------------------------------
-      // SD-block precedence -- the SINGLE source of truth shared by solve()'s
-      // branch selection and print_config_banner's display (the two used to
-      // be hand-synced copies, and the banner lied about which branch ran:
-      // docs/solver_options.md).  Only one SD mechanism is left, so this is
-      // down to one field; HBS_SD_EXACT still outranks it, but its
-      // certificate is per-instance runtime state (problem_.sd_exact_mode(),
-      // decided after the banner prints), so it stays a Problem query at the
-      // use sites.
-      // ------------------------------------------------------------------
-      struct SdPrecedence
-      {
-        bool vis_on;       //< the SD root-aggregation block is requested
-      };
-
-      static SdPrecedence
-      resolve_sd_precedence(const Options& options);
-
-      // ------------------------------------------------------------------
       // solve() phases, in call order.  Purely mechanical split of the
       // former monolithic body; each phase closes with a stamp_phase call
       // naming the prep-timing sub-line it accounts for.
