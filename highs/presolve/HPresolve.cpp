@@ -141,7 +141,7 @@ struct ComplPresolveTiming {
          depFreeColT = 0.0, slacksT = 0.0, scaleMipT = 0.0, mainLoopT = 0.0,
          initialRCT = 0.0, prescanT = 0.0;
   int64_t tightenCalls = 0, tightenRounds = 0, probes = 0;
-  int64_t fbbtRounds = 0, fbbtSkipped = 0;
+  int64_t fbbtRounds = 0, fbbtSkipped = 0, fbbtDriedSkips = 0;
   // Anatomy of complementarityProbing: row-propagation sweeps vs the
   // complementarity-pair rule block, plus the static-pair bookkeeping.
   double probeRowT = 0.0, probePairT = 0.0, probeSetupT = 0.0,
@@ -428,6 +428,13 @@ struct ParallelRCStats {
 };
 ParallelRCStats prcStats;
 }  // namespace
+
+void complScratchFbbtSkipCounts(int64_t& calls, int64_t& budget_skips,
+                                int64_t& dried_skips) {
+  calls = complTiming.tightenCalls;
+  budget_skips = complTiming.fbbtSkipped;
+  dried_skips = complTiming.fbbtDriedSkips;
+}
 
 bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
                            const HighsInt presolve_reduction_limit,
@@ -6789,6 +6796,7 @@ void HPresolve::complScratchFbbt(ComplScratchBounds& scratch) {
   // like a freshly constructed instance.
   scratch.valid = false;
   const HighsInt fbbtRounds = complFbbtRounds();
+  if (fbbtRounds > 0 && complFbbtDried) ++complTiming.fbbtDriedSkips;
   if (fbbtRounds > 0 && !complFbbtDried) {
     // Per-call work limit: the pass visits each nonzero once per activity
     // pass (K + 1 of them) and once per tighten round (K), so huge models

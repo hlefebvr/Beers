@@ -34,6 +34,13 @@
 
 namespace presolve {
 
+// Process-cumulative counts for the complementarity tighten's scratch FBBT
+// pass (HPresolve::complScratchFbbt): tighten calls, passes skipped because
+// the model exceeds the work budget (HIGHS_COMPL_FBBT_BUDGET), and passes
+// skipped by the dry-out latch.  Reporting only (the Compl. presolve row).
+void complScratchFbbtSkipCounts(int64_t& calls, int64_t& budget_skips,
+                                int64_t& dried_skips);
+
 class HighsPostsolveStack;
 
 class HPresolve {

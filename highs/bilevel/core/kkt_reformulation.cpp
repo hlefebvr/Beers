@@ -15,6 +15,8 @@
 
 #include <bilevel/data/log_layout.hpp>
 
+#include "mip/HighsSdRootAggregate.h"
+
 namespace highs::bilevel
 {
   namespace core
@@ -1300,7 +1302,11 @@ KktReformulation::setup_sd_aggregate_root_template()
             (folded ? " (" + std::to_string((long long)folded) +
                         " folded: constant factor)"
                     : std::string()) +
-            ", compl forms " + (with_compl ? "on" : "off"));
+            ", compl forms " + (with_compl ? "on" : "off") +
+            // The presolve protection policy's verdict on this template
+            // (sdTemplateCoveredOnStoredBoxes): reporting only.
+            (sdTemplateCoveredOnStoredBoxes(t) ? ", protected"
+                                               : ", unprotected"));
       }
 
 void

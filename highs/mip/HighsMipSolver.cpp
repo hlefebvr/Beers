@@ -414,11 +414,22 @@ void HighsMipSolver::run() {
                                         root_timing_presolve)))
             .c_str());
     if (mipdata_->compl_col_total_ || mipdata_->compl_row_total_) {
+      // The scratch FBBT pass of the complementarity tighten is skipped on
+      // models over its work budget; say so, because every certificate it
+      // would have supplied is then missing.  Silent when nothing skipped.
+      int64_t fbbt_calls = 0, fbbt_budget = 0, fbbt_dried = 0;
+      presolve::complScratchFbbtSkipCounts(fbbt_calls, fbbt_budget,
+                                           fbbt_dried);
+      std::string skips;
+      if (fbbt_budget > 0)
+        skips = ", scratch FBBT over budget in " +
+                std::to_string((long long)fbbt_budget) + " of " +
+                std::to_string((long long)fbbt_calls) + " tighten calls";
       const std::string census =
           std::to_string(mipdata_->compl_col_total_) + " column (" +
           std::to_string(mipdata_->compl_col_kept_) + " kept), " +
           std::to_string(mipdata_->compl_row_total_) + " row (" +
-          std::to_string(mipdata_->compl_row_kept_) + " kept)" +
+          std::to_string(mipdata_->compl_row_kept_) + " kept)" + skips +
           highs::bilevel::util::log_paren(
               highs::bilevel::util::log_secs(compl_presolve_time));
       highsLogUser(
