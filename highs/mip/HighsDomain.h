@@ -311,6 +311,8 @@ class HighsDomain {
   // Reusable scratch for propagate()'s deduced bound changes; grows only.
   // Per-object so each concurrent private domain copy has its own.
   std::vector<HighsDomainChange> changedboundbuf_;
+  // see setPropagateRoundLimit; never copied (a copy propagates fully)
+  HighsInt propagateRoundLimit_ = -1;
 
   std::vector<HighsDomainChange> domchgstack_;
   std::vector<Reason> domchgreason_;
@@ -936,6 +938,24 @@ class HighsDomain {
   double getMaxActivity(HighsInt row) const {
     return activitymaxinf_[row] == 0 ? double(activitymax_[row]) : kHighsInf;
   }
+
+  // Read-only: true when lowering col's upper bound to newub would make a
+  // model row's activity bounds cross its bounds -- the test
+  // updateActivityUbChange applies on the change itself, without making it.
+  // Cut and conflict pool rows and the objective are not consulted.
+  bool upperBoundChangeInfeasible(HighsInt col, double newub) const;
+
+  // Probing: stop propagate() after this many rounds of its queue loop
+  // (< 0, the default: run to the fixpoint).  The pending queues are kept, so
+  // a later propagate() without the limit continues to the same fixpoint;
+  // a probe that stops early drops them with clearPropagationQueues before
+  // it backtracks, else every later call re-propagates their rows.
+  void setPropagateRoundLimit(HighsInt rounds) {
+    propagateRoundLimit_ = rounds;
+  }
+  // Drop the pending propagation queues (model rows, cut and conflict
+  // pools) without propagating them.
+  void clearPropagationQueues();
 
   double getMinCutActivity(const HighsCutPool& cutpool, HighsInt cut) const;
 
