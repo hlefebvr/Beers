@@ -16,8 +16,8 @@ shared owner:
 | tightening | where | interface | rounds? | flag |
 |---|---|---|---|---|
 | `ll_presolve` dual zeroing (C1/C2) | bilevel build | direct writes | one-off | `HBS_LL_PRESOLVE` |
-| `lambda_fbbt_commit` (C3) | bilevel build | direct writes | **one-off** | `HBS_LAMBDA_FBBT` |
-| closed form (`lambda_bound_derivation.hpp`) | bilevel build | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
+| `lambda_fbbt_commit` (C3) | bilevel build (`mint_lambda_bounds`) | direct writes | **one-off** | `HBS_LAMBDA_FBBT` |
+| closed form (`lambda_bound_derivation.hpp`) | bilevel build (`mint_lambda_bounds`) | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
 | structural providers (`dual_bound_provider.hpp`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `HBS_SD_EXACT` |
 | `complementarityBoundTighten`, probing, pair release | **inside `HPresolve::fastPresolveLoop`** | in-engine | **yes** | — |
 

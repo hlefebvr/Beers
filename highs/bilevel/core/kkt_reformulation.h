@@ -608,6 +608,52 @@ namespace highs::bilevel
 
     private:
 
+      // ---------------------------------------------------------------------
+      // The REFORMULATION-MODEL PRESOLVE phase: the bilevel presolve's
+      // dual-side commits, applied to the built model.  C1/C3 are DETECTED
+      // on the bilevel instance (run_bilevel_presolve, before this model
+      // exists), but their consequences are bounds on the dual columns, so
+      // they can only be committed once ModelBuilder::dual_lower_level has
+      // created those columns -- hence a phase of its own, between the build
+      // and pair registration, rather than a step of either.
+      //
+      // Two invariants own the ordering, and owning them is why this is a
+      // function instead of four calls in build_model:
+      //
+      //  1. EVERY commit here must precede add_complementarity_pairs().  A
+      //     dual column whose ub lands at <= 1e-8 makes its pair trivially
+      //     satisfied, and registration SKIPS it -- the pair is never
+      //     created (Delta k).  Committed afterwards the pair would exist and
+      //     have to be retired by the MIP-side machinery instead, which is
+      //     strictly more work for the same reduction.
+      //  2. C1.d is LAST among the mutations that can pin a witness lambda
+      //     to 0, because its dual-shift certificate needs that witness free
+      //     to absorb mu (see apply_dominated).
+      //
+      // PRIVATE, and not idempotent, deliberately: both exist to own an
+      // ordering, so a second call would violate it silently -- in
+      // particular apply_dominated DECREMENTS its `found` counters on a
+      // refusal, so re-entering it corrupts the C1.d statistics with no
+      // diagnostic.  build_model() is the one caller.
+      //
+      // Deliberately NOT moved into HPresolve: the consumers are pre-run --
+      // the SD corners and template facets, and the heuristics' dual spaces,
+      // all read these bounds before Highs::run().  A SUPPLEMENTARY refresh
+      // on the presolved boxes would be additive, and is an open item
+      // (docs/architecture_flow.html, the extension overlay).
+      // ---------------------------------------------------------------------
+      void
+      presolve_reformulation_model();
+
+      // C3 + the closed form: the two lambda-upper-bound sources, in the one
+      // order that composes.  C3's stationarity FBBT is GLOBALLY valid; the
+      // closed form is only REPRESENTATIVE-valid ("some optimal dual
+      // satisfies it"), applies TIGHTEN-ONLY, and is what decides whether a
+      // finite witness ub needs C1.d's absorption argument at all
+      // (closed_form_bound_, read by apply_dominated).
+      void
+      mint_lambda_bounds();
+
       // The static (spec-free) part of the HBS_SD_EXACT gate chain, shared
       // by sd_exact_gates_pass() and enable_sd_exact_mode() so the two can
       // never drift apart again (they used to be hand-synced copies).

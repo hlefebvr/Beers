@@ -192,7 +192,10 @@ Two things the rule must get right:
   none of that blast radius.
 
 Ordering: the commit rides inside `apply_dual_side`, hence **before** C1.d's
-`apply_dominated`. That is required — C1.e is a λ-pin SOURCE, and C1.d is
+`apply_dominated`. Both run in `KktReformulation::presolve_reformulation_model()`
+— the reformulation-model presolve phase, which owns this ordering (and the
+rule that every commit precedes pair registration); `mint_lambda_bounds()`
+is the C3 + closed-form step between them. That is required — C1.e is a λ-pin SOURCE, and C1.d is
 deliberately last among those because a witness λ pinned to 0 can absorb no μ.
 It could not collide with a C1.d witness in any case: a witness row is a
 SINGLETON in the follower columns, which an empty-D row is not
