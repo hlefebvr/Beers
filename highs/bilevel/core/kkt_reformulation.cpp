@@ -45,28 +45,41 @@ KktReformulation::run_bilevel_presolve()
         bilevel_presolve_done_ = true;
       }
 
-// The reformulation-model presolve phase.  Ordering is load-bearing; the
-// two invariants it owns are stated on the declaration.
+// The dual-side facts of the bilevel presolve, in the one order that
+// composes.  Ordering is load-bearing; the two invariants it owns are
+// stated on the declaration.  Every writer is ONE line here, onto the facts
+// table -- the model does not exist yet.
 void
-KktReformulation::presolve_reformulation_model()
+KktReformulation::derive_dual_facts()
       {
-        // C1 dual-side application: zero the dual columns of dead rows,
-        // released bounds and fixed vars' opposite-side bounds, so
+        dual_facts_ = ::highs::bilevel::util::DualColumnFacts::sign_constraints(data_);
+        // C1 dual-side application: zero the duals of dead rows, released
+        // bounds and fixed vars' opposite-side bounds, so
         // add_complementarity_pairs' existing "ub <= 1e-8" guard skips the
         // corresponding pairs (Delta k).
-        ll_presolve_.apply_dual_side(model_, data_, first_dual_var_idx_);
-        // The two lambda-ub sources, in the one order that composes.
-        mint_lambda_bounds();
+        ll_presolve_.apply_dual_side(dual_facts_, data_);
+        // C3: stationarity interval FBBT over the dual boxes; finite lambda/mu
+        // upper bounds, GLOBALLY valid (feeds McCormick/SD/Balas).
+        // HBS_LAMBDA_FBBT=off disables.  Seeded from the boxes above, so it
+        // must follow them; it must precede the closed form, whose
+        // tighten-only commit and validity stamp read what is there.
+        ll_presolve_.lambda_fbbt_commit(dual_facts_, data_);
+        // Closed-form lambda upper bounds for singleton leader-coupled rows
+        // (lambda_bound_derivation.hpp -- no LPs, no fingerprint).
+        // REPRESENTATIVE-valid, TIGHTEN ONLY: the dual zeroing and C3 above
+        // may already be stronger on a given column.  Stamps the validity
+        // class C1.d decides on.  HBS_LAMBDA_DERIVED=0 disables.
+        derive_and_apply_lambda_bounds();
         // C1.d commit: zero the mu of follower bounds -- BOTH sides, mu_ub and
         // mu_lb -- already implied by a singleton LL row, so
         // add_complementarity_pairs' "ub <= 1e-8" guard
-        // skips their pairs.  Deliberately LAST of the dual-bound mutations
+        // skips their pairs.  Deliberately LAST of the dual-bound writers
         // that can PIN A WITNESS LAMBDA TO 0 (dead rows, lambda_fbbt_commit,
         // the closed form above): a witness whose lambda is pinned to 0 can no
         // longer absorb mu.
         //
         // It is NOT last overall, and does not need to be.  enable_sd_exact_mode
-        // (build_model, after this phase) and the opt-in Slater caps still
+        // (build_model, on the built model) and the opt-in Slater caps still
         // write LL-row dual ubs
         // afterwards -- on the gated-network family they land on C1.d's own
         // witness rows -- and that is safe because their certificates
@@ -77,35 +90,17 @@ KktReformulation::presolve_reformulation_model()
         // rather than compose two independent "SOME optimal ..." claims.
         // (full statement of the invariant, and why a re-check cannot replace
         //  the stand-down: ll_presolve.hpp apply_dominated)
-        // closed_form_bound_ (set by mint_lambda_bounds above) is
-        // the ONE pre-C1.d lambda-ub source that is only representative-valid,
-        // so it is what decides whether a finite witness ub needs the
-        // absorption argument at all.  Empty when the closed form never ran,
-        // which correctly means "no representative-valid ub exists".
-        ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_,
+        // The witness ubs' validity class (stamped by the closed form above)
+        // decides whether a finite witness ub needs the absorption argument
+        // at all.  No stamp when the closed form never ran, which correctly
+        // means "no representative-valid ub exists".
+        ll_presolve_.apply_dominated(dual_facts_, data_,
                                      /*witness_ubs_final=*/
-                                     !(capbound_experiment_Z() > 0.0),
-                                     closed_form_bound_);
+                                     !(capbound_experiment_Z() > 0.0));
         // Audit only, off by default and OUTSIDE apply_dominated's loop:
         // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
         // witness lambda whose committed ub is only REPRESENTATIVE-valid.
         if (std::getenv("HBS_C1D_ABSORB_STATS")) report_c1d_absorption();
-      }
-
-void
-KktReformulation::mint_lambda_bounds()
-      {
-        // C3: stationarity interval FBBT over the dual columns; commits
-        // finite lambda/mu upper bounds onto the KKT model (master-valid;
-        // feeds McCormick/SD/Balas).  HBS_LAMBDA_FBBT=off disables.
-        ll_presolve_.lambda_fbbt_commit(model_, data_, first_dual_var_idx_);
-        // Closed-form lambda upper bounds for singleton leader-coupled rows
-        // (lambda_bound_derivation.hpp -- no LPs, no fingerprint). Applied
-        // here, before any McCormick/SD machinery reads them, so every
-        // consumer sees them. TIGHTEN ONLY: ll_presolve's dual zeroing and the FBBT
-        // commit above may already be stronger on a given column.
-        // HBS_LAMBDA_DERIVED=0 disables.
-        derive_and_apply_lambda_bounds();
       }
 
 // The size and the coefficient ranges are printed HERE, in block shape,
@@ -187,15 +182,18 @@ KktReformulation::build_model()
         relax_all_vars();
         // Check model sanity
         require(hpr_model_is_sane());
-        // Add dual lower-level variables and stationarity constraints
+        // The bilevel presolve's dual-side facts (C1 pins, C3, the closed
+        // form, C1.d), on the facts table -- BEFORE the dual block exists,
+        // because the block is created with them.  (contract + the two
+        // ordering invariants: kkt_reformulation.h, derive_dual_facts)
+        // After hpr: the closed form's mandatory-override gate reads the
+        // HPR's primal columns and rows (consensus()).
+        derive_dual_facts();
+        // Add dual lower-level variables -- WITH the final boxes from the
+        // facts table -- and stationarity constraints
         first_dual_var_idx_ = ::highs::bilevel::util::hgs_num_vars(model_);
-        ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_);
-        // The bilevel presolve's dual-side commits, now that the dual
-        // columns they talk about exist.  Must run BEFORE
-        // add_complementarity_pairs() -- a dual ub at <= 1e-8 means the pair
-        // is never registered (Delta k).  (phase contract + the two
-        // ordering invariants: kkt_reformulation.h)
-        presolve_reformulation_model();
+        ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_,
+                                       dual_facts_);
         // HBS_SD_EXACT (default on, strict certificate gate): when the
         // STRUCTURE certifies the linking leader vars are implied binary,
         // add the exact SD row, re-declare the linking vars (only) as
@@ -269,22 +267,28 @@ KktReformulation::derive_and_apply_lambda_bounds()
             // add_exact_sd_row's own oracle query.
             const double Mv = lambda_oracle_.ub((int) r);
             if (Mv < 0.0) continue;
-            const Index col = first_dual_var_idx_ + r;
-            if (::highs::bilevel::util::hgs_ub(model_, col) > Real(Mv))
+            using Facts = ::highs::bilevel::util::DualColumnFacts;
+            if (dual_facts_.tighten_ub(r, Real(Mv), Facts::Source::kClosedForm,
+                                       Facts::Validity::kRepresentative))
               {
-                ::highs::bilevel::util::hgs_ub(model_, col, Real(Mv));
                 ++applied;
                 tightest = std::min(tightest, Real(Mv));
               }
           }
-        if (applied > 0) ::highs::bilevel::util::hgs_update(model_);
-        // Kept for the C1.d absorption audit only (HBS_C1D_ABSORB_STATS):
-        // this is the one PRE-C1.d lambda-ub source that is
-        // representative-valid ("SOME optimal dual satisfies it") rather than
-        // globally valid, so it is the only one whose room C1.d's dual shift
-        // could in principle exhaust.  See report_c1d_absorption().
+        // The validity stamp C1.d decides on.  This is the one PRE-C1.d
+        // lambda-ub source that is representative-valid ("SOME optimal dual
+        // satisfies it") rather than globally valid, so it is the only one
+        // whose room C1.d's dual shift could in principle exhaust.  Stamped
+        // by the shared classifier, which also downgrades a committed ub the
+        // closed form merely TIES (within its tolerance) -- the conservative
+        // reading (DualColumnFacts::mark_representative).
         // NB with the free-dual guard above in place this set is much smaller,
         // and on the current curated set the absorption gate never refuses.
+        for (Index r = 0; r < (Index) res.bound.size(); ++r)
+          if (LLPresolve::witness_ub_representative_valid(res.bound, r,
+                                                          dual_facts_.ub[r]))
+            dual_facts_.mark_representative(r);
+        // Kept for the C1.d absorption audit's closed-form census only.
         closed_form_bound_ = res.bound;
         if ((res.derived > 0 || applied > 0 || res.declined_free_dual > 0) &&
             ::highs::bilevel::util::hbs_verbose())
@@ -325,17 +329,14 @@ KktReformulation::report_c1d_absorption()
             ++pins;
             const Index r = ll_presolve_.dominated_ub_row(j);
             if (r < 0 || r >= n_ll) continue;
-            const Real wub =
-              ::highs::bilevel::util::hgs_ub(model_, first_dual_var_idx_ + r);
+            const Real wub = dual_facts_.ub[r];
             if (!(wub < inf)) continue;      // no finite ub: unlimited room
             ++wit_finite;
             // A committed ub STRICTLY below the closed-form value came from a
             // globally valid source (dual zeroing / C3 FBBT), and a globally
-            // valid bound cannot be broken by the shift.  Same predicate the
-            // APPLIER decides on, so the report cannot drift from the code.
-            if (!LLPresolve::witness_ub_representative_valid(closed_form_bound_,
-                                                             r, wub))
-              continue;
+            // valid bound cannot be broken by the shift.  Same validity stamp
+            // the APPLIER decides on, so the report cannot drift from the code.
+            if (!dual_facts_.ub_representative(r)) continue;
             ++wit_cf;
             min_headroom = std::min(min_headroom, wub);
             const Real lbj = data_.primal_vars.lb(j);

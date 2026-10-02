@@ -222,8 +222,9 @@ namespace highs::bilevel
       // ---------------------------------------------------------------------
       // HBS_SD_CAPBOUND=<Z>, parsed once and shared by the two call sites that
       // must agree on it: enable_sd_exact_mode(), which selects the capacity
-      // provider, and build_model(), which must know BEFORE apply_dominated
-      // that a later dual-bound write may be only optimality-valid.
+      // provider, and derive_dual_facts(), which must know BEFORE
+      // apply_dominated that a later dual-bound write may be only
+      // optimality-valid.
       // Non-positive / unset / unparseable => the experiment is off.
       static double
       capbound_experiment_Z();
@@ -609,26 +610,32 @@ namespace highs::bilevel
     private:
 
       // ---------------------------------------------------------------------
-      // The REFORMULATION-MODEL PRESOLVE phase: the bilevel presolve's
-      // dual-side commits, applied to the built model.  C1/C3 are DETECTED
-      // on the bilevel instance (run_bilevel_presolve, before this model
-      // exists), but their consequences are bounds on the dual columns, so
-      // they can only be committed once ModelBuilder::dual_lower_level has
-      // created those columns -- hence a phase of its own, between the build
-      // and pair registration, rather than a step of either.
+      // The DUAL-SIDE FACTS of the bilevel presolve, derived onto the facts
+      // table dual_facts_ (bilevel/data/dual_column_facts.hpp) BEFORE the
+      // dual block exists; ModelBuilder::dual_lower_level then creates the
+      // dual columns WITH those boxes.  C1/C3, the closed form and C1.d are
+      // facts about the BILEVEL INSTANCE (follower-LP structure), so they
+      // are handed to the builder rather than written onto a built model:
+      // the front end runs no presolve on the reformulation -- that is
+      // HPresolve's job.
       //
       // Two invariants own the ordering, and owning them is why this is a
       // function instead of four calls in build_model:
       //
-      //  1. EVERY commit here must precede add_complementarity_pairs().  A
-      //     dual column whose ub lands at <= 1e-8 makes its pair trivially
-      //     satisfied, and registration SKIPS it -- the pair is never
-      //     created (Delta k).  Committed afterwards the pair would exist and
-      //     have to be retired by the MIP-side machinery instead, which is
-      //     strictly more work for the same reduction.
-      //  2. C1.d is LAST among the mutations that can pin a witness lambda
+      //  1. EVERY writer here precedes add_complementarity_pairs() -- by
+      //     construction now, since the columns are created with the final
+      //     boxes.  A dual column whose ub lands at <= 1e-8 makes its pair
+      //     trivially satisfied, and registration SKIPS it -- the pair is
+      //     never created (Delta k).  Committed afterwards the pair would
+      //     exist and have to be retired by the MIP-side machinery instead,
+      //     which is strictly more work for the same reduction.
+      //  2. C1.d is LAST among the writers that can pin a witness lambda
       //     to 0, because its dual-shift certificate needs that witness free
-      //     to absorb mu (see apply_dominated).
+      //     to absorb mu (see apply_dominated).  It reads the witness ub and
+      //     its validity class from the table.
+      //
+      // Each writer is one line in the body, so dropping a source (C3 is
+      // meant to move into HPresolve) is a one-line change.
       //
       // PRIVATE, and not idempotent, deliberately: both exist to own an
       // ordering, so a second call would violate it silently -- in
@@ -636,23 +643,13 @@ namespace highs::bilevel
       // refusal, so re-entering it corrupts the C1.d statistics with no
       // diagnostic.  build_model() is the one caller.
       //
-      // Deliberately NOT moved into HPresolve: the consumers are pre-run --
-      // the SD corners and template facets, and the heuristics' dual spaces,
-      // all read these bounds before Highs::run().  A SUPPLEMENTARY refresh
-      // on the presolved boxes would be additive, and is an open item
-      // (docs/architecture_flow.html, the extension overlay).
+      // The consumers are still pre-run -- the SD corners and template
+      // facets, and the heuristics' dual spaces, all read these bounds off
+      // the built model before Highs::run().  (open item: the extension
+      // overlay in docs/architecture_flow.html)
       // ---------------------------------------------------------------------
       void
-      presolve_reformulation_model();
-
-      // C3 + the closed form: the two lambda-upper-bound sources, in the one
-      // order that composes.  C3's stationarity FBBT is GLOBALLY valid; the
-      // closed form is only REPRESENTATIVE-valid ("some optimal dual
-      // satisfies it"), applies TIGHTEN-ONLY, and is what decides whether a
-      // finite witness ub needs C1.d's absorption argument at all
-      // (closed_form_bound_, read by apply_dominated).
-      void
-      mint_lambda_bounds();
+      derive_dual_facts();
 
       // The static (spec-free) part of the HBS_SD_EXACT gate chain, shared
       // by sd_exact_gates_pass() and enable_sd_exact_mode() so the two can
@@ -806,8 +803,16 @@ namespace highs::bilevel
       // HighsSdRootAggregate keep them apart for exactly this reason.
       bool sd_corners_ready_ = false;       // vi_* filled by prepare_sd_corners
 
-      // Per LL row: the ClosedFormLambdaProvider bound, or -1.  Audit only.
+      // Per LL row: the ClosedFormLambdaProvider bound, or -1.  Audit only
+      // (the closed-form census in report_c1d_absorption; C1.d decides on
+      // dual_facts_' validity stamp instead).
       std::vector<double> closed_form_bound_;
+      // The bilevel presolve's per-dual-column facts (LOCAL dual ids; see
+      // derive_dual_facts).  Final once build_model has created the dual
+      // block from it; NOT updated by later writers on the built model
+      // (enable_sd_exact_mode, Slater caps), so read the model, not this,
+      // for a column's live box.
+      ::highs::bilevel::util::DualColumnFacts dual_facts_;
       // The single place that answers "tightest certified ub on lambda_r"
       // (lambda_bound_oracle.hpp).  Sources register as they certify.
       core::LambdaBoundOracle lambda_oracle_;

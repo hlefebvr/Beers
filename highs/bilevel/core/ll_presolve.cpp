@@ -68,17 +68,17 @@ LLPresolve::run(InstanceData& data)
       }
 
 void
-LLPresolve::apply_dual_side(Highs& model, const InstanceData& data,
-                      Index first_dual_var_idx)
+LLPresolve::apply_dual_side(DualColumnFacts& facts, const InstanceData& data)
       {
         if (!enabled_) return;
         const auto t0 = std::chrono::steady_clock::now();
         const Index n_ll_rows = data.ll_num_primal_constraints;
+        using Source = DualColumnFacts::Source;
 
         for (Index r = 0; r < n_ll_rows; ++r)
           if (dead_row_[r])
             {
-              ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + r, 0.0);
+              facts.pin_ub_zero(r, Source::kDeadRow);
               record_pin(r);
               ++stats_.pairs_removed;  // row pair skipped by the <=1e-8 guard
             }
@@ -86,8 +86,8 @@ LLPresolve::apply_dual_side(Highs& model, const InstanceData& data,
         // rows, i.e. BEFORE C1.d's apply_dominated: this is a lambda PIN
         // SOURCE, and C1.d is deliberately last among those because a
         // witness lambda pinned to 0 can no longer absorb mu.  C1.d's live
-        // re-check reads the witness column's ub off the model, so it sees
-        // this pin -- but it can never collide with it anyway: a witness row
+        // re-check reads the witness column's ub off the facts table, so it
+        // sees this pin -- but it can never collide with it anyway: a witness row
         // is a SINGLETON in the follower columns, which an empty-D row is
         // not (dominated_bounds bails on `j < 0`).
         for (Index r = 0; r < n_ll_rows; ++r)
@@ -97,7 +97,6 @@ LLPresolve::apply_dual_side(Highs& model, const InstanceData& data,
             // own it rather than double-count.  (Dead rows are inequalities
             // only, so their lb is already 0 -- nothing is left to pin.)
             if (!empty_d_row_[r] || dead_row_[r]) continue;
-            const Index dual_col = first_dual_var_idx + r;
             // BOTH bounds, and this is the trap.  An LL EQUALITY row's dual
             // column is FREE ([-inf, +inf], see
             // ll_dual_variables_for_primal_constraints), so committing only
@@ -107,8 +106,8 @@ LLPresolve::apply_dual_side(Highs& model, const InstanceData& data,
             // Equality rows are a large share of this population (they are
             // also the rows that never had a complementarity pair to remove,
             // so the pin is pure dual-space tightening there).
-            ::highs::bilevel::util::hgs_lb(model, dual_col, 0.0);
-            ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
+            facts.lb[r] = 0.0;
+            facts.pin_ub_zero(r, Source::kEmptyD);
             record_pin(r);
             ++stats_.empty_d_rows;
             // Only an INEQUALITY row ever had a pair to lose.  ll_rows_[r].eq
@@ -127,13 +126,15 @@ LLPresolve::apply_dual_side(Highs& model, const InstanceData& data,
         Count pos = 0;
         for (Index var_idx : data.ll_var_with_lb_idxs)
           {
-            const Index dual_col = first_dual_var_idx + (Index)data.lb_dual_pos(pos);
+            const Index k = (Index)data.lb_dual_pos(pos);
             // NB C1.d does NOT commit here either -- see apply_dominated(),
             // which runs after every lambda-pinning mechanism.
             if (released_lb_[var_idx] || fixed_side_[var_idx] == 'u')
               {
-                ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
-                record_pin(dual_col - first_dual_var_idx);
+                facts.pin_ub_zero(k, released_lb_[var_idx]
+                                       ? Source::kReleased
+                                       : Source::kFixedOpposite);
+                record_pin(k);
               }
             // lb pair removed for: release / ub-fix (mu_lb zeroed above) or
             // lb-fix (primal-side carrier fixed to 0).
@@ -144,13 +145,15 @@ LLPresolve::apply_dual_side(Highs& model, const InstanceData& data,
         pos = 0;
         for (Index var_idx : data.ll_var_with_ub_idxs)
           {
-            const Index dual_col = first_dual_var_idx + (Index)data.ub_dual_pos(pos);
+            const Index k = (Index)data.ub_dual_pos(pos);
             // NB C1.d does NOT commit here -- see apply_dominated(), which
             // runs after every lambda-pinning mechanism.
             if (released_ub_[var_idx] || fixed_side_[var_idx] == 'l')
               {
-                ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
-                record_pin(dual_col - first_dual_var_idx);
+                facts.pin_ub_zero(k, released_ub_[var_idx]
+                                       ? Source::kReleased
+                                       : Source::kFixedOpposite);
+                record_pin(k);
               }
             if (released_ub_[var_idx] || fixed_side_[var_idx] != 0)
               ++stats_.pairs_removed;
@@ -161,20 +164,19 @@ LLPresolve::apply_dual_side(Highs& model, const InstanceData& data,
       }
 
 void
-LLPresolve::apply_dominated(Highs& model, const InstanceData& data,
-                      Index first_dual_var_idx, bool witness_ubs_final,
-                      const std::vector<double>& closed_form_ub)
+LLPresolve::apply_dominated(DualColumnFacts& facts, const InstanceData& data,
+                      bool witness_ubs_final)
       {
         if (!enabled_) return;
         const auto t0 = std::chrono::steady_clock::now();
-        const Index n_ll_rows = data.ll_num_primal_constraints;
         const Real  inf = ::highs::bilevel::util::hgs_infinity();
+        using Source = DualColumnFacts::Source;
 
-        // ---- mu_lb (nu) block: dual columns [first_dual + n_ll_rows, ...) --
+        // ---- mu_lb (nu) block: local dual ids [n_ll_rows, ...) -------------
         Count pos = 0;
         for (Index var_idx : data.ll_var_with_lb_idxs)
           {
-            const Index dual_col = first_dual_var_idx + (Index)data.lb_dual_pos(pos);
+            const Index k = (Index)data.lb_dual_pos(pos);
             ++pos;
             const Index wrow = dom_lb_row_[var_idx];
             if (wrow < 0) continue;
@@ -185,8 +187,7 @@ LLPresolve::apply_dominated(Highs& model, const InstanceData& data,
                 ++stats_.dominated_lb.late_bound;
                 continue;
               }
-            const Real wub =
-              ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + wrow);
+            const Real wub = facts.ub[wrow];
             if (wub <= kZeroDualUb)
               {                       // witness lambda pinned: cannot absorb
                 --stats_.dominated_lb.found;
@@ -198,7 +199,7 @@ LLPresolve::apply_dominated(Highs& model, const InstanceData& data,
             // representative-valid witness ub is refused outright.  Structurally
             // unreachable today -- the closed form declines every a < 0 row --
             // and deliberately kept as a stand-down rather than a claim.
-            if (witness_ub_representative_valid(closed_form_ub, wrow, wub))
+            if (facts.ub_representative(wrow))
               {
                 --stats_.dominated_lb.found;
                 ++stats_.dominated_lb.refused;
@@ -212,8 +213,8 @@ LLPresolve::apply_dominated(Highs& model, const InstanceData& data,
             // gv_witness is deliberately NOT counted here -- on the ub side it
             // measures the pins the old finiteness test used to refuse, which
             // is a ub-side artefact with no lb counterpart.
-            ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
-            record_pin(dual_col - first_dual_var_idx);
+            facts.pin_ub_zero(k, Source::kDominated);
+            record_pin(k);
             if (var_idx < (Index)dom_lb_pinned_.size())
               dom_lb_pinned_[var_idx] = 1;
             ++stats_.pairs_removed;
@@ -223,7 +224,7 @@ LLPresolve::apply_dominated(Highs& model, const InstanceData& data,
         pos = 0;
         for (Index var_idx : data.ll_var_with_ub_idxs)
           {
-            const Index dual_col = first_dual_var_idx + (Index)data.ub_dual_pos(pos);
+            const Index k = (Index)data.ub_dual_pos(pos);
             ++pos;
             const Index wrow = dom_ub_row_[var_idx];
             if (wrow < 0) continue;
@@ -234,8 +235,7 @@ LLPresolve::apply_dominated(Highs& model, const InstanceData& data,
                 ++stats_.dominated_ub.late_bound;
                 continue;
               }
-            const Real wub =
-              ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + wrow);
+            const Real wub = facts.ub[wrow];
             if (wub <= kZeroDualUb)
               {                       // witness lambda pinned: cannot absorb
                 --stats_.dominated_ub.found;
@@ -246,7 +246,7 @@ LLPresolve::apply_dominated(Highs& model, const InstanceData& data,
             // Finiteness alone is the wrong test: a globally valid ub is
             // satisfied by the shifted dual too (which is itself a KKT dual),
             // so refusing the pin there gives up a reduction for nothing.
-            if (witness_ub_representative_valid(closed_form_ub, wrow, wub))
+            if (facts.ub_representative(wrow))
               {
                 if (!absorption_certified(data, var_idx))
                   {
@@ -264,8 +264,8 @@ LLPresolve::apply_dominated(Highs& model, const InstanceData& data,
                 // refused.
                 ++stats_.dominated_ub.gv_witness;
               }
-            ::highs::bilevel::util::hgs_ub(model, dual_col, 0.0);
-            record_pin(dual_col - first_dual_var_idx);
+            facts.pin_ub_zero(k, Source::kDominated);
+            record_pin(k);
             if (var_idx < (Index)dom_ub_pinned_.size())
               dom_ub_pinned_[var_idx] = 1;
             ++stats_.pairs_removed;
@@ -275,8 +275,7 @@ LLPresolve::apply_dominated(Highs& model, const InstanceData& data,
       }
 
 void
-LLPresolve::lambda_fbbt_commit(Highs& model, const InstanceData& data,
-                         Index first_dual_var_idx)
+LLPresolve::lambda_fbbt_commit(DualColumnFacts& facts, const InstanceData& data)
       {
         if (!::highs::bilevel::util::hbs_env_gate_on("HBS_LAMBDA_FBBT")) return;
         if (data.Gl.num_nonzeros() > 0 || data.Hl.num_nonzeros() > 0) return;
@@ -289,10 +288,8 @@ LLPresolve::lambda_fbbt_commit(Highs& model, const InstanceData& data,
         std::vector<Real> lo(n_dual), hi(n_dual);
         for (Index k = 0; k < n_dual; ++k)
           {
-            lo[k] = fbbt_seed(
-              ::highs::bilevel::util::hgs_lb(model, first_dual_var_idx + k));
-            hi[k] = fbbt_seed(
-              ::highs::bilevel::util::hgs_ub(model, first_dual_var_idx + k));
+            lo[k] = fbbt_seed(facts.lb[k]);
+            hi[k] = fbbt_seed(facts.ub[k]);
           }
         bool infeasible = false;
         stats_.fbbt_rounds +=
@@ -307,7 +304,6 @@ LLPresolve::lambda_fbbt_commit(Highs& model, const InstanceData& data,
             for (Index k = 0; k < n_dual; ++k)
               {
                 if (!(hi[k] < inf) || hi[k] > kCommitCap) continue;
-                const Index col = first_dual_var_idx + k;
                 // Outward safety margin (same rationale as the SD refiner's
                 // sdUb): the bound feeds cut machinery that can be exactly
                 // tight at the optimum, so never commit a razor-tight value.
@@ -324,7 +320,7 @@ LLPresolve::lambda_fbbt_commit(Highs& model, const InstanceData& data,
                 // MEASURED on the 434 curated instances: 434 runs, 0
                 // crossings, but 178 of them commit at exactly
                 // safe_ub - lb == kSafeMargin, i.e. one FBBT ULP away.
-                const Real col_lb = ::highs::bilevel::util::hgs_lb(model, col);
+                const Real col_lb = facts.lb[k];
                 if (safe_ub < col_lb) safe_ub = col_lb;
                 // CONTRACT: never clamp the FIXED-side bound dual of a
                 // duality-fixed variable -- apply_dual_side keeps that mu
@@ -336,9 +332,10 @@ LLPresolve::lambda_fbbt_commit(Highs& model, const InstanceData& data,
                 // (full derivation + bug history: docs/ll_presolve_spec.md)
                 if (k >= n_ll_rows && is_fixed_side_dual(data, n_ll_rows, k))
                   continue;
-                if (safe_ub < ::highs::bilevel::util::hgs_ub(model, col))
+                if (facts.tighten_ub(
+                      k, safe_ub, DualColumnFacts::Source::kStationarityFbbt,
+                      DualColumnFacts::Validity::kGlobal))
                   {
-                    ::highs::bilevel::util::hgs_ub(model, col, safe_ub);
                     if (k < n_ll_rows) ++stats_.lambda_ubs_committed;
                     else               ++stats_.mu_ubs_committed;
                   }

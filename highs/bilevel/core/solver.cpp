@@ -90,8 +90,9 @@ HiGHSBilevelSolver::setup_model(const Options& options,
         // (duality fixing, dead/forced rows, FBBT) finish in
         // run_bilevel_presolve, but the DUAL-side ones -- apply_dual_side and
         // apply_dominated, which is where "Pairs removed" and most of the
-        // lambda pins are counted -- need the dual block and therefore run
-        // inside build_model.  Printing the block before that reported a
+        // lambda pins are counted -- run inside build_model, where they
+        // produce the facts the dual block is created with
+        // (derive_dual_facts).  Printing the block before that reported a
         // snapshot taken too early: on 2AP05-21 it lost "Pairs removed 26"
         // outright and showed one FBBT round too few.
         std::cout << lg::log_title("Bilevel Presolve") << std::flush;

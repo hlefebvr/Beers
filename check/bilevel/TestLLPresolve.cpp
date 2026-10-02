@@ -36,7 +36,8 @@
 ///
 ///         Loads synth_emptyd (derivation in check/bilevel/CMakeLists.txt),
 ///         builds the KKT dual block exactly as KktReformulation::build_model
-///         does, and asserts that apply_dual_side commits lambda_p := [0, 0]
+///         does (facts table, then the block created from it), and asserts
+///         that apply_dual_side commits lambda_p := [0, 0]
 ///         on BOTH empty-D rows.  The equality row is the point of the arm:
 ///         its dual column is FREE before the pin, so a commit that only
 ///         touched the UPPER bound would leave [-inf, 0] -- an assertion that
@@ -117,21 +118,24 @@ run_empty_d_checks(const std::string& stem)
           "row " + std::to_string(r) + ": detection matches D_p == 0");
 
   // Build the KKT model the way KktReformulation::build_model does, up to the
-  // dual-side commit: hpr, then the dual block, then apply_dual_side.
+  // dual-side commit: apply_dual_side onto the facts table, then hpr and the
+  // dual block created from it.
+  //
+  // The pre-commit state is what makes the equality case a trap: record it
+  // before apply_dual_side runs, so the assertion below is about a column
+  // that really was free.
+  highs::bilevel::util::DualColumnFacts facts =
+    highs::bilevel::util::DualColumnFacts::sign_constraints(data);
+  std::vector<double> lb_before(facts.lb.begin(),
+                                facts.lb.begin() + data.ll_num_primal_constraints);
+
+  pre.apply_dual_side(facts, data);
+
   Highs model;
   hgs::hgs_init(model);
   ModelBuilder::hpr(model, data);
   const int first_dual = hgs::hgs_num_vars(model);
-  ModelBuilder::dual_lower_level(model, data, first_dual);
-
-  // The pre-commit state is what makes the equality case a trap: record it
-  // before apply_dual_side runs, so the assertion below is about a column
-  // that really was free.
-  std::vector<double> lb_before(data.ll_num_primal_constraints);
-  for (int r = 0; r < data.ll_num_primal_constraints; ++r)
-    lb_before[r] = hgs::hgs_lb(model, first_dual + r);
-
-  pre.apply_dual_side(model, data, first_dual);
+  ModelBuilder::dual_lower_level(model, data, first_dual, facts);
 
   const double inf = hgs::hgs_infinity();
   bool saw_free_dual = false;
@@ -249,22 +253,23 @@ namespace
 
   const double kInf = 1e30;  // compare against hgs_infinity() magnitudes
 
-  // Mirror KktReformulation::build_model's model-side pipeline far enough
-  // for the dual-column assertions: HPR + dual block, then the presolve's
-  // three model-side passes in their build order.
+  // Mirror KktReformulation::build_model's pipeline far enough for the
+  // dual-column assertions: the presolve's three dual-side passes onto the
+  // facts table in their build order (no closed form, so no validity
+  // stamp), then HPR + the dual block created from the table.
   int build_kkt(Highs& model, InstanceDataT& data, LLPresolveT& pre,
                 bool run_apply_dominated)
   {
+    highs::bilevel::util::DualColumnFacts facts =
+      highs::bilevel::util::DualColumnFacts::sign_constraints(data);
+    pre.apply_dual_side(facts, data);
+    pre.lambda_fbbt_commit(facts, data);
+    if (run_apply_dominated)
+      pre.apply_dominated(facts, data, /*witness_ubs_final=*/true);
     hgs::hgs_init(model);
     ModelBuilderT::hpr(model, data);
     const int first_dual = hgs::hgs_num_vars(model);
-    ModelBuilderT::dual_lower_level(model, data, first_dual);
-    pre.apply_dual_side(model, data, first_dual);
-    pre.lambda_fbbt_commit(model, data, first_dual);
-    if (run_apply_dominated)
-      pre.apply_dominated(model, data, first_dual,
-                          /*witness_ubs_final=*/true,
-                          /*closed_form_ub=*/{});
+    ModelBuilderT::dual_lower_level(model, data, first_dual, facts);
     return first_dual;
   }
 }
@@ -686,23 +691,30 @@ namespace
 
     // Model side: apply_dual_side / lambda_fbbt_commit are inert.  The model
     // is built from CLEAN data (hpr cannot be handed a quadratic follower),
-    // and the appliers are driven with the stand-down presolve.
+    // and the appliers are driven with the stand-down presolve; the "before"
+    // state is the sign-constraint block built without any facts.
     InstanceDataT data_c = InstanceLoaderT(stem + ".mps",
                                            stem + ".aux").get_instance_data();
+    highs::bilevel::util::DualColumnFacts facts_c =
+      highs::bilevel::util::DualColumnFacts::sign_constraints(data_c);
+    pre_g.apply_dual_side(facts_c, data_c);   // !enabled_ -> no-op
+    pre_g.lambda_fbbt_commit(facts_c, data_g); // Gl -> early return
     Highs model_c;
     hgs::hgs_init(model_c);
     ModelBuilderT::hpr(model_c, data_c);
     const int fd_c = hgs::hgs_num_vars(model_c);
-    ModelBuilderT::dual_lower_level(model_c, data_c, fd_c);
+    ModelBuilderT::dual_lower_level(model_c, data_c, fd_c, facts_c);
+    Highs model_ref;
+    hgs::hgs_init(model_ref);
+    ModelBuilderT::hpr(model_ref, data_c);
+    ModelBuilderT::dual_lower_level(model_ref, data_c, fd_c);
     const int n_dual = (int)data_c.num_ll_duals();
     std::vector<double> lb_before(n_dual), ub_before(n_dual);
     for (int k = 0; k < n_dual; ++k)
       {
-        lb_before[k] = hgs::hgs_lb(model_c, fd_c + k);
-        ub_before[k] = hgs::hgs_ub(model_c, fd_c + k);
+        lb_before[k] = hgs::hgs_lb(model_ref, fd_c + k);
+        ub_before[k] = hgs::hgs_ub(model_ref, fd_c + k);
       }
-    pre_g.apply_dual_side(model_c, data_c, fd_c);   // !enabled_ -> no-op
-    pre_g.lambda_fbbt_commit(model_c, data_g, fd_c); // Gl -> early return
     bool untouched = true;
     for (int k = 0; k < n_dual; ++k)
       // exact equality: "untouched" means byte-identical, and near() would
