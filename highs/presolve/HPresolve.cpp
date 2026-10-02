@@ -142,6 +142,8 @@ struct ComplPresolveTiming {
          initialRCT = 0.0, prescanT = 0.0;
   int64_t tightenCalls = 0, tightenRounds = 0, probes = 0;
   int64_t fbbtRounds = 0, fbbtSkipped = 0, fbbtDriedSkips = 0;
+  // Finite member upper bounds committed from the scratch pass (C3).
+  int64_t memberUbCommits = 0;
   // Anatomy of complementarityProbing: row-propagation sweeps vs the
   // complementarity-pair rule block, plus the static-pair bookkeeping.
   double probeRowT = 0.0, probePairT = 0.0, probeSetupT = 0.0,
@@ -263,6 +265,19 @@ double complFbbtBudget() {
   }();
   return v;
 }
+
+// Commit hygiene for the finite member upper bounds the scratch pass hands
+// over as HARD bounds (complementarityBoundTighten) -- the policy of the
+// front end's former stationarity FBBT (C3), kept verbatim: an outward
+// relative margin so a bound that cut machinery can meet exactly at the
+// optimum is never razor-tight, and a cap above which a "finite" bound is
+// numerical noise rather than information.
+constexpr double kComplMemberUbMargin = 1e-9;
+constexpr double kComplMemberUbCap = 1e14;
+// A commit that improves the hard bound by less than this (relative) is
+// still made, but does not count as progress: fastPresolveLoop must not be
+// re-entered for floating-point dust.
+constexpr double kComplMemberUbProgressTol = 1e-6;
 
 // Per-fixing evidence log (stderr, original model indices via the postsolve
 // stack) for the complementarity tighten rules; acceptance tooling for the
@@ -429,11 +444,12 @@ struct ParallelRCStats {
 ParallelRCStats prcStats;
 }  // namespace
 
-void complScratchFbbtSkipCounts(int64_t& calls, int64_t& budget_skips,
-                                int64_t& dried_skips) {
+void complScratchFbbtCounts(int64_t& calls, int64_t& budget_skips,
+                            int64_t& dried_skips, int64_t& member_ub_commits) {
   calls = complTiming.tightenCalls;
   budget_skips = complTiming.fbbtSkipped;
   dried_skips = complTiming.fbbtDriedSkips;
+  member_ub_commits = complTiming.memberUbCommits;
 }
 
 bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
@@ -7250,6 +7266,72 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   ComplScratchBounds& scratch = complScratch_;
   complScratchFbbt(scratch);
 
+  // --- Finite member upper bounds, committed (C3 in presolved space) ------
+  // The front end used to run an interval FBBT over the stationarity rows
+  // and commit every finite lambda/mu upper bound onto the KKT model before
+  // it was handed over (LLPresolve::lambda_fbbt_commit, "C3").  That is a
+  // presolve of the REFORMULATED model, so it lives here now: the scratch
+  // pass above is the same interval arithmetic over ALL rows, and its
+  // finite upper bounds on the pairs' DUAL members are committed as HARD
+  // bounds.  Upper bounds only, tighten-only, in presolved units, with C3's
+  // margin and cap.
+  //
+  // NARROWER THAN C3, deliberately: C3 bounded EVERY dual column, this
+  // commits only the pairs' dual MEMBERS, so non-member duals -- the free
+  // duals of '=' LL rows, the fixed-side mu -- no longer get finite ubs.
+  // Measured harmless on espresso (155 instances: 0 root-verdict changes;
+  // square47's finite lambda corners at the SD root 43 -> 20, verdict
+  // unchanged).  If a larger set ever shows an SD coverage loss, the
+  // natural extension is to also commit for the SD template's link
+  // multipliers (its u_col columns).
+  //
+  // THIS IS NOT the forbidden "record a scratch bound as an implied bound"
+  // (the class comment above, and the changeImplCol* guard): the hazard
+  // there is IMPLIED bounds, which drive implied-free substitution and
+  // could relocate a member's zero.  A hard bound drives no substitution;
+  // it is a valid inequality at every feasible point (scratch bounds are),
+  // and it is exactly the kind of bound the front end handed over before
+  // this moved here.  Hard bounds on members are explicitly allowed
+  // (colComplMember).
+  //
+  // Scope notes:
+  //   * the <= eps band is left alone: there the lambda := 0 rule below
+  //     owns the decision (it fixes and retires the pair);
+  //   * C3's fixed-side-mu exemption (the mu that alone absorbs a
+  //     duality-fixed follower's reduced cost must stay free) falls out:
+  //     that mu's pair is never registered, so it is not a member here;
+  //   * a commit counts as progress (fastPresolveLoop re-enters, scratch
+  //     is recomputed over the tighter box) unless it only shaves dust, and
+  //     it keeps the dry-out latch open -- a pass that commits paid.
+  HighsInt memberUbCommitted = 0;
+  bool memberUbProgress = false;
+  if (scratch.valid) {
+    auto commitMemberUb = [&](HighsInt col) -> Result {
+      if (col < 0 || colDeleted[col]) return Result::kOk;
+      const double s = scratch.ub[col];
+      if (!(s < kHighsInf) || s > kComplMemberUbCap) return Result::kOk;
+      if (s <= eps) return Result::kOk;
+      double safeUb = s + kComplMemberUbMargin * (1.0 + std::fabs(s));
+      // Never below the column's own lower bound (scratch dust on a
+      // sign-constrained dual reads as "pinned at its lb").
+      if (safeUb < model->col_lower_[col]) safeUb = model->col_lower_[col];
+      const double ub = model->col_upper_[col];
+      if (!(safeUb < ub)) return Result::kOk;
+      HPRESOLVE_CHECKED_CALL(changeColUpper(col, safeUb));
+      ++memberUbCommitted;
+      if (ub >= kHighsInf ||
+          ub - safeUb > kComplMemberUbProgressTol * (1.0 + std::fabs(ub)))
+        memberUbProgress = true;
+      return Result::kOk;
+    };
+    for (const auto& pair : model->bilevel_.pairs)
+      HPRESOLVE_CHECKED_CALL(commitMemberUb(pair.second));
+    for (const auto& rpair : model->bilevel_.row_pairs)
+      HPRESOLVE_CHECKED_CALL(commitMemberUb(rpair.second));
+    complTiming.memberUbCommits += memberUbCommitted;
+    if (memberUbProgress) ++complTightenProgress;
+  }
+
   // Scratch activity bounds of a row (whole-row versions for the row-pair
   // tests): finite only when the pass ran and no contributor is infinite.
   auto scratchRowActLo = [&](HighsInt row) {
@@ -7505,7 +7587,8 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // tighten calls of this run (measured: the dense xu KKT models pay
   // seconds across 6 calls for zero decisions).  Paying passes keep the
   // latch open, so the general*-class cascades are unaffected.
-  if (scratch.valid && !scratchPaid) complFbbtDried = true;
+  if (scratch.valid && !scratchPaid && memberUbCommitted == 0)
+    complFbbtDried = true;
 
   if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
 

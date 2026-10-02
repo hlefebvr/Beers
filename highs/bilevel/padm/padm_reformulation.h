@@ -181,8 +181,7 @@ namespace highs::bilevel
        *    * LL presolve's dual-side ZERO PINS -- dead rows, released
        *      bounds, duality-fixed opposite sides, elastic lambda 0-pins,
        *      C1.d dominated ubs (LLPresolve::apply_dual_side/apply_dominated);
-       *    * FINITE upper bounds -- the C3 stationarity FBBT commit
-       *      (lambda_fbbt_commit), the closed-form singleton bounds
+       *    * FINITE upper bounds -- the closed-form singleton bounds
        *      (derive_and_apply_lambda_bounds), the SD-exact/capacity-bound
        *      M_v column bounds, the optional Slater bounds.
        *  Each of them says the host keeps ONE dual representative and drops

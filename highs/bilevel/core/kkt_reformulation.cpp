@@ -60,24 +60,22 @@ KktReformulation::derive_dual_facts()
         // add_complementarity_pairs' existing "ub <= 1e-8" guard skips the
         // corresponding pairs (Delta k).
         ll_presolve_.apply_dual_side(dual_facts_, data_);
-        // C3: stationarity interval FBBT over the dual boxes; finite lambda/mu
-        // upper bounds, GLOBALLY valid (feeds McCormick/SD/Balas).
-        // HBS_LAMBDA_FBBT=off disables.  Seeded from the boxes above, so it
-        // must follow them; it must precede the closed form, whose
-        // tighten-only commit and validity stamp read what is there.
-        ll_presolve_.lambda_fbbt_commit(dual_facts_, data_);
+        // (C3, the stationarity interval FBBT that used to commit finite
+        // lambda/mu upper bounds here, is a model presolve and lives in
+        // HPresolve::complementarityBoundTighten: it commits the same finite
+        // member upper bounds from its scratch FBBT pass.)
         // Closed-form lambda upper bounds for singleton leader-coupled rows
         // (lambda_bound_derivation.hpp -- no LPs, no fingerprint).
-        // REPRESENTATIVE-valid, TIGHTEN ONLY: the dual zeroing and C3 above
-        // may already be stronger on a given column.  Stamps the validity
+        // REPRESENTATIVE-valid, TIGHTEN ONLY: the dual zeroing above may
+        // already be stronger on a given column.  Stamps the validity
         // class C1.d decides on.  HBS_LAMBDA_DERIVED=0 disables.
         derive_and_apply_lambda_bounds();
         // C1.d commit: zero the mu of follower bounds -- BOTH sides, mu_ub and
         // mu_lb -- already implied by a singleton LL row, so
         // add_complementarity_pairs' "ub <= 1e-8" guard
         // skips their pairs.  Deliberately LAST of the dual-bound writers
-        // that can PIN A WITNESS LAMBDA TO 0 (dead rows, lambda_fbbt_commit,
-        // the closed form above): a witness whose lambda is pinned to 0 can no
+        // that can PIN A WITNESS LAMBDA TO 0 (dead rows, the closed form
+        // above): a witness whose lambda is pinned to 0 can no
         // longer absorb mu.
         //
         // It is NOT last overall, and does not need to be.  enable_sd_exact_mode
@@ -184,8 +182,8 @@ KktReformulation::build_model()
         relax_all_vars();
         // Check model sanity
         require(hpr_model_is_sane());
-        // The bilevel presolve's dual-side facts (C1 pins, C3, the closed
-        // form, C1.d), on the facts table -- BEFORE the dual block exists,
+        // The bilevel presolve's dual-side facts (C1 pins, the closed form,
+        // C1.d), on the facts table -- BEFORE the dual block exists,
         // because the block is created with them.  (contract + the two
         // ordering invariants: kkt_reformulation.h, derive_dual_facts)
         // After hpr: the closed form's mandatory-override gate reads the
@@ -335,7 +333,7 @@ KktReformulation::report_c1d_absorption()
             if (!(wub < inf)) continue;      // no finite ub: unlimited room
             ++wit_finite;
             // A committed ub STRICTLY below the closed-form value came from a
-            // globally valid source (dual zeroing / C3 FBBT), and a globally
+            // globally valid source (dual zeroing), and a globally
             // valid bound cannot be broken by the shift.  Same validity stamp
             // the APPLIER decides on, so the report cannot drift from the code.
             if (!dual_facts_.ub_representative(r)) continue;
@@ -566,8 +564,8 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
             if (Mv < 0.0) continue;  // no certified bound for this row
 
             // h_r <= M (load-bearing dual bound, see docs above). TIGHTEN
-            // ONLY: ll_presolve's dual-side zeroing and lambda_fbbt_commit
-            // may already have committed a smaller ub on this column, and
+            // ONLY: ll_presolve's dual-side zeroing and the closed form may
+            // already have committed a smaller ub on this column, and
             // overwriting would silently discard a proven bound.
             //
             // The COLUMN bound comes from the oracle (min over every

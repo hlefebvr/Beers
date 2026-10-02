@@ -8,8 +8,9 @@
 ///          synth_domb   -- C1.d dominated bounds (both sides, controls,
 ///                          apply_dominated commits, dual-column arithmetic);
 ///          synth_forced -- C1.b forced-row '=' flip beside a dead row;
-///          synth_c3     -- C3 lambda_fbbt_commit + the fixed-side-mu skip
-///                          (fast0507 class), elastic gated off inside;
+///          synth_c3     -- the dual block C3 USED to tighten: no front-end
+///                          writer clamps lambda_R1 or the fixed-side mu
+///                          (fast0507 class) any more; elastic gated off;
 ///          synth_ulpre  -- ULPresolve leader FBBT + pure-leader dual fix.
 ///
 ///         --- default arm: the sign convention ---
@@ -256,14 +257,14 @@ namespace
   // Mirror KktReformulation::build_model's pipeline far enough for the
   // dual-column assertions: the presolve's three dual-side passes onto the
   // facts table in their build order (no closed form, so no validity
-  // stamp), then HPR + the dual block created from the table.
+  // stamp), then HPR + the dual block created from the table.  (C3, the
+  // stationarity FBBT that used to sit between the two, is HPresolve's.)
   int build_kkt(Highs& model, InstanceDataT& data, LLPresolveT& pre,
                 bool run_apply_dominated)
   {
     highs::bilevel::util::DualColumnFacts facts =
       highs::bilevel::util::DualColumnFacts::sign_constraints(data);
     pre.apply_dual_side(facts, data);
-    pre.lambda_fbbt_commit(facts, data);
     if (run_apply_dominated)
       pre.apply_dominated(facts, data, /*witness_ubs_final=*/true);
     hgs::hgs_init(model);
@@ -391,7 +392,7 @@ namespace
     return 0;
   }
 
-  // ---- synth_c3: lambda_fbbt_commit -------------------------------------
+  // ---- synth_c3: what the front end no longer commits ---------------------
   // Layout: X=0 ([0,1]); YF=1 FREE (no bounds -> owns NO mu columns);
   // YB=2 ([0,5]).  R1 = 0: X + YF <= 3; R2 = 1: YB <= 4.  dl (internal MAX
   // convention) = +2 for YF, -2 for YB.  The elastic chain is gated OFF
@@ -399,12 +400,14 @@ namespace
   //   - YB (aux +2, coefficient +1) duality-fixes at lb 0; R2 then has max
   //     activity 0 < 4 -> dead.
   //   - YF's stationarity is  lambda_R1 = dl(YF) = 2  EXACTLY (a free
-  //     column contributes no mu), so C3 commits ub(lambda_R1) =
-  //     2 + kSafeMargin*(1+2) = 2 + 3e-9.
+  //     column contributes no mu).  The front end's C3 used to commit
+  //     ub(lambda_R1) = 2 + 3e-9; that FBBT now runs inside HPresolve (on
+  //     pair members only), so the built model must carry +inf here.
   //   - The FIXED-side mu of YB (mu_lb: it fixed at lb) must stay
-  //     free-ranged through C3 -- committing it is the fast0507
-  //     wrong-infeasible bug class.  Dual layout: [l_R1 l_R2 mu_lb(YB)
-  //     mu_ub(YB)] = fd+0..3.
+  //     free-ranged -- committing it is the fast0507 wrong-infeasible bug
+  //     class.  No front-end writer touches it, and in HPresolve it is not
+  //     a member (its pair is never registered).  Dual layout:
+  //     [l_R1 l_R2 mu_lb(YB) mu_ub(YB)] = fd+0..3.
   int run_c3(const std::string& stem)
   {
     setenv("HBS_LL_ELASTIC", "0", 1);
@@ -421,13 +424,12 @@ namespace
 
     Highs model;
     const int fd = build_kkt(model, data, pre, /*run_apply_dominated=*/true);
-    const double lamR1_ub = hgs::hgs_ub(model, fd + R1);
-    check(std::fabs(lamR1_ub - 2.0) <= 1e-7,
-          "c3: lambda_R1 ub committed to 2 (+safety margin) by C3");
+    check(hgs::hgs_ub(model, fd + R1) >= kInf,
+          "c3: lambda_R1 ub left to HPresolve (no front-end C3 commit)");
     check(near(hgs::hgs_ub(model, fd + R2), 0.0),
           "c3: dead R2's lambda ub pinned to 0");
     check(hgs::hgs_ub(model, fd + (int)data.lb_dual_pos(0)) >= kInf,
-          "c3: fixed-side mu_lb(YB) stays free through C3 (fast0507 guard)");
+          "c3: fixed-side mu_lb(YB) stays free (fast0507 guard)");
     check(near(hgs::hgs_ub(model, fd + (int)data.ub_dual_pos(0)), 0.0),
           "c3: opposite-side mu_ub(YB) pinned to 0");
 
@@ -651,7 +653,7 @@ namespace
   //
   // With a nonzero Gl (or Hl) run() sets enabled_ = false and returns before
   // any rule: no stat fires, no primal bound is pinned, and apply_dual_side /
-  // lambda_fbbt_commit no-op, so the model's dual columns are untouched.  The
+  // no-ops, so the model's dual columns are untouched.  The
   // SAME instance without the injection is the mutation contrast (rules fire).
   int run_glstand(const std::string& stem)
   {
@@ -689,7 +691,7 @@ namespace
     check(pre_g.pinned_dual_ids().empty(),
           "glstand: no dual pin was recorded");
 
-    // Model side: apply_dual_side / lambda_fbbt_commit are inert.  The model
+    // Model side: apply_dual_side is inert.  The model
     // is built from CLEAN data (hpr cannot be handed a quadratic follower),
     // and the appliers are driven with the stand-down presolve; the "before"
     // state is the sign-constraint block built without any facts.
@@ -698,7 +700,6 @@ namespace
     highs::bilevel::util::DualColumnFacts facts_c =
       highs::bilevel::util::DualColumnFacts::sign_constraints(data_c);
     pre_g.apply_dual_side(facts_c, data_c);   // !enabled_ -> no-op
-    pre_g.lambda_fbbt_commit(facts_c, data_g); // Gl -> early return
     Highs model_c;
     hgs::hgs_init(model_c);
     ModelBuilderT::hpr(model_c, data_c);
@@ -723,9 +724,6 @@ namespace
           hgs::hgs_ub(model_c, fd_c + k) != ub_before[k])
         untouched = false;
     check(untouched, "glstand: the appliers left every dual column untouched");
-    check(pre_g.stats().lambda_ubs_committed == 0 &&
-              pre_g.stats().mu_ubs_committed == 0,
-          "glstand: lambda_fbbt_commit committed nothing (Gl early return)");
 
     // The Hl leg of the same guard.
     InstanceDataT data_h = InstanceLoaderT(stem + ".mps",
@@ -768,7 +766,6 @@ int main(int argc, char** argv)
   setenv("HBS_LL_DEADROWS", "1", 1);
   setenv("HBS_LL_ELASTIC", "1", 1);
   setenv("HBS_LL_DOMBOUND", "1", 1);
-  setenv("HBS_LAMBDA_FBBT", "1", 1);
 
   // Stem-dispatched rule tables (self-contained: they report and return).
   const std::string base = stem.substr(stem.find_last_of('/') + 1);

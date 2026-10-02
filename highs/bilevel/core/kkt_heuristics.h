@@ -123,10 +123,14 @@ namespace highs::bilevel
       //   * LL presolve's dual-side ZERO PINS (apply_dual_side: dead rows,
       //     released bounds, duality-fixed opposite sides, elastic lambda
       //     0-pins; apply_dominated: C1.d dominated ubs), and
-      //   * FINITE upper bounds -- lambda_fbbt_commit's C3 stationarity
-      //     FBBT, derive_and_apply_lambda_bounds' closed form,
+      //   * FINITE upper bounds -- derive_and_apply_lambda_bounds' closed
+      //     form,
       //     add_exact_sd_row's oracle/capacity M_v column bound, and
       //     compute_slater_dual_bounds under HBS_SLATER=apply.
+      //     (The stationarity-FBBT ubs -- C3 -- are now committed inside
+      //     HPresolve, on the PRESOLVED model, so model_ no longer carries
+      //     them and this copy does not see them; step 4 of the presolve
+      //     rework maps presolved boxes back for every heuristic.)
       // Each says the model keeps ONE dual representative; a PADM candidate
       // carrying a discarded one is rejected at the user-solution gate on a
       // dual bound violation.  The repair LP can sometimes rebuild it, but

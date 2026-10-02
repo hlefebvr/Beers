@@ -41,7 +41,8 @@ namespace highs::bilevel
      * Before the KKT reformulation is built, a follower-only presolve
      * (LLPresolve, highs/bilevel/core/ll_presolve.hpp) applies C1.a duality
      * fixing, C1.b interval-FBBT dead/forced rows + bound releases, C1.c
-     * elastic-chain lambda pins, and C3 lambda-ub FBBT on the dual columns.
+     * elastic-chain lambda pins.  (C3, the lambda-ub FBBT on the dual
+     * columns, runs in HPresolve's complementarity tighten.)
      *
      * REGIME RULE: every certificate uses only follower rows + variable
      * boxes (leader integrality relaxed) -- leader ROWS are never imported

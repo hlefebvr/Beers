@@ -9,8 +9,10 @@
 ///         WHY A TABLE AND NOT A MODEL MUTATION.  Everything recorded here is
 ///         a fact about the BILEVEL INSTANCE (the follower LP's structure),
 ///         derived before the reformulation exists: LL presolve's dual-side
-///         zero pins (C1), the stationarity interval FBBT (C3), the closed
-///         form (lambda_bound_derivation.h) and the C1.d dominated-bound pins.
+///         zero pins (C1), the closed form (lambda_bound_derivation.h) and
+///         the C1.d dominated-bound pins.  (The stationarity interval FBBT,
+///         C3, used to be one more writer; it is a model presolve and now
+///         lives in HPresolve::complementarityBoundTighten.)
 ///         ModelBuilder::dual_lower_level creates the dual columns WITH these
 ///         bounds, so the KKT model is never "built, then presolved" by the
 ///         front end -- presolving the reformulated model is HPresolve's job.
@@ -53,7 +55,7 @@ namespace highs::bilevel
       // in the table is a sign constraint or a C1.e zero pin, both globally
       // valid, so the lower bound carries no class of its own.)
       //  kGlobal          holds at EVERY KKT dual of the follower (sign
-      //                   constraints, C1 zero pins, C3's interval bounds)
+      //                   constraints, C1 zero pins)
       //  kRepresentative  only "SOME optimal dual satisfies it" (the closed
       //                   form).  C1.d's dual shift must be shown to fit
       //                   inside such a bound (LLPresolve::apply_dominated).
@@ -69,7 +71,6 @@ namespace highs::bilevel
         kEmptyD,         // C1.e: D_p == 0, lambda := [0, 0] (lb too)
         kReleased,       // C1.b bound release: mu := 0
         kFixedOpposite,  // C1.a duality fixing: opposite-side mu := 0
-        kStationarityFbbt,  // C3 interval FBBT over the stationarity rows
         kClosedForm,     // lambda_bound_derivation.h, singleton rows
         kDominated,      // C1.d dominated bound: mu := 0
       };

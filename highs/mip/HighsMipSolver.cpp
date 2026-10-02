@@ -417,12 +417,17 @@ void HighsMipSolver::run() {
       // The scratch FBBT pass of the complementarity tighten is skipped on
       // models over its work budget; say so, because every certificate it
       // would have supplied is then missing.  Silent when nothing skipped.
-      int64_t fbbt_calls = 0, fbbt_budget = 0, fbbt_dried = 0;
-      presolve::complScratchFbbtSkipCounts(fbbt_calls, fbbt_budget,
-                                           fbbt_dried);
+      int64_t fbbt_calls = 0, fbbt_budget = 0, fbbt_dried = 0, ub_commits = 0;
+      presolve::complScratchFbbtCounts(fbbt_calls, fbbt_budget, fbbt_dried,
+                                       ub_commits);
       std::string skips;
+      // Finite dual-member upper bounds committed from the scratch pass
+      // (the stationarity FBBT the front end used to run as "C3").
+      if (ub_commits > 0)
+        skips += ", " + std::to_string((long long)ub_commits) +
+                 " member ub" + (ub_commits == 1 ? "" : "s") + " committed";
       if (fbbt_budget > 0)
-        skips = ", scratch FBBT over budget in " +
+        skips += ", scratch FBBT over budget in " +
                 std::to_string((long long)fbbt_budget) + " of " +
                 std::to_string((long long)fbbt_calls) + " tighten calls";
       const std::string census =

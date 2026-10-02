@@ -165,7 +165,7 @@ if(BUILD_BILEVEL)
     hbs_synth_c1c_llpoff_highs_bnb
     hbs_synth_glstand_llpoff_highs_bnb
     PROPERTIES ENVIRONMENT
-      "HBS_LL_PRESOLVE=off;HBS_LAMBDA_FBBT=off;HIGHS_COMPL_FBBT_ROUNDS=0")
+      "HBS_LL_PRESOLVE=off;HIGHS_COMPL_FBBT_ROUNDS=0")
 
   # SD link-gate C1/C2 coverage: the one link is covered ONLY by the compl-
   # substituted family C1 (open C_p x box, closed D_p y box, finite lambda
@@ -231,8 +231,9 @@ if(BUILD_BILEVEL)
     NAME hbs_unit_ll_presolve_forced
     COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_forced"
   )
-  # C3 lambda_fbbt_commit: the exact interval commit and the fixed-side-mu
-  # skip (fast0507 wrong-infeasible bug class); elastic gated off inside.
+  # The dual block C3 used to tighten in the front end: no front-end writer
+  # commits lambda_R1's ub (the FBBT is HPresolve's now) or clamps the
+  # fixed-side mu (fast0507 wrong-infeasible bug class); elastic gated off.
   add_test(
     NAME hbs_unit_ll_presolve_c3
     COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_c3"

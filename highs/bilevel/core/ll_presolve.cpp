@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Out-of-line bodies for LLPresolve (see ll_presolve.h): the
-///         lower-level presolve (spec C1 + C3) -- dual-side zeroing, dominated
+///         lower-level presolve (spec C1) -- dual-side zeroing, dominated
 ///         bounds, duality fixing, FBBT and the elastic chain.  Small
 ///         predicates/accessors stay inline in the header.
 ///
@@ -207,7 +207,9 @@ LLPresolve::apply_dominated(DualColumnFacts& facts, const InstanceData& data,
                 continue;
               }
             // Anything left is a witness ub that is +inf or GLOBALLY valid
-            // (apply_dual_side's zero pins, lambda_fbbt_commit's interval
+            // (apply_dual_side's zero pins; the stationarity FBBT that used
+            // to commit interval bounds here now runs in HPresolve, after
+            // C1.d, where it is valid at every point of the model C1.d left
             // bounds).  Neither needs an argument: the shifted dual is itself a
             // KKT dual, so a bound holding at every KKT dual holds at it too.
             // gv_witness is deliberately NOT counted here -- on the ub side it
@@ -272,92 +274,6 @@ LLPresolve::apply_dominated(DualColumnFacts& facts, const InstanceData& data,
           }
         stats_.secs += std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - t0).count();
-      }
-
-void
-LLPresolve::lambda_fbbt_commit(DualColumnFacts& facts, const InstanceData& data)
-      {
-        if (!::highs::bilevel::util::hbs_env_gate_on("HBS_LAMBDA_FBBT")) return;
-        if (data.Gl.num_nonzeros() > 0 || data.Hl.num_nonzeros() > 0) return;
-        const auto t0 = std::chrono::steady_clock::now();
-        // structure may not have been built if the master gate is off
-        if (stat_rows_.empty()) build_ll_structure(data);
-
-        const Index n_ll_rows = data.ll_num_primal_constraints;
-        const Index n_dual = (Index)data.num_ll_duals();
-        std::vector<Real> lo(n_dual), hi(n_dual);
-        for (Index k = 0; k < n_dual; ++k)
-          {
-            lo[k] = fbbt_seed(facts.lb[k]);
-            hi[k] = fbbt_seed(facts.ub[k]);
-          }
-        bool infeasible = false;
-        stats_.fbbt_rounds +=
-          fbbt_fixpoint(stat_rows_, lo, hi, kMaxRounds, kWorkLimit, infeasible);
-
-        // An interval-infeasible stationarity system would mean the KKT model
-        // has no dual-feasible point at all; leave that verdict to the solver
-        // and commit nothing (conservative).
-        if (!infeasible)
-          {
-            const Real inf = std::numeric_limits<Real>::infinity();
-            for (Index k = 0; k < n_dual; ++k)
-              {
-                if (!(hi[k] < inf) || hi[k] > kCommitCap) continue;
-                // Outward safety margin (same rationale as the SD refiner's
-                // sdUb): the bound feeds cut machinery that can be exactly
-                // tight at the optimum, so never commit a razor-tight value.
-                Real safe_ub = hi[k] + kSafeMargin * (1.0 + std::fabs(hi[k]));
-                // Never commit an upper bound below the column's own lower
-                // bound.  fbbt_fixpoint only reports infeasibility at
-                // lo > hi + kCertEps, so a derived hi[k] in [-kCertEps, 0)
-                // on a sign-constrained dual (lb = 0) passes as "feasible"
-                // and would be written as a NEGATIVE ub on a [0, inf)
-                // column, making the KKT model infeasible for purely
-                // numerical reasons.  Clamping to the column lb reads that
-                // dust as what it is -- the dual pinned at its lb -- and is
-                // a no-op whenever the derived bound is genuinely above it.
-                // MEASURED on the 434 curated instances: 434 runs, 0
-                // crossings, but 178 of them commit at exactly
-                // safe_ub - lb == kSafeMargin, i.e. one FBBT ULP away.
-                const Real col_lb = facts.lb[k];
-                if (safe_ub < col_lb) safe_ub = col_lb;
-                // CONTRACT: never clamp the FIXED-side bound dual of a
-                // duality-fixed variable -- apply_dual_side keeps that mu
-                // free-ranged [0, inf) as the only term absorbing the
-                // follower reduced cost in row (*), and clamping it makes
-                // the downstream complementarity presolve / node SD handling
-                // report feasible nodes as Infeasible.  Skipping it loses no
-                // sound reduction (the commit would be redundant).
-                // (full derivation + bug history: docs/ll_presolve_spec.md)
-                if (k >= n_ll_rows && is_fixed_side_dual(data, n_ll_rows, k))
-                  continue;
-                if (facts.tighten_ub(
-                      k, safe_ub, DualColumnFacts::Source::kStationarityFbbt,
-                      DualColumnFacts::Validity::kGlobal))
-                  {
-                    if (k < n_ll_rows) ++stats_.lambda_ubs_committed;
-                    else               ++stats_.mu_ubs_committed;
-                  }
-              }
-          }
-        stats_.secs += std::chrono::duration<double>(
-                         std::chrono::steady_clock::now() - t0).count();
-      }
-
-bool
-LLPresolve::is_fixed_side_dual(const InstanceData& data, Index n_ll_rows, Index k) const
-      {
-        const Index n_lb = (Index)data.ll_num_var_with_lb;
-        if (k < n_ll_rows + n_lb)
-          {
-            const Index v = data.ll_var_with_lb_idxs[k - n_ll_rows];
-            // fixed_side_ is sized only by run(); a standalone
-            // lambda_fbbt_commit (master gate off) never fixed anything
-            return v < (Index)fixed_side_.size() && fixed_side_[v] == 'l';
-          }
-        const Index v = data.ll_var_with_ub_idxs[k - n_ll_rows - n_lb];
-        return v < (Index)fixed_side_.size() && fixed_side_[v] == 'u';
       }
 
 bool
@@ -508,11 +424,7 @@ LLPresolve::print_report() const
           {
             std::cout << lg::log_row(
               "Lower level",
-              std::string("off (HBS_LL_PRESOLVE)") +
-                (::highs::bilevel::util::hbs_env_gate_on("HBS_LAMBDA_FBBT")
-                   ? ", lambda-ub FBBT on: " +
-                     std::to_string(stats_.lambda_ubs_committed) + " committed"
-                   : ", lambda-ub FBBT off"));
+              std::string("off (HBS_LL_PRESOLVE)"));
             return;
           }
         if (!stats_.fired())
@@ -573,23 +485,6 @@ LLPresolve::print_report() const
         }
         if (stats_.pairs_removed)
           row("Pairs removed", std::to_string(stats_.pairs_removed));
-        if (stats_.fbbt_rounds)
-        {
-          // FBBT here commits finite upper bounds on the dual (lambda/mu)
-          // columns; the committed count is what it tightened.  Kept even at
-          // 0 tightened: the round count says it RAN and found nothing, which
-          // is a different statement from a rule that never fired.
-          std::ostringstream oss;
-          const int tightened =
-            stats_.lambda_ubs_committed + stats_.mu_ubs_committed;
-          oss << "tightened " << tightened
-              << (tightened == 1 ? " bound in " : " bounds in ")
-              << stats_.fbbt_rounds
-              << (stats_.fbbt_rounds == 1 ? " round" : " rounds");
-          if (stats_.mu_ubs_committed)
-            oss << " (incl " << stats_.mu_ubs_committed << " mu)";
-          row("FBBT", oss.str());
-        }
       }
 
 int
@@ -863,8 +758,8 @@ LLPresolve::fbbt_rows_and_bounds(InstanceData& data)
             scratch_hi_[j] = fbbt_seed(data.primal_vars.ub(j));
           }
         bool infeasible = false;
-        stats_.fbbt_rounds += fbbt_fixpoint(ll_rows_, scratch_lo_, scratch_hi_,
-                                            kMaxRounds, kWorkLimit, infeasible);
+        fbbt_fixpoint(ll_rows_, scratch_lo_, scratch_hi_, kMaxRounds,
+                      kWorkLimit, infeasible);
         // Interval-infeasible LL system: the instance has no follower-feasible
         // point inside the boxes at all.  Deduce nothing and let the solver
         // report infeasibility itself (conservative).
@@ -1068,8 +963,8 @@ LLPresolve::elastic_chain(InstanceData& data)
           {
             seed_boxes(cand, lo, hi);
             bool infeasible = false;
-            stats_.fbbt_rounds += fbbt_fixpoint(stat_rows_, lo, hi, kMaxRounds,
-                                                kWorkLimit, infeasible);
+            fbbt_fixpoint(stat_rows_, lo, hi, kMaxRounds, kWorkLimit,
+                          infeasible);
             // interval-infeasible dual space: no KKT point exists at all;
             // deduce nothing (conservative), the solver will find out.
             if (infeasible) return;

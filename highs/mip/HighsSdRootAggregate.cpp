@@ -642,6 +642,23 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       foldConstantSdLinks(mipdata.presolvedModel, tmpl0, folded_tmpl);
   const HighsLp::HighsSdTemplate& tmpl = n_folded > 0 ? folded_tmpl : tmpl0;
 
+  // -V census of the lambda boxes the block is built over: how many links
+  // reach the root with a finite u upper / lower corner (live presolved box
+  // intersected with the stored one).  Diagnostic only.
+  if (sdVerbose() && !tmpl.links.empty()) {
+    HighsInt n_uhi = 0, n_ulo = 0;
+    for (const HighsLp::HighsSdLink& lk : tmpl.links) {
+      double ul, uh, el, eh, vl, vh;
+      sdLinkBoxes(mipdata.presolvedModel, lk, ul, uh, el, eh, vl, vh);
+      if (uh < kHighsInf) ++n_uhi;
+      if (ul > -kHighsInf) ++n_ulo;
+    }
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] lambda boxes at the root: %d of %d links "
+                 "with a finite u upper corner, %d with a finite lower\n",
+                 (int)n_uhi, (int)tmpl.links.size(), (int)n_ulo);
+  }
+
   // THE root verdict row of the Single-level Reformulation block, printed
   // exactly once per derivation on every outcome (default view, not -V):
   // how many links reached the root, how many folded, the verdict, and the

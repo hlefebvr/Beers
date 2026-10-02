@@ -501,7 +501,7 @@ namespace highs::bilevel
       // The DUAL-SIDE FACTS of the bilevel presolve, derived onto the facts
       // table dual_facts_ (bilevel/data/dual_column_facts.hpp) BEFORE the
       // dual block exists; ModelBuilder::dual_lower_level then creates the
-      // dual columns WITH those boxes.  C1/C3, the closed form and C1.d are
+      // dual columns WITH those boxes.  C1, the closed form and C1.d are
       // facts about the BILEVEL INSTANCE (follower-LP structure), so they
       // are handed to the builder rather than written onto a built model:
       // the front end runs no presolve on the reformulation -- that is
@@ -522,8 +522,9 @@ namespace highs::bilevel
       //     to absorb mu (see apply_dominated).  It reads the witness ub and
       //     its validity class from the table.
       //
-      // Each writer is one line in the body, so dropping a source (C3 is
-      // meant to move into HPresolve) is a one-line change.
+      // Each writer is one line in the body, so dropping a source is a
+      // one-line change (C3, the stationarity FBBT, left this way for
+      // HPresolve::complementarityBoundTighten).
       //
       // PRIVATE, and not idempotent, deliberately: both exist to own an
       // ordering, so a second call would violate it silently -- in
@@ -662,7 +663,7 @@ namespace highs::bilevel
       // absent).
       RealVector vi_cix_plus_, vi_cix_minus_, vi_lam_lo_, vi_lam_hi_;
       InstanceData   data_;
-      // Lower-level presolve (spec C1 + C3): runs at the top of
+      // Lower-level presolve (spec C1): runs at the top of
       // build_model(), owns the reduction records/stats consumed by the
       // solver's report and by add_complementarity_pairs' fixed-var query.
       LLPresolve     ll_presolve_;
