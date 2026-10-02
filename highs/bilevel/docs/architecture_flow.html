@@ -214,12 +214,21 @@
   .lane b { font-weight: 600; }
   .lane .sub { color: var(--muted); display: block; margin-top: 1px; }
 
-  /* ordered sub-groups inside a step (UL / LL presolve) */
-  .lane-group { margin-top: 10px; }
-  .lane-group + .lane-group { margin-top: 12px; }
-  .lane-group .group-head {
-    display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px;
+  /* Named sub-groups inside a step (UL presolve / LL presolve, the commit
+     block, the hook chain).  The BOX is the grouping device -- it says these
+     items belong together -- while the items inside stay a plain list.  A
+     step with a single undivided list gets no box: nothing to delimit. */
+  .lane-group {
+    margin-top: 10px; max-width: 92ch;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 4px; padding: 10px 13px 11px;
   }
+  .lane-group + .lane-group { margin-top: 8px; }
+  .lane-group .group-head {
+    display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+    margin: 0 0 2px; padding-bottom: 7px; border-bottom: 1px solid var(--line);
+  }
+  .lane-group .lanes { margin-top: 8px; max-width: none; }
   .lane-group .group-head .seq {
     font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 600;
     color: var(--custom); background: var(--custom-bg);
@@ -262,9 +271,9 @@
 
   /* The presolve pass order is a loop, so it is drawn as one. */
   .pseudo {
-    margin: 10px 0 0; padding: 11px 13px;
-    background: var(--surface); border: 1px solid var(--line);
-    border-radius: 4px; overflow-x: auto;
+    margin: 9px 0 0; padding: 10px 12px;
+    background: var(--surface2); border: 0;
+    border-radius: 3px; overflow-x: auto;
     font-family: "IBM Plex Mono", monospace; font-size: 12.5px;
     line-height: 1.65; color: var(--mono-ink);
     white-space: pre;
