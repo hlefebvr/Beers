@@ -171,6 +171,9 @@ namespace highs::bilevel
                                                   r_.heur_.eff_ub_,
                                                   r_.first_dual_var_idx_,
                                                   nl, nf);
+            double gate_tol = 1e-6;
+            r_.model_.getOptionValue("mip_feasibility_tolerance", gate_tol);
+            r_.heur_.greedy_->set_gate_tolerance(Real(gate_tol));
             if (log)
               std::cerr << "[eff-bounds] greedy: " << nl << " leader + " << nf
                         << " follower column(s) tightened\n";

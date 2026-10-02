@@ -108,6 +108,12 @@ namespace highs::bilevel
         /// many violated it, and of those how many were replaced by a
         /// selected optimal dual vs shipped unselected (fallback).
         Count sel_checked() const { return sel_checked_; }
+        /// The user-solution gate's bound tolerance (the MIP's
+        /// mip_feasibility_tolerance, applied absolutely -- see
+        /// HighsMipSolver::solutionFeasible): a packaged dual that leaves
+        /// the effective box by no more than this ships unselected, since
+        /// the gate accepts it as it is.
+        void set_gate_tolerance(Real tol) { gate_tol_ = tol; }
         Count sel_violated() const { return sel_violated_; }
         Count sel_ok() const { return sel_ok_; }
         Count sel_fallback() const { return sel_fallback_; }
@@ -320,6 +326,8 @@ namespace highs::bilevel
         // effective DUAL box (KKT dual-block order), empty = none adopted
         std::vector<Real>  eff_dlo_, eff_dhi_;
         std::unique_ptr<Highs> dual_lp_;        // select_duals, persistent
+        std::vector<Real>  sel_cost_;           // its TRUE objective (see there)
+        Real               gate_tol_ = Real(1e-6);
         Count sel_checked_ = 0, sel_violated_ = 0, sel_ok_ = 0,
               sel_fallback_ = 0;
         std::unique_ptr<Highs> foll_;

@@ -1049,14 +1049,12 @@ BilevelGreedy::finish_duals(const std::vector<Real>& leader, Real time_limit,
 bool
 BilevelGreedy::dual_violates_box(const std::vector<Real>& d) const
         {
+          // The gate's own test (solutionFeasible: value < lower - tol or
+          // value > upper + tol, tol absolute): anything within it ships.
           if (d.size() != eff_dlo_.size()) return false;
           for (size_t k = 0; k < d.size(); ++k)
-            {
-              const Real tol_lo = Real(1e-7) * (Real(1) + std::fabs(eff_dlo_[k]));
-              const Real tol_hi = Real(1e-7) * (Real(1) + std::fabs(eff_dhi_[k]));
-              if (d[k] < eff_dlo_[k] - tol_lo || d[k] > eff_dhi_[k] + tol_hi)
-                return true;
-            }
+            if (d[k] < eff_dlo_[k] - gate_tol_ || d[k] > eff_dhi_[k] + gate_tol_)
+              return true;
           return false;
         }
 
@@ -1084,10 +1082,18 @@ BilevelGreedy::dual_violates_box(const std::vector<Real>& d) const
 // lb <= y <= ub:
 //     min  (b - C x)^T lambda - lb^T mu_lb + ub^T mu_ub ,
 // whose optimum equals the follower's optimal value -- i.e. -(LP1's
-// objective), LP1 minimising -d_l^T y.  That equality is CHECKED on every
-// selection (1e-6 relative): if it fails (the effective follower bounds cut
-// LP1 below the original optimum at this x, or the sign convention is wrong)
-// the selection is refused and the unselected duals ship, as before.
+// objective), LP1 minimising -d_l^T y.
+//
+// SOLVED AS A FEASIBILITY PROBLEM.  The multipliers complementary
+// slackness with LP1's y forces to 0 are fixed to 0 (below), and on that
+// restricted system every feasible dual is optimal when y is (dual
+// feasibility + primal feasibility + complementarity), so the LP carries a
+// ZERO objective; the true costs (sel_cost_) are only used to evaluate the
+// found dual.  The guard is the value check: the true dual objective must
+// equal -(LP1's objective) to 1e-6 relative on every selection.  If it fails
+// (LP1's y is not optimal for the original LP at this x, e.g. because the
+// effective follower bounds cut LP1 below the original optimum, or a sign
+// error) the selection is refused and the unselected duals ship, as before.
 // Persistent model: only the lambda costs (b - C x) change between calls.
 bool
 BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
@@ -1106,6 +1112,7 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
             ::highs::bilevel::util::build_ll_row_view(data_);
           if (!dual_lp_)
             {
+              sel_cost_.assign(n_duals, Real(0));
               HighsLp lp;
               lp.num_col_ = n_duals;
               lp.num_row_ = n_ll_vars;
@@ -1123,14 +1130,14 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                   const Index v = data_.ll_var_with_lb_idxs[p];
                   if (v >= ul && v < ul + n_ll_vars)
                     col[n_ll + p].push_back({HighsInt(v - ul), -1.0});
-                  lp.col_cost_[n_ll + p] = -data_.primal_vars.lb(v);
+                  sel_cost_[n_ll + p] = -data_.primal_vars.lb(v);
                 }
               for (Index p = 0; p < n_ub; ++p)
                 {
                   const Index v = data_.ll_var_with_ub_idxs[p];
                   if (v >= ul && v < ul + n_ll_vars)
                     col[n_ll + n_lb + p].push_back({HighsInt(v - ul), 1.0});
-                  lp.col_cost_[n_ll + n_lb + p] = data_.primal_vars.ub(v);
+                  sel_cost_[n_ll + n_lb + p] = data_.primal_vars.ub(v);
                 }
               std::vector<double> rhs(n_ll_vars, 0.0);
               for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
@@ -1170,7 +1177,7 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
               for (const auto& e : view.C[r])
                 if (e.first >= 0 && e.first < Index(leader.size()))
                   c -= e.second * leader[e.first];
-              dual_lp_->changeColCost(HighsInt(r), c);
+              sel_cost_[r] = c;   // true cost only; the LP's objective is 0
             }
           // COMPLEMENTARY SLACKNESS WITH LP1's y.  Every optimal dual of the
           // original follower LP is complementary to every optimal y, so a
@@ -1244,8 +1251,11 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                           << "); unselected duals ship\n";
               return false;
             }
-          const Real dual_obj =
-            Real(dual_lp_->getInfo().objective_function_value);
+          // the TRUE dual objective of the found point
+          const std::vector<double>& dv = dual_lp_->getSolution().col_value;
+          Real dual_obj = Real(0);
+          for (Index k = 0; k < n_duals && k < Index(dv.size()); ++k)
+            if (dv[k] != 0.0) dual_obj += sel_cost_[k] * Real(dv[k]);
           const Real primal_val = -lp1_obj;
           const Real gap = std::fabs(dual_obj - primal_val);
           if (gap > Real(1e-6) * std::max(Real(1), std::fabs(primal_val)))
