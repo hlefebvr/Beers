@@ -194,20 +194,25 @@
   .step p { margin: 3px 0 0; color: var(--muted); max-width: 68ch; }
   .step p code { font-size: 13px; color: var(--mono-ink); }
 
-  /* nested lanes (heuristics, cuts, rules) */
+  /* nested items: a bulleted list, read top to bottom, bullet colored by
+     origin.  A grid was tried and read badly -- auto-fit wrapping turns an
+     ordered sequence into a block, and it splits items that belong together. */
   .lanes {
-    display: grid; gap: 6px; margin-top: 10px;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    display: flex; flex-direction: column; gap: 7px; margin-top: 10px;
+    max-width: 90ch;
   }
   .lane {
-    background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
-    padding: 8px 11px; font-size: 13px;
+    position: relative; padding-left: 17px; font-size: 13px;
   }
+  .lane::before {
+    content: ""; position: absolute; left: 2px; top: 7px;
+    width: 6px; height: 6px; border-radius: 50%; background: var(--faint);
+  }
+  .lane.c::before  { background: var(--custom); }
+  .lane.v::before  { background: var(--vanilla); }
+  .lane.vx::before { background: var(--ext); }
   .lane b { font-weight: 600; }
   .lane .sub { color: var(--muted); display: block; margin-top: 1px; }
-  .lane.c { border-left: 3px solid var(--custom); }
-  .lane.v { border-left: 3px solid var(--vanilla); }
-  .lane.vx { border-left: 3px solid var(--ext); }
 
   /* ordered sub-groups inside a step (UL / LL presolve) */
   .lane-group { margin-top: 10px; }
@@ -231,10 +236,10 @@
   /* ---------- extension overlay ---------- */
   .ext-item { display: none; }
   .show-ext .ext-item { display: block; }
-  .show-ext .lanes.ext-item { display: grid; }
-  .lane.ext {
-    border: 1px dashed var(--plan); border-left: 3px dashed var(--plan);
-    background: var(--plan-bg);
+  .show-ext .lanes.ext-item { display: flex; }
+  .lane.ext::before {
+    background: none; border: 1.5px dashed var(--plan);
+    width: 7px; height: 7px; top: 6px; left: 1px;
   }
   .lane.ext b { color: var(--plan); }
   .lane.ext .sub { color: var(--muted); }
@@ -254,6 +259,19 @@
   .show-ext .ext-toggle { background: var(--plan-bg); border-style: solid; }
   .ext-toggle .state::after { content: "hidden"; }
   .show-ext .ext-toggle .state::after { content: "shown"; }
+
+  /* The presolve pass order is a loop, so it is drawn as one. */
+  .pseudo {
+    margin: 10px 0 0; padding: 11px 13px;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 4px; overflow-x: auto;
+    font-family: "IBM Plex Mono", monospace; font-size: 12.5px;
+    line-height: 1.65; color: var(--mono-ink);
+    white-space: pre;
+  }
+  .pseudo .kw   { color: var(--vanilla); font-weight: 600; }
+  .pseudo .own  { color: var(--custom);  font-weight: 600; }
+  .pseudo .note { color: var(--faint); }
 
   .fix {
     font-family: "IBM Plex Mono", monospace; font-size: 10px; font-weight: 600;
@@ -398,14 +416,30 @@
       <p>The complementarity work is not a separate pass bolted on — it is <b>interleaved into the stock pass order</b>, and the stock rules are <b>gated by pair membership</b>. Three integration modes:</p>
 
       <div class="lane-group">
-        <div class="group-head"><span class="seq">order</span><b>The pass sequence</b><span class="file">HPresolve::presolve · custom passes marked ◆</span></div>
-        <div class="lanes">
-          <div class="lane c"><span class="order">1</span><b>◆ complInfeasiblePrescan</b> (C6)<span class="sub">deliberately ahead of the first and most expensive pass: tests the two-sided conjunction the pair-tighten rules each see only half of, on fresh one-hop implied bounds. A verdict here costs one scan instead of a full presolve</span></div>
-          <div class="lane v"><span class="order">2</span><b>initialRowAndColPresolve</b><span class="sub">one sweep of rowPresolve / colPresolve over everything</span></div>
-          <div class="lane vx"><span class="order">3</span><b>fastPresolveLoop</b><span class="sub">row singletons → changed rows → doubleton equations → col singletons → changed cols, then <b>◆ complementarityBoundTighten</b>. The loop condition is <b>extended</b>: it repeats while the problem shrinks <i>or</i> the complementarity pass made progress, because pair commits delete no rows or columns by themselves — so a size-only test would stop before the generic rules can exploit them, and vice versa</span></div>
-          <div class="lane v"><span class="order">4</span><b>aggregator → sparsify → parallel rows/cols → strengthen</b><span class="sub">each followed by another fastPresolveLoop, so every generic reduction re-feeds the pair tightening</span></div>
-          <div class="lane c"><span class="order">5</span><b>◆ complementarityProbing</b><span class="sub">once, late, so it benefits from every committed tightening; any commit re-enters the loop, where complementarityBoundTighten then releases the pairs it resolved</span></div>
-        </div>
+        <div class="group-head"><span class="seq">order</span><b>The pass sequence</b><span class="file">HPresolve::presolve</span></div>
+<pre class="pseudo"><span class="own">complInfeasiblePrescan()</span>                 <span class="note">// ahead of the costly first sweep</span>
+initialRowAndColPresolve()               <span class="note">// one rowPresolve/colPresolve sweep</span>
+
+<span class="kw">repeat</span>                                   <span class="note">// fastPresolveLoop</span>
+    removeRowSingletons()
+    presolveChangedRows()
+    removeDoubletonEquations()
+    presolveColSingletons()
+    presolveChangedCols()
+    <span class="own">complementarityBoundTighten()</span>        <span class="note">// λ := 0 where a pair cannot be tight</span>
+<span class="kw">until</span> sizeReduction &lt;= 1%                  <span class="note">// ← the loop condition is EXTENDED:</span>
+      <span class="kw">and</span> no complementarity progress     <span class="note">//   pair commits delete no rows/cols,</span>
+                                         <span class="note">//   so size alone stops too early</span>
+
+<span class="kw">for each of</span> aggregator, sparsify,
+             parallelRowsAndCols, strengthen:
+    &lt;the pass&gt;
+    <span class="kw">repeat</span> … <span class="kw">until</span> …                      <span class="note">// every generic reduction re-feeds</span>
+                                         <span class="note">//   the pair tightening</span>
+
+<span class="own">complementarityProbing()</span>                 <span class="note">// once, late: sees every commit;</span>
+                                         <span class="note">//   a find re-enters the loop, which</span>
+                                         <span class="note">//   then releases the pairs it resolved</span></pre>
       </div>
 
       <div class="lane-group">
