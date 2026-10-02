@@ -159,7 +159,34 @@
   .step.v::before  { border-color: var(--vanilla); background: var(--bg); }
   .step.vx::before { border-color: var(--ext); background: var(--bg); }
 
-  .step-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  /* Collapsible steps: the head spans the dot column so the circle is the
+     hit target; the dot itself is drawn by .step::before behind it. */
+  .step-head {
+    display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+    margin-left: -26px; padding: 2px 0 2px 26px;
+    cursor: pointer; border-radius: 3px;
+  }
+  .step-head:hover { background: var(--surface2); }
+  .step-head:focus-visible { outline: 2px solid var(--custom); outline-offset: 2px; }
+  .step-head::after {
+    content: "−"; margin-left: auto; padding-left: 10px; flex: none;
+    font-family: "IBM Plex Mono", monospace; font-size: 13px; line-height: 1;
+    color: var(--faint);
+  }
+  .step.collapsed .step-head::after { content: "+"; }
+  .step.collapsed .step-body { display: none; }
+  /* A collapsed step's dot reads as hollow, an expanded custom dot as filled */
+  .step.collapsed.c::before { background: var(--bg); }
+
+  .collapse-all {
+    display: inline-flex; align-items: center; gap: 6px;
+    font: 600 12px "IBM Plex Mono", monospace; letter-spacing: .03em;
+    color: var(--muted); background: none;
+    border: 1px solid var(--line); border-radius: 3px;
+    padding: 4px 10px; cursor: pointer;
+  }
+  .collapse-all:hover { background: var(--surface2); color: var(--ink); }
+  .collapse-all:focus-visible { outline: 2px solid var(--custom); outline-offset: 2px; }
   .step-head h3 { font-size: 15px; font-weight: 600; margin: 0; }
   .step-head .file {
     font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--faint);
@@ -285,6 +312,7 @@
     <span class="item"><span class="chip v">VANILLA</span> stock HiGHS</span>
     <span class="item"><span class="chip vx">EXTENDED</span> vanilla, modified by the fork</span>
     <button class="ext-toggle" onclick="toggleExt()">◇ extensions: <span class="state"></span></button>
+    <button class="collapse-all" onclick="toggleAll()"><span class="label">collapse all</span></button>
   </div>
 </header>
 
@@ -558,6 +586,59 @@
 </footer>
 </div>
 <script>
+// Wrap each step's content below its heading so the heading can collapse it.
+// Done at runtime to keep the markup above free of wrapper divs.
+(function () {
+  var steps = document.querySelectorAll('.step');
+  for (var i = 0; i < steps.length; i++) {
+    var step = steps[i];
+    var head = step.querySelector('.step-head');
+    if (!head) continue;
+    var body = document.createElement('div');
+    body.className = 'step-body';
+    while (head.nextSibling) body.appendChild(head.nextSibling);
+    step.appendChild(body);
+
+    head.setAttribute('role', 'button');
+    head.setAttribute('tabindex', '0');
+    head.setAttribute('aria-expanded', 'true');
+    head.addEventListener('click', function () { toggleStep(this); });
+    head.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault();
+        toggleStep(this);
+      }
+    });
+  }
+  try {
+    if (localStorage.getItem('bsf-collapsed') === '1') setAll(true);
+  } catch (e) {}
+})();
+
+function toggleStep(head) {
+  var step = head.parentNode;
+  var collapsed = step.classList.toggle('collapsed');
+  head.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+}
+
+function setAll(collapsed) {
+  var steps = document.querySelectorAll('.step');
+  for (var i = 0; i < steps.length; i++) {
+    steps[i].classList.toggle('collapsed', collapsed);
+    var head = steps[i].querySelector('.step-head');
+    if (head) head.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  }
+  var label = document.querySelector('.collapse-all .label');
+  if (label) label.textContent = collapsed ? 'expand all' : 'collapse all';
+  try { localStorage.setItem('bsf-collapsed', collapsed ? '1' : '0'); } catch (e) {}
+}
+
+function toggleAll() {
+  // Collapse unless everything already is; then expand.
+  var anyOpen = !!document.querySelector('.step:not(.collapsed)');
+  setAll(anyOpen);
+}
+
 function toggleExt() {
   var on = document.documentElement.classList.toggle('show-ext');
   try { localStorage.setItem('bsf-ext', on ? '1' : '0'); } catch (e) {}
