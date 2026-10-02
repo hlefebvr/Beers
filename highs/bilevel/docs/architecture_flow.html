@@ -367,14 +367,40 @@
 
     <div class="step vx">
       <div class="step-head"><h3>Generic presolve rounds, pair-safe</h3><span class="chip vx">EXTENDED</span><span class="file">HPresolve.cpp</span></div>
-      <p>Stock reductions guarded at 32 sites (<code>colComplMember</code>, frozen <code>bound_val</code>); dual reductions disabled under pairs. Custom routines interleaved:</p>
-      <div class="lanes">
-        <div class="lane c"><b>complInfeasiblePrescan</b> (C6)<span class="sub">up-front infeasibility proof, before the first (most expensive) presolve pass: tests the two-sided conjunction the pair-tighten rules each see half of, on fresh one-hop implied bounds</span></div>
-        <div class="lane c"><b>complementarityBoundTighten</b><span class="sub">bound strictly inside a pair's frozen value → λ := 0</span></div>
-        <div class="lane c"><b>complScratchFbbt</b> (C2)<span class="sub">scratch-box FBBT feeding the tightener</span></div>
-        <div class="lane c"><b>complRedundancyRelease</b><span class="sub">vacuous-dual λ := 0, certified row-by-row</span></div>
-        <div class="lane c"><b>pair retirement</b><span class="sub">drop pairs whose disjunction presolve already decided</span></div>
-        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>C3 refresh on presolved boxes</b><span class="sub">build-time λ ubs are minted once on raw boxes; re-deriving late in HPresolve (via the annotation channels) would tighten them — parallel to SD post-append bound minting</span></div>
+      <p>The complementarity work is not a separate pass bolted on — it is <b>interleaved into the stock pass order</b>, and the stock rules are <b>gated by pair membership</b>. Three integration modes:</p>
+
+      <div class="lane-group">
+        <div class="group-head"><span class="seq">order</span><b>The pass sequence</b><span class="file">HPresolve::presolve · custom passes marked ◆</span></div>
+        <div class="lanes">
+          <div class="lane c"><span class="order">1</span><b>◆ complInfeasiblePrescan</b> (C6)<span class="sub">deliberately ahead of the first and most expensive pass: tests the two-sided conjunction the pair-tighten rules each see only half of, on fresh one-hop implied bounds. A verdict here costs one scan instead of a full presolve</span></div>
+          <div class="lane v"><span class="order">2</span><b>initialRowAndColPresolve</b><span class="sub">one sweep of rowPresolve / colPresolve over everything</span></div>
+          <div class="lane vx"><span class="order">3</span><b>fastPresolveLoop</b><span class="sub">row singletons → changed rows → doubleton equations → col singletons → changed cols, then <b>◆ complementarityBoundTighten</b>. The loop condition is <b>extended</b>: it repeats while the problem shrinks <i>or</i> the complementarity pass made progress, because pair commits delete no rows or columns by themselves — so a size-only test would stop before the generic rules can exploit them, and vice versa</span></div>
+          <div class="lane v"><span class="order">4</span><b>aggregator → sparsify → parallel rows/cols → strengthen</b><span class="sub">each followed by another fastPresolveLoop, so every generic reduction re-feeds the pair tightening</span></div>
+          <div class="lane c"><span class="order">5</span><b>◆ complementarityProbing</b><span class="sub">once, late, so it benefits from every committed tightening; any commit re-enters the loop, where complementarityBoundTighten then releases the pairs it resolved</span></div>
+        </div>
+      </div>
+
+      <div class="lane-group">
+        <div class="group-head"><span class="seq">gated</span><b>Stock rules under pairs</b><span class="file">hasComplementarity() / isComplMember() — ~49 guard sites</span></div>
+        <div class="lanes">
+          <div class="lane v"><b>Off entirely: the dual reductions</b><span class="sub">dominated &amp; forcing column, dual fixing / substitution / bound strengthening, stuffing, dependent free columns. All argue from the leader objective and reduced costs, which do not govern the follower's dual columns — this is the reduction complementarity locks out wholesale (and <code>ul_presolve</code> exists to recover the one provably decoupled case)</span></div>
+          <div class="lane v"><b>Off on a case: implied-equation conversion</b><span class="sub">it reads implied row-dual bounds and concludes by complementary slackness <i>of the relaxation</i> that a row must be tight — but with pairs the relaxation is not the problem being solved. Same argument blocks the opposite-side substitution in doubleton handling</span></div>
+          <div class="lane vx"><b>Member-aware: redundancy and free-column tests</b><span class="sub">a pair member must never be called redundant on the strength of a recorded implied bound, nor substituted out as implied-free; the member flags (<code>colComplMember</code>, <code>rowComplMember</code>, <code>colBoundPairPrimal</code>) carry that at each site</span></div>
+          <div class="lane vx"><b>Zero-set aware: transforms</b><span class="sub">a shifting transform moves a column's zero point, which is what <code>λ·s = 0</code> is <i>about</i>; the postsolve stack records it and the annotation is dropped rather than silently reinterpreted</span></div>
+        </div>
+      </div>
+
+      <div class="lane-group">
+        <div class="group-head"><span class="seq">added</span><b>What the custom passes contribute</b></div>
+        <div class="lanes">
+          <div class="lane c"><b>complementarityBoundTighten</b><span class="sub">a bound tightened strictly inside a pair's frozen <code>bound_val</code> proves the primal side can never be tight → λ := 0. Runs as a fixpoint over freshly computed bounds</span></div>
+          <div class="lane c"><b>complScratchFbbt</b> (C2)<span class="sub">scratch-box FBBT over all live columns, members included — needed because implied bounds are deliberately not recorded for members, so one-hop reasoning misses anything two hops through a member</span></div>
+          <div class="lane c"><b>complRedundancyRelease</b> (C5)<span class="sub">vacuous-dual λ := 0 where every feasible point maps to an equal-objective one with λ = 0; certified row-by-row</span></div>
+          <div class="lane c"><b>Pair retirement</b><span class="sub">pairs whose disjunction is now decided are released and dropped — the channel any later-committed pin flows through</span></div>
+        </div>
+      </div>
+      <div class="lanes ext-item">
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>λ minting moves here</b><span class="sub">C3 and the closed form run in the front end on raw boxes; re-deriving them here on presolved boxes needs a bound back-map so the heuristics still see them (docs/presolve_ownership_brief.md)</span></div>
       </div>
     </div>
 
