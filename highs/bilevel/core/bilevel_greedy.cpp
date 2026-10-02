@@ -34,6 +34,54 @@ BilevelGreedy::BilevelGreedy(const Highs& src,
         }
 
 void
+BilevelGreedy::apply_column_bounds(const std::vector<Real>& lb,
+                                   const std::vector<Real>& ub,
+                                   Index& n_leader, Index& n_follower)
+        {
+          n_leader = n_follower = Index(0);
+          if (!ok_) return;
+          const Index n_prim = data_.num_primal_vars;
+          const Index n_ul = data_.ul_num_primal_vars;
+          if (Index(lb.size()) < n_prim || Index(ub.size()) < n_prim) return;
+          for (Index v = 0; v < n_ul; ++v)
+            if (lb[v] != lb_[v] || ub[v] != ub_[v])
+              {
+                lb_[v] = lb[v];
+                ub_[v] = ub[v];
+                ++n_leader;
+              }
+          // LEADER COLUMNS ONLY in both LPs.  The FOLLOWER columns keep the
+          // KKT model's bounds: greedy ships the reduced costs of its own
+          // follower LP as the KKT duals (extract_duals / package_duals), and
+          // a presolve-tightened follower bound puts a multiplier on a mu
+          // column the KKT model pins to 0 -- measured 3 -> 205 violating
+          // columns, air04's polish lost (464 -> 2714 nodes).  The follower
+          // restriction comes back together with a dual selection that picks
+          // an optimal dual inside the effective dual box.
+          const Index n_cols = n_ul;
+          if (foll_)
+            for (Index v = 0; v < n_cols; ++v)
+              {
+                const Real cl = ::highs::bilevel::util::hgs_lb(*foll_, v);
+                const Real cu = ::highs::bilevel::util::hgs_ub(*foll_, v);
+                if (lb[v] == cl && ub[v] == cu) continue;
+                // leader columns are re-pinned per solve; their effective box
+                // is enforced through lb_/ub_ (solve_follower_on)
+                if (v >= n_ul) ++n_follower;
+                foll_->changeColBounds(HighsInt(v), lb[v], ub[v]);
+              }
+          if (Index(src_lb_.size()) == n_prim)
+            for (Index v = 0; v < n_cols; ++v)
+              {
+                src_lb_[v] = lb[v];
+                src_ub_[v] = ub[v];
+                if (fc_hpr_)
+                  fc_hpr_->changeColBounds(HighsInt(v), lb[v], ub[v]);
+              }
+          eff_bounds_ = true;
+        }
+
+void
 BilevelGreedy::set_warm_point(const std::vector<Real>& xy)
         {
           if (foll_solves_ == Count(0)) warm_xy_ = xy;
@@ -760,6 +808,23 @@ BilevelGreedy::solve_follower_on(Highs& m, const std::vector<Real>& leader,
           // honest answer when we have no time to give.
           if (!(time_limit > Real(1e-4)))
             return FollowerStatus::ABORT;
+          // A leader outside its EFFECTIVE box (apply_column_bounds) cannot
+          // be bilevel feasible: every feasible point of the KKT model lies
+          // inside it.  Rejected before any solve, like an infeasible
+          // follower -- a statement about THIS leader.
+          if (eff_bounds_)
+            for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
+              {
+                const Real tol = Real(1e-6) * (Real(1) + std::fabs(leader[v]));
+                if (leader[v] < lb_[v] - tol || leader[v] > ub_[v] + tol)
+                  {
+                    if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG",
+                                                           false))
+                      std::cerr << "[greedy-dbg] leader outside its effective "
+                                   "box: rejected\n";
+                    return FollowerStatus::LEADER_REJECTED;
+                  }
+              }
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
             {
               ::highs::bilevel::util::hgs_lb(m, v, leader[v]);

@@ -133,15 +133,35 @@ namespace highs::bilevel
     }
 
     DualVertexSearch::DualVertexSearch(const Highs& src, int first_dual,
-                                       int n_dual)
+                                       int n_dual,
+                                       const std::vector<double>* col_lb,
+                                       const std::vector<double>* col_ub)
       : first_dual_(first_dual), n_dual_(n_dual)
     {
-      ok_ = build(src);
+      ok_ = build(src, col_lb, col_ub);
     }
 
-    bool DualVertexSearch::build(const Highs& src)
+    bool DualVertexSearch::build(const Highs& src,
+                                 const std::vector<double>* col_lb,
+                                 const std::vector<double>* col_ub)
     {
       HighsLp lp = src.getLp();
+      // Effective KKT bounds, when supplied, replace the column box for
+      // every model built here: plp_ (primal + dual boxes), dlp_ (the dual
+      // block, so presolve's pins shrink D and its finite ubs bound D's
+      // rays) and elp_.  Intersection-only by construction (see the header).
+      //
+      // NB for the pair side list below, which is deliberately left as is:
+      // a lambda pinned to 0 here means pair k can never enter the support;
+      // a primal side pinned TIGHT at its reference bound leaves lambda_k
+      // unconstrained by complementarity, but the support logic does not
+      // exploit that yet (a candidate follow-up, to be measured first).
+      if (col_lb && col_ub && col_lb->size() == lp.col_lower_.size() &&
+          col_ub->size() == lp.col_upper_.size())
+        {
+          lp.col_lower_ = *col_lb;
+          lp.col_upper_ = *col_ub;
+        }
       for (auto t : lp.integrality_)
         if (t != HighsVarType::kContinuous) return false;
       if (lp.bilevel_.pairs.empty() && lp.bilevel_.row_pairs.empty())

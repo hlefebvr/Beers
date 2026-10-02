@@ -88,6 +88,20 @@ namespace highs::bilevel
         // usable on any LP-LP bilevel (needs a lower level to respond to)
         bool ok() const { return ok_; }
 
+        /// Adopt the EFFECTIVE KKT bounds (KKT column order) for the LEADER
+        /// columns: the leader box and the leader columns of the follower LP
+        /// and of the HPR fallback seed model (so its seeds stay consistent).
+        /// The follower columns keep the model's bounds while the duals are
+        /// read off this LP (see the note in the body).  They are model_
+        /// bounds intersected with the presolved boxes, so already never
+        /// looser; used verbatim.  A leader seed outside its effective box
+        /// is then LEADER_REJECTED: it cannot be bilevel feasible.  Call
+        /// between runs only (the engine runs on its own thread).  Returns
+        /// the number of leader / follower columns that changed.
+        void apply_column_bounds(const std::vector<Real>& lb,
+                                 const std::vector<Real>& ub,
+                                 Index& n_leader, Index& n_follower);
+
         /// A full primal point (x AND y, in the KKT model's column order) to
         /// warm-start the FIRST follower solve from.  The caller has one: the
         /// root LP point the hook publishes carries the follower coordinates
@@ -280,6 +294,7 @@ namespace highs::bilevel
         bool cumulative_clock_ = true;
         std::vector<bool>  is_integer_;         // per UL column (declared)
         std::vector<Real>  lb_, ub_;           // UL column bounds
+        bool               eff_bounds_ = false; // apply_column_bounds ran
         std::unique_ptr<Highs> foll_;
         /// follower-LP solves done so far on foll_ -- the FIRST one is the
         /// cold one, and both first-solve levers below key off it

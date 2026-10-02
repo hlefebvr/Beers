@@ -111,7 +111,24 @@ namespace highs::bilevel
         // polish per instance).
         const std::string& decode_key(const std::vector<Real>& point);
 
+        // EFFECTIVE KKT bounds (KKT column order) for the polish LP, used
+        // instead of src's column bounds when the polish model is built.
+        // They are model_ bounds intersected with the presolved boxes, so
+        // already never looser; used verbatim.  Only effective BEFORE the
+        // lazy build; returns false (and changes nothing) once built.  The
+        // vectors must outlive this object (they live on the HeurManager).
+        bool set_column_bounds(const std::vector<Real>* lb,
+                               const std::vector<Real>* ub)
+        {
+          if (polish_) return false;
+          col_lb_ = lb;
+          col_ub_ = ub;
+          return true;
+        }
+
       private:
+        const std::vector<Real>* col_lb_ = nullptr;
+        const std::vector<Real>* col_ub_ = nullptr;
         // Budget left, in the seconds the caller's cap is written in.
         //
         // In deterministic mode "used" is the LP work this run has done --

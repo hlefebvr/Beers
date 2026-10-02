@@ -145,12 +145,40 @@ namespace highs::bilevel
           }
         r_.heur_.eff_lb_ = std::move(lb);
         r_.heur_.eff_ub_ = std::move(ub);
-        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
-            ::highs::bilevel::util::hbs_verbose())
+        const bool log =
+          ::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
+          ::highs::bilevel::util::hbs_verbose();
+        if (log)
           std::cerr << "[padm-dbg] effective KKT bounds: " << primal
                     << " primal + " << dual << " dual + " << other
                     << " other column(s) tightened vs the KKT model (" << pins
                     << " of them pins)\n";
+        // Every other heuristic LP takes the same effective box.  PADM reads
+        // eff_lb_/eff_ub_ at build time (padm_*_bound_snapshot).  DVS and the
+        // rounding polish are built lazily on a later call and pick it up
+        // then (ensure_rounding / the DVS construction); an instance built
+        // EARLIER is reset or re-pointed here.  Greedy exists since setup,
+        // so its LPs are updated in place.
+        if (r_.heur_.dvs_) r_.heur_.dvs_.reset();
+        if (r_.heur_.rounding_ &&
+            !r_.heur_.rounding_->set_column_bounds(&r_.heur_.eff_lb_,
+                                                   &r_.heur_.eff_ub_))
+          r_.heur_.rounding_.reset();
+        if (r_.heur_.greedy_ && r_.heur_.greedy_->ok())
+          {
+            Index nl = 0, nf = 0;
+            r_.heur_.greedy_->apply_column_bounds(r_.heur_.eff_lb_,
+                                                  r_.heur_.eff_ub_, nl, nf);
+            if (log)
+              std::cerr << "[eff-bounds] greedy: " << nl << " leader + " << nf
+                        << " follower column(s) tightened\n";
+          }
+        if (log)
+          std::cerr << "[eff-bounds] DVS and rounding polish: "
+                    << (primal + dual + other)
+                    << " column(s) tightened (PADM: " << primal
+                    << " primal in the 1st block, " << dual
+                    << " dual in the 2nd)\n";
       }
 
       void
@@ -1498,7 +1526,9 @@ namespace highs::bilevel
           if (!r_.heur_.dvs_)
             r_.heur_.dvs_.reset(new DualVertexSearch(
               r_.model_, int(r_.first_dual_var_idx_),
-              int(r_.data_.num_ll_duals())));
+              int(r_.data_.num_ll_duals()),
+              r_.heur_.eff_lb_.empty() ? nullptr : &r_.heur_.eff_lb_,
+              r_.heur_.eff_ub_.empty() ? nullptr : &r_.heur_.eff_ub_));
           return seeded ? r_.heur_.dvs_->run(z, z_obj, P)
                         : r_.heur_.dvs_->run_relax(z, P);
         });
@@ -1724,9 +1754,14 @@ namespace highs::bilevel
       KktHeuristics::ensure_rounding()
       {
         if (!r_.heur_.rounding_)
-          r_.heur_.rounding_.reset(new rounding::BilevelRounding(
-            r_.model_, r_.compl_pairs_, r_.compl_row_pairs_,
-            r_.compl_at_upper_, r_.compl_bound_val_));
+          {
+            r_.heur_.rounding_.reset(new rounding::BilevelRounding(
+              r_.model_, r_.compl_pairs_, r_.compl_row_pairs_,
+              r_.compl_at_upper_, r_.compl_bound_val_));
+            if (!r_.heur_.eff_lb_.empty())
+              r_.heur_.rounding_->set_column_bounds(&r_.heur_.eff_lb_,
+                                                    &r_.heur_.eff_ub_);
+          }
       }
 
       void
