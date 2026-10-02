@@ -28,9 +28,28 @@
 #ifndef MIP_HIGHS_SD_ROOT_AGGREGATE_H_
 #define MIP_HIGHS_SD_ROOT_AGGREGATE_H_
 
+#include "lp_data/HighsLp.h"
 #include "util/HighsInt.h"
 
 struct HighsMipSolverData;
+
+/// Is every link of `tmpl` covered on its STORED (original-space) boxes
+/// alone -- a constant factor, or a box admitting one of the four facet
+/// families: the root coverage gate's rule (HBS_SD_GATE_MIX included)
+/// evaluated before presolve has tightened anything?
+///
+/// NOT a gate on the template, which is always installed and always judged
+/// at the root on the tighter presolved boxes.  It decides only the two
+/// COST-side effects a live template has before the root has spoken:
+/// HPresolve's mappability veto (ensureSdTplVetoIndex), which forgoes
+/// reductions to keep the template remappable, and the extra root
+/// separation rounds (HighsMipSolverData's hasSdTemplate).  A template that
+/// fails here almost always fails at the root too, and paying both effects
+/// for it was measured to cost real solves (atlanta-ip_0_100 and
+/// nursesched-sprint02_0_100: Optimal -> time limit at -t 60).  When it
+/// fails, presolve runs as on a template-free model and the root still gets
+/// its chance if the template happens to survive the remap.
+bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl);
 
 /// PRESOLVE-END stage (HBS_SD_AGGREGATE_ROWS, default 1), the only stage:
 /// assemble the z-block from the mapped template, probe the plain

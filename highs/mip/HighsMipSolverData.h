@@ -277,6 +277,9 @@ struct HighsMipSolverData {
   // seeded root solve (HighsLpRelaxation::creditRootWork).
   HighsInt sd_probe_iters = 0;
   bool sd_gate_vacuous = false;
+  // Wall seconds of the latest remapSdTemplate, for the SD root block's
+  // verdict row only (reporting; no decision reads it).
+  double sd_remap_secs = 0.0;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective

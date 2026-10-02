@@ -129,9 +129,10 @@ if(BUILD_BILEVEL)
   #    response is Y = min(1, X1) = X1, and the UL objective is
   #    (1 - X1) - 2*X1 = 1 - 3*X1 over X1 in [0,1]: optimum -2.0 at
   #    X1 = Y = 1, X2 = 0.  The _llpoff arm is what proves the pins change no
-  #    optimum.  Side effect this instance also exercises: with the pin, the
-  #    -R SD template installs all 3 links; without it, RE2's free dual has
-  #    no finite corner and the whole block is discarded as uncoverable.
+  #    optimum.  Side effect this instance also exercises: the -R template
+  #    carries all 3 links, and with the pins the two empty-D ones are
+  #    [0, 0]-lambda links that vanish before the root's coverage gate
+  #    (remapSdTemplate / the root's constant-factor fold).
   # ---------------------------------------------------------------------------
   add_hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30)
   # Pins the MPS objective CONSTANT: identical to synth_dualfix but with an
@@ -169,10 +170,12 @@ if(BUILD_BILEVEL)
   # SD link-gate C1/C2 coverage: the one link is covered ONLY by the compl-
   # substituted family C1 (open C_p x box, closed D_p y box, finite lambda
   # corner), so the classic-only gate discards the whole -R block while the
-  # default gate installs it.  The default arm exercises the fixed gate AND the
+  # default gate keeps it.  The gate is the ROOT one (HighsSdRootAggregate;
+  # the build-time gate is deleted).  The default arm exercises it AND the
   # builder's C1 emission; the _classicgate arm (HBS_SD_GATE_MIX=0) exercises
-  # the classic gate's "block skipped" path.  BOTH must return 2.0 -- i.e. the
-  # C1 acceptance changes no optimum.  (Derivation: reference_optima.txt.)
+  # the root's "skipped: link N has no overestimator" path.  BOTH must return
+  # 2.0 -- i.e. the C1 acceptance changes no optimum.  (Derivation:
+  # reference_optima.txt.)
   add_hbs_test(hbs_synth_gatemix "synthetic/synth_gatemix" 30)
   _hbs_test(hbs_synth_gatemix "synthetic/synth_gatemix" 30 "_classicgate")
   set_tests_properties(
@@ -190,9 +193,9 @@ if(BUILD_BILEVEL)
   _hbs_test(hbs_general20-20-20-20-20-2
             "benchmark-interdiction/general20-20-20-20-20-2" 30 "_j2"
             --threads 2
-            --require "Extended form[.] +aggregated row derived"
+            --require "SD root block +.*EF: aggregated row derived"
             --require "[[]lambda-cleanup[]] calls=[1-9]"
-            --forbid  "Plain probe +solve failed"
+            --forbid  "SD root block +.*plain probe solve failed"
             --forbid  "error=[1-9]")
   set_tests_properties(
     hbs_general20-20-20-20-20-2_j2_highs_bnb

@@ -30,6 +30,7 @@
 #include "mip/HighsImplications.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsObjectiveFunction.h"
+#include "mip/HighsSdRootAggregate.h"
 #include "mip/MipTimer.h"
 #include "presolve/HighsPostsolveStack.h"
 #include "test_kkt/DevKkt.h"
@@ -10621,8 +10622,11 @@ void HPresolve::ensureSdTplVetoIndex() {
   const HighsLp* orig = mipsolver ? mipsolver->orig_model_ : nullptr;
   if (orig != nullptr) {
     const HighsLp::HighsSdTemplate& t = orig->bilevel_.sd_template;
+    // Not for a template that is uncovered even on its own stored boxes:
+    // the veto only buys remappability, and the root would skip such a
+    // block anyway (sdTemplateCoveredOnStoredBoxes).
     if (t.aggregate_root && t.presolve_transform && t.base_row < 0 &&
-        !t.links.empty()) {
+        !t.links.empty() && sdTemplateCoveredOnStoredBoxes(t)) {
       sdTplVetoActive = true;
       HighsInt form = 0;
       auto addForm = [&](const std::vector<HighsInt>& idx,
@@ -10633,6 +10637,12 @@ void HPresolve::ensureSdTplVetoIndex() {
       };
       addForm(t.base_index, t.base_value);
       for (size_t li = 0; li < t.links.size(); ++li) {
+        // A link whose multiplier is stored as [0, 0] (C1.e's empty-D rows,
+        // dead rows) needs no protection: its term is identically zero, and
+        // remapSdTemplate drops it as links_zero once presolve removes the
+        // fixed column, whatever became of its expr.  Indexing it would only
+        // veto reductions for nothing.
+        if (t.links[li].u_lb == 0.0 && t.links[li].u_ub == 0.0) continue;
         addForm(t.links[li].expr_index, t.links[li].expr_value);
         addForm(t.links[li].expr2_index, t.links[li].expr2_value);
         sdTplUcolLink.emplace(t.links[li].u_col, (HighsInt)li);

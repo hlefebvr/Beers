@@ -3158,8 +3158,12 @@ void HighsMipSolverData::runMipPresolve(
     const HighsLp::HighsSdTemplate& orig_sd_template =
         mipsolver.orig_model_->bilevel_.sd_template;
     if (orig_sd_template.base_row >= 0 || !orig_sd_template.links.empty() ||
-        !orig_sd_template.base_index.empty() || orig_sd_template.aggregate_root)
+        !orig_sd_template.base_index.empty() ||
+        orig_sd_template.aggregate_root) {
+      const double t_remap = mipsolver.timer_.read();
       remapSdTemplate();
+      sd_remap_secs = mipsolver.timer_.read() - t_remap;
+    }
     // Same treatment for the capacity-bound links, so HighsSdCapBoundCuts
     // runs with presolve and restarts ON. This single hook covers the root
     // presolve, every restart, and the presolve-only path.
@@ -6250,7 +6254,15 @@ restart:
   // separation rounds plus the raised stall allowance), never a wrong answer,
   // and switching the read is not obviously better -- it would also stop
   // taking rounds on instances whose template survives. Backlog 6.3.
-  const bool hasSdTemplate = !mipsolver.orig_model_->bilevel_.sd_template.links.empty();
+  //
+  // Since the build-time coverage gate is gone the template is installed
+  // even where it is uncovered on its own stored boxes; such a template
+  // takes no extra rounds (sdTemplateCoveredOnStoredBoxes), exactly as when
+  // it was not installed at all.
+  const HighsLp::HighsSdTemplate& orig_sdt =
+      mipsolver.orig_model_->bilevel_.sd_template;
+  const bool hasSdTemplate =
+      !orig_sdt.links.empty() && sdTemplateCoveredOnStoredBoxes(orig_sdt);
   while (getLp().scaledOptimal(status) &&
          (!getLp().getFractionalIntegers().empty() ||
           hasViolatedComplementarityPairs() || hasSdTemplate) &&
