@@ -36,6 +36,7 @@ BilevelGreedy::BilevelGreedy(const Highs& src,
 void
 BilevelGreedy::apply_column_bounds(const std::vector<Real>& lb,
                                    const std::vector<Real>& ub,
+                                   Index first_dual,
                                    Index& n_leader, Index& n_follower)
         {
           n_leader = n_follower = Index(0);
@@ -50,15 +51,17 @@ BilevelGreedy::apply_column_bounds(const std::vector<Real>& lb,
                 ub_[v] = ub[v];
                 ++n_leader;
               }
-          // LEADER COLUMNS ONLY in both LPs.  The FOLLOWER columns keep the
-          // KKT model's bounds: greedy ships the reduced costs of its own
-          // follower LP as the KKT duals (extract_duals / package_duals), and
-          // a presolve-tightened follower bound puts a multiplier on a mu
-          // column the KKT model pins to 0 -- measured 3 -> 205 violating
-          // columns, air04's polish lost (464 -> 2714 nodes).  The follower
-          // restriction comes back together with a dual selection that picks
-          // an optimal dual inside the effective dual box.
-          const Index n_cols = n_ul;
+          // Leader AND follower columns in both LPs.  The follower columns'
+          // effective bounds exclude no follower optimum at any leader where
+          // a bilevel-feasible point exists, so the primal side is sound.
+          // They do put multipliers on bounds the KKT model does not own --
+          // LP1's reduced costs are then not a KKT dual (measured before the
+          // selection existed: 3 -> 205 violating columns, air04's polish
+          // lost, 464 -> 2714 nodes) -- which is why the duals are no longer
+          // taken from LP1 unchecked: finish_duals selects an optimal dual of
+          // the ORIGINAL follower LP inside the effective dual box whenever
+          // LP1's leave it.
+          const Index n_cols = n_prim;
           if (foll_)
             for (Index v = 0; v < n_cols; ++v)
               {
@@ -78,6 +81,15 @@ BilevelGreedy::apply_column_bounds(const std::vector<Real>& lb,
                 if (fc_hpr_)
                   fc_hpr_->changeColBounds(HighsInt(v), lb[v], ub[v]);
               }
+          const Index n_duals = data_.num_ll_duals();
+          if (first_dual >= 0 && first_dual + n_duals <= Index(lb.size()) &&
+              first_dual + n_duals <= Index(ub.size()))
+            {
+              eff_dlo_.assign(lb.begin() + first_dual,
+                              lb.begin() + first_dual + n_duals);
+              eff_dhi_.assign(ub.begin() + first_dual,
+                              ub.begin() + first_dual + n_duals);
+            }
           eff_bounds_ = true;
         }
 
@@ -456,7 +468,7 @@ BilevelGreedy::search_from(const std::vector<Real>& seed, std::vector<Real>& out
           // duals belong here, before anything else can touch that model.
           if (seed_st == FollowerStatus::OK)
             {
-              package_duals(*foll_, pending_duals_);
+              finish_duals(leader, budget_left(), pending_duals_);
               have_pending_duals_ = true;
             }
 
@@ -988,7 +1000,249 @@ BilevelGreedy::extract_duals(const std::vector<Real>& leader, Real time_limit,
           // solve, and so must the follower primal the caller ships with them
           foll_out = f;
           F_out = F;
-          package_duals(*foll_, best_duals_);
+          finish_duals(leader, time_limit, best_duals_);
+          return true;
+        }
+
+void
+BilevelGreedy::finish_duals(const std::vector<Real>& leader, Real time_limit,
+                            std::vector<Real>& out)
+        {
+          package_duals(*foll_, out);
+          if (eff_dlo_.empty()) return;
+          ++sel_checked_;
+          if (!dual_violates_box(out)) return;
+          ++sel_violated_;
+          const Real lp1_obj = Real(foll_->getInfo().objective_function_value);
+          std::vector<Real> sel;
+          if (select_duals(leader, lp1_obj, std::max(Real(1), time_limit), sel))
+            {
+              out.swap(sel);
+              ++sel_ok_;
+            }
+          else
+            ++sel_fallback_;
+        }
+
+bool
+BilevelGreedy::dual_violates_box(const std::vector<Real>& d) const
+        {
+          if (d.size() != eff_dlo_.size()) return false;
+          for (size_t k = 0; k < d.size(); ++k)
+            {
+              const Real tol_lo = Real(1e-7) * (Real(1) + std::fabs(eff_dlo_[k]));
+              const Real tol_hi = Real(1e-7) * (Real(1) + std::fabs(eff_dhi_[k]));
+              if (d[k] < eff_dlo_[k] - tol_lo || d[k] > eff_dhi_[k] + tol_hi)
+                return true;
+            }
+          return false;
+        }
+
+// GREEDY DUAL SELECTION.
+//
+// Why a separate dual LP, and why it is sound.  For a fixed leader x, ANY
+// follower-optimal y and ANY optimal dual of the ORIGINAL follower LP at x
+// form an optimal primal-dual pair, hence are complementary -- there is no
+// need for the dual to come from the vertex y was read off.  And the
+// effective dual box (model bounds intersected with presolve's pins and
+// finite ubs) contains an optimal dual by construction: its
+// representative-valid bounds guarantee one exists for every x in the box,
+// its feasibility-valid ones hold for all of them.  So when LP1's reduced
+// costs leave that box (they put multipliers on bounds the KKT model does not
+// own -- the effective follower bounds in LP1, presolve pins), the duals are
+// RE-SELECTED: the dual LP of the original follower LP at x, solved over the
+// effective dual box, and shipped with LP1's y.
+//
+// The dual LP, in the KKT model's convention (package_duals,
+// ModelBuilder::ll_stationarity_constraints): variables lambda (LL rows),
+// mu_lb, mu_ub, bounded by the effective dual box; one stationarity row per
+// follower column,
+//     D^T lambda - mu_lb + mu_ub = d_l          (d_l in MAX convention);
+// objective, for the follower  max d_l^T y  s.t.  C x + D y <= b,
+// lb <= y <= ub:
+//     min  (b - C x)^T lambda - lb^T mu_lb + ub^T mu_ub ,
+// whose optimum equals the follower's optimal value -- i.e. -(LP1's
+// objective), LP1 minimising -d_l^T y.  That equality is CHECKED on every
+// selection (1e-6 relative): if it fails (the effective follower bounds cut
+// LP1 below the original optimum at this x, or the sign convention is wrong)
+// the selection is refused and the unselected duals ship, as before.
+// Persistent model: only the lambda costs (b - C x) change between calls.
+bool
+BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
+                            Real time_limit, std::vector<Real>& out)
+        {
+          const Index n_ll = data_.ll_num_primal_constraints;
+          const Index n_lb = data_.ll_num_var_with_lb;
+          const Index n_ub = data_.ll_num_var_with_ub;
+          const Index n_duals = data_.num_ll_duals();
+          const Index ul = data_.ul_num_primal_vars;
+          const Index n_ll_vars = data_.ll_num_primal_vars;
+          const bool dbg =
+            ::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
+            ::highs::bilevel::util::hbs_verbose();
+          const ::highs::bilevel::util::LLRowView view =
+            ::highs::bilevel::util::build_ll_row_view(data_);
+          if (!dual_lp_)
+            {
+              HighsLp lp;
+              lp.num_col_ = n_duals;
+              lp.num_row_ = n_ll_vars;
+              lp.col_cost_.assign(n_duals, 0.0);
+              lp.col_lower_ = eff_dlo_;
+              lp.col_upper_ = eff_dhi_;
+              // stationarity rows, one per follower column (local index)
+              std::vector<std::vector<std::pair<HighsInt, double>>> col(n_duals);
+              for (Index r = 0; r < n_ll; ++r)
+                for (const auto& e : view.D[r])
+                  if (e.first >= ul && e.first < ul + n_ll_vars)
+                    col[r].push_back({HighsInt(e.first - ul), e.second});
+              for (Index p = 0; p < n_lb; ++p)
+                {
+                  const Index v = data_.ll_var_with_lb_idxs[p];
+                  if (v >= ul && v < ul + n_ll_vars)
+                    col[n_ll + p].push_back({HighsInt(v - ul), -1.0});
+                  lp.col_cost_[n_ll + p] = -data_.primal_vars.lb(v);
+                }
+              for (Index p = 0; p < n_ub; ++p)
+                {
+                  const Index v = data_.ll_var_with_ub_idxs[p];
+                  if (v >= ul && v < ul + n_ll_vars)
+                    col[n_ll + n_lb + p].push_back({HighsInt(v - ul), 1.0});
+                  lp.col_cost_[n_ll + n_lb + p] = data_.primal_vars.ub(v);
+                }
+              std::vector<double> rhs(n_ll_vars, 0.0);
+              for (Count p = 0; p < data_.dl.num_nonzeros(); ++p)
+                {
+                  const Index v = data_.dl.index(p);
+                  if (v >= ul && v < ul + n_ll_vars)
+                    rhs[v - ul] += data_.dl.value(p);
+                }
+              lp.row_lower_ = rhs;
+              lp.row_upper_ = rhs;
+              lp.a_matrix_.format_ = MatrixFormat::kColwise;
+              lp.a_matrix_.num_col_ = n_duals;
+              lp.a_matrix_.num_row_ = n_ll_vars;
+              lp.a_matrix_.start_.assign(1, 0);
+              for (Index k = 0; k < n_duals; ++k)
+                {
+                  for (const auto& e : col[k])
+                    {
+                      lp.a_matrix_.index_.push_back(e.first);
+                      lp.a_matrix_.value_.push_back(e.second);
+                    }
+                  lp.a_matrix_.start_.push_back(
+                    HighsInt(lp.a_matrix_.index_.size()));
+                }
+              dual_lp_.reset(new Highs());
+              ::highs::bilevel::util::hgs_aux_lp(*dual_lp_, 1, false);
+              if (dual_lp_->passModel(lp) != HighsStatus::kOk)
+                {
+                  dual_lp_.reset();
+                  return false;
+                }
+            }
+          // lambda costs b(x) = b - C x at this leader
+          for (Index r = 0; r < n_ll; ++r)
+            {
+              Real c = view.rhs[r];
+              for (const auto& e : view.C[r])
+                if (e.first >= 0 && e.first < Index(leader.size()))
+                  c -= e.second * leader[e.first];
+              dual_lp_->changeColCost(HighsInt(r), c);
+            }
+          // COMPLEMENTARY SLACKNESS WITH LP1's y.  Every optimal dual of the
+          // original follower LP is complementary to every optimal y, so a
+          // multiplier whose primal side is SLACK at LP1's y is 0 in all of
+          // them: lambda_r for a strictly slack inequality row, mu_lb_j /
+          // mu_ub_j for y_j strictly off that bound.  Fixing those to 0 is
+          // therefore exact (it removes no optimal dual) whenever LP1's y is
+          // optimal for the original LP -- which the value check below
+          // verifies -- and it turns the selection into a small feasibility
+          // problem on the optimal face (measured on ex9_0_100: the full
+          // dual LP took 4.6 s / 13879 iterations, the restricted one 0.05 s
+          // / 58).  If 0 lies outside a fixed multiplier's effective
+          // box, no optimal dual is in the box at this y: refuse.
+          {
+            const HighsSolution& ls = foll_->getSolution();
+            const std::vector<double>& yv = ls.col_value;
+            const std::vector<double>& rv = ls.row_value;
+            std::vector<double> lo(eff_dlo_.begin(), eff_dlo_.end());
+            std::vector<double> hi(eff_dhi_.begin(), eff_dhi_.end());
+            auto slack = [](double a, double b) {
+              return std::fabs(a - b) > 1e-7 * (1.0 + std::fabs(b));
+            };
+            auto fix0 = [&](Index k) {
+              lo[k] = std::max(lo[k], 0.0);
+              hi[k] = std::min(hi[k], 0.0);
+            };
+            const HighsLp& llp = foll_->getLp();
+            for (Index r = 0; r < n_ll && r < Index(rv.size()); ++r)
+              {
+                const double up = llp.row_upper_[r], dn = llp.row_lower_[r];
+                if (up < kHighsInf && dn > -kHighsInf) continue;  // '='
+                const double b = up < kHighsInf ? up : dn;
+                if (slack(rv[r], b)) fix0(r);
+              }
+            for (Index p = 0; p < n_lb; ++p)
+              {
+                const Index v = data_.ll_var_with_lb_idxs[p];
+                if (v < Index(yv.size()) &&
+                    slack(yv[v], data_.primal_vars.lb(v)))
+                  fix0(n_ll + p);
+              }
+            for (Index p = 0; p < n_ub; ++p)
+              {
+                const Index v = data_.ll_var_with_ub_idxs[p];
+                if (v < Index(yv.size()) &&
+                    slack(yv[v], data_.primal_vars.ub(v)))
+                  fix0(n_ll + n_lb + p);
+              }
+            for (Index k = 0; k < n_duals; ++k)
+              if (lo[k] > hi[k])
+                {
+                  if (dbg)
+                    std::cerr << "[greedy-sel] a slack multiplier's effective "
+                                 "box excludes 0; unselected duals ship\n";
+                  return false;
+                }
+            dual_lp_->changeColsBounds(0, HighsInt(n_duals) - 1, lo.data(),
+                                       hi.data());
+          }
+          give_budget(*dual_lp_, time_limit);
+          const auto t_sel = std::chrono::steady_clock::now();
+          ::highs::bilevel::util::hgs_optimize(*dual_lp_);
+          const double sel_secs = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - t_sel).count();
+          if (dual_lp_->getModelStatus() != HighsModelStatus::kOptimal)
+            {
+              if (dbg)
+                std::cerr << "[greedy-sel] dual LP not optimal ("
+                          << dual_lp_->modelStatusToString(
+                               dual_lp_->getModelStatus())
+                          << "); unselected duals ship\n";
+              return false;
+            }
+          const Real dual_obj =
+            Real(dual_lp_->getInfo().objective_function_value);
+          const Real primal_val = -lp1_obj;
+          const Real gap = std::fabs(dual_obj - primal_val);
+          if (gap > Real(1e-6) * std::max(Real(1), std::fabs(primal_val)))
+            {
+              if (dbg)
+                std::cerr << "[greedy-sel] value mismatch: dual LP "
+                          << dual_obj << " vs follower " << primal_val
+                          << "; unselected duals ship\n";
+              return false;
+            }
+          const std::vector<double>& v = dual_lp_->getSolution().col_value;
+          out.assign(v.begin(), v.end());
+          apply_dom_shift(out);
+          if (dbg)
+            std::cerr << "[greedy-sel] selected an optimal dual inside the "
+                         "effective box (value " << dual_obj << ", "
+                      << sel_secs << "s, "
+                      << dual_lp_->getInfo().simplex_iteration_count
+                      << " iterations)\n";
           return true;
         }
 
@@ -1091,6 +1345,12 @@ BilevelGreedy::package_duals(const Highs& m, std::vector<Real>& out) const
           // lb side the release was measured to be the coarser of the two
           // (ex9_0_100 29.5s -> 62.9s with greedy-root finding nothing);
           // docs/heuristics.md has the numbers for both sides.
+          apply_dom_shift(out);
+        }
+
+void
+BilevelGreedy::apply_dom_shift(std::vector<Real>& out) const
+        {
           for (const Shift& s : dom_shift_resolved_)
             {
               if (s.dual >= Index(out.size())) continue;

@@ -168,7 +168,9 @@ namespace highs::bilevel
           {
             Index nl = 0, nf = 0;
             r_.heur_.greedy_->apply_column_bounds(r_.heur_.eff_lb_,
-                                                  r_.heur_.eff_ub_, nl, nf);
+                                                  r_.heur_.eff_ub_,
+                                                  r_.first_dual_var_idx_,
+                                                  nl, nf);
             if (log)
               std::cerr << "[eff-bounds] greedy: " << nl << " leader + " << nf
                         << " follower column(s) tightened\n";
@@ -2780,6 +2782,13 @@ namespace highs::bilevel
         r_.heur_.record_heur_result({row, found, obj, r_.heur_.greedy_secs_});
         // The completion's own accounting, on stderr: CoutSilencer swallows
         // cout on this path.
+        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
+            ::highs::bilevel::util::hbs_verbose())
+          std::cerr << "[greedy-sel] totals: checked "
+                    << r_.heur_.greedy_->sel_checked() << ", violated "
+                    << r_.heur_.greedy_->sel_violated() << ", selected "
+                    << r_.heur_.greedy_->sel_ok() << ", fallback "
+                    << r_.heur_.greedy_->sel_fallback() << "\n";
         if (::highs::bilevel::util::hbs_env_on("HBS_FC_DEBUG", false))
           std::cerr << "[greedy-root] seed=" << r_.heur_.greedy_->completion_seed()
                     << " coupling_rows=" << r_.heur_.greedy_->fc_num_elastic()

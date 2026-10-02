@@ -88,11 +88,11 @@ namespace highs::bilevel
         // usable on any LP-LP bilevel (needs a lower level to respond to)
         bool ok() const { return ok_; }
 
-        /// Adopt the EFFECTIVE KKT bounds (KKT column order) for the LEADER
-        /// columns: the leader box and the leader columns of the follower LP
-        /// and of the HPR fallback seed model (so its seeds stay consistent).
-        /// The follower columns keep the model's bounds while the duals are
-        /// read off this LP (see the note in the body).  They are model_
+        /// Adopt the EFFECTIVE KKT bounds (KKT column order): the leader box
+        /// and both the leader and follower columns of the follower LP and
+        /// of the HPR fallback seed model (so its seeds stay consistent),
+        /// plus the effective DUAL box (the dual block starting at
+        /// `first_dual`) that select_duals selects inside.  They are model_
         /// bounds intersected with the presolved boxes, so already never
         /// looser; used verbatim.  A leader seed outside its effective box
         /// is then LEADER_REJECTED: it cannot be bilevel feasible.  Call
@@ -100,7 +100,17 @@ namespace highs::bilevel
         /// the number of leader / follower columns that changed.
         void apply_column_bounds(const std::vector<Real>& lb,
                                  const std::vector<Real>& ub,
+                                 Index first_dual,
                                  Index& n_leader, Index& n_follower);
+
+        /// Dual-selection counters (see select_duals): candidates whose
+        /// packaged duals were checked against the effective dual box, how
+        /// many violated it, and of those how many were replaced by a
+        /// selected optimal dual vs shipped unselected (fallback).
+        Count sel_checked() const { return sel_checked_; }
+        Count sel_violated() const { return sel_violated_; }
+        Count sel_ok() const { return sel_ok_; }
+        Count sel_fallback() const { return sel_fallback_; }
 
         /// A full primal point (x AND y, in the KKT model's column order) to
         /// warm-start the FIRST follower solve from.  The caller has one: the
@@ -234,6 +244,18 @@ namespace highs::bilevel
         /// a bare per-solve budget is a countdown that has already expired.
         void give_budget(Highs& m, Real budget) const;
 
+        // The duals shipped with the follower solve foll_ is holding right
+        // now, at leader `leader`: package_duals, then -- when they leave
+        // the effective dual box -- select_duals.
+        void finish_duals(const std::vector<Real>& leader, Real time_limit,
+                          std::vector<Real>& out);
+        bool dual_violates_box(const std::vector<Real>& d) const;
+        bool select_duals(const std::vector<Real>& leader, Real lp1_obj,
+                          Real time_limit, std::vector<Real>& out);
+        // C1.d aggregation onto the representative the KKT model kept
+        // (the tail of package_duals, shared with select_duals).
+        void apply_dom_shift(std::vector<Real>& out) const;
+
         // Outcome of one follower solve.  Three cases, not two: a rejected
         // LEADER must not be confused with an exhausted BUDGET.
         enum class FollowerStatus { OK, LEADER_REJECTED, ABORT };
@@ -295,6 +317,11 @@ namespace highs::bilevel
         std::vector<bool>  is_integer_;         // per UL column (declared)
         std::vector<Real>  lb_, ub_;           // UL column bounds
         bool               eff_bounds_ = false; // apply_column_bounds ran
+        // effective DUAL box (KKT dual-block order), empty = none adopted
+        std::vector<Real>  eff_dlo_, eff_dhi_;
+        std::unique_ptr<Highs> dual_lp_;        // select_duals, persistent
+        Count sel_checked_ = 0, sel_violated_ = 0, sel_ok_ = 0,
+              sel_fallback_ = 0;
         std::unique_ptr<Highs> foll_;
         /// follower-LP solves done so far on foll_ -- the FIRST one is the
         /// cold one, and both first-solve levers below key off it
