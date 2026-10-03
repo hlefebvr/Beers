@@ -16,6 +16,7 @@
 #include "mip/HighsDebugSol.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsLambdaCleanup.h"
+#include "mip/HighsLambdaProbe.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipWorker.h"
@@ -137,6 +138,8 @@ class HighsSearch {
   // λ-cleanup (HBS_LAMBDA_CLEANUP): this search's persistent cleanup LP.
   // Per-search so concurrent workers never share a solver instance.
   HighsLambdaCleanupWorker lambdaCleanupWorker_;
+  // lambda-side node probing (HBS_LAMBDA_PROBE): this search's skip state.
+  HighsLambdaProbeWorker lambdaProbeWorker_;
 
  public:
   HighsLambdaCleanupWorker& getLambdaCleanupWorker() {

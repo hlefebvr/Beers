@@ -994,6 +994,14 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     else
       getSymmetries().propagateOrbitopes(localdom);
   }
+  // HBS_LAMBDA_PROBE: is this pass the node's re-evaluation after a pin
+  // round?  Read and cleared here so a pass that never reaches its LP does
+  // not leak the flag into the next node.
+  const bool lprobe = lambdaProbeEnabled() && !inheuristic &&
+                      !mipsolver.submip &&
+                      mipsolver.mipdata_->numComplementarityPairs() > 0;
+  const bool lprobe_reeval = lprobe && lambdaProbeWorker_.reeval_pending;
+  lambdaProbeWorker_.reeval_pending = false;
   if (parent != nullptr && !parent->branchingdecision.isRow) {
     int64_t inferences = domchgstack.size() - (currnode.domgchgStackPos + 1);
 
@@ -1044,7 +1052,16 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     int64_t oldnumiters = lp->getNumLpIterations();
     const double _lp_t0 =
         node_profile && !inheuristic ? mipsolver.timer_.read() : 0.0;
+    // HBS_LAMBDA_PROBE: the first node-LP solve of each evaluation is the
+    // deep gate's unit of time (the re-solves after a pin round are cheap
+    // and would skew it).
+    const double _lpp_t0 =
+        lprobe && !lprobe_reeval ? mipsolver.timer_.read() : 0.0;
     HighsLpRelaxation::Status status = lp->resolveLp(&localdom);
+    if (lprobe && !lprobe_reeval) {
+      lambdaProbeWorker_.lp_time += mipsolver.timer_.read() - _lpp_t0;
+      ++lambdaProbeWorker_.lp_calls;
+    }
     if (node_profile && !inheuristic) {
       mipsolver.mipdata_->node_lp_time_ += mipsolver.timer_.read() - _lp_t0;
       mipsolver.mipdata_->node_lp_calls_ += 1;
@@ -1058,6 +1075,35 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
     currnode.lower_bound =
         std::max(localdom.getObjectiveLowerBound(), currnode.lower_bound);
+
+    // HBS_LAMBDA_PROBE: probe the dual-side child of every open dichotomy by
+    // propagation (mip/HighsLambdaProbe.h); an infeasible one pins the pair's
+    // primal side node-locally and the node is re-evaluated.  A domain left
+    // infeasible by the pins is pruned as bound-exceeding: the pins are
+    // cutoff-conditional like the bounds they were derived from.
+    if (lprobe && lp->scaledOptimal(status) && !localdom.infeasible()) {
+      const bool clean_before = localdom.getChangedCols().empty();
+      const HighsInt npin = lambdaProbeNode(
+          *mipsolver.mipdata_, lambdaProbeWorker_, localdom,
+          lp->getLpSolver().getSolution().col_value, currnode.domgchgStackPos);
+      // The probes' bound changes are undone, but their columns stay on the
+      // changed list, which the redcost section below reads as "re-evaluate"
+      // -- an endless loop.  Nothing is pending unless a pin was applied.
+      if (npin == 0 && clean_before && !localdom.infeasible())
+        localdom.clearChangedCols();
+      if (localdom.infeasible()) {
+        ++mipsolver.mipdata_->lambda_probe_.prunes_;
+        mipsolver.mipdata_->debugSolution.nodePruned(localdom);
+        localdom.clearChangedCols();
+        treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
+        currnode.opensubtrees = 0;
+        return NodeResult::kBoundExceeding;
+      }
+      if (npin > 0) {
+        lambdaProbeWorker_.reeval_pending = true;
+        return evaluateNode();
+      }
+    }
 
     if (localdom.infeasible()) {
       result = NodeResult::kDomainInfeasible;

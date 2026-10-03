@@ -3670,6 +3670,8 @@ void HighsMipSolverData::runSetup() {
     // build() is what records why it did not build, so the one path that
     // never calls it has to record its own reason.
     lambda_cleanup_.build_status = HighsLambdaCleanup::BuildStatus::kDisabled;
+  if (lambdaProbeEnabled() && numComplementarityPairs() > 0)
+    lambda_probe_.build(*this);
 
   // compute row activities and propagate all rows once
   objectiveFunction.setupCliquePartition(getDomain(), cliquetable);
