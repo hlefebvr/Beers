@@ -159,35 +159,57 @@
   .step.v::before  { border-color: var(--vanilla); background: var(--bg); }
   .step.vx::before { border-color: var(--ext); background: var(--bg); }
 
-  /* Collapsible steps: the head spans the dot column so the circle is the
-     hit target; the dot itself is drawn by .step::before behind it. */
-  .step-head {
-    display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
-    margin-left: -26px; padding: 2px 0 2px 26px;
-    cursor: pointer; border-radius: 3px;
-  }
-  .step-head:hover { background: var(--surface2); }
-  .step-head:focus-visible { outline: 2px solid var(--custom); outline-offset: 2px; }
-  .step-head::after {
-    content: "−"; margin-left: auto; padding-left: 10px; flex: none;
-    font-family: "IBM Plex Mono", monospace; font-size: 13px; line-height: 1;
-    color: var(--faint);
-  }
-  .step.collapsed .step-head::after { content: "+"; }
-  .step.collapsed .step-body { display: none; }
-  /* A collapsed step's dot reads as hollow, an expanded custom dot as filled */
-  .step.collapsed.c::before { background: var(--bg); }
-
-  .collapse-all {
-    display: inline-flex; align-items: center; gap: 6px;
-    font: 600 12px "IBM Plex Mono", monospace; letter-spacing: .03em;
-    color: var(--muted); background: none;
-    border: 1px solid var(--line); border-radius: 3px;
-    padding: 4px 10px; cursor: pointer;
-  }
-  .collapse-all:hover { background: var(--surface2); color: var(--ink); }
-  .collapse-all:focus-visible { outline: 2px solid var(--custom); outline-offset: 2px; }
+  /* Two tiers.  The page is the MAP: one line per step.  The detail that was
+     inline (groups, pseudocode, lane lists) moves into a sheet, so the flow
+     can be read end to end without scrolling past a reference manual. */
+  .step-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   .step-head h3 { font-size: 15px; font-weight: 600; margin: 0; }
+  .gist { margin: 3px 0 0; color: var(--muted); max-width: 76ch; }
+  .gist code { font-size: 13px; color: var(--mono-ink); }
+  .detail-src { display: none; }
+
+  .more {
+    margin-top: 5px; display: inline-flex; align-items: center; gap: 5px;
+    font: 600 11.5px "IBM Plex Mono", monospace; letter-spacing: .04em;
+    color: var(--custom); background: none; border: 0; border-bottom: 1px solid transparent;
+    padding: 0; cursor: pointer;
+  }
+  .more:hover { border-bottom-color: var(--custom); }
+  .more:focus-visible { outline: 2px solid var(--custom); outline-offset: 3px; }
+  .more::after { content: " →"; }
+
+  /* the detail sheet */
+  dialog.sheet {
+    width: min(760px, calc(100vw - 32px));
+    max-height: min(84vh, 900px);
+    padding: 0; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); color: var(--ink);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .22);
+  }
+  dialog.sheet::backdrop { background: rgba(10, 14, 18, .46); }
+  .sheet-head {
+    display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+    padding: 14px 18px; border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; background: var(--bg);
+  }
+  .sheet-head h2 { font-size: 16px; font-weight: 600; margin: 0; }
+  .sheet-head .file {
+    font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--faint);
+  }
+  .sheet-close {
+    margin-left: auto; flex: none;
+    font: 600 15px "IBM Plex Mono", monospace; line-height: 1;
+    color: var(--muted); background: none; border: 1px solid var(--line);
+    border-radius: 3px; padding: 3px 9px; cursor: pointer;
+  }
+  .sheet-close:hover { background: var(--surface2); color: var(--ink); }
+  .sheet-close:focus-visible { outline: 2px solid var(--custom); outline-offset: 2px; }
+  .sheet-body { padding: 4px 18px 20px; overflow-y: auto; max-height: calc(84vh - 60px); }
+  .sheet-body > :first-child { margin-top: 10px; }
+  .sheet-body p { margin: 10px 0 0; color: var(--muted); max-width: none; }
+  .sheet-body p code { font-size: 13px; color: var(--mono-ink); }
+  .sheet-body .lane-group { max-width: none; }
+  .sheet-body .lanes { max-width: none; }
   .step-head .file {
     font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--faint);
   }
@@ -339,7 +361,6 @@
     <span class="item"><span class="chip v">VANILLA</span> stock HiGHS</span>
     <span class="item"><span class="chip vx">EXTENDED</span> vanilla, modified by the fork</span>
     <button class="ext-toggle" onclick="toggleExt()">◇ extensions: <span class="state"></span></button>
-    <button class="collapse-all" onclick="toggleAll()"><span class="label">collapse all</span></button>
   </div>
 </header>
 
@@ -352,12 +373,12 @@
   </div>
   <div class="steps">
 
-    <div class="step c">
+    <div class="step c" data-gist="MPS + <code>.aux</code> into the bilevel instance; follower <code>≥</code> rows normalized to <code>≤</code>.">
       <div class="step-head"><h3>Instance load</h3><span class="chip c">CUSTOM</span><span class="file">data/instance_loader.hpp</span></div>
       <p>Read <code>.mps.gz</code> + <code>.aux</code> (MibS/BOBILib) into <code>InstanceData</code>; follower <code>≥</code> rows normalized to <code>≤</code>.</p>
     </div>
 
-    <div class="step c">
+    <div class="step c" data-gist="UL then LL presolve on the bilevel instance — the reductions that need <b>follower optimality</b>, applied by pinning bounds and skipping pairs, never by shrinking.">
       <div class="step-head"><h3>Bilevel-model presolve</h3><span class="chip c">CUSTOM</span><span class="file">core/ll_presolve.hpp · ul_presolve.hpp</span></div>
       <p>On the bilevel instance, before any KKT model. Exploits follower optimality — the layer generic presolve cannot reproduce. Never shrinks: pins bounds and skips pair registration only.</p>
       <div class="lane-group">
@@ -379,7 +400,7 @@
       </div>
     </div>
 
-    <div class="step c">
+    <div class="step c" data-gist="Build the single-level model — HPR rows, dual block, the presolve’s dual commits — then <b>register the complementarity pairs</b>.">
       <div class="step-head"><h3>KKT reformulation</h3><span class="chip c">CUSTOM</span><span class="file">core/kkt_reformulation.hpp build_model()</span></div>
       <p>Build the single-level LP, with the presolve's <b>dual-side commits interleaved</b> — C1 was detected above on the bilevel instance, but its dual consequences and C3 need the dual block to exist:</p>
       <div class="lanes">
@@ -398,7 +419,7 @@
       <p style="margin-top:10px">Then <b>register the pairs</b> on <code>HighsLp::bilevel_</code> (row pairs + column pairs, trivially satisfied ones skipped) — unless the exact-SD gate fired (implied-binary gated networks), which certifies follower optimality without any pairs.</p>
     </div>
 
-    <div class="step c">
+    <div class="step c" data-gist="Derive the SD template’s per-link data and install it, add the interdiction-only cut data, wire the heuristic hook.">
       <div class="step-head"><h3>Cut &amp; heuristic setup</h3><span class="chip c">CUSTOM</span><span class="file">core/solver.hpp phases 2–3</span></div>
       <p>SD corners from <b>box arithmetic</b> over the committed column bounds, λ ubs from the committed/closed-form bounds, coverage gate (a link is covered by any of the four facet families — classic OE1/OE2 on the C_p x box, or the complementarity-substituted C1/C2 on the D_p y box), then install the <b>SD root-aggregation template</b>. Plus capacity-bound data and <b>strategy-value root cuts</b> (Kelley) on the gated-network fingerprint; install the <b>heuristic hook</b> (<code>HighsMipHeuristicHook</code> — the MIP core drives the bilevel heuristics at its native timings). Then hand the model to <code>Highs::run()</code>.</p>
       <div class="lanes ext-item">
@@ -420,7 +441,7 @@
   </div>
   <div class="steps">
 
-    <div class="step vx">
+    <div class="step vx" data-gist="Stock HiGHS presolve with the <b>complementarity passes interleaved</b> and the dual reductions gated off.">
       <div class="step-head"><h3>Generic presolve rounds, pair-safe</h3><span class="chip vx">EXTENDED</span><span class="file">HPresolve.cpp</span></div>
       <p>The complementarity work is not a separate pass bolted on — it is <b>interleaved into the stock pass order</b>, and the stock rules are <b>gated by pair membership</b>. Three integration modes:</p>
 
@@ -475,7 +496,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       </div>
     </div>
 
-    <div class="step c">
+    <div class="step c" data-gist="Linearize strong duality: <b>one LP’s duals</b> pick the bound-optimal member of the McCormick family, delivered as permanent model rows.">
       <div class="step-head"><h3>SD root aggregation (EF)</h3><span class="chip c">CUSTOM</span><span class="file">HighsSdRootAggregate.cpp · finalizeRootModel()</span></div>
       <p><b>The problem.</b> Strong duality adds one more condition the KKT model does not express: at any follower optimum the primal and dual objectives agree, <code>d_l'y − b'λ + l'µ_lb − u'µ_ub ≥ 0</code>. That form is <b>linear except for the products</b> <code>z_p = λ_p · (C_p x)</code> — a leader decision times a follower multiplier. Those products are what the branch-and-bound enumerates, so the row cannot simply be added; it has to be <b>linearized</b>, and every linearization is a choice.</p>
       <p>Each product has a box on both factors (λ_p's committed bounds, <code>C_p x</code> over the column box), so it has four <b>McCormick overestimators</b> — classic OE1/OE2, plus C1/C2 in the complementarity-substituted form. Replacing each <code>z_p</code> by any one of its facets gives a valid linear row; so the SD condition contributes a whole <b>family</b> of valid inequalities, one per per-link choice, and the question is which member to add.</p>
@@ -498,7 +519,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       </div>
     </div>
 
-    <div class="step vx">
+    <div class="step vx" data-gist="Root structures, then the <b>complementarity probe</b> in three tiers — propagation, reduced costs, capped LPs.">
       <div class="step-head"><h3>Setup + complementarity probing</h3><span class="chip vx">EXTENDED</span><span class="file">runSetup() · complementarityProbing</span></div>
       <p>Root structures built; the <b>complementarity probe</b> runs only while the tree is empty — initial root processing and after a restart; the background side-thread and every in-tree pass are removed. Three escalating tiers: a <b>propagation-only sweep</b> over both sides of every pair (classic probing, no LP — harvests the free refutations and cascades first), <b>reduced-cost fixing</b> from the duals of every new base optimum (refutes a side without an LP), then the <b>LP-backed probes</b> — force a side, warm re-solve under the cutoff (iteration-capped), a crossing proves the other side globally.</p>
       <div class="lanes ext-item">
@@ -531,7 +552,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       <p>Dual simplex on the SD-anchored root model; a cold root whose presolved costs are all zero (pure feasibility problem) is solved with primal simplex instead — dual has no merit function there. After an expensive root LP, a <b>λ overlay</b> re-derives canonical duals on the root point so the heuristics downstream see a non-degenerate seed.</p>
     </div>
 
-    <div class="step c">
+    <div class="step c" data-gist="Four engines in one budgeted chain, plus CLNS in the native pass; every candidate <b>re-certified</b> MIP-side.">
       <div class="step-head"><h3>Root heuristics (solver-driven hook)</h3><span class="chip c">CUSTOM</span><span class="file">HighsMipHeuristicHook.h · core/heur_manager, kkt_heuristics</span></div>
       <p>The MIP core invokes the hook at its <b>native heuristic timings</b>: the first root LP (before any separation), each separation round's re-solved point while no incumbent exists, root done, and every K-th node. The engines run as a <b>chain under one soft wall budget</b> (checked between engines), ordered by the leader↔follower coupling gate; every candidate is <b>re-certified MIP-side</b>, never trusted.</p>
       <div class="lane-group">
@@ -553,7 +574,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       <p style="margin-top:6px"><b>Why that neighbourhood.</b> PADM's point is 1-opt optimal over its own complementarity pattern — most single pair flips make the pinned LP infeasible. A pivot on D changes two pairs in a coordinated way, which is exactly the move single flips cannot express.</p>
     </div>
 
-    <div class="step vx">
+    <div class="step vx" data-gist="Balas intersection cuts at the root, volume-capped per call, with a <b>bound-stall exit</b>.">
       <div class="step-head"><h3>Separation rounds</h3><span class="chip vx">EXTENDED</span><span class="file">rootSeparationRound · ≤ 2·√(#pairs) rounds</span></div>
       <p>Per round: LP re-solve, propagation, reduced-cost fixing, a hook fire (while no incumbent), then the separators. A <b>bound-stall exit</b> (<code>HBS_SEP_BOUND_STALL_K</code>=5 consecutive rounds without LP objective movement) ends the loop even while cuts still flow — scoped to the compl root-cut config, clamped ≥1e9 objectives exempt.</p>
       <div class="lanes">
@@ -584,7 +605,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
   </div>
   <div class="steps">
 
-    <div class="step vx">
+    <div class="step vx" data-gist="FBBT plus <b>complementarity propagation</b>; row bounds are first-class, backtrackable domain changes.">
       <div class="step-head"><h3>Propagation</h3><span class="chip vx">EXTENDED</span><span class="file">HighsDomain.cpp</span></div>
       <p>Vanilla FBBT + <code>propagateComplementarity</code>: one side provably positive → other side fixed to zero. Row bounds are first-class, backtrackable domain changes (<code>isRow</code>).</p>
     </div>
@@ -599,7 +620,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       <p>The heuristic hook fires every K-th evaluated open node (cadence + dry-streak backoff): node PADM, greedy, rounding. <b>Node cut separation is off by default</b> (−C root — node separation's structural content is delivered once by the root pass); <code>-C node/both</code> enables pool-delivered node separation, skipped when it provably cannot deliver a cut.</p>
     </div>
 
-    <div class="step vx">
+    <div class="step vx" data-gist="Fractional integers first, else <b>branch on a pair</b>: λ-cleanup, max-product scoring, leverage promotion.">
       <div class="step-head"><h3>Branching</h3><span class="chip vx">EXTENDED</span><span class="file">HighsSearch.cpp · HighsLambdaCleanup</span></div>
       <p>Fractional integer columns first (stock rules). Otherwise <b>pair branching</b>:</p>
       <div class="lanes">
@@ -642,59 +663,94 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
   Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>d56734bc2</code>, branch <code>bilevel</code>.
 </footer>
 </div>
+
+<dialog class="sheet" aria-labelledby="sheet-title">
+  <div class="sheet-head">
+    <h2 id="sheet-title"></h2>
+    <span class="chip"></span>
+    <span class="file"></span>
+    <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
+  </div>
+  <div class="sheet-body"></div>
+</dialog>
+
 <script>
-// Wrap each step's content below its heading so the heading can collapse it.
-// Done at runtime to keep the markup above free of wrapper divs.
+// Two tiers: the page keeps one line per step; everything else moves into a
+// sheet opened from "details".  Built at runtime so the markup above stays a
+// plain document (and degrades to the full text with JS off).
 (function () {
   var steps = document.querySelectorAll('.step');
   for (var i = 0; i < steps.length; i++) {
     var step = steps[i];
+    var gist = step.getAttribute('data-gist');
     var head = step.querySelector('.step-head');
-    if (!head) continue;
-    var body = document.createElement('div');
-    body.className = 'step-body';
-    while (head.nextSibling) body.appendChild(head.nextSibling);
-    step.appendChild(body);
+    if (!gist || !head) continue;            // light steps keep their prose
 
-    head.setAttribute('role', 'button');
-    head.setAttribute('tabindex', '0');
-    head.setAttribute('aria-expanded', 'true');
-    head.addEventListener('click', function () { toggleStep(this); });
-    head.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
-        e.preventDefault();
-        toggleStep(this);
-      }
-    });
+    var src = document.createElement('div');
+    src.className = 'detail-src';
+    while (head.nextSibling) src.appendChild(head.nextSibling);
+    step.appendChild(src);
+
+    var line = document.createElement('p');
+    line.className = 'gist';
+    line.innerHTML = gist;
+    head.parentNode.insertBefore(line, src);
+
+    var btn = document.createElement('button');
+    btn.className = 'more';
+    btn.type = 'button';
+    btn.textContent = 'details';
+    btn.addEventListener('click', (function (st) {
+      return function () { openSheet(st); };
+    })(step));
+    step.insertBefore(btn, src);
   }
-  try {
-    if (localStorage.getItem('bsf-collapsed') === '1') setAll(true);
-  } catch (e) {}
 })();
 
-function toggleStep(head) {
-  var step = head.parentNode;
-  var collapsed = step.classList.toggle('collapsed');
-  head.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+var sheetOpener = null;
+
+function openSheet(step) {
+  var dlg = document.querySelector('dialog.sheet');
+  var src = step.querySelector('.detail-src');
+  if (!dlg || !src) return;
+
+  var h3 = step.querySelector('.step-head h3');
+  var chip = step.querySelector('.step-head .chip');
+  var file = step.querySelector('.step-head .file');
+
+  dlg.querySelector('#sheet-title').innerHTML = h3 ? h3.innerHTML : '';
+  var dchip = dlg.querySelector('.sheet-head .chip');
+  dchip.className = chip ? chip.className : 'chip';
+  dchip.textContent = chip ? chip.textContent : '';
+  dchip.hidden = !chip;
+  var dfile = dlg.querySelector('.sheet-head .file');
+  dfile.innerHTML = file ? file.innerHTML : '';
+  dfile.hidden = !file;
+
+  var body = dlg.querySelector('.sheet-body');
+  body.innerHTML = '';
+  var clone = src.cloneNode(true);
+  while (clone.firstChild) body.appendChild(clone.firstChild);
+
+  sheetOpener = step.querySelector('.more');
+  if (typeof dlg.showModal === 'function') dlg.showModal();
+  else dlg.setAttribute('open', '');       // very old engines: inline fallback
+  body.scrollTop = 0;
 }
 
-function setAll(collapsed) {
-  var steps = document.querySelectorAll('.step');
-  for (var i = 0; i < steps.length; i++) {
-    steps[i].classList.toggle('collapsed', collapsed);
-    var head = steps[i].querySelector('.step-head');
-    if (head) head.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-  }
-  var label = document.querySelector('.collapse-all .label');
-  if (label) label.textContent = collapsed ? 'expand all' : 'collapse all';
-  try { localStorage.setItem('bsf-collapsed', collapsed ? '1' : '0'); } catch (e) {}
+function closeSheet() {
+  var dlg = document.querySelector('dialog.sheet');
+  if (!dlg) return;
+  if (typeof dlg.close === 'function') dlg.close();
+  else dlg.removeAttribute('open');
+  if (sheetOpener) sheetOpener.focus();
 }
 
-function toggleAll() {
-  // Collapse unless everything already is; then expand.
-  var anyOpen = !!document.querySelector('.step:not(.collapsed)');
-  setAll(anyOpen);
-}
+// Click the backdrop to dismiss: a click whose target IS the dialog landed
+// outside its content box.
+document.addEventListener('click', function (e) {
+  if (e.target && e.target.tagName === 'DIALOG') closeSheet();
+});
 
 function toggleExt() {
   var on = document.documentElement.classList.toggle('show-ext');
