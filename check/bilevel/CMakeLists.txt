@@ -129,10 +129,11 @@ if(BUILD_BILEVEL)
   #    response is Y = min(1, X1) = X1, and the UL objective is
   #    (1 - X1) - 2*X1 = 1 - 3*X1 over X1 in [0,1]: optimum -2.0 at
   #    X1 = Y = 1, X2 = 0.  The _llpoff arm is what proves the pins change no
-  #    optimum.  Side effect this instance also exercises: the -R template
-  #    carries all 3 links, and with the pins the two empty-D ones are
-  #    [0, 0]-lambda links that vanish before the root's coverage gate
-  #    (remapSdTemplate / the root's constant-factor fold).
+  #    optimum.  Side effect this instance also exercises: with the pins the
+  #    two empty-D rows' links have a stored lambda box of [0, 0] and are
+  #    folded away when the SD template is installed, so it carries only
+  #    RF3's link; under _llpoff all 3 links are installed and the root
+  #    decides coverage on them.
   # ---------------------------------------------------------------------------
   add_hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30)
   # Pins the MPS objective CONSTANT: identical to synth_dualfix but with an

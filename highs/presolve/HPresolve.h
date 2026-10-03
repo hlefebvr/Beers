@@ -40,7 +40,8 @@ namespace presolve {
 // skipped by the dry-out latch, and the finite member upper bounds the pass
 // committed as hard bounds.  Reporting only (the Compl. presolve row).
 void complScratchFbbtCounts(int64_t& calls, int64_t& budget_skips,
-                            int64_t& dried_skips, int64_t& member_ub_commits);
+                            int64_t& dried_skips, int64_t& member_ub_commits,
+                            int64_t& member_ub_suppressed);
 
 class HighsPostsolveStack;
 

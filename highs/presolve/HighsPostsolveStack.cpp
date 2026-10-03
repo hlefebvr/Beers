@@ -33,6 +33,7 @@ void HighsPostsolveStack::initializeIndexMaps(HighsInt numRow,
   linearlyTransformable.resize(numCol, true);
   origColTransformed_.assign(numCol, false);
   origColZeroSetChanged_.assign(numCol, false);
+  origColOptimalityFix_.assign(numCol, 0);
 }
 
 void HighsPostsolveStack::compressIndexMaps(
@@ -1564,6 +1565,8 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
     AffinePrimalMap::Expr e;
     if (oc >= 0 && oc < origNumCol && pres_of[oc] >= 0) {
       e.lin.emplace_back(pres_of[oc], 1.0);
+      // a surviving column whose BOUNDS carry an optimality-based fixing
+      e.chosen = origColOptimalityFix(oc);
     } else {
       e.poisoned = true;  // no defining record and not surviving
       e.cause = AffinePrimalMap::PoisonCause::kNoRecord;
@@ -1651,7 +1654,11 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
         // anything we cannot classify is treated as chosen).
         AffinePrimalMap::Expr e;
         e.constant = rec.b;
-        e.chosen = rec.fix_type != HighsBasisStatus::kNonbasic;
+        // ... and a removedFixedCol whose bounds collapsed only because of
+        // an OPTIMALITY-based fixing (origColOptimalityFix_: the C5
+        // redundancy release's lambda := 0) is chosen too.
+        e.chosen = rec.fix_type != HighsBasisStatus::kNonbasic ||
+                   origColOptimalityFix(rec.col);
         e.fix_type = (int)rec.fix_type;
         exprs[rec.col] = std::move(e);
         break;

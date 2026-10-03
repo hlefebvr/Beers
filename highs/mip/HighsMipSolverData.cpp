@@ -7624,9 +7624,10 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
 // external heuristics (published through the hook's data_out).
 //
 // VALIDITY -- what "presolve-valid" means for a BACK-MAP.  A box published
-// here must hold at every feasible point of the ORIGINAL model, which is a
-// stronger claim than "presolve kept an optimal solution".  Two kinds of
-// presolve fact qualify:
+// here should hold at every feasible point of the ORIGINAL model, which is a
+// stronger claim than "presolve kept an optimal solution".  The boxes are
+// feasibility-valid EXCEPT for the known optimality-based reductions listed
+// at the end of this comment.  Two kinds of presolve fact qualify:
 //   * bound TIGHTENINGS while any complementarity pair is alive: HPresolve
 //     then blocks every DUAL reduction (dominatedColumns, dualFixing,
 //     singletonColStuffing, removeDependentFreeCols, ...: all gated on
@@ -7641,9 +7642,19 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
 // positive at a feasible point (sing44_0_100: 12795 mu pins of this kind,
 // violated by greedy's gate-accepted duals by up to 3.1e5).  The flag lives
 // on the affine map (AffinePrimalMap::Expr::chosen) and contaminates every
-// expression composed from a chosen column.  (The SD template remap may use
-// chosen constants: it works in PRESOLVED space, whose feasible set already
-// contains the choice.)
+// expression composed from a chosen column.  Also chosen: any column whose
+// bounds carry an OPTIMALITY-based fixing that the postsolve stack records
+// (markOptimalityFix -- the C5 redundancy release's lambda := 0, which would
+// otherwise leave via removedFixedCol and look forced).  (The SD template
+// remap may use chosen constants: it works in PRESOLVED space, whose feasible
+// set already contains the choice.)
+//
+// KNOWN EXCEPTIONS, still published: bounds PROPAGATED from an
+// optimality-based fixing (the fixing itself is tracked, its consequences
+// are not), including those from parallel-column dominance fixings of
+// non-members, and implied-integer rounding after convertImpliedInteger.
+// Harmless for correctness -- every heuristic candidate is re-certified
+// against orig_model_ -- but they can cost a heuristic a point.
 //
 // The boxes are computed ONCE, from the first presolve, and published only
 // while pairs are alive (call site): a restart's presolve sees cutoff-driven

@@ -109,11 +109,22 @@ composed-chosen = its 1656 false pins.  Gate-accepted greedy duals violated
 those pins by up to 1.58e7 (sing326), 3.1e5 (sing44), 2.8e4 (biella1).
 
 What "presolve-valid" means for a back-map (stated at
-`computeEffectiveOrigBounds`): a published box must hold at every feasible
+`computeEffectiveOrigBounds`): a published box should hold at every feasible
 point of the ORIGINAL model.  Valid: bound tightenings while any pair is alive
 (dual reductions are then blocked) and FORCED removals (removedFixedCol, the
-substitution/doubleton/slack equalities).  Not valid: CHOSEN fixings, and
-anything composed from one (`AffinePrimalMap::Expr::chosen`).  The SD
+substitution/doubleton/slack equalities).  Not valid: CHOSEN fixings, anything
+composed from one (`AffinePrimalMap::Expr::chosen`), and columns carrying an
+OPTIMALITY-based fixing the postsolve stack records
+(`HighsPostsolveStack::markOptimalityFix`: the C5 redundancy release's
+lambda := 0, which otherwise leaves via removedFixedCol and looks forced;
+added after the pre-merge review).  So the boxes are feasibility-valid EXCEPT
+for known optimality-based reductions that are still published: bounds
+PROPAGATED from an optimality-based fixing (the fixing is tracked, its
+consequences are not), including those from parallel-column dominance
+fixings of non-members, and implied-integer rounding after
+convertImpliedInteger.  These are harmless for correctness -- every heuristic
+candidate is re-certified against `orig_model_` -- but can cost a heuristic a
+point.  The SD
 template remap may still use chosen constants: it works in presolved space,
 whose feasible set already contains the choice.  After the fix, 14 of the 18
 affected instances no longer violate; the 4 residuals are each explained and
@@ -177,6 +188,17 @@ of finding (a).  The honest state is unchanged vs the 4a heuristics: Optimal
   closed-form census as `closed_form_bound_`).
 * **`apply_dual_side`'s zero pins** stay as facts: they decide which pairs
   exist at all.
+
+## Pre-merge review fixes
+
+* The member-ub commit (C3's new home) skips any pair whose primal side is
+  already resolved (y pinned at the reference bound, or a row pair's row
+  pinned active).  When a presolve pass, not the front end, pins y, the pair
+  stays registered until the release at the end of the tighten call, and a
+  finite ub on its mu in that window is exactly the fast0507 / vpphard
+  configuration the deleted front-end C3 exemption guarded.
+* The C5 redundancy release's lambda := 0 is marked as an optimality-based
+  fixing for the back-map (see finding a).
 
 ## Open items
 

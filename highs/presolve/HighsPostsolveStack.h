@@ -260,6 +260,13 @@ class HighsPostsolveStack {
   // annotation depends on a column's zero set (complementarity pairs:
   // s*lambda = 0) must drop the annotation when this is set.
   std::vector<uint8_t> origColZeroSetChanged_;
+  // per ORIGINAL column: a bound of this column was committed by an
+  // OPTIMALITY argument (presolve keeps SOME optimal solution, not every
+  // feasible point) -- today HPresolve::complRedundancyRelease's
+  // lambda := 0.  The affine map reports any recovery through such a column
+  // as CHOSEN (AffinePrimalMap::Expr::chosen), even when the column later
+  // leaves via removedFixedCol.
+  std::vector<uint8_t> origColOptimalityFix_;
   std::vector<HighsInt> origRowIndex;
   std::vector<uint8_t> linearlyTransformable;
 
@@ -333,6 +340,20 @@ class HighsPostsolveStack {
     }
     reductionValues.push(LinearTransform{scale, constant, origColIndex[col]});
     reductionAdded(ReductionType::kLinearTransform);
+  }
+
+  /// mark the current column `col` as fixed/bounded by an OPTIMALITY argument
+  /// (see origColOptimalityFix_)
+  void markOptimalityFix(HighsInt col) {
+    if (col < 0 || col >= (HighsInt)origColIndex.size()) return;
+    const HighsInt oc = origColIndex[col];
+    if (oc >= 0 && oc < (HighsInt)origColOptimalityFix_.size())
+      origColOptimalityFix_[oc] = 1;
+  }
+  bool origColOptimalityFix(HighsInt origCol) const {
+    return origCol >= 0 &&
+           origCol < (HighsInt)origColOptimalityFix_.size() &&
+           origColOptimalityFix_[origCol];
   }
 
   /// whether presolve applied a linear transform to this ORIGINAL column

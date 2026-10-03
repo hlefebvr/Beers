@@ -142,8 +142,9 @@ struct ComplPresolveTiming {
          initialRCT = 0.0, prescanT = 0.0;
   int64_t tightenCalls = 0, tightenRounds = 0, probes = 0;
   int64_t fbbtRounds = 0, fbbtSkipped = 0, fbbtDriedSkips = 0;
-  // Finite member upper bounds committed from the scratch pass (C3).
-  int64_t memberUbCommits = 0;
+  // Finite member upper bounds committed from the scratch pass (C3), and
+  // the commits skipped because the pair's primal side is resolved.
+  int64_t memberUbCommits = 0, memberUbSuppressed = 0;
   // Anatomy of complementarityProbing: row-propagation sweeps vs the
   // complementarity-pair rule block, plus the static-pair bookkeeping.
   double probeRowT = 0.0, probePairT = 0.0, probeSetupT = 0.0,
@@ -445,11 +446,13 @@ ParallelRCStats prcStats;
 }  // namespace
 
 void complScratchFbbtCounts(int64_t& calls, int64_t& budget_skips,
-                            int64_t& dried_skips, int64_t& member_ub_commits) {
+                            int64_t& dried_skips, int64_t& member_ub_commits,
+                            int64_t& member_ub_suppressed) {
   calls = complTiming.tightenCalls;
   budget_skips = complTiming.fbbtSkipped;
   dried_skips = complTiming.fbbtDriedSkips;
   member_ub_commits = complTiming.memberUbCommits;
+  member_ub_suppressed = complTiming.memberUbSuppressed;
 }
 
 bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
@@ -7297,9 +7300,15 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // Scope notes:
   //   * the <= eps band is left alone: there the lambda := 0 rule below
   //     owns the decision (it fixes and retires the pair);
-  //   * C3's fixed-side-mu exemption (the mu that alone absorbs a
-  //     duality-fixed follower's reduced cost must stay free) falls out:
-  //     that mu's pair is never registered, so it is not a member here;
+  //   * C3's fixed-side-mu exemption (the mu that alone absorbs a fixed
+  //     follower's reduced cost must stay free, the fast0507 / vpphard
+  //     wrong-Infeasible class): a pair whose PRIMAL side is already
+  //     resolved -- y pinned at the pair's reference bound, or a row pair's
+  //     row pinned active -- is skipped.  When the FRONT END fixes y (duality
+  //     fixing) the pair is never registered at all; when a presolve pass
+  //     pins y, the pair stays registered until the release at the end of
+  //     this function / in shrinkProblem, and committing a finite ub on its
+  //     dual in that window is exactly the configuration C3 guarded;
   //   * a commit counts as progress (fastPresolveLoop re-enters, scratch
   //     is recomputed over the tighter box) unless it only shaves dust, and
   //     it keeps the dry-out latch open -- a pass that commits paid.
@@ -7324,10 +7333,41 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
         memberUbProgress = true;
       return Result::kOk;
     };
-    for (const auto& pair : model->bilevel_.pairs)
+    // Would commitMemberUb tighten `col`?  (Counts the commits the
+    // resolved-primal-side skip suppresses; diagnostic only.)
+    auto wouldCommit = [&](HighsInt col) {
+      if (col < 0 || colDeleted[col]) return false;
+      const double s = scratch.ub[col];
+      if (!(s < kHighsInf) || s > kComplMemberUbCap || s <= eps) return false;
+      double safeUb = s + kComplMemberUbMargin * (1.0 + std::fabs(s));
+      if (safeUb < model->col_lower_[col]) safeUb = model->col_lower_[col];
+      return safeUb < model->col_upper_[col];
+    };
+    for (const auto& pair : model->bilevel_.pairs) {
+      if (complPrimalSideResolved(pair)) {
+        if (wouldCommit(pair.second)) ++complTiming.memberUbSuppressed;
+        continue;
+      }
       HPRESOLVE_CHECKED_CALL(commitMemberUb(pair.second));
-    for (const auto& rpair : model->bilevel_.row_pairs)
+    }
+    for (const auto& rpair : model->bilevel_.row_pairs) {
+      const HighsInt row = rpair.first;
+      bool resolved = row < 0 || rowDeleted[row];
+      if (!resolved) {
+        // row pinned ACTIVE at the pair's reference side
+        const double bv = rpair.at_upper ? model->row_upper_[row]
+                                         : model->row_lower_[row];
+        resolved = bv > -kHighsInf && bv < kHighsInf &&
+                   (rpair.at_upper
+                        ? model->row_lower_[row] >= bv - primal_feastol
+                        : model->row_upper_[row] <= bv + primal_feastol);
+      }
+      if (resolved) {
+        if (wouldCommit(rpair.second)) ++complTiming.memberUbSuppressed;
+        continue;
+      }
       HPRESOLVE_CHECKED_CALL(commitMemberUb(rpair.second));
+    }
     complTiming.memberUbCommits += memberUbCommitted;
     if (memberUbProgress) ++complTightenProgress;
   }
@@ -8054,6 +8094,10 @@ HPresolve::Result HPresolve::complRedundancyRelease(
               pairRow >= 0 ? (int)postsolve_stack.getOrigRowIndex(pairRow)
                            : -1);
     HPRESOLVE_CHECKED_CALL(changeColUpper(lam, 0.0));
+    // An OPTIMALITY argument (some optimal dual has lambda = 0), not a
+    // feasibility one: mark it so the effective-bounds back-map does not
+    // publish [0, 0] as a bound of the original model.
+    postsolve_stack.markOptimalityFix(lam);
     ++numFixed;
     return Result::kOk;
   };
