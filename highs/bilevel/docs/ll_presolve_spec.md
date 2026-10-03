@@ -192,26 +192,24 @@ Two things the rule must get right:
   none of that blast radius.
 
 Ordering: the commit rides inside `apply_dual_side`, hence **before** C1.d's
-`apply_dominated`. Both run in `KktReformulation::presolve_reformulation_model()`
-— the reformulation-model presolve phase, which owns this ordering (and the
-rule that every commit precedes pair registration); `mint_lambda_bounds()`
-is the C3 + closed-form step between them. That is required — C1.e is a λ-pin SOURCE, and C1.d is
+`apply_dominated`. Both run in `KktReformulation::derive_dual_facts()`, which
+writes them onto the dual-column facts table (`data/dual_column_facts.hpp`)
+before the dual block exists and owns this ordering (and the rule that every
+fact precedes pair registration); the closed form is the step between them.
+That is required — C1.e is a λ-pin SOURCE, and C1.d is
 deliberately last among those because a witness λ pinned to 0 can absorb no μ.
 It could not collide with a C1.d witness in any case: a witness row is a
 SINGLETON in the follower columns, which an empty-D row is not
 (`dominated_bounds` bails on `j < 0`).
 
-`lambda_fbbt_commit`'s `seed_boxes` deliberately does NOT seed the `[0, 0]`
-pin: an empty-D row contributes nothing to `dcol_idx_`, so its λ column
-appears in no stationarity row and the FBBT never reads its interval.
+An empty-D row contributes nothing to `dcol_idx_`, so its λ column appears in
+no stationarity row and no stationarity FBBT reads its interval.
 
-Side effect: both λ corners become finite, so the λ-side blocker disappears
-from the SD coverage gate (`first_uncovered_sd_link`) on those links. The
-classic OE1/OE2 also need a finite corner on `C_p x`, so this removes one of
-two blockers rather than making coverage unconditional —
-`check/bilevel/instances/synthetic/synth_emptyd` is an instance where it is
-decisive (3 links installed with the rule on, whole block discarded with it
-off).
+Side effect on the SD template: the λ box is the single point `[0, 0]`, so
+the link is folded away (a zero term) at template install and again at the
+root (the constant-factor fold) rather than estimated -- it can no longer
+veto coverage.  (This replaced the C1.e-only skip, `sd_row_contributes_nothing`,
+and the build-time gate it fed; both are deleted.)
 
 ### C1.d Records & stats
 
@@ -236,17 +234,25 @@ read stronger certificates. This gives the in-solver presolve the
 Guard: the scratch arrays must never leak into `implColLower/Upper` or any
 recorded implied bound (the member guard at `changeImplCol*` stays intact).
 
-## 4. Component C3 — λ-ub FBBT at model build
+## 4. Component C3 — λ-ub FBBT (now in HPresolve)
 
-After `ModelBuilder::dual_lower_level` appends dual columns with `[0, inf)`
-bounds: run the same stationarity interval FBBT as C1.c (no releases needed
-— it already yields e.g. `λ ≤ d_pen` from elastic doubletons, 20 finite ubs
-per `general*` instance in the sweep) and **commit finite λ/μ upper bounds
-as column bounds** on the KKT model. These are master-valid facts derived
-from stationarity + dual sign only; they feed McCormick/OBBT/SD/Balas
-machinery ("the interdiction lever is finite λ bounds"). Env gate
-`HBS_LAMBDA_FBBT` (default on). No follower-primal data is touched, so no
-component-guard concern arises.
+C3 used to run in the front end: the stationarity interval FBBT over the
+dual columns, committing every finite λ/μ upper bound onto the KKT model
+(`LLPresolve::lambda_fbbt_commit`, env gate `HBS_LAMBDA_FBBT`).  It is a
+presolve of the REFORMULATED model, so it moved:
+`HPresolve::complementarityBoundTighten` commits the finite upper bounds its
+scratch FBBT pass (all rows, members included) derives on the pairs' DUAL
+members as hard bounds, with C3's margin (1e-9 relative) and cap (1e14),
+tighten-only, leaving the <= eps band to the existing λ := 0 rule.  The
+front-end function and its env gate are deleted.
+
+Scope: NARROWER than the old C3, which bounded every dual column -- the
+free duals of '=' rows and the fixed-side μ (both non-members) no longer get
+finite ubs.  Measured harmless on espresso (0 root-verdict changes;
+square47's finite λ corners at the SD root 43 -> 20).  The old footprint was
+small: C3 fired on 9 of 155 espresso instances (384 bounds).  If a larger set
+shows lost SD coverage, also commit for the template's link multipliers.
+(presolve_ownership_brief.md)
 
 ## 5. Component C4 — reporting & docs
 
@@ -311,14 +317,10 @@ highs/bilevel/core/ll_presolve.hpp) reduces the bilevel instance:
   C1.b releases applied; a lambda pinned to a positive value means its row
   binds at every KKT point (sense flipped to '='), a lambda pinned at 0 is
   treated like a dead row.
-- C3 lambda-ub FBBT: after the dual columns exist, the same stationarity FBBT
-  derives finite lambda/mu upper bounds that are committed onto the KKT model
-  (master-valid implied bounds; they feed the McCormick/OBBT/SD/Balas
-  machinery -- "the interdiction lever is finite lambda bounds").
+- C3 lambda-ub FBBT: moved into HPresolve (section 4).
 
 Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
-sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC, and
-HBS_LAMBDA_FBBT for C3 (independent of the master gate, default on). A stats
+sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC. A stats
 block ("Lower-level presolve") is printed next to the "Bilevel structure"
 report after build_model().
 
@@ -332,16 +334,21 @@ independent witnesses in the code base:
   objective arrives NEGATED; and
 - ModelBuilder::lower_level() sets the LL model to hgs_maximize().
 
-## C3 rationale (from ll_presolve.hpp, lambda_fbbt_commit())
+## C3 rationale (historical: the front-end lambda_fbbt_commit, now deleted)
 
-The C3 FBBT is seeded from the KKT model's CURRENT dual column bounds (so it
+The C3 FBBT was seeded from the KKT model's CURRENT dual column bounds (so it
 sees the C1 zeroings and the equality rows' free lambdas). The derived
 bounds are master-valid facts: any KKT point's dual block satisfies
 stationarity + the dual sign constraints, and the derived bounds are interval
 consequences of exactly those -- committing an implied bound never changes
 the feasible set, but it feeds the McCormick / OBBT / SD / Balas machinery.
 
-## Fixed-side mu clamp bug (fast0507/vpphard) (from ll_presolve.hpp, lambda_fbbt_commit())
+## Fixed-side mu clamp bug (fast0507/vpphard) (history; front-end lambda_fbbt_commit)
+
+Now moot by construction: the fixed-side mu's pair is never registered, so
+it is not a complementarity member, and HPresolve's member-ub commit (C3's
+home now) never touches it.  The history below is kept because the
+invariant -- that mu must stay free-ranged -- still holds.
 
 Do NOT clamp the FIXED-side bound dual of a duality-fixed variable. C1.a
 pins y_j at one bound and apply_dual_side deliberately leaves that side's mu

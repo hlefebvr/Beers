@@ -1,221 +1,192 @@
-# Brief: move λ presolve into HPresolve, and the model into one phase
+# Presolve ownership: what moved where, and why (record)
 
-## Target
+This file used to be the brief for the rework; it is now the record of what
+was done.  Ten commits on top of `d56734bc25`, each measured on the 155-instance
+espresso set (`bobilib/curated-espresso`) at `-t 60 -j 1` on one machine:
+counts and objectives are comparable across arms, wall-clock times are not.
 
-Two concerns are currently interleaved in the front end, and the split is
-historical rather than designed:
+## The design principle
 
-* **model content** — the dual block, the dual zero-pins, the complementarity
-  pairs and the SD template — is partly built in `build_model()` and partly in
-  `configure_cuts()`;
-* **presolve** — the λ/µ bound minting (C3, the closed form) — runs in the
-  front end, on raw boxes, even though the solver's own presolve runs
-  afterwards on tighter ones and is already complementarity-aware.
+* Everything that presolves the **bilevel instance** -- uses follower-LP
+  structure: UL/LL presolve C1.a-e, C1.d, the closed-form lambda bound -- runs
+  before the reformulation and is handed to the model builder as **facts**
+  (`data/dual_column_facts.hpp`: per dual column lb, ub, ub validity class,
+  source).  `ModelBuilder::dual_lower_level` creates the dual columns with
+  those bounds; no presolve phase runs on the built model in the front end.
+* Everything that presolves the **reformulated model** (rows of the KKT
+  model) lives in **HPresolve**.  That is now where C3 runs.
+* Consumers that used to read build-time boxes read the **live / presolved**
+  ones: the SD coverage gate moved to the root, and every bilevel heuristic
+  builds its LPs from the presolved boxes mapped back to original space.
 
-The target state:
+## The commits, with what each measured
 
-1. **The reformulation model owns model content, in one phase.**
-   `build_model()` ends with: HPR rows → dual block → dual zero-pins → pair
-   registration → SD template install. Nothing model-shaped is created after
-   it.
-2. **HPresolve owns λ bound minting and pin discovery.** C3's stationarity
-   FBBT and the closed-form λ bounds move there and run on presolved boxes.
-   Pairs decided by those commits are retired through the path that already
-   exists for `complementarityBoundTighten`'s own `λ := 0` commits.
-3. **The root owns SD row construction** (it already does). Links whose λ box
-   is live-`[0,0]` are pruned there instead of at template-install time.
-4. **The heuristics get the tighter bounds** through a back-map from presolved
-   space into the original-space KKT model, intersected into the wholesale
-   bound copy they already perform.
+| commit | what | measured |
+|---|---|---|
+| `a20690f7b0` kkt | facts table; `build_model` = HPR -> facts -> dual block -> sd_exact | built KKT model (bounds, rows, matrix, integrality, pairs) hash-identical on 155/155; `[lambda-derived]` / `[c1d-absorb]` / presolve report rows identical; status+objective 155/155, nodes 131/131 solved (10 TL node diffs identical at a 400-node limit) |
+| `648d5ca2cc` sd | coverage gate at the root only; constant-factor fold; template always installed; one `SD root block` row; protection policy | see the SD census below; neos-950242_0_100 458 -> 331 nodes (newly gets a block) |
+| `5b3e0a1941` sd | the same fold at install on the stored boxes (templates no longer grow: opm2 115289 -> 137938 -> 115261 links); `-R`/`add_initial_vis`/`SdPrecedence` residue removed | node counts and root verdicts identical to the previous commit |
+| `7d38c76864` log | `protected`/`unprotected` on the SD template row; scratch-FBBT budget skips on the Compl. presolve row | reporting only |
+| `89a71c9acc` compl-presolve | C3 moves into HPresolve: the scratch pass's finite upper bounds on the pairs' DUAL members become hard bounds (C3's margin and cap); front-end `lambda_fbbt_commit` and `HBS_LAMBDA_FBBT` deleted | 155/155 status+objective; registered pairs +112, exactly C3's old zero pins (neos-2746589-doon), same after-presolve count; general30-30-20-20-20-2 identical to 10000 nodes, 10457 vs 10464 at completion |
+| `623484942b` heur | effective KKT bounds: presolved boxes back-mapped per original column, published through the hook; PADM builds both blocks from them | 0.94 s for 2.87M columns (supportcase19_0_100) |
+| `9c526cfa40` heur | DVS, greedy (leader box only, see finding c) and the rounding polish build from them | DVS results unchanged on 85/85, greedy completion F on 95/95 |
+| `a7cd3f87b9` heur | greedy dual selection | see finding (c) |
+| `4bf79f8b8b` heur | only FORCED fixings are pins | see finding (a) |
+| `a1f8f0fcae` heur | selection: gate-tolerance trigger, zero-objective feasibility form | 4 violating candidates, 3 selected, 1 fallback, 0.25 s of selection LPs on the 18 affected instances |
 
-Item 4 is the prerequisite for 2 being a strict improvement rather than a
-trade: without it, bounds minted in presolved space never reach PADM or
-greedy, and the heuristics get *looser* duals than today.
+NB the per-step tightening counts in the commit bodies of `623484942b`,
+`9c526cfa40` and `a7cd3f87b9` are INFLATED by the false pins of finding (a);
+the HEAD numbers below supersede them.  History is not rewritten.
 
-## Why each piece is believed safe
+### C3's footprint (measured before moving it, `HBS_LAMBDA_FBBT=off` vs default)
 
-Recorded because each one was the objection that had to be cleared, and the
-next reader will raise them again in the same order.
+C3 fired on 9 of 155 instances, 384 bounds: atlanta-ip 23, general20-30-20-20-20-8
+38, general30-30-10-20-20-2 39, general30-30-20-20-20-2 39, momentum1_0_100 24,
+momentum1_50_50 23, neos-2746589-doon 112 (all mu pinned to 0), square47_0_100
+43, square47_50_50 43.  Status+objective 154/155 (the exception, square47_50_50,
+is Infeasible in both arms; C3 only made presolve prove it faster); root
+incumbent 155/155; one protection flip.
 
-* **Pairs must be registered before presolve** — not negotiable, and not what
-  this brief changes. Complementarity is a statement about where *zero* is;
-  presolve's shifting transforms relocate it (`HighsPostsolveStack`'s
-  `origColZeroSetChanged_`: any annotation depending on a column's zero set
-  "must drop the annotation when this is set"). Registration is also what
-  arms the `colComplMember` / `rowComplMember` guards and disables dual
-  reductions, and it is what the whole complementarity-presolve layer operates
-  on. Register conservatively, let presolve prune — the existing contract.
-* **The SD template may be installed before the pins exist.** The template is
-  a recipe plus boxes; the root intersects its stored intervals with the live
-  presolved boxes, and a pinned λ is trivially-finite `[0,0]`, hence trivially
-  covered. Carrying a link whose λ is provably 0 costs remap work per presolve
-  round and a corner box per root rebuild — work, not validity. Pruning moves
-  to `deriveSdBlockAndCorners`, which already reads the live boxes. NOTE the
-  distinction `sd_row_contributes_nothing()`'s comment draws: dropping a term
-  that is *identically zero* is not the forbidden term drop (that rule is
-  about terms we cannot *estimate*).
-* **Pair retirement needs no new machinery.** `releaseResolvedComplementarity-`
-  `Pairs` / `dropResolvedComplementarityPairs` are live today, driven by
-  `complementarityBoundTighten`. A λ ub minted in HPresolve lands after
-  registration, so the pair exists and is retired rather than never created:
-  the same Δk through a different accounting line.
-* **Bound classes do not block the heuristics.** Every source in play retains
-  an *optimum* (the most aggressive, the capacity/SD-exact `M_v`, is
-  explicitly optimality-valid, not globally valid), and PADM's output is a
-  candidate `addIncumbent` re-certifies. A bound that retains an optimum
-  retains one for the alternation too; the split into two blocks is a solution
-  method, not a change of feasible set. Tightening here is measured as
-  *helping*: the wholesale copy took `OR30x250-0.25_9.dat-0` from 7 injection
-  pin violations to 0 and eliminated its repair LPs. The standing caveat in
-  `heuristics.md` — do not reuse this copy where duals must be valid at every
-  KKT point — binds propagation and cut derivation, not a certified heuristic.
+SCOPE NOTE: HPresolve commits on the pairs' dual MEMBERS only -- narrower than
+the old C3, which bounded every dual column.  Non-member duals (free duals of
+'=' rows, the fixed-side mu) no longer get finite ubs.  Measured harmless (0
+root-verdict changes; square47's finite lambda corners at the SD root 43 -> 20).
+The scratch pass was skipped for budget on 0 of 155 instances.
 
-## What must NOT move
+### SD verdicts: HEAD vs the baseline's build-time gate
 
-* **C1.d (`apply_dominated`) stays in the reformulation model.** Its
-  certificate is a dual shift, `λ_r' = λ_r ± µ_j/a`, over *follower-LP
-  structure*: a singleton follower row as witness, that witness's λ free, the
-  leader box. Running it late means re-deriving the certificate against a
-  transformed follower system — soundness surface, not plumbing. Running it
-  early inside HPresolve gains nothing: the boxes there are the same raw boxes
-  it already sees. It also carries the stand-down against the capacity-bound
-  provider (two independent "some optimal dual …" claims must not compose).
-* **`apply_dual_side`'s zero pins stay** (they are model content: they decide
-  which pairs exist at all). Folding them into `ModelBuilder::dual_lower_level`
-  so the columns are *created* pinned is optional cleanup, not required here.
+| n | baseline | HEAD |
+|---|---|---|
+| 37 | installed, EF aggregated row | protected, EF aggregated row |
+| 30 | installed | protected, vacuous at the plain optimum |
+| 21 | installed, EF no aggregated row | protected, EF no aggregated row |
+| 8 | installed | protected, one-facet shortcut |
+| 5 | installed | protected, linear (all links gone) |
+| 1 | installed | protected, no root row (mas76_50_50, presolve-Infeasible) |
+| 1 | installed | unprotected, no root row (square47_50_50, presolve-Infeasible; its protection came from C3's bounds) |
+| 24 | build-skipped | unprotected, skipped (uncovered link) at the root |
+| 15 | build-skipped | unprotected, template disabled by the remap |
+| 2 | build-skipped | unprotected, EF no aggregated row |
+| 2 | build-skipped | unprotected, one-facet shortcut |
+| 1 | build-skipped | unprotected, vacuous |
+| 1 | build-skipped | unprotected, EF aggregated row |
+| 7 | no template | no template |
 
-## Where things are
+6 of the 45 formerly build-skipped templates now get a root block; no
+formerly installed block was lost.
 
-* `highs/bilevel/core/kkt_reformulation.cpp` — `build_model()` (~168),
-  `presolve_reformulation_model()` and `mint_lambda_bounds()` (~51/96, the
-  phase to be split), `setup_sd_aggregate_root_template()` (~1200),
-  `first_uncovered_sd_link()` (~1328), `prepare_sd_corners()` (~1661).
-* `highs/bilevel/core/solver.cpp` — `setup_model` calls
-  `add_complementarity_pairs()` (~104); `configure_cuts` (~182) currently
-  owns `prepare_sd_corners` / the gate / the template install (~210–233).
-* `highs/bilevel/core/ll_presolve.cpp` — `apply_dual_side` (~71),
-  `lambda_fbbt_commit`, `apply_dominated`.
-* `highs/presolve/HPresolve.cpp` — the `compl*` routines, the
-  `releaseResolvedComplementarityPairs` / `drop…` retirement path.
-* `highs/presolve/HighsPostsolveStack.{h,cpp}` — the affine map, the
-  three-pass column-expression composition, `origColTransformed` /
-  `origColZeroSetChanged_`.
-* `highs/mip/HighsSdRootAggregate.cpp` — `deriveSdBlockAndCorners`, the
-  presolved-space coverage gate (~276–306) and the live-box intersection
-  (`intersectBox`, ~255/262).
-* `highs/mip/HighsMipSolverData.cpp` — `remapSdTemplate` (~7419),
-  `finalizeRootModel`.
-* `highs/bilevel/core/kkt_heuristics.cpp` / `heur_manager.cpp` — the
-  wholesale bound copy at PADM-build time (the dual-space alignment).
-* Dual-block layout: `InstanceData::num_ll_duals() / lb_dual_pos() /
-  ub_dual_pos()` — use these, never hand-rolled offset arithmetic.
+## The final result (HEAD `a1f8f0fcae` vs `d56734bc25`, espresso, -t 60 -j 1)
 
-Establish current behaviour yourself rather than trusting this list.
+| | baseline | HEAD |
+|---|---|---|
+| status + objective identical | 153/155 -- exceptions mod010-0.5 and nursesched-medium-hint03_0_100, both time-limited in both arms | |
+| solved | 131 | 131 |
+| nodes, 131 solved in both | | 129 identical, geomean 0.997 (general30-30-20-20-20-2 10457 -> 10348, C3 moved; neos-950242_0_100 458 -> 331, new SD block) |
+| root incumbent (first tree row) | | 1 changed, better: nursesched-medium-hint03 44254.53 -> 43603.87 |
+| time to first incumbent, summed over 145 | 662 s | 671 s (4 earlier, 10 later, 131 the same: whole-second log granularity) |
+| repair LPs | 2886 on 33 | 2877 on 33 |
+| gate rejections | 5 (biella1) | 5 (biella1) |
+| shipped greedy duals outside the KKT bounds | 3 columns on 2 instances | 153 on 2 (atlanta's numerical fallback, max 2.3e-5) |
+| effective tightenings at HEAD | | 123 instances; 11742 primal + 62109 dual columns, 42899 of them pins |
 
-## Suggested order
+## Findings
 
-Each step is separately measurable; do not bundle them.
+### (a) A back-map needs FEASIBILITY validity, not optimality -- chosen vs forced fixings
 
-0. **Measure first, decide second.** Add a counter comparing the presolved
-   λ/µ column boxes against the committed original-space ones (count of
-   columns where presolve is strictly tighter, and by how much). No behaviour
-   change. If presolve finds essentially nothing beyond C3 and the closed
-   form, steps 2 and 4 are correct but pointless, and the brief reduces to
-   steps 1 and 3 — say so and stop.
-1. **Consolidate model content** (pure refactor, zero behaviour change):
-   move `prepare_sd_corners` + the template install out of `configure_cuts`
-   into the tail of `build_model()`, after the pins; fold
-   `add_complementarity_pairs()` in as its closing step. Expect bit-identical
-   runs; any difference is a bug in the move.
-2. **Delete the build-time coverage gate** (`first_uncovered_sd_link`), always
-   install the template, and let the presolved-space gate decide. The
-   build-time gate is a one-way veto evaluated on *looser* boxes: it can only
-   suppress a block the root would have accepted, and coverage is a
-   conjunction, so one wrongly-vetoed link discards every link. Move
-   `sd_row_contributes_nothing()`'s pruning to the root. Expect block
-   coverage to go up on some instances; verify every objective.
-3. **Move C3 + the closed form into HPresolve**, keeping the original-space
-   commit as well until step 4 lands (belt and braces: the bounds are
-   intersections, so committing in both places cannot loosen anything).
-4. **Build the back-map** and extend the heuristics' bound copy with
-   presolved-space bounds, intersection-only. Then, and only then, remove the
-   original-space mint if step 0 showed it is redundant.
+The first version of the effective bounds treated every presolve-removed
+column whose postsolve recovery is a constant as a pin [v,v] of the original
+model.  That holds only when the constraints FORCED the value.  It fails when
+presolve CHOSE it: a retired pair's mu loses member protection, its only row
+disappears, and the now EMPTY zero-cost column is fixed at its lower bound 0
+(`emptyCol` -> `fixedColAtLower`).  "Any value works" in the presolved model --
+but in the original model that mu can be positive at a feasible point.
 
-## Constraints
+Census of the constant recoveries by record kind: sing44_0_100 has 29714
+removedFixedCol, 12750 fixedColAtLower, 23 AtZero and 22 composed from a
+chosen column -- the last three are exactly its 12795 false dual pins (and
+12750 is exactly its retired-pair count); bab2_0_100 has 1608 AtLower + 48
+composed-chosen = its 1656 false pins.  Gate-accepted greedy duals violated
+those pins by up to 1.58e7 (sing326), 3.1e5 (sing44), 2.8e4 (biella1).
 
-* **Soundness.** A dual bound that retains only *some* optimum must not reach
-  a consumer that needs validity at every KKT point. If you add a bound
-  source or a new copy path, state its validity class in the code at the
-  point of commit.
-* **Determinism.** No wall-clock quantity may enter any decision
-  (`HBS_DETERMINISTIC` is default on; budgets are tick-denominated).
-* **No objective changes** in steps 1 and 3. Step 2 may change dual bounds and
-  node counts; it must not change any optimum. Treat any objective difference
-  as stop-and-report, not a rounding detail.
-* **Δk is the currency.** Report pairs registered and pairs retired, not just
-  rows and columns removed. A step that moves a reduction from
-  "never registered" to "registered then retired" must show the same final
-  pair count.
-* **These must still solve**: `mushroom-best_0_100`, `neos-476283_50_50` (the
-  one instance whose SD block flips on the coverage rule), `lotsize_0_100`,
-  plus the six known-good objectives the ctest suite pins.
+What "presolve-valid" means for a back-map (stated at
+`computeEffectiveOrigBounds`): a published box must hold at every feasible
+point of the ORIGINAL model.  Valid: bound tightenings while any pair is alive
+(dual reductions are then blocked) and FORCED removals (removedFixedCol, the
+substitution/doubleton/slack equalities).  Not valid: CHOSEN fixings, and
+anything composed from one (`AffinePrimalMap::Expr::chosen`).  The SD
+template remap may still use chosen constants: it works in presolved space,
+whose feasible set already contains the choice.  After the fix, 14 of the 18
+affected instances no longer violate; the 4 residuals are each explained and
+none is a back-map issue (step 5's own mechanism on ex9 and momentum1, the
+KKT model's own pin on opm2, numerical noise on atlanta).
 
-## Setup
+### (b) Known conservatism: forcing-row fixings count as chosen
 
-Branch off `bilevel`. Build from a clean worktree — the main working tree
-carries uncommitted doc edits.
+A forcing row fixes its columns at bounds by a genuine feasibility argument,
+but HiGHS records that as fixedColAtLower/Upper, indistinguishable from a
+cost-based choice.  Anything that cannot be classified is treated as chosen,
+so these lose their pins.  Nothing measurable is lost.
 
-```
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j8
-ctest --test-dir build -R hbs          # 64 tests, all must pass
-```
+### (c) Greedy's dual certificate, and why dual selection is the fix
 
-Pin the binary before measuring. Copying `libhighs.so*` next to the
-executable does **not** pin it — `DT_RUNPATH` still points at the build tree.
-Use a wrapper exporting `LD_LIBRARY_PATH` and verify:
+Greedy ships the reduced costs of its own follower LP as the KKT duals.
+Giving that LP the effective FOLLOWER bounds put multipliers on bounds the
+KKT model does not own: violating dual columns 3 -> 205, air04's greedy
+polish lost its point, 464 -> 2714 nodes.  Step 4b therefore kept the model's
+follower bounds; step 5 fixed the cause instead.  For a fixed leader x, any
+follower-optimal y and ANY optimal dual of the ORIGINAL follower LP are
+complementary, and the effective dual box contains an optimal dual by
+construction, so when LP1's duals leave the box (beyond the gate's own
+tolerance) greedy solves the dual LP of the original follower LP at x over
+the effective box -- restricted by complementary slackness with LP1's y, zero
+objective, guarded by an exact value check -- and ships the selected dual
+with LP1's y.
 
-```
-LD_LIBRARY_PATH=$PIN ldd $PIN/highs-bilevel | grep highs   # must show $PIN
-```
+### (d) The protection policy, measured on the 15 "template disabled by remap" instances
 
-Benchmarks live in the sibling repo `bilevel-benchmarks`, with instances in
-`bobilib/curated-test-set` — neither is present on every machine this repo is
-checked out on, so locate them before planning a measurement:
+Forcing protection on (a temporary knob, not committed): 12 of 15 then reach
+the root, 11 of those are skipped there for an uncovered link and the 12th
+(momentum1_50_50) is vacuous with 0 corner rows; 3 stay remap-disabled.
+Protection costs presolve reductions on 12 of 15 and lost two solves at -t 60
+(atlanta-ip_0_100, nursesched-sprint02_0_100: Optimal -> time limit).  So the
+policy leaves nothing measurable on the table.  CAVEAT: one run per arm, and
+-t 60 outcomes move with wall time; re-check the two losses under a node limit
+before citing them.
 
-```
-./run_benchmark.py <name> --solver $PIN/hb \
-  --instances ~/repositories/bobilib/curated-test-set \
-  --time-limit 300 --jobs 3 --solver-threads 1
-./compare_runs.py --shift 1  base=<baseline> new=<name>
-./compare_runs.py --shift 10 base=<baseline> new=<name>
-```
+### (e) Correction: air04
 
-Report solved counts, geomean and shifted geomean at both shifts, and the
-objective checks. `pgrep -f "run_benchmark.py NAME"` inside a wait loop
-matches the wait loop's own command line — write `NAM[E]`.
+An intermediate state (`a7cd3f87b9`) reported air04-0.100000 at 319 nodes /
+root incumbent 55696.37.  That came from a selection fired by the false pins
+of finding (a).  The honest state is unchanged vs the 4a heuristics: Optimal
+55645.27 in 464 nodes.  Do not cite the 319.
 
-## Scope
+## What did NOT move, and why
 
-Structural only, plus the one new capability in step 4. Do not retune C3's
-fixpoint caps, the closed form's applicability flags, SD facet selection, or
-the heuristics' budgets as part of this. Do not touch C1.d. Do not attempt
-the removal of the statically-dead template channels (`col_links`,
-`pair_links`, `base_row`/`expr_row` and the row-carried mode) here — it is a
-real cleanup, but it is a separate, purely mechanical one.
+* **The closed form** stays in the front end.  It is a follower-structure
+  certificate (singleton leader-coupled row, sign guards, free-dual guard,
+  lb_j == 0, rhs over the leader box) whose value dl_j/a is box-independent
+  and only REPRESENTATIVE-valid; moving it would re-derive a follower
+  certificate on a transformed system for no tighter value.
+* **C1.d** stays in the front end.  Its certificate is a dual shift over
+  follower-LP structure (a singleton witness row, that witness's lambda free,
+  the leader box), and it stands down against the capacity-bound provider.
+  It is COUPLED to the closed form: whether a finite witness ub needs C1.d's
+  absorption argument depends on whether that ub is representative-valid,
+  which the facts table now records as a validity class stamped right after
+  the closed form (`witness_ub_representative_valid`, kept for the audit's
+  closed-form census as `closed_form_bound_`).
+* **`apply_dual_side`'s zero pins** stay as facts: they decide which pairs
+  exist at all.
 
-## Reading
+## Open items
 
-* `architecture_flow.html` — the solver flow; the extension overlay carries
-  the items this brief formalises.
-* `ll_presolve_spec.md` — C1.a–C1.e, C3, the regime rule, and the C1.d
-  dual-shift certificate in full.
-* `lambda_bound_tightening.md` — every λ-bound source, its validity class and
-  its one-off/refreshable status.
-* `heuristics.md` — the dual-space alignment section: why the wholesale bound
-  copy exists, what replaying the pins fails to cover, and the `M_v`
-  soundness-scope caveat.
-* `sd_architecture.md` — why SD derivation is post-presolve and delivery is
-  permanent model rows; the open fronts this brief's step 2 touches.
-* `presolve_raw_index_contract.md` — **read before touching `HPresolve.cpp`**:
-  how each annotation channel survives presolve.
+* If the 434-instance set shows SD coverage loss from the narrower C3 scope,
+  also commit member-style ubs for the SD template's link multipliers (u_col).
+* DVS support logic: a primal side pinned tight leaves lambda_k unconstrained
+  by complementarity; the support logic does not exploit it yet (measure
+  first).
+* The "_50_50 Infeasible" family -- square47_50_50, neos-476283_50_50,
+  mas76_50_50, supportcase19_50_50 -- is presolve-Infeasible (supportcase19
+  at -t 90), predates this work, and is unverified.  Suspicious for bilevel
+  instances; backlog.
+* The two protection-policy losses in (d) need a node-limit re-check.
