@@ -1053,15 +1053,21 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     int64_t oldnumiters = lp->getNumLpIterations();
     const double _lp_t0 =
         node_profile && !inheuristic ? mipsolver.timer_.read() : 0.0;
-    // HBS_LAMBDA_PROBE: the first node-LP solve of each evaluation is the
-    // deep gate's unit of time (the re-solves after a pin round are cheap
-    // and would skew it).
-    const double _lpp_t0 =
-        lprobe && !lprobe_reeval ? mipsolver.timer_.read() : 0.0;
+    // HBS_LAMBDA_PROBE: the node LPs' simplex work (synthetic ticks) is the
+    // probe gates' yardstick; the first solve of each evaluation is kept
+    // apart from the re-solves after a pin round.
+    const double _lpp_tick0 =
+        lprobe ? lp->getLpSolver().cumulativeSyntheticTick() : 0.0;
     HighsLpRelaxation::Status status = lp->resolveLp(&localdom);
-    if (lprobe && !lprobe_reeval) {
-      lambdaProbeWorker_.lp_time += mipsolver.timer_.read() - _lpp_t0;
-      ++lambdaProbeWorker_.lp_calls;
+    if (lprobe) {
+      const double ticks =
+          lp->getLpSolver().cumulativeSyntheticTick() - _lpp_tick0;
+      lambdaProbeWorker_.lp_ticks_all += ticks;
+      if (!lprobe_reeval) {
+        lambdaProbeWorker_.lp_ticks += ticks;
+        ++lambdaProbeWorker_.lp_calls;
+      }
+      mipsolver.mipdata_->lambda_probe_.lp_ticks_ += ticks;
     }
     if (node_profile && !inheuristic) {
       mipsolver.mipdata_->node_lp_time_ += mipsolver.timer_.read() - _lp_t0;

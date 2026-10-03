@@ -7,7 +7,6 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsLambdaProbe.h"
 
-#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <utility>
@@ -52,7 +51,8 @@ void HighsLambdaProbe::report() const {
             << " prunes=" << prunes_ << " cascade=" << cascade_
             << " deep-evals=" << deep_evals_ << " deep-probes=" << deep_
             << " deep-infeasible=" << deep_infeasible_ << " time=" << time_
-            << "s\n";
+            << "s work=" << work_ << " deep-work=" << deep_work_
+            << " lp-ticks=" << lp_ticks_ << "\n";
 }
 
 // The pin of pair i: its primal member at the reference bound (the
@@ -105,7 +105,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   const double t0 = md.mipsolver.timer_.read();
   ++worker.evals;
   const bool exploring = worker.evals % HighsLambdaProbeWorker::kExplore == 0;
-  if (!exploring && worker.yieldGated(t0)) {
+  if (!exploring && worker.yieldGated()) {
     ++lp.yield_skipped_;
     return 0;
   }
@@ -142,17 +142,17 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     cand.emplace_back(i, pv.dual_col);
   }
 
-  using clock = std::chrono::steady_clock;
+  const int64_t w0 = localdom.getPropWork();
   int64_t nprobe = 0, ninf = 0, ncascade = 0, ntier1 = 0, ndeep = 0,
           ndeep_inf = 0;
-  double explore_time = 0.0;
+  double explore_work = 0.0;
   // A probe propagates one round; a survivor continues to the fixpoint
   // while the deep gate is open, or within the exploring allowance.
   auto deepNow = [&]() {
     return worker.deepWanted() ||
            (exploring &&
-            explore_time <
-                HighsLambdaProbeWorker::kDeepExploreLps * worker.meanLpTime());
+            explore_work <
+                HighsLambdaProbeWorker::kDeepExploreLps * worker.meanLpWork());
   };
   // Tentatively apply chg, propagate, undo; true when the propagation proved
   // the domain infeasible.
@@ -162,14 +162,14 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     if (!localdom.infeasible()) localdom.propagate();
     if (!localdom.infeasible() && deepNow()) {
       // continue the same propagation to its fixpoint
-      const clock::time_point td = clock::now();
+      const int64_t wd = localdom.getPropWork();
       localdom.setPropagateRoundLimit(-1);
       localdom.propagate();
       localdom.setPropagateRoundLimit(1);
-      const double dt =
-          std::chrono::duration<double>(clock::now() - td).count();
-      explore_time += dt;
-      worker.recordDeep(dt, localdom.infeasible());
+      const double dw = (double)(localdom.getPropWork() - wd);
+      explore_work += dw;
+      lp.deep_work_ += dw;
+      worker.recordDeep(dw, localdom.infeasible());
       ++ndeep;
       if (localdom.infeasible()) ++ndeep_inf;
     } else {
@@ -245,8 +245,9 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   } else {
     worker.last_pos = -1;
   }
-  const double dt = md.mipsolver.timer_.read() - t0;
-  worker.time += dt;
-  lp.time_ += dt;
+  const double w = (double)(localdom.getPropWork() - w0) + (double)np;
+  worker.work += w;
+  lp.work_ += w;
+  lp.time_ += md.mipsolver.timer_.read() - t0;
   return nfix;
 }
