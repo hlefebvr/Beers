@@ -50,7 +50,9 @@ struct HighsMipSolverData;
 // - Yield gate: once the probe has stopped pinning and costs a noticeable
 //   share of the wall, only every kExplore-th evaluation is probed.
 //
-// The pins of a pass are applied after its last probe.
+// The pins of a pass are applied after its last probe.  A re-evaluation pass
+// after a pin round does not observe the parent's branching inferences again
+// (HighsSearch::evaluateNode), so the pseudocosts see each node once.
 //
 // HBS_LAMBDA_PROBE_STATS prints one [lambda-probe] line at the end of solve.
 // HBS_LAMBDA_PROBE_SABOTAGE (soundness sentinel for HIGHS_DEBUGSOL builds)

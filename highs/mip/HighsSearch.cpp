@@ -994,15 +994,16 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     else
       getSymmetries().propagateOrbitopes(localdom);
   }
-  // HBS_LAMBDA_PROBE: is this pass the node's re-evaluation after a pin
-  // round?  Read and cleared here so a pass that never reaches its LP does
-  // not leak the flag into the next node.
+  // HBS_LAMBDA_PROBE: a pin round re-evaluates the node.  That pass must not
+  // observe the parent's branching inferences a second time, now including
+  // the pins and what they propagated.  Read and cleared here so a pass that
+  // never reaches its LP does not leak the flag into the next node.
   const bool lprobe = lambdaProbeEnabled() && !inheuristic &&
                       !mipsolver.submip &&
                       mipsolver.mipdata_->numComplementarityPairs() > 0;
   const bool lprobe_reeval = lprobe && lambdaProbeWorker_.reeval_pending;
   lambdaProbeWorker_.reeval_pending = false;
-  if (parent != nullptr && !parent->branchingdecision.isRow) {
+  if (parent != nullptr && !parent->branchingdecision.isRow && !lprobe_reeval) {
     int64_t inferences = domchgstack.size() - (currnode.domgchgStackPos + 1);
 
     pseudocost.addInferenceObservation(
