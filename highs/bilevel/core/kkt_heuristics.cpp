@@ -395,7 +395,7 @@ namespace highs::bilevel
           0.1 * double(r_.heur_.padm_opts_.bnb_time_limit));
       }
 
-      // HBS_DVS_NOPOINT (default off): the root is done (this call point is
+      // HBS_DVS_NOPOINT (default ON, see root_primal.hpp): the root is done (this call point is
       // only reached when the root LP is not infeasible), the whole root
       // portfolio ran -- both passes -- and there is still NO point: run the
       // root-LP DVS once more, seeded at the last root point the portfolio
@@ -664,9 +664,7 @@ namespace highs::bilevel
         // decides optimality itself (the tree still proves it) and never
         // suppresses a heuristic that could still improve the incumbent.
         m_.root_dual_bound_ = data_out_->mip_dual_bound;
-        opt_gap_tol_ = Real(1e-4);
-        model_.getOptionValue("mip_rel_gap", opt_gap_tol_);
-        // HBS_ROOT_OVERLAY (default off): the MIP side ran the lambda
+        // HBS_ROOT_OVERLAY (default ON, see root_primal.hpp): the MIP side ran the lambda
         // overlay on the root LP point before this callback, and the tree
         // may already hold an incumbent at the root bound -- then the whole
         // portfolio is pure cost (the tree closes at the root).
@@ -704,10 +702,18 @@ namespace highs::bilevel
       {
         if (!(std::fabs(m_.root_dual_bound_) < Real(1e30)))
           return false;   // no usable bound: never short-circuit
+        // at_root_bound IS the solver's own stop (mip_rel_gap against |obj|,
+        // floored by mip_abs_gap).  This used to test
+        // `opt_gap_tol_ * max(1, |obj|)` instead -- the very form
+        // at_root_bound's comment argues against, because below |obj| = 1 it
+        // is an absolute 1e-4 the solver does not grant.  On such a root it
+        // latched stopped_at_bound_ and skipped the remaining engines on a
+        // bound the tree still had to close, contradicting this function's
+        // own claim to "only skip work the solver was going to declare
+        // finished anyway".
         for (HeurCandidate& c : cands_)
           if (c.found && h_.candidate_integral(c)
-              && c.obj - m_.root_dual_bound_
-                   <= opt_gap_tol_ * std::max(Real(1), std::fabs(c.obj))
+              && h_.at_root_bound(c.obj)
               && h_.try_candidate(c, data_in_))
             return true;
         return false;
@@ -819,32 +825,32 @@ namespace highs::bilevel
         return m_.wall_left(data_out_);
       }
 
-      bool
+      void
       RootHeuristicPass::budget_check()
       {
         if (stop_)
-          return true;
+          return;
         if (wall_left_now() <= Real(0)
             && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP",
                                                   true))
           {
             stop_ = true;   // the time is up; a point cannot buy more
-            return true;
+            return;
           }
         // Attribution mode (HBS_HEUR_ALL): the WALL still stops the chain
         // -- that branch is above and deliberately ahead of this one --
         // but the soft pool no longer does, so every engine below runs and
         // HBS_HEUR_ATTR can say what each of them was worth.
         if (m_.heur_all_)
-          return false;
+          return;
         if (!(m_.heur_pool_ > Real(0)))
-          return false;                      // no pool: no stop
+          return;                      // no pool: no stop
         if (m_.heur_spent_ < m_.heur_pool_)
-          return false;                      // still inside the budget
+          return;                      // still inside the budget
         if (!have_point())
-          return false;                      // a point outranks the budget
+          return;                      // a point outranks the budget
         stop_ = true;
-        return true;
+        return;
       }
 
       RootHeuristicPass::StopReason
@@ -1080,7 +1086,14 @@ namespace highs::bilevel
                                     const char* tag, const char* row,
                                     const char* polish_tag)
       {
-        if (!m_.greedy_enabled_)
+        // stopped_at_bound_ as well as the engine switch: note_entry_state
+        // sets that flag when the tree already holds an incumbent at the
+        // root bound, and then logs "root portfolio skipped".  Greedy used
+        // to run anyway and push its candidate, so the log overstated what
+        // was skipped by exactly this engine, and the completion plus its
+        // polish were spent on a root the tree closes without them.  The
+        // other four engines have always honoured it.
+        if (!m_.greedy_enabled_ || stopped_at_bound_ || stop_)
           return;
         // own thread: an aux solve on the engine thread hits the
         // thread-local scheduler mismatch (see polish_candidate)
@@ -1123,7 +1136,7 @@ namespace highs::bilevel
         polish_and_push(std::move(gc), polish_tag);
       }
 
-      // HBS_PADM_NOPOINT_CAP (seconds, default off): caps the "no point
+      // HBS_PADM_NOPOINT_CAP (seconds, default 45): caps the "no point
       // exists yet" override below IN TOTAL over padm-root + padm-alt, so
       // a PADM that finds nothing leaves budget for the DVS fallback at
       // the end of root instead of taking all of the remaining effort.
@@ -1178,7 +1191,7 @@ namespace highs::bilevel
       // no-point run.  Neither word is the NAME of a run: the names say
       // what the walk starts from.
       //
-      // HBS_DVS_ROOTLP=1 (default 0): root-LP DVS as a regular lane AHEAD
+      // HBS_DVS_ROOTLP (default ON, see root_primal.hpp): root-LP DVS as a regular lane AHEAD
       // of PADM, with the short cap (HBS_DVS_TIME, default 1 s, no start
       // presolve), only where the completion
       // does not open the chain (coupling-heavy models, coupling > 0.10,
@@ -1220,7 +1233,7 @@ namespace highs::bilevel
             stopped_at_bound_ = true;
             return;
           }
-        // HBS_DVS_EARLY_NOPOINT (default 0, needs HBS_DVS_NOPOINT): the
+        // HBS_DVS_EARLY_NOPOINT (default ON, needs HBS_DVS_NOPOINT): the
         // lane found nothing because its cold start ran out of its short
         // cap (no presolve: satellites2-40 spends the whole 1 s in the
         // start LPs) and no point is in hand -> run the fallback
@@ -1264,6 +1277,18 @@ namespace highs::bilevel
                 || std::strcmp(res, "dual-start-fail") == 0)
               {
                 m_.dvs_nopoint_done_ = true;
+                // This fallback is the lane's biggest single spend
+                // (dvs_nopoint_cap, up to 30 s), so the lane counts as
+                // having run and run()'s wall re-take charges it.  The flag
+                // used to be set only where dvs-rootlp itself ran, so on the
+                // skip-root-cost path the re-take never fired and PADM could
+                // start on a deadline this call had already spent -- the
+                // failure mode the HBS_HEUR_WALL_STOP record exists for.
+                // Set HERE, next to the spend, rather than on entry to the
+                // branch: the fallback is also gated on have_point() and
+                // dvs_nopoint_done_, so an earlier set would claim a spend
+                // that never happened.
+                dvs_rootlp_ran_ = true;
                 h_.dvs_from_rootlp(cands_, data_out_, h_.dvs_nopoint_cap(),
                                    true, true, "dvs-nopoint");
               }
@@ -1476,7 +1501,13 @@ namespace highs::bilevel
         // Tell the MIP display we wrote a log block, so it re-prints the
         // tree-table header afterwards (section break) -- see
         // queryExternalSolution. Only when the table actually printed.
-        data_in_->user_printed_log = !m_.heur_results_.empty();
+        // The stop-reason line above is written whether or not any engine
+        // ran, and since greedy began honouring stopped_at_bound_ a round
+        // can enter with the flag already set and run NO engine -- empty
+        // results, but a line on the log all the same.  Keying this on the
+        // table alone left that line stranded mid-table.
+        data_in_->user_printed_log =
+          !m_.heur_results_.empty() || stop_reason() != StopReason::kNone;
       }
 
       // The one call point: one object, one round, and it dies here -- so
