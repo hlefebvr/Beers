@@ -948,7 +948,7 @@ KktReformulation::install_greedy(const PadmRootOptions& opts)
 void
 KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
       {
-        configure_root_heuristic_engines(opts);
+        heur_.configure_root_engines(data_, opts);
 
         if (opts.mode == 0 && !heur_.greedy_enabled_ && !heur_.rounding_enabled_)
           return;

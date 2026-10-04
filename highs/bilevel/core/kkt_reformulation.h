@@ -333,16 +333,11 @@ namespace highs::bilevel
       add_strategy_value_root_cuts(Real bnb_time_limit, Count threads);
 
       // PADM root-heuristic options, the results table and the cout
-      // silencer now live on HeuristicManager (core/heuristic_manager.hpp) -- the
+      // silencer now live on HeuristicManager (core/heuristic_manager.h) -- the
       // aliases keep solver.hpp's and the KktHeuristics view's spellings.
       using PadmRootOptions = HeuristicManager::PadmRootOptions;
       using HeurResult      = HeuristicManager::HeurResult;
       using CoutSilencer    = HeuristicManager::CoutSilencer;
-
-      // Decide which root-heuristic engines run: greedy, the greedy
-      // coupling gate, rounding and its node variant, with the console
-      // notes that document each default.  Writes the engine flags on
-      // *this; the caller applies the mode / relaxation early-outs on top.
 
       // Build greedy with its C1.d dominated-multiplier shift list (see the
       // block comment inside); disables greedy when no lower level is
@@ -724,7 +719,7 @@ namespace highs::bilevel
 
       // ALL root/node heuristic state -- engines, flags, seeds, latches,
       // budgets, node backoff, results -- lives on the manager (see
-      // core/heuristic_manager.hpp).  The friend KktHeuristics view reaches it
+      // core/heuristic_manager.h).  The friend KktHeuristics view reaches it
       // as r_.heur_.<name>; nothing else may.
       HeuristicManager heur_;
 

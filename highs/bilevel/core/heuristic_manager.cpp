@@ -8,6 +8,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
+#include <set>
+
 #include <bilevel/core/heuristic_manager.h>
 
 namespace highs::bilevel::core
