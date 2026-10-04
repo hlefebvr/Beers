@@ -836,7 +836,7 @@ namespace highs::bilevel
       // ---- the between-engine stop ---------------------------------------
       // Over budget AND holding a point GOOD ENOUGH to stop on, or the
       // wall deadline.  True once the round is latched.
-      bool budget_check();
+      void budget_check();  // sets stop_; callers read that, not a return
       Real wall_left_now() const;
       // The smallest objective in hand: the tree's incumbent and every
       // found candidate.

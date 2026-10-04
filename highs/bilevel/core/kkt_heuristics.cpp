@@ -395,7 +395,7 @@ namespace highs::bilevel
           0.1 * double(r_.heur_.padm_opts_.bnb_time_limit));
       }
 
-      // HBS_DVS_NOPOINT (default off): the root is done (this call point is
+      // HBS_DVS_NOPOINT (default ON, see root_primal.hpp): the root is done (this call point is
       // only reached when the root LP is not infeasible), the whole root
       // portfolio ran -- both passes -- and there is still NO point: run the
       // root-LP DVS once more, seeded at the last root point the portfolio
@@ -664,7 +664,7 @@ namespace highs::bilevel
         // decides optimality itself (the tree still proves it) and never
         // suppresses a heuristic that could still improve the incumbent.
         m_.root_dual_bound_ = data_out_->mip_dual_bound;
-        // HBS_ROOT_OVERLAY (default off): the MIP side ran the lambda
+        // HBS_ROOT_OVERLAY (default ON, see root_primal.hpp): the MIP side ran the lambda
         // overlay on the root LP point before this callback, and the tree
         // may already hold an incumbent at the root bound -- then the whole
         // portfolio is pure cost (the tree closes at the root).
@@ -825,32 +825,32 @@ namespace highs::bilevel
         return m_.wall_left(data_out_);
       }
 
-      bool
+      void
       RootHeuristicPass::budget_check()
       {
         if (stop_)
-          return true;
+          return;
         if (wall_left_now() <= Real(0)
             && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP",
                                                   true))
           {
             stop_ = true;   // the time is up; a point cannot buy more
-            return true;
+            return;
           }
         // Attribution mode (HBS_HEUR_ALL): the WALL still stops the chain
         // -- that branch is above and deliberately ahead of this one --
         // but the soft pool no longer does, so every engine below runs and
         // HBS_HEUR_ATTR can say what each of them was worth.
         if (m_.heur_all_)
-          return false;
+          return;
         if (!(m_.heur_pool_ > Real(0)))
-          return false;                      // no pool: no stop
+          return;                      // no pool: no stop
         if (m_.heur_spent_ < m_.heur_pool_)
-          return false;                      // still inside the budget
+          return;                      // still inside the budget
         if (!have_point())
-          return false;                      // a point outranks the budget
+          return;                      // a point outranks the budget
         stop_ = true;
-        return true;
+        return;
       }
 
       RootHeuristicPass::StopReason
@@ -1136,7 +1136,7 @@ namespace highs::bilevel
         polish_and_push(std::move(gc), polish_tag);
       }
 
-      // HBS_PADM_NOPOINT_CAP (seconds, default off): caps the "no point
+      // HBS_PADM_NOPOINT_CAP (seconds, default 45): caps the "no point
       // exists yet" override below IN TOTAL over padm-root + padm-alt, so
       // a PADM that finds nothing leaves budget for the DVS fallback at
       // the end of root instead of taking all of the remaining effort.
@@ -1191,7 +1191,7 @@ namespace highs::bilevel
       // no-point run.  Neither word is the NAME of a run: the names say
       // what the walk starts from.
       //
-      // HBS_DVS_ROOTLP=1 (default 0): root-LP DVS as a regular lane AHEAD
+      // HBS_DVS_ROOTLP (default ON, see root_primal.hpp): root-LP DVS as a regular lane AHEAD
       // of PADM, with the short cap (HBS_DVS_TIME, default 1 s, no start
       // presolve), only where the completion
       // does not open the chain (coupling-heavy models, coupling > 0.10,
@@ -1233,7 +1233,7 @@ namespace highs::bilevel
             stopped_at_bound_ = true;
             return;
           }
-        // HBS_DVS_EARLY_NOPOINT (default 0, needs HBS_DVS_NOPOINT): the
+        // HBS_DVS_EARLY_NOPOINT (default ON, needs HBS_DVS_NOPOINT): the
         // lane found nothing because its cold start ran out of its short
         // cap (no presolve: satellites2-40 spends the whole 1 s in the
         // start LPs) and no point is in hand -> run the fallback
