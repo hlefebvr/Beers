@@ -156,9 +156,6 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // phases finish (HighsMipSolver, HighsSdRootAggregate), and the Root
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
-        // The SD-template row: installed inside build_model (model content),
-        // reported here, where its block is open.
-        problem_.print_sd_template_report();
 
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
         // tightens the dual column upper bounds, =row additionally adds the
@@ -182,6 +179,46 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
                                                  options.threads(),
                                                  slater_cap);
           }
+
+        // The SD root-aggregation template: model content, but installed
+        // here rather than in build_model because prepare_sd_corners
+        // snapshots the dual column bounds and the Slater pipeline above is
+        // their last writer (see the note at build_model's tail).
+        //
+        // Skipped when HBS_SD_EXACT fired: the exact persistent row already
+        // supersedes the root aggregation, and combining them produced a
+        // wrong Infeasible verdict.  (rationale + measurements:
+        // docs/sd_lazy_modes.md)
+        if (problem_.sd_exact_mode())
+          {
+            // Detail behind the "implied-binary leader" line the SD-exact
+            // path already printed: -V material.
+            if (::highs::bilevel::util::hbs_verbose())
+              std::cout << "[sd-root-agg] skipped: the exact SD row already "
+                           "supersedes it, and combining the two produced a "
+                           "wrong Infeasible verdict when tried.\n";
+          }
+        else
+          {
+            // Every corner is derived from committed column bounds, so no
+            // bound LP is solved and no separation model is built.  The
+            // template is ALWAYS installed: whether every link has a facet
+            // (the coverage gate -- one uncovered link makes the aggregated
+            // row vacuous for every link) is decided at the MIP root, on the
+            // PRESOLVED boxes and after folding the links whose factor box
+            // is a single point (HighsSdRootAggregate,
+            // deriveSdBlockAndCorners), and reported there as the
+            // "SD root block" row.
+            problem_.prepare_sd_corners();
+            // Root-aggregation mode (the only mode): NOTHING is built here,
+            // only the mapped SD template is installed as bookkeeping, and
+            // the z-block is rebuilt in presolved space at the MIP root
+            // (HighsSdRootAggregate).
+            problem_.setup_sd_aggregate_root_template();
+          }
+
+        // Slater dual bounds + the SD root-aggregation template.
+        stamp_phase(prep_phases, "cut setup");
       }
 
 void

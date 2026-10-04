@@ -209,41 +209,17 @@ KktReformulation::build_model()
         // so registration skips it -- the pair is never created (Delta k).
         add_complementarity_pairs();
 
-        // The SD root-aggregation template.  Model content (it lives on
-        // HighsLp::bilevel_ and reads the dual facts above), LP-free, and
-        // therefore built HERE rather than from a later solver phase.
-        //
-        // Skipped when HBS_SD_EXACT fired: the exact persistent row already
-        // supersedes the root aggregation, and combining them produced a
-        // wrong Infeasible verdict.  (rationale + measurements:
-        // docs/sd_lazy_modes.md)
-        if (sd_exact_mode_)
-          {
-            // Detail behind the "implied-binary leader" line the SD-exact
-            // path already printed: -V material.
-            if (::highs::bilevel::util::hbs_verbose())
-              std::cout << "[sd-root-agg] skipped: the exact SD row already "
-                           "supersedes it, and combining the two produced a "
-                           "wrong Infeasible verdict when tried.\n";
-          }
-        else
-          {
-            // Every corner is derived from committed column bounds, so no
-            // bound LP is solved and no separation model is built.  The
-            // template is ALWAYS installed: whether every link has a facet
-            // (the coverage gate -- one uncovered link makes the aggregated
-            // row vacuous for every link) is decided at the MIP root, on the
-            // PRESOLVED boxes and after folding the links whose factor box
-            // is a single point (HighsSdRootAggregate,
-            // deriveSdBlockAndCorners), and reported there as the
-            // "SD root block" row.
-            prepare_sd_corners();
-            // Root-aggregation mode (the only mode): NOTHING is built here,
-            // only the mapped SD template is installed as bookkeeping, and
-            // the z-block is rebuilt in presolved space at the MIP root
-            // (HighsSdRootAggregate).
-            setup_sd_aggregate_root_template();
-          }
+        // NOTE the SD template is deliberately NOT installed here, even
+        // though it is model content and reads these dual facts.
+        // prepare_sd_corners snapshots the dual columns' bounds, and the
+        // LAST writer of those bounds is the Slater pipeline
+        // (HBS_SLATER=apply|row, compute_slater_dual_bounds), which solves
+        // LPs and therefore runs after configure().  Installing the template
+        // here would snapshot +inf for every dual whose only finite ub comes
+        // from the Slater cap, which silently flips the template to
+        // "unprotected" and costs the HPresolve template veto and the
+        // root-separation rounds that key on it.  The install stays in the
+        // solver's root-cut phase, after every dual-bound writer.
       }
 
 const gated_network::Consensus&
@@ -842,15 +818,6 @@ KktReformulation::set_heuristic_time_budget(Real bnb_budget)
         heur_.padm_opts_.bnb_time_limit = bnb_budget;
       }
 
-// Print the SD-template row rendered at install time (see
-// setup_sd_aggregate_root_template).  No-op when no template was installed.
-void
-KktReformulation::print_sd_template_report() const
-      {
-        if (!sd_template_report_.empty())
-          std::cout << sd_template_report_ << std::flush;
-      }
-
 void
 KktReformulation::publish_prep_time(Real total,
                         std::vector<std::pair<std::string, Real>> phases)
@@ -1339,16 +1306,13 @@ KktReformulation::setup_sd_aggregate_root_template()
 
         ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
                                           "setSdTemplate(aggregate-root)");
-        // A row of the Single-level Reformulation block.  The install runs
-        // inside build_model, where the Bilevel Presolve block is still
-        // open, so the row is RENDERED here and printed later by
-        // print_sd_template_report(), which the solver calls once the
-        // Reformulation block is open.  Construction and reporting are
-        // separate concerns; the UL/LL presolve reports already work this
-        // way.  No rows enter the KKT model here; the aggregate and the
+        // A row of the Single-level Reformulation block, which is still
+        // open: the template is the build-time half of the SD machinery --
+        // the link list and the corner DATA computed from committed column
+        // bounds.  No rows enter the KKT model here; the aggregate and the
         // corner rows are appended post-presolve (HighsSdRootAggregate),
         // which the SD root block row of the same block reports.
-        sd_template_report_ = ::highs::bilevel::util::log_row(
+        std::cout << ::highs::bilevel::util::log_row(
           "SD template",
           std::to_string((long long)links) + " link" +
             (links == 1 ? "" : "s") +

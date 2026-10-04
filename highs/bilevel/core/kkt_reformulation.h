@@ -246,14 +246,12 @@ namespace highs::bilevel
       // Whether HBS_SD_EXACT fired for this instance.
       bool sd_exact_mode() const { return sd_exact_mode_; }
 
-
       // Re-declare the linking leader columns (only) as binary. Called by
       // enable_sd_exact_mode(), which requires a binary leader for its
       // dropped-complementarity soundness argument -- see
       // add_exact_sd_row()'s docs.
       void
       binarize_linking_vars();
-
 
       // ---------------------------------------------------------------------
       // HBS_SD_EXACT: add the exact strong-duality row as a persistent model
@@ -281,7 +279,6 @@ namespace highs::bilevel
       // next to report_structure()).
       const LLPresolve& ll_presolve() const { return ll_presolve_; }
       const ULPresolve& ul_presolve() const { return ul_presolve_; }
-
 
       // Run HiGHS native MIP B&B (complementarity branching inside HiGHS).
       // branching_rule: 0 = max-product (default), 1 = pseudocost,
@@ -314,12 +311,6 @@ namespace highs::bilevel
       void
       publish_prep_time(Real total,
                         std::vector<std::pair<std::string, Real>> phases);
-
-      // The SD-template row, rendered when the template is installed (inside
-      // build_model, while the Bilevel Presolve block is open) and printed
-      // by the solver once the Single-level Reformulation block is open.
-      void
-      print_sd_template_report() const;
 
       // Publish the follower's objective (linear part, in the instance's own
       // sense) onto the B&B model, for the log's per-incumbent follower
@@ -502,7 +493,6 @@ namespace highs::bilevel
       //    slack column plus its defining row.
       // All complementarity bound tightening now happens inside HiGHS presolve
       // (HPresolve::complementarityBoundTighten); there is no outer presolve.
-      // Must be called after build_model().
       void
       add_complementarity_pairs();
 
@@ -566,11 +556,9 @@ namespace highs::bilevel
       RealVector
       b_of_vector() const;
 
-
       bool hpr_model_is_sane();
 
       void relax_all_vars();
-
 
       // ---------------------------------------------------------------------
       // PADM root heuristic internals
@@ -663,10 +651,6 @@ namespace highs::bilevel
       };
       HeurHookAdapter heur_hook_;
 
-      // Rendered by setup_sd_aggregate_root_template, emitted by
-      // print_sd_template_report.  Empty when no template was installed.
-      std::string sd_template_report_;
-
       Highs model_;
       // Wall time of the constructor (instance parsing); charged to the
       // "instance load" preparation phase by the solver's timing report.
@@ -740,7 +724,6 @@ namespace highs::bilevel
       // constructs the complete KktHeuristics and forwards).
       void
       print_heuristics_summary() const;
-
 
       RelaxationMode relaxation_mode_;
 
