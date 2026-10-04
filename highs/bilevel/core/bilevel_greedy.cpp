@@ -118,10 +118,12 @@ BilevelGreedy::set_wall_deadline(Real secs_left)
 // attempt a phase reads and which it writes.
 // ---------------------------------------------------------------------------
 
-// Try each seed under its share of what is left of the cap, keeping the best
-// completion found.
+// The seeds already in hand -- a copy of the supplied leader, and the all-lb
+// corner read off the bounds -- each under its share of what is left of the
+// cap, keeping the best completion found.  Contrast try_hpr_fallback, whose
+// seed has to be SOLVED for.
 void
-BilevelGreedy::try_seeds(const std::vector<Real>* const* seeds, int n_seeds,
+BilevelGreedy::try_ready_seeds(const std::vector<Real>* const* seeds, int n_seeds,
                          TimePoint t0, Real time_cap, bool dbg, Attempt& a)
         {
           for (int si = 0; si < n_seeds; ++si)
@@ -166,12 +168,15 @@ BilevelGreedy::try_seeds(const std::vector<Real>* const* seeds, int n_seeds,
 
         }
 
-// A second attempt, from a plain FEASIBILITY point of the high-point
-// relaxation: a different vertex of the same polyhedron than the
-// upper-objective-optimal leader this engine is handed.  Narrowly gated --
-// see the rationale inside.
+// One more attempt, with a seed this function PAYS for: hpr_leader solves an
+// LP over the whole high-point relaxation to get a plain FEASIBILITY point,
+// a different vertex of the same polyhedron than the upper-objective-optimal
+// leader this engine is handed.  Hence a fallback and not another entry in
+// the seed list above: it runs only when the free seeds found nothing, only
+// with coupling rows, and it takes what is left of the cap rather than a
+// share of it.  Gates and the measurements behind them are inside.
 void
-BilevelGreedy::try_hpr_seed(Real incumbent, Real time_cap, TimePoint t0,
+BilevelGreedy::try_hpr_fallback(Real incumbent, Real time_cap, TimePoint t0,
                             bool dbg, const std::vector<Real>& seed_relax,
                             Attempt& a)
         {
@@ -450,8 +455,8 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
                                            : seeds_relax_first;
           const int n_seeds = drop_corner ? 1 : 2;
           Attempt a;
-          try_seeds(seeds, n_seeds, t0, time_cap, dbg, a);
-          try_hpr_seed(incumbent, time_cap, t0, dbg, seed_relax, a);
+          try_ready_seeds(seeds, n_seeds, t0, time_cap, dbg, a);
+          try_hpr_fallback(incumbent, time_cap, t0, dbg, seed_relax, a);
           return finish(a, incumbent, time_cap, t0, dbg);
         }
 
