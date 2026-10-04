@@ -194,6 +194,7 @@ KktReformulation::build_model()
         first_dual_var_idx_ = ::highs::bilevel::util::hgs_num_vars(model_);
         ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_,
                                        dual_facts_);
+        publish_follower_free_duals();
         // HBS_SD_EXACT (default on, strict certificate gate): when the
         // STRUCTURE certifies the linking leader vars are implied binary,
         // add the exact SD row, re-declare the linking vars (only) as
@@ -384,6 +385,27 @@ KktReformulation::capbound_experiment_Z()
       {
         const char* z = std::getenv("HBS_SD_CAPBOUND");
         return z ? std::atof(z) : -1.0;
+      }
+
+void
+KktReformulation::publish_follower_free_duals()
+      {
+        // Row duals only (local ids k < n_ll): every bound dual mu has the
+        // sign constraint lb = 0 and is never listed.  That is what keeps
+        // the FIXED-side mu of a duality-fixed follower variable -- it alone
+        // absorbs the variable's reduced cost and must stay free above (the
+        // fast0507_0_100 / vpphard_50_50 false-Infeasible class) -- out of
+        // the commit by construction, not by a runtime test.
+        HighsLp::HighsBilevelAnnotations::HighsFollowerFreeDuals fd;
+        const Index n_ll = data_.ll_num_primal_constraints;
+        for (Index k = 0; k < n_ll; ++k)
+          if (dual_facts_.lb[k] <= -::highs::bilevel::util::hgs_infinity())
+            fd.cols.push_back(HighsInt(first_dual_var_idx_ + k));
+        if (fd.cols.empty()) return;
+        fd.published_num_col =
+            HighsInt(::highs::bilevel::util::hgs_num_vars(model_));
+        ::highs::bilevel::util::hgs_check(model_.setFollowerFreeDuals(fd),
+                                          "setFollowerFreeDuals");
       }
 
 void

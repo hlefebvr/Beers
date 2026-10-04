@@ -43,6 +43,12 @@ void complScratchFbbtCounts(int64_t& calls, int64_t& budget_skips,
                             int64_t& dried_skips, int64_t& member_ub_commits,
                             int64_t& member_ub_suppressed);
 
+// Process-cumulative counts for HPresolve::complFreeDualUbPass: free-dual
+// upper bounds committed, passes skipped over budget, and its wall time.
+// Reporting only (the Compl. presolve row).
+void complFreeDualCounts(int64_t& ub_commits, int64_t& budget_skips,
+                         double& secs);
+
 class HighsPostsolveStack;
 
 class HPresolve {
@@ -520,6 +526,18 @@ class HPresolve {
   // The C2 scratch fixpoint FBBT pass of complementarityBoundTighten (see
   // the soundness contract at the definition).
   void complScratchFbbt(ComplScratchBounds& scratch);
+  // Its interval rounds over `rows` (nullptr = all rows); shared with
+  // complFreeDualUbPass.
+  void complScratchFbbtRounds(ComplScratchBounds& scratch, HighsInt rounds,
+                              const std::vector<HighsInt>* rows);
+
+  // Early free-dual upper-bound pass, before initialRowAndColPresolve (see
+  // the definition): commits finite scratch ubs on the follower's free
+  // duals so complInfeasiblePrescan can read them.
+  Result complFreeDualUbPass(HighsPostsolveStack& postsolve_stack);
+  // ORIGINAL-space mask of HighsBilevelAnnotations::follower_free_duals,
+  // built in okSetInput(mipsolver) from orig_model_; empty = pass off.
+  std::vector<uint8_t> complFreeDualOrig_;
 
   // Reused per-call scratch of complementarityBoundTighten (rebuilt/cleared
   // at every call -- identical semantics to the former function-local

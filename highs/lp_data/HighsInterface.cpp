@@ -823,6 +823,25 @@ static void deleteBilevelAnnotations(HighsLp& lp,
                  "of the one those pairs were registered against\n",
                  int(num_dropped));
 
+  // The free-dual scope list: a selector, so surviving entries are simply
+  // renumbered and deleted columns drop out (sound: an absent entry only
+  // means one bound is not committed).  Re-stamped with the new width when
+  // it was stamped against the pre-deletion one; any other stamp stays
+  // mismatched and the consumer keeps refusing.
+  if (col_map && !lp.bilevel_.follower_free_duals.empty()) {
+    auto& fd = lp.bilevel_.follower_free_duals;
+    const bool stamped =
+        fd.published_num_col == static_cast<HighsInt>(col_map->size());
+    std::vector<HighsInt> kept;
+    kept.reserve(fd.cols.size());
+    for (const HighsInt c : fd.cols) {
+      const HighsInt nc = map_index(col_map, c);
+      if (nc >= 0) kept.push_back(nc);
+    }
+    fd.cols.swap(kept);
+    fd.published_num_col = stamped ? lp.num_col_ : -1;
+  }
+
   const bool had_cut_data = !lp.bilevel_.sd_capbound.empty() ||
                             !lp.bilevel_.sd_template.links.empty() ||
                             !lp.bilevel_.sd_template.col_links.empty() ||

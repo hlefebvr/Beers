@@ -540,6 +540,16 @@ namespace highs::bilevel
       void
       derive_dual_facts();
 
+      // Publish the follower's FREE duals -- lambda_r of every '=' LL row
+      // whose facts lb is -inf -- onto the KKT model
+      // (HighsBilevelAnnotations::follower_free_duals), right after
+      // dual_lower_level created them.  HPresolve commits their finite
+      // scratch-FBBT upper bounds before its initial sweep
+      // (complFreeDualUbPass).  Bound duals (mu) are never listed: the
+      // fixed-side mu of a duality-fixed follower variable must stay free.
+      void
+      publish_follower_free_duals();
+
       // The static (spec-free) part of the HBS_SD_EXACT gate chain, shared
       // by sd_exact_gates_pass() and enable_sd_exact_mode() so the two can
       // never drift apart again (they used to be hand-synced copies).

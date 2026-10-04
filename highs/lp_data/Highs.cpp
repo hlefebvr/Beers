@@ -3115,6 +3115,12 @@ HighsStatus Highs::setBilevelFollowerObjective(
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::setFollowerFreeDuals(
+    const HighsLp::HighsBilevelAnnotations::HighsFollowerFreeDuals& fd) {
+  model_.lp_.bilevel_.follower_free_duals = fd;
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::setBilevelDriverModel(const bool from_driver) {
   model_.lp_.bilevel_.from_driver = from_driver;
   return HighsStatus::kOk;
