@@ -404,24 +404,22 @@
       <div class="step-head"><h3>KKT reformulation</h3><span class="chip c">CUSTOM</span><span class="file">core/kkt_reformulation.hpp build_model()</span></div>
       <p>The follower-side results are <b>facts about the follower LP</b>, not edits to a model — so they are collected into a per-dual-column table (bounds, plus each upper bound's validity class and source) and the dual block is <b>created with those bounds</b>, rather than built and then written over.</p>
       <div class="lane-group">
-        <div class="group-head"><span class="seq">order</span><b>build_model()</b><span class="file">core/kkt_reformulation.cpp · derive_dual_facts()</span></div>
+        <div class="group-head"><span class="seq">order</span><b>build_model()</b><span class="file">core/kkt_reformulation.cpp — called from prepare()</span></div>
         <div class="lanes">
           <div class="lane c"><span class="order">1</span><b>HPR rows</b><span class="sub">leader + follower primal constraints, integers relaxed</span></div>
           <div class="lane c"><span class="order">2</span><b>Derive the dual facts</b><span class="sub">sign constraints, then the dual-side zero pins (dead rows, released bounds, duality-fixed opposite sides, empty-D duals), then the closed-form λ bounds — <i>representative</i>-valid and tighten-only, stamped with that class — then dominated bounds, which reads the witness's bound and class <b>from the table</b>. Each source is one line here, so moving one into HPresolve is deleting a line</span></div>
           <div class="lane c"><span class="order">3</span><b>Dual block</b><span class="sub">dual columns created at their derived bounds, plus the stationarity rows</span></div>
           <div class="lane c"><span class="order">4</span><b>Exact-SD gate</b><span class="sub">where the structure certifies the linking leader variables are implied binary, add the exact strong-duality row, re-declare those variables binary and register no pairs at all</span></div>
+          <div class="lane c"><span class="order">5</span><b>Register the pairs</b><span class="sub">the build's closing step: a dual bound at ≤ 1e-8 makes its pair trivially satisfied, so registration skips it and the pair is never created</span></div>
         </div>
       </div>
-      <p style="margin-top:10px">Two invariants survive the move: a dual bound at ≤ 1e-8 makes its pair <b>trivially satisfied, so registration skips it</b> and the pair is never created; and dominated bounds is derived last among the sources that can pin a witness λ to zero, since its dual-shift certificate needs that witness free to absorb µ. Then <b>register the pairs</b> on the model.</p>
+      <p style="margin-top:10px">Two invariants survive the move: a dual bound at ≤ 1e-8 makes its pair <b>trivially satisfied, so registration skips it</b> and the pair is never created; and dominated bounds is derived last among the sources that can pin a witness λ to zero, since its dual-shift certificate needs that witness free to absorb µ. </p>
     </div>
 
     <div class="step c" data-gist="Install the SD template — the recipe and its per-factor boxes — add the interdiction-only cut data, wire the heuristic hook.">
-      <div class="step-head"><h3>Cut &amp; heuristic setup</h3><span class="chip c">CUSTOM</span><span class="file">core/solver.hpp phases 2–3</span></div>
+      <div class="step-head"><h3>Cut &amp; heuristic setup</h3><span class="chip c">CUSTOM</span><span class="file">core/solver.cpp · add_root_cuts</span></div>
       <p>Install the <b>SD root-aggregation template</b> — the recipe plus a box on each factor, read off the committed column bounds; a link whose factor is already constant is folded into the linear part at install. <b>Coverage is no longer judged here</b>: the template always goes in, and the root decides, on boxes that are never looser. Plus capacity-bound data and <b>strategy-value root cuts</b> (Kelley) on the gated-network fingerprint; install the <b>heuristic hook</b> (<code>HighsMipHeuristicHook</code> — the MIP core drives the bilevel heuristics at its native timings). Then hand the model to <code>Highs::run()</code>.</p>
-      <p style="margin-top:8px">This is still a <b>phase of its own</b>, after the build: the template and the pair registration are model content, but they are installed from here and from the step above rather than from inside the build.</p>
-      <div class="lanes ext-item">
-        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Fold this into the build</b><span class="sub">the template lives on the model and reads the dual facts, and pair registration closes the same sequence — both belong at the tail of <code>build_model()</code>, leaving nothing model-shaped to be created after it (docs/presolve_ownership_brief.md, step 1)</span></div>
-      </div>
+      <p style="margin-top:8px">The template is model content but is installed <b>here, not in the build</b>, and the reason is an ordering one: its per-link boxes are a <i>snapshot</i> of the dual columns' bounds, and the last writer of those is the Slater pipeline above, which solves LPs and so cannot run inside the build. Snapshot earlier and a dual whose only finite bound comes from a Slater cap is recorded as unbounded, which quietly costs the presolve protection and the root rounds that key on it.</p>
       <div class="lanes ext-item">
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Install the template unconditionally</b><span class="sub">the build-time coverage gate is a one-way veto on looser boxes — it can only suppress a block the root's own gate would accept, and coverage is a conjunction, so one wrongly-vetoed link discards every link (docs/presolve_ownership_brief.md)</span></div>
       </div>
