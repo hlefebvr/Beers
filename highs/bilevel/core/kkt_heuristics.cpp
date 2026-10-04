@@ -1542,10 +1542,11 @@ namespace highs::bilevel
         // load-dependent stop).
         P.wall_cap = std::min(P.wall_cap,
                               std::max(1.0, kHeurWallFactor * P.time_cap) + 0.05);
+        // DVS applies the same rule on its own copy of the two constants --
+        // it must not reach into the model -- so they come from the one
+        // place that reads them.
         P.stop_gap = opt_gap_tol();
-        Real abs_gap = Real(1e-6);
-        r_.model_.getOptionValue("mip_abs_gap", abs_gap);
-        P.stop_abs_gap = double(abs_gap);
+        P.stop_abs_gap = abs_gap_tol();
       }
 
       double
@@ -1553,6 +1554,14 @@ namespace highs::bilevel
       {
         Real tol = Real(1e-4);
         r_.model_.getOptionValue("mip_rel_gap", tol);
+        return double(tol);
+      }
+
+      double
+      KktHeuristics::abs_gap_tol() const
+      {
+        Real tol = Real(1e-6);
+        r_.model_.getOptionValue("mip_abs_gap", tol);
         return double(tol);
       }
 
@@ -1570,10 +1579,8 @@ namespace highs::bilevel
         // portfolio under HBS_ROOT_OVERLAY) on a root the tree still has to
         // close.  The integral-objective rounding only makes the solver
         // stop earlier, so this test stays on the safe side of it.
-        Real abs_gap = Real(1e-6);
-        r_.model_.getOptionValue("mip_abs_gap", abs_gap);
         return obj - lb <= std::max(opt_gap_tol() * std::fabs(obj),
-                                    double(abs_gap));
+                                    abs_gap_tol());
       }
 
       // DVS stops once its best point reaches the root dual bound (to 1e-9
@@ -2823,15 +2830,24 @@ namespace highs::bilevel
              ? r_.heur_.heur_budget(r_.heur_.heur_pool_left(), Real(1), data_out)
              : r_.heur_.heur_budget(Real(0.05) * r_.heur_.padm_opts_.bnb_time_limit,
                               Real(1), data_out));
-        // Stop greedy the moment its point attains the root bound: the same
-        // rule the phase applies between heuristics, applied inside the one
+        // Stop greedy the moment its point attains the root bound: the rule
+        // the pass applies between heuristics, applied inside the one
         // heuristic that would otherwise keep sweeping to fill its budget.
-        Real gap_tol = Real(1e-4);
-        r_.model_.getOptionValue("mip_rel_gap", gap_tol);
+        //
+        // at_root_bound is a predicate on a candidate's objective and greedy
+        // wants a THRESHOLD, which is why this is a separate expression --
+        // but it is built from the same two constants, and deliberately NOT
+        // from `rel * max(1, |lb|)`: that form grants an absolute 1e-4 below
+        // |lb| = 1 which the solver does not, and it is the mistake
+        // at_root_bound's own comment exists to warn about.  Erring tight
+        // only makes greedy sweep longer on a root the tree still has to
+        // close.
         const Real target =
           (std::fabs(r_.heur_.root_dual_bound_) < Real(1e30))
             ? r_.heur_.root_dual_bound_
-                + gap_tol * std::max(Real(1), std::fabs(r_.heur_.root_dual_bound_))
+                + Real(std::max(opt_gap_tol()
+                                  * std::fabs(double(r_.heur_.root_dual_bound_)),
+                                abs_gap_tol()))
             : -std::numeric_limits<Real>::infinity();
         const auto t0 = std::chrono::steady_clock::now();
         // A throw out of run() used to unwind across the std::async and get
