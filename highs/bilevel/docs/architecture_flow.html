@@ -418,6 +418,10 @@
     <div class="step c" data-gist="Install the SD template — the recipe and its per-factor boxes — add the interdiction-only cut data, wire the heuristic hook.">
       <div class="step-head"><h3>Cut &amp; heuristic setup</h3><span class="chip c">CUSTOM</span><span class="file">core/solver.hpp phases 2–3</span></div>
       <p>Install the <b>SD root-aggregation template</b> — the recipe plus a box on each factor, read off the committed column bounds; a link whose factor is already constant is folded into the linear part at install. <b>Coverage is no longer judged here</b>: the template always goes in, and the root decides, on boxes that are never looser. Plus capacity-bound data and <b>strategy-value root cuts</b> (Kelley) on the gated-network fingerprint; install the <b>heuristic hook</b> (<code>HighsMipHeuristicHook</code> — the MIP core drives the bilevel heuristics at its native timings). Then hand the model to <code>Highs::run()</code>.</p>
+      <p style="margin-top:8px">This is still a <b>phase of its own</b>, after the build: the template and the pair registration are model content, but they are installed from here and from the step above rather than from inside the build.</p>
+      <div class="lanes ext-item">
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Fold this into the build</b><span class="sub">the template lives on the model and reads the dual facts, and pair registration closes the same sequence — both belong at the tail of <code>build_model()</code>, leaving nothing model-shaped to be created after it (docs/presolve_ownership_brief.md, step 1)</span></div>
+      </div>
       <div class="lanes ext-item">
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Install the template unconditionally</b><span class="sub">the build-time coverage gate is a one-way veto on looser boxes — it can only suppress a block the root's own gate would accept, and coverage is a conjunction, so one wrongly-vetoed link discards every link (docs/presolve_ownership_brief.md)</span></div>
       </div>
@@ -452,7 +456,9 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
     removeDoubletonEquations()
     presolveColSingletons()
     presolveChangedCols()
-    <span class="own">complementarityBoundTighten()</span>        <span class="note">// λ := 0 where a pair cannot be tight</span>
+    <span class="own">complementarityBoundTighten()</span>        <span class="note">// one scratch FBBT pass, two commits:</span>
+                                         <span class="note">//   λ := 0 where a pair cannot be tight,</span>
+                                         <span class="note">//   and finite ubs on the pairs' duals</span>
 <span class="kw">until</span> sizeReduction &lt;= 1%                  <span class="note">// ← the loop condition is EXTENDED:</span>
       <span class="kw">and</span> no complementarity progress     <span class="note">//   pair commits delete no rows/cols,</span>
                                          <span class="note">//   so size alone stops too early</span>
