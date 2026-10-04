@@ -383,7 +383,7 @@ struct HighsMipSolverData {
   // HighsLambdaCleanupWorker), keyed to this structure's generation.
   HighsLambdaCleanup lambda_cleanup_;
   // lambda-side node probing (HBS_LAMBDA_PROBE): the pair dual-column map,
-  // rebuilt by runSetup after every (re)presolve, plus cumulative stats.
+  // rebuilt by runSetup after every (re)presolve.
   HighsLambdaProbe lambda_probe_;
   // HBS_ROOT_OVERLAY (default off): the lambda overlay of HighsSearch's
   // node evaluation, run on the ROOT LP point (global domain) right before

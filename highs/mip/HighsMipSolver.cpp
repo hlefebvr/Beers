@@ -718,8 +718,6 @@ if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
               << "  infeas-prune=" << mipdata_->compl_prop_infeas_
               << " calls\n";
 }
-if (!submip && lambdaProbeStats())
-  mipdata_->lambda_probe_.report();
 // Gated like every other diagnostic in cleanupSolve(): now that the feature
 // is default-ON this would otherwise write to stdout on every solve of a
 // pair-carrying model, ignoring output_flag/log_options -- a behaviour

@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "mip/HighsDomainChange.h"
-#include "mip/HighsLambdaCleanup.h"  // HighsRelaxedStat
 #include "util/HighsInt.h"
 
 class HighsDomain;
@@ -60,34 +59,17 @@ struct HighsMipSolverData;
 // The pins of a pass are applied after its last probe.  A re-evaluation pass
 // after a pin round does not observe the parent's branching inferences again
 // (HighsSearch::evaluateNode), so the pseudocosts see each node once.
-//
-// HBS_LAMBDA_PROBE_STATS prints one [lambda-probe] line at the end of solve.
-// HBS_LAMBDA_PROBE_SABOTAGE (soundness sentinel for HIGHS_DEBUGSOL builds)
-// also pins the first FEASIBLE probe of an evaluation that refuted nothing
-// before it; with a live debug solution, HighsDebugSol must fire.
 
 // False iff HBS_LAMBDA_PROBE is set to an off value (cached; one value per
 // process).
 bool lambdaProbeEnabled();
-// True iff HBS_LAMBDA_PROBE_STATS is set as well.
-bool lambdaProbeStats();
 
-// Shared structure and statistics (mipdata).  The structure is rebuilt by
-// runSetup after every (re)presolve; the counters are cumulative and bumped
-// concurrently by the parallel tree's workers.
+// Shared structure (mipdata), rebuilt by runSetup after every (re)presolve.
 struct HighsLambdaProbe {
   // model column -> 1 if it is the dual member of some complementarity pair
   std::vector<uint8_t> is_dual;
   int64_t generation = 0;
   void build(const HighsMipSolverData& mipdata);
-
-  HighsRelaxedStat<int64_t> evals_, inc_skipped_, yield_skipped_, probes_,
-      infeasible_, tier1_, witnessed_, deep_evals_, deep_, deep_infeasible_,
-      pins_, pins_debugsol_active_, prunes_, cascade_;
-  HighsRelaxedStat<double> time_;
-  // the gates' inputs: probe work, deep work, node-LP synthetic ticks
-  HighsRelaxedStat<double> work_, deep_work_, lp_ticks_;
-  void report() const;
 };
 
 // Per-HighsSearch state: the incremental skip, the yield gate and the deep

@@ -1067,7 +1067,6 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
         lambdaProbeWorker_.lp_ticks += ticks;
         ++lambdaProbeWorker_.lp_calls;
       }
-      mipsolver.mipdata_->lambda_probe_.lp_ticks_ += ticks;
     }
     if (node_profile && !inheuristic) {
       mipsolver.mipdata_->node_lp_time_ += mipsolver.timer_.read() - _lp_t0;
@@ -1099,7 +1098,6 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       if (npin == 0 && clean_before && !localdom.infeasible())
         localdom.clearChangedCols();
       if (localdom.infeasible()) {
-        ++mipsolver.mipdata_->lambda_probe_.prunes_;
         mipsolver.mipdata_->debugSolution.nodePruned(localdom);
         localdom.clearChangedCols();
         treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
