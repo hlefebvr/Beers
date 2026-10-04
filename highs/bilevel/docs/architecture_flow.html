@@ -446,7 +446,9 @@
 
       <div class="lane-group">
         <div class="group-head"><span class="seq">order</span><b>The pass sequence</b><span class="file">HPresolve::presolve</span></div>
-<pre class="pseudo"><span class="own">complInfeasiblePrescan()</span>                 <span class="note">// ahead of the costly first sweep</span>
+<pre class="pseudo"><span class="own">complFreeDualUbPass()</span>                    <span class="note">// finite ubs on the follower's free duals,</span>
+                                         <span class="note">//   so the prescan can already read them</span>
+<span class="own">complInfeasiblePrescan()</span>                 <span class="note">// ahead of the costly first sweep</span>
 initialRowAndColPresolve()               <span class="note">// one rowPresolve/colPresolve sweep</span>
 
 <span class="kw">repeat</span>                                   <span class="note">// fastPresolveLoop</span>
@@ -487,12 +489,10 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
         <div class="lanes">
           <div class="lane c"><b>complementarityBoundTighten</b><span class="sub">a bound tightened strictly inside a pair's frozen <code>bound_val</code> proves the primal side can never be tight → λ := 0. Runs as a fixpoint over freshly computed bounds. It also commits the scratch pass's finite upper bounds on the pairs' <b>dual members</b> as hard bounds — the stationarity λ-ub FBBT, run on presolved rows every round, restarts included (never on a pair whose primal side is already resolved)</span></div>
           <div class="lane c"><b>complScratchFbbt</b><span class="sub">scratch-box FBBT over all live columns, members included — needed because implied bounds are deliberately not recorded for members, so one-hop reasoning misses anything two hops through a member. Its bounds feed the tightener and the dual-member commit; a hard bound drives no implied-free substitution, so committing one is not recording an implied bound</span></div>
+          <div class="lane c"><b>complFreeDualUbPass</b><span class="sub">the free duals of the follower's equality rows belong to no pair, so the dual-member commit never bounds them. This pass does, before the first sweep: the front end publishes them as original column indices (<code>follower_free_duals</code>, read through the postsolve map, so restarts need nothing extra), and a scratch FBBT over just the rows they appear in commits their finite upper bounds — zero included, since no pair rule owns that band. That lets the prescan prove a follower whose stationarity system is infeasible on its own Infeasible before the expensive sweep, and it restores the SD root's finite λ corners. Bound duals are never listed, so the µ of a duality-fixed follower variable stays free by construction</span></div>
           <div class="lane c"><b>complRedundancyRelease</b><span class="sub">vacuous-dual λ := 0 where every feasible point maps to an equal-objective one with λ = 0; certified row-by-row</span></div>
           <div class="lane c"><b>Pair retirement</b><span class="sub">pairs whose disjunction is now decided are released and dropped — the channel any later-committed pin flows through</span></div>
         </div>
-      </div>
-      <div class="lanes ext-item">
-        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Bound the free duals too</b><span class="sub">the dual-member commit covers pair duals only; the free duals of follower equality rows (lb = −∞, so the duality-fixed µ is excluded structurally) would restore the faster infeasibility proofs and SD corners the old front-end FBBT gave — needs the dual-column range carried through presolve (docs/presolve_ownership_brief.md)</span></div>
       </div>
     </div>
 

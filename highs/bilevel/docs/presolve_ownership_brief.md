@@ -47,11 +47,13 @@ momentum1_50_50 23, neos-2746589-doon 112 (all mu pinned to 0), square47_0_100
 is Infeasible in both arms; C3 only made presolve prove it faster); root
 incumbent 155/155; one protection flip.
 
-SCOPE NOTE: HPresolve commits on the pairs' dual MEMBERS only -- narrower than
-the old C3, which bounded every dual column.  Non-member duals (free duals of
-'=' rows, the fixed-side mu) no longer get finite ubs.  Measured harmless (0
-root-verdict changes; square47's finite lambda corners at the SD root 43 -> 20).
-The scratch pass was skipped for budget on 0 of 155 instances.
+SCOPE NOTE (RESOLVED by `d192cdd6cf`, see "Follow-up: the free duals"
+below): this commit bounded the pairs' dual MEMBERS only -- narrower than the
+old C3, which bounded every dual column -- so the free duals of '=' rows lost
+their finite ubs.  On espresso that changed no root verdict (square47's finite
+lambda corners at the SD root 43 -> 20), but the 434 sweep showed the cost:
+square47_50_50 / square41_50_50 proved Infeasible about 2x slower.  The
+scratch pass was skipped for budget on 0 of 155 instances.
 
 ### SD verdicts: HEAD vs the baseline's build-time gate
 
@@ -200,10 +202,58 @@ of finding (a).  The honest state is unchanged vs the 4a heuristics: Optimal
 * The C5 redundancy release's lambda := 0 is marked as an optimality-based
   fixing for the back-map (see finding a).
 
+## Follow-up: the free duals (`d192cdd6cf`)
+
+The member-only commit above left the free duals of the follower's '='
+rows without finite ubs.  Measured cause of the square slowdown (Mac,
+sequential runs): with C3's bounds already on the model, the old build
+proved square47_50_50 Infeasible in `complInfeasiblePrescan`, before
+`initialRowAndColPresolve`; after the merge, presolve ran the whole initial
+sweep (~8 s) and a fast loop (~2 s) and proved it in the first tighten call.
+Committing the same bounds inside the tighten call restored the corners but
+saved no time -- it comes after the sweep.  So the placement is the fix:
+
+* The front end publishes the free duals as
+  `bilevel_.follower_free_duals` (original KKT column indices, row duals of
+  '=' rows with facts lb = -inf, `published_num_col` stamp).  HPresolve reads
+  the list from `orig_model_` and maps live columns through the cumulative
+  postsolve stack -- no remap, nothing carried by `performRestart`; the copy
+  on `presolvedModel` is dropped, and sub-MIPs never see it.  A column
+  deletion through the Highs interface renumbers it.
+* `complFreeDualUbPass` runs right before the prescan: the scratch interval
+  rounds over only the rows that contain a listed column (175k nonzeros
+  instead of 27.5M on square47_50_50, where the full pass is over budget;
+  0.01 s), then a commit of the finite ubs with C3's margin and cap.
+* No "<= eps" skip: for a member that band belongs to the lambda := 0 rule,
+  which fixes the dual and retires its pair; a free dual has no pair and no
+  rule owns the band.  All 43 bounds on square47_50_50 are ub = 0, so the
+  member rule's skip would have dropped every one.
+* The fixed-side mu (the fast0507 / vpphard false-Infeasible class) is
+  excluded by construction: it is a bound dual, and the list holds row duals
+  only.
+
+| | `10faeebbc7` | `d192cdd6cf` |
+|---|---|---|
+| square47_50_50 (2 runs) | 25.1 / 25.0 s, Infeasible after the initial sweep | 15.8 / 16.2 s, Infeasible in the prescan |
+| square41_50_50 (2 runs) | 11.5 / 11.6 s, after the initial sweep | 7.8 / 7.8 s, in the prescan |
+| SD root finite lambda corners, square47_0_100 / square41_0_100 | 20 / 17 | 43 / 37 (old C3's counts) |
+| fast0507_0_100 / vpphard_50_50 | Optimal 61027 / 20699 | Optimal 61027 / 20699 |
+
+The squares match the pre-merge build `d56734bc25` on the same machine
+(17.3 / 16.5 s and 8.1 / 7.9 s).  Espresso (`-t 60`): status, objective and
+nodes identical on 155/155, SD root rows identical; the pass fires on 8
+instances, 159 bounds (atlanta-ip_0_100 23, momentum1_0_100 24,
+momentum1_50_50 23, square47_0_100 43, square47_50_50 43, one each on three
+general30/20 instances).  A tighten-call variant of the same commit would
+have added 0 further bounds on espresso and is not included.  The restart
+path is correct by construction (original-space list, cumulative postsolve
+stack) but was not exercised by any of these runs.
+
 ## Open items
 
-* If the 434-instance set shows SD coverage loss from the narrower C3 scope,
-  also commit member-style ubs for the SD template's link multipliers (u_col).
+* If the 434-instance set shows SD coverage loss, also commit member-style
+  ubs for the SD template's link multipliers (u_col).  (The free-dual half of
+  the old C3 scope is restored, see the follow-up above.)
 * DVS support logic: a primal side pinned tight leaves lambda_k unconstrained
   by complementarity; the support logic does not exploit it yet (measure
   first).
