@@ -1,0 +1,103 @@
+# This fork and upstream HiGHS
+
+A fork of [HiGHS](https://github.com/ERGO-Code/HiGHS) extended into a solver for **linear
+bilevel optimization**: the KKT reformulation's complementarity conditions are enforced by
+native branch-and-bound rather than by big-M binaries. Upstream's LP, QP and MIP solvers are
+unchanged in behaviour and still build.
+
+| | |
+|---|---|
+| **Upstream baseline** | `04024d701` — ERGO-Code/HiGHS, v1.15.1, merge of PR #3127 |
+| **Last upstream sync** | `608932cfb` — everything after it is fork work |
+
+```bash
+git diff 04024d701 HEAD      # the fork, exactly: the baseline is an ancestor of HEAD
+git log  04024d701..HEAD     # the fork's commits, none of them upstream's
+```
+
+That diff is the authoritative answer to "what changed", and it is always current. This file
+does not restate it — a prose copy of a diff goes stale at every merge, and this one did.
+
+**Where the explanations live instead**
+
+| | |
+|---|---|
+| The flow through the solver, each step tagged custom / vanilla / extended | [`highs/bilevel/docs/architecture_flow.html`](highs/bilevel/docs/architecture_flow.html) |
+| Module map, conventions, and the documentation index | [`highs/bilevel/README.md`](highs/bilevel/README.md) |
+| Changes below the MIP layer, which affect *every* model | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) |
+| How bilevel structure reaches the solver | `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
+
+---
+
+## What is bilevel-specific, and what is not
+
+Useful for reviewers, and for deciding what could go upstream.
+
+**Bilevel-gated** — inert unless `HighsLp::bilevel_` is non-empty: everything the
+`highs/bilevel/` tree implements, the complementarity cut separators, λ-cleanup,
+complementarity propagation and branching, the complementarity presolve routines, and the pair
+remapping. Plain LP and MIP solving is unaffected at run time.
+
+Note the *compilation* is not separate: the bodies under `highs/bilevel/` link into `libhighs`,
+so they are built into the `highs` binary too — a change there can break a plain build even
+though it cannot change a plain solve.
+
+**Generally applicable, active on every model:**
+
+| Change | Notes |
+|---|---|
+| Free-format MPS reader speedups | Pure win, no behaviour change |
+| `-fno-semantic-interposition` (`highs/CMakeLists.txt`) | Bit-identical results, 15–25% faster node LPs |
+| DSE weight carrying, row-wise matrix reuse | Generation-stamped; correctness argued in-source |
+| `optimizeLpNodeResolve` fast lane | Precondition-guarded, falls back to the full path |
+| `HighsCutPool` deferred retraction | Fixes a real cut-lifetime bug |
+| `HighsCutSense` | Fixes a class of silent wrong-answer bugs |
+| `HighsDebugSol` / `HighsImplications` hardening | Catches unsound global facts |
+| Postsolve column-transform tracking | Generic mechanism, bilevel-motivated |
+
+The simplex and node-LP changes are the ones to scrutinize if this fork ever diverges from
+upstream on non-bilevel models. They are argued result-preserving in-source; no CI check covers
+that claim (see below).
+
+---
+
+## Before this is published
+
+**Blocking**
+
+1. **Licensing and attribution.** 6 of the 46 `highs/bilevel/` headers carry neither the HiGHS
+   MIT header nor an `@author` line. `padm/padm_heuristic` and `padm/padm_reformulation` credit
+   **Martin Schmidt** as co-author; that contribution's licensing needs explicit sign-off, and
+   `AUTHORS` needs updating.
+2. **The CI file misstates the project's intent for an open repo.** `.github/workflows/ci.yml`
+   reads "This is a private fork … not for upstream contribution", and builds only on pushes to
+   `bilevel`, so contributors' branches and forks get no CI.
+3. **`CONTRIBUTING.md` and `FEATURES.md` are still verbatim upstream.** Contributing here needs
+   its own answer: which branch, what CI runs, and that a performance claim needs a measurement.
+
+**Important**
+
+4. **The environment-variable configuration surface is the main barrier to contribution.**
+   Documented (`docs/solver_options.md`, ~200 rows) but not discoverable (no `--help` coverage,
+   no listing command, invisible through the options interface), not validated (a typo is
+   silently ignored), and not settable by a library user. Promoting the load-bearing defaults to
+   real `HighsOptions` records and labelling the rest as diagnostics would change the
+   contribution story more than anything else here.
+5. **Some docs reference a layout that no longer exists** — four point at `incl/highs_bilevel/`,
+   `incl/util/model_builder.hpp` or `mps_aux_problem.hpp` from the pre-internalization wrapper
+   repo, and four reference a `scripts/` directory that is not in this repository.
+6. **The docs are a lab notebook in places.** `todo.md`, `paper_roadmap.md` and
+   `open_problems.md` are internal planning a public reader may read as commitments, and
+   several design docs interleave normative contracts with dated measurement logs. The measured
+   evidence is the valuable part — it wants separating, not deleting.
+7. **No CI coverage for the non-bilevel changes.** A regression job against upstream on a MIPLIB
+   subset would turn the result-preserving argument into a check.
+8. **Meson cannot build the bilevel target** and the Bazel target is self-documented as
+   unexercised. Either fix them or state that CMake is the supported build.
+
+**Minor**
+
+9. The default branch is `bilevel`; `main`, or a documented convention, is less surprising.
+10. `check/bilevel/reference_optima.txt` over 10 checked-in instances is the only correctness
+    oracle in the repository; the 434-instance curated set the docs' measurements cite is not
+    here.
