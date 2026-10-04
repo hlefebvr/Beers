@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  HeurManager: every piece of ROOT/NODE heuristic state the KKT
+/// @brief  HeuristicManager: every piece of ROOT/NODE heuristic state the KKT
 ///         solve carries, extracted out of KktReformulation.  Motivation
 ///         (owner question that triggered this): the reformulation had no
 ///         business owning heuristic state -- KktHeuristics is a
@@ -17,15 +17,15 @@
 ///         the model's C1.d representatives.  Generic MIP heuristics live
 ///         inside HiGHS itself.
 ///
-///         KktReformulation embeds one HeurManager (`heur_`) and re-exports
+///         KktReformulation embeds one HeuristicManager (`heur_`) and re-exports
 ///         the nested types (PadmRootOptions, HeurResult, CoutSilencer) so
 ///         solver.hpp and the KktHeuristics view keep their spellings.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef HIGHS_BILEVEL_HEUR_MANAGER_H
-#define HIGHS_BILEVEL_HEUR_MANAGER_H 1
+#ifndef HIGHS_BILEVEL_HEURISTIC_MANAGER_H
+#define HIGHS_BILEVEL_HEURISTIC_MANAGER_H 1
 
 #include <algorithm>
 #include <chrono>
@@ -52,7 +52,7 @@
 
 namespace highs::bilevel::core
 {
-  struct HeurManager
+  struct HeuristicManager
   {
     using Real        = double;
     using Index       = int;
@@ -107,6 +107,14 @@ namespace highs::bilevel::core
       // re-publishing the same face never pays twice.
       std::unordered_set<std::string> sepa_round_sigmas_;
       PadmRootOptions padm_opts_;
+
+      // Decide which root engines run and under what gates, from the
+      // instance's coupling shape and the PADM options.  Call once, before
+      // the first hook fire.  Every value it writes is this struct's own
+      // state; the reformulation only supplies the instance.
+      void
+      configure_root_engines(const InstanceData& data,
+                             const PadmRootOptions& opts);
       std::unique_ptr<PadmProblem> padm_problem_;  // persistent across invocations
       // EFFECTIVE KKT bounds: model_'s column bounds intersected with the
       // presolved boxes the MIP core publishes through the hook
@@ -470,8 +478,8 @@ namespace highs::bilevel::core
       // Marks one engine run as live for the row above, for its scope.
       struct HeurRunning
       {
-        HeurManager& m; std::string name;
-        HeurRunning(HeurManager& m_, std::string n)
+        HeuristicManager& m; std::string name;
+        HeurRunning(HeuristicManager& m_, std::string n)
           : m(m_), name(std::move(n)) { m.heur_begin(name); }
         ~HeurRunning() { m.heur_end(name); }
       };
@@ -496,4 +504,4 @@ namespace highs::bilevel::core
 
 }  // namespace highs::bilevel::core
 
-#endif  // HIGHS_BILEVEL_HEUR_MANAGER_H
+#endif  // HIGHS_BILEVEL_HEURISTIC_MANAGER_H

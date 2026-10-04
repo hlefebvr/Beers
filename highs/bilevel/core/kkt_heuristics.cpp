@@ -1524,7 +1524,7 @@ namespace highs::bilevel
           }
         P.stop_obj = dvs_stop_obj();
         dvs_budget_mode(P, data_out);
-        HeurManager::HeurRunning live_mark(r_.heur_, "DVS");
+        HeuristicManager::HeurRunning live_mark(r_.heur_, "DVS");
         const bool seeded = z_obj < 1e300;
         bool ok = false;
         auto fut = std::async(std::launch::async, [&] {
@@ -2000,7 +2000,7 @@ namespace highs::bilevel
                        const HighsCallbackOutput* data_out,
                        const char* tag)
       {
-        HeurManager::HeurRunning live_mark(r_.heur_, "Polish");
+        HeuristicManager::HeurRunning live_mark(r_.heur_, "Polish");
         HeurCandidate pc;
         pc.tag = tag;
         pc.producer = HeurCandidate::Producer::kRound;
@@ -2224,7 +2224,7 @@ namespace highs::bilevel
                     const char* tag,
                     const char* row)
       {
-        HeurManager::HeurRunning live_mark(r_.heur_, "PADM");
+        HeuristicManager::HeurRunning live_mark(r_.heur_, "PADM");
         HeurCandidate cand;
         cand.tag = tag;
         cand.producer = HeurCandidate::Producer::kPadm;
@@ -2554,7 +2554,7 @@ namespace highs::bilevel
       KktHeuristics::HeurCandidate
       KktHeuristics::padm_run_lane(const PadmLaneSpec& L)
       {
-        HeurManager::HeurRunning live_mark(r_.heur_, "PADM");
+        HeuristicManager::HeurRunning live_mark(r_.heur_, "PADM");
         HeurCandidate cand;
         cand.tag = L.tag;
         cand.producer = HeurCandidate::Producer::kPadm;
@@ -2679,7 +2679,7 @@ namespace highs::bilevel
       bool
       KktHeuristics::greedy_compute_root(const HighsCallbackOutput* data_out)
       {
-        HeurManager::HeurRunning live_mark(r_.heur_, "Completion");
+        HeuristicManager::HeurRunning live_mark(r_.heur_, "Completion");
         // Runs on the async lane.  greedy_secs_ is lane-local until the
         // join (the caller reads it only through greedy_candidate, after
         // .get()); reset it here so an early bail-out cannot leave a STALE
@@ -2715,7 +2715,7 @@ namespace highs::bilevel
         // the work already done.  Its cost still ACCRUES to heur_spent_ --
         // on the MAIN thread at the join (greedy_candidate), not here: this
         // function runs on the async lane, and heur_spent_ is main-writer
-        // only (see the field's note in heur_manager.h).
+        // only (see the field's note in heuristic_manager.h).
         // HBS_HEUR_COMPLETION_UNCAPPED=0 restores the pool draw.
         const bool uncapped_completion =
           ::highs::bilevel::util::hbs_env_on("HBS_HEUR_COMPLETION_UNCAPPED",

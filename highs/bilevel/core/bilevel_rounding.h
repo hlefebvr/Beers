@@ -116,7 +116,7 @@ namespace highs::bilevel
         // They are model_ bounds intersected with the presolved boxes, so
         // already never looser; used verbatim.  Only effective BEFORE the
         // lazy build; returns false (and changes nothing) once built.  The
-        // vectors must outlive this object (they live on the HeurManager).
+        // vectors must outlive this object (they live on the HeuristicManager).
         bool set_column_bounds(const std::vector<Real>* lb,
                                const std::vector<Real>* ub)
         {

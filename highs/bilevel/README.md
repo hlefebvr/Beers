@@ -86,7 +86,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `bilevel_greedy.h` | Follower-response heuristic. For a fixed leader `x`, solve the true follower LP; `(x, y(x))` is bilevel feasible *by construction*. |
 | `bilevel_rounding.h` | LP-point rounding: decode a side per pair, round integers, re-solve. A feasible polish is an *exact* bilevel point. |
 | `dual_vertex_search.h` | Dual-vertex search (`HBS_DVS`): walks the vertices of the follower's dual polyhedron, each giving a pinned KKT LP whose optimum is bilevel feasible, so a simplex pivot there is the coordinated two-pair move single flips cannot make. |
-| `heur_manager.h` | Owns every piece of root/node heuristic state, so the reformulation keeps none. |
+| `heuristic_manager.h` | Owns every piece of root/node heuristic state, so the reformulation keeps none. |
 | `slater_dual_bounds.h` | Slater-type aggregate dual bound: the pipeline behind `HBS_SLATER`. |
 | `sd_exact_row.h` | The pure leaves of the SD-exact machinery (implied-binary leader ⇒ exact strong-duality row, no pairs). |
 | `root_primal.hpp` | Configuration of the root primal stack (`HBS_ROOT_PRIMAL`) that DVS and complementarity RINS run under. |
