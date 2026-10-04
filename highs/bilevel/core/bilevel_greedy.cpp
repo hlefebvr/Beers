@@ -229,8 +229,8 @@ BilevelGreedy::try_hpr_seed(Real incumbent, Real time_cap, TimePoint t0,
             }
 
           if (dbg)
-            std::cout << "[greedy-dbg] overall a.best_F=" << a.best_F
-                      << " a.have_feasible=" << a.have_feasible
+            std::cout << "[greedy-dbg] overall best_F=" << a.best_F
+                      << " have_feasible=" << a.have_feasible
                       << " incumbent=" << incumbent << "\n";
         }
 
@@ -370,9 +370,6 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
               seed_lb[v] = (lb_[v] > -Real(1e29)) ? lb_[v] : seed_relax[v];
             }
 
-          Real best_F = Real(1e300);
-          std::vector<Real> best_leader, best_foll;
-          bool have_feasible = false;
           // SEED ORDER.  seed_relax -- the supplied leader, i.e. the root LP
           // optimum the hook publishes (firstlpsol, postsolved to original
           // space) -- goes FIRST.  It used to go second, behind the all-lb
