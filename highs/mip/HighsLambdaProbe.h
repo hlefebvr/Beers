@@ -8,7 +8,6 @@
 #ifndef MIP_HIGHS_LAMBDA_PROBE_H_
 #define MIP_HIGHS_LAMBDA_PROBE_H_
 
-#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -154,7 +153,10 @@ struct HighsLambdaProbeWorker {
     if (pins > 0)
       explore_every = kExplore;
     else if (gated)
-      explore_every = std::min(2 * explore_every, kExploreCap);
+      // not std::min: it binds kExploreCap by reference, an odr-use that
+      // needs an out-of-line definition before C++17 (GCC links fail)
+      explore_every =
+          2 * explore_every < kExploreCap ? 2 * explore_every : kExploreCap;
   }
 
   // Deep gate, decided per probe: a shallow survivor continues to the
