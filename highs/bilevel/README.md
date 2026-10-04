@@ -1,0 +1,235 @@
+# `highs/bilevel` — the bilevel solver
+
+This directory is the LP-LP bilevel solver built on top of this HiGHS fork. Its bodies
+compile into `libhighs` (so a change here can break a plain `highs` build, even though it
+cannot change a plain LP or MIP *solve*), and the driver is `app/RunHighsBilevel.cpp`. The
+complementarity machinery it depends on lives in the fork's own MIP layer — see
+[Where the rest of the solver lives](#where-the-rest-of-the-solver-lives).
+
+New here? Open [`docs/architecture_flow.html`](docs/architecture_flow.html) first — the flow
+through the solver, every step tagged custom / vanilla HiGHS / extended, details a click away.
+[`../../UPSTREAM_DIFF.md`](../../UPSTREAM_DIFF.md) states this fork's relationship to upstream.
+This file is the map of *this* directory: one line per module, so you can find the code that
+owns a given concern.
+
+---
+
+## The 60-second version
+
+Given a bilevel problem — the leader minimizes `c'x + d'y` subject to `Ax + By ≥ a`, where
+`y` must be optimal for the follower's LP `min { f'y : Cx + Dy ≤ b, ly ≤ y ≤ uy }` — the
+solver replaces follower optimality by its KKT conditions and hands the resulting
+single-level model to HiGHS.
+
+The KKT system is linear except for **complementarity**: for each follower row,
+`λ_i · (b_i − C_i x − D_i y) = 0`. Rather than linearizing that with binary indicators and
+big-M constants, the solver **registers each condition as a pair on the model** and lets the
+fork's branch-and-bound enforce it: one child forces the primal side to zero, the other
+forces the dual to zero. No binaries, no big-M, no M-dependent numerics.
+
+With `k` registered pairs the tree is worst-case `2^k`, so the currency of every reduction
+here is **pairs eliminated (Δk)**, not rows and columns removed.
+
+## Pipeline
+
+```
+  .mps.gz + .aux
+        │
+        ▼
+  instance_loader ──► InstanceData        data/instance_loader.h
+        │                                 data/aux_file_parser.h
+        ▼
+  LLPresolve  +  ULPresolve               core/ll_presolve.h
+    (bilevel-model presolve: exploits     core/ul_presolve.h
+     follower optimality — pins bounds,
+     skips pairs; never shrinks)
+        │
+        ▼
+  KktReformulation::build_model           core/kkt_reformulation.h
+    (KKT rows, dual columns, λ bounds,    data/model_builder.h
+     pair registration, SD block)
+        │
+        ▼
+  HiGHSBilevelSolver::solve               core/solver.h
+        │
+        ▼
+  Highs::run()  ──►  the fork's MIP stack
+    complementarity presolve / branching / cuts / heuristics
+        │
+        ▼
+  SolutionHandler                          data/solution_handler.h
+```
+
+---
+
+## `core/` — reformulation, presolve, heuristics
+
+| Module | What it owns |
+|---|---|
+| **`kkt_reformulation.h`** | The centre of the solver. Builds the KKT LP relaxation from the instance, derives the dual-column facts the dual block is created with, registers the complementarity pairs, and owns the SD template and the `Highs::run()` call. Start here. |
+| `solver.h` | Thin driver: owns option plumbing, phase timing, and the `Highs::run()` call. |
+| `options.hpp` | Solver options struct (CLI-facing). |
+| `status_codes.hpp` | Exit statuses. |
+| `time_traits.hpp` | Clock traits used by the time budgets. |
+| **Presolve** | |
+| `ll_presolve.h` | Lower-level (follower) presolve: duality fixing, follower-row FBBT, the elastic chain, dominated bounds and empty-D duals. The reduction layer stock HiGHS presolve cannot reproduce, because it exploits *follower optimality*. Results land in the dual-facts table, not on a built model. Spec: [`docs/ll_presolve_spec.md`](docs/ll_presolve_spec.md). |
+| `ul_presolve.h` | Leader-side dual fixing for columns fully decoupled from the follower — the one reduction generic presolve must forgo under complementarity. |
+| **λ bounds** | |
+| `lambda_bound_derivation.h` | Closed-form upper bounds on follower row duals. |
+| `lambda_bound_oracle.hpp` | The single place that answers "what is the tightest *certified* λ upper bound", so callers cannot disagree. |
+| **Strong duality (SD)** | |
+| `dual_bound_provider.h` | Generic interface the SD machinery queries for dual bounds. |
+| `gated_network_structure.h` | Structural fingerprint detecting the "gated network" shape (network interdiction), which unlocks the capacity-bound cuts. |
+| `strategy_cuts.h` | Strategy-value root cuts for that gated-network structure. |
+| **Heuristics** | |
+| `kkt_heuristics.h` | Orchestration behind the solver-driven heuristic hook: the engine chain and its budget, node re-fires, candidate injection and certification, reporting. See [`docs/heuristics.md`](docs/heuristics.md). |
+| `bilevel_greedy.h` | Follower-response heuristic. For a fixed leader `x`, solve the true follower LP; `(x, y(x))` is bilevel feasible *by construction*. |
+| `bilevel_rounding.h` | LP-point rounding: decode a side per pair, round integers, re-solve. A feasible polish is an *exact* bilevel point. |
+| `dual_vertex_search.h` | Dual-vertex search (`HBS_DVS`): walks the vertices of the follower's dual polyhedron, each giving a pinned KKT LP whose optimum is bilevel feasible, so a simplex pivot there is the coordinated two-pair move single flips cannot make. |
+| `heur_manager.h` | Owns every piece of root/node heuristic state, so the reformulation keeps none. |
+| `slater_dual_bounds.h` | Slater-type aggregate dual bound: the pipeline behind `HBS_SLATER`. |
+| `sd_exact_row.h` | The pure leaves of the SD-exact machinery (implied-binary leader ⇒ exact strong-duality row, no pairs). |
+| `root_primal.hpp` | Configuration of the root primal stack (`HBS_ROOT_PRIMAL`) that DVS and complementarity RINS run under. |
+| `det_effort.hpp` | Deterministic effort accounting (`HBS_DETERMINISTIC`, default on): budgets denominated in simplex ticks rather than wall clock. Also included by the MIP layer. |
+
+## `data/` — instance representation and model construction
+
+| Module | What it owns |
+|---|---|
+| `instance_loader.h` | Loads MPS + `.aux` straight into `InstanceData`. Normalizes follower `≥` rows to `≤` (every downstream sign test assumes this). |
+| `aux_file_parser.h` | `.aux` parsing — the MibS/BOBILib convention naming the follower's rows, columns and objective. |
+| `instance_data.h` | The bilevel instance struct. Note `dl` (follower objective) is stored in **maximize** convention. |
+| `model_builder.h` | Builds the HPR and the lower-level dual/KKT blocks. |
+| `highs_model_ops.h` | Free functions over a fork-native `Highs`/`HighsLp` — the layer that replaced the old wrapper facade. |
+| `ll_row_view.hpp` | Shared per-follower-row view of the `C` (leader) and `D` (follower) blocks. |
+| `solution_handler.h` | Solution extraction, reporting, and writing. |
+| `model_sanity_checker.hpp` | Structural checks on the built model. |
+| `sparse_matrix.hpp` · `sparse_vector.hpp` · `variable_vector.hpp` | Small container types used by the builder. |
+| `hgs_options.hpp` · `solver_parameters.hpp` | Option structs and parameter names. |
+| `dual_column_facts.hpp` | The per-dual-column facts table (bounds, each upper bound's validity class and source) that the bilevel presolve fills and the dual block is created from. |
+| `log_layout.hpp` | The report block/row layout shared by every phase's output; also used by the MIP layer's reports. |
+| `env_flag.hpp` | The one parser for boolean `HBS_*` environment gates. **Included from `highs/mip/`, `highs/presolve/` and `highs/lp_data/`** — moving or renaming it breaks the plain `highs` build. |
+| `file_handling.hpp` · `default_exception.hpp` · `pbc.hpp` · `mip_solver_exit_codes.hpp` | Paths, exceptions, contract macros, normalized exit codes. |
+
+## `padm/` — the penalty alternating direction heuristic
+
+| Module | What it owns |
+|---|---|
+| `padm_reformulation.h` | Builds the two alternating (primal / dual) blocks from the shared instance. |
+| `padm_heuristic.h` | The PADM solve loop: alternate, update penalties, run improvement rounds. |
+| `options.hpp` | PADM configuration. |
+| `default_terminator.hpp` | Termination criteria (tick and wall budgets). |
+| `status_codes.hpp` | PADM exit codes. |
+
+> **Attribution.** `padm_heuristic.h` and `padm_reformulation.h` carry Martin Schmidt as
+> co-author. See the repository's `AUTHORS`.
+
+---
+
+## Where the rest of the solver lives
+
+Roughly half the fork is *outside* this directory, in the fork's MIP and LP layers. If you
+are looking for the complementarity machinery itself, it is here:
+
+| Concern | Files |
+|---|---|
+| **The annotations** that carry bilevel structure into the solver | `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
+| **Complementarity presolve** | `highs/presolve/HPresolve.cpp` — the `compl*` routines |
+| **Propagation and row-active branching** | `highs/mip/HighsDomain.{h,cpp}`, `HighsDomainChange.h` |
+| **Pair branching** | `highs/mip/HighsSearch.cpp` |
+| **Cuts** | `highs/mip/HighsComplementarityCuts`, `HighsSdCapBoundCuts`, `HighsSdRootAggregate`, `HighsCutSafety`, `HighsCutSense` |
+| **Dual degeneracy** | `highs/mip/HighsLambdaCleanup.{h,cpp}` |
+| **Pair remapping across presolve** | `highs/mip/HighsMipSolverData.cpp` — `remap*` |
+| **LP / simplex groundwork** | see [`docs/lp_groundwork.md`](docs/lp_groundwork.md) |
+
+---
+
+## Documentation index
+
+Reference material — read these before changing the corresponding subsystem.
+
+**Specifications and contracts** — normative; changing the code means changing these.
+
+| Doc | Covers |
+|---|---|
+| [`ll_presolve_spec.md`](docs/ll_presolve_spec.md) | Lower-level presolve rules C1–C4, sign conventions, the regime rule |
+| [`presolve_raw_index_contract.md`](docs/presolve_raw_index_contract.md) | **Read before touching `HPresolve.cpp`.** How each annotation channel survives presolve |
+| [`solver_options.md`](docs/solver_options.md) | Every CLI flag and environment variable, with defaults and measured evidence |
+| [`implementation_details.md`](docs/implementation_details.md) | The two pair kinds, row-active branching, and its correctness guards |
+
+**Subsystem design**
+
+| Doc | Covers |
+|---|---|
+| [`intersection_cuts.md`](docs/intersection_cuts.md) | Balas intersection cuts for complementarity pairs |
+| [`sd_architecture.md`](docs/sd_architecture.md) · [`sd_aggregation.md`](docs/sd_aggregation.md) | The SD root design and why it has this shape; the aggregation's measurement history |
+| [`sd_capacity_bound.md`](docs/sd_capacity_bound.md) · [`sd_row_sparsification.md`](docs/sd_row_sparsification.md) | The network capacity bound; sparsifying the delivered rows |
+| [`sd_lazy_modes.md`](docs/sd_lazy_modes.md) | Historical: the deleted in-tree SD separator's modes |
+| [`expression_pairs_design.md`](docs/expression_pairs_design.md) | Expression-pair representation |
+| [`lambda_bound_tightening.md`](docs/lambda_bound_tightening.md) · [`lambda_cleanup.md`](docs/lambda_cleanup.md) | Finite λ bounds; canonical duals for branching |
+| [`heuristics.md`](docs/heuristics.md) | The heuristic portfolio and its scheduling |
+| [`compl_probe.md`](docs/compl_probe.md) · [`block_structure_probing.md`](docs/block_structure_probing.md) | Complementarity probing |
+| [`propagation_hardening.md`](docs/propagation_hardening.md) | Propagation soundness work (the longest doc here) |
+| [`lp_groundwork.md`](docs/lp_groundwork.md) | LP relaxation, simplex, and node-throughput changes |
+| [`node_lp_fast_lanes.md`](docs/node_lp_fast_lanes.md) | The warm node-LP re-solve lane |
+| [`determinism.md`](docs/determinism.md) · [`parallel_tree_search.md`](docs/parallel_tree_search.md) | Reproducibility; parallel search |
+| [`root_lp_racing.md`](docs/root_lp_racing.md) | The root LP's solver choice |
+| [`restart_policy.md`](docs/restart_policy.md) · [`separation_model_presolve.md`](docs/separation_model_presolve.md) | Restarts; separation-model presolve |
+
+**Research record** — analysis and history, not normative.
+
+| Doc | Covers |
+|---|---|
+| [`presolve_paper_analysis.md`](docs/presolve_paper_analysis.md) | Mapping of Kleinert–Manns–Schmidt–Weninger (EJCO 2021) onto this solver |
+| [`presolve_vs_cplex.md`](docs/presolve_vs_cplex.md) | Measured presolve standing |
+| [`computational_test_plan.md`](docs/computational_test_plan.md) · [`paper_roadmap.md`](docs/paper_roadmap.md) | Experimental plan; publication roadmap |
+| [`todo.md`](docs/todo.md) · [`open_problems.md`](docs/open_problems.md) | Open work, **and what has already been tried and failed** |
+| [`misc.md`](docs/misc.md) · [`dense_kernel.md`](docs/dense_kernel.md) · [`bilevel_internalization_plan.md`](docs/bilevel_internalization_plan.md) | Assorted notes; a removed experiment; the internalization history |
+| [`branch_graveyard.md`](docs/branch_graveyard.md) | What each abandoned branch tried, so it is not retried |
+| [`presolve_ownership_brief.md`](docs/presolve_ownership_brief.md) · [`heuristics_rework_brief.md`](docs/heuristics_rework_brief.md) · [`local_cut_rework_brief.md`](docs/local_cut_rework_brief.md) | Records of the three largest reworks: what moved where, and why |
+| [`review_backlog_2026_09.md`](docs/review_backlog_2026_09.md) · [`timelimit_triage_2026_09.md`](docs/timelimit_triage_2026_09.md) | Dated triage records |
+
+> **A note on how these are written.** Most docs are development records: they carry measured
+> results, and they record *negative* results deliberately. Before proposing a change, search
+> `todo.md`, `open_problems.md`, and the "Documented negatives" notes in `solver_options.md` —
+> several obvious-looking improvements are already-measured losses.
+
+---
+
+## Building and running
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # BUILD_BILEVEL defaults ON
+cmake --build build -j
+./build/bin/highs-bilevel -i path/to/instance -t 300
+```
+
+The instance path is given **without** file extension; the solver reads
+`<path>.mps.gz` and `<path>.aux`.
+
+CMake is the canonical build. The Bazel target is best-effort and unverified; Meson does not
+build the bilevel target.
+
+```bash
+ctest --test-dir build -R hbs        # the bilevel test cases
+```
+
+Tests live in [`../../check/bilevel`](../../check/bilevel): unit tests for the presolve sign
+conventions and the SD certificates, plus end-to-end solves over checked-in instances from
+four families, checked against `reference_optima.txt`.
+
+## Conventions worth knowing before you write code
+
+- **Follower rows are internally `≤`.** The loader negates `≥` rows. Every sign test taken
+  from the literature must be flipped accordingly.
+- **The follower objective `dl` is stored in maximize convention.** Duality-fixing signs are
+  the mirror of the paper's minimize-convention statements. Pinned by
+  `check/bilevel/TestLLPresolve.cpp`.
+- **Bilevel presolve never shrinks the instance.** Reductions pin bounds and skip pair
+  registration only, so every downstream index formula stays valid and no bilevel postsolve
+  exists.
+- **Leader rows never enter a follower certificate** (the regime rule). Leader variable
+  *boxes* are admissible; leader *rows* are not.
+- **Configuration is mostly environment variables.** Around two hundred, documented in
+  `solver_options.md`. They are read through `env_flag.hpp`; a misspelled name is silently
+  ignored, so check the spelling against the doc when a flag appears to do nothing.
