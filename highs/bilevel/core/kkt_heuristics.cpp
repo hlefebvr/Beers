@@ -1,6 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Bodies for KktHeuristics (see kkt_heuristics.h) plus the two
+/// @brief  Bodies for KktHeuristics and RootHeuristicPass (see
+///         kkt_heuristics.h) plus the two
 ///         KktReformulation forwarders that construct it -- the
 ///         HeurHookAdapter::runHeuristics override and print_heuristics_summary.
 ///         The .cpp includes the complete KktReformulation, so these bodies see
@@ -342,7 +343,7 @@ namespace highs::bilevel
         // cut-strengthened end-of-root vertex.  Bounded (both call points
         // fire at most once per root) and free on the success path.
         r_.heur_.heur_root_attempted_ = true;
-        root_portfolio_pass(data_out, data_in);
+        run_root_heuristic_pass(data_out, data_in);
         r_.heur_.heur_root_done_ = true;
       }
 
@@ -363,7 +364,7 @@ namespace highs::bilevel
             // when the first root LP came back without a usable point)
             r_.heur_.heur_root_seed_ = data_out->mip_solution;
             r_.heur_.heur_root_attempted_ = true;   // before the pass, as above
-            root_portfolio_pass(data_out, data_in);
+            run_root_heuristic_pass(data_out, data_in);
             r_.heur_.heur_root_done_ = true;        // after the pass, as above
             dvs_nopoint(data_out, data_in, true);
             return;
@@ -376,7 +377,7 @@ namespace highs::bilevel
             // a second pass from a different root point (the same point
             // would replay the first pass)
             r_.heur_.heur_root_seed_ = data_out->mip_solution;
-            root_portfolio_pass(data_out, data_in);
+            run_root_heuristic_pass(data_out, data_in);
             after_pass = true;
           }
         dvs_nopoint(data_out, data_in, after_pass);
@@ -530,12 +531,41 @@ namespace highs::bilevel
             }
       }
 
+      // ---------------------------------------------------------------------
+      // RootHeuristicPass -- ONE heuristic round (see kkt_heuristics.h).
+      //
+      // Nothing here is new behaviour: these are the bodies the single
+      // 892-line root_portfolio_pass held as fifteen capture-all lambdas
+      // over ten mutable locals, with the locals now members and the
+      // lambdas now methods, in the same order, under the same gates.
+      // ---------------------------------------------------------------------
+
+      const RootHeuristicPass::LaneDef RootHeuristicPass::lane_defs_[2] = {
+        {true,  false, "[padm-dual-first]",  "padm-dual-first"},
+        {false, true,  "[padm-scale-aware]", "padm-scale-aware"},
+      };
+
+      RootHeuristicPass::RootHeuristicPass(KktHeuristics& h,
+                                           HeuristicManager& m, Highs& model,
+                                           const HighsCallbackOutput* data_out,
+                                           HighsCallbackInput* data_in)
+        : h_(h), m_(m), model_(model), data_out_(data_out), data_in_(data_in),
+          rpc_(root_primal_config()),
+          entry_primal_bound_(data_out->mip_primal_bound),
+          skip_gap_(heur_skip_gap()),
+          round_budgeted_(
+            ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
+                                               false)),
+          padm_nopoint_cap_(rpc_.padm_nopoint_cap)
+      {}
+
+      // ---- the round -------------------------------------------------------
+
       void
-      KktHeuristics::root_portfolio_pass(const HighsCallbackOutput* data_out,
-                          HighsCallbackInput* data_in)
+      RootHeuristicPass::run()
       {
-        stratcut_diag("root", data_out);
-        r_.heur_.clear_heur_results();
+        h_.stratcut_diag("root", data_out_);
+        m_.clear_heur_results();
         // The pass runs for tens of seconds on hard roots and its table can
         // only print once every engine is back (the injected row's star is
         // decided last).  On a terminal the Heuristics row is live meanwhile:
@@ -543,315 +573,9 @@ namespace highs::bilevel
         // the injection, whose incumbent can start a probe with a row of its
         // own.
         ::highs::bilevel::util::LiveRow live_row(
-          "Heuristics", [this] { return r_.heur_.heur_progress_text(); });
-        // The incumbent as this pass STARTS -- what a winning candidate is
-        // measured against (see inject_best).
-        const Real entry_primal_bound = data_out->mip_primal_bound;
-        // The best objective an earlier engine of THIS pass handed PADM (a
-        // greedy seed, an earlier PADM run): padm_run_root lowers it, and
-        // every PADM improvement round cuts below it -- so padm-alt cuts
-        // against padm-root's best, not only its own.
-        Real padm_pass_best = std::numeric_limits<Real>::infinity();
-        std::vector<HeurCandidate> cands;
-
-        // The root DUAL bound published with this call is valid whenever
-        // it fires -- at kFirstRootLp it is the plain root LP bound (cuts
-        // may still lift it, but can never invalidate it).  So a heuristic
-        // point that attains it is already optimal: the tree closes at
-        // node 0 and every further root heuristic is pure wall clock.
-        // Measured on ex9_0_100:
-        // greedy-root hits the root bound 81 at 15s, after which PADM
-        // spends 58s and rounding 5s producing nothing.
-        //
-        // The bar is the solver's OWN gap tolerance, so this only skips
-        // work the solver was going to declare finished anyway; it never
-        // decides optimality itself (the tree still proves it) and never
-        // suppresses a heuristic that could still improve the incumbent.
-        r_.heur_.root_dual_bound_ = data_out->mip_dual_bound;
-        Real opt_gap_tol = Real(1e-4);
-        r_.model_.getOptionValue("mip_rel_gap", opt_gap_tol);
-        //
-        // The candidate has to be one the solver will actually TAKE, not
-        // merely one that reports a good objective.  Attaining the bound
-        // is checked first because it is free; the point is then put to
-        // the MIP side's own acceptance gate (try_candidate ->
-        // trySolution), which both answers the question and arms the
-        // point.  Skipping the remaining heuristics for a candidate that
-        // is afterwards discarded abandons the search for nothing --
-        // observed on atlanta-ip_0_100, where "root bound attained" was
-        // printed immediately before the rejection warning for that very
-        // point.  With no certifier installed the verdict is unavailable
-        // and the short-circuit simply does not fire.
-        const auto heur_proves_optimal = [&]() {
-          if (!(std::fabs(r_.heur_.root_dual_bound_) < Real(1e30)))
-            return false;   // no usable bound: never short-circuit
-          for (HeurCandidate& c : cands)
-            if (c.found && candidate_integral(c)
-                && c.obj - r_.heur_.root_dual_bound_
-                     <= opt_gap_tol * std::max(Real(1), std::fabs(c.obj))
-                && try_candidate(c, data_in))
-              return true;
-          return false;
-        };
-        // HBS_ROOT_OVERLAY (default off): the MIP side ran the lambda
-        // overlay on the root LP point before this callback, and the tree
-        // may already hold an incumbent at the root bound -- then the whole
-        // portfolio is pure cost (the tree closes at the root).
-        const RootPrimalConfig& rpc = root_primal_config();
-        bool stopped_at_bound = rpc.root_overlay
-          && at_root_bound(double(data_out->mip_primal_bound));
-        if (stopped_at_bound && rpc.log)
-          std::fprintf(stderr, "[root-stack] skip-at-bound incumbent=%.10g "
-                       "bound=%.10g: root portfolio skipped\n",
-                       double(data_out->mip_primal_bound),
-                       double(r_.heur_.root_dual_bound_));
-
-        // The SOFT budget for the whole consecutive chain (see
-        // r_.heur_pool_size).  A fraction of the user's time limit, not a
-        // multiple of the root work: the budget exists to protect the TREE,
-        // and how hard the root LP was says nothing about how much of the
-        // limit the tree needs.
-        r_.heur_.heur_spent_ = Real(0);
-        r_.heur_.heur_pool_ = r_.heur_.heur_pool_size(data_out);
-
-        // --- the between-engine stop --------------------------------------
-        // Checked BETWEEN engines, never inside one.  Truncating an engine
-        // mid-run is what makes a budget waste work (a half-finished follower
-        // LP yields nothing at all), so the chain either lets an engine
-        // finish or does not start it.
-        //
-        // The old check was `heur_pool_left() <= 0` with NO point condition,
-        // which is the wrong half: it quit the chain empty-handed exactly
-        // where the remaining engines were the only thing that could still
-        // produce a primal.  The condition is a CONJUNCTION -- over budget
-        // AND holding a point.
-        //
-        // ...but "holding a point" was EXISTENCE-aware and not QUALITY-aware,
-        // and that is the other wrong half.  MEASURED on neos-933966_50_50:
-        // greedy's completion produced a point whose relative gap to the root
-        // dual bound was 99.93%, and on the strength of that the chain both
-        // latched its stop and denied PADM the "no point yet" cap override --
-        // padm-alt fell from 25.45 s (finding 12320) to 3.37 s (finding
-        // nothing) and the 99.93%-gap point shipped.  A point that bad is not
-        // a reason to stop searching; it is barely better than no point.
-        //
-        // So the predicate is "holding a point GOOD ENOUGH to stop on":
-        //
-        //     gap = (best - root_dual_bound) / max(1, |best|)
-        //
-        // with `best` the smallest objective in hand (the tree's incumbent
-        // and every found candidate; the KKT MIP is a minimisation, which is
-        // the same sense inject_best sorts in) and the bound the root dual
-        // bound this callback published.  Denominator `max(1, |best|)` --
-        // absolute below 1, relative above -- matches heur_proves_optimal
-        // just above, guards `best == 0`, and errs toward the OLD answer
-        // (a smaller gap is more likely to count as good enough).
-        //
-        // Two cases cannot be judged and therefore keep the old answer,
-        // "good enough": no usable root dual bound, and the knob turned off.
-        // `best` itself is never inf here -- the existence test comes first.
-        // HBS_HEUR_SKIP_GAP < 0 restores the existence-only predicate.
-        Real skip_gap = Real(0.50);
-        if (const char* g = std::getenv("HBS_HEUR_SKIP_GAP"))
-          skip_gap = Real(std::atof(g));
-        const auto best_point_obj = [&]() {
-          Real best = Real(1e300);
-          if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
-            best = Real(data_out->mip_primal_bound);  // the tree's incumbent
-          for (const HeurCandidate& c : cands)
-            if (c.found && c.obj < best)
-              best = c.obj;
-          return best;
-        };
-        const auto have_point = [&]() {
-          const Real best = best_point_obj();
-          if (!(std::fabs(best) < Real(1e30)))
-            return false;                 // no point at all
-          if (skip_gap < Real(0))
-            return true;                  // knob off: existence-only
-          if (!(std::fabs(r_.heur_.root_dual_bound_) < Real(1e30)))
-            return true;                  // no bound: quality unjudgeable
-          const Real gap = (best - r_.heur_.root_dual_bound_)
-            / std::max(Real(1), std::fabs(best));
-          return gap <= skip_gap;
-        };
-        // Is this candidate worth SEEDING from?  See the seed sites.
-        const auto seed_improves = [&](Real obj) {
-          const Real bar = best_point_obj();
-          return obj < bar - Real(1e-6) * std::max(Real(1), std::fabs(bar));
-        };
-        bool chain_stop = false;
-        bool dvs_rootlp_ran = false;   // HBS_DVS_ROOTLP ran this pass
-        // The one stop that does NOT wait for a point: the user's wall
-        // deadline.  data_out->running_time is the reading at callback ENTRY
-        // and the chain can run for minutes after that, so the live wall has
-        // to be reconstructed here.
-        //
-        // Every engine cap goes through heur_budget, which FLOORS at 1 s --
-        // so with the time already gone each remaining engine still starts,
-        // with a 1 s allowance it cannot honour.  MEASURED on
-        // neos-5049753-cuanza_0_100 (-t 300, 642674 columns, no point exists
-        // at any budget): the completion runs to the deadline, padm-root then
-        // starts on a 1 s wall cap and takes 17.89 s inside one block LP,
-        // and the solve reports 318.65 s.  Not starting an engine whose whole
-        // allowance is already spent is not truncation -- it is the same
-        // between-engine decision, made against the deadline instead of
-        // against the soft pool.  HBS_HEUR_WALL_STOP=0 opts out.
-        // Forwards to the ONE definition (r_.wall_left, anchored at
-        // note_callback_entry).  This used to be the only live wall read in
-        // the chain; the other three sites read the stale snapshot.
-        const auto wall_left_now = [&]() { return r_.heur_.wall_left(data_out); };
-        const auto chain_budget_check = [&]() {
-          if (chain_stop)
-            return true;
-          if (wall_left_now() <= Real(0)
-              && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP",
-                                                    true))
-            {
-              chain_stop = true;   // the time is up; a point cannot buy more
-              return true;
-            }
-          // Attribution mode (HBS_HEUR_ALL): the WALL still stops the chain
-          // -- that branch is above and deliberately ahead of this one --
-          // but the soft pool no longer does, so every engine below runs and
-          // HBS_HEUR_ATTR can say what each of them was worth.
-          if (r_.heur_.heur_all_)
-            return false;
-          if (!(r_.heur_.heur_pool_ > Real(0)))
-            return false;                      // no pool: no stop
-          if (r_.heur_.heur_spent_ < r_.heur_.heur_pool_)
-            return false;                      // still inside the budget
-          if (!have_point())
-            return false;                      // a point outranks the budget
-          chain_stop = true;
-          return true;
-        };
-
-        // ---- PADM twin lanes (HBS_PADM_LANES) ----------------------------
-        // At -j >= 2, cold PADM runs start HERE, beside the serial chain
-        // below, each on its own instance from the published root LP point
-        // (never the alternate seed): "dual first" seeds the root DUALS, so
-        // the alternation opens on the primal block; "scale-aware" seeds the
-        // primal and opens at the scale-aware penalty.  The first at
-        // -j >= 2, both at -j >= 3.  The chain is lane 0: the lanes never
-        // write its state, and its engines and their order are unchanged
-        // (what the lanes can still move is listed in the design record).
-        // The lanes join after the chain's seeded DVS and are appended
-        // to `cands` after the chain's candidates, in this fixed order, so
-        // inject_best's stable sort hands an objective tie to the chain,
-        // then to the first lane.  Budget: the pass-entry soft pool (plus
-        // the wall clamp), and NEVER charged to heur_spent_ -- the sepa
-        // lane's `heur_pool_left() <= 0` gate reads it.
-        //
-        // HBS_PADM_LANES=2 is the sequential measurement arm: the same two
-        // runs with the same budgets, one after the other on the pass's
-        // timeline after the alternate pass, at any -j.  0 is off; any
-        // other value means 1.
-        // (design record: docs/heuristics.md, "PADM twin lanes (2026-09-29)")
-        struct LaneDef
-        {
-          bool seed_duals;    // root duals seed the 2nd block, else primal
-          bool scale_aware;   // scale-aware opening penalty, else low
-          const char* tag;
-          const char* row;
-        };
-        const LaneDef lane_defs[2] = {
-          {true,  false, "[padm-dual-first]",  "padm-dual-first"},
-          {false, true,  "[padm-scale-aware]", "padm-scale-aware"},
-        };
-        // Joined in the destructor on every exit, the throwing ones
-        // included: the futures reference `specs`, `root_point`, `build`
-        // and `stop`, and a lane must never outlive this pass (nor the
-        // KktHeuristics temporary its lambda captures).
-        struct PadmLanes
-        {
-          std::atomic<bool> stop{false};
-          RealVector root_point;     // one copy, shared read-only by the lanes
-          PadmBuildInputs build;     // ditto
-          std::vector<PadmLaneSpec> specs;
-          std::future<HeurCandidate> fut[2];
-          ~PadmLanes()
-          {
-            stop.store(true);
-            for (std::future<HeurCandidate>& f : fut)
-              if (f.valid())
-                f.wait();
-          }
-        } lanes;
-        // The joined lane candidates, held apart until the chain's own DVS
-        // has run (see the join).
-        std::vector<HeurCandidate> lane_cands;
-        const int lanes_mode =
-          ::highs::bilevel::util::hbs_env_int("HBS_PADM_LANES", 1);
-        const bool lanes_seq = lanes_mode == 2;
-        const int host_threads = int(r_.heur_.padm_opts_.threads);
-        int n_lanes = 0;
-        if (lanes_seq)
-          n_lanes = 2;
-        else if (lanes_mode != 0)
-          n_lanes = host_threads >= 3 ? 2 : (host_threads >= 2 ? 1 : 0);
-        if (n_lanes > 0)
-          {
-            // Each lane instance is a full InstanceData copy plus two HiGHS
-            // models, so a model above the nnz gate gets none.
-            const double max_nnz = ::highs::bilevel::util::hbs_env_double(
-              "HBS_PADM_LANES_MAX_NNZ", 5e6);
-            const double nnz = double(r_.model_.getLp().a_matrix_.numNz());
-            std::string skip;
-            if (r_.heur_.padm_opts_.mode == 0)
-              skip = "PADM off";
-            else if (stopped_at_bound)
-              skip = "incumbent at the root bound";
-            else if (Dimension(data_out->mip_solution.size())
-                     != ::highs::bilevel::util::hgs_num_vars(r_.model_))
-              skip = "no root point";
-            else if (max_nnz > 0.0 && nnz > max_nnz)
-              {
-                std::ostringstream os;
-                os << "KKT model nnz " << std::setprecision(10) << nnz
-                   << " > HBS_PADM_LANES_MAX_NNZ " << max_nnz;
-                skip = os.str();
-              }
-            else if (wall_left_now() <= Real(0))
-              skip = "no wall time left";
-            if (!skip.empty())
-              {
-                n_lanes = 0;
-                if (::highs::bilevel::util::hbs_verbose())
-                  std::cerr << "[padm-lanes] skipped: " << skip << "\n";
-              }
-          }
-        if (n_lanes > 0)
-          {
-            lanes.root_point = data_out->mip_solution;
-            lanes.build = padm_build_inputs();
-            for (int k = 0; k < n_lanes; ++k)
-              lanes.specs.push_back(padm_lane_spec(
-                data_out, lane_defs[k].seed_duals, lane_defs[k].scale_aware,
-                lane_defs[k].tag, &lanes.stop, lanes.root_point,
-                lanes.build));
-            if (!lanes_seq)
-              {
-                for (int k = 0; k < n_lanes; ++k)
-                  {
-                    const PadmLaneSpec* sp = &lanes.specs[k];
-                    // a thread that cannot start is a lane that did not run
-                    try
-                      {
-                        lanes.fut[k] = std::async(std::launch::async,
-                          [this, sp] { return padm_run_lane(*sp); });
-                      }
-                    catch (const std::exception&) {}
-                  }
-              }
-          }
-        // The chain attained the root bound: nothing a lane finds can beat
-        // it, so stop them (PadmReformulation::set_stop_flag -- they stop at
-        // the next simplex iteration of a block LP).
-        const auto stop_lanes_at_bound = [&]() {
-          if (stopped_at_bound)
-            lanes.stop.store(true);
-        };
+          "Heuristics", [this] { return m_.heur_progress_text(); });
+        note_entry_state();
+        start_padm_lanes();
         {
           // silence native PADM solver output; each heuristic records its
           // result, and one aggregated table is printed below.
@@ -870,268 +594,13 @@ namespace highs::bilevel
           // (see the coupling gate in
           // kkt_reformulation.hpp for the two measured instances).  The two
           // engines are the same in either order; only the order changes.
-          r_.heur_.have_greedy_seed_ = false;
+          m_.have_greedy_seed_ = false;
           // Pool state at the start of the SEED-DEPENDENT block, so a
           // second seed pass (below) can be handed exactly the budget
           // the first one saw instead of the first one's leftovers --
           // otherwise the alternate pass's budget would depend on how
           // long the primary happened to take.
-          const Real heur_spent_before_seed_pass = r_.heur_.heur_spent_;
-
-          const bool round_budgeted =
-            ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
-                                               false);
-          // Polish the greedy candidate we just produced, before PADM sees
-          // it.  One call per candidate, at the point of production.
-          // GUARD BLOCK.  This wrapper replaced `run_polish`, and the first
-          // version of it inherited only two of that lambda's SIX
-          // responsibilities -- call the polish, push the result -- silently
-          // dropping four that each had a comment saying why they were there.
-          // All four were live at the defaults:
-          //
-          //   HBS_ROUND=0 stopped disabling the root polish entirely (a
-          //     shipped, documented configuration, set by the six ctg-paper-*
-          //     all-heuristics-off baselines, which were then running a
-          //     polish LP per greedy candidate);
-          //   stopped_at_bound stopped suppressing it, so a candidate already
-          //     sitting ON the root bound -- ex9_0_100's 81, greedy's own win
-          //     case -- got a full-cap polish it cannot improve;
-          //   chain_budget_check() was never called, so HBS_HEUR_ROUND_BUDGETED
-          //     lost its suppression arm while its row still documented one;
-          //   and the cost accrual moved under `if (pol.found)`, so a polish
-          //     that burned its whole cap and found NOTHING charged zero --
-          //     the budget instrument going blind to exactly the spend it
-          //     exists to catch.
-          //
-          // The producer test uses HeurCandidate::Producer, not the display
-          // tag.  That is what the enum is for, and it keeps the four call
-          // sites from having to agree on a string.
-          const auto polish_and_push = [&](HeurCandidate&& c,
-                                           const char* tag)
-          {
-            // PUSH FIRST.  Every predicate below reads `cands`, and the
-            // candidate being judged has to be IN it.
-            //
-            // The previous version tested before pushing and hoisted
-            // `stopped_at_bound = heur_proves_optimal()` above the call to
-            // keep the flag fresh.  Fresh it was; meaningful it was not --
-            // heur_proves_optimal() iterates `cands`, which on the primary
-            // pass is EMPTY at that point, so the call returned false
-            // unconditionally and the !stopped_at_bound term was dead on the
-            // pass it was added for.  Measured on ex9_0_100, the instance the
-            // guard names: greedy-root produced 81 = the root bound, and the
-            // polish still ran 5.12 s on it -- more than twice greedy's own
-            // 2.40 s -- before "(root bound 81 attained)" printed.
-            //
-            // The lesson is not about ordering.  Placing a guard by POSITION
-            // ("before the reader") answers a control-flow question; what
-            // matters is whether the STATE it reads is populated.  Moving it
-            // earlier made it strictly more likely to be wrong, because
-            // `cands` is emptiest at the start.
-            const bool is_greedy =
-              c.found && c.producer == HeurCandidate::Producer::kGreedy;
-            cands.push_back(std::move(c));
-            if (!r_.heur_.rounding_enabled_ || !is_greedy)
-              return;
-            // Now that the candidate is in `cands`, both predicates mean
-            // something.  Nothing to free once it already sits on the root
-            // bound.
-            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-            if (stopped_at_bound)
-              return;
-            if (round_budgeted)
-              {
-                chain_budget_check();
-                if (chain_stop)
-                  return;
-              }
-            HeurCandidate pol =
-              polish_candidate(cands.back(), cands, data_out, tag);
-            // Charged whether or not it FOUND anything: a polish that spends
-            // its cap and returns nothing is precisely the spend worth
-            // charging.
-            if (round_budgeted)
-              r_.heur_.charge_heur_spent(pol.secs);
-            if (pol.found)
-              {
-                cands.push_back(std::move(pol));
-                stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-              }
-          };
-
-          const auto run_greedy_completion = [&]()
-          {
-            if (!r_.heur_.greedy_enabled_)
-              return;
-            // own thread: an aux solve on the engine thread hits the
-            // thread-local scheduler mismatch (see polish_candidate)
-            auto sfut = std::async(std::launch::async,
-              [this, data_out]
-              { return greedy_compute_root(data_out); });
-            bool gfound = false;
-            try { gfound = sfut.get(); }
-            catch (const std::exception&) { gfound = false; }
-            HeurCandidate gc = greedy_candidate(gfound);
-            // `found` means A POINT WAS PRODUCED (B9), so it can be a
-            // DOMINATED point.  Right for attribution and right for
-            // round-cand -- a dominated point is exactly what the polish
-            // turns into a winning one -- but the SEED has three consumers
-            // that must not take a worse point than what is in hand: PADM's
-            // objective cut (add_or_update_objective_cut REPLACES the rhs, so
-            // a dominated seed LOOSENS it between padm-root and padm-alt),
-            // the pass best PADM cuts below, and warmstart_1st.
-            //
-            // The bar is best_point_obj(), NOT data_out->mip_primal_bound.
-            // At the root pass the MIP bound is inf, so a bar built from it
-            // degenerates to "any real objective passes" -- a guard in name
-            // only, which is exactly what the first attempt at this shipped.
-            // best_point_obj() takes the min over the MIP incumbent AND every
-            // candidate already in `cands`, and this candidate has not been
-            // pushed yet, so it reads as "best in hand, excluding me".
-            if (gc.found && seed_improves(gc.obj))
-              {
-                r_.heur_.have_greedy_seed_   = true;
-                r_.heur_.greedy_seed_obj_    = gc.obj;
-                r_.heur_.greedy_seed_xy_     = gc.xy;
-                r_.heur_.greedy_seed_duals_  = gc.duals;
-              }
-            polish_and_push(std::move(gc), "[round-cand]");
-          };
-
-          // HBS_PADM_NOPOINT_CAP (seconds, default off): caps the "no point
-          // exists yet" override below IN TOTAL over padm-root + padm-alt, so
-          // a PADM that finds nothing leaves budget for the DVS fallback at
-          // the end of root instead of taking all of the remaining effort.
-          const double padm_nopoint_cap = rpc.padm_nopoint_cap;
-          Real padm_nopoint_spent = Real(0);
-          const auto padm_min_cap = [&]() {
-            if (have_point())
-              return Real(0);
-            Real m = r_.heur_.bnb_time_left(data_out);
-            if (padm_nopoint_cap >= 0.0)
-              m = std::min(m, std::max(Real(0), Real(padm_nopoint_cap)
-                                                  - padm_nopoint_spent));
-            return m;
-          };
-          const auto padm_charge_nopoint = [&](const HeurCandidate& pc,
-                                               bool had_point) {
-            // budget units: deterministic PADM work under
-            // HBS_DETERMINISTIC, so the cap does not depend on load
-            if (!had_point)
-              padm_nopoint_spent += pc.effort;
-          };
-          const auto run_padm_primary = [&]()
-          {
-            if (r_.heur_.padm_opts_.mode == 0 || stopped_at_bound || chain_stop)
-              return;
-            // PADM runs UNCONDITIONALLY when the chain reaches it.  With no
-            // point in hand it is also handed the whole remaining effort
-            // rather than the pool leftovers -- the completions may have
-            // spent the pool, but a run floored at 1 s is not an attempt.
-            const bool had_point = have_point();
-            HeurCandidate pc = padm_run_root(
-              data_out, padm_pass_best, padm_min_cap());
-            padm_charge_nopoint(pc, had_point);
-            cands.push_back(std::move(pc));
-          };
-
-          // VOCABULARY.  The three DVS runs are named for WHAT THEY WALK
-          // FROM -- dvs-seeded / dvs-rootlp / dvs-nopoint, "DVS (seeded)" /
-          // "DVS (root LP)" / "DVS (no point)" in the table.  "the lane"
-          // below is this one, the root-LP lane; "the fallback" is the
-          // no-point run.  Neither word is the NAME of a run: the names say
-          // what the walk starts from.
-          //
-          // HBS_DVS_ROOTLP=1 (default 0): root-LP DVS as a regular lane AHEAD
-          // of PADM, with the short cap (HBS_DVS_TIME, default 1 s, no start
-          // presolve), only where the completion
-          // does not open the chain (coupling-heavy models, coupling > 0.10,
-          // or HBS_GREEDY=0) -- there PADM is otherwise the only
-          // producer.  The lane is INDEPENDENT: its point neither cuts nor
-          // seeds PADM, it competes in inject_best (and, as a point in hand,
-          // shrinks PADM's no-point cap via have_point()).  Measured and
-          // dropped (branch pa-stack): the lane point as PADM's objective cut
-          // lost xuLarge600-7 (the cut moves padm-alt out of its -139.00
-          // basin); the lane on every model (after the completion) added
-          // 2AP05-15/-22 for +15 s lane time over rest60.
-          const bool dvs_rootlp = rpc.dvs_rootlp;
-          const double dvs_rootlp_time = rpc.dvs_time;
-          const bool completion_opens = r_.heur_.greedy_enabled_;
-          // Skip the lane when the root LP itself was expensive: the lane's
-          // cold start LP costs about as much as the root LP, so a root LP
-          // of more than rootlp_cost_max x the lane cap (in effort seconds:
-          // its simplex ticks at the calibrated rate) cannot fit the lane's
-          // cap -- the lane only burns its cap (and overruns it: ex9_50_50,
-          // root LP 14.8 s, lane 4.9 s against 1 s) and arms the early
-          // fallback.
-          const double rootlp_cost_max = 4.0;
-          const auto run_dvs_rootlp = [&]()
-          {
-            if (!dvs_rootlp || completion_opens || stopped_at_bound || chain_stop)
-              return;
-            // Early exit: the tree's incumbent, or a candidate the MIP side
-            // ACCEPTS (heur_proves_optimal puts it through try_candidate --
-            // a point merely reporting a good objective may still be
-            // rejected), is within the solver's gap of the root bound.
-            if (at_root_bound(double(data_out->mip_primal_bound))
-                || heur_proves_optimal())
-              {
-                if (rpc.log)
-                  std::fprintf(stderr, "[dvs-rootlp] result=skip-at-bound "
-                               "best=%.10g time=0.000\n",
-                               double(best_point_obj()));
-                stopped_at_bound = true;
-                return;
-              }
-            // HBS_DVS_EARLY_NOPOINT (default 0, needs HBS_DVS_NOPOINT): the
-            // lane found nothing because its cold start ran out of its short
-            // cap (no presolve: satellites2-40 spends the whole 1 s in the
-            // start LPs) and no point is in hand -> run the fallback
-            // configuration NOW, ahead of PADM's no-point override, instead
-            // of at the end of root.
-            const bool early_fb = rpc.dvs_early_nopoint;
-            const double root_eff =
-              double(data_out->synthetic_ticks) / double(det_ticks_per_sec());
-            const bool skip_root_cost = root_eff > rootlp_cost_max * dvs_rootlp_time;
-            const std::size_t n0 = cands.size();
-            if (skip_root_cost)
-              {
-                // the cold start cannot fit the lane's cap: with no point in
-                // hand go straight to the early fallback (satellites2-40:
-                // root LP 7.8 s, the lane burnt 1.1 s in its start LPs
-                // before the fallback found the optimum)
-                if (rpc.log)
-                  std::fprintf(stderr, "[dvs-rootlp] result=skip-root-cost "
-                               "root_eff=%.3f cap=%.1f time=0.000\n",
-                               root_eff, dvs_rootlp_time);
-                if (!early_fb)
-                  return;
-              }
-            else
-              {
-                dvs_rootlp_ran = true;
-                dvs_from_rootlp(cands, data_out, dvs_rootlp_time, 0, 0, "dvs-rootlp");
-              }
-            if (early_fb && (cands.size() == n0 || !cands.back().found)
-                && !have_point() && !r_.heur_.dvs_nopoint_done_
-                && (skip_root_cost || r_.heur_.dvs_))
-              {
-                const char* res =
-                  skip_root_cost ? "skip-root-cost" : r_.heur_.dvs_->stats().result;
-                // the COLD START ran out (a start or gap LP hit the cap);
-                // not a feasibility walk that spent the cap on a gap
-                // plateau (time-nofeas: mine-90-10_50_50 is bilevel
-                // infeasible and would burn the whole fallback cap)
-                if (skip_root_cost || std::strcmp(res, "gap-lp-fail") == 0
-                    || std::strcmp(res, "dual-start-fail") == 0)
-                  {
-                    r_.heur_.dvs_nopoint_done_ = true;
-                    dvs_from_rootlp(cands, data_out, dvs_nopoint_cap(), true,
-                               true, "dvs-nopoint");
-                  }
-              }
-            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-          };
+          heur_spent_before_seed_pass_ = m_.heur_spent_;
 
           // ORDER: completion, then PADM.  There is no longer a second
           // order to choose between -- the coupling gate disables greedy
@@ -1139,289 +608,886 @@ namespace highs::bilevel
           // greedy below the threshold, and the PADM-first arm was
           // unreachable at any default.  See the gate in
           // kkt_reformulation.hpp.
-          // The polish is the only chain member that can sit OUTSIDE the soft
-          // budget.  It is an IMPROVER -- it can only match or beat the
-          // candidate it polishes -- so suppressing it is the hardest half
-          // of a blanket stop to justify, and the knob ships OFF.
-          // (This comment previously described the lane as sitting AFTER the
-          // final chain_budget_check(); the polish now runs FIRST, ahead of
-          // PADM.)
-          // POLISH SITS WITH GREEDY, AHEAD OF PADM.
-          //
-          // round-cand only ever improves greedy points (331 of 461; 0 of
-          // 384 PADM candidates, ever -- PADM's primal block already
-          // optimises the leader objective over its own pattern), so its
-          // natural place is next to its only producer rather than at the
-          // end of the chain.
-          //
-          // Running it here, not after PADM, is a DELIBERATE behaviour
-          // change and not merely a tidy-up: the polished point is now what
-          // PADM sees.  Two consequences, both wanted:
-          //   * PADM runs in objective-cut improvement mode, so a better
-          //     incumbent is a tighter cut.  On 33 of 130 instances the
-          //     polished greedy point already beats padm-root outright.
-          //   * a polished point has a SMALLER gap to the root dual bound,
-          //     so have_point() is likelier to hold, and min_cap then hands
-          //     PADM the pool LEFTOVERS instead of the whole remaining
-          //     budget.  Intended: if greedy + polish is already good enough,
-          //     PADM gets less effort.  Greedy only runs at coupling <= 0.10,
-          //     so this cannot fire on the coupling-heavy models where PADM is
-          //     the only producer.
-          //
-          //     PRECISELY, because the loose phrasing is misleading: PADM is
-          //     never SKIPPED by have_point().  run_padm_primary returns early
-          //     only on stopped_at_bound || chain_stop, and chain_stop needs
-          //     heur_spent_ >= heur_pool_ AND have_point() -- while the polish
-          //     does not charge heur_spent_ at the default (round_budgeted is
-          //     off).  So the polish can flip have_point() without ever
-          //     contributing to the over-budget half: its only reachable
-          //     effect is to SHRINK PADM's cap via min_cap, never to stop the
-          //     chain.
-          run_greedy_completion();
-          stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+          run_greedy(data_out_, "[greedy-root]", "greedy-root",
+                     "[round-cand]");
+          stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
           stop_lanes_at_bound();
           // FIRST between-engine check: the completion (and its polish) are
           // through.  Over budget with a point -> the chain is done and the
           // tree gets the rest.  Over budget with nothing -> PADM still runs.
-          chain_budget_check();
-          run_dvs_rootlp();
+          budget_check();
+          run_dvs_lane();
           stop_lanes_at_bound();
           // The lane sits between the check above and PADM, so re-take the
           // WALL half of it (only): PADM must not start once the lane has
           // spent the -t deadline.  The pool half is deliberately not
           // re-evaluated here -- a lane point must not newly stop PADM.
-          if (dvs_rootlp_ran && !chain_stop && wall_left_now() <= Real(0)
+          if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0)
               && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP", true))
-            chain_stop = true;
-          run_padm_primary();
+            stop_ = true;
+          run_padm(data_out_, "[padm-root]", "padm-root");
           // SECOND between-engine check: PADM is through.
-          chain_budget_check();
+          budget_check();
 
-          // ---- Alternate root seed, keep-best (HBS_SD_DUAL_SEED) ----
-          // The SD root aggregation appends dense rows BEFORE the root,
-          // which moves the root LP to a different vertex of a lifted
-          // relaxation.  greedy's completion and the PADM warm start
-          // both read that vertex, and the displacement costs the root
-          // incumbent on whole families (interKP: padm-root = the
-          // optimum on 21 of 23 with the old static z-block, 1-28%
-          // above it with the aggregated rows).  When the publisher
-          // supplies a second, SD-free root point, re-run the two
-          // SEED-DEPENDENT producers -- greedy completion and PADM --
-          // from it too and let inject_best keep the better OBJECTIVE
-          // (it already sorts every candidate on c.obj and puts the
-          // winner through the MIP's own acceptance gate, so the
-          // choice is on the real objective, never a proxy).
-          //
-          // Everything here is additive: with no alternate point the
-          // block does not execute and behaviour is bit-identical.
-          // Determinism: both passes are tick-budgeted, the alternate
-          // pass is handed the primary's starting pool state, and the
-          // winner is decided by objective, not by which finished
-          // first.
-          const bool have_alt_seed =
-            !data_out->mip_solution_alt.empty()
-            && data_out->mip_solution_alt.size()
-                 == data_out->mip_solution.size()
-            && ::highs::bilevel::util::hbs_env_on("HBS_SD_DUAL_SEED",
-                                                  true);
-          if (have_alt_seed && !stopped_at_bound && !chain_stop
-              && !(stopped_at_bound = heur_proves_optimal()))
-            {
-              HighsCallbackOutput alt = *data_out;
-              alt.mip_solution = data_out->mip_solution_alt;
-              alt.mip_solution_alt.clear();
-              const Real spent_primary = r_.heur_.heur_spent_;
-              r_.heur_.heur_spent_ = heur_spent_before_seed_pass;
-              // Save the primary pass's greedy seed: node PADM must keep
-              // seeing it, so the alternate pass only borrows the slot.
-              const bool  save_have = r_.heur_.have_greedy_seed_;
-              const Real  save_obj  = r_.heur_.greedy_seed_obj_;
-              RealVector  save_xy   = r_.heur_.greedy_seed_xy_;
-              RealVector  save_du   = r_.heur_.greedy_seed_duals_;
-              r_.heur_.have_greedy_seed_ = false;
-              // Same order decision as the primary pass, for the same
-              // reason: the alternate pass is the primary pass on a second
-              // root point, and it is where the 933966 loss was actually
-              // measured (padm-alt 25.45 s -> 3.37 s once greedy had gone
-              // first and drawn the pool down).
-              const auto run_greedy_alt = [&]()
-              {
-                if (!r_.heur_.greedy_enabled_)
-                  return;
-                auto afut = std::async(std::launch::async,
-                  [this, &alt]
-                  { return greedy_compute_root(&alt); });
-                bool afound = false;
-                try { afound = afut.get(); }
-                catch (const std::exception&) { afound = false; }
-                HeurCandidate ac = greedy_candidate(
-                  afound, "[greedy-alt]", "greedy-alt");
-                // Same bar as the primary pass.  THIS is the site where the
-                // dominated-seed defect was measured -- interKP-100-100-2-1,
-                // greedy-alt 578.3797 against 539.1208 in hand, loosening
-                // PADM's cut from 562.64 to 578.32 -- and the first fix
-                // patched only the primary pass.
-                if (ac.found && seed_improves(ac.obj))
-                  {
-                    r_.heur_.have_greedy_seed_  = true;
-                    r_.heur_.greedy_seed_obj_   = ac.obj;
-                    r_.heur_.greedy_seed_xy_    = ac.xy;
-                    r_.heur_.greedy_seed_duals_ = ac.duals;
-                  }
-                polish_and_push(std::move(ac), "[round-cand-alt]");
-              };
-              const auto run_padm_alt = [&]()
-              {
-                // The polish runs between greedy-alt and here and can set
-                // stopped_at_bound (its point may attain the root bound), so
-                // this twin needs the same guard run_padm_primary has.
-                if (r_.heur_.padm_opts_.mode == 0 || stopped_at_bound || chain_stop)
-                  return;
-                const bool had_point = have_point();
-                HeurCandidate ap = padm_run_root(
-                  &alt, padm_pass_best, padm_min_cap(),
-                  "[padm-alt]", "padm-alt");
-                padm_charge_nopoint(ap, had_point);
-                cands.push_back(std::move(ap));
-              };
-              // Same order as the primary pass, for the same reason --
-              // including the polish, which belongs with greedy on this
-              // seed too.
-              run_greedy_alt();
-              run_padm_alt();
-              r_.heur_.have_greedy_seed_  = save_have;
-              r_.heur_.greedy_seed_obj_   = save_obj;
-              r_.heur_.greedy_seed_xy_    = std::move(save_xy);
-              r_.heur_.greedy_seed_duals_ = std::move(save_du);
-              // Charge BOTH passes to the pool (the alternate pass ran
-              // on a rewound counter only so that its budget matched).
-              r_.heur_.heur_spent_ =
-                spent_primary
-                + (r_.heur_.heur_spent_ - heur_spent_before_seed_pass);
-            }
+          run_alt_seed_pass();
 
-          chain_budget_check();
+          budget_check();
 
-          stopped_at_bound = stopped_at_bound || heur_proves_optimal();
+          stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
 
           stop_lanes_at_bound();
 
-          // Join the PADM lanes, in fixed lane order whatever their finish
-          // order (the table rows and HBS_HEUR_ATTR list them that way),
-          // inside the silencer, after the chain's own seeded DVS.
-          if (n_lanes > 0)
-            {
-              // Only the at-bound stop can have raised it by here.
-              const bool stop_raised = lanes.stop.load();
-              for (int k = 0; k < n_lanes; ++k)
-                {
-                  HeurCandidate c;
-                  c.tag = lane_defs[k].tag;
-                  c.producer = HeurCandidate::Producer::kPadm;
-                  try
-                    {
-                      if (lanes_seq)
-                        {
-                          if (stopped_at_bound || wall_left_now() <= Real(0))
-                            continue;
-                          // own thread, as every lane: threads = 1 there
-                          const PadmLaneSpec* sp = &lanes.specs[k];
-                          auto sfut = std::async(std::launch::async,
-                            [this, sp] { return padm_run_lane(*sp); });
-                          c = sfut.get();
-                        }
-                      else if (lanes.fut[k].valid())
-                        c = lanes.fut[k].get();
-                      else
-                        continue;   // never started
-                    }
-                  catch (const std::exception&) {}
-                  // A dropped lane (below) shows no objective in the table
-                  // and attributes as NONE, so its point cannot read as an
-                  // improvement the injection then ignored; the -V line
-                  // still carries the value it held.
-                  const bool dropped = stop_raised || c.wall_cut;
-                  const bool keep = c.found && !dropped;
-                  r_.heur_.record_heur_result(
-                    {lane_defs[k].row, keep, keep ? c.obj : Real(0), c.secs});
-                  if (::highs::bilevel::util::hbs_verbose())
-                    {
-                      std::ostringstream os;
-                      os << "[padm-lanes] " << lane_defs[k].row
-                         << " secs=" << std::setprecision(4) << c.secs
-                         << " effort=" << c.effort
-                         << " found=" << (c.found ? 1 : 0)
-                         << " obj=" << std::setprecision(10)
-                         << (c.found ? c.obj : Real(0))
-                         << " stop=" << (stop_raised ? 1 : 0)
-                         << " wall_cut=" << (c.wall_cut ? 1 : 0)
-                         << (dropped ? " dropped" : "") << "\n";
-                      std::cerr << os.str();
-                    }
-                  // A lane cut short by the stop flag or by its wall safety
-                  // net holds whatever point it had reached when the stop
-                  // landed -- a function of thread timing and load, not of
-                  // its tick budget -- and it could take the injection
-                  // (at the bound it would even sort first), so the
-                  // incumbent and the star would change from run to run.
-                  // At the bound the chain already holds a point within the
-                  // gap; after a wall cut the lane simply contributes
-                  // nothing.  Keep the row (without its objective), drop
-                  // the candidate.
-                  if (!dropped)
-                    lane_cands.push_back(std::move(c));
-                }
-            }
+          join_padm_lanes();
         }
-        // HBS_DVS: last engine, on the best candidate the CHAIN produced --
-        // the lane candidates are not in `cands` yet, so this call is the
-        // one a lanes-off pass makes.  A lane's better objective is not a
-        // better DVS seed: on 2AP05-2 the dual-seed lane's -29.5 walks to
-        // nothing while padm-root's -25.75 walks to the optimum -47.375.
-        // The chain's DVS source objective: dvs_root's own pick.
+        run_dvs_seeded();
+        note_pass_found();
+        live_row.stop();
+        publish();
+      }
+
+      // ---- the round's entry facts -----------------------------------------
+
+      void
+      RootHeuristicPass::note_entry_state()
+      {
+        // The root DUAL bound published with this call is valid whenever
+        // it fires -- at kFirstRootLp it is the plain root LP bound (cuts
+        // may still lift it, but can never invalidate it).  So a heuristic
+        // point that attains it is already optimal: the tree closes at
+        // node 0 and every further root heuristic is pure wall clock.
+        // Measured on ex9_0_100:
+        // greedy-root hits the root bound 81 at 15s, after which PADM
+        // spends 58s and rounding 5s producing nothing.
+        //
+        // The bar is the solver's OWN gap tolerance, so this only skips
+        // work the solver was going to declare finished anyway; it never
+        // decides optimality itself (the tree still proves it) and never
+        // suppresses a heuristic that could still improve the incumbent.
+        m_.root_dual_bound_ = data_out_->mip_dual_bound;
+        opt_gap_tol_ = Real(1e-4);
+        model_.getOptionValue("mip_rel_gap", opt_gap_tol_);
+        // HBS_ROOT_OVERLAY (default off): the MIP side ran the lambda
+        // overlay on the root LP point before this callback, and the tree
+        // may already hold an incumbent at the root bound -- then the whole
+        // portfolio is pure cost (the tree closes at the root).
+        stopped_at_bound_ = rpc_.root_overlay
+          && h_.at_root_bound(double(data_out_->mip_primal_bound));
+        if (stopped_at_bound_ && rpc_.log)
+          std::fprintf(stderr, "[root-stack] skip-at-bound incumbent=%.10g "
+                       "bound=%.10g: root portfolio skipped\n",
+                       double(data_out_->mip_primal_bound),
+                       double(m_.root_dual_bound_));
+
+        // The SOFT budget for the whole consecutive chain (see
+        // m_.heur_pool_size).  A fraction of the user's time limit, not a
+        // multiple of the root work: the budget exists to protect the TREE,
+        // and how hard the root LP was says nothing about how much of the
+        // limit the tree needs.
+        m_.heur_spent_ = Real(0);
+        m_.heur_pool_ = m_.heur_pool_size(data_out_);
+      }
+
+      //
+      // The candidate has to be one the solver will actually TAKE, not
+      // merely one that reports a good objective.  Attaining the bound
+      // is checked first because it is free; the point is then put to
+      // the MIP side's own acceptance gate (try_candidate ->
+      // trySolution), which both answers the question and arms the
+      // point.  Skipping the remaining heuristics for a candidate that
+      // is afterwards discarded abandons the search for nothing --
+      // observed on atlanta-ip_0_100, where "root bound attained" was
+      // printed immediately before the rejection warning for that very
+      // point.  With no certifier installed the verdict is unavailable
+      // and the short-circuit simply does not fire.
+      bool
+      RootHeuristicPass::heur_proves_optimal()
+      {
+        if (!(std::fabs(m_.root_dual_bound_) < Real(1e30)))
+          return false;   // no usable bound: never short-circuit
+        for (HeurCandidate& c : cands_)
+          if (c.found && h_.candidate_integral(c)
+              && c.obj - m_.root_dual_bound_
+                   <= opt_gap_tol_ * std::max(Real(1), std::fabs(c.obj))
+              && h_.try_candidate(c, data_in_))
+            return true;
+        return false;
+      }
+
+      // --- the between-engine stop --------------------------------------
+      // Checked BETWEEN engines, never inside one.  Truncating an engine
+      // mid-run is what makes a budget waste work (a half-finished follower
+      // LP yields nothing at all), so the chain either lets an engine
+      // finish or does not start it.
+      //
+      // The old check was `heur_pool_left() <= 0` with NO point condition,
+      // which is the wrong half: it quit the chain empty-handed exactly
+      // where the remaining engines were the only thing that could still
+      // produce a primal.  The condition is a CONJUNCTION -- over budget
+      // AND holding a point.
+      //
+      // ...but "holding a point" was EXISTENCE-aware and not QUALITY-aware,
+      // and that is the other wrong half.  MEASURED on neos-933966_50_50:
+      // greedy's completion produced a point whose relative gap to the root
+      // dual bound was 99.93%, and on the strength of that the chain both
+      // latched its stop and denied PADM the "no point yet" cap override --
+      // padm-alt fell from 25.45 s (finding 12320) to 3.37 s (finding
+      // nothing) and the 99.93%-gap point shipped.  A point that bad is not
+      // a reason to stop searching; it is barely better than no point.
+      //
+      // So the predicate is "holding a point GOOD ENOUGH to stop on":
+      //
+      //     gap = (best - root_dual_bound) / max(1, |best|)
+      //
+      // with `best` the smallest objective in hand (the tree's incumbent
+      // and every found candidate; the KKT MIP is a minimisation, which is
+      // the same sense inject_best sorts in) and the bound the root dual
+      // bound this callback published.  Denominator `max(1, |best|)` --
+      // absolute below 1, relative above -- matches heur_proves_optimal
+      // just above, guards `best == 0`, and errs toward the OLD answer
+      // (a smaller gap is more likely to count as good enough).
+      //
+      // Two cases cannot be judged and therefore keep the old answer,
+      // "good enough": no usable root dual bound, and the knob turned off.
+      // `best` itself is never inf here -- the existence test comes first.
+      // HBS_HEUR_SKIP_GAP < 0 restores the existence-only predicate.
+      RootHeuristicPass::Real
+      RootHeuristicPass::heur_skip_gap()
+      {
+        Real skip_gap = Real(0.50);
+        if (const char* g = std::getenv("HBS_HEUR_SKIP_GAP"))
+          skip_gap = Real(std::atof(g));
+        return skip_gap;
+      }
+
+      RootHeuristicPass::Real
+      RootHeuristicPass::best_point_obj() const
+      {
+        Real best = Real(1e300);
+        if (std::fabs(data_out_->mip_primal_bound) < Real(1e30))
+          best = Real(data_out_->mip_primal_bound);  // the tree's incumbent
+        for (const HeurCandidate& c : cands_)
+          if (c.found && c.obj < best)
+            best = c.obj;
+        return best;
+      }
+
+      bool
+      RootHeuristicPass::have_point() const
+      {
+        const Real best = best_point_obj();
+        if (!(std::fabs(best) < Real(1e30)))
+          return false;                 // no point at all
+        if (skip_gap_ < Real(0))
+          return true;                  // knob off: existence-only
+        if (!(std::fabs(m_.root_dual_bound_) < Real(1e30)))
+          return true;                  // no bound: quality unjudgeable
+        const Real gap = (best - m_.root_dual_bound_)
+          / std::max(Real(1), std::fabs(best));
+        return gap <= skip_gap_;
+      }
+
+      // Is this candidate worth SEEDING from?  See the seed sites.
+      bool
+      RootHeuristicPass::seed_improves(Real obj) const
+      {
+        const Real bar = best_point_obj();
+        return obj < bar - Real(1e-6) * std::max(Real(1), std::fabs(bar));
+      }
+
+      // The one stop that does NOT wait for a point: the user's wall
+      // deadline.  data_out->running_time is the reading at callback ENTRY
+      // and the chain can run for minutes after that, so the live wall has
+      // to be reconstructed here.
+      //
+      // Every engine cap goes through heur_budget, which FLOORS at 1 s --
+      // so with the time already gone each remaining engine still starts,
+      // with a 1 s allowance it cannot honour.  MEASURED on
+      // neos-5049753-cuanza_0_100 (-t 300, 642674 columns, no point exists
+      // at any budget): the completion runs to the deadline, padm-root then
+      // starts on a 1 s wall cap and takes 17.89 s inside one block LP,
+      // and the solve reports 318.65 s.  Not starting an engine whose whole
+      // allowance is already spent is not truncation -- it is the same
+      // between-engine decision, made against the deadline instead of
+      // against the soft pool.  HBS_HEUR_WALL_STOP=0 opts out.
+      // Forwards to the ONE definition (HeuristicManager::wall_left,
+      // anchored at note_callback_entry).  This used to be the only live
+      // wall read in the chain; the other three sites read the stale
+      // snapshot.
+      RootHeuristicPass::Real
+      RootHeuristicPass::wall_left_now() const
+      {
+        return m_.wall_left(data_out_);
+      }
+
+      bool
+      RootHeuristicPass::budget_check()
+      {
+        if (stop_)
+          return true;
+        if (wall_left_now() <= Real(0)
+            && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP",
+                                                  true))
+          {
+            stop_ = true;   // the time is up; a point cannot buy more
+            return true;
+          }
+        // Attribution mode (HBS_HEUR_ALL): the WALL still stops the chain
+        // -- that branch is above and deliberately ahead of this one --
+        // but the soft pool no longer does, so every engine below runs and
+        // HBS_HEUR_ATTR can say what each of them was worth.
+        if (m_.heur_all_)
+          return false;
+        if (!(m_.heur_pool_ > Real(0)))
+          return false;                      // no pool: no stop
+        if (m_.heur_spent_ < m_.heur_pool_)
+          return false;                      // still inside the budget
+        if (!have_point())
+          return false;                      // a point outranks the budget
+        stop_ = true;
+        return true;
+      }
+
+      RootHeuristicPass::StopReason
+      RootHeuristicPass::stop_reason() const
+      {
+        if (stopped_at_bound_)
+          return StopReason::kAtBound;
+        if (stop_)
+          return StopReason::kBudget;
+        return StopReason::kNone;
+      }
+
+      // ---- PADM twin lanes (HBS_PADM_LANES) ----------------------------
+      // At -j >= 2, cold PADM runs start HERE, beside the serial chain
+      // below, each on its own instance from the published root LP point
+      // (never the alternate seed): "dual first" seeds the root DUALS, so
+      // the alternation opens on the primal block; "scale-aware" seeds the
+      // primal and opens at the scale-aware penalty.  The first at
+      // -j >= 2, both at -j >= 3.  The chain is lane 0: the lanes never
+      // write its state, and its engines and their order are unchanged
+      // (what the lanes can still move is listed in the design record).
+      // The lanes join after the chain's seeded DVS and are appended
+      // to `cands` after the chain's candidates, in this fixed order, so
+      // inject_best's stable sort hands an objective tie to the chain,
+      // then to the first lane.  Budget: the pass-entry soft pool (plus
+      // the wall clamp), and NEVER charged to heur_spent_ -- the sepa
+      // lane's `heur_pool_left() <= 0` gate reads it.
+      //
+      // HBS_PADM_LANES=2 is the sequential measurement arm: the same two
+      // runs with the same budgets, one after the other on the pass's
+      // timeline after the alternate pass, at any -j.  0 is off; any
+      // other value means 1.
+      // (design record: docs/heuristics.md, "PADM twin lanes (2026-09-29)")
+      void
+      RootHeuristicPass::start_padm_lanes()
+      {
+        const int lanes_mode =
+          ::highs::bilevel::util::hbs_env_int("HBS_PADM_LANES", 1);
+        lanes_seq_ = lanes_mode == 2;
+        const int host_threads = int(m_.padm_opts_.threads);
+        n_lanes_ = 0;
+        if (lanes_seq_)
+          n_lanes_ = 2;
+        else if (lanes_mode != 0)
+          n_lanes_ = host_threads >= 3 ? 2 : (host_threads >= 2 ? 1 : 0);
+        if (n_lanes_ > 0)
+          {
+            // Each lane instance is a full InstanceData copy plus two HiGHS
+            // models, so a model above the nnz gate gets none.
+            const double max_nnz = ::highs::bilevel::util::hbs_env_double(
+              "HBS_PADM_LANES_MAX_NNZ", 5e6);
+            const double nnz = double(model_.getLp().a_matrix_.numNz());
+            std::string skip;
+            if (m_.padm_opts_.mode == 0)
+              skip = "PADM off";
+            else if (stopped_at_bound_)
+              skip = "incumbent at the root bound";
+            else if (Dimension(data_out_->mip_solution.size())
+                     != ::highs::bilevel::util::hgs_num_vars(model_))
+              skip = "no root point";
+            else if (max_nnz > 0.0 && nnz > max_nnz)
+              {
+                std::ostringstream os;
+                os << "KKT model nnz " << std::setprecision(10) << nnz
+                   << " > HBS_PADM_LANES_MAX_NNZ " << max_nnz;
+                skip = os.str();
+              }
+            else if (wall_left_now() <= Real(0))
+              skip = "no wall time left";
+            if (!skip.empty())
+              {
+                n_lanes_ = 0;
+                if (::highs::bilevel::util::hbs_verbose())
+                  std::cerr << "[padm-lanes] skipped: " << skip << "\n";
+              }
+          }
+        if (n_lanes_ > 0)
+          {
+            lanes_.root_point = data_out_->mip_solution;
+            lanes_.build = h_.padm_build_inputs();
+            for (int k = 0; k < n_lanes_; ++k)
+              lanes_.specs.push_back(h_.padm_lane_spec(
+                data_out_, lane_defs_[k].seed_duals, lane_defs_[k].scale_aware,
+                lane_defs_[k].tag, &lanes_.stop, lanes_.root_point,
+                lanes_.build));
+            if (!lanes_seq_)
+              {
+                for (int k = 0; k < n_lanes_; ++k)
+                  {
+                    const PadmLaneSpec* sp = &lanes_.specs[k];
+                    // a thread that cannot start is a lane that did not run
+                    try
+                      {
+                        lanes_.fut[k] = std::async(std::launch::async,
+                          [this, sp] { return h_.padm_run_lane(*sp); });
+                      }
+                    catch (const std::exception&) {}
+                  }
+              }
+          }
+      }
+
+      // The chain attained the root bound: nothing a lane finds can beat
+      // it, so stop them (PadmReformulation::set_stop_flag -- they stop at
+      // the next simplex iteration of a block LP).
+      void
+      RootHeuristicPass::stop_lanes_at_bound()
+      {
+        if (stopped_at_bound_)
+          lanes_.stop.store(true);
+      }
+
+      // The polish is the only chain member that can sit OUTSIDE the soft
+      // budget.  It is an IMPROVER -- it can only match or beat the
+      // candidate it polishes -- so suppressing it is the hardest half
+      // of a blanket stop to justify, and the knob ships OFF.
+      // (This comment previously described the lane as sitting AFTER the
+      // final budget_check(); the polish now runs FIRST, ahead of
+      // PADM.)
+      // POLISH SITS WITH GREEDY, AHEAD OF PADM.
+      //
+      // round-cand only ever improves greedy points (331 of 461; 0 of
+      // 384 PADM candidates, ever -- PADM's primal block already
+      // optimises the leader objective over its own pattern), so its
+      // natural place is next to its only producer rather than at the
+      // end of the chain.
+      //
+      // Running it here, not after PADM, is a DELIBERATE behaviour
+      // change and not merely a tidy-up: the polished point is now what
+      // PADM sees.  Two consequences, both wanted:
+      //   * PADM runs in objective-cut improvement mode, so a better
+      //     incumbent is a tighter cut.  On 33 of 130 instances the
+      //     polished greedy point already beats padm-root outright.
+      //   * a polished point has a SMALLER gap to the root dual bound,
+      //     so have_point() is likelier to hold, and min_cap then hands
+      //     PADM the pool LEFTOVERS instead of the whole remaining
+      //     budget.  Intended: if greedy + polish is already good enough,
+      //     PADM gets less effort.  Greedy only runs at coupling <= 0.10,
+      //     so this cannot fire on the coupling-heavy models where PADM is
+      //     the only producer.
+      //
+      //     PRECISELY, because the loose phrasing is misleading: PADM is
+      //     never SKIPPED by have_point().  run_padm returns early
+      //     only on stopped_at_bound_ || stop_, and stop_ needs
+      //     heur_spent_ >= heur_pool_ AND have_point() -- while the polish
+      //     does not charge heur_spent_ at the default (round_budgeted_ is
+      //     off).  So the polish can flip have_point() without ever
+      //     contributing to the over-budget half: its only reachable
+      //     effect is to SHRINK PADM's cap via min_cap, never to stop the
+      //     chain.
+      // Polish the greedy candidate we just produced, before PADM sees
+      // it.  One call per candidate, at the point of production.
+      // GUARD BLOCK.  This wrapper replaced `run_polish`, and the first
+      // version of it inherited only two of that lambda's SIX
+      // responsibilities -- call the polish, push the result -- silently
+      // dropping four that each had a comment saying why they were there.
+      // All four were live at the defaults:
+      //
+      //   HBS_ROUND=0 stopped disabling the root polish entirely (a
+      //     shipped, documented configuration, set by the six ctg-paper-*
+      //     all-heuristics-off baselines, which were then running a
+      //     polish LP per greedy candidate);
+      //   stopped_at_bound stopped suppressing it, so a candidate already
+      //     sitting ON the root bound -- ex9_0_100's 81, greedy's own win
+      //     case -- got a full-cap polish it cannot improve;
+      //   budget_check() was never called, so HBS_HEUR_ROUND_BUDGETED
+      //     lost its suppression arm while its row still documented one;
+      //   and the cost accrual moved under `if (pol.found)`, so a polish
+      //     that burned its whole cap and found NOTHING charged zero --
+      //     the budget instrument going blind to exactly the spend it
+      //     exists to catch.
+      //
+      // The producer test uses HeurCandidate::Producer, not the display
+      // tag.  That is what the enum is for, and it keeps the four call
+      // sites from having to agree on a string.
+      void
+      RootHeuristicPass::polish_and_push(HeurCandidate&& c, const char* tag)
+      {
+        // PUSH FIRST.  Every predicate below reads `cands`, and the
+        // candidate being judged has to be IN it.
+        //
+        // The previous version tested before pushing and hoisted
+        // `stopped_at_bound = heur_proves_optimal()` above the call to
+        // keep the flag fresh.  Fresh it was; meaningful it was not --
+        // heur_proves_optimal() iterates `cands`, which on the primary
+        // pass is EMPTY at that point, so the call returned false
+        // unconditionally and the !stopped_at_bound term was dead on the
+        // pass it was added for.  Measured on ex9_0_100, the instance the
+        // guard names: greedy-root produced 81 = the root bound, and the
+        // polish still ran 5.12 s on it -- more than twice greedy's own
+        // 2.40 s -- before "(root bound 81 attained)" printed.
+        //
+        // The lesson is not about ordering.  Placing a guard by POSITION
+        // ("before the reader") answers a control-flow question; what
+        // matters is whether the STATE it reads is populated.  Moving it
+        // earlier made it strictly more likely to be wrong, because
+        // `cands` is emptiest at the start.
+        const bool is_greedy =
+          c.found && c.producer == HeurCandidate::Producer::kGreedy;
+        cands_.push_back(std::move(c));
+        if (!m_.rounding_enabled_ || !is_greedy)
+          return;
+        // Now that the candidate is in `cands`, both predicates mean
+        // something.  Nothing to free once it already sits on the root
+        // bound.
+        stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+        if (stopped_at_bound_)
+          return;
+        if (round_budgeted_)
+          {
+            budget_check();
+            if (stop_)
+              return;
+          }
+        HeurCandidate pol =
+          h_.polish_candidate(cands_.back(), cands_, data_out_, tag);
+        // Charged whether or not it FOUND anything: a polish that spends
+        // its cap and returns nothing is precisely the spend worth
+        // charging.
+        if (round_budgeted_)
+          m_.charge_heur_spent(pol.secs);
+        if (pol.found)
+          {
+            cands_.push_back(std::move(pol));
+            stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+          }
+      }
+
+      // ---- the engines -----------------------------------------------------
+
+      void
+      RootHeuristicPass::run_greedy(const HighsCallbackOutput* seed,
+                                    const char* tag, const char* row,
+                                    const char* polish_tag)
+      {
+        if (!m_.greedy_enabled_)
+          return;
+        // own thread: an aux solve on the engine thread hits the
+        // thread-local scheduler mismatch (see polish_candidate)
+        auto sfut = std::async(std::launch::async,
+          [this, seed]
+          { return h_.greedy_compute_root(seed); });
+        bool gfound = false;
+        try { gfound = sfut.get(); }
+        catch (const std::exception&) { gfound = false; }
+        HeurCandidate gc = h_.greedy_candidate(gfound, tag, row);
+        // `found` means A POINT WAS PRODUCED (B9), so it can be a
+        // DOMINATED point.  Right for attribution and right for
+        // round-cand -- a dominated point is exactly what the polish
+        // turns into a winning one -- but the SEED has three consumers
+        // that must not take a worse point than what is in hand: PADM's
+        // objective cut (add_or_update_objective_cut REPLACES the rhs, so
+        // a dominated seed LOOSENS it between padm-root and padm-alt),
+        // the pass best PADM cuts below, and warmstart_1st.
+        //
+        // The bar is best_point_obj(), NOT data_out->mip_primal_bound.
+        // At the root pass the MIP bound is inf, so a bar built from it
+        // degenerates to "any real objective passes" -- a guard in name
+        // only, which is exactly what the first attempt at this shipped.
+        // best_point_obj() takes the min over the MIP incumbent AND every
+        // candidate already in `cands`, and this candidate has not been
+        // pushed yet, so it reads as "best in hand, excluding me".
+        if (gc.found && seed_improves(gc.obj))
+          {
+            m_.have_greedy_seed_   = true;
+            m_.greedy_seed_obj_    = gc.obj;
+            m_.greedy_seed_xy_     = gc.xy;
+            m_.greedy_seed_duals_  = gc.duals;
+          }
+        // The alternate seed used to be a TWIN of this call with its
+        // own copy of the bar above, and that is how the first fix for the
+        // dominated-seed defect came to patch only one of them.  Measured
+        // on interKP-100-100-2-1: greedy-alt 578.3797 against 539.1208 in
+        // hand, loosening PADM's cut from 562.64 to 578.32.  One method,
+        // one bar.
+        polish_and_push(std::move(gc), polish_tag);
+      }
+
+      // HBS_PADM_NOPOINT_CAP (seconds, default off): caps the "no point
+      // exists yet" override below IN TOTAL over padm-root + padm-alt, so
+      // a PADM that finds nothing leaves budget for the DVS fallback at
+      // the end of root instead of taking all of the remaining effort.
+      RootHeuristicPass::Real
+      RootHeuristicPass::padm_min_cap() const
+      {
+        if (have_point())
+          return Real(0);
+        Real m = m_.bnb_time_left(data_out_);
+        if (padm_nopoint_cap_ >= 0.0)
+          m = std::min(m, std::max(Real(0), Real(padm_nopoint_cap_)
+                                              - padm_nopoint_spent_));
+        return m;
+      }
+
+      void
+      RootHeuristicPass::padm_charge_nopoint(const HeurCandidate& pc,
+                                             bool had_point)
+      {
+        // budget units: deterministic PADM work under
+        // HBS_DETERMINISTIC, so the cap does not depend on load
+        if (!had_point)
+          padm_nopoint_spent_ += pc.effort;
+      }
+
+      void
+      RootHeuristicPass::run_padm(const HighsCallbackOutput* seed,
+                                  const char* tag, const char* row)
+      {
+        // The polish runs between greedy and here and can set
+        // stopped_at_bound_ (its point may attain the root bound), so the
+        // guard is re-taken on BOTH seeds.  It used to be duplicated into
+        // two twins, and the second one had to be told about the first's
+        // guard by hand.
+        if (m_.padm_opts_.mode == 0 || stopped_at_bound_ || stop_)
+          return;
+        // PADM runs UNCONDITIONALLY when the chain reaches it.  With no
+        // point in hand it is also handed the whole remaining effort
+        // rather than the pool leftovers -- the completions may have
+        // spent the pool, but a run floored at 1 s is not an attempt.
+        const bool had_point = have_point();
+        HeurCandidate pc = h_.padm_run_root(
+          seed, padm_pass_best_, padm_min_cap(), tag, row);
+        padm_charge_nopoint(pc, had_point);
+        cands_.push_back(std::move(pc));
+      }
+
+      // VOCABULARY.  The three DVS runs are named for WHAT THEY WALK
+      // FROM -- dvs-seeded / dvs-rootlp / dvs-nopoint, "DVS (seeded)" /
+      // "DVS (root LP)" / "DVS (no point)" in the table.  "the lane"
+      // below is this one, the root-LP lane; "the fallback" is the
+      // no-point run.  Neither word is the NAME of a run: the names say
+      // what the walk starts from.
+      //
+      // HBS_DVS_ROOTLP=1 (default 0): root-LP DVS as a regular lane AHEAD
+      // of PADM, with the short cap (HBS_DVS_TIME, default 1 s, no start
+      // presolve), only where the completion
+      // does not open the chain (coupling-heavy models, coupling > 0.10,
+      // or HBS_GREEDY=0) -- there PADM is otherwise the only
+      // producer.  The lane is INDEPENDENT: its point neither cuts nor
+      // seeds PADM, it competes in inject_best (and, as a point in hand,
+      // shrinks PADM's no-point cap via have_point()).  Measured and
+      // dropped (branch pa-stack): the lane point as PADM's objective cut
+      // lost xuLarge600-7 (the cut moves padm-alt out of its -139.00
+      // basin); the lane on every model (after the completion) added
+      // 2AP05-15/-22 for +15 s lane time over rest60.
+      void
+      RootHeuristicPass::run_dvs_lane()
+      {
+        const bool dvs_rootlp = rpc_.dvs_rootlp;
+        const double dvs_rootlp_time = rpc_.dvs_time;
+        const bool completion_opens = m_.greedy_enabled_;
+        // Skip the lane when the root LP itself was expensive: the lane's
+        // cold start LP costs about as much as the root LP, so a root LP
+        // of more than rootlp_cost_max x the lane cap (in effort seconds:
+        // its simplex ticks at the calibrated rate) cannot fit the lane's
+        // cap -- the lane only burns its cap (and overruns it: ex9_50_50,
+        // root LP 14.8 s, lane 4.9 s against 1 s) and arms the early
+        // fallback.
+        const double rootlp_cost_max = 4.0;
+        if (!dvs_rootlp || completion_opens || stopped_at_bound_ || stop_)
+          return;
+        // Early exit: the tree's incumbent, or a candidate the MIP side
+        // ACCEPTS (heur_proves_optimal puts it through try_candidate --
+        // a point merely reporting a good objective may still be
+        // rejected), is within the solver's gap of the root bound.
+        if (h_.at_root_bound(double(data_out_->mip_primal_bound))
+            || heur_proves_optimal())
+          {
+            if (rpc_.log)
+              std::fprintf(stderr, "[dvs-rootlp] result=skip-at-bound "
+                           "best=%.10g time=0.000\n",
+                           double(best_point_obj()));
+            stopped_at_bound_ = true;
+            return;
+          }
+        // HBS_DVS_EARLY_NOPOINT (default 0, needs HBS_DVS_NOPOINT): the
+        // lane found nothing because its cold start ran out of its short
+        // cap (no presolve: satellites2-40 spends the whole 1 s in the
+        // start LPs) and no point is in hand -> run the fallback
+        // configuration NOW, ahead of PADM's no-point override, instead
+        // of at the end of root.
+        const bool early_fb = rpc_.dvs_early_nopoint;
+        const double root_eff =
+          double(data_out_->synthetic_ticks) / double(det_ticks_per_sec());
+        const bool skip_root_cost = root_eff > rootlp_cost_max * dvs_rootlp_time;
+        const std::size_t n0 = cands_.size();
+        if (skip_root_cost)
+          {
+            // the cold start cannot fit the lane's cap: with no point in
+            // hand go straight to the early fallback (satellites2-40:
+            // root LP 7.8 s, the lane burnt 1.1 s in its start LPs
+            // before the fallback found the optimum)
+            if (rpc_.log)
+              std::fprintf(stderr, "[dvs-rootlp] result=skip-root-cost "
+                           "root_eff=%.3f cap=%.1f time=0.000\n",
+                           root_eff, dvs_rootlp_time);
+            if (!early_fb)
+              return;
+          }
+        else
+          {
+            dvs_rootlp_ran_ = true;
+            h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
+                               "dvs-rootlp");
+          }
+        if (early_fb && (cands_.size() == n0 || !cands_.back().found)
+            && !have_point() && !m_.dvs_nopoint_done_
+            && (skip_root_cost || m_.dvs_))
+          {
+            const char* res =
+              skip_root_cost ? "skip-root-cost" : m_.dvs_->stats().result;
+            // the COLD START ran out (a start or gap LP hit the cap);
+            // not a feasibility walk that spent the cap on a gap
+            // plateau (time-nofeas: mine-90-10_50_50 is bilevel
+            // infeasible and would burn the whole fallback cap)
+            if (skip_root_cost || std::strcmp(res, "gap-lp-fail") == 0
+                || std::strcmp(res, "dual-start-fail") == 0)
+              {
+                m_.dvs_nopoint_done_ = true;
+                h_.dvs_from_rootlp(cands_, data_out_, h_.dvs_nopoint_cap(),
+                                   true, true, "dvs-nopoint");
+              }
+          }
+        stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+      }
+
+      // ---- Alternate root seed, keep-best (HBS_SD_DUAL_SEED) ----
+      // The SD root aggregation appends dense rows BEFORE the root,
+      // which moves the root LP to a different vertex of a lifted
+      // relaxation.  greedy's completion and the PADM warm start
+      // both read that vertex, and the displacement costs the root
+      // incumbent on whole families (interKP: padm-root = the
+      // optimum on 21 of 23 with the old static z-block, 1-28%
+      // above it with the aggregated rows).  When the publisher
+      // supplies a second, SD-free root point, re-run the two
+      // SEED-DEPENDENT producers -- greedy completion and PADM --
+      // from it too and let inject_best keep the better OBJECTIVE
+      // (it already sorts every candidate on c.obj and puts the
+      // winner through the MIP's own acceptance gate, so the
+      // choice is on the real objective, never a proxy).
+      //
+      // Everything here is additive: with no alternate point the
+      // block does not execute and behaviour is bit-identical.
+      // Determinism: both passes are tick-budgeted, the alternate
+      // pass is handed the primary's starting pool state, and the
+      // winner is decided by objective, not by which finished
+      // first.
+      void
+      RootHeuristicPass::run_alt_seed_pass()
+      {
+        const bool have_alt_seed =
+          !data_out_->mip_solution_alt.empty()
+          && data_out_->mip_solution_alt.size()
+               == data_out_->mip_solution.size()
+          && ::highs::bilevel::util::hbs_env_on("HBS_SD_DUAL_SEED",
+                                                true);
+        if (have_alt_seed && !stopped_at_bound_ && !stop_
+            && !(stopped_at_bound_ = heur_proves_optimal()))
+          {
+            HighsCallbackOutput alt = *data_out_;
+            alt.mip_solution = data_out_->mip_solution_alt;
+            alt.mip_solution_alt.clear();
+            const Real spent_primary = m_.heur_spent_;
+            m_.heur_spent_ = heur_spent_before_seed_pass_;
+            // Save the primary pass's greedy seed: node PADM must keep
+            // seeing it, so the alternate pass only borrows the slot.
+            const bool  save_have = m_.have_greedy_seed_;
+            const Real  save_obj  = m_.greedy_seed_obj_;
+            RealVector  save_xy   = m_.greedy_seed_xy_;
+            RealVector  save_du   = m_.greedy_seed_duals_;
+            m_.have_greedy_seed_ = false;
+            // Same order decision as the primary pass, for the same
+            // reason: the alternate pass is the primary pass on a second
+            // root point, and it is where the 933966 loss was actually
+            // measured (padm-alt 25.45 s -> 3.37 s once greedy had gone
+            // first and drawn the pool down).
+            run_greedy(&alt, "[greedy-alt]", "greedy-alt",
+                       "[round-cand-alt]");
+            run_padm(&alt, "[padm-alt]", "padm-alt");
+            m_.have_greedy_seed_  = save_have;
+            m_.greedy_seed_obj_   = save_obj;
+            m_.greedy_seed_xy_    = std::move(save_xy);
+            m_.greedy_seed_duals_ = std::move(save_du);
+            // Charge BOTH passes to the pool (the alternate pass ran
+            // on a rewound counter only so that its budget matched).
+            m_.heur_spent_ =
+              spent_primary
+              + (m_.heur_spent_ - heur_spent_before_seed_pass_);
+          }
+      }
+
+      // Join the PADM lanes, in fixed lane order whatever their finish
+      // order (the table rows and HBS_HEUR_ATTR list them that way),
+      // inside the silencer, after the chain's own seeded DVS.
+      void
+      RootHeuristicPass::join_padm_lanes()
+      {
+        if (n_lanes_ > 0)
+          {
+            // Only the at-bound stop can have raised it by here.
+            const bool stop_raised = lanes_.stop.load();
+            for (int k = 0; k < n_lanes_; ++k)
+              {
+                HeurCandidate c;
+                c.tag = lane_defs_[k].tag;
+                c.producer = HeurCandidate::Producer::kPadm;
+                try
+                  {
+                    if (lanes_seq_)
+                      {
+                        if (stopped_at_bound_ || wall_left_now() <= Real(0))
+                          continue;
+                        // own thread, as every lane: threads = 1 there
+                        const PadmLaneSpec* sp = &lanes_.specs[k];
+                        auto sfut = std::async(std::launch::async,
+                          [this, sp] { return h_.padm_run_lane(*sp); });
+                        c = sfut.get();
+                      }
+                    else if (lanes_.fut[k].valid())
+                      c = lanes_.fut[k].get();
+                    else
+                      continue;   // never started
+                  }
+                catch (const std::exception&) {}
+                // A dropped lane (below) shows no objective in the table
+                // and attributes as NONE, so its point cannot read as an
+                // improvement the injection then ignored; the -V line
+                // still carries the value it held.
+                const bool dropped = stop_raised || c.wall_cut;
+                const bool keep = c.found && !dropped;
+                m_.record_heur_result(
+                  {lane_defs_[k].row, keep, keep ? c.obj : Real(0), c.secs});
+                if (::highs::bilevel::util::hbs_verbose())
+                  {
+                    std::ostringstream os;
+                    os << "[padm-lanes] " << lane_defs_[k].row
+                       << " secs=" << std::setprecision(4) << c.secs
+                       << " effort=" << c.effort
+                       << " found=" << (c.found ? 1 : 0)
+                       << " obj=" << std::setprecision(10)
+                       << (c.found ? c.obj : Real(0))
+                       << " stop=" << (stop_raised ? 1 : 0)
+                       << " wall_cut=" << (c.wall_cut ? 1 : 0)
+                       << (dropped ? " dropped" : "") << "\n";
+                    std::cerr << os.str();
+                  }
+                // A lane cut short by the stop flag or by its wall safety
+                // net holds whatever point it had reached when the stop
+                // landed -- a function of thread timing and load, not of
+                // its tick budget -- and it could take the injection
+                // (at the bound it would even sort first), so the
+                // incumbent and the star would change from run to run.
+                // At the bound the chain already holds a point within the
+                // gap; after a wall cut the lane simply contributes
+                // nothing.  Keep the row (without its objective), drop
+                // the candidate.
+                if (!dropped)
+                  lane_cands_.push_back(std::move(c));
+              }
+          }
+      }
+
+      // HBS_DVS: last engine, on the best candidate the CHAIN produced --
+      // the lane candidates are not in `cands` yet, so this call is the
+      // one a lanes-off pass makes.  A lane's better objective is not a
+      // better DVS seed: on 2AP05-2 the dual-seed lane's -29.5 walks to
+      // nothing while padm-root's -25.75 walks to the optimum -47.375.
+      // The chain's DVS source objective: dvs_root's own pick.
+      void
+      RootHeuristicPass::run_dvs_seeded()
+      {
         Real chain_src = std::numeric_limits<Real>::infinity();
-        for (const HeurCandidate& c : cands)
-          if (c.found && candidate_integral(c) && c.obj < chain_src)
+        for (const HeurCandidate& c : cands_)
+          if (c.found && h_.candidate_integral(c) && c.obj < chain_src)
             chain_src = c.obj;
-        if (!stopped_at_bound)
-          dvs_root(cands, data_out);
+        if (!stopped_at_bound_)
+          h_.dvs_root(cands_, data_out_);
         // Then the lanes: appended (they compete in inject_best), and when
         // the best of them strictly beats the chain's own DVS source, a
         // second seeded DVS from it -- same cap and parameters, its own row
         // "dvs-lane" (a second "dvs-seeded" row would share the injection
         // star by name), src=<lane tag> on the -V line.  That chaining
         // is what took xuLarge500-1 and xuLarge600-7 to their optimum.
-        if (!lane_cands.empty())
+        if (!lane_cands_.empty())
           {
-            const std::size_t first_lane = cands.size();
-            for (HeurCandidate& c : lane_cands)
-              cands.push_back(std::move(c));
-            stopped_at_bound = stopped_at_bound || heur_proves_optimal();
-            if (!stopped_at_bound)
-              dvs_root(cands, data_out, first_lane, chain_src,
-                       "[dvs-lane]", "dvs-lane");
+            const std::size_t first_lane = cands_.size();
+            for (HeurCandidate& c : lane_cands_)
+              cands_.push_back(std::move(c));
+            stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+            if (!stopped_at_bound_)
+              h_.dvs_root(cands_, data_out_, first_lane, chain_src,
+                          "[dvs-lane]", "dvs-lane");
           }
-        r_.heur_.last_pass_found_ = false;
-        for (const HeurCandidate& c : cands)
-          r_.heur_.last_pass_found_ = r_.heur_.last_pass_found_ || c.found;
-        live_row.stop();
-        inject_best(cands, data_in, entry_primal_bound);
-        print_heuristics_table();
+      }
+
+      // ---- the round's close -----------------------------------------------
+
+      void
+      RootHeuristicPass::note_pass_found()
+      {
+        m_.last_pass_found_ = false;
+        for (const HeurCandidate& c : cands_)
+          m_.last_pass_found_ = m_.last_pass_found_ || c.found;
+      }
+
+      void
+      RootHeuristicPass::publish()
+      {
+        h_.inject_best(cands_, data_in_, entry_primal_bound_);
+        h_.print_heuristics_table();
         // Per-engine attribution (HBS_HEUR_ATTR), after the injection so
         // the two channels agree about who won.  heur_results_ was cleared
         // at the top of this pass, so the whole vector is this pass's.
-        emit_attribution("root", entry_primal_bound, 0);
-        if (stopped_at_bound)
-          std::cout << "  (root bound " << r_.heur_.root_dual_bound_
-                    << " attained: remaining root heuristics skipped)\n";
-        else if (chain_stop)
-          std::cout << "  (heuristic budget " << r_.heur_.heur_pool_
-                    << "s spent (" << r_.heur_.heur_spent_ << "s), wall left "
-                    << wall_left_now() << "s: chain stopped)\n";
+        h_.emit_attribution("root", entry_primal_bound_, 0);
+        switch (stop_reason())
+          {
+            case StopReason::kAtBound:
+              std::cout << "  (root bound " << m_.root_dual_bound_
+                        << " attained: remaining root heuristics skipped)\n";
+              break;
+            case StopReason::kBudget:
+              std::cout << "  (heuristic budget " << m_.heur_pool_
+                        << "s spent (" << m_.heur_spent_ << "s), wall left "
+                        << wall_left_now() << "s: chain stopped)\n";
+              break;
+            case StopReason::kNone:
+              break;
+          }
         // Tell the MIP display we wrote a log block, so it re-prints the
         // tree-table header afterwards (section break) -- see
         // queryExternalSolution. Only when the table actually printed.
-        data_in->user_printed_log = !r_.heur_.heur_results_.empty();
+        data_in_->user_printed_log = !m_.heur_results_.empty();
+      }
+
+      // The one call point: one object, one round, and it dies here -- so
+      // the lanes it started are joined before the ephemeral KktHeuristics
+      // their futures capture goes away.
+      void
+      KktHeuristics::run_root_heuristic_pass(
+        const HighsCallbackOutput* data_out, HighsCallbackInput* data_in)
+      {
+        RootHeuristicPass pass(*this, r_.heur_, r_.model_, data_out, data_in);
+        pass.run();
       }
 
       // Budget denomination of a DVS call.  Under HBS_DETERMINISTIC
