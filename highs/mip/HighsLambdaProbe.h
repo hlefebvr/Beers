@@ -8,6 +8,7 @@
 #ifndef MIP_HIGHS_LAMBDA_PROBE_H_
 #define MIP_HIGHS_LAMBDA_PROBE_H_
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -48,8 +49,8 @@ struct HighsMipSolverData;
 //   is skipped when no pair dual column changed since (the dual side is the
 //   parent's, so every dual-side cascade repeats).
 // - Yield gate: once the probe has stopped pinning and costs a noticeable
-//   share of the node LPs' work, only every kExplore-th evaluation is
-//   probed.
+//   share of the node LPs' work, only every explore_every-th evaluation is
+//   probed, an interval that doubles while those probes pin nothing.
 //
 // Both gates count deterministic work, not time, so a run with the probe on
 // reproduces from its seed.
@@ -121,8 +122,8 @@ struct HighsLambdaProbeWorker {
 
   // Yield gate: the decayed probes and pins of the whole probe.  Once
   // kYieldWarmup probes are in, pins per probe are below kYieldMin and the
-  // probe's work exceeds kYieldShare of the node LPs' work, only the
-  // exploring evaluations are probed.  In the phase-2 sweep every instance
+  // probe's work exceeds kYieldShare of the node LPs' work, only every
+  // explore_every-th evaluation is probed.  In the phase-2 sweep every instance
   // with pins/probe < 0.01 had wall >= 1.0; the OR time-limit instances
   // spent 33-54 % of the wall on probes that pinned nothing.  2000 probes
   // of warmup gated interKP-300-2-1 before its first pins (nodes 1.12x);
@@ -134,6 +135,26 @@ struct HighsLambdaProbeWorker {
   bool yieldGated() const {
     return work > kYieldShare * kWorkPerTick * lp_ticks_all &&
            probe_n >= kYieldWarmup && pin_n < kYieldMin * probe_n;
+  }
+  // Backoff of the gated exploration: explore_every starts at kExplore,
+  // doubles after every gated evaluation that pins nothing, up to
+  // kExploreCap, and returns to kExplore on any pin.  A power of two, so a
+  // gated probe always falls on a kExplore-th evaluation.  On the zero-pin
+  // OR time-limit instances the gated exploring evaluations were ~95 % of
+  // the probe time (120-250 candidates each, all continued deep under the
+  // cheap clause; Mac, lp-lp -t 120): with the backoff the probe time drops
+  // 2.5-9x on 5 of 6 such instances (OR30x100-0.25 re-opens the gate and
+  // stays at ~5 s) and the dual bound at the limit is equal or better on
+  // all 8 OR time-limit instances tried.  Instances the gate never closes
+  // on (interKP, mushroom-best, the deep-pin OR, general, 2AP) are
+  // unchanged bit for bit.
+  static constexpr int64_t kExploreCap = 256;
+  int64_t explore_every = kExplore;
+  void recordYield(bool gated, HighsInt pins) {
+    if (pins > 0)
+      explore_every = kExplore;
+    else if (gated)
+      explore_every = std::min(2 * explore_every, kExploreCap);
   }
 
   // Deep gate, decided per probe: a shallow survivor continues to the

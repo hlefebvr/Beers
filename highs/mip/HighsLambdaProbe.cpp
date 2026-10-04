@@ -105,7 +105,8 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   const double t0 = md.mipsolver.timer_.read();
   ++worker.evals;
   const bool exploring = worker.evals % HighsLambdaProbeWorker::kExplore == 0;
-  if (!exploring && worker.yieldGated()) {
+  const bool gated = worker.yieldGated();
+  if (gated && worker.evals % worker.explore_every != 0) {
     ++lp.yield_skipped_;
     return 0;
   }
@@ -234,6 +235,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   lp.infeasible_ += ninf;
   lp.cascade_ += ncascade;
   lp.pins_ += nfix;
+  worker.recordYield(gated, nfix);
   worker.probe_n =
       HighsLambdaProbeWorker::kYieldDecay * worker.probe_n + (double)nprobe;
   worker.pin_n =
