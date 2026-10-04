@@ -1086,7 +1086,14 @@ namespace highs::bilevel
                                     const char* tag, const char* row,
                                     const char* polish_tag)
       {
-        if (!m_.greedy_enabled_)
+        // stopped_at_bound_ as well as the engine switch: note_entry_state
+        // sets that flag when the tree already holds an incumbent at the
+        // root bound, and then logs "root portfolio skipped".  Greedy used
+        // to run anyway and push its candidate, so the log overstated what
+        // was skipped by exactly this engine, and the completion plus its
+        // polish were spent on a root the tree closes without them.  The
+        // other four engines have always honoured it.
+        if (!m_.greedy_enabled_ || stopped_at_bound_ || stop_)
           return;
         // own thread: an aux solve on the engine thread hits the
         // thread-local scheduler mismatch (see polish_candidate)
@@ -1249,6 +1256,14 @@ namespace highs::bilevel
                            root_eff, dvs_rootlp_time);
             if (!early_fb)
               return;
+            // the early fallback below is the lane's biggest single spend
+            // (dvs_nopoint_cap, up to 30 s).  Mark the lane as having run
+            // so run()'s wall re-take charges it: the flag used to be set
+            // only on the branch that ran dvs-rootlp, so on this path the
+            // re-take never fired and PADM could start on a deadline the
+            // fallback had already spent -- the failure mode the
+            // HBS_HEUR_WALL_STOP record was written about.
+            dvs_rootlp_ran_ = true;
           }
         else
           {
