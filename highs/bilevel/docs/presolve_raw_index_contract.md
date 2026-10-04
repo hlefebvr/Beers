@@ -34,7 +34,7 @@ option path — could break it again.
 | `bilevel_.sd_capbound` | `HBS_SD_CAPBOUND_LAZY` | `HighsMipSolverData::remapCapBoundLinks()` | **ON** | `published_num_col` width check + `submip` refusal |
 | `bilevel_.product` | `HBS_PRODUCT_PROP` / auto-SD mode 3 | `HighsMipSolverData::remapProductTriples()` | **ON** | `published_num_col` width check (both consumers) |
 | `sd_template_` mapped column-list | `setup_sd_aggregate_root_template` (`-R`, the only producer since 2026-09) | `remapSdTemplate()` affine transform | **ON** | reads the solving model only |
-| ~~`sd_template_` row-carried~~ | ~~`HBS_LAZY_SD=3`~~ | maintained inside presolve (protected carrier rows) | **UNREACHABLE 2026-09** | producer deleted; `base_row` is now statically -1, so every `base_row >= 0` branch is dead (kept: shares machinery with the live row channel) |
+| ~~`sd_template_` row-carried~~ | ~~`HBS_LAZY_SD=3`~~ | was maintained inside presolve (protected carrier rows) | **DELETED** | producer deleted 2026-09, the channel itself 2026-10: `base_row`, `base_shift`, `expr_row`, the carrier protection, the in-place remap, the scale exemption and `sdCarrierShift` are gone |
 
 The legacy `sd_template_` column-list mode (`HBS_LAZY_SD=5`) is **deleted**, not
 remapped — see the audit below.
@@ -86,8 +86,8 @@ remapped — see the audit below.
 
      `remapSdTemplate()` deliberately does NOT use this idiom, and the
      asymmetry is the point: it carries index-bearing data in
-     `base_index`/`base_value`, `links`, `col_links` AND `pair_links`, several
-     conditionally dropped when their transform fails. Copying first would
+     `base_index`/`base_value` and `links`, which are conditionally dropped
+     when their transform fails. Copying first would
      leave ORIGINAL-space data in place on the failure path — trading a
      missing-scalar bug for a stale-index bug, which is strictly worse. Use
      copy-then-overwrite only where the index-bearing fields are few and

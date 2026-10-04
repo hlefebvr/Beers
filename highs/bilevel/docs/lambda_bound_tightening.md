@@ -454,12 +454,11 @@ of `M`.
   valid for the MODEL, not merely "some optimal dual satisfies it" -- which
   holds here only because `derive_and_apply_lambda_bounds` also commits it as
   a hard column bound.
-* **`expr_shift` semantics.** Exactly as the header claims, in both modes.
-  Mapped mode: `remapSdTemplate` sets it to `sum_k val[k] * amap.constant_k`,
-  so `original = presolved form + shift`. Row-carried mode: `sdCarrierShift`
-  accumulates every constant a reduction moves out of the carrier row, same
-  identity. The separator applies it consistently to the box, the point value
-  and the assembled cut constant.
+* **`expr_shift` semantics.** Exactly as the header claims.
+  `remapSdTemplate` sets it to `sum_k val[k] * amap.constant_k`, so
+  `original = presolved form + shift`. The consumer applies it consistently to
+  the box, the point value and the assembled cut constant. (The row-carried
+  mode that accumulated the same identity through `sdCarrierShift` is deleted.)
 
 ### Open, and deliberately not attempted
 

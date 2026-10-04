@@ -387,9 +387,8 @@ complementarity cuts on) and keys the separation loop on
 `hasViolatedComplementarityPair` — presence predicates are untouched by this
 design since repointed pairs stay in the vectors.
 
-`sd_template.pair_links` are a different structure (bilinear slicing, one
-link per C nonzero, `HighsLp.h:338-351`), but their remap is the tree's
-precedent for affine multiplier survival: `u_col` may come back from
+The SD template's `links` are a different structure (one per follower row),
+but their remap is the tree's precedent for affine multiplier survival: `u_col` may come back from
 `buildAffinePrimalMap` as `u_scale·z + u_shift` and the link carries that
 (`HighsMipSolverData.cpp:6125-6162`; whole-channel disable if any `u` goes
 multi-term or poisoned). Under the carrier-row design the pair channel's
