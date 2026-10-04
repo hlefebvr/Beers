@@ -114,26 +114,14 @@ coincide on a different LP.
 
 Gate: `HBS_EKK_DUAL_REUSE`.
 
-## 3. Probing without disturbing the anchor basis — `HEkk.cpp`, `HSimplexNla.cpp`
+## 3. Probing without disturbing the anchor basis — REMOVED
 
-Complementarity probing (see [`compl_probe.md`](compl_probe.md)) tentatively fixes one side
-of a pair, propagates, and rolls back — thousands of times. Doing that through ordinary
-re-solves would refactorize repeatedly from a moving basis.
-
-`probeAnchorStore()` / `probeAnchorRestore()` / `probeAnchorClear()` freeze a basis as an
-anchor:
-
-- The anchor must be a **fresh INVERT**. With updates pending, the factor holds FT-modified
-  `L`/`U` that cannot be rewound, so `computeFactor()` runs first (a no-op when already
-  fresh; a nonzero return means rank deficiency).
-- From that point, **NLA-level product-form updates** are activated: pivots accumulate as etas
-  in `HSimplexNla::update_` and never touch the anchored LU. `B = B0·E1…Ek`, so BTRAN applies
-  the eta transposes before the base BTRAN and FTRAN applies their inverses after — both
-  no-ops when the update is inactive.
-- A fresh INVERT during probing makes the etas stale relative to the new base, so
-  `HSimplexNla` re-arms the update against the new `B0`; the anchor detects the base change
-  via `num_invert_` and refactorizes at its own basis on restore.
-- Anything that invalidates the LP or EKK data clears the anchor.
+Complementarity probing (see [`compl_probe.md`](compl_probe.md)) tentatively fixes one side of
+a pair, propagates and rolls back, thousands of times. This section documented a probe-anchor
+API (`probeAnchorStore` / `probeAnchorRestore`) that held the base factorization across those
+re-solves. It was deleted once it had no callers -- the probe's own frozen-basis chaining and
+objective-limit exits made it unnecessary -- so there is nothing here to audit. `compl_probe.md`
+describes what the probe does now.
 
 ## 4. Reproducibility hooks
 
@@ -142,7 +130,8 @@ anchor:
   **adaptive backstop guard** in `returnFromSolve` watches a window of per-solve iteration
   counts and latches the freeze off if it degrades. Because `iteration_count_` is cumulative
   across a bounds-only warm re-solve, the guard snapshots it on entry to recover this solve's
-  delta. Gates: `HBS_NO_FROZEN_RANDVEC`, `HBS_FREEZE_NOGUARD`, `HBS_FREEZE_DEBUG`.
+  delta. Gate: `HBS_NO_FROZEN_RANDVEC` (the only one; the guard latch itself is deliberately
+  unconditional -- it is the safety net, so there is no opt-out knob).
   Measurement: [`node_lp_fast_lanes.md`](node_lp_fast_lanes.md).
 - **`cumulativeSyntheticTick()`** — exposes cumulative simplex work (HFactor's
   `count_pivot*20 + count_entry*10`) so callbacks can gate on "how far has the search got"
@@ -161,11 +150,12 @@ site, and node LPs run with `output_flag` off.
 
 ## 6. Cut lifetime in the LP relaxation — `HighsLpRelaxation.{h,cpp}`, `HighsCutPool.{h,cpp}`
 
-The lazy separators (SD projected, product McCormick, capacity bound) add and retract cuts
-far more dynamically than upstream separators do, which exposed lifetime gaps:
+The complementarity separators add and retract cuts far more dynamically than upstream
+separators do, which exposed lifetime gaps:
 
-- **Node-local cuts.** `addLocalCut` / `removeLocalCutsAfter` / `removePoolCuts` install cuts
-  that belong to a subtree and unwind correctly on backtrack.
+- **Node-local cuts — REMOVED.** `addLocalCut` / `removeLocalCutsAfter` installed cuts owned by
+  a subtree and unwound them on backtrack; the mechanism was deleted after measuring parity with
+  it switched off (`local_cut_rework_brief.md`). `removePoolCuts` survives.
 - **Deferred retraction** (`HighsCutPool`). A separator may retract a cut that is still in the
   LP. An in-LP cut has age `-1` and is never selected, so marking it takes it out of
   circulation immediately; the actual deletion is deferred to `lpCutRemoved` or
@@ -211,7 +201,7 @@ are the surfaces to check, in rough order of risk:
 
 | Change | Risk | Argument for result-preservation |
 |---|---|---|
-| Carried DSE weights (§2.2) | Highest — wrong weights change pivot choice | Generation stamp; `kNewRows` block-inverse argument derived at `highs/simplex/HEkk.cpp` (the `kNewRows` case); the generation stamp itself is in `HStruct.h` |
+| Carried DSE weights (§2.2) | Highest — wrong weights change pivot choice | Generation stamp; `kNewRows` block-inverse argument stated in `HStruct.h`, which also pins `dse_num_col` -- BOTH conditions are needed |
 | Partitioned matrix reuse (§2.3) | High — a stale partition crashes on pivot | Invalidated by `updateStatus`/`invalidateEkk`, basis install, and scaled-space change |
 | Density carry-over (§2.1) | Medium — changes path selection, not pivots | Densities are heuristic estimates; they steer sparse-vs-dense kernels only |
 | Fresh dual reuse (§2.4) | Medium | Basic-index equality plus bitwise cost equality |
@@ -223,7 +213,7 @@ are the surfaces to check, in rough order of risk:
 **There is currently no CI job covering this.** The arguments above are stated in-source and
 were verified by measurement at the time, but no automated check compares this fork against
 upstream HiGHS on a non-bilevel benchmark. A MIPLIB-subset regression job is the obvious gap
-to close — see the open-sourcing gap list in [`../../../UPSTREAM_DIFF.md`](../../../UPSTREAM_DIFF.md) §8.
+to close — see "Before this is published" in [`../../../UPSTREAM_DIFF.md`](../../../UPSTREAM_DIFF.md), item 7.
 
 ## Related
 

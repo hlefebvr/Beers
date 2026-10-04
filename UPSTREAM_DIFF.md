@@ -66,12 +66,16 @@ that claim (see below).
 **Blocking**
 
 1. **Licensing and attribution.** 6 of the 46 `highs/bilevel/` headers carry neither the HiGHS
-   MIT header nor an `@author` line. `padm/padm_heuristic` and `padm/padm_reformulation` credit
-   **Martin Schmidt** as co-author; that contribution's licensing needs explicit sign-off, and
-   `AUTHORS` needs updating.
+   MIT header nor an `@author` line. Separately, **22 files credit Martin Schmidt** as
+   `@author` — all of `padm/` and much of `data/`, including `instance_loader`,
+   `model_builder`, `solution_handler` and the container types — and
+   `padm/padm_heuristic.cpp` returns the string `"(c) Martin Schmidt, Thomas Kleinert"`, a
+   copyright assertion rather than an authorship note. Publication needs sign-off covering all
+   of that, and `AUTHORS` lists only upstream's five authors.
 2. **The CI file misstates the project's intent for an open repo.** `.github/workflows/ci.yml`
-   reads "This is a private fork … not for upstream contribution", and builds only on pushes to
-   `bilevel`, so contributors' branches and forks get no CI.
+   reads "This is a private fork … not for upstream contribution". Branches do get CI when they
+   open a PR (`ci.yml` has an unrestricted `pull_request:` trigger); only push-time coverage is
+   limited to `bilevel`.
 3. **`CONTRIBUTING.md` and `FEATURES.md` are still verbatim upstream.** Contributing here needs
    its own answer: which branch, what CI runs, and that a performance claim needs a measurement.
 
@@ -98,6 +102,6 @@ that claim (see below).
 **Minor**
 
 9. The default branch is `bilevel`; `main`, or a documented convention, is less surprising.
-10. `check/bilevel/reference_optima.txt` over 10 checked-in instances is the only correctness
-    oracle in the repository; the 434-instance curated set the docs' measurements cite is not
-    here.
+10. In-repo correctness coverage is six unit-test binaries plus `reference_optima.txt` (21
+    instances) over the checked-in models. The 434-instance curated set the docs' measurements
+    cite is not here, so a published reader cannot reproduce any reported aggregate.

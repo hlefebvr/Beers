@@ -36,28 +36,28 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
   .mps.gz + .aux
         │
         ▼
-  instance_loader ──► InstanceData        data/instance_loader.hpp
-        │                                 data/aux_file_parser.hpp
+  instance_loader ──► InstanceData        data/instance_loader.h
+        │                                 data/aux_file_parser.h
         ▼
-  LLPresolve  +  ULPresolve               core/ll_presolve.hpp
-    (bilevel-model presolve: exploits     core/ul_presolve.hpp
+  LLPresolve  +  ULPresolve               core/ll_presolve.h
+    (bilevel-model presolve: exploits     core/ul_presolve.h
      follower optimality — pins bounds,
      skips pairs; never shrinks)
         │
         ▼
-  KktReformulation::build_model           core/kkt_reformulation.hpp
-    (KKT rows, dual columns, λ bounds,    data/model_builder.hpp
+  KktReformulation::build_model           core/kkt_reformulation.h
+    (KKT rows, dual columns, λ bounds,    data/model_builder.h
      pair registration, SD block)
         │
         ▼
-  HiGHSBilevelSolver::solve               core/solver.hpp
+  HiGHSBilevelSolver::solve               core/solver.h
         │
         ▼
   Highs::run()  ──►  the fork's MIP stack
     complementarity presolve / branching / cuts / heuristics
         │
         ▼
-  SolutionHandler                          data/solution_handler.hpp
+  SolutionHandler                          data/solution_handler.h
 ```
 
 ---
@@ -90,7 +90,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `slater_dual_bounds.h` | Slater-type aggregate dual bound: the pipeline behind `HBS_SLATER`. |
 | `sd_exact_row.h` | The pure leaves of the SD-exact machinery (implied-binary leader ⇒ exact strong-duality row, no pairs). |
 | `root_primal.hpp` | Configuration of the root primal stack (`HBS_ROOT_PRIMAL`) that DVS and complementarity RINS run under. |
-| `det_effort.hpp` | Deterministic effort accounting (`HBS_DETERMINISTIC`, default on): budgets denominated in simplex ticks rather than wall clock. Also included by `HighsMipSolverData.cpp` — the one place this tree reaches into the library. |
+| `det_effort.hpp` | Deterministic effort accounting (`HBS_DETERMINISTIC`, default on): budgets denominated in simplex ticks rather than wall clock. Also included by the MIP layer. |
 
 ## `data/` — instance representation and model construction
 
@@ -107,8 +107,8 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `sparse_matrix.hpp` · `sparse_vector.hpp` · `variable_vector.hpp` | Small container types used by the builder. |
 | `hgs_options.hpp` · `solver_parameters.hpp` | Option structs and parameter names. |
 | `dual_column_facts.hpp` | The per-dual-column facts table (bounds, each upper bound's validity class and source) that the bilevel presolve fills and the dual block is created from. |
-| `log_layout.hpp` | The report block/row layout shared by every phase's output. |
-| `env_flag.hpp` | The one parser for boolean `HBS_*` environment gates. |
+| `log_layout.hpp` | The report block/row layout shared by every phase's output; also used by the MIP layer's reports. |
+| `env_flag.hpp` | The one parser for boolean `HBS_*` environment gates. **Included from `highs/mip/`, `highs/presolve/` and `highs/lp_data/`** — moving or renaming it breaks the plain `highs` build. |
 | `file_handling.hpp` · `default_exception.hpp` · `pbc.hpp` · `mip_solver_exit_codes.hpp` | Paths, exceptions, contract macros, normalized exit codes. |
 
 ## `padm/` — the penalty alternating direction heuristic
