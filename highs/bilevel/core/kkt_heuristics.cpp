@@ -1256,14 +1256,6 @@ namespace highs::bilevel
                            root_eff, dvs_rootlp_time);
             if (!early_fb)
               return;
-            // the early fallback below is the lane's biggest single spend
-            // (dvs_nopoint_cap, up to 30 s).  Mark the lane as having run
-            // so run()'s wall re-take charges it: the flag used to be set
-            // only on the branch that ran dvs-rootlp, so on this path the
-            // re-take never fired and PADM could start on a deadline the
-            // fallback had already spent -- the failure mode the
-            // HBS_HEUR_WALL_STOP record was written about.
-            dvs_rootlp_ran_ = true;
           }
         else
           {
@@ -1285,6 +1277,18 @@ namespace highs::bilevel
                 || std::strcmp(res, "dual-start-fail") == 0)
               {
                 m_.dvs_nopoint_done_ = true;
+                // This fallback is the lane's biggest single spend
+                // (dvs_nopoint_cap, up to 30 s), so the lane counts as
+                // having run and run()'s wall re-take charges it.  The flag
+                // used to be set only where dvs-rootlp itself ran, so on the
+                // skip-root-cost path the re-take never fired and PADM could
+                // start on a deadline this call had already spent -- the
+                // failure mode the HBS_HEUR_WALL_STOP record exists for.
+                // Set HERE, next to the spend, rather than on entry to the
+                // branch: the fallback is also gated on have_point() and
+                // dvs_nopoint_done_, so an earlier set would claim a spend
+                // that never happened.
+                dvs_rootlp_ran_ = true;
                 h_.dvs_from_rootlp(cands_, data_out_, h_.dvs_nopoint_cap(),
                                    true, true, "dvs-nopoint");
               }
@@ -1497,7 +1501,13 @@ namespace highs::bilevel
         // Tell the MIP display we wrote a log block, so it re-prints the
         // tree-table header afterwards (section break) -- see
         // queryExternalSolution. Only when the table actually printed.
-        data_in_->user_printed_log = !m_.heur_results_.empty();
+        // The stop-reason line above is written whether or not any engine
+        // ran, and since greedy began honouring stopped_at_bound_ a round
+        // can enter with the flag already set and run NO engine -- empty
+        // results, but a line on the log all the same.  Keying this on the
+        // table alone left that line stranded mid-table.
+        data_in_->user_printed_log =
+          !m_.heur_results_.empty() || stop_reason() != StopReason::kNone;
       }
 
       // The one call point: one object, one round, and it dies here -- so
