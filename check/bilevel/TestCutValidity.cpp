@@ -209,8 +209,7 @@ main(int argc, char** argv)
   // included; HiGHS presolve stays off in both this build and the solver
   // runs below, so the column spaces match).
   Problem problem(mps, aux);
-  problem.build_model();
-  problem.add_complementarity_pairs();
+  problem.build_model();   // registers the complementarity pairs too
   problem.configure(/*threads=*/1, /*output=*/false, /*presolve=*/"off");
 
   // Local copy with a guaranteed COLUMN-WISE matrix: activities() below

@@ -188,6 +188,21 @@ of finding (a).  The honest state is unchanged vs the 4a heuristics: Optimal
   closed-form census as `closed_form_bound_`).
 * **`apply_dual_side`'s zero pins** stay as facts: they decide which pairs
   exist at all.
+* **The SD template install** stays in the solver's root-cut phase, not at
+  `build_model`'s tail where the rest of the model content now lives.
+  `prepare_sd_corners` SNAPSHOTS the dual columns' bounds, and their last
+  writer is the Slater pipeline (`HBS_SLATER=apply|row`), which solves LPs
+  and therefore runs after `configure()`.  Installing earlier records `+inf`
+  for every dual whose only finite ub is a Slater cap; the template then
+  fails `sdTemplateCoveredOnStoredBoxes`, reports `unprotected`, and loses
+  both the HPresolve template veto and the root-separation rounds that key
+  on it -- cost-only policies, so no wrong answer, but a silent regression
+  on that path.  (Found by review when the install was briefly moved;
+  `HBS_SLATER=apply` on hp1.dat-100 reports `protected` again with it back.)
+  The general rule: **anything that snapshots dual bounds must run after
+  every writer of them**, and the LP-solving writers cannot sit inside the
+  build.  Pair registration, by contrast, always ran before Slater, so it
+  moved into the build without consequence.
 
 ## Pre-merge review fixes
 

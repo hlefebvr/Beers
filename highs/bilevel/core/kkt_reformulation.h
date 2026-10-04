@@ -246,14 +246,12 @@ namespace highs::bilevel
       // Whether HBS_SD_EXACT fired for this instance.
       bool sd_exact_mode() const { return sd_exact_mode_; }
 
-
       // Re-declare the linking leader columns (only) as binary. Called by
       // enable_sd_exact_mode(), which requires a binary leader for its
       // dropped-complementarity soundness argument -- see
       // add_exact_sd_row()'s docs.
       void
       binarize_linking_vars();
-
 
       // ---------------------------------------------------------------------
       // HBS_SD_EXACT: add the exact strong-duality row as a persistent model
@@ -281,19 +279,6 @@ namespace highs::bilevel
       // next to report_structure()).
       const LLPresolve& ll_presolve() const { return ll_presolve_; }
       const ULPresolve& ul_presolve() const { return ul_presolve_; }
-
-      // Register complementarity conditions with HiGHS for native branching.
-      //  * LL inequality constraints stay inequalities and are registered as
-      //    row-based pairs (row_i, lambda_i) -- no slack column is created;
-      //    branching forces the row active or fixes lambda_i to zero.
-      //  * Variable lower bounds with lb == 0 are registered directly as
-      //    (y_j, lambda_lb_j); nonzero lb and upper bounds use an explicit
-      //    slack column plus its defining row.
-      // All complementarity bound tightening now happens inside HiGHS presolve
-      // (HPresolve::complementarityBoundTighten); there is no outer presolve.
-      // Must be called after build_model().
-      void
-      add_complementarity_pairs();
 
       // Run HiGHS native MIP B&B (complementarity branching inside HiGHS).
       // branching_rule: 0 = max-product (default), 1 = pseudocost,
@@ -497,6 +482,20 @@ namespace highs::bilevel
 
     private:
 
+      // Register complementarity conditions with HiGHS for native branching.
+      // build_model's closing step, and NOT idempotent (it appends), so it
+      // has exactly one caller and stays private.
+      //  * LL inequality constraints stay inequalities and are registered as
+      //    row-based pairs (row_i, lambda_i) -- no slack column is created;
+      //    branching forces the row active or fixes lambda_i to zero.
+      //  * Variable lower bounds with lb == 0 are registered directly as
+      //    (y_j, lambda_lb_j); nonzero lb and upper bounds use an explicit
+      //    slack column plus its defining row.
+      // All complementarity bound tightening now happens inside HiGHS presolve
+      // (HPresolve::complementarityBoundTighten); there is no outer presolve.
+      void
+      add_complementarity_pairs();
+
       // ---------------------------------------------------------------------
       // The DUAL-SIDE FACTS of the bilevel presolve, derived onto the facts
       // table dual_facts_ (bilevel/data/dual_column_facts.hpp) BEFORE the
@@ -557,11 +556,9 @@ namespace highs::bilevel
       RealVector
       b_of_vector() const;
 
-
       bool hpr_model_is_sane();
 
       void relax_all_vars();
-
 
       // ---------------------------------------------------------------------
       // PADM root heuristic internals
@@ -727,7 +724,6 @@ namespace highs::bilevel
       // constructs the complete KktHeuristics and forwards).
       void
       print_heuristics_summary() const;
-
 
       RelaxationMode relaxation_mode_;
 

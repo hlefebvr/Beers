@@ -201,6 +201,25 @@ KktReformulation::build_model()
         // add_complementarity_pairs() checks sd_exact_mode_ and skips
         // registration entirely when this fired.
         enable_sd_exact_mode();
+
+        // Register the complementarity conditions (column- and row-based)
+        // with HiGHS for native complementarity branching.  Closes the
+        // build: every dual bound the facts table carries is already on the
+        // model, and a dual ub at <= 1e-8 makes its pair trivially satisfied
+        // so registration skips it -- the pair is never created (Delta k).
+        add_complementarity_pairs();
+
+        // NOTE the SD template is deliberately NOT installed here, even
+        // though it is model content and reads these dual facts.
+        // prepare_sd_corners snapshots the dual columns' bounds, and the
+        // LAST writer of those bounds is the Slater pipeline
+        // (HBS_SLATER=apply|row, compute_slater_dual_bounds), which solves
+        // LPs and therefore runs after configure().  Installing the template
+        // here would snapshot +inf for every dual whose only finite ub comes
+        // from the Slater cap, which silently flips the template to
+        // "unprotected" and costs the HPresolve template veto and the
+        // root-separation rounds that key on it.  The install stays in the
+        // solver's root-cut phase, after every dual-bound writer.
       }
 
 const gated_network::Consensus&

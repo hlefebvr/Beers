@@ -21,13 +21,24 @@ void
 HiGHSBilevelSolver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
+        run_native_bnb(options, prepare(options));
+      }
 
-        // Preparation-phase timing.  Everything below until run_native_bnb
-        // happens BEFORE HiGHS starts its MIP clock, so none of it would
-        // show up in the solving report's Timing block.  Collect named
-        // phase durations here and publish them onto the B&B model right
-        // before run_mip; cleanupSolve then folds the total into the
-        // headline Timing figure and prints one sub-line per phase.  The
+// Everything that happens BEFORE HiGHS starts its MIP clock: the
+// reformulation, the root cuts, the heuristic wiring, and the preparation
+// timing those three report.  Private, and called only from solve() -- a
+// public two-phase API would buy an invalid intermediate state, a second
+// `options` to keep consistent and an ordering rule for the caller to get
+// wrong, and nothing needs the seam (the one use for it, inspecting the
+// built model, is HBS_WRITE_MODEL inside run_mip).
+//
+// Returns the preparation total, which run_native_bnb reports.
+HiGHSBilevelSolver::Real
+HiGHSBilevelSolver::prepare(const Options& options)
+      {
+        // Named phase durations.  None of this would appear in the solving
+        // report's Timing block on its own; cleanupSolve folds the total
+        // into the headline figure and prints one sub-line per phase.  The
         // "instance load" phase (MPS/aux parsing) happened in the Problem
         // constructor, before solve() -- the problem recorded it for us.
         std::vector<std::pair<std::string, Real>> prep_phases;
@@ -39,21 +50,19 @@ HiGHSBilevelSolver::solve(const Options& options)
         // (print_config_banner is static) before constructing the Problem,
         // so the log shows signs of life during a long instance load.
 
-        setup_model(options, prep_phases);       // build + reports  ("reformulation")
-        configure_cuts(options, prep_phases);    // SD/VI/strategy   ("cut setup", "strategy-value root cuts")
-        setup_heuristics(options, prep_phases);  // PADM/greedy      ("heuristic setup")
+        build_reformulation(options, prep_phases);  // ("reformulation")
+        add_root_cuts(options, prep_phases);        // ("strategy-value root cuts")
+        setup_heuristics(options, prep_phases);     // ("heuristic setup")
 
-        // Publish the collected preparation times onto the B&B model (the
-        // total is re-measured from time_start_ so the report figure also
-        // covers whatever fell between the stamps).
+        // The total is re-measured from time_start_ so the report figure also
+        // covers whatever fell between the stamps.
         const Real prep_total =
           problem_.construction_time() +
           Real(std::chrono::duration<double>(std::chrono::steady_clock::now()
                                              - time_start_).count());
         problem_.publish_prep_time(prep_total, std::move(prep_phases));
         problem_.publish_follower_objective();
-
-        run_native_bnb(options, prep_total);
+        return prep_total;
       }
 
 void
@@ -68,7 +77,7 @@ HiGHSBilevelSolver::stamp_phase(std::vector<std::pair<std::string, Real>>& prep_
       }
 
 void
-HiGHSBilevelSolver::setup_model(const Options& options,
+HiGHSBilevelSolver::build_reformulation(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases)
       {
         namespace lg = ::highs::bilevel::util;
@@ -91,10 +100,11 @@ HiGHSBilevelSolver::setup_model(const Options& options,
         lg::log_phase_begin();
         problem_.run_bilevel_presolve();
         // Build the LP model: HPR + dual lower level
+        // Builds the HPR, derives the follower-side dual facts, creates the
+        // dual block at those bounds, runs the SD-exact gate, registers the
+        // complementarity pairs and installs the SD template -- everything
+        // model-shaped, in one place.
         problem_.build_model();
-        // Register complementarity conditions (column- and row-based) with
-        // HiGHS for native complementarity branching.
-        problem_.add_complementarity_pairs();
 
         // Configure HiGHS for LP solving (must happen before any optimization,
         // including VI separation solves, so the global thread scheduler is
@@ -169,13 +179,11 @@ HiGHSBilevelSolver::setup_model(const Options& options,
                                                  options.threads(),
                                                  slater_cap);
           }
-      }
 
-void
-HiGHSBilevelSolver::configure_cuts(const Options& options,
-                     std::vector<std::pair<std::string, Real>>& prep_phases)
-      {
-        // The SD root-aggregation template: unconditional, no option.
+        // The SD root-aggregation template: model content, but installed
+        // here rather than in build_model because prepare_sd_corners
+        // snapshots the dual column bounds and the Slater pipeline above is
+        // their last writer (see the note at build_model's tail).
         //
         // Skipped when HBS_SD_EXACT fired: the exact persistent row already
         // supersedes the root aggregation, and combining them produced a
@@ -209,9 +217,14 @@ HiGHSBilevelSolver::configure_cuts(const Options& options,
             problem_.setup_sd_aggregate_root_template();
           }
 
-        // Slater dual bounds + the SD root-aggregation block setup.
+        // Slater dual bounds + the SD root-aggregation template.
         stamp_phase(prep_phases, "cut setup");
+      }
 
+void
+HiGHSBilevelSolver::add_root_cuts(const Options& options,
+                     std::vector<std::pair<std::string, Real>>& prep_phases)
+      {
         // Strategy-value root cuts: strict structural detection (consensus
         // interdiction), then a Kelley closure of value-function minorants
         // -- valid at every bilevel-feasible point.  Unconditional: the
