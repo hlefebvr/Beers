@@ -128,7 +128,7 @@ namespace highs::bilevel
       // sequence across warm re-solves; they never change an LP's optimum.
       // With them regenerating, the root heuristics take a different path and
       // a candidate no longer lands within mip_rel_gap of the root dual bound
-      // at the moment root_portfolio_pass runs, so heur_proves_optimal()
+      // at the moment the root heuristic pass runs, so heur_proves_optimal()
       // never fires and the "root bound attained: remaining root heuristics
       // skipped" short-circuit is lost.  MEASURED on ex9_0_100: 8.4s of root
       // heuristics becomes 55.5s, total 26.3s -> 73.4s, same optimum, 1 node

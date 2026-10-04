@@ -115,7 +115,7 @@ does NOT guarantee is the chain's OUTCOME.  The lanes can move it through:
   load at `-j 1`; accepted, and the nnz gate keeps lanes off the giants
   where the completion is heavy.  (A tick-denominated completion draw was
   considered and rejected: it would put effort seconds into the wall-charged
-  `heur_spent_` that `chain_budget_check` and the sepa gate also read.)
+  `heur_spent_` that `budget_check` and the sepa gate also read.)
 * `chain_stop`, the between-engine stop, through the same wall draws.
 * DVS (lane) and CLNS after the pass, which start from the best lane point
   or the best incumbent (DVS (seeded) always starts from the chain's own
@@ -722,7 +722,7 @@ Today neither arm applies to `neos-933966_50_50`: its coupling is 0.259, so the 
 
 Over the 19-instance set the pair was **+1 against the pre-merge tip (934278, `inf` -> 468435) and +6 against `origin/bilevel`, with 0 losses**; every other objective and every other node count is identical to the tip's.
 
-## The polish sits with greedy, ahead of PADM (2026-09-19) (from kkt_heuristics.hpp, root_portfolio_pass)
+## The polish sits with greedy, ahead of PADM (2026-09-19) (from kkt_heuristics.cpp, RootHeuristicPass)
 
 `round-cand` re-optimises the leader objective over a candidate's own
 complementarity pattern. Measured over the full curated set, by producer:
@@ -793,7 +793,7 @@ Expect `round-cand`'s `found` count to RISE in attribution without `survived`
 moving much. That is not the lane improving; it is the lane finally being
 measured against its real input.
 
-## Root-heuristic chain budget: soft, and checked BETWEEN engines (2026-09-15) (from kkt_heuristics.hpp, root_portfolio_pass)
+## Root-heuristic chain budget: soft, and checked BETWEEN engines (2026-09-15) (from kkt_heuristics.cpp, RootHeuristicPass)
 
 The root heuristics run as one consecutive chain -- greedy's completion (one follower LP), the candidate polish, PADM -- and share ONE soft budget (`HBS_HEUR_POOL_FRAC`, 5% of the B&B limit, floored at 2 s). Three properties, in order of importance:
 

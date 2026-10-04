@@ -134,7 +134,7 @@ namespace highs::bilevel::core
       // that very point would repeat the same walk.
       bool dvs_rootlp_walked_out_ = false;
       double dvs_rootlp_best_ = 1e300;
-      // HBS_DVS_NOPOINT: once per solve; did the last root_portfolio_pass
+      // HBS_DVS_NOPOINT: once per solve; did the last root heuristic pass
       // produce a point (data_out at the end-of-root call is the ENTRY
       // snapshot and does not show a point that pass injected)?
       bool dvs_nopoint_done_ = false;
@@ -374,7 +374,7 @@ namespace highs::bilevel::core
       // overrun is one whole bnb_time_limit.
       //
       // The correction already existed as a lambda local to
-      // root_portfolio_pass and could not be reached from padm_run_root,
+      // RootHeuristicPass::run and could not be reached from padm_run_root,
       // greedy_compute_root or heur_budget (different function, different
       // class), which is exactly why it was applied once and never
       // propagated.  It lives here now and there is ONE of it.
