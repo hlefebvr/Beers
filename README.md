@@ -6,16 +6,16 @@ with a complementarity branch-and-bound — **no binary indicators and no big-M 
 supported by dedicated presolve, cutting planes, and primal heuristics.
 
 Everything upstream HiGHS does, this fork still does: it remains a full LP, QP and MIP solver,
-and the rest of this README is upstream's. The bilevel solver is an additional executable.
+and the rest of this README is upstream's, unchanged but for the badge block. The bilevel solver is an additional executable.
 
 |  |  |
 |---|---|
-| **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — the complete diff against upstream, grouped by solver component |
+| **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — an audit of the fork against upstream, grouped by solver component. Pinned to the revision it names, so check it against the current tip before relying on a count |
 | **How the bilevel solver works** | [`highs/bilevel/README.md`](highs/bilevel/README.md) — architecture, module map, and documentation index |
 | **Changes below the MIP layer** | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) — LP/simplex work that affects *every* model |
 | **Upstream baseline** | HiGHS v1.15.1 (`04024d701`) |
 
-### Quick start
+## Quick start
 
 ```shell
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # builds `highs` and `highs-bilevel`
