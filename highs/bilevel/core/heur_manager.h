@@ -108,6 +108,12 @@ namespace highs::bilevel::core
       std::unordered_set<std::string> sepa_round_sigmas_;
       PadmRootOptions padm_opts_;
       std::unique_ptr<PadmProblem> padm_problem_;  // persistent across invocations
+      // EFFECTIVE KKT bounds: model_'s column bounds intersected with the
+      // presolved boxes the MIP core publishes through the hook
+      // (HighsCallbackOutput::effective_col_lower/upper), adopted once, at
+      // the first call that carries them (KktHeuristics::adopt_effective_bounds).
+      // Empty until then; every reader falls back to model_.
+      RealVector eff_lb_, eff_ub_;
 
       // Greedy follower-response heuristic (root, peer of PADM).  HiGHS owns
       // the incumbent; greedy proposes through the same user-solution channel.

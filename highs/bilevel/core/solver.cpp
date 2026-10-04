@@ -56,14 +56,6 @@ HiGHSBilevelSolver::solve(const Options& options)
         run_native_bnb(options, prep_total);
       }
 
-HiGHSBilevelSolver::SdPrecedence
-HiGHSBilevelSolver::resolve_sd_precedence(const Options& options)
-      {
-        SdPrecedence p;
-        p.vis_on = options.add_initial_vis();
-        return p;
-      }
-
 void
 HiGHSBilevelSolver::stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
                   const char* label)
@@ -90,8 +82,9 @@ HiGHSBilevelSolver::setup_model(const Options& options,
         // (duality fixing, dead/forced rows, FBBT) finish in
         // run_bilevel_presolve, but the DUAL-side ones -- apply_dual_side and
         // apply_dominated, which is where "Pairs removed" and most of the
-        // lambda pins are counted -- need the dual block and therefore run
-        // inside build_model.  Printing the block before that reported a
+        // lambda pins are counted -- run inside build_model, where they
+        // produce the facts the dual block is created with
+        // (derive_dual_facts).  Printing the block before that reported a
         // snapshot taken too early: on 2AP05-21 it lost "Pairs removed 26"
         // outright and showed one FBBT round too few.
         std::cout << lg::log_title("Bilevel Presolve") << std::flush;
@@ -149,7 +142,7 @@ HiGHSBilevelSolver::setup_model(const Options& options,
         }
 
         // The Single-level Reformulation block stays open: HiGHS appends its
-        // Presolve / Compl. presolve / Extended form. rows to it as those
+        // Presolve / Compl. presolve / SD root block rows to it as those
         // phases finish (HighsMipSolver, HighsSdRootAggregate), and the Root
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
@@ -182,15 +175,13 @@ void
 HiGHSBilevelSolver::configure_cuts(const Options& options,
                      std::vector<std::pair<std::string, Real>>& prep_phases)
       {
-        const SdPrecedence sd = resolve_sd_precedence(options);
-
-        // Optionally strengthen the LP relaxation with a linearized SD cut
-        // and initial McCormick overestimators.
+        // The SD root-aggregation template: unconditional, no option.
         //
         // Skipped when HBS_SD_EXACT fired: the exact persistent row already
-        // supersedes -R, and combining them produced a wrong Infeasible
-        // verdict.  (rationale + measurements: docs/sd_lazy_modes.md)
-        if (sd.vis_on && problem_.sd_exact_mode())
+        // supersedes the root aggregation, and combining them produced a
+        // wrong Infeasible verdict.  (rationale + measurements:
+        // docs/sd_lazy_modes.md)
+        if (problem_.sd_exact_mode())
           {
             // Detail behind the "implied-binary leader" line the SD-exact
             // path already printed: -V material.
@@ -199,39 +190,23 @@ HiGHSBilevelSolver::configure_cuts(const Options& options,
                            "supersedes it, and combining the two produced a "
                            "wrong Infeasible verdict when tried.\n";
           }
-        else if (sd.vis_on)
+        else
           {
             // Every corner is derived from committed column bounds, so no
-            // bound LP is solved and no separation model is built.
-            // COVERAGE GATE, before the template is installed: one link
-            // without a facet makes the aggregated SD row vacuous for
-            // EVERY link, so the whole block is then pure cost.
-            // Corners are computed once here and reused by the template.
+            // bound LP is solved and no separation model is built.  The
+            // template is ALWAYS installed: whether every link has a facet
+            // (the coverage gate -- one uncovered link makes the aggregated
+            // row vacuous for every link) is decided at the MIP root, on the
+            // PRESOLVED boxes and after folding the links whose factor box
+            // is a single point (HighsSdRootAggregate,
+            // deriveSdBlockAndCorners), and reported there as the
+            // "SD root block" row.
             problem_.prepare_sd_corners();
-            // READ-ONLY substrate census (HBS_SD_GATE_SCREEN=1, default off):
-            // how many links the classic gate rejects that the C1/C2
-            // complementarity forms would cover, and whether the corner
-            // rows those families produce are vacuous.  Changes no verdict.
-            problem_.screen_sd_gate();
-            const auto bad =
-              problem_.first_uncovered_sd_link();
-            if (bad >= 0)
-              {
-                std::cout << ::highs::bilevel::util::log_row(
-                  "SD template",
-                  "skipped: link " + std::to_string((long long)bad) +
-                    " has no overestimator, so the SD row is vacuous for "
-                    "every link");
-              }
-            else
-              {
-                // Root-aggregation mode (the only mode): NOTHING is built
-                // here, only the mapped SD template is installed as
-                // bookkeeping, and the z-block is rebuilt in presolved
-                // space at the MIP root, solved warm from the root basis
-                // and replaced by pooled cuts (HighsSdRootAggregate).
-                problem_.setup_sd_aggregate_root_template();
-              }
+            // Root-aggregation mode (the only mode): NOTHING is built here,
+            // only the mapped SD template is installed as bookkeeping, and
+            // the z-block is rebuilt in presolved space at the MIP root
+            // (HighsSdRootAggregate).
+            problem_.setup_sd_aggregate_root_template();
           }
 
         // Slater dual bounds + the SD root-aggregation block setup.
@@ -375,10 +350,8 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         // HBS_SD_EXACT outranks it where its certificate holds, but that is
         // per-instance STATE decided after this banner -- the firing path
         // prints its own line.  (docs/sd_lazy_modes.md)
-        std::cout << lg::log_row(
-          "Strong duality", resolve_sd_precedence(options).vis_on
-                                ? "root aggregation (permanent model rows)"
-                                : "off");
+        std::cout << lg::log_row("Strong duality",
+                                 "root aggregation (permanent model rows)");
         if (options.padm_mode() == 0)
           std::cout << lg::log_row("PADM", "off");
         else

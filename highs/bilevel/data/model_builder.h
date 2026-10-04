@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <bilevel/data/pbc.hpp>
+#include <bilevel/data/dual_column_facts.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/instance_data.h>
 #include <bilevel/data/sparse_matrix.hpp>
@@ -93,10 +94,24 @@ namespace highs::bilevel
 
       /**
        *  @brief Build dual lower level.
+       *
+       *  The dual columns are CREATED with the boxes in `facts` (LOCAL dual
+       *  ids, see dual_column_facts.hpp): the bilevel presolve's dual-side
+       *  facts are baked in here, not written onto the model afterwards.
+       *  The facts-less overload uses the plain sign constraints.
+       *
        *  @param  model               The Highs object to which the model is added.
        *  @param  data                The instance data.
        *  @param  first_dual_var_idx  The first dual variable index.
+       *  @param  facts               Per-dual-column bounds (size num_ll_duals).
        */
+      void
+      static
+      dual_lower_level(Highs& model,
+                       const InstanceData& data,
+                       Index first_dual_var_idx,
+                       const DualColumnFacts& facts);
+
       void
       static
       dual_lower_level(Highs& model,
@@ -184,7 +199,8 @@ namespace highs::bilevel
       static
       void
       ll_dual_variables_for_primal_constraints(Highs& model,
-                                                 const InstanceData& data); // ll_dual_variables_for_primal_constraints
+                                                 const InstanceData& data,
+                                                 const DualColumnFacts& facts); // ll_dual_variables_for_primal_constraints
 
 
       /**
@@ -196,7 +212,8 @@ namespace highs::bilevel
       static
       void
       ll_dual_variables_for_primal_var_bounds(Highs& model,
-                                                const InstanceData& data); // ll_dual_variables_for_primal_var_bounds
+                                                const InstanceData& data,
+                                                const DualColumnFacts& facts); // ll_dual_variables_for_primal_var_bounds
 
 
       /**

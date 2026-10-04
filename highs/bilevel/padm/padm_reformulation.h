@@ -181,8 +181,7 @@ namespace highs::bilevel
        *    * LL presolve's dual-side ZERO PINS -- dead rows, released
        *      bounds, duality-fixed opposite sides, elastic lambda 0-pins,
        *      C1.d dominated ubs (LLPresolve::apply_dual_side/apply_dominated);
-       *    * FINITE upper bounds -- the C3 stationarity FBBT commit
-       *      (lambda_fbbt_commit), the closed-form singleton bounds
+       *    * FINITE upper bounds -- the closed-form singleton bounds
        *      (derive_and_apply_lambda_bounds), the SD-exact/capacity-bound
        *      M_v column bounds, the optional Slater bounds.
        *  Each of them says the host keeps ONE dual representative and drops
@@ -213,6 +212,22 @@ namespace highs::bilevel
        */
       Count
       restrict_dual_columns(const RealVector& lb, const RealVector& ub);
+
+      /**
+       *  @brief  Intersect the 1st (primal, HPR) model's column bounds with
+       *          `lb`/`ub`, indexed like the KKT model's primal columns
+       *          (column k of model_1st_ for k in [0, lb.size())).
+       *
+       *  The host hands over the EFFECTIVE primal boxes -- the presolved
+       *  model's bounds mapped back to original space -- which hold at every
+       *  feasible point of the KKT model while its complementarity pairs are
+       *  alive (HighsMipSolverData::computeEffectiveOrigBounds).  Same
+       *  TIGHTEN-ONLY contract and the same "output is only a candidate"
+       *  soundness scope as restrict_dual_columns.  Must be called after
+       *  build_models(); returns the number of columns actually tightened.
+       */
+      Count
+      restrict_primal_columns(const RealVector& lb, const RealVector& ub);
 
       /**
        *  @brief  Seed the 1st-block (primal) solution for a warm start.

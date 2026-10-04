@@ -130,6 +130,15 @@ void
 BilevelRounding::build_polish()
         {
           HighsLp lp = src_.getLp();
+          // Effective KKT bounds (set_column_bounds), when supplied: the
+          // polish LP, its restore originals and the integer clamp targets
+          // all read the effective box.
+          if (col_lb_ && col_ub_ && col_lb_->size() == lp.col_lower_.size() &&
+              col_ub_->size() == lp.col_upper_.size())
+            {
+              lp.col_lower_ = *col_lb_;
+              lp.col_upper_ = *col_ub_;
+            }
           // Integer columns are handled by ROUNDING-AND-FIXING (decode), not
           // by the polish solve: record them with their original bounds (the
           // clamp targets), then strip integrality so the polish stays a

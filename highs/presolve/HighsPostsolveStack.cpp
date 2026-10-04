@@ -33,6 +33,7 @@ void HighsPostsolveStack::initializeIndexMaps(HighsInt numRow,
   linearlyTransformable.resize(numCol, true);
   origColTransformed_.assign(numCol, false);
   origColZeroSetChanged_.assign(numCol, false);
+  origColOptimalityFix_.assign(numCol, 0);
 }
 
 void HighsPostsolveStack::compressIndexMaps(
@@ -1409,6 +1410,7 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
     HighsInt col2 = -1;  // second defined column (DuplicateColumn)
     double a = 0.0;      // scale / coefSubst
     double b = 0.0;      // constant / rhs / fixValue
+    HighsBasisStatus fix_type = HighsBasisStatus::kNonbasic;  // FixedCol
     std::vector<Nonzero> deps;  // dependency columns with coefficients
   };
   std::vector<Rec> recs;
@@ -1472,6 +1474,7 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
         reductionValues.pop(r);
         rec.col = r.col;
         rec.b = r.fixValue;
+        rec.fix_type = r.fixType;
         break;
       }
       case ReductionType::kRedundantRow: {
@@ -1562,6 +1565,8 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
     AffinePrimalMap::Expr e;
     if (oc >= 0 && oc < origNumCol && pres_of[oc] >= 0) {
       e.lin.emplace_back(pres_of[oc], 1.0);
+      // a surviving column whose BOUNDS carry an optimality-based fixing
+      e.chosen = origColOptimalityFix(oc);
     } else {
       e.poisoned = true;  // no defining record and not surviving
       e.cause = AffinePrimalMap::PoisonCause::kNoRecord;
@@ -1588,6 +1593,7 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
     for (const Nonzero& d : rec.deps) {
       if (d.index == rec.col) continue;
       const AffinePrimalMap::Expr& de = getExpr(d.index);
+      e.chosen = e.chosen || de.chosen;  // contaminated by a chosen dep
       if (de.poisoned) {
         poisoned = true;
         e.cause = de.cause;  // propagate the ORIGIN, not "dependency"
@@ -1639,8 +1645,21 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
         break;
       }
       case ReductionType::kFixedCol: {
+        // FORCED only for removedFixedCol (fixType kNonbasic): the column's
+        // bounds had collapsed, so every feasible point has this value.
+        // fixedColAtLower / AtUpper / AtZero record a value presolve CHOSE
+        // (empty column by cost sign, dominated column, dual fixing, the
+        // complementarity member empty-column rule, forcing-row fixings --
+        // the last is in fact forced, but the record does not say so, and
+        // anything we cannot classify is treated as chosen).
         AffinePrimalMap::Expr e;
         e.constant = rec.b;
+        // ... and a removedFixedCol whose bounds collapsed only because of
+        // an OPTIMALITY-based fixing (origColOptimalityFix_: the C5
+        // redundancy release's lambda := 0) is chosen too.
+        e.chosen = rec.fix_type != HighsBasisStatus::kNonbasic ||
+                   origColOptimalityFix(rec.col);
+        e.fix_type = (int)rec.fix_type;
         exprs[rec.col] = std::move(e);
         break;
       }
@@ -1649,6 +1668,7 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
         const AffinePrimalMap::Expr& de = getExpr(rec.deps[0].index);
         AffinePrimalMap::Expr e;
         e.poisoned = de.poisoned;
+        e.chosen = de.chosen;
         if (e.poisoned) {
           e.cause = de.cause;
           e.cause_col = de.cause_col;

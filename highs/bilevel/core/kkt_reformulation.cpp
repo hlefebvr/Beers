@@ -15,6 +15,8 @@
 
 #include <bilevel/data/log_layout.hpp>
 
+#include "mip/HighsSdRootAggregate.h"
+
 namespace highs::bilevel
 {
   namespace core
@@ -45,28 +47,39 @@ KktReformulation::run_bilevel_presolve()
         bilevel_presolve_done_ = true;
       }
 
-// The reformulation-model presolve phase.  Ordering is load-bearing; the
-// two invariants it owns are stated on the declaration.
+// The dual-side facts of the bilevel presolve, in the one order that
+// composes.  Ordering is load-bearing; the two invariants it owns are
+// stated on the declaration.  Every writer is ONE line here, onto the facts
+// table -- the model does not exist yet.
 void
-KktReformulation::presolve_reformulation_model()
+KktReformulation::derive_dual_facts()
       {
-        // C1 dual-side application: zero the dual columns of dead rows,
-        // released bounds and fixed vars' opposite-side bounds, so
+        dual_facts_ = ::highs::bilevel::util::DualColumnFacts::sign_constraints(data_);
+        // C1 dual-side application: zero the duals of dead rows, released
+        // bounds and fixed vars' opposite-side bounds, so
         // add_complementarity_pairs' existing "ub <= 1e-8" guard skips the
         // corresponding pairs (Delta k).
-        ll_presolve_.apply_dual_side(model_, data_, first_dual_var_idx_);
-        // The two lambda-ub sources, in the one order that composes.
-        mint_lambda_bounds();
+        ll_presolve_.apply_dual_side(dual_facts_, data_);
+        // (C3, the stationarity interval FBBT that used to commit finite
+        // lambda/mu upper bounds here, is a model presolve and lives in
+        // HPresolve::complementarityBoundTighten: it commits the same finite
+        // member upper bounds from its scratch FBBT pass.)
+        // Closed-form lambda upper bounds for singleton leader-coupled rows
+        // (lambda_bound_derivation.hpp -- no LPs, no fingerprint).
+        // REPRESENTATIVE-valid, TIGHTEN ONLY: the dual zeroing above may
+        // already be stronger on a given column.  Stamps the validity
+        // class C1.d decides on.  HBS_LAMBDA_DERIVED=0 disables.
+        derive_and_apply_lambda_bounds();
         // C1.d commit: zero the mu of follower bounds -- BOTH sides, mu_ub and
         // mu_lb -- already implied by a singleton LL row, so
         // add_complementarity_pairs' "ub <= 1e-8" guard
-        // skips their pairs.  Deliberately LAST of the dual-bound mutations
-        // that can PIN A WITNESS LAMBDA TO 0 (dead rows, lambda_fbbt_commit,
-        // the closed form above): a witness whose lambda is pinned to 0 can no
+        // skips their pairs.  Deliberately LAST of the dual-bound writers
+        // that can PIN A WITNESS LAMBDA TO 0 (dead rows, the closed form
+        // above): a witness whose lambda is pinned to 0 can no
         // longer absorb mu.
         //
         // It is NOT last overall, and does not need to be.  enable_sd_exact_mode
-        // (build_model, after this phase) and the opt-in Slater caps still
+        // (build_model, on the built model) and the opt-in Slater caps still
         // write LL-row dual ubs
         // afterwards -- on the gated-network family they land on C1.d's own
         // witness rows -- and that is safe because their certificates
@@ -77,35 +90,17 @@ KktReformulation::presolve_reformulation_model()
         // rather than compose two independent "SOME optimal ..." claims.
         // (full statement of the invariant, and why a re-check cannot replace
         //  the stand-down: ll_presolve.hpp apply_dominated)
-        // closed_form_bound_ (set by mint_lambda_bounds above) is
-        // the ONE pre-C1.d lambda-ub source that is only representative-valid,
-        // so it is what decides whether a finite witness ub needs the
-        // absorption argument at all.  Empty when the closed form never ran,
-        // which correctly means "no representative-valid ub exists".
-        ll_presolve_.apply_dominated(model_, data_, first_dual_var_idx_,
+        // The witness ubs' validity class (stamped by the closed form above)
+        // decides whether a finite witness ub needs the absorption argument
+        // at all.  No stamp when the closed form never ran, which correctly
+        // means "no representative-valid ub exists".
+        ll_presolve_.apply_dominated(dual_facts_, data_,
                                      /*witness_ubs_final=*/
-                                     !(capbound_experiment_Z() > 0.0),
-                                     closed_form_bound_);
+                                     !(capbound_experiment_Z() > 0.0));
         // Audit only, off by default and OUTSIDE apply_dominated's loop:
         // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
         // witness lambda whose committed ub is only REPRESENTATIVE-valid.
         if (std::getenv("HBS_C1D_ABSORB_STATS")) report_c1d_absorption();
-      }
-
-void
-KktReformulation::mint_lambda_bounds()
-      {
-        // C3: stationarity interval FBBT over the dual columns; commits
-        // finite lambda/mu upper bounds onto the KKT model (master-valid;
-        // feeds McCormick/SD/Balas).  HBS_LAMBDA_FBBT=off disables.
-        ll_presolve_.lambda_fbbt_commit(model_, data_, first_dual_var_idx_);
-        // Closed-form lambda upper bounds for singleton leader-coupled rows
-        // (lambda_bound_derivation.hpp -- no LPs, no fingerprint). Applied
-        // here, before any McCormick/SD machinery reads them, so every
-        // consumer sees them. TIGHTEN ONLY: ll_presolve's dual zeroing and the FBBT
-        // commit above may already be stronger on a given column.
-        // HBS_LAMBDA_DERIVED=0 disables.
-        derive_and_apply_lambda_bounds();
       }
 
 // The size and the coefficient ranges are printed HERE, in block shape,
@@ -187,15 +182,18 @@ KktReformulation::build_model()
         relax_all_vars();
         // Check model sanity
         require(hpr_model_is_sane());
-        // Add dual lower-level variables and stationarity constraints
+        // The bilevel presolve's dual-side facts (C1 pins, the closed form,
+        // C1.d), on the facts table -- BEFORE the dual block exists,
+        // because the block is created with them.  (contract + the two
+        // ordering invariants: kkt_reformulation.h, derive_dual_facts)
+        // After hpr: the closed form's mandatory-override gate reads the
+        // HPR's primal columns and rows (consensus()).
+        derive_dual_facts();
+        // Add dual lower-level variables -- WITH the final boxes from the
+        // facts table -- and stationarity constraints
         first_dual_var_idx_ = ::highs::bilevel::util::hgs_num_vars(model_);
-        ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_);
-        // The bilevel presolve's dual-side commits, now that the dual
-        // columns they talk about exist.  Must run BEFORE
-        // add_complementarity_pairs() -- a dual ub at <= 1e-8 means the pair
-        // is never registered (Delta k).  (phase contract + the two
-        // ordering invariants: kkt_reformulation.h)
-        presolve_reformulation_model();
+        ModelBuilder::dual_lower_level(model_, data_, first_dual_var_idx_,
+                                       dual_facts_);
         // HBS_SD_EXACT (default on, strict certificate gate): when the
         // STRUCTURE certifies the linking leader vars are implied binary,
         // add the exact SD row, re-declare the linking vars (only) as
@@ -269,22 +267,28 @@ KktReformulation::derive_and_apply_lambda_bounds()
             // add_exact_sd_row's own oracle query.
             const double Mv = lambda_oracle_.ub((int) r);
             if (Mv < 0.0) continue;
-            const Index col = first_dual_var_idx_ + r;
-            if (::highs::bilevel::util::hgs_ub(model_, col) > Real(Mv))
+            using Facts = ::highs::bilevel::util::DualColumnFacts;
+            if (dual_facts_.tighten_ub(r, Real(Mv), Facts::Source::kClosedForm,
+                                       Facts::Validity::kRepresentative))
               {
-                ::highs::bilevel::util::hgs_ub(model_, col, Real(Mv));
                 ++applied;
                 tightest = std::min(tightest, Real(Mv));
               }
           }
-        if (applied > 0) ::highs::bilevel::util::hgs_update(model_);
-        // Kept for the C1.d absorption audit only (HBS_C1D_ABSORB_STATS):
-        // this is the one PRE-C1.d lambda-ub source that is
-        // representative-valid ("SOME optimal dual satisfies it") rather than
-        // globally valid, so it is the only one whose room C1.d's dual shift
-        // could in principle exhaust.  See report_c1d_absorption().
+        // The validity stamp C1.d decides on.  This is the one PRE-C1.d
+        // lambda-ub source that is representative-valid ("SOME optimal dual
+        // satisfies it") rather than globally valid, so it is the only one
+        // whose room C1.d's dual shift could in principle exhaust.  Stamped
+        // by the shared classifier, which also downgrades a committed ub the
+        // closed form merely TIES (within its tolerance) -- the conservative
+        // reading (DualColumnFacts::mark_representative).
         // NB with the free-dual guard above in place this set is much smaller,
         // and on the current curated set the absorption gate never refuses.
+        for (Index r = 0; r < (Index) res.bound.size(); ++r)
+          if (LLPresolve::witness_ub_representative_valid(res.bound, r,
+                                                          dual_facts_.ub[r]))
+            dual_facts_.mark_representative(r);
+        // Kept for the C1.d absorption audit's closed-form census only.
         closed_form_bound_ = res.bound;
         if ((res.derived > 0 || applied > 0 || res.declined_free_dual > 0) &&
             ::highs::bilevel::util::hbs_verbose())
@@ -325,17 +329,14 @@ KktReformulation::report_c1d_absorption()
             ++pins;
             const Index r = ll_presolve_.dominated_ub_row(j);
             if (r < 0 || r >= n_ll) continue;
-            const Real wub =
-              ::highs::bilevel::util::hgs_ub(model_, first_dual_var_idx_ + r);
+            const Real wub = dual_facts_.ub[r];
             if (!(wub < inf)) continue;      // no finite ub: unlimited room
             ++wit_finite;
             // A committed ub STRICTLY below the closed-form value came from a
-            // globally valid source (dual zeroing / C3 FBBT), and a globally
-            // valid bound cannot be broken by the shift.  Same predicate the
-            // APPLIER decides on, so the report cannot drift from the code.
-            if (!LLPresolve::witness_ub_representative_valid(closed_form_bound_,
-                                                             r, wub))
-              continue;
+            // globally valid source (dual zeroing), and a globally
+            // valid bound cannot be broken by the shift.  Same validity stamp
+            // the APPLIER decides on, so the report cannot drift from the code.
+            if (!dual_facts_.ub_representative(r)) continue;
             ++wit_cf;
             min_headroom = std::min(min_headroom, wub);
             const Real lbj = data_.primal_vars.lb(j);
@@ -563,8 +564,8 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
             if (Mv < 0.0) continue;  // no certified bound for this row
 
             // h_r <= M (load-bearing dual bound, see docs above). TIGHTEN
-            // ONLY: ll_presolve's dual-side zeroing and lambda_fbbt_commit
-            // may already have committed a smaller ub on this column, and
+            // ONLY: ll_presolve's dual-side zeroing and the closed form may
+            // already have committed a smaller ub on this column, and
             // overwriting would silently discard a proven bound.
             //
             // The COLUMN bound comes from the oracle (min over every
@@ -1154,18 +1155,6 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
         model_.setMipHeuristicHook(&heur_hook_);
       }
 
-bool
-KktReformulation::sd_row_contributes_nothing(Index p) const
-      {
-        // Order matters: row_has_empty_d() is the RANGE-GUARDED query, so a
-        // stray out-of-range row index short-circuits here and never reaches
-        // the column read below.
-        if (!ll_presolve_.row_has_empty_d(p)) return false;
-        const Index dual_col = data_.num_primal_vars + p;
-        return ::highs::bilevel::util::hgs_lb(model_, dual_col) == Real(0.0) &&
-               ::highs::bilevel::util::hgs_ub(model_, dual_col) == Real(0.0);
-      }
-
 void
 KktReformulation::build_sd_base_form(IndexVector& base_idx, RealVector& base_val)
       {
@@ -1181,11 +1170,9 @@ KktReformulation::build_sd_base_form(IndexVector& base_idx, RealVector& base_val
           {
             const Index ll_row =
               data_.b.index(p) - data_.ul_num_primal_constraints;
-            // C1.e: -b_p*lambda_p is identically 0 on an empty-D row, so the
-            // entry would be pure bookkeeping -- carried through
-            // remapSdTemplate on every presolve round for nothing.  (Why this
-            // is not the forbidden term drop: sd_row_contributes_nothing.)
-            if (sd_row_contributes_nothing(ll_row)) continue;
+            // Emitted for every LL row, C1.e's [0, 0]-pinned empty-D rows
+            // included: presolve removes the fixed column, and its zero
+            // constant folds away in remapSdTemplate.
             push(data_.num_primal_vars + ll_row, -data_.b.value(p));
           }
         for (Index p = 0; p < data_.ll_num_var_with_lb; ++p)
@@ -1222,17 +1209,44 @@ KktReformulation::setup_sd_aggregate_root_template()
             b_of = b_of_vector();
           }
 
-        Count links = 0;
+        const Real inf = ::highs::bilevel::util::hgs_infinity();
+        auto is_point = [inf](Real lo, Real hi) {
+          return lo == hi && lo > -inf && lo < inf;
+        };
+        // Terms the constant-factor fold moves into the base form, merged
+        // into it after the loop (only when there is any, so a template
+        // with nothing to fold keeps its base form byte for byte).
+        std::map<Index, Real> folded_base;
+        Count links = 0, folded = 0;
         for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
           {
             const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
             if (C_i.num_nonzeros() == 0) continue;
-            // C1.e: z_p = lambda_p*(C_p x) is identically 0 on an empty-D
-            // row, so the link carries no content -- only an expr vector to
-            // remap and a corner box to intersect at every root rebuild.
-            // (Why this is not the forbidden term drop:
-            // sd_row_contributes_nothing.)
-            if (sd_row_contributes_nothing(p)) continue;
+            // CONSTANT-FACTOR FOLD on the STORED boxes -- the same rule the
+            // root applies on live (presolved) intersect stored boxes
+            // (HighsSdRootAggregate, foldConstantSdLinks; the arithmetic is
+            // duplicated there in presolved space).  z_p = lambda_p*(C_p x)
+            // with lambda_p in [c, c] is c*(C_p x) exactly, and with C_p x in
+            // [e, e] it is e*lambda_p exactly, at every point of the model:
+            // the term is MOVED into the base form, not estimated away.
+            // c = 0 (C1.e's empty-D rows, dead rows: lambda committed to
+            // [0, 0]) emits nothing at all.
+            const Real ulo = vi_lam_lo_[p], uhi = vi_lam_hi_[p];
+            if (is_point(ulo, uhi))
+              {
+                if (ulo != Real(0.0))
+                  for (Count e = 0; e < C_i.num_nonzeros(); ++e)
+                    folded_base[C_i.index(e)] += ulo * C_i.value(e);
+                ++folded;
+                continue;
+              }
+            if (is_point(vi_cix_minus_[p], vi_cix_plus_[p]))
+              {
+                if (vi_cix_minus_[p] != Real(0.0))
+                  folded_base[data_.num_primal_vars + p] += vi_cix_minus_[p];
+                ++folded;
+                continue;
+              }
             HighsLp::HighsSdLink lk;
             lk.u_col = (HighsInt)(data_.num_primal_vars + p);
             lk.expr_index.assign(C_i.indices().begin(), C_i.indices().end());
@@ -1257,6 +1271,19 @@ KktReformulation::setup_sd_aggregate_root_template()
             t.links.push_back(std::move(lk));
             ++links;
           }
+        if (!folded_base.empty())
+          {
+            for (size_t k = 0; k < t.base_index.size(); ++k)
+              folded_base[t.base_index[k]] += t.base_value[k];
+            t.base_index.clear();
+            t.base_value.clear();
+            for (const auto& kv : folded_base)
+              {
+                if (kv.second == Real(0.0)) continue;
+                t.base_index.push_back((HighsInt)kv.first);
+                t.base_value.push_back(kv.second);
+              }
+          }
 
         ::highs::bilevel::util::hgs_check(model_.setSdTemplate(t),
                                           "setSdTemplate(aggregate-root)");
@@ -1265,19 +1292,25 @@ KktReformulation::setup_sd_aggregate_root_template()
         // the link list and the corner DATA computed from committed column
         // bounds.  No rows enter the KKT model here; the aggregate and the
         // corner rows are appended post-presolve (HighsSdRootAggregate),
-        // which the Extended form. row of the same block reports.
+        // which the SD root block row of the same block reports.
         std::cout << ::highs::bilevel::util::log_row(
           "SD template",
           std::to_string((long long)links) + " link" +
-            (links == 1 ? "" : "s") + ", compl forms " +
-            (with_compl ? "on" : "off"));
+            (links == 1 ? "" : "s") +
+            (folded ? " (" + std::to_string((long long)folded) +
+                        " folded: constant factor)"
+                    : std::string()) +
+            ", compl forms " + (with_compl ? "on" : "off") +
+            // The presolve protection policy's verdict on this template
+            // (sdTemplateCoveredOnStoredBoxes): reporting only.
+            (sdTemplateCoveredOnStoredBoxes(t) ? ", protected"
+                                               : ", unprotected"));
       }
 
 void
 KktReformulation::first_oes_cix_plus_pass(Index n_ll)
       {
-        // Already filled by prepare_sd_corners (the coverage gate): reusing
-        // it is what keeps the gate from doubling the work.
+        // Already filled by an earlier prepare_sd_corners: reuse it.
         if (sd_corners_ready_) return;
         for (Index p = 0; p < n_ll; ++p)
           {
@@ -1321,339 +1354,6 @@ KktReformulation::cix_box_bounds(const SparseVector& C_i, Real& lo, Real& hi) co
             const Real hi_t = a > Real(0.0) ? a * cu : a * cl;
             lo = (lo <= -inf || lo_t <= -inf) ? -inf : lo + lo_t;
             hi = (hi >=  inf || hi_t >=  inf) ?  inf : hi + hi_t;
-          }
-      }
-
-KktReformulation::Index
-KktReformulation::first_uncovered_sd_link() const
-      {
-        const Real inf = ::highs::bilevel::util::hgs_infinity();
-        const Index n_ll = data_.ll_num_primal_constraints;
-        // The gate must accept EXACTLY the links HighsSdRootAggregate can later
-        // emit a facet for.  The builder emits four families: the classic
-        // overestimators OE1/OE2 (each needs a finite C_p x box) and -- when
-        // the template carries the complementarity-substituted forms
-        // (HBS_R_COMPL_OES=1, its default) -- C1/C2 (each needs a finite D_p y
-        // box instead).  Demanding only OE1/OE2 wrongly discarded the WHOLE
-        // block whenever a link had an open C_p x box but a closed D_p y box,
-        // although the template already carries and the builder already emits
-        // C1/C2 for exactly that link.  So a link is covered when ANY family
-        // covers it; each accepted link then really gets a facet (builder
-        // agreement: HighsSdRootAggregate deriveSdBlockAndCorners, whose
-        // presolved-space gate mirrors this term for term).  HBS_SD_GATE_MIX=0
-        // reverts to the classic-only gate.  (screen census: screen_sd_gate.)
-        const bool gate_mix =
-          ::highs::bilevel::util::hbs_env_on("HBS_SD_GATE_MIX", true) &&
-          r_compl_oes() == 1;
-        std::vector<SparseVector> D_rows;
-        if (gate_mix) D_rows = build_d_rows();
-        for (Index p = 0; p < n_ll; ++p)
-          {
-            // Only links that would actually enter lin_sd can make it vacuous.
-            if (p >= (Index) C_rows_for_primal_var_idxs_.size()) break;
-            if (C_rows_for_primal_var_idxs_[p].num_nonzeros() == 0) continue;
-            // C1.e: setup_sd_aggregate_root_template no longer emits a link
-            // for this row, so it is not in the sum and cannot make it
-            // vacuous.  This removes rows from the SET being iterated; the
-            // ACCEPTANCE RULE below is untouched and still demands OE1 or
-            // OE2 of every link that remains.
-            //
-            // NOT a pure no-op, and the difference was measured rather than
-            // reasoned about.  Judging an empty-D link on its merits used to
-            // accept it via the trivially finite [0, 0] lambda corners --
-            // but ONLY when the row's C_p x box also had a finite side, since
-            // have1 still wants Cix+ < inf and have2 still wants Cix- > -inf.
-            // An empty-D row whose C_p x is unbounded in BOTH directions was
-            // therefore REJECTED, and rejecting one link discards the whole
-            // block: the gate was demanding an estimate of a term that is
-            // identically zero.  Over the 434 curated instances this changes
-            // exactly ONE verdict -- neos-476283_50_50, where old link 1362
-            // is such a row and the block flips from skipped to installed
-            // (2419 links, all of them classic-covered).  The installed row
-            // is valid: every emitted term carries OE1/OE2 and every omitted
-            // term is 0, so nothing was estimated away.
-            if (sd_row_contributes_nothing(p)) continue;
-            // OE1 (aggregated in HighsSdRootAggregate): needs a finite max
-            // C_i x AND a finite lambda lower corner.
-            //
-            // This used to read `(initial_lambda_bounds || vi_lam_lo_[p] >
-            // -inf)`, because under -I the corner was not filled by a bound
-            // LP and the gate had to take the caller's word for it.  Both
-            // paths now read the same committed column bound (see the note
-            // below), so the disjunct would let the gate declare OE1
-            // "covered" for a link whose lambda lower corner is genuinely
-            // -inf.  That yields a VACUOUS row rather than an invalid one --
-            // intersectBox re-derives a finite presolved-space box -- but
-            // there is no longer any reason to claim coverage we do not have.
-            const bool have1 =
-              vi_cix_plus_[p] < inf && vi_lam_lo_[p] > -inf;
-            // OE2 (aggregated in HighsSdRootAggregate): needs a finite
-            // lambda upper corner and
-            // a finite min C_i x.
-            const bool have2 = vi_lam_hi_[p] < inf && vi_cix_minus_[p] > -inf;
-            if (have1 || have2) continue;   // a classic overestimator covers it
-            if (gate_mix)
-              {
-                // C1 needs (lambda lower, D_p y lower) finite; C2 needs
-                // (lambda upper, D_p y upper) finite -- verbatim the emission
-                // conditions of families 3/4 in HighsSdRootAggregate.  The
-                // exact D_p == 0 case falls out with a degenerate [0, 0] D_p y
-                // box: it still consults a lambda corner here, because the
-                // builder emits it AS a C1/C2 facet (z <= b*u), which needs
-                // one -- a link whose lambda is free on BOTH sides is covered
-                // by no builder family and must still veto the block.
-                Real Vl = Real(0.0), Vh = Real(0.0);
-                if (p < (Index) D_rows.size())
-                  cix_box_bounds(D_rows[p], Vl, Vh);
-                else { Vl = -inf; Vh = inf; }
-                const bool have3 = vi_lam_lo_[p] > -inf && Vl > -inf;
-                const bool have4 = vi_lam_hi_[p] < inf && Vh < inf;
-                if (have3 || have4) continue;   // a compl form covers it
-              }
-            return p;   // no family covers this link: the whole row is vacuous
-          }
-        return Index(-1);
-      }
-
-int
-KktReformulation::screen_level()
-      {
-        static const int v =
-          ::highs::bilevel::util::hbs_env_int("HBS_SD_GATE_SCREEN", 0);
-        return v;
-      }
-
-void
-KktReformulation::screen_sd_gate()
-      {
-        if (screen_level() <= 0) return;
-        ensure_c_rows();
-        const Real inf = ::highs::bilevel::util::hgs_infinity();
-        const Index n_ll = data_.ll_num_primal_constraints;
-        const std::vector<SparseVector> D_rows = build_d_rows();
-        const RealVector b_of = b_of_vector();
-
-        // Per-family accumulators for the corner row R(w) and its constant.
-        enum { kOE1 = 0, kOE2, kC1, kC2, kMix, kNumFam };
-        static const char* fam_name[kNumFam] =
-          { "OE1", "OE2", "C1", "C2", "MIX" };
-        std::vector<std::map<Index, Real>> acc(kNumFam);
-        RealVector konst(kNumFam, Real(0.0));
-        std::vector<Count> armed(kNumFam, Count(0));
-        for (int f = 0; f < kNumFam; ++f)
-          {
-            IndexVector bi; RealVector bv;
-            build_sd_base_form(bi, bv);
-            for (Count k = 0; k < (Count) bi.size(); ++k) acc[f][bi[k]] += bv[k];
-          }
-
-        Count links = 0, exact = 0, free_dual = 0, uncovered = 0;
-        Count cix_hi_inf = 0, cix_lo_inf = 0, lam_hi_inf = 0, lam_lo_inf = 0;
-        Count classic = 0, compl_only = 0;
-        // Blocker anatomy: which single missing quantity would cover it.
-        Count blk_lam_only = 0, blk_box_only = 0, blk_both = 0;
-        // Q3 census: links whose lambda is ALREADY PINNED to [0,0] by some
-        // reduction (dead row, FBBT commit, C1.d, C1.e, ...).  For those
-        // z_p = lambda_p*expr_p is identically 0, so every McCormick facet we
-        // emit for them is arithmetic over a settled product.  Split by
-        // whether C1.e's empty-D rule is the cause, so the PRE-EXISTING
-        // population can be read off with HBS_LL_EMPTY_D=0.
-        Count pinned_links = 0, pinned_emptyd = 0, pinned_other = 0;
-        for (Index p = 0; p < n_ll; ++p)
-          {
-            if (p >= (Index) C_rows_for_primal_var_idxs_.size()) break;
-            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
-            if (C_i.num_nonzeros() == 0) continue;
-            ++links;
-            const Index u_col = data_.num_primal_vars + p;
-            const Real Ul = vi_lam_lo_[p], Uh = vi_lam_hi_[p];
-            const Real Eu = vi_cix_plus_[p], El = vi_cix_minus_[p];
-            const SparseVector& D_i = D_rows[p];
-            Real Vl = Real(0.0), Vh = Real(0.0);
-            cix_box_bounds(D_i, Vl, Vh);
-            const Real b_p = b_of[p];
-
-            if (Ul <= -inf && Uh >= inf) ++free_dual;
-            if (Eu >= inf) ++cix_hi_inf;
-            if (El <= -inf) ++cix_lo_inf;
-            if (Uh >= inf) ++lam_hi_inf;
-            if (Ul <= -inf) ++lam_lo_inf;
-
-            if (Ul == Real(0.0) && Uh == Real(0.0))
-              {
-                ++pinned_links;
-                if (D_i.num_nonzeros() == 0) ++pinned_emptyd; else ++pinned_other;
-              }
-            const bool is_exact = (D_i.num_nonzeros() == 0);
-            const bool h1 = Eu < inf && Ul > -inf;
-            const bool h2 = Uh < inf && El > -inf;
-            const bool h3 = Ul > -inf && Vl > -inf;
-            const bool h4 = Uh < inf && Vh < inf;
-            if (is_exact) ++exact;
-            if (h1 || h2) ++classic;
-            else if (is_exact || h3 || h4) ++compl_only;
-            else
-              {
-                ++uncovered;
-                // A link is coverable by C1 as soon as BOTH lam_lo and the
-                // D_p y lower corner are finite.  Split the blockers by which
-                // of the two is missing: a free dual needs a derived lambda
-                // range, an unbounded D_p y needs follower column bounds.
-                // They are different levers with different costs.
-                const bool lam_ok = Ul > -inf;
-                const bool box_ok = Vl > -inf;
-                if (!lam_ok && box_ok) ++blk_lam_only;
-                else if (lam_ok && !box_ok) ++blk_box_only;
-                else ++blk_both;
-                // HBS_SD_GATE_SCREEN=2: name the FIRST few blocking links and
-                // the offending column, so an "N links block the whole block"
-                // instance can be costed without guessing which bound is
-                // missing.
-                if (screen_level() >= 2 && uncovered <= Count(8))
-                  {
-                    std::cout << "[sd-gate-screen]   blocker link " << (long long) p
-                              << ": lam [" << Ul << ", " << Uh << "]"
-                              << (Ul <= -inf && Uh >= inf ? " FREE-DUAL" : "")
-                              << ", Cx [" << El << ", " << Eu << "] (nnz "
-                              << (long long) C_i.num_nonzeros() << ")"
-                              << ", Dy [" << Vl << ", " << Vh << "] (nnz "
-                              << (long long) D_i.num_nonzeros() << ")\n";
-                    auto blame = [&](const char* tag, const SparseVector& v) {
-                      Count shown = 0;
-                      for (Count e = 0; e < v.num_nonzeros() && shown < Count(3); ++e)
-                        {
-                          const Index c = v.index(e);
-                          const Real cl = ::highs::bilevel::util::hgs_lb(model_, c);
-                          const Real cu = ::highs::bilevel::util::hgs_ub(model_, c);
-                          if (cl > -inf && cu < inf) continue;
-                          std::cout << "[sd-gate-screen]     " << tag
-                                    << " unbounded col " << (long long) c
-                                    << " coeff " << v.value(e) << " box ["
-                                    << cl << ", " << cu << "]\n";
-                          ++shown;
-                        }
-                    };
-                    blame("C", C_i);
-                    blame("D", D_i);
-                  }
-                continue;
-              }
-
-            // Add each armed family's UB_p to its corner row.  MIX takes the
-            // family with the smallest box-max of UB_p (least overestimation
-            // over the whole box) -- mixing is sound, only TERM-dropping is
-            // not (HighsLp.h:188).
-            Real best_hi = inf; int best = -1;
-            auto add = [&](int f, const std::map<Index, Real>& G, Real K) {
-              for (const auto& t : G) acc[f][t.first] += t.second;
-              konst[f] += K;
-              ++armed[f];
-            };
-            auto ub_hi = [&](const std::map<Index, Real>& G, Real K) {
-              SparseVector v;
-              for (const auto& t : G) v.add_entry(t.first, t.second);
-              Real lo = Real(0.0), hi = Real(0.0);
-              cix_box_bounds(v, lo, hi);
-              return hi >= inf ? inf : hi + K;
-            };
-            std::map<Index, Real> G[kNumFam]; RealVector K(kNumFam, Real(0.0));
-            if (is_exact)
-              {
-                // z_p = b_p*lam_p exactly; file it under C1 (its Vl=Vh=0
-                // degenerate case) so a D=0 instance can still be covered.
-                G[kC1][u_col] += b_p; K[kC1] = Real(0.0);
-              }
-            else
-              {
-                if (h3)
-                  {
-                    G[kC1][u_col] += b_p - Vl;
-                    for (Count e = 0; e < D_i.num_nonzeros(); ++e)
-                      G[kC1][D_i.index(e)] += -Ul * D_i.value(e);
-                    K[kC1] = Ul * Vl;
-                  }
-                if (h4)
-                  {
-                    G[kC2][u_col] += b_p - Vh;
-                    for (Count e = 0; e < D_i.num_nonzeros(); ++e)
-                      G[kC2][D_i.index(e)] += -Uh * D_i.value(e);
-                    K[kC2] = Uh * Vh;
-                  }
-              }
-            if (h1)
-              {
-                G[kOE1][u_col] += Eu;
-                for (Count e = 0; e < C_i.num_nonzeros(); ++e)
-                  G[kOE1][C_i.index(e)] += Ul * C_i.value(e);
-                K[kOE1] = -Ul * Eu;
-              }
-            if (h2)
-              {
-                G[kOE2][u_col] += El;
-                for (Count e = 0; e < C_i.num_nonzeros(); ++e)
-                  G[kOE2][C_i.index(e)] += Uh * C_i.value(e);
-                K[kOE2] = -Uh * El;
-              }
-            const bool have[kNumFam] = { h1, h2, is_exact || h3, h4, false };
-            for (int f = 0; f < kC2 + 1; ++f)
-              {
-                if (!have[f]) continue;
-                add(f, G[f], K[f]);
-                // Smallest box-max of UB_p wins.  An infinite box-max is
-                // still a VALID estimate (it only risks vacuity), so a
-                // family must be picked even when every candidate is
-                // infinite -- otherwise MIX silently under-counts its own
-                // coverage and reads as un-armed.
-                const Real hi = ub_hi(G[f], K[f]);
-                if (best < 0 || hi < best_hi) { best_hi = hi; best = f; }
-              }
-            if (best >= 0) add(kMix, G[best], K[best]);
-          }
-
-        // Vacuity margin of every family that covers ALL links.
-        std::cout << "[sd-gate-screen] links " << (long long) links
-                  << ", classic-covered " << (long long) classic
-                  << ", compl-only " << (long long) compl_only
-                  << ", exact(D=0) " << (long long) exact
-                  << ", uncovered " << (long long) uncovered
-                  << ", free-dual " << (long long) free_dual << "\n";
-        std::cout << "[sd-gate-screen] lambda pinned to [0,0] on "
-                  << (long long) pinned_links << " of " << (long long) links
-                  << " links (empty-D " << (long long) pinned_emptyd
-                  << ", other cause " << (long long) pinned_other << ")\n";
-        if (uncovered > Count(0))
-          std::cout << "[sd-gate-screen] blockers by missing quantity: "
-                    << "lambda-range-only " << (long long) blk_lam_only
-                    << ", Dy-box-only " << (long long) blk_box_only
-                    << ", both " << (long long) blk_both << "\n";
-        std::cout << "[sd-gate-screen] infinite corners: max Cx "
-                  << (long long) cix_hi_inf << ", min Cx "
-                  << (long long) cix_lo_inf << ", lam ub "
-                  << (long long) lam_hi_inf << ", lam lb "
-                  << (long long) lam_lo_inf << " (of " << (long long) links
-                  << ")\n";
-        for (int f = 0; f < kNumFam; ++f)
-          {
-            if (armed[f] != links || links == 0)
-              {
-                std::cout << "[sd-gate-screen] " << fam_name[f]
-                          << ": armed " << (long long) armed[f] << "/"
-                          << (long long) links << " -- no corner\n";
-                continue;
-              }
-            SparseVector row;
-            for (const auto& t : acc[f])
-              if (t.second != Real(0.0)) row.add_entry(t.first, t.second);
-            Real lo = Real(0.0), hi = Real(0.0);
-            cix_box_bounds(row, lo, hi);
-            const Real margin = (lo <= -inf) ? -inf : lo + konst[f];
-            std::cout << "[sd-gate-screen] " << fam_name[f]
-                      << ": armed " << (long long) links << "/"
-                      << (long long) links << ", nnz "
-                      << (long long) row.num_nonzeros() << ", margin "
-                      << margin << (margin >= Real(0.0) ? "  VACUOUS"
-                                                        : "  has content")
-                      << "\n";
           }
       }
 

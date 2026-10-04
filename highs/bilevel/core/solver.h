@@ -41,7 +41,8 @@ namespace highs::bilevel
      * Before the KKT reformulation is built, a follower-only presolve
      * (LLPresolve, highs/bilevel/core/ll_presolve.hpp) applies C1.a duality
      * fixing, C1.b interval-FBBT dead/forced rows + bound releases, C1.c
-     * elastic-chain lambda pins, and C3 lambda-ub FBBT on the dual columns.
+     * elastic-chain lambda pins.  (C3, the lambda-ub FBBT on the dual
+     * columns, runs in HPresolve's complementarity tighten.)
      *
      * REGIME RULE: every certificate uses only follower rows + variable
      * boxes (leader integrality relaxed) -- leader ROWS are never imported
@@ -89,24 +90,6 @@ namespace highs::bilevel
       Count      nodes_explored() const { return nodes_explored_; }
 
     private:
-
-      // ------------------------------------------------------------------
-      // SD-block precedence -- the SINGLE source of truth shared by solve()'s
-      // branch selection and print_config_banner's display (the two used to
-      // be hand-synced copies, and the banner lied about which branch ran:
-      // docs/solver_options.md).  Only one SD mechanism is left, so this is
-      // down to one field; HBS_SD_EXACT still outranks it, but its
-      // certificate is per-instance runtime state (problem_.sd_exact_mode(),
-      // decided after the banner prints), so it stays a Problem query at the
-      // use sites.
-      // ------------------------------------------------------------------
-      struct SdPrecedence
-      {
-        bool vis_on;       //< the SD root-aggregation block is requested
-      };
-
-      static SdPrecedence
-      resolve_sd_precedence(const Options& options);
 
       // ------------------------------------------------------------------
       // solve() phases, in call order.  Purely mechanical split of the

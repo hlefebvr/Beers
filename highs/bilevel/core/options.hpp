@@ -27,7 +27,6 @@ namespace highs::bilevel
 
       Options()
         : time_limit_(3600.0)
-        , add_initial_vis_(false)
         , threads_(1)
         , branching_rule_(0)
         , verbose_(false)
@@ -49,7 +48,6 @@ namespace highs::bilevel
 
       // setters (fluent)
       Options& time_limit(Real v)            { time_limit_ = v;              return *this; }
-      Options& add_initial_vis(bool v)       { add_initial_vis_ = v;         return *this; }
       Options& threads(Count v)              { threads_ = v;                 return *this; }
       Options& branching_rule(int v)              { branching_rule_ = v;              return *this; }
       Options& verbose(bool v)                          { verbose_ = v;                          return *this; }
@@ -77,7 +75,6 @@ namespace highs::bilevel
 
       // getters
       Real  time_limit()            const { return time_limit_; }
-      bool  add_initial_vis()       const { return add_initial_vis_; }
       Count threads()               const { return threads_; }
       int   branching_rule()               const { return branching_rule_; }
       bool  verbose()                            const { return verbose_; }
@@ -103,7 +100,6 @@ namespace highs::bilevel
 
     private:
       Real  time_limit_;
-      bool  add_initial_vis_;
       Count threads_;
       int   branching_rule_;
       bool  verbose_;

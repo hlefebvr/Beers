@@ -47,7 +47,8 @@ Pre-presolve SD rows change the presolve trajectory itself, and net
 negatively on interKP/OR — an intrinsic, coefficient-independent effect,
 not a tuning issue (434-instance sweep: solved parity 347 = 347, but a
 ~5–6% geomean time tax).  Presolve is also already bilevel-aware
-(LL-presolve duality fixing, C3 λ-FBBT), so corner content fed into
+(LL-presolve duality fixing; C3's λ-FBBT, which now runs inside HPresolve
+itself), so corner content fed into
 presolve is largely redundant with what it derives itself.  Therefore:
 presolve first, SD/EF finalization second (`finalizeRootModel()`), root
 third.
@@ -63,6 +64,31 @@ selection criterion**, and the EF dual optimizes it by construction.
 The closed-form vacuity gate (evaluate the family at the plain-LP
 optimum) decides whether even that one LP is worth solving (vacuous on
 252/434; see `sd_aggregation.md`).
+
+## Where coverage is decided: at the root, after a constant fold
+
+There is no build-time coverage gate any more (the presolve-ownership
+rework, presolve_ownership_brief.md).  The template is always installed
+(unless sd_exact fired; there is no -R option), and coverage is decided in
+`deriveSdBlockAndCorners` on the live presolved boxes intersected with the
+stored ones -- the build-time gate saw only the looser stored boxes and could
+only veto blocks the root might keep.  Before the gate, a link whose u box or
+expr box is a single point c / e is LINEAR (c*expr or e*u) and is folded into
+the base form (`foldConstantSdLinks`); the same fold already runs at template
+install on the stored boxes.  This is not the forbidden term drop: the term
+is moved exactly, not estimated away.  The root prints one default-view row,
+`SD root block`, with the verdict (skipped: link N uncovered / linear /
+vacuous / one-facet / EF outcome), corner rows and remap/probe/EF seconds.
+
+PROTECTION POLICY (a cost decision, not a gate): HPresolve's mappability
+veto and the extra root separation rounds are spent only on templates whose
+STORED boxes already prove coverage (`sdTemplateCoveredOnStoredBoxes`,
+printed as `protected` / `unprotected` on the SD template row).  An
+unprotected template is still installed and still reaches the root whenever
+presolve leaves it mappable (6 of the 45 formerly build-skipped espresso
+templates got a root block).  Paying the protection unconditionally turned
+atlanta-ip_0_100 and nursesched-sprint02_0_100 from Optimal to time limit at
+-t 60.
 
 ## Aggregate vs corners
 

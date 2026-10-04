@@ -73,7 +73,7 @@ synth_glstand                 -4.0
 # the optimum is -2 + 1 = -1.
 synth_nolink                  -1.0
 
-# SD link-gate C1/C2 coverage (first_uncovered_sd_link / HighsSdRootAggregate).
+# SD link-gate C1/C2 coverage (the root gate in HighsSdRootAggregate).
 # Constructed so the one lower-level link is covered ONLY by the complementarity-
 # substituted family C1, never by the classic OE1/OE2: its C_p x box is open on
 # both sides while its D_p y box is closed.  Derivation by hand:
@@ -84,7 +84,8 @@ synth_nolink                  -1.0
 # X = 0, Z = 2, Y = 0).  R1's canonical C row is {X: +1, Z: -1} over the [0, inf)
 # columns, so max C_p x = +inf AND min C_p x = -inf: OE1 wants a finite max and
 # OE2 a finite min, so the classic gate discards the whole block (mix=0 prints
-# "-R block skipped"), while lambda_R1 >= 0 is finite and D_p y = {Y} is boxed,
+# "SD root block ... skipped: link 0 has no overestimator"), while
+# lambda_R1 >= 0 is finite and D_p y = {Y} is boxed,
 # so C1 covers the link and the default (mix on) installs it.  Both gate paths
 # must return 2.0 -- the _classicgate arm (HBS_SD_GATE_MIX=0) proves the C1
 # acceptance changes no optimum.

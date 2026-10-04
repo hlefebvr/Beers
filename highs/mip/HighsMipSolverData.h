@@ -277,6 +277,9 @@ struct HighsMipSolverData {
   // seeded root solve (HighsLpRelaxation::creditRootWork).
   HighsInt sd_probe_iters = 0;
   bool sd_gate_vacuous = false;
+  // Wall seconds of the latest remapSdTemplate, for the SD root block's
+  // verdict row only (reporting; no decision reads it).
+  double sd_remap_secs = 0.0;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective
@@ -371,6 +374,12 @@ struct HighsMipSolverData {
   // time.  Keeps the solving report from mislabelling node work as "root
   // heuristics".
   double user_solution_cb_node_time_ = 0.0;
+  // Effective original-space column boxes for the heuristic hook
+  // (computeEffectiveOrigBounds): computed once, at the first kFirstRootLp
+  // hook call of the solve; empty when unavailable.
+  bool eff_orig_bounds_computed_ = false;
+  std::vector<double> eff_orig_col_lower_, eff_orig_col_upper_;
+  void computeEffectiveOrigBounds();
   // NOTE: the *_time_ accumulators above are read via before/after deltas in
   // the [root-timing] block and must stay purely cumulative -- do NOT reset
   // them in runSetup (internal restarts call runSetup mid-root evaluation).

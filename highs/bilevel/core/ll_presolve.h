@@ -4,10 +4,10 @@
 ///
 ///         Model-level presolve of the bilevel instance BEFORE the KKT
 ///         reformulation (spec: highs/bilevel/docs/ll_presolve_spec.md,
-///         components C1 + C3).  Reductions are applied by bound PINNING and
-///         pair-registration SKIPPING only -- InstanceData is never shrunk
-///         structurally, so every downstream index formula stays valid and no
-///         bilevel postsolve is needed.
+///         component C1; C3 now lives in HPresolve).  Reductions are
+///         applied by bound PINNING and pair-registration SKIPPING only --
+///         InstanceData is never shrunk structurally, so every downstream
+///         index formula stays valid and no bilevel postsolve is needed.
 ///
 ///         REGIME RULE (the paper's Fig.-1 catch; Kleinert/Manns/Schmidt/
 ///         Weninger, EJCO 2021): every certificate below uses ONLY follower
@@ -55,6 +55,7 @@
 #include <string>
 #include <vector>
 
+#include <bilevel/data/dual_column_facts.hpp>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/instance_data.h>
@@ -86,7 +87,7 @@ namespace highs::bilevel
       bool any() const { return found || refused; }
     };
 
-    /// Aggregated statistics (spec C1.d + C3).  `pairs_removed` (Delta k) is
+    /// Aggregated statistics (spec C1).  `pairs_removed` (Delta k) is
     /// the headline number: complementarity pairs whose registration is
     /// skipped, i.e. branching dimensions removed.
     struct LL_Presolve_Stats
@@ -104,9 +105,6 @@ namespace highs::bilevel
       LL_Dominated_Side_Stats dominated_lb;
       int    lambda_pinned       = 0;
       int    pairs_removed       = 0;
-      int    fbbt_rounds         = 0;
-      int    lambda_ubs_committed = 0;  //< C3: finite lambda ubs committed
-      int    mu_ubs_committed     = 0;  //< C3: finite mu ubs committed
       double secs                = 0.0;
 
       int  bound_releases() const { return bound_releases_lb + bound_releases_ub; }
@@ -126,30 +124,33 @@ namespace highs::bilevel
                empty_d_rows || forced_rows ||
                bound_releases_lb || bound_releases_ub ||
                dominated_ub.any() || dominated_lb.any() || lambda_pinned ||
-               pairs_removed || lambda_ubs_committed || mu_ubs_committed;
+               pairs_removed;
       }
     };
 
     /**
      * @class LLPresolve
-     * @brief Follower-only presolve (spec C1) + stationarity lambda-ub FBBT
-     *        at model build (spec C3).
+     * @brief Follower-only presolve (spec C1).
      *
-     * Usage (KktReformulation::build_model):
+     * Usage (KktReformulation::build_model / derive_dual_facts):
      *   1. run(data)                -- BEFORE ModelBuilder::hpr.  Pins bounds
      *      in data.primal_vars and flips LL row senses in
-     *      data.constraint_sense; remembers the rest for steps 2 and 3.
-     *   2. apply_dual_side(...)     -- AFTER ModelBuilder::dual_lower_level.
+     *      data.constraint_sense; remembers the rest for the steps below.
+     *   2. apply_dual_side(facts)   -- on the dual-column FACTS TABLE
+     *      (dual_column_facts.hpp), seeded with the sign constraints.
      *      Zeroes the dual columns of dead rows / released bounds / fixed
      *      vars, so add_complementarity_pairs' existing "ub <= 1e-8" guard
      *      skips the corresponding pairs.
-     *   3. lambda_fbbt_commit(...)  -- C3: stationarity interval FBBT over
-     *      the (post-zeroing) dual columns; commits finite upper bounds.
+     *   3. apply_dominated(facts)   -- C1.d, after the closed form.
+     * (C3, the stationarity interval FBBT over the dual boxes, is no longer
+     * here: HPresolve::complementarityBoundTighten commits the same finite
+     * member upper bounds from its scratch FBBT pass.)
+     * None of these touch a model: ModelBuilder::dual_lower_level creates
+     * the dual columns with the table's final boxes.
      *
      * Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
      * sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC /
-     * HBS_LL_EMPTY_D (each default on when the master gate is on), and
-     * HBS_LAMBDA_FBBT for C3 (independent of the master gate, default on).
+     * HBS_LL_EMPTY_D (each default on when the master gate is on).
      */
     class LLPresolve
     {
@@ -158,6 +159,7 @@ namespace highs::bilevel
       using Index        = int;
       using Count        = int;
       using InstanceData = highs::bilevel::util::InstanceData;
+      using DualColumnFacts = highs::bilevel::util::DualColumnFacts;
 
       // --------------------------------------------------------------------
       // C1 -- data-level presolve.  Must run BEFORE ModelBuilder::hpr.
@@ -166,10 +168,11 @@ namespace highs::bilevel
       run(InstanceData& data);
 
       // --------------------------------------------------------------------
-      // C1 dual-side application.  Must run AFTER ModelBuilder::
-      // dual_lower_level appended the dual columns (layout: lambda per LL
-      // row, then mu_lb per ll_var_with_lb_idxs, then mu_ub per
-      // ll_var_with_ub_idxs, all starting at first_dual_var_idx).
+      // C1 dual-side application, onto the dual-column facts table (LOCAL
+      // dual ids, layout: lambda per LL row, then mu_lb per
+      // ll_var_with_lb_idxs, then mu_ub per ll_var_with_ub_idxs).  The model
+      // does not exist yet; ModelBuilder::dual_lower_level creates the
+      // columns with the boxes this leaves.
       //
       // Zeroing certificates (each makes add_complementarity_pairs' guard
       // skip the pair):
@@ -221,21 +224,20 @@ namespace highs::bilevel
       //    (identically 0 for a fixed var; see add_complementarity_pairs).
       // --------------------------------------------------------------------
       void
-      apply_dual_side(Highs& model, const InstanceData& data,
-                      Index first_dual_var_idx);
+      apply_dual_side(DualColumnFacts& facts, const InstanceData& data);
 
       // --------------------------------------------------------------------
       // C1.d commit.  Must run AFTER every mechanism that can pin a lambda
-      // upper bound (apply_dual_side's dead rows, lambda_fbbt_commit,
+      // upper bound (apply_dual_side's dead rows,
       // derive_and_apply_lambda_bounds) and BEFORE add_complementarity_pairs.
       //
-      // Deliberately NOT done inside apply_dual_side: lambda_fbbt_commit runs
-      // afterwards and seeds its interval FBBT from the live dual bounds, so a
-      // provisional mu_j := 0 there would let it derive bounds JUSTIFIED BY
-      // that commit.  Undoing the commit later (witness lambda pinned to 0 in
-      // the meantime) would not undo those derived bounds -- an unsound
-      // ordering.  Committing once, last, when the witness bounds are final,
-      // removes the failure mode instead of compensating for it.
+      // Deliberately NOT done inside apply_dual_side: committing once, last,
+      // when the witness bounds are final, means no decision is ever taken
+      // against a witness that a later writer pins.  (The stationarity FBBT
+      // that used to run in between -- C3 -- now runs in HPresolve, on the
+      // model C1.d left, where every bound it derives holds at every point of
+      // that model; it can neither invalidate nor be justified by a C1.d
+      // pin.)
       //
       // BOTH BOUND SIDES are committed here: the ub side pins mu_ub_j in the
       // mu_ub block, the lb side pins mu_lb_j (nu_j) in the mu_lb block.  A
@@ -256,11 +258,11 @@ namespace highs::bilevel
       // lambda_r + mu_j/a.  No test is needed for a GLOBALLY VALID ub: the
       // shifted point is itself a KKT dual, and a bound that holds at every
       // KKT dual holds at that one too.  That covers apply_dual_side's zero
-      // pins and lambda_fbbt_commit's interval bounds, which are implications
-      // of stationarity plus already-committed globally valid bounds.
+      // pins.
       //
       // The one PRE-C1.d source that is only REPRESENTATIVE-valid ("SOME
-      // optimal dual satisfies it") is the closed form
+      // optimal dual satisfies it") -- the one the facts table classes
+      // Validity::kRepresentative -- is the closed form
       // M_r = dl_j/a (lambda_bound_derivation.hpp), and it lands on exactly
       // the rows C1.d uses as witnesses -- both rules need r to be a
       // singleton in the follower columns, so they meet on the same (r, j).
@@ -273,10 +275,11 @@ namespace highs::bilevel
       // and mu_lb_j > 0 would put it at lb_j) provided lb_j < ub_j.  Those
       // two residual conditions are what absorption_certified() tests -- and
       // only where the committed ub is actually REPRESENTATIVE-valid makes
-      // them load-bearing, which is what witness_ub_representative_valid()
-      // decides (the same discriminator the audit uses).  FINITENESS IS NOT
-      // THAT TEST: a globally valid finite ub -- an apply_dual_side zero pin,
-      // a lambda_fbbt_commit interval bound -- is satisfied by the shifted
+      // them load-bearing, which is what the witness's validity class in the
+      // facts table records (stamped by witness_ub_representative_valid(),
+      // and read by the audit too).  FINITENESS IS NOT
+      // THAT TEST: a globally valid finite ub -- an apply_dual_side zero
+      // pin -- is satisfied by the shifted
       // dual too, so gating on finiteness alone refused pins for nothing.
       // (measurements + the closed form's own exposure to the same free-dual
       //  configuration: kkt_reformulation::report_c1d_absorption,
@@ -315,8 +318,9 @@ namespace highs::bilevel
       //
       // WHAT MAY STILL RUN AFTER THIS (`witness_ubs_final`).  C1.d is NOT the
       // last dual-bound mutation, and does not need to be.  add_exact_sd_row
-      // commits h_r <= M_col on LL rows, and the opt-in Slater/CC caps write
-      // later still, all after build_model has called this.  The invariant
+      // commits h_r <= M_col on LL rows of the BUILT model, and the opt-in
+      // Slater/CC caps write later still -- writers the facts table never
+      // sees, so their bounds carry no class there.  The invariant
       // that is actually required is narrower:
       //   every LATER ub committed on a C1.d WITNESS lambda must be certified
       //   by an argument that survives C1.d's own reduction.
@@ -367,35 +371,13 @@ namespace highs::bilevel
       // have to be shown to close it.
       // --------------------------------------------------------------------
       void
-      apply_dominated(Highs& model, const InstanceData& data,
-                      Index first_dual_var_idx, bool witness_ubs_final,
-                      const std::vector<double>& closed_form_ub);
-
-      // --------------------------------------------------------------------
-      // C3 -- lambda-ub FBBT at model build (gate HBS_LAMBDA_FBBT, default
-      // on, INDEPENDENT of the master gate).  Stationarity interval FBBT
-      // seeded from the KKT model's CURRENT dual column bounds; commits every
-      // finite derived upper bound as a column bound.  SOUND: the bounds are
-      // interval consequences of stationarity + dual sign constraints, so
-      // they are master-valid implied bounds -- the feasible set is
-      // unchanged.  No follower-primal data is touched.
-      // (rationale: docs/ll_presolve_spec.md)
-      // --------------------------------------------------------------------
-      void
-      lambda_fbbt_commit(Highs& model, const InstanceData& data,
-                         Index first_dual_var_idx);
+      apply_dominated(DualColumnFacts& facts, const InstanceData& data,
+                      bool witness_ubs_final);
 
       // --------------------------------------------------------------------
       // queries for add_complementarity_pairs (a presolve-fixed variable's
       // bound residual is identically zero, so its pair is skipped)
       // --------------------------------------------------------------------
-      // True when local dual id `k` (>= n_ll_rows) is the bound dual of the
-      // bound at which a duality-fixed variable was pinned -- the side
-      // apply_dual_side keeps free-ranged.  Used by lambda_fbbt_commit (C3) to
-      // avoid clamping that mu (see the note at the commit site).
-      bool
-      is_fixed_side_dual(const InstanceData& data, Index n_ll_rows, Index k) const;
-
       bool fixed_at_lb(Index var_idx) const;
       bool fixed_at_ub(Index var_idx) const;
 
@@ -529,13 +511,17 @@ namespace highs::bilevel
       // the rows C1.d uses as witnesses -- both rules need r to be a singleton
       // in the follower columns.  A committed ub STRICTLY BELOW the closed-form
       // value therefore came from a globally valid source (apply_dual_side's
-      // zero pins, lambda_fbbt_commit's interval bounds), and a bound that
+      // zero pins), and a bound that
       // holds at EVERY KKT dual holds at the shifted one, which is itself a
       // KKT dual -- no absorption argument needed.
       //
-      // Shared verbatim with the audit (kkt_reformulation::report_c1d_absorption)
-      // so the decision and the report can never disagree about which pins
-      // are at risk.
+      // The ONE classifier: KktReformulation::derive_and_apply_lambda_bounds
+      // runs it on every LL row right after the closed form and stamps
+      // Validity::kRepresentative into the facts table where it holds.
+      // apply_dominated and the audit (report_c1d_absorption) both read that
+      // stamp, so the decision and the report can never disagree about which
+      // pins are at risk.  Valid because nothing between the closed form and
+      // C1.d writes a lambda ub (C1.d itself writes mu columns only).
       // --------------------------------------------------------------------
       static bool
       witness_ub_representative_valid(const std::vector<double>& closed_form_ub,
@@ -547,7 +533,7 @@ namespace highs::bilevel
       // The dual-side COMMIT record.  LOCAL dual ids (offsets from
       // first_dual_var_idx into the [lambda | mu_lb | mu_ub] block) whose
       // upper bound apply_dual_side()/apply_dominated() actually wrote to 0
-      // in the KKT model -- dead rows, released bounds, duality-fixed
+      // in the facts table, and so in the KKT model built from it -- dead rows, released bounds, duality-fixed
       // opposite sides, elastic 0-pins and C1.d dominated ubs, in the order
       // they were committed.
       //
@@ -574,7 +560,7 @@ namespace highs::bilevel
       const LL_Presolve_Stats& stats() const { return stats_; }
 
       // Whether the component is live.  run() clears this when the master gate
-      // is off OR the follower is quadratic (nonzero Gl/Hl): none of the C1/C3
+      // is off OR the follower is quadratic (nonzero Gl/Hl): none of the C1
       // certificates cover a quadratic follower, so the whole component stands
       // down and apply_dual_side no-ops.  Read-only; exposed for the unit test.
       bool enabled() const { return enabled_; }
@@ -617,9 +603,6 @@ namespace highs::bilevel
       // Lambda pin detection: interval width for "pinned", positivity floor.
       static constexpr Real kPinGap    = 1e-7;
       static constexpr Real kPosTol    = 1e-7;
-      // C3 commit hygiene: outward margin and an absurd-bound cap.
-      static constexpr Real kSafeMargin = 1e-9;
-      static constexpr Real kCommitCap  = 1e14;
       // FBBT budgets: round cap (spec default 10) + coefficient-visit limit.
       static constexpr int  kMaxRounds = 10;
       static constexpr long kWorkLimit = 20000000L;
@@ -799,7 +782,7 @@ namespace highs::bilevel
       // The witness row must keep a FREE lambda -- a lambda pinned to 0 can
       // absorb nothing -- hence the !dead_row_/!eq guards here, and the LIVE
       // re-check in apply_dominated(), which reads the witness column's ub
-      // off the built model after every lambda-pinning mechanism has run.
+      // off the facts table after every lambda-pinning mechanism has run.
       //
       // A witness row is a SINGLETON in y, so it serves at most one variable
       // and, the sign of a deciding, at most one SIDE of it: the two shifts can

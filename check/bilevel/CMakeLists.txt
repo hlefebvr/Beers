@@ -129,9 +129,11 @@ if(BUILD_BILEVEL)
   #    response is Y = min(1, X1) = X1, and the UL objective is
   #    (1 - X1) - 2*X1 = 1 - 3*X1 over X1 in [0,1]: optimum -2.0 at
   #    X1 = Y = 1, X2 = 0.  The _llpoff arm is what proves the pins change no
-  #    optimum.  Side effect this instance also exercises: with the pin, the
-  #    -R SD template installs all 3 links; without it, RE2's free dual has
-  #    no finite corner and the whole block is discarded as uncoverable.
+  #    optimum.  Side effect this instance also exercises: with the pins the
+  #    two empty-D rows' links have a stored lambda box of [0, 0] and are
+  #    folded away when the SD template is installed, so it carries only
+  #    RF3's link; under _llpoff all 3 links are installed and the root
+  #    decides coverage on them.
   # ---------------------------------------------------------------------------
   add_hbs_test(hbs_synth_dualfix "synthetic/synth_dualfix" 30)
   # Pins the MPS objective CONSTANT: identical to synth_dualfix but with an
@@ -164,15 +166,17 @@ if(BUILD_BILEVEL)
     hbs_synth_c1c_llpoff_highs_bnb
     hbs_synth_glstand_llpoff_highs_bnb
     PROPERTIES ENVIRONMENT
-      "HBS_LL_PRESOLVE=off;HBS_LAMBDA_FBBT=off;HIGHS_COMPL_FBBT_ROUNDS=0")
+      "HBS_LL_PRESOLVE=off;HIGHS_COMPL_FBBT_ROUNDS=0")
 
   # SD link-gate C1/C2 coverage: the one link is covered ONLY by the compl-
   # substituted family C1 (open C_p x box, closed D_p y box, finite lambda
   # corner), so the classic-only gate discards the whole -R block while the
-  # default gate installs it.  The default arm exercises the fixed gate AND the
+  # default gate keeps it.  The gate is the ROOT one (HighsSdRootAggregate;
+  # the build-time gate is deleted).  The default arm exercises it AND the
   # builder's C1 emission; the _classicgate arm (HBS_SD_GATE_MIX=0) exercises
-  # the classic gate's "block skipped" path.  BOTH must return 2.0 -- i.e. the
-  # C1 acceptance changes no optimum.  (Derivation: reference_optima.txt.)
+  # the root's "skipped: link N has no overestimator" path.  BOTH must return
+  # 2.0 -- i.e. the C1 acceptance changes no optimum.  (Derivation:
+  # reference_optima.txt.)
   add_hbs_test(hbs_synth_gatemix "synthetic/synth_gatemix" 30)
   _hbs_test(hbs_synth_gatemix "synthetic/synth_gatemix" 30 "_classicgate")
   set_tests_properties(
@@ -190,9 +194,9 @@ if(BUILD_BILEVEL)
   _hbs_test(hbs_general20-20-20-20-20-2
             "benchmark-interdiction/general20-20-20-20-20-2" 30 "_j2"
             --threads 2
-            --require "Extended form[.] +aggregated row derived"
+            --require "SD root block +.*EF: aggregated row derived"
             --require "[[]lambda-cleanup[]] calls=[1-9]"
-            --forbid  "Plain probe +solve failed"
+            --forbid  "SD root block +.*plain probe solve failed"
             --forbid  "error=[1-9]")
   set_tests_properties(
     hbs_general20-20-20-20-20-2_j2_highs_bnb
@@ -228,8 +232,9 @@ if(BUILD_BILEVEL)
     NAME hbs_unit_ll_presolve_forced
     COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_forced"
   )
-  # C3 lambda_fbbt_commit: the exact interval commit and the fixed-side-mu
-  # skip (fast0507 wrong-infeasible bug class); elastic gated off inside.
+  # The dual block C3 used to tighten in the front end: no front-end writer
+  # commits lambda_R1's ub (the FBBT is HPresolve's now) or clamps the
+  # fixed-side mu (fast0507 wrong-infeasible bug class); elastic gated off.
   add_test(
     NAME hbs_unit_ll_presolve_c3
     COMMAND hbs-test-ll-presolve "${HBS_INSTANCE_ROOT}/synthetic/synth_c3"

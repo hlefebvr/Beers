@@ -15,9 +15,9 @@ shared owner:
 
 | tightening | where | interface | rounds? | flag |
 |---|---|---|---|---|
-| `ll_presolve` dual zeroing (C1/C2) | bilevel build | direct writes | one-off | `HBS_LL_PRESOLVE` |
-| `lambda_fbbt_commit` (C3) | bilevel build (`mint_lambda_bounds`) | direct writes | **one-off** | `HBS_LAMBDA_FBBT` |
-| closed form (`lambda_bound_derivation.hpp`) | bilevel build (`mint_lambda_bounds`) | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
+| `ll_presolve` dual zeroing (C1/C2) | bilevel build (`derive_dual_facts`, facts table) | `DualColumnFacts` | one-off | `HBS_LL_PRESOLVE` |
+| C3 stationarity FBBT | **`HPresolve::complementarityBoundTighten`** (member-ub commit from the scratch pass; moved from the front end, presolve_ownership_brief.md) | hard bounds on dual members | **yes** (every tighten call) | `HIGHS_COMPL_FBBT_ROUNDS` |
+| closed form (`lambda_bound_derivation.hpp`) | bilevel build (`derive_dual_facts`, facts table) | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
 | structural providers (`dual_bound_provider.hpp`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `HBS_SD_EXACT` |
 | `complementarityBoundTighten`, probing, pair release | **inside `HPresolve::fastPresolveLoop`** | in-engine | **yes** | — |
 
@@ -274,8 +274,8 @@ bind.
    main model's post-presolve state. Without this, moving tightenings into the
    loop regresses them. Bounds only -- never relocate model rows.
 2b. **Build-time fixpoint.** Iterate the phase to convergence before consumers
-   read, which fixes `lambda_fbbt_commit` being one-shot. Independent of (2)
-   and safe on its own.
+   read, which fixed C3 being one-shot.  Superseded: C3 now runs inside
+   HPresolve's tighten loop and re-derives on every call.
 3. **Decline-reason census.** Of the rows the closed form declines, how many
    fail on the two bound-dependent guards versus the three static ones? Sizes
    the gain from (2) and from moving into the presolve loop; if declines are
@@ -284,15 +284,22 @@ bind.
    even when `sd_exact`'s other gates fail. Paired 434 run -- more bounds is
    *not* automatically better, per the trade above.
 5. **Optional: closed form into `fastPresolveLoop`** with per-round guard
-   re-checks. Paired measurement required.
+   re-checks. Paired measurement required.  STAYS PARKED after the
+   presolve-ownership rework, which moved C3 but deliberately not this: the
+   closed form is a FOLLOWER-STRUCTURE certificate (singleton leader-coupled
+   row, sign guards, free-dual guard, lb_j == 0, rhs over the leader box) whose
+   value dl_j/a is box-independent and only REPRESENTATIVE-valid, and C1.d's
+   absorption decision is keyed on exactly that validity class (the facts
+   table's stamp).  Moving it would re-derive a follower certificate against a
+   transformed system for no tighter value.
 
 ## Open, not addressed here
 
 * Whether the phase should re-run at **restarts**. HPresolve does; the bilevel
   derivation does not. Restarts are where the OR30x100 damage landed, so the
   default should stay build-time-only until measured.
-* Whether `lambda_fbbt_commit` (C3) duplicates HPresolve's generic FBBT over
-  the same stationarity rows.
+* (settled) Whether C3 duplicated HPresolve's FBBT: it now IS HPresolve's
+  scratch FBBT, committing on dual members only.
 * 18 instances per run are SIGKILLed at 720s (600s limit + grace) and yield no
   result at all, not even a dual bound. 17 are common to both arms, so this is
   not a lambda effect. Pre-existing, unfixed, separate defect.

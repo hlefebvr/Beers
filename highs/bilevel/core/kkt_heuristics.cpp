@@ -80,9 +80,110 @@ namespace highs::bilevel
         for (Index k = 0; k < n_duals; ++k)
           {
             const Index col = r_.first_dual_var_idx_ + k;
-            lb[k] = ::highs::bilevel::util::hgs_lb(r_.model_, col);
-            ub[k] = ::highs::bilevel::util::hgs_ub(r_.model_, col);
+            lb[k] = eff_lb(col);
+            ub[k] = eff_ub(col);
           }
+      }
+
+      void
+      KktHeuristics::padm_primal_bound_snapshot(RealVector& lb,
+                                                RealVector& ub) const
+      {
+        lb.clear();
+        ub.clear();
+        if (r_.heur_.eff_lb_.empty()) return;
+        const Index n = r_.data_.num_primal_vars;
+        lb.assign(r_.heur_.eff_lb_.begin(), r_.heur_.eff_lb_.begin() + n);
+        ub.assign(r_.heur_.eff_ub_.begin(), r_.heur_.eff_ub_.begin() + n);
+      }
+
+      KktHeuristics::Real
+      KktHeuristics::eff_lb(Index col) const
+      {
+        return r_.heur_.eff_lb_.empty()
+                 ? ::highs::bilevel::util::hgs_lb(r_.model_, col)
+                 : r_.heur_.eff_lb_[col];
+      }
+
+      KktHeuristics::Real
+      KktHeuristics::eff_ub(Index col) const
+      {
+        return r_.heur_.eff_ub_.empty()
+                 ? ::highs::bilevel::util::hgs_ub(r_.model_, col)
+                 : r_.heur_.eff_ub_[col];
+      }
+
+      void
+      KktHeuristics::adopt_effective_bounds(const HighsCallbackOutput* data_out)
+      {
+        if (!r_.heur_.eff_lb_.empty()) return;   // once
+        if (!data_out || !data_out->effective_col_lower ||
+            !data_out->effective_col_upper)
+          return;
+        const HighsLp& lp = r_.model_.getLp();
+        const std::vector<double>& pl = *data_out->effective_col_lower;
+        const std::vector<double>& pu = *data_out->effective_col_upper;
+        const Index n = Index(lp.num_col_);
+        if (Index(pl.size()) != n || Index(pu.size()) != n) return;
+        RealVector lb(lp.col_lower_), ub(lp.col_upper_);
+        const Index n_pv = r_.data_.num_primal_vars;
+        const Index d0 = r_.first_dual_var_idx_;
+        const Index d1 = d0 + Index(r_.data_.num_ll_duals());
+        Count primal = 0, dual = 0, other = 0, pins = 0;
+        for (Index j = 0; j < n; ++j)
+          {
+            const Real nl = std::max(lb[j], Real(pl[j]));
+            const Real nu = std::min(ub[j], Real(pu[j]));
+            if (nl > nu) continue;   // never cross a box (numerical dust)
+            if (!(nl > lb[j] || nu < ub[j])) continue;
+            if (nl == nu && lb[j] < ub[j]) ++pins;
+            if (j < n_pv) ++primal;
+            else if (j >= d0 && j < d1) ++dual;
+            else ++other;
+            lb[j] = nl;
+            ub[j] = nu;
+          }
+        r_.heur_.eff_lb_ = std::move(lb);
+        r_.heur_.eff_ub_ = std::move(ub);
+        const bool log =
+          ::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
+          ::highs::bilevel::util::hbs_verbose();
+        if (log)
+          std::cerr << "[padm-dbg] effective KKT bounds: " << primal
+                    << " primal + " << dual << " dual + " << other
+                    << " other column(s) tightened vs the KKT model (" << pins
+                    << " of them pins)\n";
+        // Every other heuristic LP takes the same effective box.  PADM reads
+        // eff_lb_/eff_ub_ at build time (padm_*_bound_snapshot).  DVS and the
+        // rounding polish are built lazily on a later call and pick it up
+        // then (ensure_rounding / the DVS construction); an instance built
+        // EARLIER is reset or re-pointed here.  Greedy exists since setup,
+        // so its LPs are updated in place.
+        if (r_.heur_.dvs_) r_.heur_.dvs_.reset();
+        if (r_.heur_.rounding_ &&
+            !r_.heur_.rounding_->set_column_bounds(&r_.heur_.eff_lb_,
+                                                   &r_.heur_.eff_ub_))
+          r_.heur_.rounding_.reset();
+        if (r_.heur_.greedy_ && r_.heur_.greedy_->ok())
+          {
+            Index nl = 0, nf = 0;
+            r_.heur_.greedy_->apply_column_bounds(r_.heur_.eff_lb_,
+                                                  r_.heur_.eff_ub_,
+                                                  r_.first_dual_var_idx_,
+                                                  nl, nf);
+            double gate_tol = 1e-6;
+            r_.model_.getOptionValue("mip_feasibility_tolerance", gate_tol);
+            r_.heur_.greedy_->set_gate_tolerance(Real(gate_tol));
+            if (log)
+              std::cerr << "[eff-bounds] greedy: " << nl << " leader + " << nf
+                        << " follower column(s) tightened\n";
+          }
+        if (log)
+          std::cerr << "[eff-bounds] DVS and rounding polish: "
+                    << (primal + dual + other)
+                    << " column(s) tightened (PADM: " << primal
+                    << " primal in the 1st block, " << dual
+                    << " dual in the 2nd)\n";
       }
 
       void
@@ -122,6 +223,7 @@ namespace highs::bilevel
             padm_dual_bound_snapshot(in.dual_lb, in.dual_ub);
             in.num_pinned = r_.ll_presolve_.pinned_dual_ids().size();
           }
+        padm_primal_bound_snapshot(in.primal_lb, in.primal_ub);
         return in;
       }
 
@@ -150,12 +252,17 @@ namespace highs::bilevel
           {
             apply_padm_integrality(*p);
             apply_padm_dual_bounds(*p);
+            RealVector plb, pub;
+            padm_primal_bound_snapshot(plb, pub);
+            if (!plb.empty()) p->restrict_primal_columns(plb, pub);
             return p;
           }
         if (!in->int_cols.empty())
           p->impose_integrality(in->int_cols);
         if (in->dual_bounds)
           restrict_padm_duals(*p, in->dual_lb, in->dual_ub, in->num_pinned);
+        if (!in->primal_lb.empty())
+          p->restrict_primal_columns(in->primal_lb, in->primal_ub);
         return p;
       }
 
@@ -177,6 +284,8 @@ namespace highs::bilevel
         // ONE anchor per callback: every wall cap below reads
         // r_.heur_.wall_left(), which measures from here.  See note_callback_entry.
         r_.heur_.note_callback_entry(data_out);
+        // Before any engine (and any PADM instance) is built on this call.
+        adopt_effective_bounds(data_out);
         switch (call_point)
           {
             case HighsMipHeuristicCallPoint::kFirstRootLp:
@@ -1422,7 +1531,9 @@ namespace highs::bilevel
           if (!r_.heur_.dvs_)
             r_.heur_.dvs_.reset(new DualVertexSearch(
               r_.model_, int(r_.first_dual_var_idx_),
-              int(r_.data_.num_ll_duals())));
+              int(r_.data_.num_ll_duals()),
+              r_.heur_.eff_lb_.empty() ? nullptr : &r_.heur_.eff_lb_,
+              r_.heur_.eff_ub_.empty() ? nullptr : &r_.heur_.eff_ub_));
           return seeded ? r_.heur_.dvs_->run(z, z_obj, P)
                         : r_.heur_.dvs_->run_relax(z, P);
         });
@@ -1648,9 +1759,14 @@ namespace highs::bilevel
       KktHeuristics::ensure_rounding()
       {
         if (!r_.heur_.rounding_)
-          r_.heur_.rounding_.reset(new rounding::BilevelRounding(
-            r_.model_, r_.compl_pairs_, r_.compl_row_pairs_,
-            r_.compl_at_upper_, r_.compl_bound_val_));
+          {
+            r_.heur_.rounding_.reset(new rounding::BilevelRounding(
+              r_.model_, r_.compl_pairs_, r_.compl_row_pairs_,
+              r_.compl_at_upper_, r_.compl_bound_val_));
+            if (!r_.heur_.eff_lb_.empty())
+              r_.heur_.rounding_->set_column_bounds(&r_.heur_.eff_lb_,
+                                                    &r_.heur_.eff_ub_);
+          }
       }
 
       void
@@ -2669,6 +2785,13 @@ namespace highs::bilevel
         r_.heur_.record_heur_result({row, found, obj, r_.heur_.greedy_secs_});
         // The completion's own accounting, on stderr: CoutSilencer swallows
         // cout on this path.
+        if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false) ||
+            ::highs::bilevel::util::hbs_verbose())
+          std::cerr << "[greedy-sel] totals: checked "
+                    << r_.heur_.greedy_->sel_checked() << ", violated "
+                    << r_.heur_.greedy_->sel_violated() << ", selected "
+                    << r_.heur_.greedy_->sel_ok() << ", fallback "
+                    << r_.heur_.greedy_->sel_fallback() << "\n";
         if (::highs::bilevel::util::hbs_env_on("HBS_FC_DEBUG", false))
           std::cerr << "[greedy-root] seed=" << r_.heur_.greedy_->completion_seed()
                     << " coupling_rows=" << r_.heur_.greedy_->fc_num_elastic()
@@ -2842,7 +2965,7 @@ namespace highs::bilevel
           {
             const Index n_duals = r_.data_.num_ll_duals();
             // split the misses by cause: a column LL presolve PINNED to 0 vs
-            // any other dual-block tightening (C3 FBBT ubs, the closed form,
+            // any other dual-block tightening (the closed form,
             // the SD-exact/capacity M_v, Slater).  Both are adopted by
             // apply_padm_dual_bounds; the split says which source was biting.
             std::vector<char> is_pin(n_duals, 0);

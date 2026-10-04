@@ -222,8 +222,9 @@ namespace highs::bilevel
       // ---------------------------------------------------------------------
       // HBS_SD_CAPBOUND=<Z>, parsed once and shared by the two call sites that
       // must agree on it: enable_sd_exact_mode(), which selects the capacity
-      // provider, and build_model(), which must know BEFORE apply_dominated
-      // that a later dual-bound write may be only optimality-valid.
+      // provider, and derive_dual_facts(), which must know BEFORE
+      // apply_dominated that a later dual-bound write may be only
+      // optimality-valid.
       // Non-positive / unset / unparseable => the experiment is off.
       static double
       capbound_experiment_Z();
@@ -377,47 +378,6 @@ namespace highs::bilevel
       // Strong-duality valid inequality: the -R root-aggregation template
       // ---------------------------------------------------------------------
 
-      // ---------------------------------------------------------------------
-      // C1.e: lower-level row p carries NO follower variable (D_p == 0), so
-      // ll_presolve committed its multiplier to [0, 0] (ll_presolve.hpp,
-      // apply_dual_side).  BOTH of the row's contributions to lin_sd are then
-      // identically zero:
-      //     base form:  -b_p * lambda_p         == 0
-      //     link:        z_p = lambda_p*(C_p x) == 0
-      // so neither is emitted at all.  What the row still is, of course, is an
-      // ordinary model row constraining x -- C1.e pins the DUAL, it does not
-      // delete the row.
-      //
-      // THIS IS NOT THE FORBIDDEN TERM DROP, and the next reader will assume
-      // it is.  The standing rule the coverage gate enforces -- "an incomplete
-      // sum is not a valid inequality, so the term cannot just be dropped"
-      // (first_uncovered_sd_link, remapSdTemplate) -- is about terms we cannot
-      // ESTIMATE.  Dropping an uncovered z_p there replaces an UNKNOWN
-      // quantity with 0, and the resulting row is no longer implied by the
-      // KKT system, i.e. it can cut off feasible points.  Here the quantity IS
-      // 0, provably and at every point of the model, because the column is
-      // pinned to [0, 0].  Removing it changes lin_sd by exactly 0.  The
-      // distinction is "unknown" versus "known to be zero" -- never "small"
-      // versus "large", which is why no tolerance appears below.
-      //
-      // The bound re-read is the self-certification.  This predicate deletes
-      // model content, so it asks the MODEL whether the pin is really
-      // committed instead of trusting a detection flag: if some future
-      // dual-bound writer ever left the column unpinned, the term comes back
-      // rather than silently vanishing.  (Nothing can today -- every dual-ub
-      // writer in this file is tighten-only guarded and none writes an lb.)
-      //
-      // Keyed on C1.e ALONE, deliberately.  A DEAD row's lambda is pinned to
-      // [0, 0] as well and its link is equally vacuous, but that is a second,
-      // independent reduction with its own flip-set risk; it is not made here
-      // so this change carries exactly one behavioural delta.  Rides the
-      // HBS_LL_EMPTY_D gate for free: with C1.e off nothing is detected, the
-      // predicate is false everywhere and every link and base entry is emitted
-      // exactly as before.
-      // ---------------------------------------------------------------------
-      bool
-      sd_row_contributes_nothing(Index p) const;
-
       // Base linear form of the SD row:
       //   d_l^T y - b^T lambda + lb^T lambda_lb - ub^T lambda_ub
       // over the KKT model's columns.
@@ -472,83 +432,12 @@ namespace highs::bilevel
       void
       cix_box_bounds(const SparseVector& C_i, Real& lo, Real& hi) const;
 
-      // ---------------------------------------------------------------------
-      // SD BLOCK COVERAGE GATE.
-      //
-      // lin_sd is  base + sum_p z_p >= 0  with every z_p free ABOVE, so a
-      // SINGLE link without an overestimator makes the WHOLE row vacuous;
-      // partial coverage is worth exactly as much as no coverage.  SOUNDNESS:
-      // dropping the uncovered TERM is not an option -- an incomplete sum is
-      // not a valid inequality (same all-or-nothing rule as remapSdTemplate).
-      // So the only choices are "all links covered" or "add nothing", decided
-      // here before any column or row is created.  The gate answers "is there
-      // a facet AT BUILD TIME" -- revisit if OEs ever become dynamic.
-      // (measurement + revisit notes: docs/sd_lazy_modes.md, docs/todo.md)
-      Index
-      first_uncovered_sd_link() const;
-
-      // ---------------------------------------------------------------------
-      // SD GATE SCREEN (HBS_SD_GATE_SCREEN=1, default OFF, READ-ONLY).
-      //
-      // first_uncovered_sd_link() asks only for a CLASSIC overestimator per
-      // link (OE1 / OE2), both of which need a finite box on C_i x.  The
-      // complementarity-substituted forms C1 / C2 -- which the template
-      // already carries (r_compl_oes(), default on) and which
-      // HighsSdRootAggregate already emits -- need a box on D_i y instead,
-      // and are never consulted by either gate.  On an instance whose leader
-      // columns are unbounded but whose follower columns are boxed, the
-      // block is therefore discarded although a valid upper estimate of
-      // every z_p exists.
-      //
-      // This screen answers "is there substrate" WITHOUT changing a single
-      // decision: it prints a per-family coverage census and, for every
-      // family that covers ALL links, the box-arithmetic vacuity margin of
-      // the corner row that family would produce.  Nothing is added to
-      // model_ and the gate's verdict is untouched.
-      //
-      //   lin_sd is   base'w + sum_p z_p >= 0 .
-      //   Substituting any valid  z_p <= UB_p(w) + K_p  keeps it valid:
-      //     R(w) := base'w + sum_p UB_p(w)  >=  -sum_p K_p .
-      //   The row can never cut iff  min_box R  >=  -sum_p K_p , and
-      //   margin := min_box R + sum_p K_p  is then >= 0 (VACUOUS).
-      //   A negative margin is necessary (not sufficient) for the row to
-      //   have content -- same criterion as the shipped vacuity gate, see
-      //   docs/sd_row_sparsification.md.
-      //
-      // Families, exactly as HighsSdRootAggregate emits them:
-      //   OE1  z <= Ul*(C_p x) + Eu*lam  - Ul*Eu     needs Ul, Eu finite
-      //   OE2  z <= Uh*(C_p x) + El*lam  - Uh*El     needs Uh, El finite
-      //   C1   z <= (b-Vl)*lam - Ul*(D_p y) + Ul*Vl  needs Ul, Vl finite
-      //   C2   z <= (b-Vh)*lam - Uh*(D_p y) + Uh*Vh  needs Uh, Vh finite
-      // plus the EXACT case D_p = 0, where z_p = b_p*lam_p is LINEAR and
-      // needs no bound at all (HighsLp.h:188) -- it is always covered, and
-      // the current gate can still reject the link that carries it.
-      //
-      // NB the `exact` counter below still censuses D_p = 0 rows that the
-      // template no longer emits at all (C1.e pins their lambda to [0, 0],
-      // see sd_row_contributes_nothing).  That is deliberate: this screen is
-      // a census of RAW STRUCTURE, asking what substrate exists, not a
-      // mirror of what was installed.  Read `exact` as "rows for which the
-      // linear form would apply", and expect it to exceed the difference
-      // between the template's link count and this screen's.
-      //
-      // McCormick validity needs FINITE corners, not SIGNED ones: none of
-      // the four families assumes lambda >= 0.  An equality LL row is
-      // therefore not hopeless in principle, only unbounded in practice --
-      // its dual column carries [-inf, +inf] unless something derives a
-      // two-sided range.  The screen reports free-dual links separately so
-      // that population can be sized on its own.
-      // 0 = off (default), 1 = census, 2 = census + per-blocker detail.
-      static int
-      screen_level();
-
-      void
-      screen_sd_gate();
-
-      // Fill the four corner arrays ONCE, using exactly the sources the
-      // builders use, so the gate decides on the same numbers that would be
-      // built from and the builders do not repeat the work (which under OBBT
-      // means repeating the bound LPs).
+      // Fill the four corner arrays ONCE -- the ORIGINAL-space boxes the
+      // template stores per link (expr_lb/ub, u_lb/ub), read from the
+      // committed column bounds and the lambda oracle.  The coverage gate is
+      // NOT decided here: HighsSdRootAggregate decides it at the root, on
+      // these boxes intersected with the live presolved ones, after folding
+      // every link whose factor box is a single point into the base form.
       void
       prepare_sd_corners();
 
@@ -609,26 +498,33 @@ namespace highs::bilevel
     private:
 
       // ---------------------------------------------------------------------
-      // The REFORMULATION-MODEL PRESOLVE phase: the bilevel presolve's
-      // dual-side commits, applied to the built model.  C1/C3 are DETECTED
-      // on the bilevel instance (run_bilevel_presolve, before this model
-      // exists), but their consequences are bounds on the dual columns, so
-      // they can only be committed once ModelBuilder::dual_lower_level has
-      // created those columns -- hence a phase of its own, between the build
-      // and pair registration, rather than a step of either.
+      // The DUAL-SIDE FACTS of the bilevel presolve, derived onto the facts
+      // table dual_facts_ (bilevel/data/dual_column_facts.hpp) BEFORE the
+      // dual block exists; ModelBuilder::dual_lower_level then creates the
+      // dual columns WITH those boxes.  C1, the closed form and C1.d are
+      // facts about the BILEVEL INSTANCE (follower-LP structure), so they
+      // are handed to the builder rather than written onto a built model:
+      // the front end runs no presolve on the reformulation -- that is
+      // HPresolve's job.
       //
       // Two invariants own the ordering, and owning them is why this is a
       // function instead of four calls in build_model:
       //
-      //  1. EVERY commit here must precede add_complementarity_pairs().  A
-      //     dual column whose ub lands at <= 1e-8 makes its pair trivially
-      //     satisfied, and registration SKIPS it -- the pair is never
-      //     created (Delta k).  Committed afterwards the pair would exist and
-      //     have to be retired by the MIP-side machinery instead, which is
-      //     strictly more work for the same reduction.
-      //  2. C1.d is LAST among the mutations that can pin a witness lambda
+      //  1. EVERY writer here precedes add_complementarity_pairs() -- by
+      //     construction now, since the columns are created with the final
+      //     boxes.  A dual column whose ub lands at <= 1e-8 makes its pair
+      //     trivially satisfied, and registration SKIPS it -- the pair is
+      //     never created (Delta k).  Committed afterwards the pair would
+      //     exist and have to be retired by the MIP-side machinery instead,
+      //     which is strictly more work for the same reduction.
+      //  2. C1.d is LAST among the writers that can pin a witness lambda
       //     to 0, because its dual-shift certificate needs that witness free
-      //     to absorb mu (see apply_dominated).
+      //     to absorb mu (see apply_dominated).  It reads the witness ub and
+      //     its validity class from the table.
+      //
+      // Each writer is one line in the body, so dropping a source is a
+      // one-line change (C3, the stationarity FBBT, left this way for
+      // HPresolve::complementarityBoundTighten).
       //
       // PRIVATE, and not idempotent, deliberately: both exist to own an
       // ordering, so a second call would violate it silently -- in
@@ -636,23 +532,13 @@ namespace highs::bilevel
       // refusal, so re-entering it corrupts the C1.d statistics with no
       // diagnostic.  build_model() is the one caller.
       //
-      // Deliberately NOT moved into HPresolve: the consumers are pre-run --
-      // the SD corners and template facets, and the heuristics' dual spaces,
-      // all read these bounds before Highs::run().  A SUPPLEMENTARY refresh
-      // on the presolved boxes would be additive, and is an open item
-      // (docs/architecture_flow.html, the extension overlay).
+      // The consumers are still pre-run -- the SD corners and template
+      // facets, and the heuristics' dual spaces, all read these bounds off
+      // the built model before Highs::run().  (open item: the extension
+      // overlay in docs/architecture_flow.html)
       // ---------------------------------------------------------------------
       void
-      presolve_reformulation_model();
-
-      // C3 + the closed form: the two lambda-upper-bound sources, in the one
-      // order that composes.  C3's stationarity FBBT is GLOBALLY valid; the
-      // closed form is only REPRESENTATIVE-valid ("some optimal dual
-      // satisfies it"), applies TIGHTEN-ONLY, and is what decides whether a
-      // finite witness ub needs C1.d's absorption argument at all
-      // (closed_form_bound_, read by apply_dominated).
-      void
-      mint_lambda_bounds();
+      derive_dual_facts();
 
       // The static (spec-free) part of the HBS_SD_EXACT gate chain, shared
       // by sd_exact_gates_pass() and enable_sd_exact_mode() so the two can
@@ -777,7 +663,7 @@ namespace highs::bilevel
       // absent).
       RealVector vi_cix_plus_, vi_cix_minus_, vi_lam_lo_, vi_lam_hi_;
       InstanceData   data_;
-      // Lower-level presolve (spec C1 + C3): runs at the top of
+      // Lower-level presolve (spec C1): runs at the top of
       // build_model(), owns the reduction records/stats consumed by the
       // solver's report and by add_complementarity_pairs' fixed-var query.
       LLPresolve     ll_presolve_;
@@ -806,8 +692,16 @@ namespace highs::bilevel
       // HighsSdRootAggregate keep them apart for exactly this reason.
       bool sd_corners_ready_ = false;       // vi_* filled by prepare_sd_corners
 
-      // Per LL row: the ClosedFormLambdaProvider bound, or -1.  Audit only.
+      // Per LL row: the ClosedFormLambdaProvider bound, or -1.  Audit only
+      // (the closed-form census in report_c1d_absorption; C1.d decides on
+      // dual_facts_' validity stamp instead).
       std::vector<double> closed_form_bound_;
+      // The bilevel presolve's per-dual-column facts (LOCAL dual ids; see
+      // derive_dual_facts).  Final once build_model has created the dual
+      // block from it; NOT updated by later writers on the built model
+      // (enable_sd_exact_mode, Slater caps), so read the model, not this,
+      // for a column's live box.
+      ::highs::bilevel::util::DualColumnFacts dual_facts_;
       // The single place that answers "tightest certified ub on lambda_r"
       // (lambda_bound_oracle.hpp).  Sources register as they certify.
       core::LambdaBoundOracle lambda_oracle_;
