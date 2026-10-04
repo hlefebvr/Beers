@@ -1,28 +1,40 @@
-# HiGHS - Linear optimization software
+# HiGHS-Bilevel — a bilevel optimization solver built on HiGHS
 
-<!-- ![Build Status](https://github.com/ERGO-Code/HiGHS/actions/workflows/build.yml/badge.svg) -->
+**This is a fork of [HiGHS](https://github.com/ERGO-Code/HiGHS)**, extended into a solver for
+**linear bilevel optimization problems**. It solves the KKT reformulation of a bilevel problem
+with a complementarity branch-and-bound — **no binary indicators and no big-M constants** —
+supported by dedicated presolve, cutting planes, and primal heuristics.
 
-[![Build Status][fast_build_svg]][fast_build_link]
-[![Build Status][linux_build_svg]][linux_build_link]
-[![Build Status][macos_build_svg]][macos_build_link]
-[![Build Status][windows_build_svg]][windows_build_link]
-\
-[![Conan Center](https://img.shields.io/conan/v/highs)](https://conan.io/center/recipes/highs)
-\
-[![PyPi](https://img.shields.io/pypi/v/highspy.svg)](https://pypi.python.org/pypi/highspy)
-[![PyPi](https://img.shields.io/pypi/dm/highspy.svg)](https://pypi.python.org/pypi/highspy)
-\
-[![NuGet version](https://img.shields.io/nuget/v/Highs.Native.svg)](https://www.nuget.org/packages/Highs.Native)
-[![NuGet download](https://img.shields.io/nuget/dt/Highs.Native.svg)](https://www.nuget.org/packages/Highs.Native)
+Everything upstream HiGHS does, this fork still does: it remains a full LP, QP and MIP solver,
+and the rest of this README is upstream's, unchanged but for the badge block. The bilevel solver is an additional executable.
 
-[fast_build_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-fast.yml/badge.svg
-[fast_build_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-fast.yml
-[linux_build_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-linux.yml/badge.svg
-[linux_build_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-linux.yml
-[macos_build_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-macos.yml/badge.svg
-[macos_build_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-macos.yml
-[windows_build_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-windows.yml/badge.svg
-[windows_build_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-windows.yml
+|  |  |
+|---|---|
+| **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — an audit of the fork against upstream, grouped by solver component. Pinned to the revision it names, so check it against the current tip before relying on a count |
+| **How the bilevel solver works** | [`highs/bilevel/README.md`](highs/bilevel/README.md) — architecture, module map, and documentation index |
+| **Changes below the MIP layer** | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) — LP/simplex work that affects *every* model |
+| **Upstream baseline** | HiGHS v1.15.1 (`04024d701`) |
+
+## Quick start
+
+```shell
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # builds `highs` and `highs-bilevel`
+cmake --build build -j
+
+./build/bin/highs-bilevel -i path/to/instance -t 300
+```
+
+An instance is an `.mps.gz` model plus an `.aux` file (the MibS/BOBILib convention naming the
+follower's rows, columns and objective); pass the path **without** extension. Sample instances
+are in [`check/bilevel/instances`](check/bilevel/instances). Run `highs-bilevel --help` for
+options, and see [`highs/bilevel/docs/solver_options.md`](highs/bilevel/docs/solver_options.md)
+for the full reference, including the `HBS_*` environment variables that carry most of the
+tuning.
+
+> **Note on the build:** CMake is the canonical and verified build. The Bazel target is
+> best-effort and unexercised; Meson does not build the bilevel executable.
+
+---
 
 - [About HiGHS](#about-highs)
 - [Documentation](#documentation)

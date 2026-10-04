@@ -3,6 +3,16 @@
 Design rationale, experiment results, and decision records migrated from
 source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
+> **Read this first.** The section headings below name symbols that **no longer exist**:
+> `optimizeLpNodeWarmFast` was renamed to `optimizeLpNodeResolve`, and the lean lane
+> (`optimizeLpNodeLeanScaled`) was removed outright. Both changes are recorded in
+> [Renames + lean-lane removal (2026-08-16)](#renames--lean-lane-removal-2026-08-16) at the
+> end of this file; the narratives themselves are still accurate, only the names moved.
+>
+> For the current state of the LP and simplex layer as a whole — including the pieces this
+> file does not cover (density carry-over, fresh-dual reuse, the probe anchor, cut lifetime,
+> and the build-level flag) — see [`lp_groundwork.md`](lp_groundwork.md).
+
 # node_lp_fast_lanes narrative moved from core lp_data/simplex source comments
 
 ## Warm-fast lane: warm signal and scaling rationale (from highs/lp_data/Highs.cpp, Highs::optimizeLpNodeWarmFast)
