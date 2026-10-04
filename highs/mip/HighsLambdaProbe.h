@@ -18,7 +18,10 @@
 class HighsDomain;
 struct HighsMipSolverData;
 
-// HBS_LAMBDA_PROBE -- lambda-side node probing with pins.  DEFAULT OFF.
+// HBS_LAMBDA_PROBE -- lambda-side node probing with pins.  DEFAULT ON
+// (HBS_LAMBDA_PROBE=0 disables it).  Bilevel models only: it runs where the
+// model has complementarity pairs, in tree-node evaluations of the main
+// search; plain MIPs, sub-MIPs and heuristic searches never reach it.
 //
 // At every tree-node evaluation with an optimal node LP, the dual-side child
 // of every complementarity pair the LP violates (primal member slack and dual
@@ -63,7 +66,8 @@ struct HighsMipSolverData;
 // also pins the first FEASIBLE probe of an evaluation that refuted nothing
 // before it; with a live debug solution, HighsDebugSol must fire.
 
-// True iff HBS_LAMBDA_PROBE is set (cached; one value per process).
+// False iff HBS_LAMBDA_PROBE is set to an off value (cached; one value per
+// process).
 bool lambdaProbeEnabled();
 // True iff HBS_LAMBDA_PROBE_STATS is set as well.
 bool lambdaProbeStats();

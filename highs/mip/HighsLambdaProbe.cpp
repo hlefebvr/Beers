@@ -18,7 +18,7 @@
 using highs::bilevel::util::hbs_env_on;
 
 bool lambdaProbeEnabled() {
-  static const bool on = hbs_env_on("HBS_LAMBDA_PROBE", false);
+  static const bool on = hbs_env_on("HBS_LAMBDA_PROBE", true);
   return on;
 }
 
