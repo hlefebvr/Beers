@@ -1205,6 +1205,15 @@ class Highs {
           obj);
 
   /**
+   * @brief Bilevel wrapper: the follower's free duals (lambda of the '='
+   * lower-level rows) as column indices of this model, stamped with its
+   * width.  Scope for HPresolve's early free-dual upper-bound pass; see
+   * HighsBilevelAnnotations::HighsFollowerFreeDuals.
+   */
+  HighsStatus setFollowerFreeDuals(
+      const HighsLp::HighsBilevelAnnotations::HighsFollowerFreeDuals& fd);
+
+  /**
    * @brief Mark this model as produced by the bilevel driver.  Reporting
    * metadata: it selects the bilevel log shape, including for the two model
    * shapes that carry no complementarity pairs (the binarized exact-SD form,

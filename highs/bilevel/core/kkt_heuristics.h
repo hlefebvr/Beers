@@ -2,9 +2,11 @@
 /// @file
 /// @brief  Heuristics orchestration for the KKT reformulation, driven by
 ///         the MIP core through HighsMipHeuristicHook (run_heuristics):
-///         the root chain (greedy follower-response completion, its polish,
-///         PADM, the alternate-seed re-runs, DVS) on the first root LP
-///         point, the cheap per-separation-round lane, the once-per-seed
+///         the root heuristic round (greedy follower-response completion,
+///         its polish, PADM, the alternate-seed re-runs, DVS) on the first
+///         root LP point -- that one is its own object, RootHeuristicPass
+///         at the foot of this header -- the cheap per-separation-round
+///         lane, the once-per-seed
 ///         end-of-root re-run, the node-level re-fires with
 ///         their budget/backoff scaffolding, candidate injection/polish,
 ///         and the heur_results_ reporting.
@@ -14,6 +16,14 @@
 ///         friendship) and is instantiated ephemerally by the thin
 ///         forwarders that remain in KktReformulation, so every heuristic
 ///         entry point keeps its original signature and call sites.
+///
+///         RootHeuristicPass is the one exception and deliberately so: a
+///         heuristic ROUND does have state -- the candidate vector, the
+///         stop flags, the PADM cut rhs -- which used to live as mutable
+///         locals captured by fifteen lambdas inside one function.  It is
+///         an object with the round's lifetime, not state on the view, and
+///         it reaches the manager through a plain reference rather than
+///         through the reformulation's friendship.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -25,6 +35,7 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <future>
 #include <limits>
 #include <memory>
 #include <string>
@@ -46,6 +57,7 @@
 // and its two forwarder bodies live in kkt_heuristics.cpp), so the include
 // cycle the old class template existed to break is gone.
 #include <bilevel/core/kkt_reformulation.h>
+#include <bilevel/core/root_primal.hpp>
 #include <bilevel/padm/padm_heuristic.h>
 
 namespace highs::bilevel
@@ -123,10 +135,14 @@ namespace highs::bilevel
       //   * LL presolve's dual-side ZERO PINS (apply_dual_side: dead rows,
       //     released bounds, duality-fixed opposite sides, elastic lambda
       //     0-pins; apply_dominated: C1.d dominated ubs), and
-      //   * FINITE upper bounds -- lambda_fbbt_commit's C3 stationarity
-      //     FBBT, derive_and_apply_lambda_bounds' closed form,
+      //   * FINITE upper bounds -- derive_and_apply_lambda_bounds' closed
+      //     form,
       //     add_exact_sd_row's oracle/capacity M_v column bound, and
       //     compute_slater_dual_bounds under HBS_SLATER=apply.
+      //     (The stationarity-FBBT ubs -- C3 -- are now committed inside
+      //     HPresolve, on the PRESOLVED model, so model_ no longer carries
+      //     them and this copy does not see them; step 4 of the presolve
+      //     rework maps presolved boxes back for every heuristic.)
       // Each says the model keeps ONE dual representative; a PADM candidate
       // carrying a discarded one is rejected at the user-solution gate on a
       // dual bound violation.  The repair LP can sometimes rebuild it, but
@@ -155,9 +171,30 @@ namespace highs::bilevel
       void
       apply_padm_dual_bounds(PadmProblem& p) const;
 
-      // The KKT model's dual column bounds, in 2nd-block order.
+      // The KKT model's dual column bounds, in 2nd-block order -- the
+      // EFFECTIVE ones once adopted (adopt_effective_bounds).
       void
       padm_dual_bound_snapshot(RealVector& lb, RealVector& ub) const;
+
+      // The effective primal-column boxes for PADM's 1st block; left empty
+      // while no effective bounds were published.
+      void
+      padm_primal_bound_snapshot(RealVector& lb, RealVector& ub) const;
+
+      // Adopt the MIP core's effective original-column boxes (published
+      // through the hook while complementarity pairs are alive) as the
+      // EFFECTIVE KKT bounds = model_ bounds intersected with them, once, at
+      // the first call that carries them.  Intersection only: never looser
+      // than model_.  The validity argument (every presolve-committed bound
+      // is a feasibility consequence while dual reductions are blocked) is
+      // stated where they are computed,
+      // HighsMipSolverData::computeEffectiveOrigBounds.
+      void
+      adopt_effective_bounds(const HighsCallbackOutput* data_out);
+
+      // Effective bound of KKT column `col` (model_'s when none adopted).
+      Real eff_lb(Index col) const;
+      Real eff_ub(Index col) const;
 
       // restrict_dual_columns plus its HBS_PADM_DEBUG line.
       static void
@@ -244,13 +281,19 @@ namespace highs::bilevel
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in);
 
-      // One full portfolio pass (greedy completion, polish, PADM, the
+      // ONE heuristic round (greedy completion, polish, PADM, the
       // alternate-seed re-runs, the PADM lanes at -j >= 2, DVS, injection,
       // report table) from the point published in data_out->mip_solution.
       // Callers own the latch and the once-per-seed policy above.
+      //
+      // The round itself is RootHeuristicPass, declared below this class:
+      // its run() is the ordered engine calls with the between-engine
+      // budget checks between them, and its members are the state those
+      // engines share.  This is the one site that builds one and runs it,
+      // so the pass object's lifetime is exactly the round's.
       void
-      root_portfolio_pass(const HighsCallbackOutput* data_out,
-                          HighsCallbackInput* data_in);
+      run_root_heuristic_pass(const HighsCallbackOutput* data_out,
+                              HighsCallbackInput* data_in);
 
       // Dual-vertex search (HBS_DVS, default off): pivot walk on the
       // follower's dual polyhedron from the best integral candidate among
@@ -468,6 +511,8 @@ namespace highs::bilevel
         bool dual_bounds = false;
         RealVector dual_lb, dual_ub;
         std::size_t num_pinned = 0;   // LL-presolve zero pins (debug line)
+        // Effective primal boxes for the 1st block; empty = none published.
+        RealVector primal_lb, primal_ub;
       };
       PadmBuildInputs
       padm_build_inputs() const;
@@ -708,6 +753,207 @@ namespace highs::bilevel
     private:
       KktReformulation& r_;
     }; // class KktHeuristics
+
+    // ---- ONE heuristic round --------------------------------------------
+    //
+    // The root engines run CONSECUTIVELY, in one fixed order, under ONE
+    // soft budget, and each of them can end the rest.  run() is that list
+    // -- the engine calls with the between-engine budget checks between
+    // them -- so the ORDER and the stop conditions are readable without
+    // reading the engines, and every engine's GUARD BLOCK sits on the
+    // engine it constrains instead of warning the next reader about a
+    // wiring trap three hundred lines away.
+    //
+    // "pass" is the field's word for one sweep over the primal heuristics
+    // at a point in the search (SCIP runs its heuristics loop by plugin
+    // priority; this fork's own MIP side calls the native one
+    // runRootHeuristicsPass).  Not "chain": the OUTPUTS do chain here --
+    // the polished greedy point becomes PADM's seed -- so that word names
+    // the wrong thing.  The closing log line still says "chain stopped",
+    // because that text is an interface.
+    //
+    // OWNERSHIP.  The object exists for exactly one round and owns only
+    // what dies with it: the candidate vector, the two stop flags, the
+    // PADM cut rhs, the lane futures, the knob values read once.
+    // Everything that OUTLIVES the round stays on HeuristicManager and is
+    // written there -- the greedy seed node PADM reads, the pool counters
+    // the per-separation-round lane reads, root_dual_bound_,
+    // last_pass_found_, dvs_nopoint_done_, the results table.
+    //
+    // LIFETIME.  Built and destroyed inside
+    // KktHeuristics::run_root_heuristic_pass, so it never outlives the
+    // ephemeral KktHeuristics it references (see the LIFETIME RULE above).
+    // The PADM lane futures capture `this`, and lanes_'s destructor joins
+    // them -- which is why lanes_ is declared LAST: members are destroyed
+    // in reverse declaration order, so the join happens while every other
+    // member is still alive.
+    class RootHeuristicPass
+    {
+    public:
+      // the owner's vocabulary, so the moved bodies read unchanged
+      using Real            = KktHeuristics::Real;
+      using Index           = KktHeuristics::Index;
+      using Dimension       = KktHeuristics::Dimension;
+      using RealVector      = KktHeuristics::RealVector;
+      using HeurCandidate   = KktHeuristics::HeurCandidate;
+      using CoutSilencer    = KktHeuristics::CoutSilencer;
+      using PadmBuildInputs = KktHeuristics::PadmBuildInputs;
+      using PadmLaneSpec    = KktHeuristics::PadmLaneSpec;
+
+      RootHeuristicPass(KktHeuristics& h, HeuristicManager& m, Highs& model,
+                        const HighsCallbackOutput* data_out,
+                        HighsCallbackInput* data_in);
+
+      // The round: the ordered engine calls, and the budget checks between
+      // them.  Called exactly once per object.
+      void run();
+
+    private:
+      // ---- the engines, in run() order ----------------------------------
+
+      // The greedy follower-response completion from `seed`, its seed
+      // handoff to PADM and its polish.  ONE method for both seeds: the
+      // primary (published root LP point) and the SD-free alternate point
+      // are the same engine on a different point, and keeping them as
+      // twins is how the dominated-seed fix came to patch only one of
+      // them (see the bar inside).
+      void run_greedy(const HighsCallbackOutput* seed, const char* tag,
+                      const char* row, const char* polish_tag);
+      // The root-LP DVS lane (HBS_DVS_ROOTLP), between the first budget
+      // check and PADM.
+      void run_dvs_lane();
+      // One root PADM run from `seed`.  Two seeds, one method, as
+      // run_greedy.
+      void run_padm(const HighsCallbackOutput* seed, const char* tag,
+                    const char* row);
+      // The alternate-seed re-run of the two SEED-DEPENDENT producers,
+      // on the primary pass's starting pool state.
+      void run_alt_seed_pass();
+      // The last engine: the seeded DVS on the round's own best point, and
+      // the second walk from a lane point that beat it.
+      void run_dvs_seeded();
+
+      // ---- the between-engine stop ---------------------------------------
+      // Over budget AND holding a point GOOD ENOUGH to stop on, or the
+      // wall deadline.  True once the round is latched.
+      void budget_check();  // sets stop_; callers read that, not a return
+      Real wall_left_now() const;
+      // The smallest objective in hand: the tree's incumbent and every
+      // found candidate.
+      Real best_point_obj() const;
+      // Holding a point good enough to stop on -- NOT merely holding one.
+      bool have_point() const;
+      // Is this candidate worth SEEDING from?  See the seed sites.
+      bool seed_improves(Real obj) const;
+      // A candidate attains the root dual bound AND the MIP side takes it.
+      bool heur_proves_optimal();
+      // Which stop ended the round, for the closing log line.  DERIVED
+      // from the two flags rather than recorded beside them: the flags
+      // stay the only state, so the name cannot drift from the predicates.
+      enum class StopReason { kNone, kAtBound, kBudget };
+      StopReason stop_reason() const;
+      // HBS_HEUR_SKIP_GAP, read once per round.
+      static Real heur_skip_gap();
+
+      // ---- the polish, at its producer -----------------------------------
+      void polish_and_push(HeurCandidate&& c, const char* tag);
+
+      // ---- PADM's "no point exists yet" cap override ---------------------
+      Real padm_min_cap() const;
+      void padm_charge_nopoint(const HeurCandidate& pc, bool had_point);
+
+      // ---- the PADM twin lanes -------------------------------------------
+      struct LaneDef
+      {
+        bool seed_duals;    // root duals seed the 2nd block, else primal
+        bool scale_aware;   // scale-aware opening penalty, else low
+        const char* tag;
+        const char* row;
+      };
+      static const LaneDef lane_defs_[2];
+      // Joined in the destructor on every exit, the throwing ones
+      // included: the futures reference `specs`, `root_point`, `build`
+      // and `stop`, and a lane must never outlive this pass (nor the
+      // KktHeuristics temporary its lambda captures).
+      struct PadmLanes
+      {
+        std::atomic<bool> stop{false};
+        RealVector root_point;     // one copy, shared read-only by the lanes
+        PadmBuildInputs build;     // ditto
+        std::vector<PadmLaneSpec> specs;
+        std::future<HeurCandidate> fut[2];
+        ~PadmLanes()
+        {
+          stop.store(true);
+          for (std::future<HeurCandidate>& f : fut)
+            if (f.valid())
+              f.wait();
+        }
+      };
+      void start_padm_lanes();
+      void stop_lanes_at_bound();
+      void join_padm_lanes();
+
+      // ---- the round's opening and closing -------------------------------
+      // The entry facts every engine is measured against, and a freshly
+      // sized pool.
+      void note_entry_state();
+      void note_pass_found();
+      // Injection, the report table, the attribution lines and the
+      // closing stop line.
+      void publish();
+
+      // ---- collaborators -------------------------------------------------
+      KktHeuristics&             h_;
+      HeuristicManager&          m_;
+      Highs&                     model_;
+      const HighsCallbackOutput* data_out_;
+      HighsCallbackInput*        data_in_;
+      const RootPrimalConfig&    rpc_;
+
+      // ---- the state the engines share -----------------------------------
+      // The incumbent as this round STARTS -- what a winning candidate is
+      // measured against (see inject_best).
+      const Real entry_primal_bound_;
+      // HBS_HEUR_SKIP_GAP: the quality bar in have_point().
+      const Real skip_gap_;
+      // HBS_HEUR_ROUND_BUDGETED: the polish's suppression arm.
+      const bool round_budgeted_;
+      // HBS_PADM_NOPOINT_CAP, in TOTAL over padm-root + padm-alt.
+      const double padm_nopoint_cap_;
+
+      // The best objective an earlier engine of THIS round handed PADM (a
+      // greedy seed, an earlier PADM run): padm_run_root lowers it, and
+      // every PADM improvement round cuts below it -- so padm-alt cuts
+      // against padm-root's best, not only its own.  NOT best_point_obj():
+      // that is the best point IN HAND over the tree's incumbent and every
+      // candidate, recomputed at each reader; this is PADM's cut rhs and
+      // only PADM writes it.  Keeping the two apart is not tidiness --
+      // padm_run_root takes this one by reference and lowers it.
+      Real padm_pass_best_ = std::numeric_limits<Real>::infinity();
+      std::vector<HeurCandidate> cands_;
+      // A candidate attained the root dual bound and the MIP side took it:
+      // every remaining engine is pure wall clock.
+      bool stopped_at_bound_ = false;
+      // The soft budget (or the wall deadline) latched the round.  Was
+      // `chain_stop`, and the closing log line still calls it that.
+      bool stop_ = false;
+      bool dvs_rootlp_ran_ = false;   // HBS_DVS_ROOTLP ran this round
+      Real padm_nopoint_spent_ = Real(0);
+      // Pool state at the start of the SEED-DEPENDENT block, so the
+      // alternate seed pass can be handed exactly the budget the primary
+      // one saw instead of the primary one's leftovers -- otherwise the
+      // alternate pass's budget would depend on how long the primary
+      // happened to take.
+      Real heur_spent_before_seed_pass_ = Real(0);
+      int  n_lanes_ = 0;
+      bool lanes_seq_ = false;
+      // The joined lane candidates, held apart until the round's own DVS
+      // has run (see join_padm_lanes).
+      std::vector<HeurCandidate> lane_cands_;
+      // LAST MEMBER, and it has to stay last -- see LIFETIME above.
+      PadmLanes lanes_;
+    }; // class RootHeuristicPass
   } // namespace core
 } // namespace highs::bilevel
 

@@ -260,6 +260,13 @@ class HighsPostsolveStack {
   // annotation depends on a column's zero set (complementarity pairs:
   // s*lambda = 0) must drop the annotation when this is set.
   std::vector<uint8_t> origColZeroSetChanged_;
+  // per ORIGINAL column: a bound of this column was committed by an
+  // OPTIMALITY argument (presolve keeps SOME optimal solution, not every
+  // feasible point) -- today HPresolve::complRedundancyRelease's
+  // lambda := 0.  The affine map reports any recovery through such a column
+  // as CHOSEN (AffinePrimalMap::Expr::chosen), even when the column later
+  // leaves via removedFixedCol.
+  std::vector<uint8_t> origColOptimalityFix_;
   std::vector<HighsInt> origRowIndex;
   std::vector<uint8_t> linearlyTransformable;
 
@@ -333,6 +340,20 @@ class HighsPostsolveStack {
     }
     reductionValues.push(LinearTransform{scale, constant, origColIndex[col]});
     reductionAdded(ReductionType::kLinearTransform);
+  }
+
+  /// mark the current column `col` as fixed/bounded by an OPTIMALITY argument
+  /// (see origColOptimalityFix_)
+  void markOptimalityFix(HighsInt col) {
+    if (col < 0 || col >= (HighsInt)origColIndex.size()) return;
+    const HighsInt oc = origColIndex[col];
+    if (oc >= 0 && oc < (HighsInt)origColOptimalityFix_.size())
+      origColOptimalityFix_[oc] = 1;
+  }
+  bool origColOptimalityFix(HighsInt origCol) const {
+    return origCol >= 0 &&
+           origCol < (HighsInt)origColOptimalityFix_.size() &&
+           origColOptimalityFix_[origCol];
   }
 
   /// whether presolve applied a linear transform to this ORIGINAL column
@@ -871,6 +892,22 @@ class HighsPostsolveStack {
       std::vector<std::pair<HighsInt, double>> lin;  // (presolved col, coef)
       double constant = 0.0;
       bool poisoned = false;
+      // FORCED vs CHOSEN recovery.  The expression is an exact identity at
+      // every feasible point of the PRESOLVED model either way, but a
+      // CHOSEN one encodes a value presolve PICKED rather than one the
+      // constraints forced: a FixedCol record other than removedFixedCol
+      // (fixedColAtLower / AtUpper / AtZero -- empty columns, dominated
+      // columns, dual fixing, forcing-row fixings, the complementarity
+      // member empty-column rule), or any expression composed from one.
+      // Consumers that map presolved BOUNDS back to the ORIGINAL space
+      // (HighsMipSolverData::computeEffectiveOrigBounds) must not treat a
+      // chosen value as a bound of the original feasible set; consumers
+      // that only need an identity in presolved space (remapSdTemplate) may
+      // ignore the flag.
+      bool chosen = false;
+      // Diagnostic: for a FixedCol-defined column, its fixType (as int,
+      // HighsBasisStatus); -1 otherwise.
+      int fix_type = -1;
       // First poisoning mechanism on the recovery chain and the ORIGINAL
       // column it fired on (the offending column, not necessarily this one).
       PoisonCause cause = PoisonCause::kNone;

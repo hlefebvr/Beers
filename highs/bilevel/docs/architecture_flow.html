@@ -237,7 +237,7 @@
   .lane .sub { color: var(--muted); display: block; margin-top: 1px; }
 
   /* Named sub-groups inside a step (UL presolve / LL presolve, the commit
-     block, the hook chain).  The BOX is the grouping device -- it says these
+     block, the hook pass).  The BOX is the grouping device -- it says these
      items belong together -- while the items inside stay a plain list.  A
      step with a single undivided list gets no box: nothing to delimit. */
   .lane-group {
@@ -402,26 +402,24 @@
 
     <div class="step c" data-gist="Build the single-level model — HPR rows, dual block, the presolve’s dual commits — then <b>register the complementarity pairs</b>.">
       <div class="step-head"><h3>KKT reformulation</h3><span class="chip c">CUSTOM</span><span class="file">core/kkt_reformulation.hpp build_model()</span></div>
-      <p>Build the single-level LP, with the presolve's <b>dual-side commits interleaved</b> — the rules above were detected on the bilevel instance, but their dual consequences and the λ-bound FBBT need the dual block to exist:</p>
-      <div class="lanes">
-        <div class="lane c"><span class="order">1</span><b>HPR rows</b><span class="sub">leader + follower primal constraints, integers relaxed (model_builder.hpp)</span></div>
-        <div class="lane c"><span class="order">2</span><b>Dual block</b><span class="sub">dual columns (λ, µ) + stationarity rows</span></div>
-      </div>
+      <p>The follower-side results are <b>facts about the follower LP</b>, not edits to a model — so they are collected into a per-dual-column table (bounds, plus each upper bound's validity class and source) and the dual block is <b>created with those bounds</b>, rather than built and then written over.</p>
       <div class="lane-group">
-        <div class="group-head"><span class="seq">3–6</span><b><code>presolve_reformulation_model()</code></b><span class="file">owns both invariants: every commit precedes pair registration — a dual ub ≤ 1e-8 means the pair is never created (Δk) — and dominated bounds is last among the mutations that can pin a witness λ</span></div>
+        <div class="group-head"><span class="seq">order</span><b>build_model()</b><span class="file">core/kkt_reformulation.cpp — called from prepare()</span></div>
         <div class="lanes">
-          <div class="lane c"><span class="order">3</span><b>Dual-side commit</b><span class="sub">apply_dual_side: zero λ/µ of dead rows, released bounds, fixed vars → their pairs get skipped</span></div>
-          <div class="lane c"><span class="order">4</span><b>λ-ub FBBT</b> <span class="order">mint_lambda_bounds()</span><span class="fix">↻ fixpoint</span><span class="sub">fixpoint interval FBBT over the stationarity rows, commits finite λ/µ upper bounds — fuel for SD, McCormick, Balas cuts. Committed as model column bounds, so presolve inherits them and the root re-reads the live presolved boxes — the SD rows themselves are built at the root, not here. What still needs them pre-run: the <b>install/skip gate</b> above (one uncovered link makes the aggregated row vacuous for every link) and the <b>heuristics' dual space</b>, which is original-space and has no bound-postsolve channel back. Both the gate and a supplementary refresh on presolved boxes could move into HPresolve; the fixed-side-µ exemption is plumbing, not a blocker</span></div>
-          <div class="lane c"><span class="order">5</span><b>Closed-form λ bounds</b> <span class="order">mint_lambda_bounds()</span><span class="sub">singleton leader-coupled rows, tighten-only; representative-valid where the FBBT bound is globally valid, which is what decides whether dominated bounds needs its absorption argument (lambda_bound_derivation)</span></div>
-          <div class="lane c"><span class="order">6</span><b>Dominated-bounds commit</b><span class="sub">apply_dominated — deliberately after every mutation that can pin a witness λ to 0</span></div>
+          <div class="lane c"><span class="order">1</span><b>HPR rows</b><span class="sub">leader + follower primal constraints, integers relaxed</span></div>
+          <div class="lane c"><span class="order">2</span><b>Derive the dual facts</b><span class="sub">sign constraints, then the dual-side zero pins (dead rows, released bounds, duality-fixed opposite sides, empty-D duals), then the closed-form λ bounds — <i>representative</i>-valid and tighten-only, stamped with that class — then dominated bounds, which reads the witness's bound and class <b>from the table</b>. Each source is one line here, so moving one into HPresolve is deleting a line</span></div>
+          <div class="lane c"><span class="order">3</span><b>Dual block</b><span class="sub">dual columns created at their derived bounds, plus the stationarity rows</span></div>
+          <div class="lane c"><span class="order">4</span><b>Exact-SD gate</b><span class="sub">where the structure certifies the linking leader variables are implied binary, add the exact strong-duality row, re-declare those variables binary and register no pairs at all</span></div>
+          <div class="lane c"><span class="order">5</span><b>Register the pairs</b><span class="sub">the build's closing step: a dual bound at ≤ 1e-8 makes its pair trivially satisfied, so registration skips it and the pair is never created</span></div>
         </div>
       </div>
-      <p style="margin-top:10px">Then <b>register the pairs</b> on <code>HighsLp::bilevel_</code> (row pairs + column pairs, trivially satisfied ones skipped) — unless the exact-SD gate fired (implied-binary gated networks), which certifies follower optimality without any pairs.</p>
+      <p style="margin-top:10px">Two invariants survive the move: a dual bound at ≤ 1e-8 makes its pair <b>trivially satisfied, so registration skips it</b> and the pair is never created; and dominated bounds is derived last among the sources that can pin a witness λ to zero, since its dual-shift certificate needs that witness free to absorb µ. </p>
     </div>
 
-    <div class="step c" data-gist="Derive the SD template’s per-link data and install it, add the interdiction-only cut data, wire the heuristic hook.">
-      <div class="step-head"><h3>Cut &amp; heuristic setup</h3><span class="chip c">CUSTOM</span><span class="file">core/solver.hpp phases 2–3</span></div>
-      <p>SD corners from <b>box arithmetic</b> over the committed column bounds, λ ubs from the committed/closed-form bounds, coverage gate (a link is covered when any of the four facet families applies: the two classic overestimators need a finite <code>C_p x</code> box, the two complementarity-substituted ones a finite <code>D_p y</code> box), then install the <b>SD root-aggregation template</b>. Plus capacity-bound data and <b>strategy-value root cuts</b> (Kelley) on the gated-network fingerprint; install the <b>heuristic hook</b> (<code>HighsMipHeuristicHook</code> — the MIP core drives the bilevel heuristics at its native timings). Then hand the model to <code>Highs::run()</code>.</p>
+    <div class="step c" data-gist="Install the SD template — the recipe and its per-factor boxes — add the interdiction-only cut data, wire the heuristic hook.">
+      <div class="step-head"><h3>Cut &amp; heuristic setup</h3><span class="chip c">CUSTOM</span><span class="file">core/solver.cpp · add_root_cuts</span></div>
+      <p>Install the <b>SD root-aggregation template</b> — the recipe plus a box on each factor, read off the committed column bounds; a link whose factor is already constant is folded into the linear part at install. <b>Coverage is no longer judged here</b>: the template always goes in, and the root decides, on boxes that are never looser. Plus capacity-bound data and <b>strategy-value root cuts</b> (Kelley) on the gated-network fingerprint; install the <b>heuristic hook</b> (<code>HighsMipHeuristicHook</code> — the MIP core drives the bilevel heuristics at its native timings). Then hand the model to <code>Highs::run()</code>.</p>
+      <p style="margin-top:8px">The template is model content but is installed <b>here, not in the build</b>, and the reason is an ordering one: its per-link boxes are a <i>snapshot</i> of the dual columns' bounds, and the last writer of those is the Slater pipeline above, which solves LPs and so cannot run inside the build. Snapshot earlier and a dual whose only finite bound comes from a Slater cap is recorded as unbounded, which quietly costs the presolve protection and the root rounds that key on it.</p>
       <div class="lanes ext-item">
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Install the template unconditionally</b><span class="sub">the build-time coverage gate is a one-way veto on looser boxes — it can only suppress a block the root's own gate would accept, and coverage is a conjunction, so one wrongly-vetoed link discards every link (docs/presolve_ownership_brief.md)</span></div>
       </div>
@@ -441,13 +439,15 @@
   </div>
   <div class="steps">
 
-    <div class="step vx" data-gist="Stock HiGHS presolve with the <b>complementarity passes interleaved</b> and the dual reductions gated off.">
+    <div class="step vx" data-gist="Stock HiGHS presolve with the <b>complementarity passes interleaved</b> and the dual reductions gated off; this is also where the duals' finite upper bounds are minted.">
       <div class="step-head"><h3>Generic presolve rounds, pair-safe</h3><span class="chip vx">EXTENDED</span><span class="file">HPresolve.cpp</span></div>
       <p>The complementarity work is not a separate pass bolted on — it is <b>interleaved into the stock pass order</b>, and the stock rules are <b>gated by pair membership</b>. Three integration modes:</p>
 
       <div class="lane-group">
         <div class="group-head"><span class="seq">order</span><b>The pass sequence</b><span class="file">HPresolve::presolve</span></div>
-<pre class="pseudo"><span class="own">complInfeasiblePrescan()</span>                 <span class="note">// ahead of the costly first sweep</span>
+<pre class="pseudo"><span class="own">complFreeDualUbPass()</span>                    <span class="note">// finite ubs on the follower's free duals,</span>
+                                         <span class="note">//   so the prescan can already read them</span>
+<span class="own">complInfeasiblePrescan()</span>                 <span class="note">// ahead of the costly first sweep</span>
 initialRowAndColPresolve()               <span class="note">// one rowPresolve/colPresolve sweep</span>
 
 <span class="kw">repeat</span>                                   <span class="note">// fastPresolveLoop</span>
@@ -456,7 +456,9 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
     removeDoubletonEquations()
     presolveColSingletons()
     presolveChangedCols()
-    <span class="own">complementarityBoundTighten()</span>        <span class="note">// λ := 0 where a pair cannot be tight</span>
+    <span class="own">complementarityBoundTighten()</span>        <span class="note">// one scratch FBBT pass, two commits:</span>
+                                         <span class="note">//   λ := 0 where a pair cannot be tight,</span>
+                                         <span class="note">//   and finite ubs on the pairs' duals</span>
 <span class="kw">until</span> sizeReduction &lt;= 1%                  <span class="note">// ← the loop condition is EXTENDED:</span>
       <span class="kw">and</span> no complementarity progress     <span class="note">//   pair commits delete no rows/cols,</span>
                                          <span class="note">//   so size alone stops too early</span>
@@ -485,14 +487,12 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       <div class="lane-group">
         <div class="group-head"><span class="seq">added</span><b>What the custom passes contribute</b></div>
         <div class="lanes">
-          <div class="lane c"><b>complementarityBoundTighten</b><span class="sub">a bound tightened strictly inside a pair's frozen <code>bound_val</code> proves the primal side can never be tight → λ := 0. Runs as a fixpoint over freshly computed bounds</span></div>
+          <div class="lane c"><b>complementarityBoundTighten</b><span class="sub">two things from one scratch-FBBT pass: a bound tightened strictly inside a pair's frozen <code>bound_val</code> proves the primal side can never be tight → <b>λ := 0</b>; and the pass's <b>finite upper bounds on the pairs' dual members are committed</b> as hard bounds, tighten-only with an outward margin. That second half is the stationarity FBBT the front end used to run before handover — it presolves the reformulated model, so it belongs here. The free duals of equality rows belong to no pair, so this commit never bounds them — the next pass does</span></div>
           <div class="lane c"><b>complScratchFbbt</b><span class="sub">scratch-box FBBT over all live columns, members included — needed because implied bounds are deliberately not recorded for members, so one-hop reasoning misses anything two hops through a member</span></div>
+          <div class="lane c"><b>complFreeDualUbPass</b><span class="sub">the free duals of the follower's equality rows belong to no pair, so the dual-member commit never bounds them. This pass does, before the first sweep: the front end publishes them as original column indices (<code>follower_free_duals</code>, read through the postsolve map, so restarts need nothing extra), and a scratch FBBT over just the rows they appear in commits their finite upper bounds — zero included, since no pair rule owns that band. That lets the prescan prove a follower whose stationarity system is infeasible on its own Infeasible before the expensive sweep, and it restores the SD root's finite λ corners. Bound duals are never listed, so the µ of a duality-fixed follower variable stays free by construction</span></div>
           <div class="lane c"><b>complRedundancyRelease</b><span class="sub">vacuous-dual λ := 0 where every feasible point maps to an equal-objective one with λ = 0; certified row-by-row</span></div>
           <div class="lane c"><b>Pair retirement</b><span class="sub">pairs whose disjunction is now decided are released and dropped — the channel any later-committed pin flows through</span></div>
         </div>
-      </div>
-      <div class="lanes ext-item">
-        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>λ minting moves here</b><span class="sub">the λ-ub FBBT and the closed form run in the front end on raw boxes; re-deriving them here on presolved boxes needs a bound back-map so the heuristics still see them (docs/presolve_ownership_brief.md)</span></div>
       </div>
     </div>
 
@@ -505,10 +505,11 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
         <div class="group-head"><span class="seq">how</span><b>Deriving the one row to add</b><span class="file">HighsSdRootAggregate.cpp · finalizeRootModel()</span></div>
         <div class="lanes">
           <div class="lane c"><span class="order">1</span><b>Build the EF</b><span class="sub">the <i>extended formulation</i>: the presolved KKT LP, plus one free zero-cost column <code>z_p</code> per link, plus every facet row for each link, plus the linearized strong-duality row over those columns. This is the family's exact separation model — optimizing over it is optimizing over every member at once</span></div>
-          <div class="lane c"><span class="order">2</span><b>Vacuity gate first</b><span class="sub">evaluate the family closed-form at the plain-LP optimum: if <code>base(x) + Σ_p (tightest facet at x)</code> already clears the bound, the EF has the same optimum as the plain LP and the whole block is provably vacuous — <b>no LP is solved at all</b></span></div>
-          <div class="lane c"><span class="order">3</span><b>Solve the EF once</b><span class="sub">one LP. Its <b>row duals</b> are the answer: they are the multipliers that make the z-block bind as tightly as it can against this objective — the bound-optimal mixture over the family, equivalent to the limit of a cutting-plane loop over all its members</span></div>
-          <div class="lane c"><span class="order">4</span><b>Dual-aggregate the block</b><span class="sub">take the linear combination of the block rows with those duals, each row at the side its dual's sign selects. Because every <code>z_p</code> is <b>free and zero-cost</b>, dual feasibility prices it out exactly — the z coefficients must cancel to zero, and the combination collapses onto the original columns. Any surviving z coefficient means the row is not a valid projection, and it is discarded</span></div>
-          <div class="lane c"><span class="order">5</span><b>Append, permanently</b><span class="sub">the aggregated row, plus the pure-facet <b>corners</b> (one per uniform regime, LP-free box arithmetic), go in as model rows before <code>runSetup</code> builds any row-indexed structure. Tiny coefficients may not simply be dropped — the row is a permanent <code>≥</code>, so a term can only go if the rhs is weakened over that column's box to pay for it</span></div>
+          <div class="lane c"><span class="order">2</span><b>Fold, then judge coverage</b><span class="sub">any link whose multiplier or expression box has collapsed to a point is folded into the linear part; what remains must have a usable facet — one uncovered link would leave its product unbounded and make the whole sum vacuous, so the block is dropped. This is the only coverage decision, and it runs on presolved boxes</span></div>
+          <div class="lane c"><span class="order">3</span><b>Vacuity gate</b><span class="sub">evaluate the family closed-form at the plain-LP optimum: if <code>base(x) + Σ_p (tightest facet at x)</code> already clears the bound, the EF has the same optimum as the plain LP and the whole block is provably vacuous — <b>no LP is solved at all</b></span></div>
+          <div class="lane c"><span class="order">4</span><b>Solve the EF once</b><span class="sub">one LP. Its <b>row duals</b> are the answer: they are the multipliers that make the z-block bind as tightly as it can against this objective — the bound-optimal mixture over the family, equivalent to the limit of a cutting-plane loop over all its members</span></div>
+          <div class="lane c"><span class="order">5</span><b>Dual-aggregate the block</b><span class="sub">take the linear combination of the block rows with those duals, each row at the side its dual's sign selects. Because every <code>z_p</code> is <b>free and zero-cost</b>, dual feasibility prices it out exactly — the z coefficients must cancel to zero, and the combination collapses onto the original columns. Any surviving z coefficient means the row is not a valid projection, and it is discarded</span></div>
+          <div class="lane c"><span class="order">6</span><b>Append, permanently</b><span class="sub">the aggregated row, plus the pure-facet <b>corners</b> (one per uniform regime, LP-free box arithmetic), go in as model rows before <code>runSetup</code> builds any row-indexed structure. Tiny coefficients may not simply be dropped — the row is a permanent <code>≥</code>, so a term can only go if the rhs is weakened over that column's box to pay for it</span></div>
         </div>
       </div>
 
@@ -552,22 +553,22 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       <p>Dual simplex on the SD-anchored root model; a cold root whose presolved costs are all zero (pure feasibility problem) is solved with primal simplex instead — dual has no merit function there. After an expensive root LP, a <b>λ overlay</b> re-derives canonical duals on the root point so the heuristics downstream see a non-degenerate seed.</p>
     </div>
 
-    <div class="step c" data-gist="Four engines in one budgeted chain, plus CLNS in the native pass; every candidate <b>re-certified</b> MIP-side.">
-      <div class="step-head"><h3>Root heuristics (solver-driven hook)</h3><span class="chip c">CUSTOM</span><span class="file">HighsMipHeuristicHook.h · core/heur_manager, kkt_heuristics</span></div>
-      <p>The MIP core invokes the hook at its <b>native heuristic timings</b>: the first root LP (before any separation), each separation round's re-solved point while no incumbent exists, root done, and every K-th node. The engines run as a <b>chain under one soft wall budget</b> (checked between engines), ordered by the leader↔follower coupling gate; every candidate is <b>re-certified MIP-side</b>, never trusted.</p>
+    <div class="step c" data-gist="Four engines in one budgeted pass, built from presolve-tightened <b>effective bounds</b>; plus CLNS in the native pass. Every candidate <b>re-certified</b> MIP-side.">
+      <div class="step-head"><h3>Root heuristics (solver-driven hook)</h3><span class="chip c">CUSTOM</span><span class="file">HighsMipHeuristicHook.h · core/heuristic_manager, kkt_heuristics</span></div>
+      <p>At the first hook call the solver maps the <b>presolved column boxes back through the postsolve map</b> onto every original column and publishes them; the engines build their LPs from those <b>effective bounds</b> intersected with the model's own, so presolve's tightenings reach them. Only bounds the constraints <i>forced</i> count as pins — a value presolve merely <i>chose</i> (an emptied zero-cost column fixed at a bound) is not one, and treating it as one made greedy's duals violate it by orders of magnitude. The core invokes the hook at its <b>native heuristic timings</b>: the first root LP (before any separation), each separation round's re-solved point while no incumbent exists, root done, and every K-th node. The engines run as one <b>pass under a single soft wall budget</b> (checked between engines), ordered by the leader↔follower coupling gate; every candidate is <b>re-certified MIP-side</b>, never trusted.</p>
       <div class="lane-group">
-        <div class="group-head"><span class="seq">hook</span><b>The bilevel engine chain</b><span class="file">core/kkt_heuristics · one soft wall budget, checked between engines</span></div>
+        <div class="group-head"><span class="seq">hook</span><b>The bilevel engine pass</b><span class="file">core/kkt_heuristics, RootHeuristicPass::run · one soft wall budget, checked between engines</span></div>
         <div class="lanes">
-          <div class="lane c"><span class="order">1</span><b>Greedy</b> follower response<span class="sub">fix x, solve the true follower LP → bilevel feasible by construction, duals complete the KKT point; disabled above the coupling threshold, where PADM dominates it. Each candidate is <b>polished</b> where it is built, and the polished point — objective and warm-start vectors — becomes PADM's seed</span></div>
+          <div class="lane c"><span class="order">1</span><b>Greedy</b> follower response<span class="sub">fix x, solve the true follower LP → bilevel feasible by construction, duals complete the KKT point. Tries the seeds it already has (the supplied leader, the all-lb corner) under a share of the budget each, then — only if those found nothing, and only with coupling rows — pays for one more by solving an LP over the high-point relaxation. Skipped above the coupling threshold where PADM dominates it, and when the tree already sits at the root bound. Each candidate is <b>polished</b> where it is built, and the polished point — objective and warm-start vectors — becomes PADM's seed</span></div>
           <div class="lane c"><span class="order">2</span><b>DVS lane</b> — started from the root LP point<span class="sub">its min-gap vertex is the follower's dual optimum at the root leader; if that vertex's pinned LP is infeasible, an elastic-gap phase walks to a feasible pattern first. Runs on coupling-heavy models, skipped after an expensive root LP</span></div>
           <div class="lane c"><span class="order">3</span><b>PADM</b><span class="sub">split the KKT model into a primal and a dual block, solve them alternately and penalize the coupling, tightening the penalty until the true complementarity gap closes; seeded by the polished point. <b>padm-root</b> is the run on the root LP point; <b>padm-alt</b> is the same engine re-run on the <i>alternate root seed</i> — the second, SD-free root point published alongside the root LP — with greedy re-run ahead of it, so a second starting basin gets its own pass. padm-alt cuts against padm-root's best, not only its own</span></div>
-          <div class="lane c"><span class="order">4</span><b>DVS seeded</b><span class="sub">the same walk, but <i>seeded</i> by the best point the chain has produced — it starts at that point's own min-gap vertex, i.e. the polish of its complementarity pattern, and pivots away from there. Skipped on large presolved models; if the chain ended with no point at all, a fallback DVS runs at end of root in feasibility mode</span></div>
+          <div class="lane c"><span class="order">4</span><b>DVS seeded</b><span class="sub">the same walk, but <i>seeded</i> by the best point the pass has produced — it starts at that point's own min-gap vertex, i.e. the polish of its complementarity pattern, and pivots away from there. Skipped on large presolved models; if the pass ended with no point at all, a fallback DVS runs at end of root in feasibility mode</span></div>
         </div>
       </div>
       <div class="lane-group">
         <div class="group-head"><span class="seq">later</span><b>CLNS — complementarity RINS</b><span class="file">HighsRootPrimal.cpp · first in the native root-heuristics pass, root only</span></div>
         <div class="lanes">
-          <div class="lane c"><b>Restricted pair-tree search</b><span class="sub">pin every pair the incumbent and the root LP point decide the same way, search the rest with HighsSearch in heuristic mode (pair branching, propagation, λ overlay); a ladder retries an exhaustively searched neighbourhood with the least confident pins dropped. Runs at a later root stage than the hook chain above, ahead of the stock reduced-cost / RENS / feasibility-pump heuristics</span></div>
+          <div class="lane c"><b>Restricted pair-tree search</b><span class="sub">pin every pair the incumbent and the root LP point decide the same way, search the rest with HighsSearch in heuristic mode (pair branching, propagation, λ overlay); a ladder retries an exhaustively searched neighbourhood with the least confident pins dropped. Runs at a later root stage than the hook pass above, ahead of the stock reduced-cost / RENS / feasibility-pump heuristics</span></div>
         </div>
       </div>
       <p style="margin-top:10px"><b>What DVS does.</b> Pick a vertex of the follower's dual polyhedron <code>D = { λ : stationarity, bounds }</code> — a set that does <i>not</i> depend on the leader's x. Its support S says which pairs are dual-active, so pinning "λ = 0 off S, primal side tight on S" turns the KKT model into a plain <b>LP whose every feasible point is bilevel feasible</b> — complementarity holds by construction and λ certifies follower optimality. The bilevel optimum is the best of these LPs over all vertices, so DVS searches vertices: from a start vertex it evaluates the <b>simplex-pivot neighbours</b> (one dual enters, the ratio test decides what leaves), each as a warm pinned LP, takes the first improvement, and uses a tabu set over visited bases to cross degenerate plateaus.</p>
@@ -660,7 +661,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
 </section>
 
 <footer>
-  Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>d56734bc2</code>, branch <code>bilevel</code>.
+  Sources: <code>highs/bilevel/README.md</code>, <code>UPSTREAM_DIFF.md</code>, <code>docs/sd_architecture.md</code>, <code>docs/heuristics.md</code>, <code>docs/ll_presolve_spec.md</code>. Fork tip <code>10faeebbc</code>, branch <code>bilevel</code>.
 </footer>
 </div>
 

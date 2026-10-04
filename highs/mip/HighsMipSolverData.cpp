@@ -3132,6 +3132,11 @@ void HighsMipSolverData::runMipPresolve(
     mipsolver.modelstatus_ = presolve.run(postSolveStack);
     presolve_status = presolve.getPresolveStatus();
     remapComplementarityPairs();
+    // The free-dual scope list is read from orig_model_ through the
+    // postsolve stack only (HighsFollowerFreeDuals); the copy okSetInput
+    // carried onto presolvedModel holds ORIGINAL indices, so drop it rather
+    // than leave stale indices on the presolved model.
+    presolvedModel.bilevel_.follower_free_duals.clear();
     // Row-carried SD templates survive presolve (protected carrier rows,
     // pure index remap); mapped column-list templates are pushed through
     // the affine postsolve map.  Both keep the template usable WITH
@@ -3158,8 +3163,12 @@ void HighsMipSolverData::runMipPresolve(
     const HighsLp::HighsSdTemplate& orig_sd_template =
         mipsolver.orig_model_->bilevel_.sd_template;
     if (orig_sd_template.base_row >= 0 || !orig_sd_template.links.empty() ||
-        !orig_sd_template.base_index.empty() || orig_sd_template.aggregate_root)
+        !orig_sd_template.base_index.empty() ||
+        orig_sd_template.aggregate_root) {
+      const double t_remap = mipsolver.timer_.read();
       remapSdTemplate();
+      sd_remap_secs = mipsolver.timer_.read() - t_remap;
+    }
     // Same treatment for the capacity-bound links, so HighsSdCapBoundCuts
     // runs with presolve and restarts ON. This single hook covers the root
     // presolve, every restart, and the presolve-only path.
@@ -6252,7 +6261,16 @@ restart:
   // separation rounds plus the raised stall allowance), never a wrong answer,
   // and switching the read is not obviously better -- it would also stop
   // taking rounds on instances whose template survives. Backlog 6.3.
-  const bool hasSdTemplate = !mipsolver.orig_model_->bilevel_.sd_template.links.empty();
+  //
+  // Same PROTECTION POLICY as HPresolve's template veto: the extra rounds
+  // are a cost spent only where the template's stored boxes already prove
+  // the block derivable (sdTemplateCoveredOnStoredBoxes).  A template that
+  // fails that test is still installed and still judged at the root -- it
+  // just does not buy root rounds before the root has spoken.
+  const HighsLp::HighsSdTemplate& orig_sdt =
+      mipsolver.orig_model_->bilevel_.sd_template;
+  const bool hasSdTemplate =
+      !orig_sdt.links.empty() && sdTemplateCoveredOnStoredBoxes(orig_sdt);
   while (getLp().scaledOptimal(status) &&
          (!getLp().getFractionalIntegers().empty() ||
           hasViolatedComplementarityPairs() || hasSdTemplate) &&
@@ -7609,6 +7627,134 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
                         kExternalMipSolutionQueryOriginDive);
 }
 
+// The presolved model's column boxes, mapped back to ORIGINAL space, for the
+// external heuristics (published through the hook's data_out).
+//
+// VALIDITY -- what "presolve-valid" means for a BACK-MAP.  A box published
+// here should hold at every feasible point of the ORIGINAL model, which is a
+// stronger claim than "presolve kept an optimal solution".  The boxes are
+// feasibility-valid EXCEPT for the known optimality-based reductions listed
+// at the end of this comment.  Two kinds of presolve fact qualify:
+//   * bound TIGHTENINGS while any complementarity pair is alive: HPresolve
+//     then blocks every DUAL reduction (dominatedColumns, dualFixing,
+//     singletonColStuffing, removeDependentFreeCols, ...: all gated on
+//     hasComplementarity()), so each tightening is a feasibility consequence;
+//   * FORCED removals: removedFixedCol (the bounds had collapsed) and the
+//     substitution / doubleton / slack recoveries, which are equalities.
+// NOT valid: a CHOSEN fixing (fixedColAtLower / AtUpper / AtZero), where
+// presolve PICKED a value among several feasible ones.  The motivating case:
+// a retired pair's mu loses member protection, its only row disappears, and
+// the now EMPTY zero-cost column is fixed at its lower bound 0 -- "any value
+// works" in the presolved model, but in the original model that mu can be
+// positive at a feasible point (sing44_0_100: 12795 mu pins of this kind,
+// violated by greedy's gate-accepted duals by up to 3.1e5).  The flag lives
+// on the affine map (AffinePrimalMap::Expr::chosen) and contaminates every
+// expression composed from a chosen column.  Also chosen: any column whose
+// bounds carry an OPTIMALITY-based fixing that the postsolve stack records
+// (markOptimalityFix -- the C5 redundancy release's lambda := 0, which would
+// otherwise leave via removedFixedCol and look forced).  (The SD template
+// remap may use chosen constants: it works in PRESOLVED space, whose feasible
+// set already contains the choice.)
+//
+// KNOWN EXCEPTIONS, still published: bounds PROPAGATED from an
+// optimality-based fixing (the fixing itself is tracked, its consequences
+// are not), including those from parallel-column dominance fixings of
+// non-members, and implied-integer rounding after convertImpliedInteger.
+// Harmless for correctness -- every heuristic candidate is re-certified
+// against orig_model_ -- but they can cost a heuristic a point.
+//
+// The boxes are computed ONCE, from the first presolve, and published only
+// while pairs are alive (call site): a restart's presolve sees cutoff-driven
+// fixings (the incumbent bound), which are optimality-conditional, so the
+// boxes are deliberately NOT refreshed there.
+//
+// Per original column j, from the affine postsolve map
+// (HighsPostsolveStack::buildAffinePrimalMap, x_orig = c + sum a_k w_k):
+//   forced removal (no linear part)  -> [c, c]
+//   identity / linear transform / multi-column affine recovery
+//                                    -> interval of c + a'w over the presolved
+//                                       column boxes
+//   chosen (or composed from chosen), poisoned recovery (ForcingColumn /
+//   DuplicateColumn) or no entry     -> the original bound
+// always intersected with the original bounds, so never looser.  A crossed
+// intersection (numerical) keeps the original bounds for that column.
+void HighsMipSolverData::computeEffectiveOrigBounds() {
+  eff_orig_bounds_computed_ = true;
+  eff_orig_col_lower_.clear();
+  eff_orig_col_upper_.clear();
+  const HighsLp& orig = *mipsolver.orig_model_;
+  const HighsLp& pres = *mipsolver.model_;
+  if (pres.bilevel_.pairs.empty() && pres.bilevel_.row_pairs.empty()) return;
+  const HighsInt n = orig.num_col_;
+  const double t_start = mipsolver.timer_.read();
+  std::vector<double> lo = orig.col_lower_, hi = orig.col_upper_;
+  if (mipsolver.model_ == mipsolver.orig_model_) {
+    // presolve off: the solving model IS the original model
+    eff_orig_col_lower_ = std::move(lo);
+    eff_orig_col_upper_ = std::move(hi);
+    return;
+  }
+  std::vector<HighsInt> cols(n);
+  for (HighsInt j = 0; j < n; ++j) cols[j] = j;
+  HighsInt n_chosen = 0, n_const_forced = 0, n_const_lower = 0,
+           n_const_upper = 0, n_const_zero = 0, n_const_comp_forced = 0,
+           n_const_comp_chosen = 0;
+  presolve::HighsPostsolveStack::AffinePrimalMap amap;
+  if (!postSolveStack.buildAffinePrimalMap(cols, amap)) return;
+  for (const auto& kv : amap.expr) {
+    const HighsInt j = kv.first;
+    const auto& e = kv.second;
+    if (j < 0 || j >= n || e.poisoned) continue;
+    if (e.lin.empty()) {
+      // census of the constant recoveries, by record kind (diagnostic)
+      if (e.fix_type == (int)HighsBasisStatus::kNonbasic) ++n_const_forced;
+      else if (e.fix_type == (int)HighsBasisStatus::kLower) ++n_const_lower;
+      else if (e.fix_type == (int)HighsBasisStatus::kUpper) ++n_const_upper;
+      else if (e.fix_type == (int)HighsBasisStatus::kZero) ++n_const_zero;
+      else if (e.chosen) ++n_const_comp_chosen;
+      else ++n_const_comp_forced;
+    }
+    if (e.chosen) {
+      ++n_chosen;
+      continue;  // a CHOSEN value is not a bound of the original model
+    }
+    double l = e.constant, u = e.constant;
+    for (const auto& t : e.lin) {
+      const HighsInt k = t.first;
+      const double a = t.second;
+      if (k < 0 || k >= pres.num_col_ || a == 0.0) continue;
+      const double wl = pres.col_lower_[k], wu = pres.col_upper_[k];
+      if (a > 0) {
+        l = (l <= -kHighsInf || wl <= -kHighsInf) ? -kHighsInf : l + a * wl;
+        u = (u >= kHighsInf || wu >= kHighsInf) ? kHighsInf : u + a * wu;
+      } else {
+        l = (l <= -kHighsInf || wu >= kHighsInf) ? -kHighsInf : l + a * wu;
+        u = (u >= kHighsInf || wl <= -kHighsInf) ? kHighsInf : u + a * wl;
+      }
+    }
+    const double nl = std::max(l, lo[j]);
+    const double nu = std::min(u, hi[j]);
+    if (nl > nu + mipsolver.options_mip_->primal_feasibility_tolerance)
+      continue;  // numerically crossed: keep the original box
+    lo[j] = std::min(nl, nu);
+    hi[j] = nu;
+  }
+  eff_orig_col_lower_ = std::move(lo);
+  eff_orig_col_upper_ = std::move(hi);
+  if (highs::bilevel::util::hbs_verbose() ||
+      highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "[eff-bounds] effective boxes for %d original columns "
+                 "(%.2fs); constant recoveries: removedFixedCol %d, "
+                 "fixedColAtLower %d, AtUpper %d, AtZero %d, composed forced "
+                 "%d, composed chosen %d; %d chosen expression(s) skipped\n",
+                 (int)n, mipsolver.timer_.read() - t_start,
+                 (int)n_const_forced, (int)n_const_lower,
+                 (int)n_const_upper, (int)n_const_zero,
+                 (int)n_const_comp_forced, (int)n_const_comp_chosen,
+                 (int)n_chosen);
+}
+
 void HighsMipSolverData::queryExternalSolution(
     const double mipsolver_objective_value,
     const ExternalMipSolutionQueryOrigin external_solution_query_origin) {
@@ -7772,12 +7918,38 @@ void HighsMipSolverData::queryExternalSolution(
       CallbackInvocationScope _cb_scope{*this, callback,
                                         external_solution_query_origin,
                                         mipsolver.timer_.read()};
-      if (use_hook)
+      if (use_hook) {
+        // Effective original-column boxes (computeEffectiveOrigBounds):
+        // computed once, at the first hook call of the solve (normally
+        // kFirstRootLp) and only from the FIRST presolve -- never after a
+        // restart, whose presolve has seen cutoff-driven fixings.  Published
+        // only while the solving model still carries complementarity pairs:
+        // once the last pair is gone, dual reductions are open again and the
+        // boxes are no longer feasibility-valid for what follows.
+        if (!eff_orig_bounds_computed_) {
+          if (numRestarts == 0)
+            computeEffectiveOrigBounds();
+          else
+            eff_orig_bounds_computed_ = true;  // too late: publish nothing
+        }
+        const bool pairs_alive = !mipsolver.model_->bilevel_.pairs.empty() ||
+                                 !mipsolver.model_->bilevel_.row_pairs.empty();
+        const bool publish_eff =
+            pairs_alive && !eff_orig_col_lower_.empty() &&
+            eff_orig_col_lower_.size() ==
+                static_cast<size_t>(mipsolver.orig_model_->num_col_);
+        callback->data_out.effective_col_lower =
+            publish_eff ? &eff_orig_col_lower_ : nullptr;
+        callback->data_out.effective_col_upper =
+            publish_eff ? &eff_orig_col_upper_ : nullptr;
         callback->mip_heuristic_hook->runHeuristics(
             call_point, callback->data_out, callback->data_in);
-      else
+        callback->data_out.effective_col_lower = nullptr;
+        callback->data_out.effective_col_upper = nullptr;
+      } else {
         interrupt = callback->callbackAction(kCallbackMipUserSolution,
                                              "MIP User solution");
+      }
     }
     // NO header re-print here.  A root-call-point invocation may write its own
     // log block (the bilevel root heuristics table) between two tree display

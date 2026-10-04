@@ -128,20 +128,14 @@ main(int argc, char** argv)
 
   std::string instance_path = "";
   int         time_limit    = 3600;
-  // The root-aggregated SD block is the DEFAULT and now the ONLY SD cut
-  // mechanism, so it is unconditional.  -R used to toggle it, decayed to an
-  // accepted no-op, and is now GONE: it is absent from short_opts_ext above,
-  // so `-R` is REJECTED with "invalid option".  The former --no-initial-vis
-  // (-X) opt-out selected the lazy separator, which is deleted.
-  // (history: docs/solver_options.md)
-  //
-  // Do not reinstate the claim that -R is still accepted.  The two comments
-  // that used to sit here contradicted each other -- one said -R stays an
-  // accepted no-op for scripts, the other said it was removed -- and the
-  // stale half sent a reader to write `-R` into a test command that then
-  // failed on argument parsing.  Lowercase `-r` (relaxation mode, e.g.
-  // `-r lp-lp`) is unrelated and very much alive.
-  const bool  add_vis       = true;
+  // The root-aggregated SD block is unconditional (only HBS_SD_EXACT
+  // pre-empts it), so there is no option for it.  -R and -X are GONE: they
+  // are absent from short_opts_ext above, so both are REJECTED with
+  // "invalid option".  Do not reinstate -R, or the claim that it is still
+  // accepted -- a stale comment saying so once sent a reader to put `-R`
+  // into a test command that then failed on argument parsing.  Lowercase
+  // `-r` (relaxation mode, e.g. `-r lp-lp`) is unrelated and very much
+  // alive.  (history: docs/solver_options.md)
   int         branching_rule = 0;  // 0=max-product, 1=pseudocost
   int         threads = 1;         // >1 enables parallel heuristics + probing
   // Parallel TREE search. Tri-state: -1 = auto (DEFAULT ON at -j >= 2),
@@ -384,7 +378,6 @@ main(int argc, char** argv)
       typename Solver::Options options;
       options
         .time_limit(Real(time_limit))
-        .add_initial_vis(add_vis)
         .branching_rule(branching_rule)
         .verbose(verbose)
         .complementarity_cuts(complementarity_cuts)

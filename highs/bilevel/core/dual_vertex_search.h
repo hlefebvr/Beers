@@ -111,7 +111,14 @@ namespace highs::bilevel
 
       // `src` is the KKT model (original space; its bilevel_ pairs name the
       // complementarity sides).  Dual block = [first_dual, first_dual+n_dual).
-      DualVertexSearch(const Highs& src, int first_dual, int n_dual);
+      // `col_lb`/`col_ub` (optional, KKT column order, size num_col): the
+      // EFFECTIVE KKT bounds (KktHeuristics::adopt_effective_bounds) to build
+      // plp_, dlp_ and elp_ from instead of src's own column bounds.  They
+      // are model_ bounds intersected with the presolved boxes, so already
+      // never looser than src; used verbatim.
+      DualVertexSearch(const Highs& src, int first_dual, int n_dual,
+                       const std::vector<double>* col_lb = nullptr,
+                       const std::vector<double>* col_ub = nullptr);
 
       // false when the model is not supported (integer columns, no pairs,
       // no dual-only rows); run() is then a no-op.
@@ -145,7 +152,8 @@ namespace highs::bilevel
         bool at_upper = false;
         double bound = 0.0;
       };
-      bool build(const Highs& src);
+      bool build(const Highs& src, const std::vector<double>* col_lb,
+                 const std::vector<double>* col_ub);
       // Effort accounting.  wall(): since run start; effort(): budget
       // units spent (det: work_/tps_, else wall()).  run_lp() sets the
       // limits of one solve of `m` from what is left of the budget (tick

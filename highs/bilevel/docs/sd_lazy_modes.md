@@ -46,7 +46,8 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## -R vs HBS_SD_EXACT interaction (from solver.hpp, solve())
 
--R (add_initial_vis) is skipped when HBS_SD_EXACT fired: the SD block (in its
+The SD root aggregation (formerly -R / add_initial_vis; the option is
+deleted and the block unconditional) is skipped when HBS_SD_EXACT fired: the SD block (in its
 historical static-z form, add_linearized_sd -- deleted 2026-09) was
 found (empirically, the same way as the HBS_LAZY_SD interaction) to produce a
 wrong "Infeasible" verdict on a real inter-fire instance with a known true
@@ -286,7 +287,7 @@ Measured 2026-07-15, xuLarge1000-1 lp-lp: the template mode's entire regression 
 
 On normalClique60-90-1 the OBBT sweep is 6.56 s of a 7.21 s -R run while the tree itself takes 0.65 s -- the sweep, not the block, is what makes -R look expensive. The box bounds are only ever LOOSER than OBBT's (interval arithmetic cannot see the LL constraints, notably a leader cardinality budget), so every facet built from them stays valid; the open question the knob answers is whether they are as TIGHT, which shows up as the node count.
 
-## SD block coverage gate measurement (from kkt_reformulation.hpp, first_uncovered_sd_link)
+## SD block coverage gate measurement (HISTORICAL -- first_uncovered_sd_link deleted; coverage is now decided only at the root, sd_architecture.md)
 
 Measured before the gate existed: -R builds ZERO overestimators on 48 of 434 curated instances yet still paid for the block on all of them (columns, rows, and a perturbed search) -- partial coverage is worth exactly as much as no coverage because a single uncovered z_p makes the whole lin_sd row vacuous.
 

@@ -62,6 +62,8 @@ struct SdAggDerivation {
   std::vector<Corner> corners;
   std::vector<BlockRow> block;
   HighsInt ncol0 = 0, nrow0 = 0, nl = 0;
+  // The coverage gate's verdict: the first link without any facet, or -1.
+  HighsInt uncovered_link = -1;
 };
 
 // Interval of a linear form over the current column boxes; +-inf-safe.
@@ -213,12 +215,138 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
   return !inds.empty();
 }
 
+// Per-link boxes: the presolved-space interval intersected with the
+// template's stored original-space bounds, all in ORIGINAL u/expr values
+// (u = u_scale*w[u_col] + u_shift, or u_form'w + u_shift; expr = f'w +
+// expr_shift; v = expr2'w + expr2_shift).  v stays [-inf, inf] without the
+// compl-substituted form.
+void sdLinkBoxes(const HighsLp& base, const HighsLp::HighsSdLink& lk,
+                 double& u_lo, double& u_hi, double& e_lo, double& e_hi,
+                 double& v_lo, double& v_hi) {
+  const double s = lk.u_scale, h = lk.u_shift;
+  double ul, uh;
+  if (!lk.u_form_index.empty()) {
+    // Multi-column affine recovery: u = u_form'w + u_shift (u_col is the
+    // -1 sentinel).  Interval of the form over the live boxes.
+    formInterval(lk.u_form_index, lk.u_form_value, base.col_lower_,
+                 base.col_upper_, ul, uh);
+    if (ul > -kHighsInf) ul += h;
+    if (uh < kHighsInf) uh += h;
+  } else {
+    const double wl = base.col_lower_[lk.u_col];
+    const double wu = base.col_upper_[lk.u_col];
+    ul = s > 0 ? (wl <= -kHighsInf ? -kHighsInf : s * wl + h)
+               : (wu >= kHighsInf ? -kHighsInf : s * wu + h);
+    uh = s > 0 ? (wu >= kHighsInf ? kHighsInf : s * wu + h)
+               : (wl <= -kHighsInf ? kHighsInf : s * wl + h);
+  }
+  intersectBox(ul, uh, lk.u_lb, lk.u_ub, u_lo, u_hi);
+
+  double fl, fh;
+  formInterval(lk.expr_index, lk.expr_value, base.col_lower_,
+               base.col_upper_, fl, fh);
+  if (fl > -kHighsInf) fl += lk.expr_shift;
+  if (fh < kHighsInf) fh += lk.expr_shift;
+  intersectBox(fl, fh, lk.expr_lb, lk.expr_ub, e_lo, e_hi);
+
+  v_lo = -kHighsInf;
+  v_hi = kHighsInf;
+  if (lk.has_compl_form) {
+    double gl, gh;
+    formInterval(lk.expr2_index, lk.expr2_value, base.col_lower_,
+                 base.col_upper_, gl, gh);
+    if (gl > -kHighsInf) gl += lk.expr2_shift;
+    if (gh < kHighsInf) gh += lk.expr2_shift;
+    intersectBox(gl, gh, lk.expr2_lb, lk.expr2_ub, v_lo, v_hi);
+  }
+}
+
+// CONSTANT-FACTOR FOLD, before anything reads the link list.
+//
+// z_p = u_p * expr_p.  When either factor's box (live presolved bounds
+// intersected with the stored original-space box, sdLinkBoxes) is a single
+// point, that factor IS the constant at every feasible point of the
+// presolved model, so z_p is LINEAR and exact:
+//     u_p in [c, c]     =>  z_p = c * expr_p = c*(expr'w + expr_shift)
+//     expr_p in [e, e]  =>  z_p = e * u_p    = e*(u-form'w + u_shift)
+// The term is MOVED into the base form -- the same arithmetic
+// remapSdTemplate does for a lambda or expr that presolve REMOVED
+// (links_folded / links_expr_folded) -- and the link is dropped.  This is
+// not the forbidden term drop (an incomplete sum is not a valid
+// inequality): nothing is estimated away, the sum is unchanged at every
+// feasible point.  The SAME rule already ran at template construction on
+// the stored boxes alone (KktReformulation::setup_sd_aggregate_root_template,
+// original-space indices -- e.g. C1.e's and dead rows' [0, 0] lambdas never
+// become links); here it catches what presolve collapsed since: a link
+// whose live u or expr box became a point without the columns being
+// removed.
+// The compl-substituted data of a folded link goes with it (no z, so no
+// facet of any family).  A constant v box is NOT folded: z = b*u - u*v
+// holds only at complementary points -- fine for a facet, not for an exact
+// replacement of z.
+//
+// Exact equality, no tolerance: a "nearly constant" factor keeps its
+// (tight, valid) McCormick facets instead.  Returns the number of links
+// folded; `out` is filled only when that is > 0, with the base form merged
+// through an accumulation map (zeros dropped).
+HighsInt foldConstantSdLinks(const HighsLp& base,
+                             const HighsLp::HighsSdTemplate& tmpl,
+                             HighsLp::HighsSdTemplate& out) {
+  std::vector<char> fold(tmpl.links.size(), 0);
+  std::map<HighsInt, double> acc;
+  double cst = 0.0;
+  HighsInt nfold = 0;
+  for (size_t p = 0; p < tmpl.links.size(); ++p) {
+    const HighsLp::HighsSdLink& lk = tmpl.links[p];
+    double ul, uh, el, eh, vl, vh;
+    sdLinkBoxes(base, lk, ul, uh, el, eh, vl, vh);
+    if (ul == uh && ul > -kHighsInf && ul < kHighsInf) {
+      const double c = ul;
+      if (c != 0.0) {
+        for (size_t k = 0; k < lk.expr_index.size(); ++k)
+          acc[lk.expr_index[k]] += c * lk.expr_value[k];
+        cst += c * lk.expr_shift;
+      }
+    } else if (el == eh && el > -kHighsInf && el < kHighsInf) {
+      const double e = el;
+      if (e != 0.0) {
+        if (lk.u_form_index.empty()) {
+          acc[lk.u_col] += e * lk.u_scale;
+        } else {
+          for (size_t k = 0; k < lk.u_form_index.size(); ++k)
+            acc[lk.u_form_index[k]] += e * lk.u_form_value[k];
+        }
+        cst += e * lk.u_shift;
+      }
+    } else {
+      continue;
+    }
+    fold[p] = 1;
+    ++nfold;
+  }
+  if (nfold == 0) return 0;
+  out = tmpl;
+  out.links.clear();
+  for (size_t p = 0; p < tmpl.links.size(); ++p)
+    if (!fold[p]) out.links.push_back(tmpl.links[p]);
+  for (size_t k = 0; k < tmpl.base_index.size(); ++k)
+    acc[tmpl.base_index[k]] += tmpl.base_value[k];
+  out.base_index.clear();
+  out.base_value.clear();
+  for (const auto& t : acc) {
+    if (t.second == 0.0) continue;
+    out.base_index.push_back(t.first);
+    out.base_value.push_back(t.second);
+  }
+  out.base_const = tmpl.base_const + cst;
+  return nfold;
+}
+
 // Assemble the z-block and the regime corners from the presolved-space
 // template -- NO LP is solved here.  Returns false when the coverage gate
 // fails (a link without a classic facet leaves its z unbounded above and
 // makes lin_sd vacuous for EVERY link).
-bool deriveSdBlockAndCorners(const HighsLogOptions& log_options,
-                             const HighsLp& base,
+bool deriveSdBlockAndCorners(const HighsLp& base,
                              const HighsLp::HighsSdTemplate& tmpl,
                              double max_drop_shift, SdAggDerivation& out) {
   const HighsInt nrow0 = base.num_row_;
@@ -228,62 +356,28 @@ bool deriveSdBlockAndCorners(const HighsLogOptions& log_options,
   out.nrow0 = nrow0;
   out.nl = nl;
 
-  // ---- per-link boxes: presolved-space interval intersected with the
-  // template's stored original-space bounds (all in ORIGINAL u/expr values;
-  // u = u_scale*w[u_col] + u_shift, expr = f'w + expr_shift). ----
+  // ---- per-link boxes (sdLinkBoxes). ----
   std::vector<double> u_lo(nl), u_hi(nl), e_lo(nl), e_hi(nl);
   std::vector<double> v_lo(nl, -kHighsInf), v_hi(nl, kHighsInf);
-  for (HighsInt p = 0; p < nl; ++p) {
-    const HighsLp::HighsSdLink& lk = tmpl.links[p];
-    const double s = lk.u_scale, h = lk.u_shift;
-    double ul, uh;
-    if (!lk.u_form_index.empty()) {
-      // Multi-column affine recovery: u = u_form'w + u_shift (u_col is the
-      // -1 sentinel).  Interval of the form over the live boxes.
-      formInterval(lk.u_form_index, lk.u_form_value, base.col_lower_,
-                   base.col_upper_, ul, uh);
-      if (ul > -kHighsInf) ul += h;
-      if (uh < kHighsInf) uh += h;
-    } else {
-      const double wl = base.col_lower_[lk.u_col];
-      const double wu = base.col_upper_[lk.u_col];
-      ul = s > 0 ? (wl <= -kHighsInf ? -kHighsInf : s * wl + h)
-                 : (wu >= kHighsInf ? -kHighsInf : s * wu + h);
-      uh = s > 0 ? (wu >= kHighsInf ? kHighsInf : s * wu + h)
-                 : (wl <= -kHighsInf ? kHighsInf : s * wl + h);
-    }
-    intersectBox(ul, uh, lk.u_lb, lk.u_ub, u_lo[p], u_hi[p]);
+  for (HighsInt p = 0; p < nl; ++p)
+    sdLinkBoxes(base, tmpl.links[p], u_lo[p], u_hi[p], e_lo[p], e_hi[p],
+                v_lo[p], v_hi[p]);
 
-    double fl, fh;
-    formInterval(lk.expr_index, lk.expr_value, base.col_lower_,
-                 base.col_upper_, fl, fh);
-    if (fl > -kHighsInf) fl += lk.expr_shift;
-    if (fh < kHighsInf) fh += lk.expr_shift;
-    intersectBox(fl, fh, lk.expr_lb, lk.expr_ub, e_lo[p], e_hi[p]);
-
-    if (lk.has_compl_form) {
-      double gl, gh;
-      formInterval(lk.expr2_index, lk.expr2_value, base.col_lower_,
-                   base.col_upper_, gl, gh);
-      if (gl > -kHighsInf) gl += lk.expr2_shift;
-      if (gh < kHighsInf) gh += lk.expr2_shift;
-      intersectBox(gl, gh, lk.expr2_lb, lk.expr2_ub, v_lo[p], v_hi[p]);
-    }
-  }
-
-  // ---- coverage gate (post-presolve). ----
+  // ---- coverage gate (post-presolve) -- the ONLY coverage gate. ----
   // A link is covered when the block below will emit at least one facet for
   // its z column; otherwise that z is unbounded above and lin_sd is vacuous
   // for EVERY link.  Four families are emitted -- classic OE1/OE2 (need a
   // C_p x box: have1/have2) and, when the link carries the compl-substituted
-  // form, C1/C2 (need a D_p y box: have3/have4).  This mirrors the build-time
-  // gate first_uncovered_sd_link() and, term for term, the emission conditions
-  // for families 1-4 below (C1's dominance suppression only triggers when
-  // Ul==0 and e_hi<inf, i.e. when OE1 is emitted anyway, so no accepted link
-  // is left without a facet).  HBS_SD_GATE_MIX=0 reverts to the classic-only
-  // rule on both sides.  Rejecting a link whose D_p y box is closed but C_p x
-  // box is open was the coverage bug: the template already carries and this
-  // function already emits C1/C2 for it.
+  // form, C1/C2 (need a D_p y box: have3/have4) -- and this mirrors, term
+  // for term, their emission conditions below (C1's dominance suppression
+  // only triggers when Ul==0 and e_hi<inf, i.e. when OE1 is emitted anyway,
+  // so no accepted link is left without a facet).  The links reaching here
+  // have already lost every constant-factor term (foldConstantSdLinks), so a
+  // link whose factor is known exactly can no longer veto the block.  The
+  // build-time gate that used to pre-screen this on ORIGINAL-space boxes is
+  // deleted: it saw strictly less than this one.  HBS_SD_GATE_MIX=0 reverts
+  // to the classic-only coverage rule (an ablation; C1/C2 facets are still
+  // emitted for the links the classic rule covers).
   const bool gate_mix =
       highs::bilevel::util::hbs_env_on("HBS_SD_GATE_MIX", true);
   for (HighsInt p = 0; p < nl; ++p) {
@@ -295,12 +389,7 @@ bool deriveSdBlockAndCorners(const HighsLogOptions& log_options,
     const bool have4 = gate_mix && lk.has_compl_form &&
                        u_hi[p] < kHighsInf && v_hi[p] < kHighsInf;
     if (!have1 && !have2 && !have3 && !have4) {
-      if (sdVerbose())
-        highsLogUser(
-          log_options, HighsLogType::kInfo,
-          "[sd-root-agg] skipped: link %d has no overestimator (classic or "
-          "compl-substituted) in presolved space\n",
-          (int)p);
+      out.uncovered_link = p;
       return false;
     }
   }
@@ -508,25 +597,110 @@ bool sdRootAggIndicesDeliverable(const HighsLogOptions& log_options,
 
 }  // namespace
 
+bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl) {
+  const bool gate_mix =
+      highs::bilevel::util::hbs_env_on("HBS_SD_GATE_MIX", true);
+  for (const HighsLp::HighsSdLink& lk : tmpl.links) {
+    const double ul = lk.u_lb, uh = lk.u_ub;
+    const double el = lk.expr_lb, eh = lk.expr_ub;
+    // Constant factor: the root folds it (foldConstantSdLinks).
+    if (ul == uh && ul > -kHighsInf && ul < kHighsInf) continue;
+    if (el == eh && el > -kHighsInf && el < kHighsInf) continue;
+    const bool have1 = eh < kHighsInf && ul > -kHighsInf;
+    const bool have2 = uh < kHighsInf && el > -kHighsInf;
+    const bool have3 = gate_mix && lk.has_compl_form && ul > -kHighsInf &&
+                       lk.expr2_lb > -kHighsInf;
+    const bool have4 = gate_mix && lk.has_compl_form && uh < kHighsInf &&
+                       lk.expr2_ub < kHighsInf;
+    if (!have1 && !have2 && !have3 && !have4) return false;
+  }
+  return true;
+}
+
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   HighsMipSolver& mipsolver = mipdata.mipsolver;
   const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
   if (mipsolver.submip) return 0;
   if (envFrac("HBS_SD_AGGREGATE_ROWS", 1.0) == 0.0) return 0;
   if (mipdata.sd_root_agg_rows_done) return 0;
-  const HighsLp::HighsSdTemplate& tmpl = mipsolver.model_->bilevel_.sd_template;
-  if (!tmpl.aggregate_root) return 0;
+  const HighsLp::HighsSdTemplate& tmpl0 =
+      mipsolver.model_->bilevel_.sd_template;
+  if (!tmpl0.aggregate_root) return 0;
   // Rows are appended to the presolved model IN PLACE, so this path needs
   // model_ to be the mutable presolve copy (okSetInput repoints it there;
   // orig_model_ is const).
   if (mipsolver.model_ != &mipdata.presolvedModel) return 0;
+
+  // Constant-factor links are linear: fold them into the base form before
+  // anything reads the link list (foldConstantSdLinks).  Everything below --
+  // the degenerate-linear test, the coverage gate, the block and its z
+  // layout, the corners, the probe's vacuity margin, the EF -- reads the
+  // folded template `tmpl`, never tmpl0.  A local copy only when something
+  // folded; the solving model's template itself is left as remapped.
+  HighsLp::HighsSdTemplate folded_tmpl;
+  const HighsInt n_folded =
+      foldConstantSdLinks(mipdata.presolvedModel, tmpl0, folded_tmpl);
+  const HighsLp::HighsSdTemplate& tmpl = n_folded > 0 ? folded_tmpl : tmpl0;
+
+  // -V census of the lambda boxes the block is built over: how many links
+  // reach the root with a finite u upper / lower corner (live presolved box
+  // intersected with the stored one).  Diagnostic only.
+  if (sdVerbose() && !tmpl.links.empty()) {
+    HighsInt n_uhi = 0, n_ulo = 0;
+    for (const HighsLp::HighsSdLink& lk : tmpl.links) {
+      double ul, uh, el, eh, vl, vh;
+      sdLinkBoxes(mipdata.presolvedModel, lk, ul, uh, el, eh, vl, vh);
+      if (uh < kHighsInf) ++n_uhi;
+      if (ul > -kHighsInf) ++n_ulo;
+    }
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] lambda boxes at the root: %d of %d links "
+                 "with a finite u upper corner, %d with a finite lower\n",
+                 (int)n_uhi, (int)tmpl.links.size(), (int)n_ulo);
+  }
+
+  // THE root verdict row of the Single-level Reformulation block, printed
+  // exactly once per derivation on every outcome (default view, not -V):
+  // how many links reached the root, how many folded, the verdict, and the
+  // wall cost of the remap, the plain probe and the EF.  Reporting only;
+  // nothing reads these timings.
+  double probe_secs = -1.0;
+  double ef_secs = 0.0;
+  bool ef_solved = false;
+  auto reportRoot = [&](const std::string& verdict) {
+    char head[160];
+    std::snprintf(head, sizeof(head), "%d link%s after remap",
+                  (int)tmpl0.links.size(),
+                  tmpl0.links.size() == 1 ? "" : "s");
+    std::string v = head;
+    if (n_folded > 0)
+      v += " (" + std::to_string((long long)n_folded) +
+           " folded: constant factor)";
+    v += ": " + verdict;
+    char cost[160];
+    int n = std::snprintf(cost, sizeof(cost), " [remap %.2fs",
+                          mipdata.sd_remap_secs);
+    if (probe_secs >= 0.0 && n > 0 && n < (int)sizeof(cost))
+      n += std::snprintf(cost + n, sizeof(cost) - n, ", probe %.2fs",
+                         probe_secs);
+    if ((ef_solved || ef_secs > 0.0) && n > 0 && n < (int)sizeof(cost))
+      n += std::snprintf(cost + n, sizeof(cost) - n, ", EF %.2fs", ef_secs);
+    v += cost;
+    v += "]";
+    highsLogUser(log_options, HighsLogType::kInfo, "%s",
+                 highs::bilevel::util::log_row("SD root block", v).c_str());
+  };
 
   // DEGENERATE-LINEAR case: every link vanished under presolve (lambda
   // fixed at 0) or folded into the base, so lin_sd IS the linear row
   // base(v) >= -base_const -- append it and be done: no block, no gate,
   // no corners (every facet family is empty without links).
   if (tmpl.links.empty()) {
-    if (tmpl.base_index.empty()) return 0;
+    if (tmpl.base_index.empty()) {
+      reportRoot("no bilinear term and an empty base form, nothing to "
+                 "append");
+      return 0;
+    }
     // COPY the base before passModel: tmpl aliases presolvedModel.bilevel_,
     // which the move below guts (first version appended a 0-nonzero row).
     std::vector<HighsInt> bi(tmpl.base_index.begin(), tmpl.base_index.end());
@@ -537,13 +711,18 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // say so.  See sdRootAggIndicesDeliverable for why addRow's own range
     // check is not a substitute.
     if (!sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel, bi,
-                                     "the degenerate LINEAR lin_sd"))
+                                     "the degenerate LINEAR lin_sd")) {
+      reportRoot("linear SD row REFUSED (unmapped indices)");
       return 0;
+    }
     Highs h;
     h.setOptionValue("output_flag", false);
     // Pass a COPY, not a move: a passModel failure must leave
     // presolvedModel intact (review finding M3).
-    if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk) return 0;
+    if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk) {
+      reportRoot("linear SD row not appended (passModel failed)");
+      return 0;
+    }
     // CHECK THE RETURN.  This used to be ignored, with
     // sd_root_agg_rows_done set BEFORE the call -- so a rejected addRow left
     // the solver believing a row had been delivered: the latch was set, the
@@ -559,6 +738,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                    "presolved model (%d columns).  No row appended, nothing "
                    "registered with the postsolve stack.\n",
                    (int)bi.size(), (int)mipdata.presolvedModel.num_col_);
+      reportRoot("linear SD row REFUSED by addRow");
       return 0;
     }
     // Only NOW is the delivery real: latch the one-shot, adopt the model.
@@ -579,6 +759,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                  "[sd-root-agg] appended 1 PERMANENT row: the degenerate "
                  "LINEAR lin_sd (%d nonzeros, all links vanished)\n",
                  (int)bi.size());
+    reportRoot("linear, 1 row appended (" +
+               std::to_string((long long)bi.size()) + " nonzeros)");
     return 1;
   }
 
@@ -588,9 +770,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // tolerance, so a wide box keeps the coefficient rather than hollowing the
   // row out.
   const double drop_shift_cap = mipdata.feastol;
-  if (!deriveSdBlockAndCorners(log_options, mipdata.presolvedModel, tmpl,
-                               drop_shift_cap, d))
+  if (!deriveSdBlockAndCorners(mipdata.presolvedModel, tmpl, drop_shift_cap,
+                               d)) {
+    reportRoot("skipped: link " + std::to_string((long long)d.uncovered_link) +
+               " has no overestimator in presolved space, so the SD row "
+               "would be vacuous for every link");
     return 0;
+  }
   // A successful derivation is final for this solve.
   mipdata.sd_root_agg_rows_done = true;
 
@@ -658,9 +844,11 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // basis seeds nothing: every firstrootbasis seed measured 4-10x tree
   // inflation family-wide on degenerate LPs.
   bool have_agg_row = false;
-  // EF outcome, reported as a block row once the appended-row count is known.
-  bool ef_solved = false;
-  double ef_secs = 0.0;
+  // The verdict, reported as the block row once the appended-row count is
+  // known (ef_solved / ef_secs / probe_secs are declared with reportRoot).
+  std::string verdict = closed_form_projection
+                            ? "one facet per link, probe and EF skipped"
+                            : "";
   std::vector<HighsInt> agg_inds;
   std::vector<double> agg_vals;
   double agg_rhs = 0.0;
@@ -681,7 +869,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // larger tree.
     if (tl < kHighsInf) {
       const double remaining = tl - t0;
-      if (remaining <= 0) return 0;
+      if (remaining <= 0) {
+        reportRoot("time limit reached before the plain probe");
+        return 0;
+      }
       probe.setOptionValue("time_limit", remaining);
     }
     HighsLp plainlp = mipdata.presolvedModel;
@@ -692,6 +883,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     const bool probe_errored =
         probe.passModel(plainlp) != HighsStatus::kOk ||
         runAuxiliary(probe) == HighsStatus::kError;
+    probe_secs = mipsolver.timer_.read() - t0;
     if (!probe_errored &&
         probe.getModelStatus() == HighsModelStatus::kOptimal) {
       double scale = 1.0;
@@ -719,6 +911,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       } else {
         mipdata.sd_probe_basis = HighsBasis();
       }
+      verdict = gate_violated ? "" : "vacuous at the plain optimum, no EF";
       if (sdVerbose())
         highsLogUser(log_options, HighsLogType::kInfo,
                    "[sd-root-agg] gate at plain optimum: margin %.6g -> %s "
@@ -729,12 +922,12 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     } else if (probe_errored) {
       // Never expected, and it silently costs the EF row and the dual seed
       // (it did, at every -j >= 2, while the probe ran with threads=1), so
-      // it is reported outside verbose mode too.
-      highsLogUser(log_options, HighsLogType::kInfo, "%s",
-                   highs::bilevel::util::log_row(
-                       "Plain probe",
-                       "solve failed, corners only").c_str());
+      // it is part of the default-view verdict.
+      verdict = "plain probe solve failed, corners only";
     } else {
+      verdict = "plain probe not optimal (" +
+                probe.modelStatusToString(probe.getModelStatus()) +
+                "), corners only";
       if (sdVerbose())
         highsLogUser(log_options, HighsLogType::kInfo,
                    "[sd-root-agg] plain probe not optimal (%s); corners "
@@ -749,7 +942,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // no `threads` (runAuxiliary, as for the probe above)
       if (tl < kHighsInf) {
         const double remaining = tl - ta;
-        if (remaining <= 0) return 0;
+        if (remaining <= 0) {
+          reportRoot("time limit reached before the EF");
+          return 0;
+        }
         ef.setOptionValue("time_limit", remaining);
       }
       // The plain probe model is reused as the EF base; z columns + block
@@ -790,13 +986,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                        (long long)ef.getInfo().simplex_iteration_count,
                        ef.getInfo().objective_function_value);
       } else {
-        highsLogUser(
-            log_options, HighsLogType::kInfo, "%s",
-            highs::bilevel::util::log_row(
-                "Extended form.",
-                "not solved to optimality (" +
-                    ef.modelStatusToString(ef.getModelStatus()) +
-                    "), no aggregated row").c_str());
+        ef_secs = mipsolver.timer_.read() - ta;
+        verdict = "EF not solved to optimality (" +
+                  ef.modelStatusToString(ef.getModelStatus()) +
+                  "), no aggregated row";
       }
     }
   }
@@ -812,8 +1005,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // presolvedModel intact -- model_ still points at it and the solve
     // continues (review finding M3).  One presolved-model copy, once per
     // solve, is noise.
-    if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk)
+    if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk) {
+      reportRoot(verdict + "; rows not appended (passModel failed)");
       return 0;
+    }
     // Same delivery guard and same return check as the degenerate path.  The
     // rows here are derived from the presolved model directly, so a stale
     // index is not expected -- but `nnew` is what gets handed to
@@ -872,22 +1067,22 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     }
   }
 
-  // The Extended form. row of the Single-level Reformulation block: what the
-  // one LP this machinery solves cost, what it yielded, and what the solved
-  // model gained by it.  nnew is the aggregate (at most one) PLUS the regime
+  // The verdict row.  nnew is the aggregate (at most one) PLUS the regime
   // corner rows, which are a different object -- corners come from box
   // arithmetic on the links and are valid whether or not the EF yielded an
   // aggregate -- so the two are counted separately.
-  if (ef_solved) {
+  {
     const int corners = (int)nnew - (have_agg_row ? 1 : 0);
-    char v[224];
-    std::snprintf(v, sizeof(v), "%s%s%d corner row%s appended (%.2fs)",
-                  have_agg_row ? "aggregated row derived, "
-                               : "no aggregated row, ",
-                  corners ? "" : "no ", corners, corners == 1 ? "" : "s",
-                  ef_secs);
-    highsLogUser(log_options, HighsLogType::kInfo, "%s",
-                 highs::bilevel::util::log_row("Extended form.", v).c_str());
+    if (ef_solved)
+      verdict = have_agg_row ? "EF: aggregated row derived"
+                             : "EF: no aggregated row";
+    char v[96];
+    if (corners)
+      std::snprintf(v, sizeof(v), "; %d corner row%s appended", corners,
+                    corners == 1 ? "" : "s");
+    else
+      std::snprintf(v, sizeof(v), "; no corner rows appended");
+    reportRoot(verdict + v);
   }
   if (sdVerbose())
   highsLogUser(

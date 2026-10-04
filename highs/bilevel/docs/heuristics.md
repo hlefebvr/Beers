@@ -115,7 +115,7 @@ does NOT guarantee is the chain's OUTCOME.  The lanes can move it through:
   load at `-j 1`; accepted, and the nnz gate keeps lanes off the giants
   where the completion is heavy.  (A tick-denominated completion draw was
   considered and rejected: it would put effort seconds into the wall-charged
-  `heur_spent_` that `chain_budget_check` and the sepa gate also read.)
+  `heur_spent_` that `budget_check` and the sepa gate also read.)
 * `chain_stop`, the between-engine stop, through the same wall draws.
 * DVS (lane) and CLNS after the pass, which start from the best lane point
   or the best incumbent (DVS (seeded) always starts from the chain's own
@@ -292,6 +292,38 @@ the sweeps in the padm-root commits.
 
 User decision 2026-08-04: a heuristic exists to produce FEASIBLE points, and implied binarity of the leader BUDGET polytope does not survive into PADM's 1st-block polytope (the HPR couples x to the follower rows, plus objective cuts / trust regions cut it further), so explicit integrality is the only mechanism that delivers integer-feasible linking vars -- at the price of a small MIP per 1st-block solve, warm-seeded with the previous iterate (see impose_integrality).
 
+## Effective KKT bounds for every heuristic LP; greedy dual selection (2026-10)
+
+The heuristics build their LPs in the ORIGINAL KKT space, so they never saw
+anything presolve proved.  Now, at the first hook call of a solve, the MIP
+core maps the presolved column boxes back to every original column through
+the affine postsolve map (`HighsMipSolverData::computeEffectiveOrigBounds`)
+and publishes them (`HighsCallbackOutput::effective_col_lower/upper`) while
+complementarity pairs are alive; `KktHeuristics::adopt_effective_bounds`
+intersects them with `model_`'s bounds once.  PADM (both blocks), DVS (plp_,
+dlp_, elp_), greedy (leader box, follower LP, HPR seed model) and the rounding
+polish build from that EFFECTIVE box.
+
+* Only FORCED recoveries become pins: removedFixedCol and the equality
+  substitutions.  A CHOSEN fixing (fixedColAtLower/Upper/Zero -- e.g. a
+  retired pair's mu, emptied of its row and fixed at 0 by cost sign) is NOT a
+  bound of the original feasible set and keeps the original bound.  Getting
+  this wrong produced 12795 false dual pins on sing44_0_100, violated by up to
+  3.1e5 by gate-accepted points (presolve_ownership_brief.md).
+* Greedy ships its own follower LP's reduced costs as KKT duals.  With the
+  effective follower bounds in that LP those reduced costs can leave the
+  effective dual box, so `BilevelGreedy::finish_duals` checks them (beyond the
+  gate's own tolerance) and `select_duals` solves the dual LP of the ORIGINAL
+  follower LP at the candidate's leader over the effective dual box --
+  complementarity-restricted, zero objective, guarded by an exact value check
+  against the follower LP's optimum.  Any follower-optimal y and any optimal
+  dual are complementary, so the selected dual ships with LP1's y.  Measured
+  on espresso at HEAD: 4 candidates violate, 3 selected, 1 numerical fallback
+  (atlanta-ip, 2.3e-5), 0.25 s of selection LPs in total.
+* The M_v caveat below still binds: the effective box intersects with
+  `model_`'s bounds, which may carry the optimality-valid M_v; every
+  heuristic output stays a candidate that the gate re-certifies.
+
 ## PADM's 2nd block adopts the KKT model's dual column bounds (2026-08-25) (from kkt_heuristics.hpp, apply_padm_dual_bounds)
 
 PADM's 2nd block IS the lower-level dual block -- `dual_lower_level_native`,
@@ -302,8 +334,8 @@ heuristics run:
 * LL presolve's dual-side ZERO PINS: dead rows, released bounds,
   duality-fixed opposite sides, elastic lambda 0-pins (`apply_dual_side`) and
   C1.d dominated bounds, BOTH sides (`apply_dominated`);
-* FINITE upper bounds: `lambda_fbbt_commit` (C3 stationarity FBBT),
-  `derive_and_apply_lambda_bounds` (closed form), `add_exact_sd_row`'s
+* FINITE upper bounds: `derive_and_apply_lambda_bounds` (closed form),
+  `add_exact_sd_row`'s
   oracle/capacity `M_v` column bound, `compute_slater_dual_bounds` under
   `HBS_SLATER=apply`.
 
@@ -320,9 +352,11 @@ C1.d skips against the other model's bounds, i.e. reintroduce the very
 disagreement being closed). Applied as an INTERSECTION so it can never loosen
 a bound -- in particular never clamps an `=`-row lambda the KKT model leaves
 free. Ordering is safe by construction: every source runs in `build_model()`
-(the λ-ub sources in its `presolve_reformulation_model()` phase)
-or the solver setup phases, all before `Highs::run()`, hence before any PADM
-instance is built in the root callback.
+(the facts table of `derive_dual_facts()`, which the dual block is created
+from) or the solver setup phases, all before `Highs::run()`, hence before any
+PADM instance is built in the root callback.  (The C3 stationarity ubs used to
+be one more source; they now live in HPresolve, so they reach the heuristics
+only through the effective KKT bounds below.)
 
 SOUNDNESS SCOPE: the capacity/SD-exact `M_v` is optimality-valid, not
 globally valid -- it retains an optimum, not every KKT point. Acceptable here
@@ -688,7 +722,7 @@ Today neither arm applies to `neos-933966_50_50`: its coupling is 0.259, so the 
 
 Over the 19-instance set the pair was **+1 against the pre-merge tip (934278, `inf` -> 468435) and +6 against `origin/bilevel`, with 0 losses**; every other objective and every other node count is identical to the tip's.
 
-## The polish sits with greedy, ahead of PADM (2026-09-19) (from kkt_heuristics.hpp, root_portfolio_pass)
+## The polish sits with greedy, ahead of PADM (2026-09-19) (from kkt_heuristics.cpp, RootHeuristicPass)
 
 `round-cand` re-optimises the leader objective over a candidate's own
 complementarity pattern. Measured over the full curated set, by producer:
@@ -759,7 +793,7 @@ Expect `round-cand`'s `found` count to RISE in attribution without `survived`
 moving much. That is not the lane improving; it is the lane finally being
 measured against its real input.
 
-## Root-heuristic chain budget: soft, and checked BETWEEN engines (2026-09-15) (from kkt_heuristics.hpp, root_portfolio_pass)
+## Root-heuristic chain budget: soft, and checked BETWEEN engines (2026-09-15) (from kkt_heuristics.cpp, RootHeuristicPass)
 
 The root heuristics run as one consecutive chain -- greedy's completion (one follower LP), the candidate polish, PADM -- and share ONE soft budget (`HBS_HEUR_POOL_FRAC`, 5% of the B&B limit, floored at 2 s). Three properties, in order of importance:
 

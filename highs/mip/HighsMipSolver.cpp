@@ -414,11 +414,53 @@ void HighsMipSolver::run() {
                                         root_timing_presolve)))
             .c_str());
     if (mipdata_->compl_col_total_ || mipdata_->compl_row_total_) {
+      // The scratch FBBT pass of the complementarity tighten is skipped on
+      // models over its work budget; say so, because every certificate it
+      // would have supplied is then missing.  Silent when nothing skipped.
+      int64_t fbbt_calls = 0, fbbt_budget = 0, fbbt_dried = 0, ub_commits = 0,
+              ub_suppressed = 0;
+      presolve::complScratchFbbtCounts(fbbt_calls, fbbt_budget, fbbt_dried,
+                                       ub_commits, ub_suppressed);
+      std::string skips;
+      // Finite dual-member upper bounds committed from the scratch pass
+      // (the stationarity FBBT the front end used to run as "C3").
+      if (ub_commits > 0)
+        skips += ", " + std::to_string((long long)ub_commits) +
+                 " member ub" + (ub_commits == 1 ? "" : "s") + " committed";
+      // Finite upper bounds on the follower's FREE duals, committed by the
+      // early pass before the initial sweep (C3's free-dual half); -V adds
+      // the pass's wall time.
+      int64_t fd_commits = 0, fd_budget = 0;
+      double fd_secs = 0.0;
+      presolve::complFreeDualCounts(fd_commits, fd_budget, fd_secs);
+      if (fd_commits > 0)
+        skips += ", " + std::to_string((long long)fd_commits) +
+                 " free-dual ub" + (fd_commits == 1 ? "" : "s") +
+                 " committed";
+      if (fd_budget > 0)
+        skips += ", free-dual pass over budget";
+      if (highs::bilevel::util::hbs_verbose() &&
+          (fd_commits > 0 || fd_budget > 0)) {
+        char buf[48];
+        std::snprintf(buf, sizeof(buf), " (free-dual pass %.3fs)", fd_secs);
+        skips += buf;
+      }
+      // -V / HBS_PADM_DEBUG only: commits skipped because the pair's primal
+      // side was already resolved (the fixed-side-mu guard)
+      if (ub_suppressed > 0 &&
+          (highs::bilevel::util::hbs_verbose() ||
+           highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false)))
+        skips += ", " + std::to_string((long long)ub_suppressed) +
+                 " suppressed (primal side resolved)";
+      if (fbbt_budget > 0)
+        skips += ", scratch FBBT over budget in " +
+                std::to_string((long long)fbbt_budget) + " of " +
+                std::to_string((long long)fbbt_calls) + " tighten calls";
       const std::string census =
           std::to_string(mipdata_->compl_col_total_) + " column (" +
           std::to_string(mipdata_->compl_col_kept_) + " kept), " +
           std::to_string(mipdata_->compl_row_total_) + " row (" +
-          std::to_string(mipdata_->compl_row_kept_) + " kept)" +
+          std::to_string(mipdata_->compl_row_kept_) + " kept)" + skips +
           highs::bilevel::util::log_paren(
               highs::bilevel::util::log_secs(compl_presolve_time));
       highsLogUser(

@@ -21,13 +21,24 @@ void
 HiGHSBilevelSolver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
+        run_native_bnb(options, prepare(options));
+      }
 
-        // Preparation-phase timing.  Everything below until run_native_bnb
-        // happens BEFORE HiGHS starts its MIP clock, so none of it would
-        // show up in the solving report's Timing block.  Collect named
-        // phase durations here and publish them onto the B&B model right
-        // before run_mip; cleanupSolve then folds the total into the
-        // headline Timing figure and prints one sub-line per phase.  The
+// Everything that happens BEFORE HiGHS starts its MIP clock: the
+// reformulation, the root cuts, the heuristic wiring, and the preparation
+// timing those three report.  Private, and called only from solve() -- a
+// public two-phase API would buy an invalid intermediate state, a second
+// `options` to keep consistent and an ordering rule for the caller to get
+// wrong, and nothing needs the seam (the one use for it, inspecting the
+// built model, is HBS_WRITE_MODEL inside run_mip).
+//
+// Returns the preparation total, which run_native_bnb reports.
+HiGHSBilevelSolver::Real
+HiGHSBilevelSolver::prepare(const Options& options)
+      {
+        // Named phase durations.  None of this would appear in the solving
+        // report's Timing block on its own; cleanupSolve folds the total
+        // into the headline figure and prints one sub-line per phase.  The
         // "instance load" phase (MPS/aux parsing) happened in the Problem
         // constructor, before solve() -- the problem recorded it for us.
         std::vector<std::pair<std::string, Real>> prep_phases;
@@ -39,29 +50,19 @@ HiGHSBilevelSolver::solve(const Options& options)
         // (print_config_banner is static) before constructing the Problem,
         // so the log shows signs of life during a long instance load.
 
-        setup_model(options, prep_phases);       // build + reports  ("reformulation")
-        configure_cuts(options, prep_phases);    // SD/VI/strategy   ("cut setup", "strategy-value root cuts")
-        setup_heuristics(options, prep_phases);  // PADM/greedy      ("heuristic setup")
+        build_reformulation(options, prep_phases);  // ("reformulation")
+        add_root_cuts(options, prep_phases);        // ("strategy-value root cuts")
+        setup_heuristics(options, prep_phases);     // ("heuristic setup")
 
-        // Publish the collected preparation times onto the B&B model (the
-        // total is re-measured from time_start_ so the report figure also
-        // covers whatever fell between the stamps).
+        // The total is re-measured from time_start_ so the report figure also
+        // covers whatever fell between the stamps.
         const Real prep_total =
           problem_.construction_time() +
           Real(std::chrono::duration<double>(std::chrono::steady_clock::now()
                                              - time_start_).count());
         problem_.publish_prep_time(prep_total, std::move(prep_phases));
         problem_.publish_follower_objective();
-
-        run_native_bnb(options, prep_total);
-      }
-
-HiGHSBilevelSolver::SdPrecedence
-HiGHSBilevelSolver::resolve_sd_precedence(const Options& options)
-      {
-        SdPrecedence p;
-        p.vis_on = options.add_initial_vis();
-        return p;
+        return prep_total;
       }
 
 void
@@ -76,7 +77,7 @@ HiGHSBilevelSolver::stamp_phase(std::vector<std::pair<std::string, Real>>& prep_
       }
 
 void
-HiGHSBilevelSolver::setup_model(const Options& options,
+HiGHSBilevelSolver::build_reformulation(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases)
       {
         namespace lg = ::highs::bilevel::util;
@@ -90,18 +91,20 @@ HiGHSBilevelSolver::setup_model(const Options& options,
         // (duality fixing, dead/forced rows, FBBT) finish in
         // run_bilevel_presolve, but the DUAL-side ones -- apply_dual_side and
         // apply_dominated, which is where "Pairs removed" and most of the
-        // lambda pins are counted -- need the dual block and therefore run
-        // inside build_model.  Printing the block before that reported a
+        // lambda pins are counted -- run inside build_model, where they
+        // produce the facts the dual block is created with
+        // (derive_dual_facts).  Printing the block before that reported a
         // snapshot taken too early: on 2AP05-21 it lost "Pairs removed 26"
         // outright and showed one FBBT round too few.
         std::cout << lg::log_title("Bilevel Presolve") << std::flush;
         lg::log_phase_begin();
         problem_.run_bilevel_presolve();
         // Build the LP model: HPR + dual lower level
+        // Builds the HPR, derives the follower-side dual facts, creates the
+        // dual block at those bounds, runs the SD-exact gate, registers the
+        // complementarity pairs and installs the SD template -- everything
+        // model-shaped, in one place.
         problem_.build_model();
-        // Register complementarity conditions (column- and row-based) with
-        // HiGHS for native complementarity branching.
-        problem_.add_complementarity_pairs();
 
         // Configure HiGHS for LP solving (must happen before any optimization,
         // including VI separation solves, so the global thread scheduler is
@@ -149,7 +152,7 @@ HiGHSBilevelSolver::setup_model(const Options& options,
         }
 
         // The Single-level Reformulation block stays open: HiGHS appends its
-        // Presolve / Compl. presolve / Extended form. rows to it as those
+        // Presolve / Compl. presolve / SD root block rows to it as those
         // phases finish (HighsMipSolver, HighsSdRootAggregate), and the Root
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
@@ -176,21 +179,17 @@ HiGHSBilevelSolver::setup_model(const Options& options,
                                                  options.threads(),
                                                  slater_cap);
           }
-      }
 
-void
-HiGHSBilevelSolver::configure_cuts(const Options& options,
-                     std::vector<std::pair<std::string, Real>>& prep_phases)
-      {
-        const SdPrecedence sd = resolve_sd_precedence(options);
-
-        // Optionally strengthen the LP relaxation with a linearized SD cut
-        // and initial McCormick overestimators.
+        // The SD root-aggregation template: model content, but installed
+        // here rather than in build_model because prepare_sd_corners
+        // snapshots the dual column bounds and the Slater pipeline above is
+        // their last writer (see the note at build_model's tail).
         //
         // Skipped when HBS_SD_EXACT fired: the exact persistent row already
-        // supersedes -R, and combining them produced a wrong Infeasible
-        // verdict.  (rationale + measurements: docs/sd_lazy_modes.md)
-        if (sd.vis_on && problem_.sd_exact_mode())
+        // supersedes the root aggregation, and combining them produced a
+        // wrong Infeasible verdict.  (rationale + measurements:
+        // docs/sd_lazy_modes.md)
+        if (problem_.sd_exact_mode())
           {
             // Detail behind the "implied-binary leader" line the SD-exact
             // path already printed: -V material.
@@ -199,44 +198,33 @@ HiGHSBilevelSolver::configure_cuts(const Options& options,
                            "supersedes it, and combining the two produced a "
                            "wrong Infeasible verdict when tried.\n";
           }
-        else if (sd.vis_on)
+        else
           {
             // Every corner is derived from committed column bounds, so no
-            // bound LP is solved and no separation model is built.
-            // COVERAGE GATE, before the template is installed: one link
-            // without a facet makes the aggregated SD row vacuous for
-            // EVERY link, so the whole block is then pure cost.
-            // Corners are computed once here and reused by the template.
+            // bound LP is solved and no separation model is built.  The
+            // template is ALWAYS installed: whether every link has a facet
+            // (the coverage gate -- one uncovered link makes the aggregated
+            // row vacuous for every link) is decided at the MIP root, on the
+            // PRESOLVED boxes and after folding the links whose factor box
+            // is a single point (HighsSdRootAggregate,
+            // deriveSdBlockAndCorners), and reported there as the
+            // "SD root block" row.
             problem_.prepare_sd_corners();
-            // READ-ONLY substrate census (HBS_SD_GATE_SCREEN=1, default off):
-            // how many links the classic gate rejects that the C1/C2
-            // complementarity forms would cover, and whether the corner
-            // rows those families produce are vacuous.  Changes no verdict.
-            problem_.screen_sd_gate();
-            const auto bad =
-              problem_.first_uncovered_sd_link();
-            if (bad >= 0)
-              {
-                std::cout << ::highs::bilevel::util::log_row(
-                  "SD template",
-                  "skipped: link " + std::to_string((long long)bad) +
-                    " has no overestimator, so the SD row is vacuous for "
-                    "every link");
-              }
-            else
-              {
-                // Root-aggregation mode (the only mode): NOTHING is built
-                // here, only the mapped SD template is installed as
-                // bookkeeping, and the z-block is rebuilt in presolved
-                // space at the MIP root, solved warm from the root basis
-                // and replaced by pooled cuts (HighsSdRootAggregate).
-                problem_.setup_sd_aggregate_root_template();
-              }
+            // Root-aggregation mode (the only mode): NOTHING is built here,
+            // only the mapped SD template is installed as bookkeeping, and
+            // the z-block is rebuilt in presolved space at the MIP root
+            // (HighsSdRootAggregate).
+            problem_.setup_sd_aggregate_root_template();
           }
 
-        // Slater dual bounds + the SD root-aggregation block setup.
+        // Slater dual bounds + the SD root-aggregation template.
         stamp_phase(prep_phases, "cut setup");
+      }
 
+void
+HiGHSBilevelSolver::add_root_cuts(const Options& options,
+                     std::vector<std::pair<std::string, Real>>& prep_phases)
+      {
         // Strategy-value root cuts: strict structural detection (consensus
         // interdiction), then a Kelley closure of value-function minorants
         // -- valid at every bilevel-feasible point.  Unconditional: the
@@ -375,10 +363,8 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         // HBS_SD_EXACT outranks it where its certificate holds, but that is
         // per-instance STATE decided after this banner -- the firing path
         // prints its own line.  (docs/sd_lazy_modes.md)
-        std::cout << lg::log_row(
-          "Strong duality", resolve_sd_precedence(options).vis_on
-                                ? "root aggregation (permanent model rows)"
-                                : "off");
+        std::cout << lg::log_row("Strong duality",
+                                 "root aggregation (permanent model rows)");
         if (options.padm_mode() == 0)
           std::cout << lg::log_row("PADM", "off");
         else

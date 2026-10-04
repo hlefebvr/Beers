@@ -89,11 +89,23 @@ ModelBuilder::dual_lower_level(Highs& model,
                        const InstanceData& data,
                        Index first_dual_var_idx)
       {
+        dual_lower_level(model, data, first_dual_var_idx,
+                         DualColumnFacts::sign_constraints(data));
+      }
+
+void
+ModelBuilder::dual_lower_level(Highs& model,
+                       const InstanceData& data,
+                       Index first_dual_var_idx,
+                       const DualColumnFacts& facts)
+      {
+        require(facts.size() == (Index) data.num_ll_duals());
+
         // add dual variables for all lower level constraints
-        ll_dual_variables_for_primal_constraints(model, data);
+        ll_dual_variables_for_primal_constraints(model, data, facts);
 
         // add dual variables for primal variable bounds
-        ll_dual_variables_for_primal_var_bounds(model, data);
+        ll_dual_variables_for_primal_var_bounds(model, data, facts);
 
         // By interpreting mu = -y the dual lower level constraints are
         // exactly the stationarity constraints of the lower level
@@ -109,11 +121,13 @@ ModelBuilder::dual_lower_level_native(Highs& model,
                               InstanceData& data,
                               Index first_dual_var_idx)
       {
-        // add dual variables for all lower level constraints
-        ll_dual_variables_for_primal_constraints(model, data);
-
-        // add dual variables for primal variable bounds
-        ll_dual_variables_for_primal_var_bounds(model, data);
+        // add dual variables for all lower level constraints and primal
+        // variable bounds: the plain sign constraints.  This block's
+        // presolve facts come from a wholesale copy of the KKT model's dual
+        // boxes (PadmReformulation::restrict_dual_columns), not from here.
+        const DualColumnFacts signs = DualColumnFacts::sign_constraints(data);
+        ll_dual_variables_for_primal_constraints(model, data, signs);
+        ll_dual_variables_for_primal_var_bounds(model, data, signs);
 
         // add dual variables for quadratic terms
         ll_dual_variables_for_quadratic_terms(model, data);
@@ -273,43 +287,42 @@ ModelBuilder::quadratic_objective(Highs& model,
         ::highs::bilevel::util::hgs_add_qobj_coeffs(model, y_mat.rows(), y_mat.cols(), y_values);
       }
 
+// The dual SIGN (lambda >= 0 for '<=', free for '=') is no longer decided
+// here: it is the default of the facts table
+// (DualColumnFacts::sign_constraints), which every caller starts from.
 void
 ModelBuilder::ll_dual_variables_for_primal_constraints(Highs& model,
-                                                 const InstanceData& data)
+                                                 const InstanceData& data,
+                                                 const DualColumnFacts& facts)
       {
-        for (Dimension row_idx = data.ul_num_primal_constraints;
-             row_idx < data.ul_num_primal_constraints + data.ll_num_primal_constraints;
-             ++row_idx)
+        for (Dimension r = 0; r < data.ll_num_primal_constraints; ++r)
           {
-            char constr_sense = data.constraint_sense[row_idx];
+            const Dimension row_idx = data.ul_num_primal_constraints + r;
             std::string var_name = std::string("lambda_") + std::to_string(row_idx);
-            if (constr_sense == ::highs::bilevel::util::hgs_less_equal())
-              {
-                ::highs::bilevel::util::hgs_add_var(model, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
-              }
-            else
-              {
-                ensure(constr_sense == ::highs::bilevel::util::hgs_equal());
-                ::highs::bilevel::util::hgs_add_var(model, -::highs::bilevel::util::hgs_infinity(), ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
-              }
+            ::highs::bilevel::util::hgs_add_var(model, facts.lb[r], facts.ub[r], 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
           }
       }
 
 void
 ModelBuilder::ll_dual_variables_for_primal_var_bounds(Highs& model,
-                                                const InstanceData& data)
+                                                const InstanceData& data,
+                                                const DualColumnFacts& facts)
       {
+        Count pos = 0;
         for (Index var_idx : data.ll_var_with_lb_idxs)
           {
+            const Index k = (Index) data.lb_dual_pos(pos++);
             std::string primal_var_name = data.primal_vars.name(var_idx);
             std::string var_name = std::string("lambda_lb_") + primal_var_name;
-            ::highs::bilevel::util::hgs_add_var(model, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
+            ::highs::bilevel::util::hgs_add_var(model, facts.lb[k], facts.ub[k], 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
           }
+        pos = 0;
         for (Index var_idx : data.ll_var_with_ub_idxs)
           {
+            const Index k = (Index) data.ub_dual_pos(pos++);
             std::string primal_var_name = data.primal_vars.name(var_idx);
             std::string var_name = std::string("lambda_ub_") + primal_var_name;
-            ::highs::bilevel::util::hgs_add_var(model, 0.0, ::highs::bilevel::util::hgs_infinity(), 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
+            ::highs::bilevel::util::hgs_add_var(model, facts.lb[k], facts.ub[k], 0.0, ::highs::bilevel::util::hgs_continuous(), var_name);
           }
       }
 

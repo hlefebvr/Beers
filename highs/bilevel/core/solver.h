@@ -41,7 +41,8 @@ namespace highs::bilevel
      * Before the KKT reformulation is built, a follower-only presolve
      * (LLPresolve, highs/bilevel/core/ll_presolve.hpp) applies C1.a duality
      * fixing, C1.b interval-FBBT dead/forced rows + bound releases, C1.c
-     * elastic-chain lambda pins, and C3 lambda-ub FBBT on the dual columns.
+     * elastic-chain lambda pins.  (C3, the lambda-ub FBBT on the dual
+     * columns, runs in HPresolve's complementarity tighten.)
      *
      * REGIME RULE: every certificate uses only follower rows + variable
      * boxes (leader integrality relaxed) -- leader ROWS are never imported
@@ -91,25 +92,13 @@ namespace highs::bilevel
     private:
 
       // ------------------------------------------------------------------
-      // SD-block precedence -- the SINGLE source of truth shared by solve()'s
-      // branch selection and print_config_banner's display (the two used to
-      // be hand-synced copies, and the banner lied about which branch ran:
-      // docs/solver_options.md).  Only one SD mechanism is left, so this is
-      // down to one field; HBS_SD_EXACT still outranks it, but its
-      // certificate is per-instance runtime state (problem_.sd_exact_mode(),
-      // decided after the banner prints), so it stays a Problem query at the
-      // use sites.
-      // ------------------------------------------------------------------
-      struct SdPrecedence
-      {
-        bool vis_on;       //< the SD root-aggregation block is requested
-      };
+      // Everything before HiGHS starts its MIP clock.  Private on purpose:
+      // see the definition for why there is no public two-phase API.
+      // Returns the preparation total that run_native_bnb reports.
+      Real
+      prepare(const Options& options);
 
-      static SdPrecedence
-      resolve_sd_precedence(const Options& options);
-
-      // ------------------------------------------------------------------
-      // solve() phases, in call order.  Purely mechanical split of the
+      // prepare() phases, in call order.  Purely mechanical split of the
       // former monolithic body; each phase closes with a stamp_phase call
       // naming the prep-timing sub-line it accounts for.
       // ------------------------------------------------------------------
@@ -120,13 +109,13 @@ namespace highs::bilevel
 
       // Phase 1: KKT build + presolve/structure reports + Slater bounds.
       void
-      setup_model(const Options& options,
+      build_reformulation(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases);
 
       // Phase 2: -R / lazy-SD / SD-exact cut configuration + strategy-value
       // root cuts.
       void
-      configure_cuts(const Options& options,
+      add_root_cuts(const Options& options,
                      std::vector<std::pair<std::string, Real>>& prep_phases);
 
       // Phase 3: root-heuristic (PADM / greedy / rounding) wiring.

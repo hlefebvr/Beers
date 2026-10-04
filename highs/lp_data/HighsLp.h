@@ -437,6 +437,33 @@ class HighsLp {
     };
     HighsBilevelFollowerObjective follower_obj;
 
+    // The follower's FREE duals: the lambda_r of the follower's '=' rows
+    // (dual box lb = -inf after the bilevel presolve's facts), as ORIGINAL
+    // KKT column indices.  A scope selector only: it tells
+    // HPresolve::complFreeDualUbPass which columns' scratch-FBBT upper
+    // bounds to commit; every committed bound is valid at every feasible
+    // point of the model whatever this list says.
+    //
+    // EXCEPTION to the remap rule above, by design: nothing remaps it and
+    // nothing reads it off a presolved model.  Its one consumer reads it
+    // from orig_model_ and maps each LIVE presolved column back through the
+    // cumulative postsolve stack (getOrigColIndex), which is correct in
+    // every presolve round, at every restart (performRestart does not, and
+    // need not, carry it), and mid-presolve after a shrink.  The copy that
+    // rides onto presolvedModel is cleared by runMipPresolve; loadModel's
+    // wholesale clear keeps it out of sub-MIPs.  published_num_col is the
+    // guard: a consumer whose orig model has a different width refuses.
+    struct HighsFollowerFreeDuals {
+      std::vector<HighsInt> cols;
+      HighsInt published_num_col = -1;
+      bool empty() const { return cols.empty(); }
+      void clear() {
+        cols.clear();
+        published_num_col = -1;
+      }
+    };
+    HighsFollowerFreeDuals follower_free_duals;
+
     // Did the bilevel driver produce this model?  Set once, by the driver
     // itself (Highs::setBilevelDriverModel from KktReformulation::configure),
     // because the question cannot be answered from the model's contents: the
@@ -474,13 +501,14 @@ class HighsLp {
       return sd_capbound.empty() && pairs.empty() &&
              row_pairs.empty() && sd_template.links.empty() &&
              sd_template.col_links.empty() && sd_template.pair_links.empty() &&
-             sd_template.base_row < 0;
+             sd_template.base_row < 0 && follower_free_duals.empty();
     }
     void clear() {
       sd_capbound.clear();
       pairs.clear();
       row_pairs.clear();
       sd_template = HighsSdTemplate();
+      follower_free_duals.clear();
       prep_time.clear();
       from_driver = false;
     }
