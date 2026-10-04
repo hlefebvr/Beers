@@ -327,6 +327,12 @@ namespace highs::bilevel
       publish_prep_time(Real total,
                         std::vector<std::pair<std::string, Real>> phases);
 
+      // The SD-template row, rendered when the template is installed (inside
+      // build_model, while the Bilevel Presolve block is open) and printed
+      // by the solver once the Single-level Reformulation block is open.
+      void
+      print_sd_template_report() const;
+
       // Publish the follower's objective (linear part, in the instance's own
       // sense) onto the B&B model, for the log's per-incumbent follower
       // value.  Skipped when the follower objective is quadratic.
@@ -653,6 +659,10 @@ namespace highs::bilevel
                       HighsCallbackInput& data_in) override;
       };
       HeurHookAdapter heur_hook_;
+
+      // Rendered by setup_sd_aggregate_root_template, emitted by
+      // print_sd_template_report.  Empty when no template was installed.
+      std::string sd_template_report_;
 
       Highs model_;
       // Wall time of the constructor (instance parsing); charged to the

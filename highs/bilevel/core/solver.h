@@ -92,7 +92,13 @@ namespace highs::bilevel
     private:
 
       // ------------------------------------------------------------------
-      // solve() phases, in call order.  Purely mechanical split of the
+      // Everything before HiGHS starts its MIP clock.  Private on purpose:
+      // see the definition for why there is no public two-phase API.
+      // Returns the preparation total that run_native_bnb reports.
+      Real
+      prepare(const Options& options);
+
+      // prepare() phases, in call order.  Purely mechanical split of the
       // former monolithic body; each phase closes with a stamp_phase call
       // naming the prep-timing sub-line it accounts for.
       // ------------------------------------------------------------------
@@ -103,13 +109,13 @@ namespace highs::bilevel
 
       // Phase 1: KKT build + presolve/structure reports + Slater bounds.
       void
-      setup_model(const Options& options,
+      build_reformulation(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases);
 
       // Phase 2: -R / lazy-SD / SD-exact cut configuration + strategy-value
       // root cuts.
       void
-      configure_cuts(const Options& options,
+      add_root_cuts(const Options& options,
                      std::vector<std::pair<std::string, Real>>& prep_phases);
 
       // Phase 3: root-heuristic (PADM / greedy / rounding) wiring.
