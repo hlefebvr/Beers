@@ -427,6 +427,24 @@ void HighsMipSolver::run() {
       if (ub_commits > 0)
         skips += ", " + std::to_string((long long)ub_commits) +
                  " member ub" + (ub_commits == 1 ? "" : "s") + " committed";
+      // Finite upper bounds on the follower's FREE duals, committed by the
+      // early pass before the initial sweep (C3's free-dual half); -V adds
+      // the pass's wall time.
+      int64_t fd_commits = 0, fd_budget = 0;
+      double fd_secs = 0.0;
+      presolve::complFreeDualCounts(fd_commits, fd_budget, fd_secs);
+      if (fd_commits > 0)
+        skips += ", " + std::to_string((long long)fd_commits) +
+                 " free-dual ub" + (fd_commits == 1 ? "" : "s") +
+                 " committed";
+      if (fd_budget > 0)
+        skips += ", free-dual pass over budget";
+      if (highs::bilevel::util::hbs_verbose() &&
+          (fd_commits > 0 || fd_budget > 0)) {
+        char buf[48];
+        std::snprintf(buf, sizeof(buf), " (free-dual pass %.3fs)", fd_secs);
+        skips += buf;
+      }
       // -V / HBS_PADM_DEBUG only: commits skipped because the pair's primal
       // side was already resolved (the fixed-side-mu guard)
       if (ub_suppressed > 0 &&

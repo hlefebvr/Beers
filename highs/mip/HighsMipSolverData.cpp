@@ -3132,6 +3132,11 @@ void HighsMipSolverData::runMipPresolve(
     mipsolver.modelstatus_ = presolve.run(postSolveStack);
     presolve_status = presolve.getPresolveStatus();
     remapComplementarityPairs();
+    // The free-dual scope list is read from orig_model_ through the
+    // postsolve stack only (HighsFollowerFreeDuals); the copy okSetInput
+    // carried onto presolvedModel holds ORIGINAL indices, so drop it rather
+    // than leave stale indices on the presolved model.
+    presolvedModel.bilevel_.follower_free_duals.clear();
     // Row-carried SD templates survive presolve (protected carrier rows,
     // pure index remap); mapped column-list templates are pushed through
     // the affine postsolve map.  Both keep the template usable WITH

@@ -16,7 +16,7 @@ shared owner:
 | tightening | where | interface | rounds? | flag |
 |---|---|---|---|---|
 | `ll_presolve` dual zeroing (C1/C2) | bilevel build (`derive_dual_facts`, facts table) | `DualColumnFacts` | one-off | `HBS_LL_PRESOLVE` |
-| C3 stationarity FBBT | **`HPresolve::complementarityBoundTighten`** (member-ub commit from the scratch pass; moved from the front end, presolve_ownership_brief.md) | hard bounds on dual members | **yes** (every tighten call) | `HIGHS_COMPL_FBBT_ROUNDS` |
+| C3 stationarity FBBT | **`HPresolve::complementarityBoundTighten`** (member-ub commit from the scratch pass) and **`HPresolve::complFreeDualUbPass`** (free duals of '=' rows, before the initial sweep); moved from the front end, presolve_ownership_brief.md | hard bounds on dual members and free duals | **yes** (every tighten call; the free-dual pass once per presolve round) | `HIGHS_COMPL_FBBT_ROUNDS` |
 | closed form (`lambda_bound_derivation.hpp`) | bilevel build (`derive_dual_facts`, facts table) | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
 | structural providers (`dual_bound_provider.hpp`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `HBS_SD_EXACT` |
 | `complementarityBoundTighten`, probing, pair release | **inside `HPresolve::fastPresolveLoop`** | in-engine | **yes** | — |
@@ -299,7 +299,8 @@ bind.
   derivation does not. Restarts are where the OR30x100 damage landed, so the
   default should stay build-time-only until measured.
 * (settled) Whether C3 duplicated HPresolve's FBBT: it now IS HPresolve's
-  scratch FBBT, committing on dual members only.
+  scratch FBBT, committing on dual members (tighten call) and on the free
+  duals of '=' rows (complFreeDualUbPass, before the initial sweep).
 * 18 instances per run are SIGKILLed at 720s (600s limit + grace) and yield no
   result at all, not even a dual bound. 17 are common to both arms, so this is
   not a lambda effect. Pre-existing, unfixed, separate defect.

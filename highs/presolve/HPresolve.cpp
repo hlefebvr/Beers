@@ -145,6 +145,11 @@ struct ComplPresolveTiming {
   // Finite member upper bounds committed from the scratch pass (C3), and
   // the commits skipped because the pair's primal side is resolved.
   int64_t memberUbCommits = 0, memberUbSuppressed = 0;
+  // complFreeDualUbPass: committed free-dual ubs, passes skipped over
+  // budget, and its wall time (always measured: two clock reads per
+  // presolve run, reported under -V).
+  int64_t freeDualUbCommits = 0, freeDualBudgetSkips = 0;
+  double freeDualPassT = 0.0;
   // Anatomy of complementarityProbing: row-propagation sweeps vs the
   // complementarity-pair rule block, plus the static-pair bookkeeping.
   double probeRowT = 0.0, probePairT = 0.0, probeSetupT = 0.0,
@@ -455,6 +460,13 @@ void complScratchFbbtCounts(int64_t& calls, int64_t& budget_skips,
   member_ub_suppressed = complTiming.memberUbSuppressed;
 }
 
+void complFreeDualCounts(int64_t& ub_commits, int64_t& budget_skips,
+                         double& secs) {
+  ub_commits = complTiming.freeDualUbCommits;
+  budget_skips = complTiming.freeDualBudgetSkips;
+  secs = complTiming.freeDualPassT;
+}
+
 bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
                            const HighsInt presolve_reduction_limit,
                            HighsTimer* timer) {
@@ -614,6 +626,22 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
 bool HPresolve::okSetInput(HighsMipSolver& mipsolver,
                            const HighsInt presolve_reduction_limit) {
   this->mipsolver = &mipsolver;
+
+  // Orig-space mask of the follower's free duals (complFreeDualUbPass),
+  // read from orig_model_ -- never from the presolved copy -- and refused
+  // on a width mismatch.  A sub-MIP never sees the list (loadModel clears
+  // bilevel_, runMipPresolve clears it off presolvedModel), so the mask
+  // stays empty there, as for any plain MIP.
+  complFreeDualOrig_.clear();
+  {
+    const HighsLp& om = *mipsolver.orig_model_;
+    const auto& fd = om.bilevel_.follower_free_duals;
+    if (!fd.empty() && fd.published_num_col == om.num_col_) {
+      complFreeDualOrig_.assign(om.num_col_, 0);
+      for (const HighsInt c : fd.cols)
+        if (c >= 0 && c < om.num_col_) complFreeDualOrig_[c] = 1;
+    }
+  }
 
   probingContingent = 1000;
   probingNumDelCol = 0;
@@ -6826,143 +6854,159 @@ void HPresolve::complScratchFbbt(ComplScratchBounds& scratch) {
     } else {
       const double fbbtStart = complTiming.enabled ? complTiming.now() : 0.0;
       scratch.valid = true;
-      scratch.lb = model->col_lower_;
-      scratch.ub = model->col_upper_;
-      scratch.actLo.resize(model->num_row_);
-      scratch.actHi.resize(model->num_row_);
-      scratch.nInfLo.resize(model->num_row_);
-      scratch.nInfHi.resize(model->num_row_);
-
-      auto computeScratchActivities = [&]() {
-        for (HighsInt row = 0; row < model->num_row_; ++row) {
-          if (rowDeleted[row]) {
-            // Keep deleted-row entries at the values a freshly resized
-            // vector would hold (the arrays are reused across calls).
-            scratch.actLo[row] = 0.0;
-            scratch.actHi[row] = 0.0;
-            scratch.nInfLo[row] = 0;
-            scratch.nInfHi[row] = 0;
-            continue;
-          }
-          double lo = 0.0, hi = 0.0;
-          HighsInt nInfLo = 0, nInfHi = 0;
-          for (const HighsSliceNonzero& nz : getRowVector(row)) {
-            const double val = nz.value();
-            const double lb = scratch.lb[nz.index()];
-            const double ub = scratch.ub[nz.index()];
-            if (val > 0) {
-              if (ub == kHighsInf)
-                ++nInfHi;
-              else
-                hi += val * ub;
-              if (lb == -kHighsInf)
-                ++nInfLo;
-              else
-                lo += val * lb;
-            } else {
-              if (lb == -kHighsInf)
-                ++nInfHi;
-              else
-                hi += val * lb;
-              if (ub == kHighsInf)
-                ++nInfLo;
-              else
-                lo += val * ub;
-            }
-          }
-          scratch.actLo[row] = lo;
-          scratch.actHi[row] = hi;
-          scratch.nInfLo[row] = nInfLo;
-          scratch.nInfHi[row] = nInfHi;
-        }
-      };
-
-      for (HighsInt round = 0; round < fbbtRounds; ++round) {
-        ++complTiming.fbbtRounds;
-        computeScratchActivities();
-        for (HighsInt row = 0; row < model->num_row_; ++row) {
-          if (rowDeleted[row]) continue;
-          const double rl = model->row_lower_[row];
-          const double ru = model->row_upper_[row];
-          if (rl == -kHighsInf && ru == kHighsInf) continue;
-          for (const HighsSliceNonzero& nz : getRowVector(row)) {
-            const HighsInt col = nz.index();
-            const double val = nz.value();
-            // The column's own contribution to each activity side, from its
-            // CURRENT scratch bounds.  The stored activities are from the
-            // round start (bounds are tightened in place), which keeps the
-            // residuals conservative: a stale activity over-covers, and a
-            // bound that is infinite now was infinite at the round start
-            // (bounds only shrink), so the n_inf accounting below never
-            // under-counts the remaining infinite contributors.
-            double cHi, cLo;
-            bool cHiInf, cLoInf;
-            if (val > 0) {
-              cHiInf = scratch.ub[col] == kHighsInf;
-              cHi = cHiInf ? 0.0 : val * scratch.ub[col];
-              cLoInf = scratch.lb[col] == -kHighsInf;
-              cLo = cLoInf ? 0.0 : val * scratch.lb[col];
-            } else {
-              cHiInf = scratch.lb[col] == -kHighsInf;
-              cHi = cHiInf ? 0.0 : val * scratch.lb[col];
-              cLoInf = scratch.ub[col] == kHighsInf;
-              cLo = cLoInf ? 0.0 : val * scratch.ub[col];
-            }
-            // Residual activity of the OTHER columns: finite only when no
-            // other contributor is infinite.
-            const double resMax = scratch.nInfHi[row] == 0
-                                      ? scratch.actHi[row] - cHi
-                                  : (scratch.nInfHi[row] == 1 && cHiInf)
-                                      ? scratch.actHi[row]
-                                      : kHighsInf;
-            const double resMin = scratch.nInfLo[row] == 0
-                                      ? scratch.actLo[row] - cLo
-                                  : (scratch.nInfLo[row] == 1 && cLoInf)
-                                      ? scratch.actLo[row]
-                                      : -kHighsInf;
-            if (ru != kHighsInf && resMin != -kHighsInf) {
-              const double bound = (ru - resMin) / val;
-              if (val > 0) {
-                double newUb = bound;
-                if (model->integrality_[col] != HighsVarType::kContinuous)
-                  newUb = std::floor(newUb + primal_feastol);
-                scratch.ub[col] = std::min(scratch.ub[col], newUb);
-              } else {
-                double newLb = bound;
-                if (model->integrality_[col] != HighsVarType::kContinuous)
-                  newLb = std::ceil(newLb - primal_feastol);
-                scratch.lb[col] = std::max(scratch.lb[col], newLb);
-              }
-            }
-            if (rl != -kHighsInf && resMax != kHighsInf) {
-              const double bound = (rl - resMax) / val;
-              if (val > 0) {
-                double newLb = bound;
-                if (model->integrality_[col] != HighsVarType::kContinuous)
-                  newLb = std::ceil(newLb - primal_feastol);
-                scratch.lb[col] = std::max(scratch.lb[col], newLb);
-              } else {
-                double newUb = bound;
-                if (model->integrality_[col] != HighsVarType::kContinuous)
-                  newUb = std::floor(newUb + primal_feastol);
-                scratch.ub[col] = std::min(scratch.ub[col], newUb);
-              }
-            }
-            // Crossed scratch bounds (empty box) are left as they are: they
-            // mean the feasible set is empty, every certificate below is
-            // vacuously sound, and the resulting commits reach the existing
-            // infeasibility detection inside changeColUpper -- no new commit
-            // path is introduced here.
-          }
-        }
-      }
-      // Final activity recompute so the row-pair tests below see activities
-      // of the fully tightened scratch bounds.
-      computeScratchActivities();
+      complScratchFbbtRounds(scratch, fbbtRounds, nullptr);
+      complTiming.fbbtRounds += fbbtRounds;
       if (complTiming.enabled)
         complTiming.fbbt += complTiming.now() - fbbtStart;
     }
   }
+}
+
+// The interval rounds of the scratch pass (no budget, latch or timing):
+// seed the scratch box from the committed hard bounds, run `rounds` rounds
+// of row-based tightening over `rows` (nullptr = every row, in index order),
+// then one final activity pass.  With a row list only the listed rows'
+// activities are computed (the others keep whatever the arrays held), so a
+// caller passing one may read nothing but scratch.lb/ub.
+void HPresolve::complScratchFbbtRounds(ComplScratchBounds& scratch,
+                                       HighsInt rounds,
+                                       const std::vector<HighsInt>* rows) {
+  scratch.lb = model->col_lower_;
+  scratch.ub = model->col_upper_;
+  scratch.actLo.resize(model->num_row_);
+  scratch.actHi.resize(model->num_row_);
+  scratch.nInfLo.resize(model->num_row_);
+  scratch.nInfHi.resize(model->num_row_);
+  const HighsInt numIter =
+      rows ? static_cast<HighsInt>(rows->size()) : model->num_row_;
+
+  auto computeScratchActivities = [&]() {
+    for (HighsInt it = 0; it < numIter; ++it) {
+      const HighsInt row = rows ? (*rows)[it] : it;
+      if (rowDeleted[row]) {
+        // Keep deleted-row entries at the values a freshly resized
+        // vector would hold (the arrays are reused across calls).
+        scratch.actLo[row] = 0.0;
+        scratch.actHi[row] = 0.0;
+        scratch.nInfLo[row] = 0;
+        scratch.nInfHi[row] = 0;
+        continue;
+      }
+      double lo = 0.0, hi = 0.0;
+      HighsInt nInfLo = 0, nInfHi = 0;
+      for (const HighsSliceNonzero& nz : getRowVector(row)) {
+        const double val = nz.value();
+        const double lb = scratch.lb[nz.index()];
+        const double ub = scratch.ub[nz.index()];
+        if (val > 0) {
+          if (ub == kHighsInf)
+            ++nInfHi;
+          else
+            hi += val * ub;
+          if (lb == -kHighsInf)
+            ++nInfLo;
+          else
+            lo += val * lb;
+        } else {
+          if (lb == -kHighsInf)
+            ++nInfHi;
+          else
+            hi += val * lb;
+          if (ub == kHighsInf)
+            ++nInfLo;
+          else
+            lo += val * ub;
+        }
+      }
+      scratch.actLo[row] = lo;
+      scratch.actHi[row] = hi;
+      scratch.nInfLo[row] = nInfLo;
+      scratch.nInfHi[row] = nInfHi;
+    }
+  };
+
+  for (HighsInt round = 0; round < rounds; ++round) {
+    computeScratchActivities();
+    for (HighsInt it = 0; it < numIter; ++it) {
+      const HighsInt row = rows ? (*rows)[it] : it;
+      if (rowDeleted[row]) continue;
+      const double rl = model->row_lower_[row];
+      const double ru = model->row_upper_[row];
+      if (rl == -kHighsInf && ru == kHighsInf) continue;
+      for (const HighsSliceNonzero& nz : getRowVector(row)) {
+        const HighsInt col = nz.index();
+        const double val = nz.value();
+        // The column's own contribution to each activity side, from its
+        // CURRENT scratch bounds.  The stored activities are from the
+        // round start (bounds are tightened in place), which keeps the
+        // residuals conservative: a stale activity over-covers, and a
+        // bound that is infinite now was infinite at the round start
+        // (bounds only shrink), so the n_inf accounting below never
+        // under-counts the remaining infinite contributors.
+        double cHi, cLo;
+        bool cHiInf, cLoInf;
+        if (val > 0) {
+          cHiInf = scratch.ub[col] == kHighsInf;
+          cHi = cHiInf ? 0.0 : val * scratch.ub[col];
+          cLoInf = scratch.lb[col] == -kHighsInf;
+          cLo = cLoInf ? 0.0 : val * scratch.lb[col];
+        } else {
+          cHiInf = scratch.lb[col] == -kHighsInf;
+          cHi = cHiInf ? 0.0 : val * scratch.lb[col];
+          cLoInf = scratch.ub[col] == kHighsInf;
+          cLo = cLoInf ? 0.0 : val * scratch.ub[col];
+        }
+        // Residual activity of the OTHER columns: finite only when no
+        // other contributor is infinite.
+        const double resMax = scratch.nInfHi[row] == 0
+                                  ? scratch.actHi[row] - cHi
+                              : (scratch.nInfHi[row] == 1 && cHiInf)
+                                  ? scratch.actHi[row]
+                                  : kHighsInf;
+        const double resMin = scratch.nInfLo[row] == 0
+                                  ? scratch.actLo[row] - cLo
+                              : (scratch.nInfLo[row] == 1 && cLoInf)
+                                  ? scratch.actLo[row]
+                                  : -kHighsInf;
+        if (ru != kHighsInf && resMin != -kHighsInf) {
+          const double bound = (ru - resMin) / val;
+          if (val > 0) {
+            double newUb = bound;
+            if (model->integrality_[col] != HighsVarType::kContinuous)
+              newUb = std::floor(newUb + primal_feastol);
+            scratch.ub[col] = std::min(scratch.ub[col], newUb);
+          } else {
+            double newLb = bound;
+            if (model->integrality_[col] != HighsVarType::kContinuous)
+              newLb = std::ceil(newLb - primal_feastol);
+            scratch.lb[col] = std::max(scratch.lb[col], newLb);
+          }
+        }
+        if (rl != -kHighsInf && resMax != kHighsInf) {
+          const double bound = (rl - resMax) / val;
+          if (val > 0) {
+            double newLb = bound;
+            if (model->integrality_[col] != HighsVarType::kContinuous)
+              newLb = std::ceil(newLb - primal_feastol);
+            scratch.lb[col] = std::max(scratch.lb[col], newLb);
+          } else {
+            double newUb = bound;
+            if (model->integrality_[col] != HighsVarType::kContinuous)
+              newUb = std::floor(newUb + primal_feastol);
+            scratch.ub[col] = std::min(scratch.ub[col], newUb);
+          }
+        }
+        // Crossed scratch bounds (empty box) are left as they are: they
+        // mean the feasible set is empty, every certificate below is
+        // vacuously sound, and the resulting commits reach the existing
+        // infeasibility detection inside changeColUpper -- no new commit
+        // path is introduced here.
+      }
+    }
+  }
+  // Final activity recompute so the row-pair tests below see activities
+  // of the fully tightened scratch bounds.
+  computeScratchActivities();
 }
 
 void HPresolve::pinRowActive(HighsInt row, double bound_val, bool at_upper) {
@@ -7147,6 +7191,99 @@ static bool complPrescanLog() {
 // Cheap side first: lambda's implied lower bound is scanned before the
 // primal side, so the (much more common) pairs with a vacuous dual bound
 // cost one column scan rather than two.
+// --- Early free-dual upper bounds (C3's free-dual half) --------------------
+// The follower's FREE duals -- lambda_r of the '=' LL rows, published by the
+// front end as HighsBilevelAnnotations::follower_free_duals -- belong to no
+// complementarity pair, so commitMemberUb never bounds them.  The front
+// end's former stationarity FBBT (C3) did, and on instances whose follower
+// stationarity system is infeasible on its own (square47_50_50,
+// square41_50_50) those bounds are what let complInfeasiblePrescan prove
+// Infeasible BEFORE initialRowAndColPresolve, the most expensive pass on a
+// dense KKT model.  Committing them inside complementarityBoundTighten is
+// too late for that (it runs after the sweep), hence this pass, placed
+// right before the prescan.
+//
+// SCOPE: the scratch interval rounds run over the rows that contain an
+// annotated free dual only (the stationarity rows they sit in), so the cost
+// is that block's nonzeros, not the whole model's (27.5M nonzeros on
+// square47_50_50 -- over the full pass's budget -- vs 175k).  K is the same
+// HIGHS_COMPL_FBBT_ROUNDS (default 2; 0 disables this pass too), and the
+// same work budget applies to the SCOPED nonzeros.
+//
+// COMMIT: finite scratch upper bounds, hard, tighten-only, C3's outward
+// margin and cap, clamped to the column's lb.  Unlike commitMemberUb there
+// is NO "<= eps" skip: for a member that band belongs to the lambda := 0
+// rule, which fixes the dual and retires its pair; a free dual has no pair
+// and no rule owns the band, so skipping it would drop exactly the bounds
+// that matter (every one of the 43 on square47_50_50 is ub = 0).
+//
+// WHO IS NEVER TOUCHED: bound duals (mu).  The list holds row duals only,
+// so the FIXED-side mu of a duality-fixed follower variable (lb = 0, the one
+// multiplier that absorbs that variable's reduced cost and must stay free
+// above: the fast0507_0_100 / vpphard_50_50 false-Infeasible class) is
+// excluded by construction.  The "primal side resolved" skip of the member
+// commit is moot here: a free dual has no pair, hence no primal side.
+//
+// Validity: scratch bounds hold at every feasible point of the model this
+// presolve run was handed (the pass runs before any of its reductions), so
+// each committed bound is a valid inequality there; the annotation only
+// selects which ones to keep.
+HPresolve::Result HPresolve::complFreeDualUbPass(
+    HighsPostsolveStack& postsolve_stack) {
+  if (complFreeDualOrig_.empty()) return Result::kOk;
+  if (model->bilevel_.pairs.empty() && model->bilevel_.row_pairs.empty())
+    return Result::kOk;
+  const HighsInt rounds = complFbbtRounds();
+  if (rounds <= 0) return Result::kOk;
+  const double t0 = complTiming.now();
+  const HighsInt numOrig = static_cast<HighsInt>(complFreeDualOrig_.size());
+
+  // Live annotated columns, mapped through the cumulative postsolve stack
+  // (valid in every presolve round, restarts included).
+  std::vector<HighsInt> cols;
+  for (HighsInt col = 0; col < model->num_col_; ++col) {
+    if (colDeleted[col] || isComplMember(col)) continue;
+    const HighsInt oc = postsolve_stack.getOrigColIndex(col);
+    if (oc >= 0 && oc < numOrig && complFreeDualOrig_[oc]) cols.push_back(col);
+  }
+  if (cols.empty()) return Result::kOk;
+
+  // Scope: every row an annotated column appears in, in index order.
+  std::vector<uint8_t> inScope(model->num_row_, 0);
+  for (const HighsInt col : cols)
+    for (const HighsSliceNonzero& nz : getColumnVector(col))
+      inScope[nz.index()] = 1;
+  std::vector<HighsInt> rows;
+  double scopedNnz = 0.0;
+  for (HighsInt row = 0; row < model->num_row_; ++row)
+    if (inScope[row] && !rowDeleted[row]) {
+      rows.push_back(row);
+      scopedNnz += rowsize[row];
+    }
+  if ((2.0 * rounds + 1.0) * scopedNnz > complFbbtBudget()) {
+    ++complTiming.freeDualBudgetSkips;
+    complTiming.freeDualPassT += complTiming.now() - t0;
+    return Result::kOk;
+  }
+
+  ComplScratchBounds scratch;
+  complScratchFbbtRounds(scratch, rounds, &rows);
+
+  HighsInt committed = 0;
+  for (const HighsInt col : cols) {
+    const double s = scratch.ub[col];
+    if (!(s < kHighsInf) || s > kComplMemberUbCap) continue;
+    double safeUb = s + kComplMemberUbMargin * (1.0 + std::fabs(s));
+    if (safeUb < model->col_lower_[col]) safeUb = model->col_lower_[col];
+    if (!(safeUb < model->col_upper_[col])) continue;
+    HPRESOLVE_CHECKED_CALL(changeColUpper(col, safeUb));
+    ++committed;
+  }
+  complTiming.freeDualUbCommits += committed;
+  complTiming.freeDualPassT += complTiming.now() - t0;
+  return Result::kOk;
+}
+
 HPresolve::Result HPresolve::complInfeasiblePrescan() {
   if (!complPrescanOn()) return Result::kOk;
   if (model->bilevel_.pairs.empty() && model->bilevel_.row_pairs.empty())
@@ -7279,14 +7416,10 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // bounds.  Upper bounds only, tighten-only, in presolved units, with C3's
   // margin and cap.
   //
-  // NARROWER THAN C3, deliberately: C3 bounded EVERY dual column, this
-  // commits only the pairs' dual MEMBERS, so non-member duals -- the free
-  // duals of '=' LL rows, the fixed-side mu -- no longer get finite ubs.
-  // Measured harmless on espresso (155 instances: 0 root-verdict changes;
-  // square47's finite lambda corners at the SD root 43 -> 20, verdict
-  // unchanged).  If a larger set ever shows an SD coverage loss, the
-  // natural extension is to also commit for the SD template's link
-  // multipliers (its u_col columns).
+  // MEMBERS ONLY here.  C3 bounded every dual column; its other half --
+  // the free duals of '=' LL rows -- is committed by complFreeDualUbPass,
+  // before the initial sweep, where it matters.  The fixed-side mu stays
+  // free by design (see the scope notes below and that pass).
   //
   // THIS IS NOT the forbidden "record a scratch bound as an implied bound"
   // (the class comment above, and the changeImplCol* guard): the hazard
@@ -9169,6 +9302,11 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
     // infeasible from one-hop certificates alone, before the expensive
     // initial row/column scan.  Commits nothing, so a model it cannot
     // decide leaves the run bit-identical (see complInfeasiblePrescan).
+    // The follower's free duals get their finite scratch upper bounds
+    // first, so the prescan below can already read them: on a follower
+    // whose stationarity system is infeasible on its own, that is what
+    // proves Infeasible before the initial sweep (complFreeDualUbPass).
+    HPRESOLVE_CHECKED_CALL(complFreeDualUbPass(postsolve_stack));
     {
       ComplTimeScope s(complTiming.prescanT);
       HPRESOLVE_CHECKED_CALL(complInfeasiblePrescan());

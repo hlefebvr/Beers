@@ -246,13 +246,22 @@ members as hard bounds, with C3's margin (1e-9 relative) and cap (1e14),
 tighten-only, leaving the <= eps band to the existing λ := 0 rule.  The
 front-end function and its env gate are deleted.
 
-Scope: NARROWER than the old C3, which bounded every dual column -- the
-free duals of '=' rows and the fixed-side μ (both non-members) no longer get
-finite ubs.  Measured harmless on espresso (0 root-verdict changes;
-square47's finite λ corners at the SD root 43 -> 20).  The old footprint was
-small: C3 fired on 9 of 155 espresso instances (384 bounds).  If a larger set
-shows lost SD coverage, also commit for the template's link multipliers.
-(presolve_ownership_brief.md)
+Scope: the old C3 bounded every dual column; HPresolve covers the same
+ground in two places.  The pairs' dual members get their ubs from the
+tighten call as above.  The FREE duals of '=' rows -- no pair, so no member
+commit -- get theirs from `HPresolve::complFreeDualUbPass`, which runs
+before `initialRowAndColPresolve`, next to the infeasibility prescan: the
+front end publishes them (`bilevel_.follower_free_duals`, original indices,
+row duals only), and the pass runs the scratch rounds over the rows they
+appear in and commits the finite ubs with the same margin and cap, WITHOUT
+the <= eps skip (no pair, so no λ := 0 rule owns that band; on the square
+instances every such ub is exactly 0).  The early placement is what lets the
+prescan prove a stationarity-infeasible follower Infeasible before the
+initial sweep (square47_50_50 25.0 -> 16.0 s, square41_50_50 11.5 -> 7.8 s;
+SD root finite λ corners 20 -> 43 / 17 -> 37 on the _0_100 variants).  The
+fixed-side μ stays unbounded by construction: it is a bound dual, never
+listed.  Espresso: identical status, objective and nodes on 155/155; the
+pass fires on 8 instances (159 bounds).  (presolve_ownership_brief.md)
 
 ## 5. Component C4 — reporting & docs
 
@@ -347,7 +356,8 @@ the feasible set, but it feeds the McCormick / OBBT / SD / Balas machinery.
 
 Now moot by construction: the fixed-side mu's pair is never registered, so
 it is not a complementarity member, and HPresolve's member-ub commit (C3's
-home now) never touches it.  The history below is kept because the
+home now) never touches it; nor does the free-dual pass, whose list holds
+row duals only (that mu is a bound dual with lb = 0).  The history below is kept because the
 invariant -- that mu must stay free-ranged -- still holds.
 
 Do NOT clamp the FIXED-side bound dual of a duality-fixed variable. C1.a
