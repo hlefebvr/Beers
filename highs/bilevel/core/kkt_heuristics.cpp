@@ -664,8 +664,6 @@ namespace highs::bilevel
         // decides optimality itself (the tree still proves it) and never
         // suppresses a heuristic that could still improve the incumbent.
         m_.root_dual_bound_ = data_out_->mip_dual_bound;
-        opt_gap_tol_ = Real(1e-4);
-        model_.getOptionValue("mip_rel_gap", opt_gap_tol_);
         // HBS_ROOT_OVERLAY (default off): the MIP side ran the lambda
         // overlay on the root LP point before this callback, and the tree
         // may already hold an incumbent at the root bound -- then the whole
@@ -704,10 +702,18 @@ namespace highs::bilevel
       {
         if (!(std::fabs(m_.root_dual_bound_) < Real(1e30)))
           return false;   // no usable bound: never short-circuit
+        // at_root_bound IS the solver's own stop (mip_rel_gap against |obj|,
+        // floored by mip_abs_gap).  This used to test
+        // `opt_gap_tol_ * max(1, |obj|)` instead -- the very form
+        // at_root_bound's comment argues against, because below |obj| = 1 it
+        // is an absolute 1e-4 the solver does not grant.  On such a root it
+        // latched stopped_at_bound_ and skipped the remaining engines on a
+        // bound the tree still had to close, contradicting this function's
+        // own claim to "only skip work the solver was going to declare
+        // finished anyway".
         for (HeurCandidate& c : cands_)
           if (c.found && h_.candidate_integral(c)
-              && c.obj - m_.root_dual_bound_
-                   <= opt_gap_tol_ * std::max(Real(1), std::fabs(c.obj))
+              && h_.at_root_bound(c.obj)
               && h_.try_candidate(c, data_in_))
             return true;
         return false;

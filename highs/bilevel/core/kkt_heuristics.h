@@ -939,7 +939,6 @@ namespace highs::bilevel
       // `chain_stop`, and the closing log line still calls it that.
       bool stop_ = false;
       bool dvs_rootlp_ran_ = false;   // HBS_DVS_ROOTLP ran this round
-      Real opt_gap_tol_ = Real(1e-4); // mip_rel_gap, read at entry
       Real padm_nopoint_spent_ = Real(0);
       // Pool state at the start of the SEED-DEPENDENT block, so the
       // alternate seed pass can be handed exactly the budget the primary
