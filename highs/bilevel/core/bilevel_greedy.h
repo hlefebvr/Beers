@@ -177,9 +177,34 @@ namespace highs::bilevel
 
 
 
+        using TimePoint = std::chrono::steady_clock::time_point;
+
+        // What one run() accumulates while trying its seeds.  A struct rather than
+        // four locals threaded through the phases below, so each phase's signature
+        // says which part of the attempt it reads and which it writes.
+        struct Attempt
+        {
+          std::vector<Real> best_leader;
+          std::vector<Real> best_foll;
+          Real              best_F = std::numeric_limits<Real>::infinity();
+          bool              have_feasible = false;
+        };
+
         bool
         run(const std::vector<Real>& leader0, Real incumbent, Real time_cap,
             Real target = -std::numeric_limits<Real>::infinity());
+
+        // run()'s phases.  Each carries the measured rationale for its own gates.
+        void
+        try_seeds(const std::vector<Real>* const* seeds, int n_seeds,
+                  TimePoint t0, Real time_cap, bool dbg, Attempt& a);
+
+        void
+        try_hpr_seed(Real incumbent, Real time_cap, TimePoint t0, bool dbg,
+                     const std::vector<Real>& seed_relax, Attempt& a);
+
+        bool
+        finish(Attempt& a, Real incumbent, Real time_cap, TimePoint t0, bool dbg);
 
         const std::vector<Real>& best_primal() const { return best_primal_; }
         const std::vector<Real>& best_duals()  const { return best_duals_; }

@@ -109,6 +109,231 @@ BilevelGreedy::set_wall_deadline(Real secs_left)
                   std::chrono::duration<Real>(secs_left));
         }
 
+// ---------------------------------------------------------------------------
+// run(), in phases.  It was 307 lines, most of them the measured rationale for
+// the seed order, the HPR fallback's gates and the dual re-solve's vertex
+// check -- each argument sitting a hundred lines or more from the code it
+// governs.  Each phase now carries its own, and `Attempt` replaces the four
+// locals they threaded between them, so a signature says which part of the
+// attempt a phase reads and which it writes.
+// ---------------------------------------------------------------------------
+
+// Try each seed under its share of what is left of the cap, keeping the best
+// completion found.
+void
+BilevelGreedy::try_seeds(const std::vector<Real>* const* seeds, int n_seeds,
+                         TimePoint t0, Real time_cap, bool dbg, Attempt& a)
+        {
+          for (int si = 0; si < n_seeds; ++si)
+            {
+              const std::vector<Real>* seed = seeds[si];
+              std::vector<Real> l, f;
+              Real F;
+              const Real left = time_cap - std::chrono::duration<Real>(
+                std::chrono::steady_clock::now() - t0).count();
+              if (left <= Real(0)) break;
+              // Split what is left evenly over the seeds still to try, rather
+              // than letting the first one spend everything.  seed_lb runs
+              // first and can be a dead end -- on satellites2-40_0_100 its
+              // follower LP is INFEASIBLE at every leader the sweep reaches,
+              // and an unsplit budget let it burn the whole cap rejecting
+              // leaders so seed_relax, the completion that the zero-UL-row
+              // structure guarantees, was never attempted at all.
+              // The split is the ONE thing that bounds this: the sweep's many
+              // candidate moves are exactly the runaway it guards, and the
+              // worst case it bounds is n_seeds * cap.  It is NOT relaxed for
+              // the completion -- the starvation it used to cause there is
+              // fixed at the source above, by not running a second completion
+              // seed at all, so `left / (n_seeds - si)` is `left / 1` and the
+              // single principled seed gets the whole cap with no doubling.
+              const Real remaining = left / Real(n_seeds - si);
+              if (dbg)
+                std::cerr << "[greedy-dbg] n_seeds=" << n_seeds << " si=" << si
+                          << " time_cap=" << time_cap << " left=" << left
+                          << " remaining=" << remaining << "\n";
+              if (search_from(*seed, l, f, F, remaining, dbg) &&
+                  F < a.best_F)
+                {
+                  a.best_F = F;
+                  a.best_leader = l;
+                  a.best_foll = f;
+                  a.have_feasible = true;
+                  take_pending_duals();
+                }
+              if (a.have_feasible && a.best_F <= target_)
+                break;
+            }
+
+        }
+
+// A second attempt, from a plain FEASIBILITY point of the high-point
+// relaxation: a different vertex of the same polyhedron than the
+// upper-objective-optimal leader this engine is handed.  Narrowly gated --
+// see the rationale inside.
+void
+BilevelGreedy::try_hpr_seed(Real incumbent, Real time_cap, TimePoint t0,
+                            bool dbg, const std::vector<Real>& seed_relax,
+                            Attempt& a)
+        {
+          // ---- HPR fallback seed -----------------------------------------
+          // The leader this engine is handed is the root LP's, which minimises
+          // the UPPER-level objective.  That is not the only leader worth
+          // trying, and measurably not the best one: on neos-933966_50_50 the
+          // upper-objective-optimal leader leaves a residual upper-level
+          // violation of 12 (matching an external value-function oracle to 7
+          // digits), while the leader from a plain FEASIBILITY point of the
+          // high-point relaxation leaves 0 -- same instance, different vertex
+          // of the same polyhedron.  Same story on neos-934278_50_50 (8
+          // against 0).  Both are instances the completion otherwise returns
+          // nothing on at all.
+          //
+          // Strictly a FALLBACK, and narrowly gated, because it is a second
+          // LP over the whole high-point relaxation plus a second follower
+          // solve:
+          //   * no point yet     -- a seed that worked is not improved on,
+          //   * coupling rows    -- with none, every
+          //                         follower-optimal y is UL feasible, so a
+          //                         different leader cannot be the fix (this
+          //                         is what keeps the whole cost pair, both
+          //                         of them zero-UL-row, at exactly zero).
+          // HBS_FC_HPR_SEED=0 turns it off.
+          if (!a.have_feasible
+              && !fc_coupling_.empty()
+              && ::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true))
+            {
+              const Real left = time_cap - std::chrono::duration<Real>(
+                std::chrono::steady_clock::now() - t0).count();
+              std::vector<Real> hpr;
+              bool same = hpr_leader(left, hpr)
+                && hpr.size() == seed_relax.size();
+              for (size_t v = 0; same && v < hpr.size(); ++v)
+                if (std::fabs(hpr[v] - seed_relax[v]) > Real(1e-9))
+                  same = false;
+              if (!hpr.empty() && !same)
+                {
+                  std::vector<Real> l, f;
+                  Real F;
+                  const Real hleft = time_cap - std::chrono::duration<Real>(
+                    std::chrono::steady_clock::now() - t0).count();
+                  if (search_from(hpr, l, f, F, hleft, dbg)
+                      && F < a.best_F)
+                    {
+                      a.best_F = F;
+                      a.best_leader = l;
+                      a.best_foll = f;
+                      a.have_feasible = true;
+                      completion_seed_ = "hpr";
+                      take_pending_duals();
+                    }
+                }
+            }
+
+          if (dbg)
+            std::cout << "[greedy-dbg] overall a.best_F=" << a.best_F
+                      << " a.have_feasible=" << a.have_feasible
+                      << " incumbent=" << incumbent << "\n";
+        }
+
+// Package the best completion as the candidate and complete its duals with
+// ONE follower LP at the leader it ships.
+bool
+BilevelGreedy::finish(Attempt& a, Real incumbent, Real time_cap,
+                      TimePoint t0, bool dbg)
+        {
+          if (!a.have_feasible) return false;
+          // `found` means A POINT WAS PRODUCED, not "an improving point was
+          // produced".  This used to return false for a point that did not
+          // beat the incumbent, which had two bad effects:
+          //
+          //  * it hid the point from round-cand, whose whole job is to take
+          //    a greedy point and re-optimise the leader objective over its
+          //    pattern -- 331 of 461 greedy candidates improved, median ~21%,
+          //    with cases like 1999940.01 -> 672.47.  A DOMINATED point is
+          //    exactly the kind that can be polished into a winning one, and
+          //    suppressing it here threw away the lane's best input;
+          //  * it made `found` non-comparable across engines in the
+          //    attribution: greedy's found=0 conflated "no point" with
+          //    "dominated point" while PADM's found=1 included dominated
+          //    points, so the two columns counted different things.  The
+          //    `survived` columns were unaffected (a dominated point never
+          //    survives), but any found-vs-found comparison was apples to
+          //    oranges.
+          //
+          // Nothing downstream is harmed by the extra candidate:
+          // best_point_obj takes a MIN so a dominated point cannot lower it,
+          // inject_best sorts on objective, and the MIP's acceptance gate
+          // refuses anything worse than the incumbent.
+
+          best_obj_ = a.best_F;
+          best_primal_.assign(data_.num_primal_vars, Real(0));
+          for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
+            best_primal_[v] = a.best_leader[v];
+          for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
+            best_primal_[data_.ul_num_primal_vars + j] = a.best_foll[j];
+
+          // ---- duals: ONE follower LP where there is one ------------------
+          // A COMPLETION solves the follower ONCE, at the leader it ships, so
+          // the duals of that very solve are already in hand (search_from
+          // packages them off foll_ before anything else touches the model)
+          // and the re-solve below has nothing to add.  It is not merely
+          // redundant: the re-solve is a second optimisation of a degenerate
+          // LP and can land on a DIFFERENT optimal vertex, which is exactly
+          // the hazard the block below then has to repair.  Skipping it is
+          // both cheaper and stricter -- primal and dual provably come from
+          // one solve.  With the bound-move sweep gone every successful seed
+          // takes this branch; the re-solve below is a belt-and-braces
+          // fallback for a seed that somehow reported a point without duals.
+          if (have_best_duals_)
+            {
+              // best_duals_ was taken from the winning seed's LP1, and
+              // a.best_foll is that same LP1's y.
+              best_obj_ = a.best_F;
+              return true;
+            }
+
+          // The dual re-solve must come back clean: on a failed or infeasible
+          // re-solve getSolution() would hold some other leader's LP, and the
+          // packaged duals would be inconsistent with best_primal_.
+          // Better no candidate than one that wastes the single injection.
+          // A candidate without duals is unusable, so the dual re-solve gets
+          // at least a second even when the search spent the cap -- it is one
+          // warm re-solve at a leader point already solved during the search,
+          // so the bounded overrun is far cheaper than discarding the point.
+          const Real dual_secs = std::max(Real(1),
+            time_cap - std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - t0).count());
+          // extract_duals RE-SOLVES the follower at a.best_leader and reads the
+          // duals off THAT solve, while a.best_foll came from an earlier one.
+          // On a degenerate follower the warm re-solve can land on a
+          // DIFFERENT optimal vertex, and packaging a.best_foll's y with that
+          // vertex's lambda breaks complementarity on a candidate that is
+          // otherwise fine.  Ship the certifying solve's own y instead, so
+          // primal and dual come from ONE vertex; F is recomputed with it,
+          // and the improvement test is re-applied to the point we are
+          // actually shipping rather than to the one we measured.
+          std::vector<Real> cert_foll;
+          Real cert_F = Real(0);
+          if (!extract_duals(a.best_leader, dual_secs, cert_foll, cert_F))
+            return false;
+          const bool vertex_moved =
+            cert_foll.size() != a.best_foll.size()
+            || [&]{ for (size_t j = 0; j < cert_foll.size(); ++j)
+                      if (std::fabs(cert_foll[j] - a.best_foll[j]) > Real(1e-9))
+                        return true;
+                    return false; }();
+          if (vertex_moved && dbg)
+            std::cerr << "[greedy-dbg] certifying re-solve landed on a "
+                         "different follower vertex: F " << a.best_F
+                      << " -> " << cert_F << "\n";
+          for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
+            best_primal_[data_.ul_num_primal_vars + j] = cert_foll[j];
+          best_obj_ = cert_F;
+          if (!(cert_F < incumbent - Real(1e-6) * std::max(Real(1),
+                                                           std::fabs(incumbent))))
+            return false;
+          return true;
+        }
+
 bool
 BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_cap,
             Real target)
@@ -227,195 +452,10 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
             (corner_first && !drop_corner) ? seeds_corner_first
                                            : seeds_relax_first;
           const int n_seeds = drop_corner ? 1 : 2;
-          for (int si = 0; si < n_seeds; ++si)
-            {
-              const std::vector<Real>* seed = seeds[si];
-              std::vector<Real> l, f;
-              Real F;
-              const Real left = time_cap - std::chrono::duration<Real>(
-                std::chrono::steady_clock::now() - t0).count();
-              if (left <= Real(0)) break;
-              // Split what is left evenly over the seeds still to try, rather
-              // than letting the first one spend everything.  seed_lb runs
-              // first and can be a dead end -- on satellites2-40_0_100 its
-              // follower LP is INFEASIBLE at every leader the sweep reaches,
-              // and an unsplit budget let it burn the whole cap rejecting
-              // leaders so seed_relax, the completion that the zero-UL-row
-              // structure guarantees, was never attempted at all.
-              // The split is the ONE thing that bounds this: the sweep's many
-              // candidate moves are exactly the runaway it guards, and the
-              // worst case it bounds is n_seeds * cap.  It is NOT relaxed for
-              // the completion -- the starvation it used to cause there is
-              // fixed at the source above, by not running a second completion
-              // seed at all, so `left / (n_seeds - si)` is `left / 1` and the
-              // single principled seed gets the whole cap with no doubling.
-              const Real remaining = left / Real(n_seeds - si);
-              if (dbg)
-                std::cerr << "[greedy-dbg] n_seeds=" << n_seeds << " si=" << si
-                          << " time_cap=" << time_cap << " left=" << left
-                          << " remaining=" << remaining << "\n";
-              if (search_from(*seed, l, f, F, remaining, dbg) &&
-                  F < best_F)
-                {
-                  best_F = F;
-                  best_leader = l;
-                  best_foll = f;
-                  have_feasible = true;
-                  take_pending_duals();
-                }
-              if (have_feasible && best_F <= target_)
-                break;
-            }
-
-          // ---- HPR fallback seed -----------------------------------------
-          // The leader this engine is handed is the root LP's, which minimises
-          // the UPPER-level objective.  That is not the only leader worth
-          // trying, and measurably not the best one: on neos-933966_50_50 the
-          // upper-objective-optimal leader leaves a residual upper-level
-          // violation of 12 (matching an external value-function oracle to 7
-          // digits), while the leader from a plain FEASIBILITY point of the
-          // high-point relaxation leaves 0 -- same instance, different vertex
-          // of the same polyhedron.  Same story on neos-934278_50_50 (8
-          // against 0).  Both are instances the completion otherwise returns
-          // nothing on at all.
-          //
-          // Strictly a FALLBACK, and narrowly gated, because it is a second
-          // LP over the whole high-point relaxation plus a second follower
-          // solve:
-          //   * no point yet     -- a seed that worked is not improved on,
-          //   * coupling rows    -- with none, every
-          //                         follower-optimal y is UL feasible, so a
-          //                         different leader cannot be the fix (this
-          //                         is what keeps the whole cost pair, both
-          //                         of them zero-UL-row, at exactly zero).
-          // HBS_FC_HPR_SEED=0 turns it off.
-          if (!have_feasible
-              && !fc_coupling_.empty()
-              && ::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true))
-            {
-              const Real left = time_cap - std::chrono::duration<Real>(
-                std::chrono::steady_clock::now() - t0).count();
-              std::vector<Real> hpr;
-              bool same = hpr_leader(left, hpr)
-                && hpr.size() == seed_relax.size();
-              for (size_t v = 0; same && v < hpr.size(); ++v)
-                if (std::fabs(hpr[v] - seed_relax[v]) > Real(1e-9))
-                  same = false;
-              if (!hpr.empty() && !same)
-                {
-                  std::vector<Real> l, f;
-                  Real F;
-                  const Real hleft = time_cap - std::chrono::duration<Real>(
-                    std::chrono::steady_clock::now() - t0).count();
-                  if (search_from(hpr, l, f, F, hleft, dbg)
-                      && F < best_F)
-                    {
-                      best_F = F;
-                      best_leader = l;
-                      best_foll = f;
-                      have_feasible = true;
-                      completion_seed_ = "hpr";
-                      take_pending_duals();
-                    }
-                }
-            }
-
-          if (dbg)
-            std::cout << "[greedy-dbg] overall best_F=" << best_F
-                      << " have_feasible=" << have_feasible
-                      << " incumbent=" << incumbent << "\n";
-          if (!have_feasible) return false;
-          // `found` means A POINT WAS PRODUCED, not "an improving point was
-          // produced".  This used to return false for a point that did not
-          // beat the incumbent, which had two bad effects:
-          //
-          //  * it hid the point from round-cand, whose whole job is to take
-          //    a greedy point and re-optimise the leader objective over its
-          //    pattern -- 331 of 461 greedy candidates improved, median ~21%,
-          //    with cases like 1999940.01 -> 672.47.  A DOMINATED point is
-          //    exactly the kind that can be polished into a winning one, and
-          //    suppressing it here threw away the lane's best input;
-          //  * it made `found` non-comparable across engines in the
-          //    attribution: greedy's found=0 conflated "no point" with
-          //    "dominated point" while PADM's found=1 included dominated
-          //    points, so the two columns counted different things.  The
-          //    `survived` columns were unaffected (a dominated point never
-          //    survives), but any found-vs-found comparison was apples to
-          //    oranges.
-          //
-          // Nothing downstream is harmed by the extra candidate:
-          // best_point_obj takes a MIN so a dominated point cannot lower it,
-          // inject_best sorts on objective, and the MIP's acceptance gate
-          // refuses anything worse than the incumbent.
-
-          best_obj_ = best_F;
-          best_primal_.assign(data_.num_primal_vars, Real(0));
-          for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
-            best_primal_[v] = best_leader[v];
-          for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
-            best_primal_[data_.ul_num_primal_vars + j] = best_foll[j];
-
-          // ---- duals: ONE follower LP where there is one ------------------
-          // A COMPLETION solves the follower ONCE, at the leader it ships, so
-          // the duals of that very solve are already in hand (search_from
-          // packages them off foll_ before anything else touches the model)
-          // and the re-solve below has nothing to add.  It is not merely
-          // redundant: the re-solve is a second optimisation of a degenerate
-          // LP and can land on a DIFFERENT optimal vertex, which is exactly
-          // the hazard the block below then has to repair.  Skipping it is
-          // both cheaper and stricter -- primal and dual provably come from
-          // one solve.  With the bound-move sweep gone every successful seed
-          // takes this branch; the re-solve below is a belt-and-braces
-          // fallback for a seed that somehow reported a point without duals.
-          if (have_best_duals_)
-            {
-              // best_duals_ was taken from the winning seed's LP1, and
-              // best_foll is that same LP1's y.
-              best_obj_ = best_F;
-              return true;
-            }
-
-          // The dual re-solve must come back clean: on a failed or infeasible
-          // re-solve getSolution() would hold some other leader's LP, and the
-          // packaged duals would be inconsistent with best_primal_.
-          // Better no candidate than one that wastes the single injection.
-          // A candidate without duals is unusable, so the dual re-solve gets
-          // at least a second even when the search spent the cap -- it is one
-          // warm re-solve at a leader point already solved during the search,
-          // so the bounded overrun is far cheaper than discarding the point.
-          const Real dual_secs = std::max(Real(1),
-            time_cap - std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - t0).count());
-          // extract_duals RE-SOLVES the follower at best_leader and reads the
-          // duals off THAT solve, while best_foll came from an earlier one.
-          // On a degenerate follower the warm re-solve can land on a
-          // DIFFERENT optimal vertex, and packaging best_foll's y with that
-          // vertex's lambda breaks complementarity on a candidate that is
-          // otherwise fine.  Ship the certifying solve's own y instead, so
-          // primal and dual come from ONE vertex; F is recomputed with it,
-          // and the improvement test is re-applied to the point we are
-          // actually shipping rather than to the one we measured.
-          std::vector<Real> cert_foll;
-          Real cert_F = Real(0);
-          if (!extract_duals(best_leader, dual_secs, cert_foll, cert_F))
-            return false;
-          const bool vertex_moved =
-            cert_foll.size() != best_foll.size()
-            || [&]{ for (size_t j = 0; j < cert_foll.size(); ++j)
-                      if (std::fabs(cert_foll[j] - best_foll[j]) > Real(1e-9))
-                        return true;
-                    return false; }();
-          if (vertex_moved && dbg)
-            std::cerr << "[greedy-dbg] certifying re-solve landed on a "
-                         "different follower vertex: F " << best_F
-                      << " -> " << cert_F << "\n";
-          for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
-            best_primal_[data_.ul_num_primal_vars + j] = cert_foll[j];
-          best_obj_ = cert_F;
-          if (!(cert_F < incumbent - Real(1e-6) * std::max(Real(1),
-                                                           std::fabs(incumbent))))
-            return false;
-          return true;
+          Attempt a;
+          try_seeds(seeds, n_seeds, t0, time_cap, dbg, a);
+          try_hpr_seed(incumbent, time_cap, t0, dbg, seed_relax, a);
+          return finish(a, incumbent, time_cap, t0, dbg);
         }
 
 bool
