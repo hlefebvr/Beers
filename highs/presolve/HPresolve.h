@@ -841,8 +841,6 @@ class HPresolve {
 
   void removeFixedCol(HighsInt col);
 
-  // Track constants moved out of SD carrier-row forms by column
-
   void removeFixedCol(HighsInt col, double fixval);
 
   void removeRow(HighsInt row);

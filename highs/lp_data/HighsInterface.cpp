@@ -843,7 +843,8 @@ static void deleteBilevelAnnotations(HighsLp& lp,
   }
 
   const bool had_cut_data = !lp.bilevel_.sd_capbound.empty() ||
-                            !lp.bilevel_.sd_template.links.empty();
+                            !lp.bilevel_.sd_template.links.empty() ||
+                            !lp.bilevel_.sd_template.base_index.empty();
   if (had_cut_data) {
     lp.bilevel_.sd_capbound.clear();
     lp.bilevel_.sd_template = HighsLp::HighsSdTemplate();

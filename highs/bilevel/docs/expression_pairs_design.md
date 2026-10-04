@@ -388,11 +388,10 @@ complementarity cuts on) and keys the separation loop on
 design since repointed pairs stay in the vectors.
 
 The SD template's `links` are a different structure (one per follower row),
-but their remap is the tree's precedent for affine multiplier survival: `u_col` may come back from
-`buildAffinePrimalMap` as `u_scale·z + u_shift` and the link carries that
-(`HighsMipSolverData.cpp:6125-6162`; whole-channel disable if any `u` goes
-multi-term or poisoned). Under the carrier-row design the pair channel's
-`u_col` for a repointed pair would need the same treatment or a skip.
+but their remap is the tree's precedent for affine multiplier survival: `u_col`
+may come back from `buildAffinePrimalMap` as `u_scale·z + u_shift` and the link
+carries that (`SdTemplateRemapper` in `HighsMipSolverData.cpp`; whole-channel
+disable if any `u` goes multi-term or poisoned).
 
 ### 3.6 remapComplementarityPairs
 

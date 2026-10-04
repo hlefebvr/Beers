@@ -434,11 +434,13 @@ class HighsLp {
     }
 
     bool empty() const {
-      // Links are the template's only index-bearing content, so a template
-      // without them carries nothing a consumer can read.
+      // base_index is index-bearing too, and a zero-link base-only template
+      // is legitimate (see runMipPresolve's LIVENESS, NOT LINK COUNT note),
+      // so testing links alone would report "empty" for a template whose
+      // column indices a consumer still reads.
       return sd_capbound.empty() && pairs.empty() &&
              row_pairs.empty() && sd_template.links.empty() &&
-             follower_free_duals.empty();
+             sd_template.base_index.empty() && follower_free_duals.empty();
     }
     void clear() {
       sd_capbound.clear();

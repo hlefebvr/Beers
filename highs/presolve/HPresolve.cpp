@@ -1650,9 +1650,6 @@ HPresolve::Result HPresolve::shrinkProblem(
     }
     model->bilevel_.row_pairs = std::move(remapped);
   }
-  // Keep the SD carrier-row/column references in step with the shrunk
-  // indices (the protection flags are compressed alongside; the FINAL
-
   if (mipsolver != nullptr) {
     mipsolver->mipdata_->rowMatrixSet = false;
     mipsolver->mipdata_->objectiveFunction = HighsObjectiveFunction(*mipsolver);
@@ -3623,7 +3620,6 @@ HPresolve::Result HPresolve::transformColumn(
       model->row_lower_[row] -= rowConstant;
     if (model->row_upper_[row] != kHighsInf)
       model->row_upper_[row] -= rowConstant;
-    // x = scale*x' + constant: form lost the constant val*constant
   }
 
   // finally, use utility methods for rounding scaled bounds of
@@ -3735,7 +3731,6 @@ void HPresolve::substitute(HighsInt row, HighsInt col, double rhs) {
     if (model->row_upper_[colrow] != kHighsInf)
       model->row_upper_[colrow] += scale * rhs;
 
-    // form gained scale*(subst row form), whose value at feasible points is
     // scale*rhs
 
     for (HighsInt rowiter : rowpositions) {
@@ -10338,7 +10333,6 @@ void HPresolve::substitute(HighsInt substcol, HighsInt staycol, double offset,
     if (model->row_upper_[colrow] != kHighsInf)
       model->row_upper_[colrow] -= colval * offset;
 
-    // x_subst = offset + scale*x_stay: form lost the constant colval*offset
 
     addToMatrix(colrow, staycol, scale * colval);
     // printf("after substitution: ");
@@ -12421,7 +12415,6 @@ HPresolve::Result HPresolve::sparsify(HighsPostsolveStack& postsolve_stack) {
       if (model->row_upper_[row] != kHighsInf)
         model->row_upper_[row] += scale * rhs;
 
-      // form gained scale*(equality row form), = scale*rhs at feasible points
 
       for (HighsInt pos : rowpositions)
         addToMatrix(row, Acol[pos], scale * Avalue[pos]);
