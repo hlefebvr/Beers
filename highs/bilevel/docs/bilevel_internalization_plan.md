@@ -2,7 +2,7 @@
 
 Status: **implemented 2026-07-13**. Standalone `highs-bilevel` in the fork; 16/16
 CTest green; full detemplation done (BilevelModel + Policy/Problem templates removed,
-reformulation targets Highs/HighsLp directly via `bilevel/data/highs_model_ops.hpp`).
+reformulation targets Highs/HighsLp directly via `bilevel/data/highs_model_ops.h`).
 Build systems: CMake is canonical (verified). Bazel has a best-effort
 `highs-bilevel` cc_binary (unverified — no bazel toolchain in dev env). meson is
 library+tests only (it builds no app target, not even `highs`), so no bilevel

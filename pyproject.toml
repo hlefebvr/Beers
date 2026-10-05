@@ -11,7 +11,9 @@ name = "highspy"
 version = "1.15.1"
 description = "A thin set of pybind11 wrappers to HiGHS"
 authors = [{ name = "HiGHS developers", email = "highsopt@gmail.com" }]
-readme = "README.md"
+# upstream's README: highspy is the thin wrapper around *upstream* HiGHS, so its long
+# description must not be the fork's bilevel README.
+readme = "README_HiGHS.md"
 license = "MIT"
 license-files = [
   "LICENSE.txt",

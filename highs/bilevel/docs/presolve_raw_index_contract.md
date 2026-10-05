@@ -226,7 +226,7 @@ Commit `1dbcac2b3` closed the immediate exposure while the branch still existed:
 
 ## Where to look
 
-* `highs/bilevel/core/kkt_reformulation.hpp` — `run_mip()` (the branch is gone),
+* `highs/bilevel/core/kkt_reformulation.h` — `run_mip()` (the branch is gone),
   `publish_capbound_links()`, `register_product_triples()`.
 * `highs/mip/HighsMipSolverData.cpp` — `remapCapBoundLinks()`,
   `remapProductTriples()`, `remapSdTemplate()`, `remapComplementarityPairs()`,
@@ -286,7 +286,7 @@ measured. No path was found on which the template and sub-MIPs coexist:
   sub-MIPs come from. Measured: max sub-MIP depth 0, and 0 sub-MIP separator
   calls across clique / xuLarge / general / 2AP05.
 * Sub-MIPs do run under HBS_SD_EXACT, which drops complementarity -- but
-  that mode also SKIPS the lazy-SD setup entirely (solver.hpp:
+  that mode also SKIPS the lazy-SD setup entirely (solver.h:
   `else if (!problem_.sd_exact_mode() && lz_mode != 0)`), so no template is
   installed. Measured: depth 8, zero SD activity.
 

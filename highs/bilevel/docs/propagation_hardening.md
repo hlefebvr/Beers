@@ -563,7 +563,7 @@ worked on their own merits.
    derived bounds OUTWARD so a tightening is never tighter than mathematically
    valid. There is in-repo precedent doing it correctly: the OBBT path relaxes
    every refined bound by `1e-9*(1+|v|)` at the source
-   (`kkt_reformulation.hpp:128-153`), added after a razor-tight bound cut off
+   (`kkt_reformulation.h:128-153`), added after a razor-tight bound cut off
    the true optimum on `miblp_20_20_50`.
    **Attempt 1** widened only the nominal winning corner by its own
    sensitivity and was about to ship, then an independent Fable-model review

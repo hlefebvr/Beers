@@ -8,9 +8,10 @@ complementarity machinery it depends on lives in the fork's own MIP layer — se
 
 New here? Open [`docs/architecture_flow.html`](docs/architecture_flow.html) first — the flow
 through the solver, every step tagged custom / vanilla HiGHS / extended, details a click away.
-[`../../UPSTREAM_DIFF.md`](../../UPSTREAM_DIFF.md) states this fork's relationship to upstream.
-This file is the map of *this* directory: one line per module, so you can find the code that
-owns a given concern.
+[`../../README.md`](../../README.md) is the repository's README: what the solver does, how to
+build and run it. [`../../UPSTREAM_DIFF.md`](../../UPSTREAM_DIFF.md) states this fork's
+relationship to upstream. This file is the map of *this* directory: one line per module, so you
+can find the code that owns a given concern.
 
 ---
 
@@ -66,8 +67,8 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 
 | Module | What it owns |
 |---|---|
-| **`kkt_reformulation.h`** | The centre of the solver. Builds the KKT LP relaxation from the instance, derives the dual-column facts the dual block is created with, registers the complementarity pairs, and owns the SD template and the `Highs::run()` call. Start here. |
-| `solver.h` | Thin driver: owns option plumbing, phase timing, and the `Highs::run()` call. |
+| **`kkt_reformulation.h`** | The centre of the solver. Builds the KKT LP relaxation from the instance, derives the dual-column facts the dual block is created with, registers the complementarity pairs, owns the SD template, and owns the solve: `run_mip()` is what reaches `Highs::run()`. Start here. |
+| `solver.h` | Thin driver (`HiGHSBilevelSolver::solve`): sequences the phases, owns option plumbing and phase timing, and calls `kkt_reformulation`'s `run_mip()`. Holds no model state of its own. |
 | `options.hpp` | Solver options struct (CLI-facing). |
 | `status_codes.hpp` | Exit statuses. |
 | `time_traits.hpp` | Clock traits used by the time budgets. |
@@ -121,8 +122,11 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `default_terminator.hpp` | Termination criteria (tick and wall budgets). |
 | `status_codes.hpp` | PADM exit codes. |
 
-> **Attribution.** `padm_heuristic.h` and `padm_reformulation.h` carry Martin Schmidt as
-> co-author. See the repository's `AUTHORS`.
+> **Attribution.** All of `padm/` carries Martin Schmidt as `@author`, and
+> `padm_heuristic.cpp` returns `"(c) Martin Schmidt, Thomas Kleinert"` as its citation
+> string. He is credited in 22 files in this tree in total — `padm/` and much of `data/`,
+> including `instance_loader`, `model_builder`, `solution_handler` and the container types.
+> `AUTHORS` lists only upstream's five authors; see `../../UPSTREAM_DIFF.md`.
 
 ---
 
@@ -215,9 +219,22 @@ build the bilevel target.
 ctest --test-dir build -R hbs        # the bilevel test cases
 ```
 
-Tests live in [`../../check/bilevel`](../../check/bilevel): unit tests for the presolve sign
-conventions and the SD certificates, plus end-to-end solves over checked-in instances from
-four families, checked against `reference_optima.txt`.
+Tests live in [`../../check/bilevel`](../../check/bilevel), every case named `hbs_*`:
+
+- **Six unit-test binaries** — `TestLLPresolve` (the presolve sign conventions and rules C1.b
+  through C1.e, plus `ULPresolve`), `TestSdBound` (strong duality and M-validity on two real
+  gated-network instances), `TestSdCertRefusal` (five near-miss variants that must make the
+  binarization certificate *refuse*), `TestSdBruteForce`, `TestCutValidity` (cuts checked
+  against verified bilevel-feasible points, with a vacuity guard), and
+  `TestSdRootAggDelivery`.
+- **End-to-end solves** against `reference_optima.txt` — 21 instances: 10 from four benchmark
+  families (interdiction, network interdiction, pure-integer, mixed-integer) and 11 hand-built
+  synthetic ones whose optima are *derived* in the test's own comments. Plus malformed `.aux`
+  files that must be refused rather than silently reinterpreted.
+- **Off-arms.** Most reductions run a second time with their gate off (`_llpoff`, `_sdoff`,
+  `_classicgate`, `rootprimal_off`), so a reduction is proven to change no optimum rather than
+  merely to not crash. Several arms also `--require` a log pattern, so they cannot pass
+  vacuously if the feature silently stops running.
 
 ## Conventions worth knowing before you write code
 

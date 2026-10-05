@@ -590,12 +590,11 @@ endif()
 if (NOT CMAKE_INSTALL_DOCDIR STREQUAL "" AND BUILD_CXX)
   install(FILES
       README.md
+      README_HiGHS.md
       LICENSE.txt
       AUTHORS
       CITATION.cff
       CODE_OF_CONDUCT.md
-      CONTRIBUTING.md
-      FEATURES.md
       DESTINATION ${CMAKE_INSTALL_DOCDIR})
 endif()
 

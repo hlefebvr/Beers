@@ -26,11 +26,11 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 >
 > The corner reading survives as `cix_box_bounds` +
 > `first_oes_cix_plus_pass` (now unconditional and LP-free) in
-> `kkt_reformulation.hpp`.  The miblp_20_20_50 margin incident recorded below
+> `kkt_reformulation.h`.  The miblp_20_20_50 margin incident recorded below
 > is worth keeping for its lesson -- a razor-tight LP bound published as a
 > RIGOROUS bound is unsound -- even though the code that learned it is gone.
 
-# Staged from kkt_reformulation.hpp -> separation_model_presolve.md
+# Staged from kkt_reformulation.h -> separation_model_presolve.md
 
 ## OBBT refine margin and the miblp_20_20_50 incident (HISTORICAL -- SdExprBoundRefiner and HBS_SD_MARGIN deleted 2026-09; the lesson is kept, the knob is gone)
 

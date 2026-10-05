@@ -20,7 +20,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 > `add_root_sd_cuts_kelley` (mode 2) are deleted, with them `HBS_LAZY_SD`,
 > `HBS_LAZY_SD_ROOTCUTS`, `HBS_LAZY_SD_BOXBOUNDS`, `HBS_LAZY_SD_SWEEP`,
 > `HIGHS_SD_PROJ_STATS`, the `-X` / `--no-initial-vis` CLI flag and
-> `solver.hpp`'s mode dispatch.  Inertness was MEASURED before removal, not
+> `solver.h`'s mode dispatch.  Inertness was MEASURED before removal, not
 > assumed: temporary entry counters showed zero entries into
 > `setup_lazy_sd_projected`, `add_root_sd_cuts_kelley`,
 > `setup_separation_model`, `optimize_over` and the `SdExprBoundRefiner`
@@ -44,7 +44,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 # Staged: lazy-SD modes (from source comments)
 
-## -R vs HBS_SD_EXACT interaction (from solver.hpp, solve())
+## -R vs HBS_SD_EXACT interaction (from solver.h, solve())
 
 The SD root aggregation (formerly -R / add_initial_vis; the option is
 deleted and the block unconditional) is skipped when HBS_SD_EXACT fired: the SD block (in its
@@ -54,7 +54,7 @@ wrong "Infeasible" verdict on a real inter-fire instance with a known true
 optimum when combined with the exact SD row + dropped complementarity. The
 exact row already supersedes what -R would add.
 
-## HBS_R_COMPL_OES rationale (from solver.hpp, solve())
+## HBS_R_COMPL_OES rationale (from solver.h, solve())
 
 HBS_R_COMPL_OES=1 (default ON since 383a4f08c): the complementarity-substituted
 overestimators of the SAME z_p. Estimators of one term, not a rival partition,
@@ -261,7 +261,7 @@ never fired at the root -- OE1 needs a finite u upper bound -- but would
 have assembled an invalid node cut once redcost fixing bounded a lambda.
 Hence phase 3 re-derives the chosen candidate through the SAME enumeration
 used for evaluation (chooseCand), so value and assembly cannot drift.
-# Staged from kkt_reformulation.hpp -> sd_lazy_modes.md
+# Staged from kkt_reformulation.h -> sd_lazy_modes.md
 
 ## One z per link that enters lin_sd (HISTORICAL -- add_linearized_sd_to deleted 2026-09)
 
@@ -305,7 +305,7 @@ Presolve does not remove the dominated C1 rows: the rows are not proportional, s
 
 ## Violation-only compl facets (=2): design + harness-kill incident (HISTORICAL -- add_compl_oes_lazy deleted 2026-09; HBS_R_COMPL_OES != 1 now just drops the compl forms from the root-aggregation template)
 
-The static form (=1) measured slightly negative on some sweeps: facets dominated by the classic ones at the points actually visited sit in every node LP earning nothing; the =2 variant pays only for the ones that bite (root Kelley loop). Why a ROOT loop rather than in-tree separation: rows added to model_ before the MIP are ordinary model rows and nothing has to survive a presolve remap; in-tree separation would need per-link metadata to stay index-stable, which is exactly what kills the product-triple path (remapProductTriples admits only a pure renaming and drops 100% of links; see the HBS_LAZY_SD=6 notes in solver.hpp).
+The static form (=1) measured slightly negative on some sweeps: facets dominated by the classic ones at the points actually visited sit in every node LP earning nothing; the =2 variant pays only for the ones that bite (root Kelley loop). Why a ROOT loop rather than in-tree separation: rows added to model_ before the MIP are ordinary model rows and nothing has to survive a presolve remap; in-tree separation would need per-link metadata to stay index-stable, which is exactly what kills the product-triple path (remapProductTriples admits only a pure renaming and drops 100% of links; see the HBS_LAZY_SD=6 notes in solver.h).
 
 The time budget is load-bearing, not defensive: the loop runs BEFORE the MIP and is outside the -t accounting entirely, so without a cap it is pure additional wall clock. Measured on the curated sweep before the cap existed: 20 runs were hard-killed by the harness against 3 for plain -R box, and on 17 of those -R box finished normally -- the loop had eaten the slack on its own. It also made the arm look BETTER on timeouts (73 vs 90) purely because killed runs never got to report one.
 # SD lazy modes — narratives moved from highs/mip (staging)

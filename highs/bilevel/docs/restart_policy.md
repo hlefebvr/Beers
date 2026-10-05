@@ -43,7 +43,7 @@ the rebuilt model, not in lost state). Both sections are kept as history.
 
 # Staged: restart policy (from source comments)
 
-## (History, 2026-08) Pure-pair restart suppression measurements (from solver.hpp, print_config_banner())
+## (History, 2026-08) Pure-pair restart suppression measurements (from solver.h, print_config_banner())
 
 The banner no longer has a "Restarts" row (removed 2026-09-20: restarts are
 not configurable from the CLI, so the row reported state, not a knob).  What

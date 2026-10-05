@@ -17,8 +17,8 @@ shared owner:
 |---|---|---|---|---|
 | `ll_presolve` dual zeroing (C1/C2) | bilevel build (`derive_dual_facts`, facts table) | `DualColumnFacts` | one-off | `HBS_LL_PRESOLVE` |
 | C3 stationarity FBBT | **`HPresolve::complementarityBoundTighten`** (member-ub commit from the scratch pass) and **`HPresolve::complFreeDualUbPass`** (free duals of '=' rows, before the initial sweep); moved from the front end, presolve_ownership_brief.md | hard bounds on dual members and free duals | **yes** (every tighten call; the free-dual pass once per presolve round) | `HIGHS_COMPL_FBBT_ROUNDS` |
-| closed form (`lambda_bound_derivation.hpp`) | bilevel build (`derive_dual_facts`, facts table) | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
-| structural providers (`dual_bound_provider.hpp`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `HBS_SD_EXACT` |
+| closed form (`lambda_bound_derivation.h`) | bilevel build (`derive_dual_facts`, facts table) | `Result{bound[]}` | **one-off** | `HBS_LAMBDA_DERIVED` |
+| structural providers (`dual_bound_provider.h`) | inside `enable_sd_exact_mode()` | `DualBoundProvider::M()` | one-off | `HBS_SD_EXACT` |
 | `complementarityBoundTighten`, probing, pair release | **inside `HPresolve::fastPresolveLoop`** | in-engine | **yes** | — |
 
 All five write upper bounds on the same dual columns, all are tighten-only, and
@@ -480,7 +480,7 @@ relocation -- a second mapping layer.
 
 # Staged: lambda bound tightening (from source comments)
 
-## Closed-form singleton bound: the proof (from lambda_bound_derivation.hpp, file header)
+## Closed-form singleton bound: the proof (from lambda_bound_derivation.h, file header)
 
 THE ARGUMENT. Let row r be leader-coupled with D_r = {(j, a)}, a > 0, sense
 '<='. Suppose some optimal dual has lambda_r > dl_j / a. Then
@@ -503,7 +503,7 @@ impose M_r as a hard column bound over the whole branch-and-bound tree: no
 Complementary slackness is not an obstacle -- it holds for every optimal
 dual paired with an optimal primal, including the modified one.
 
-## Why the guards are not optional: trap families (from lambda_bound_derivation.hpp, file header)
+## Why the guards are not optional: trap families (from lambda_bound_derivation.h, file header)
 
 Each guard is load-bearing, and well-known families are traps that violate
 exactly one of them (measured):
@@ -529,7 +529,7 @@ for a singleton component. The earlier negative control failed because it
 capped ALL 24 coupled rows at dl_j/a; guarded, it caps only the 3 that
 qualify. Per-row guards, not per-family verdicts.
 
-## Validation (from lambda_bound_derivation.hpp, file header)
+## Validation (from lambda_bound_derivation.h, file header)
 
 Validated by random-leader sampling against the follower primal (see the
 probe methodology in check/bilevel/TestSdBound.cpp): the rule fires and is
@@ -540,9 +540,9 @@ inter-fire, assignment-interdiction and generalized-interdiction.
 ## Oracle unification history + the HBS_LAMBDA_DERIVED trade (from lambda_bound_oracle.hpp, file header)
 
 Before this header the two derivations lived apart: the closed form
-(lambda_bound_derivation.hpp) returned a bespoke `Result{bound[]}` and was
+(lambda_bound_derivation.h) returned a bespoke `Result{bound[]}` and was
 consumed by derive_and_apply_lambda_bounds(); the structural providers
-(dual_bound_provider.hpp) spoke `DualBoundProvider` and were consumed only
+(dual_bound_provider.h) spoke `DualBoundProvider` and were consumed only
 inside enable_sd_exact_mode(). They establish a bound by different means but
 deliver the same contract, so they belong behind one interface.
 
@@ -562,11 +562,11 @@ set, and it is documented OPTIMALITY-VALID, NOT GLOBALLY VALID. Registration
 order is irrelevant (min is commutative), which is what lets the closed form
 register during build_model() and a structural provider register later
 inside enable_sd_exact_mode() without any ordering contract between them.
-# Staged from kkt_reformulation.hpp -> lambda_bound_tightening.md
+# Staged from kkt_reformulation.h -> lambda_bound_tightening.md
 
-## Closed-form lambda bound makes the OBBT LP redundant (from kkt_reformulation.hpp, derived_lambda_ub)
+## Closed-form lambda bound makes the OBBT LP redundant (from kkt_reformulation.h, derived_lambda_ub)
 
-The closed-form derivation lives in lambda_bound_derivation.hpp, together with why each guard is load-bearing: inter-fire, assignment-interdiction and generalized-interdiction each violate exactly one guard and are correctly declined.
+The closed-form derivation lives in lambda_bound_derivation.h, together with why each guard is load-bearing: inter-fire, assignment-interdiction and generalized-interdiction each violate exactly one guard and are correctly declined.
 
 Where derived_lambda_ub() >= 0, the lambda-OBBT LP (max lambda_r over the dual-feasibility relaxation) is REDUNDANT: measured across every family where the rule fires -- multidimensional-knapsack 100/100, knapsack-interdiction kp 100/100, inter-kp 10/10, cclw 35/35, inter-fire 3/3 -- that LP comes back UNBOUNDED on the raw polytope, so it can never be tighter. Once the derived bound is committed to model_ and mirrored into sep_dual_model_, the same LP would merely rediscover the number already held, at one full solve per row. So the call sites take this value and skip. Per-row, never per-family: OBBT still runs wherever the rule declined, where it may well be tighter.
 
@@ -575,7 +575,7 @@ Two sources feed the accessor, and both are needed -- neither dominates:
 - The oracle knows every certified mechanism, including a structural provider that registers late (enable_sd_exact_mode runs AFTER derive_and_apply_lambda_bounds). It does NOT know what the model already proves by other means.
 - The live column ub is the EFFECTIVE bound: the accumulated min of every mechanism that COMMITTED, so where ll_presolve's dual-side zeroing or the FBBT commit was stronger (a dead row pins the ub to 0) it holds that smaller value. It does not reflect a source that registered without committing -- exactly the window where a certified provider is followed by `!spec.ok`.
 
-## Slater "exists" bounds: valid but off by default (from kkt_reformulation.hpp, compute_slater_dual_bounds)
+## Slater "exists" bounds: valid but off by default (from kkt_reformulation.h, compute_slater_dual_bounds)
 
 **Status 2026-09-11: DISABLED, not merely opt-in.** `HBS_SLATER_EXISTS` was
 deleted and `exists_enabled` is now a hardwired `false`. The derivation code is

@@ -312,7 +312,7 @@ are only two:
 1. **Full LP-based OBBT** (`min/max{x_i : (x,y)∈Ω}`, paper Eq. 5). HiGHS does *propagation*, not a
    per-variable OBBT LP by default; OBBT can find bounds propagation cannot. Costly, so gate it.
 2. **Tightening before McCormick construction.** The linearized strong-duality valid inequalities are
-   built by *us* in `solver.hpp` before HiGHS ever sees the model, and the McCormick constants are
+   built by *us* in `solver.h` before HiGHS ever sees the model, and the McCormick constants are
    *baked in* from the bounds at that moment. HiGHS presolving afterward cannot retighten a loose
    McCormick term. So any bound we want reflected in McCormick must be tightened **before** the
    valid-inequality step — this HiGHS cannot do for us.
@@ -640,7 +640,7 @@ statements are preserved in §9 for traceability.*
 
 # Staged: presolve paper analysis (from source comments)
 
-## Pure-leader column prevalence (from ul_presolve.hpp, file header)
+## Pure-leader column prevalence (from ul_presolve.h, file header)
 
 Measured prevalence of pure-leader columns on the curated set: ~28% of
 instances carry pure-leader columns, ~18% are >=50% pure-leader (e.g. the

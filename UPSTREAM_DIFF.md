@@ -22,6 +22,7 @@ does not restate it — a prose copy of a diff goes stale at every merge, and th
 
 | | |
 |---|---|
+| What the fork is, and how to build and run it | [`README.md`](README.md) — the repository's own README; upstream's is preserved at [`README_HiGHS.md`](README_HiGHS.md) |
 | The flow through the solver, each step tagged custom / vanilla / extended | [`highs/bilevel/docs/architecture_flow.html`](highs/bilevel/docs/architecture_flow.html) |
 | Module map, conventions, and the documentation index | [`highs/bilevel/README.md`](highs/bilevel/README.md) |
 | Changes below the MIP layer, which affect *every* model | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) |
@@ -65,31 +66,67 @@ that claim (see below).
 
 **Blocking**
 
-1. **Licensing and attribution.** 6 of the 46 `highs/bilevel/` headers carry neither the HiGHS
-   MIT header nor an `@author` line. Separately, **22 files credit Martin Schmidt** as
-   `@author` — all of `padm/` and much of `data/`, including `instance_loader`,
-   `model_builder`, `solution_handler` and the container types — and
-   `padm/padm_heuristic.cpp` returns the string `"(c) Martin Schmidt, Thomas Kleinert"`, a
-   copyright assertion rather than an authorship note. Publication needs sign-off covering all
-   of that, and `AUTHORS` lists only upstream's five authors.
+1. **Licensing and attribution.** One of the 46 `highs/bilevel/` headers
+   (`data/env_flag.hpp`) carries neither the HiGHS MIT header nor an `@author` line. The
+   substantive item is that **22 files credit Martin Schmidt** as `@author` — all of `padm/`
+   and much of `data/`, including `instance_loader`, `model_builder`, `solution_handler` and
+   the container types — and `padm/padm_heuristic.cpp:374` returns the string
+   `"(c) Martin Schmidt, Thomas Kleinert"`, a copyright assertion rather than an authorship
+   note. Publication needs sign-off covering all of that, and `AUTHORS` lists only upstream's
+   five authors.
 2. **The CI file misstates the project's intent for an open repo.** `.github/workflows/ci.yml`
    reads "This is a private fork … not for upstream contribution". Branches do get CI when they
-   open a PR (`ci.yml` has an unrestricted `pull_request:` trigger); only push-time coverage is
-   limited to `bilevel`.
-3. **`CONTRIBUTING.md` and `FEATURES.md` are still verbatim upstream.** Contributing here needs
-   its own answer: which branch, what CI runs, and that a performance claim needs a measurement.
+   open a PR — `ci.yml`'s `pull_request:` trigger is unrestricted by branch, though
+   `paths-ignore` skips documentation-only changes; only push-time coverage is limited to
+   `bilevel`.
+3. **There is no contribution guidance of the fork's own.** `CONTRIBUTING.md` and
+   `FEATURES.md` were deleted rather than left misleading: both were byte-identical to the
+   baseline, so every link in them pointed at `ERGO-Code/HiGHS`, the PR instruction named a
+   `latest` branch this repository does not have, and the policy paragraph — "open source for
+   distribution rather than contribution" — was upstream's stance on upstream's code, read
+   here as a refusal of contributions to the bilevel solver itself. `FEATURES.md` likewise
+   documented v1.15.1's LP/QP/MIP release notes and nothing of the fork.
+
+   What a published repo still needs, written fresh: whether outside contributions to the
+   bilevel solver are wanted at all, a position on AI-generated PRs, which branch a PR targets
+   (`bilevel`; there is no `latest` or `master`), what CI runs (push builds only on `bilevel`,
+   PRs from any branch), and the fork-specific entry conditions — that `highs/bilevel/` bodies
+   link into `libhighs`, that `ctest -R hbs` is the suite, that
+   `docs/presolve_raw_index_contract.md` is required reading before `HPresolve.cpp`, that
+   `todo.md` / `open_problems.md` / the documented negatives in `solver_options.md` must be
+   searched first, and that a performance claim needs a measurement.
+   (`README.md` has been rewritten for the fork; upstream's text moved to `README_HiGHS.md`,
+   whose Meson paragraph still links upstream's contribution guide — correctly, since that
+   text is upstream's.)
 
 **Important**
 
 4. **The environment-variable configuration surface is the main barrier to contribution.**
-   Documented (`docs/solver_options.md`, ~200 rows) but not discoverable (no `--help` coverage,
+   Around 207 distinct `HBS_*` / `HIGHS_*` names are read from the environment. Documented
+   (`highs/bilevel/docs/solver_options.md`) but not discoverable (no `--help` coverage,
    no listing command, invisible through the options interface), not validated (a typo is
    silently ignored), and not settable by a library user. Promoting the load-bearing defaults to
    real `HighsOptions` records and labelling the rest as diagnostics would change the
    contribution story more than anything else here.
-5. **Some docs reference a layout that no longer exists** — four point at `incl/highs_bilevel/`,
-   `incl/util/model_builder.hpp` or `mps_aux_problem.hpp` from the pre-internalization wrapper
-   repo, and four reference a `scripts/` directory that is not in this repository.
+5. **Some docs reference a layout that no longer exists.** The bulk case is fixed: 189
+   mentions across 20 docs named a bilevel module as `*.hpp` when the header-only tree became
+   `.h`/`.cpp` pairs, and those are now corrected. The same staleness remains in **source
+   comments** — roughly 200 further `*.hpp` mentions under `highs/`, `check/` and `app/`,
+   including `check/bilevel/CMakeLists.txt`'s case commentary — and is a mechanical fix
+   whenever it is wanted.
+
+   What is left in the docs needs decisions, not a rename. Five cite the pre-internalization
+   wrapper repo's layout — `incl/highs_bilevel/`, `incl/util/model_builder.hpp`,
+   `mps_aux_problem.hpp`, `tests/reference_optima.txt` (`bilevel_internalization_plan.md`,
+   `intersection_cuts.md`, `presolve_paper_analysis.md`, `solver_options.md`, `todo.md`); four
+   cite a `scripts/` directory that is not in this repository (`ll_presolve_spec.md`,
+   `paper_roadmap.md`, `presolve_paper_analysis.md`, `solver_options.md`). Both groups are
+   historically accurate where they describe past work, so the choice is to mark them as
+   history or to vendor what they name. Three further references are simply dead:
+   `docs/perf_benchmarking_playbook.md` (never in this repository),
+   `highs/bilevel/docs/env_knob_audit.md` and `highs/bilevel/core/bilevel_fj.hpp` (both
+   deleted), plus `highs/mip/HighsProductMcCormickCuts.cpp` (deleted, cited by
+   `presolve_raw_index_contract.md` and `propagation_hardening.md`).
 6. **The docs are a lab notebook in places.** `todo.md`, `paper_roadmap.md` and
    `open_problems.md` are internal planning a public reader may read as commitments, and
    several design docs interleave normative contracts with dated measurement logs. The measured
@@ -103,5 +140,6 @@ that claim (see below).
 
 9. The default branch is `bilevel`; `main`, or a documented convention, is less surprising.
 10. In-repo correctness coverage is six unit-test binaries plus `reference_optima.txt` (21
-    instances) over the checked-in models. The 434-instance curated set the docs' measurements
-    cite is not here, so a published reader cannot reproduce any reported aggregate.
+    instances) over the checked-in models — enough to catch a wrong optimum, not enough to
+    substantiate a performance claim. The 434-instance curated set the docs' measurements cite
+    is not here, so a published reader cannot reproduce any reported aggregate.

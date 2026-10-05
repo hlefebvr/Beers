@@ -171,7 +171,7 @@ had a live consumer and survives as a plain value: padm-alt's improvement
 rounds cut below padm-root's best (`PadmHeuristic::set_external_incumbent`,
 fed by `padm_run_root`'s `pass_best`).
 
-## Rounding: integer-column bug history + LPCC framing (from bilevel_rounding.hpp, file header)
+## Rounding: integer-column bug history + LPCC framing (from bilevel_rounding.h, file header)
 
 Before integer columns were handled, the polish LP silently relaxed them
 and "rounding" returned the fractional root LP point itself, which the MIP
@@ -181,12 +181,12 @@ The heuristic is the relaxation-driven recovery step of LPCC
 branch-and-cut (Yu-Mitchell-Pang) recast as a root heuristic, and the
 control any side-pattern generator has to beat.
 
-## Rounding: one-sided pin detail (from bilevel_rounding.hpp, decode/apply)
+## Rounding: one-sided pin detail (from bilevel_rounding.h, decode/apply)
 
 bv == 0 on the lower side reproduces the historic [0,0] fix: lb is
 already 0.
 
-## PADM eps-optimality certificate: full argument + fire rate (from padm_heuristic.hpp, improvement phase)
+## PADM eps-optimality certificate: full argument + fire rate (from padm_heuristic.h, improvement phase)
 
 1. The infeasibility must come from the 1st solve. The 2nd (dual) solve
    can also set INFEASIBILITY_DETECTED and break the loop, and that says
@@ -216,7 +216,7 @@ other 23 would have needed eps between 4% and 217% (median 75%). A real
 certificate, but one that appears only when the relaxation is already
 tight.
 
-## PADM improvement-round localization removal (from padm_heuristic.hpp, begin_improvement_round())
+## PADM improvement-round localization removal (from padm_heuristic.h, begin_improvement_round())
 
 The round used to also LOCALIZE around the incumbent -- a relative box on
 the upper-level x, or the incumbent's decisive complementarity pattern
@@ -241,7 +241,7 @@ Removing them also makes the eps-optimality certificate unconditional:
 nothing can shrink the 1st model any more, so its feasible set is the HPR
 plus the objective cut, by construction.
 
-## PADM MIP-start feasibility elaboration (from padm_reformulation.hpp, impose_integrality())
+## PADM MIP-start feasibility elaboration (from padm_reformulation.h, impose_integrality())
 
 The LP alternation re-solves warm off the basis the Highs instance retains
 between calls, but a MIP solve cannot reuse a basis or a tree -- each
@@ -286,9 +286,9 @@ barely feasible and rarely prune; mode 2 lands within a few percent of the
 optimum for ~2 extra ADM iterations; mode 3's rounds re-solve off warm
 bases and get within a fraction of a percent at the same wall cost -- see
 the sweeps in the padm-root commits.
-# Staged from kkt_reformulation.hpp -> heuristics.md
+# Staged from kkt_reformulation.h -> heuristics.md
 
-## PADM 1st-block integrality: default, no knob (decision 2026-08-04) (from kkt_reformulation.hpp, apply_padm_integrality)
+## PADM 1st-block integrality: default, no knob (decision 2026-08-04) (from kkt_reformulation.h, apply_padm_integrality)
 
 User decision 2026-08-04: a heuristic exists to produce FEASIBLE points, and implied binarity of the leader BUDGET polytope does not survive into PADM's 1st-block polytope (the HPR couples x to the follower rows, plus objective cuts / trust regions cut it further), so explicit integrality is the only mechanism that delivers integer-feasible linking vars -- at the price of a small MIP per 1st-block solve, warm-seeded with the previous iterate (see impose_integrality).
 
@@ -324,7 +324,7 @@ polish build from that EFFECTIVE box.
   `model_`'s bounds, which may carry the optimality-valid M_v; every
   heuristic output stays a candidate that the gate re-certifies.
 
-## PADM's 2nd block adopts the KKT model's dual column bounds (2026-08-25) (from kkt_heuristics.hpp, apply_padm_dual_bounds)
+## PADM's 2nd block adopts the KKT model's dual column bounds (2026-08-25) (from kkt_heuristics.h, apply_padm_dual_bounds)
 
 PADM's 2nd block IS the lower-level dual block -- `dual_lower_level_native`,
 same `InstanceData`, offset 0 -- but it is built FREE-RANGED, while `model_`
@@ -392,7 +392,7 @@ the GREEDY side. `HBS_GREEDY_DOMBOUND_SHIFT` aggregates the C1.d dominated
 multipliers onto their witness lambdas but nothing tells greedy about the
 finite bounds. Open.
 
-## C1.d in greedy: ONE dual aggregation, both sides (2026-08-27) (from bilevel_greedy.hpp, extract_duals)
+## C1.d in greedy: ONE dual aggregation, both sides (2026-08-27) (from bilevel_greedy.h, extract_duals)
 
 LL presolve rule C1.d is **dual-variable AGGREGATION**. A dominated follower
 bound and its witness row both constrain `y_j` from the same side, and because
@@ -618,7 +618,7 @@ right-hand columns (`378`/`378`, `2812`/`2812`, to the node) is the check that
 this change has exactly ONE channel: greedy's duals. Nothing else in it is
 observable.
 
-## Injection acceptance: the verdict, not the receipt (2026-08-26) (from kkt_heuristics.hpp, inject_best / heur_proves_optimal)
+## Injection acceptance: the verdict, not the receipt (2026-08-26) (from kkt_heuristics.h, inject_best / heur_proves_optimal)
 
 `setSolution` only RECORDS a point. The verdict -- `solutionFeasible`, then
 `repairAtFixedPrimal` if only the dual block is wrong, then `addIncumbent` --
@@ -669,23 +669,23 @@ Measured (`HBS_DETERMINISTIC=1`, sequential, pinned binary + .so):
   absorbed the rest. This is graceful degradation for a bug class that has
   now bitten four times, not throughput.
 
-## Root PADM opens LOW; scale-aware is the fallback (2026-08-09) (from kkt_reformulation.hpp, padm_run_root)
+## Root PADM opens LOW; scale-aware is the fallback (2026-08-09) (from kkt_reformulation.h, padm_run_root)
 
 The scale-aware penalty (several doublings above the standalone start, balanced against the objective scales) buys fast feasibility -- it crushes the complementarity products immediately -- at the cost of freezing the first basin the warm seed sits in. Measured 2026-08-09 (root-only probes, 95 mixed-integer + 45 interdiction-family instances): opening LOW instead reaches far better basins on interdiction-type models (rndgraph root gaps 411% -> 0.7%, 1338% -> 13.5%) and is neutral-to-better on 93/95 mixed-integer instances; its one failure mode is a cheap, detectable stall. So the root run opens at the standalone value 1 and keeps the scale-aware value as the fallback; a user -Q value pins both. Node runs keep the scale-aware start (node LP re-seeds are genuinely near-complementary, where the low-penalty ramp would only stall).
 
-## Low-open stall rescue: measurements (from kkt_reformulation.hpp, padm_run_root)
+## Low-open stall rescue: measurements (from kkt_reformulation.h, padm_run_root)
 
 At the low opening penalty the warm-seeded iterate can fail to move at all; the stall escalation then jumps to the max penalty and gives up after ~10 iterations without a point (measured: xuLarge1000-2/-10; MAX_PENALTY_PARAM_REACHED is the measured signature, but any no-incumbent exit gets the retry). The failed attempt poisons the persistent instance: re-solving on it at the scale-aware penalty reproduces the stall (warm simplex) or hits numerical trouble (barrier, or after clearSolver) -- all measured -- so the problem is rebuilt outright. The rescue gets the FULL original cap: rebuild + first cold MIP solve already exceed typical leftovers on the largest instances (measured: half-cap rescues finished 0 iterations). Only stall instances pay the overrun (~1.5x cap total), clamped against the remaining B&B budget.
 
-## Node-PADM localization removed 2026-08-10 (from kkt_reformulation.hpp, padm_run_node)
+## Node-PADM localization removed 2026-08-10 (from kkt_reformulation.h, padm_run_node)
 
 The node-pattern localization that used to fix the node point's complementarity pattern was removed 2026-08-10 after a 188-instance A/B measured it byte-identical to plain. With it went the never-recover policy and the catch-block unrestrict, so nothing a node run does can leave the shared persistent instance restricted -- the invariant retained in the code comment.
 
-## Node-heuristic dry-streak latch and combined pool (from kkt_reformulation.hpp, node_heur_* members)
+## Node-heuristic dry-streak latch and combined pool (from kkt_reformulation.h, node_heur_* members)
 
 On most instances the node heuristics never improve the incumbent (repo measurement: +1 solve in a 59-instance family) yet each kept burning its 5%-of-TL wall pool, adding several seconds of pure overhead (historically mis-charged to "root heuristics") -- hence the latch after a configurable number of consecutive dry Dive passes. The combined pool: on interKP the node PADM finds the optimal incumbent in its first ~1 ms run, so a small shared pool keeps that early win while capping the dry-run tax.
 
-## ONE completion engine (2026-09-15; LP2 and the SWEEP deleted 2026-09-18) (from bilevel_greedy.hpp)
+## ONE completion engine (2026-09-15; LP2 and the SWEEP deleted 2026-09-18) (from bilevel_greedy.h)
 
 There used to be two engines doing the same LP. `greedy_compute_root(COMPLETION)` called `solve_follower` on the persistent follower model at the root leader; the follower completion's LP1 called the SAME `solve_follower` on the SAME model at the SAME leader. The only thing the second added was LP2, a tie-break over the follower's optimal face. They were merged into one engine: one follower LP, with LP2 conditional.
 

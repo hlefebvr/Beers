@@ -9,14 +9,14 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 It did not originally, and every defensive `catch (const std::exception&)`
 guarding a bilevel call was therefore dead code -- 17 of them in
-core/kkt_reformulation.hpp alone. The visible cost: a PADM node heuristic
+core/kkt_reformulation.h alone. The visible cost: a PADM node heuristic
 whose sub-solve failed threw straight out through the HiGHS MIP callback
 and aborted the whole solve (neos-3754480-nidda_0_100, "EXCEPTION IN
 HGS_MODEL_OPS::optimize" at 2.4s), even though padm_run_node wraps the call
 in exactly such a catch. Anything that catches the concrete type still
 matches first, so deriving is additive.
 
-## InstanceData in-class initialisers (from data/instance_data.hpp, size scalars)
+## InstanceData in-class initialisers (from data/instance_data.h, size scalars)
 
 InstanceData has no constructor, and InstanceLoader::result_ is a
 stack-allocated InstanceData whose fields the loader fills in-place --
@@ -29,7 +29,7 @@ KktReformulation::leader_binarization_certified(), which gates the SD-exact
 reformulation, so a garbage value can silently change which model gets
 built.
 
-## Integral-vertex claim vs weighted budgets (from data/instance_data.hpp, report_structure())
+## Integral-vertex claim vs weighted budgets (from data/instance_data.h, report_structure())
 
 "Leader optimum is at an integral vertex" additionally needs the leader's
 OWN budget polytope (box + its cardinality row) to be integral -- a
@@ -42,7 +42,7 @@ satisfies zero-sum but has a genuinely fractional LP-relaxed leader optimum
 imprecise. Confirmed empirically: an LP-LP solve on those families gives a
 real fractional linking-var value at the true (proven) optimum.
 
-## Loader: never remove empty rows in the index-conversion map (from data/instance_loader.hpp, get_constraint_index_conversion_map())
+## Loader: never remove empty rows in the index-conversion map (from data/instance_loader.h, get_constraint_index_conversion_map())
 
 hgs_remove_constr physically deletes a row and shifts every subsequent
 row's index down by one; empty rows used to be removed here as they were
@@ -59,7 +59,7 @@ than deleting them) is sufficient: constraints() already independently
 re-checks num_nz==0 and skips such rows, so they never reach the sparse
 A_/B_/C_/D_ matrices or model_builder.
 
-## Loader: two-pass ordered-index assignment (from data/instance_loader.hpp, same function)
+## Loader: two-pass ordered-index assignment (from data/instance_loader.h, same function)
 
 Assigning lower-level ordered indices from the STARTING (pre-reduction)
 ul_num_constrs_, as this used to, leaves a gap the size of however many
@@ -94,7 +94,7 @@ duplicate a WEAKER version of that check (product-only, and blind to
 row-based pairs via compl_pairs() -- compl_row_pairs_ was never exposed
 there at all), so it was removed rather than kept in parallel.
 
-## Implied-binary concavity derivation (from data/instance_data.hpp, report_structure())
+## Implied-binary concavity derivation (from data/instance_data.h, report_structure())
 
 Implied-binary is the mirror of classic implied-integer: there one detects
 integrality is redundant and RELAXES it; here a continuous leader is
@@ -203,21 +203,21 @@ a global incumbent.  But whether the carry is WORTH anything was never
 measured: the submip_calls/submip_cuts counters (HIGHS_SD_PROJ_STATS=1)
 exist to answer that.  If they stay zero across families, the carry is dead
 weight and the save/restore in loadModel should be deleted.
-# Staged from kkt_reformulation.hpp -> misc.md
+# Staged from kkt_reformulation.h -> misc.md
 
-## Bound-aware pair encoding vs the historic slack encoding (from kkt_reformulation.hpp, add_complementarity_pairs)
+## Bound-aware pair encoding vs the historic slack encoding (from kkt_reformulation.h, add_complementarity_pairs)
 
 On supportcase19_0_100 the direct bound-aware pair encoding is 714,549 columns AND 714,549 rows less than the historic slack encoding. The slack encoding was removed once bound pairs reached parity: restarts and cone-cut globalization sound, nonbasic members served by synthetic unit tableau rows.
 
-## sd_exact_gates_pass call-site note (from kkt_reformulation.hpp, sd_exact_gates_pass)
+## sd_exact_gates_pass call-site note (from kkt_reformulation.h, sd_exact_gates_pass)
 
 The predicate is only called when HBS_LAMBDA_DERIVED is off, but NOT for the reason one might assume. consensus() memoizes a scan of model_, so calling it earlier looks like it would move the snapshot the fingerprint is taken from -- it does not: gated_network::detect() reads only PRIMAL column bounds (leader/node/gate columns), while derive_and_apply_lambda_bounds() writes only DUAL columns (first_dual_var_idx_ + r). The fingerprint is invariant to the derivation either way. The gate is kept because it is cheap and avoids perturbing a memoized scan for no benefit on the default path; consensus()'s real first site is enable_sd_exact_mode().
 
-## Slater cap headroom incident (from kkt_reformulation.hpp, compute_slater_dual_bounds)
+## Slater cap headroom incident (from kkt_reformulation.h, compute_slater_dual_bounds)
 
 An EXACTLY tight Slater cap can sit at a value the stationarity rows force. Observed on general20-20-20-20-20-5: dl_j = 1e5 forces lambda_r = 1e5 + mu >= cap, so propagation fixes pair duals at positive values and a latent B&B bug then prunes the optimum (spurious global Infeasible). Hence the small relative headroom (relax factor clamped >= 1 so a typo or atof parse failure cannot tighten below the certified value).
 
-## Slater aux-LP cost profile (from kkt_reformulation.hpp, compute_slater_dual_bounds)
+## Slater aux-LP cost profile (from kkt_reformulation.h, compute_slater_dual_bounds)
 
 - Building the aux HPR with the dual block attached made each alpha LP re-solve the large model: 17 s of 19 s on bmilplib_410_8. The (x, y)-projection of HPR + duals equals the plain HPR, so the dual block is omitted.
 - Dense objective flips made the alpha phase dominate: 12.6 s of 14.9 s on bmilplib_410_8 -- hence sparse flips.
@@ -225,11 +225,11 @@ An EXACTLY tight Slater cap can sit at a value the stationarity rows force. Obse
 - HBS_SLATER_ALPHA=box (interval arithmetic instead of exact alpha LPs) lost ALL coverage on miblp/bmilplib, whose x boxes are wide; the box value is still used as a fallback attempt before each LP.
   **Polarity flipped 2026-09-11: box is now the DEFAULT and the exact LP is opt-in (`HBS_SLATER_ALPHA_LP=1`).** This finding was not overturned -- it was accepted. Slater as a whole is opt-in and measured NEGATIVE (geomean 1.275, 64 slower / 0 faster, `slater-apply-300`), so the families where box loses coverage are families where the feature was not paying anyway; the cheap default keeps `HBS_SLATER` usable as a diagnostic without an LP per row. If Slater is ever revived as a performance lever on miblp/bmilplib, set `HBS_SLATER_ALPHA_LP=1` -- and re-measure, because the above was recorded before the aux LPs carried any deadline.
 
-## optimize_over sparse objective swap: perf history (from kkt_reformulation.hpp, optimize_over)
+## optimize_over sparse objective swap: perf history (from kkt_reformulation.h, optimize_over)
 
 optimize_over is called once per row/pair -- up to tens of thousands of times on row-heavy instances (the -R overestimator loop in add_first_oes_to) -- always against the same handful of persistent models. Rebuilding and setting a DENSE cost vector of size num_col per call is O(num_col) regardless of objective sparsity; O(num_col) x O(num_rows) calls is exactly the anti-pattern already fixed once in InstanceLoader (see hgs_all_constrs_lhs). Hence the diff-based sparse swap keyed on the previous call's nonzeros.
 
-## optimize_over kError fallback incident (from kkt_reformulation.hpp, optimize_over)
+## optimize_over kError fallback incident (from kkt_reformulation.h, optimize_over)
 
 The first call per model is the FULL root relaxation, deliberately cold-started without presolve or a warm basis (so later calls in the loop warm-start). On a large/degenerate instance that cold start can numerically break down before HiGHS reaches any model status: observed on irish-electricity_0_100, Highs::run() returned kError after 150+ s of non-converging Phase-1 primal simplex. That is exactly as untrustworthy as a SUBOPTIMAL status, so it gets the same safe no_bound fallback instead of throwing and crashing the whole solve.
 # Misc — narratives moved from highs/mip (staging)

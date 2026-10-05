@@ -21,7 +21,7 @@ stands; unmarked items are as-reported and may have moved.
 > in.** This is not bookkeeping: `-r lp-lp` (the default) relaxes ALL primal
 > columns, while `-r mip-lp` relaxes only from `ul_num_primal_vars` on, so the
 > LEADER keeps its integrality while complementarity pairs are live
-> (`relax_all_vars`, `kkt_reformulation.hpp`). A whole class of presolve
+> (`relax_all_vars`, `kkt_reformulation.h`). A whole class of presolve
 > reduction is unreachable in the first mode and routine in the second. The
 > first pass over this section measured only `lp-lp` and consequently refuted
 > two entries that are real — see 1.3 and 1.5.
@@ -57,7 +57,7 @@ soundness guard, at zero measured behaviour cost. ctest 207/207 and all
 reference node counts unchanged.
 
 ### 1.2 VANISHED 2026-09 · MEDIUM-HIGH · the S1 bug class at a second site
-was `highs/bilevel/core/kkt_reformulation.hpp:2186`, inside
+was `highs/bilevel/core/kkt_reformulation.h:2186`, inside
 `add_root_sd_cuts_kelley`
 
 `if (std::abs(v) <= 1e-11) continue;` dropped a coefficient from a Kelley SD
@@ -340,7 +340,7 @@ Instrument stripped after the sweep; this table is its record.
 > Minor: on large-magnitude rows an absolute 1e-9 can fall below the rounding
 > noise of `t_hi`'s own accumulation, degenerating to exact `<=` and losing
 > valid reductions. Strength, not soundness.
-`highs/bilevel/core/ll_presolve.hpp:1534, 1545`
+`highs/bilevel/core/ll_presolve.h:1534, 1545`
 
 Confirmed, and the only entry in this section that was reachable. The C1.d
 dual-shift certificate needs the witness row TIGHT whenever the bound
@@ -387,7 +387,7 @@ demonstrated wrong optimum. ctest 207/207, all 8 reference node counts and
 objectives unchanged.
 
 ### 1.9 FIXED 2026-09-09 · MEDIUM · elastic 0-pin fires on merely-small duals
-`highs/bilevel/core/ll_presolve.hpp:1672-1677`
+`highs/bilevel/core/ll_presolve.h:1672-1677`
 
 ```cpp
 else if (!ll_rows_[r].eq && hi[r] <= kPosTol)   // was (1e-7)
@@ -413,7 +413,7 @@ Free tightening: the slack was never load-bearing. ctest 207/207, all 8
 reference node counts and objectives unchanged.
 
 ### 1.10 FIXED 2026-09-09 · MEDIUM · `lambda_fbbt_commit` can commit a negative ub
-`highs/bilevel/core/ll_presolve.hpp:588-609`
+`highs/bilevel/core/ll_presolve.h:588-609`
 
 ```cpp
 const Real col_lb = hgs_lb(model, col);
@@ -449,7 +449,7 @@ the crossing. ctest 207/207, reference values unchanged.
 > which either errors or SUMS them. So the protection is real but comes from
 > a different place than the entry claims. Only `ll_rows_` was instrumented;
 > `stat_rows_` was not.
-`highs/bilevel/core/ll_presolve.hpp:1178-1234`; `highs/bilevel/data/ll_row_view.hpp:58-69`
+`highs/bilevel/core/ll_presolve.h:1178-1234`; `highs/bilevel/data/ll_row_view.hpp:58-69`
 
 The mechanism is real and worth recording: `fbbt_fixpoint`'s residual
 (`rlo = act_lo - clo`) removes only ONE occurrence of a column, so a duplicated
@@ -478,7 +478,7 @@ Nothing implemented. A defensive merge in `build_ll_row_view` would be dead
 code guarding against an input the reader cannot produce.
 
 ### 1.12 MOOT 2026-09 · MEDIUM · mixing representative-valid and optimality-valid bounds
-was `highs/bilevel/core/kkt_reformulation.hpp:1707-1723`
+was `highs/bilevel/core/kkt_reformulation.h:1707-1723`
 
 > The mixing site was inside the lazy SD path and `HBS_SD_CUT` itself was
 > deleted with it (branch `sd-cut-cleanup`), so nothing composes the two
@@ -486,17 +486,17 @@ was `highs/bilevel/core/kkt_reformulation.hpp:1707-1723`
 > future path registers several providers: `DualBoundProvider`s differ in
 > validity class (representative-valid = "SOME optimal dual satisfies this",
 > vs optimality-valid), and composing them across links needs a joint-witness
-> argument that `ll_presolve.hpp apply_dominated` stands down for.
+> argument that `ll_presolve.h apply_dominated` stands down for.
 
 `HBS_SD_CUT=1` mins the reachability provider's `M` into `link_u_ub[li]`, which
 already holds the closed form. Both are representative-valid only ("SOME
 optimal dual satisfies λ_r ≤ M"), are not committed as column bounds, and are
 composed across links with no joint-witness argument — the hazard
-`ll_presolve.hpp apply_dominated` stands down for. Fix: tag each
+`ll_presolve.h apply_dominated` stands down for. Fix: tag each
 `DualBoundProvider` with its validity class and refuse to mix.
 
 ### 1.13 FIXED 2026-09-09 (latent) · MEDIUM · bound-source divergence between the two SD rows
-`highs/bilevel/core/kkt_reformulation.hpp:962 vs 1610`
+`highs/bilevel/core/kkt_reformulation.h:962 vs 1610`
 
 `add_exact_sd_row` now builds its bound-dual terms from
 `hgs_lb/hgs_ub(model_, ...)`, the same source `build_sd_base_form` already
@@ -1009,7 +1009,7 @@ rather than flipped.
 ## 3. PADM
 
 ### 3.1 FIXED 2026-09-09 · HIGH · exit-code mapping holes throw away incumbents
-`highs/bilevel/padm/padm_heuristic.hpp` — `padm_1st_exit_code_to_status_code`,
+`highs/bilevel/padm/padm_heuristic.h` — `padm_1st_exit_code_to_status_code`,
 `padm_2nd_exit_code_to_status_code`
 
 The mappers handled only OPTIMAL / INFEASIBLE / UNBOUNDED / TIME_LIMIT /
@@ -1043,7 +1043,7 @@ all eight reference instances identical in nodes and objective. The fix is
 correct and cheap, but no in-sample solve was reaching the holes.
 
 ### 3.2 REFUTED 2026-09-09 · was HIGH · tick budget armed only at iteration 0
-`highs/bilevel/padm/padm_heuristic.hpp` — `probe_tick_clamp`, `remaining_time`
+`highs/bilevel/padm/padm_heuristic.h` — `probe_tick_clamp`, `remaining_time`
 
 The observation is accurate: `probe_tick_clamp` returns 0 once
 `iteration_ != 0`, so from the second alternation on no sub-solve carries a
@@ -1077,7 +1077,7 @@ counter never sees, so the clamp could not fire there.
 Not implemented.
 
 ### 3.3 REFUTED 2026-09-09 (monotonicity half FIXED as 3.9) · was HIGH · wall-clock `prep_total` clamps every tick budget
-`highs/bilevel/core/solver.hpp` — `solve()` / `run_native_bnb`
+`highs/bilevel/core/solver.h` — `solve()` / `run_native_bnb`
 
 Accurate as a description, but `bnb_budget = time_limit - prep_total` is the
 DESIGN, not a leak. `-t` bounds total wall clock; the B&B gets whatever
@@ -1093,8 +1093,8 @@ The one genuinely wrong part of this entry was `system_clock`, and that is
 fixed under 3.9. Nothing else implemented.
 
 ### 3.4 PARTLY REFUTED, remainder FIXED 2026-09-09 · MEDIUM · SUBOPTIMAL iterates accepted as feasible
-`highs/bilevel/padm/padm_heuristic.hpp` — the two mappers,
-`eval_bilevel_feasible`; `highs/bilevel/padm/padm_reformulation.hpp` —
+`highs/bilevel/padm/padm_heuristic.h` — the two mappers,
+`eval_bilevel_feasible`; `highs/bilevel/padm/padm_reformulation.h` —
 `first_model_primal_infeasibility`
 
 **The cancellation half is REFUTED.** `model_1st_` is built by
@@ -1130,8 +1130,8 @@ exposure was already nil (`trySolution` is a hard gate); this closes the
 standalone path.
 
 ### 3.5 FIXED 2026-09-09 · MEDIUM · `compute_hpr_bound_` can be an invalid bound
-`highs/bilevel/padm/padm_heuristic.hpp` — `compute_hpr_bound_`;
-`highs/bilevel/padm/padm_reformulation.hpp` — `first_model_is_plain_hpr`
+`highs/bilevel/padm/padm_heuristic.h` — `compute_hpr_bound_`;
+`highs/bilevel/padm/padm_reformulation.h` — `first_model_is_plain_hpr`
 
 Solved `model_1st_` at penalty 0 and called the result a valid HPR lower bound
 — but `model_1st_` may already carry an objective cut
@@ -1153,7 +1153,7 @@ the eight reference instances identical. This closes the standalone path.
 
 ### 3.6 FIXED 2026-09-09 · MEDIUM · NUMERIC guard uses the caller's tightened tolerance
 `highs/bilevel/padm/default_terminator.hpp` — `terminate`;
-`highs/bilevel/padm/padm_heuristic.hpp` — the improvement-phase tail
+`highs/bilevel/padm/padm_heuristic.h` — the improvement-phase tail
 
 Three separate defects, all around the same status.
 
@@ -1226,8 +1226,8 @@ MEASURED: INERT — no existing call site passes a sub-second value. ctest
 207/207, reference set identical.
 
 ### 3.9 FIXED 2026-09-09 · MEDIUM · `system_clock` is not monotonic
-`highs/bilevel/core/time_traits.hpp`, `highs/bilevel/core/solver.hpp`,
-`highs/bilevel/padm/padm_heuristic.hpp`,
+`highs/bilevel/core/time_traits.hpp`, `highs/bilevel/core/solver.h`,
+`highs/bilevel/padm/padm_heuristic.h`,
 `highs/bilevel/padm/default_terminator.hpp`
 
 All PADM and solver-phase deadline arithmetic used `system_clock`; an NTP step
@@ -1235,7 +1235,7 @@ backwards inflates `remaining_time`, forwards fires the terminator's hard wall
 stop early. `PadmPortfolio` and `BilevelRounding`/`BilevelFj` already used
 `steady_clock`, so the two disagreed about "now".
 
-All 20 sites switched to `steady_clock` (`TimeTraits::TimePoint`, solver.hpp's
+All 20 sites switched to `steady_clock` (`TimeTraits::TimePoint`, solver.h's
 duplicate local `TimePoint` alias, and every bare `system_clock::now()` in
 `solve` / `run_native_bnb` / `resume` / `compute_hpr_bound_` /
 `remaining_time` / `terminate`). Safe as a drop-in because every one of those
@@ -1260,8 +1260,8 @@ MEASURED: INERT — no caller uses either setter yet; they exist for
 parameterising PADM from an option set or through the HiGHS solver.
 
 ### 3.11 FIXED 2026-09-10 · MEDIUM · `hgs_status` still throws, one frame above the mappers
-`highs/bilevel/data/highs_model_ops.hpp` (`hgs_status`), feeding
-`highs/bilevel/padm/padm_heuristic.hpp` (both exit-code mappers)
+`highs/bilevel/data/highs_model_ops.h` (`hgs_status`), feeding
+`highs/bilevel/padm/padm_heuristic.h` (both exit-code mappers)
 
 Found reviewing the 3.1 fix, which is real but incomplete. The two mappers are
 now total over `MIPSolverExitCode` — but they are FED by `hgs_status`, which is
@@ -1357,13 +1357,13 @@ explicitly set `HBS_PLUNGE=0`, which no recorded run ever did.
 ## 4. Heuristics
 
 ### 4.1 FIXED 2026-09-09 · HIGH · the heuristic hook chain can throw across the MIP search
-`highs/bilevel/core/kkt_reformulation.hpp` (`HeurHookAdapter::runHeuristics`),
-`highs/bilevel/core/kkt_heuristics.hpp` (`root_lp_heuristics`,
+`highs/bilevel/core/kkt_reformulation.h` (`HeurHookAdapter::runHeuristics`),
+`highs/bilevel/core/kkt_heuristics.h` (`root_lp_heuristics`,
 `root_done_heuristics`), `highs/mip/HighsMipSolverData.cpp`
 (`queryExternalSolution`)
 
 The original statement cited the user-solution callback lambda at
-`kkt_reformulation.hpp:1552-1560`. The `heuristics-rework` merge replaced that
+`kkt_reformulation.h:1552-1560`. The `heuristics-rework` merge replaced that
 mechanism and the defect MOVED, and grew, to the hook chain
 `queryExternalSolution -> HighsMipHeuristicHook::runHeuristics ->
 HeurHookAdapter::runHeuristics -> KktHeuristics::run_heuristics -> {root_lp,
@@ -1414,7 +1414,7 @@ reference instances byte-identical in nodes and objective. This is a
 robustness fix; it is inert unless a heuristic actually throws.
 
 ### 4.2 FIXED 2026-09-09 · MEDIUM · greedy packages primal and dual from different vertices
-`highs/bilevel/core/bilevel_greedy.hpp` — `run`, `extract_duals`
+`highs/bilevel/core/bilevel_greedy.h` — `run`, `extract_duals`
 
 `extract_duals` re-solves the follower LP at `best_leader` and reads duals from
 THAT solve, while `best_primal_`'s follower block came from an earlier one. On
@@ -1436,7 +1436,7 @@ degeneracy the entry describes is real in principle and did not occur once
 here. Reference set and 62-instance sample unchanged.
 
 ### 4.3 FIXED 2026-09-09 · MEDIUM · greedy dual sign-guess is self-defeating
-`highs/bilevel/core/kkt_heuristics.hpp` — `greedy_candidate`
+`highs/bilevel/core/kkt_heuristics.h` — `greedy_candidate`
 
 Negated the whole dual vector and kept whichever sign gave the smaller
 strong-duality residual. Self-defeating three times over: it can only fire when
@@ -1490,7 +1490,7 @@ a point — which none of these produced. The fix is correct against the
 documented contract; it has no measured effect.
 
 ### 4.5 FIXED 2026-09-09 · MEDIUM · rounding discards every status
-`highs/bilevel/core/bilevel_rounding.hpp` — `restore_bounds`, `run`,
+`highs/bilevel/core/bilevel_rounding.h` — `restore_bounds`, `run`,
 `polish_solve`
 
 Every `changeColBounds`/`changeRowBounds`/`setOptionValue` return was dropped.
@@ -1815,7 +1815,7 @@ vacuous. `ctest` 207/207. Behaviour-neutral: `adlittle.mps` 87 iterations /
 `K5040W06.KNP -r mip-lp` bit-identical in objective AND node count.
 
 ### 5.8 FIXED 2026-09-09 · MEDIUM · `.aux` parser accepts malformed input
-`highs/bilevel/data/aux_file_parser.hpp:189, 230`
+`highs/bilevel/data/aux_file_parser.h:189, 230`
 
 `static_cast<Dimension>(std::stoll(...))` with `Dimension = int` truncates
 silently; `stoll` accepts trailing garbage (`"12abc"` → 12) with no diagnostic.
@@ -2155,7 +2155,7 @@ Verified:
 
 Not demonstrated, and stated rather than glossed: no `output_flag = false` run
 that reaches the `[sd-root-agg]` sites was constructed. `RunHighsBilevel` forces
-`output = true` for the main model (`kkt_reformulation.hpp`, `configure`), and
+`output = true` for the main model (`kkt_reformulation.h`, `configure`), and
 `addSdRootAggregateModelRows` returns 0 for sub-MIPs, so there is no path to it
 from either shipped binary. The suppression itself is a property of
 `highsLogUser` (`HighsIO.cpp:107`, `if (!*log_options_.output_flag) return;`),
@@ -2186,28 +2186,28 @@ Four of the six original targets were done on branch `refactor`
   `mipdata_` and `options_mip_`, and `HighsMipSolverData` is a struct.
   **DONE 2026-09-22**: `HighsTreeSearchDriver` (`highs/mip/HighsTreeSearchDriver.{h,cpp}`) now holds the whole tree search; `run()` constructs it. Byte-identical nodes/LP iterations on kp500, enigma, 2AP05-1 for the serial and barrier loops.
 - **DONE 2026-09-21 (both seams, scoped by measurement)** — branch
-  `kkt-restructure`. `slater_dual_bounds.hpp` (743 lines): the whole
+  `kkt-restructure`. `slater_dual_bounds.h` (743 lines): the whole
   HBS_SLATER pipeline as free functions over `slater::Inputs` — the caveat's
   predicted design cost turned out small because the block's REAL member
   surface was only {model_, data_, first_dual_var_idx_, slater_budget_}
   (the other underscore hits were column-name string prefixes); the class
   keeps a 12-line forwarder owning the ensure_c_rows/build_d_rows cache
-  contracts, and slater_budget_ died as a member. `sd_exact_row.hpp` (277):
+  contracts, and slater_budget_ died as a member. `sd_exact_row.h` (277):
   only the PURE leaves moved — leader_binarization_certified (surface:
   model_+data_, consensus passed by const ref; public forwarder kept for
-  solver.hpp's banner) and SdRowSpec/build_sd_row_spec (data_ only). The
+  solver.h's banner) and SdRowSpec/build_sd_row_spec (data_ only). The
   entry's old ~540 estimate for this seam included add_exact_sd_row and the
   mode plumbing, which have since grown stateful couplings (lambda oracle,
   capbound links, u_sd/link maps, both presolve objects) and stay on the
   class — extracting them needs an SdExactState design, not a file move.
   setup_root_heuristics was also re-split (the version dropped at the
-  cleanup-stack rebase, re-derived on the trunk). kkt_reformulation.hpp:
+  cleanup-stack rebase, re-derived on the trunk). kkt_reformulation.h:
   3637 → 2792 lines. Still >150 lines inside the class:
   configure_root_heuristic_engines (~247, mostly the measured coupling-gate
   narrative), screen_sd_gate (~238), and the b_of_vector..configure tail
   region the span metric overstates. ctest 51/51; cert coverage =
   TestSdCertRefusal + both TestSdBruteForce arms.
-- **PREMISE GONE 2026-09-09** `highs/bilevel/core/kkt_heuristics.hpp` — the
+- **PREMISE GONE 2026-09-09** `highs/bilevel/core/kkt_heuristics.h` — the
   named target no longer exists. `heuristics_callback` was decomposed by the
   `heuristics-rework` merge into a `run_heuristics` dispatcher plus per-phase
   methods (`root_lp_heuristics`, `root_done_heuristics`,
@@ -2297,7 +2297,7 @@ Four of the six original targets were done on branch `refactor`
   What IS shared and IS error-prone is the **dual-column layout**
   `[lambda_rows | lambda_lb in ll_var_with_lb_idxs order | lambda_ub in
   ll_var_with_ub_idxs order]`, hand-recomputed as offset arithmetic at every
-  site and spelled out as an English contract in two `ll_presolve.hpp`
+  site and spelled out as an English contract in two `ll_presolve.h`
   comments ("the EXACT column layout dual_lower_level"). The abstraction worth
   proposing is `lb_dual_col(base, pos)` / `ub_dual_col(base, pos)`, not a loop
   combinator — but it touches seven files with four different bases
@@ -2418,7 +2418,7 @@ Four of the six original targets were done on branch `refactor`
   `greedy_candidate` (every join is followed by exactly one call), and
   `greedy_compute_root` resets `greedy_secs_` on entry so a bailed-out lane
   charges 0 instead of re-billing a stale time.
-- **Greedy determinism.** `bilevel_greedy.hpp` has zero `det_effort()` uses and
+- **Greedy determinism.** `bilevel_greedy.h` has zero `det_effort()` uses and
   seven `steady_clock` budgets, so `HBS_DETERMINISTIC` does not actually make it
   deterministic. **Reason:** could not be demonstrated to bite — greedy does not
   fire at all on the instances tried, and repeated runs are bit-identical

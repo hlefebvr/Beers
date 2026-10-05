@@ -34,7 +34,7 @@ a bolt-on: the call-point problem is the reason (1) exists.
 ### What the bilevel side does today
 
 The bilevel heuristics (PADM, greedy, rounding, FJ) live in
-`highs/bilevel/core/kkt_heuristics.hpp` and are reached ONLY through
+`highs/bilevel/core/kkt_heuristics.h` and are reached ONLY through
 `kCallbackMipUserSolution`.  `heuristics_callback` dispatches on
 `data_out->external_solution_query_origin` and handles exactly two origins:
 `kExternalMipSolutionQueryOriginEvaluateRootNode4` and

@@ -66,17 +66,17 @@ The fix is the truncate-only wall cap det_effort.hpp names as the intended
 follow-up: it may only SHORTEN a budget, so runs stay reproducible wherever
 it does not bite, and where it does bite the alternative was violating the
 caller's time limit.
-# Staged from kkt_reformulation.hpp -> determinism.md
+# Staged from kkt_reformulation.h -> determinism.md
 
-## Why deterministic mode replaces (not drops) the node-PADM time limit (from kkt_reformulation.hpp, padm_run_node)
+## Why deterministic mode replaces (not drops) the node-PADM time limit (from kkt_reformulation.h, padm_run_node)
 
 max_iteration(20) bounds the alternations, but the time limit is frequently the binding stop: simply removing it cost interdiction45-3 +24% time and +72% nodes. Deterministic mode therefore replaces it with an equivalent budget -- the same seconds converted to synthetic ticks, which is what PADM then stops on.
 
-## Flat nominal pool charge: dead end (from kkt_reformulation.hpp, padm_run_node)
+## Flat nominal pool charge: dead end (from kkt_reformulation.h, padm_run_node)
 
 A flat nominal charge per node-PADM run was tried first and was badly wrong: real node-PADM runs cost ~5e-4 s, so charging 1 s each drained the 15 s pool after a handful of runs (10 runs -> 6) and changed the search far more than the nondeterminism it was meant to remove. ticks_used() is measured, proportional to real cost, and reproducible.
 
-## Deterministic effort accounting rationale (from kkt_reformulation.hpp, heur_clock / det-effort block; duplicates det_effort.hpp)
+## Deterministic effort accounting rationale (from kkt_reformulation.h, heur_clock / det-effort block; duplicates det_effort.hpp)
 
 Node-heuristic admission is normally driven by the wall clock, which makes the whole solve irreproducible: how often a heuristic gets to run depends on machine speed, each run can change the incumbent, and the tree diverges from there. Measured: with ASLR disabled, a pinned CPU and an idle machine, 2AP05-1 still explored 2-3 distinct trees; disabling the node PADM heuristic made it bit-reproducible.
 

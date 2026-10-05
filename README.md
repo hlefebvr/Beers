@@ -1,19 +1,38 @@
-# HiGHS-Bilevel — a bilevel optimization solver built on HiGHS
+# HiGHS-Bilevel — a solver for linear bilevel optimization
 
-**This is a fork of [HiGHS](https://github.com/ERGO-Code/HiGHS)**, extended into a solver for
-**linear bilevel optimization problems**. It solves the KKT reformulation of a bilevel problem
-with a complementarity branch-and-bound — **no binary indicators and no big-M constants** —
-supported by dedicated presolve, cutting planes, and primal heuristics.
+A solver for **linear bilevel optimization problems**, built as a fork of
+[HiGHS](https://github.com/ERGO-Code/HiGHS). It solves the KKT reformulation with a
+**complementarity branch-and-bound** — no binary indicators and no big-M constants — supported
+by bilevel-specific presolve, cutting planes, and primal heuristics.
 
-Everything upstream HiGHS does, this fork still does: it remains a full LP, QP and MIP solver,
-and the rest of this README is upstream's, unchanged but for the badge block. The bilevel solver is an additional executable.
+The upstream solver is still here and still works: `highs`, `libhighs`, `highspy` and the
+C / C# / Fortran interfaces build and behave as they do upstream. The bilevel solver is an
+*additional* executable, `highs-bilevel`. Upstream's own README — installation, interfaces,
+LP/QP/MIP usage — is kept at [`README_HiGHS.md`](README_HiGHS.md), its text unchanged but for
+the badge block, which reported on upstream's CI rather than this repository's.
 
-|  |  |
-|---|---|
-| **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — an audit of the fork against upstream, grouped by solver component. Pinned to the revision it names, so check it against the current tip before relying on a count |
-| **How the bilevel solver works** | [`highs/bilevel/README.md`](highs/bilevel/README.md) — architecture, module map, and documentation index |
-| **Changes below the MIP layer** | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) — LP/simplex work that affects *every* model |
-| **Upstream baseline** | HiGHS v1.15.1 (`04024d701`) |
+## What it does
+
+The leader minimizes `c'x + d'y` subject to `Ax + By ≥ a`, where `y` must be optimal for the
+follower's LP
+
+```
+min { f'y : Cx + Dy ≤ b,  ly ≤ y ≤ uy }
+```
+
+Follower optimality is replaced by its KKT conditions. The resulting system is linear except
+for **complementarity**: for every follower row, `λ_i · (b_i − C_i x − D_i y) = 0`.
+
+The usual treatment linearizes that with a binary indicator and a big-M constant per row,
+which makes the relaxation weak and the numerics M-dependent. This solver instead **registers
+each condition as a complementarity pair on the model** and enforces it in branch-and-bound:
+one child forces the primal side to zero, the other the dual side. No binaries, no big-M.
+
+With `k` registered pairs the tree is worst-case `2^k`, so the currency of every reduction in
+this solver is **pairs eliminated (Δk)** — not rows and columns removed. That shapes the whole
+design: a bilevel presolve that exploits *follower optimality*, complementarity cuts and
+propagation, λ-bound derivation, strong-duality root bounding, and heuristics that produce
+points which are bilevel feasible by construction.
 
 ## Quick start
 
@@ -24,280 +43,94 @@ cmake --build build -j
 ./build/bin/highs-bilevel -i path/to/instance -t 300
 ```
 
-An instance is an `.mps.gz` model plus an `.aux` file (the MibS/BOBILib convention naming the
-follower's rows, columns and objective); pass the path **without** extension. Sample instances
-are in [`check/bilevel/instances`](check/bilevel/instances). Run `highs-bilevel --help` for
-options, and see [`highs/bilevel/docs/solver_options.md`](highs/bilevel/docs/solver_options.md)
-for the full reference, including the `HBS_*` environment variables that carry most of the
-tuning.
+An instance is an `.mps.gz` model plus an `.aux` file (the MibS/BOBILib convention, which names
+the follower's rows, columns and objective); pass the path **without** the extension. Sample
+instances are vendored in [`check/bilevel/instances`](check/bilevel/instances).
+
+`highs-bilevel --help` lists the flags — instance, time limit, thread count, relaxation,
+branching rule, cut mode, PADM mode, presolve mode. Exit status is meaningful: `0` optimal,
+`1` usage/instance/exception error, `2` infeasible, `3` time limit, `4` numerical trouble,
+`5` suboptimal.
+
+Most *tuning*, however, is not on the command line: around two hundred environment variables
+carry it — `HBS_*` in the bilevel tree, `HIGHS_COMPL_*` in the MIP layer — documented with
+their defaults and measured evidence in
+[`highs/bilevel/docs/solver_options.md`](highs/bilevel/docs/solver_options.md). A misspelled
+name is silently ignored, so check spelling against that document when a flag appears to do
+nothing.
 
 > **Note on the build:** CMake is the canonical and verified build. The Bazel target is
-> best-effort and unexercised; Meson does not build the bilevel executable.
+> best-effort and unexercised; Meson does not build the bilevel executable at all.
 
----
-
-- [About HiGHS](#about-highs)
-- [Documentation](#documentation)
-- [Installation](#installation)
-  - [Build from source using CMake](#build-from-source-using-cmake)
-  - [Build with Meson*](#build-with-meson)
-  - [Build with Nix*](#build-with-nix)
-  - [Precompiled binaries](#precompiled-binaries)
-- [Running HiGHS](#running-highs)
-- [Interfaces](#interfaces)
-  - [Python](#python)
-  - [C](#c)
-  - [CSharp](#csharp)
-  - [Fortran](#fortran)
-- [Reference](#reference)
-
-<a id="about-highs"></a>
-
-## About HiGHS
-
-HiGHS is a high performance serial and parallel solver for large scale sparse
-linear optimization problems of the form
-
-$$ \min \quad \dfrac{1}{2}x^TQx + c^Tx \qquad \textrm{s.t.}~ \quad L \leq Ax \leq U; \quad l \leq x \leq u $$
-
-where $Q$ must be positive semi-definite and, if $Q$ is zero, there may be a requirement that some of the variables take integer values. Thus HiGHS can solve linear programming (LP) problems, convex quadratic programming (QP) problems, and mixed integer programming (MIP) problems. It is mainly written in C++, but also has some C. It has been developed and tested on various Linux, MacOS and Windows installations. No third-party dependencies are required.
-
-HiGHS has primal and dual revised simplex solvers, originally written by Qi Huangfu and further developed by Julian Hall. It also has an interior point solver for LP written by Lukas Schork, an active set solver for QP written by Michael Feldmeier, and a MIP solver written by Leona Gottwald. Other features have been added by Julian Hall and Ivet Galabova, who manages the software engineering of HiGHS and interfaces to C, C#, FORTRAN, Julia and Python.
-
-Find out more about HiGHS at https://www.highs.dev.
-
-Although HiGHS is freely available under the MIT license, we would be pleased to learn about users' experience and give advice via email sent to highsopt@gmail.com.
-
-<a id="documentation"></a>
-
-## Documentation
-
-Documentation is available at https://ergo-code.github.io/HiGHS/.
-
-<a id="installation"></a>
-
-## Installation
-
-<a id="build-from-source-using-cmake"></a>
-
-### Build from source using CMake
-
-HiGHS uses CMake as build system, and requires at least version 3.15. To generate build files in a new subdirectory called 'build', run:
+## Tests
 
 ```shell
-    cmake -S . -B build
-    cmake --build build
-```
-This installs the executable `bin/highs` and the library `lib/highs`.
-
-To test whether the compilation was successful, change into the build directory and run
-
-```shell
-    ctest
-```
-More details on building with CMake can be found in `HiGHS/cmake/README.md`.
-
-<a id="build-with-meson"></a>
-
-#### Build with Meson
-
-As an alternative, HiGHS can be installed using the `meson` build interface:
-``` sh
-meson setup bbdir -Dwith_tests=True
-meson test -C bbdir
-```
-_The meson build files are provided by the community and are not officially supported by the HiGHS development team._ **If you use this method and encounter issues, please consider contributing fixes or updates by checking the [HiGHS Contribution Guide](https://github.com/ERGO-Code/HiGHS/blob/master/CONTRIBUTING.md).**
-
-<a id="build-with-nix"></a>
-
-#### Build with Nix
-
-There is a nix flake that provides the `highs` binary:
-
-```shell
-nix run .
+ctest --test-dir build -R hbs
 ```
 
-You can even run [without installing
-anything](https://determinate.systems/posts/nix-run/), supposing you have
-installed [nix](https://nixos.org/download.html):
+Every bilevel case is named `hbs_*`. The suite is six unit-test binaries (presolve sign
+conventions and rules, strong-duality certificates and their refusals, cut validity, root
+aggregate delivery) plus end-to-end solves checked against
+[`check/bilevel/reference_optima.txt`](check/bilevel/reference_optima.txt): 21 instances — 10
+from four benchmark families (interdiction, network interdiction, pure-integer, mixed-integer)
+and 11 hand-built synthetic ones whose optima are *derived* in the test's own comments. Plus
+malformed `.aux` files that must be *refused* rather than silently reinterpreted. Most cases
+run a second arm with the reduction under test switched off, so a reduction is proven to change
+no optimum rather than merely not to crash.
 
-```shell
-nix run github:ERGO-Code/HiGHS
-```
+## Where to read next
 
-The nix flake also provides the python package:
+|  |  |
+|---|---|
+| **How the solver works** | [`highs/bilevel/docs/architecture_flow.html`](highs/bilevel/docs/architecture_flow.html) — the flow through the solver, every step tagged custom / vanilla HiGHS / extended. Start here |
+| **Module map and documentation index** | [`highs/bilevel/README.md`](highs/bilevel/README.md) — one line per module, plus the index of the ~40 design and specification documents |
+| **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — the fork's relationship to upstream, what is bilevel-gated and what is not |
+| **Changes below the MIP layer** | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) — LP/simplex work that affects *every* model, bilevel or not |
+| **Upstream HiGHS itself** | [`README_HiGHS.md`](README_HiGHS.md) — LP/QP/MIP usage, interfaces, installation |
 
-```shell
-nix build .#highspy
-tree result/
-```
+## Repository layout
 
-And a devShell for testing it:
+Roughly half the bilevel work lives *outside* `highs/bilevel/`, because complementarity has to
+be understood by the MIP layer itself.
 
-```shell
-nix develop .#highspy
-python
->>> import highspy
->>> highspy.Highs()
-```
+| Path | Contents |
+|---|---|
+| `highs/bilevel/` | The bilevel solver: instance loading, KKT reformulation, bilevel presolve, λ bounds, strong-duality machinery, heuristics, PADM. Its bodies compile into `libhighs` |
+| `highs/bilevel/docs/` | Specifications, subsystem designs, and the research record — including measured *negative* results |
+| `app/RunHighsBilevel.cpp` | The `highs-bilevel` driver |
+| `highs/mip/` | Complementarity propagation and branching, the cut separators, λ-cleanup, pair remapping |
+| `highs/presolve/HPresolve.cpp` | The complementarity-aware presolve routines |
+| `highs/lp_data/HighsLp.h` | `HighsBilevelAnnotations` — how bilevel structure reaches the solver |
+| `check/bilevel/` | The bilevel test suite and its vendored instances |
+| everything else | Upstream HiGHS |
 
-_The nix build files are provided by the community and are not officially supported by the HiGHS development team._
+## Conventions that will bite you
 
-<a id="precompiled-binaries"></a>
+Four, worth knowing before reading any of the code:
 
-### Precompiled binaries
+- **Follower rows are internally `≤`.** The loader negates `≥` rows, so every sign test taken
+  from the literature must be flipped.
+- **The follower objective is stored in maximize convention.** Duality-fixing signs are the
+  mirror of the papers' minimize-convention statements.
+- **Bilevel presolve never shrinks the instance.** Reductions pin bounds and skip pair
+  registration only, so every downstream index formula stays valid and no bilevel postsolve
+  exists.
+- **Leader rows never enter a follower certificate** (the regime rule). Leader variable *boxes*
+  are admissible; leader *rows* are not.
 
-Precompiled static binaries are available at https://github.com/ERGO-Code/HiGHS/releases.
+The full list, with the tests that pin each one, is in
+[`highs/bilevel/README.md`](highs/bilevel/README.md).
 
-Additionally, there is one package containing shared libraries for Windows x64.
+## Licence and attribution
 
-The `*-mit` binary packages contain HiGHS and are MIT-licenced.
-The `*-apache` binary packages contain HiGHS with HiPO and are Apache-licenced, due to the licensing of the dependencies of HiPO. For more information, see [THIRD_PARTY_NOTICES.md](https://github.com/ERGO-Code/HiGHS/blob/master/THIRD_PARTY_NOTICES.md).
+MIT, as upstream HiGHS. Upstream HiGHS is by Julian Hall, Ivet Galabova, Qi Huangfu, Leona
+Gottwald, Michael Feldmeier and contributors — see [`AUTHORS`](AUTHORS) and
+[`README_HiGHS.md`](README_HiGHS.md). Parts of the bilevel solver, notably the PADM heuristic
+and several instance and container types, carry Martin Schmidt as co-author in their file
+headers.
 
-If you have any questions or requests for more platforms and binaries, please get in touch with us at hello@highs.dev.
+If you use upstream HiGHS in an academic context, cite:
 
-<a id="running-highs"></a>
-
-## Running HiGHS
-
-HiGHS can read MPS files and (CPLEX) LP files, and the following command
-solves the model in `ml.mps`
-
-```shell
-    highs ml.mps
-```
-#### Command line options
-
-When HiGHS is run from the command line, some fundamental option values may be
-specified directly. Many more may be specified via a file. Formally, the usage
-is:
-
-```shell
-$ bin/highs --help
-usage:
-      ./bin/highs [options] [file]
-
-options:
-      --model_file file          File of model to solve.
-      --options_file file        File containing HiGHS options.
-      --read_solution_file file  File of solution to read.
-      --read_basis_file text     File of initial basis to read.
-      --write_model_file text    File for writing out model.
-      --solution_file text       File for writing out solution.
-      --write_basis_file text    File for writing out final basis.
-      --presolve text            Set presolve option to:
-                                   "choose" * default
-                                   "on"
-                                   "off"
-      --solver text              Set solver option to:
-                                   "choose" * default
-                                   "simplex"
-                                   "ipm"
-      --parallel text            Set parallel option to:
-                                   "choose" * default
-                                   "on"
-                                   "off"
-      --threads int              Set maximum number of threads to use:
-                                 0: automatic * default
-      --run_crossover text       Set run_crossover option to:
-                                   "choose"
-                                   "on" * default
-                                   "off"
-      --time_limit float         Run time limit (seconds - double).
-      --random_seed int          Seed to initialize random number
-                                 generation.
-      --ranging text             Compute cost, bound, RHS and basic
-                                 solution ranging:
-                                   "on"
-                                   "off" * default
-  -v, --version                  Print version.
-  -h, --help                     Print help.
-
-```
-For a full list of options, see the [options page](https://ergo-code.github.io/HiGHS/stable/options/definitions/) of the documentation website.
-
-<a id="interfaces"></a>
-
-## Interfaces
-
-There are HiGHS interfaces for C, C#, FORTRAN, and Python in `HiGHS/highs/interfaces`, with example driver files in `HiGHS/examples/`. More on language and modelling interfaces can be found at https://ergo-code.github.io/HiGHS/stable/interfaces/other/.
-
-We are happy to give a reasonable level of support via email sent to highsopt@gmail.com.
-
-<a id="python"></a>
-
-### Python
-
-The python package `highspy` is a thin wrapper around HiGHS and is available on [PyPi](https://pypi.org/project/highspy/). It can be easily installed via `pip` by running
-
-```shell
-$ pip install highspy
-```
-
-Alternatively, `highspy` can be built from source.  Download the HiGHS source code and run
-
-```shell
-pip install .
-```
-from the root directory.
-
-The python package `highspy` depends on the `numpy` package and `numpy` will be installed as well, if it is not already present.
-
-The installation can be tested using the small example `HiGHS/examples/call_highs_from_python_highspy.py`.
-
-The [Google Colab Example Notebook](https://colab.research.google.com/drive/1JmHF53OYfU-0Sp9bzLw-D2TQyRABSjHb?usp=sharing) also demonstrates how to call `highspy`.
-
-To use HiPO in Python, the additional `highspy-extras` is required. It contains the HiPO dependencies and is Apache 2.0 licensed. It can be installed with
-
-```shell
-$ pip install highspy[extras]
-```
-
-For more details, see https://ergo-code.github.io/HiGHS/ at Interfaces -> Python -> HiPO in Python.
-
-<a id="c"></a>
-
-### C
-The C API is in `HiGHS/highs/interfaces/highs_c_api.h`. It is included in the default build. For more details, check out the documentation website https://ergo-code.github.io/HiGHS/.
-
-<a id="csharp"></a>
-
-### CSharp
-
-The nuget package Highs.Native is on https://www.nuget.org, at https://www.nuget.org/packages/Highs.Native/.
-
-It can be added to your C# project with `dotnet`
-
-```shell
-dotnet add package Highs.Native --version 1.15.1
-```
-
-The nuget package contains runtime libraries for
-
-* `win-x64`
-* `win-x86`
-* `linux-x64`
-* `linux-arm64`
-* `macos-x64`
-* `macos-arm64`
-
-Details for building locally can be found in `nuget/README.md`.
-
-<a id="fortran"></a>
-
-### Fortran
-
-The Fortran API is in `HiGHS/highs/interfaces/highs_fortran_api.f90`. It is *not* included in the default build. For more details, check out the documentation website https://ergo-code.github.io/HiGHS/.
-
-
-<a id="reference"></a>
-
-## Reference
-
-If you use HiGHS in an academic context, please acknowledge this and cite the following article.
-
-Parallelizing the dual revised simplex method
-Q. Huangfu and J. A. J. Hall
-Mathematical Programming Computation, 10 (1), 119-142, 2018.
-DOI: [10.1007/s12532-017-0130-5](https://link.springer.com/article/10.1007/s12532-017-0130-5)
+> Q. Huangfu and J. A. J. Hall, *Parallelizing the dual revised simplex method*,
+> Mathematical Programming Computation, 10 (1), 119–142, 2018.
+> DOI: [10.1007/s12532-017-0130-5](https://link.springer.com/article/10.1007/s12532-017-0130-5)

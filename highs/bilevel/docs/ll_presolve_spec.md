@@ -61,7 +61,7 @@ checker, pair indexing) derives offsets from `data_` sizes and the
 all of them plus a re-expansion pass. Bound pinning delivers the same Δk
 (pairs not registered = branching dimensions removed) at ~zero risk.
 
-## 2. Component C1 — `LLPresolve` (new: `highs/bilevel/core/ll_presolve.hpp`)
+## 2. Component C1 — `LLPresolve` (new: `highs/bilevel/core/ll_presolve.h`)
 
 Runs at the top of `KktReformulation::build_model()` on `data_` +
 `primal_vars`, before `hpr`. Env gate `HBS_LL_PRESOLVE` (default **on**;
@@ -265,10 +265,10 @@ pass fires on 8 instances (159 bounds).  (presolve_ownership_brief.md)
 
 ## 5. Component C4 — reporting & docs
 
-- `solver.hpp`: add a doc section ("Lower-level presolve") to the class
+- `solver.h`: add a doc section ("Lower-level presolve") to the class
   header comment describing C1–C3, the regime rule, and the env gates.
 - Runtime report: a stats block printed after `build_model()`, next to the
-  existing "Bilevel structure" output (`solver.hpp:102` area): fixings,
+  existing "Bilevel structure" output (`solver.h:102` area): fixings,
   dead/forced rows, releases, λ pins, Δk pairs removed, λ ubs committed,
   FBBT rounds, wall time. Print nothing when every count is zero and the
   gate is on (one quiet line), full block when something fired.
@@ -305,10 +305,10 @@ pass fires on 8 instances (159 bounds).  (presolve_ownership_brief.md)
 
 # Staged: lower-level presolve (from source comments)
 
-## Component overview as run by the solver (from solver.hpp, class header)
+## Component overview as run by the solver (from solver.h, class header)
 
 Before the KKT reformulation is built, a follower-only presolve (LLPresolve,
-highs/bilevel/core/ll_presolve.hpp) reduces the bilevel instance:
+highs/bilevel/core/ll_presolve.h) reduces the bilevel instance:
 
 - C1.a duality fixing: a follower variable whose (maximize-convention)
   objective coefficient strictly prefers one bound while all of its '<='-form
@@ -333,7 +333,7 @@ sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC. A stats
 block ("Lower-level presolve") is printed next to the "Bilevel structure"
 report after build_model().
 
-## MAX-convention code witnesses (from ll_presolve.hpp, file header)
+## MAX-convention code witnesses (from ll_presolve.h, file header)
 
 The follower objective `data.dl` is stored in MAXIMIZE convention. Two
 independent witnesses in the code base:
@@ -378,7 +378,7 @@ keeps every sound reduction (dead-row lambda := 0, opposite-side mu := 0,
 and all non-fixed-side C3 bounds still commit) while honoring
 apply_dual_side's free-mu invariant.
 
-## Tolerance provenance (from ll_presolve.hpp, constants)
+## Tolerance provenance (from ll_presolve.h, constants)
 
 - kObjEps kept at 1e-7 (not 1e-9) so a file-level rounding artifact of an
   intended zero cannot silently violate the optimism catch (review finding 4).
@@ -387,7 +387,7 @@ apply_dual_side's free-mu invariant.
   prototype parity.
 - The kDivEps division guard was review finding 3.
 
-## C1.b fixpoint necessity + regime-1 proof (from ll_presolve.hpp, fbbt_rows_and_bounds())
+## C1.b fixpoint necessity + regime-1 proof (from ll_presolve.h, fbbt_rows_and_bounds())
 
 The model's follower bounds are never tightened because a derived y-bound
 would change follower data consumed by greedy / fathoming / PADM -- the
@@ -404,7 +404,7 @@ C1.a-pinned boxes is sound compositionally: the deductions then hold on the
 pinned model, which is the model actually solved (and the pinning itself
 preserved the follower optimal set).
 
-## C1.c flip-verification argument (from ll_presolve.hpp, elastic_chain())
+## C1.c flip-verification argument (from ll_presolve.h, elastic_chain())
 
 The C1.b results (released mu := 0, dead lambda := 0, fixed vars'
 opposite-side mu := 0) all become COMMITTED model facts in apply_dual_side,

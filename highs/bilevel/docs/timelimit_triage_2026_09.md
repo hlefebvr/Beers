@@ -382,7 +382,7 @@ immediate action on this group either.
 
 ## Lever 3 dive: are dual ranges the bottleneck of the SD block? (oracle)
 
-`HBS_ORACLE_LAMBDA_SCALE=f` (experiment, default off, `kkt_reformulation.hpp`
+`HBS_ORACLE_LAMBDA_SCALE=f` (experiment, default off, `kkt_reformulation.h`
 after `apply_dominated`) multiplies every finite positive dual upper bound by f.
 It is NOT valid -- it cuts KKT points -- but it measures how the EF LP bound
 responds to range tightness, which no valid derivation can beat.
@@ -469,7 +469,7 @@ So a lambda corner is needed by every family, and then EITHER a C_p x box
 (classic) OR a D_p y box (complementarity form) -- never both.  The shipped
 gate `first_uncovered_sd_link` accepts only OE1/OE2, i.e. it demands the C_p x
 box even when the D_p y box is closed and the template would emit C1/C2 for
-that link anyway; the screen comment in `kkt_reformulation.hpp` names this gap
+that link anyway; the screen comment in `kkt_reformulation.h` names this gap
 ("leader columns unbounded but follower columns boxed: the block is discarded
 although a valid upper estimate of every z_p exists").
 

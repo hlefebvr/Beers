@@ -298,7 +298,7 @@
   root and let HiGHS presolve/probing engage.
 
 - [x] **Strategy-value root cuts for the tied-at-0 tree-KNP family — SHIPPED**
-  (`highs/bilevel/core/strategy_cuts.hpp`, unconditional since 2026-09-11).
+  (`highs/bilevel/core/strategy_cuts.h`, unconditional since 2026-09-11).
   Structure decoded from `tree-50_1-3-3_004`: forest "influence consensus"
   interdiction — edge rows `a_i − a_j − x_i ≤ 0` (both orientations per tree
   edge), cap rows `a_v + y_p ≤ 1`, unit gate budget `Σx ≤ Λ`; the follower
@@ -499,36 +499,36 @@ below are the FUTURE ideas the review surfaced, parked here to pick up later.
 # Staged: still-actionable items from deleted @todo comments
 
 Collected while deleting the stale `@todo think about it` cluster
-(model_builder.hpp, padm files, data/). Vague "can this be improved?!"
+(model_builder.h, padm files, data/). Vague "can this be improved?!"
 markers were dropped without record; the items below are the ones still
 actionable.
 
 - model_sanity_checker.hpp: nothing checks that the quadratic matrix Gl is
   definite; add a definiteness check (or an explicit refusal) somewhere in
   the sanity checker.
-- model_builder.hpp (~line 1144): extracting all columns of C builds a
+- model_builder.h (~line 1144): extracting all columns of C builds a
   per-column index vector by hand; a column-view accessor on SparseMatrix
   would serve every such call site.
-- padm_heuristic.hpp (~line 175, initial 2nd-problem start): possibly solve
+- padm_heuristic.h (~line 175, initial 2nd-problem start): possibly solve
   the extended HPR for a better starting point. Trade-off recorded in the
   original comment: on heavy instances where the HPR is already hard, the
   algorithm would get stuck on the initial solve.
-- padm_reformulation.hpp (~line 503, update_1st quadratic objective):
+- padm_reformulation.h (~line 503, update_1st quadratic objective):
   could add only the difference -(mu - mu_last) 0.5 y Gl y instead of
   rewriting the full quadratic term; no performance issue observed so far.
-- padm_reformulation.hpp (~line 606, update_2nd): the quadratic objective
+- padm_reformulation.h (~line 606, update_2nd): the quadratic objective
   only needs to be set once and could move out of the per-iteration
   update; must still happen after the initial feasible point exists (else
   possibly unbounded).
-- padm_reformulation.hpp (scalar algorithmic data block): move the
+- padm_reformulation.h (scalar algorithmic data block): move the
   algorithmic scalars (strong_duality_error_, objective values) from the
   reformulation to the heuristic class; they are algorithmic data, not
   model data.
 - data/sparse_vector.hpp + sparse_matrix.hpp + variable_vector.hpp: minor
   API-naming inconsistencies flagged by TK (`set_` prefix, `_at_pos`
   suffix, missing doc) -- fold into any future data-layer cleanup.
-# Staged from kkt_reformulation.hpp -> todo.md
+# Staged from kkt_reformulation.h -> todo.md
 
-## SD coverage gate: revisit if overestimators ever become dynamic (from kkt_reformulation.hpp, first_uncovered_sd_link)
+## SD coverage gate: revisit if overestimators ever become dynamic (from kkt_reformulation.h, first_uncovered_sd_link)
 
 The gate answers "is there a facet AT BUILD TIME". If a later change tightens or adds overestimators during the search -- from node-local bounds, a re-derived corner, an incumbent-driven bound -- then a link that is uncovered at the root may become covered later, and refusing the block up front would forfeit that. The gate would then have to become "could this link EVER be covered", or the block would have to be installable lazily. Nothing today does this: -R's block is static.

@@ -450,8 +450,8 @@ limitations become load-bearing and must be finished first:
 - **Heuristics**: all primal heuristics are disabled wholesale under pairs
   (`HighsPrimalHeuristics.cpp:39-42`, `HighsFeasibilityJump.cpp:14-17`), so
   nothing to do there. The wrapper-side rounding/PADM heuristics consume
-  the *wrapper's own original-space* lists (`kkt_heuristics.hpp:423-426`,
-  `bilevel_rounding.hpp:69-76`), which this design leaves untouched
+  the *wrapper's own original-space* lists (`kkt_heuristics.h:423-426`,
+  `bilevel_rounding.h:69-76`), which this design leaves untouched
   (§2.4).
 - **Restart**: pure pair models never take the stock restart triggers
   (`restartAllowed`); since 2026-10-01 they restart only via the serial-tree
