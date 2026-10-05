@@ -61,8 +61,8 @@ class HighsLp {
   // presolve remap, run from HighsMipSolverData::runMipPresolve, plus a
   // published_num_col stamp its consumers check before reading an index --
   // sd_capbound has remapCapBoundLinks(),
-  // sd_template has remapSdTemplate() (mapped form) or is rewritten in place
-  // by HPresolve's protected carrier rows (row-carried form).
+  // sd_template has remapSdTemplate(), which re-derives it from the
+  // immutable original through the affine postsolve map.
   // Anything added here WITHOUT a remap would have to force presolve and
   // restarts off for the whole solve, which is what this struct exists to
   // stop: an index published against the original model addresses a
@@ -137,11 +137,6 @@ class HighsLp {
   // read it is deleted.
   struct HighsSdLink {
     HighsInt u_col;                 // the multiplier column (lambda_i)
-    // Carrier row holding expr_i = C_i x (see HighsSdTemplate: the linear
-    // form is carried as a protected wide-bounded model row so presolve
-    // transforms it correctly; the separator expands the presolved row's
-    // coefficients when assembling a cut).  -1 in legacy column-list mode.
-    HighsInt expr_row = -1;
     std::vector<HighsInt> expr_index;
     std::vector<double> expr_value; // expr_i = a'x (legacy column-list mode)
     double expr_lb = -kHighsInf;    // valid bounds on ORIGINAL expr_i
@@ -154,9 +149,9 @@ class HighsLp {
     // stationarity) and u_ub are what make the cut bite.
     double u_lb = -kHighsInf;
     double u_ub = kHighsInf;
-    // Constant shift accumulated by presolve on the carrier row (column
-    // substitutions move constants into the row bounds):
-    //   original expr value = presolved row form value + expr_shift.
+    // The affine map's constant for this expression, set by
+    // SdTemplateRemapper::transformForm as sum_k val[k] * constant_k:
+    //   original expr value = presolved form value + expr_shift.
     double expr_shift = 0.0;
     // Mapped templates: the original multiplier recovers as
     // lambda = u_scale * z[u_col] + u_shift.  Keeping the affine constant
@@ -199,55 +194,6 @@ class HighsLp {
     std::vector<HighsInt> base_index;  // base linear form (legacy col mode)
     std::vector<double> base_value;
     double base_const = 0.0;
-    // Row-carried mode: the base form and each link expr are FREE model
-    // rows (bounds -inf/+inf, so they never constrain).  Presolve keeps
-    // them (rowComplMember protection, like complementarity rows, which
-    // also blocks their deletion as redundant free rows), rewrites them
-    // correctly under column substitutions, and remaps their indices at
-    // every shrink -- so the template survives presolve and restarts, and
-    // the separator works natively in the presolved space at the root AND
-    // at tree nodes.  Constant terms that reductions move out of the row
-    // forms are accumulated in base_shift/expr_shift by the sdCarrierShift
-    // hooks in HPresolve:  original form value = current form value + shift
-    // (at feasible points).
-    // UNREACHABLE since 2026-09: the row-carried mode was produced ONLY by
-    // KktReformulation::setup_lazy_sd_projected(3), which is deleted, so
-    // base_row is now always -1 and every `base_row >= 0` branch in
-    // HPresolve / HighsMipSolverData is statically dead.  Left in place
-    // deliberately: the carrier-row protection shares expr_row / u_col /
-    // expr_shift with the LIVE aggregate_root path, so unpicking it is a
-    // separate refactor, not a mechanical deletion.
-    HighsInt base_row = -1;   // -1: column-list mode (the only mode)
-    double base_shift = 0.0;  // original base value = row form + shift
-    // Column-slicing links (second channel): the SAME bilinear block
-    // lambda'Cx re-sliced per LEADER column,  sum_j (C_.j' lambda) * x_j,
-    // with u = x_j (tightly boxed, e.g. [0,1]) and expr = C_.j' lambda over
-    // the dual columns.  A different PARTITION of the same sum, so it
-    // cannot be mixed per-term with `links`; it yields its own aggregated
-    // cut, separated in parallel.  Empty when the channel is unavailable
-    // (e.g. a leader column's recovery broke under presolve -- dropping a
-    // column TERM would be unsound, so the whole channel is dropped).
-    // STATICALLY DEAD since 2026-09: the only writers of col_links/pair_links
-    // on the ORIGIN template were in setup_lazy_sd_projected, deleted with the
-    // lazy separator.  setup_sd_aggregate_root_template writes `links` only, so
-    // both stay empty and mapColChannel/mapPairChannel are no-op loops over
-    // empty input.  Kept for the same reason as base_row: the remapper shares
-    // its machinery with the live row channel.  Same for HighsSdLink::expr_row,
-    // whose only writer is guarded by base_row >= 0.
-    std::vector<HighsSdLink> col_links;
-    // Pair-slicing links (third channel): the FINEST partition of the same
-    // bilinear block -- one link per C nonzero,  C_ij * lambda_i * x_j,
-    // with u = lambda_i and expr = C_ij * x_j (a single column).  No
-    // aggregate expressions, so no bound LPs: the boxes are the live
-    // column boxes.  Inert while lambda_i has no finite upper bound (the
-    // only affordable facet collapses to the weak-duality-dominated
-    // Cx_max*u), so it bites at NODES (branching fixes lambda_i = 0
-    // locally, an exact zero-width box).  Like the column channel it is a
-    // partition: term-dropping is unsound, so an unmappable piece disables
-    // the whole channel.  (The dynamic bound refiner that used to supply the
-    // uUb corner at the root, and the refiner_key that addressed its slots,
-    // were deleted in 2026-09 with the projected-cut separator.)
-    std::vector<HighsSdLink> pair_links;
     // Column-list mode with presolve ON: remapSdTemplate pushes the
     // original-space forms through the affine postsolve map
     // (HighsPostsolveStack::buildAffinePrimalMap) into presolved-space
@@ -392,10 +338,8 @@ class HighsLp {
     // HighsSdRootAggregate at the MIP root.  Survives presolve as a mapped
     // column list, via HighsMipSolverData::remapSdTemplate's affine
     // transform.  Unlike the two members above it has no published_num_col
-    // stamp: the row-carried form (base_row >= 0) was rewritten in place by
-    // HPresolve rather than re-derived, so a width comparison would not
-    // describe it.  That form is now unreachable -- the lazy/projected
-    // separator that produced it is deleted (docs/sd_lazy_modes.md).
+    // stamp: it is re-derived from the immutable original at every presolve
+    // round, so a width comparison would not describe it.
     HighsSdTemplate sd_template;
 
     // Wall time the bilevel wrapper spent BEFORE Highs::run() started the
@@ -490,18 +434,13 @@ class HighsLp {
     }
 
     bool empty() const {
-      // Every channel of the template counts, not just `links`: col_links and
-      // pair_links are populated independently (column slicing and pair
-      // slicing), so testing a subset would let this accessor report "empty"
-      // for a struct that still carries index-bearing data. Reaching that
-      // state needs a C matrix with a nonzero in some column but no row, which
-      // is not constructible today -- but an accessor whose answer depends on
-      // an invariant elsewhere is exactly the divergence this struct exists to
-      // end, and it would mislead the first caller that appears.
+      // base_index is index-bearing too, and a zero-link base-only template
+      // is legitimate (see runMipPresolve's LIVENESS, NOT LINK COUNT note),
+      // so testing links alone would report "empty" for a template whose
+      // column indices a consumer still reads.
       return sd_capbound.empty() && pairs.empty() &&
              row_pairs.empty() && sd_template.links.empty() &&
-             sd_template.col_links.empty() && sd_template.pair_links.empty() &&
-             sd_template.base_row < 0 && follower_free_duals.empty();
+             sd_template.base_index.empty() && follower_free_duals.empty();
     }
     void clear() {
       sd_capbound.clear();

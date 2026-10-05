@@ -149,14 +149,18 @@ struct HighsComplementaritySide {
 struct HighsComplementarityExprPair { HighsComplementaritySide a, b; };
 ```
 
-Rationale: this is the *already-proven* pattern, twice over. Row pairs
-demonstrate that presolve maintains a member row correctly under every linear
-transform it performs (rewrite-in-place, live reference bound, shrink remap at
-`HPresolve.cpp:1282-1295`, side flip under scaling). The row-carried SD
-template (`HighsLp.h:316-327`, protection at `HPresolve.cpp:261-281`)
-demonstrates the same for rows kept *only* as carriers of a linear form
-("Column substitutions still REWRITE these rows — that is presolve
-transforming the carried linear form for us"). Under (iii) the aggregation
+Rationale: this is an *already-proven* pattern. Row pairs demonstrate that
+presolve maintains a member row correctly under every linear transform it
+performs (rewrite-in-place, live reference bound, shrink remap, side flip
+under scaling).
+
+> **Note, 2026-10.** This section originally said "twice over" and leaned
+> second on the row-carried SD template, whose protected carrier rows kept a
+> linear form maintained in place. That channel is **deleted** — it had no
+> producer after the lazy separator went — so only the row-pair precedent
+> survives. The argument still stands on it, but it stands on one leg.
+
+Under (iii) the aggregation
 cascade beyond the first step comes for free: once the dual member is a row,
 later substitutions of its (unprotected) support columns rewrite the carrier
 in place through the ordinary machinery, with presolve's existing fill-in
@@ -217,15 +221,14 @@ step 0 measures how much of the row-side gap multi-step composition recovers.
   (`presolved_of[lambda] = −1`), and the rebuild would count it
   `col_dual_removed` and silently drop it — an unsound relaxation. The
   authority for repointed pairs must therefore be the **in-presolve pair
-  vector**, following the row-carried SD template's precedent exactly
-  ("maintained INSIDE presolve ... Validate only; do NOT rebuild from src",
-  `HighsMipSolverData.cpp:5864-5891`, cumulative across restarts). Concretely:
+  vector** rather than a rebuild from the original. (The row-carried SD
+  template was the precedent cited here for that shape; it is deleted, so
+  this is now a new claim rather than a proven one.) Concretely:
   keep rebuild-from-original for pairs presolve never repointed; switch the
   row-pair channel's authority to the presolve-maintained vector plus a
   validation pass (index ranges, side re-derivation from the presolved row as
-  the remap already does at `:3197-3223`). The restart move-out/move-back of
-  the pair vectors (`HighsMipSolverData.cpp:4087-4106`) then composes for the
-  same reason the row-carried template does.
+  the remap already does). The restart move-out/move-back of the pair vectors
+  then composes for the same reason row pairs do.
 - **Original space is never touched**: `orig_model_->bilevel_` keeps the
   concrete original pairs, so the final-solution cross-check
   (`HighsMipSolver.cpp:1887-1975`) and `solutionFeasible` on original-space
@@ -387,13 +390,11 @@ complementarity cuts on) and keys the separation loop on
 `hasViolatedComplementarityPair` — presence predicates are untouched by this
 design since repointed pairs stay in the vectors.
 
-`sd_template.pair_links` are a different structure (bilinear slicing, one
-link per C nonzero, `HighsLp.h:338-351`), but their remap is the tree's
-precedent for affine multiplier survival: `u_col` may come back from
-`buildAffinePrimalMap` as `u_scale·z + u_shift` and the link carries that
-(`HighsMipSolverData.cpp:6125-6162`; whole-channel disable if any `u` goes
-multi-term or poisoned). Under the carrier-row design the pair channel's
-`u_col` for a repointed pair would need the same treatment or a skip.
+The SD template's `links` are a different structure (one per follower row),
+but their remap is the tree's precedent for affine multiplier survival: `u_col`
+may come back from `buildAffinePrimalMap` as `u_scale·z + u_shift` and the link
+carries that (`SdTemplateRemapper` in `HighsMipSolverData.cpp`; whole-channel
+disable if any `u` goes multi-term or poisoned).
 
 ### 3.6 remapComplementarityPairs
 

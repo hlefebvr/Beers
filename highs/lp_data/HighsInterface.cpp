@@ -842,11 +842,16 @@ static void deleteBilevelAnnotations(HighsLp& lp,
     fd.published_num_col = stamped ? lp.num_col_ : -1;
   }
 
+  // Exactly the three disjuncts HighsBilevelAnnotations::empty() tests, so
+  // empty() can never early-out of a clear this would have performed.
+  // Deliberately coarse on the row path: the base form carries only COLUMN
+  // indices, so a pure row deletion cannot invalidate it, yet it is
+  // discarded anyway -- the same over-conservatism `links` already had.
+  // Costs cuts, never correctness, and no in-tree caller deletes rows or
+  // columns after the template is installed.
   const bool had_cut_data = !lp.bilevel_.sd_capbound.empty() ||
                             !lp.bilevel_.sd_template.links.empty() ||
-                            !lp.bilevel_.sd_template.col_links.empty() ||
-                            !lp.bilevel_.sd_template.pair_links.empty() ||
-                            lp.bilevel_.sd_template.base_row >= 0;
+                            !lp.bilevel_.sd_template.base_index.empty();
   if (had_cut_data) {
     lp.bilevel_.sd_capbound.clear();
     lp.bilevel_.sd_template = HighsLp::HighsSdTemplate();

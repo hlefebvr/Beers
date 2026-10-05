@@ -3137,16 +3137,15 @@ void HighsMipSolverData::runMipPresolve(
     // carried onto presolvedModel holds ORIGINAL indices, so drop it rather
     // than leave stale indices on the presolved model.
     presolvedModel.bilevel_.follower_free_duals.clear();
-    // Row-carried SD templates survive presolve (protected carrier rows,
-    // pure index remap); mapped column-list templates are pushed through
-    // the affine postsolve map.  Both keep the template usable WITH
-    // presolve on, at the root and at tree nodes.  Legacy column-list
+    // A mapped column-list template is pushed through the affine postsolve
+    // map, which keeps it usable WITH presolve on, at the root and at tree
+    // nodes.  Legacy column-list
     // templates are only CLEARED off the presolve copy: presolve transforms
     // away ~half the SD base-form columns, so that representation cannot
     // survive (measured); its path runs presolve off and reads
     // orig_model_'s template directly.
     // LIVENESS, NOT LINK COUNT.  This gate used to read
-    //   base_row >= 0 || !links.empty()
+    //   !links.empty()
     // which silently skipped the remap for a template that is live but has
     // ZERO links -- and a 0-link template is legitimate, not degenerate:
     // setup_sd_aggregate_root_template emits one link per lower-level row
@@ -3162,7 +3161,7 @@ void HighsMipSolverData::runMipPresolve(
     // even before anything else is filled in.
     const HighsLp::HighsSdTemplate& orig_sd_template =
         mipsolver.orig_model_->bilevel_.sd_template;
-    if (orig_sd_template.base_row >= 0 || !orig_sd_template.links.empty() ||
+    if (!orig_sd_template.links.empty() ||
         !orig_sd_template.base_index.empty() ||
         orig_sd_template.aggregate_root) {
       const double t_remap = mipsolver.timer_.read();
@@ -4574,16 +4573,9 @@ void HighsMipSolverData::performRestart() {
   presolvedModel.bilevel_.pairs = std::move(complementarity_pairs);
   presolvedModel.bilevel_.row_pairs =
       std::move(complementarity_row_pairs);
-  // Restore the SD template for the same reason.  The row-carried form
-  // (base_row >= 0) lives in carrier rows of the presolved model: without
-  // this restore the restart presolve round sees no carrier protection
-  // (HPresolve::okSetInput reads it from bilevel_.sd_template), deletes the
-  // carrier rows as free rows, and remapSdTemplate's validate-only
-  // row-carried branch then resets the template -- silently disabling SD
-  // projected cuts for the rest of the solve.  Its row indices survive the
-  // LP copy by the same argument as row_pairs above.  The column-list form
-  // is re-derived from the original model by remapSdTemplate either way;
-  // restoring it here is harmless.
+  // Restore the SD template for the same reason.  It is re-derived from the
+  // original model by remapSdTemplate either way, so restoring it here is
+  // harmless.
   presolvedModel.bilevel_.sd_template = std::move(sd_template);
   presolvedModel.bilevel_.from_driver = from_driver;
   // A restart re-evaluates the root, so the Root block opens again: its rows
@@ -6718,8 +6710,6 @@ struct SdTemplateRemapper {
                      std::vector<double>& out_val, double& out_const);
   void mapBaseForm();
   void mapRowChannel();
-  void mapColChannel();
-  void mapPairChannel();
   void publish(HighsLp::HighsSdTemplate& dst);
   void report(const HighsLogOptions& log_options,
               const HighsLp::HighsSdTemplate& dst) const;
@@ -6735,10 +6725,6 @@ bool SdTemplateRemapper::buildAffineMap(
     support.push_back(lk.u_col);
     for (HighsInt c : lk.expr_index) support.push_back(c);
     for (HighsInt c : lk.expr2_index) support.push_back(c);
-  }
-  for (const auto& lk : src.col_links) {
-    support.push_back(lk.u_col);
-    for (HighsInt c : lk.expr_index) support.push_back(c);
   }
   return postSolveStack.buildAffinePrimalMap(support, amap);
 }
@@ -7229,117 +7215,6 @@ void SdTemplateRemapper::mapRowChannel() {
   }
 }
 
-// Channel B (column slicing): a different partition of the SAME sum,
-// so dropping one column term is as unsound as dropping a row term --
-// any unmappable piece disables the whole channel (channel A survives
-// independently).  A leader column fixed by presolve contributes
-// c * (dual form) to this channel's cut only; since the channel shares
-// the base with channel A, fold-ins cannot be shared -- keep it simple
-// and require plain affine recoveries, disable otherwise.
-void SdTemplateRemapper::mapColChannel() {
-  if (!usable || src.col_links.empty()) return;
-  bool col_ok = true;
-  std::vector<HighsLp::HighsSdLink> col_out;
-  double col_base_cst = 0.0;
-  std::map<HighsInt, double> col_base_acc;
-  for (const auto& lk : src.col_links) {
-    auto uit = amap.expr.find(lk.u_col);
-    if (uit == amap.expr.end() || uit->second.poisoned) {
-      col_ok = false;
-      break;
-    }
-    const auto& ue = uit->second;
-    HighsLp::HighsSdLink out_lk;
-    double cst = 0.0;
-    if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
-                       out_lk.expr_value, cst)) {
-      col_ok = false;
-      break;
-    }
-    if (ue.lin.empty()) {
-      // x_j fixed at a constant: term = c * (dual form) -- a linear
-      // base contribution PRIVATE to this channel (c == 0: the term
-      // vanishes, drop the link without poisoning the channel).
-      if (ue.constant != 0.0) {
-        for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
-          col_base_acc[out_lk.expr_index[k]] +=
-              ue.constant * out_lk.expr_value[k];
-        col_base_cst += ue.constant * cst;
-      }
-      continue;
-    }
-    if (ue.lin.size() != 1) {
-      col_ok = false;
-      break;
-    }
-    out_lk.u_col = ue.lin[0].first;
-    out_lk.u_scale = ue.lin[0].second;
-    // affine x_j recovery: constant rides on the link (u_shift), same
-    // consistency rule as the row channel
-    out_lk.u_shift = ue.constant;
-    out_lk.expr_shift = cst;
-    out_lk.expr_lb = lk.expr_lb;
-    out_lk.expr_ub = lk.expr_ub;
-    out_lk.u_lb = lk.u_lb;
-    out_lk.u_ub = lk.u_ub;
-    col_out.push_back(std::move(out_lk));
-  }
-  // Channel-private base contributions cannot be represented with the
-  // shared base -- fold them into one designated link's expr shift?
-  // No: they are LINEAR terms.  Attach them by adding a pseudo-link
-  // with u fixed... simplest sound route: if any fold-in was needed,
-  // disable the channel (rare: leader columns are branching/domain
-  // variables and rarely fixed by ROOT presolve on these models).
-  if (col_ok && col_base_acc.empty() && col_base_cst == 0.0)
-    out.col_links = std::move(col_out);
-}
-
-// Channel C (pair slicing): also a partition, same all-or-nothing rule.
-// A lambda fixed at 0 vanishes its term (drop the link, sound); a
-// lambda fixed at NONZERO leaves a linear term needing a
-// channel-private base -- disable the channel (channels A/B survive).
-// A fixed x_j needs nothing special: transformForm folds it into
-// expr_shift and the term evaluates exactly (zero-width w box).
-void SdTemplateRemapper::mapPairChannel() {
-  if (!usable || src.pair_links.empty()) return;
-  bool pair_ok = true;
-  std::vector<HighsLp::HighsSdLink> pair_out;
-  for (const auto& lk : src.pair_links) {
-    auto uit = amap.expr.find(lk.u_col);
-    if (uit == amap.expr.end() || uit->second.poisoned) {
-      pair_ok = false;
-      break;
-    }
-    const auto& ue = uit->second;
-    if (ue.lin.empty()) {
-      if (std::abs(ue.constant) <= 1e-12) continue;  // term vanishes
-      pair_ok = false;
-      break;
-    }
-    if (ue.lin.size() != 1) {
-      pair_ok = false;
-      break;
-    }
-    HighsLp::HighsSdLink out_lk;
-    double cst = 0.0;
-    if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
-                       out_lk.expr_value, cst)) {
-      pair_ok = false;
-      break;
-    }
-    out_lk.u_col = ue.lin[0].first;
-    out_lk.u_scale = ue.lin[0].second;
-    out_lk.u_shift = ue.constant;
-    out_lk.expr_shift = cst;
-    out_lk.expr_lb = lk.expr_lb;
-    out_lk.expr_ub = lk.expr_ub;
-    out_lk.u_lb = lk.u_lb;
-    out_lk.u_ub = lk.u_ub;
-    pair_out.push_back(std::move(out_lk));
-  }
-  if (pair_ok) out.pair_links = std::move(pair_out);
-}
-
 // links_kept == 0 with every link accounted for (zero/folded) is NOT a
 // failure: all bilinear terms provably vanished (lambda fixed at 0) or
 // folded into the base, so lin_sd DEGENERATES TO THE PURELY LINEAR ROW
@@ -7412,41 +7287,10 @@ void SdTemplateRemapper::report(const HighsLogOptions& log_options,
 }
 }  // namespace
 
-// Row-carried template: maintained IN presolve -- carrier rows are
-// protected (rowComplMember, unconditional), their indices are remapped
-// at every shrink and their constant shifts are accumulated at every
-// constant-moving reduction (sdCarrierShift hooks in HPresolve).  So
-// presolvedModel.bilevel_.sd_template already IS the correct presolved-space
-// template when this runs (and cumulative across restarts, since restart
-// presolve starts from the previous presolved template).  Validate only;
-// do NOT rebuild from src -- that would discard the accumulated shifts.
-void HighsMipSolverData::validateRowCarriedSdTemplate() {
-  auto& dst = presolvedModel.bilevel_.sd_template;
-  bool ok = dst.base_row >= 0 && dst.base_row < presolvedModel.num_row_ &&
-            !dst.links.empty();
-  if (ok) {
-    for (const auto& lk : dst.links) {
-      if (lk.expr_row < 0 || lk.expr_row >= presolvedModel.num_row_ ||
-          lk.u_col < 0 || lk.u_col >= presolvedModel.num_col_) {
-        ok = false;
-        break;
-      }
-    }
-  }
-  if (!ok) dst = HighsLp::HighsSdTemplate();
-}
 
 void HighsMipSolverData::remapSdTemplate() {
   const auto& src = mipsolver.orig_model_->bilevel_.sd_template;
   auto& dst = presolvedModel.bilevel_.sd_template;
-
-  // Row-carried template: already maintained in presolve, so validate the
-  // presolved copy in place and never rebuild it from src.  See
-  // validateRowCarriedSdTemplate.
-  if (src.base_row >= 0) {
-    validateRowCarriedSdTemplate();
-    return;
-  }
 
   // Mapped column-list template (presolve_transform): push the ORIGINAL
   // forms through the affine postsolve map into presolved-space column
@@ -7464,9 +7308,8 @@ void HighsMipSolverData::remapSdTemplate() {
   // adopted after the obj_ratio omission. The trade is opposite here. Those
   // two carry exactly ONE index-bearing field, so a full copy is safe and
   // protects the scalar metadata. This template carries index-bearing data in
-  // base_index/base_value, links, col_links AND pair_links, several of which
-  // are conditionally dropped when their transform fails (pair_links below
-  // are kept only `if (pair_ok)`). Starting from a copy would leave the
+  // base_index/base_value and links, which are conditionally dropped when
+  // their transform fails. Starting from a copy would leave the
   // ORIGINAL-space version of any such field in place on the failure path --
   // trading a missing-scalar bug for a stale-index bug, which is the far worse
   // of the two. Fresh-build plus explicit assignment of every scalar
@@ -7479,7 +7322,7 @@ void HighsMipSolverData::remapSdTemplate() {
   // threw away a perfectly mappable row, and it left the ACTUAL hazard in
   // place whenever the call-site gate had already let such a template
   // through unmapped.
-  if (src.base_row < 0 && src.presolve_transform &&
+  if (src.presolve_transform &&
       (!src.links.empty() || !src.base_index.empty())) {
     dst = HighsLp::HighsSdTemplate();
     SdTemplateRemapper remap(src);
@@ -7492,8 +7335,6 @@ void HighsMipSolverData::remapSdTemplate() {
     }
     remap.mapBaseForm();
     remap.mapRowChannel();
-    remap.mapColChannel();
-    remap.mapPairChannel();
     remap.publish(dst);
     // The remap only ever DROPS links relative to the original template
     // (see the CONTRACT on HighsSdTemplate::links); a grown count would
