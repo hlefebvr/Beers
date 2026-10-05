@@ -23,6 +23,7 @@
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
 #include "mip/HighsLambdaCleanup.h"
+#include "mip/HighsLambdaProbe.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipWorker.h"
 #include "mip/HighsNodeQueue.h"
@@ -390,6 +391,9 @@ struct HighsMipSolverData {
   // (re)presolve; each HighsSearch owns its persistent cleanup LP (see
   // HighsLambdaCleanupWorker), keyed to this structure's generation.
   HighsLambdaCleanup lambda_cleanup_;
+  // lambda-side node probing (HBS_LAMBDA_PROBE): the pair dual-column map,
+  // rebuilt by runSetup after every (re)presolve.
+  HighsLambdaProbe lambda_probe_;
   // HBS_ROOT_OVERLAY (default off): the lambda overlay of HighsSearch's
   // node evaluation, run on the ROOT LP point (global domain) right before
   // the first-root-LP and end-of-root heuristic call points, so an overlay

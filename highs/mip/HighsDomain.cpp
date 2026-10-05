@@ -1947,6 +1947,48 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
   }
 }
 
+void HighsDomain::clearPropagationQueues() {
+  for (HighsInt row : propagateinds_) propagateflags_[row] = 0;
+  propagateinds_.clear();
+  for (auto& cutpoolprop : cutpoolpropagation) {
+    for (HighsInt cut : cutpoolprop.propagatecutinds_)
+      cutpoolprop.propagatecutflags_[cut] &= 2;
+    cutpoolprop.propagatecutinds_.clear();
+  }
+  for (auto& conflictprop : conflictPoolPropagation) {
+    for (HighsInt conflict : conflictprop.propagateConflictInds_)
+      conflictprop.conflictFlag_[conflict] &= (3 | 8);
+    conflictprop.propagateConflictInds_.clear();
+  }
+}
+
+bool HighsDomain::upperBoundChangeInfeasible(HighsInt col,
+                                             double newub) const {
+  const HighsLp& mip = *mipsolver->model_;
+  const double oldub = col_upper_[col];
+  if (newub >= oldub) return false;
+  const double feastol = mipsolver->mipdata_->feastol;
+  for (HighsInt i = mip.a_matrix_.start_[col];
+       i != mip.a_matrix_.start_[col + 1]; ++i) {
+    const HighsInt row = mip.a_matrix_.index_[i];
+    const double val = mip.a_matrix_.value_[i];
+    if (val > 0) {
+      if (mip.row_lower_[row] == -kHighsInf) continue;
+      HighsInt ninf = activitymaxinf_[row];
+      const HighsCDouble act =
+          activitymax_[row] + computeDelta(val, oldub, newub, kHighsInf, ninf);
+      if (ninf == 0 && mip.row_lower_[row] - act > feastol) return true;
+    } else {
+      if (mip.row_upper_[row] == kHighsInf) continue;
+      HighsInt ninf = activitymininf_[row];
+      const HighsCDouble act =
+          activitymin_[row] + computeDelta(val, oldub, newub, kHighsInf, ninf);
+      if (ninf == 0 && act - mip.row_upper_[row] > feastol) return true;
+    }
+  }
+  return false;
+}
+
 void HighsDomain::recomputeCapacityThreshold(HighsInt row) {
   HighsInt start = mipsolver->mipdata_->ARstart_[row];
   HighsInt end = mipsolver->mipdata_->ARstart_[row + 1];
@@ -2637,7 +2679,9 @@ bool HighsDomain::propagate() {
     changedboundbuf_.resize(changedboundsize);
   HighsDomainChange* changedbounds = changedboundbuf_.data();
 
+  HighsInt rounds = 0;
   while (havePropagationRows()) {
+    if (propagateRoundLimit_ >= 0 && rounds++ >= propagateRoundLimit_) break;
     if (objProp_.isActive()) objProp_.propagate();
 
     const HighsInt numConflictPools = conflictPoolPropagation.size();
