@@ -288,6 +288,7 @@ _srcs = [
     'mip/HighsComplementarityCuts.cpp',
     'mip/HighsCutSafety.cpp',
     'mip/HighsLambdaCleanup.cpp',
+    'mip/HighsLambdaProbe.cpp',
     'mip/HighsSdCapBoundCuts.cpp',
     'mip/HighsSdRootAggregate.cpp',
     'mip/HighsTransformedLp.cpp',
