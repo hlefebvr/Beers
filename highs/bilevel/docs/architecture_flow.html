@@ -551,9 +551,11 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       <p>Trivial heuristics; upstream FJ optional. Stock MIP heuristics can't produce complementarity-feasible points — central rounding and the analytic-centre IPM are skipped on pair models.</p>
     </div>
 
-    <div class="step v">
-      <div class="step-head"><h3>Root LP</h3><span class="chip v">VANILLA</span></div>
-      <p>Dual simplex on the SD-anchored root model; a cold root whose presolved costs are all zero (pure feasibility problem) is solved with primal simplex instead — dual has no merit function there. After an expensive root LP, a <b>λ overlay</b> re-derives canonical duals on the root point so the heuristics downstream see a non-degenerate seed.</p>
+    <div class="step vx" data-gist="Dual simplex at <code>-j 1</code>; at <code>-j &ge; 2</code> the first root solve is a <b>race</b> — dual gets a grace period, then IPX and HiPO lanes join. A λ overlay then re-derives canonical duals on the winning point.">
+      <div class="step-head"><h3>Root LP</h3><span class="chip vx">EXTENDED</span><span class="file">HighsLpRelaxation::runRootRace · docs/root_lp_racing.md</span></div>
+      <p>At <code>-j 1</code>: dual simplex on the SD-anchored root model, except that a cold root whose presolved costs are all zero is a pure feasibility problem, where dual has no merit function — that one goes to primal simplex.</p>
+      <p style="margin-top:8px">At <b><code>-j ≥ 2</code> the first root solve is a race</b>, because no algorithm wins even half of the heaviest roots and the winner is not predictable from size or structure. Dual simplex is given a grace period alone — most roots finish inside it and pay only the LP copy — and if it is still running, lanes start on private copies of the LP: IPX at <code>-j 2</code>, plus HiPO from <code>-j 3</code>. First lane to reach Optimal with a valid basis wins; dual wins if it finishes first; losers stop through the simplex/IPM interrupt callbacks. The lanes inherit the whole option state rather than hand-picked options, since LP presolve alone changes which solver looks best.</p>
+      <p style="margin-top:8px">Then, after an expensive root LP, a <b>λ overlay</b> re-derives canonical duals on the root point so the heuristics downstream see a non-degenerate seed.</p>
     </div>
 
     <div class="step c" data-gist="Four engines in one budgeted pass, built from presolve-tightened <b>effective bounds</b>; plus CLNS in the native pass. Every candidate <b>re-certified</b> MIP-side.">
