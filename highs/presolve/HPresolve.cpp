@@ -2360,7 +2360,7 @@ HPresolve::Result HPresolve::runProbing(HighsPostsolveStack& postsolve_stack) {
       // store lifting opportunities
       implications.storeLiftingOpportunity = [&](HighsInt row, HighsInt col,
                                                  HighsInt val, double coef) {
-        // complementarity/carrier rows must not be lifted (slack-function
+        // complementarity rows must not be lifted (slack-function
         // change) nor removed as probing-redundant; do not store
         // opportunities for them (see also the liftingForProbing guard)
         if (isComplRow(row)) return;
@@ -2585,7 +2585,7 @@ HPresolve::Result HPresolve::liftingForProbing(
   // consider lifting opportunities
   size_t numrowsremoved = 0;
   for (const auto& elm : liftingOpportunities) {
-    // get row index and skip deleted rows; also skip complementarity/carrier
+    // get row index and skip deleted rows; also skip complementarity
     // rows (belt for the storeLiftingOpportunity filter: lifting changes the
     // slack function, and the probing-redundancy removal below bypasses
     // checkRowRedundant's compl-row refusal)
@@ -4158,7 +4158,7 @@ HPresolve::Result HPresolve::singletonCol(HighsPostsolveStack& postsolve_stack,
   double colCoef = Avalue[nzPos];
 
   if (rowsize[row] == 1) {
-    // Same guard as rowPresolve's size-1 dispatch: a complementarity/carrier
+    // Same guard as rowPresolve's size-1 dispatch: a complementarity
     // row must not be collapsed into a column bound.  This path bypasses
     // that dispatch, and the collapse goes through markRowDeleted, which --
     // unlike removeRow -- records no complRowDeletedResolved verdict, so the
@@ -4466,7 +4466,7 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
       // Simple probing substitutes EVERY non-binary column of the row away
       // and removes the row.  A complementarity pair member must survive
       // presolve (substitute() only asserts, so a release build would
-      // silently corrupt the pair), and a compl/carrier row must not be
+      // silently corrupt the pair), and a complementarity row must not be
       // removed by this path.
       bool touchesComplementarity = isComplRow(row);
       if (!touchesComplementarity && hasComplementarity()) {
@@ -5121,7 +5121,7 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
       };
 
       // Never strengthen coefficients of a complementarity row or an SD
-      // carrier row (both flagged via rowComplMember).  The tightened row is
+      // complementarity row.  The tightened row is
       // valid for the MIP feasible SET but has a different slack function:
       // points that were strictly slack become tight, which corrupts the
       // row-pair semantics "row active <=> dual free" enforced by branching
@@ -9531,7 +9531,7 @@ HPresolve::Result HPresolve::removeSlacks(
     if (model->integrality_[iCol] == HighsVarType::kInteger) continue;
     // A complementarity pair member must survive presolve; this path would
     // delete it via markColDeleted without recording complColFixValue, so
-    // the pair would be dropped unverified.  Compl/carrier rows must keep
+    // the pair would be dropped unverified.  Complementarity rows must keep
     // their slack function and must not absorb a substitution either.
     if (isComplMember(iCol)) continue;
     HighsInt coliter = colhead[iCol];
@@ -10456,8 +10456,6 @@ void HPresolve::removeFixedCol(HighsInt col, double fixval) {
     if (model->row_upper_[colrow] != kHighsInf)
       model->row_upper_[colrow] -= colval * fixval;
 
-    // form lost the constant term colval*fixval
-
     unlink(colpos);
 
     reinsertEquation(colrow);
@@ -10566,10 +10564,10 @@ HPresolve::Result HPresolve::strengthenInequalities(
   for (HighsInt row = 0; row != model->num_row_; ++row) {
     if (rowsize[row] <= 1) continue;
     if (isRanged(row)) continue;
-    // Complementarity/carrier rows must keep their slack function intact:
+    // Complementarity rows must keep their slack function intact:
     // coefficient tightening preserves the feasible SET but turns strictly
     // slack points tight, corrupting the row-pair semantics "row active <=>
-    // dual free" (and carrier rows must not be rewritten at all).
+    // dual free".
     if (isComplRow(row)) continue;
 
     // do not run on very dense rows as this could get expensive

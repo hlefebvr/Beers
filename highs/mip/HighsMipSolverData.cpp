@@ -3137,10 +3137,9 @@ void HighsMipSolverData::runMipPresolve(
     // carried onto presolvedModel holds ORIGINAL indices, so drop it rather
     // than leave stale indices on the presolved model.
     presolvedModel.bilevel_.follower_free_duals.clear();
-    // Row-carried SD templates survive presolve (protected carrier rows,
-    // pure index remap); mapped column-list templates are pushed through
-    // the affine postsolve map.  Both keep the template usable WITH
-    // presolve on, at the root and at tree nodes.  Legacy column-list
+    // A mapped column-list template is pushed through the affine postsolve
+    // map, which keeps it usable WITH presolve on, at the root and at tree
+    // nodes.  Legacy column-list
     // templates are only CLEARED off the presolve copy: presolve transforms
     // away ~half the SD base-form columns, so that representation cannot
     // survive (measured); its path runs presolve off and reads
@@ -7213,21 +7212,6 @@ void SdTemplateRemapper::mapRowChannel() {
     ++links_kept;
   }
 }
-
-// Channel B (column slicing): a different partition of the SAME sum,
-// so dropping one column term is as unsound as dropping a row term --
-// any unmappable piece disables the whole channel (channel A survives
-// independently).  A leader column fixed by presolve contributes
-// c * (dual form) to this channel's cut only; since the channel shares
-// the base with channel A, fold-ins cannot be shared -- keep it simple
-// and require plain affine recoveries, disable otherwise.
-
-// Channel C (pair slicing): also a partition, same all-or-nothing rule.
-// A lambda fixed at 0 vanishes its term (drop the link, sound); a
-// lambda fixed at NONZERO leaves a linear term needing a
-// channel-private base -- disable the channel (channels A/B survive).
-// A fixed x_j needs nothing special: transformForm folds it into
-// expr_shift and the term evaluates exactly (zero-width w box).
 
 // links_kept == 0 with every link accounted for (zero/folded) is NOT a
 // failure: all bilinear terms provably vanished (lambda fixed at 0) or

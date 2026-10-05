@@ -748,9 +748,12 @@ namespace highs::bilevel
       // and every found candidate; the KKT MIP is a minimisation, which is
       // the same sense inject_best sorts in) and the bound the root dual
       // bound this callback published.  Denominator `max(1, |best|)` --
-      // absolute below 1, relative above -- matches heur_proves_optimal
-      // just above, guards `best == 0`, and errs toward the OLD answer
-      // (a smaller gap is more likely to count as good enough).
+      // absolute below 1, relative above -- guards `best == 0` and errs
+      // toward the OLD answer (a smaller gap is more likely to count as
+      // good enough).  Deliberately NOT the solver's gap: this is a
+      // "is the point in hand worth stopping the pass for" bar, not a
+      // claim about optimality, so at_root_bound (which rejects the
+      // max(1, ...) form for that purpose) is the wrong tool here.
       //
       // Two cases cannot be judged and therefore keep the old answer,
       // "good enough": no usable root dual bound, and the knob turned off.
@@ -2839,9 +2842,18 @@ namespace highs::bilevel
         // but it is built from the same two constants, and deliberately NOT
         // from `rel * max(1, |lb|)`: that form grants an absolute 1e-4 below
         // |lb| = 1 which the solver does not, and it is the mistake
-        // at_root_bound's own comment exists to warn about.  Erring tight
-        // only makes greedy sweep longer on a root the tree still has to
-        // close.
+        // at_root_bound's own comment exists to warn about.
+        //
+        // NOT monotone in the old form's direction, despite an earlier claim
+        // here that it "can only make greedy sweep longer".  At the defaults
+        // it is identical for |lb| >= 1 and tighter below, but with
+        // mip_rel_gap = 0 (prove exact optimality) the old threshold was lb
+        // itself while this one is lb + mip_abs_gap, and whenever
+        // mip_abs_gap > rel * |lb| this one is looser -- greedy then stops
+        // EARLIER.  Sound either way, and that is the point of using the
+        // solver's own two constants: a point inside them is one
+        // computeNewUpperLimit would accept, so the sweep that stops is work
+        // the solver was going to call finished.
         const Real target =
           (std::fabs(r_.heur_.root_dual_bound_) < Real(1e30))
             ? r_.heur_.root_dual_bound_

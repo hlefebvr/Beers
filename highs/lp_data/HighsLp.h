@@ -61,8 +61,8 @@ class HighsLp {
   // presolve remap, run from HighsMipSolverData::runMipPresolve, plus a
   // published_num_col stamp its consumers check before reading an index --
   // sd_capbound has remapCapBoundLinks(),
-  // sd_template has remapSdTemplate() (mapped form) or is rewritten in place
-  // by HPresolve's protected carrier rows (row-carried form).
+  // sd_template has remapSdTemplate(), which re-derives it from the
+  // immutable original through the affine postsolve map.
   // Anything added here WITHOUT a remap would have to force presolve and
   // restarts off for the whole solve, which is what this struct exists to
   // stop: an index published against the original model addresses a
@@ -149,9 +149,9 @@ class HighsLp {
     // stationarity) and u_ub are what make the cut bite.
     double u_lb = -kHighsInf;
     double u_ub = kHighsInf;
-    // Constant shift accumulated by presolve on the carrier row (column
-    // substitutions move constants into the row bounds):
-    //   original expr value = presolved row form value + expr_shift.
+    // The affine map's constant for this expression, set by
+    // SdTemplateRemapper::transformForm as sum_k val[k] * constant_k:
+    //   original expr value = presolved form value + expr_shift.
     double expr_shift = 0.0;
     // Mapped templates: the original multiplier recovers as
     // lambda = u_scale * z[u_col] + u_shift.  Keeping the affine constant

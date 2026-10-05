@@ -310,15 +310,14 @@ namespace highs::bilevel
                const char* row = "dvs-seeded");
       // The root dual bound DVS may stop at (-inf when there is none).
       double dvs_stop_obj() const;
-      // The solver's own optimality gap (mip_rel_gap): a point within it of
-      // the root dual bound is what B&B would stop on.
-      // The solver's two gap options, read in ONE place.  at_root_bound is
-      // the predicate built from them; DVS gets a copy because it must not
-      // reach into the model.  Three separate readings, one of them with a
+      // The solver's two gap options -- mip_rel_gap and mip_abs_gap -- read
+      // in ONE place each.  at_root_bound is the predicate built from them;
+      // DVS gets a copy through its Params because it must not reach into
+      // the model.  Five scattered readings, one pair of them with a
       // different formula, is how the max(1, |obj|) bug survived in two
       // places at once.
-      double opt_gap_tol() const;
-      double abs_gap_tol() const;
+      double opt_gap_tol() const;   // mip_rel_gap
+      double abs_gap_tol() const;   // mip_abs_gap
       // True when `obj` is within the solver's own gap
       // max(opt_gap_tol() * |obj|, mip_abs_gap) of the root dual bound
       // (false without a usable bound or point): every root-primal-stack
