@@ -93,8 +93,8 @@ that claim (see below).
    PRs from any branch), and the fork-specific entry conditions — that `highs/bilevel/` bodies
    link into `libhighs`, that `ctest -R hbs` is the suite, that
    `docs/presolve_raw_index_contract.md` is required reading before `HPresolve.cpp`, that
-   `todo.md` / `open_problems.md` / the documented negatives in `solver_options.md` must be
-   searched first, and that a performance claim needs a measurement.
+   `docs/measured_negatives.md` and the documented negatives in `solver_options.md` must be
+   read first, and that a performance claim needs a measurement.
    (`README.md` has been rewritten for the fork; upstream's text moved to `README_HiGHS.md`,
    whose Meson paragraph still links upstream's contribution guide — correctly, since that
    text is upstream's.)
@@ -115,22 +115,27 @@ that claim (see below).
    including `check/bilevel/CMakeLists.txt`'s case commentary — and is a mechanical fix
    whenever it is wanted.
 
-   What is left in the docs needs decisions, not a rename. Five cite the pre-internalization
+   What is left in the docs needs decisions, not a rename. Three cite the pre-internalization
    wrapper repo's layout — `incl/highs_bilevel/`, `incl/util/model_builder.hpp`,
    `mps_aux_problem.hpp`, `tests/reference_optima.txt` (`bilevel_internalization_plan.md`,
-   `intersection_cuts.md`, `presolve_paper_analysis.md`, `solver_options.md`, `todo.md`); four
-   cite a `scripts/` directory that is not in this repository (`ll_presolve_spec.md`,
-   `paper_roadmap.md`, `presolve_paper_analysis.md`, `solver_options.md`). Both groups are
-   historically accurate where they describe past work, so the choice is to mark them as
-   history or to vendor what they name. Three further references are simply dead:
-   `docs/perf_benchmarking_playbook.md` (never in this repository),
-   `highs/bilevel/docs/env_knob_audit.md` and `highs/bilevel/core/bilevel_fj.hpp` (both
-   deleted), plus `highs/mip/HighsProductMcCormickCuts.cpp` (deleted, cited by
+   `intersection_cuts.md`, `presolve_paper_analysis.md`); three cite a `scripts/` directory
+   that is not in this repository (`ll_presolve_spec.md`, `presolve_paper_analysis.md`,
+   `solver_options.md`). Both groups are historically accurate where they describe past work,
+   so the choice is to mark them as history or to vendor what they name. Three further
+   references are simply dead: `docs/perf_benchmarking_playbook.md` (never in this
+   repository), `highs/bilevel/docs/env_knob_audit.md` and `highs/bilevel/core/bilevel_fj.hpp`
+   (both deleted), plus `highs/mip/HighsProductMcCormickCuts.cpp` (deleted, cited by
    `presolve_raw_index_contract.md` and `propagation_hardening.md`).
-6. **The docs are a lab notebook in places.** `todo.md`, `paper_roadmap.md` and
-   `open_problems.md` are internal planning a public reader may read as commitments, and
-   several design docs interleave normative contracts with dated measurement logs. The measured
-   evidence is the valuable part — it wants separating, not deleting.
+6. **The lab-notebook docs are gone, and their evidence was kept.** The publication roadmap,
+   the experiment wishlist, the TODO list, the open-problems note, the two dated triage records
+   and the deleted-branch index are deleted: a reader would have taken the first two for
+   commitments, and the rest carried internal severity ratings and branch archaeology that mean
+   nothing outside the original sessions. Their durable content — what was tried and measured
+   worse, inert or unsound, the reductions that must not be re-enabled, the premises that were
+   measured false, and the measurement methodology — is consolidated in
+   `highs/bilevel/docs/measured_negatives.md`, dateless and without severities, and the
+   bilevel README now points proposers there. What remains of this item: several design docs
+   still interleave normative contracts with dated measurement logs.
 7. **No CI coverage for the non-bilevel changes.** A regression job against upstream on a MIPLIB
    subset would turn the result-preserving argument into a check.
 8. **Meson cannot build the bilevel target** and the Bazel target is self-documented as

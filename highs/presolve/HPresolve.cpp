@@ -1617,8 +1617,8 @@ HPresolve::Result HPresolve::shrinkProblem(
         // kError, not kWarning, matching the removed-unresolved verdict in
         // dropResolvedComplementarityPairs: this release genuinely relaxes
         // the model.  (highsLogUser gates the two levels identically, so
-        // this buys the greppable prefix and the "defect, not note" reading
-        // -- see review_backlog_2026_09.md 1.5 -- not different filtering.)
+        // this buys the greppable prefix and the "defect, not note" reading,
+        // not different filtering.)
         highsLogUser(options->log_options, HighsLogType::kError,
                      "complementarity column pair (primal col %d, dual col "
                      "%d) released because a member was deleted without a "
@@ -7019,8 +7019,7 @@ double HPresolve::complCertMargin(
 // complCertMargin family to the floor flips ALL 262403 scratch-only
 // col-slack-zero commits on the curated set (their decisive residual is
 // exactly 0.0 and the minimum margin is 10x the rule's eps), while flipping
-// nothing else -- it would delete the dominant rule, not harden it.  Full
-// table: review_backlog_2026_09.md 1.7.
+// nothing else -- it would delete the dominant rule, not harden it.
 // (measured amplification: docs/propagation_hardening.md)
 void HPresolve::complFreshImpliedBounds(
     HighsInt col, const ComplScratchBounds& scratch,

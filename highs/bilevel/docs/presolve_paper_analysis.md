@@ -155,7 +155,7 @@ Our current reformulation-level presolve, for reference:
   > solver binary), so the two presolve versions were never actually compared; and the `hbs_` ctests
   > pass on `Infeasible` (`check_kkt_bounds.py`), hiding the regression. The lesson — *rebuild and
   > diff the library, and never let the test harness treat `Infeasible` as success* — is recorded in
-  > `docs/todo.md`.
+  > `docs/measured_negatives.md`.
 
 ---
 

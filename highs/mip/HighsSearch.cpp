@@ -2072,8 +2072,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
       // prune can no longer swallow one.  (The earlier attempt to repair it
       // HERE by returning kOpen was reverted -- it left opensubtrees == 2
       // with column == -1 and corrupted the backtrack; the loop-side fix
-      // supplies a real disjunction instead.  See review_backlog_2026_09.md
-      // 2.4.)
+      // supplies a real disjunction instead.)
       currnode.opensubtrees = 0;
       result = NodeResult::kLpInfeasible;
       return result;

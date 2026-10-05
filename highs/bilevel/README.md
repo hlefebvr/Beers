@@ -186,18 +186,16 @@ Reference material — read these before changing the corresponding subsystem.
 |---|---|
 | [`presolve_paper_analysis.md`](docs/presolve_paper_analysis.md) | Mapping of Kleinert–Manns–Schmidt–Weninger (EJCO 2021) onto this solver |
 | [`presolve_vs_cplex.md`](docs/presolve_vs_cplex.md) | Measured presolve standing |
-| [`computational_test_plan.md`](docs/computational_test_plan.md) · [`paper_roadmap.md`](docs/paper_roadmap.md) | Experimental plan; publication roadmap |
-| [`todo.md`](docs/todo.md) · [`open_problems.md`](docs/open_problems.md) | Open work, **and what has already been tried and failed** |
+| [`measured_negatives.md`](docs/measured_negatives.md) | **What has already been tried and measured worse, inert, or unsound** — plus the measurement methodology that keeps a sweep from producing a false conclusion |
 | [`misc.md`](docs/misc.md) · [`dense_kernel.md`](docs/dense_kernel.md) · [`bilevel_internalization_plan.md`](docs/bilevel_internalization_plan.md) | Assorted notes; a removed experiment; the internalization history |
-| [`branch_graveyard.md`](docs/branch_graveyard.md) | What each abandoned branch tried, so it is not retried |
 | [`presolve_ownership_brief.md`](docs/presolve_ownership_brief.md) · [`heuristics_rework_brief.md`](docs/heuristics_rework_brief.md) · [`local_cut_rework_brief.md`](docs/local_cut_rework_brief.md) | Records of the three largest reworks: what moved where, and why |
 | [`root_heuristic_pass_brief.md`](docs/root_heuristic_pass_brief.md) | Done: giving the root heuristic pass a shape -- the brief, and `RootHeuristicPass` is what came out |
-| [`review_backlog_2026_09.md`](docs/review_backlog_2026_09.md) · [`timelimit_triage_2026_09.md`](docs/timelimit_triage_2026_09.md) | Dated triage records |
 
 > **A note on how these are written.** Most docs are development records: they carry measured
-> results, and they record *negative* results deliberately. Before proposing a change, search
-> `todo.md`, `open_problems.md`, and the "Documented negatives" notes in `solver_options.md` —
-> several obvious-looking improvements are already-measured losses.
+> results, and they record *negative* results deliberately. Before proposing a change, read
+> [`measured_negatives.md`](docs/measured_negatives.md) and the "Documented negatives" notes in
+> `solver_options.md` — several obvious-looking improvements are already-measured losses, and a
+> few are measured *unsound*.
 
 ---
 

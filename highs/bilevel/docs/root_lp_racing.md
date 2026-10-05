@@ -216,8 +216,8 @@ winner's warm re-solve was 0 iterations in every run.
 * **HiPO fails outright on some instances**: netdiversion returns "Solve
   error" after 45 s.  It drops out and IPX wins, which is the intended
   behaviour, but a HiPO-only lane set would be unsafe.
-* **Root separation still overruns the time limit** (pre-existing,
-  `review_backlog_2026_09.md` 11.1), and the race makes it *more* visible:
+* **Root separation still overruns the time limit** (pre-existing; see
+  `measured_negatives.md`), and the race makes it *more* visible:
   with the root LP no longer eating the whole budget, separation now gets
   to run and the totals land at 305-362 s against a 300 s limit.  The root
   LP itself always finished inside the limit.

@@ -63,7 +63,7 @@ Layer A — **member protection** (what expression pairs remove):
   free-col substitution (`:3784`, aggregator site `:8653`), singleton-col
   removal (`:7955-7960`), implied-bound recording (`:2599`, `:2646` — this is
   what keeps `isImpliedFree(lambda)=false` and therefore members
-  unsubstitutable, see `docs/todo.md` item 2d), implied-integer conversion
+  unsubstitutable), implied-integer conversion
   (`:629`), scaling of bound-aware primals (`colBoundPairPrimal`,
   `:233-240`), parallel-column merge participation (`:3492`, detection skip
   near `:7362`), and use of a compl row as substitution pivot (`:290`,
@@ -86,7 +86,7 @@ What already works: pair *release* (`releaseResolvedComplementarityPairs`,
 member flags and re-queues the released columns/rows so the generic cascade
 can continue — the complementarity analogue of eliminating a redundant SOS1.
 And both substitution sites already *allow* substitution through genuine
-equalities for **non-members** (`docs/todo.md:169-174`). The one thing layer A
+equalities for **non-members**. The one thing layer A
 still forbids is eliminating a *member* — which is exactly the 209,732
 substitutions CPLEX performs on sorrell3.
 
@@ -516,8 +516,8 @@ limitations become load-bearing and must be finished first:
   yet repointed.
 - **Substituting *through* a complementarity/carrier row** (pivot =
   `isComplRow`): the pivot row is deleted by substitution, destroying the
-  residual carrier of a live pair. `docs/todo.md:55-63` already questions
-  whether this guard is broader than necessary; under this design the sound
+  residual carrier of a live pair. Whether this guard is broader than
+  necessary is an open question; under this design the sound
   relaxation would be "legal iff the row's pair is simultaneously repointed
   to the rearranged row", which is increment-4 material at best. Keep the
   guard.

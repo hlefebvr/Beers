@@ -1155,9 +1155,8 @@ What the default rests on now is measurement: 42 instances across 2AP05 /
 K50* / bmilplib / general20, all registering links and all solving to
 optimality, geomean node ratio 1.03x -- 7 clearly better, 4 clearly worse,
 29 neutral, and exactly 1.00x on every bmilplib instance. Roughly 3% of
-nodes is not worth a default change, but it is a performance question and
-re-measuring it is on the list
-(highs/bilevel/docs/computational_test_plan.md). Note the flag is
+nodes is not worth a default change, but it is a performance question worth
+re-measuring. Note the flag is
 structurally inert on tree-*/rndgraph-*: HBS_SD_EXACT skips -R there, so the
 links never register and prop=0 vs prop=1 is bit-identical -- do not cite
 that family as evidence either way.

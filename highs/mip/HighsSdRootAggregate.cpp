@@ -187,7 +187,6 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
   // largest residual ever observed was 1.1e-13.  So the loose test was
   // never actually admitting a bad row on this benchmark set -- but it was
   // seven orders of magnitude of unearned headroom on a soundness guard.
-  // (review_backlog_2026_09.md entry 1.1)
   for (HighsInt c = ncol0; c < ncol0 + nl; ++c)
     if (std::abs(agg[c]) > 1e-9) {
       if (sdVerbose())

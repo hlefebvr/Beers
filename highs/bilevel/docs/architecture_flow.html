@@ -527,8 +527,8 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       <div class="step-head"><h3>Setup + complementarity probing</h3><span class="chip vx">EXTENDED</span><span class="file">runSetup() · complementarityProbing</span></div>
       <p>Root structures built, then the <b>root complementarity probe</b> — a different routine from the presolve pass of the same name two steps up: that one is propagation-only and may resolve a pair, this one is LP-backed and fixes sides globally. It runs only while the tree is empty — initial root processing and after a restart; the background side-thread and the old mid-search passes are gone. Node-level probing exists again in a different form (λ probing with pins, in the tree phase): propagation-only, on the dual side. Three escalating tiers: a <b>propagation-only sweep</b> over both sides of every pair (classic probing, no LP — harvests the free refutations and cascades first), <b>reduced-cost fixing</b> from the duals of every new base optimum (refutes a side without an LP), then the <b>LP-backed probes</b> — force a side, warm re-solve under the cutoff (iteration-capped), a crossing proves the other side globally.</p>
       <div class="lanes ext-item">
-        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Probe by-products</b><span class="sub">harvest a root lower bound from the probe's side-LPs; turn refuted sides' dual proofs into global cuts (todo.md)</span></div>
-        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Parallel probe fan-out</b><span class="sub">partition the probe order across workers — the probe is serial now that the background side-thread is gone, so the whole sweep sits on the critical path to the first node (todo.md)</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Probe by-products</b><span class="sub">harvest a root lower bound from the probe's side-LPs; turn refuted sides' dual proofs into global cuts</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Parallel probe fan-out</b><span class="sub">partition the probe order across workers — the probe is serial now that the background side-thread is gone, so the whole sweep sits on the critical path to the first node</span></div>
       </div>
     </div>
 
@@ -587,7 +587,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
         <div class="lane c"><b>Balas intersection cuts — root default</b><span class="sub">HighsComplementarityCuts, −C root (default): routed through finalizeAndAddCut into the pool, ≤ HBS_CUT_ROOT_LIMIT=30 cuts/call</span></div>
         <div class="lane c"><b>SD capacity-bound cuts</b><span class="sub">interdiction-only φ-aware tightening</span></div>
         <div class="lane v"><b>Stock cut families</b><span class="sub">mostly inert on pure-LP bilevel — no integrality to exploit</span></div>
-        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Row ⊥ dual intersection cuts</b><span class="sub">extend the Balas separator to the remaining row-pair configurations (todo.md)</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Row ⊥ dual intersection cuts</b><span class="sub">extend the Balas separator to the remaining row-pair configurations</span></div>
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>SD term-mixing</b><span class="sub">mix McCormick facets across links within one cut; general instances mix under Slater dual bounds — interdiction is 100% diagonal</span></div>
       </div>
     </div>
@@ -643,7 +643,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
         <div class="lane c"><b>Max-product rule</b><span class="sub">score |s|·|λ|; children: primal side = 0 vs dual side = 0 (row-bound pin for row pairs)</span></div>
         <div class="lane c"><b>Leverage promotion</b><span class="sub">a pair the LP satisfies (violation 0) can still be the best dichotomy — zeroing its dual unlocks a stationarity-FBBT cascade that pins many members at once; such pairs are promoted as candidates behind a root-gap leverage gate</span></div>
         <div class="lane c"><b>Row-active guards</b><span class="sub">excluded from conflict analysis, symmetry, pseudocosts; node-local dual proofs never stored globally</span></div>
-        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Pseudocosts for row pairs</b><span class="sub">row-active branches carry no pseudocost history today (todo.md)</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Pseudocosts for row pairs</b><span class="sub">row-active branches carry no pseudocost history today</span></div>
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Additive scoring levers</b><span class="sub">depth-gated strong branching (domain-reduction payoff) or a degeneracy tie-break on top of max-product — the field's own baseline</span></div>
       </div>
     </div>

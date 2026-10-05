@@ -83,7 +83,7 @@ no optimum rather than merely not to crash.
 |  |  |
 |---|---|
 | **How the solver works** | [`highs/bilevel/docs/architecture_flow.html`](highs/bilevel/docs/architecture_flow.html) — the flow through the solver, every step tagged custom / vanilla HiGHS / extended. Start here |
-| **Module map and documentation index** | [`highs/bilevel/README.md`](highs/bilevel/README.md) — one line per module, plus the index of the ~40 design and specification documents |
+| **Module map and documentation index** | [`highs/bilevel/README.md`](highs/bilevel/README.md) — one line per module, plus the index of the ~35 design and specification documents |
 | **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — the fork's relationship to upstream, what is bilevel-gated and what is not |
 | **Changes below the MIP layer** | [`highs/bilevel/docs/lp_groundwork.md`](highs/bilevel/docs/lp_groundwork.md) — LP/simplex work that affects *every* model, bilevel or not |
 | **Upstream HiGHS itself** | [`README_HiGHS.md`](README_HiGHS.md) — LP/QP/MIP usage, interfaces, installation |

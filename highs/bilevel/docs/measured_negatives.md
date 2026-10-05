@@ -1,0 +1,258 @@
+# Measured negatives: what was tried, and what it measured
+
+**Read this before proposing an improvement.** Several obvious-looking ideas in this solver
+are already-measured losses, and a few are measured *unsound*. Each entry below says what was
+tried, what it measured, and why — so the next person can disagree with the evidence rather
+than rediscover it.
+
+This file is deliberately not a plan or a work list. It records closed questions. Per-flag
+negatives with their measurements live in [`solver_options.md`](solver_options.md), marked
+**NEGATIVE** in the evidence column; the subsystem docs carry the positive design history.
+
+A note on what "measured" means here: on this problem class a time-limited run's incumbent is
+a wall-clock artefact, so two time-limited runs cannot be compared. See
+[Measurement methodology](#measurement-methodology) at the end — ignoring it has produced
+false conclusions in both directions, including entries that had to be withdrawn from this
+very file's predecessors.
+
+---
+
+## 1. Approaches measured and rejected
+
+### Branching
+
+**The max-product rule is the baseline, not a shortcut.** Score `|s|·|λ|`, the complementarity
+residual. `pseudocost`, `probe` (probe-seeded pseudocost) and `maxminviolation` all measured
+*worse* on the interdiction/general family, by large margins on some instances, with rough
+parity on bmilplib. `maxminviolation` discards magnitude and ties coarsely; pseudocost is a
+poorly-matched signal for complementarity. All three are kept as opt-in knobs. The external
+literature on pair branching (Yu–Mitchell–Pang; Fischer–Pfetsch, for SOS1) arrives at the same
+product rule independently, and adds to it rather than replacing it.
+
+**Pair strong branching: nodes down, wall-clock not.** Depth-gated strong branching over the
+top-k residual-product candidates cuts nodes substantially (≈26% sgm on the full interdiction
+set, up to 71% on individual instances, correctness clean) but costs ≈21% wall-clock, because
+the benchmark solves sub-second and the trial LPs are pure overhead. The win comes from
+single-child domain reduction on refuted sides, not from re-picking — strong branching mostly
+*agrees* with max-product's ranking, which is a confirmation of the rule. On tree/rndgraph it
+is null outright: dual bounds bit-identical with and without, in 8 of 8 runs. Separately, a
+rerun on tree-heavy instances found node throughput down 3–10× for an exit gap equal or worse
+on every instance. Kept opt-in. The one untried refinement is an *adaptive* trigger (fire when
+the tree explodes or the gap stagnates) rather than a static depth gate.
+
+**Anchored strong-branching trials: do not re-propose.** Reusing an anchor basis across trials
+(probe-style) gives bit-identical trial gains and ≈26% fewer nodes, but no wall-clock win —
+the per-trial cost is genuine simplex work plus a fixed per-solve setup, not restore cost — and
+it exploded 2 of 49 trees because post-episode solver state legitimately differs (degenerate-
+vertex drift). Two durable lessons: strong-branching trial overhead has no removable fixed
+cost, and any change perturbing post-episode LP state risks tree blow-ups on plateau-
+hypersensitive instances.
+
+**Dual-degeneracy tie-breaks are family-specific.** Re-picking within a product-tie window by
+tableau-row-norm-rescaled product measured negative at a wide tie window (nodes +7.3% sgm,
+some instances +80%) and a wash at a narrow one, with one real family win on
+knapsack-interdiction. A family-portfolio knob at best, gated off. The related cloud-diameter
+variant was not built, because this family split is itself evidence that geometric tie-breaks
+do not generalize here.
+
+**λ-cleanup share is the noise floor.** Varying it gives 10 better / 11 worse — not a lever.
+
+### Probing and propagation
+
+**The probe dual-side LP skip has no sound win under the SD block.** It was worth ~14–16% on
+one family before the root-aggregated SD block became the default. The block's McCormick rows
+are structural coupling rows and trip the skip's soundness gate on 100% of dual forces, so it
+never fires; the knob and its diagnostics were deleted. One gotcha worth keeping if anything
+like it is rebuilt: coupling can be a *model* row, so such a gate must scan all rows, not just
+appended ones.
+
+**LP-futility and cap-out probe rules cost time.** Measured +10% geomean. With the probe LP
+switched off, the propagation-only remainder finds more fixings, the root LP lands on a
+different vertex, and the root cut loop then grinds hundreds of rounds at the same bound. Both
+rules are opt-in. (The root separation loop running hundreds of rounds without moving the bound
+is a real finding in its own right — see [Open cautions](#4-open-cautions).)
+
+**Complementarity probing is sound but inert without finite λ bounds — and this is
+structural.** The KKT reformulation decomposes into a primal block (x, y, s in the original
+rows) and a dual block (λ in the stationarity rows), coupled *only* through the pair
+disjunctions. Probing λ = 0 propagates only in the dual block and s = 0 only in the primal
+block, so union commits need the pair-rule bridge; with every λ unbounded above, dual-block
+interval arithmetic is starved. Probing fires (55 commits on one interdiction instance, the
+first technique to fire there at all) without resolving pairs or improving solves. The unlock
+is finite λ upper bounds, not a better probing rule.
+
+**Node-LP block decomposition: rejected.** Warm dual simplex already reclaims the benefit, and
+the block coupling anti-correlates with tree hardness.
+
+### Presolve
+
+**Piece-uniform dual presolve: rejected on structure, not on implementation.** The theory is
+sound — dual reductions are LPCC-valid iff their certificate holds in every branch piece — and
+it would let dual fixing, dominated columns and stuffing run instead of the blanket
+`hasComplementarity()` gates. It is rejected because in the KKT reformulation the only
+non-member columns are the leader's `x`, and on every benchmark family `x` appears in the
+lower-level rows, whose duals must be treated as free. The certificates then essentially never
+fire: a large audit surface for approximately zero payoff. Revisit only if instances with a
+large decoupled leader-only block appear.
+
+**Pinned dual columns: measured, then declined.** 15–20% of dual columns are dead, but fixed
+columns are already presolve's cheapest reduction, so the change was not worth its complexity.
+
+### Strong duality, cuts, and the −R block
+
+**Reduced-cost fixing cannot rescue a vacuous −R block — closed negative, structurally.** Of
+the instances where the coverage gate refuses the block, the overwhelming majority are blocked
+by lower-level *equality*-row duals, which are created free (`[-inf, +inf]`). Reduced-cost
+fixing cannot reach them for two independent reasons: equality rows are never registered as
+row pairs, so the tightening never visits the column; and the tightening bails on an infinite
+lower bound regardless. The gate is all-or-nothing, so one free dual sinks the block
+permanently — one instance has 874 of 875 links reachable and dies on the one that is not.
+`row_pairs` is *not* the SD-link set, and treating it as such is the trap here.
+
+**Term-level mixed-selection overestimators: the structural verdict was wrong, and the cuts
+still do not pay.** An early sweep concluded "mixable rows = 0 everywhere". A full-collection
+sweep refutes that: interdiction is 100% diagonal, so mixing is impossible there in any bound
+regime, but only ~5% of general-bilevel instances are diagonal and ~14% already have a
+structurally mixable row in the shipped bound regime — rising to ~44% under Slater dual bounds,
+because the real blocker is unbounded λ rather than structure. The instructive part is *why*
+the first verdict was wrong: it undersampled and conflated two independent blockers (diagonal
+C, which no bound regime fixes, and unbounded λ, which dual bounds do). The follow-up A/B
+nonetheless found the mixed cuts do not pay off on the family that unlocks most. Worth knowing
+if anything revisits the structure gate: HiGHS post-presolve reports all-bounded duals on a
+set of instances where the reformulation-side gate still sees unbounded ones, so presolve
+derives dual bounds the gate never imports.
+
+**Slater-type aggregate dual bounds measured negative** on the curated set in both their apply
+and certificate-row forms (the row form inert, identical on every common instance). The
+measurement predates both a deadline fix and a later default change, so it is no longer a
+measurement of current code — but it is the reason the mechanism is opt-in.
+
+### Heuristics
+
+**The PADM improvement round is inert on interdiction, and raising the penalty cannot fix
+it.** Across 277 root-PADM attempts on an assignment-interdiction family, every one did
+exactly one improvement round and all but one exited on maximum penalty. The reason is
+structural: the penalty multiplies "stay complementary with the *current* λ", so when the
+alternation reaches a fixed point, jumping the penalty to its maximum cements the basin it is
+meant to escape. Opening at penalty 1, 64 or 1000 returns the identical point. The only live
+axis is the seed, and no seed dominates — flipping primal↔dual helped two instances markedly
+and *hurt* a third. Local-improvement modes are inert here (the stall happens before locality
+matters) and IPM initialization is uniformly much worse. Four further in-loop mechanisms were
+measured at exactly zero. Anything built here must be funded from *idle* budget: attempts cost
+milliseconds on the small family but seconds on large instances, where an unbounded restart
+ladder added ~18% total wall-clock re-deriving the identical point.
+
+---
+
+## 2. Unsound reductions — do not re-enable
+
+**Forcing a row active from an implied λ bound.** Triggering on `implColLower[λ_i] > ε` and
+pinning the row active (or fixing a column slack) turns *every* instance where it fires — the
+whole bmilplib family and others — from `Optimal` into spurious `Infeasible`. `implColLower`
+is an implied/soft bound, **not** a committed global lower bound on λ, so hard-fixing the
+complementary side from it is invalid. The same defect applies to folding the outer
+stationarity fixing in on the same certificate. A sound variant must gate on a committed hard
+bound (`col_lower_[λ_i] > ε`) or on derived finite λ bounds — the former is safe but
+essentially never fires without finite λ bounds, which is the same dependency as probing
+above. The code was removed; the fresh-interval fixpoint rewrite supersedes it soundly.
+
+There is a second lesson buried in this entry. An earlier note claimed the rule was
+"empirically inert / byte-identical". That was wrong twice over: both test binaries
+dynamically linked the same `libhighs.so`, so the two presolve versions were never actually
+compared, and the check script treated `Infeasible` as a pass. Both traps are now in
+[Measurement methodology](#measurement-methodology).
+
+**A scale-aware margin on the column-pair rule-2 trigger: implemented, measured, reverted.**
+Requiring `> feastol · max(1, 10·λ_scale)` instead of the bare `col_lower_[λ] > feastol`, to
+match the row-pair rules, had a measured cost and no measured benefit (one instance +63%
+nodes; the other movers were all time-limited runs, where repeated runs on a *single* binary
+spread wider than the pre/post gap). The durable part of the finding is that the derivation
+behind it is contested: the evidence says "symmetric with the row-pair rules" is probably the
+wrong symmetry. Anyone revisiting this should settle the scaling direction first, rather than
+re-implementing the same margin.
+
+---
+
+## 3. Premises measured false
+
+These were reported as defects or refactors and did not survive checking. They are recorded so
+they are not re-reported.
+
+- **A `for_each_bound_dual(f)` combinator over "four hand-written lb/ub loops".** There are 53
+  references across seven files, roughly 26 mirrored sites, and about half are not loops at
+  all but index decodes, which no loop combinator can serve. Of the real loops, the bodies
+  genuinely differ — different constraint senses, RHS signs, row tags and pair kinds — so one
+  callback would force an `is_ub ? … : …` branch into every body. What *is* shared and
+  error-prone is the dual-column layout `[λ_rows | λ_lb | λ_ub]`, hand-recomputed as offset
+  arithmetic at each site; that, not the loops, is the thing worth a named abstraction.
+- Several suspected desyncs, budget and guard defects were measured false on inspection
+  against the tree: a flags/pairs desync in `shrinkProblem`, an integral shift on
+  complementarity members, duplicate `(row, col)` entries, a tick budget armed only at
+  iteration 0, a wall-clock clamp on every tick budget, a missing size guard on the violated-
+  pair query, and a stored-conflict check said to skip its worst case. One refutation in this
+  class was itself later found to be wrong — which is the strongest argument in this file for
+  re-deriving from the tree rather than trusting any entry here, including this one.
+
+---
+
+## 4. Open cautions
+
+Not closed, and worth knowing before building on the mechanisms they touch.
+
+**Complementarity-substituted SD candidates once cut off a true optimum, and the cause was
+never diagnosed.** On a row-pair pure-integer instance, a compl-substituted overestimator
+candidate converged the solve to −245.5 against a true −285.8, even though every ingredient
+checked out in isolation: the RHS matched the model, C+D reconstructed the rows exactly, the
+indices were global, and the McCormick underestimator algebra is standard. The suspicion is
+that pair/dual semantics on the *row-pair* reformulation differ from the `λ_i·r_i = 0`
+assumption the substitution relies on. The code it was observed in is gone, but the live
+root-aggregation template still carries compl-substituted overestimator forms — certified as a
+whole, never root-caused against this record. **Anyone building a new compl-substituted
+candidate for row-pair models should reproduce that instance first.**
+
+**Root separation can run hundreds of rounds without moving the bound,** and can overrun the
+time limit (totals landing past a 300 s limit while the root LP itself finished inside it).
+Pre-existing, and more visible once the root LP stopped consuming the whole budget.
+
+---
+
+## Measurement methodology
+
+Learned the hard way. Every rule here exists because breaking it produced a false conclusion
+that someone then had to withdraw.
+
+- **Use `check/bilevel/ab_compare.py`.** It classifies per instance: both `Optimal` → compare
+  objectives, and a mismatch is real; both time-limited → **no verdict**, never counted as
+  agreement; status differs → re-run both sides to measure self-variance before blaming the
+  change. Comparing the primal bounds of two time-limited runs is meaningless — the incumbent
+  is a wall-clock artefact — and doing it produced two false regressions in a single day.
+- **Build the baseline in a separate git worktree, and verify with `ldd` that each binary
+  resolves its own `libhighs.so.1`.** They are shared-linked, so two binaries can silently
+  share one library and the comparison then measures nothing. This has happened.
+- **Internal agreement is not evidence of correctness.** Ground truth comes from an
+  independent external validator (a CPLEX SOS1-KKT formulation, continuous lower level, under
+  `-r lp-lp`). A sweep against it found a wrong answer that every internal check passed. Note
+  also that a checking script which treats `Infeasible` as a pass will certify an unsound
+  reduction as inert.
+- **Before believing a quiet result from any diagnostic, prove the instrument would have
+  fired had the code been wrong.** Several confident conclusions here came from instruments
+  that silently never fired. The same applies to the build: a suppressed CMake configure and a
+  stale binary will both report a full green test suite for code that never compiled.
+- **Node counts are only comparable between runs that both reached `Optimal`.** On
+  time-limited runs, repeated runs of one binary routinely spread wider than the effect under
+  test.
+
+---
+
+## Deliberate parks
+
+Real in the source, with a stated reason for leaving them.
+
+- **Concurrency.** Non-atomic timing globals raced by parallel workers, a process-wide node-
+  profile singleton, and publish-order tie-breaks on the shared incumbent. Not reachable at
+  the default `-j 1`; revisit if parallel search becomes the default. (One race in this group
+  *was* fixed, because it was reachable whenever the parallel greedy/PADM overlap ran.)
+- **Greedy determinism.** The greedy heuristic uses wall-clock budgets rather than
+  deterministic effort, so the determinism switch does not actually make it deterministic.
+  Parked because it could not be demonstrated to bite: greedy does not fire on the instances
+  tried, and repeated runs were bit-identical.

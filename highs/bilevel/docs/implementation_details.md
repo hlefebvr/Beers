@@ -24,7 +24,7 @@ The complementarity feasibility test compares magnitudes per part —
 `part_a·part_b`, which is scale-sensitive (a tiny residual times a large dual, or
 LP-tolerance sign noise, would otherwise trip it). Branch selection scores by the
 product (max-product rule, default); pseudocost scoring exists for column pairs
-only (see `todo.md`).
+only.
 
 ## Row-active complementarity branching (Tier 2+3)
 
@@ -76,8 +76,8 @@ presolve off):
    reports INFEASIBLE.
    *Attribution correction:* that "every instance INFEASIBLE" result was **not**
    caused by row literals in the conflict machinery. Its cause was globally
-   storing dual proofs built from node-locally pinned row bounds (`todo.md`,
-   item 3 of the `0ae763f49` writeup), which `rowBoundsLocallyModified` now
+   storing dual proofs built from node-locally pinned row bounds (item 3 of
+   the `0ae763f49` writeup), which `rowBoundsLocallyModified` now
    prevents. This conflict-analysis gate is a redundant second belt.
    *And the real blocker for row-pair conflict work is elsewhere.* Measured
    2026-08: `HighsLpRelaxation::rowBoundsLocallyModified` refuses to **build**

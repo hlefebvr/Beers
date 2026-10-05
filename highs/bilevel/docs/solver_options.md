@@ -717,7 +717,6 @@ stale, not wrong-at-the-time.
 | `HighsComplementarityCuts.cpp:463` (also `:442`, `HighsComplementarityCuts.h:89`) | `HBS_CUT_MINSCORE` "0 = off (default)" | `:475` returns **2** when the variable is unset |
 | `HighsComplementarityCuts.cpp:2455`, `:2463` | "the fixed cap 100" for root cuts | it is `HBS_CUT_ROOT_LIMIT`, default **30** since 2026-09-09.  The `:2501` comment block is correct |
 | `HighsMipSolver.cpp:1388`-`:1414` and the `[config]` banner | `HBS_PARALLEL_START_SECS` is seconds | the threshold is denominated in synthetic simplex TICKS whenever `det_effort()` is on, which is the default |
-| `paper_roadmap.md:293`, `todo.md:295` | strategy cuts live at `incl/highs_bilevel/strategy_cuts.hpp`, gated by `HBS_STRATCUTS` | the path is `highs/bilevel/core/strategy_cuts.h` since internalization, and the knob was deleted 2026-09-11 (they are unconditional) |
 | `presolve_paper_analysis.md:540`, `:548`, `:576`, `:598` | `HBS_VERIFY` is the presolve regression check | `HBS_VERIFY` was deleted 2026-07-22; the check is the native `compl. viol.` line in the Solution status block |
 
 ## Appendix C -- what could not be established
