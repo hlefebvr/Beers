@@ -420,9 +420,7 @@
       <div class="step-head"><h3>Cut &amp; heuristic setup</h3><span class="chip c">CUSTOM</span><span class="file">core/solver.cpp · add_root_cuts</span></div>
       <p>Install the <b>SD root-aggregation template</b> — the recipe plus a box on each factor, read off the committed column bounds; a link whose factor is already constant is folded into the linear part at install. <b>Coverage is no longer judged here</b>: the template always goes in, and the root decides, on boxes that are never looser. Plus capacity-bound data and <b>strategy-value root cuts</b> (Kelley) on the gated-network fingerprint; install the <b>heuristic hook</b> (<code>HighsMipHeuristicHook</code> — the MIP core drives the bilevel heuristics at its native timings). Then hand the model to <code>Highs::run()</code>.</p>
       <p style="margin-top:8px">The template is model content but is installed <b>here, not in the build</b>, and the reason is an ordering one: its per-link boxes are a <i>snapshot</i> of the dual columns' bounds, and the last writer of those is the Slater pipeline above, which solves LPs and so cannot run inside the build. Snapshot earlier and a dual whose only finite bound comes from a Slater cap is recorded as unbounded, which quietly costs the presolve protection and the root rounds that key on it.</p>
-      <div class="lanes ext-item">
-        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Install the template unconditionally</b><span class="sub">the build-time coverage gate is a one-way veto on looser boxes — it can only suppress a block the root's own gate would accept, and coverage is a conjunction, so one wrongly-vetoed link discards every link (docs/presolve_ownership_brief.md)</span></div>
-      </div>
+      
     </div>
 
   </div>
@@ -525,7 +523,7 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       <p>Root structures built; the <b>complementarity probe</b> runs only while the tree is empty — initial root processing and after a restart; the background side-thread and every in-tree pass are removed. Three escalating tiers: a <b>propagation-only sweep</b> over both sides of every pair (classic probing, no LP — harvests the free refutations and cascades first), <b>reduced-cost fixing</b> from the duals of every new base optimum (refutes a side without an LP), then the <b>LP-backed probes</b> — force a side, warm re-solve under the cutoff (iteration-capped), a crossing proves the other side globally.</p>
       <div class="lanes ext-item">
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Probe by-products</b><span class="sub">harvest a root lower bound from the probe's side-LPs; turn refuted sides' dual proofs into global cuts (todo.md)</span></div>
-        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Parallel probe fan-out</b><span class="sub">partition the probe order across workers instead of one background thread (todo.md)</span></div>
+        <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Parallel probe fan-out</b><span class="sub">partition the probe order across workers — the probe is serial now that the background side-thread is gone, so the whole sweep sits on the critical path to the first node (todo.md)</span></div>
       </div>
     </div>
 
