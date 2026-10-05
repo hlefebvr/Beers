@@ -843,15 +843,21 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // basis seeds nothing: every firstrootbasis seed measured 4-10x tree
   // inflation family-wide on degenerate LPs.
   bool have_agg_row = false;
+  // HBS_SD_AGGREGATE_EF=0: corners only.  Neither the plain probe nor the
+  // EF is solved, so there is no aggregated row, no vacuity verdict, no
+  // probe-basis seed and no plain-optimum heuristic seed (HBS_SD_DUAL_SEED).
+  const bool ef_enabled = envFrac("HBS_SD_AGGREGATE_EF", 1.0) != 0.0;
   // The verdict, reported as the block row once the appended-row count is
   // known (ef_solved / ef_secs / probe_secs are declared with reportRoot).
-  std::string verdict = closed_form_projection
-                            ? "one facet per link, probe and EF skipped"
-                            : "";
+  std::string verdict;
+  if (closed_form_projection)
+    verdict = "one facet per link, probe and EF skipped";
+  else if (!ef_enabled)
+    verdict = "EF off (HBS_SD_AGGREGATE_EF=0), corners only";
   std::vector<HighsInt> agg_inds;
   std::vector<double> agg_vals;
   double agg_rhs = 0.0;
-  if (!closed_form_projection) {
+  if (!closed_form_projection && ef_enabled) {
     const double t0 = mipsolver.timer_.read();
     const double tl = mipsolver.options_mip_->time_limit;
     Highs probe;

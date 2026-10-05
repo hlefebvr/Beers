@@ -232,8 +232,8 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
         // non-matching family (interdiction/general/T).  Where it DOES
         // match it is the only technique that moves the tree-* root bound
         // off 0 (0 -> 17.9-19.8; CGLP closure, level-1 RLT, SD/McCormick
-        // and Slater all measured exactly 0), so there is nothing an
-        // off-switch buys.
+        // and Slater all measured exactly 0).  HBS_STRATEGY_CUTS=0 exists
+        // only for literature-only comparison arms.
         problem_.add_strategy_value_root_cuts(options.time_limit(),
                                               options.threads());
         // Kelley closure with real LP solves, capped at
