@@ -3731,8 +3731,6 @@ void HPresolve::substitute(HighsInt row, HighsInt col, double rhs) {
     if (model->row_upper_[colrow] != kHighsInf)
       model->row_upper_[colrow] += scale * rhs;
 
-    // scale*rhs
-
     for (HighsInt rowiter : rowpositions) {
       assert(Arow[rowiter] == row);
 
@@ -10333,7 +10331,6 @@ void HPresolve::substitute(HighsInt substcol, HighsInt staycol, double offset,
     if (model->row_upper_[colrow] != kHighsInf)
       model->row_upper_[colrow] -= colval * offset;
 
-
     addToMatrix(colrow, staycol, scale * colval);
     // printf("after substitution: ");
     // debugPrintRow(colrow);
@@ -10435,7 +10432,6 @@ void HPresolve::removeFixedCol(HighsInt col) {
   analysis_.logging_on_ = logging_on;
   if (logging_on) analysis_.stopPresolveRuleLog(kPresolveRuleFixedCol);
 }
-
 
 void HPresolve::removeFixedCol(HighsInt col, double fixval) {
   // remember the fix value of a complementarity member: it decides whether
@@ -12414,7 +12410,6 @@ HPresolve::Result HPresolve::sparsify(HighsPostsolveStack& postsolve_stack) {
 
       if (model->row_upper_[row] != kHighsInf)
         model->row_upper_[row] += scale * rhs;
-
 
       for (HighsInt pos : rowpositions)
         addToMatrix(row, Acol[pos], scale * Avalue[pos]);
