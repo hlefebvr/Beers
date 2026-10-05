@@ -437,7 +437,7 @@
   </div>
   <div class="steps">
 
-    <div class="step vx" data-gist="Stock HiGHS presolve with the <b>complementarity passes interleaved</b> and the dual reductions gated off; this is also where the duals' finite upper bounds are minted.">
+    <div class="step vx" data-gist="Stock HiGHS presolve with the <b>complementarity passes interleaved</b> (all propagation-based) and the dual reductions gated off; this is also where the duals' finite upper bounds are minted.">
       <div class="step-head"><h3>Generic presolve rounds, pair-safe</h3><span class="chip vx">EXTENDED</span><span class="file">HPresolve.cpp</span></div>
       <p>The complementarity work is not a separate pass bolted on — it is <b>interleaved into the stock pass order</b>, and the stock rules are <b>gated by pair membership</b>. Three integration modes:</p>
 
@@ -469,7 +469,12 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
 
 <span class="own">complementarityProbing()</span>                 <span class="note">// once, late: sees every commit;</span>
                                          <span class="note">//   a find re-enters the loop, which</span>
-                                         <span class="note">//   then releases the pairs it resolved</span></pre>
+                                         <span class="note">//   then releases the pairs it resolved.</span>
+                                         <span class="note">// PROPAGATION ONLY -- solves no LP.</span>
+                                         <span class="note">//   Not the root probe of the next</span>
+                                         <span class="note">//   phase: different routine, and the</span>
+                                         <span class="note">//   only one that can RESOLVE a pair</span>
+                                         <span class="note">//   (hence its pair-safe guard).</span></pre>
       </div>
 
       <div class="lane-group">
@@ -518,9 +523,9 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
       </div>
     </div>
 
-    <div class="step vx" data-gist="Root structures, then the <b>complementarity probe</b> in three tiers — propagation, reduced costs, capped LPs.">
+    <div class="step vx" data-gist="Root structures, then the <b>root probe</b> — LP-backed, in three escalating tiers: propagation, reduced costs, capped LPs.">
       <div class="step-head"><h3>Setup + complementarity probing</h3><span class="chip vx">EXTENDED</span><span class="file">runSetup() · complementarityProbing</span></div>
-      <p>Root structures built; the <b>complementarity probe</b> runs only while the tree is empty — initial root processing and after a restart; the background side-thread and every in-tree pass are removed. Three escalating tiers: a <b>propagation-only sweep</b> over both sides of every pair (classic probing, no LP — harvests the free refutations and cascades first), <b>reduced-cost fixing</b> from the duals of every new base optimum (refutes a side without an LP), then the <b>LP-backed probes</b> — force a side, warm re-solve under the cutoff (iteration-capped), a crossing proves the other side globally.</p>
+      <p>Root structures built, then the <b>root complementarity probe</b> — a different routine from the presolve pass of the same name two steps up: that one is propagation-only and may resolve a pair, this one is LP-backed and fixes sides globally. It runs only while the tree is empty — initial root processing and after a restart; the background side-thread and every in-tree pass are removed. Three escalating tiers: a <b>propagation-only sweep</b> over both sides of every pair (classic probing, no LP — harvests the free refutations and cascades first), <b>reduced-cost fixing</b> from the duals of every new base optimum (refutes a side without an LP), then the <b>LP-backed probes</b> — force a side, warm re-solve under the cutoff (iteration-capped), a crossing proves the other side globally.</p>
       <div class="lanes ext-item">
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Probe by-products</b><span class="sub">harvest a root lower bound from the probe's side-LPs; turn refuted sides' dual proofs into global cuts (todo.md)</span></div>
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Parallel probe fan-out</b><span class="sub">partition the probe order across workers — the probe is serial now that the background side-thread is gone, so the whole sweep sits on the critical path to the first node (todo.md)</span></div>
