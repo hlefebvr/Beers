@@ -9284,7 +9284,11 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
           break;
         }
     bool tryProbing = mipsolver != nullptr && modelHasIntegerCol;
-    bool tryComplProbing = true;
+    // HBS_PRESOLVE_COMPL_PROBING=0 skips complementarityProbing (default on).
+    bool tryComplProbing = [] {
+      const char* e = std::getenv("HBS_PRESOLVE_COMPL_PROBING");
+      return !(e && std::atoi(e) == 0);
+    }();
     HighsInt numCliquesBeforeProbing = -1;
     bool domcolAfterProbingCalled = false;
     bool dependentEquationsCalled = mipsolver != nullptr;
