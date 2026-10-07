@@ -65,6 +65,26 @@ if(BUILD_BILEVEL)
   add_hbs_test_pscost(hbs_bmilplib_110_10_tl "benchmark-mixed-integer/bmilplib_110_10" 15)
   add_hbs_test_pscost(hbs_bmilplib_410_8_tl  "benchmark-mixed-integer/bmilplib_410_8"  15)
 
+  # --preset literature (app/presets.cpp): the reference optimum, the banner
+  # rows, and a root heuristics table holding PADM alone.  On this instance
+  # the defaults also run DVS (root LP), PADM (alt) and CLNS, so the --forbid
+  # is not vacuous.
+  _hbs_test(hbs_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+            "_preset_literature"
+            --solver-arg=--preset --solver-arg=literature
+            --require "^  Preset +literature$"
+            --require "^  Compl[.] cuts +off$"
+            --require "^ +[*] PADM +-?[0-9]"
+            --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
+  # Every knob a preset sets has a row in solver_options.md, so a renamed or
+  # deleted knob fails here instead of silently measuring the defaults.
+  add_test(
+    NAME hbs_presets_documented
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_presets.py"
+            --presets     "${PROJECT_SOURCE_DIR}/app/presets.cpp"
+            --options-doc "${PROJECT_SOURCE_DIR}/highs/bilevel/docs/solver_options.md"
+  )
+
   # ---------------------------------------------------------------------------
   # .aux parser: malformed input must be REFUSED, not silently reinterpreted.
   #

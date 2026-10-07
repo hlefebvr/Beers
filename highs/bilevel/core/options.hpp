@@ -44,6 +44,7 @@ namespace highs::bilevel
         , presolve_("choose")
         , parallel_tree_(false)
         , random_seed_(0)
+        , preset_()
       {}
 
       // setters (fluent)
@@ -70,6 +71,7 @@ namespace highs::bilevel
       Options& presolve(const std::string& v)     { presolve_ = v;                    return *this; }
       Options& parallel_tree(bool v)              { parallel_tree_ = v;               return *this; }
       Options& random_seed(int v)                 { random_seed_ = v;                 return *this; }
+      Options& preset(const std::string& v)       { preset_ = v;                      return *this; }
       Options& add_highs_option(const std::string& name, const std::string& value)
       { highs_options_.emplace_back(name, value);                             return *this; }
 
@@ -92,6 +94,7 @@ namespace highs::bilevel
       const std::string& presolve()        const { return presolve_; }
       bool  parallel_tree()                const { return parallel_tree_; }
       int   random_seed()                  const { return random_seed_; }
+      const std::string& preset()          const { return preset_; }
       const std::vector<std::pair<std::string, std::string>>& highs_options() const
       { return highs_options_; }
 
@@ -139,6 +142,10 @@ namespace highs::bilevel
       /// optimal face the node LP lands on; that is the whole seed-to-seed
       /// tree variance on pair models (docs: pair-branching noise floor).
       int   random_seed_;
+      /// Name of the --preset the run was started with ("" = none).  The
+      /// preset's knobs reach the solver through the environment; this is
+      /// carried only so the banner can name it.
+      std::string preset_;
       /// Raw HiGHS options for the main KKT model (--highs-option name=value,
       /// repeatable), applied LAST in configure() so they override every
       /// driver-set value.  A measurement/experiment passthrough, not a

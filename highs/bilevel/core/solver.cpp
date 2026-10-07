@@ -313,6 +313,8 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
 
         lg::log_footer_time_limit(double(options.time_limit()));
         std::cout << lg::log_title("Configuration");
+        if (!options.preset().empty())
+          std::cout << lg::log_row("Preset", options.preset());
         std::cout << lg::log_row("Relaxation",
                                  relaxation == RelaxationMode::LP_LP
                                      ? "lp-lp" : "mip-lp");
