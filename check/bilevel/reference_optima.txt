@@ -80,6 +80,12 @@ synth_glstand                 -4.0
 #      follower Y7 = 2 - X7 -> -2.
 # Optimistic total -16.5 (pessimistic: B1-B5 contribute 0 -> -2.5).
 synth_optimistic             -16.5
+# synth_ulfix (HBS_COMPL_DUALFIX): UL min XP + 2*XQ - XC - Y1 s.t. leader rows
+# U1: XP + XQ <= 3, U2: XP + 2*XQ <= 4, XP, XQ in [0,5], XC in [0,3]; LL min
+# 0*Y1 s.t. RL: XC + Y1 <= 4, Y1 in [0,5].  XP, XQ are decoupled with
+# nonnegative cost -> 0.  Follower tie: optimistic Y1 = 4 - XC, so the
+# leader objective is -XC - (4 - XC) = -4 for every XC.
+synth_ulfix                   -4.0
 
 # Zero-link SD-template carrier (root SD aggregation delivery contract; see
 # TestSdRootAggDelivery.cpp and the CMake comment).  Derivation by hand:

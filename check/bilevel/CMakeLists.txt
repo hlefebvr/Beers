@@ -216,6 +216,17 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_synth_optimistic_alloff_highs_bnb PROPERTIES ENVIRONMENT
     "HBS_LL_PRESOLVE=0;HBS_UL_PRESOLVE=0;HBS_LAMBDA_DERIVED=0")
 
+  # HBS_COMPL_DUALFIX (HPresolve dualFixing for columns outside every pair):
+  # synth_ulfix's leader columns XP, XQ sit in two leader rows each and in no
+  # follower row, so only the lock-based dual fixing can remove them (a
+  # single-row column would go through the singleton path instead).  The
+  # [compl-dualfix] counter proves it fired; the optimum is from
+  # reference_optima.txt.
+  _hbs_test(hbs_synth_ulfix "synthetic/synth_ulfix" 30 "_dualfix"
+            --require "non-member columns fixed by locks: 2$")
+  set_tests_properties(hbs_synth_ulfix_dualfix_highs_bnb PROPERTIES ENVIRONMENT
+    "HBS_PRESOLVE_TIMING=1")
+
   # SD link-gate C1/C2 coverage: the one link is covered ONLY by the compl-
   # substituted family C1 (open C_p x box, closed D_p y box, finite lambda
   # corner), so the classic-only gate discards the whole -R block while the
