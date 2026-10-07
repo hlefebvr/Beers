@@ -106,7 +106,7 @@ if(FAST_BUILD)
     # ----------------------------------------------------------------------
     if(BUILD_BILEVEL)
       add_executable(highs-bilevel-bin)
-      target_sources(highs-bilevel-bin PRIVATE RunHighsBilevel.cpp)
+      target_sources(highs-bilevel-bin PRIVATE RunHighsBilevel.cpp presets.cpp)
 
       target_include_directories(highs-bilevel-bin PRIVATE
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/app>

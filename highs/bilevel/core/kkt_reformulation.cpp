@@ -877,6 +877,9 @@ KktReformulation::publish_follower_objective()
 KktReformulation::Count
 KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count threads)
       {
+        // DEFAULT ON; HBS_STRATEGY_CUTS=0 disables (literature-only arms).
+        if (!::highs::bilevel::util::hbs_env_on("HBS_STRATEGY_CUTS", true))
+          return 0;
         Highs kel;
         // rows are appended between solves: keep the basis warm (presolve off)
         ::highs::bilevel::util::hgs_aux_lp(kel, IntValue(threads));

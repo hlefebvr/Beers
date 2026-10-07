@@ -29,6 +29,8 @@
 #include <bilevel/data/file_handling.hpp>
 #include <bilevel/data/default_exception.hpp>
 
+#include "presets.h"
+
 // Process exit status.  Every non-throwing path used to return 0, so a
 // benchmark harness could not tell a proven optimum from a wall-clock
 // timeout, an infeasible model or a numerical failure -- the run either
@@ -63,7 +65,8 @@ enum HighsBilevelLongOpt : int {
   kOptParallelTree = 1001,  // --parallel-tree
   kOptSeed         = 1002,  // --seed <n>
   kOptHighsOption  = 1003,  // --highs-option name=value (repeatable)
-  kOptSerialTree   = 1004   // --serial-tree (force serial tree at j >= 2)
+  kOptSerialTree   = 1004,  // --serial-tree (force serial tree at j >= 2)
+  kOptPreset       = 1005   // --preset <name> (app/presets.cpp)
 };
 
 static int
@@ -119,6 +122,7 @@ main(int argc, char** argv)
     { "serial-tree",          no_argument,       nullptr, kOptSerialTree },
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
+    { "preset",               required_argument, nullptr, kOptPreset },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
     { nullptr, no_argument, nullptr, 0 }
@@ -143,6 +147,10 @@ main(int argc, char** argv)
   // effective bool is resolved from this and the thread count below.
   int         parallel_tree_mode = -1;
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
+  // --preset <name>: a knob bundle from app/presets.cpp.  An explicit -C
+  // or an already-set env knob beats the preset's value.
+  std::string preset_name;
+  bool        cut_mode_given = false;
   // --highs-option name=value, repeatable; applied to the KKT model last.
   std::vector<std::pair<std::string, std::string>> highs_options;
   bool        verbose = false;
@@ -195,6 +203,8 @@ main(int argc, char** argv)
       "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
       "                            last; repeatable (measurement passthrough)\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
+      "      --preset <name>       named configuration (app/presets.cpp); an\n"
+      "                            explicit -C or env knob overrides it\n"
       "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
       "  -p, --presolve <mode>     on | off | choose (default). off = the\n"
@@ -228,6 +238,19 @@ main(int argc, char** argv)
         std::exit(1);
       }
     return v;
+  };
+
+  auto set_cut_mode = [&](const std::string& m) {
+    if (m == "none")       { complementarity_cuts = false; }
+    else if (m == "root")  { complementarity_root_cuts = true;
+                             complementarity_node_cuts = false; }
+    else if (m == "node")  { complementarity_root_cuts = false;
+                             complementarity_node_cuts = true; }
+    else if (m == "both")  { complementarity_root_cuts = true;
+                             complementarity_node_cuts = true; }
+    else
+      std::cerr << "Warning: unknown -C value '" << m
+                << "', keeping defaults\n";
   };
 
   // Anchors the phase clock (log_layout.hpp): every block's close line
@@ -292,20 +315,10 @@ main(int argc, char** argv)
           break;
         case 'V': verbose = true; break;
         case 'C':
-          {
-            std::string m(optarg);
-            if (m == "none")       { complementarity_cuts = false; }
-            else if (m == "root")  { complementarity_root_cuts = true;
-                                     complementarity_node_cuts = false; }
-            else if (m == "node")  { complementarity_root_cuts = false;
-                                     complementarity_node_cuts = true; }
-            else if (m == "both")  { complementarity_root_cuts = true;
-                                     complementarity_node_cuts = true; }
-            else
-              std::cerr << "Warning: unknown -C value '" << m
-                        << "', keeping defaults\n";
-          }
+          set_cut_mode(optarg);
+          cut_mode_given = true;
           break;
+        case kOptPreset: preset_name = optarg; break;
         case 'P': padm_mode = parse_padm_mode(optarg, padm_mode); break;
         case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;
         case 'p':
@@ -325,6 +338,36 @@ main(int argc, char** argv)
         default:
           std::cout << usage_string << std::endl;
           return kExitError;
+        }
+    }
+
+  // --preset: export its knobs BEFORE anything below reads the environment.
+  std::string preset_banner;
+  if (!preset_name.empty())
+    {
+      const highs::bilevel::app::Preset* preset =
+          highs::bilevel::app::find_preset(preset_name);
+      if (!preset)
+        {
+          std::cerr << "Unknown preset '" << preset_name << "'; known:";
+          for (const auto& p : highs::bilevel::app::presets())
+            std::cerr << " " << p.name;
+          std::cerr << "\n" << usage_string << std::endl;
+          return kExitError;
+        }
+      const std::vector<std::string> kept =
+          highs::bilevel::app::apply_preset_knobs(*preset);
+      if (preset->cut_mode[0] != '\0' && !cut_mode_given)
+        set_cut_mode(preset->cut_mode);
+      preset_banner = preset_name;
+      std::vector<std::string> overridden = kept;
+      if (cut_mode_given && preset->cut_mode[0] != '\0')
+        overridden.insert(overridden.begin(), "-C");
+      if (!overridden.empty())
+        {
+          preset_banner += " (overridden:";
+          for (const auto& n : overridden) preset_banner += " " + n;
+          preset_banner += ")";
         }
     }
 
@@ -392,7 +435,8 @@ main(int argc, char** argv)
         .presolve(presolve)
         .threads(threads)
         .parallel_tree(parallel_tree)
-        .random_seed(random_seed);
+        .random_seed(random_seed)
+        .preset(preset_banner);
       for (const auto& kv : highs_options)
         options.add_highs_option(kv.first, kv.second);
 
