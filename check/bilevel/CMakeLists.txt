@@ -199,8 +199,8 @@ if(BUILD_BILEVEL)
   # check: dropping the f_j = 0 catch from duality_fixing makes the solver
   # report the pessimistic -2.5 as Optimal.  The --require lines prove the
   # rules fired; the other arms run the same instance through the
-  # literature preset, the incremental scratch pass with the front-end
-  # C1.b/C1.c off, and everything off.
+  # literature preset, with the front-end C1.b/C1.c off (so HPresolve's
+  # pair rules alone must keep the optimistic optimum), and everything off.
   _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 ""
             --require "Duality fixings +1 "
             --require "Dead rows +1$"
@@ -208,11 +208,11 @@ if(BUILD_BILEVEL)
             --require "Dominated bnds +2 ")
   _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_preset_literature"
             --solver-arg=--preset --solver-arg=literature)
-  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_incnofe")
+  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_llbcoff")
   _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_alloff"
             --solver-arg=-p --solver-arg=off)
-  set_tests_properties(hbs_synth_optimistic_incnofe_highs_bnb PROPERTIES ENVIRONMENT
-    "HIGHS_COMPL_FBBT_MODE=inc;HBS_LL_DEADROWS=0;HBS_LL_ELASTIC=0")
+  set_tests_properties(hbs_synth_optimistic_llbcoff_highs_bnb PROPERTIES ENVIRONMENT
+    "HBS_LL_DEADROWS=0;HBS_LL_ELASTIC=0")
   set_tests_properties(hbs_synth_optimistic_alloff_highs_bnb PROPERTIES ENVIRONMENT
     "HBS_LL_PRESOLVE=0;HBS_UL_PRESOLVE=0;HBS_LAMBDA_DERIVED=0")
 

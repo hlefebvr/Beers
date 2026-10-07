@@ -531,52 +531,6 @@ class HPresolve {
   void complScratchFbbtRounds(ComplScratchBounds& scratch, HighsInt rounds,
                               const std::vector<HighsInt>* rows);
 
-  // Incremental scratch FBBT (HIGHS_COMPL_FBBT_MODE=inc, see
-  // complScratchFbbtIncremental): the scratch bounds PERSIST across tighten
-  // calls of one presolve run and are propagated to a fixpoint with a
-  // row worklist under a per-call work cap, instead of K full sweeps from
-  // the hard bounds on every call.  Persisting is sound because a scratch
-  // bound holds at every feasible point of the model it was derived on and
-  // presolve only ever shrinks that set; what is NOT preserved is a row's
-  // cached activity when its coefficients change (touched rows) or a
-  // column's bounds when it is transformed into new units (reset columns).
-  struct ComplIncFbbt {
-    bool init = false;
-    std::vector<double> lb, ub;
-    // Per-row activity of the scratch bounds.  nInf == kComplIncUnknown
-    // means "no valid activity" (never computed, or the row was edited).
-    std::vector<double> actLo, actHi;
-    std::vector<HighsInt> nInfLo, nInfHi;
-    std::vector<uint8_t> inQueue;
-    std::vector<HighsInt> queue;
-    size_t head = 0;
-    std::vector<uint8_t> rowTouched;
-    std::vector<HighsInt> touchedRows;
-    std::vector<uint8_t> colReset;
-    std::vector<HighsInt> resetCols;
-  };
-  enum : HighsInt { kComplIncUnknown = HighsInt{1} << 29 };
-  ComplIncFbbt complInc_;
-  void complScratchFbbtIncremental(ComplScratchBounds& scratch);
-  void complIncTouchRow(HighsInt row) {
-    if (complInc_.init &&
-        static_cast<size_t>(row) < complInc_.rowTouched.size() &&
-        !complInc_.rowTouched[row]) {
-      complInc_.rowTouched[row] = 1;
-      complInc_.touchedRows.push_back(row);
-    }
-  }
-  void complIncResetCol(HighsInt col) {
-    if (complInc_.init &&
-        static_cast<size_t>(col) < complInc_.colReset.size() &&
-        !complInc_.colReset[col]) {
-      complInc_.colReset[col] = 1;
-      complInc_.resetCols.push_back(col);
-    }
-  }
-  // Index remaps (shrinkProblem) and membership rebuilds: start over.
-  void complIncInvalidate() { complInc_.init = false; }
-
   // Early free-dual upper-bound pass, before initialRowAndColPresolve (see
   // the definition): commits finite scratch ubs on the follower's free
   // duals so complInfeasiblePrescan can read them.
@@ -621,8 +575,6 @@ class HPresolve {
   void complC5TouchRow(HighsInt row) {
     if (static_cast<size_t>(row) < complC5RowTouch_.size())
       complC5RowTouch_[row] = complC5PassCounter_;
-    // same edit events invalidate the incremental FBBT's row activity
-    complIncTouchRow(row);
   }
   void complC5TouchCol(HighsInt col) {
     if (static_cast<size_t>(col) < complC5ColDirty_.size() &&
