@@ -145,6 +145,7 @@ struct ComplPresolveTiming {
   // incremental scratch pass (HIGHS_COMPL_FBBT_MODE=inc)
   int64_t incCalls = 0, incInits = 0, incPops = 0, incTightenings = 0,
           incWork = 0, incCapped = 0, incFinalRows = 0;
+  int64_t dualFixExemptFixes = 0;  // HBS_COMPL_DUALFIX fixings
   // Finite member upper bounds committed from the scratch pass (C3), and
   // the commits skipped because the pair's primal side is resolved.
   int64_t memberUbCommits = 0, memberUbSuppressed = 0;
@@ -206,11 +207,12 @@ struct ComplPresolveTiming {
             D(initialRCT), D(prescanT));
     fprintf(stderr,
             "[fbbt-inc] calls %lld (%lld inits, %lld capped) | row pops %lld "
-            "| tightenings %lld | work %lld nz | final recomputes %lld rows\n",
+            "| tightenings %lld | work %lld nz | final recomputes %lld rows\n"
+            "[compl-dualfix] non-member columns fixed by locks: %lld\n",
             (long long)D(incCalls), (long long)D(incInits),
             (long long)D(incCapped), (long long)D(incPops),
             (long long)D(incTightenings), (long long)D(incWork),
-            (long long)D(incFinalRows));
+            (long long)D(incFinalRows), (long long)D(dualFixExemptFixes));
     fprintf(stderr,
             "[probe-anatomy] setup %.3fs | rowSweeps %.3fs (%lld sweeps, %lld "
             "row pops) | pairRules %.3fs (%lld calls, %lld static pushes) | "
@@ -5655,6 +5657,19 @@ void HPresolve::computeLocks(
   }
 }
 
+// The dualFixing exemption under complementarity (see there): a column that
+// is no pair member and appears in no pair row.
+bool HPresolve::complDualFixExempt(HighsInt col) const {
+  static const bool enabled = [] {
+    const char* e = std::getenv("HBS_COMPL_DUALFIX");
+    return !(e && std::atoi(e) == 0);
+  }();
+  if (!enabled || isComplMember(col)) return false;
+  for (HighsInt pos = colhead[col]; pos != -1; pos = Anext[pos])
+    if (isComplRow(Arow[pos])) return false;
+  return true;
+}
+
 HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
                                         HighsInt col) {
   // fix variables or tighten bounds using dual arguments
@@ -5672,7 +5687,22 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
   // argue from the (leader) objective and reduced costs, which do not govern
   // the bilevel optimum; this is the reduction SOS/complementarity locks
   // disable in CPLEX/SCIP.
-  if (hasComplementarity()) return Result::kOk;
+  //
+  // One exception (HBS_COMPL_DUALFIX, default on): the plain lock-based
+  // fixing below is sound for a column that is no pair member and sits in no
+  // pair row.  Moving such a column in its lock-free direction keeps every
+  // row satisfied (that is what "no lock" means), changes no pair member and
+  // no pair row's residual, so every complementarity condition still holds,
+  // and the objective does not get worse -- an optimal solution survives.
+  // For the bilevel KKT model this covers the leader columns that are
+  // decoupled from the follower, which the upper-level presolve used to fix
+  // in the front end.  Substitution, the single-equation extension and bound
+  // strengthening stay banned under complementarity.
+  bool lockFixOnly = false;
+  if (hasComplementarity()) {
+    if (!complDualFixExempt(col)) return Result::kOk;
+    lockFixOnly = true;
+  }
 
   // return if variable is already fixed
   if (model->col_lower_[col] == model->col_upper_[col]) return Result::kOk;
@@ -5919,11 +5949,12 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
   // check if variable can be fixed
   if (numDownLocks == 0 || numUpLocks == 0) {
     // fix variable
+    if (lockFixOnly) ++complTiming.dualFixExemptFixes;
     if (numDownLocks == 0)
       HPRESOLVE_CHECKED_CALL(fixColToLower(postsolve_stack, col));
     else
       HPRESOLVE_CHECKED_CALL(fixColToUpper(postsolve_stack, col));
-  } else {
+  } else if (!lockFixOnly) {
     bool hasSingleDownLock = numDownLocks == 1 && downLockRow != -1;
     bool hasSingleUpLock = numUpLocks == 1 && upLockRow != -1;
     if (hasSingleDownLock || hasSingleUpLock) {

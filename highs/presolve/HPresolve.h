@@ -737,6 +737,10 @@ class HPresolve {
     return !rowComplMember.empty() && rowComplMember[row];
   }
 
+  // dualFixing may fix `col` by locks even under complementarity
+  // (HBS_COMPL_DUALFIX): no pair member, in no pair row.
+  bool complDualFixExempt(HighsInt col) const;
+
   // True when DELETING `row` would relax the model: it is the primal side of
   // a row pair whose dual is not already pinned at zero.  Every row-deleting
   // path must refuse in that case -- the row carries the slack the
