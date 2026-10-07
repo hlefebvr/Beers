@@ -142,6 +142,9 @@ struct ComplPresolveTiming {
          initialRCT = 0.0, prescanT = 0.0;
   int64_t tightenCalls = 0, tightenRounds = 0, probes = 0;
   int64_t fbbtRounds = 0, fbbtSkipped = 0, fbbtDriedSkips = 0;
+  // incremental scratch pass (HIGHS_COMPL_FBBT_MODE=inc)
+  int64_t incCalls = 0, incInits = 0, incPops = 0, incTightenings = 0,
+          incWork = 0, incCapped = 0, incFinalRows = 0;
   // Finite member upper bounds committed from the scratch pass (C3), and
   // the commits skipped because the pair's primal side is resolved.
   int64_t memberUbCommits = 0, memberUbSuppressed = 0;
@@ -201,6 +204,13 @@ struct ComplPresolveTiming {
             D(depEqT), D(conflictSubT), D(enumT), D(shrinkT), D(implIntT),
             D(depFreeColT), D(slacksT), D(scaleMipT), D(mainLoopT),
             D(initialRCT), D(prescanT));
+    fprintf(stderr,
+            "[fbbt-inc] calls %lld (%lld inits, %lld capped) | row pops %lld "
+            "| tightenings %lld | work %lld nz | final recomputes %lld rows\n",
+            (long long)D(incCalls), (long long)D(incInits),
+            (long long)D(incCapped), (long long)D(incPops),
+            (long long)D(incTightenings), (long long)D(incWork),
+            (long long)D(incFinalRows));
     fprintf(stderr,
             "[probe-anatomy] setup %.3fs | rowSweeps %.3fs (%lld sweeps, %lld "
             "row pops) | pairRules %.3fs (%lld calls, %lld static pushes) | "
@@ -268,6 +278,30 @@ double complFbbtBudget() {
   static double v = [] {
     const char* p = std::getenv("HIGHS_COMPL_FBBT_BUDGET");
     return p ? std::atof(p) : 1e8;
+  }();
+  return v;
+}
+
+// Scratch-pass mode: "rounds" (K full sweeps from the hard bounds on every
+// tighten call, the historic pass) or "inc" (persistent scratch bounds,
+// worklist propagation to a fixpoint under a per-call work cap; see
+// complScratchFbbtIncremental).  Read-once env override.
+bool complFbbtIncremental() {
+  static bool v = [] {
+    const char* p = std::getenv("HIGHS_COMPL_FBBT_MODE");
+    return p && std::string(p) == "inc";
+  }();
+  return v;
+}
+
+// Per-call work cap of the incremental pass, in multiples of the live
+// nonzero count (nonzero visits).  The rounds pass costs (2K+1) nnz per
+// call, i.e. 5 at the default K = 2.  Unfinished work stays queued for the
+// next call.
+double complFbbtIncWork() {
+  static double v = [] {
+    const char* p = std::getenv("HIGHS_COMPL_FBBT_INC_WORK");
+    return p ? std::atof(p) : 3.0;
   }();
   return v;
 }
@@ -539,6 +573,7 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   // not substitute them out or fix them (which would destroy the pair).
   complColFixValue.clear();
   complFbbtDried = false;
+  complInc_ = ComplIncFbbt{};
   if (!model->bilevel_.pairs.empty()) {
     if (!okResize(colComplMember, model->num_col_)) return false;
     if (!okResize(colBoundPairPrimal, model->num_col_)) return false;
@@ -1381,6 +1416,7 @@ HPresolve::Result HPresolve::shrinkProblem(
   complColFixValue.clear();
 
   complC5InvalidateMemo();
+  complIncInvalidate();
   HighsInt oldNumCol = model->num_col_;
   model->num_col_ = 0;
   std::vector<HighsInt> newColIndex(oldNumCol);
@@ -3536,6 +3572,8 @@ HPresolve::Result HPresolve::transformColumn(
     HighsPostsolveStack& postsolve_stack, HighsInt col, double scale,
     double constant) {
   // replace column x by x = scale * x' + constant
+  // (the incremental scratch bounds of x are in the old units)
+  complIncResetCol(col);
   if (mipsolver != nullptr)
     mipsolver->mipdata_->implications.columnTransformed(col, scale, constant);
 
@@ -6791,6 +6829,10 @@ void HPresolve::complScratchFbbt(ComplScratchBounds& scratch) {
   // validity flag so a call that skips the pass leaves it invalid, exactly
   // like a freshly constructed instance.
   scratch.valid = false;
+  if (complFbbtIncremental()) {
+    complScratchFbbtIncremental(scratch);
+    return;
+  }
   const HighsInt fbbtRounds = complFbbtRounds();
   if (fbbtRounds > 0 && complFbbtDried) ++complTiming.fbbtDriedSkips;
   if (fbbtRounds > 0 && !complFbbtDried) {
@@ -6956,6 +6998,262 @@ void HPresolve::complScratchFbbtRounds(ComplScratchBounds& scratch,
   // Final activity recompute so the row-pair tests below see activities
   // of the fully tightened scratch bounds.
   computeScratchActivities();
+}
+
+// Incremental scratch FBBT (HIGHS_COMPL_FBBT_MODE=inc).  Same certificates
+// as the rounds pass above -- per-row interval tightening of scratch copies
+// of the column bounds, never committed -- but the scratch state PERSISTS
+// across the tighten calls of one presolve run and is driven to a fixpoint
+// by a row worklist instead of K fixed sweeps from the hard bounds:
+//
+//  * a scratch bound holds at every feasible point of the model it was
+//    derived on, and presolve only shrinks that set (hard-bound
+//    tightenings, substitutions that keep the projection, optimality-based
+//    fixings that keep a subset), so it stays valid on later calls;
+//  * a row's cached activity is valid only for the coefficients it was
+//    computed from, so a row edit (link/unlink/scale, via complC5TouchRow)
+//    drops it to "unknown" until recomputed; a transformed column
+//    (transformColumn) restarts from its new hard bounds;
+//  * an activity computed from LOOSER column bounds than the current ones
+//    is still valid (it over-covers), so a column tightening only needs to
+//    re-queue the column's rows for strength, never for soundness;
+//  * work per call is capped at HIGHS_COMPL_FBBT_INC_WORK x nnz; whatever
+//    is still queued is carried to the next call.  Rows left with an
+//    unknown activity are recomputed (without tightening) at the end, so
+//    the certificates never see less than a one-pass activity.
+//
+// A tightening is applied only when it improves the bound by more than a
+// relative 1e-7 (or makes it finite), which ends dust chains on cycles.
+// The tightening formula and its staleness argument are those of the
+// rounds pass verbatim.
+void HPresolve::complScratchFbbtIncremental(ComplScratchBounds& scratch) {
+  ComplIncFbbt& s = complInc_;
+  const double tStart = complTiming.enabled ? complTiming.now() : 0.0;
+  ++complTiming.incCalls;
+  const HighsInt ncol = model->num_col_;
+  const HighsInt nrow = model->num_row_;
+
+  auto enqueue = [&](HighsInt row) {
+    if (!s.inQueue[row]) {
+      s.inQueue[row] = 1;
+      s.queue.push_back(row);
+    }
+  };
+  auto forgetActivity = [&](HighsInt row) {
+    s.nInfLo[row] = kComplIncUnknown;
+    s.nInfHi[row] = kComplIncUnknown;
+  };
+  auto enqueueColRows = [&](HighsInt col) {
+    for (HighsInt pos = colhead[col]; pos != -1; pos = Anext[pos])
+      enqueue(Arow[pos]);
+  };
+
+  if (!s.init || s.lb.size() != static_cast<size_t>(ncol) ||
+      s.actLo.size() != static_cast<size_t>(nrow)) {
+    ++complTiming.incInits;
+    s.lb = model->col_lower_;
+    s.ub = model->col_upper_;
+    s.actLo.assign(nrow, 0.0);
+    s.actHi.assign(nrow, 0.0);
+    s.nInfLo.assign(nrow, kComplIncUnknown);
+    s.nInfHi.assign(nrow, kComplIncUnknown);
+    s.inQueue.assign(nrow, 0);
+    s.queue.clear();
+    s.head = 0;
+    s.rowTouched.assign(nrow, 0);
+    s.touchedRows.clear();
+    s.colReset.assign(ncol, 0);
+    s.resetCols.clear();
+    for (HighsInt row = 0; row < nrow; ++row)
+      if (!rowDeleted[row]) enqueue(row);
+    s.init = true;
+  } else {
+    // Transformed columns: their scratch bounds are in the old units.
+    for (HighsInt col : s.resetCols) {
+      s.colReset[col] = 0;
+      if (colDeleted[col]) continue;
+      s.lb[col] = model->col_lower_[col];
+      s.ub[col] = model->col_upper_[col];
+      for (HighsInt pos = colhead[col]; pos != -1; pos = Anext[pos]) {
+        forgetActivity(Arow[pos]);
+        enqueue(Arow[pos]);
+      }
+    }
+    s.resetCols.clear();
+    // Edited rows: their cached activity no longer matches the row.
+    for (HighsInt row : s.touchedRows) {
+      s.rowTouched[row] = 0;
+      if (rowDeleted[row]) continue;
+      forgetActivity(row);
+      enqueue(row);
+    }
+    s.touchedRows.clear();
+    // Hard bounds the model tightened past the scratch state.
+    for (HighsInt col = 0; col < ncol; ++col) {
+      if (colDeleted[col]) continue;
+      bool changed = false;
+      if (model->col_lower_[col] > s.lb[col]) {
+        s.lb[col] = model->col_lower_[col];
+        changed = true;
+      }
+      if (model->col_upper_[col] < s.ub[col]) {
+        s.ub[col] = model->col_upper_[col];
+        changed = true;
+      }
+      if (changed) enqueueColRows(col);
+    }
+  }
+
+  auto computeActivity = [&](HighsInt row) {
+    double lo = 0.0, hi = 0.0;
+    HighsInt nInfLo = 0, nInfHi = 0;
+    for (const HighsSliceNonzero& nz : getRowVector(row)) {
+      const double val = nz.value();
+      const double lb = s.lb[nz.index()];
+      const double ub = s.ub[nz.index()];
+      if (val > 0) {
+        if (ub == kHighsInf)
+          ++nInfHi;
+        else
+          hi += val * ub;
+        if (lb == -kHighsInf)
+          ++nInfLo;
+        else
+          lo += val * lb;
+      } else {
+        if (lb == -kHighsInf)
+          ++nInfHi;
+        else
+          hi += val * lb;
+        if (ub == kHighsInf)
+          ++nInfLo;
+        else
+          lo += val * ub;
+      }
+    }
+    s.actLo[row] = lo;
+    s.actHi[row] = hi;
+    s.nInfLo[row] = nInfLo;
+    s.nInfHi[row] = nInfHi;
+  };
+
+  // Strict enough to stop dust chains, loose enough to keep every
+  // tightening that changes a decision.
+  auto improves = [](double oldB, double newB, bool upper) {
+    if (upper ? !(newB < oldB) : !(newB > oldB)) return false;
+    if (std::abs(oldB) == kHighsInf) return true;
+    return std::abs(newB - oldB) > 1e-7 * std::max(1.0, std::abs(oldB));
+  };
+
+  const double cap = complFbbtIncWork() * (double)numNonzeros();
+  double work = 0.0;
+  while (s.head < s.queue.size()) {
+    if (work >= cap) {
+      ++complTiming.incCapped;
+      break;
+    }
+    const HighsInt row = s.queue[s.head++];
+    s.inQueue[row] = 0;
+    if (rowDeleted[row]) continue;
+    ++complTiming.incPops;
+    computeActivity(row);
+    work += rowsize[row];
+    const double rl = model->row_lower_[row];
+    const double ru = model->row_upper_[row];
+    if (rl == -kHighsInf && ru == kHighsInf) continue;
+    for (const HighsSliceNonzero& nz : getRowVector(row)) {
+      const HighsInt col = nz.index();
+      const double val = nz.value();
+      double cHi, cLo;
+      bool cHiInf, cLoInf;
+      if (val > 0) {
+        cHiInf = s.ub[col] == kHighsInf;
+        cHi = cHiInf ? 0.0 : val * s.ub[col];
+        cLoInf = s.lb[col] == -kHighsInf;
+        cLo = cLoInf ? 0.0 : val * s.lb[col];
+      } else {
+        cHiInf = s.lb[col] == -kHighsInf;
+        cHi = cHiInf ? 0.0 : val * s.lb[col];
+        cLoInf = s.ub[col] == kHighsInf;
+        cLo = cLoInf ? 0.0 : val * s.ub[col];
+      }
+      const double resMax = s.nInfHi[row] == 0 ? s.actHi[row] - cHi
+                            : (s.nInfHi[row] == 1 && cHiInf) ? s.actHi[row]
+                                                             : kHighsInf;
+      const double resMin = s.nInfLo[row] == 0 ? s.actLo[row] - cLo
+                            : (s.nInfLo[row] == 1 && cLoInf) ? s.actLo[row]
+                                                             : -kHighsInf;
+      bool tightened = false;
+      auto tryUb = [&](double newUb) {
+        if (model->integrality_[col] != HighsVarType::kContinuous)
+          newUb = std::floor(newUb + primal_feastol);
+        if (improves(s.ub[col], newUb, true)) {
+          s.ub[col] = newUb;
+          tightened = true;
+        }
+      };
+      auto tryLb = [&](double newLb) {
+        if (model->integrality_[col] != HighsVarType::kContinuous)
+          newLb = std::ceil(newLb - primal_feastol);
+        if (improves(s.lb[col], newLb, false)) {
+          s.lb[col] = newLb;
+          tightened = true;
+        }
+      };
+      if (ru != kHighsInf && resMin != -kHighsInf) {
+        const double bound = (ru - resMin) / val;
+        if (val > 0)
+          tryUb(bound);
+        else
+          tryLb(bound);
+      }
+      if (rl != -kHighsInf && resMax != kHighsInf) {
+        const double bound = (rl - resMax) / val;
+        if (val > 0)
+          tryLb(bound);
+        else
+          tryUb(bound);
+      }
+      if (tightened) {
+        ++complTiming.incTightenings;
+        // The other rows of the column may now tighten further; this row's
+        // own activity is recomputed when it is popped again.
+        for (HighsInt pos = colhead[col]; pos != -1; pos = Anext[pos])
+          if (Arow[pos] != row) enqueue(Arow[pos]);
+        work += colsize[col];
+      }
+    }
+  }
+  // Compact the queue (the unfinished tail carries over).
+  if (s.head == s.queue.size()) {
+    s.queue.clear();
+    s.head = 0;
+  } else if (s.head > s.queue.size() / 2) {
+    s.queue.erase(s.queue.begin(), s.queue.begin() + s.head);
+    s.head = 0;
+  }
+  // Every live row must carry SOME valid activity for the certificates;
+  // queued rows are recomputed too, from the current (tighter) bounds.
+  for (HighsInt row = 0; row < nrow; ++row) {
+    if (rowDeleted[row]) {
+      forgetActivity(row);  // never read as a certificate
+      continue;
+    }
+    if (s.nInfLo[row] == kComplIncUnknown || s.inQueue[row]) {
+      computeActivity(row);
+      ++complTiming.incFinalRows;
+    }
+  }
+
+  scratch.valid = true;
+  scratch.lb = s.lb;
+  scratch.ub = s.ub;
+  scratch.actLo = s.actLo;
+  scratch.actHi = s.actHi;
+  scratch.nInfLo = s.nInfLo;
+  scratch.nInfHi = s.nInfHi;
+  complTiming.incWork += (int64_t)work;
+  if (complTiming.enabled) complTiming.fbbt += complTiming.now() - tStart;
 }
 
 void HPresolve::pinRowActive(HighsInt row, double bound_val, bool at_upper) {
@@ -7708,7 +8006,8 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
   // tighten calls of this run (measured: the dense xu KKT models pay
   // seconds across 6 calls for zero decisions).  Paying passes keep the
   // latch open, so the general*-class cascades are unaffected.
-  if (scratch.valid && !scratchPaid && memberUbCommitted == 0)
+  if (scratch.valid && !scratchPaid && memberUbCommitted == 0 &&
+      !complFbbtIncremental())
     complFbbtDried = true;
 
   if (complTiming.enabled) complTiming.tighten += complTiming.now() - timeStart;
@@ -8406,7 +8705,8 @@ void HPresolve::dropResolvedComplementarityPairs() {
 
   // Rebuild the member flags from the surviving pairs and queue every
   // released column/row (and the rows it appears in) for another pass of the
-  // generic reductions, which may now act on it.
+  // generic reductions, which may now act on it.  (The incremental scratch
+  // FBBT keeps its state: membership does not enter a scratch bound.)
   complC5InvalidateMemo();
   std::vector<uint8_t> oldColMember = colComplMember;
   std::vector<uint8_t> oldRowMember = rowComplMember;
