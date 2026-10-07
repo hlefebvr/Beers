@@ -97,8 +97,12 @@ void HighsMipSolverData::printComplementarityLnsRow(double ub_before,
   namespace lg = ::highs::bilevel::util;
   const bool improved = upper_bound < ub_before;
   std::ostringstream obj;
+  // upper_bound is internal: minimization sense, model offset excluded.
+  // Report it the way the display lines do (limitsToGap, printDisplayLine).
   if (improved)
-    obj << std::setprecision(10) << upper_bound;
+    obj << std::setprecision(10)
+        << (int)mipsolver.orig_model_->sense_ *
+               (upper_bound + mipsolver.model_->offset_);
   else
     obj << "--";
   std::ostringstream t;
