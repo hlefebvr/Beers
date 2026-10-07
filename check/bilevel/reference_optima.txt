@@ -86,6 +86,11 @@ synth_optimistic             -16.5
 # nonnegative cost -> 0.  Follower tie: optimistic Y1 = 4 - XC, so the
 # leader objective is -XC - (4 - XC) = -4 for every XC.
 synth_ulfix                   -4.0
+# synth_dualfix_inf: synth_ulfix's shape with XF in [-5, +inf), cost 0,
+# coefficient -1 in both leader rows (no up-lock, no upper bound) and XP in
+# [0,5], cost 1.  XF can always absorb U1/U2, XP = 0; follower tie as in
+# synth_ulfix -> -4.
+synth_dualfix_inf             -4.0
 
 # Zero-link SD-template carrier (root SD aggregation delivery contract; see
 # TestSdRootAggDelivery.cpp and the CMake comment).  Derivation by hand:

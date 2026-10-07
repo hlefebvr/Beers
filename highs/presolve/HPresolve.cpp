@@ -5913,7 +5913,18 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
   // check if variable can be fixed
   if (numDownLocks == 0 || numUpLocks == 0) {
     // fix variable
-    if (lockFixOnly) ++complTiming.dualFixExemptFixes;
+    if (lockFixOnly) {
+      // Under complementarity only a fix at a FINITE bound is exempt.  A
+      // lock-free direction with an infinite bound is the case the
+      // single-level rules settle first (zero cost: column and rows are
+      // redundant; nonzero cost: unbounded), and those stay banned -- fixing
+      // at +-inf here reported neos-2746589-doon_0_100 (optimum 1985.75)
+      // "Primal infeasible or unbounded".
+      const double target = numDownLocks == 0 ? model->col_lower_[col]
+                                              : model->col_upper_[col];
+      if (std::abs(target) == kHighsInf) return Result::kOk;
+      ++complTiming.dualFixExemptFixes;
+    }
     if (numDownLocks == 0)
       HPRESOLVE_CHECKED_CALL(fixColToLower(postsolve_stack, col));
     else

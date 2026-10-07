@@ -226,6 +226,14 @@ if(BUILD_BILEVEL)
             --require "non-member columns fixed by locks: 2$")
   set_tests_properties(hbs_synth_ulfix_dualfix_highs_bnb PROPERTIES ENVIRONMENT
     "HBS_PRESOLVE_TIMING=1")
+  # The exemption's finite-bound guard: XF is decoupled and lock-free UPWARD
+  # but has no upper bound, so it must NOT be fixed (fixing it at +inf made
+  # neos-2746589-doon_0_100 "Primal infeasible or unbounded").  Only XP is.
+  # Mutation check: without the guard this instance reports exactly that.
+  _hbs_test(hbs_synth_dualfix_inf "synthetic/synth_dualfix_inf" 30 ""
+            --require "non-member columns fixed by locks: 1$")
+  set_tests_properties(hbs_synth_dualfix_inf_highs_bnb PROPERTIES ENVIRONMENT
+    "HBS_PRESOLVE_TIMING=1")
 
   # SD link-gate C1/C2 coverage: the one link is covered ONLY by the compl-
   # substituted family C1 (open C_p x box, closed D_p y box, finite lambda
