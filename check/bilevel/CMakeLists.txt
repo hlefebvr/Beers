@@ -188,6 +188,34 @@ if(BUILD_BILEVEL)
     PROPERTIES ENVIRONMENT
       "HBS_LL_PRESOLVE=off;HIGHS_COMPL_FBBT_ROUNDS=0")
 
+  # Optimistic ties (synth_optimistic, derivation in reference_optima.txt):
+  # seven independent blocks, five with a follower TIE the optimistic leader
+  # must resolve to the "upper" end, each beside a presolve rule that could
+  # narrow the follower's optimal set if it were wrong -- C1.d alone, the
+  # closed-form lambda bound alone, both on one row (the absorption case),
+  # duality fixing next to an f_j = 0 variable (the optimism catch), a dead
+  # row, an empty-D row.  Optimistic optimum -16.5, pessimistic -2.5; a rule
+  # that keeps an arbitrary follower optimum lands in between.  Mutation
+  # check: dropping the f_j = 0 catch from duality_fixing makes the solver
+  # report the pessimistic -2.5 as Optimal.  The --require lines prove the
+  # rules fired; the other arms run the same instance through the
+  # literature preset, the incremental scratch pass with the front-end
+  # C1.b/C1.c off, and everything off.
+  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 ""
+            --require "Duality fixings +1 "
+            --require "Dead rows +1$"
+            --require "Empty-D rows +1$"
+            --require "Dominated bnds +2 ")
+  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_preset_literature"
+            --solver-arg=--preset --solver-arg=literature)
+  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_incnofe")
+  _hbs_test(hbs_synth_optimistic "synthetic/synth_optimistic" 30 "_alloff"
+            --solver-arg=-p --solver-arg=off)
+  set_tests_properties(hbs_synth_optimistic_incnofe_highs_bnb PROPERTIES ENVIRONMENT
+    "HIGHS_COMPL_FBBT_MODE=inc;HBS_LL_DEADROWS=0;HBS_LL_ELASTIC=0")
+  set_tests_properties(hbs_synth_optimistic_alloff_highs_bnb PROPERTIES ENVIRONMENT
+    "HBS_LL_PRESOLVE=0;HBS_UL_PRESOLVE=0;HBS_LAMBDA_DERIVED=0")
+
   # SD link-gate C1/C2 coverage: the one link is covered ONLY by the compl-
   # substituted family C1 (open C_p x box, closed D_p y box, finite lambda
   # corner), so the classic-only gate discards the whole -R block while the
