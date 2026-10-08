@@ -26,6 +26,30 @@ LP-tolerance sign noise, would otherwise trip it). Branch selection scores by th
 product (max-product rule, default); pseudocost scoring exists for column pairs
 only.
 
+### Complementarity tolerance
+
+There is no dedicated complementarity tolerance: `feastol` above is
+`mip_feasibility_tolerance`, the same value that gates column bounds, row
+activities and integrality (and that sets the node LPs' primal feasibility
+tolerance, `HighsLpRelaxation.cpp`).  This is deliberate (issue #1).  Each part
+of a pair is a bound or row residual — `|λ|` is λ's distance to its bound 0,
+`|r|` the primal column's distance to its reference bound or the row's distance
+to its rhs — so `min(|r|, |λ|) <= feastol` is exactly the row/bound feasibility
+test of the disjunction `r = 0 ∨ λ = 0`, in the same units as every other
+constraint.  A separate knob would only matter for loosening complementarity
+while keeping rows strict, which no instance has needed.
+
+The one measure is used at every gate: incumbent acceptance
+(`complementarityFeasible`, `HighsMipSolver::solutionFeasible`), leaf test and
+branch eligibility (`HighsSearch`, so a pair rejected at a leaf is always a
+branching candidate), domain-level "pair resolved" tests (`col_upper[λ] <=
+feastol`, primal side pinned within `feastol` of its reference bound), and the
+final original-space check (`verifyComplementarityInOriginalSpace`, which
+decides `kSolveError`).  The product `r·λ` is only a branching **score**; it
+never decides feasibility.  The separation gate (`hasViolatedComplementarityPair`)
+is the one variant: it asks whether *both* signed parts exceed `feastol`, which
+is a cut-trigger heuristic, not an acceptance test.
+
 ## Row-active complementarity branching (Tier 2+3)
 
 Constraint complementarities `λ_i ⊥ (b_i − C_i x − D_i y)` are modelled *without* a
