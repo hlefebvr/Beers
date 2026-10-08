@@ -9,35 +9,14 @@
 ///         shrunk structurally, so every downstream index formula stays valid
 ///         and no bilevel postsolve is needed.
 ///
-///         WHY A SEPARATE UL PASS (and why it is NOT a full mirror of ll):
-///         ll_presolve is valuable because it exploits FOLLOWER OPTIMALITY
-///         (duality fixing), a certificate regular HiGHS presolve cannot
-///         reproduce. The leader has no inner optimization to exploit -- it is
-///         the outer problem -- so a symmetric leader pass' *direct* reductions
-///         (FBBT bound tightening, redundant rows) are already found by regular
-///         presolve on the KKT model. Exactly ONE class of reduction is left on
-///         the table:
-///
-///         PURE-LEADER DUAL FIXING (lever #1). HiGHS disables dual reductions
-///         (dominated column / dual fixing) WHOLESALE under complementarity
-///         (HPresolve.cpp: `if (hasComplementarity()) return kOk;`), because
-///         the LP-relaxation column duals do not govern the follower/dual
-///         columns. But a leader column that appears in NO lower-level row (not
-///         in C) and no complementarity pair is fully DECOUPLED from the
-///         follower: its reduced cost is an ordinary leader-block dual, so
-///         dominated-column fixing on it is sound even under complementarity.
-///         Regular presolve forgoes it; this pass recovers it.
-///         (measured prevalence: docs/presolve_paper_analysis.md)
-///
-///         SOUNDNESS. A pure-leader var x_j appears only in the leader
-///         objective (cu_j; not in the quadratic Hu/Gu) and leader rows (A).
-///         Fixing it to the bound that (a) never worsens the leader objective
-///         and (b) is never required for feasibility of any leader row it
-///         touches is an unconditional single-level dominated-column reduction
-///         on the leader block -- and since x_j is decoupled from the follower,
-///         it is valid for the bilevel problem. Equality rows are never safe
-///         (fixing changes the row activity with no free compensation) and are
-///         skipped.
+///         WHAT IS LEFT HERE: leader-row bound tightening, and only because
+///         its output is an INPUT to the follower certificates of ll_presolve
+///         (tighter leader boxes narrow the follower RHS b - Cx).  The leader
+///         has no inner optimization to exploit, so every other leader-side
+///         reduction is a single-level one and belongs to HPresolve on the KKT
+///         model -- including the dominated-column fixing of leader columns
+///         decoupled from the follower, which used to live here and is now
+///         HPresolve::complDualFixExempt (HBS_COMPL_DUALFIX).
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -75,24 +54,18 @@ namespace highs::bilevel
 
       struct UL_Presolve_Stats
       {
-        int dualfix_lb    = 0;
-        int dualfix_ub    = 0;
-        int pure_leader   = 0;   //< eligible universe (decoupled leader cols)
         int fbbt_tightened = 0;  //< leader bounds tightened by leader-row FBBT
         int fbbt_fixed     = 0;  //< leader vars driven to a point by FBBT
         int fbbt_rounds    = 0;  //< FBBT fixpoint rounds that tightened anything
         double secs        = 0.0; //< wall time of the whole UL presolve
         bool fired() const
-        { return dualfix_lb || dualfix_ub || fbbt_tightened; }
+        { return fbbt_tightened != 0; }
       };
 
-    private:
-      static constexpr Real kObjEps = Real(1e-9);
-
     public:
-      // C1-style data-level presolve. Must run BEFORE ModelBuilder::hpr, and
-      // (for the box-tightening lever, once added) BEFORE ll_presolve so its
-      // tightened leader boxes feed the follower certificates.
+      // Data-level presolve. Must run BEFORE ModelBuilder::hpr and BEFORE
+      // ll_presolve, so its tightened leader boxes feed the follower
+      // certificates.
       void
       run(InstanceData& data);
 
@@ -102,7 +75,7 @@ namespace highs::bilevel
       print_report() const;
 
     private:
-      // Lever #2: feasibility-based bound tightening (FBBT) on the leader rows
+      // Feasibility-based bound tightening (FBBT) on the leader rows
       // (A x + B y {sense} a), tightening LEADER variable boxes only. This
       // includes C-coupled leader vars, whose tighter boxes narrow the follower
       // RHS b - Cx and so feed ll_presolve's follower certificates.
@@ -116,10 +89,6 @@ namespace highs::bilevel
       // corrupt follower-optimality certificates (the regime rule).
       void
       fbbt_leader_boxes(InstanceData& data);
-
-      // Lever #1: dominated-column fixing of pure-leader columns.
-      void
-      dual_fix_pure_leader(InstanceData& data);
 
       UL_Presolve_Stats stats_;
     };

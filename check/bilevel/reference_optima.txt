@@ -59,6 +59,38 @@ synth_c1c                      9.0
 # stand-down itself is a unit-level check in TestLLPresolve.cpp; this
 # end-to-end arm pins the optimum of the un-mutated instance.)
 synth_glstand                 -4.0
+# synth_optimistic (optimistic ties next to presolve rules; see CMakeLists).
+# Seven independent blocks, leader Xk, follower Yk; follower MIN objective
+# 0 on every Y except Y4 (+1) and Y7 (-1); every row is a follower row.
+#   B1 W1: X1 + Y1 <= 1, X1 in [0,2], Y1 in [0,1]; UL X1 - 2*Y1.  C1.d (the
+#      ub is implied by W1 for every X1); 1 - X1 < 0 is possible, so no
+#      closed form.  Tie Y1 in [0, 1-X1]: optimistic Y1 = 1 at X1 = 0 -> -2.
+#   B2 W2: X2 + 2*Y2 <= 4, X2 in [0,1], Y2 >= 0; UL X2 - Y2.  Closed form
+#      (lambda <= 0).  Tie: Y2 = (4-X2)/2 at X2 = 0 -> -2.
+#   B3 W3: X3 + Y3 <= 2, X3 in [0,1], Y3 in [0,2]; UL X3 - Y3.  Closed form
+#      pins lambda to 0, so C1.d stands down.  Tie: Y3 = 2 at X3 = 0 -> -2.
+#   B4 W4: X4 + Y4 + Y5 <= 3, X4 in [0,1], Y4 in [0,5], Y5 >= 0; UL X4 - Y5.
+#      Duality fixing Y4 = 0 (cost +1); Y5 (cost 0) must NOT be fixed.
+#      Tie: Y5 = 3 at X4 = 0 -> -3.
+#   B5 W5: Y6 <= 10 (dead), Y6 in [0,5]; UL -Y6.  Tie: Y6 = 5 -> -5.
+#   B6 W6: X6 <= 0.5 (no follower variable), X6 in [0,1]; UL -X6 -> -0.5.
+#   B7 W7: X7 + Y7 <= 2, X7 in [0,1], Y7 in [0,2], cost -1; UL X7 - Y7.
+#      C1.d with the closed-form bound lambda <= 1 on its witness (absorbed
+#      exactly at X7 = 0, where row and bound are both tight).  Unique
+#      follower Y7 = 2 - X7 -> -2.
+# Optimistic total -16.5 (pessimistic: B1-B5 contribute 0 -> -2.5).
+synth_optimistic             -16.5
+# synth_ulfix (HBS_COMPL_DUALFIX): UL min XP + 2*XQ - XC - Y1 s.t. leader rows
+# U1: XP + XQ <= 3, U2: XP + 2*XQ <= 4, XP, XQ in [0,5], XC in [0,3]; LL min
+# 0*Y1 s.t. RL: XC + Y1 <= 4, Y1 in [0,5].  XP, XQ are decoupled with
+# nonnegative cost -> 0.  Follower tie: optimistic Y1 = 4 - XC, so the
+# leader objective is -XC - (4 - XC) = -4 for every XC.
+synth_ulfix                   -4.0
+# synth_dualfix_inf: synth_ulfix's shape with XF in [-5, +inf), cost 0,
+# coefficient -1 in both leader rows (no up-lock, no upper bound) and XP in
+# [0,5], cost 1.  XF can always absorb U1/U2, XP = 0; follower tie as in
+# synth_ulfix -> -4.
+synth_dualfix_inf             -4.0
 
 # Zero-link SD-template carrier (root SD aggregation delivery contract; see
 # TestSdRootAggDelivery.cpp and the CMake comment).  Derivation by hand:

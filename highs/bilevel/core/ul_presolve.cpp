@@ -22,13 +22,11 @@ ULPresolve::run(InstanceData& data)
         stats_ = UL_Presolve_Stats{};
         if (!::highs::bilevel::util::hbs_env_gate_on("HBS_UL_PRESOLVE")) return;
         const auto t0 = std::chrono::steady_clock::now();
-        // FBBT first: tightening (or fixing) leader boxes can (a) enable a
-        // dual-fix below by making an infinite bound finite, and (b) narrow the
-        // follower RHS b - Cx for C-coupled leader vars, which ll_presolve
-        // (running next, on the shared data_) consumes in its LL-row activity
-        // bounds -> more follower dead rows / duality fixings.
+        // Tightening (or fixing) leader boxes narrows the follower RHS b - Cx
+        // for C-coupled leader vars, which ll_presolve (running next, on the
+        // shared data_) consumes in its LL-row activity bounds -> more
+        // follower dead rows / duality fixings.
         if (::highs::bilevel::util::hbs_env_gate_on("HBS_UL_FBBT")) fbbt_leader_boxes(data);
-        if (::highs::bilevel::util::hbs_env_gate_on("HBS_UL_DUALFIX")) dual_fix_pure_leader(data);
         stats_.secs = std::chrono::duration<double>(
                         std::chrono::steady_clock::now() - t0).count();
       }
@@ -60,13 +58,6 @@ ULPresolve::print_report() const
               std::to_string(stats_.fbbt_rounds) +
               (stats_.fbbt_rounds == 1 ? " round (" : " rounds (") +
               std::to_string(stats_.fbbt_fixed) + " fixed)");
-        if (stats_.dualfix_lb + stats_.dualfix_ub)
-          std::cout << lg::log_subrow(
-            "Duality fixings",
-            std::to_string(stats_.dualfix_lb + stats_.dualfix_ub) + " (lb " +
-              std::to_string(stats_.dualfix_lb) + ", ub " +
-              std::to_string(stats_.dualfix_ub) + ") of " +
-              std::to_string(stats_.pure_leader) + " pure-leader cols");
       }
 
 void
@@ -204,103 +195,6 @@ ULPresolve::fbbt_leader_boxes(InstanceData& data)
               if (data.primal_vars.ub(v) - data.primal_vars.lb(v) <= Real(1e-9))
                 ++stats_.fbbt_fixed;
             }
-      }
-
-void
-ULPresolve::dual_fix_pure_leader(InstanceData& data)
-      {
-        // HiGHS infinity (1e30), not numeric_limits::infinity() -- see the
-        // note in LLPresolve::duality_fixing.  With the wrong one a free
-        // pure-leader column is fixed at -+1e30, producing a column with
-        // lower == upper == -+kHighsInf and 1e30-scale row activities.
-        const Real inf   = ::highs::bilevel::util::hgs_infinity();
-        const Index n_ul = data.ul_num_primal_vars;
-
-        // Dense leader objective coefficients (linear part, cu).
-        std::vector<Real> cu(n_ul, Real(0));
-        for (Count p = 0; p < data.cu.num_nonzeros(); ++p)
-          {
-            const Index j = data.cu.index(p);
-            if (j >= 0 && j < n_ul) cu[j] += data.cu.value(p);
-          }
-
-        // Decoupling / nonlinearity masks. A leader var is INELIGIBLE if it
-        // appears in any LL row (C), or in the quadratic UL objective (Hu row
-        // or col, Gu row or col -- either couples it to the follower or makes
-        // the objective nonlinear in it).
-        std::vector<char> ineligible(n_ul, 0);
-        auto mark = [&](Index j) {
-          if (j >= 0 && j < n_ul) ineligible[j] = 1;
-        };
-        for (Count p = 0; p < data.C.num_nonzeros(); ++p)  mark(data.C.col(p));
-        for (Count p = 0; p < data.Hu.num_nonzeros(); ++p) { mark(data.Hu.row(p)); mark(data.Hu.col(p)); }
-        for (Count p = 0; p < data.Gu.num_nonzeros(); ++p) { mark(data.Gu.row(p)); mark(data.Gu.col(p)); }
-
-        // Column view of the leader constraint matrix A: per leader var, the
-        // (row, value) entries. UL rows are the first block of constraint_sense
-        // so A.row(p) indexes it directly.
-        std::vector<std::vector<Index>> acol_row(n_ul);
-        std::vector<std::vector<Real>>  acol_val(n_ul);
-        for (Count p = 0; p < data.A.num_nonzeros(); ++p)
-          {
-            const Index j = data.A.col(p);
-            if (j < 0 || j >= n_ul) continue;
-            acol_row[j].push_back(data.A.row(p));
-            acol_val[j].push_back(data.A.value(p));
-          }
-
-        for (Index j = 0; j < n_ul; ++j)
-          {
-            if (ineligible[j]) continue;
-            ++stats_.pure_leader;
-
-            const Real lb = data.primal_vars.lb(j);
-            const Real ub = data.primal_vars.ub(j);
-            if (ub - lb <= Real(1e-12)) continue;   // already fixed
-
-            const Real c = cu[j];
-
-            // Scan the leader rows this column touches once, deciding whether
-            // moving x_j DOWN (safe_dec) and/or UP (safe_inc) can never violate
-            // a leader constraint. Any equality row kills both directions.
-            bool safe_dec = true, safe_inc = true;
-            for (std::size_t t = 0; t < acol_row[j].size(); ++t)
-              {
-                const char sense = data.constraint_sense[acol_row[j][t]];
-                const Real v      = acol_val[j][t];
-                if (sense == ::highs::bilevel::util::hgs_equal())
-                  { safe_dec = safe_inc = false; break; }
-                if (sense == ::highs::bilevel::util::hgs_greater_equal())
-                  {
-                    // sum >= a : decreasing x_j lowers LHS iff v>0 (unsafe);
-                    // increasing raises LHS iff v>0 (safe).
-                    if (v > 0) safe_dec = false;
-                    if (v < 0) safe_inc = false;
-                  }
-                else // '<' : sum <= a
-                  {
-                    // decreasing lowers LHS iff v>0 (safe); increasing raises
-                    // LHS iff v>0 (unsafe).
-                    if (v < 0) safe_dec = false;
-                    if (v > 0) safe_inc = false;
-                  }
-                if (!safe_dec && !safe_inc) break;
-              }
-
-            // Fix toward the objective-preferred, feasibility-safe bound.
-            if (c >= -kObjEps && safe_dec && lb > -inf)
-              {
-                data.primal_vars.add_entry(j, lb, lb, data.primal_vars.type(j),
-                                           data.primal_vars.name(j));
-                ++stats_.dualfix_lb;
-              }
-            else if (c <= kObjEps && safe_inc && ub < inf)
-              {
-                data.primal_vars.add_entry(j, ub, ub, data.primal_vars.type(j),
-                                           data.primal_vars.name(j));
-                ++stats_.dualfix_ub;
-              }
-          }
       }
 
   } // namespace core

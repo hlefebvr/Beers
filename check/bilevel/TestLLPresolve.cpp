@@ -441,15 +441,13 @@ namespace
 
   // ---- synth_ulpre: ULPresolve ------------------------------------------
   // Layout: XP=0, XC=1 (leaders, [0,5]); Y1=2 (follower).  UL row U1:
-  // XP + XC <= 1 -> leader FBBT tightens BOTH ubs 5 -> 1.  XP appears in
-  // no LL row and no coupling -> pure leader; objective min XP -> the
-  // dominated-column rule fixes it at lb 0.  XC couples into LL row RL ->
-  // NOT eligible.
+  // XP + XC <= 1 -> leader FBBT tightens BOTH ubs 5 -> 1.  The front end
+  // fixes nothing else: XP's dominated-column fixing is HPresolve's
+  // (HBS_COMPL_DUALFIX, ctest hbs_synth_ulfix_dualfix).
   int run_ulpre(const std::string& stem)
   {
     setenv("HBS_UL_PRESOLVE", "1", 1);
     setenv("HBS_UL_FBBT", "1", 1);
-    setenv("HBS_UL_DUALFIX", "1", 1);
     InstanceLoaderT loader(stem + ".mps", stem + ".aux");
     InstanceDataT data = loader.get_instance_data();
     const int XP = 0, XC = 1;
@@ -461,14 +459,9 @@ namespace
           "ulpre: leader FBBT tightened both leader ubs (5 -> 1)");
     check(near(data.primal_vars.ub(XC), 1.0),
           "ulpre: XC ub tightened to 1 by U1");
-    check(pre.stats().pure_leader == 1,
-          "ulpre: exactly one pure-leader column (XP)");
-    check(pre.stats().dualfix_lb == 1 &&
-              near(data.primal_vars.lb(XP), 0.0) &&
-              near(data.primal_vars.ub(XP), 0.0),
-          "ulpre: XP dominated-column-fixed at lb 0");
-    check(data.primal_vars.lb(XC) < data.primal_vars.ub(XC),
-          "ulpre: coupled XC NOT fixed");
+    check(data.primal_vars.lb(XP) < data.primal_vars.ub(XP) &&
+              data.primal_vars.lb(XC) < data.primal_vars.ub(XC),
+          "ulpre: the front end fixes no leader column");
 
     if (failures)
       { std::fprintf(stderr, "%d check(s) FAILED\n", failures); return 1; }
