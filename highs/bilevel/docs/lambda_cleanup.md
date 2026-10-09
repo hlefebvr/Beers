@@ -43,7 +43,7 @@ the price of mod010-0.500000 (257s of a 300s budget, i.e. the marginal one)
 -- a 2-for-1 trade.
 # Lambda cleanup — narratives moved from highs/mip (staging)
 
-## Rank-mode measurements and the guarded dead end (from HighsSearch.cpp, pair-branching lc_rank post-pass)
+## Rank-mode measurements and the guarded dead end (from HighsComplementarityBranching.cpp, complBranchCleanupRerank; formerly HighsSearch.cpp)
 
 Two ranking modes over the raw survivors (HBS_LAMBDA_CLEANUP_RANK). Two
 independent choices sit behind them: which pairs may WIN (all, or only those
@@ -96,7 +96,7 @@ picks DO have a positive cleaned dual -- it just orders them badly. The win
 and the blowup share one cause, the cleaned dual in the score, and no
 admissibility filter separates them.
 
-## Committing the cleaned winner (from HighsSearch.cpp, lc_rank commit)
+## Committing the cleaned winner (from HighsComplementarityBranching.cpp, cleaned-winner commit; formerly HighsSearch.cpp)
 
 Committing a different column with the raw winner's pin branches the wrong
 bound spec, which makes no-op children (observed as an openNodesToQueue
@@ -106,7 +106,7 @@ pin (col_boundtype/col_boundval). Branching points stay the RAW clamped
 values: they feed pseudocost observations, which must describe the node the
 child was actually cut from -- only the RANKING used cleaned duals.
 
-## The col_value branching-point bug (from HighsSearch.cpp, lc_rank commit)
+## The col_value branching-point bug (from HighsComplementarityBranching.cpp, cleaned-winner commit; formerly HighsSearch.cpp)
 
 The branching POINT is the column VALUE, not the residual (pseudocost deltas
 are boundval - point). They coincide only for the historic at_upper=false,
