@@ -114,6 +114,12 @@ namespace highs::bilevel
         /// the effective box by no more than this ships unselected, since
         /// the gate accepts it as it is.
         void set_gate_tolerance(Real tol) { gate_tol_ = tol; }
+        /// The HPR fallback seed (try_hpr_fallback) answers with a DIFFERENT
+        /// leader when the supplied one has no bilevel-feasible completion.
+        /// Right for the root completion, wrong for a service that must
+        /// respond to exactly the leader it is handed (the user heuristics'
+        /// follower_response), which turns it off.  Default on.
+        void set_hpr_fallback(bool on) { hpr_fallback_ = on; }
         Count sel_violated() const { return sel_violated_; }
         Count sel_ok() const { return sel_ok_; }
         Count sel_fallback() const { return sel_fallback_; }
@@ -365,6 +371,7 @@ namespace highs::bilevel
         std::unique_ptr<Highs> dual_lp_;        // select_duals, persistent
         std::vector<Real>  sel_cost_;           // its TRUE objective (see there)
         Real               gate_tol_ = Real(1e-6);
+        bool               hpr_fallback_ = true;
         Count sel_checked_ = 0, sel_violated_ = 0, sel_ok_ = 0,
               sel_fallback_ = 0;
         std::unique_ptr<Highs> foll_;

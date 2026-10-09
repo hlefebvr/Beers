@@ -179,6 +179,12 @@ namespace highs::bilevel
               std::cerr << "[eff-bounds] greedy: " << nl << " leader + " << nf
                         << " follower column(s) tightened\n";
           }
+        if (r_.heur_.user_greedy_ && r_.heur_.user_greedy_->ok())
+          {
+            Index nl = 0, nf = 0;
+            r_.heur_.user_greedy_->apply_column_bounds(
+              r_.heur_.eff_lb_, r_.heur_.eff_ub_, r_.first_dual_var_idx_, nl, nf);
+          }
         if (log)
           std::cerr << "[eff-bounds] DVS and rounding polish: "
                     << (primal + dual + other)
@@ -287,6 +293,10 @@ namespace highs::bilevel
         r_.heur_.note_callback_entry(data_out);
         // Before any engine (and any PADM instance) is built on this call.
         adopt_effective_bounds(data_out);
+        // User heuristics' reset hook, once per solve, before their first
+        // run() (none registered: never entered).
+        if (!r_.heur_.user_heuristics_.empty() && !r_.heur_.user_solve_started_)
+          user_solve_start(data_out);
         switch (call_point)
           {
             case HighsMipHeuristicCallPoint::kFirstRootLp:
@@ -343,7 +353,11 @@ namespace highs::bilevel
         // cut-strengthened end-of-root vertex.  Bounded (both call points
         // fire at most once per root) and free on the success path.
         r_.heur_.heur_root_attempted_ = true;
-        run_root_heuristic_pass(data_out, data_in);
+        // With the built-in root heuristics off the pass holds only the user
+        // heuristics; with none of those either there is nothing to run.
+        if (r_.heur_.builtin_root_
+            || r_.heur_.has_user(unsigned(HeuristicCallPoint::kRoot)))
+          run_root_heuristic_pass(data_out, data_in);
         r_.heur_.heur_root_done_ = true;
       }
 
@@ -364,23 +378,33 @@ namespace highs::bilevel
             // when the first root LP came back without a usable point)
             r_.heur_.heur_root_seed_ = data_out->mip_solution;
             r_.heur_.heur_root_attempted_ = true;   // before the pass, as above
-            run_root_heuristic_pass(data_out, data_in);
+            // The first pass, run late: a user heuristic of either root bit
+            // takes part.
+            const unsigned bits = HeuristicCallPoint::kRoot
+                                  | HeuristicCallPoint::kRootDone;
+            if (r_.heur_.builtin_root_ || r_.heur_.has_user(bits))
+              run_root_heuristic_pass(data_out, data_in, bits);
             r_.heur_.heur_root_done_ = true;        // after the pass, as above
-            dvs_nopoint(data_out, data_in, true);
+            if (r_.heur_.builtin_root_)
+              dvs_nopoint(data_out, data_in, true);
             return;
           }
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
           return;   // an incumbent exists: the tree improves it from here
         bool after_pass = false;
-        if (seed_differs(data_out->mip_solution, r_.heur_.heur_root_seed_))
+        if (seed_differs(data_out->mip_solution, r_.heur_.heur_root_seed_)
+            && (r_.heur_.builtin_root_
+                || r_.heur_.has_user(unsigned(HeuristicCallPoint::kRootDone))))
           {
             // a second pass from a different root point (the same point
             // would replay the first pass)
             r_.heur_.heur_root_seed_ = data_out->mip_solution;
-            run_root_heuristic_pass(data_out, data_in);
+            run_root_heuristic_pass(data_out, data_in,
+                                    unsigned(HeuristicCallPoint::kRootDone));
             after_pass = true;
           }
-        dvs_nopoint(data_out, data_in, after_pass);
+        if (r_.heur_.builtin_root_)
+          dvs_nopoint(data_out, data_in, after_pass);
       }
 
       double
@@ -468,6 +492,17 @@ namespace highs::bilevel
         if (!r_.heur_.heur_root_attempted_)
           return;   // the portfolio owns the first shot -- its TURN, not its
                     // success: a portfolio that threw has still had it
+        if (r_.heur_.builtin_root_)
+          sepa_round_builtin(data_out, data_in);
+        // The opt-in user entries, after the completion lane.
+        if (!r_.heur_.user_heuristics_.empty())
+          sepa_round_user(data_out, data_in);
+      }
+
+      void
+      KktHeuristics::sepa_round_builtin(const HighsCallbackOutput* data_out,
+                                        HighsCallbackInput* data_in)
+      {
         // greedy is this lane's ONLY producer (round-relax, the other one,
         // was deleted), so rounding_enabled_ cannot keep it useful.  With
         // the second disjunct still in, the 103 coupling-gated instances
@@ -548,7 +583,8 @@ namespace highs::bilevel
       RootHeuristicPass::RootHeuristicPass(KktHeuristics& h,
                                            HeuristicManager& m, Highs& model,
                                            const HighsCallbackOutput* data_out,
-                                           HighsCallbackInput* data_in)
+                                           HighsCallbackInput* data_in,
+                                           unsigned user_bits)
         : h_(h), m_(m), model_(model), data_out_(data_out), data_in_(data_in),
           rpc_(root_primal_config()),
           entry_primal_bound_(data_out->mip_primal_bound),
@@ -556,7 +592,11 @@ namespace highs::bilevel
           round_budgeted_(
             ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ROUND_BUDGETED",
                                                false)),
-          padm_nopoint_cap_(rpc_.padm_nopoint_cap)
+          padm_nopoint_cap_(rpc_.padm_nopoint_cap),
+          user_bits_(user_bits),
+          user_cp_(user_bits == unsigned(HeuristicCallPoint::kRootDone)
+                     ? HeuristicCallPoint::kRootDone
+                     : HeuristicCallPoint::kRoot)
       {}
 
       // ---- the round -------------------------------------------------------
@@ -575,74 +615,137 @@ namespace highs::bilevel
         ::highs::bilevel::util::LiveRow live_row(
           "Heuristics", [this] { return m_.heur_progress_text(); });
         note_entry_state();
-        start_padm_lanes();
+        // Options::builtin_root_heuristics(false): no built-in engine runs
+        // and none is built -- the round is the user heuristics' slots.
+        const bool builtin = m_.builtin_root_;
+        if (builtin)
+          start_padm_lanes();
         {
           // silence native PADM solver output; each heuristic records its
           // result, and one aggregated table is printed below.
           CoutSilencer silence;
 
-          // Greedy first: complete the root LP leader point to the
-          // follower's rational response BEFORE PADM starts, so PADM
-          // opens warm-started at a bilevel feasible point with its
-          // objective already cut off, instead of cold at the LP vertex.
-          //
-          // ...unless the coupling gate says otherwise.  On a coupling-heavy
-          // model an arbitrary completion probably cannot satisfy the
-          // upper-level rows, and a weak point taken FIRST costs PADM both
-          // the opening slot and the "no point exists yet" cap override
-          // below -- so there PADM opens and greedy runs after it
-          // (see the coupling gate in
-          // kkt_reformulation.hpp for the two measured instances).  The two
-          // engines are the same in either order; only the order changes.
-          m_.have_greedy_seed_ = false;
-          // Pool state at the start of the SEED-DEPENDENT block, so a
-          // second seed pass (below) can be handed exactly the budget
-          // the first one saw instead of the first one's leftovers --
-          // otherwise the alternate pass's budget would depend on how
-          // long the primary happened to take.
-          heur_spent_before_seed_pass_ = m_.heur_spent_;
+          // USER HEURISTICS, kFirst slot: ahead of every built-in engine.
+          // Their own caps, never the pool -- so the check after them can
+          // only latch on the wall deadline (or on a pool the round entered
+          // with already spent), exactly the stop the next engine would
+          // have taken anyway.  No registered kFirst entry: not reached.
+          if (run_user_slot(RootSlot::kFirst) && builtin)
+            budget_check();
 
-          // ORDER: completion, then PADM.  There is no longer a second
-          // order to choose between -- the coupling gate disables greedy
-          // entirely above its threshold, so a greedy that RUNS is always a
-          // greedy below the threshold, and the PADM-first arm was
-          // unreachable at any default.  See the gate in
-          // kkt_reformulation.hpp.
-          run_greedy(data_out_, "[greedy-root]", "greedy-root",
-                     "[round-cand]");
-          stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
-          stop_lanes_at_bound();
-          // FIRST between-engine check: the completion (and its polish) are
-          // through.  Over budget with a point -> the chain is done and the
-          // tree gets the rest.  Over budget with nothing -> PADM still runs.
-          budget_check();
-          run_dvs_lane();
-          stop_lanes_at_bound();
-          // The lane sits between the check above and PADM, so re-take the
-          // WALL half of it (only): PADM must not start once the lane has
-          // spent the -t deadline.  The pool half is deliberately not
-          // re-evaluated here -- a lane point must not newly stop PADM.
-          if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0)
-              && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP", true))
-            stop_ = true;
-          run_padm(data_out_, "[padm-root]", "padm-root");
-          // SECOND between-engine check: PADM is through.
-          budget_check();
+          if (builtin)
+            {
+              // Greedy first: complete the root LP leader point to the
+              // follower's rational response BEFORE PADM starts, so PADM
+              // opens warm-started at a bilevel feasible point with its
+              // objective already cut off, instead of cold at the LP vertex.
+              //
+              // ...unless the coupling gate says otherwise.  On a coupling-heavy
+              // model an arbitrary completion probably cannot satisfy the
+              // upper-level rows, and a weak point taken FIRST costs PADM both
+              // the opening slot and the "no point exists yet" cap override
+              // below -- so there PADM opens and greedy runs after it
+              // (see the coupling gate in
+              // kkt_reformulation.hpp for the two measured instances).  The two
+              // engines are the same in either order; only the order changes.
+              m_.have_greedy_seed_ = false;
+              // Pool state at the start of the SEED-DEPENDENT block, so a
+              // second seed pass (below) can be handed exactly the budget
+              // the first one saw instead of the first one's leftovers --
+              // otherwise the alternate pass's budget would depend on how
+              // long the primary happened to take.
+              heur_spent_before_seed_pass_ = m_.heur_spent_;
 
-          run_alt_seed_pass();
+              // ORDER: completion, then PADM.  There is no longer a second
+              // order to choose between -- the coupling gate disables greedy
+              // entirely above its threshold, so a greedy that RUNS is always a
+              // greedy below the threshold, and the PADM-first arm was
+              // unreachable at any default.  See the gate in
+              // kkt_reformulation.hpp.
+              run_greedy(data_out_, "[greedy-root]", "greedy-root",
+                         "[round-cand]");
+              stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+              stop_lanes_at_bound();
+              // FIRST between-engine check: the completion (and its polish) are
+              // through.  Over budget with a point -> the chain is done and the
+              // tree gets the rest.  Over budget with nothing -> PADM still runs.
+              budget_check();
+              run_dvs_lane();
+              stop_lanes_at_bound();
+              // The lane sits between the check above and PADM, so re-take the
+              // WALL half of it (only): PADM must not start once the lane has
+              // spent the -t deadline.  The pool half is deliberately not
+              // re-evaluated here -- a lane point must not newly stop PADM.
+              if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0)
+                  && ::highs::bilevel::util::hbs_env_on("HBS_HEUR_WALL_STOP", true))
+                stop_ = true;
+              run_padm(data_out_, "[padm-root]", "padm-root");
+              // SECOND between-engine check: PADM is through.
+              budget_check();
 
-          budget_check();
+              run_alt_seed_pass();
 
-          stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+              budget_check();
+            }
 
-          stop_lanes_at_bound();
+          // USER HEURISTICS, kLast slot: after the alternate-seed pass and
+          // its check, before the lanes join.  The pool latch above does not
+          // suppress them -- only the bound and the wall deadline do.
+          run_user_slot(RootSlot::kLast);
 
-          join_padm_lanes();
+          if (builtin)
+            {
+              stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+
+              stop_lanes_at_bound();
+
+              join_padm_lanes();
+            }
         }
-        run_dvs_seeded();
+        if (builtin)
+          run_dvs_seeded();
         note_pass_found();
         live_row.stop();
         publish();
+      }
+
+      // User heuristics of one root slot.  Registration order; each one on
+      // its own per-call cap -- nothing is charged to heur_spent_, and
+      // stop_ (the pool latch) is deliberately NOT consulted: the user
+      // heuristics are skipped only once the round is at the root bound or
+      // the -t wall deadline has passed.
+      bool
+      RootHeuristicPass::run_user_slot(RootSlot slot)
+      {
+        if (m_.user_heuristics_.empty())
+          return false;
+        bool ran = false;
+        for (HeuristicManager::UserHeuristic& u : m_.user_heuristics_)
+          {
+            if (u.disabled || (u.sched.call_points & user_bits_) == 0
+                || u.sched.root_slot != slot)
+              continue;
+            if (stopped_at_bound_ || wall_left_now() <= Real(0))
+              {
+                if (::highs::bilevel::util::hbs_verbose())
+                  std::cerr << "[user-heur] " << u.name << " skipped: "
+                            << (stopped_at_bound_ ? "root bound attained"
+                                                  : "no wall time left")
+                            << "\n";
+                continue;
+              }
+            const std::size_t n0 = cands_.size();
+            const KktHeuristics::UserRunResult res =
+              h_.run_user_heuristic(u, user_cp_, data_out_, data_in_, &cands_);
+            ran = ran || res.ran;
+            // A user point at the root bound ends the round like any other
+            // (the stop rules see user candidates; only the SEEDS do not).
+            if (cands_.size() > n0)
+              stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+          }
+        if (ran)
+          stop_lanes_at_bound();
+        return ran;
       }
 
       // ---- the round's entry facts -----------------------------------------
@@ -769,13 +872,14 @@ namespace highs::bilevel
       }
 
       RootHeuristicPass::Real
-      RootHeuristicPass::best_point_obj() const
+      RootHeuristicPass::best_point_obj(bool with_user) const
       {
         Real best = Real(1e300);
         if (std::fabs(data_out_->mip_primal_bound) < Real(1e30))
           best = Real(data_out_->mip_primal_bound);  // the tree's incumbent
         for (const HeurCandidate& c : cands_)
-          if (c.found && c.obj < best)
+          if (c.found && c.obj < best
+              && (with_user || c.producer != HeurCandidate::Producer::kUser))
             best = c.obj;
         return best;
       }
@@ -799,7 +903,9 @@ namespace highs::bilevel
       bool
       RootHeuristicPass::seed_improves(Real obj) const
       {
-        const Real bar = best_point_obj();
+        // User candidates are NOT in the bar: they never seed PADM, so
+        // greedy must seed it exactly as it would without registrations.
+        const Real bar = best_point_obj(/*with_user=*/false);
         return obj < bar - Real(1e-6) * std::max(Real(1), std::fabs(bar));
       }
 
@@ -1446,7 +1552,8 @@ namespace highs::bilevel
       {
         Real chain_src = std::numeric_limits<Real>::infinity();
         for (const HeurCandidate& c : cands_)
-          if (c.found && h_.candidate_integral(c) && c.obj < chain_src)
+          if (c.found && c.producer != HeurCandidate::Producer::kUser
+              && h_.candidate_integral(c) && c.obj < chain_src)
             chain_src = c.obj;
         if (!stopped_at_bound_)
           h_.dvs_root(cands_, data_out_);
@@ -1518,9 +1625,11 @@ namespace highs::bilevel
       // their futures capture goes away.
       void
       KktHeuristics::run_root_heuristic_pass(
-        const HighsCallbackOutput* data_out, HighsCallbackInput* data_in)
+        const HighsCallbackOutput* data_out, HighsCallbackInput* data_in,
+        unsigned user_bits)
       {
-        RootHeuristicPass pass(*this, r_.heur_, r_.model_, data_out, data_in);
+        RootHeuristicPass pass(*this, r_.heur_, r_.model_, data_out, data_in,
+                               user_bits);
         pass.run();
       }
 
@@ -1724,6 +1833,9 @@ namespace highs::bilevel
         for (std::size_t i = first; i < cands.size(); ++i)
           {
             const HeurCandidate& c = cands[i];
+            // user points never seed a built-in engine
+            if (c.producer == HeurCandidate::Producer::kUser)
+              continue;
             if (c.found && candidate_integral(c) && c.obj < beat
                 && (!src || c.obj < src->obj))
               src = &c;
@@ -1828,6 +1940,8 @@ namespace highs::bilevel
             r_.heur_.node_heur_improved_this_call_ = false;
             padm_run_node(data_out, data_in);
             round_run_node(data_out, data_in);
+            if (!r_.heur_.user_heuristics_.empty())
+              user_run_node(data_out, data_in);
             // Hard-stop bookkeeping: only genuine RUNS (past each
             // heuristic's budget/backoff/dedup guards) count toward the
             // dry streak; a callback where both were skipped is not a
@@ -2030,7 +2144,14 @@ namespace highs::bilevel
         // shows its own letter in the tree table's Src column instead of the
         // generic "X".  Root and node runs of a lane share a letter: the node
         // count in the same row already says which it was.
-        data_in->user_solution_source = source_for_tag(c.tag);
+        if (c.producer == HeurCandidate::Producer::kUser)
+          {
+            // a user heuristic's own letter (HeuristicSchedule)
+            data_in->user_solution_source = kSolutionSourceBilevelUser;
+            data_in->user_solution_letter = c.letter;
+          }
+        else
+          data_in->user_solution_source = source_for_tag(c.tag);
         bool accepted;
         if (!c.full.empty())
           accepted = data_in->trySolution(HighsInt(c.full.size()),
@@ -2126,7 +2247,8 @@ namespace highs::bilevel
         // pass's polish entirely and cost opm2-z7-s2_0_100 its -11259.2248389.
         Real best_obj = candidate_integral(src) ? src.obj : Real(1e300);
         for (const auto& c : cands)
-          if (c.found && candidate_integral(c))
+          if (c.found && c.producer != HeurCandidate::Producer::kUser
+              && candidate_integral(c))
             best_obj = std::min(best_obj, c.obj);
         ensure_rounding();
 
@@ -2960,11 +3082,30 @@ namespace highs::bilevel
       KktHeuristics::padm_run_node(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in)
       {
+        // With the built-in ROOT heuristics off no root PADM run built the
+        // persistent instance; node PADM is not a root heuristic, so it
+        // builds the instance at its first run instead (prepare below).
+        const bool lazy_build = !r_.heur_.builtin_root_
+          && r_.heur_.padm_opts_.mode != 0 && !r_.heur_.padm_problem_;
         node_heur_scaffold(
-          r_.heur_.padm_opts_.node_freq > 0 && bool(r_.heur_.padm_problem_), data_out,
+          r_.heur_.padm_opts_.node_freq > 0
+            && (bool(r_.heur_.padm_problem_) || lazy_build), data_out,
           "[padm-node]", r_.heur_.padm_node_secs_, r_.heur_.padm_node_runs_,
           r_.heur_.padm_node_seen_, r_.heur_.padm_node_backoff_, r_.heur_.padm_node_nonimp_,
-          [] { return true; },  // no dedup: PADM re-seeds from every point
+          [&] {
+            // no dedup: PADM re-seeds from every point
+            if (!r_.heur_.padm_problem_)
+              {
+                ensure_padm_problem();
+                // the opening penalty padm_run_root would have left behind
+                const bool user_penalty =
+                  r_.heur_.padm_opts_.initial_penalty > Real(0);
+                r_.heur_.padm_penalty0_ = user_penalty
+                  ? r_.heur_.padm_opts_.initial_penalty
+                  : padm_penalty_auto();
+              }
+            return bool(r_.heur_.padm_problem_);
+          },
           [&](Real pool, Real& injected_obj) -> int {
             const Index n_duals = r_.data_.num_ll_duals();
             // node_duals is consumed only by the non-default dual seed side
@@ -3353,6 +3494,9 @@ namespace highs::bilevel
           rows.push_back({"padm-node", (long long)r_.heur_.padm_node_runs_});
         if (r_.heur_.round_node_runs_)
           rows.push_back({"round-node", (long long)r_.heur_.round_node_runs_});
+        for (const HeuristicManager::UserHeuristic& u : r_.heur_.user_heuristics_)
+          if (u.node_runs)
+            rows.push_back({u.name + " (nodes)", (long long)u.node_runs});
         if (rows.empty()) return;
         long long total = 0;
         for (const auto& r : rows) total += r.second;
@@ -3368,6 +3512,585 @@ namespace highs::bilevel
                       << nm
                       << ((int)nm.size() >= lg::kLogLabel - 2 ? " " : "")
                       << r.second << "\n";
+          }
+      }
+
+      // ---- user-defined heuristics (bilevel_heuristic.h) -------------------
+      //
+      // The context and the sink are plain objects built per CALL by
+      // run_user_heuristic (which, as a KktHeuristics member, reads the
+      // reformulation through the friendship and hands them pointers): they
+      // die with the call, which is the "do not retain" contract of the
+      // public header.
+
+      namespace
+      {
+        using UserPair = BilevelHeuristicContext::Pair;
+
+        class UserHeurContext final : public BilevelHeuristicContext
+        {
+        public:
+          const InstanceData* data = nullptr;
+          const Highs* model = nullptr;
+          int n_kkt = 0;
+          int first_dual = 0;
+          const std::vector<UserPair>* col_pairs = nullptr;
+          const std::vector<UserPair>* row_pairs_v = nullptr;
+          const std::vector<double>* eff_lb = nullptr;   // null: model bounds
+          const std::vector<double>* eff_ub = nullptr;
+          const HighsCallbackOutput* d = nullptr;        // null: no call data
+          HeuristicCallPoint cp = HeuristicCallPoint::kRoot;
+          int depth = 0;
+          double cap = 0.0;          // own wall cap, seconds from t0
+          double wall_left = 0.0;    // -t deadline, seconds from t0
+          double effort = 0.0;
+          bool det = false;
+          std::chrono::steady_clock::time_point t0;
+          std::function<FollowerResponse(const std::vector<double>&, double)>
+            fr;
+
+          HeuristicCallPoint call_point() const override { return cp; }
+          int node_depth() const override { return depth; }
+          const InstanceData& instance() const override { return *data; }
+          int num_kkt_cols() const override { return n_kkt; }
+          int first_dual_col() const override { return first_dual; }
+          const std::vector<UserPair>& column_pairs() const override
+          { return *col_pairs; }
+          const std::vector<UserPair>& row_pairs() const override
+          { return *row_pairs_v; }
+          const std::vector<double>& lp_point() const override
+          {
+            static const std::vector<double> none;
+            return d && int(d->mip_solution.size()) == n_kkt
+              ? d->mip_solution : none;
+          }
+          const std::vector<double>& alt_lp_point() const override
+          {
+            static const std::vector<double> none;
+            return d && int(d->mip_solution_alt.size()) == n_kkt
+              ? d->mip_solution_alt : none;
+          }
+          double incumbent_objective() const override
+          {
+            return d && std::fabs(d->mip_primal_bound) < 1e30
+              ? d->mip_primal_bound
+              : std::numeric_limits<double>::infinity();
+          }
+          double dual_bound() const override
+          {
+            return d && std::fabs(d->mip_dual_bound) < 1e30
+              ? d->mip_dual_bound
+              : -std::numeric_limits<double>::infinity();
+          }
+          bool has_valid_bounds() const override { return eff_lb != nullptr; }
+          double col_lower(int j) const override
+          {
+            if (j < 0 || j >= n_kkt) return -kHighsInf;
+            return eff_lb ? (*eff_lb)[j] : model->getLp().col_lower_[j];
+          }
+          double col_upper(int j) const override
+          {
+            if (j < 0 || j >= n_kkt) return kHighsInf;
+            return eff_ub ? (*eff_ub)[j] : model->getLp().col_upper_[j];
+          }
+          bool is_integer(int j) const override
+          {
+            const HighsLp& lp = model->getLp();
+            return j >= 0 && j < int(lp.integrality_.size())
+              && lp.integrality_[j] != HighsVarType::kContinuous;
+          }
+          double elapsed() const
+          {
+            return std::chrono::duration<double>(
+              std::chrono::steady_clock::now() - t0).count();
+          }
+          double time_left() const override
+          {
+            const double e = elapsed();
+            return std::max(0.0, std::min(cap, wall_left) - e);
+          }
+          bool should_stop() const override { return time_left() <= 0.0; }
+          double effort_budget() const override { return effort; }
+          bool deterministic() const override { return det; }
+          FollowerResponse
+          follower_response(const std::vector<double>& x) const override
+          {
+            if (!fr) return FollowerResponse();
+            return fr(x, time_left());
+          }
+        };
+
+        bool all_finite(const std::vector<double>& v)
+        {
+          for (const double a : v)
+            if (!std::isfinite(a)) return false;
+          return true;
+        }
+
+        // ROOT mode (buffer != nullptr): every submission is queued as a
+        // kUser candidate for the round's inject_best.  NODE mode: every
+        // submission is certified at once; the best accepted point is kept
+        // ARMED (the callback buffer holds one point, and a rejected offer
+        // disarms whatever was armed -- see HighsCallbackInput::trySolution)
+        // by re-offering it after a rejection.
+        class UserHeurSink final : public BilevelCandidateSink
+        {
+        public:
+          using HeurCandidate = KktHeuristics::HeurCandidate;
+
+          UserHeurSink(KktHeuristics& h, const HeuristicManager::UserHeuristic& u,
+                       const UserHeurContext& ctx, HighsCallbackInput* in,
+                       std::vector<HeurCandidate>* buffer)
+            : h_(h), u_(u), ctx_(ctx), in_(in), buffer_(buffer)
+          {
+            if (!buffer_ && in_ && in_->user_has_solution
+                && int(in_->user_solution.size()) == ctx_.n_kkt
+                && all_finite(in_->user_solution))
+              {
+                // A point an earlier node engine armed in this callback:
+                // the bar to beat, and the point to restore after a
+                // rejection.
+                armed_ = in_->user_solution;
+                armed_src_ = in_->user_solution_source;
+                armed_letter_ = in_->user_solution_letter;
+                armed_obj_ = h_.kkt_objective(armed_);
+              }
+          }
+
+          SubmitStatus submit_kkt(const std::vector<double>& full) override
+          {
+            if (int(full.size()) != ctx_.n_kkt)
+              return invalid("submit_kkt: expected " +
+                             std::to_string(ctx_.n_kkt) + " entries, got " +
+                             std::to_string(full.size()));
+            if (!all_finite(full))
+              return invalid("submit_kkt: non-finite entry");
+            return offer(full);
+          }
+
+          SubmitStatus submit_primal(const std::vector<double>& x,
+                                     const std::vector<double>& y) override
+          {
+            const BilevelHeuristicContext::InstanceData& d = *ctx_.data;
+            if (int(x.size()) != d.ul_num_primal_vars
+                || int(y.size()) != d.ll_num_primal_vars)
+              return invalid("submit_primal: expected |x| = " +
+                             std::to_string(d.ul_num_primal_vars) +
+                             " and |y| = " +
+                             std::to_string(d.ll_num_primal_vars));
+            if (!all_finite(x) || !all_finite(y))
+              return invalid("submit_primal: non-finite entry");
+            std::vector<double> xy(x);
+            xy.insert(xy.end(), y.begin(), y.end());
+            // Duals 0: the certifier's dual repair re-derives them at this
+            // primal point -- and refuses when y is not a follower optimum.
+            const std::vector<double> duals(d.num_ll_duals(), 0.0);
+            return offer(h_.assemble_kkt_solution(xy, duals));
+          }
+
+          SubmitStatus submit_leader(const std::vector<double>& x) override
+          {
+            const BilevelHeuristicContext::InstanceData& d = *ctx_.data;
+            if (int(x.size()) != d.ul_num_primal_vars)
+              return invalid("submit_leader: expected |x| = " +
+                             std::to_string(d.ul_num_primal_vars));
+            if (!all_finite(x))
+              return invalid("submit_leader: non-finite entry");
+            const FollowerResponse fr = ctx_.follower_response(x);
+            if (fr.status != FollowerResponse::Status::kOk)
+              return reject("submit_leader: no bilevel-feasible follower "
+                            "response at this leader");
+            // the response's leader: x rounded / clamped to its box
+            std::vector<double> xy(fr.leader);
+            xy.insert(xy.end(), fr.y.begin(), fr.y.end());
+            return offer(h_.assemble_kkt_solution(xy, fr.duals));
+          }
+
+          const std::string& last_reason() const override { return reason_; }
+
+          bool found() const { return found_; }
+          double best_obj() const { return best_; }
+          int accepted() const { return accepted_; }
+          double accepted_obj() const { return accepted_obj_; }
+
+        private:
+          SubmitStatus invalid(const std::string& why)
+          {
+            reason_ = why;
+            return SubmitStatus::kInvalid;
+          }
+          SubmitStatus reject(const std::string& why)
+          {
+            reason_ = why;
+            return SubmitStatus::kRejected;
+          }
+
+          SubmitStatus offer(std::vector<double> full)
+          {
+            HeurCandidate c;
+            c.producer = HeurCandidate::Producer::kUser;
+            c.tag = u_.tag.c_str();
+            c.letter = u_.letter;
+            c.found = true;
+            c.obj = h_.kkt_objective(full);
+            c.full = std::move(full);
+            found_ = true;
+            best_ = std::min(best_, double(c.obj));
+            // The integrality pre-gate every candidate passes: a fractional
+            // integer column is a PRIMAL fault no repair can reach.
+            if (!h_.point_integral(c.full))
+              return reject("fractional on the model's integer columns");
+            if (buffer_)
+              {
+                buffer_->push_back(std::move(c));
+                reason_.clear();
+                return SubmitStatus::kQueued;
+              }
+            // NODE: only a point better than everything in hand can become
+            // the incumbent (addIncumbent declines the rest anyway).
+            double bar = ctx_.incumbent_objective();
+            if (!armed_.empty()) bar = std::min(bar, armed_obj_);
+            if (std::isfinite(bar)
+                && !(c.obj < bar - 1e-9 * std::max(1.0, std::fabs(bar))))
+              return reject("does not improve the incumbent");
+            if (h_.try_candidate(c, in_))
+              {
+                armed_ = c.full;
+                armed_obj_ = c.obj;
+                armed_src_ = in_->user_solution_source;
+                armed_letter_ = in_->user_solution_letter;
+                ++accepted_;
+                accepted_obj_ = c.obj;
+                reason_.clear();
+                return SubmitStatus::kAccepted;
+              }
+            // the rejection disarmed the buffer: restore the best point
+            if (!armed_.empty())
+              {
+                in_->user_solution_source = armed_src_;
+                in_->user_solution_letter = armed_letter_;
+                in_->trySolution(HighsInt(armed_.size()), armed_.data());
+              }
+            return reject("refused by the certification gate "
+                          "(bounds, rows, integrality or complementarity)");
+          }
+
+          KktHeuristics& h_;
+          const HeuristicManager::UserHeuristic& u_;
+          const UserHeurContext& ctx_;
+          HighsCallbackInput* in_;
+          std::vector<HeurCandidate>* buffer_;
+          std::string reason_;
+          bool found_ = false;
+          double best_ = 1e300;
+          int accepted_ = 0;
+          double accepted_obj_ = 1e300;
+          std::vector<double> armed_;
+          double armed_obj_ = 1e300;
+          int armed_src_ = -1;
+          char armed_letter_ = 0;
+        };
+      }  // namespace
+
+      KktHeuristics::Index
+      KktHeuristics::num_kkt_cols() const
+      {
+        return ::highs::bilevel::util::hgs_num_vars(r_.model_);
+      }
+
+      KktHeuristics::Real
+      KktHeuristics::kkt_objective(const RealVector& full) const
+      {
+        const HighsLp& lp = r_.model_.getLp();
+        Real v = Real(lp.offset_);
+        const Index n = std::min(Index(full.size()), Index(lp.col_cost_.size()));
+        for (Index j = 0; j < n; ++j)
+          v += Real(lp.col_cost_[j]) * full[j];
+        return v;
+      }
+
+      FollowerResponse
+      KktHeuristics::user_follower_response(const RealVector& x,
+                                            const HighsCallbackOutput* data_out,
+                                            Real wall_cap)
+      {
+        FollowerResponse fr;
+        if (Index(x.size()) != r_.data_.ul_num_primal_vars)
+          return fr;
+        for (const Real v : x)
+          if (!std::isfinite(v)) return fr;
+        HeuristicManager& m = r_.heur_;
+        if (!m.user_greedy_)
+          {
+            // Built on the first request only: a solve whose heuristics
+            // never ask pays nothing.
+            m.user_greedy_.reset(
+              new GreedyHeuristic(r_.model_, r_.data_, r_.greedy_dom_shift()));
+            m.user_greedy_->set_hpr_fallback(false);
+            if (m.user_greedy_->ok() && !m.eff_lb_.empty())
+              {
+                Index nl = 0, nf = 0;
+                m.user_greedy_->apply_column_bounds(m.eff_lb_, m.eff_ub_,
+                                                    r_.first_dual_var_idx_,
+                                                    nl, nf);
+              }
+            double gate_tol = 1e-6;
+            r_.model_.getOptionValue("mip_feasibility_tolerance", gate_tol);
+            m.user_greedy_->set_gate_tolerance(Real(gate_tol));
+          }
+        if (!m.user_greedy_->ok())
+          return fr;
+        Real cap = std::max(Real(0.05), wall_cap);
+        if (data_out)
+          cap = std::min(cap, std::max(Real(0.05), m.wall_left(data_out)));
+        m.user_greedy_->set_wall_deadline(cap);
+        // own thread: an aux solve on the engine thread hits the
+        // thread-local scheduler mismatch (see polish_candidate)
+        GreedyHeuristic* g = m.user_greedy_.get();
+        auto fut = std::async(std::launch::async, [g, &x, cap] {
+          return g->run(x, Real(1e300), cap);
+        });
+        bool ok = false;
+        try { ok = fut.get(); }
+        catch (const std::exception&) { ok = false; }
+        fr.status = FollowerResponse::Status::kFailed;
+        if (!ok)
+          return fr;
+        const RealVector& xy = g->best_primal();
+        const Index ul = r_.data_.ul_num_primal_vars;
+        const Index n = r_.data_.num_primal_vars;
+        if (Index(xy.size()) < n)
+          return fr;
+        fr.status = FollowerResponse::Status::kOk;
+        fr.leader.assign(xy.begin(), xy.begin() + ul);
+        fr.y.assign(xy.begin() + ul, xy.begin() + n);
+        fr.duals = g->best_duals();
+        fr.leader_objective = double(g->best_obj());
+        return fr;
+      }
+
+      void
+      KktHeuristics::user_solve_start(const HighsCallbackOutput* data_out)
+      {
+        r_.heur_.user_solve_started_ = true;
+        for (UserHeuristic& u : r_.heur_.user_heuristics_)
+          {
+            if (u.disabled)
+              continue;
+            UserHeurContext ctx;
+            ctx.data = &r_.data_;
+            ctx.model = &r_.model_;
+            ctx.n_kkt = num_kkt_cols();
+            ctx.first_dual = r_.first_dual_var_idx_;
+            ctx.col_pairs = &r_.compl_pairs_;
+            ctx.row_pairs_v = &r_.compl_row_pairs_;
+            if (!r_.heur_.eff_lb_.empty())
+              {
+                ctx.eff_lb = &r_.heur_.eff_lb_;
+                ctx.eff_ub = &r_.heur_.eff_ub_;
+              }
+            ctx.d = data_out;
+            ctx.cp = HeuristicCallPoint::kRoot;
+            ctx.t0 = std::chrono::steady_clock::now();
+            ctx.det = det_effort();
+            try
+              {
+                u.h->on_solve_start(ctx);
+              }
+            catch (const std::exception& e)
+              {
+                std::cerr << "[user-heur] " << u.name
+                          << ": on_solve_start threw: " << e.what() << "\n";
+                if (++u.throws_in_row >= HeuristicManager::kUserMaxThrows)
+                  u.disabled = true;
+              }
+            catch (...)
+              {
+                std::cerr << "[user-heur] " << u.name
+                          << ": on_solve_start threw an unknown exception\n";
+                if (++u.throws_in_row >= HeuristicManager::kUserMaxThrows)
+                  u.disabled = true;
+              }
+          }
+      }
+
+      KktHeuristics::UserRunResult
+      KktHeuristics::run_user_heuristic(UserHeuristic& u,
+                                        HeuristicCallPoint call_point,
+                                        const HighsCallbackOutput* data_out,
+                                        HighsCallbackInput* data_in,
+                                        std::vector<HeurCandidate>* buffer,
+                                        Real cap_limit)
+      {
+        UserRunResult res;
+        HeuristicManager& m = r_.heur_;
+        // OWN cap only: schedule time_cap, default 5 % of the B&B budget
+        // (the -t limit less preparation), clamped to the wall deadline.
+        Real cap = u.sched.time_cap > 0.0
+          ? Real(u.sched.time_cap)
+          : Real(0.05) * m.padm_opts_.bnb_time_limit;
+        cap = std::min(cap, cap_limit);
+        const Real wall = std::max(Real(0), m.wall_left(data_out));
+
+        UserHeurContext ctx;
+        ctx.data = &r_.data_;
+        ctx.model = &r_.model_;
+        ctx.n_kkt = num_kkt_cols();
+        ctx.first_dual = r_.first_dual_var_idx_;
+        ctx.col_pairs = &r_.compl_pairs_;
+        ctx.row_pairs_v = &r_.compl_row_pairs_;
+        if (!m.eff_lb_.empty())
+          {
+            ctx.eff_lb = &m.eff_lb_;
+            ctx.eff_ub = &m.eff_ub_;
+          }
+        ctx.d = data_out;
+        ctx.cp = call_point;
+        ctx.depth = call_point == HeuristicCallPoint::kNode && data_out
+          ? int(data_out->mip_node_depth) : 0;
+        ctx.cap = double(std::max(Real(0), cap));
+        ctx.wall_left = double(wall);
+        ctx.det = det_effort();
+        ctx.effort = data_out
+          ? double(std::max(Real(0), std::min(Real(ctx.cap),
+                                              m.bnb_time_left(data_out))))
+          : 0.0;
+        ctx.fr = [this, data_out](const std::vector<double>& x, double left) {
+          return user_follower_response(x, data_out, Real(left));
+        };
+        ctx.t0 = std::chrono::steady_clock::now();
+        UserHeurSink sink(*this, u, ctx, data_in, buffer);
+
+        HeuristicManager::HeurRunning live_mark(m, u.name);
+        res.ran = true;
+        try
+          {
+            u.h->run(ctx, sink);
+            u.throws_in_row = 0;
+          }
+        catch (const std::exception& e)
+          {
+            res.threw = true;
+            std::cerr << "[user-heur] " << u.name << " threw: " << e.what();
+          }
+        catch (...)
+          {
+            res.threw = true;
+            std::cerr << "[user-heur] " << u.name
+                      << " threw an unknown exception";
+          }
+        if (res.threw)
+          {
+            // Per heuristic, never per call point: the rest of the
+            // portfolio carries on.  Points it submitted before throwing
+            // stay in (the gate judges them like any other).
+            if (++u.throws_in_row >= HeuristicManager::kUserMaxThrows)
+              {
+                u.disabled = true;
+                std::cerr << " -- " << u.throws_in_row
+                          << " consecutive throws: disabled for the rest of "
+                             "the solve\n";
+              }
+            else
+              std::cerr << " -- search continues without it\n";
+          }
+        res.secs = Real(ctx.elapsed());
+        res.found = sink.found();
+        res.best_obj = Real(sink.best_obj());
+        res.accepted = sink.accepted();
+        res.accepted_obj = Real(sink.accepted_obj());
+        u.incumbents += res.accepted;
+        if (buffer)
+          {
+            ++u.root_runs;
+            m.record_heur_result(
+              {u.name, res.found, res.found ? res.best_obj : Real(0), res.secs});
+          }
+        if (::highs::bilevel::util::hbs_verbose() && ctx.time_left() <= 0.0
+            && res.secs > ctx.cap + 1.0)
+          std::cerr << "[user-heur] " << u.name << " overran its cap ("
+                    << res.secs << "s against " << ctx.cap
+                    << "s): poll should_stop()\n";
+        return res;
+      }
+
+      void
+      KktHeuristics::sepa_round_user(const HighsCallbackOutput* data_out,
+                                     HighsCallbackInput* data_in)
+      {
+        HeuristicManager& m = r_.heur_;
+        if (!m.has_user(unsigned(HeuristicCallPoint::kRootSepaRound)))
+          return;
+        if (Dimension(data_out->mip_solution.size()) != num_kkt_cols())
+          return;   // no point published
+        // The lane's own gate (plan 2.3): skipped once the shared root pool
+        // is spent.  Read, never charged.
+        if (m.heur_pool_ > Real(0) && m.heur_pool_left() <= Real(0))
+          return;
+        std::vector<HeurCandidate> cands;
+        const size_t attr_from = m.heur_results_.size();
+        {
+          CoutSilencer silence;
+          for (UserHeuristic& u : m.user_heuristics_)
+            {
+              if (u.disabled
+                  || (u.sched.call_points
+                      & unsigned(HeuristicCallPoint::kRootSepaRound)) == 0)
+                continue;
+              if (m.wall_left(data_out) <= Real(0))
+                break;
+              run_user_heuristic(u, HeuristicCallPoint::kRootSepaRound,
+                                 data_out, data_in, &cands);
+            }
+        }
+        if (cands.empty())
+          return;
+        inject_best(cands, data_in, data_out->mip_primal_bound);
+        emit_attribution("sepa", data_out->mip_primal_bound, attr_from);
+        for (const HeurCandidate& c : cands)
+          if (c.cert == HeurCandidate::Cert::kAccepted)
+            {
+              std::cout << "[heur-sepa] injected " << c.tag << " objective "
+                        << c.obj << " during root separation\n";
+              data_in->user_printed_log = true;
+              break;
+            }
+      }
+
+      void
+      KktHeuristics::user_run_node(const HighsCallbackOutput* data_out,
+                                   HighsCallbackInput* data_in)
+      {
+        for (UserHeuristic& u : r_.heur_.user_heuristics_)
+          {
+            if (u.disabled
+                || (u.sched.call_points & unsigned(HeuristicCallPoint::kNode))
+                     == 0)
+              continue;
+            // shallower nodes neither fire nor count (as padm_node_min_depth)
+            if (data_out->mip_node_depth < u.sched.node_min_depth)
+              continue;
+            const long long freq = std::max(1, u.sched.node_freq);
+            if (++u.node_dispatch % freq != 0)
+              continue;
+            // backoff = false: a fresh, never-growing cadence every time
+            Count no_backoff = Count(1), no_nonimp = Count(0);
+            Count& backoff = u.sched.backoff ? u.node_backoff : no_backoff;
+            Count& nonimp = u.sched.backoff ? u.node_nonimp : no_nonimp;
+            node_heur_scaffold(
+              true, data_out, u.tag.c_str(), u.node_secs, u.node_runs,
+              u.node_seen, backoff, nonimp,
+              [] { return true; },
+              [&](Real pool, Real& injected_obj) -> int {
+                const UserRunResult res = run_user_heuristic(
+                  u, HeuristicCallPoint::kNode, data_out, data_in, nullptr,
+                  std::max(Real(0.05), pool - u.node_secs));
+                u.node_secs += res.secs;
+                ++u.node_runs;
+                injected_obj = res.accepted > 0 ? res.accepted_obj
+                                                 : res.best_obj;
+                return res.accepted > 0 ? 1 : 0;
+              });
           }
       }
 

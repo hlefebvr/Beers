@@ -45,6 +45,7 @@ namespace highs::bilevel
         , parallel_tree_(false)
         , random_seed_(0)
         , preset_()
+        , builtin_root_heuristics_(true)
       {}
 
       // setters (fluent)
@@ -72,6 +73,15 @@ namespace highs::bilevel
       Options& parallel_tree(bool v)              { parallel_tree_ = v;               return *this; }
       Options& random_seed(int v)                 { random_seed_ = v;                 return *this; }
       Options& preset(const std::string& v)       { preset_ = v;                      return *this; }
+      /// false switches every BUILT-IN bilevel ROOT heuristic off: the root
+      /// pass engines (completion + polish, DVS root-LP, PADM root, the
+      /// alternate-seed pass, the PADM lanes, DVS seeded), the sepa-round
+      /// completion lane, the end-of-root re-run, DVS no-point, and the
+      /// MIP side's complementarity RINS and root lambda overlay.  Node
+      /// PADM / node rounding, upstream HiGHS heuristics and user heuristics
+      /// (HiGHSBilevelSolver::add_heuristic) are unaffected.  CLI:
+      /// --no-builtin-root-heur.
+      Options& builtin_root_heuristics(bool v)    { builtin_root_heuristics_ = v;     return *this; }
       Options& add_highs_option(const std::string& name, const std::string& value)
       { highs_options_.emplace_back(name, value);                             return *this; }
 
@@ -95,6 +105,7 @@ namespace highs::bilevel
       bool  parallel_tree()                const { return parallel_tree_; }
       int   random_seed()                  const { return random_seed_; }
       const std::string& preset()          const { return preset_; }
+      bool  builtin_root_heuristics()      const { return builtin_root_heuristics_; }
       const std::vector<std::pair<std::string, std::string>>& highs_options() const
       { return highs_options_; }
 
@@ -146,6 +157,8 @@ namespace highs::bilevel
       /// preset's knobs reach the solver through the environment; this is
       /// carried only so the banner can name it.
       std::string preset_;
+      /// See builtin_root_heuristics(bool).
+      bool  builtin_root_heuristics_;
       /// Raw HiGHS options for the main KKT model (--highs-option name=value,
       /// repeatable), applied LAST in configure() so they override every
       /// driver-set value.  A measurement/experiment passthrough, not a

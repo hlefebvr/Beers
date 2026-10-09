@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <deque>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -42,6 +43,7 @@
 #include "Highs.h"
 
 #include <bilevel/core/bilevel_greedy.h>
+#include <bilevel/core/bilevel_heuristic.h>
 #include <bilevel/core/bilevel_rounding.h>
 #include <bilevel/core/dual_vertex_search.h>
 #include <bilevel/core/det_effort.hpp>
@@ -405,7 +407,7 @@ namespace highs::bilevel::core
       // Sum of the per-engine wall accumulators, i.e. total node-heur
       // wall so far.  Cheap to recompute from the existing *_secs_ members.
       Real node_heur_wall() const
-      { return padm_node_secs_ + round_node_secs_; }
+      { return padm_node_secs_ + round_node_secs_ + user_node_secs(); }
       bool node_heur_pool_exhausted() const;
 
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
@@ -493,6 +495,67 @@ namespace highs::bilevel::core
         CoutSilencer() : old_(std::cout.rdbuf()) { std::cout.rdbuf(sink_.rdbuf()); }
         ~CoutSilencer() { std::cout.rdbuf(old_); }
       };
+
+      // ---- user-defined heuristics (bilevel_heuristic.h) -----------------
+      //
+      // Registered through HiGHSBilevelSolver::add_heuristic before solve();
+      // run by KktHeuristics at the call points each schedule names.  EMPTY
+      // unless the caller registered one, and every code path that reads it
+      // is guarded on that, so a solve without registrations is
+      // byte-identical to one built without this block.  Budget: each entry
+      // has ONLY its own per-call wall cap -- nothing here is charged to
+      // heur_spent_ and the pool latch never suppresses one (design record:
+      // docs/user_heuristics_plan.md).
+      struct UserHeuristic
+      {
+        std::shared_ptr<BilevelHeuristic> h;
+        std::string name;        // table row / attribution (unique)
+        std::string tag;         // "[name]": HeurCandidate::tag points here
+        HeuristicSchedule sched; // snapshot taken at registration
+        char letter = 'U';       // validated tree-table letter
+        // node scaffold state (node_heur_scaffold), per method
+        Real  node_secs = Real(0);
+        Count node_runs = Count(0);
+        Count node_seen = Count(0);
+        Count node_backoff = Count(1);
+        Count node_nonimp = Count(0);
+        long long node_dispatch = 0;   // kNode dispatches seen (node_freq)
+        Count root_runs = Count(0);    // root / sepa / root-done calls
+        Count incumbents = Count(0);   // points the MIP took as incumbent
+        // failure handling: disabled after kUserMaxThrows CONSECUTIVE throws
+        Count throws_in_row = Count(0);
+        bool  disabled = false;
+      };
+      static constexpr Count kUserMaxThrows = 3;
+      // deque: entries never move once registered, so `tag` stays put for
+      // the HeurCandidate::tag pointers into it.
+      std::deque<UserHeuristic> user_heuristics_;
+      bool user_solve_started_ = false;   // on_solve_start fired
+      // follower_response service: a private BilevelGreedy with the HPR
+      // fallback off, built on the first request only.
+      std::unique_ptr<GreedyHeuristic> user_greedy_;
+
+      // Options::builtin_root_heuristics: false switches the built-in ROOT
+      // engines off (RootHeuristicPass engines, the sepa-round lane, the
+      // kRootDone re-run and DVS-nopoint).  Node heuristics are unaffected.
+      bool builtin_root_ = true;
+
+      // Register `h` (snapshot of name() and schedule()); returns the entry.
+      UserHeuristic&
+      add_user_heuristic(std::shared_ptr<BilevelHeuristic> h);
+      // Any enabled entry whose schedule has this call-point bit.
+      bool has_user(unsigned call_point_bits) const;
+      Real user_node_secs() const
+      {
+        Real s = Real(0);
+        for (const UserHeuristic& u : user_heuristics_)
+          s += u.node_secs;
+        return s;
+      }
+      // The letter a schedule asked for, or 'U' (with a warning on stderr)
+      // when it is not an ASCII letter/digit or clashes with a built-in
+      // MipSolutionSource letter.
+      static char validate_source_letter(char c, const std::string& name);
 
       Real  padm_penalty0_ = Real(64);  // scale-aware penalty; node re-seeds use it
       Real  padm_node_secs_ = Real(0);  // cumulative node-run wall clock

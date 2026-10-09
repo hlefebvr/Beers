@@ -203,6 +203,7 @@ BilevelGreedy::try_hpr_fallback(Real incumbent, Real time_cap, TimePoint t0,
           //                         of them zero-UL-row, at exactly zero).
           // HBS_FC_HPR_SEED=0 turns it off.
           if (!a.have_feasible
+              && hpr_fallback_
               && !fc_coupling_.empty()
               && ::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true))
             {

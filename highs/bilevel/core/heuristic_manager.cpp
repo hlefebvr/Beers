@@ -104,6 +104,62 @@ HeuristicManager::heur_budget(Real cap, Real floor,
         return std::max(floor, std::min(cap, left));
       }
 
+HeuristicManager::UserHeuristic&
+HeuristicManager::add_user_heuristic(std::shared_ptr<BilevelHeuristic> h)
+      {
+        UserHeuristic u;
+        u.h = std::move(h);
+        u.name = u.h->name();
+        if (u.name.empty())
+          u.name = "user";
+        // Names key the table's injection star and the attribution lines,
+        // so two entries must never share one.
+        {
+          const std::string base = u.name;
+          int k = 2;
+          auto taken = [&](const std::string& n) {
+            for (const UserHeuristic& o : user_heuristics_)
+              if (o.name == n) return true;
+            return false;
+          };
+          while (taken(u.name))
+            u.name = base + "#" + std::to_string(k++);
+        }
+        u.tag = "[" + u.name + "]";
+        u.sched = u.h->schedule();
+        u.letter = validate_source_letter(u.sched.source_letter, u.name);
+        user_heuristics_.push_back(std::move(u));
+        return user_heuristics_.back();
+      }
+
+bool
+HeuristicManager::has_user(unsigned call_point_bits) const
+      {
+        for (const UserHeuristic& u : user_heuristics_)
+          if (!u.disabled && (u.sched.call_points & call_point_bits) != 0)
+            return true;
+        return false;
+      }
+
+char
+HeuristicManager::validate_source_letter(char c, const std::string& name)
+      {
+        // The built-in MipSolutionSource letters (HighsMipSolverData::
+        // solutionSourceToString).  'U' is upstream's "Unbounded" source,
+        // which a bilevel KKT model does not produce; it is the agreed
+        // default letter for user heuristics and therefore allowed.
+        static const std::string kBuiltin = "BCFHIJLPRSTXYZlpuzGOADWN";
+        const bool alnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                           || (c >= '0' && c <= '9');
+        if (alnum && kBuiltin.find(c) == std::string::npos)
+          return c;
+        std::cerr << "[user-heur] " << name << ": source letter '"
+                  << (c ? std::string(1, c) : std::string("\\0"))
+                  << "' is not available (built-in or not alphanumeric); "
+                     "using 'U'\n";
+        return 'U';
+      }
+
 bool
 HeuristicManager::node_heur_pool_exhausted() const
       {

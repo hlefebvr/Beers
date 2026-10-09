@@ -56,6 +56,7 @@
 // longer includes this header (it forward-declares KktHeuristics for the friend
 // and its two forwarder bodies live in kkt_heuristics.cpp), so the include
 // cycle the old class template existed to break is gone.
+#include <bilevel/core/bilevel_heuristic.h>
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/root_primal.hpp>
 #include <bilevel/padm/padm_heuristic.h>
@@ -280,6 +281,10 @@ namespace highs::bilevel
       void
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in);
+      // The completion lane above (Options::builtin_root_heuristics).
+      void
+      sepa_round_builtin(const HighsCallbackOutput* data_out,
+                         HighsCallbackInput* data_in);
 
       // ONE heuristic round (greedy completion, polish, PADM, the
       // alternate-seed re-runs, the PADM lanes at -j >= 2, DVS, injection,
@@ -291,9 +296,73 @@ namespace highs::bilevel
       // budget checks between them, and its members are the state those
       // engines share.  This is the one site that builds one and runs it,
       // so the pass object's lifetime is exactly the round's.
+      //
+      // `user_bits`: which user-heuristic call-point bits take part in this
+      // round (HeuristicCallPoint::kRoot for the first-root-LP pass,
+      // kRootDone for the end-of-root re-run, both for the defensive
+      // first pass at kRootDone).
       void
       run_root_heuristic_pass(const HighsCallbackOutput* data_out,
-                              HighsCallbackInput* data_in);
+                              HighsCallbackInput* data_in,
+                              unsigned user_bits =
+                                unsigned(HeuristicCallPoint::kRoot));
+
+      // ---- user-defined heuristics (bilevel_heuristic.h) -----------------
+      //
+      // Everything below runs only when the caller registered a heuristic
+      // (HeuristicManager::user_heuristics_ non-empty); every dispatch site
+      // is guarded on that, which is what keeps a solve without
+      // registrations byte-identical.
+      using UserHeuristic = HeuristicManager::UserHeuristic;
+      struct UserRunResult
+      {
+        bool ran = false;
+        bool found = false;          // a candidate was submitted (any verdict)
+        Real best_obj = Real(1e300); // best submitted objective
+        Real secs = Real(0);         // wall seconds of the call
+        int  accepted = 0;           // node: points the gate took (armed)
+        Real accepted_obj = Real(1e300);  // node: the last (best) of them
+        bool threw = false;
+      };
+      // on_solve_start for every entry, once per solve (first hook call).
+      void
+      user_solve_start(const HighsCallbackOutput* data_out);
+      // ONE call of ONE user heuristic: a context and a sink valid for the
+      // call, its own wall cap (schedule time_cap, default 5 % of the B&B
+      // budget, clamped to the -t deadline and to `cap_limit`), exception
+      // isolation (disabled after kUserMaxThrows consecutive throws).
+      // `buffer` != nullptr: ROOT mode -- submissions are queued into it as
+      // kUser candidates for the round's inject_best, and the call leaves a
+      // heuristics-table row.  nullptr: NODE mode -- every submission is
+      // certified at once through data_in.  Never touches heur_spent_.
+      UserRunResult
+      run_user_heuristic(UserHeuristic& u, HeuristicCallPoint call_point,
+                         const HighsCallbackOutput* data_out,
+                         HighsCallbackInput* data_in,
+                         std::vector<HeurCandidate>* buffer,
+                         Real cap_limit = std::numeric_limits<Real>::infinity());
+      // kNode: every kNode entry through node_heur_scaffold (per-method
+      // counters, node_freq / node_min_depth, backoff, the shared node pool
+      // and the dry streak).
+      void
+      user_run_node(const HighsCallbackOutput* data_out,
+                    HighsCallbackInput* data_in);
+      // kRootSepaRound: the opt-in entries, after the completion lane.
+      void
+      sepa_round_user(const HighsCallbackOutput* data_out,
+                      HighsCallbackInput* data_in);
+      // The context's follower_response service: the follower's response
+      // at leader `x` through a private BilevelGreedy (HPR fallback off),
+      // within `wall_cap` seconds.
+      FollowerResponse
+      user_follower_response(const RealVector& x,
+                             const HighsCallbackOutput* data_out,
+                             Real wall_cap);
+      // The KKT model's objective (linear part + offset) at a full vector.
+      Real
+      kkt_objective(const RealVector& full) const;
+      Index
+      num_kkt_cols() const;
 
       // Dual-vertex search (HBS_DVS, default off): pivot walk on the
       // follower's dual polyhedron from the best integral candidate among
@@ -807,7 +876,9 @@ namespace highs::bilevel
 
       RootHeuristicPass(KktHeuristics& h, HeuristicManager& m, Highs& model,
                         const HighsCallbackOutput* data_out,
-                        HighsCallbackInput* data_in);
+                        HighsCallbackInput* data_in,
+                        unsigned user_bits =
+                          unsigned(HeuristicCallPoint::kRoot));
 
       // The round: the ordered engine calls, and the budget checks between
       // them.  Called exactly once per object.
@@ -844,8 +915,9 @@ namespace highs::bilevel
       void budget_check();  // sets stop_; callers read that, not a return
       Real wall_left_now() const;
       // The smallest objective in hand: the tree's incumbent and every
-      // found candidate.
-      Real best_point_obj() const;
+      // found candidate -- user candidates only when `with_user` (the seed
+      // bar excludes them: user points never seed a built-in engine).
+      Real best_point_obj(bool with_user = true) const;
       // Holding a point good enough to stop on -- NOT merely holding one.
       bool have_point() const;
       // Is this candidate worth SEEDING from?  See the seed sites.
@@ -859,6 +931,13 @@ namespace highs::bilevel
       StopReason stop_reason() const;
       // HBS_HEUR_SKIP_GAP, read once per round.
       static Real heur_skip_gap();
+
+      // ---- user heuristics, at their slots ------------------------------
+      // Every registered entry of `slot` whose schedule has a bit of
+      // user_bits_, in registration order, each on its own cap (never the
+      // pool); skipped only at the bound or on the wall deadline.  Their
+      // candidates join cands_.  True when at least one ran.
+      bool run_user_slot(RootSlot slot);
 
       // ---- the polish, at its producer -----------------------------------
       void polish_and_push(HeurCandidate&& c, const char* tag);
@@ -926,6 +1005,10 @@ namespace highs::bilevel
       const bool round_budgeted_;
       // HBS_PADM_NOPOINT_CAP, in TOTAL over padm-root + padm-alt.
       const double padm_nopoint_cap_;
+      // User-heuristic call-point bits taking part in this round, and the
+      // call point their contexts report.
+      const unsigned user_bits_;
+      const HeuristicCallPoint user_cp_;
 
       // The best objective an earlier engine of THIS round handed PADM (a
       // greedy seed, an earlier PADM run): padm_run_root lowers it, and

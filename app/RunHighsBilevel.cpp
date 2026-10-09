@@ -66,7 +66,8 @@ enum HighsBilevelLongOpt : int {
   kOptSeed         = 1002,  // --seed <n>
   kOptHighsOption  = 1003,  // --highs-option name=value (repeatable)
   kOptSerialTree   = 1004,  // --serial-tree (force serial tree at j >= 2)
-  kOptPreset       = 1005   // --preset <name> (app/presets.cpp)
+  kOptPreset       = 1005,  // --preset <name> (app/presets.cpp)
+  kOptNoBuiltinRootHeur = 1006  // --no-builtin-root-heur
 };
 
 static int
@@ -123,6 +124,7 @@ main(int argc, char** argv)
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
     { "preset",               required_argument, nullptr, kOptPreset },
+    { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
     { nullptr, no_argument, nullptr, 0 }
@@ -180,6 +182,8 @@ main(int argc, char** argv)
   // original-column-space debugging route (HIGHS_COMPL_CUT_CHECK_SOL,
   // presolve A/B) that the HBS_PRESOLVE knob cull removed.
   std::string presolve = "choose";
+  // --no-builtin-root-heur: Options::builtin_root_heuristics(false).
+  bool builtin_root_heuristics = true;
 
   auto parse_padm_mode = [](const std::string& m, int fallback) {
     if (m == "off")        return 0;
@@ -207,6 +211,9 @@ main(int argc, char** argv)
       "                            explicit -C or env knob overrides it\n"
       "  -P, --padm <mode>         off | first | stationary | improve (default)\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
+      "      --no-builtin-root-heur  switch the built-in bilevel ROOT\n"
+      "                            heuristics off (node PADM, HiGHS and user\n"
+      "                            heuristics still run)\n"
       "  -p, --presolve <mode>     on | off | choose (default). off = the\n"
       "                            original-column-space debug route\n"
       "  -V, --verbose             verbose output\n"
@@ -319,6 +326,7 @@ main(int argc, char** argv)
           cut_mode_given = true;
           break;
         case kOptPreset: preset_name = optarg; break;
+        case kOptNoBuiltinRootHeur: builtin_root_heuristics = false; break;
         case 'P': padm_mode = parse_padm_mode(optarg, padm_mode); break;
         case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;
         case 'p':
@@ -436,7 +444,8 @@ main(int argc, char** argv)
         .threads(threads)
         .parallel_tree(parallel_tree)
         .random_seed(random_seed)
-        .preset(preset_banner);
+        .preset(preset_banner)
+        .builtin_root_heuristics(builtin_root_heuristics);
       for (const auto& kv : highs_options)
         options.add_highs_option(kv.first, kv.second);
 

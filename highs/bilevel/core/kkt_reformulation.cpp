@@ -895,42 +895,49 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
       }
 
 
+std::vector<greedy::BilevelGreedy::DomShift>
+KktReformulation::greedy_dom_shift() const
+      {
+        // Hand greedy the C1.d commits so the duals it reads off its
+        // private follower LP can be moved onto the KKT model's dual
+        // representative instead of an equivalent one the model has no
+        // column for (see BilevelGreedy::extract_duals).  Keyed off the
+        // actual COMMIT, not off the detection: a variable
+        // apply_dominated() skipped still owns its mu here.
+        //
+        // ONE LIST, ONE SHAPE, BOTH SIDES.  Each entry names the pinned
+        // multiplier by its position in the injection-order dual vector
+        // [ lambda | mu_lb | mu_ub ], the follower column and the witness
+        // row; greedy does the same thing to every one of them,
+        // lambda_r += mu_j/|a| with mu_j := 0.  The block the dual index
+        // lands in IS the side, so nothing downstream has to be told.
+        std::vector<typename GreedyHeuristic::DomShift> dom_shift;
+        const Index lb_off = data_.ll_num_primal_constraints;
+        const Index ub_off = lb_off + data_.ll_num_var_with_lb;
+        for (Count p = 0; p < Count(data_.ll_var_with_lb_idxs.size()); ++p)
+          {
+            const Index v = data_.ll_var_with_lb_idxs[p];
+            if (!ll_presolve_.dominated_lb_pinned(v)) continue;
+            const Index r = ll_presolve_.dominated_lb_row(v);
+            if (r >= 0) dom_shift.push_back({lb_off + Index(p), v, r});
+          }
+        for (Count p = 0; p < Count(data_.ll_var_with_ub_idxs.size()); ++p)
+          {
+            const Index v = data_.ll_var_with_ub_idxs[p];
+            if (!ll_presolve_.dominated_ub_pinned(v)) continue;
+            const Index r = ll_presolve_.dominated_ub_row(v);
+            if (r >= 0) dom_shift.push_back({ub_off + Index(p), v, r});
+          }
+        return dom_shift;
+      }
+
 void
 KktReformulation::install_greedy(const PadmRootOptions& opts)
       {
         if (heur_.greedy_enabled_)
           {
-            // Hand greedy the C1.d commits so the duals it reads off its
-            // private follower LP can be moved onto the KKT model's dual
-            // representative instead of an equivalent one the model has no
-            // column for (see BilevelGreedy::extract_duals).  Keyed off the
-            // actual COMMIT, not off the detection: a variable
-            // apply_dominated() skipped still owns its mu here.
-            //
-            // ONE LIST, ONE SHAPE, BOTH SIDES.  Each entry names the pinned
-            // multiplier by its position in the injection-order dual vector
-            // [ lambda | mu_lb | mu_ub ], the follower column and the witness
-            // row; greedy does the same thing to every one of them,
-            // lambda_r += mu_j/|a| with mu_j := 0.  The block the dual index
-            // lands in IS the side, so nothing downstream has to be told.
-            std::vector<typename GreedyHeuristic::DomShift> dom_shift;
-            const Index lb_off = data_.ll_num_primal_constraints;
-            const Index ub_off = lb_off + data_.ll_num_var_with_lb;
-            for (Count p = 0; p < Count(data_.ll_var_with_lb_idxs.size()); ++p)
-              {
-                const Index v = data_.ll_var_with_lb_idxs[p];
-                if (!ll_presolve_.dominated_lb_pinned(v)) continue;
-                const Index r = ll_presolve_.dominated_lb_row(v);
-                if (r >= 0) dom_shift.push_back({lb_off + Index(p), v, r});
-              }
-            for (Count p = 0; p < Count(data_.ll_var_with_ub_idxs.size()); ++p)
-              {
-                const Index v = data_.ll_var_with_ub_idxs[p];
-                if (!ll_presolve_.dominated_ub_pinned(v)) continue;
-                const Index r = ll_presolve_.dominated_ub_row(v);
-                if (r >= 0) dom_shift.push_back({ub_off + Index(p), v, r});
-              }
-            heur_.greedy_.reset(new GreedyHeuristic(model_, data_, dom_shift));
+            heur_.greedy_.reset(
+              new GreedyHeuristic(model_, data_, greedy_dom_shift()));
             if (!heur_.greedy_->ok())
               {
                 if (::highs::bilevel::util::hbs_verbose())
@@ -949,11 +956,37 @@ KktReformulation::install_greedy(const PadmRootOptions& opts)
       }
 
 void
+KktReformulation::add_user_heuristic(std::shared_ptr<BilevelHeuristic> h)
+      {
+        if (!h)
+          throw std::invalid_argument("add_heuristic: null heuristic");
+        heur_.add_user_heuristic(std::move(h));
+      }
+
+void
+KktReformulation::set_builtin_root_heuristics(bool on)
+      {
+        heur_.builtin_root_ = on;
+        // Only the OFF value is written: the default leaves the model's
+        // options exactly as configure() (and --highs-option) left them.
+        if (!on)
+          model_.setOptionValue("mip_bilevel_root_heuristics", false);
+      }
+
+void
 KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
       {
         heur_.configure_root_engines(data_, opts);
+        // Options::builtin_root_heuristics(false): no completion engine is
+        // ever built (nor the sepa lane that shares it).  PADM stays
+        // configured -- node PADM is not a root heuristic -- and builds its
+        // persistent instance at the first node run instead (padm_run_node).
+        if (!heur_.builtin_root_)
+          heur_.greedy_enabled_ = false;
+        const bool user_heurs = !heur_.user_heuristics_.empty();
 
-        if (opts.mode == 0 && !heur_.greedy_enabled_ && !heur_.rounding_enabled_)
+        if (opts.mode == 0 && !heur_.greedy_enabled_ && !heur_.rounding_enabled_
+            && !user_heurs)
           return;
         if (relaxation_mode_ != RelaxationMode::LP_LP)
           {
@@ -965,6 +998,15 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
                            "relaxation)\n";
             heur_.greedy_enabled_ = false;
             heur_.rounding_enabled_ = false;
+            if (user_heurs)
+              {
+                // Same rule as the built-ins: the KKT candidate layout the
+                // heuristics hand over is the LP-LP one.
+                std::cerr << "[user-heur] " << heur_.user_heuristics_.size()
+                          << " registered heuristic(s) disabled (requires "
+                             "lp-lp relaxation)\n";
+                heur_.user_heuristics_.clear();
+              }
             return;
           }
         heur_.padm_opts_ = opts;
@@ -980,6 +1022,13 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
             opts.node_freq > 0)
           setenv("HIGHS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);
+        else if (heur_.has_user(unsigned(HeuristicCallPoint::kNode)))
+          // A kNode user heuristic needs published node points even with
+          // the built-in node engines off: the same cadence when one is
+          // set, every node otherwise (the heuristic's node_freq throttles).
+          setenv("HIGHS_USERSOL_NODE_FREQ",
+                 std::to_string(opts.node_freq > 0 ? opts.node_freq : 1)
+                   .c_str(), 1);
         if (opts.mode != 0 && opts.node_min_depth > 0)
           setenv("HIGHS_USERSOL_MIN_DEPTH",
                  std::to_string(opts.node_min_depth).c_str(), 1);
