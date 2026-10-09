@@ -3666,6 +3666,11 @@ namespace highs::bilevel
             return std::max(0.0, std::min(cap, wall_left) - e);
           }
           bool should_stop() const override { return time_left() <= 0.0; }
+          // Wall seconds left before the -t deadline, whatever the cap.
+          double deadline_left() const
+          {
+            return std::max(0.0, wall_left - elapsed());
+          }
           double effort_budget() const override { return effort; }
           bool deterministic() const override { return det; }
           FollowerResponse
@@ -3727,8 +3732,8 @@ namespace highs::bilevel
               return invalid("submit_kkt: expected " +
                              std::to_string(ctx_.n_kkt) + " entries, got " +
                              std::to_string(full.size()));
-            if (!all_finite(full))
-              return invalid("submit_kkt: non-finite entry");
+            if (!values_ok(full))
+              return invalid("submit_kkt: " + bad_value_text());
             return offer(full);
           }
 
@@ -3742,8 +3747,8 @@ namespace highs::bilevel
                              std::to_string(d.ul_num_primal_vars) +
                              " and |y| = " +
                              std::to_string(d.ll_num_primal_vars));
-            if (!all_finite(x) || !all_finite(y))
-              return invalid("submit_primal: non-finite entry");
+            if (!values_ok(x) || !values_ok(y))
+              return invalid("submit_primal: " + bad_value_text());
             std::vector<double> xy(x);
             xy.insert(xy.end(), y.begin(), y.end());
             // The duals are COMPLETED here, by an LP at the fixed primal
@@ -3752,6 +3757,12 @@ namespace highs::bilevel
             // without complementarity pairs (the SD-exact path), where every
             // zero-dual submission would be refused.  The completed vector
             // still goes through the full certification.
+            // The -t deadline binds in both modes: in det mode the tick
+            // account alone would let the completion start (or run) past it.
+            const double deadline = ctx_.deadline_left();
+            if (deadline <= 0.0)
+              return reject("submit_primal: no wall time left before the "
+                            "time limit");
             if (ctx_.det ? ctx_.effort_left <= 0.0 : ctx_.time_left() <= 0.0)
               return reject("submit_primal: no time left for the dual "
                             "completion");
@@ -3759,7 +3770,7 @@ namespace highs::bilevel
             KktHeuristics::Real used = KktHeuristics::Real(0);
             const bool ok = h_.user_complete_duals(
               xy, full, KktHeuristics::Real(ctx_.det ? ctx_.effort_left : ctx_.time_left()),
-              ctx_.det, &used);
+              ctx_.det, &used, KktHeuristics::Real(deadline));
             if (ctx_.det) ctx_.effort_left -= double(used);
             if (!ok)
               return reject("submit_primal: no KKT completion at this (x, y) "
@@ -3774,8 +3785,8 @@ namespace highs::bilevel
             if (int(x.size()) != d.ul_num_primal_vars)
               return invalid("submit_leader: expected |x| = " +
                              std::to_string(d.ul_num_primal_vars));
-            if (!all_finite(x))
-              return invalid("submit_leader: non-finite entry");
+            if (!values_ok(x))
+              return invalid("submit_leader: " + bad_value_text());
             if (ctx_.det ? ctx_.effort_left <= 0.0 : ctx_.time_left() <= 0.0)
               return reject("submit_leader: no time left for the follower "
                             "response");
@@ -3797,6 +3808,23 @@ namespace highs::bilevel
           double accepted_obj() const { return accepted_obj_; }
 
         private:
+          // Finite AND below the model's infinite_bound: HiGHS reads a value
+          // at or beyond it as an infinite bound, so it is never a point.
+          bool values_ok(const std::vector<double>& v) const
+          {
+            const double lim = h_.user_value_limit();
+            for (const double a : v)
+              if (!std::isfinite(a) || std::fabs(a) >= lim) return false;
+            return true;
+          }
+          std::string bad_value_text() const
+          {
+            std::ostringstream o;
+            o << "non-finite entry or |value| >= infinite_bound ("
+              << h_.user_value_limit() << ")";
+            return o.str();
+          }
+
           SubmitStatus invalid(const std::string& why)
           {
             reason_ = why;
@@ -3904,12 +3932,25 @@ namespace highs::bilevel
           + double(klp.a_matrix_.numNz() + klp.num_col_ + klp.num_row_);
       }
 
+      double
+      KktHeuristics::user_value_limit() const
+      {
+        double inf = kHighsInf;
+        if (r_.model_.getOptionValue("infinite_bound", inf)
+            != HighsStatus::kOk || !(inf > 0.0))
+          inf = kHighsInf;
+        return inf;
+      }
+
       bool
       KktHeuristics::user_complete_duals(const RealVector& xy, RealVector& full,
                                          Real budget, bool tick_mode,
-                                         Real* effort_used)
+                                         Real* effort_used, Real wall_limit)
       {
         if (effort_used) *effort_used = Real(0);
+        // never start at or past the -t deadline
+        if (!(wall_limit > Real(0)))
+          return false;
         HeuristicManager& m = r_.heur_;
         const InstanceData& d = r_.data_;
         const Index n_primal = d.num_primal_vars;
@@ -3930,7 +3971,11 @@ namespace highs::bilevel
             m.user_dual_lp_.reset(new Highs());
             ::highs::bilevel::util::hgs_aux_lp(*m.user_dual_lp_, 1,
                                                /*presolve_off=*/true);
-            m.user_dual_lp_->passModel(lp);
+            if (m.user_dual_lp_->passModel(lp) == HighsStatus::kError)
+              {
+                m.user_dual_lp_.reset();
+                return false;
+              }
           }
         Highs& lp = *m.user_dual_lp_;
         std::vector<double> lb(m.user_dual_lb0_), ub(m.user_dual_ub0_);
@@ -3979,7 +4024,11 @@ namespace highs::bilevel
           }
         for (Index j = 0; j < Index(lb.size()); ++j)
           if (lb[j] > ub[j]) return false;   // fixed primal outside its box
-        lp.changeColsBounds(0, HighsInt(lb.size()) - 1, lb.data(), ub.data());
+        // A refused update leaves the LP at the PREVIOUS request's bounds:
+        // solving it would hand back that earlier point as this one.
+        if (lp.changeColsBounds(0, HighsInt(lb.size()) - 1, lb.data(),
+                                ub.data()) != HighsStatus::kOk)
+          return false;
         // budget: ticks (det) with the built-ins' wall safety net, or wall
         double wall = double(budget);
         double stop_tick = std::numeric_limits<double>::infinity();
@@ -3989,6 +4038,7 @@ namespace highs::bilevel
             stop_tick = t0 + std::max(1.0, double(budget) * det_ticks_per_sec());
             wall = std::max(1.0, kHeurWallFactor * double(budget)) + 0.05;
           }
+        wall = std::min(wall, double(wall_limit));
         ::highs::bilevel::util::hgs_param(
           lp, ::highs::bilevel::util::SolverRealParam::TIME_LIMIT,
           Real(lp.getRunTime() + wall), false);

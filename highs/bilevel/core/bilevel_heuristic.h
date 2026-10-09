@@ -169,7 +169,8 @@ namespace highs::bilevel
                 ///< accepted points count in the round's decisions
     kAccepted,  ///< node: certified AND better than the incumbent; armed
     kRejected,  ///< certification refused it (or it did not improve)
-    kInvalid,   ///< malformed: wrong size, NaN/inf -- never reached the MIP
+    kInvalid,   ///< malformed: wrong size, NaN/inf, or a value at or beyond
+                ///< the model's infinite_bound -- never reached the MIP
   };
 
   /// Result of BilevelHeuristicContext::follower_response.

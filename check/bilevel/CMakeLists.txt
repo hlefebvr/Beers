@@ -620,6 +620,7 @@ if(BUILD_BILEVEL)
   add_hbs_user_heur(det     "${HBS_UH_MIBLP}") # tick-budgeted services: load-independent
   add_hbs_user_heur(flooddet "${HBS_UH_HP1}")  # det mode: per-call certification limit
   add_hbs_user_heur(primal  "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # dual completion w/o pairs (SD-exact)
+  add_hbs_user_heur(primaldeadline "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # completion refused past -t
   add_hbs_user_heur(response "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response") # constant + seed
   add_test(NAME hbs_user_heur_response_corner
            COMMAND hbs-test-user-heur response

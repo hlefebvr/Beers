@@ -393,9 +393,17 @@ namespace highs::bilevel
       // `effort_used` receives the effort spent.  Independent of the
       // certifier's pair-based dual repair, which does not run when the
       // model carries no complementarity pairs (the SD-exact path).
+      // `wall_limit` is the -t deadline's remaining wall time: the
+      // completion never starts at or past it, and its wall stop (also the
+      // tick mode's safety net) is clamped to it.
       bool
       user_complete_duals(const RealVector& xy, RealVector& full, Real budget,
-                          bool tick_mode, Real* effort_used);
+                          bool tick_mode, Real* effort_used,
+                          Real wall_limit);
+      // The model's infinite_bound: a submitted value at or beyond it cannot
+      // be a primal value (HiGHS reads it as an infinite bound).
+      double
+      user_value_limit() const;
       // The non-simplex part of one certification, in ticks (det mode).
       double
       user_cert_floor() const;

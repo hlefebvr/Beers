@@ -335,6 +335,12 @@ heuristic with the machine loaded and requires identical verdicts, objective and
   constant and never answers a different leader (the corner seed is off for the service);
   immediate node certifications draw on the call's effort account and the per-call count
   limit like the root's.
+- **PR review (#9), second pass.** Every `submit_*` refuses a value at or beyond the model's
+  `infinite_bound` as `kInvalid` (HiGHS would refuse it as a bound and keep the completion LP
+  at the previous request, which then came back as this submission), and a refused LP update
+  rejects instead of solving. The dual completion never starts at or past the `-t` deadline,
+  and its wall stop is clamped to it also in deterministic mode (`hbs_user_heur_primal`,
+  `hbs_user_heur_primaldeadline`).
 - **`restore_user_node_env`** runs from a scope guard around `run_mip` (also on a throw);
   `follower_response` uses the time actually left (no 0.05 s floor; `kFailed` below 1 ms).
 - **Late first pass call point (review round 2).** Each entry is told the bit it registered

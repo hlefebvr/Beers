@@ -629,6 +629,15 @@ namespace
             os << std::setprecision(12) << "fr_obj=" << fr.leader_objective;
             note(os.str());
             note(std::string("opt=") + status_name(sink.submit_primal(fr.leader, fr.y)));
+            // A finite value at/over infinite_bound right after a valid
+            // submission: HiGHS would refuse it as a bound and keep the
+            // completion LP at the PREVIOUS request, so the earlier point
+            // must not be queued again in its place.
+            {
+              std::vector<double> xbig(fr.leader);
+              if (!xbig.empty()) xbig[0] = 1e30;
+              note(std::string("huge=") + status_name(sink.submit_primal(xbig, fr.y)));
+            }
             // the same leader with the follower at 0: strictly worse for
             // the follower (checked), so no KKT completion exists
             const std::vector<double> y0(fr.y.size(), 0.0);
@@ -642,6 +651,29 @@ namespace
                      + status_name(sink.submit_primal(fr.leader, y0)));
                 note("subopt_reason=" + sink.last_reason());
               }
+          }));
+      }
+    else if (which == "primaldeadline")
+      {
+        // submit_primal past the -t deadline: under HBS_DETERMINISTIC the
+        // call's tick account is untouched (the heuristic only waited), so
+        // only the wall clamp can stop the dual completion.  It must be
+        // refused without starting it.  Cap far above the time limit, so
+        // should_stop() turns true at the deadline itself.
+        options.builtin_root_heuristics(false);
+        options.time_limit(3);
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-primaldl", sched(kRootBit, RootSlot::kFirst, 1000.0),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+            const FollowerResponse fr = ctx.follower_response(ctx.lp_leader());
+            note(std::string("dl_fr=")
+                 + (fr.status == FollowerResponse::Status::kOk ? "ok" : "fail"));
+            if (fr.status != FollowerResponse::Status::kOk) return;
+            note(std::string("dl_det=") + (ctx.deterministic() ? "1" : "0"));
+            while (!ctx.should_stop())
+              std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            note(std::string("dl=") + status_name(sink.submit_primal(fr.leader, fr.y)));
+            note("dl_reason=" + sink.last_reason());
           }));
       }
     else if (which == "response")
@@ -988,7 +1020,11 @@ namespace
       hbs_test::run_capture("\"" + self + "\" child " + which + " \"" + inst
                             + "\" 2>&1");
     const std::string status = result(out, "status");
-    if (which != "portfolio")
+    // primaldeadline runs into its time limit on purpose
+    if (which == "primaldeadline")
+      check(status == "Time limit reached" || status == "Optimal",
+            which + ": solve status (" + status + ")");
+    else if (which != "portfolio")
       check(status == "Optimal", which + ": solve status Optimal (" + status + ")");
 
     if (which == "order")
@@ -1204,6 +1240,19 @@ namespace
                      != std::string::npos,
               "primal: a non-follower-optimal y has no KKT completion ("
               + result(out, "subopt_reason") + ")");
+        check(result(out, "huge") == "Invalid",
+              "primal: a value at infinite_bound is invalid, not the previous "
+              "point queued again (" + result(out, "huge") + ")");
+      }
+    else if (which == "primaldeadline")
+      {
+        check(result(out, "dl_fr") == "ok", "primaldeadline: a response to submit");
+        check(result(out, "dl_det") == "1",
+              "primaldeadline: deterministic mode (the tick account alone would not stop it)");
+        check(result(out, "dl") == "Rejected"
+                && result(out, "dl_reason").find("time limit") != std::string::npos,
+              "primaldeadline: refused past the -t deadline without a completion ("
+              + result(out, "dl") + ": " + result(out, "dl_reason") + ")");
       }
     else if (which == "response")
       {

@@ -111,13 +111,13 @@ returns `kFailed` at once when less than 1 ms remains.
 | Sink call | Input | Route |
 |---|---|---|
 | `submit_kkt(full)` | a full KKT vector (`ctx.num_kkt_cols()`) | certified as given |
-| `submit_primal(x, y)` | leader + follower values | the duals are completed by an LP over the dual block at the fixed primal point (every dual whose primal side is slack pinned to 0) -- independent of the certifier's pair-based dual repair, which does not run on a model without complementarity pairs (the SD-exact path) -- and the completed vector is certified; a `y` that is not a follower optimum has no KKT completion and is **rejected** at once |
+| `submit_primal(x, y)` | leader + follower values | the duals are completed by an LP over the dual block at the fixed primal point (every dual whose primal side is slack pinned to 0) -- independent of the certifier's pair-based dual repair, which does not run on a model without complementarity pairs (the SD-exact path) -- and the completed vector is certified; a `y` that is not a follower optimum has no KKT completion and is **rejected** at once. The completion never starts at or past the `-t` deadline and its wall stop is clamped to it (in deterministic mode too, where its budget is otherwise ticks) |
 | `submit_leader(x)` | leader values only | the follower's response at `x` (`ctx.follower_response`), assembled and certified |
 
 Every format ends in the solver's own gate (`trySolution` -> `certifyUserSolution`: bounds,
 rows, integrality and complementarity on the full KKT vector, with dual re-derivation), after
-the integrality pre-gate. A wrong size or a NaN/inf entry is `kInvalid` and never reaches the
-MIP; `sink.last_reason()` says why. At the **root** a submission is buffered (`kQueued`): it
+the integrality pre-gate. A wrong size, a NaN/inf entry, or a value at or beyond the model's `infinite_bound`
+is `kInvalid` and never reaches the MIP; `sink.last_reason()` says why. At the **root** a submission is buffered (`kQueued`): it
 joins the round's candidates as `Producer::kUser` and is **certified when the call returns**:
 best objective first, stopping at the first acceptance (that point stays armed; the worse
 ones are left to `inject_best`, which re-offers the accepted one first, and certifies at most
