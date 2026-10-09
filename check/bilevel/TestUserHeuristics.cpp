@@ -186,6 +186,8 @@ namespace
     return false;
   }
 
+  int UH_DET_MOVES = 0;   // det case leaders: 0 = one coordinate to a bound
+
   // ---- the child: one solve with the case's registrations ----------------
   int
   child(const std::string& which, const std::string& path)
@@ -509,50 +511,100 @@ namespace
       }
     else if (which == "det")
       {
-        // A DETERMINISTIC user heuristic (fixed iteration count, no wall
-        // reads): 30 follower responses on a small effort budget (ticks:
-        // the later ones fail once it is spent), every successful one and
-        // a perturbed infeasible twin queued.  The parent runs this twice,
-        // once with the machine loaded by busy threads, and requires the
-        // same verdicts, the same table row and the same objective / nodes.
-        // 0.0005 effort s: on miblp_20_20_50_0110_15_5 10 of the 15
-        // responses that exist (the other 15 leaders have none) fit, and
-        // the certification loop stops on its tick account too
-        double cap = 0.0005;
+        // DETERMINISTIC user heuristics (fixed iteration counts, no wall
+        // reads), built-ins off.  The parent runs this twice, once with
+        // every core loaded by busy threads, and requires identical verdict
+        // lines, drop counts, user row, objective and nodes.
+        //  uh-det: UH_DET_N follower responses on a budget that binds (the
+        //    later ones fail once the tick account is spent); every
+        //    successful response is queued with a WORSE infeasible twin,
+        //    so the best response is certified first, ACCEPTED, and wins
+        //    (letter M on the incumbent row).  Which response is best
+        //    depends on how many fit the budget.
+        //  uh-det-flood: 100 BETTER infeasible points on the same budget:
+        //    certification stops on its account, the rest are dropped.
+        setenv("HBS_VERBOSE", "1", 1);   // the "[user-heur] ... dropped" lines
+        options.builtin_root_heuristics(false);
+        // On miblp_20_20_50_0110_15_5: ~500 of the 1000 leaders have a
+        // response; the 0.02 effort-s account fits ~215 of them, so it
+        // binds.  The flood heuristic's 0.002 account stops the
+        // certification of its 1000 queued points part-way.  (With HBS_DETERMINISTIC=0 the
+        // same caps are wall budgets, and the pair's verdicts then vary
+        // with load -- the manual discrimination check.)
+        double cap = 0.02, flood_cap = 0.002;
         if (const char* c = std::getenv("UH_DET_CAP")) cap = std::atof(c);
+        if (const char* c = std::getenv("UH_DET_FLOOD_CAP")) flood_cap = std::atof(c);
+        int n_iter = 1000;
+        if (const char* c = std::getenv("UH_DET_N")) n_iter = std::atoi(c);
+        if (const char* c = std::getenv("UH_DET_MOVES")) UH_DET_MOVES = std::atoi(c);
         HeuristicSchedule s = sched(kRootBit, RootSlot::kFirst, cap);
         s.source_letter = 'M';
         hs.push_back(std::make_shared<Lambda>(
           "uh-det", s,
-          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+          [&, n_iter](const BilevelHeuristicContext& ctx,
+                      BilevelCandidateSink& sink) {
             const std::vector<double> x0 = ctx.lp_leader();
             if (x0.empty()) return;
             std::ostringstream os;
             os << std::setprecision(12);
             int ok = 0, failed = 0;
-            for (int k = 0; k < 30; ++k)
+            for (int k = 0; k < n_iter; ++k)
               {
+                // a deterministic pseudo-random leader in its box (an LCG
+                // seeded by k), so the responses -- and the best of them --
+                // differ with how many fit the budget
                 std::vector<double> x(x0);
-                const int j = k % ctx.num_leader();
-                const double b = (k / ctx.num_leader()) % 2 ? ctx.col_upper(j)
-                                                           : ctx.col_lower(j);
-                if (std::isfinite(b)) x[j] = b;
+                if (UH_DET_MOVES == 0)
+                  {
+                    // coordinate k % n to its lower / upper bound
+                    const int j = k % ctx.num_leader();
+                    const double b = (k / ctx.num_leader()) % 2
+                      ? ctx.col_upper(j) : ctx.col_lower(j);
+                    if (std::isfinite(b)) x[j] = b;
+                  }
+                unsigned long long r = 0x9E3779B97F4A7C15ULL * (k + 1);
+                for (int t = 0; t < UH_DET_MOVES; ++t)
+                  {
+                    r = r * 6364136223846793005ULL + 1442695040888963407ULL;
+                    const int j = int((r >> 33) % unsigned(ctx.num_leader()));
+                    r = r * 6364136223846793005ULL + 1442695040888963407ULL;
+                    const double lo = ctx.col_lower(j), hi = ctx.col_upper(j);
+                    if (!std::isfinite(lo) || !std::isfinite(hi)) continue;
+                    const double u = double(r >> 11) / double(1ULL << 53);
+                    x[j] = lo + u * (hi - lo);
+                    if (ctx.is_integer(j)) x[j] = std::round(x[j]);
+                  }
                 const FollowerResponse fr = ctx.follower_response(x);
                 const bool good = fr.status == FollowerResponse::Status::kOk;
                 (good ? ok : failed)++;
                 os << "UHDET k=" << k << " ok=" << good << " obj="
                    << (good ? fr.leader_objective : 0.0) << "\n";
                 if (!good) continue;
-                std::vector<double> bad = kkt_from(ctx, fr);
-                if (lower_objective(ctx, bad, 1e3))
-                  os << "UHDET bad=" << status_name(sink.submit_kkt(bad)) << "\n";
+                std::vector<double> worse = kkt_from(ctx, fr);
+                if (lower_objective(ctx, worse, -1e3))   // raise: worse
+                  os << "UHDET worse=" << status_name(sink.submit_kkt(worse)) << "\n";
                 os << "UHDET good=" << status_name(sink.submit_kkt(kkt_from(ctx, fr)))
                    << "\n";
               }
             note("det_ok=" + std::to_string(ok) + "\nRESULT det_failed="
                  + std::to_string(failed));
-            std::cout << os.str();   // (silenced at the root: kept in notes)
             notes += os.str();
+          }));
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-det-flood", sched(kRootBit, RootSlot::kLast, flood_cap),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+            // integral infeasible points: perturbations of a completed one
+            const FollowerResponse fr = ctx.follower_response(ctx.lp_leader());
+            note(std::string("flood_fr=")
+                 + (fr.status == FollowerResponse::Status::kOk ? "ok" : "fail"));
+            if (fr.status != FollowerResponse::Status::kOk) return;
+            const std::vector<double> base = kkt_from(ctx, fr);
+            for (int k = 0; k < 1000; ++k)
+              {
+                std::vector<double> v(base);
+                if (!lower_objective(ctx, v, 1e3 * (k + 1))) return;
+                sink.submit_kkt(v);
+              }
           }));
       }
     else if (which == "flood")
@@ -961,11 +1013,22 @@ namespace
           return std::regex_search(o, m, std::regex(R"(\n  Nodes +([0-9]+))"))
             ? m[1].str() : std::string("<none>");
         };
-        check(num(result(out, "det_ok")) >= 1 && num(result(out, "det_failed")) >= 16,
+        // ~500 leaders have a response; the budget must stop well short
+        check(num(result(out, "det_ok")) >= 1 && num(result(out, "det_ok")) < 400,
               "det: the effort budget binds (" + result(out, "det_ok") + " ok, "
               + result(out, "det_failed") + " failed)");
         check(lines(out, "UHDET") == lines(loaded, "UHDET") && !lines(out, "UHDET").empty(),
               "det: identical follower responses / submissions under load");
+        // (the drop lines only: -V also prints wall-clock overrun notes)
+        const std::string drops = lines(out, "[user-heur] uh-det-flood:");
+        check(drops == lines(loaded, "[user-heur] uh-det-flood:")
+                && drops.find("dropped") != std::string::npos,
+              "det: identical certification drops under load (" + drops + ")");
+        check(row(out).rfind("*", 0) == 0,
+              "det: a certified user point is accepted and injected (" + row(out) + ")");
+        check(std::regex_search(out, std::regex(R"(\n  M +[0-9]+s )"))
+                || std::regex_search(out, std::regex(R"(\n M +[0-9]+ )")),
+              "det: ... and is the incumbent (letter M)");
         check(row(out) == row(loaded), "det: identical table row (" + row(out)
               + " vs " + row(loaded) + ")");
         check(result(out, "obj") == result(loaded, "obj") && nodes(out) == nodes(loaded),
