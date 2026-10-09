@@ -151,11 +151,30 @@ applies to all formats. Bad sizes/NaN → `kInvalid`, nothing reaches the MIP.
 
 - `Highs::setMipHeuristicHook` on the KKT model **replaces** the adapter: built-ins and user
   heuristics all go silent. Documented; the registry is the supported path.
-- Built-ins off: no single knob today. `--padm-mode 0` plus `HBS_GREEDY`, `HBS_ROUND`,
-  `HBS_DVS`, `HBS_DVS_ROOTLP`, `HBS_DVS_NOPOINT`, `HBS_CLNS`, `HBS_ROOT_OVERLAY`,
-  `HBS_PADM_LANES` = 0 (the `literature` preset's list). Documented in the user guide.
+- Built-ins off: see 2.7.
 - `kCallbackMipUserSolution`: unchanged — bypassed at hook call points while the adapter is
   installed (existing rule), still active elsewhere.
+
+### 2.7 Switching the built-in bilevel root heuristics off
+
+New option `Options::builtin_root_heuristics(bool)`, default `true`; CLI `--no-builtin-root-heur`.
+`false` switches off every **bilevel-specific root** heuristic, and nothing else:
+
+| Off | Where |
+|---|---|
+| root pass engines: greedy completion + polish (`round-cand`), DVS-rootlp, PADM root, alt-seed pass, PADM lanes, DVS-seeded | `RootHeuristicPass` |
+| sepa-round greedy lane, `kRootDone` re-run, DVS-nopoint | `KktHeuristics` |
+| CLNS (complementarity RINS) and the root λ-overlay | `highs/mip/HighsRootPrimal.cpp` |
+
+Untouched: vanilla HiGHS heuristics (RINS, RENS, ziRound, shifting, FJ, …), node PADM / node
+rounding (own knobs: `padm_node_freq(0)`, `HBS_ROUND_NODES`), and user heuristics.
+
+Plumbing: CLNS and the overlay read the static `root_primal_config()` (env-only). The option
+must reach them without env mutation → a HiGHS option record (`mip_bilevel_root_heuristics`,
+bool, default true) set by `HiGHSBilevelSolver` on the KKT model and checked in
+`HighsRootPrimal.cpp` next to `rpc.clns` / `rpc.root_overlay`. The bilevel side checks the
+`Options` value directly. Default `true` ⇒ byte-identical. Env knobs keep working (AND).
+Lazy PADM/greedy/rounding instances are never built when off. Banner row shows it.
 
 ## 3. Work breakdown
 
@@ -163,7 +182,8 @@ applies to all formats. Bad sizes/NaN → `kInvalid`, nothing reaches the MIP.
 2. `HeuristicManager`: registry, per-method node state, failure counters.
 3. `KktHeuristics`/`RootHeuristicPass`: `run_user_heuristics(slot)`, sepa/node dispatch,
    sink → `HeurCandidate` conversion, `follower_response` over `BilevelGreedy`.
-4. `HiGHSBilevelSolver::add_heuristic`, `on_solve_start` call.
+4. `HiGHSBilevelSolver::add_heuristic`, `on_solve_start` call; `builtin_root_heuristics`
+   option + CLI flag + HiGHS option record (2.7).
 5. Reporting: table rows, attribution, source letter.
 6. Example `examples/bilevel_user_heuristic.cpp` (standalone, registers a tailored heuristic
    next to PADM; no edits to `KktHeuristics`/MIP search).
@@ -171,13 +191,14 @@ applies to all formats. Bad sizes/NaN → `kInvalid`, nothing reaches the MIP.
    multiple registrations + order; root and node dispatch; `kFirst` vs `kLast`; budget cap and
    `should_stop`; throwing heuristic doesn't stop others; accepted point; rejected
    **linearly-feasible-but-not-follower-optimal** point; invalid size; lifetime (context not
-   retained — ASan run); default portfolio unchanged (reference optima + log diff of
+   retained — ASan run); `builtin_root_heuristics(false)` runs only user + vanilla heuristics
+   and still solves the reference instances to their optima; default portfolio unchanged (reference optima + log diff of
    heuristics table with zero registrations).
 8. Docs: section in `heuristics.md`, entry in `highs/bilevel/README.md`; this plan → design doc.
 
 ## 4. Decisions
 
-- Slots: `kFirst`, `kLast` (no `kOnly`; built-ins are switched off via their knobs).
+- Slots: `kFirst`, `kLast` (no `kOnly`; use `builtin_root_heuristics(false)`, 2.7).
 - Budget: per-heuristic cap only (default 5 % of `-t`, wall), never charged to the shared pool;
   user heuristics always run except at-bound / wall deadline.
 - No PADM seeding from user points; the seed bar ignores user candidates. User points only
