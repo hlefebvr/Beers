@@ -1,0 +1,82 @@
+# Agent guidance
+
+## Sources of truth
+
+Read [README.md](README.md), then [the module map](highs/bilevel/README.md)
+for the subsystem being changed. This file records the current working
+rules; private Claude memory is historical context, not an alternative
+operating procedure. Later explicit user instructions take precedence.
+
+- [Solver options](highs/bilevel/docs/solver_options.md) owns current flags,
+  environment knobs, defaults, and its policy on removed options.
+- [Measured negatives](highs/bilevel/docs/measured_negatives.md) records
+  experiments already tried; read the relevant entry before proposing one.
+- The evaluation repository owns benchmark operations and current baselines.
+  Its local name is `highs-bilevel-evaluation`; on `ssh motherbase` it is
+  `/home/tkleinert/repositories/bilevel-benchmarks`.
+- [Reconciled notes](highs/bilevel/docs/agent_guidance_reconciliation.md)
+  explains which older instructions were superseded.
+
+## Branches and shared work
+
+The integration branch is `bilevel`. Start a separate feature branch from
+fresh `origin/bilevel` in a git worktree. Use conventional branch names:
+`<type>/<short-kebab-topic>`, for example `fix/pair-remapping` or
+`chore/agent-guidance`. Choose the type for the change (`feat`, `fix`,
+`docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`);
+do not add an agent-name prefix.
+Reuse a suitable worktree only if it belongs to this task. Inspect status
+and worktrees first; leave other agents' checkouts, edits, branches and
+build directories alone. Do not stash, reset or clean a shared checkout to
+make room for your work. Keep unrelated fixes on separate branches.
+
+Commit and push the feature branch; open the PR against `bilevel`. Use
+Conventional Commit style PR titles: `type(scope): imperative summary`,
+with scope optional, for example `fix(presolve): preserve pair bounds` or
+`chore: consolidate agent guidance`. Merge or push directly to `bilevel`
+only on the owner's explicit instruction. Use `area: imperative summary`
+commit subjects, one logical change per commit. Review and required checks
+precede merging.
+
+## Bilevel implementation
+
+Use the concrete types and `.h` / `.cpp` split already used by this layer;
+do not introduce new templates in `highs/bilevel`. Its index aliases use
+`int`; a migration to `HighsInt` is a separate decision.
+
+Preserve the solver's contracts: follower rows are normalized to `<=`, the
+stored follower objective uses maximize convention, and leader rows cannot
+enter a follower-optimality certificate. Read the subsystem specifications
+before changing reductions, pair remapping or cut validity. Bilevel presolve
+pins bounds and suppresses pairs without shrinking original instance indices.
+Changes in the MIP, presolve or LP layers must preserve ordinary HiGHS behavior.
+
+Any flag, environment knob, bitmask bit or default change updates
+`highs/bilevel/docs/solver_options.md` in the same commit. Follow that file's
+current preamble: generic tombstone rows belong in git history, while its
+`Removed options` section deliberately retains measured negative results.
+
+## Validation and benchmarks
+
+For code changes, use
+[the development skill](.agents/skills/bilevel-development/SKILL.md).
+CMake is the supported build route. Validate the actual changed worktree,
+run the relevant `hbs_*` cases (require a nonzero selection), and broaden checks to ordinary HiGHS when
+shared layers change. Model construction, relaxation and integrality work
+also needs `mip-lp` validation: the registered end-to-end suite uses `lp-lp`.
+Documentation-only edits need link/content checks, not a solver rebuild or
+a new benchmark.
+
+Before benchmark work, read the evaluation repo's `AGENTS.md` and
+`.agents/skills/curated-benchmark/SKILL.md`. Check load and active processes
+on motherbase. During a timing run, do exploration and builds locally;
+do not launch competing runs or builds on motherbase. At most three
+concurrent single-threaded solver jobs are allowed for timing comparisons.
+Multi-threaded solver experiments require their own matched configuration.
+Never interrupt another tmux pane or kill solvers by a bare-name pattern;
+identify the exact task, executable path and PID first.
+
+A request to inspect the setup is not authorization to launch a campaign,
+publish results or change the dashboard. Carry out those actions when they
+are part of the user's requested scope. Current baselines come from the
+live evaluation database, never a remembered table or a branch name.
