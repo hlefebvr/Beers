@@ -1,6 +1,11 @@
-# User-defined bilevel heuristics — implementation plan (issue #3)
+# User-defined bilevel heuristics — design record (issue #3)
 
-Status: **draft for iteration**. Branch `feat/user-heuristics`.
+Status: **implemented** (branch `feat/user-heuristics`). This file was the implementation plan;
+sections 1-4 are kept as agreed, and section 5 records how the implementation realised them,
+where it had to decide something the plan left open, and how it was verified. The user-facing
+guide is [`heuristics.md`, "User-defined heuristics"](heuristics.md#user-defined-heuristics-issue-3-2026-10);
+the interface is `core/bilevel_heuristic.h`; the example is
+[`examples/bilevel_user_heuristic.cpp`](../../../examples/bilevel_user_heuristic.cpp).
 
 ## 1. Where we are
 
@@ -207,3 +212,80 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
 - Source letter: user-chosen, default `U`.
 - API home: `HiGHSBilevelSolver::add_heuristic`.
 - C++ library only for v1.
+
+## 5. Implementation record
+
+### Where the pieces live
+
+| Piece | Code |
+|---|---|
+| Interface, context/sink base classes, minimize-convention helpers | `core/bilevel_heuristic.{h,cpp}` |
+| Registry (`UserHeuristic`: snapshot of `name()` / `schedule()`, validated letter, node scaffold counters, throw counter), `builtin_root_` | `core/heuristic_manager.{h,cpp}` |
+| Context / sink implementations, `run_user_heuristic`, root slots (`RootHeuristicPass::run_user_slot`), `sepa_round_user`, `user_run_node`, `user_follower_response` | `core/kkt_heuristics.{h,cpp}` |
+| `add_user_heuristic`, `set_builtin_root_heuristics`, node publication for kNode entries | `core/kkt_reformulation.{h,cpp}` |
+| `HiGHSBilevelSolver::add_heuristic`, `Options::builtin_root_heuristics`, banner row, `User heuristics` row | `core/solver.{h,cpp}`, `core/options.hpp` |
+| CLI `--no-builtin-root-heur` | `app/RunHighsBilevel.cpp` |
+| `kSolutionSourceBilevelUser` + per-point letter, `HighsCallbackOutput::mip_node_depth`, option `mip_bilevel_root_heuristics` | `mip/HighsMipSolverData.{h,cpp}`, `mip/HighsRootPrimal.cpp`, `lp_data/HighsCallback.{h,cpp}`, `lp_data/HighsOptions.h` |
+| Tests | `check/bilevel/TestUserHeuristics.cpp` (ctest `hbs_user_heur_*`) |
+
+### Decisions the plan left open
+
+- **`kRootDone` bit.** It selects participation in the end-of-root **second** pass (which only
+  runs when separation moved the root point and no incumbent exists). The default mask is
+  `kRoot` alone, so a default heuristic runs once at the root. The defensive late first pass
+  (first-LP call point never fired) takes either bit. With the built-ins off, the second pass
+  runs only when a `kRootDone` entry exists, and DVS-nopoint never runs.
+- **`on_solve_start`** fires at the solver's first heuristic call point (any call point, once
+  per solve), not at registration: the context needs the built model and a budget clock. Its
+  seeds may therefore be non-empty.
+- **Dual bound.** The context exposes `dual_bound()` = the MIP's dual bound at the call, which
+  is the root bound at the root call points.
+- **Seeds beyond PADM.** "User points never seed PADM" was implemented as "user points never
+  seed any built-in engine" (decision: *user points only reach the built-ins through the stop
+  rules and the shared `inject_best`*): `seed_improves`, the polish improvement bar and the DVS
+  seeded source (and its lane comparison) all skip `Producer::kUser`.
+- **One table row per root call**, objective = best submitted point (any verdict, like the
+  built-ins' `found`). Node runs are counted as `name (nodes)` in the report summary.
+- **Node verdicts.** `kAccepted` means certified *and* strictly better than everything in hand
+  -- the incumbent and any point an earlier node engine armed in the same callback; a point that
+  cannot improve is `kRejected` ("does not improve the incumbent") without certification. The
+  callback buffer holds one point and a rejected offer disarms it, so the sink re-offers the
+  best armed point after every rejection.
+- **Node publication.** A `kNode` entry needs published node points even when no built-in node
+  engine asks for them: `HIGHS_USERSOL_NODE_FREQ` is then set to `padm_node_freq`, or to 1 when
+  that is 0 (the same `setenv` route the built-in node engines use; the "no env mutation" rule
+  of 2.7 is about the built-in switch, which uses the HiGHS option).
+- **Node PADM with the built-ins off.** Node PADM re-solves the persistent instance that root
+  PADM builds; with no root PADM it would have silently never run. It now builds the instance
+  (and the scale-aware opening penalty) at its first node run, so "node PADM unaffected" holds.
+- **`follower_response`** runs a private `BilevelGreedy` built on the first request, with the
+  HPR fallback seed **off** (new `BilevelGreedy::set_hpr_fallback`): that fallback answers with
+  a *different* leader. Because greedy only returns bilevel-feasible completions, `kFailed` also
+  covers "the response violates the leader's rows". It rounds integer leader columns and clamps
+  `x` to its box; `FollowerResponse::leader` returns the leader actually used.
+- **Source letter.** `'U'` is also upstream's "Unbounded" source letter, which a bilevel KKT
+  model does not produce; it is the agreed default and therefore allowed. The clash list is the
+  other built-in letters `BCFHIJLPRSTXYZlpuzGOADWN`; non-alphanumeric letters also fall back to
+  `U`. `kSolutionSourceBilevelUser` sits after `kSolutionSourceCleanup`, so the `-V` "Src:" key
+  (built-in sources) is unchanged.
+- **`kRootSepaRound`** follows the lane's own gates (root pass attempted, a published point,
+  the shared pool not spent -- read, never charged) but not its greedy-only or face-dedup gates.
+- **`-r mip-lp`**: like the built-ins, user heuristics need the LP-LP KKT layout; they are
+  dropped with a warning.
+- **The KKT objective** of a candidate is the model's linear objective plus offset (the KKT
+  model of an LP-LP instance is linear).
+- **The `kFirst` budget check.** After a `kFirst` slot that ran, `budget_check()` is taken as
+  the plan's diagram shows; since user time is not charged, it can only latch on the wall
+  deadline (or a pool already spent at entry). It is not taken when no `kFirst` entry ran.
+
+### Verification
+
+- Byte identity, zero registrations, default options: the pre-feature commit (`a4e2923`) and
+  this branch were built side by side and `highs-bilevel -t 60` run on all 36 vendored
+  instances (`check/bilevel/instances`, all but `malformed/`); the logs compared after masking
+  timing figures only (`*s`, `(x.xx)`, the table's time column, `P-D integral`): **0
+  differences** in objective, nodes, heuristics table or any other line, with and without `-V`.
+  At `-j 2` the comparison is not meaningful -- two runs of the *same* pre-feature binary
+  already differ there (parallel tree).
+- ctest `hbs_user_heur_*` (17 cases) and the whole `-R hbs` suite pass.
+

@@ -88,6 +88,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `bilevel_rounding.h` | LP-point rounding: decode a side per pair, round integers, re-solve. A feasible polish is an *exact* bilevel point. |
 | `dual_vertex_search.h` | Dual-vertex search (`HBS_DVS`): walks the vertices of the follower's dual polyhedron, each giving a pinned KKT LP whose optimum is bilevel feasible, so a simplex pivot there is the coordinated two-pair move single flips cannot make. |
 | `heuristic_manager.h` | Owns every piece of root/node heuristic state, so the reformulation keeps none. |
+| `bilevel_heuristic.h` | **Public interface for user-defined heuristics**: derive from `BilevelHeuristic`, register with `HiGHSBilevelSolver::add_heuristic` before `solve()`. A read-only call-scoped context (instance with minimize-convention helpers, KKT layout, LP seeds, search state, budget, `follower_response`) and a sink whose every submission goes through the solver's certification gate. Root slots `kFirst`/`kLast`, node dispatch, own per-call cap. `Options::builtin_root_heuristics(false)` (`--no-builtin-root-heur`) leaves only user and HiGHS heuristics at the root. Guide: [`docs/heuristics.md`](docs/heuristics.md#user-defined-heuristics-issue-3-2026-10); example: [`examples/bilevel_user_heuristic.cpp`](../../examples/bilevel_user_heuristic.cpp). |
 | `slater_dual_bounds.h` | Slater-type aggregate dual bound: the pipeline behind `HBS_SLATER`. |
 | `sd_exact_row.h` | The pure leaves of the SD-exact machinery (implied-binary leader ⇒ exact strong-duality row, no pairs). |
 | `root_primal.hpp` | Configuration of the root primal stack (`HBS_ROOT_PRIMAL`) that DVS and complementarity RINS run under. |
@@ -171,7 +172,8 @@ Reference material — read these before changing the corresponding subsystem.
 | [`sd_lazy_modes.md`](docs/sd_lazy_modes.md) | Historical: the deleted in-tree SD separator's modes |
 | [`expression_pairs_design.md`](docs/expression_pairs_design.md) | Expression-pair representation |
 | [`lambda_bound_tightening.md`](docs/lambda_bound_tightening.md) · [`lambda_cleanup.md`](docs/lambda_cleanup.md) | Finite λ bounds; canonical duals for branching |
-| [`heuristics.md`](docs/heuristics.md) | The heuristic portfolio and its scheduling |
+| [`heuristics.md`](docs/heuristics.md) | The heuristic portfolio and its scheduling; how to add your own (user-defined heuristics) |
+| [`user_heuristics_plan.md`](docs/user_heuristics_plan.md) | Design record of the user-defined heuristics interface (issue #3): slots, budget, candidate routes, and the built-in root switch |
 | [`compl_probe.md`](docs/compl_probe.md) · [`block_structure_probing.md`](docs/block_structure_probing.md) | Complementarity probing |
 | [`propagation_hardening.md`](docs/propagation_hardening.md) | Propagation soundness work (the longest doc here) |
 | [`lp_groundwork.md`](docs/lp_groundwork.md) | LP relaxation, simplex, and node-throughput changes |
@@ -219,7 +221,10 @@ ctest --test-dir build -R hbs        # the bilevel test cases
 
 Tests live in [`../../check/bilevel`](../../check/bilevel), every case named `hbs_*`:
 
-- **Six unit-test binaries** — `TestLLPresolve` (the presolve sign conventions and rules C1.b
+- **Seven unit-test binaries** — `TestUserHeuristics` (user-defined heuristics: registration
+  order and slots, node dispatch, the per-call cap, exception isolation, accepted / rejected /
+  invalid candidates, an unchanged built-in log with no-op registrations; `hbs_user_heur_*`),
+  `TestLLPresolve` (the presolve sign conventions and rules C1.b
   through C1.e, plus `ULPresolve`), `TestSdBound` (strong duality and M-validity on two real
   gated-network instances), `TestSdCertRefusal` (five near-miss variants that must make the
   binarization certificate *refuse*), `TestSdBruteForce`, `TestCutValidity` (cuts checked

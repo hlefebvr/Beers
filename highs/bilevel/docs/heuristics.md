@@ -3,6 +3,151 @@
 Design rationale, experiment results, and decision records migrated from
 source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
+# User-defined heuristics (issue #3, 2026-10)
+
+A caller can add its own primal heuristic to the bilevel solver without touching
+`KktHeuristics` or the MIP search: derive from `BilevelHeuristic`
+(`core/bilevel_heuristic.h`), register it with `HiGHSBilevelSolver::add_heuristic` before
+`solve()`, and the solver runs it at the call points its schedule names, next to the built-in
+portfolio. C++ library only. A complete program is
+[`examples/bilevel_user_heuristic.cpp`](../../../examples/bilevel_user_heuristic.cpp); the design
+record (with every decision and why) is [`user_heuristics_plan.md`](user_heuristics_plan.md).
+
+```cpp
+class MyHeuristic : public highs::bilevel::BilevelHeuristic {
+ public:
+  std::string name() const override { return "my-heur"; }        // table row
+  highs::bilevel::HeuristicSchedule schedule() const override {
+    highs::bilevel::HeuristicSchedule s;
+    s.call_points = highs::bilevel::HeuristicCallPoint::kRoot
+                    | highs::bilevel::HeuristicCallPoint::kNode;
+    s.root_slot = highs::bilevel::RootSlot::kLast;                 // or kFirst
+    s.time_cap = 2.0;            // wall s per call; 0 = 5 % of the time limit
+    s.source_letter = 'K';       // tree-table Src letter
+    return s;
+  }
+  void run(const highs::bilevel::BilevelHeuristicContext& ctx,
+           highs::bilevel::BilevelCandidateSink& sink) override {
+    while (!ctx.should_stop()) { /* ... */ sink.submit_leader(x); }
+  }
+};
+solver.add_heuristic(std::make_shared<MyHeuristic>());
+solver.solve(options);
+```
+
+## Where it runs
+
+| Call point | When | Default |
+|---|---|---|
+| `kRoot` | inside the root heuristic pass (`RootHeuristicPass::run`) on the first root LP point, once per solve. `RootSlot::kFirst` runs **before every built-in engine** (ahead of the completion); `kLast` runs **after the alternate-seed pass and its budget check, before the PADM lanes join** (and so before DVS seeded). Several heuristics in one slot run in **registration order**. | on |
+| `kRootDone` | inside the end-of-root **second** pass, which only runs when root separation moved the root point and no incumbent exists (same slots). If the first-LP call point never fired, the late first pass takes both bits. | off |
+| `kRootSepaRound` | after a root separation round, after the built-in completion lane, while no incumbent exists; skipped once the shared root pool is spent (read, never charged). | off |
+| `kNode` | at published node LP points (the `padm_node_freq` / `HIGHS_USERSOL_NODE_FREQ` cadence -- every node when that is 0), after node PADM and node rounding, through the same scaffold: per-heuristic `node_freq` (every k-th dispatch), `node_min_depth`, optional exponential `backoff` after dry runs, the 5 s node warm-up (`HBS_NODE_HEUR_START`), the shared node pool (`HBS_NODE_HEUR_POOL_FRAC`) and the dry-streak kill switch (`HBS_NODE_HEUR_DRY_MAX`) -- user runs count toward both. | off |
+
+`run()` is always called **serially on the MIP main thread** (also under the parallel tree,
+where node hooks fire at the serial pause). A heuristic may start threads but must join them
+before it returns. `on_solve_start(ctx)` is called once per solve, at the first heuristic
+call point, before any `run()` -- the place to reset per-solve state. `std::cout` is silenced
+during root calls (the same silencer the built-in engines run under): log to `std::cerr`.
+
+## Budget
+
+Each heuristic has **only its own per-call cap**: `schedule().time_cap` wall seconds,
+default 5 % of the B&B time budget (`-t` less preparation), always clamped to the `-t` wall
+deadline. It is **never charged to the built-ins' shared pool** (`heur_spent_`), and the
+pool latch never suppresses it -- a `kFirst` heuristic cannot starve the built-ins, and a
+spent pool cannot silence a user heuristic. A root user heuristic is skipped only when the
+round is already at the root bound or the wall deadline has passed.
+
+The cap is cooperative: the solver cannot preempt user code, so poll `ctx.should_stop()` /
+`ctx.time_left()`. `ctx.effort_budget()` publishes the deterministic budget of the call (effort
+seconds under `HBS_DETERMINISTIC`, see `determinism.md`) for heuristics that want to size
+their own work reproducibly -- the solver itself only enforces the wall cap, so a user
+heuristic's determinism is the user's responsibility.
+
+## Candidates
+
+| Sink call | Input | Route |
+|---|---|---|
+| `submit_kkt(full)` | a full KKT vector (`ctx.num_kkt_cols()`) | certified as given |
+| `submit_primal(x, y)` | leader + follower values | duals 0, re-derived by the certifier's dual repair; a `y` that is not a follower optimum has no KKT completion and is **rejected** |
+| `submit_leader(x)` | leader values only | the follower's response at `x` (`ctx.follower_response`), assembled and certified |
+
+Every format ends in the solver's own gate (`trySolution` -> `certifyUserSolution`: bounds,
+rows, integrality and complementarity on the full KKT vector, with dual re-derivation), after
+the integrality pre-gate. A wrong size or a NaN/inf entry is `kInvalid` and never reaches the
+MIP; `sink.last_reason()` says why. At the **root** a submission is buffered (`kQueued`): it
+joins the round's candidates as `Producer::kUser` and takes part in the stop rules
+(`have_point`, the at-bound short-circuit) and in the one `inject_best` (best objective
+first, until the gate accepts one). User points **never seed a built-in engine** -- the greedy
+seed bar (`seed_improves`), the polish bar and the DVS source all skip them, so PADM is seeded
+exactly as without registrations. At a **node** each submission is certified at once
+(`kAccepted` = certified and better than the incumbent, `kRejected` otherwise); the best
+accepted point stays armed for the MIP.
+
+`ctx.follower_response(x)` is the greedy completion's follower LP on a private
+`BilevelGreedy` (built on the first request; its HPR fallback seed, which would answer with a
+*different* leader, is off). It rounds integer leader columns, clamps `x` to its box, and
+reports `kFailed` when the follower LP fails or its response violates the leader's rows.
+
+## The context, and the conventions it hides
+
+The context is read-only and valid for one call: never keep a reference to it or to anything
+it returns by reference. It carries the instance **as stored** (`ctx.instance()`) -- follower
+rows `<=` (the loader negates `>=`), follower objective `dl` in **maximize** convention -- and
+helpers that hide both: `follower_objective_min()`, `follower_objective_value_min(xy)`,
+`leader_objective_value(xy)` (the value the solver minimises and reports),
+`follower_row_activity(xy)` / `follower_rhs()` / `follower_row_sense(r)`. The primal vector
+is `[x | y]`, leader first; these are also the first KKT columns. Also: the KKT layout
+(`first_dual_col()`, `num_duals()`, the column and row complementarity pairs, original
+indices only), the published LP point split into `lp_leader()` / `lp_follower()` /
+`lp_duals()` and the alternate SD-free root point, the incumbent, the dual bound, and the
+effective column bounds when the MIP published them (`has_valid_bounds()`).
+
+## Reporting
+
+A root call leaves a row named `name()` in the Heuristics table (star = the injected point)
+and a `[heur-attr]` line under `HBS_HEUR_ATTR`; node runs appear as `name (nodes)` in the
+report's Heuristics summary. Incumbents a heuristic produces carry `schedule().source_letter`
+in the tree table's Src column (an ASCII letter or digit; a letter a built-in source uses --
+`BCFHIJLPRSTXYZlpuzGOADWN` -- falls back to `U` with a warning; the `-V` "Src:" key lists
+built-in sources only). The registered names print as one `User heuristics` row.
+
+## Failure isolation
+
+An exception from `run()` (or `on_solve_start`) is caught **per heuristic**, logged on
+stderr (`[user-heur] <name> threw: ...`), and the rest of the portfolio carries on; points it
+submitted before throwing are still judged. After **three consecutive** throws the
+heuristic is disabled for the rest of the solve.
+
+## Running only user heuristics at the root
+
+`Options::builtin_root_heuristics(false)` (CLI `--no-builtin-root-heur`) switches off every
+built-in bilevel **root** heuristic: the root pass engines (completion + polish, DVS root-LP,
+PADM root, the alternate-seed pass, the PADM lanes, DVS seeded), the separation-round
+completion lane, the end-of-root re-run, DVS no-point, and the MIP-side complementarity RINS
+and root λ-overlay (through the HiGHS option `mip_bilevel_root_heuristics`, so no environment
+is mutated). None of their engine instances is built. Untouched: upstream HiGHS heuristics,
+node PADM (which then builds its persistent instance at its first node run) and node rounding,
+and user heuristics. The env knobs (`HBS_GREEDY`, `HBS_CLNS`, ...) keep working on top (AND).
+The banner shows a `Root heuristics  built-in off` row.
+
+## Coexistence
+
+`Highs::setMipHeuristicHook` on the KKT model replaces the bilevel adapter: built-in and user
+heuristics then all go silent -- the registry is the supported path. The
+`kCallbackMipUserSolution` callback is unchanged (bypassed at the hook's call points while the
+adapter is installed). Like the built-ins, user heuristics require `-r lp-lp`; under `mip-lp`
+they are dropped with a warning.
+
+## Zero registrations change nothing
+
+Every new path is guarded on a registration (or on the option being off). Checked when this
+landed: `highs-bilevel` output with default options -- objective, nodes, the heuristics table,
+the whole log up to timing figures -- is identical to the pre-feature build on all 36 vendored
+instances, with and without `-V`; ctest `hbs_user_heur_portfolio_*` re-checks that two no-op
+registrations leave the built-in log unchanged.
+
 # Staged: root/node heuristics (from source comments)
 
 ## PADM twin lanes (2026-09-29)
