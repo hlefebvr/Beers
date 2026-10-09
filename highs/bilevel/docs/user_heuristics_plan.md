@@ -341,6 +341,14 @@ heuristic with the machine loaded and requires identical verdicts, objective and
   rejects instead of solving. The dual completion never starts at or past the `-t` deadline,
   and its wall stop is clamped to it also in deterministic mode (`hbs_user_heur_primal`,
   `hbs_user_heur_primaldeadline`).
+- **PR review (#9), third pass.** `follower_response` no longer adopts the effective
+  (presolve-derived) bounds: they follow from the whole KKT model, leader rows included, and
+  can cut off the follower's optimum at a leader with no bilevel-feasible point, where the
+  service returned a non-optimal `y` as `kOk`. `hbs_user_heur_respopt` compares every `kOk`
+  response against an independently solved follower LP (201 leaders on general20, the box
+  corners on hp1). It passes before the fix too: no vendored instance hits the case (only
+  general20-20-10 publishes a tighter follower bound at all), and the reviewer's 4-variable
+  example is solved by presolve before any heuristic call point.
 - **`restore_user_node_env`** runs from a scope guard around `run_mip` (also on a throw);
   `follower_response` uses the time actually left (no 0.05 s floor; `kFailed` below 1 ms).
 - **Late first pass call point (review round 2).** Each entry is told the bit it registered

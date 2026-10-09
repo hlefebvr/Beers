@@ -278,8 +278,10 @@ namespace highs::bilevel
     // ---- services ----------------------------------------------------------------
     /// The follower's optimal response y(x) at leader x (length num_leader()),
     /// with the KKT duals that complete it -- the greedy completion's
-    /// follower LP.  Integer leader columns are rounded and x is clamped to
-    /// its box.  Counts against this call's budget: under
+    /// follower LP, over the follower's own rows and bounds (never the
+    /// presolve-derived effective bounds, which can follow from leader rows).
+    /// Integer leader columns are rounded and x is clamped to its box.
+    /// Counts against this call's budget: under
     /// HBS_DETERMINISTIC its LPs are limited in simplex ticks by the call's
     /// remaining effort account (the cap in effort seconds, drawn down by
     /// earlier responses and certifications), otherwise by time_left();

@@ -179,15 +179,8 @@ namespace highs::bilevel
               std::cerr << "[eff-bounds] greedy: " << nl << " leader + " << nf
                         << " follower column(s) tightened\n";
           }
-        // The follower_response service's greedy adopts the box at creation
-        // when it is already published; this covers one created at an
-        // earlier call, before any call carried the effective bounds.
-        if (r_.heur_.user_greedy_ && r_.heur_.user_greedy_->ok())
-          {
-            Index nl = 0, nf = 0;
-            r_.heur_.user_greedy_->apply_column_bounds(
-              r_.heur_.eff_lb_, r_.heur_.eff_ub_, r_.first_dual_var_idx_, nl, nf);
-          }
+        // NOT the follower_response service's greedy (user_greedy_): see
+        // user_follower_response.
         if (log)
           std::cerr << "[eff-bounds] DVS and rounding polish: "
                     << (primal + dual + other)
@@ -4119,13 +4112,15 @@ namespace highs::bilevel
             m.user_greedy_->set_hpr_fallback(false);
             // and never the corner seed: the response must be at x
             m.user_greedy_->set_single_seed(true);
-            if (m.user_greedy_->ok() && !m.eff_lb_.empty())
-              {
-                Index nl = 0, nf = 0;
-                m.user_greedy_->apply_column_bounds(m.eff_lb_, m.eff_ub_,
-                                                    r_.first_dual_var_idx_,
-                                                    nl, nf);
-              }
+            // and never the EFFECTIVE bounds (adopt_effective_bounds): they
+            // are consequences of the whole KKT model, leader rows included,
+            // valid only where a bilevel-feasible point exists.  At another
+            // leader they can cut off the follower's optimum, and this
+            // service answers "the follower's optimum at x", certified by
+            // nothing downstream -- a built-in candidate is re-certified,
+            // a response is handed straight to user code.  The model's own
+            // bounds stay: bilevel presolve pins follow the regime rule
+            // (follower rows and boxes only).
             double gate_tol = 1e-6;
             r_.model_.getOptionValue("mip_feasibility_tolerance", gate_tol);
             m.user_greedy_->set_gate_tolerance(Real(gate_tol));

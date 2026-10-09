@@ -139,7 +139,12 @@ accepted point stays armed for the MIP.
 `ctx.follower_response(x)` is the greedy completion's follower LP on a private
 `BilevelGreedy` (built on the first request; its HPR fallback seed, which would answer with a
 *different* leader, is off). It rounds integer leader columns, clamps `x` to its box, and
-reports `kFailed` when the follower LP fails or its response violates the leader's rows.
+reports `kFailed` when the follower LP fails or its response violates the leader's rows. Its
+follower LP carries the follower's own rows and the model's bounds, never the presolve-derived
+*effective* bounds the built-in completion adopts: those are consequences of the whole KKT
+model, leader rows included, valid only where a bilevel-feasible point exists, and at another
+leader they can cut off the follower's optimum. A built-in candidate is re-certified anyway; a
+response is handed straight to your code, so it must be the optimum itself.
 
 ## The context, and the conventions it hides
 

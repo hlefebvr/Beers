@@ -21,6 +21,8 @@
 ///                      row, objective and nodes with the machine loaded
 ///           primal     submit_primal completes its duals (SD-exact, no pairs)
 ///           response   follower_response: objective constant, single seed
+///           respopt    every kOk follower_response is the follower's optimum
+///                      (an independent LP over the instance's follower data)
 ///           nodebudget node certifications draw on the effort account
 ///           flood      400 queued points on a 0.05 s cap: certification
 ///                      stays bounded, the best accepted point wins
@@ -53,6 +55,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <regex>
 #include <sstream>
@@ -190,6 +193,80 @@ namespace
   }
 
   int UH_DET_MOVES = 0;   // det case leaders: 0 = one coordinate to a bound
+
+  // The follower's optimal value at leader x, solved independently of the
+  // service: min follower_objective_min() . y over the follower rows (in the
+  // stored <= / = form) and the instance's follower boxes -- no bound from
+  // the KKT model, so nothing derived from leader rows.  NaN when the LP is
+  // not solved to optimality.
+  double
+  true_follower_value(const BilevelHeuristicContext& ctx,
+                      const std::vector<double>& x)
+  {
+    const int nl = ctx.num_leader(), nf = ctx.num_follower();
+    const auto& d = ctx.instance();
+    const int r0 = d.ul_num_primal_constraints;
+    const int nr = d.ll_num_primal_constraints;
+    // rhs b - C x, and D over the follower columns (both stored over GLOBAL
+    // row / column indices)
+    std::vector<double> bx = ctx.follower_rhs();
+    for (int p = 0; p < d.C.num_nonzeros(); ++p)
+      {
+        const int r = d.C.row(p) - r0, j = d.C.col(p);
+        if (r >= 0 && r < nr && j >= 0 && j < nl && j < int(x.size()))
+          bx[r] -= d.C.value(p) * x[j];
+      }
+    std::vector<std::vector<std::pair<int, double>>> cols(nf);
+    for (int p = 0; p < d.D.num_nonzeros(); ++p)
+      {
+        const int r = d.D.row(p) - r0, j = d.D.col(p) - nl;
+        if (r >= 0 && r < nr && j >= 0 && j < nf)
+          cols[j].push_back({r, d.D.value(p)});
+      }
+    HighsLp lp;
+    lp.num_col_ = nf;
+    lp.num_row_ = nr;
+    lp.col_cost_ = ctx.follower_objective_min();
+    for (int j = 0; j < nf; ++j)
+      {
+        lp.col_lower_.push_back(d.primal_vars.lb(nl + j));
+        lp.col_upper_.push_back(d.primal_vars.ub(nl + j));
+      }
+    lp.a_matrix_.format_ = MatrixFormat::kColwise;
+    lp.a_matrix_.start_.assign(1, 0);   // (a default matrix already holds {0})
+    for (int j = 0; j < nf; ++j)
+      {
+        // merge repeated (row, column) entries: the activity sums them
+        std::map<int, double> merged;
+        for (const auto& e : cols[j]) merged[e.first] += e.second;
+        for (const auto& e : merged)
+          {
+            lp.a_matrix_.index_.push_back(e.first);
+            lp.a_matrix_.value_.push_back(e.second);
+          }
+        lp.a_matrix_.start_.push_back(int(lp.a_matrix_.index_.size()));
+      }
+    for (int r = 0; r < nr; ++r)
+      {
+        lp.row_upper_.push_back(bx[r]);
+        lp.row_lower_.push_back(ctx.follower_row_sense(r) == '=' ? bx[r] : -kHighsInf);
+      }
+    lp.a_matrix_.num_col_ = nf;
+    lp.a_matrix_.num_row_ = nr;
+    // On its own thread: an auxiliary solve must not run on the MIP engine
+    // thread (its HiGHS scheduler is the solve's).
+    Highs h;
+    bool solved = false;
+    std::thread([&] {
+      h.setOptionValue("output_flag", false);
+      h.setOptionValue("threads", 1);
+      solved = h.passModel(lp) != HighsStatus::kError
+               && h.run() != HighsStatus::kError;
+    }).join();
+    if (!solved || h.getModelStatus() != HighsModelStatus::kOptimal)
+      return std::numeric_limits<double>::quiet_NaN();
+    return h.getInfo().objective_function_value;
+  }
 
   // ---- the child: one solve with the case's registrations ----------------
   int
@@ -674,6 +751,111 @@ namespace
               std::this_thread::sleep_for(std::chrono::milliseconds(5));
             note(std::string("dl=") + status_name(sink.submit_primal(fr.leader, fr.y)));
             note("dl_reason=" + sink.last_reason());
+          }));
+      }
+    else if (which == "respopt")
+      {
+        // follower_response must be the follower's optimum at the leader it
+        // reports: compared with an independently solved follower LP that
+        // knows nothing of the KKT model's (effective) bounds, which are
+        // valid only where a bilevel-feasible point exists.  Leaders: the
+        // root LP leader, the box corners, and points inside the box.
+        options.builtin_root_heuristics(false);
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-respopt", sched(kRootBit, RootSlot::kFirst, 30.0),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+            const int nl = ctx.num_leader();
+            const auto& d = ctx.instance();
+            std::vector<std::vector<double>> xs;
+            xs.push_back(ctx.lp_leader());
+            for (int t = 0; t <= 4; ++t)
+              {
+                std::vector<double> x(nl);
+                bool finite = true;
+                for (int j = 0; j < nl; ++j)
+                  {
+                    const double lo = d.primal_vars.lb(j), hi = d.primal_vars.ub(j);
+                    if (!std::isfinite(lo) || !std::isfinite(hi)
+                        || std::fabs(lo) > 1e6 || std::fabs(hi) > 1e6)
+                      { finite = false; break; }
+                    // t = 0: all lower, 4: all upper, else a stripe pattern
+                    const double w = t == 0 ? 0.0 : t == 4 ? 1.0
+                                   : ((j + t) % 3 == 0 ? 1.0 : 0.0);
+                    x[j] = lo + w * (hi - lo);
+                  }
+                if (finite) xs.push_back(x);
+              }
+            // and deterministic pseudo-random points in the box
+            unsigned long long seed = 12345;
+            auto unit = [&seed] {
+              seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+              return double(seed >> 11) / double(1ULL << 53);
+            };
+            for (int t = 0; t < 200; ++t)
+              {
+                std::vector<double> x(nl);
+                bool finite = true;
+                for (int j = 0; j < nl && finite; ++j)
+                  {
+                    const double lo = d.primal_vars.lb(j), hi = d.primal_vars.ub(j);
+                    if (!std::isfinite(lo) || !std::isfinite(hi)
+                        || std::fabs(lo) > 1e6 || std::fabs(hi) > 1e6)
+                      finite = false;
+                    else
+                      x[j] = lo + unit() * (hi - lo);
+                  }
+                if (finite) xs.push_back(x);
+              }
+            int ok = 0, wrong = 0;
+            std::ostringstream os;
+            os << std::setprecision(12);
+            for (const std::vector<double>& x : xs)
+              {
+                if (int(x.size()) != nl) continue;
+                const FollowerResponse fr = ctx.follower_response(x);
+                if (fr.status != FollowerResponse::Status::kOk) continue;
+                ++ok;
+                std::vector<double> xy(fr.leader);
+                xy.insert(xy.end(), fr.y.begin(), fr.y.end());
+                // the y-part only: the reference LP is over y (dl may carry
+                // terms on leader columns, a constant at fixed x)
+                const std::vector<double> cf = ctx.follower_objective_min();
+                double got = 0.0;
+                for (std::size_t j = 0; j < cf.size() && j < fr.y.size(); ++j)
+                  got += cf[j] * fr.y[j];
+                const double want = true_follower_value(ctx, fr.leader);
+                if (std::isfinite(want)
+                    && std::fabs(got - want) > 1e-6 * std::max(1.0, std::fabs(want)))
+                  {
+                    ++wrong;
+                    // how far the service's (x, y) is from the follower's
+                    // own feasible set (rows and the instance's boxes)
+                    const std::vector<double> act = ctx.follower_row_activity(xy);
+                    const std::vector<double> rhs = ctx.follower_rhs();
+                    double rv = 0, bv = 0;
+                    for (std::size_t r = 0; r < act.size(); ++r)
+                      rv = std::max(rv, ctx.follower_row_sense(int(r)) == '='
+                                          ? std::fabs(act[r] - rhs[r])
+                                          : act[r] - rhs[r]);
+                    for (int j = 0; j < ctx.num_follower(); ++j)
+                      bv = std::max({bv, d.primal_vars.lb(nl + j) - fr.y[j],
+                                     fr.y[j] - d.primal_vars.ub(nl + j)});
+                    os << "\nRESULT ro_mismatch=" << got << " vs " << want
+                       << " rowviol " << rv << " bndviol " << bv;
+                  }
+              }
+            // follower columns whose published (effective) box is tighter
+            // than the instance's: where the old service could go wrong
+            int tighter = 0;
+            if (ctx.has_valid_bounds())
+              for (int j = 0; j < ctx.num_follower(); ++j)
+                if (ctx.col_lower(nl + j) > d.primal_vars.lb(nl + j) + 1e-9
+                    || ctx.col_upper(nl + j) < d.primal_vars.ub(nl + j) - 1e-9)
+                  ++tighter;
+            note("ro_ok=" + std::to_string(ok) + "\nRESULT ro_wrong="
+                 + std::to_string(wrong) + "\nRESULT ro_eff="
+                 + std::to_string(ctx.has_valid_bounds()) + "\nRESULT ro_tighter="
+                 + std::to_string(tighter) + os.str());
           }));
       }
     else if (which == "response")
@@ -1253,6 +1435,15 @@ namespace
                 && result(out, "dl_reason").find("time limit") != std::string::npos,
               "primaldeadline: refused past the -t deadline without a completion ("
               + result(out, "dl") + ": " + result(out, "dl_reason") + ")");
+      }
+    else if (which == "respopt")
+      {
+        check(num(result(out, "ro_ok")) >= 1,
+              "respopt: responses to compare (" + result(out, "ro_ok") + ")");
+        check(result(out, "ro_wrong") == "0",
+              "respopt: every kOk response is the follower's optimum ("
+              + result(out, "ro_wrong") + " wrong, e.g. "
+              + result(out, "ro_mismatch") + ")");
       }
     else if (which == "response")
       {

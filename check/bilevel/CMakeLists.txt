@@ -621,6 +621,10 @@ if(BUILD_BILEVEL)
   add_hbs_user_heur(flooddet "${HBS_UH_HP1}")  # det mode: per-call certification limit
   add_hbs_user_heur(primal  "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # dual completion w/o pairs (SD-exact)
   add_hbs_user_heur(primaldeadline "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # completion refused past -t
+  add_hbs_user_heur(respopt "${HBS_UH_GEN}")  # kOk responses = follower optimum (independent LP)
+  add_test(NAME hbs_user_heur_respopt_hp1
+           COMMAND hbs-test-user-heur respopt "${HBS_UH_HP1}"
+                   "$<TARGET_FILE:highs-bilevel-bin>")
   add_hbs_user_heur(response "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response") # constant + seed
   add_test(NAME hbs_user_heur_response_corner
            COMMAND hbs-test-user-heur response
