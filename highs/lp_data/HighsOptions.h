@@ -524,6 +524,7 @@ struct HighsOptionsStruct {
   bool mip_search_simulate_concurrency;
   bool mip_allow_cut_separation_at_nodes;
   bool mip_complementarity_cuts;
+  bool mip_bilevel_root_heuristics;
   bool mip_complementarity_root_cuts;
   bool mip_complementarity_node_cuts;
   HighsInt mip_complementarity_cut_limit;
@@ -702,6 +703,7 @@ struct HighsOptionsStruct {
         // clang-format off
         mip_allow_cut_separation_at_nodes(true),
         mip_complementarity_cuts(true),
+        mip_bilevel_root_heuristics(true),
         mip_complementarity_root_cuts(false),
         mip_complementarity_node_cuts(true),
         mip_complementarity_cut_limit(10),
@@ -1306,6 +1308,16 @@ class HighsOptions : public HighsOptionsStruct {
         "mip_allow_cut_separation_at_nodes",
         "Whether cut separation at nodes other than the root node is permitted",
         advanced, &mip_allow_cut_separation_at_nodes, true);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "mip_bilevel_root_heuristics",
+        "Whether the MIP-side bilevel ROOT heuristics run: complementarity "
+        "RINS and the root lambda overlay.  Set false by the bilevel driver "
+        "under Options::builtin_root_heuristics(false); upstream heuristics "
+        "are unaffected.  Has no effect when no complementarity pairs are "
+        "present.",
+        advanced, &mip_bilevel_root_heuristics, true);
     records.push_back(record_bool);
 
     record_bool = new OptionRecordBool(

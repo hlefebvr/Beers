@@ -37,7 +37,10 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   // budget (HBS_CLNS_TIME, budget seconds: effort seconds under
   // HBS_DETERMINISTIC, see complementarityLns) over the whole ladder.
   const auto& rpc = highs::bilevel::core::root_primal_config();
-  if (!rpc.clns || mipsolver.submip || numComplementarityPairs() == 0 ||
+  // Options::builtin_root_heuristics(false) reaches here as the HiGHS option
+  // mip_bilevel_root_heuristics (AND with the env knob).
+  if (!rpc.clns || !mipsolver.options_mip_->mip_bilevel_root_heuristics ||
+      mipsolver.submip || numComplementarityPairs() == 0 ||
       num_nodes != num_nodes_before_run)
     return false;
   const double effort0 = clns_effort_;
@@ -117,7 +120,9 @@ void HighsMipSolverData::printComplementarityLnsRow(double ub_before,
 
 void HighsMipSolverData::rootLambdaOverlayAtHook(
     const ExternalMipSolutionQueryOrigin origin) {
-  if (!highs::bilevel::core::root_primal_config().root_overlay) return;
+  if (!highs::bilevel::core::root_primal_config().root_overlay ||
+      !mipsolver.options_mip_->mip_bilevel_root_heuristics)
+    return;
   // At the first root LP only after an expensive root LP (min_root effort
   // seconds) -- the regime where the root portfolio / lane / fallback cost
   // tens of seconds too (ex9_50_50: root LP 35 effort s, ex10_50_50 ~130).
