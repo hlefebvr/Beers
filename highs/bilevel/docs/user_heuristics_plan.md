@@ -39,7 +39,7 @@ struct HeuristicSchedule {
   unsigned call_points = unsigned(HeuristicCallPoint::kRoot);   // bitmask
   RootSlot root_slot   = RootSlot::kLast;
   double   time_cap    = 0;     // wall seconds per call; 0 => 5 % of -t (see 2.3)
-  char     source_letter = 'U'; // tree-table "Src" letter for its accepted points
+  char     source_letter = 'U'; // tree-table "Src" letter (implemented default: 'E', see 5)
   int      node_freq   = 1;     // fire on every k-th kNode dispatch
   int      node_min_depth = 0;
   bool     backoff     = true;  // exponential backoff after dry node runs
@@ -251,10 +251,22 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   cannot improve is `kRejected` ("does not improve the incumbent") without certification. The
   callback buffer holds one point and a rejected offer disarms it, so the sink re-offers the
   best armed point after every rejection.
-- **Node publication.** A `kNode` entry needs published node points even when no built-in node
-  engine asks for them: `HIGHS_USERSOL_NODE_FREQ` is then set to `padm_node_freq`, or to 1 when
-  that is 0 (the same `setenv` route the built-in node engines use; the "no env mutation" rule
-  of 2.7 is about the built-in switch, which uses the HiGHS option).
+- **Node publication (review round 1).** With the built-in node engines on, the cadence is
+  theirs (`padm_node_freq`) and `node_freq` counts publications. Otherwise the kNode user
+  heuristics own it: `HIGHS_USERSOL_NODE_FREQ` = the smallest `node_freq` among them, and
+  `node_freq` counts evaluated open nodes (each fires once `node_freq` nodes have passed since
+  its last fire). Same `setenv` route the built-in node engines use; the "no env mutation" rule
+  of 2.7 is about the built-in switch, which uses the HiGHS option.
+- **Node budget independence (review round 1; supersedes 2.3's "counts toward the shared node
+  pool and the dry-streak").** Applying the root rule -- only its own budget -- at nodes too:
+  user node runs have their own scaffold (`user_run_node`, not `node_heur_scaffold`) with an own
+  cumulative pool (5 % of the B&B budget), own backoff and own warm-up
+  (`HeuristicSchedule::node_start`, default the built-in `HBS_NODE_HEUR_START`); they are not
+  charged to or gated by the shared node pool, never touch the dry-streak bookkeeping and keep
+  running after `node_heur_off_` latches. The built-in node path is unchanged, with or without
+  registrations.
+- **PADM lanes.** At `-j >= 2` the lanes start before the `kFirst` slot and run concurrently
+  with the root user heuristics (documented in the header and guide).
 - **Node PADM with the built-ins off.** Node PADM re-solves the persistent instance that root
   PADM builds; with no root PADM it would have silently never run. It now builds the instance
   (and the scale-aware opening penalty) at its first node run, so "node PADM unaffected" holds.
@@ -263,11 +275,11 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   a *different* leader. Because greedy only returns bilevel-feasible completions, `kFailed` also
   covers "the response violates the leader's rows". It rounds integer leader columns and clamps
   `x` to its box; `FollowerResponse::leader` returns the leader actually used.
-- **Source letter.** `'U'` is also upstream's "Unbounded" source letter, which a bilevel KKT
-  model does not produce; it is the agreed default and therefore allowed. The clash list is the
-  other built-in letters `BCFHIJLPRSTXYZlpuzGOADWN`; non-alphanumeric letters also fall back to
-  `U`. `kSolutionSourceBilevelUser` sits after `kSolutionSourceCleanup`, so the `-V` "Src:" key
-  (built-in sources) is unchanged.
+- **Source letter (review round 1).** The default is `'E'` (external), not the plan's `'U'`,
+  which upstream's "Unbounded" source already prints. Every letter a built-in source prints
+  (`A B C D F G H I J L N O P R S T U W X Y Z l p u z`), blanks and non-alphanumerics fall back
+  to `E` with a warning. `kSolutionSourceBilevelUser` sits after `kSolutionSourceCleanup`, so
+  the `-V` "Src:" key (built-in sources) is unchanged.
 - **`kRootSepaRound`** follows the lane's own gates (root pass attempted, a published point,
   the shared pool not spent -- read, never charged) but not its greedy-only or face-dedup gates.
 - **`-r mip-lp`**: like the built-ins, user heuristics need the LP-LP KKT layout; they are
@@ -287,5 +299,6 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   differences** in objective, nodes, heuristics table or any other line, with and without `-V`.
   At `-j 2` the comparison is not meaningful -- two runs of the *same* pre-feature binary
   already differ there (parallel tree).
-- ctest `hbs_user_heur_*` (17 cases) and the whole `-R hbs` suite pass.
+- ctest `hbs_user_heur_*` (19 cases) and the whole `-R hbs` suite pass; the user-heuristic
+  cases also pass under an AddressSanitizer build (the plan's lifetime check).
 

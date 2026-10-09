@@ -341,9 +341,10 @@ namespace highs::bilevel
                          HighsCallbackInput* data_in,
                          std::vector<HeurCandidate>* buffer,
                          Real cap_limit = std::numeric_limits<Real>::infinity());
-      // kNode: every kNode entry through node_heur_scaffold (per-method
-      // counters, node_freq / node_min_depth, backoff, the shared node pool
-      // and the dry streak).
+      // kNode: every kNode entry on its OWN budget -- own warm-up
+      // (node_start), node_freq / node_min_depth, own cumulative node pool
+      // (5 % of the B&B budget) and backoff.  Never the shared node pool,
+      // never the dry streak, not switched off by node_heur_off_.
       void
       user_run_node(const HighsCallbackOutput* data_out,
                     HighsCallbackInput* data_in);

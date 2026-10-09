@@ -36,6 +36,18 @@
 ///             you (incumbent, dual bound, candidate objectives) -- is the
 ///             LEADER objective, minimised.
 ///
+///         BUDGET.  A user heuristic has ONLY its own budget: the per-call
+///         cap (HeuristicSchedule::time_cap) and, at nodes, its own
+///         cumulative node pool (5 % of the B&B budget) and backoff.  It is
+///         never charged to, gated by or switched off with the built-ins'
+///         shared accounting (the root pool, the shared node pool, the node
+///         dry-streak latch).
+///
+///         CONCURRENCY WITH THE PADM LANES.  At -j >= 2 the root pass starts
+///         its cold PADM lanes on their own threads BEFORE the kFirst slot;
+///         they run concurrently with every root user heuristic, so a user
+///         heuristic's wall time competes with the lane threads for cores.
+///
 ///         LIFETIME AND THREADS.  The context and the sink are valid for ONE
 ///         call of run() / on_solve_start() only: do not retain references
 ///         or pointers to them, or to anything they return by reference.
@@ -70,7 +82,8 @@ namespace highs::bilevel
     /// Inside the end-of-root SECOND root pass, which runs only when root
     /// separation moved the root point and no incumbent exists.
     kRootDone = 4,
-    /// At B&B nodes (the published node LP points, padm_node_freq cadence).
+    /// At B&B nodes, on the published node LP points (see
+    /// HeuristicSchedule::node_freq for the cadence).
     kNode = 8,
   };
 
@@ -100,13 +113,28 @@ namespace highs::bilevel
     /// Wall seconds per call; 0 => 5 % of the time limit.  Always clamped to
     /// the -t wall deadline.  NOT charged to the built-ins' shared pool.
     double time_cap = 0.0;
-    /// Tree-table "Src" letter of the incumbents this heuristic produces.
-    /// Must be an ASCII letter or digit not used by a built-in source;
-    /// otherwise 'U' is used (with a warning).
-    char source_letter = 'U';
-    int node_freq = 1;       ///< fire on every k-th kNode dispatch
+    /// Tree-table "Src" letter of the incumbents this heuristic produces
+    /// (default 'E', external).  Must be an ASCII letter or digit that no
+    /// built-in source prints (A B C D F G H I J L N O P R S T U W X Y Z
+    /// l p u z are taken); otherwise 'E' is used, with a warning.
+    char source_letter = 'E';
+    /// Node cadence.  The solver publishes node LP points every K-th
+    /// evaluated open node.  When the built-in node engines are on
+    /// (padm_node_freq > 0 with PADM or node rounding on), K is theirs and
+    /// node_freq counts those publications: the heuristic fires on every
+    /// node_freq-th one.  Otherwise the user heuristics own the cadence: K
+    /// is the smallest node_freq over the registered kNode heuristics, and
+    /// node_freq counts evaluated open nodes -- each heuristic fires once at
+    /// least node_freq nodes have passed since its last fire.
+    int node_freq = 1;
     int node_min_depth = 0;  ///< nodes shallower than this neither fire nor count
-    bool backoff = true;     ///< exponential backoff after dry node runs
+    /// Exponential backoff (doubling the skip cadence, up to 64) after two
+    /// dry node runs in a row; an accepted point resets it.
+    bool backoff = true;
+    /// Seconds of search (the solver's budget clock: effort seconds under
+    /// HBS_DETERMINISTIC) before the first node fire; < 0 => the built-in
+    /// warm-up, HBS_NODE_HEUR_START (default 5 s).
+    double node_start = -1.0;
   };
 
   /// Verdict on one submitted candidate.

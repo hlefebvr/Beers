@@ -1940,8 +1940,6 @@ namespace highs::bilevel
             r_.heur_.node_heur_improved_this_call_ = false;
             padm_run_node(data_out, data_in);
             round_run_node(data_out, data_in);
-            if (!r_.heur_.user_heuristics_.empty())
-              user_run_node(data_out, data_in);
             // Hard-stop bookkeeping: only genuine RUNS (past each
             // heuristic's budget/backoff/dedup guards) count toward the
             // dry streak; a callback where both were skipped is not a
@@ -1974,6 +1972,12 @@ namespace highs::bilevel
                   }
               }
           }
+        // User heuristics: OUTSIDE the built-ins' warm-up gate, dry-streak
+        // bookkeeping and kill switch -- they have their own budget, their
+        // own warm-up (HeuristicSchedule::node_start) and keep running after
+        // the built-in node heuristics latch off.
+        if (!r_.heur_.user_heuristics_.empty())
+          user_run_node(data_out, data_in);
       }
 
       void
@@ -4061,36 +4065,68 @@ namespace highs::bilevel
       KktHeuristics::user_run_node(const HighsCallbackOutput* data_out,
                                    HighsCallbackInput* data_in)
       {
-        for (UserHeuristic& u : r_.heur_.user_heuristics_)
+        // Its OWN scaffold, deliberately not node_heur_scaffold: that one
+        // reads the shared node pool and feeds the dry streak, and a user
+        // heuristic has only its own budget.  Same shape otherwise: a
+        // cumulative per-heuristic pool (5 % of the B&B budget, as padm
+        // node), skip cadence with exponential backoff, one log line per
+        // improvement.
+        HeuristicManager& m = r_.heur_;
+        if (Dimension(data_out->mip_solution.size()) != num_kkt_cols())
+          return;   // no point published
+        Real builtin_start = Real(5);
+        if (const char* s = std::getenv("HBS_NODE_HEUR_START"))
+          builtin_start = Real(std::atof(s));
+        const Real clock = m.heur_clock(data_out);
+        const Real pool = Real(0.05) * m.padm_opts_.bnb_time_limit;
+        for (UserHeuristic& u : m.user_heuristics_)
           {
             if (u.disabled
                 || (u.sched.call_points & unsigned(HeuristicCallPoint::kNode))
                      == 0)
               continue;
+            const Real start = u.sched.node_start >= 0.0
+              ? Real(u.sched.node_start) : builtin_start;
+            if (clock < start)
+              continue;   // warm-up
             // shallower nodes neither fire nor count (as padm_node_min_depth)
             if (data_out->mip_node_depth < u.sched.node_min_depth)
               continue;
             const long long freq = std::max(1, u.sched.node_freq);
-            if (++u.node_dispatch % freq != 0)
+            if (m.user_node_pub_freq_ > 0)
+              {
+                // the user heuristics own the publication cadence: node_freq
+                // counts evaluated open nodes
+                u.node_nodes += m.user_node_pub_freq_;
+                if (u.node_nodes < freq)
+                  continue;
+                u.node_nodes = 0;
+              }
+            else if (++u.node_dispatch % freq != 0)
+              continue;   // built-in cadence: node_freq counts dispatches
+            if (u.node_secs >= pool)
+              continue;   // own cumulative node pool spent
+            if (u.sched.backoff && (++u.node_seen % u.node_backoff) != 0)
               continue;
-            // backoff = false: a fresh, never-growing cadence every time
-            Count no_backoff = Count(1), no_nonimp = Count(0);
-            Count& backoff = u.sched.backoff ? u.node_backoff : no_backoff;
-            Count& nonimp = u.sched.backoff ? u.node_nonimp : no_nonimp;
-            node_heur_scaffold(
-              true, data_out, u.tag.c_str(), u.node_secs, u.node_runs,
-              u.node_seen, backoff, nonimp,
-              [] { return true; },
-              [&](Real pool, Real& injected_obj) -> int {
-                const UserRunResult res = run_user_heuristic(
-                  u, HeuristicCallPoint::kNode, data_out, data_in, nullptr,
-                  std::max(Real(0.05), pool - u.node_secs));
-                u.node_secs += res.secs;
-                ++u.node_runs;
-                injected_obj = res.accepted > 0 ? res.accepted_obj
-                                                 : res.best_obj;
-                return res.accepted > 0 ? 1 : 0;
-              });
+            const UserRunResult res = run_user_heuristic(
+              u, HeuristicCallPoint::kNode, data_out, data_in, nullptr,
+              std::max(Real(0.05), pool - u.node_secs));
+            u.node_secs += res.secs;
+            ++u.node_runs;
+            if (res.accepted > 0)
+              {
+                u.node_backoff = Count(1);
+                u.node_nonimp = Count(0);
+                std::cout << u.tag << " run " << u.node_runs
+                          << ": improved incumbent to " << res.accepted_obj
+                          << " (" << res.secs << "s, pool " << u.node_secs
+                          << "/" << pool << "s)\n";
+              }
+            else if (u.sched.backoff && ++u.node_nonimp >= Count(2))
+              {
+                u.node_backoff = std::min(Count(64), u.node_backoff * Count(2));
+                u.node_nonimp = Count(0);
+              }
           }
       }
 

@@ -16,6 +16,8 @@
 ///           order      four registrations, kFirst/kLast, registration order
 ///                      within a slot, and their rows around the built-ins'
 ///           node       kNode dispatch, node_freq and node_min_depth
+///           nodepub    user-owned node publication cadence (min node_freq)
+///           nodeindep  user node runs survive the built-in dry-streak latch
 ///           cap        the per-call cap: time_left / should_stop / effort
 ///           throw      a throwing heuristic is disabled after 3 throws and
 ///                      does not stop the one registered after it
@@ -191,9 +193,9 @@ namespace
 
     if (which == "node")
       {
-        setenv("HBS_NODE_HEUR_START", "0", 1);   // no node warm-up
         options.padm_node_freq(5);
         HeuristicSchedule s = sched(kRootBit | kNodeBit);
+        s.node_start = 0.0;   // no node warm-up
         s.node_min_depth = 2;
         s.node_freq = 2;
         s.backoff = false;
@@ -242,15 +244,16 @@ namespace
       }
     else if (which == "throw")
       {
-        setenv("HBS_NODE_HEUR_START", "0", 1);
         options.padm_node_freq(5);
+        HeuristicSchedule s = sched(kRootBit | kNodeBit, RootSlot::kFirst);
+        s.node_start = 0.0;
         hs.push_back(std::make_shared<Lambda>(
-          "uh-thrower", sched(kRootBit | kNodeBit, RootSlot::kFirst),
+          "uh-thrower", s,
           [](const BilevelHeuristicContext&, BilevelCandidateSink&) {
             throw std::runtime_error("deliberate test failure");
           }));
         hs.push_back(std::make_shared<Lambda>(
-          "uh-after", sched(kRootBit | kNodeBit, RootSlot::kFirst),
+          "uh-after", s,
           [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
             if (ctx.call_point() == HeuristicCallPoint::kNode) ++node_calls;
             else ++root_calls;
@@ -261,6 +264,12 @@ namespace
         options.builtin_root_heuristics(false);
         HeuristicSchedule s = sched(kRootBit, RootSlot::kFirst);
         s.source_letter = 'Q';
+        // and one asking for a built-in letter (B = Branching): 'E' instead
+        HeuristicSchedule sb = sched(kRootBit, RootSlot::kLast);
+        sb.source_letter = 'B';
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-letter-b", sb,
+          [](const BilevelHeuristicContext&, BilevelCandidateSink&) {}));
         hs.push_back(std::make_shared<Lambda>(
           "uh-accept", s,
           [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
@@ -285,10 +294,10 @@ namespace
       }
     else if (which == "reject")
       {
-        setenv("HBS_NODE_HEUR_START", "0", 1);
         options.padm_node_freq(1);
         HeuristicSchedule s = sched(kNodeBit);
         s.backoff = false;
+        s.node_start = 0.0;
         bool done = false;
         hs.push_back(std::make_shared<Lambda>(
           "uh-reject", s,
@@ -329,6 +338,40 @@ namespace
                << "\nRESULT reason=" << sink.last_reason()
                << "\nRESULT gap=" << (f_lp - f_opt);
             note(os.str());
+          }));
+      }
+    else if (which == "nodepub")
+      {
+        // the built-in node engines publish nothing (padm_node_freq 0): the
+        // user heuristics own the cadence -- every 3rd node (the smaller
+        // node_freq), uh-pub3 firing at each, uh-pub6 at every second one
+        options.padm_node_freq(0);
+        for (int f : {3, 6})
+          {
+            HeuristicSchedule s = sched(kNodeBit);
+            s.node_freq = f;
+            s.node_start = 0.0;
+            s.backoff = false;
+            hs.push_back(std::make_shared<Lambda>(
+              "uh-pub" + std::to_string(f), s,
+              [](const BilevelHeuristicContext&, BilevelCandidateSink&) {}));
+          }
+      }
+    else if (which == "nodeindep")
+      {
+        // the built-in node heuristics latch off after ONE dry pass
+        // (HBS_NODE_HEUR_DRY_MAX=1, set by ctest); the user one, on its own
+        // budget, must keep running after that
+        setenv("HBS_NODE_HEUR_START", "0", 1);
+        options.padm_node_freq(1);
+        HeuristicSchedule s = sched(kNodeBit);
+        s.node_start = 0.0;
+        s.backoff = false;
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-indep", s,
+          [&](const BilevelHeuristicContext&, BilevelCandidateSink&) {
+            ++node_calls;
+            std::cout << "UHCALL" << std::endl;
           }));
       }
     else if (which == "invalid")
@@ -555,6 +598,9 @@ namespace
               "accept: no built-in root engine ran");
         check(std::regex_search(out, std::regex(R"(\n  Q +[0-9]+s )")),
               "accept: the incumbent row shows the source letter Q");
+        check(out.find("uh-letter-b: source letter 'B' is not available")
+                != std::string::npos && out.find("using 'E'") != std::string::npos,
+              "accept: a built-in letter falls back to 'E' with a warning");
       }
     else if (which == "reject")
       {
@@ -565,6 +611,25 @@ namespace
         check(result(out, "reason").find("certification") != std::string::npos,
               "reject: refused by the gate, not by the bar ("
               + result(out, "reason") + ")");
+      }
+    else if (which == "nodepub")
+      {
+        const double c3 = num(result(out, "calls0")), c6 = num(result(out, "calls1"));
+        check(c3 >= 2 && c6 >= 1, "nodepub: both fire on user-owned publication ("
+              + result(out, "calls0") + ", " + result(out, "calls1") + ")");
+        check(std::fabs(c3 - 2.0 * c6) <= 1.0,
+              "nodepub: node_freq 6 fires half as often as node_freq 3");
+        check(out.find("PADM (nodes)") == std::string::npos,
+              "nodepub: no built-in node engine ran");
+      }
+    else if (which == "nodeindep")
+      {
+        const std::size_t off = out.find("disabling node heuristics");
+        check(off != std::string::npos,
+              "nodeindep: the built-in node heuristics latched off");
+        check(off != std::string::npos
+                && out.find("UHCALL", off) != std::string::npos,
+              "nodeindep: the user heuristic keeps running after the latch");
       }
     else if (which == "invalid")
       {

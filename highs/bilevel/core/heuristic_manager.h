@@ -407,7 +407,7 @@ namespace highs::bilevel::core
       // Sum of the per-engine wall accumulators, i.e. total node-heur
       // wall so far.  Cheap to recompute from the existing *_secs_ members.
       Real node_heur_wall() const
-      { return padm_node_secs_ + round_node_secs_ + user_node_secs(); }
+      { return padm_node_secs_ + round_node_secs_; }
       bool node_heur_pool_exhausted() const;
 
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
@@ -503,8 +503,11 @@ namespace highs::bilevel::core
       // unless the caller registered one, and every code path that reads it
       // is guarded on that, so a solve without registrations is
       // byte-identical to one built without this block.  Budget: each entry
-      // has ONLY its own per-call wall cap -- nothing here is charged to
-      // heur_spent_ and the pool latch never suppresses one (design record:
+      // has ONLY its own budget -- a per-call wall cap, and at nodes its own
+      // cumulative node pool and backoff.  Nothing here is charged to
+      // heur_spent_ or to the shared node pool, user runs never count toward
+      // the node dry streak, and neither the root pool latch nor
+      // node_heur_off_ suppresses one (design record:
       // docs/user_heuristics_plan.md).
       struct UserHeuristic
       {
@@ -512,7 +515,7 @@ namespace highs::bilevel::core
         std::string name;        // table row / attribution (unique)
         std::string tag;         // "[name]": HeurCandidate::tag points here
         HeuristicSchedule sched; // snapshot taken at registration
-        char letter = 'U';       // validated tree-table letter
+        char letter = 'E';       // validated tree-table letter
         // node scaffold state (node_heur_scaffold), per method
         Real  node_secs = Real(0);
         Count node_runs = Count(0);
@@ -520,6 +523,7 @@ namespace highs::bilevel::core
         Count node_backoff = Count(1);
         Count node_nonimp = Count(0);
         long long node_dispatch = 0;   // kNode dispatches seen (node_freq)
+        long long node_nodes = 0;      // open nodes since the last fire
         Count root_runs = Count(0);    // root / sepa / root-done calls
         Count incumbents = Count(0);   // points the MIP took as incumbent
         // failure handling: disabled after kUserMaxThrows CONSECUTIVE throws
@@ -545,14 +549,13 @@ namespace highs::bilevel::core
       add_user_heuristic(std::shared_ptr<BilevelHeuristic> h);
       // Any enabled entry whose schedule has this call-point bit.
       bool has_user(unsigned call_point_bits) const;
-      Real user_node_secs() const
-      {
-        Real s = Real(0);
-        for (const UserHeuristic& u : user_heuristics_)
-          s += u.node_secs;
-        return s;
-      }
-      // The letter a schedule asked for, or 'U' (with a warning on stderr)
+      // Node publication cadence the user heuristics asked for: 0 when the
+      // built-in node engines set HIGHS_USERSOL_NODE_FREQ (then node_freq
+      // counts kNode dispatches), else the min node_freq over the enabled
+      // kNode entries (then node_freq counts evaluated open nodes, in steps
+      // of this cadence).  Set by setup_root_heuristics.
+      long long user_node_pub_freq_ = 0;
+      // The letter a schedule asked for, or 'E' (with a warning on stderr)
       // when it is not an ASCII letter/digit or clashes with a built-in
       // MipSolutionSource letter.
       static char validate_source_letter(char c, const std::string& name);

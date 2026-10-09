@@ -104,7 +104,7 @@ enum MipSolutionSource : int {
   kSolutionSourceCleanup,
   // A user-registered bilevel heuristic (highs/bilevel/core/
   // bilevel_heuristic.h).  Its letter is chosen per heuristic
-  // (HeuristicSchedule::source_letter, default "U") and travels with the
+  // (HeuristicSchedule::source_letter, default "E" for external) and travels with the
   // armed point (HighsCallbackInput::user_solution_letter), so the code is
   // not a constant: see user_source_letter_.  Placed AFTER kSolutionSourceCleanup
   // so the -V "Src:" key, which lists [0, kSolutionSourceCleanup), is
@@ -259,7 +259,7 @@ struct HighsMipSolverData {
   int64_t usersol_query_depth_ = -1;
   // Tree-table letter of the last kSolutionSourceBilevelUser incumbent (a
   // user bilevel heuristic's own HeuristicSchedule::source_letter).
-  char user_source_letter_ = 'U';
+  char user_source_letter_ = 'E';
   std::atomic<int64_t> usersol_node_count_{0};
   double firstlpsolobj;
   HighsBasis firstrootbasis;

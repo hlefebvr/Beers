@@ -7833,7 +7833,7 @@ void HighsMipSolverData::queryExternalSolution(
       if (solution_source == kSolutionSourceBilevelUser)
         user_source_letter_ = callback->data_in.user_solution_letter
                                   ? callback->data_in.user_solution_letter
-                                  : 'U';
+                                  : 'E';
       const bool added = addIncumbent(
           user_solution_cert_.reduced, user_solution_objective_value,
           solution_source, print_display_line, is_user_solution);

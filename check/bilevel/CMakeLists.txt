@@ -607,6 +607,10 @@ if(BUILD_BILEVEL)
   endmacro()
   add_hbs_user_heur(order   "${HBS_UH_GEN}")   # registrations, kFirst vs kLast
   add_hbs_user_heur(node    "${HBS_UH_GEN}")   # kNode dispatch, freq, depth
+  add_hbs_user_heur(nodepub "${HBS_UH_GEN}")   # user-owned node cadence
+  add_hbs_user_heur(nodeindep "${HBS_UH_GEN}") # own budget past the kill switch
+  set_tests_properties(hbs_user_heur_nodeindep PROPERTIES
+    ENVIRONMENT "HBS_NODE_HEUR_DRY_MAX=1")
   add_hbs_user_heur(cap     "${HBS_UH_GEN}")   # per-call cap, should_stop
   add_hbs_user_heur(throw   "${HBS_UH_GEN}")   # isolation + disable
   add_hbs_user_heur(accept  "${HBS_UH_MIBLP}") # injected point, Src letter

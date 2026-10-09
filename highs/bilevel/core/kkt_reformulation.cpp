@@ -1023,12 +1023,22 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
           setenv("HIGHS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);
         else if (heur_.has_user(unsigned(HeuristicCallPoint::kNode)))
-          // A kNode user heuristic needs published node points even with
-          // the built-in node engines off: the same cadence when one is
-          // set, every node otherwise (the heuristic's node_freq throttles).
-          setenv("HIGHS_USERSOL_NODE_FREQ",
-                 std::to_string(opts.node_freq > 0 ? opts.node_freq : 1)
-                   .c_str(), 1);
+          {
+            // No built-in node engine publishes node points: the kNode user
+            // heuristics own the cadence -- the smallest node_freq among
+            // them, in evaluated open nodes (HeuristicSchedule::node_freq).
+            long long k = 0;
+            for (const auto& u : heur_.user_heuristics_)
+              if (!u.disabled && (u.sched.call_points
+                                  & unsigned(HeuristicCallPoint::kNode)))
+                {
+                  const long long f = std::max(1, u.sched.node_freq);
+                  k = k == 0 ? f : std::min(k, f);
+                }
+            heur_.user_node_pub_freq_ = std::max(1LL, k);
+            setenv("HIGHS_USERSOL_NODE_FREQ",
+                   std::to_string(heur_.user_node_pub_freq_).c_str(), 1);
+          }
         if (opts.mode != 0 && opts.node_min_depth > 0)
           setenv("HIGHS_USERSOL_MIN_DEPTH",
                  std::to_string(opts.node_min_depth).c_str(), 1);

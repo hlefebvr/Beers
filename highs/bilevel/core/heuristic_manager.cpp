@@ -144,20 +144,20 @@ HeuristicManager::has_user(unsigned call_point_bits) const
 char
 HeuristicManager::validate_source_letter(char c, const std::string& name)
       {
-        // The built-in MipSolutionSource letters (HighsMipSolverData::
-        // solutionSourceToString).  'U' is upstream's "Unbounded" source,
-        // which a bilevel KKT model does not produce; it is the agreed
-        // default letter for user heuristics and therefore allowed.
-        static const std::string kBuiltin = "BCFHIJLPRSTXYZlpuzGOADWN";
+        // Every letter a built-in MipSolutionSource prints (HighsMipSolverData::
+        // solutionSourceToString), upstream's and the fork's, both cases --
+        // 'U' included ("Unbounded").  A user letter must not be mistaken
+        // for any of them, so the default is 'E' (external).
+        static const std::string kBuiltin = "ABCDFGHIJLNOPRSTUWXYZlpuz";
         const bool alnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
                            || (c >= '0' && c <= '9');
         if (alnum && kBuiltin.find(c) == std::string::npos)
           return c;
         std::cerr << "[user-heur] " << name << ": source letter '"
                   << (c ? std::string(1, c) : std::string("\\0"))
-                  << "' is not available (built-in or not alphanumeric); "
-                     "using 'U'\n";
-        return 'U';
+                  << "' is not available (used by a built-in source, or not "
+                     "alphanumeric); using 'E'\n";
+        return 'E';
       }
 
 bool

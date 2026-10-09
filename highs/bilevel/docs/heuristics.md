@@ -23,7 +23,7 @@ class MyHeuristic : public highs::bilevel::BilevelHeuristic {
                     | highs::bilevel::HeuristicCallPoint::kNode;
     s.root_slot = highs::bilevel::RootSlot::kLast;                 // or kFirst
     s.time_cap = 2.0;            // wall s per call; 0 = 5 % of the time limit
-    s.source_letter = 'K';       // tree-table Src letter
+    s.source_letter = 'K';       // tree-table Src letter (default 'E')
     return s;
   }
   void run(const highs::bilevel::BilevelHeuristicContext& ctx,
@@ -42,7 +42,24 @@ solver.solve(options);
 | `kRoot` | inside the root heuristic pass (`RootHeuristicPass::run`) on the first root LP point, once per solve. `RootSlot::kFirst` runs **before every built-in engine** (ahead of the completion); `kLast` runs **after the alternate-seed pass and its budget check, before the PADM lanes join** (and so before DVS seeded). Several heuristics in one slot run in **registration order**. | on |
 | `kRootDone` | inside the end-of-root **second** pass, which only runs when root separation moved the root point and no incumbent exists (same slots). If the first-LP call point never fired, the late first pass takes both bits. | off |
 | `kRootSepaRound` | after a root separation round, after the built-in completion lane, while no incumbent exists; skipped once the shared root pool is spent (read, never charged). | off |
-| `kNode` | at published node LP points (the `padm_node_freq` / `HIGHS_USERSOL_NODE_FREQ` cadence -- every node when that is 0), after node PADM and node rounding, through the same scaffold: per-heuristic `node_freq` (every k-th dispatch), `node_min_depth`, optional exponential `backoff` after dry runs, the 5 s node warm-up (`HBS_NODE_HEUR_START`), the shared node pool (`HBS_NODE_HEUR_POOL_FRAC`) and the dry-streak kill switch (`HBS_NODE_HEUR_DRY_MAX`) -- user runs count toward both. | off |
+| `kNode` | at published node LP points, after node PADM and node rounding, on the heuristic's **own** node budget (see below): `node_freq`, `node_min_depth`, optional exponential `backoff` after two dry runs, its own warm-up `node_start`. | off |
+
+**Node cadence.** The MIP publishes a node LP point every K-th evaluated open node
+(`HIGHS_USERSOL_NODE_FREQ`). *Built-in cadence:* when the built-in node engines are on
+(`padm_node_freq` > 0 with PADM or node rounding on), K = `padm_node_freq` and `node_freq`
+counts those publications -- the heuristic fires on every `node_freq`-th one. *User cadence:*
+otherwise the kNode user heuristics own it: K = the smallest `node_freq` among them, and
+`node_freq` counts evaluated open nodes -- each heuristic fires once at least `node_freq`
+nodes have passed since its last fire (so `node_freq` 3 and 6 fire every 3rd and 6th node).
+
+**Node budget.** A user heuristic's node runs have their own cumulative pool (5 % of the B&B
+budget, as node PADM) and their own backoff. They are **not** charged to or gated by the
+built-ins' shared node pool (`HBS_NODE_HEUR_POOL_FRAC`), do **not** count toward the dry-streak
+kill switch (`HBS_NODE_HEUR_DRY_MAX`), and keep running after that switch has latched the
+built-in node heuristics off. Warm-up: `schedule().node_start` seconds of the solver's budget
+clock (effort seconds under `HBS_DETERMINISTIC`) before the first node fire; the default `-1`
+uses the built-in warm-up `HBS_NODE_HEUR_START` (5 s). The built-in node path is exactly as
+without registrations.
 
 `run()` is always called **serially on the MIP main thread** (also under the parallel tree,
 where node hooks fire at the serial pause). A heuristic may start threads but must join them
@@ -52,7 +69,7 @@ during root calls (the same silencer the built-in engines run under): log to `st
 
 ## Budget
 
-Each heuristic has **only its own per-call cap**: `schedule().time_cap` wall seconds,
+Each heuristic has **only its own budget**: at every call its per-call cap, `schedule().time_cap` wall seconds,
 default 5 % of the B&B time budget (`-t` less preparation), always clamped to the `-t` wall
 deadline. It is **never charged to the built-ins' shared pool** (`heur_spent_`), and the
 pool latch never suppresses it -- a `kFirst` heuristic cannot starve the built-ins, and a
@@ -60,7 +77,9 @@ spent pool cannot silence a user heuristic. A root user heuristic is skipped onl
 round is already at the root bound or the wall deadline has passed.
 
 The cap is cooperative: the solver cannot preempt user code, so poll `ctx.should_stop()` /
-`ctx.time_left()`. `ctx.effort_budget()` publishes the deterministic budget of the call (effort
+`ctx.time_left()`. At `-j >= 2` the root pass starts its cold PADM lanes on their own threads
+*before* the `kFirst` slot, so they run concurrently with every root user heuristic: the
+user's wall time competes with the lane threads for cores. `ctx.effort_budget()` publishes the deterministic budget of the call (effort
 seconds under `HBS_DETERMINISTIC`, see `determinism.md`) for heuristics that want to size
 their own work reproducibly -- the solver itself only enforces the wall cap, so a user
 heuristic's determinism is the user's responsibility.
@@ -109,9 +128,9 @@ effective column bounds when the MIP published them (`has_valid_bounds()`).
 A root call leaves a row named `name()` in the Heuristics table (star = the injected point)
 and a `[heur-attr]` line under `HBS_HEUR_ATTR`; node runs appear as `name (nodes)` in the
 report's Heuristics summary. Incumbents a heuristic produces carry `schedule().source_letter`
-in the tree table's Src column (an ASCII letter or digit; a letter a built-in source uses --
-`BCFHIJLPRSTXYZlpuzGOADWN` -- falls back to `U` with a warning; the `-V` "Src:" key lists
-built-in sources only). The registered names print as one `User heuristics` row.
+in the tree table's Src column -- default `E` (external). It must be an ASCII letter or digit
+that no built-in source prints; `A B C D F G H I J L N O P R S T U W X Y Z l p u z` are taken
+and fall back to `E` with a warning. The `-V` "Src:" key lists built-in sources only. The registered names print as one `User heuristics` row.
 
 ## Failure isolation
 

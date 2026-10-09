@@ -127,7 +127,7 @@ struct HighsCallbackInput {
   int user_solution_source = -1;
   // With user_solution_source == kSolutionSourceBilevelUser: the tree-table
   // letter of the user bilevel heuristic that produced the armed point
-  // (0 = the default "U").  Ignored for every other source.
+  // (0 = the default "E").  Ignored for every other source.
   char user_solution_letter = 0;
 
   using UserSolutionCertifier = bool (*)(void*, const std::vector<double>&);
