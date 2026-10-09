@@ -20,16 +20,23 @@ operating procedure. Later explicit user instructions take precedence.
 ## Branches and shared work
 
 The integration branch is `bilevel`. Start a separate feature branch from
-fresh `origin/bilevel`, normally named `codex/<topic>`, in a git worktree.
+fresh `origin/bilevel` in a git worktree. Use conventional branch names:
+`<type>/<short-kebab-topic>`, for example `fix/pair-remapping` or
+`chore/agent-guidance`. Choose the type for the change (`feat`, `fix`,
+`docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`);
+do not add an agent-name prefix.
 Reuse a suitable worktree only if it belongs to this task. Inspect status
 and worktrees first; leave other agents' checkouts, edits, branches and
 build directories alone. Do not stash, reset or clean a shared checkout to
 make room for your work. Keep unrelated fixes on separate branches.
 
-Commit and push the feature branch; open the PR against `bilevel`. Merge
-or push directly to `bilevel` only on the owner's explicit instruction.
-Use `area: imperative summary` commit subjects, one logical change per
-commit. Review and required checks precede merging.
+Commit and push the feature branch; open the PR against `bilevel`. Use
+Conventional Commit style PR titles: `type(scope): imperative summary`,
+with scope optional, for example `fix(presolve): preserve pair bounds` or
+`chore: consolidate agent guidance`. Merge or push directly to `bilevel`
+only on the owner's explicit instruction. Use `area: imperative summary`
+commit subjects, one logical change per commit. Review and required checks
+precede merging.
 
 ## Bilevel implementation
 
