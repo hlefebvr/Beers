@@ -30,6 +30,7 @@ class HighsMipSolver;
 class HighsMipWorker;
 class HighsImplications;
 class HighsCliqueTable;
+struct HighsComplBranchingState;
 
 class HighsSearch {
  public:
@@ -140,6 +141,17 @@ class HighsSearch {
   HighsLambdaCleanupWorker lambdaCleanupWorker_;
   // lambda-side node probing (HBS_LAMBDA_PROBE): this search's skip state.
   HighsLambdaProbeWorker lambdaProbeWorker_;
+  // Complementarity pair branching (mip/HighsComplementarityBranching.h):
+  // this search's policy instance and candidate buffers, created on the
+  // first pair branch.  shared_ptr only because the type is incomplete here.
+  std::shared_ptr<HighsComplBranchingState> complBranching_;
+
+  // Engine side of complementarity pair branching, defined in
+  // HighsComplementarityBranching.cpp.  complementarityBranch returns true
+  // iff it pruned the node (`result` set); otherwise the node either carries
+  // a pair branching decision or none was possible.
+  bool complementarityBranch(NodeData& currnode, double childLb,
+                             NodeResult& result);
 
  public:
   HighsLambdaCleanupWorker& getLambdaCleanupWorker() {

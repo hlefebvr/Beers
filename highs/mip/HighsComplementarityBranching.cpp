@@ -333,3 +333,341 @@ bool complementarityBranchingSeedsPseudocost(const HighsOptions& options) {
   return ComplementarityBranchingPolicyRegistry::seedsPseudocostFromProbe(
       complementarityBranchingPolicyName(options));
 }
+
+// ===========================================================================
+// Engine side (HighsSearch members; see HighsComplementarityBranching.h).
+// ===========================================================================
+
+namespace {
+
+// Policy instance for a search: the configured one, or the int rule's
+// built-in when the configured name is unknown (warned once per process).
+std::unique_ptr<ComplementarityBranchingPolicy> createConfiguredPolicy(
+    const HighsOptions& options) {
+  bool unknown = false;
+  const std::string name =
+      complementarityBranchingPolicyName(options, &unknown);
+  if (unknown) {
+    static std::once_flag warned;
+    std::call_once(warned, [&options] {
+      highsLogUser(options.log_options, HighsLogType::kWarning,
+                   "Unknown mip_complementarity_branching_policy \"%s\"; "
+                   "using mip_complementarity_branching_rule = %d (%s)\n",
+                   options.mip_complementarity_branching_policy.c_str(),
+                   (int)options.mip_complementarity_branching_rule,
+                   complementarityBranchingRuleName(
+                       options.mip_complementarity_branching_rule));
+    });
+  }
+  std::unique_ptr<ComplementarityBranchingPolicy> policy =
+      ComplementarityBranchingPolicyRegistry::create(name);
+  // A registered factory returning nullptr: fall back to the built-in.
+  if (!policy)
+    policy = ComplementarityBranchingPolicyRegistry::create(
+        complementarityBranchingRuleName(
+            options.mip_complementarity_branching_rule));
+  assert(policy);
+  return policy;
+}
+
+// Does the primal-tight child of `pv` strictly tighten the local domain?
+bool primalChildTightens(
+    const HighsDomain& localdom,
+    const HighsMipSolverData::ComplementarityPairValue& pv) {
+  if (pv.is_row)
+    return !(pv.row_boundtype == HighsBoundType::kLower
+                 ? pv.row_boundval <= localdom.row_lower_[pv.row]
+                 : pv.row_boundval >= localdom.row_upper_[pv.row]);
+  return !(pv.col_boundtype == HighsBoundType::kUpper
+               ? localdom.col_upper_[pv.primal_col] <= pv.col_boundval
+               : localdom.col_lower_[pv.primal_col] >= pv.col_boundval);
+}
+
+HighsComplBranchCandidate makeCandidate(
+    const HighsDomain& localdom, HighsInt pair_index,
+    const HighsMipSolverData::ComplementarityPairValue& pv, bool pin_flipped) {
+  HighsComplBranchCandidate c;
+  c.pair_index = pair_index;
+  c.value = pv;
+  c.pin_flipped = pin_flipped;
+  if (pv.is_row) {
+    c.primal_lower = localdom.row_lower_[pv.row];
+    c.primal_upper = localdom.row_upper_[pv.row];
+  } else {
+    c.primal_lower = localdom.col_lower_[pv.primal_col];
+    c.primal_upper = localdom.col_upper_[pv.primal_col];
+  }
+  c.dual_lower = localdom.col_lower_[pv.dual_col];
+  c.dual_upper = localdom.col_upper_[pv.dual_col];
+  return c;
+}
+
+}  // namespace
+
+bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
+                                        NodeResult& result) {
+  if (mipsolver.model_->bilevel_.pairs.empty() &&
+      mipsolver.model_->bilevel_.row_pairs.empty())
+    return false;
+  const auto& sol = lp->getLpSolver().getSolution().col_value;
+  if (sol.empty()) return false;
+  HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+
+  // ---- Engine pre-selection step: lambda-cleanup ------------------------
+  // λ-cleanup (HBS_LAMBDA_CLEANUP): the node LP's dual-block values are
+  // pivot luck (zero cost, pinned only by stationarity), so re-derive
+  // canonical duals as the min-complementarity-gap point of the small
+  // auxiliary LP before scoring pairs.  Cleaned values feed ONLY the policy
+  // (read-only, HighsComplBranchContext::cleaned_dual) and the incumbent
+  // overlay here -- never the LP solution, pseudocosts, or the domain (see
+  // HighsLambdaCleanup.h).
+  HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
+  std::vector<double> lc_dual, lc_float;
+  bool lc_ok = false;
+  if (lambdaCleanupEnabled() && lc.built) {
+    const HighsLambdaCleanup::Result lc_res =
+        lc.run(mipdata, localdom, sol, lambdaCleanupWorker_, lc_dual, lc_float);
+    if (lc_res == HighsLambdaCleanup::Result::kInfeasiblePrune) {
+      // The subtree's dual-completion system is empty under the current
+      // local bounds (see HighsLambdaCleanup::run).  Those bounds include
+      // cutoff-conditional tightenings, so the exact claim is "no KKT
+      // point BETTER THAN THE CUTOFF below this node" -- which is
+      // precisely kBoundExceeding, and why this must never be upgraded
+      // to an infeasibility result or conflict.
+      mipdata.debugSolution.nodePruned(localdom);
+      // Credit the pruned subtree, as every other prune site does
+      // (evaluateNode, currentNodeToQueue, openNodesToQueue, backtrack).
+      // dive() returns straight out on a non-kBranched result and
+      // backtrack() credits nothing for the popped node, so omitting this
+      // silently under-counts pruned_treeweight -- which drives the
+      // heuristic-effort estimator, making the solver believe it is
+      // earlier in the tree than it is and over-spend on heuristics.
+      treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
+      currnode.opensubtrees = 0;
+      result = NodeResult::kBoundExceeding;
+      return true;
+    }
+    lc_ok = lc_res == HighsLambdaCleanup::Result::kCleaned;
+    if (lc_ok && lp->getFractionalIntegers().empty() &&
+        lp->unscaledPrimalFeasible(lp->getStatus())) {
+      // Gap-zero incumbent hunt: if the cleaned duals resolve every pair,
+      // the node solution overlaid with them is a feasible candidate.
+      // addIncumbent independently re-certifies complementarity and
+      // original-space feasibility, so a rejected overlay just falls
+      // through to raw branching.
+      std::vector<double> overlay(sol);
+      for (size_t c = 0; c < lc.float_cols.size(); ++c) {
+        const HighsInt mc = lc.float_cols[c];
+        if (mc >= 0 && mc < (HighsInt)overlay.size() && c < lc_float.size())
+          overlay[mc] = lc_float[c];
+      }
+      if (mipdata.complementarityFeasible(overlay)) {
+        ++lc.gapzero_nodes_;
+        ++lc.incumbent_attempts_;
+        double cutoffbnd = getCutoffBound();
+        // Float columns all carry zero cost in the PRESOLVED model (a
+        // build eligibility condition), so the overlay's objective equals
+        // the node objective in that space.  Note this is NOT necessarily
+        // its ORIGINAL-space objective: postsolve can reconstruct
+        // eliminated columns, with their original cost, as functions of
+        // surviving float columns.  Safe in the worsening direction (the
+        // transformed value is re-read on acceptance); in the improving
+        // direction a solobj < upper_bound gate can discard a genuinely
+        // improving overlay.  Quality only, never unsound.
+        if (addIncumbent(overlay, lp->getObjective(),
+                         inheuristic ? heuristic_source
+                                     : kSolutionSourceBilevelLambdaOverlay))
+          ++lc.incumbents_;
+        if (getUpperLimit() < cutoffbnd) lp->setObjectiveLimit(getUpperLimit());
+        if (lp->unscaledDualFeasible(lp->getStatus()) &&
+            lp->getObjective() >= getUpperLimit()) {
+          addBoundExceedingConflict();
+          mipdata.debugSolution.nodePruned(localdom);
+          treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
+          currnode.opensubtrees = 0;
+          result = NodeResult::kBoundExceeding;
+          return true;
+        }
+      }
+    }
+  }
+
+  if (!complBranching_)
+    complBranching_ = std::make_shared<HighsComplBranchingState>();
+  HighsComplBranchingState& state = *complBranching_;
+  if (!state.policy)
+    state.policy = createConfiguredPolicy(*mipsolver.options_mip_);
+  std::vector<HighsComplBranchCandidate>& candidates = state.candidates;
+  std::vector<HighsComplBranchCandidate>& promoted = state.promoted;
+  candidates.clear();
+  promoted.clear();
+
+  // ---- Candidate construction (violated pairs) --------------------------
+  // Any pair that fails the leaf feasibility test (min(|s|,|lam|) >
+  // feastol, see evaluateNode) MUST become a branching candidate, else
+  // the node falls through to the all-columns-fixed pruning path in
+  // branch() and a feasible subtree is lost.
+  const double feastol = mipdata.feastol;
+  const HighsInt numpairs = mipdata.numComplementarityPairs();
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    // Clamped against the local domain: this is a branching decision, so
+    // the question is what is still open in THIS node.  Without it a node
+    // LP that is only scaled-optimal reports violations of pairs the node
+    // has already resolved -- see the comment on the no-op guard below.
+    auto pairval = mipdata.complementarityPairValue(i, sol, &localdom);
+    // A pair is a branching candidate only if it fails the same per-part
+    // test the leaf check uses; the product is used only for scoring.
+    if (!pairval.valid || pairval.violation <= feastol) continue;
+    // ... and only if its primal-tight child would actually tighten the
+    // local domain.  CONTRACT: without this guard a non-tightening child
+    // still lands on the domain stack (changeBound accepts it for reason
+    // kBranching) and dive() reads it as progress -- an infinite no-op
+    // dive.  Also covers the one case the clamp above does not: a column
+    // pair whose primal side has a NEGATIVE lower bound.
+    // (hang history + measurements: docs/propagation_hardening.md)
+    //
+    // Indexing localdom directly is safe: a `valid` pair value has already
+    // established `primal_col < colvalue.size()` and `row + 1 <
+    // ARstart_.size()`, and HighsDomain's bound arrays are copies of the
+    // model's, so they are exactly numCol / numRow.
+    bool pin_flipped = false;
+    if (pairval.is_row) {
+      assert(pairval.row < (HighsInt)localdom.row_lower_.size());
+      assert(pairval.row < (HighsInt)localdom.row_upper_.size());
+      if (!primalChildTightens(localdom, pairval)) continue;
+    } else {
+      assert(pairval.primal_col < (HighsInt)localdom.col_upper_.size());
+      // No-op guard, side-aware: the primal-tight child pins the column
+      // AT the pair's reference bound (col_boundval/col_boundtype), so
+      // it only tightens when the local domain is not already there.
+      if (!primalChildTightens(localdom, pairval)) {
+        // Backlog 2.4, the REAL fix.  This guard's own scenario is a
+        // primal side that can sit BELOW its reference bound (the pair
+        // is violated with the pin side already at the reference), and
+        // there the standard one-sided pin never enforced s == 0 in the
+        // first place: with the pin side at the reference, s = 0 means
+        // the column is FIXED there, i.e. the OTHER side must rise to
+        // the reference.  So flip the pin to the side that tightens.
+        // The dichotomy is unchanged -- {column fixed at the reference}
+        // union {lambda = 0} still covers every pair-feasible point --
+        // and both children strictly tighten, so this candidate goes
+        // through the ordinary pair-branch machinery (the reverted
+        // repair's mistake was inventing a NEW exit instead).  If the
+        // flipped side is ALSO at the reference the column is fixed
+        // there, the clamped residual is 0 and the pair was never a
+        // candidate, so this branch is complete.
+        const bool flipped_tightens =
+            pairval.col_boundtype == HighsBoundType::kUpper
+                ? localdom.col_lower_[pairval.primal_col] < pairval.col_boundval
+                : localdom.col_upper_[pairval.primal_col] >
+                      pairval.col_boundval;
+        if (!flipped_tightens) continue;
+        pairval.col_boundtype = pairval.col_boundtype == HighsBoundType::kUpper
+                                    ? HighsBoundType::kLower
+                                    : HighsBoundType::kUpper;
+        pin_flipped = true;
+      }
+    }
+    candidates.push_back(makeCandidate(localdom, i, pairval, pin_flipped));
+  }
+
+  // ---- Probe-promoted open pairs ----------------------------------------
+  // Offered only when there is a violated candidate (a promotion reorders a
+  // branching decision, it never creates one).  Both children must still
+  // strictly tighten the local domain -- the same guard the violated loop
+  // applies -- so a promoted pick can neither lose a feasible subtree nor
+  // create a no-op dive.
+  if (!candidates.empty()) {
+    for (HighsInt pi : mipdata.compl_leverage_pairs_) {
+      if (pi < 0 || pi >= numpairs) continue;
+      const auto pv = mipdata.complementarityPairValue(pi, sol, &localdom);
+      if (!pv.valid) continue;
+      // Already resolved in this node: nothing left to branch on.
+      if (pv.dual_col < 0 || localdom.col_upper_[pv.dual_col] <= feastol)
+        continue;
+      if (!primalChildTightens(localdom, pv)) continue;
+      promoted.push_back(makeCandidate(localdom, pi, pv, false));
+    }
+  }
+
+  // ---- Selection (policy) -----------------------------------------------
+  HighsComplBranchSelection sel;
+  if (!candidates.empty()) {
+    HighsComplBranchContext ctx(candidates, promoted, feastol);
+    ctx.cleaned_dual = lc_ok ? &lc_dual : nullptr;
+    ctx.pseudocost = &pseudocost;
+    ctx.localdom = &localdom;
+    ctx.mipsolver = &mipsolver;
+    ctx.depth = localdom.getBranchDepth();
+    sel = state.policy->select(ctx);
+    if (sel.cleanup_changed_pick) ++lc.picks_changed_;
+    const bool sel_ok =
+        (sel.source == HighsComplBranchSelection::Source::kViolated &&
+         sel.index >= 0 && sel.index < (HighsInt)candidates.size()) ||
+        (sel.source == HighsComplBranchSelection::Source::kPromoted &&
+         sel.index >= 0 && sel.index < (HighsInt)promoted.size());
+    if (!sel_ok) {
+      // SAFETY NET: violated pairs remain, so this node MUST branch -- the
+      // all-fixed prune in branch() would discard a feasible subtree.  A
+      // policy that abstains (or returns garbage) gets the max-product
+      // pick; if even that scores nothing (NaN), the first candidate.
+      double score = -kHighsInf;
+      HighsInt k = complBranchArgmax(ctx, complBranchScoreProduct, &score);
+      if (k < 0) k = 0;
+      sel.source = HighsComplBranchSelection::Source::kViolated;
+      sel.index = k;
+      sel.score = score;
+    }
+  }
+
+  const HighsComplBranchCandidate* pick =
+      sel.empty() ? nullptr
+      : sel.source == HighsComplBranchSelection::Source::kViolated
+          ? &candidates[sel.index]
+          : &promoted[sel.index];
+
+  // DIAGNOSTIC ONLY (HBS_BRANCH_TRACE): one line per complementarity
+  // branching decision -- which dual column was picked and at what depth.
+  {
+    static const bool btrace = std::getenv("HBS_BRANCH_TRACE") != nullptr;
+    if (btrace)
+      fprintf(
+          stderr, "[btrace] depth=%d lam=%d s=%d row=%d score=%g\n",
+          (int)localdom.getBranchDepth(), pick ? (int)pick->value.dual_col : -1,
+          pick && !pick->value.is_row ? (int)pick->value.primal_col : -1,
+          pick && pick->value.is_row ? (int)pick->value.row : -1, sel.score);
+  }
+  if (pick == nullptr) return false;
+
+  // ---- Execution ---------------------------------------------------------
+  // Branching points come from the clamped values: they feed pseudocost
+  // observations, which must describe the node the child was actually cut
+  // from.
+  const auto& pv = pick->value;
+  if (pv.is_row) {
+    // Row-active branch: the primal-tight child forces the inequality row
+    // to equality.
+    currnode.branchingdecision.column = pv.row;
+    currnode.branchingdecision.boundtype = pv.row_boundtype;
+    currnode.branchingdecision.boundval = pv.row_boundval;
+    currnode.branchingdecision.isRow = true;
+    currnode.branching_point = pv.row_activity;
+  } else {
+    currnode.branchingdecision.column = pv.primal_col;
+    // Pin the primal member AT its pair's reference bound: {kUpper, 0}
+    // for the historic lower-side-at-zero pairs, {kLower, ub} for an
+    // upper-side pair (or the flipped side, see the candidate loop).
+    currnode.branchingdecision.boundtype = pv.col_boundtype;
+    currnode.branchingdecision.boundval = pv.col_boundval;
+    currnode.branchingdecision.isRow = false;
+    // CONTRACT: the branching POINT is the column VALUE, not the residual
+    // -- pseudocost deltas are boundval - point.  They coincide only for
+    // the historic at_upper=false, bound_val=0 encoding.
+    // (bug history: docs/lambda_cleanup.md)
+    currnode.branching_point = pv.col_value;
+  }
+  currnode.compl_sibling_col = pv.dual_col;
+  currnode.compl_sibling_branching_point = pv.dual;
+  currnode.other_child_lb = childLb;
+  return false;
+}
