@@ -140,7 +140,7 @@ are looking for the complementarity machinery itself, it is here:
 | **The annotations** that carry bilevel structure into the solver | `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
 | **Complementarity presolve** | `highs/presolve/HPresolve.cpp` — the `compl*` routines |
 | **Propagation and row-active branching** | `highs/mip/HighsDomain.{h,cpp}`, `HighsDomainChange.h` |
-| **Pair branching** | `highs/mip/HighsSearch.cpp` |
+| **Pair branching** | `highs/mip/HighsComplementarityBranching.{h,cpp}` — the engine step and the `ComplementarityBranchingPolicy` registry (how to add a rule: [`docs/branching_policies.md`](docs/branching_policies.md)); `HighsSearch.cpp` only calls it |
 | **Cuts** | `highs/mip/HighsComplementarityCuts`, `HighsSdCapBoundCuts`, `HighsSdRootAggregate`, `HighsCutSafety`, `HighsCutSense` |
 | **Dual degeneracy** | `highs/mip/HighsLambdaCleanup.{h,cpp}` |
 | **Pair remapping across presolve** | `highs/mip/HighsMipSolverData.cpp` — `remap*` |
@@ -160,6 +160,7 @@ Reference material — read these before changing the corresponding subsystem.
 | [`presolve_raw_index_contract.md`](docs/presolve_raw_index_contract.md) | **Read before touching `HPresolve.cpp`.** How each annotation channel survives presolve |
 | [`solver_options.md`](docs/solver_options.md) | Every CLI flag and environment variable, with defaults and measured evidence |
 | [`implementation_details.md`](docs/implementation_details.md) | The two pair kinds, row-active branching, and its correctness guards |
+| [`branching_policies.md`](docs/branching_policies.md) | How to add a complementarity branching rule, worked through on "smallest index first" |
 
 **Subsystem design**
 
@@ -219,12 +220,13 @@ ctest --test-dir build -R hbs        # the bilevel test cases
 
 Tests live in [`../../check/bilevel`](../../check/bilevel), every case named `hbs_*`:
 
-- **Six unit-test binaries** — `TestLLPresolve` (the presolve sign conventions and rules C1.b
+- **Seven unit-test binaries** — `TestLLPresolve` (the presolve sign conventions and rules C1.b
   through C1.e, plus `ULPresolve`), `TestSdBound` (strong duality and M-validity on two real
   gated-network instances), `TestSdCertRefusal` (five near-miss variants that must make the
   binarization certificate *refuse*), `TestSdBruteForce`, `TestCutValidity` (cuts checked
-  against verified bilevel-feasible points, with a vacuity guard), and
-  `TestSdRootAggDelivery`.
+  against verified bilevel-feasible points, with a vacuity guard),
+  `TestSdRootAggDelivery`, and `TestComplementarityBranching` (the branching-policy
+  registry, the built-in rules, and the engine's candidate contract).
 - **End-to-end solves** against `reference_optima.txt` — 21 instances: 10 from four benchmark
   families (interdiction, network interdiction, pure-integer, mixed-integer) and 11 hand-built
   synthetic ones whose optima are *derived* in the test's own comments. Plus malformed `.aux`

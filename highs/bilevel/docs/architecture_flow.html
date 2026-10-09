@@ -635,13 +635,14 @@ initialRowAndColPresolve()               <span class="note">// one rowPresolve/c
     </div>
 
     <div class="step vx" data-gist="Fractional integers first, else <b>branch on a pair</b>: λ-cleanup, max-product scoring, leverage promotion.">
-      <div class="step-head"><h3>Branching</h3><span class="chip vx">EXTENDED</span><span class="file">HighsSearch.cpp · HighsLambdaCleanup</span></div>
+      <div class="step-head"><h3>Branching</h3><span class="chip vx">EXTENDED</span><span class="file">HighsComplementarityBranching · HighsLambdaCleanup</span></div>
       <p>Fractional integer columns first (stock rules). Otherwise <b>pair branching</b>:</p>
       <div class="lanes">
         <div class="lane c"><b>Feasibility per part</b><span class="sub">min(|s|,|λ|) &gt; feastol — never the scale-sensitive product</span></div>
         <div class="lane c"><b>λ-cleanup</b> before scoring<span class="sub">the dual columns carry zero cost and are pinned only by stationarity rows, so the λ values at an LP vertex are pivot-order luck — scoring pairs off them is scoring off noise. A small aux LP holds everything else at the node solution and finds the λ of <b>minimum complementarity gap</b>: a canonical representative of the node's dual set. Feeds pair scoring only, never the solution, pseudocosts or the domain; if that LP is infeasible the node's dual-completion system is empty and the node is pruned</span></div>
         <div class="lane c"><b>Max-product rule</b><span class="sub">score |s|·|λ|; children: primal side = 0 vs dual side = 0 (row-bound pin for row pairs)</span></div>
         <div class="lane c"><b>Leverage promotion</b><span class="sub">a pair the LP satisfies (violation 0) can still be the best dichotomy — zeroing its dual unlocks a stationarity-FBBT cascade that pins many members at once; such pairs are promoted as candidates behind a root-gap leverage gate</span></div>
+        <div class="lane c"><b>Pluggable selection</b><span class="sub">the engine (λ-cleanup, candidate filters, no-op guard, pin flip, sibling child) owns every contract; a named <code>ComplementarityBranchingPolicy</code> only picks an index among engine-validated candidates — the four rules above are registered policies, and <code>mip_complementarity_branching_policy</code> selects any registered name</span></div>
         <div class="lane c"><b>Row-active guards</b><span class="sub">excluded from conflict analysis, symmetry, pseudocosts; node-local dual proofs never stored globally</span></div>
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Pseudocosts for row pairs</b><span class="sub">row-active branches carry no pseudocost history today</span></div>
         <div class="lane ext ext-item"><span class="ext-mark">◇</span><b>Additive scoring levers</b><span class="sub">depth-gated strong branching (domain-reduction payoff) or a degeneracy tie-break on top of max-product — the field's own baseline</span></div>

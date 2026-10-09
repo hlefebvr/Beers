@@ -23,6 +23,7 @@
 #include "bilevel/data/env_flag.hpp"
 #include "bilevel/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
+#include "mip/HighsComplementarityBranching.h"
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsMipHeuristicHook.h"
 #include "mip/HighsPseudocost.h"
@@ -2758,7 +2759,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // pseudocost branching rule is selected; otherwise the store is never built.
   const bool leverage_on = complLeverageMax() > 0;
   const bool seed_pseudocost =
-      mipsolver.options_mip_->mip_complementarity_branching_rule == 2;
+      complementarityBranchingSeedsPseudocost(*mipsolver.options_mip_);
   compl_leverage_pairs_.clear();
   if (seed_pseudocost) {
     compl_force0_degradation_.assign(num_col, -1.0);
