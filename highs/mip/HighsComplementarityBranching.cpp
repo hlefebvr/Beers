@@ -671,3 +671,22 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   currnode.other_child_lb = childLb;
   return false;
 }
+
+bool HighsSearch::openComplementaritySibling(NodeData& currnode) {
+  if (currnode.compl_sibling_col == -1) return false;
+  // CONTRACT: the second child of a complementarity branch fixes the
+  // sibling (dual) variable -- NEVER the integer-complement flip, which
+  // would turn (s = 0 OR lambda = 0) into (s <= 0 OR s >= 1) on a
+  // continuous column and silently lose every solution with s in (0,1).
+  // (bug history: docs/propagation_hardening.md)
+  // Reset isRow: the dual side is always a column bound change even when
+  // the primal-tight side was a row-active branch.
+  currnode.branchingdecision.column = currnode.compl_sibling_col;
+  currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
+  currnode.branchingdecision.boundval = 0.0;
+  currnode.branchingdecision.isRow = false;
+  currnode.branching_point = currnode.compl_sibling_branching_point;
+  currnode.compl_sibling_col = -1;
+  currnode.compl_sibling_branching_point = 0.0;
+  return true;
+}

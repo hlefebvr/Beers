@@ -152,6 +152,9 @@ class HighsSearch {
   // a pair branching decision or none was possible.
   bool complementarityBranch(NodeData& currnode, double childLb,
                              NodeResult& result);
+  // Turn a complementarity node's remaining child into the sibling child
+  // (dual column fixed to 0).  Returns false for any other node.
+  bool openComplementaritySibling(NodeData& currnode);
 
  public:
   HighsLambdaCleanupWorker& getLambdaCleanupWorker() {

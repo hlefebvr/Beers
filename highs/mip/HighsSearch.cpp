@@ -1831,18 +1831,11 @@ bool HighsSearch::backtrack(bool recoverBasis) {
     bool fallbackbranch =
         currnode.branchingdecision.boundval == currnode.branching_point;
     HighsInt domchgPos = localdom.getDomainChangeStack().size();
-    const bool complFlip = currnode.compl_sibling_col != -1;
+    // Complementarity branch: the second child fixes the sibling (dual)
+    // column, never the integer flip below (openComplementaritySibling).
+    const bool complFlip = openComplementaritySibling(currnode);
     if (complFlip) {
-      // Complementarity branch: second child fixes the sibling (dual) variable.
-      // Reset isRow: the dual side is always a column bound change even when the
-      // primal-tight side was a row-active branch.
-      currnode.branchingdecision.column = currnode.compl_sibling_col;
-      currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
-      currnode.branchingdecision.boundval = 0.0;
-      currnode.branchingdecision.isRow = false;
-      currnode.branching_point = currnode.compl_sibling_branching_point;
-      currnode.compl_sibling_col = -1;
-      currnode.compl_sibling_branching_point = 0.0;
+      // sibling child already set up
     } else if (currnode.branchingdecision.boundtype == HighsBoundType::kLower) {
       currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
       currnode.branchingdecision.boundval =
@@ -1978,18 +1971,10 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
     bool fallbackbranch =
         currnode.branchingdecision.boundval == currnode.branching_point;
     double nodeScore;
-    const bool complFlip = currnode.compl_sibling_col != -1;
+    // Complementarity branch: the second child fixes the sibling (dual)
+    // column, never the integer flip below (openComplementaritySibling).
+    const bool complFlip = openComplementaritySibling(currnode);
     if (complFlip) {
-      // Complementarity branch: second child fixes the sibling (dual) variable.
-      // Reset isRow: the dual side is always a column bound change even when the
-      // primal-tight side was a row-active branch.
-      currnode.branchingdecision.column = currnode.compl_sibling_col;
-      currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
-      currnode.branchingdecision.boundval = 0.0;
-      currnode.branchingdecision.isRow = false;
-      currnode.branching_point = currnode.compl_sibling_branching_point;
-      currnode.compl_sibling_col = -1;
-      currnode.compl_sibling_branching_point = 0.0;
       nodeScore = 0.0;
     } else if (currnode.branchingdecision.boundtype == HighsBoundType::kLower) {
       currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
@@ -2152,20 +2137,11 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
   currnode.opensubtrees = 0;
   bool fallbackbranch =
       currnode.branchingdecision.boundval == currnode.branching_point;
-  const bool complFlip = currnode.compl_sibling_col != -1;
+  // Complementarity branch: the second child fixes the sibling (dual)
+  // column, never the integer flip below (openComplementaritySibling).
+  const bool complFlip = openComplementaritySibling(currnode);
   if (complFlip) {
-    // CONTRACT: the second child of a complementarity branch fixes the
-    // sibling (dual) variable -- NEVER the integer-complement flip below,
-    // which would turn (s = 0 OR lambda = 0) into (s <= 0 OR s >= 1) on a
-    // continuous column and silently lose every solution with s in (0,1).
-    // (bug history: docs/propagation_hardening.md)
-    currnode.branchingdecision.column = currnode.compl_sibling_col;
-    currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
-    currnode.branchingdecision.boundval = 0.0;
-    currnode.branchingdecision.isRow = false;
-    currnode.branching_point = currnode.compl_sibling_branching_point;
-    currnode.compl_sibling_col = -1;
-    currnode.compl_sibling_branching_point = 0.0;
+    // sibling child already set up
   } else if (currnode.branchingdecision.boundtype == HighsBoundType::kLower) {
     currnode.branchingdecision.boundtype = HighsBoundType::kUpper;
     currnode.branchingdecision.boundval =
