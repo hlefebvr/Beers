@@ -54,7 +54,7 @@ current preamble: generic tombstone rows belong in git history, while its
 For code changes, use
 [the development skill](.agents/skills/bilevel-development/SKILL.md).
 CMake is the supported build route. Validate the actual changed worktree,
-run the relevant `hbs_*` cases, and broaden checks to ordinary HiGHS when
+run the relevant `hbs_*` cases (require a nonzero selection), and broaden checks to ordinary HiGHS when
 shared layers change. Model construction, relaxation and integrality work
 also needs `mip-lp` validation: the registered end-to-end suite uses `lp-lp`.
 Documentation-only edits need link/content checks, not a solver rebuild or

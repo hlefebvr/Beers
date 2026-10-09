@@ -14,12 +14,16 @@ feature worktree based on `origin/bilevel`; never reuse another task's build.
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BILEVEL=ON -DBUILD_TESTING=ON
 cmake --build build -j 3
-ctest --test-dir build -R hbs --output-on-failure
+ctest --test-dir build -R hbs --output-on-failure --no-tests=error
 ```
 
 Check the configure and build exit statuses. If reusing a build directory,
 verify `CMAKE_HOME_DIRECTORY` in `build/CMakeCache.txt` points at this
-worktree. Do not infer that new source was built from a green test report
+worktree. Require that the selected bilevel tests actually ran: test setup
+can skip registration when Python is unavailable. On an older CTest without
+`--no-tests=error`, inspect `ctest --test-dir build -N -R hbs` and require a
+nonzero selection before running it. Do not infer that new source was built
+from a green test report
 on a stale executable. Use a fresh build directory if the source or toolchain
 changed. Test counts are revision-dependent; do not require a remembered count.
 
