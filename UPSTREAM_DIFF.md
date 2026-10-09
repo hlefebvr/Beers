@@ -144,7 +144,7 @@ that claim (see below).
 **Minor**
 
 9. The default branch is `bilevel`; `main`, or a documented convention, is less surprising.
-10. In-repo correctness coverage is six unit-test binaries plus `reference_optima.txt` (21
+10. In-repo correctness coverage is seven unit-test binaries plus `reference_optima.txt` (21
     instances) over the checked-in models — enough to catch a wrong optimum, not enough to
     substantiate a performance claim. The 434-instance curated set the docs' measurements cite
     is not here, so a published reader cannot reproduce any reported aggregate.

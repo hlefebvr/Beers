@@ -498,6 +498,7 @@ struct HighsOptionsStruct {
   HighsInt mip_pscost_minreliable;
   HighsInt mip_best_bound_node_interval;
   HighsInt mip_complementarity_branching_rule;
+  std::string mip_complementarity_branching_policy;
   HighsInt mip_min_cliquetable_entries_for_parallelism;
   HighsInt mip_report_level;
   double mip_feasibility_tolerance;
@@ -676,6 +677,7 @@ struct HighsOptionsStruct {
         mip_pscost_minreliable(0),
         mip_best_bound_node_interval(0),
         mip_complementarity_branching_rule(0),
+        mip_complementarity_branching_policy(""),
         mip_min_cliquetable_entries_for_parallelism(0),
         mip_report_level(0),
         mip_feasibility_tolerance(0.0),
@@ -1246,6 +1248,16 @@ class HighsOptions : public HighsOptionsStruct {
         "scale-robust vs the product, which a large side can inflate)",
         advanced, &mip_complementarity_branching_rule, 0, 0, 3);
     records.push_back(record_int);
+
+    record_string = new OptionRecordString(
+        "mip_complementarity_branching_policy",
+        "Named complementarity branching policy (see "
+        "mip/HighsComplementarityBranching.h for the registry): "
+        "\"max-product\", \"pseudocost\", \"probe\", \"maxminviolation\" or "
+        "any policy registered by the application. Empty (default) = use "
+        "mip_complementarity_branching_rule",
+        advanced, &mip_complementarity_branching_policy, "");
+    records.push_back(record_string);
 
     record_int = new OptionRecordInt(
         "mip_min_cliquetable_entries_for_parallelism",

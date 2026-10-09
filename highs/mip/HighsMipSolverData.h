@@ -574,7 +574,9 @@ struct HighsMipSolverData {
   // the root-LP objective degradation from forcing that column to zero (a
   // free by-product of the probe LP solves, valid because a non-refuted probe
   // solved to optimality below the cutoff). Indexed by column; -1 = no score.
-  // Consumed by mip_complementarity_branching_rule == 2. Sized/filled in
+  // Consumed when the selected complementarity branching policy seeds
+  // pseudocosts from the probe (rule 2 / "probe", see
+  // complementarityBranchingSeedsPseudocost). Sized/filled in
   // complementarityRootProbe.
   std::vector<double> compl_force0_degradation_;
   // The pin value the probed force imposed on that column (0 for dual

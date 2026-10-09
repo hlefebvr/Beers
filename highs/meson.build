@@ -285,6 +285,7 @@ _srcs = [
     'mip/HighsSeparation.cpp',
     'mip/HighsSeparator.cpp',
     'mip/HighsTableauSeparator.cpp',
+    'mip/HighsComplementarityBranching.cpp',
     'mip/HighsComplementarityCuts.cpp',
     'mip/HighsCutSafety.cpp',
     'mip/HighsLambdaCleanup.cpp',

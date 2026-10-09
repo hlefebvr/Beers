@@ -300,4 +300,8 @@ Options.md
 build-latest
 build-fj/
 build-dbg/
-.claude/
+# Shared skill; keep Claude worktrees and local settings ignored.
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/bilevel-development

@@ -378,7 +378,7 @@ Mid-search passes (bit 3) are opt-in: their cutoff-valid decisions reshape
 the tree with instance-dependent sign (interdiction40-7 bound 48->58 at 60s,
 interdiction40-9 48->35, both reproducible).
 
-## Leverage-promoted branching candidates (from HighsMipSolverData.cpp, complementarityRootProbe / HighsSearch.cpp, branch)
+## Leverage-promoted branching candidates (from HighsMipSolverData.cpp, complementarityRootProbe / HighsComplementarityBranching.cpp, complBranchPromote)
 
 **The gap.** `HighsSearch::selectBranchingCandidate` only considers pairs the
 node LP *violates* (`pairval.violation <= feastol` -> `continue`). On a KKT
