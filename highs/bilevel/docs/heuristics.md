@@ -111,7 +111,7 @@ returns `kFailed` at once when less than 1 ms remains.
 | Sink call | Input | Route |
 |---|---|---|
 | `submit_kkt(full)` | a full KKT vector (`ctx.num_kkt_cols()`) | certified as given |
-| `submit_primal(x, y)` | leader + follower values | duals 0, re-derived by the certifier's dual repair; a `y` that is not a follower optimum has no KKT completion and is **rejected** |
+| `submit_primal(x, y)` | leader + follower values | the duals are completed by an LP over the dual block at the fixed primal point (every dual whose primal side is slack pinned to 0) -- independent of the certifier's pair-based dual repair, which does not run on a model without complementarity pairs (the SD-exact path) -- and the completed vector is certified; a `y` that is not a follower optimum has no KKT completion and is **rejected** at once |
 | `submit_leader(x)` | leader values only | the follower's response at `x` (`ctx.follower_response`), assembled and certified |
 
 Every format ends in the solver's own gate (`trySolution` -> `certifyUserSolution`: bounds,

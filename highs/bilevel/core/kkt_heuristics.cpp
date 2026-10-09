@@ -3746,10 +3746,26 @@ namespace highs::bilevel
               return invalid("submit_primal: non-finite entry");
             std::vector<double> xy(x);
             xy.insert(xy.end(), y.begin(), y.end());
-            // Duals 0: the certifier's dual repair re-derives them at this
-            // primal point -- and refuses when y is not a follower optimum.
-            const std::vector<double> duals(d.num_ll_duals(), 0.0);
-            return offer(h_.assemble_kkt_solution(xy, duals));
+            // The duals are COMPLETED here, by an LP at the fixed primal
+            // point (user_complete_duals), not left to the certifier's dual
+            // repair: that one is pair-based and does not run on a model
+            // without complementarity pairs (the SD-exact path), where every
+            // zero-dual submission would be refused.  The completed vector
+            // still goes through the full certification.
+            if (ctx_.det ? ctx_.effort_left <= 0.0 : ctx_.time_left() <= 0.0)
+              return reject("submit_primal: no time left for the dual "
+                            "completion");
+            std::vector<double> full;
+            KktHeuristics::Real used = KktHeuristics::Real(0);
+            const bool ok = h_.user_complete_duals(
+              xy, full, KktHeuristics::Real(ctx_.det ? ctx_.effort_left : ctx_.time_left()),
+              ctx_.det, &used);
+            if (ctx_.det) ctx_.effort_left -= double(used);
+            if (!ok)
+              return reject("submit_primal: no KKT completion at this (x, y) "
+                            "-- y is not a follower optimum at x, or the point "
+                            "violates a row or bound (or the budget ran out)");
+            return offer(std::move(full));
           }
 
           SubmitStatus submit_leader(const std::vector<double>& x) override
@@ -3858,6 +3874,134 @@ namespace highs::bilevel
           char armed_letter_ = 0;
         };
       }  // namespace
+
+      double
+      KktHeuristics::user_cert_floor() const
+      {
+        const HighsLp& klp = r_.model_.getLp();
+        return kUserCertFixedTicks
+          + double(klp.a_matrix_.numNz() + klp.num_col_ + klp.num_row_);
+      }
+
+      bool
+      KktHeuristics::user_complete_duals(const RealVector& xy, RealVector& full,
+                                         Real budget, bool tick_mode,
+                                         Real* effort_used)
+      {
+        if (effort_used) *effort_used = Real(0);
+        HeuristicManager& m = r_.heur_;
+        const InstanceData& d = r_.data_;
+        const Index n_primal = d.num_primal_vars;
+        if (Index(xy.size()) != n_primal || !(budget > Real(0)))
+          return false;
+        if (!m.user_dual_lp_)
+          {
+            HighsLp lp = r_.model_.getLp();
+            lp.integrality_.clear();
+            lp.bilevel_.pairs.clear();
+            lp.bilevel_.row_pairs.clear();
+            // any completion: the primal block is fixed, so the objective
+            // is a constant
+            lp.col_cost_.assign(lp.num_col_, 0.0);
+            lp.offset_ = 0.0;
+            m.user_dual_lb0_ = lp.col_lower_;
+            m.user_dual_ub0_ = lp.col_upper_;
+            m.user_dual_lp_.reset(new Highs());
+            ::highs::bilevel::util::hgs_aux_lp(*m.user_dual_lp_, 1,
+                                               /*presolve_off=*/true);
+            m.user_dual_lp_->passModel(lp);
+          }
+        Highs& lp = *m.user_dual_lp_;
+        std::vector<double> lb(m.user_dual_lb0_), ub(m.user_dual_ub0_);
+        for (Index j = 0; j < n_primal; ++j)
+          lb[j] = ub[j] = xy[j];
+        // Complementarity: a dual whose primal side is slack must be 0.
+        // Slacks off the instance AS STORED (follower rows <=, its boxes).
+        const double tol = 1e-6;
+        const Index d0 = r_.first_dual_var_idx_;
+        const Index ul_rows = d.ul_num_primal_constraints;
+        std::vector<double> act(d.ll_num_primal_constraints, 0.0),
+          rhs(d.ll_num_primal_constraints, 0.0);
+        for (const auto* M : {&d.C, &d.D})
+          for (Count p = 0; p < M->num_nonzeros(); ++p)
+            {
+              const Index r = M->row(p) - ul_rows;
+              if (r >= 0 && r < Index(act.size()))
+                act[r] += M->value(p) * xy[M->col(p)];
+            }
+        for (Count p = 0; p < d.b.num_nonzeros(); ++p)
+          {
+            const Index r = d.b.index(p) - ul_rows;
+            if (r >= 0 && r < Index(rhs.size())) rhs[r] = d.b.value(p);
+          }
+        auto pin = [&](Index col) {
+          if (col >= 0 && col < Index(lb.size()))
+            lb[col] = ub[col] = 0.0;
+        };
+        for (Index r = 0; r < Index(act.size()); ++r)
+          if (d.constraint_sense[ul_rows + r] != '='
+              && rhs[r] - act[r] > tol * std::max(1.0, std::fabs(rhs[r])))
+            pin(d0 + r);
+        for (Index p = 0; p < Index(d.ll_var_with_lb_idxs.size()); ++p)
+          {
+            const Index v = d.ll_var_with_lb_idxs[p];
+            const double bnd = d.primal_vars.lb(v);
+            if (xy[v] - bnd > tol * std::max(1.0, std::fabs(bnd)))
+              pin(d0 + d.lb_dual_pos(p));
+          }
+        for (Index p = 0; p < Index(d.ll_var_with_ub_idxs.size()); ++p)
+          {
+            const Index v = d.ll_var_with_ub_idxs[p];
+            const double bnd = d.primal_vars.ub(v);
+            if (bnd - xy[v] > tol * std::max(1.0, std::fabs(bnd)))
+              pin(d0 + d.ub_dual_pos(p));
+          }
+        for (Index j = 0; j < Index(lb.size()); ++j)
+          if (lb[j] > ub[j]) return false;   // fixed primal outside its box
+        lp.changeColsBounds(0, HighsInt(lb.size()) - 1, lb.data(), ub.data());
+        // budget: ticks (det) with the built-ins' wall safety net, or wall
+        double wall = double(budget);
+        double stop_tick = std::numeric_limits<double>::infinity();
+        const double t0 = lp.cumulativeSyntheticTick();
+        if (tick_mode)
+          {
+            stop_tick = t0 + std::max(1.0, double(budget) * det_ticks_per_sec());
+            wall = std::max(1.0, kHeurWallFactor * double(budget)) + 0.05;
+          }
+        ::highs::bilevel::util::hgs_param(
+          lp, ::highs::bilevel::util::SolverRealParam::TIME_LIMIT,
+          Real(lp.getRunTime() + wall), false);
+        Highs* lpp = &lp;
+        if (tick_mode)
+          {
+            lp.setCallback(
+              [lpp, stop_tick](int, const std::string&,
+                               const HighsCallbackOutput*,
+                               HighsCallbackInput* in, void*)
+              {
+                if (lpp->cumulativeSyntheticTick() > stop_tick)
+                  in->user_interrupt = true;
+              },
+              nullptr);
+            lp.startCallback(kCallbackSimplexInterrupt);
+          }
+        // own thread: never an aux solve on the engine thread
+        auto fut = std::async(std::launch::async, [lpp] { lpp->run(); });
+        try { fut.get(); }
+        catch (const std::exception&) {}
+        if (tick_mode)
+          {
+            lp.stopCallback(kCallbackSimplexInterrupt);
+            lp.setCallback(HighsCallbackFunctionType(nullptr), nullptr);
+            if (effort_used)
+              *effort_used =
+                Real((lp.cumulativeSyntheticTick() - t0) / det_ticks_per_sec());
+          }
+        if (lp.getModelStatus() != HighsModelStatus::kOptimal)
+          return false;
+        full = lp.getSolution().col_value;
+        return Index(full.size()) == num_kkt_cols();
+      }
 
       KktHeuristics::Index
       KktHeuristics::num_kkt_cols() const

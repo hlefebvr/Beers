@@ -382,6 +382,23 @@ namespace highs::bilevel
                              const HighsCallbackOutput* data_out,
                              Real wall_cap, bool tick_mode = false,
                              Real* effort_used = nullptr);
+      // submit_primal's dual completion: a KKT completion of the primal
+      // point `xy` = [x | y] -- the KKT LP with the primal block FIXED at xy
+      // and every dual whose primal side is slack pinned to 0, solved for
+      // the dual block (and any auxiliary column, e.g. SD-exact's) --
+      // written to `full`.  False when there is none (y is not a follower
+      // optimum at x, or the point violates a row or bound), or when the
+      // budget runs out: `budget` seconds of wall, or with `tick_mode`
+      // (HBS_DETERMINISTIC) effort seconds enforced in simplex ticks;
+      // `effort_used` receives the effort spent.  Independent of the
+      // certifier's pair-based dual repair, which does not run when the
+      // model carries no complementarity pairs (the SD-exact path).
+      bool
+      user_complete_duals(const RealVector& xy, RealVector& full, Real budget,
+                          bool tick_mode, Real* effort_used);
+      // The non-simplex part of one certification, in ticks (det mode).
+      double
+      user_cert_floor() const;
       // The KKT model's objective (linear part + offset) at a full vector.
       Real
       kkt_objective(const RealVector& full) const;

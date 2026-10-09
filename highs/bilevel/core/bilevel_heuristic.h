@@ -295,9 +295,11 @@ namespace highs::bilevel
     virtual ~BilevelCandidateSink() = default;
     /// A full KKT vector (length num_kkt_cols()).
     virtual SubmitStatus submit_kkt(const std::vector<double>& full) = 0;
-    /// Leader x and follower y; the duals are re-derived by the certifier's
-    /// dual repair.  A point that is linearly feasible but whose y is not a
-    /// follower optimum has no KKT completion and is rejected.
+    /// Leader x and follower y; the solver completes the duals (an LP over
+    /// the dual block at the fixed primal point, pairs or not) and certifies
+    /// the completed vector.  A point that is linearly feasible but whose y
+    /// is not a follower optimum has no KKT completion and is rejected
+    /// (kRejected at once, also at the root).  Charged to the call's budget.
     virtual SubmitStatus submit_primal(const std::vector<double>& x,
                                        const std::vector<double>& y) = 0;
     /// Leader x only: the follower's response is computed

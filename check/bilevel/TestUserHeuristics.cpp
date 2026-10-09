@@ -19,6 +19,7 @@
 ///           nodepub    user-owned node publication cadence (min node_freq)
 ///           det        a deterministic user heuristic gives the same verdicts,
 ///                      row, objective and nodes with the machine loaded
+///           primal     submit_primal completes its duals (SD-exact, no pairs)
 ///           response   follower_response: objective constant, single seed
 ///           flood      400 queued points on a 0.05 s cap: certification
 ///                      stays bounded, the best accepted point wins
@@ -608,6 +609,40 @@ namespace
               }
           }));
       }
+    else if (which == "primal")
+      {
+        // An SD-exact instance (no complementarity pairs: the certifier's
+        // pair-based dual repair cannot run).  submit_primal with the
+        // follower's optimal response at the LP leader must be completed,
+        // certified and injected; the same leader with a worse follower
+        // (y = 0, checked to be worse) has no completion.
+        options.builtin_root_heuristics(false);
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-primal", sched(kRootBit, RootSlot::kFirst),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+            note(std::string("pairs=") + std::to_string(ctx.column_pairs().size()
+                                                        + ctx.row_pairs().size()));
+            const FollowerResponse fr = ctx.follower_response(ctx.lp_leader());
+            if (fr.status != FollowerResponse::Status::kOk) return;
+            std::ostringstream os;
+            os << std::setprecision(12) << "fr_obj=" << fr.leader_objective;
+            note(os.str());
+            note(std::string("opt=") + status_name(sink.submit_primal(fr.leader, fr.y)));
+            // the same leader with the follower at 0: strictly worse for
+            // the follower (checked), so no KKT completion exists
+            const std::vector<double> y0(fr.y.size(), 0.0);
+            std::vector<double> xy(fr.leader), opt(fr.leader);
+            xy.insert(xy.end(), y0.begin(), y0.end());
+            opt.insert(opt.end(), fr.y.begin(), fr.y.end());
+            if (ctx.follower_objective_value_min(xy)
+                > ctx.follower_objective_value_min(opt) + 1e-6)
+              {
+                note(std::string("subopt=")
+                     + status_name(sink.submit_primal(fr.leader, y0)));
+                note("subopt_reason=" + sink.last_reason());
+              }
+          }));
+      }
     else if (which == "response")
       {
         // synth_uh_response: leader min Y - Z + 2W - 100 over X, Z in
@@ -1007,8 +1042,11 @@ namespace
               "reject: a linearly feasible, not follower-optimal node point was found");
         check(result(out, "verdict") == "Rejected",
               "reject: certification refuses it (" + result(out, "verdict") + ")");
-        check(result(out, "reason").find("certification") != std::string::npos,
-              "reject: refused by the gate, not by the bar ("
+        // refused for having no KKT completion (submit_primal's dual
+        // completion) or by the gate -- not by the improvement bar
+        check(result(out, "reason").find("no KKT completion") != std::string::npos
+                || result(out, "reason").find("certification") != std::string::npos,
+              "reject: refused as not follower-optimal, not by the bar ("
               + result(out, "reason") + ")");
       }
     else if (which == "sepa")
@@ -1104,6 +1142,23 @@ namespace
               "det: identical objective and nodes (" + result(out, "obj") + "/"
               + nodes(out) + " vs " + result(loaded, "obj") + "/" + nodes(loaded) + ")");
         check(result(loaded, "status") == "Optimal", "det: loaded run Optimal");
+      }
+    else if (which == "primal")
+      {
+        check(result(out, "pairs") == "0", "primal: no complementarity pairs (SD-exact)");
+        check(result(out, "opt") == "Queued", "primal: optimal (x, y) queued ("
+              + result(out, "opt") + ")");
+        std::smatch rm;
+        check(std::regex_search(out, rm, std::regex(R"(\n  \* uh-primal +(\S+) )"))
+                && std::fabs(num(rm[1].str()) - num(result(out, "fr_obj")))
+                     <= 1e-6 * std::max(1.0, std::fabs(num(result(out, "fr_obj")))),
+              "primal: ... completed, certified and injected at the response's "
+              "objective " + result(out, "fr_obj"));
+        check(result(out, "subopt") == "Rejected"
+                && result(out, "subopt_reason").find("no KKT completion")
+                     != std::string::npos,
+              "primal: a non-follower-optimal y has no KKT completion ("
+              + result(out, "subopt_reason") + ")");
       }
     else if (which == "response")
       {
