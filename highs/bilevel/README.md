@@ -140,7 +140,7 @@ are looking for the complementarity machinery itself, it is here:
 | **The annotations** that carry bilevel structure into the solver | `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
 | **Complementarity presolve** | `highs/presolve/HPresolve.cpp` — the `compl*` routines |
 | **Propagation and row-active branching** | `highs/mip/HighsDomain.{h,cpp}`, `HighsDomainChange.h` |
-| **Pair branching** | `highs/mip/HighsComplementarityBranching.{h,cpp}` — the engine step and the `ComplementarityBranchingPolicy` registry (how to add a rule: the header); `HighsSearch.cpp` only calls it |
+| **Pair branching** | `highs/mip/HighsComplementarityBranching.{h,cpp}` — the engine step and the `ComplementarityBranchingPolicy` registry (how to add a rule: [`docs/branching_policies.md`](docs/branching_policies.md)); `HighsSearch.cpp` only calls it |
 | **Cuts** | `highs/mip/HighsComplementarityCuts`, `HighsSdCapBoundCuts`, `HighsSdRootAggregate`, `HighsCutSafety`, `HighsCutSense` |
 | **Dual degeneracy** | `highs/mip/HighsLambdaCleanup.{h,cpp}` |
 | **Pair remapping across presolve** | `highs/mip/HighsMipSolverData.cpp` — `remap*` |
@@ -160,6 +160,7 @@ Reference material — read these before changing the corresponding subsystem.
 | [`presolve_raw_index_contract.md`](docs/presolve_raw_index_contract.md) | **Read before touching `HPresolve.cpp`.** How each annotation channel survives presolve |
 | [`solver_options.md`](docs/solver_options.md) | Every CLI flag and environment variable, with defaults and measured evidence |
 | [`implementation_details.md`](docs/implementation_details.md) | The two pair kinds, row-active branching, and its correctness guards |
+| [`branching_policies.md`](docs/branching_policies.md) | How to add a complementarity branching rule, worked through on "smallest index first" |
 
 **Subsystem design**
 

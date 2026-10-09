@@ -44,6 +44,9 @@
  *
  * WRITING AND REGISTERING A POLICY
  * --------------------------------
+ * Walkthrough with a worked example ("smallest index first"):
+ * highs/bilevel/docs/branching_policies.md.
+ *
  *   class MyPolicy : public ComplementarityBranchingPolicy {
  *    public:
  *     const char* name() const override { return "my-rule"; }

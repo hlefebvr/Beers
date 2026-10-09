@@ -77,6 +77,39 @@ const ComplementarityBranchingPolicyRegistrar kExampleRegistrar(
           new ExampleLargestDualPolicy());
     });
 
+// ---------------------------------------------------------------------------
+// The worked example of highs/bilevel/docs/branching_policies.md: branch on
+// the violated pair with the smallest pair index.  Kept here, compiled and
+// solved, so the documented code cannot rot -- edit both together.
+// ---------------------------------------------------------------------------
+// [doc-example-begin]
+class SmallestIndexPolicy : public ComplementarityBranchingPolicy {
+ public:
+  const char* name() const override { return "smallest-index"; }
+
+  HighsComplBranchSelection select(
+      const HighsComplBranchContext& ctx) override {
+    HighsComplBranchSelection sel;  // empty = abstain
+    for (size_t k = 0; k < ctx.candidates.size(); ++k) {
+      const HighsInt pair = ctx.candidates[k].pair_index;
+      if (sel.empty() || pair < ctx.candidates[(size_t)sel.index].pair_index) {
+        sel.source = HighsComplBranchSelection::Source::kViolated;
+        sel.index = (HighsInt)k;
+        sel.score = -(double)pair;  // diagnostic only (HBS_BRANCH_TRACE)
+      }
+    }
+    return sel;
+  }
+};
+
+const ComplementarityBranchingPolicyRegistrar kSmallestIndexRegistrar(
+    "smallest-index", "branch on the violated pair with the smallest index",
+    [] {
+      return std::unique_ptr<ComplementarityBranchingPolicy>(
+          new SmallestIndexPolicy());
+    });
+// [doc-example-end]
+
 // Records what the engine offers and checks the candidate contract; then
 // defers to the built-in product rule.
 struct RecordStats {
@@ -673,6 +706,32 @@ TEST_CASE("compl-branching-pin-flip-and-noop-guard", "[compl_branching]") {
       REQUIRE(recordStats().flipped > 0);
     }
   }
+}
+
+TEST_CASE("compl-branching-doc-example-smallest-index", "[compl_branching]") {
+  // docs/branching_policies.md: the rule registers at start-up through the
+  // static registrar, is selected by name, and picks the smallest index.
+  REQUIRE(kSmallestIndexRegistrar.ok());
+  REQUIRE(ComplementarityBranchingPolicyRegistry::contains("smallest-index"));
+
+  // controlled: the smallest pair index wins wherever it sits in the list
+  std::vector<HighsComplBranchCandidate> cands = {colCand(7, 7, 17, 1.0, 1.0),
+                                                  rowCand(3, 0, 20, 0.5, 0.5),
+                                                  colCand(5, 5, 15, 9.0, 9.0)};
+  std::vector<HighsComplBranchCandidate> none;
+  HighsComplBranchContext ctx(cands, none, kFeastol);
+  HighsComplBranchSelection sel = runBuiltin("smallest-index", ctx);
+  REQUIRE(sel.source == Source::kViolated);
+  REQUIRE(sel.index == 1);  // pair 3
+  // no candidates -> abstain (the engine never asks then, but be total)
+  HighsComplBranchContext empty_ctx(none, none, kFeastol);
+  REQUIRE(runBuiltin("smallest-index", empty_ctx).empty());
+
+  // end to end: still the enumerated optimum
+  const ComplModel m = buildModel(4);
+  const double expected = enumerateOptimum(m);
+  REQUIRE(std::fabs(solveWithPolicy(m, "smallest-index") - expected) <=
+          1e-6 * (1.0 + std::fabs(expected)));
 }
 
 // ---------------------------------------------------------------------------
