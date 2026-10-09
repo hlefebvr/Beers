@@ -3836,7 +3836,34 @@ namespace highs::bilevel
             if (std::isfinite(bar)
                 && !(c.obj < bar - 1e-9 * std::max(1.0, std::fabs(bar))))
               return reject("does not improve the incumbent");
-            if (h_.try_candidate(c, in_))
+            // The same limits as the root's slot-end certification: the
+            // per-call count, and the call's budget -- under
+            // HBS_DETERMINISTIC its effort account, charged below with the
+            // certification's work (repair LP ticks + the per-certification
+            // floor, re-arming included).
+            if (certified_ >= KktHeuristics::kUserMaxCertifications)
+              return reject("certification limit reached ("
+                            + std::to_string(KktHeuristics::kUserMaxCertifications)
+                            + " per call)");
+            if (ctx_.det ? ctx_.effort_left <= 0.0 : ctx_.time_left() <= 0.0)
+              return reject("no budget left for the certification");
+            ++certified_;
+            const double cert0 = in_->user_solution_cert_ticks;
+            int tries = 1;
+            const bool accepted_now = h_.try_candidate(c, in_);
+            if (!accepted_now && !armed_.empty())
+              {
+                // the rejection disarmed the buffer: restore the best point
+                in_->user_solution_source = armed_src_;
+                in_->user_solution_letter = armed_letter_;
+                in_->trySolution(HighsInt(armed_.size()), armed_.data());
+                ++tries;
+              }
+            if (ctx_.det)
+              ctx_.effort_left -=
+                (in_->user_solution_cert_ticks - cert0
+                 + tries * h_.user_cert_floor()) / det_ticks_per_sec();
+            if (accepted_now)
               {
                 armed_ = c.full;
                 armed_obj_ = c.obj;
@@ -3846,13 +3873,6 @@ namespace highs::bilevel
                 accepted_obj_ = c.obj;
                 reason_.clear();
                 return SubmitStatus::kAccepted;
-              }
-            // the rejection disarmed the buffer: restore the best point
-            if (!armed_.empty())
-              {
-                in_->user_solution_source = armed_src_;
-                in_->user_solution_letter = armed_letter_;
-                in_->trySolution(HighsInt(armed_.size()), armed_.data());
               }
             return reject("refused by the certification gate "
                           "(bounds, rows, integrality or complementarity)");
@@ -3867,6 +3887,7 @@ namespace highs::bilevel
           bool found_ = false;
           double best_ = 1e300;
           int accepted_ = 0;
+          int certified_ = 0;   // node certifications this call
           double accepted_obj_ = 1e300;
           std::vector<double> armed_;
           double armed_obj_ = 1e300;
@@ -4302,9 +4323,7 @@ namespace highs::bilevel
             res.best_obj = Real(1e300);
             bool stop = false;
             std::size_t dropped = 0;
-            const HighsLp& klp = r_.model_.getLp();
-            const double cert_floor = kUserCertFixedTicks
-              + double(klp.a_matrix_.numNz() + klp.num_col_ + klp.num_row_);
+            const double cert_floor = user_cert_floor();
             // wall mode: the certification's OWN allowance -- one call cap
             // measured from here, so a heuristic that ran to its cap still
             // gets its points judged (total <= ~2x cap)

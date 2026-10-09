@@ -21,6 +21,7 @@
 ///                      row, objective and nodes with the machine loaded
 ///           primal     submit_primal completes its duals (SD-exact, no pairs)
 ///           response   follower_response: objective constant, single seed
+///           nodebudget node certifications draw on the effort account
 ///           flood      400 queued points on a 0.05 s cap: certification
 ///                      stays bounded, the best accepted point wins
 ///           sepa       kRootSepaRound dispatch and its cumulative pool
@@ -675,6 +676,50 @@ namespace
             note(os.str());
           }));
       }
+    else if (which == "nodebudget")
+      {
+        // Immediate NODE certifications are charged to the call's effort
+        // account like the root's: on a 0.0005 effort-s cap a flood of
+        // integral infeasible points that pass the improvement bar is
+        // certified only until the account is spent; after that
+        // submissions and services are refused.
+        options.builtin_root_heuristics(false);
+        options.padm_node_freq(0);
+        HeuristicSchedule s = sched(kNodeBit, RootSlot::kLast, 0.0005);
+        s.node_start = 0.0;
+        s.backoff = false;
+        bool done = false;
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-nodebudget", s,
+          [&, done](const BilevelHeuristicContext& ctx,
+                    BilevelCandidateSink& sink) mutable {
+            if (done) return;
+            const FollowerResponse fr0 = ctx.follower_response(ctx.lp_leader());
+            if (fr0.status != FollowerResponse::Status::kOk) return;
+            done = true;
+            const std::vector<double> base = kkt_from(ctx, fr0);
+            int gate = 0, budget = 0, limit = 0, other = 0;
+            for (int k = 0; k < 100; ++k)
+              {
+                std::vector<double> v(base);
+                if (!lower_objective(ctx, v, 1e3 * (k + 1))) break;
+                const SubmitStatus st = sink.submit_kkt(v);
+                const std::string& why = sink.last_reason();
+                if (st != SubmitStatus::kRejected) ++other;
+                else if (why.find("certification gate") != std::string::npos) ++gate;
+                else if (why.find("no budget") != std::string::npos) ++budget;
+                else if (why.find("limit") != std::string::npos) ++limit;
+                else ++other;
+              }
+            const FollowerResponse fr1 = ctx.follower_response(ctx.lp_leader());
+            std::ostringstream os;
+            os << "nb_gate=" << gate << "\nRESULT nb_budget=" << budget
+               << "\nRESULT nb_limit=" << limit << "\nRESULT nb_other=" << other
+               << "\nRESULT nb_fr1="
+               << (fr1.status == FollowerResponse::Status::kOk ? "ok" : "fail");
+            note(os.str());
+          }));
+      }
     else if (which == "flooddet")
       {
         // HBS_DETERMINISTIC (the default): N infeasible, better-objective
@@ -1170,6 +1215,19 @@ namespace
                 && std::fabs(num(result(out, "rs_value")) + 99.0) < 1e-9,
               "response: leader objective -99 incl. the constant ("
               + result(out, "rs_obj") + ", value " + result(out, "rs_value") + ")");
+      }
+    else if (which == "nodebudget")
+      {
+        const double gate = num(result(out, "nb_gate"));
+        check(gate >= 1 && gate < 64,
+              "nodebudget: node certifications stop on the effort account ("
+              + result(out, "nb_gate") + " certified)");
+        check(num(result(out, "nb_budget")) >= 1,
+              "nodebudget: later submissions refused for lack of budget ("
+              + result(out, "nb_budget") + ")");
+        check(result(out, "nb_other") == "0", "nodebudget: no other verdicts");
+        check(result(out, "nb_fr1") == "fail",
+              "nodebudget: follower_response refused once the account is spent");
       }
     else if (which == "flooddet")
       {

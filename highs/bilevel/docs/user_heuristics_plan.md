@@ -329,6 +329,12 @@ heuristic with the machine loaded and requires identical verdicts, objective and
   (the wall-charged sepa / node pool leftovers made it load-dependent from the second call).
   In wall mode the certification has its own allowance of one cap measured from the end of
   `run()`. The private greedy's interrupt callback is removed after each solve.
+- **PR review (#9).** `submit_primal` completes the duals itself (an LP at the fixed primal
+  point; the certifier's repair is pair-based and never ran on the SD-exact path, so every
+  such submission was refused); `follower_response` reports the leader objective with its
+  constant and never answers a different leader (the corner seed is off for the service);
+  immediate node certifications draw on the call's effort account and the per-call count
+  limit like the root's.
 - **`restore_user_node_env`** runs from a scope guard around `run_mip` (also on a throw);
   `follower_response` uses the time actually left (no 0.05 s floor; `kFailed` below 1 ms).
 - **Late first pass call point (review round 2).** Each entry is told the bit it registered
