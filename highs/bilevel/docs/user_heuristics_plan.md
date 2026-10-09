@@ -110,8 +110,8 @@ Rules (decided):
    at-bound) — a good `kFirst` point can end the built-in chain early once its pool is
    spent, which is the point of `kFirst`.
 4. Once per solve, like the pass (restart re-fires `kFirstRootLp`, latched).
-5. **No `kOnly`.** Running only user heuristics = switching the built-ins off through their
-   existing knobs (see 2.6).
+5. **No `kOnly`.** Running only user heuristics at the root =
+   `builtin_root_heuristics(false)` (see 2.7).
 
 **`kRootDone` second pass** — same slots, if the pass re-runs (seed moved, no incumbent).
 **`kRootSepaRound`** — opt-in only (bit not in default mask); runs after greedy-sepa, skipped
