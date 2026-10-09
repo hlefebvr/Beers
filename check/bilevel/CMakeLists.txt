@@ -160,6 +160,12 @@ if(BUILD_BILEVEL)
   # objective-row RHS entry, so its optimum is 7.0 rather than 0.0.  A loader
   # that ignores HighsLp::offset_ returns 0.0 here.
   add_hbs_test(hbs_synth_objconst "synthetic/synth_objconst" 30)
+  # synth_uh_response (TestUserHeuristics' follower_response regressions):
+  # UL min Y - Z + 2W - 100, X, Z in [0,1]; LL max Y + W s.t. RF1: Y <= X,
+  # RF3: Y + X/2 <= 1.5, RF2: W <= Z, RF4: W + Z/2 <= 1.5, Y, W >= 0.  On
+  # [0,1] X <= 1.5 - X/2, so the follower answers Y = X, W = Z, and the
+  # leader objective is X + Z - 100: optimum X = Z = 0, -100.
+  add_hbs_test(hbs_synth_uh_response "synthetic/synth_uh_response" 30)
   add_hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30)
   add_hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30)
   add_hbs_test(hbs_synth_emptyd "synthetic/synth_emptyd" 30)
@@ -613,6 +619,7 @@ if(BUILD_BILEVEL)
   add_hbs_user_heur(bogus   "${HBS_UH_GEN}")   # rejected point moves nothing
   add_hbs_user_heur(det     "${HBS_UH_MIBLP}") # tick-budgeted services: load-independent
   add_hbs_user_heur(flooddet "${HBS_UH_HP1}")  # det mode: per-call certification limit
+  add_hbs_user_heur(response "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response") # constant + seed
   add_hbs_user_heur(flood   "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8") # bounded certification
   add_hbs_user_heur(nodepub "${HBS_UH_GEN}")   # user-owned node cadence
   add_hbs_user_heur(nodeindep "${HBS_UH_GEN}") # own budget past the kill switch

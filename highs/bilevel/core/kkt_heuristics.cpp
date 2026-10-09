@@ -3967,7 +3967,10 @@ namespace highs::bilevel
         fr.leader.assign(xy.begin(), xy.begin() + ul);
         fr.y.assign(xy.begin() + ul, xy.begin() + n);
         fr.duals = g->best_duals();
-        fr.leader_objective = double(g->best_obj());
+        // greedy's objective is the linear part only: add the leader
+        // objective CONSTANT, as leader_objective_value, the KKT objective
+        // and the incumbent do
+        fr.leader_objective = double(g->best_obj()) + double(r_.data_.ul_obj_const);
         return fr;
       }
 

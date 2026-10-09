@@ -19,6 +19,7 @@
 ///           nodepub    user-owned node publication cadence (min node_freq)
 ///           det        a deterministic user heuristic gives the same verdicts,
 ///                      row, objective and nodes with the machine loaded
+///           response   follower_response: objective constant, single seed
 ///           flood      400 queued points on a 0.05 s cap: certification
 ///                      stays bounded, the best accepted point wins
 ///           sepa       kRootSepaRound dispatch and its cumulative pool
@@ -607,6 +608,38 @@ namespace
               }
           }));
       }
+    else if (which == "response")
+      {
+        // synth_uh_response: leader min Y - Z + 2W - 100 over X, Z in
+        // [0,1], follower max Y + W s.t. Y <= X, Y <= 1.5 - X/2, W <= Z,
+        // W <= 1.5 - Z/2 (the second rows only split the duals, so the
+        // relaxation is not tight).  The response at
+        // (X, Z) = (1, 0) is (Y, W) = (1, 0) with leader objective
+        // 1 - 100 = -99 (the constant included), and it is the response at
+        // that leader also under HBS_GREEDY_COMPLETION_CORNER=1 (the corner
+        // (0, 0) would report -100).  Both presolves off: they would solve
+        // the whole model before any heuristic call point.
+        // ... and the SD root rows, which make the relaxation exact here:
+        // the hook only fires on a root LP that is not bilevel feasible
+        setenv("HBS_LL_PRESOLVE", "off", 1);
+        setenv("HBS_SD_AGGREGATE_ROWS", "0", 1);
+        options.presolve("off");
+        options.add_highs_option("mip_heuristic_run_feasibility_jump", "false");
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-response", sched(kRootBit, RootSlot::kFirst),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+            const FollowerResponse fr = ctx.follower_response({1.0, 0.0});
+            std::ostringstream os;
+            os << std::setprecision(12) << "rs="
+               << (fr.status == FollowerResponse::Status::kOk ? "ok" : "fail")
+               << "\nRESULT rs_x=" << (fr.leader.empty() ? -1.0 : fr.leader[0])
+               << "\nRESULT rs_y=" << (fr.y.empty() ? -1.0 : fr.y[0])
+               << "\nRESULT rs_obj=" << fr.leader_objective
+               << "\nRESULT rs_value="
+               << ctx.leader_objective_value({1.0, 0.0, 1.0, 0.0});
+            note(os.str());
+          }));
+      }
     else if (which == "flooddet")
       {
         // HBS_DETERMINISTIC (the default): N infeasible, better-objective
@@ -1071,6 +1104,17 @@ namespace
               "det: identical objective and nodes (" + result(out, "obj") + "/"
               + nodes(out) + " vs " + result(loaded, "obj") + "/" + nodes(loaded) + ")");
         check(result(loaded, "status") == "Optimal", "det: loaded run Optimal");
+      }
+    else if (which == "response")
+      {
+        check(result(out, "rs") == "ok", "response: follower_response at x = 1");
+        check(num(result(out, "rs_x")) == 1.0 && num(result(out, "rs_y")) == 1.0,
+              "response: the response at x = 1 is y = 1 (leader "
+              + result(out, "rs_x") + ", follower " + result(out, "rs_y") + ")");
+        check(std::fabs(num(result(out, "rs_obj")) + 99.0) < 1e-9
+                && std::fabs(num(result(out, "rs_value")) + 99.0) < 1e-9,
+              "response: leader objective -99 incl. the constant ("
+              + result(out, "rs_obj") + ", value " + result(out, "rs_value") + ")");
       }
     else if (which == "flooddet")
       {
