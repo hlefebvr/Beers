@@ -28,9 +28,7 @@ namespace highs::bilevel {
 
 enum class HeuristicCallPoint : unsigned { kRoot = 1, kRootSepaRound = 2, kRootDone = 4, kNode = 8 };
 
-enum class RootSlot { kFirst, kLast, kOnly };  // relative to the built-in root pass;
-                                               // kOnly on any registration turns the
-                                               // built-in portfolio off (see 2.3)
+enum class RootSlot { kFirst, kLast };      // relative to the built-in root pass
 
 struct HeuristicSchedule {
   unsigned call_points = unsigned(HeuristicCallPoint::kRoot);   // bitmask
@@ -104,11 +102,16 @@ Rules (decided):
    `best_point_obj()` and the single `inject_best` (best-first until accepted). So a good user
    point can still let the built-ins stop early once *their* pool is spent — that is their
    rule, not a charge.
-3. **PADM seed = best certified point in hand** (see 2.4a), regardless of producer.
+3. **No PADM seeding.** User points never become PADM's warm start, objective cut or
+   `pass_best`; greedy stays the only seed producer. `seed_improves()` measures greedy against
+   built-in candidates and the incumbent only (user candidates excluded), so greedy seeds
+   PADM exactly as without registrations.
+   What user points *do* influence: the stop rules (`have_point()`, `heur_proves_optimal()`,
+   at-bound) — a good `kFirst` point can end the built-in chain early once its pool is
+   spent, which is the point of `kFirst`.
 4. Once per solve, like the pass (restart re-fires `kFirstRootLp`, latched).
-5. **`kOnly`**: if any registration has `kOnly`, the built-in engines are skipped and only
-   user heuristics run (registration order; `kFirst` ones before `kLast`/`kOnly` ones).
-   Scope: see Q8.
+5. **No `kOnly`.** Running only user heuristics = switching the built-ins off through their
+   existing knobs (see 2.6).
 
 **`kRootDone` second pass** — same slots, if the pass re-runs (seed moved, no incumbent).
 **`kRootSepaRound`** — opt-in only (bit not in default mask); runs after greedy-sepa, skipped
@@ -133,20 +136,6 @@ Root: submissions are buffered as `HeurCandidate{producer=kUser, tag=name}` and 
 `kAccepted / kRejected` (with reason when available). Integrality pre-gate (`point_integral`)
 applies to all formats. Bad sizes/NaN → `kInvalid`, nothing reaches the MIP.
 
-### 2.4a PADM seeding from the best point
-
-Today the PADM seed is the greedy point (`have_greedy_seed_`, `greedy_seed_xy_`), used as
-`warmstart_1st` (primal xy only) plus PADM's objective cut and `pass_best`. Generalise to
-`padm_seed_` = best point in hand, guarded by the existing `seed_improves()` bar.
-
-- A user point is a seed only once **certified** (accepted by `trySolution`): an uncertified
-  point used as PADM's objective cut could cut off every feasible point. `kFirst` user
-  candidates are therefore certified eagerly at the end of their slot (as
-  `heur_proves_optimal()` already does), not deferred to `inject_best`.
-- Greedy points keep seeding as today (feasible by construction).
-- Scope for v1 (Q9): seed producers = greedy + user only. Making polished/DVS points seed too is
-  the fully generic rule but changes default behaviour → separate, measured change.
-
 ### 2.5 Failure, attribution, thread-safety
 
 - Exceptions from `run()` caught **per heuristic** (not just per call point): logged loudly,
@@ -162,6 +151,9 @@ Today the PADM seed is the greedy point (`have_greedy_seed_`, `greedy_seed_xy_`)
 
 - `Highs::setMipHeuristicHook` on the KKT model **replaces** the adapter: built-ins and user
   heuristics all go silent. Documented; the registry is the supported path.
+- Built-ins off: no single knob today. `--padm-mode 0` plus `HBS_GREEDY`, `HBS_ROUND`,
+  `HBS_DVS`, `HBS_DVS_ROOTLP`, `HBS_DVS_NOPOINT`, `HBS_CLNS`, `HBS_ROOT_OVERLAY`,
+  `HBS_PADM_LANES` = 0 (the `literature` preset's list). Documented in the user guide.
 - `kCallbackMipUserSolution`: unchanged — bypassed at hook call points while the adapter is
   installed (existing rule), still active elsewhere.
 
@@ -185,19 +177,12 @@ Today the PADM seed is the greedy point (`have_greedy_seed_`, `greedy_seed_xy_`)
 
 ## 4. Decisions
 
-- Slots: `kFirst`, `kLast`, `kOnly`.
-- Budget: per-heuristic cap only, never charged to the shared pool; always runs (except at-bound
-  / wall deadline).
-- Default cap: 5 % of `-t`, wall.
-- PADM seed: best certified point in hand (greedy or user).
+- Slots: `kFirst`, `kLast` (no `kOnly`; built-ins are switched off via their knobs).
+- Budget: per-heuristic cap only (default 5 % of `-t`, wall), never charged to the shared pool;
+  user heuristics always run except at-bound / wall deadline.
+- No PADM seeding from user points; the seed bar ignores user candidates. User points only
+  reach the built-ins through the stop rules and the shared `inject_best`. Zero registrations
+  ⇒ byte-identical.
 - Source letter: user-chosen, default `U`.
 - API home: `HiGHSBilevelSolver::add_heuristic`.
 - C++ library only for v1.
-
-## 5. Open questions
-
-- **Q8 `kOnly` scope.** Root built-ins only (greedy, DVS, PADM, lanes, alt-seed, sepa lane,
-  root-done re-run, DVS-nopoint), or node built-ins (node PADM / rounding) as well?
-  Recommendation: all call points — "only my heuristics" should mean only.
-- **Q9 Seed scope.** v1 seeds from greedy + user points only (default behaviour unchanged), with
-  "any producer" as a measured follow-up? Recommendation: yes.
