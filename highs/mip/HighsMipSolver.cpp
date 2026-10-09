@@ -24,6 +24,7 @@
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCliqueTable.h"
+#include "mip/HighsComplementarityBranching.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
@@ -130,6 +131,7 @@ void HighsMipSolver::reportRunBanner() {
             << " node=" << options_mip_->mip_complementarity_node_cuts
             << " branch-rule="
             << options_mip_->mip_complementarity_branching_rule
+            << " policy=" << complementarityBranchingPolicyName(*options_mip_)
             << " freq=" << options_mip_->mip_complementarity_cut_frequency
             << " globalize=" << ev("HIGHS_COMPL_GLOBALIZE", "2")
             << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";
@@ -535,6 +537,12 @@ void HighsMipSolver::run() {
   // One-time summary of the parallel configuration (before the restart
   // loop); -V only (see reportRunBanner).
   reportRunBanner();
+  // Resolve the complementarity branching policy once per solve, so a
+  // misspelt mip_complementarity_branching_policy is reported even when the
+  // solve never branches on a pair.
+  if (!submip && (!model_->bilevel_.pairs.empty() ||
+                  !model_->bilevel_.row_pairs.empty()))
+    complementarityBranchingCheckOptions(*options_mip_);
 
   // Index of the current root evaluation: 0 for the initial root, then
   // incremented on every restart (the root is re-evaluated per restart).

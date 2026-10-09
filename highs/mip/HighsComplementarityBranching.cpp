@@ -334,6 +334,18 @@ bool complementarityBranchingSeedsPseudocost(const HighsOptions& options) {
       complementarityBranchingPolicyName(options));
 }
 
+std::string complementarityBranchingCheckOptions(const HighsOptions& options) {
+  bool unknown = false;
+  std::string name = complementarityBranchingPolicyName(options, &unknown);
+  if (unknown)
+    highsLogUser(options.log_options, HighsLogType::kWarning,
+                 "Unknown mip_complementarity_branching_policy \"%s\"; "
+                 "using mip_complementarity_branching_rule = %d (%s)\n",
+                 options.mip_complementarity_branching_policy.c_str(),
+                 (int)options.mip_complementarity_branching_rule, name.c_str());
+  return name;
+}
+
 // ===========================================================================
 // Engine side (HighsSearch members; see HighsComplementarityBranching.h).
 // ===========================================================================
@@ -341,31 +353,27 @@ bool complementarityBranchingSeedsPseudocost(const HighsOptions& options) {
 namespace {
 
 // Policy instance for a search: the configured one, or the int rule's
-// built-in when the configured name is unknown (warned once per process).
+// built-in when the configured name is unknown (reported once per solve by
+// complementarityBranchingCheckOptions) or its factory returns nullptr.
 std::unique_ptr<ComplementarityBranchingPolicy> createConfiguredPolicy(
     const HighsOptions& options) {
-  bool unknown = false;
-  const std::string name =
-      complementarityBranchingPolicyName(options, &unknown);
-  if (unknown) {
-    static std::once_flag warned;
-    std::call_once(warned, [&options] {
-      highsLogUser(options.log_options, HighsLogType::kWarning,
-                   "Unknown mip_complementarity_branching_policy \"%s\"; "
-                   "using mip_complementarity_branching_rule = %d (%s)\n",
-                   options.mip_complementarity_branching_policy.c_str(),
-                   (int)options.mip_complementarity_branching_rule,
-                   complementarityBranchingRuleName(
-                       options.mip_complementarity_branching_rule));
-    });
-  }
+  const std::string name = complementarityBranchingPolicyName(options);
   std::unique_ptr<ComplementarityBranchingPolicy> policy =
       ComplementarityBranchingPolicyRegistry::create(name);
-  // A registered factory returning nullptr: fall back to the built-in.
-  if (!policy)
-    policy = ComplementarityBranchingPolicyRegistry::create(
-        complementarityBranchingRuleName(
-            options.mip_complementarity_branching_rule));
+  if (!policy) {
+    const char* fallback = complementarityBranchingRuleName(
+        options.mip_complementarity_branching_rule);
+    // Once per process: a search is created per worker and per heuristic
+    // dive, so a per-search warning would flood the log.
+    static std::once_flag warned;
+    std::call_once(warned, [&] {
+      highsLogUser(options.log_options, HighsLogType::kWarning,
+                   "Complementarity branching policy \"%s\": factory "
+                   "returned no policy; using \"%s\"\n",
+                   name.c_str(), fallback);
+    });
+    policy = ComplementarityBranchingPolicyRegistry::create(fallback);
+  }
   assert(policy);
   return policy;
 }
@@ -597,7 +605,6 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     ctx.cleaned_dual = lc_ok ? &lc_dual : nullptr;
     ctx.pseudocost = &pseudocost;
     ctx.localdom = &localdom;
-    ctx.mipsolver = &mipsolver;
     ctx.depth = localdom.getBranchDepth();
     sel = state.policy->select(ctx);
     if (sel.cleanup_changed_pick) ++lc.picks_changed_;

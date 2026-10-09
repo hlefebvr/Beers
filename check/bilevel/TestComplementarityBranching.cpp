@@ -674,3 +674,89 @@ TEST_CASE("compl-branching-pin-flip-and-noop-guard", "[compl_branching]") {
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Engine-side leverage promotion.  Hidden ([.]): compl_leverage_pairs_ is
+// only published when the root probe's two-sided value clears
+// HBS_BRANCH_LEVERAGE_FRAC of the root gap, and that knob is latched per
+// process, so ctest runs this case in its own process with the gate at 0
+// (hbs_unit_compl_branching_promotion in CMakeLists.txt).
+// ---------------------------------------------------------------------------
+namespace {
+struct PromoteStats {
+  int calls = 0;
+  int calls_with_promoted = 0;
+  int promoted = 0;
+  int contract_violations = 0;
+};
+PromoteStats& promoteStats() {
+  static PromoteStats s;
+  return s;
+}
+// Checks what the engine puts on the promoted list, then branches on the
+// first promoted pair whenever there is one (else defers to max-product).
+class PromoteRecordingPolicy : public ComplementarityBranchingPolicy {
+ public:
+  PromoteRecordingPolicy()
+      : inner_("max-product", complBranchScoreProduct, true, false) {}
+  const char* name() const override { return "test-promote-recording"; }
+  HighsComplBranchSelection select(
+      const HighsComplBranchContext& ctx) override {
+    PromoteStats& st = promoteStats();
+    ++st.calls;
+    // promoted pairs are only offered next to a violated candidate
+    if (ctx.candidates.empty()) ++st.contract_violations;
+    if (!ctx.promoted.empty()) ++st.calls_with_promoted;
+    for (const HighsComplBranchCandidate& c : ctx.promoted) {
+      ++st.promoted;
+      const PairValue& pv = c.value;
+      if (!pv.valid || c.pin_flipped) ++st.contract_violations;
+      // still open: the dual can move, so the sibling (dual := 0) tightens
+      if (!(c.dual_upper > ctx.feastol)) ++st.contract_violations;
+      // ... and the primal-tight child strictly tightens too
+      const bool tightens = pv.is_row
+                                ? (pv.row_boundtype == HighsBoundType::kLower
+                                       ? pv.row_boundval > c.primal_lower
+                                       : pv.row_boundval < c.primal_upper)
+                                : (pv.col_boundtype == HighsBoundType::kUpper
+                                       ? pv.col_boundval < c.primal_upper
+                                       : pv.col_boundval > c.primal_lower);
+      if (!tightens) ++st.contract_violations;
+    }
+    HighsComplBranchSelection sel = inner_.select(ctx);
+    if (!ctx.promoted.empty()) {
+      sel.source = Source::kPromoted;
+      sel.index = 0;
+    }
+    return sel;
+  }
+
+ private:
+  HighsComplBranchingScoredPolicy inner_;
+};
+}  // namespace
+
+TEST_CASE("compl-branching-engine-promotion", "[.compl_branching_promotion]") {
+  registerTestPolicies();
+  ComplementarityBranchingPolicyRegistry::registerPolicy(
+      "test-promote-recording", "test", [] {
+        return std::unique_ptr<ComplementarityBranchingPolicy>(
+            new PromoteRecordingPolicy());
+      });
+  const ComplModel m = buildModel(6);
+  const double expected = enumerateOptimum(m);
+  const double tol = 1e-6 * (1.0 + std::fabs(expected));
+  promoteStats() = PromoteStats();
+  REQUIRE(std::fabs(solveWithPolicy(m, "test-promote-recording") - expected) <=
+          tol);
+  const PromoteStats st = promoteStats();
+  INFO("calls=" << st.calls << " with_promoted=" << st.calls_with_promoted
+                << " promoted=" << st.promoted);
+  REQUIRE(st.calls > 0);
+  REQUIRE(st.calls_with_promoted > 0);
+  REQUIRE(st.contract_violations == 0);
+  // the built-ins promote on the same model without losing the optimum
+  for (const char* n :
+       {"max-product", "pseudocost", "probe", "maxminviolation"})
+    REQUIRE(std::fabs(solveWithPolicy(m, n) - expected) <= tol);
+}

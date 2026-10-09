@@ -83,8 +83,9 @@
  * mip_complementarity_branching_policy (string, default "") names a
  * registered policy.  Empty means "use the int option
  * mip_complementarity_branching_rule": 0 -> "max-product", 1 -> "pseudocost",
- * 2 -> "probe", 3 -> "maxminviolation".  An unknown name logs a warning (once
- * per process) and falls back to the int rule.
+ * 2 -> "probe", 3 -> "maxminviolation".  An unknown name falls back to the int
+ * rule; HighsMipSolver::run warns about it once per solve at set-up
+ * (complementarityBranchingCheckOptions).
  *
  * LIFETIME AND STATE
  * ------------------
@@ -94,9 +95,15 @@
  * after the root, and after every restart -- discards the search and with it
  * the policy, so policy state never outlives a tree (restarts re-presolve and
  * REMAP the pair index space, so stale per-pair state would be wrong).
- * Workers never share an instance, so a policy needs no locking.  The
- * registry itself is locked and may be used from any thread, but policies
- * should be registered before a solve starts.
+ * Workers never share an instance, so a policy's OWN state needs no
+ * locking; that does not extend to solver state reachable through the
+ * context (see HighsComplBranchContext::localdom).  The registry itself is
+ * locked and may be used from any thread, but policies should be registered
+ * before a solve starts.
+ *
+ * A factory must not return nullptr.  If one does, the engine logs a warning
+ * and uses the int rule's built-in instead (the root probe's pseudocost
+ * seeding still follows the registered entry's flag).
  */
 #ifndef MIP_HIGHS_COMPLEMENTARITY_BRANCHING_H_
 #define MIP_HIGHS_COMPLEMENTARITY_BRANCHING_H_
@@ -152,10 +159,18 @@ struct HighsComplBranchContext {
   const std::vector<double>* cleaned_dual;
   // Pseudocosts of this search; nullptr when unavailable (unit tests).
   const HighsPseudocost* pseudocost;
-  // Local domain and solver, for policies that need more; may be nullptr in
-  // unit tests.  Read-only: a policy must not modify search state.
+  // Local domain of this search, for policies that need more than the
+  // per-candidate bounds; nullptr in unit tests.
+  //
+  // CONTRACT: the context is a VIEW for choosing an index, nothing more.
+  // `const` here is shallow -- HighsDomain and HighsPseudocost hold non-const
+  // pointers back into the solver -- so it does not stop a policy from
+  // reaching shared solver state (global domain, incumbent, pools).  Doing so
+  // is outside the contract: it bypasses the engine's validity checks, and in
+  // the parallel tree that state is shared with other workers, so even READING
+  // it through those back-pointers is unsynchronised.  Use only the fields of
+  // this struct and the candidates' own data.
   const HighsDomain* localdom;
-  const HighsMipSolver* mipsolver;
   // Branching depth of the node (HighsDomain::getBranchDepth).
   HighsInt depth;
   // The MIP feasibility tolerance the candidate filter used.
@@ -169,7 +184,6 @@ struct HighsComplBranchContext {
         cleaned_dual(nullptr),
         pseudocost(nullptr),
         localdom(nullptr),
-        mipsolver(nullptr),
         depth(0),
         feastol(feastol_) {}
 };
@@ -307,6 +321,10 @@ std::string complementarityBranchingPolicyName(const HighsOptions& options,
                                                bool* unknown = nullptr);
 // Whether the root probe should seed pseudocosts for the selected policy.
 bool complementarityBranchingSeedsPseudocost(const HighsOptions& options);
+// Resolve the configured policy once at solve set-up: logs a warning for an
+// unknown mip_complementarity_branching_policy and returns the name that
+// will be used.
+std::string complementarityBranchingCheckOptions(const HighsOptions& options);
 
 // Engine-side state a HighsSearch keeps for complementarity branching: the
 // policy instance and reusable candidate buffers.  Not part of the policy

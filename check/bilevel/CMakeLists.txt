@@ -600,5 +600,12 @@ if(BUILD_BILEVEL)
   target_compile_features(hbs-test-compl-branching PRIVATE cxx_std_17)
   set_target_properties(hbs-test-compl-branching PROPERTIES UNITY_BUILD OFF)
   add_test(NAME hbs_unit_compl_branching COMMAND hbs-test-compl-branching)
+  # Engine-side leverage promotion: needs the per-process latched
+  # HBS_BRANCH_LEVERAGE_FRAC gate at 0, hence its own process.  A dropped
+  # promoted-pair guard shows up as an endless no-op dive, hence the timeout.
+  add_test(NAME hbs_unit_compl_branching_promotion
+    COMMAND hbs-test-compl-branching "[.compl_branching_promotion]")
+  set_tests_properties(hbs_unit_compl_branching_promotion PROPERTIES
+    ENVIRONMENT "HBS_BRANCH_LEVERAGE_FRAC=0" TIMEOUT 120)
 
 endif()
