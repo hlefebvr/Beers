@@ -279,7 +279,10 @@ class ComplementarityBranchingPolicyRegistry {
   typedef std::function<std::unique_ptr<ComplementarityBranchingPolicy>()>
       Factory;
 
-  // Register a policy under `name`.  Returns false (and changes nothing) for
+  // Register a policy under `name`.  Names are case-insensitive and
+  // surrounding spaces are ignored, matching how Highs::setOptionValue
+  // normalises the option value ("MyRule" and "myrule" are the same name;
+  // names() lists them lower-cased).  Returns false (and changes nothing) for
   // an empty name, an empty factory or a name already registered -- the
   // built-ins cannot be replaced.  `seeds_pseudocost_from_probe` asks the
   // root complementarity probe to warm-start the pseudocosts (what rule 2

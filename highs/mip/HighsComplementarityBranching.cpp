@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -208,6 +209,22 @@ struct Registry {
   std::map<std::string, RegistryEntry> entries;
 };
 
+// Registry key of a policy name.  Highs::setOptionValue trims and lowercases
+// every non-file-name string option (possibleLowerCaseOptionValue in
+// HighsOptions.cpp), so mip_complementarity_branching_policy always arrives
+// normalised; normalising registration and every lookup the same way makes
+// names case-insensitive instead of silently unselectable when registered
+// with upper case.
+std::string registryKey(const std::string& name) {
+  const size_t b = name.find_first_not_of(' ');
+  if (b == std::string::npos) return std::string();
+  const size_t e = name.find_last_not_of(' ');
+  std::string key = name.substr(b, e - b + 1);
+  std::transform(key.begin(), key.end(), key.begin(),
+                 [](unsigned char c) { return (char)std::tolower(c); });
+  return key;
+}
+
 ComplementarityBranchingPolicyRegistry::Factory scoredFactory(
     const char* name, HighsComplBranchScorer scorer, bool cleanup_rerank) {
   return [name, scorer, cleanup_rerank] {
@@ -248,22 +265,23 @@ Registry& registry() {
 bool ComplementarityBranchingPolicyRegistry::registerPolicy(
     const std::string& name, const std::string& description, Factory factory,
     bool seeds_pseudocost_from_probe) {
-  if (name.empty() || !factory) return false;
+  const std::string key = registryKey(name);
+  if (key.empty() || !factory) return false;
   Registry& reg = registry();
   std::lock_guard<std::mutex> lock(reg.mutex);
-  if (reg.entries.count(name)) return false;
+  if (reg.entries.count(key)) return false;
   RegistryEntry entry;
   entry.description = description;
   entry.factory = std::move(factory);
   entry.seeds_pseudocost_from_probe = seeds_pseudocost_from_probe;
-  reg.entries[name] = std::move(entry);
+  reg.entries[key] = std::move(entry);
   return true;
 }
 
 bool ComplementarityBranchingPolicyRegistry::contains(const std::string& name) {
   Registry& reg = registry();
   std::lock_guard<std::mutex> lock(reg.mutex);
-  return reg.entries.count(name) != 0;
+  return reg.entries.count(registryKey(name)) != 0;
 }
 
 std::unique_ptr<ComplementarityBranchingPolicy>
@@ -272,7 +290,7 @@ ComplementarityBranchingPolicyRegistry::create(const std::string& name) {
   {
     Registry& reg = registry();
     std::lock_guard<std::mutex> lock(reg.mutex);
-    auto it = reg.entries.find(name);
+    auto it = reg.entries.find(registryKey(name));
     if (it == reg.entries.end()) return nullptr;
     factory = it->second.factory;
   }
@@ -292,7 +310,7 @@ std::string ComplementarityBranchingPolicyRegistry::description(
     const std::string& name) {
   Registry& reg = registry();
   std::lock_guard<std::mutex> lock(reg.mutex);
-  auto it = reg.entries.find(name);
+  auto it = reg.entries.find(registryKey(name));
   return it == reg.entries.end() ? std::string() : it->second.description;
 }
 
@@ -300,7 +318,7 @@ bool ComplementarityBranchingPolicyRegistry::seedsPseudocostFromProbe(
     const std::string& name) {
   Registry& reg = registry();
   std::lock_guard<std::mutex> lock(reg.mutex);
-  auto it = reg.entries.find(name);
+  auto it = reg.entries.find(registryKey(name));
   return it != reg.entries.end() && it->second.seeds_pseudocost_from_probe;
 }
 
@@ -322,7 +340,8 @@ std::string complementarityBranchingPolicyName(const HighsOptions& options,
   if (unknown) *unknown = false;
   const std::string& name = options.mip_complementarity_branching_policy;
   if (!name.empty()) {
-    if (ComplementarityBranchingPolicyRegistry::contains(name)) return name;
+    if (ComplementarityBranchingPolicyRegistry::contains(name))
+      return registryKey(name);
     if (unknown) *unknown = true;
   }
   return complementarityBranchingRuleName(

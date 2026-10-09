@@ -708,6 +708,53 @@ TEST_CASE("compl-branching-pin-flip-and-noop-guard", "[compl_branching]") {
   }
 }
 
+namespace {
+int& mixedCaseCalls() {
+  static int n = 0;
+  return n;
+}
+class MixedCasePolicy : public ComplementarityBranchingPolicy {
+ public:
+  const char* name() const override { return "Mixed-Case-Rule"; }
+  HighsComplBranchSelection select(
+      const HighsComplBranchContext& ctx) override {
+    ++mixedCaseCalls();
+    HighsComplBranchSelection sel;
+    sel.source = Source::kViolated;
+    sel.index = 0;
+    (void)ctx;
+    return sel;
+  }
+};
+}  // namespace
+
+TEST_CASE("compl-branching-name-case-insensitive", "[compl_branching]") {
+  // Highs::setOptionValue lowercases string options, so a name registered
+  // with upper case must still be selectable through the option.
+  registerTestPolicies();
+  const auto factory = [] {
+    return std::unique_ptr<ComplementarityBranchingPolicy>(
+        new MixedCasePolicy());
+  };
+  ComplementarityBranchingPolicyRegistry::registerPolicy(
+      "Mixed-Case-Rule", "test: upper-case name", factory);
+  REQUIRE(ComplementarityBranchingPolicyRegistry::contains("mixed-case-rule"));
+  REQUIRE(
+      ComplementarityBranchingPolicyRegistry::contains(" MIXED-case-RULE "));
+  // the same name in another case is a duplicate, not a second policy
+  REQUIRE(!ComplementarityBranchingPolicyRegistry::registerPolicy(
+      "mixed-case-rule", "dup", factory));
+  REQUIRE(!ComplementarityBranchingPolicyRegistry::registerPolicy(
+      "MAX-PRODUCT", "dup", factory));
+
+  const ComplModel m = buildModel(4);
+  const double expected = enumerateOptimum(m);
+  mixedCaseCalls() = 0;
+  REQUIRE(std::fabs(solveWithPolicy(m, "Mixed-Case-Rule") - expected) <=
+          1e-6 * (1.0 + std::fabs(expected)));
+  REQUIRE(mixedCaseCalls() > 0);
+}
+
 TEST_CASE("compl-branching-doc-example-smallest-index", "[compl_branching]") {
   // docs/branching_policies.md: the rule registers at start-up through the
   // static registrar, is selected by name, and picks the smallest index.

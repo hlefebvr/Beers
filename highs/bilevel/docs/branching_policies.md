@@ -134,8 +134,12 @@ ComplementarityBranchingPolicyRegistry::registerPolicy(
              new SmallestIndexPolicy()); });
 ```
 
+Names are case-insensitive and surrounding spaces are ignored: `Highs::setOptionValue`
+lowercases string option values, so the registry normalises names the same way.
+`"Smallest-Index"` and `"smallest-index"` are one name.
+
 `registerPolicy` returns `false` and changes nothing for an empty name, an empty factory,
-or a name already taken. The four built-ins can't be replaced. A factory must not return
+or a name already taken (in any case). The four built-ins can't be replaced. A factory must not return
 `nullptr`; if it does, the engine warns and uses the int rule's built-in.
 
 ### b) As a built-in of the library (in tree, so `highs-bilevel` can use it)
