@@ -607,6 +607,42 @@ namespace
               }
           }));
       }
+    else if (which == "flooddet")
+      {
+        // HBS_DETERMINISTIC (the default): N infeasible, better-objective
+        // points with a broken complementarity pair on a 0.05 s cap.  The certifications one call buys are bounded by
+        // the per-call count limit (64) whatever the model size.
+        setenv("HBS_VERBOSE", "1", 1);   // the "dropped" line
+        options.builtin_root_heuristics(false);
+        int n = 5000;
+        if (const char* c = std::getenv("UH_FLOOD_N")) n = std::atoi(c);
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-flooddet", sched(kRootBit, RootSlot::kFirst, 0.05),
+          [&, n](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+            // base: a completed point when there is one, else the LP point
+            const FollowerResponse fr = ctx.follower_response(ctx.lp_leader());
+            const std::vector<double> base =
+              fr.status == FollowerResponse::Status::kOk ? kkt_from(ctx, fr)
+                                                         : ctx.lp_point();
+            if (base.empty()) return;
+            int queued = 0;
+            const auto& pairs = ctx.column_pairs();
+            for (int k = 0; k < n; ++k)
+              {
+                // infeasible, better objective, and a broken pair: the
+                // certifier pays its checks and (where reachable) the repair
+                std::vector<double> v(base);
+                if (!lower_objective(ctx, v, 1.0 + k)) return;
+                if (!pairs.empty())
+                  {
+                    const auto& pr = pairs[std::size_t(k) % pairs.size()];
+                    v[pr.second] = std::max(v[pr.second], 1.0 + k % 5);
+                  }
+                queued += sink.submit_kkt(v) == SubmitStatus::kQueued;
+              }
+            note("fd_queued=" + std::to_string(queued));
+          }));
+      }
     else if (which == "flood")
       {
         // 400 queued points per call on a small cap must not buy 400
@@ -1035,6 +1071,22 @@ namespace
               "det: identical objective and nodes (" + result(out, "obj") + "/"
               + nodes(out) + " vs " + result(loaded, "obj") + "/" + nodes(loaded) + ")");
         check(result(loaded, "status") == "Optimal", "det: loaded run Optimal");
+      }
+    else if (which == "flooddet")
+      {
+        const double q = num(result(out, "fd_queued"));
+        std::smatch dm;
+        const bool has_drop = std::regex_search(
+          out, dm, std::regex(R"(uh-flooddet: ([0-9]+) queued point\(s\) dropped)"));
+        const double certified = has_drop ? q - num(dm[1].str()) : q;
+        check(q >= 1000, "flooddet: points queued (" + result(out, "fd_queued") + ")");
+        check(certified <= 64, "flooddet: at most 64 certifications per call ("
+              + std::to_string(certified) + " of " + result(out, "fd_queued") + ")");
+        std::smatch tm;
+        const bool has_row = std::regex_search(
+          out, tm, std::regex(R"(\n  [ *] uh-flooddet +\S+ +([0-9.]+)\n)"));
+        check(has_row && num(tm[1].str()) < 1.0,
+              "flooddet: bounded time (" + (has_row ? tm[1].str() : std::string("?")) + " s)");
       }
     else if (which == "flood")
       {

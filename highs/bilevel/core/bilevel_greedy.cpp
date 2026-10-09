@@ -847,6 +847,8 @@ BilevelGreedy::optimize(Highs& m) const
           m.startCallback(kCallbackSimplexInterrupt);
           ::highs::bilevel::util::hgs_optimize(m);
           m.stopCallback(kCallbackSimplexInterrupt);
+          // leave no callback (and its captured model pointer) installed
+          m.setCallback(HighsCallbackFunctionType(nullptr), nullptr);
           ticks_run_ += m.cumulativeSyntheticTick() - t0;
         }
 

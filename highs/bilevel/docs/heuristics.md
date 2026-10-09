@@ -92,9 +92,11 @@ heuristic's determinism is the user's responsibility.
 work for your heuristic -- `follower_response` and the certification of your submissions -- is
 tick-budgeted: both draw on an account of the call's cap in effort seconds, the follower LPs
 are interrupted in simplex ticks, and the slot-end certification stops on the repair LPs'
-ticks (`HighsCallbackInput::user_solution_cert_ticks`) plus one tick per KKT nonzero for the
-non-simplex part of each certification (postsolve, feasibility check), with the `-t` deadline
-as the only wall stop. Your `run()` is measured in wall time: a run is reproducible as long as no wall cap
+ticks (`HighsCallbackInput::user_solution_cert_ticks`) plus, for the non-simplex part of each
+certification (postsolve, feasibility check, call overhead), 5000 + (nnz + cols + rows) of the
+KKT model -- about 22 us on hp1.dat-100 at the reference rate -- with the `-t` deadline as the
+only wall stop. The account is always the full call cap, also at the separation rounds and
+nodes: their wall pools only decide whether the heuristic fires. Your `run()` is measured in wall time: a run is reproducible as long as no wall cap
 (per-call cap, node / sepa pool, `-t`) binds. For reproducible runs, bound your own work by
 iteration counts and treat the cap as a safety net. (`ctest hbs_user_heur_det` runs such a
 heuristic with the machine loaded and requires identical verdicts, objective and nodes.)
@@ -118,9 +120,12 @@ the integrality pre-gate. A wrong size or a NaN/inf entry is `kInvalid` and neve
 MIP; `sink.last_reason()` says why. At the **root** a submission is buffered (`kQueued`): it
 joins the round's candidates as `Producer::kUser` and is **certified when the call returns**:
 best objective first, stopping at the first acceptance (that point stays armed; the worse
-ones are left to `inject_best`, which re-offers the accepted one first) and once the call's
-cap or the `-t` deadline has passed (the best point is always tried unless the deadline is
-gone; points not reached are dropped). The certification time is the heuristic's own (row
+ones are left to `inject_best`, which re-offers the accepted one first, and certifies at most
+64 unexamined user points per injection), after **64 certifications** (a hard per-call
+limit, both modes), and once the certification's own allowance is spent -- one cap of wall
+time measured from the end of `run()` (so a call takes at most ~2x its cap), or the call's
+effort account under `HBS_DETERMINISTIC` -- or the `-t` deadline has passed (the best point
+is always tried unless the deadline is gone; points not reached are dropped). The certification time is the heuristic's own (row
 time, sepa pool). Verdicts are memoised. Only ACCEPTED user points count in the round's decisions
 -- the stop rules (`have_point`, the at-bound short-circuit, the budget latch, the PADM
 no-point cap, the pass-found flag that gates DVS no-point) -- and a rejected one stays out of

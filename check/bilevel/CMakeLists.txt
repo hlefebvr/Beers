@@ -612,6 +612,7 @@ if(BUILD_BILEVEL)
   add_hbs_user_heur(nodeaccept "${HBS_UH_MIBLP}") # node kAccepted + re-arm
   add_hbs_user_heur(bogus   "${HBS_UH_GEN}")   # rejected point moves nothing
   add_hbs_user_heur(det     "${HBS_UH_MIBLP}") # tick-budgeted services: load-independent
+  add_hbs_user_heur(flooddet "${HBS_UH_HP1}")  # det mode: per-call certification limit
   add_hbs_user_heur(flood   "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8") # bounded certification
   add_hbs_user_heur(nodepub "${HBS_UH_GEN}")   # user-owned node cadence
   add_hbs_user_heur(nodeindep "${HBS_UH_GEN}") # own budget past the kill switch
@@ -622,6 +623,11 @@ if(BUILD_BILEVEL)
   add_hbs_user_heur(accept  "${HBS_UH_MIBLP}") # injected point, Src letter
   add_hbs_user_heur(reject  "${HBS_UH_GEN}")   # not follower-optimal -> refused
   add_hbs_user_heur(invalid "${HBS_UH_GEN}")   # sizes / NaN -> kInvalid
+  # The det case loads every core with busy threads; the cases that assert
+  # wall-clock budgets must not run beside it.
+  set_tests_properties(hbs_user_heur_det hbs_user_heur_cap hbs_user_heur_flood
+    hbs_user_heur_flooddet hbs_user_heur_nodepub hbs_user_heur_sepa
+    hbs_user_heur_throw PROPERTIES RESOURCE_LOCK hbs_user_heur_cpu)
   # Default portfolio unchanged: no-op registrations leave the built-in log
   # (everything but timings and the user rows) identical to highs-bilevel's.
   add_test(NAME hbs_user_heur_portfolio_general20

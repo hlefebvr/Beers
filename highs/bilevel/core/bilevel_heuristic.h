@@ -63,7 +63,9 @@
 ///         default) the solver's own work for your heuristic --
 ///         follower_response and the certification of your submissions --
 ///         is tick-budgeted, against an account of the call's cap in effort
-///         seconds.  Your run() is measured in wall time: a run is
+///         seconds -- always the full call cap, also at the separation rounds
+///         and nodes, whose wall pools only decide whether the heuristic
+///         fires.  Your run() is measured in wall time: a run is
 ///         reproducible as long as no wall cap (per-call cap, node / sepa
 ///         pool, -t) binds.  For reproducible runs, bound your own work by
 ///         iteration counts and treat the cap as a safety net.
@@ -159,8 +161,12 @@ namespace highs::bilevel
   /// Verdict on one submitted candidate.
   enum class SubmitStatus
   {
-    kQueued,    ///< root call points: buffered; certified when run() returns,
-                ///< and only accepted points count in the round's decisions
+    kQueued,    ///< root call points: buffered; certified when run() returns
+                ///< (best first, stopping at the first acceptance; at most 64
+                ///< certifications per call, within an allowance of one cap
+                ///< -- wall seconds measured from the end of run(), or the
+                ///< call's effort account under HBS_DETERMINISTIC); only
+                ///< accepted points count in the round's decisions
     kAccepted,  ///< node: certified AND better than the incumbent; armed
     kRejected,  ///< certification refused it (or it did not improve)
     kInvalid,   ///< malformed: wrong size, NaN/inf -- never reached the MIP

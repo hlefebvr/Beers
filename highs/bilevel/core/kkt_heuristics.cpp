@@ -2227,11 +2227,19 @@ namespace highs::bilevel
         std::stable_sort(cands.begin(), cands.end(),
                   [](const HeurCandidate& a, const HeurCandidate& b)
                   { return a.obj < b.obj; });
+        // User candidates not yet examined (the slot-end certification
+        // stops at its first acceptance): at most kUserMaxCertifications of
+        // them per injection, in case an accepted one's verdict flips.
+        int user_unexamined = 0;
         for (HeurCandidate& c : cands)
           {
             if (!c.found)
               continue;
             if (!candidate_integral(c))
+              continue;
+            if (c.producer == HeurCandidate::Producer::kUser
+                && c.cert == HeurCandidate::Cert::kUnknown
+                && ++user_unexamined > kUserMaxCertifications)
               continue;
             if (try_candidate(c, data_in))
               {
@@ -4051,9 +4059,15 @@ namespace highs::bilevel
         ctx.cap = double(std::max(Real(0), cap));
         ctx.wall_left = double(wall);
         ctx.det = det_effort();
+        // HBS_DETERMINISTIC: the effort account is ALWAYS the full call cap
+        // -- never the wall-charged leftovers of a node / sepa pool, which
+        // depend on machine load; those pools only decide whether the
+        // heuristic fires.
+        const Real det_cap = user_call_cap(u);
         ctx.effort = data_out
-          ? double(std::max(Real(0), std::min(Real(ctx.cap),
-                                              m.bnb_time_left(data_out))))
+          ? double(std::max(Real(0),
+                            std::min(ctx.det ? det_cap : Real(ctx.cap),
+                                     m.bnb_time_left(data_out))))
           : 0.0;
         ctx.fr = [this, data_out](const std::vector<double>& x, double left,
                                   bool tick_mode, double* used) {
@@ -4063,7 +4077,7 @@ namespace highs::bilevel
           if (used) *used = double(u);
           return r;
         };
-        ctx.effort_left = ctx.cap;
+        ctx.effort_left = ctx.det ? double(det_cap) : ctx.cap;
         ctx.t0 = std::chrono::steady_clock::now();
         UserHeurSink sink(*this, u, ctx, data_in, buffer);
 
@@ -4139,15 +4153,25 @@ namespace highs::bilevel
             res.best_obj = Real(1e300);
             bool stop = false;
             std::size_t dropped = 0;
-            const double cert_floor =
-              double(r_.model_.getLp().a_matrix_.numNz());
+            const HighsLp& klp = r_.model_.getLp();
+            const double cert_floor = kUserCertFixedTicks
+              + double(klp.a_matrix_.numNz() + klp.num_col_ + klp.num_row_);
+            // wall mode: the certification's OWN allowance -- one call cap
+            // measured from here, so a heuristic that ran to its cap still
+            // gets its points judged (total <= ~2x cap)
+            const auto cert_t0 = std::chrono::steady_clock::now();
             for (std::size_t q = 0; q < idx.size(); ++q)
               {
                 HeurCandidate& c = (*buffer)[idx[q]];
                 if (!stop)
                   stop = m.wall_left(data_out) <= Real(0)
-                         || (q > 0 && (ctx.det ? ctx.effort_left <= 0.0
-                                               : ctx.time_left() <= 0.0));
+                         || q >= std::size_t(kUserMaxCertifications)
+                         || (q > 0
+                             && (ctx.det
+                                   ? ctx.effort_left <= 0.0
+                                   : std::chrono::duration<double>(
+                                       std::chrono::steady_clock::now()
+                                       - cert_t0).count() >= ctx.cap));
                 if (stop)
                   {
                     c.cert = HeurCandidate::Cert::kRejected;
@@ -4162,7 +4186,9 @@ namespace highs::bilevel
                 // certification that never reaches a repair LP still
                 // costs that).  Calibrated: bmilplib_410_8, 306k nonzeros,
                 // ~1.8 ms per repair-free certification = ~1.2 ticks/nnz at
-                // the reference rate.
+                // the reference rate.  The fixed term covers the per-call
+                // overhead that does not scale with the model (measured
+                // ~22 us per certification on hp1.dat-100, = ~4.6e3 ticks).
                 if (ctx.det)
                   ctx.effort_left -=
                     (data_in->user_solution_cert_ticks - cert0 + cert_floor)

@@ -316,6 +316,13 @@ namespace highs::bilevel
       // is guarded on that, which is what keeps a solve without
       // registrations byte-identical.
       using UserHeuristic = HeuristicManager::UserHeuristic;
+      // Hard cap on the certifications one root / sepa call of a user
+      // heuristic buys at its end (both modes), and on the unexamined user
+      // candidates one inject_best certifies.
+      static constexpr int kUserMaxCertifications = 64;
+      // HBS_DETERMINISTIC charge per certification beyond its repair LP:
+      // this fixed term + (nnz + cols + rows) of the KKT model.
+      static constexpr double kUserCertFixedTicks = 5.0e3;
       struct UserRunResult
       {
         bool ran = false;

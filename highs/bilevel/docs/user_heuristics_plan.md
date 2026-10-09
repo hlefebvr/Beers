@@ -318,6 +318,17 @@ heuristic with the machine loaded and requires identical verdicts, objective and
   nonzero of wall at the reference rate on bmilplib_410_8); without it a flood of such points
   was unbounded in det mode. Outside deterministic mode both stay on wall
   time. The per-call cap, `run()` time and the node / sepa pools stay wall-charged safety nets.
+- **Round 5.** A 1-tick-per-nonzero floor left det-mode certification unbounded on small
+  models (5000 points on a 0.05 s cap were all certified on hp1 / miblp / general20). Now: a
+  hard limit of 64 certifications per call (`kUserMaxCertifications`, both modes, also on
+  the unexamined user candidates one `inject_best` may certify) and a per-certification charge
+  of 5000 + (nnz + cols + rows) ticks plus the repair LP's. Measured, 5000 infeasible
+  broken-pair points on a 0.05 s cap, det mode: hp1 64 certified, 0.017 s; miblp 64, 0.007 s;
+  general20 64, 0.013 s; bmilplib_410_8 32 (the tick account binds first), 0.18 s (row times
+  include the 5000 submissions). In det mode the effort account is always the full call cap
+  (the wall-charged sepa / node pool leftovers made it load-dependent from the second call).
+  In wall mode the certification has its own allowance of one cap measured from the end of
+  `run()`. The private greedy's interrupt callback is removed after each solve.
 - **`restore_user_node_env`** runs from a scope guard around `run_mip` (also on a throw);
   `follower_response` uses the time actually left (no 0.05 s floor; `kFailed` below 1 ms).
 - **Late first pass call point (review round 2).** Each entry is told the bit it registered
