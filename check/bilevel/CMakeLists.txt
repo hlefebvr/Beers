@@ -584,4 +584,68 @@ if(BUILD_BILEVEL)
     FAIL_REGULAR_EXPRESSION "\\[(dvs|clns|root-overlay|root-stack)"
     PASS_REGULAR_EXPRESSION "Status +Optimal")
 
+  # ---------------------------------------------------------------------------
+  # User-defined bilevel heuristics (highs/bilevel/core/bilevel_heuristic.h,
+  # HiGHSBilevelSolver::add_heuristic; design record
+  # highs/bilevel/docs/user_heuristics_plan.md).  TestUserHeuristics.cpp runs
+  # each case's solve in a child process and asserts on what its heuristics
+  # observed AND on the log (table row order, injection star, Src letter).
+  # ---------------------------------------------------------------------------
+  add_executable(hbs-test-user-heur TestUserHeuristics.cpp)
+  target_compile_features(hbs-test-user-heur PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-user-heur PROPERTIES UNITY_BUILD OFF)
+  target_link_libraries(hbs-test-user-heur PRIVATE ${PROJECT_NAMESPACE}::highs)
+  set(HBS_UH_GEN "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
+  set(HBS_UH_HP1 "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
+  # the completion is bilevel feasible at the root LP leader here, and the
+  # root incumbent survives to the first tree-table row (its Src letter)
+  set(HBS_UH_MIBLP "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_20_50_0110_15_5")
+  macro(add_hbs_user_heur CASE INSTANCE)
+    add_test(NAME hbs_user_heur_${CASE}
+             COMMAND hbs-test-user-heur ${CASE} "${INSTANCE}"
+                     "$<TARGET_FILE:highs-bilevel-bin>")
+  endmacro()
+  add_hbs_user_heur(order   "${HBS_UH_GEN}")   # registrations, kFirst vs kLast
+  add_hbs_user_heur(node    "${HBS_UH_GEN}")   # kNode dispatch, freq, depth
+  add_hbs_user_heur(cap     "${HBS_UH_GEN}")   # per-call cap, should_stop
+  add_hbs_user_heur(throw   "${HBS_UH_GEN}")   # isolation + disable
+  add_hbs_user_heur(accept  "${HBS_UH_MIBLP}") # injected point, Src letter
+  add_hbs_user_heur(reject  "${HBS_UH_GEN}")   # not follower-optimal -> refused
+  add_hbs_user_heur(invalid "${HBS_UH_GEN}")   # sizes / NaN -> kInvalid
+  # Default portfolio unchanged: no-op registrations leave the built-in log
+  # (everything but timings and the user rows) identical to highs-bilevel's.
+  add_test(NAME hbs_user_heur_portfolio_general20
+           COMMAND hbs-test-user-heur portfolio "${HBS_UH_GEN}"
+                   "$<TARGET_FILE:highs-bilevel-bin>")
+  add_test(NAME hbs_user_heur_portfolio_hp1
+           COMMAND hbs-test-user-heur portfolio "${HBS_UH_HP1}"
+                   "$<TARGET_FILE:highs-bilevel-bin>")
+  # Options::builtin_root_heuristics(false) (--no-builtin-root-heur): the
+  # reference optima still, with no built-in root engine in the table.
+  macro(add_hbs_test_nobuiltin TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
+    _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_nobuiltin"
+              --solver-arg=--no-builtin-root-heur
+              --require "^  Root heuristics +built-in off"
+              --forbid  "^  [ *] (Completion|Polish|PADM|DVS|CLNS)(?! [(]nodes[)])")
+  endmacro()
+  add_hbs_test_nobuiltin(hbs_user_heur_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
+  add_hbs_test_nobuiltin(hbs_user_heur_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"       60)
+  add_hbs_test_nobuiltin(hbs_user_heur_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
+  add_hbs_test_nobuiltin(hbs_user_heur_general20-20-10-20-20-4
+                         "benchmark-interdiction/general20-20-10-20-20-4" 60)
+  add_hbs_test_nobuiltin(hbs_user_heur_bmilplib_110_10   "benchmark-mixed-integer/bmilplib_110_10"  30)
+  add_hbs_test_nobuiltin(hbs_user_heur_miblp_20_20_50_0110_15_5
+                         "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 60)
+  # The standalone example (examples/bilevel_user_heuristic.cpp), when built.
+  if(TARGET bilevel_user_heuristic)
+    add_test(NAME hbs_user_heur_example
+             COMMAND bilevel_user_heuristic "${HBS_UH_HP1}" 60)
+    set_tests_properties(hbs_user_heur_example PROPERTIES
+      PASS_REGULAR_EXPRESSION "leader-bound-walk: [1-9][0-9]* call")
+    add_test(NAME hbs_user_heur_example_nobuiltin
+             COMMAND bilevel_user_heuristic "${HBS_UH_GEN}" 60 --no-builtin)
+    set_tests_properties(hbs_user_heur_example_nobuiltin PROPERTIES
+      PASS_REGULAR_EXPRESSION "status Optimal, objective -201[.]51")
+  endif()
+
 endif()

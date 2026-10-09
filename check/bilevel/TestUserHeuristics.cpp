@@ -1,0 +1,618 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  User-defined bilevel heuristics (highs/bilevel/core/
+///         bilevel_heuristic.h, HiGHSBilevelSolver::add_heuristic).
+///
+///         Every case runs its solve in a CHILD process (this binary,
+///         `child <case> ...`): the bilevel driver is a one-solve-per-process
+///         program (the env cadence knobs, the HiGHS thread scheduler), and
+///         several assertions are about the LOG -- the Heuristics table's row
+///         order and injection star, the tree table's Src letter -- which the
+///         parent captures through popen.  The child prints `RESULT key=value`
+///         lines with what its heuristics observed; the parent asserts on
+///         both.
+///
+///         Cases (ctest hbs_user_heur_<case>):
+///           order      four registrations, kFirst/kLast, registration order
+///                      within a slot, and their rows around the built-ins'
+///           node       kNode dispatch, node_freq and node_min_depth
+///           cap        the per-call cap: time_left / should_stop / effort
+///           throw      a throwing heuristic is disabled after 3 throws and
+///                      does not stop the one registered after it
+///           accept     with the built-in root heuristics OFF, a kFirst
+///                      submission is the injected point (star) and the
+///                      incumbent's Src letter is the heuristic's own
+///           reject     a point that is linearly feasible but NOT follower
+///                      optimal is refused by the certification gate
+///           invalid    wrong sizes / NaN never reach the MIP (kInvalid)
+///           portfolio  two no-op registrations leave the built-in log
+///                      unchanged against highs-bilevel with none
+///
+/// @author  Thomas Kleinert
+// -----------------------------------------------------------------------------
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <regex>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <bilevel/core/bilevel_heuristic.h>
+#include <bilevel/core/kkt_reformulation.h>
+#include <bilevel/core/solver.h>
+#include <bilevel/data/file_handling.hpp>
+
+#include "TestUtil.hpp"
+
+namespace hb = highs::bilevel;
+using hb::BilevelCandidateSink;
+using hb::BilevelHeuristicContext;
+using hb::FollowerResponse;
+using hb::HeuristicCallPoint;
+using hb::HeuristicSchedule;
+using hb::RootSlot;
+using hb::SubmitStatus;
+using hbs_test::check;
+
+namespace
+{
+  const char* status_name(SubmitStatus s)
+  {
+    switch (s)
+      {
+      case SubmitStatus::kQueued:   return "Queued";
+      case SubmitStatus::kAccepted: return "Accepted";
+      case SubmitStatus::kRejected: return "Rejected";
+      case SubmitStatus::kInvalid:  return "Invalid";
+      }
+    return "?";
+  }
+
+  const char* cp_name(HeuristicCallPoint c)
+  {
+    switch (c)
+      {
+      case HeuristicCallPoint::kRoot:          return "root";
+      case HeuristicCallPoint::kRootSepaRound: return "sepa";
+      case HeuristicCallPoint::kRootDone:      return "rootdone";
+      case HeuristicCallPoint::kNode:          return "node";
+      }
+    return "?";
+  }
+
+  // A heuristic whose behaviour is a lambda: one class for every case.
+  class Lambda final : public hb::BilevelHeuristic
+  {
+  public:
+    using Body = std::function<void(const BilevelHeuristicContext&,
+                                    BilevelCandidateSink&)>;
+    Lambda(std::string name, HeuristicSchedule s, Body body)
+      : name_(std::move(name)), sched_(s), body_(std::move(body)) {}
+    std::string name() const override { return name_; }
+    HeuristicSchedule schedule() const override { return sched_; }
+    void on_solve_start(const BilevelHeuristicContext&) override { ++starts; }
+    void run(const BilevelHeuristicContext& ctx,
+             BilevelCandidateSink& sink) override
+    {
+      ++calls;
+      body_(ctx, sink);
+    }
+    int calls = 0;
+    int starts = 0;
+
+  private:
+    std::string name_;
+    HeuristicSchedule sched_;
+    Body body_;
+  };
+
+  HeuristicSchedule
+  sched(unsigned bits, RootSlot slot = RootSlot::kLast, double cap = 0.0)
+  {
+    HeuristicSchedule s;
+    s.call_points = bits;
+    s.root_slot = slot;
+    s.time_cap = cap;
+    return s;
+  }
+
+  const unsigned kRootBit = unsigned(HeuristicCallPoint::kRoot);
+  const unsigned kNodeBit = unsigned(HeuristicCallPoint::kNode);
+
+  // The full KKT vector for a follower response: [x | y] in the primal
+  // block and the response's duals in the dual block; every other column
+  // (none on the LP-LP models used here) left at 0 for the certifier.
+  std::vector<double>
+  kkt_from(const BilevelHeuristicContext& ctx, const FollowerResponse& fr)
+  {
+    std::vector<double> full(ctx.num_kkt_cols(), 0.0);
+    for (std::size_t j = 0; j < fr.leader.size(); ++j) full[j] = fr.leader[j];
+    for (std::size_t j = 0; j < fr.y.size(); ++j)
+      full[fr.leader.size() + j] = fr.y[j];
+    for (std::size_t k = 0; k < fr.duals.size(); ++k)
+      full[ctx.first_dual_col() + int(k)] = fr.duals[k];
+    return full;
+  }
+
+  // ---- the child: one solve with the case's registrations ----------------
+  int
+  child(const std::string& which, const std::string& path)
+  {
+    using Problem = hb::core::KktReformulation;
+    using Solver = hb::core::HiGHSBilevelSolver;
+    Solver::Options options;
+    options.time_limit(60);
+    std::vector<std::shared_ptr<Lambda>> hs;
+    std::ostringstream res;   // RESULT lines, printed after the solve
+
+    if (which == "order")
+      {
+        // registration order A(kFirst) B(kLast) C(kFirst) D(kLast): the
+        // calls must come out A C B D
+        auto log = std::make_shared<std::string>();
+        for (const char* n : {"uh-A", "uh-B", "uh-C", "uh-D"})
+          {
+            const bool first = n[3] == 'A' || n[3] == 'C';
+            const std::string name = n;
+            hs.push_back(std::make_shared<Lambda>(
+              name, sched(kRootBit, first ? RootSlot::kFirst : RootSlot::kLast),
+              [log, name](const BilevelHeuristicContext&, BilevelCandidateSink&) {
+                *log += (log->empty() ? "" : ",") + name;
+              }));
+          }
+        options.padm_node_freq(0);
+        Problem problem(hb::util::FileHandling::get_mps_filename(path),
+                        hb::util::FileHandling::get_aux_filename(path));
+        Solver solver(problem);
+        for (auto& h : hs) solver.add_heuristic(h);
+        solver.solve(options);
+        std::cout << "RESULT order=" << *log << "\n";
+        std::cout << "RESULT starts=" << hs[0]->starts + hs[1]->starts
+                       + hs[2]->starts + hs[3]->starts << "\n";
+        std::cout << "RESULT status=" << Solver::exit_msg(solver.status())
+                  << "\n";
+        return 0;
+      }
+
+    // Every other case: the bodies record into these.
+    int root_calls = 0, node_calls = 0, min_depth = 1 << 30;
+    std::string notes;
+    auto note = [&notes](const std::string& kv) { notes += "RESULT " + kv + "\n"; };
+
+    if (which == "node")
+      {
+        setenv("HBS_NODE_HEUR_START", "0", 1);   // no node warm-up
+        options.padm_node_freq(5);
+        HeuristicSchedule s = sched(kRootBit | kNodeBit);
+        s.node_min_depth = 2;
+        s.node_freq = 2;
+        s.backoff = false;
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-node", s,
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+            if (ctx.call_point() == HeuristicCallPoint::kNode)
+              {
+                ++node_calls;
+                min_depth = std::min(min_depth, ctx.node_depth());
+                if (ctx.lp_point().size() != std::size_t(ctx.num_kkt_cols()))
+                  note("bad_node_point=1");
+              }
+            else
+              ++root_calls;
+          }));
+      }
+    else if (which == "cap")
+      {
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-cap", sched(kRootBit, RootSlot::kFirst, 0.3),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+            const auto t0 = std::chrono::steady_clock::now();
+            std::ostringstream os;
+            os << "tl0=" << ctx.time_left() << "\nRESULT effort="
+               << ctx.effort_budget() << "\nRESULT stop0="
+               << (ctx.should_stop() ? 1 : 0);
+            note(os.str());
+            while (!ctx.should_stop())
+              std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::ostringstream o2;
+            o2 << "elapsed="
+               << std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - t0).count()
+               << "\nRESULT tl1=" << ctx.time_left();
+            note(o2.str());
+          }));
+        // default cap: 5 % of the (prep-reduced) 60 s budget
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-defcap", sched(kRootBit, RootSlot::kLast),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+            std::ostringstream os;
+            os << "deftl=" << ctx.time_left();
+            note(os.str());
+          }));
+      }
+    else if (which == "throw")
+      {
+        setenv("HBS_NODE_HEUR_START", "0", 1);
+        options.padm_node_freq(5);
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-thrower", sched(kRootBit | kNodeBit, RootSlot::kFirst),
+          [](const BilevelHeuristicContext&, BilevelCandidateSink&) {
+            throw std::runtime_error("deliberate test failure");
+          }));
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-after", sched(kRootBit | kNodeBit, RootSlot::kFirst),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+            if (ctx.call_point() == HeuristicCallPoint::kNode) ++node_calls;
+            else ++root_calls;
+          }));
+      }
+    else if (which == "accept")
+      {
+        options.builtin_root_heuristics(false);
+        HeuristicSchedule s = sched(kRootBit, RootSlot::kFirst);
+        s.source_letter = 'Q';
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-accept", s,
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+            const std::vector<double> x = ctx.lp_leader();
+            const FollowerResponse fr = ctx.follower_response(x);
+            note(std::string("fr=") +
+                 (fr.status == FollowerResponse::Status::kOk ? "ok" : "fail"));
+            if (fr.status != FollowerResponse::Status::kOk) return;
+            // the full-vector format and the leader-only format
+            note(std::string("kkt=") + status_name(sink.submit_kkt(kkt_from(ctx, fr))));
+            note(std::string("leader=") + status_name(sink.submit_leader(x)));
+            std::ostringstream os;
+            os << std::setprecision(12) << "fr_obj=" << fr.leader_objective
+               << "\nRESULT fr_obj_check="
+               << ctx.leader_objective_value([&] {
+                    std::vector<double> xy(fr.leader);
+                    xy.insert(xy.end(), fr.y.begin(), fr.y.end());
+                    return xy;
+                  }());
+            note(os.str());
+          }));
+      }
+    else if (which == "reject")
+      {
+        setenv("HBS_NODE_HEUR_START", "0", 1);
+        options.padm_node_freq(1);
+        HeuristicSchedule s = sched(kNodeBit);
+        s.backoff = false;
+        bool done = false;
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-reject", s,
+          [&, done](const BilevelHeuristicContext& ctx,
+                    BilevelCandidateSink& sink) mutable {
+            if (done) return;
+            const std::vector<double> x = ctx.lp_leader();
+            const std::vector<double> y = ctx.lp_follower();
+            if (x.empty()) return;
+            std::vector<double> xy(x);
+            xy.insert(xy.end(), y.begin(), y.end());
+            // LINEARLY feasible: the node LP point satisfies every primal
+            // row and bound (checked here, not assumed) ...
+            const std::vector<double> act = ctx.follower_row_activity(xy);
+            const std::vector<double> rhs = ctx.follower_rhs();
+            for (std::size_t r = 0; r < act.size(); ++r)
+              if (act[r] > rhs[r] + 1e-6
+                  || (ctx.follower_row_sense(int(r)) == '='
+                      && std::fabs(act[r] - rhs[r]) > 1e-6))
+                return;
+            for (int j = 0; j < ctx.num_primal(); ++j)
+              if (xy[j] < ctx.col_lower(j) - 1e-6 || xy[j] > ctx.col_upper(j) + 1e-6)
+                return;
+            // ... but its y is NOT the follower's optimum at x
+            const FollowerResponse fr = ctx.follower_response(x);
+            if (fr.status != FollowerResponse::Status::kOk) return;
+            std::vector<double> opt(fr.leader);
+            opt.insert(opt.end(), fr.y.begin(), fr.y.end());
+            const double f_lp = ctx.follower_objective_value_min(xy);
+            const double f_opt = ctx.follower_objective_value_min(opt);
+            if (!(f_lp > f_opt + 1e-4 * std::max(1.0, std::fabs(f_opt)))) return;
+            if (!(ctx.leader_objective_value(xy) < ctx.incumbent_objective()))
+              return;   // the improvement bar would refuse it first
+            done = true;
+            const SubmitStatus st = sink.submit_primal(x, y);
+            std::ostringstream os;
+            os << "tested=1\nRESULT verdict=" << status_name(st)
+               << "\nRESULT reason=" << sink.last_reason()
+               << "\nRESULT gap=" << (f_lp - f_opt);
+            note(os.str());
+          }));
+      }
+    else if (which == "invalid")
+      {
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-invalid", sched(kRootBit, RootSlot::kFirst),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+            std::vector<double> full(ctx.num_kkt_cols() - 1, 0.0);
+            note(std::string("short_kkt=") + status_name(sink.submit_kkt(full)));
+            full.assign(ctx.num_kkt_cols(), 0.0);
+            full[0] = std::numeric_limits<double>::quiet_NaN();
+            note(std::string("nan_kkt=") + status_name(sink.submit_kkt(full)));
+            note(std::string("short_primal=") +
+                 status_name(sink.submit_primal(
+                   std::vector<double>(ctx.num_leader() + 1, 0.0),
+                   std::vector<double>(ctx.num_follower(), 0.0))));
+            note(std::string("inf_primal=") +
+                 status_name(sink.submit_primal(
+                   std::vector<double>(ctx.num_leader(), 0.0),
+                   std::vector<double>(ctx.num_follower(),
+                                       std::numeric_limits<double>::infinity()))));
+            note(std::string("short_leader=") +
+                 status_name(sink.submit_leader(std::vector<double>())));
+            note(std::string("fr_short=") +
+                 (ctx.follower_response(std::vector<double>()).status
+                      == FollowerResponse::Status::kUnavailable
+                    ? "unavailable" : "other"));
+            note("reason=" + sink.last_reason());
+          }));
+      }
+    else if (which == "portfolio")
+      {
+        // two do-nothing registrations, one per slot
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-noop-first", sched(kRootBit, RootSlot::kFirst),
+          [](const BilevelHeuristicContext&, BilevelCandidateSink&) {}));
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-noop-last", sched(kRootBit, RootSlot::kLast),
+          [](const BilevelHeuristicContext&, BilevelCandidateSink&) {}));
+      }
+    else
+      {
+        std::fprintf(stderr, "unknown case %s\n", which.c_str());
+        return 2;
+      }
+
+    Problem problem(hb::util::FileHandling::get_mps_filename(path),
+                    hb::util::FileHandling::get_aux_filename(path));
+    Solver solver(problem);
+    for (auto& h : hs) solver.add_heuristic(h);
+    solver.solve(options);
+    std::cout << notes;
+    std::cout << "RESULT root_calls=" << root_calls << "\n"
+              << "RESULT node_calls=" << node_calls << "\n"
+              << "RESULT min_depth=" << min_depth << "\n";
+    for (std::size_t k = 0; k < hs.size(); ++k)
+      std::cout << "RESULT calls" << k << "=" << hs[k]->calls << "\n";
+    std::cout << std::setprecision(12) << "RESULT status="
+              << Solver::exit_msg(solver.status()) << "\nRESULT obj="
+              << solver.incumbent() << "\n";
+    return 0;
+  }
+
+  // ---- the parent ------------------------------------------------------------
+  std::string
+  result(const std::string& out, const std::string& key)
+  {
+    const std::string tag = "RESULT " + key + "=";
+    const std::size_t p = out.find(tag);
+    if (p == std::string::npos) return "<missing>";
+    const std::size_t e = out.find('\n', p);
+    return out.substr(p + tag.size(), e - p - tag.size());
+  }
+
+  double num(const std::string& s) { return std::strtod(s.c_str(), nullptr); }
+
+  // The root Heuristics table's row names, in print order.
+  std::vector<std::string>
+  table_rows(const std::string& out)
+  {
+    std::vector<std::string> rows;
+    std::istringstream is(out);
+    std::string line;
+    bool in = false;
+    const std::regex row(R"(^  [ *] (\S.*?)\s{2,}(-?[0-9.e+-]+|--)\s+[0-9.]+$)");
+    while (std::getline(is, line))
+      {
+        if (line.rfind("  Heuristics ", 0) == 0 && line.find("objective") != std::string::npos)
+          { in = true; continue; }
+        if (!in) continue;
+        std::smatch m;
+        // strip ANSI accents (a terminal never runs ctest, but be safe)
+        line = std::regex_replace(line, std::regex("\x1b\\[[0-9;]*m"), "");
+        if (std::regex_match(line, m, row))
+          rows.push_back((line[2] == '*' ? "*" : "") + m[1].str());
+        else
+          in = false;
+      }
+    return rows;
+  }
+
+  int index_of(const std::vector<std::string>& v, const std::string& s)
+  {
+    for (std::size_t k = 0; k < v.size(); ++k)
+      if (v[k] == s || v[k] == "*" + s) return int(k);
+    return -1;
+  }
+
+  std::vector<std::string>
+  normalized(const std::string& out, bool from_presolve)
+  {
+    std::vector<std::string> lines;
+    std::istringstream is(out);
+    std::string line;
+    bool on = !from_presolve;
+    while (std::getline(is, line))
+      {
+        if (line.rfind("Bilevel Presolve", 0) == 0) on = true;
+        if (!on) continue;
+        if (line.find("uh-noop") != std::string::npos) continue;
+        if (line.find("User heuristics") != std::string::npos) continue;
+        if (line.rfind("RESULT", 0) == 0) continue;
+        if (line.find("P-D integral") != std::string::npos) continue;
+        // the report's heuristic run count includes the user rows
+        if (std::regex_match(line, std::regex(R"(^  Heuristics\s+[0-9]+$)")))
+          continue;
+        line = std::regex_replace(line, std::regex(R"([0-9]+\.[0-9]+s)"), "Ts");
+        line = std::regex_replace(line, std::regex(R"(\b[0-9]+s\b)"), "Ts");
+        line = std::regex_replace(line, std::regex(R"(\([0-9]+\.[0-9]+\))"), "(T)");
+        line = std::regex_replace(line, std::regex(R"((\s)[0-9]+\.[0-9]{4}$)"), "$1T");
+        lines.push_back(line);
+      }
+    return lines;
+  }
+
+  int
+  parent(const std::string& self, const std::string& which,
+         const std::string& inst, const std::string& binary)
+  {
+    const std::string out =
+      hbs_test::run_capture("\"" + self + "\" child " + which + " \"" + inst
+                            + "\" 2>&1");
+    const std::string status = result(out, "status");
+    if (which != "portfolio")
+      check(status == "Optimal", which + ": solve status Optimal (" + status + ")");
+
+    if (which == "order")
+      {
+        check(result(out, "order") == "uh-A,uh-C,uh-B,uh-D",
+              "order: kFirst entries in registration order, then kLast ("
+              + result(out, "order") + ")");
+        check(result(out, "starts") == "4", "order: on_solve_start once each");
+        const std::vector<std::string> rows = table_rows(out);
+        std::string all;
+        for (const auto& r : rows) all += "[" + r + "]";
+        const int a = index_of(rows, "uh-A"), c = index_of(rows, "uh-C"),
+                  b = index_of(rows, "uh-B"), d = index_of(rows, "uh-D");
+        // first built-in row of the pass, and PADM (alt), the last engine
+        // before the kLast slot on this instance
+        int first_builtin = -1;
+        for (std::size_t k = 0; k < rows.size(); ++k)
+          if (rows[k].find("uh-") == std::string::npos) { first_builtin = int(k); break; }
+        const int alt = index_of(rows, "PADM (alt)");
+        check(a == 0 && c == 1, "order: kFirst rows open the table " + all);
+        check(first_builtin == 2, "order: built-in rows follow kFirst " + all);
+        check(alt > 0 && b == alt + 1 && d == alt + 2,
+              "order: kLast rows follow the alternate-seed pass " + all);
+      }
+    else if (which == "node")
+      {
+        check(result(out, "root_calls") == "1", "node: one root call");
+        check(num(result(out, "node_calls")) >= 1, "node: dispatched at nodes ("
+              + result(out, "node_calls") + ")");
+        check(num(result(out, "min_depth")) >= 2,
+              "node: node_min_depth respected (" + result(out, "min_depth") + ")");
+        check(result(out, "bad_node_point") == "<missing>",
+              "node: node LP point published in full");
+        check(out.find("uh-node (nodes)") != std::string::npos,
+              "node: report lists the node runs");
+      }
+    else if (which == "cap")
+      {
+        const double tl0 = num(result(out, "tl0"));
+        const double el = num(result(out, "elapsed"));
+        check(tl0 > 0.2 && tl0 <= 0.3 + 1e-9, "cap: time_left starts at the 0.3 s cap ("
+              + result(out, "tl0") + ")");
+        check(result(out, "stop0") == "0", "cap: should_stop false at entry");
+        check(el >= 0.25 && el < 1.0, "cap: should_stop ends the loop at the cap ("
+              + result(out, "elapsed") + ")");
+        check(num(result(out, "tl1")) <= 0.0, "cap: time_left 0 once stopped");
+        check(num(result(out, "effort")) > 0.0 && num(result(out, "effort")) <= 0.3 + 1e-9,
+              "cap: effort budget published (" + result(out, "effort") + ")");
+        const double def = num(result(out, "deftl"));
+        check(def > 0.5 && def <= 3.0 + 1e-9,
+              "cap: default cap 5 % of the 60 s budget (" + result(out, "deftl") + ")");
+      }
+    else if (which == "throw")
+      {
+        check(result(out, "calls0") == "3",
+              "throw: thrower disabled after 3 consecutive throws (calls "
+              + result(out, "calls0") + ")");
+        check(result(out, "root_calls") == "1",
+              "throw: the heuristic after it still ran at the root");
+        check(num(result(out, "node_calls")) >= 2,
+              "throw: ... and at nodes (" + result(out, "node_calls") + ")");
+        check(out.find("deliberate test failure") != std::string::npos,
+              "throw: the exception is logged");
+        check(out.find("disabled for the rest of the solve") != std::string::npos,
+              "throw: the disable is logged");
+      }
+    else if (which == "accept")
+      {
+        check(result(out, "fr") == "ok", "accept: follower_response at the LP leader");
+        check(result(out, "kkt") == "Queued", "accept: submit_kkt queued at the root");
+        check(result(out, "leader") == "Queued", "accept: submit_leader queued at the root");
+        check(std::fabs(num(result(out, "fr_obj")) - num(result(out, "fr_obj_check")))
+                <= 1e-6 * std::max(1.0, std::fabs(num(result(out, "fr_obj")))),
+              "accept: leader_objective_value matches the response's objective");
+        const std::vector<std::string> rows = table_rows(out);
+        check(index_of(rows, "*uh-accept") >= 0,
+              "accept: the user row carries the injection star");
+        check(index_of(rows, "Completion") < 0 && index_of(rows, "PADM") < 0
+                && index_of(rows, "CLNS") < 0,
+              "accept: no built-in root engine ran");
+        check(std::regex_search(out, std::regex(R"(\n  Q +[0-9]+s )")),
+              "accept: the incumbent row shows the source letter Q");
+      }
+    else if (which == "reject")
+      {
+        check(result(out, "tested") == "1",
+              "reject: a linearly feasible, not follower-optimal node point was found");
+        check(result(out, "verdict") == "Rejected",
+              "reject: certification refuses it (" + result(out, "verdict") + ")");
+        check(result(out, "reason").find("certification") != std::string::npos,
+              "reject: refused by the gate, not by the bar ("
+              + result(out, "reason") + ")");
+      }
+    else if (which == "invalid")
+      {
+        for (const char* k : {"short_kkt", "nan_kkt", "short_primal",
+                              "inf_primal", "short_leader"})
+          check(result(out, k) == "Invalid",
+                std::string("invalid: ") + k + " -> kInvalid (" + result(out, k) + ")");
+        check(result(out, "fr_short") == "unavailable",
+              "invalid: follower_response refuses a malformed leader");
+        check(result(out, "reason").find("submit_leader") != std::string::npos,
+              "invalid: last_reason names the call");
+      }
+    else if (which == "portfolio")
+      {
+        const std::string ref = hbs_test::run_capture(
+          "\"" + binary + "\" -i \"" + inst + "\" -t 60 2>&1");
+        const std::vector<std::string> a = normalized(ref, true);
+        const std::vector<std::string> b = normalized(out, true);
+        std::size_t k = 0;
+        while (k < a.size() && k < b.size() && a[k] == b[k]) ++k;
+        const bool same = a == b;
+        check(same, "portfolio: built-in log unchanged by two no-op registrations"
+              + (same ? std::string()
+                      : " (first difference at line " + std::to_string(k)
+                        + ":\n  ref: " + (k < a.size() ? a[k] : "<eof>")
+                        + "\n  new: " + (k < b.size() ? b[k] : "<eof>") + ")"));
+        check(status == "Optimal", "portfolio: solve status Optimal");
+        const std::vector<std::string> rows = table_rows(out);
+        check(index_of(rows, "uh-noop-first") == 0,
+              "portfolio: kFirst row opens the table");
+      }
+    if (hbs_test::failures)
+      std::fprintf(stderr, "---- child output ----\n%s\n", out.c_str());
+    return hbs_test::failures ? 1 : 0;
+  }
+}  // namespace
+
+int
+main(int argc, char** argv)
+{
+  if (argc >= 4 && std::string(argv[1]) == "child")
+    return child(argv[2], argv[3]);
+  if (argc < 3)
+    {
+      std::fprintf(stderr,
+                   "usage: %s <case> <instance> [highs-bilevel binary]\n",
+                   argv[0]);
+      return 2;
+    }
+  return parent(argv[0], argv[1], argv[2], argc > 3 ? argv[3] : "");
+}
