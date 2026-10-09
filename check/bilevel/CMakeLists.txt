@@ -584,4 +584,21 @@ if(BUILD_BILEVEL)
     FAIL_REGULAR_EXPRESSION "\\[(dvs|clns|root-overlay|root-stack)"
     PASS_REGULAR_EXPRESSION "Status +Optimal")
 
+
+  # ComplementarityBranchingPolicy (mip/HighsComplementarityBranching.h):
+  # registry + option resolution, the built-in rules on controlled candidate
+  # lists (tie-breaking, tiny products, pseudocost fallback, lambda-cleanup
+  # re-rank, leverage promotion), and end-to-end solves of small pair models
+  # with policies registered BY NAME through the public API -- an example
+  # rule, a recording rule asserting the engine's candidate contract (row
+  # pairs, upper-side pairs, the pin flip), and abstaining / out-of-range
+  # rules the engine's safety net must absorb.  Catch2, like check/'s suite.
+  add_executable(hbs-test-compl-branching TestComplementarityBranching.cpp)
+  target_link_libraries(hbs-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_include_directories(hbs-test-compl-branching PRIVATE
+    "${PROJECT_SOURCE_DIR}/extern/catch")
+  target_compile_features(hbs-test-compl-branching PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-compl-branching PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_compl_branching COMMAND hbs-test-compl-branching)
+
 endif()

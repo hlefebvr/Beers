@@ -1,0 +1,676 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  ComplementarityBranchingPolicy: registry, built-in rules, engine
+///         contracts (mip/HighsComplementarityBranching.h).
+///
+///         Two layers:
+///          - CONTROLLED unit tests of the policy side: hand-built candidate
+///            lists fed to the built-in rules and stages, pinning tie-breaking
+///            (strict >, first wins), the tiny-product case, the pseudocost
+///            fallback, the lambda-cleanup re-rank and the leverage promotion.
+///          - END-TO-END solves of small complementarity models through the
+///            public Highs API with policies registered by name, exactly as an
+///            application would: an example rule, a RECORDING rule that checks
+///            the engine's candidate contract at every call (violated, child
+///            strictly tightens, side-aware pin incl. the flip, row pairs,
+///            upper-side column pairs), and two misbehaving rules (abstain /
+///            out-of-range index) that the engine's safety net must absorb.
+///            Every solve is checked against an optimum ENUMERATED with plain
+///            LPs over all pair sides.
+///
+///         The example policy (`ExampleLargestDualPolicy`) is the template a
+///         new rule follows: implement select(), register a factory, select
+///         it with mip_complementarity_branching_policy.  Nothing in
+///         HighsSearch is touched.
+// -----------------------------------------------------------------------------
+
+#define CATCH_CONFIG_MAIN
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "Highs.h"
+#include "catch.hpp"
+#include "mip/HighsComplementarityBranching.h"
+#include "mip/HighsMipSolver.h"
+#include "mip/HighsPseudocost.h"
+
+namespace {
+
+using Source = HighsComplBranchSelection::Source;
+using PairValue = HighsMipSolverData::ComplementarityPairValue;
+
+// ---------------------------------------------------------------------------
+// The example rule: branch on the violated candidate with the largest dual
+// value (first wins on ties).  Registered through the public API only.
+// ---------------------------------------------------------------------------
+class ExampleLargestDualPolicy : public ComplementarityBranchingPolicy {
+ public:
+  const char* name() const override { return "example-largest-dual"; }
+  HighsComplBranchSelection select(
+      const HighsComplBranchContext& ctx) override {
+    ++calls();
+    HighsComplBranchSelection sel;
+    for (size_t k = 0; k < ctx.candidates.size(); ++k) {
+      const double d = std::fabs(ctx.candidates[k].value.dual);
+      if (sel.empty() || d > sel.score) {
+        sel.source = Source::kViolated;
+        sel.index = (HighsInt)k;
+        sel.score = d;
+      }
+    }
+    return sel;
+  }
+  static int& calls() {
+    static int n = 0;
+    return n;
+  }
+};
+
+const ComplementarityBranchingPolicyRegistrar kExampleRegistrar(
+    "example-largest-dual", "test: largest |lambda| first", [] {
+      return std::unique_ptr<ComplementarityBranchingPolicy>(
+          new ExampleLargestDualPolicy());
+    });
+
+// Records what the engine offers and checks the candidate contract; then
+// defers to the built-in product rule.
+struct RecordStats {
+  int calls = 0;
+  int candidates = 0;
+  int row_candidates = 0;
+  int upper_side_candidates = 0;  // column pairs pinned with kLower
+  int flipped = 0;
+  int contract_violations = 0;
+};
+RecordStats& recordStats() {
+  static RecordStats s;
+  return s;
+}
+
+class RecordingPolicy : public ComplementarityBranchingPolicy {
+ public:
+  RecordingPolicy()
+      : inner_("max-product", complBranchScoreProduct, true, true) {}
+  const char* name() const override { return "test-recording"; }
+  HighsComplBranchSelection select(
+      const HighsComplBranchContext& ctx) override {
+    RecordStats& st = recordStats();
+    ++st.calls;
+    if (ctx.candidates.empty()) ++st.contract_violations;
+    for (const HighsComplBranchCandidate& c : ctx.candidates) {
+      ++st.candidates;
+      const PairValue& pv = c.value;
+      // violated by the per-part test
+      if (!pv.valid || !(pv.violation > ctx.feastol)) ++st.contract_violations;
+      if (pv.is_row) {
+        ++st.row_candidates;
+        // the row-active child strictly tightens the local row bounds
+        const bool tightens = pv.row_boundtype == HighsBoundType::kLower
+                                  ? pv.row_boundval > c.primal_lower
+                                  : pv.row_boundval < c.primal_upper;
+        if (!tightens) ++st.contract_violations;
+      } else {
+        if (pv.col_boundtype == HighsBoundType::kLower)
+          ++st.upper_side_candidates;
+        if (c.pin_flipped) ++st.flipped;
+        const bool tightens = pv.col_boundtype == HighsBoundType::kUpper
+                                  ? pv.col_boundval < c.primal_upper
+                                  : pv.col_boundval > c.primal_lower;
+        if (!tightens) ++st.contract_violations;
+      }
+      // the sibling child (dual := 0) must also be a real dichotomy side
+      if (!(c.dual_upper >= c.dual_lower)) ++st.contract_violations;
+    }
+    return inner_.select(ctx);
+  }
+
+ private:
+  HighsComplBranchingScoredPolicy inner_;
+};
+
+int& abstainCalls() {
+  static int n = 0;
+  return n;
+}
+class AbstainPolicy : public ComplementarityBranchingPolicy {
+ public:
+  const char* name() const override { return "test-abstain"; }
+  HighsComplBranchSelection select(const HighsComplBranchContext&) override {
+    ++abstainCalls();
+    return HighsComplBranchSelection();
+  }
+};
+class GarbagePolicy : public ComplementarityBranchingPolicy {
+ public:
+  const char* name() const override { return "test-garbage"; }
+  HighsComplBranchSelection select(
+      const HighsComplBranchContext& ctx) override {
+    HighsComplBranchSelection sel;
+    sel.source = Source::kPromoted;
+    sel.index = (HighsInt)ctx.promoted.size() + 7;  // out of range
+    return sel;
+  }
+};
+
+void registerTestPolicies() {
+  ComplementarityBranchingPolicyRegistry::registerPolicy(
+      "test-recording", "test", [] {
+        return std::unique_ptr<ComplementarityBranchingPolicy>(
+            new RecordingPolicy());
+      });
+  ComplementarityBranchingPolicyRegistry::registerPolicy(
+      "test-abstain", "test", [] {
+        return std::unique_ptr<ComplementarityBranchingPolicy>(
+            new AbstainPolicy());
+      });
+  ComplementarityBranchingPolicyRegistry::registerPolicy(
+      "test-garbage", "test", [] {
+        return std::unique_ptr<ComplementarityBranchingPolicy>(
+            new GarbagePolicy());
+      });
+}
+
+// ---------------------------------------------------------------------------
+// Candidate builders for the controlled tests.
+// ---------------------------------------------------------------------------
+HighsComplBranchCandidate colCand(HighsInt pair, HighsInt s, HighsInt lam,
+                                  double primal, double dual,
+                                  bool upper_side = false) {
+  HighsComplBranchCandidate c;
+  c.pair_index = pair;
+  PairValue& v = c.value;
+  v.valid = true;
+  v.is_row = false;
+  v.primal_col = s;
+  v.dual_col = lam;
+  v.primal = primal;
+  v.dual = dual;
+  v.violation = std::min(std::fabs(primal), std::fabs(dual));
+  v.col_boundtype =
+      upper_side ? HighsBoundType::kLower : HighsBoundType::kUpper;
+  v.col_boundval = upper_side ? 10.0 : 0.0;
+  v.col_value = upper_side ? 10.0 - primal : primal;
+  c.primal_lower = 0.0;
+  c.primal_upper = 10.0;
+  c.dual_lower = 0.0;
+  c.dual_upper = 10.0;
+  return c;
+}
+
+HighsComplBranchCandidate rowCand(HighsInt pair, HighsInt row, HighsInt lam,
+                                  double primal, double dual) {
+  HighsComplBranchCandidate c;
+  c.pair_index = pair;
+  PairValue& v = c.value;
+  v.valid = true;
+  v.is_row = true;
+  v.row = row;
+  v.dual_col = lam;
+  v.primal = primal;
+  v.dual = dual;
+  v.violation = std::min(std::fabs(primal), std::fabs(dual));
+  v.row_boundtype = HighsBoundType::kLower;
+  v.row_boundval = 5.0;
+  v.row_activity = 5.0 - primal;
+  c.primal_lower = -kHighsInf;
+  c.primal_upper = 5.0;
+  c.dual_lower = 0.0;
+  c.dual_upper = 10.0;
+  return c;
+}
+
+HighsComplBranchSelection runBuiltin(const std::string& name,
+                                     const HighsComplBranchContext& ctx) {
+  std::unique_ptr<ComplementarityBranchingPolicy> p =
+      ComplementarityBranchingPolicyRegistry::create(name);
+  REQUIRE(p != nullptr);
+  REQUIRE(name == p->name());
+  return p->select(ctx);
+}
+
+const double kFeastol = 1e-6;
+
+}  // namespace
+
+// ===========================================================================
+// Registry and option resolution
+// ===========================================================================
+TEST_CASE("compl-branching-registry", "[compl_branching]") {
+  registerTestPolicies();
+  for (const char* n :
+       {"max-product", "pseudocost", "probe", "maxminviolation"})
+    REQUIRE(ComplementarityBranchingPolicyRegistry::contains(n));
+  REQUIRE(kExampleRegistrar.ok());
+  REQUIRE(
+      ComplementarityBranchingPolicyRegistry::contains("example-largest-dual"));
+  // duplicates (including the built-ins), empty names and empty factories
+  // are refused
+  auto f = [] {
+    return std::unique_ptr<ComplementarityBranchingPolicy>(
+        new ExampleLargestDualPolicy());
+  };
+  REQUIRE(!ComplementarityBranchingPolicyRegistry::registerPolicy("max-product",
+                                                                  "", f));
+  REQUIRE(!ComplementarityBranchingPolicyRegistry::registerPolicy(
+      "example-largest-dual", "", f));
+  REQUIRE(!ComplementarityBranchingPolicyRegistry::registerPolicy("", "", f));
+  REQUIRE(!ComplementarityBranchingPolicyRegistry::registerPolicy(
+      "test-null", "", ComplementarityBranchingPolicyRegistry::Factory()));
+  REQUIRE(ComplementarityBranchingPolicyRegistry::create("no-such-policy") ==
+          nullptr);
+  std::unique_ptr<ComplementarityBranchingPolicy> p =
+      ComplementarityBranchingPolicyRegistry::create("example-largest-dual");
+  REQUIRE(p != nullptr);
+  REQUIRE(std::string(p->name()) == "example-largest-dual");
+  const std::vector<std::string> names =
+      ComplementarityBranchingPolicyRegistry::names();
+  REQUIRE(std::is_sorted(names.begin(), names.end()));
+}
+
+TEST_CASE("compl-branching-option-resolution", "[compl_branching]") {
+  HighsOptions options;
+  REQUIRE(options.mip_complementarity_branching_policy.empty());
+  const char* expect[] = {"max-product", "pseudocost", "probe",
+                          "maxminviolation"};
+  for (HighsInt rule = 0; rule <= 3; ++rule) {
+    options.mip_complementarity_branching_rule = rule;
+    REQUIRE(complementarityBranchingPolicyName(options) == expect[rule]);
+    // only rule 2 warm-starts pseudocosts from the root probe
+    REQUIRE(complementarityBranchingSeedsPseudocost(options) == (rule == 2));
+  }
+  // a registered name wins over the int rule
+  options.mip_complementarity_branching_rule = 3;
+  options.mip_complementarity_branching_policy = "probe";
+  REQUIRE(complementarityBranchingPolicyName(options) == "probe");
+  REQUIRE(complementarityBranchingSeedsPseudocost(options));
+  options.mip_complementarity_branching_policy = "example-largest-dual";
+  REQUIRE(complementarityBranchingPolicyName(options) ==
+          "example-largest-dual");
+  REQUIRE(!complementarityBranchingSeedsPseudocost(options));
+  // an unknown name falls back to the int rule
+  bool unknown = false;
+  options.mip_complementarity_branching_policy = "no-such-policy";
+  REQUIRE(complementarityBranchingPolicyName(options, &unknown) ==
+          "maxminviolation");
+  REQUIRE(unknown);
+  // and the option is settable through Highs by name
+  Highs highs;
+  highs.setOptionValue("output_flag", false);
+  REQUIRE(highs.setOptionValue("mip_complementarity_branching_policy",
+                               "example-largest-dual") == HighsStatus::kOk);
+  std::string value;
+  REQUIRE(highs.getOptionValue("mip_complementarity_branching_policy", value) ==
+          HighsStatus::kOk);
+  REQUIRE(value == "example-largest-dual");
+}
+
+// ===========================================================================
+// Controlled tests of the built-in rules and stages
+// ===========================================================================
+TEST_CASE("compl-branching-product-tiebreak", "[compl_branching]") {
+  // equal products: the FIRST in list order wins (strict >)
+  std::vector<HighsComplBranchCandidate> cands = {colCand(0, 0, 10, 1.0, 2.0),
+                                                  colCand(1, 1, 11, 2.0, 1.0),
+                                                  colCand(2, 2, 12, 0.5, 3.0)};
+  std::vector<HighsComplBranchCandidate> promoted;
+  HighsComplBranchContext ctx(cands, promoted, kFeastol);
+  HighsComplBranchSelection sel = runBuiltin("max-product", ctx);
+  REQUIRE(sel.source == Source::kViolated);
+  REQUIRE(sel.index == 0);
+  REQUIRE(sel.score == 2.0);
+  // maxminviolation scores min(|s|,|lam|): 1, 1, 0.5 -> first again
+  sel = runBuiltin("maxminviolation", ctx);
+  REQUIRE(sel.index == 0);
+  // ... and the rules genuinely differ: (0.5 x 30) has the largest product
+  // but the smallest min
+  cands.push_back(colCand(3, 3, 13, 0.5, 30.0));
+  sel = runBuiltin("max-product", ctx);
+  REQUIRE(sel.index == 3);
+  sel = runBuiltin("maxminviolation", ctx);
+  REQUIRE(sel.index == 0);
+}
+
+TEST_CASE("compl-branching-tiny-product", "[compl_branching]") {
+  // min(|s|,|lam|) > feastol but s*lam < feastol: still a candidate, and
+  // the argmax starting from -inf must select it
+  std::vector<HighsComplBranchCandidate> cands = {
+      colCand(0, 0, 10, 2e-6, 1e-2)};
+  REQUIRE(cands[0].value.violation > kFeastol);
+  REQUIRE(cands[0].value.primal * cands[0].value.dual < kFeastol);
+  std::vector<HighsComplBranchCandidate> promoted;
+  HighsComplBranchContext ctx(cands, promoted, kFeastol);
+  for (const char* n :
+       {"max-product", "pseudocost", "probe", "maxminviolation"}) {
+    HighsComplBranchSelection sel = runBuiltin(n, ctx);
+    REQUIRE(sel.source == Source::kViolated);
+    REQUIRE(sel.index == 0);
+  }
+}
+
+TEST_CASE("compl-branching-row-and-upper-side-pairs", "[compl_branching]") {
+  // a row pair and an upper-side column pair compete with a lower-side one
+  std::vector<HighsComplBranchCandidate> cands = {
+      colCand(0, 0, 10, 1.0, 1.0), rowCand(1, 3, 11, 2.0, 2.0),
+      colCand(2, 2, 12, 3.0, 1.5, /*upper_side=*/true)};
+  std::vector<HighsComplBranchCandidate> promoted;
+  HighsComplBranchContext ctx(cands, promoted, kFeastol);
+  HighsComplBranchSelection sel = runBuiltin("max-product", ctx);
+  REQUIRE(sel.index == 2);  // 4.5 > 4 > 1
+  REQUIRE(cands[sel.index].value.col_boundtype == HighsBoundType::kLower);
+  cands[2].value.dual = 1.0;  // now the row pair wins (4 > 3)
+  sel = runBuiltin("max-product", ctx);
+  REQUIRE(sel.index == 1);
+  REQUIRE(cands[sel.index].value.is_row);
+}
+
+TEST_CASE("compl-branching-pseudocost-fallback", "[compl_branching]") {
+  std::vector<HighsComplBranchCandidate> cands = {colCand(0, 0, 4, 1.0, 1.0),
+                                                  colCand(1, 1, 5, 0.5, 4.0),
+                                                  rowCand(2, 0, 6, 1.0, 1.5)};
+  std::vector<HighsComplBranchCandidate> promoted;
+  HighsComplBranchContext ctx(cands, promoted, kFeastol);
+  const HighsComplBranchSelection product = runBuiltin("max-product", ctx);
+  REQUIRE(product.index == 1);
+  // no pseudocost object: rules 1/2 are the product rule
+  REQUIRE(runBuiltin("pseudocost", ctx).index == product.index);
+  REQUIRE(runBuiltin("probe", ctx).index == product.index);
+
+  // A real pseudocost store with zero average pseudocost: still the product.
+  HighsCallback callback(nullptr);
+  HighsOptions options;
+  HighsLp lp;
+  lp.num_col_ = 8;
+  lp.num_row_ = 0;
+  lp.col_cost_.assign(8, 0.0);
+  lp.col_lower_.assign(8, 0.0);
+  lp.col_upper_.assign(8, 10.0);
+  lp.a_matrix_.start_.assign(9, 0);
+  HighsSolution solution;
+  HighsMipSolver mipsolver(callback, options, lp, solution);
+  HighsPseudocost pseudocost(mipsolver);
+  REQUIRE(pseudocost.getAvgPseudocost() == 0.0);
+  ctx.pseudocost = &pseudocost;
+  REQUIRE(runBuiltin("pseudocost", ctx).index == product.index);
+  REQUIRE(runBuiltin("pseudocost", ctx).score == product.score);
+
+  // Make pseudocosts informative: column 0 / dual 4 become very expensive to
+  // move, so pair 0 now scores highest; the row pair keeps its product.
+  pseudocost.setMinReliable(0);
+  pseudocost.addObservation(0, -1.0, 100.0);
+  pseudocost.addObservation(4, -1.0, 100.0);
+  pseudocost.addObservation(1, -1.0, 0.01);
+  pseudocost.addObservation(5, -1.0, 0.01);
+  REQUIRE(pseudocost.getAvgPseudocost() > 0.0);
+  HighsComplBranchSelection pcsel = runBuiltin("pseudocost", ctx);
+  REQUIRE(pcsel.index == 0);
+  REQUIRE(pcsel.score == pseudocost.getPseudocostDownByDelta(0, 1.0) *
+                             pseudocost.getPseudocostDownByDelta(4, 1.0));
+}
+
+TEST_CASE("compl-branching-cleanup-rerank", "[compl_branching]") {
+  std::vector<HighsComplBranchCandidate> cands = {colCand(0, 0, 10, 1.0, 5.0),
+                                                  colCand(1, 1, 11, 2.0, 1.0),
+                                                  rowCand(2, 0, 12, 1.0, 0.5)};
+  std::vector<HighsComplBranchCandidate> promoted;
+  HighsComplBranchContext ctx(cands, promoted, kFeastol);
+  REQUIRE(runBuiltin("max-product", ctx).index == 0);  // raw: 5 > 2 > 0.5
+
+  // cleaned duals (indexed by PAIR index) move the pick to pair 1
+  std::vector<double> cleaned = {0.0, 3.0, 1.0};
+  ctx.cleaned_dual = &cleaned;
+  HighsComplBranchSelection sel = runBuiltin("max-product", ctx);
+  REQUIRE(sel.index == 1);
+  REQUIRE(sel.cleanup_changed_pick);
+  REQUIRE(sel.score == 5.0);  // diagnostic score stays the raw winner's
+  // the re-rank is a product-rule stage only
+  REQUIRE(runBuiltin("maxminviolation", ctx).index == 0);
+  REQUIRE(!runBuiltin("pseudocost", ctx).cleanup_changed_pick);
+
+  // the cleanup zeroed every candidate's dual: the raw pick stands
+  cleaned.assign(3, 0.0);
+  sel = runBuiltin("max-product", ctx);
+  REQUIRE(sel.index == 0);
+  REQUIRE(!sel.cleanup_changed_pick);
+
+  // a cleaned winner on the SAME pair is not counted as a change
+  cleaned = {9.0, 1.0, 0.0};
+  bool changed = true;
+  REQUIRE(complBranchCleanupRerank(ctx, 0, &changed) == 0);
+  REQUIRE(!changed);
+}
+
+TEST_CASE("compl-branching-promotion", "[compl_branching]") {
+  std::vector<HighsComplBranchCandidate> cands = {colCand(0, 0, 10, 1.0, 2.0)};
+  // promoted pairs are open but need not be violated (dual at 0 in the LP)
+  std::vector<HighsComplBranchCandidate> promoted = {
+      colCand(5, 5, 15, 1.0, 0.0), colCand(6, 6, 16, 1.0, 0.0)};
+  HighsComplBranchContext ctx(cands, promoted, kFeastol);
+  for (const char* n :
+       {"max-product", "pseudocost", "probe", "maxminviolation"}) {
+    HighsComplBranchSelection sel = runBuiltin(n, ctx);
+    REQUIRE(sel.source == Source::kPromoted);
+    REQUIRE(sel.index == 0);  // the first (best) promoted pair
+  }
+  // promotion only REORDERS: an empty selection stays empty
+  HighsComplBranchSelection none;
+  complBranchPromote(ctx, none);
+  REQUIRE(none.empty());
+}
+
+// ===========================================================================
+// End-to-end: small complementarity models through the public API
+// ===========================================================================
+namespace {
+
+struct PairSpec {
+  HighsInt s;
+  HighsInt lam;
+  bool at_upper;
+};
+struct RowPairSpec {
+  HighsInt row;
+  HighsInt lam;
+};
+
+struct ComplModel {
+  HighsLp lp;
+  std::vector<PairSpec> pairs;
+  std::vector<RowPairSpec> row_pairs;
+};
+
+// Brute-force optimum: every pair side combination as a plain LP.
+double enumerateOptimum(const ComplModel& m) {
+  const size_t k = m.pairs.size() + m.row_pairs.size();
+  double best = kHighsInf;
+  for (size_t mask = 0; mask < (size_t(1) << k); ++mask) {
+    HighsLp lp = m.lp;
+    lp.integrality_.clear();
+    for (size_t i = 0; i < k; ++i) {
+      const bool primal_side = (mask >> i) & 1;
+      if (i < m.pairs.size()) {
+        const PairSpec& p = m.pairs[i];
+        if (primal_side) {
+          if (p.at_upper)
+            lp.col_lower_[p.s] = lp.col_upper_[p.s];
+          else
+            lp.col_upper_[p.s] = lp.col_lower_[p.s];
+        } else {
+          lp.col_upper_[p.lam] = 0.0;
+        }
+      } else {
+        const RowPairSpec& r = m.row_pairs[i - m.pairs.size()];
+        if (primal_side)
+          lp.row_lower_[r.row] = lp.row_upper_[r.row];  // <= row active
+        else
+          lp.col_upper_[r.lam] = 0.0;
+      }
+    }
+    Highs h;
+    h.setOptionValue("output_flag", false);
+    h.passModel(lp);
+    h.run();
+    if (h.getModelStatus() == HighsModelStatus::kOptimal)
+      best = std::min(best, h.getInfo().objective_function_value);
+  }
+  return best;
+}
+
+double solveWithPolicy(const ComplModel& m, const std::string& policy,
+                       HighsInt rule = 0) {
+  Highs h;
+  h.setOptionValue("output_flag", false);
+  h.setOptionValue("presolve", "off");
+  h.setOptionValue("mip_complementarity_branching_rule", rule);
+  REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
+          HighsStatus::kOk);
+  REQUIRE(h.passModel(m.lp) == HighsStatus::kOk);
+  for (const PairSpec& p : m.pairs)
+    REQUIRE(h.addComplementarityPair(p.s, p.lam, p.at_upper) ==
+            HighsStatus::kOk);
+  for (const RowPairSpec& r : m.row_pairs)
+    REQUIRE(h.addComplementarityRowPair(r.row, r.lam, 1) == HighsStatus::kOk);
+  h.run();
+  REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+  return h.getInfo().objective_function_value;
+}
+
+// x_i and y_i complementary at their lower bound 0, u_i complementary to
+// v_i at u_i's UPPER bound, and a row pair (sum_i x_i <= cap, w); a knapsack
+// row couples everything so the LP relaxation violates many pairs at once.
+ComplModel buildModel(HighsInt n) {
+  ComplModel m;
+  // columns: x (n), y (n), u (n), v (n), w
+  const HighsInt ncol = 4 * n + 1;
+  HighsLp& lp = m.lp;
+  lp.num_col_ = ncol;
+  lp.sense_ = ObjSense::kMinimize;
+  lp.col_cost_.assign(ncol, 0.0);
+  lp.col_lower_.assign(ncol, 0.0);
+  lp.col_upper_.assign(ncol, 1.0);
+  for (HighsInt i = 0; i < n; ++i) {
+    lp.col_cost_[i] = -(1.0 + 0.37 * i);            // x_i
+    lp.col_cost_[n + i] = -(1.3 + 0.21 * (n - i));  // y_i
+    lp.col_cost_[2 * n + i] = 0.5 + 0.11 * i;       // u_i (wants 0)
+    lp.col_cost_[3 * n + i] = -(0.8 + 0.17 * i);    // v_i
+    lp.col_upper_[2 * n + i] = 2.0;                 // u_i in [0,2]
+  }
+  lp.col_cost_[4 * n] = -1.7;  // w
+  // rows: 0: sum x_i <= cap (the row pair's row)
+  //       1: sum (x_i + y_i + 0.5 v_i) <= 0.6 n (knapsack)
+  std::vector<std::vector<std::pair<HighsInt, double>>> rows(2);
+  for (HighsInt i = 0; i < n; ++i) {
+    rows[0].push_back({i, 1.0});
+    rows[1].push_back({i, 1.0});
+    rows[1].push_back({n + i, 1.0});
+    rows[1].push_back({3 * n + i, 0.5});
+  }
+  lp.num_row_ = 2;
+  lp.row_lower_ = {-kHighsInf, -kHighsInf};
+  lp.row_upper_ = {0.4 * n + 0.3, 0.6 * n};
+  // column-wise matrix
+  std::vector<std::vector<std::pair<HighsInt, double>>> cols(ncol);
+  for (HighsInt r = 0; r < 2; ++r)
+    for (const auto& e : rows[r]) cols[e.first].push_back({r, e.second});
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_.assign(1, 0);
+  for (HighsInt c = 0; c < ncol; ++c) {
+    for (const auto& e : cols[c]) {
+      lp.a_matrix_.index_.push_back(e.first);
+      lp.a_matrix_.value_.push_back(e.second);
+    }
+    lp.a_matrix_.start_.push_back((HighsInt)lp.a_matrix_.index_.size());
+  }
+  for (HighsInt i = 0; i < n; ++i) {
+    m.pairs.push_back({i, n + i, false});
+    m.pairs.push_back({2 * n + i, 3 * n + i, true});
+  }
+  m.row_pairs.push_back({0, 4 * n});
+  return m;
+}
+
+}  // namespace
+
+TEST_CASE("compl-branching-end-to-end", "[compl_branching]") {
+  registerTestPolicies();
+  const ComplModel m = buildModel(4);
+  const double expected = enumerateOptimum(m);
+  REQUIRE(expected < 0.0);
+  const double tol = 1e-6 * (1.0 + std::fabs(expected));
+
+  // the built-ins, by int rule and by name
+  for (HighsInt rule = 0; rule <= 3; ++rule)
+    REQUIRE(std::fabs(solveWithPolicy(m, "", rule) - expected) <= tol);
+  for (const char* n :
+       {"max-product", "pseudocost", "probe", "maxminviolation"})
+    REQUIRE(std::fabs(solveWithPolicy(m, n) - expected) <= tol);
+
+  // the example rule, selected by name, is actually consulted
+  ExampleLargestDualPolicy::calls() = 0;
+  REQUIRE(std::fabs(solveWithPolicy(m, "example-largest-dual") - expected) <=
+          tol);
+  REQUIRE(ExampleLargestDualPolicy::calls() > 0);
+
+  // the engine's candidate contract holds at every call, and the model
+  // exercises row pairs and upper-side column pairs
+  recordStats() = RecordStats();
+  REQUIRE(std::fabs(solveWithPolicy(m, "test-recording") - expected) <= tol);
+  const RecordStats st = recordStats();
+  REQUIRE(st.calls > 0);
+  REQUIRE(st.contract_violations == 0);
+  REQUIRE(st.row_candidates > 0);
+  REQUIRE(st.upper_side_candidates > 0);
+
+  // safety net: a policy that abstains, or returns an out-of-range index,
+  // must not cost the optimum (the engine falls back to max-product instead
+  // of the all-fixed prune)
+  abstainCalls() = 0;
+  REQUIRE(std::fabs(solveWithPolicy(m, "test-abstain") - expected) <= tol);
+  REQUIRE(abstainCalls() > 0);
+  REQUIRE(std::fabs(solveWithPolicy(m, "test-garbage") - expected) <= tol);
+
+  // an unknown name falls back to the int rule (and still solves)
+  REQUIRE(std::fabs(solveWithPolicy(m, "no-such-policy", 3) - expected) <= tol);
+}
+
+TEST_CASE("compl-branching-pin-flip-and-noop-guard", "[compl_branching]") {
+  // A lower-side pair whose primal column sits BELOW its reference bound:
+  // s in [-1, 0], reference 0, lam in [0, 1].  At the LP point s = -1,
+  // lam = 1 the pair is violated, but the standard child s <= 0 is a no-op
+  // (col_upper is already 0): the engine must flip the pin to s >= 0 rather
+  // than offer a non-tightening child (infinite no-op dive) or drop the
+  // pair (the all-fixed prune would lose the optimum).
+  //   min s - 2 lam:  {s = 0, lam = 1} -> -2;  {lam = 0, s = -1} -> -1.
+  registerTestPolicies();
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 0;
+  lp.col_cost_ = {1.0, -2.0};
+  lp.col_lower_ = {-1.0, 0.0};
+  lp.col_upper_ = {0.0, 1.0};
+  lp.a_matrix_.start_ = {0, 0, 0};
+  // register the pair with an explicit reference bound of 0 (the public
+  // addComplementarityPair snapshots the column's own lower bound, -1)
+  lp.bilevel_.pairs.push_back(
+      HighsLp::HighsComplementarityPair(0, 1, false, 0.0));
+  for (const char* policy : {"max-product", "test-recording"}) {
+    recordStats() = RecordStats();
+    Highs h;
+    h.setOptionValue("output_flag", false);
+    h.setOptionValue("presolve", "off");
+    h.setOptionValue("mip_complementarity_branching_policy", policy);
+    REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+    h.run();
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(std::fabs(h.getInfo().objective_function_value + 2.0) <= 1e-6);
+    if (std::string(policy) == "test-recording") {
+      REQUIRE(recordStats().calls > 0);
+      REQUIRE(recordStats().contract_violations == 0);
+      REQUIRE(recordStats().flipped > 0);
+    }
+  }
+}
