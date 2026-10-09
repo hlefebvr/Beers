@@ -3,6 +3,15 @@
 Design rationale, experiment results, and decision records migrated from
 source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
+## Current measurement contract
+
+`HBS_DETERMINISTIC` defaults on. The historical passages below explain the
+budget conversion and its fixes; they do not promise load-independent
+benchmarks. Wall limits, safety caps, residual heuristic wall budgets and
+parallel search can alter outcomes. Match jobs, solver threads, limits and
+instance sets; keep the box free of competing work. Use the evaluation
+repository's benchmark skill for repeats and measurement interpretation.
+
 # Staged: determinism / effort accounting (from source comments)
 
 ## Why wall-clock budgets are irreproducible (from det_effort.hpp, file header)

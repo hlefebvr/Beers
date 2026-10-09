@@ -9,8 +9,10 @@ This file is deliberately not a plan or a work list. It records closed questions
 negatives with their measurements live in [`solver_options.md`](solver_options.md), marked
 **NEGATIVE** in the evidence column; the subsystem docs carry the positive design history.
 
-A note on what "measured" means here: on this problem class a time-limited run's incumbent is
-a wall-clock artefact, so two time-limited runs cannot be compared. See
+A note on what "measured" means here: a time-limited incumbent is sensitive
+to wall budget and machine load. Matched-budget gap/bound progress can be
+reported descriptively, but differing timeout incumbents are not objective
+disagreements or proof of a code regression. See
 [Measurement methodology](#measurement-methodology) at the end — ignoring it has produced
 false conclusions in both directions, including entries that had to be withdrawn from this
 very file's predecessors.
@@ -223,9 +225,11 @@ that someone then had to withdraw.
 
 - **Use `check/bilevel/ab_compare.py`.** It classifies per instance: both `Optimal` → compare
   objectives, and a mismatch is real; both time-limited → **no verdict**, never counted as
-  agreement; status differs → re-run both sides to measure self-variance before blaming the
-  change. Comparing the primal bounds of two time-limited runs is meaningless — the incumbent
-  is a wall-clock artefact — and doing it produced two false regressions in a single day.
+  agreement; status differs → investigate self-variance before blaming the
+  change. Matched-budget timeout bounds/gaps are descriptive progress, not
+  objective agreement. Uncontrolled timeout comparisons produced two false
+  regressions in a single day. Standard performance campaigns use one feature
+  run against the latest recorded baseline in the evaluation repository.
 - **Build the baseline in a separate git worktree, and verify with `ldd` that each binary
   resolves its own `libhighs.so.1`.** They are shared-linked, so two binaries can silently
   share one library and the comparison then measures nothing. This has happened.
@@ -238,9 +242,10 @@ that someone then had to withdraw.
   fired had the code been wrong.** Several confident conclusions here came from instruments
   that silently never fired. The same applies to the build: a suppressed CMake configure and a
   stale binary will both report a full green test suite for code that never compiled.
-- **Node counts are only comparable between runs that both reached `Optimal`.** On
-  time-limited runs, repeated runs of one binary routinely spread wider than the effect under
-  test.
+- **Interpret node counts with the stopping condition.** On time-limited
+  runs they measure how far the run got before its wall deadline; match
+  load/budgets and do not call them a load-independent tree-size effect.
+  Completed trajectories can still vary with seeds and heuristic budget caps.
 
 ---
 

@@ -838,18 +838,16 @@ if (complementarity_unverified)
                (int)solution_.size(), (int)orig_model_->num_col_);
 if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
     have_orig_pairs) {
+  // Same tolerance and measure as the search's acceptance gate
+  // (complementarityFeasible): a pair holds when one part is zero to
+  // within mip_feasibility_tolerance, i.e. min(|a|,|b|) <= ctol.  Each part
+  // is a bound or row residual, so this is the row/bound feasibility test of
+  // the disjunction, in the same units.  The product |a*b| is deliberately
+  // not tested: it mixes the units of both parts and flags complementary
+  // points whose dual is large.
   const double ctol = options_mip_->mip_feasibility_tolerance;
   HighsInt num_viol = 0;
   double max_viol = 0.0;
-  // Cross-check: the min(|a|,|b|) test above requires BOTH sides of a
-  // pair to be non-negligible before flagging a violation, which is
-  // fairly robust to scale mismatch between the two sides. The product
-  // |a*b| is the more traditional complementarity residual, but is more
-  // sensitive to scale mismatch (a huge b can push the product over
-  // ctol even when a alone would pass) -- track both so a mismatch
-  // between the two counts is itself a visible signal.
-  HighsInt num_viol_product = 0;
-  double max_viol_product = 0.0;
   HighsInt max_viol_first = -1, max_viol_second = -1;
   double max_viol_a = 0.0, max_viol_b = 0.0;
   for (const auto& pair : orig_model_->bilevel_.pairs) {
@@ -857,9 +855,7 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
         pair.second >= (HighsInt)solution_.size())
       continue;
     // a = s-side RESIDUAL from the pair's reference bound (== value for
-    // the historic lower-side-at-zero pairs); the product cross-check
-    // below then tests residual * dual, the actual complementarity
-    // product.
+    // the historic lower-side-at-zero pairs)
     const double a = pair.at_upper
                          ? pair.bound_val - solution_[pair.first]
                          : solution_[pair.first] - pair.bound_val;
@@ -874,11 +870,6 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
         max_viol_a = a;
         max_viol_b = b;
       }
-    }
-    const double viol_product = std::fabs(a * b);
-    if (viol_product > ctol) {
-      ++num_viol_product;
-      max_viol_product = std::max(max_viol_product, viol_product);
     }
   }
   if (!orig_model_->bilevel_.row_pairs.empty()) {
@@ -907,11 +898,6 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
           max_viol_b = dual;
         }
       }
-      const double viol_product = std::fabs(resid * dual);
-      if (viol_product > ctol) {
-        ++num_viol_product;
-        max_viol_product = std::max(max_viol_product, viol_product);
-      }
     }
   }
   // Stored unconditionally (0 if no violations) so it always has a
@@ -926,11 +912,6 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
                  "col/row=%d,col=%d with terms %g and %g)\n",
                  (int)num_viol, max_viol, (int)max_viol_first,
                  (int)max_viol_second, max_viol_a, max_viol_b);
-  if (num_viol_product > 0)
-    highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
-                 "MIP solution violates %d complementarity pair(s) "
-                 "product-wise (|a*b| > %g, max product %g)\n",
-                 (int)num_viol_product, ctol, max_viol_product);
 }
   return complementarity_unverified;
 }

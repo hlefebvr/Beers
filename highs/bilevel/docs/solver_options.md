@@ -72,6 +72,10 @@ surface reduction:
 
 **The 15 whose gate was never exercised**, by reason:
 
+The following list is the historical audit snapshot, not today's CLI
+defaults. In particular, the current `-j` / tree defaults are documented in
+the CLI table below; do not infer a serial default from the old audit.
+
 * **UNREACHABLE 2026-09-11 .. 2026-09-21** (5): `HBS_TREE_WORKERS`,
   `HBS_TREE_SUBTREE`, `HBS_TREE_PLUNGE`, `HBS_PARALLEL_START_SECS`,
   `HBS_PARALLEL_START_NODES`.  **`HBS_TREE_SUBTREE` and `HBS_TREE_PLUNGE`
