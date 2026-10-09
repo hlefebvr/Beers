@@ -17,6 +17,11 @@
 ///                      within a slot, and their rows around the built-ins'
 ///           node       kNode dispatch, node_freq and node_min_depth
 ///           nodepub    user-owned node publication cadence (min node_freq)
+///           sepa       kRootSepaRound dispatch and its cumulative pool
+///           rootdone   kRootDone runs in the end-of-root second pass
+///           nodeaccept a node kAccepted point survives a later rejection
+///           bogus      a rejected integral point below the root bound
+///                      changes no built-in decision
 ///           nodeindep  user node runs survive the built-in dry-streak latch
 ///           cap        the per-call cap: time_left / should_stop / effort
 ///           throw      a throwing heuristic is disabled after 3 throws and
@@ -102,7 +107,13 @@ namespace
       : name_(std::move(name)), sched_(s), body_(std::move(body)) {}
     std::string name() const override { return name_; }
     HeuristicSchedule schedule() const override { return sched_; }
-    void on_solve_start(const BilevelHeuristicContext&) override { ++starts; }
+    void on_solve_start(const BilevelHeuristicContext&) override
+    {
+      ++starts;
+      if (throw_on_start)
+        throw std::runtime_error("deliberate on_solve_start failure");
+    }
+    bool throw_on_start = false;
     void run(const BilevelHeuristicContext& ctx,
              BilevelCandidateSink& sink) override
     {
@@ -144,6 +155,30 @@ namespace
     for (std::size_t k = 0; k < fr.duals.size(); ++k)
       full[ctx.first_dual_col() + int(k)] = fr.duals[k];
     return full;
+  }
+
+  // `full` moved along one CONTINUOUS primal column with a nonzero leader
+  // cost, by `step` in the direction that LOWERS the leader objective: an
+  // integral point (integer columns untouched) that is far outside the
+  // feasible set and better than anything feasible.  False when no such
+  // column exists.
+  bool
+  lower_objective(const BilevelHeuristicContext& ctx, std::vector<double>& full,
+                  double step)
+  {
+    std::vector<double> zero(ctx.num_primal(), 0.0);
+    const double base = ctx.leader_objective_value(zero);
+    for (int j = 0; j < ctx.num_primal(); ++j)
+      {
+        if (ctx.is_integer(j)) continue;
+        std::vector<double> e(zero);
+        e[j] = 1.0;
+        const double c = ctx.leader_objective_value(e) - base;
+        if (std::fabs(c) < 1e-9) continue;
+        full[j] -= (c > 0 ? step : -step);
+        return true;
+      }
+    return false;
   }
 
   // ---- the child: one solve with the case's registrations ----------------
@@ -188,6 +223,7 @@ namespace
 
     // Every other case: the bodies record into these.
     int root_calls = 0, node_calls = 0, min_depth = 1 << 30;
+    double sepa_total = 0.0;
     std::string notes;
     auto note = [&notes](const std::string& kv) { notes += "RESULT " + kv + "\n"; };
 
@@ -258,6 +294,11 @@ namespace
             if (ctx.call_point() == HeuristicCallPoint::kNode) ++node_calls;
             else ++root_calls;
           }));
+        // on_solve_start throws ONCE: logged, counted, not disabled
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-badstart", sched(kRootBit, RootSlot::kLast),
+          [](const BilevelHeuristicContext&, BilevelCandidateSink&) {}));
+        hs.back()->throw_on_start = true;
       }
     else if (which == "accept")
       {
@@ -319,8 +360,32 @@ namespace
                       && std::fabs(act[r] - rhs[r]) > 1e-6))
                 return;
             for (int j = 0; j < ctx.num_primal(); ++j)
-              if (xy[j] < ctx.col_lower(j) - 1e-6 || xy[j] > ctx.col_upper(j) + 1e-6)
+              if (xy[j] < ctx.col_lower(j) - 1e-6 || xy[j] > ctx.col_upper(j) + 1e-6
+                  || (ctx.is_integer(j)
+                      && std::fabs(xy[j] - std::round(xy[j])) > 1e-6))
                 return;
+            // ... and the LEADER rows A x + B y (>= or =) a, stored as is
+            {
+              const auto& d = ctx.instance();
+              const int ul = d.ul_num_primal_constraints;
+              std::vector<double> act_ul(ul, 0.0), rhs_ul(ul, 0.0);
+              for (const auto* M : {&d.A, &d.B})
+                for (int q = 0; q < M->num_nonzeros(); ++q)
+                  if (M->row(q) < ul)
+                    act_ul[M->row(q)] += M->value(q) * xy[M->col(q)];
+              for (int q = 0; q < d.a.num_nonzeros(); ++q)
+                if (d.a.index(q) < ul) rhs_ul[d.a.index(q)] = d.a.value(q);
+              for (int r = 0; r < ul; ++r)
+                {
+                  const char sense = d.constraint_sense[r];
+                  const double tol = 1e-6 * std::max(1.0, std::fabs(rhs_ul[r]));
+                  if ((sense == '>' && act_ul[r] < rhs_ul[r] - tol)
+                      || (sense == '<' && act_ul[r] > rhs_ul[r] + tol)
+                      || (sense == '=' && std::fabs(act_ul[r] - rhs_ul[r]) > tol))
+                    return;
+                }
+              note("leader_rows_checked=" + std::to_string(ul));
+            }
             // ... but its y is NOT the follower's optimum at x
             const FollowerResponse fr = ctx.follower_response(x);
             if (fr.status != FollowerResponse::Status::kOk) return;
@@ -337,6 +402,103 @@ namespace
             os << "tested=1\nRESULT verdict=" << status_name(st)
                << "\nRESULT reason=" << sink.last_reason()
                << "\nRESULT gap=" << (f_lp - f_opt);
+            note(os.str());
+          }));
+      }
+    else if (which == "sepa" || which == "rootdone")
+      {
+        // built-ins off: no incumbent before the tree, so the separation
+        // rounds fire the sepa call point, and the moved root point the
+        // end-of-root second pass
+        options.builtin_root_heuristics(false);
+        if (which == "sepa")
+          {
+            HeuristicSchedule s =
+              sched(unsigned(HeuristicCallPoint::kRootSepaRound), RootSlot::kLast, 0.05);
+            hs.push_back(std::make_shared<Lambda>(
+              "uh-sepa-count",
+              sched(unsigned(HeuristicCallPoint::kRootSepaRound)),
+              [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+                ++node_calls;   // (reused counter: sepa dispatches)
+                if (ctx.call_point() != HeuristicCallPoint::kRootSepaRound)
+                  note("bad_cp=1");
+              }));
+            hs.push_back(std::make_shared<Lambda>(
+              "uh-sepa", s,
+              [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+                ++root_calls;
+                if (ctx.call_point() != HeuristicCallPoint::kRootSepaRound)
+                  note("bad_cp=1");
+                const auto t0 = std::chrono::steady_clock::now();
+                while (!ctx.should_stop())
+                  std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                sepa_total += std::chrono::duration<double>(
+                  std::chrono::steady_clock::now() - t0).count();
+              }));
+          }
+        else
+          {
+            hs.push_back(std::make_shared<Lambda>(
+              "uh-done", sched(unsigned(HeuristicCallPoint::kRootDone)),
+              [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+                note(std::string("done_cp=") + cp_name(ctx.call_point()));
+              }));
+            hs.push_back(std::make_shared<Lambda>(
+              "uh-first", sched(kRootBit),
+              [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+                note(std::string("first_cp=") + cp_name(ctx.call_point()));
+              }));
+          }
+      }
+    else if (which == "nodeaccept")
+      {
+        // built-ins off, user-owned cadence (every node); at the first node
+        // where the completion of the LP leader improves the incumbent: one
+        // ACCEPTED point, then one far better but infeasible point that
+        // the gate REJECTS -- the accepted one must still become the
+        // incumbent (re-armed), shown by its letter 'V'
+        options.builtin_root_heuristics(false);
+        options.padm_node_freq(0);
+        HeuristicSchedule s = sched(kNodeBit);
+        s.node_start = 0.0;
+        s.backoff = false;
+        s.source_letter = 'V';
+        bool done = false;
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-nodeacc", s,
+          [&, done](const BilevelHeuristicContext& ctx,
+                    BilevelCandidateSink& sink) mutable {
+            if (done) return;
+            const std::vector<double> x = ctx.lp_leader();
+            const FollowerResponse fr = ctx.follower_response(x);
+            if (fr.status != FollowerResponse::Status::kOk) return;
+            const SubmitStatus s1 = sink.submit_kkt(kkt_from(ctx, fr));
+            if (s1 != SubmitStatus::kAccepted) return;
+            done = true;
+            std::vector<double> bad = kkt_from(ctx, fr);
+            if (!lower_objective(ctx, bad, 1e4)) return;
+            const SubmitStatus s2 = sink.submit_kkt(bad);
+            std::ostringstream os;
+            os << "first=" << status_name(s1) << "\nRESULT second="
+               << status_name(s2) << "\nRESULT reason2=" << sink.last_reason();
+            note(os.str());
+          }));
+      }
+    else if (which == "bogus")
+      {
+        // a kFirst point that is integral, far below the root bound and
+        // INFEASIBLE: rejected by the gate, it must not move any built-in
+        // decision (the parent compares the log with highs-bilevel's)
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-bogus", sched(kRootBit, RootSlot::kFirst),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+            std::vector<double> full = ctx.lp_point();
+            if (full.empty() || !lower_objective(ctx, full, 1e6)) return;
+            const double obj = ctx.leader_objective_value(
+              std::vector<double>(full.begin(), full.begin() + ctx.num_primal()));
+            std::ostringstream os;
+            os << "below_bound=" << (obj < ctx.dual_bound() ? 1 : 0)
+               << "\nRESULT bogus=" << status_name(sink.submit_kkt(full));
             note(os.str());
           }));
       }
@@ -424,6 +586,7 @@ namespace
     for (auto& h : hs) solver.add_heuristic(h);
     solver.solve(options);
     std::cout << notes;
+    std::cout << "RESULT sepa_total=" << sepa_total << "\n";
     std::cout << "RESULT root_calls=" << root_calls << "\n"
               << "RESULT node_calls=" << node_calls << "\n"
               << "RESULT min_depth=" << min_depth << "\n";
@@ -491,7 +654,9 @@ namespace
       {
         if (line.rfind("Bilevel Presolve", 0) == 0) on = true;
         if (!on) continue;
-        if (line.find("uh-noop") != std::string::npos) continue;
+        if (line.find("uh-") != std::string::npos) continue;
+        // the gate's own report on a rejected user point
+        if (line.find("User-supplied solution") != std::string::npos) continue;
         if (line.find("User heuristics") != std::string::npos) continue;
         if (line.rfind("RESULT", 0) == 0) continue;
         if (line.find("P-D integral") != std::string::npos) continue;
@@ -581,6 +746,10 @@ namespace
               "throw: the exception is logged");
         check(out.find("disabled for the rest of the solve") != std::string::npos,
               "throw: the disable is logged");
+        check(out.find("on_solve_start threw: deliberate on_solve_start failure")
+                != std::string::npos, "throw: a throwing on_solve_start is logged");
+        check(result(out, "calls2") == "1",
+              "throw: ... and that heuristic still runs (one throw, not disabled)");
       }
     else if (which == "accept")
       {
@@ -604,6 +773,8 @@ namespace
       }
     else if (which == "reject")
       {
+        check(num(result(out, "leader_rows_checked")) >= 1,
+              "reject: leader rows checked too");
         check(result(out, "tested") == "1",
               "reject: a linearly feasible, not follower-optimal node point was found");
         check(result(out, "verdict") == "Rejected",
@@ -611,6 +782,55 @@ namespace
         check(result(out, "reason").find("certification") != std::string::npos,
               "reject: refused by the gate, not by the bar ("
               + result(out, "reason") + ")");
+      }
+    else if (which == "sepa")
+      {
+        check(num(result(out, "node_calls")) >= 2,
+              "sepa: dispatched at every separation round ("
+              + result(out, "node_calls") + ")");
+        check(num(result(out, "root_calls")) >= 1,
+              "sepa: the pool-bound heuristic ran");
+        check(result(out, "bad_cp") == "<missing>", "sepa: call_point kRootSepaRound");
+        check(num(result(out, "sepa_total")) <= 0.05 + 0.05,
+              "sepa: one cumulative 0.05 s pool over all rounds ("
+              + result(out, "sepa_total") + ")");
+      }
+    else if (which == "rootdone")
+      {
+        check(result(out, "first_cp") == "root", "rootdone: kRoot entry in the first pass");
+        check(result(out, "done_cp") == "rootdone",
+              "rootdone: kRootDone entry in the second pass (" + result(out, "done_cp") + ")");
+        check(result(out, "calls0") == "1" && result(out, "calls1") == "1",
+              "rootdone: each runs once, in its own pass");
+      }
+    else if (which == "nodeaccept")
+      {
+        check(result(out, "first") == "Accepted", "nodeaccept: node point accepted ("
+              + result(out, "first") + ")");
+        check(result(out, "second") == "Rejected"
+                && result(out, "reason2").find("certification") != std::string::npos,
+              "nodeaccept: the later infeasible point is refused by the gate ("
+              + result(out, "second") + ": " + result(out, "reason2") + ")");
+        check(std::regex_search(out, std::regex(R"(\n  V +[0-9]+s )")),
+              "nodeaccept: the accepted point was re-armed and became the incumbent (V)");
+      }
+    else if (which == "bogus")
+      {
+        check(result(out, "below_bound") == "1", "bogus: the point beats the root bound");
+        check(result(out, "bogus") == "Queued", "bogus: queued at the root");
+        const std::string ref = hbs_test::run_capture(
+          "\"" + binary + "\" -i \"" + inst + "\" -t 60 2>&1");
+        const std::vector<std::string> a = normalized(ref, true);
+        const std::vector<std::string> b = normalized(out, true);
+        std::size_t k = 0;
+        while (k < a.size() && k < b.size() && a[k] == b[k]) ++k;
+        check(a == b, "bogus: built-in log unchanged by a rejected bogus point"
+              + (a == b ? std::string()
+                        : " (first difference at line " + std::to_string(k)
+                          + ":\n  ref: " + (k < a.size() ? a[k] : "<eof>")
+                          + "\n  new: " + (k < b.size() ? b[k] : "<eof>") + ")"));
+        const std::vector<std::string> rows = table_rows(out);
+        check(index_of(rows, "uh-bogus") == 0, "bogus: its row reports no point");
       }
     else if (which == "nodepub")
       {

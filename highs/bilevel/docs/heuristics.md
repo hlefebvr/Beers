@@ -41,7 +41,7 @@ solver.solve(options);
 |---|---|---|
 | `kRoot` | inside the root heuristic pass (`RootHeuristicPass::run`) on the first root LP point, once per solve. `RootSlot::kFirst` runs **before every built-in engine** (ahead of the completion); `kLast` runs **after the alternate-seed pass and its budget check, before the PADM lanes join** (and so before DVS seeded). Several heuristics in one slot run in **registration order**. | on |
 | `kRootDone` | inside the end-of-root **second** pass, which only runs when root separation moved the root point and no incumbent exists (same slots). If the first-LP call point never fired, the late first pass takes both bits. | off |
-| `kRootSepaRound` | after a root separation round, after the built-in completion lane, while no incumbent exists; skipped once the shared root pool is spent (read, never charged). | off |
+| `kRootSepaRound` | after a root separation round, while no incumbent exists, sharing the round's ONE candidate vector and ONE `inject_best` with the built-in completion lane (so neither can overwrite or disarm the other's point); skipped once the shared root pool is spent (read, never charged). Each heuristic has a cumulative sepa pool of one call cap (`time_cap`) over all rounds. | off |
 | `kNode` | at published node LP points, after node PADM and node rounding, on the heuristic's **own** node budget (see below): `node_freq`, `node_min_depth`, optional exponential `backoff` after two dry runs, its own warm-up `node_start`. | off |
 
 **Node cadence.** The MIP publishes a node LP point every K-th evaluated open node
@@ -51,6 +51,10 @@ counts those publications -- the heuristic fires on every `node_freq`-th one. *U
 otherwise the kNode user heuristics own it: K = the smallest `node_freq` among them, and
 `node_freq` counts evaluated open nodes -- each heuristic fires once at least `node_freq`
 nodes have passed since its last fire (so `node_freq` 3 and 6 fire every 3rd and 6th node).
+Either way the publisher also applies `HIGHS_USERSOL_MIN_DEPTH` (set by `padm_node_min_depth`),
+and under the parallel tree only the main thread's dives publish, so there `node_freq`
+effectively counts publications. The user-owned cadence's `HIGHS_USERSOL_NODE_FREQ` is
+restored to its previous value (or unset) when the solve returns.
 
 **Node budget.** A user heuristic's node runs have their own cumulative pool (5 % of the B&B
 budget, as node PADM) and their own backoff. They are **not** charged to or gated by the
@@ -70,8 +74,8 @@ during root calls (the same silencer the built-in engines run under): log to `st
 ## Budget
 
 Each heuristic has **only its own budget**: at every call its per-call cap, `schedule().time_cap` wall seconds,
-default 5 % of the B&B time budget (`-t` less preparation), always clamped to the `-t` wall
-deadline. It is **never charged to the built-ins' shared pool** (`heur_spent_`), and the
+default 5 % of the B&B budget (`-t` less preparation), always clamped to the `-t` wall
+deadline; at the separation rounds a cumulative pool of one cap; at nodes its own node pool. It is **never charged to the built-ins' shared pool** (`heur_spent_`), and the
 pool latch never suppresses it -- a `kFirst` heuristic cannot starve the built-ins, and a
 spent pool cannot silence a user heuristic. A root user heuristic is skipped only when the
 round is already at the root bound or the wall deadline has passed.
@@ -82,7 +86,12 @@ The cap is cooperative: the solver cannot preempt user code, so poll `ctx.should
 user's wall time competes with the lane threads for cores. `ctx.effort_budget()` publishes the deterministic budget of the call (effort
 seconds under `HBS_DETERMINISTIC`, see `determinism.md`) for heuristics that want to size
 their own work reproducibly -- the solver itself only enforces the wall cap, so a user
-heuristic's determinism is the user's responsibility.
+heuristic's determinism is the user's responsibility. Explicitly: under `HBS_DETERMINISTIC`
+the user caps and the user node / sepa pools are charged in **wall** seconds while
+`node_start` reads the **effort** clock, so a run with registered heuristics depends on
+machine load. The context and the sink are **not thread-safe**: call them (including
+`follower_response` and every `submit_*`) only from the thread `run()` runs on.
+`follower_response` returns `kFailed` at once when `time_left()` is 0.
 
 ## Candidates
 
@@ -96,9 +105,12 @@ Every format ends in the solver's own gate (`trySolution` -> `certifyUserSolutio
 rows, integrality and complementarity on the full KKT vector, with dual re-derivation), after
 the integrality pre-gate. A wrong size or a NaN/inf entry is `kInvalid` and never reaches the
 MIP; `sink.last_reason()` says why. At the **root** a submission is buffered (`kQueued`): it
-joins the round's candidates as `Producer::kUser` and takes part in the stop rules
-(`have_point`, the at-bound short-circuit) and in the one `inject_best` (best objective
-first, until the gate accepts one). User points **never seed a built-in engine** -- the greedy
+joins the round's candidates as `Producer::kUser` and is **certified when the call returns**
+(best first; the verdict is memoised). Only ACCEPTED user points count in the round's decisions
+-- the stop rules (`have_point`, the at-bound short-circuit, the budget latch, the PADM
+no-point cap, the pass-found flag that gates DVS no-point) -- and a rejected one stays out of
+everything; accepted ones then compete in the one `inject_best` (best objective first). The
+table row shows the best accepted objective. User points **never seed a built-in engine** -- the greedy
 seed bar (`seed_improves`), the polish bar and the DVS source all skip them, so PADM is seeded
 exactly as without registrations. At a **node** each submission is certified at once
 (`kAccepted` = certified and better than the incumbent, `kRejected` otherwise); the best

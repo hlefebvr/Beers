@@ -607,6 +607,10 @@ if(BUILD_BILEVEL)
   endmacro()
   add_hbs_user_heur(order   "${HBS_UH_GEN}")   # registrations, kFirst vs kLast
   add_hbs_user_heur(node    "${HBS_UH_GEN}")   # kNode dispatch, freq, depth
+  add_hbs_user_heur(sepa    "${HBS_UH_GEN}")   # kRootSepaRound + its pool
+  add_hbs_user_heur(rootdone "${HBS_UH_GEN}")  # kRootDone second pass
+  add_hbs_user_heur(nodeaccept "${HBS_UH_MIBLP}") # node kAccepted + re-arm
+  add_hbs_user_heur(bogus   "${HBS_UH_GEN}")   # rejected point moves nothing
   add_hbs_user_heur(nodepub "${HBS_UH_GEN}")   # user-owned node cadence
   add_hbs_user_heur(nodeindep "${HBS_UH_GEN}") # own budget past the kill switch
   set_tests_properties(hbs_user_heur_nodeindep PROPERTIES
@@ -635,8 +639,16 @@ if(BUILD_BILEVEL)
   add_hbs_test_nobuiltin(hbs_user_heur_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
   add_hbs_test_nobuiltin(hbs_user_heur_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"       60)
   add_hbs_test_nobuiltin(hbs_user_heur_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
-  add_hbs_test_nobuiltin(hbs_user_heur_general20-20-10-20-20-4
-                         "benchmark-interdiction/general20-20-10-20-20-4" 60)
+  # here also: node PADM is NOT a root heuristic and must still run (it
+  # builds its instance lazily); warm-up 0 so it fires on this short solve
+  _hbs_test(hbs_user_heur_general20-20-10-20-20-4
+            "benchmark-interdiction/general20-20-10-20-20-4" 60 "_nobuiltin"
+            --solver-arg=--no-builtin-root-heur
+            --require "^  Root heuristics +built-in off"
+            --require "^ +PADM [(]nodes[)] +[1-9]"
+            --forbid  "^  [ *] (Completion|Polish|PADM|DVS|CLNS)(?! [(]nodes[)])")
+  set_tests_properties(hbs_user_heur_general20-20-10-20-20-4_nobuiltin_highs_bnb
+    PROPERTIES ENVIRONMENT "HBS_NODE_HEUR_START=0")
   add_hbs_test_nobuiltin(hbs_user_heur_bmilplib_110_10   "benchmark-mixed-integer/bmilplib_110_10"  30)
   add_hbs_test_nobuiltin(hbs_user_heur_miblp_20_20_50_0110_15_5
                          "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 60)

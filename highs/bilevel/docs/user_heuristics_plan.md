@@ -282,6 +282,21 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   the `-V` "Src:" key (built-in sources) is unchanged.
 - **`kRootSepaRound`** follows the lane's own gates (root pass attempted, a published point,
   the shared pool not spent -- read, never charged) but not its greedy-only or face-dedup gates.
+  Review round 2: the lane's candidate and the user candidates share ONE vector and ONE
+  `inject_best` (a second injection could overwrite or disarm the lane's armed point), and each
+  heuristic has a cumulative sepa pool of one call cap over all rounds.
+- **Certification at the end of a root call (review round 2).** Queued user points are
+  certified when `run()` returns (best first, verdict memoised in `c.cert`); only accepted ones
+  count in `have_point` / `best_point_obj` / `heur_proves_optimal` / the pass-found flag, so an
+  uncertified or rejected user point can never starve a built-in engine (the PADM no-point cap,
+  the DVS-lane early fallback, the budget latch, DVS no-point). Rejected ones stay out of
+  everything; the table row reports the best accepted objective.
+- **Late first pass call point (review round 2).** Each entry is told the bit it registered
+  for (`kRoot` when it has both), not `kRoot` blindly.
+- **Environment hygiene (review round 2).** The user-owned cadence restores
+  `HIGHS_USERSOL_NODE_FREQ` after `run_mip` (previous value or unset); the built-in branch is
+  unchanged.
+- **Lazy node-PADM build** failures are latched (not retried every fire).
 - **`-r mip-lp`**: like the built-ins, user heuristics need the LP-LP KKT layout; they are
   dropped with a warning.
 - **The KKT objective** of a candidate is the model's linear objective plus offset (the KKT
@@ -299,6 +314,9 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   differences** in objective, nodes, heuristics table or any other line, with and without `-V`.
   At `-j 2` the comparison is not meaningful -- two runs of the *same* pre-feature binary
   already differ there (parallel tree).
-- ctest `hbs_user_heur_*` (19 cases) and the whole `-R hbs` suite pass; the user-heuristic
-  cases also pass under an AddressSanitizer build (the plan's lifetime check).
+- ctest `hbs_user_heur_*` (23 cases) and the whole `-R hbs` suite pass; the round-1 cases also
+  passed under an AddressSanitizer build (the plan's lifetime check).
+- `hbs_user_heur_bogus` (a rejected integral point below the root bound leaves the built-in log
+  unchanged) is a no-regression check: reverting the "accepted only" rule did not change any
+  vendored instance's log, because their built-in decisions are not sensitive to `have_point`.
 

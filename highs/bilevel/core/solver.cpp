@@ -484,6 +484,9 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
                                                        options.complementarity_root_cuts(),
                                                        options.complementarity_node_cuts(),
                                                        options.complementarity_cuts());
+        // the user-owned node cadence's env value is the solve's, not the
+        // process's (no-op unless a kNode user heuristic set it)
+        problem_.restore_user_node_env();
 
         switch (rc)
           {

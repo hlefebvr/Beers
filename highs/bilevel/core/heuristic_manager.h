@@ -525,7 +525,7 @@ namespace highs::bilevel::core
         long long node_dispatch = 0;   // kNode dispatches seen (node_freq)
         long long node_nodes = 0;      // open nodes since the last fire
         Count root_runs = Count(0);    // root / sepa / root-done calls
-        Count incumbents = Count(0);   // points the MIP took as incumbent
+        Real  sepa_secs = Real(0);     // cumulative kRootSepaRound time
         // failure handling: disabled after kUserMaxThrows CONSECUTIVE throws
         Count throws_in_row = Count(0);
         bool  disabled = false;
@@ -555,6 +555,13 @@ namespace highs::bilevel::core
       // kNode entries (then node_freq counts evaluated open nodes, in steps
       // of this cadence).  Set by setup_root_heuristics.
       long long user_node_pub_freq_ = 0;
+      // The HIGHS_USERSOL_NODE_FREQ value the user-owned cadence replaced,
+      // restored after the solve (restore_user_node_env).
+      bool user_env_set_ = false;
+      bool user_env_had_prev_ = false;
+      std::string user_env_prev_;
+      // A lazy node-PADM build (built-ins off) that failed: not retried.
+      bool padm_lazy_failed_ = false;
       // The letter a schedule asked for, or 'E' (with a warning on stderr)
       // when it is not an ASCII letter/digit or clashes with a built-in
       // MipSolutionSource letter.

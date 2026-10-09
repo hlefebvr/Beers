@@ -964,6 +964,18 @@ KktReformulation::add_user_heuristic(std::shared_ptr<BilevelHeuristic> h)
       }
 
 void
+KktReformulation::restore_user_node_env()
+      {
+        if (!heur_.user_env_set_)
+          return;
+        if (heur_.user_env_had_prev_)
+          setenv("HIGHS_USERSOL_NODE_FREQ", heur_.user_env_prev_.c_str(), 1);
+        else
+          unsetenv("HIGHS_USERSOL_NODE_FREQ");
+        heur_.user_env_set_ = false;
+      }
+
+void
 KktReformulation::set_builtin_root_heuristics(bool on)
       {
         heur_.builtin_root_ = on;
@@ -1036,6 +1048,11 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
                   k = k == 0 ? f : std::min(k, f);
                 }
             heur_.user_node_pub_freq_ = std::max(1LL, k);
+            // remembered so the solve leaves the process as it found it
+            const char* prev = std::getenv("HIGHS_USERSOL_NODE_FREQ");
+            heur_.user_env_set_ = true;
+            heur_.user_env_had_prev_ = prev != nullptr;
+            heur_.user_env_prev_ = prev ? prev : "";
             setenv("HIGHS_USERSOL_NODE_FREQ",
                    std::to_string(heur_.user_node_pub_freq_).c_str(), 1);
           }

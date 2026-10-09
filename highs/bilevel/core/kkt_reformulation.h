@@ -369,6 +369,10 @@ namespace highs::bilevel
       // setup_root_heuristics.  true leaves the model's options untouched.
       void
       set_builtin_root_heuristics(bool on);
+      // Undo the HIGHS_USERSOL_NODE_FREQ the user-owned node cadence set
+      // (no-op otherwise).  Called by the solver once run_mip returns.
+      void
+      restore_user_node_env();
 
       // Root-heuristic manager setup: registers the single user-solution
       // callback under which every root heuristic (PADM, greedy

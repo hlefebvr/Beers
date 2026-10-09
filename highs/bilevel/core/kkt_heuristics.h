@@ -281,10 +281,12 @@ namespace highs::bilevel
       void
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in);
-      // The completion lane above (Options::builtin_root_heuristics).
-      void
+      // The completion lane above (Options::builtin_root_heuristics): its
+      // candidate is appended to `cands`; true when the lane ran, and the
+      // caller then runs the round's ONE inject_best.
+      bool
       sepa_round_builtin(const HighsCallbackOutput* data_out,
-                         HighsCallbackInput* data_in);
+                         std::vector<HeurCandidate>& cands);
 
       // ONE heuristic round (greedy completion, polish, PADM, the
       // alternate-seed re-runs, the PADM lanes at -j >= 2, DVS, injection,
@@ -332,8 +334,10 @@ namespace highs::bilevel
       // budget, clamped to the -t deadline and to `cap_limit`), exception
       // isolation (disabled after kUserMaxThrows consecutive throws).
       // `buffer` != nullptr: ROOT mode -- submissions are queued into it as
-      // kUser candidates for the round's inject_best, and the call leaves a
-      // heuristics-table row.  nullptr: NODE mode -- every submission is
+      // kUser candidates and CERTIFIED when the call ends (verdict in
+      // c.cert; only accepted ones count in the round's decisions), then
+      // compete in the round's inject_best; the call leaves a
+      // heuristics-table row with its best accepted point.  nullptr: NODE mode -- every submission is
       // certified at once through data_in.  Never touches heur_spent_.
       UserRunResult
       run_user_heuristic(UserHeuristic& u, HeuristicCallPoint call_point,
@@ -348,10 +352,18 @@ namespace highs::bilevel
       void
       user_run_node(const HighsCallbackOutput* data_out,
                     HighsCallbackInput* data_in);
-      // kRootSepaRound: the opt-in entries, after the completion lane.
-      void
+      // kRootSepaRound: the opt-in entries, after the completion lane,
+      // appending to the SAME candidate vector (one inject_best per round);
+      // each on a cumulative sepa-round pool of one call cap.  True when
+      // one ran.
+      bool
       sepa_round_user(const HighsCallbackOutput* data_out,
-                      HighsCallbackInput* data_in);
+                      HighsCallbackInput* data_in,
+                      std::vector<HeurCandidate>& cands);
+      // One call's cap: time_cap, or 5 % of the B&B budget (-t less
+      // preparation) when 0.
+      Real
+      user_call_cap(const UserHeuristic& u) const;
       // The context's follower_response service: the follower's response
       // at leader `x` through a private BilevelGreedy (HPR fallback off),
       // within `wall_cap` seconds.
@@ -925,6 +937,8 @@ namespace highs::bilevel
       bool seed_improves(Real obj) const;
       // A candidate attains the root dual bound AND the MIP side takes it.
       bool heur_proves_optimal();
+      // A point the round may decide on (user candidates: accepted only).
+      static bool in_hand(const HeurCandidate& c);
       // Which stop ended the round, for the closing log line.  DERIVED
       // from the two flags rather than recorded beside them: the flags
       // stay the only state, so the name cannot drift from the predicates.

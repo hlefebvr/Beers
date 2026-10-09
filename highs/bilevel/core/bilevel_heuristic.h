@@ -37,7 +37,8 @@
 ///             LEADER objective, minimised.
 ///
 ///         BUDGET.  A user heuristic has ONLY its own budget: the per-call
-///         cap (HeuristicSchedule::time_cap) and, at nodes, its own
+///         cap (HeuristicSchedule::time_cap), at the separation rounds a
+///         cumulative pool of one cap over all rounds, and at nodes its own
 ///         cumulative node pool (5 % of the B&B budget) and backoff.  It is
 ///         never charged to, gated by or switched off with the built-ins'
 ///         shared accounting (the root pool, the shared node pool, the node
@@ -53,7 +54,18 @@
 ///         or pointers to them, or to anything they return by reference.
 ///         run() is always invoked serially on the MIP main thread; a
 ///         heuristic may start threads of its own but must join them before
-///         returning.  No two calls on one instance overlap.
+///         returning.  No two calls on one instance overlap.  The context
+///         and the sink are NOT thread-safe: call them -- follower_response
+///         and every submit_* included -- only from the thread run() was
+///         called on, never from a thread the heuristic started.
+///
+///         DETERMINISM.  The solver enforces only WALL limits on user code
+///         (the per-call cap, and the node / sepa pools are charged wall
+///         seconds), while node_start is read off the solver's budget clock
+///         (effort seconds under HBS_DETERMINISTIC).  A run with registered
+///         heuristics therefore depends on machine load even under
+///         HBS_DETERMINISTIC; effort_budget() is there for heuristics that
+///         want to size their own work reproducibly.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -110,8 +122,10 @@ namespace highs::bilevel
   {
     unsigned call_points = unsigned(HeuristicCallPoint::kRoot);  ///< bitmask
     RootSlot root_slot = RootSlot::kLast;
-    /// Wall seconds per call; 0 => 5 % of the time limit.  Always clamped to
-    /// the -t wall deadline.  NOT charged to the built-ins' shared pool.
+    /// Wall seconds per call; 0 => 5 % of the B&B budget (the -t limit less
+    /// the preparation time).  Always clamped to the -t wall deadline.  NOT
+    /// charged to the built-ins' shared pool.  At kRootSepaRound the same
+    /// value is also the heuristic's cumulative budget over all rounds.
     double time_cap = 0.0;
     /// Tree-table "Src" letter of the incumbents this heuristic produces
     /// (default 'E', external).  Must be an ASCII letter or digit that no
@@ -125,7 +139,11 @@ namespace highs::bilevel
     /// node_freq-th one.  Otherwise the user heuristics own the cadence: K
     /// is the smallest node_freq over the registered kNode heuristics, and
     /// node_freq counts evaluated open nodes -- each heuristic fires once at
-    /// least node_freq nodes have passed since its last fire.
+    /// least node_freq nodes have passed since its last fire.  Either way
+    /// the publisher also applies HIGHS_USERSOL_MIN_DEPTH (set by
+    /// padm_node_min_depth) and, under the parallel tree, publishes only
+    /// from the main thread's dives (worker dives never publish), so there
+    /// node_freq effectively counts publications.
     int node_freq = 1;
     int node_min_depth = 0;  ///< nodes shallower than this neither fire nor count
     /// Exponential backoff (doubling the skip cadence, up to 64) after two
@@ -140,7 +158,8 @@ namespace highs::bilevel
   /// Verdict on one submitted candidate.
   enum class SubmitStatus
   {
-    kQueued,    ///< root call points: buffered, certified after run() returns
+    kQueued,    ///< root call points: buffered; certified when run() returns,
+                ///< and only accepted points count in the round's decisions
     kAccepted,  ///< node: certified AND better than the incumbent; armed
     kRejected,  ///< certification refused it (or it did not improve)
     kInvalid,   ///< malformed: wrong size, NaN/inf -- never reached the MIP
@@ -252,7 +271,8 @@ namespace highs::bilevel
     /// The follower's optimal response y(x) at leader x (length num_leader()),
     /// with the KKT duals that complete it -- the greedy completion's
     /// follower LP.  Integer leader columns are rounded and x is clamped to
-    /// its box.  Counts against this call's time.
+    /// its box.  Counts against this call's time; kFailed at once when
+    /// time_left() is 0.  Not thread-safe (see the file header).
     virtual FollowerResponse follower_response(const std::vector<double>& x) const = 0;
   };
 
