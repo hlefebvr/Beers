@@ -479,14 +479,19 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
         if (!solves_as_mip)
           std::cout << ::highs::bilevel::util::log_phase_close() << "\n";
 
+        // The user-owned node cadence's env value is the solve's, not the
+        // process's: restored however run_mip leaves (no-op unless a kNode
+        // user heuristic set it).
+        struct RestoreUserNodeEnv
+        {
+          Problem& p;
+          ~RestoreUserNodeEnv() { p.restore_user_node_env(); }
+        } restore_user_node_env{problem_};
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts(),
                                                        options.complementarity_node_cuts(),
                                                        options.complementarity_cuts());
-        // the user-owned node cadence's env value is the solve's, not the
-        // process's (no-op unless a kNode user heuristic set it)
-        problem_.restore_user_node_env();
 
         switch (rc)
           {

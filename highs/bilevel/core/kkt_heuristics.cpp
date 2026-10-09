@@ -3890,9 +3890,16 @@ namespace highs::bilevel
           }
         if (!m.user_greedy_->ok())
           return fr;
-        Real cap = std::max(Real(0.05), wall_cap);
+        // the time actually left -- no floor: below a usable minimum the
+        // LP is not started at all
+        Real cap = wall_cap;
         if (data_out)
-          cap = std::min(cap, std::max(Real(0.05), m.wall_left(data_out)));
+          cap = std::min(cap, m.wall_left(data_out));
+        if (!(cap >= Real(1e-3)))
+          {
+            fr.status = FollowerResponse::Status::kFailed;
+            return fr;
+          }
         m.user_greedy_->set_wall_deadline(cap);
         // own thread: an aux solve on the engine thread hits the
         // thread-local scheduler mismatch (see polish_candidate)
@@ -4056,12 +4063,23 @@ namespace highs::bilevel
         res.accepted_obj = Real(sink.accepted_obj());
         if (buffer)
           {
-            // ROOT mode: certify the call's queued points NOW, best first,
-            // so the round's decisions (have_point, the at-bound stop, the
+            // ROOT mode: certify the call's queued points NOW, so the
+            // round's decisions (have_point, the at-bound stop, the
             // pass-found flag) see only points the gate ACCEPTED -- an
             // uncertified or rejected user point must never starve a
-            // built-in engine.  The verdict is memoised in c.cert, so
-            // inject_best does not certify a rejected point again.
+            // built-in engine.  Verdicts are memoised in c.cert.
+            //
+            // BOUNDED: best objective first, and STOP at the first
+            // acceptance -- only the best accepted point matters to those
+            // decisions, and it is the point left ARMED (the worse ones
+            // stay kUnknown; inject_best sorts best-first, so it re-offers
+            // this one before it could ever reach them).  Also stop once
+            // the call's own cap or the -t deadline has passed (the best
+            // point is always certified, unless the deadline is gone); the
+            // points not reached are DROPPED (kRejected) -- one repair LP
+            // each is exactly the cost a flood of submissions must not
+            // impose.  The time is the heuristic's own (row time, sepa
+            // pool), never the shared pool.
             std::vector<std::size_t> idx;
             for (std::size_t k = n0; k < buffer->size(); ++k)
               idx.push_back(k);
@@ -4070,15 +4088,31 @@ namespace highs::bilevel
                              { return (*buffer)[a].obj < (*buffer)[b].obj; });
             res.found = false;
             res.best_obj = Real(1e300);
-            for (const std::size_t k : idx)
+            bool stop = false;
+            std::size_t dropped = 0;
+            for (std::size_t q = 0; q < idx.size(); ++q)
               {
-                HeurCandidate& c = (*buffer)[k];
-                if (try_candidate(c, data_in) && c.obj < res.best_obj)
+                HeurCandidate& c = (*buffer)[idx[q]];
+                if (!stop)
+                  stop = m.wall_left(data_out) <= Real(0)
+                         || (q > 0 && ctx.time_left() <= 0.0);
+                if (stop)
+                  {
+                    c.cert = HeurCandidate::Cert::kRejected;
+                    ++dropped;
+                    continue;
+                  }
+                if (try_candidate(c, data_in))
                   {
                     res.found = true;
                     res.best_obj = c.obj;
+                    break;   // the best accepted point; the rest: kUnknown
                   }
               }
+            if (dropped && ::highs::bilevel::util::hbs_verbose())
+              std::cerr << "[user-heur] " << u.name << ": " << dropped
+                        << " queued point(s) dropped uncertified (cap or "
+                           "deadline passed)\n";
             ++u.root_runs;
           }
         res.secs = Real(ctx.elapsed());

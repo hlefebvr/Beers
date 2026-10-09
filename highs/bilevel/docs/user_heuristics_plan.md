@@ -291,6 +291,15 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   uncertified or rejected user point can never starve a built-in engine (the PADM no-point cap,
   the DVS-lane early fallback, the budget latch, DVS no-point). Rejected ones stay out of
   everything; the table row reports the best accepted objective.
+- **Bounded certification (review round 3).** Certifying every queued point cost one repair LP
+  each (400 points on a 0.05 s cap measured 1.67 s on bmilplib_410_8). Now: best first, stop
+  at the first acceptance, and stop once the call's cap or the deadline has passed (the best
+  point is always tried unless the deadline is gone; the rest are dropped). The armed point is
+  then the call's best accepted one, and the round's single `inject_best` (root and sepa)
+  re-offers candidates best-first, so the point left armed when the callback returns is the
+  best accepted candidate of the round. ctest `hbs_user_heur_flood` holds this.
+- **`restore_user_node_env`** runs from a scope guard around `run_mip` (also on a throw);
+  `follower_response` uses the time actually left (no 0.05 s floor; `kFailed` below 1 ms).
 - **Late first pass call point (review round 2).** Each entry is told the bit it registered
   for (`kRoot` when it has both), not `kRoot` blindly.
 - **Environment hygiene (review round 2).** The user-owned cadence restores

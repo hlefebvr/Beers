@@ -91,7 +91,8 @@ the user caps and the user node / sepa pools are charged in **wall** seconds whi
 `node_start` reads the **effort** clock, so a run with registered heuristics depends on
 machine load. The context and the sink are **not thread-safe**: call them (including
 `follower_response` and every `submit_*`) only from the thread `run()` runs on.
-`follower_response` returns `kFailed` at once when `time_left()` is 0.
+`follower_response` runs on the time actually left and returns `kFailed` at once when less
+than 1 ms remains.
 
 ## Candidates
 
@@ -105,8 +106,12 @@ Every format ends in the solver's own gate (`trySolution` -> `certifyUserSolutio
 rows, integrality and complementarity on the full KKT vector, with dual re-derivation), after
 the integrality pre-gate. A wrong size or a NaN/inf entry is `kInvalid` and never reaches the
 MIP; `sink.last_reason()` says why. At the **root** a submission is buffered (`kQueued`): it
-joins the round's candidates as `Producer::kUser` and is **certified when the call returns**
-(best first; the verdict is memoised). Only ACCEPTED user points count in the round's decisions
+joins the round's candidates as `Producer::kUser` and is **certified when the call returns**:
+best objective first, stopping at the first acceptance (that point stays armed; the worse
+ones are left to `inject_best`, which re-offers the accepted one first) and once the call's
+cap or the `-t` deadline has passed (the best point is always tried unless the deadline is
+gone; points not reached are dropped). The certification time is the heuristic's own (row
+time, sepa pool). Verdicts are memoised. Only ACCEPTED user points count in the round's decisions
 -- the stop rules (`have_point`, the at-bound short-circuit, the budget latch, the PADM
 no-point cap, the pass-found flag that gates DVS no-point) -- and a rejected one stays out of
 everything; accepted ones then compete in the one `inject_best` (best objective first). The

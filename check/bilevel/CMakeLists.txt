@@ -611,6 +611,7 @@ if(BUILD_BILEVEL)
   add_hbs_user_heur(rootdone "${HBS_UH_GEN}")  # kRootDone second pass
   add_hbs_user_heur(nodeaccept "${HBS_UH_MIBLP}") # node kAccepted + re-arm
   add_hbs_user_heur(bogus   "${HBS_UH_GEN}")   # rejected point moves nothing
+  add_hbs_user_heur(flood   "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8") # bounded certification
   add_hbs_user_heur(nodepub "${HBS_UH_GEN}")   # user-owned node cadence
   add_hbs_user_heur(nodeindep "${HBS_UH_GEN}") # own budget past the kill switch
   set_tests_properties(hbs_user_heur_nodeindep PROPERTIES

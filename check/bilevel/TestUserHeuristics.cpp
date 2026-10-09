@@ -17,6 +17,8 @@
 ///                      within a slot, and their rows around the built-ins'
 ///           node       kNode dispatch, node_freq and node_min_depth
 ///           nodepub    user-owned node publication cadence (min node_freq)
+///           flood      400 queued points on a 0.05 s cap: certification
+///                      stays bounded, the best accepted point wins
 ///           sepa       kRootSepaRound dispatch and its cumulative pool
 ///           rootdone   kRootDone runs in the end-of-root second pass
 ///           nodeaccept a node kAccepted point survives a later rejection
@@ -502,6 +504,49 @@ namespace
             note(os.str());
           }));
       }
+    else if (which == "flood")
+      {
+        // 400 queued points per call on a small cap must not buy 400
+        // repair LPs.  uh-flood-good: one good point among 400 WORSE
+        // infeasible ones -- certified best-first, accepted at once, and it
+        // wins the injection (letter M).  uh-flood-bad: 400 BETTER
+        // infeasible ones -- certification stops at the cap.  Built-ins off
+        // so the star is decided between these two.
+        options.builtin_root_heuristics(false);
+        setenv("HBS_VERBOSE", "1", 1);   // the "[user-heur] ... dropped" line
+        // (a cap its own follower LP fits under load; the 0.05 s bound is
+        // asserted on uh-flood-bad)
+        HeuristicSchedule sg = sched(kRootBit, RootSlot::kFirst, 2.0);
+        sg.source_letter = 'M';
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-flood-good", sg,
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+            const FollowerResponse fr = ctx.follower_response(ctx.lp_leader());
+            if (fr.status != FollowerResponse::Status::kOk) return;
+            const std::vector<double> good = kkt_from(ctx, fr);
+            for (int k = 0; k < 400; ++k)
+              {
+                std::vector<double> v(good);
+                if (!lower_objective(ctx, v, -1e3 * (k + 1))) return;  // raise
+                sink.submit_kkt(v);
+              }
+            note(std::string("good=") + status_name(sink.submit_kkt(good)));
+          }));
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-flood-bad", sched(kRootBit, RootSlot::kLast, 0.05),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+            const std::vector<double> lp = ctx.lp_point();
+            if (lp.empty()) return;
+            int queued = 0;
+            for (int k = 0; k < 400; ++k)
+              {
+                std::vector<double> v(lp);
+                if (!lower_objective(ctx, v, 1e3 * (k + 1))) return;
+                queued += sink.submit_kkt(v) == SubmitStatus::kQueued;
+              }
+            note("bad_queued=" + std::to_string(queued));
+          }));
+      }
     else if (which == "nodepub")
       {
         // the built-in node engines publish nothing (padm_node_freq 0): the
@@ -831,6 +876,39 @@ namespace
                           + "\n  new: " + (k < b.size() ? b[k] : "<eof>") + ")"));
         const std::vector<std::string> rows = table_rows(out);
         check(index_of(rows, "uh-bogus") == 0, "bogus: its row reports no point");
+      }
+    else if (which == "flood")
+      {
+        check(result(out, "good") == "Queued", "flood: good point queued");
+        check(result(out, "bad_queued") == "400", "flood: 400 bad points queued");
+        // the rows' time column includes the certification
+        auto row_secs = [&out](const std::string& name) {
+          std::smatch m;
+          const std::regex re("\n  [ *] " + name + R"( +\S+ +([0-9.]+)\n)");
+          return std::regex_search(out, m, re) ? num(m[1].str()) : 1e9;
+        };
+        const double tg = row_secs("uh-flood-good"), tb = row_secs("uh-flood-bad");
+        // load-robust: the number of points NOT certified (a repair LP is a
+        // few ms here, so the 0.05 s cap leaves most of the 400 untouched)
+        std::smatch dm;
+        const bool has_drop = std::regex_search(
+          out, dm, std::regex(R"(uh-flood-bad: ([0-9]+) queued point\(s\) dropped)"));
+        check(has_drop && num(dm[1].str()) >= 200,
+              "flood: certification stopped at the cap (dropped "
+              + (has_drop ? dm[1].str() : std::string("none")) + " of 400)");
+        check(out.find("uh-flood-good: ") == std::string::npos
+                || out.find("uh-flood-good: ") == out.find("uh-flood-good: source"),
+              "flood: the good call stopped at its first acceptance (nothing dropped)");
+        check(tg < 2.0 + 0.5 && tb < 1.0,
+              "flood: certification bounded by the cap (" + std::to_string(tg)
+              + " s, " + std::to_string(tb) + " s for 400 points each)");
+        const std::vector<std::string> rows = table_rows(out);
+        check(index_of(rows, "*uh-flood-good") >= 0,
+              "flood: the best ACCEPTED point is the injected one");
+        // (-V prints HiGHS's raw tree table, Src in the first column)
+        check(std::regex_search(out, std::regex(R"(\n  M +[0-9]+s )"))
+                || std::regex_search(out, std::regex(R"(\n M +[0-9]+ )")),
+              "flood: ... and the incumbent (letter M)");
       }
     else if (which == "nodepub")
       {
