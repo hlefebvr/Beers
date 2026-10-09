@@ -28,12 +28,15 @@ namespace highs::bilevel {
 
 enum class HeuristicCallPoint : unsigned { kRoot = 1, kRootSepaRound = 2, kRootDone = 4, kNode = 8 };
 
-enum class RootSlot { kFirst, kLast };      // relative to the built-in root pass
+enum class RootSlot { kFirst, kLast, kOnly };  // relative to the built-in root pass;
+                                               // kOnly on any registration turns the
+                                               // built-in portfolio off (see 2.3)
 
 struct HeuristicSchedule {
   unsigned call_points = unsigned(HeuristicCallPoint::kRoot);   // bitmask
   RootSlot root_slot   = RootSlot::kLast;
-  double   time_cap    = 0;     // seconds per call; 0 => default (see 2.3)
+  double   time_cap    = 0;     // wall seconds per call; 0 => 5 % of -t (see 2.3)
+  char     source_letter = 'U'; // tree-table "Src" letter for its accepted points
   int      node_freq   = 1;     // fire on every k-th kNode dispatch
   int      node_min_depth = 0;
   bool     backoff     = true;  // exponential backoff after dry node runs
@@ -87,17 +90,25 @@ greedy -> check -> DVS-rootlp -> PADM -> check -> alt-seed -> check
 join lanes -> DVS-seeded -> publish/inject_best
 ```
 
-Rules:
-1. Each user engine's own cap = `heur_budget(time_cap or default, floor, …)`;
-   default `time_cap` = the pass's pool size (5 % of `-t`). Spend is **charged to the shared
-   pool** (`charge_heur_spent`), so a slow `kFirst` heuristic that finds a good point can latch
-   the chain and skip later built-ins — exactly like greedy does today.
-2. A user engine is **not** suppressed by the soft-pool latch (`stop_`) — the user asked for it.
-   It *is* skipped on `stopped_at_bound_` and on the wall deadline. *(Open question Q2.)*
-3. Its candidates go into `cands_` → participate in `have_point()`, `heur_proves_optimal()`,
-   `best_point_obj()` and the single `inject_best` (best-first until accepted).
-4. Not a PADM seed in v1 (greedy keeps that role). *(Q4.)*
-5. Once per solve, like the pass (restart re-fires `kFirstRootLp`, latched).
+Rules (decided):
+1. **Own budget only.** A user engine gets its own per-call cap (`time_cap`, default
+   5 % of `-t`, wall seconds, clamped to the wall deadline). Its spend is **not** charged to
+   the shared pool, so a `kFirst` heuristic can never starve the built-ins, and the built-ins'
+   pool latch (`stop_`) never suppresses a user heuristic. User heuristics always run, except
+   on `stopped_at_bound_` (root bound attained — nothing left to gain) and the `-t` wall
+   deadline.
+   *Determinism:* the MIP's synthetic ticks do not see user work, so the cap is wall time;
+   `ctx.effort_budget()` publishes the deterministic budget for heuristics that want to size
+   their own work (iterations) deterministically. Documented as the user's responsibility.
+2. Candidates go into `cands_` → participate in `have_point()`, `heur_proves_optimal()`,
+   `best_point_obj()` and the single `inject_best` (best-first until accepted). So a good user
+   point can still let the built-ins stop early once *their* pool is spent — that is their
+   rule, not a charge.
+3. **PADM seed = best certified point in hand** (see 2.4a), regardless of producer.
+4. Once per solve, like the pass (restart re-fires `kFirstRootLp`, latched).
+5. **`kOnly`**: if any registration has `kOnly`, the built-in engines are skipped and only
+   user heuristics run (registration order; `kFirst` ones before `kLast`/`kOnly` ones).
+   Scope: see Q8.
 
 **`kRootDone` second pass** — same slots, if the pass re-runs (seed moved, no incumbent).
 **`kRootSepaRound`** — opt-in only (bit not in default mask); runs after greedy-sepa, skipped
@@ -122,12 +133,27 @@ Root: submissions are buffered as `HeurCandidate{producer=kUser, tag=name}` and 
 `kAccepted / kRejected` (with reason when available). Integrality pre-gate (`point_integral`)
 applies to all formats. Bad sizes/NaN → `kInvalid`, nothing reaches the MIP.
 
+### 2.4a PADM seeding from the best point
+
+Today the PADM seed is the greedy point (`have_greedy_seed_`, `greedy_seed_xy_`), used as
+`warmstart_1st` (primal xy only) plus PADM's objective cut and `pass_best`. Generalise to
+`padm_seed_` = best point in hand, guarded by the existing `seed_improves()` bar.
+
+- A user point is a seed only once **certified** (accepted by `trySolution`): an uncertified
+  point used as PADM's objective cut could cut off every feasible point. `kFirst` user
+  candidates are therefore certified eagerly at the end of their slot (as
+  `heur_proves_optimal()` already does), not deferred to `inject_best`.
+- Greedy points keep seeding as today (feasible by construction).
+- Scope for v1 (Q9): seed producers = greedy + user only. Making polished/DVS points seed too is
+  the fully generic rule but changes default behaviour → separate, measured change.
+
 ### 2.5 Failure, attribution, thread-safety
 
 - Exceptions from `run()` caught **per heuristic** (not just per call point): logged loudly,
   the rest of the portfolio continues; after N consecutive throws the method is disabled.
 - New `Producer::kUser`; table row and `[heur-attr]` lines use `name()`; tree-table source
-  letter: a new `kSolutionSourceUserHeuristic` (`U`) — *(Q5)*.
+  letter = `schedule().source_letter` (default `U`; rejected if it clashes with a built-in
+  letter → falls back to `U` with a warning).
 - `run()` is always invoked **serially on the MIP main thread** (also under the async parallel
   tree: the hook fires at the serial pause). A heuristic may spawn its own threads but must join
   before returning. No concurrent calls on one instance.
@@ -157,14 +183,21 @@ applies to all formats. Bad sizes/NaN → `kInvalid`, nothing reaches the MIP.
    heuristics table with zero registrations).
 8. Docs: section in `heuristics.md`, entry in `highs/bilevel/README.md`; this plan → design doc.
 
-## 4. Open questions
+## 4. Decisions
 
-- **Q1 Slots.** Only `kFirst`/`kLast`, or also `kReplaceBuiltins` (run only user heuristics)?
-- **Q2 Budget latch.** Should `kLast` user heuristics run even when the built-ins already latched
-  the pool (recommended: yes, own cap bounds them), or obey the latch like built-ins?
-- **Q3 Default cap.** Pool size (5 % of `-t`) per call, or an explicit required value?
-- **Q4 Seeding.** Should a `kFirst` user point become PADM's warm start/cut (like greedy) in v1?
-- **Q5 Reporting.** New source letter `U`, or reuse an existing one?
-- **Q6 API home.** `HiGHSBilevelSolver::add_heuristic` (recommended) vs `KktReformulation`.
-- **Q7 Exposure.** CLI cannot load user code; is a C++-library-only API fine for v1 (no
-  plugin loading, no Python)?
+- Slots: `kFirst`, `kLast`, `kOnly`.
+- Budget: per-heuristic cap only, never charged to the shared pool; always runs (except at-bound
+  / wall deadline).
+- Default cap: 5 % of `-t`, wall.
+- PADM seed: best certified point in hand (greedy or user).
+- Source letter: user-chosen, default `U`.
+- API home: `HiGHSBilevelSolver::add_heuristic`.
+- C++ library only for v1.
+
+## 5. Open questions
+
+- **Q8 `kOnly` scope.** Root built-ins only (greedy, DVS, PADM, lanes, alt-seed, sepa lane,
+  root-done re-run, DVS-nopoint), or node built-ins (node PADM / rounding) as well?
+  Recommendation: all call points — "only my heuristics" should mean only.
+- **Q9 Seed scope.** v1 seeds from greedy + user points only (default behaviour unchanged), with
+  "any producer" as a measured follow-up? Recommendation: yes.
