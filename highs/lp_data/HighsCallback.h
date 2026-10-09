@@ -129,6 +129,11 @@ struct HighsCallbackInput {
   // letter of the user bilevel heuristic that produced the armed point
   // (0 = the default "E").  Ignored for every other source.
   char user_solution_letter = 0;
+  // Simplex ticks the certifier's dual-repair LP has spent in this
+  // callback (cumulative; set by the solver's certifier).  Lets a caller
+  // budget its certifications deterministically.  Not exposed through the
+  // C API.
+  double user_solution_cert_ticks = 0.0;
 
   using UserSolutionCertifier = bool (*)(void*, const std::vector<double>&);
   UserSolutionCertifier user_solution_certifier = nullptr;

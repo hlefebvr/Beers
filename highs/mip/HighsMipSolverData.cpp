@@ -7867,7 +7867,17 @@ void HighsMipSolverData::queryExternalSolution(
 
 bool HighsMipSolverData::userSolutionCertifierCallback(
     void* mipdata, const std::vector<double>& sol) {
-  return static_cast<HighsMipSolverData*>(mipdata)->certifyUserSolution(sol);
+  HighsMipSolverData& md = *static_cast<HighsMipSolverData*>(mipdata);
+  // The certification's deterministic cost -- the dual-repair LP's simplex
+  // ticks -- reported back to the caller (HighsCallbackInput::
+  // user_solution_cert_ticks), so it can budget certifications in work
+  // rather than wall time.
+  const double ticks0 = md.user_solution_cleanup_worker_.ticks();
+  const bool ok = md.certifyUserSolution(sol);
+  if (md.mipsolver.callback_)
+    md.mipsolver.callback_->data_in.user_solution_cert_ticks +=
+        md.user_solution_cleanup_worker_.ticks() - ticks0;
+  return ok;
 }
 
 // The acceptance gate for a candidate user solution, as a question that can be

@@ -3587,8 +3587,15 @@ namespace highs::bilevel
           double effort = 0.0;
           bool det = false;
           std::chrono::steady_clock::time_point t0;
-          std::function<FollowerResponse(const std::vector<double>&, double)>
+          // (leader, budget, tick mode, out: effort used)
+          std::function<FollowerResponse(const std::vector<double>&, double,
+                                         bool, double*)>
             fr;
+          // HBS_DETERMINISTIC: the call's DETERMINISTIC account, in effort
+          // seconds -- the cap, drawn down by the solver's own work for this
+          // call (follower_response LPs, certification LPs), never by the
+          // user's wall time.  Mutable: the services charge it.
+          mutable double effort_left = 0.0;
 
           HeuristicCallPoint call_point() const override { return cp; }
           int node_depth() const override { return depth; }
@@ -3657,7 +3664,15 @@ namespace highs::bilevel
           follower_response(const std::vector<double>& x) const override
           {
             if (!fr) return FollowerResponse();
-            return fr(x, time_left());
+            if (det)
+              {
+                // ticks, against the call's deterministic account
+                double used = 0.0;
+                FollowerResponse r = fr(x, effort_left, true, &used);
+                effort_left -= used;
+                return r;
+              }
+            return fr(x, time_left(), false, nullptr);
           }
         };
 
@@ -3737,7 +3752,7 @@ namespace highs::bilevel
                              std::to_string(d.ul_num_primal_vars));
             if (!all_finite(x))
               return invalid("submit_leader: non-finite entry");
-            if (ctx_.time_left() <= 0.0)
+            if (ctx_.det ? ctx_.effort_left <= 0.0 : ctx_.time_left() <= 0.0)
               return reject("submit_leader: no time left for the follower "
                             "response");
             const FollowerResponse fr = ctx_.follower_response(x);
@@ -3856,8 +3871,10 @@ namespace highs::bilevel
       FollowerResponse
       KktHeuristics::user_follower_response(const RealVector& x,
                                             const HighsCallbackOutput* data_out,
-                                            Real wall_cap)
+                                            Real wall_cap, bool tick_mode,
+                                            Real* effort_used)
       {
+        if (effort_used) *effort_used = Real(0);
         FollowerResponse fr;
         if (Index(x.size()) != r_.data_.ul_num_primal_vars)
           return fr;
@@ -3891,8 +3908,24 @@ namespace highs::bilevel
         if (!m.user_greedy_->ok())
           return fr;
         // the time actually left -- no floor: below a usable minimum the
-        // LP is not started at all
+        // LP is not started at all.  TICK mode (HBS_DETERMINISTIC):
+        // `wall_cap` is the call's remaining EFFORT budget, enforced in
+        // simplex ticks on every LP the response solves; the wall limit is
+        // only the safety net the built-ins use (the -t deadline, and
+        // kHeurWallFactor x the budget, floored at 1 s).
         Real cap = wall_cap;
+        double tick_budget = 0.0;
+        if (tick_mode)
+          {
+            tick_budget = double(wall_cap) * det_ticks_per_sec();
+            if (!(tick_budget >= 1.0))
+              {
+                fr.status = FollowerResponse::Status::kFailed;
+                return fr;
+              }
+            cap = std::max(Real(1), Real(kHeurWallFactor) * wall_cap)
+                  + Real(0.05);
+          }
         if (data_out)
           cap = std::min(cap, m.wall_left(data_out));
         if (!(cap >= Real(1e-3)))
@@ -3901,6 +3934,7 @@ namespace highs::bilevel
             return fr;
           }
         m.user_greedy_->set_wall_deadline(cap);
+        m.user_greedy_->set_tick_budget(tick_budget);
         // own thread: an aux solve on the engine thread hits the
         // thread-local scheduler mismatch (see polish_candidate)
         GreedyHeuristic* g = m.user_greedy_.get();
@@ -3910,6 +3944,9 @@ namespace highs::bilevel
         bool ok = false;
         try { ok = fut.get(); }
         catch (const std::exception&) { ok = false; }
+        if (tick_mode && effort_used)
+          *effort_used = Real(g->ticks_used() / det_ticks_per_sec());
+        m.user_greedy_->set_tick_budget(0.0);
         fr.status = FollowerResponse::Status::kFailed;
         if (!ok)
           return fr;
@@ -4018,9 +4055,15 @@ namespace highs::bilevel
           ? double(std::max(Real(0), std::min(Real(ctx.cap),
                                               m.bnb_time_left(data_out))))
           : 0.0;
-        ctx.fr = [this, data_out](const std::vector<double>& x, double left) {
-          return user_follower_response(x, data_out, Real(left));
+        ctx.fr = [this, data_out](const std::vector<double>& x, double left,
+                                  bool tick_mode, double* used) {
+          Real u = Real(0);
+          FollowerResponse r =
+            user_follower_response(x, data_out, Real(left), tick_mode, &u);
+          if (used) *used = double(u);
+          return r;
         };
+        ctx.effort_left = ctx.cap;
         ctx.t0 = std::chrono::steady_clock::now();
         UserHeurSink sink(*this, u, ctx, data_in, buffer);
 
@@ -4086,23 +4129,45 @@ namespace highs::bilevel
             std::stable_sort(idx.begin(), idx.end(),
                              [buffer](std::size_t a, std::size_t b)
                              { return (*buffer)[a].obj < (*buffer)[b].obj; });
+            // HBS_DETERMINISTIC: the stop is the certification's own WORK
+            // (the repair LP's ticks, HighsCallbackInput::
+            // user_solution_cert_ticks) against the call's deterministic
+            // account, so which points get certified does not depend on
+            // machine load; the -t deadline still stops it.  Otherwise the
+            // call's wall cap, as before.
             res.found = false;
             res.best_obj = Real(1e300);
             bool stop = false;
             std::size_t dropped = 0;
+            const double cert_floor =
+              double(r_.model_.getLp().a_matrix_.numNz());
             for (std::size_t q = 0; q < idx.size(); ++q)
               {
                 HeurCandidate& c = (*buffer)[idx[q]];
                 if (!stop)
                   stop = m.wall_left(data_out) <= Real(0)
-                         || (q > 0 && ctx.time_left() <= 0.0);
+                         || (q > 0 && (ctx.det ? ctx.effort_left <= 0.0
+                                               : ctx.time_left() <= 0.0));
                 if (stop)
                   {
                     c.cert = HeurCandidate::Cert::kRejected;
                     ++dropped;
                     continue;
                   }
-                if (try_candidate(c, data_in))
+                const double cert0 = data_in->user_solution_cert_ticks;
+                const bool accepted = try_candidate(c, data_in);
+                // charged: the repair LP's ticks, plus one tick per KKT
+                // nonzero for the work that is not simplex work (the
+                // postsolve and the feasibility check, O(nnz) passes; a
+                // certification that never reaches a repair LP still
+                // costs that).  Calibrated: bmilplib_410_8, 306k nonzeros,
+                // ~1.8 ms per repair-free certification = ~1.2 ticks/nnz at
+                // the reference rate.
+                if (ctx.det)
+                  ctx.effort_left -=
+                    (data_in->user_solution_cert_ticks - cert0 + cert_floor)
+                    / det_ticks_per_sec();
+                if (accepted)
                   {
                     res.found = true;
                     res.best_obj = c.obj;

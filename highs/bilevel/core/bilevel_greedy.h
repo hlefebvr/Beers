@@ -120,6 +120,14 @@ namespace highs::bilevel
         /// respond to exactly the leader it is handed (the user heuristics'
         /// follower_response), which turns it off.  Default on.
         void set_hpr_fallback(bool on) { hpr_fallback_ = on; }
+        /// DETERMINISTIC budget of the next run(), in simplex ticks summed
+        /// over every LP it solves (0 = none, the default): each solve is
+        /// interrupted once the run's ticks reach it (a simplex-interrupt
+        /// callback, as PadmReformulation::arm_tick_clamp), and the wall
+        /// limit then only carries the run()'s time_cap / deadline safety
+        /// net.  ticks_used() is what the last run() spent.
+        void set_tick_budget(double ticks) { tick_budget_ = ticks; }
+        double ticks_used() const { return ticks_run_; }
         Count sel_violated() const { return sel_violated_; }
         Count sel_ok() const { return sel_ok_; }
         Count sel_fallback() const { return sel_fallback_; }
@@ -372,6 +380,10 @@ namespace highs::bilevel
         std::vector<Real>  sel_cost_;           // its TRUE objective (see there)
         Real               gate_tol_ = Real(1e-6);
         bool               hpr_fallback_ = true;
+        double             tick_budget_ = 0.0;
+        mutable double     ticks_run_ = 0.0;
+        // hgs_optimize under the tick budget (plain hgs_optimize without one)
+        void optimize(Highs& m) const;
         Count sel_checked_ = 0, sel_violated_ = 0, sel_ok_ = 0,
               sel_fallback_ = 0;
         std::unique_ptr<Highs> foll_;

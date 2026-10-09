@@ -59,13 +59,14 @@
 ///         and every submit_* included -- only from the thread run() was
 ///         called on, never from a thread the heuristic started.
 ///
-///         DETERMINISM.  The solver enforces only WALL limits on user code
-///         (the per-call cap, and the node / sepa pools are charged wall
-///         seconds), while node_start is read off the solver's budget clock
-///         (effort seconds under HBS_DETERMINISTIC).  A run with registered
-///         heuristics therefore depends on machine load even under
-///         HBS_DETERMINISTIC; effort_budget() is there for heuristics that
-///         want to size their own work reproducibly.
+///         DETERMINISM.  In deterministic mode (HBS_DETERMINISTIC, the
+///         default) the solver's own work for your heuristic --
+///         follower_response and the certification of your submissions --
+///         is tick-budgeted, against an account of the call's cap in effort
+///         seconds.  Your run() is measured in wall time: a run is
+///         reproducible as long as no wall cap (per-call cap, node / sepa
+///         pool, -t) binds.  For reproducible runs, bound your own work by
+///         iteration counts and treat the cap as a safety net.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -271,8 +272,12 @@ namespace highs::bilevel
     /// The follower's optimal response y(x) at leader x (length num_leader()),
     /// with the KKT duals that complete it -- the greedy completion's
     /// follower LP.  Integer leader columns are rounded and x is clamped to
-    /// its box.  Counts against this call's time; kFailed at once when
-    /// time_left() is 0.  Not thread-safe (see the file header).
+    /// its box.  Counts against this call's budget: under
+    /// HBS_DETERMINISTIC its LPs are limited in simplex ticks by the call's
+    /// remaining effort account (the cap in effort seconds, drawn down by
+    /// earlier responses and certifications), otherwise by time_left();
+    /// kFailed at once when that is spent.  Not thread-safe (see the file
+    /// header).
     virtual FollowerResponse follower_response(const std::vector<double>& x) const = 0;
   };
 

@@ -345,6 +345,7 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
             Real target)
         {
           if (!ok_) return false;
+          ticks_run_ = 0.0;
           target_ = target;
           have_best_duals_ = false;
           have_pending_duals_ = false;
@@ -800,7 +801,7 @@ BilevelGreedy::hpr_leader(Real time_limit, std::vector<Real>& out)
           give_budget(*fc_hpr_, time_limit);
           ::highs::bilevel::util::hgs_update(*fc_hpr_);
           const auto t0 = std::chrono::steady_clock::now();
-          ::highs::bilevel::util::hgs_optimize(*fc_hpr_);
+          optimize(*fc_hpr_);
           fc_hpr_secs_ = std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - t0).count();
           // LATCH ON A VERDICT, NOT ON AN ATTEMPT.  fc_hpr_done_ used to be
@@ -824,9 +825,37 @@ BilevelGreedy::hpr_leader(Real time_limit, std::vector<Real>& out)
         }
 
 void
+BilevelGreedy::optimize(Highs& m) const
+        {
+          if (!(tick_budget_ > 0.0))
+            {
+              ::highs::bilevel::util::hgs_optimize(m);
+              return;
+            }
+          const double t0 = m.cumulativeSyntheticTick();
+          const double stop_tick =
+            t0 + std::max(1.0, tick_budget_ - ticks_run_);
+          Highs* mp = &m;
+          m.setCallback(
+            [mp, stop_tick](int, const std::string&, const HighsCallbackOutput*,
+                            HighsCallbackInput* data_in, void*)
+            {
+              if (mp->cumulativeSyntheticTick() > stop_tick)
+                data_in->user_interrupt = true;
+            },
+            nullptr);
+          m.startCallback(kCallbackSimplexInterrupt);
+          ::highs::bilevel::util::hgs_optimize(m);
+          m.stopCallback(kCallbackSimplexInterrupt);
+          ticks_run_ += m.cumulativeSyntheticTick() - t0;
+        }
+
+void
 BilevelGreedy::give_budget(Highs& m, Real budget) const
         {
-          Real eff = budget;
+          // under a tick budget the work is bounded in ticks (optimize); the
+          // wall limit is then only the deadline safety net
+          Real eff = tick_budget_ > 0.0 ? Real(1e9) : budget;
           if (have_deadline_)
             {
               const Real wall_left = std::chrono::duration<Real>(
@@ -958,7 +987,7 @@ BilevelGreedy::solve_follower_on(Highs& m, const std::vector<Real>& leader,
             }
           ::highs::bilevel::util::hgs_update(m);
           const auto t_solve = std::chrono::steady_clock::now();
-          ::highs::bilevel::util::hgs_optimize(m);
+          optimize(m);
           if (&m == foll_.get()) ++foll_solves_;
           if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
             std::cerr << "[greedy-dbg] follower solve limit=" << time_limit
@@ -1282,7 +1311,7 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
           }
           give_budget(*dual_lp_, time_limit);
           const auto t_sel = std::chrono::steady_clock::now();
-          ::highs::bilevel::util::hgs_optimize(*dual_lp_);
+          optimize(*dual_lp_);
           const double sel_secs = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - t_sel).count();
           if (dual_lp_->getModelStatus() != HighsModelStatus::kOptimal)

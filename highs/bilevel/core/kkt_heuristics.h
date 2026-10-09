@@ -366,11 +366,15 @@ namespace highs::bilevel
       user_call_cap(const UserHeuristic& u) const;
       // The context's follower_response service: the follower's response
       // at leader `x` through a private BilevelGreedy (HPR fallback off),
-      // within `wall_cap` seconds.
+      // within `wall_cap` wall seconds -- or, with `tick_mode`
+      // (HBS_DETERMINISTIC), within `wall_cap` EFFORT seconds enforced in
+      // simplex ticks (the wall then only a safety net); `effort_used`
+      // receives the effort spent.
       FollowerResponse
       user_follower_response(const RealVector& x,
                              const HighsCallbackOutput* data_out,
-                             Real wall_cap);
+                             Real wall_cap, bool tick_mode = false,
+                             Real* effort_used = nullptr);
       // The KKT model's objective (linear part + offset) at a full vector.
       Real
       kkt_objective(const RealVector& full) const;

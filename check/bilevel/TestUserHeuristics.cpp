@@ -17,6 +17,8 @@
 ///                      within a slot, and their rows around the built-ins'
 ///           node       kNode dispatch, node_freq and node_min_depth
 ///           nodepub    user-owned node publication cadence (min node_freq)
+///           det        a deterministic user heuristic gives the same verdicts,
+///                      row, objective and nodes with the machine loaded
 ///           flood      400 queued points on a 0.05 s cap: certification
 ///                      stays bounded, the best accepted point wins
 ///           sepa       kRootSepaRound dispatch and its cumulative pool
@@ -54,6 +56,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <atomic>
 #include <vector>
 
 #include <bilevel/core/bilevel_heuristic.h>
@@ -504,6 +507,54 @@ namespace
             note(os.str());
           }));
       }
+    else if (which == "det")
+      {
+        // A DETERMINISTIC user heuristic (fixed iteration count, no wall
+        // reads): 30 follower responses on a small effort budget (ticks:
+        // the later ones fail once it is spent), every successful one and
+        // a perturbed infeasible twin queued.  The parent runs this twice,
+        // once with the machine loaded by busy threads, and requires the
+        // same verdicts, the same table row and the same objective / nodes.
+        // 0.0005 effort s: on miblp_20_20_50_0110_15_5 10 of the 15
+        // responses that exist (the other 15 leaders have none) fit, and
+        // the certification loop stops on its tick account too
+        double cap = 0.0005;
+        if (const char* c = std::getenv("UH_DET_CAP")) cap = std::atof(c);
+        HeuristicSchedule s = sched(kRootBit, RootSlot::kFirst, cap);
+        s.source_letter = 'M';
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-det", s,
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink& sink) {
+            const std::vector<double> x0 = ctx.lp_leader();
+            if (x0.empty()) return;
+            std::ostringstream os;
+            os << std::setprecision(12);
+            int ok = 0, failed = 0;
+            for (int k = 0; k < 30; ++k)
+              {
+                std::vector<double> x(x0);
+                const int j = k % ctx.num_leader();
+                const double b = (k / ctx.num_leader()) % 2 ? ctx.col_upper(j)
+                                                           : ctx.col_lower(j);
+                if (std::isfinite(b)) x[j] = b;
+                const FollowerResponse fr = ctx.follower_response(x);
+                const bool good = fr.status == FollowerResponse::Status::kOk;
+                (good ? ok : failed)++;
+                os << "UHDET k=" << k << " ok=" << good << " obj="
+                   << (good ? fr.leader_objective : 0.0) << "\n";
+                if (!good) continue;
+                std::vector<double> bad = kkt_from(ctx, fr);
+                if (lower_objective(ctx, bad, 1e3))
+                  os << "UHDET bad=" << status_name(sink.submit_kkt(bad)) << "\n";
+                os << "UHDET good=" << status_name(sink.submit_kkt(kkt_from(ctx, fr)))
+                   << "\n";
+              }
+            note("det_ok=" + std::to_string(ok) + "\nRESULT det_failed="
+                 + std::to_string(failed));
+            std::cout << os.str();   // (silenced at the root: kept in notes)
+            notes += os.str();
+          }));
+      }
     else if (which == "flood")
       {
         // 400 queued points per call on a small cap must not buy 400
@@ -625,11 +676,22 @@ namespace
         return 2;
       }
 
+    // UH_LOAD=1: busy threads on every core for the whole solve
+    std::atomic<bool> hog_stop{false};
+    std::vector<std::thread> hogs;
+    if (std::getenv("UH_LOAD"))
+      for (unsigned t = 0; t < 2 * std::max(1u, std::thread::hardware_concurrency()); ++t)
+        hogs.emplace_back([&hog_stop] {
+          volatile double z = 1.0;
+          while (!hog_stop.load(std::memory_order_relaxed)) z = z * 1.0000001 + 1e-9;
+        });
     Problem problem(hb::util::FileHandling::get_mps_filename(path),
                     hb::util::FileHandling::get_aux_filename(path));
     Solver solver(problem);
     for (auto& h : hs) solver.add_heuristic(h);
     solver.solve(options);
+    hog_stop.store(true);
+    for (std::thread& t : hogs) t.join();
     std::cout << notes;
     std::cout << "RESULT sepa_total=" << sepa_total << "\n";
     std::cout << "RESULT root_calls=" << root_calls << "\n"
@@ -876,6 +938,40 @@ namespace
                           + "\n  new: " + (k < b.size() ? b[k] : "<eof>") + ")"));
         const std::vector<std::string> rows = table_rows(out);
         check(index_of(rows, "uh-bogus") == 0, "bogus: its row reports no point");
+      }
+    else if (which == "det")
+      {
+        const std::string loaded = hbs_test::run_capture(
+          "UH_LOAD=1 \"" + self + "\" child det \"" + inst + "\" 2>&1");
+        auto lines = [](const std::string& o, const std::string& tag) {
+          std::string r;
+          std::istringstream is(o);
+          std::string l;
+          while (std::getline(is, l))
+            if (l.rfind(tag, 0) == 0) r += l + "\n";
+          return r;
+        };
+        auto row = [](const std::string& o) {
+          std::smatch m;
+          return std::regex_search(o, m, std::regex(R"(\n  ([ *]) uh-det +(\S+) )"))
+            ? m[1].str() + m[2].str() : std::string("<none>");
+        };
+        auto nodes = [](const std::string& o) {
+          std::smatch m;
+          return std::regex_search(o, m, std::regex(R"(\n  Nodes +([0-9]+))"))
+            ? m[1].str() : std::string("<none>");
+        };
+        check(num(result(out, "det_ok")) >= 1 && num(result(out, "det_failed")) >= 16,
+              "det: the effort budget binds (" + result(out, "det_ok") + " ok, "
+              + result(out, "det_failed") + " failed)");
+        check(lines(out, "UHDET") == lines(loaded, "UHDET") && !lines(out, "UHDET").empty(),
+              "det: identical follower responses / submissions under load");
+        check(row(out) == row(loaded), "det: identical table row (" + row(out)
+              + " vs " + row(loaded) + ")");
+        check(result(out, "obj") == result(loaded, "obj") && nodes(out) == nodes(loaded),
+              "det: identical objective and nodes (" + result(out, "obj") + "/"
+              + nodes(out) + " vs " + result(loaded, "obj") + "/" + nodes(loaded) + ")");
+        check(result(loaded, "status") == "Optimal", "det: loaded run Optimal");
       }
     else if (which == "flood")
       {

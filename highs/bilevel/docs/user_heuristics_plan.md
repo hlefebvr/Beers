@@ -298,6 +298,26 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
   then the call's best accepted one, and the round's single `inject_best` (root and sepa)
   re-offers candidates best-first, so the point left armed when the callback returns is the
   best accepted candidate of the round. ctest `hbs_user_heur_flood` holds this.
+- **Deterministic services (round 4, owner-approved).** In deterministic mode (`HBS_DETERMINISTIC`, the default) the solver's own
+work for your heuristic -- `follower_response` and the certification of your submissions -- is
+tick-budgeted: both draw on an account of the call's cap in effort seconds, the follower LPs
+are interrupted in simplex ticks, and the slot-end certification stops on the repair LPs'
+ticks (`HighsCallbackInput::user_solution_cert_ticks`) plus one tick per KKT nonzero for the
+non-simplex part of each certification (postsolve, feasibility check), with the `-t` deadline
+as the only wall stop. Your `run()` is measured in wall time: a run is reproducible as long as no wall cap
+(per-call cap, node / sepa pool, `-t`) binds. For reproducible runs, bound your own work by
+iteration counts and treat the cap as a safety net. (`ctest hbs_user_heur_det` runs such a
+heuristic with the machine loaded and requires identical verdicts, objective and nodes.)
+  Implementation: `BilevelGreedy::set_tick_budget` interrupts each of the response's LPs with a
+  simplex-interrupt callback once the run's ticks reach the budget (as
+  `PadmReformulation::arm_tick_clamp`), the wall limit kept as the built-ins' safety net (the
+  `-t` deadline and `kHeurWallFactor` x the budget, floored at 1 s); the certifier reports the
+  dual-repair LP's ticks (its `HighsLambdaCleanupWorker::ticks()` delta) back through
+  `HighsCallbackInput::user_solution_cert_ticks`. The per-nonzero floor exists because a
+  certification that never reaches a repair LP costs no simplex ticks (measured ~1.2 ticks per
+  nonzero of wall at the reference rate on bmilplib_410_8); without it a flood of such points
+  was unbounded in det mode. Outside deterministic mode both stay on wall
+  time. The per-call cap, `run()` time and the node / sepa pools stay wall-charged safety nets.
 - **`restore_user_node_env`** runs from a scope guard around `run_mip` (also on a throw);
   `follower_response` uses the time actually left (no 0.05 s floor; `kFailed` below 1 ms).
 - **Late first pass call point (review round 2).** Each entry is told the bit it registered

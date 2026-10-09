@@ -86,13 +86,23 @@ The cap is cooperative: the solver cannot preempt user code, so poll `ctx.should
 user's wall time competes with the lane threads for cores. `ctx.effort_budget()` publishes the deterministic budget of the call (effort
 seconds under `HBS_DETERMINISTIC`, see `determinism.md`) for heuristics that want to size
 their own work reproducibly -- the solver itself only enforces the wall cap, so a user
-heuristic's determinism is the user's responsibility. Explicitly: under `HBS_DETERMINISTIC`
-the user caps and the user node / sepa pools are charged in **wall** seconds while
-`node_start` reads the **effort** clock, so a run with registered heuristics depends on
-machine load. The context and the sink are **not thread-safe**: call them (including
+heuristic's determinism is the user's responsibility.
+
+**Determinism.** In deterministic mode (`HBS_DETERMINISTIC`, the default) the solver's own
+work for your heuristic -- `follower_response` and the certification of your submissions -- is
+tick-budgeted: both draw on an account of the call's cap in effort seconds, the follower LPs
+are interrupted in simplex ticks, and the slot-end certification stops on the repair LPs'
+ticks (`HighsCallbackInput::user_solution_cert_ticks`) plus one tick per KKT nonzero for the
+non-simplex part of each certification (postsolve, feasibility check), with the `-t` deadline
+as the only wall stop. Your `run()` is measured in wall time: a run is reproducible as long as no wall cap
+(per-call cap, node / sepa pool, `-t`) binds. For reproducible runs, bound your own work by
+iteration counts and treat the cap as a safety net. (`ctest hbs_user_heur_det` runs such a
+heuristic with the machine loaded and requires identical verdicts, objective and nodes.)
+
+The context and the sink are **not thread-safe**: call them (including
 `follower_response` and every `submit_*`) only from the thread `run()` runs on.
-`follower_response` runs on the time actually left and returns `kFailed` at once when less
-than 1 ms remains.
+Outside deterministic mode `follower_response` runs on the wall time actually left and
+returns `kFailed` at once when less than 1 ms remains.
 
 ## Candidates
 
