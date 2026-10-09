@@ -3902,6 +3902,8 @@ namespace highs::bilevel
             m.user_greedy_.reset(
               new GreedyHeuristic(r_.model_, r_.data_, r_.greedy_dom_shift()));
             m.user_greedy_->set_hpr_fallback(false);
+            // and never the corner seed: the response must be at x
+            m.user_greedy_->set_single_seed(true);
             if (m.user_greedy_->ok() && !m.eff_lb_.empty())
               {
                 Index nl = 0, nf = 0;

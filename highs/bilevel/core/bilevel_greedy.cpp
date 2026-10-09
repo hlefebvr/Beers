@@ -450,7 +450,7 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
             {&seed_relax, &seed_lb};
           const std::vector<Real>* seeds_corner_first[] =
             {&seed_lb, &seed_relax};
-          const bool drop_corner = !completion_corner;
+          const bool drop_corner = !completion_corner || single_seed_;
           // corner_first only has anything to order when the corner runs at all
           const std::vector<Real>* const* seeds =
             (corner_first && !drop_corner) ? seeds_corner_first
