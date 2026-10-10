@@ -125,7 +125,7 @@ namespace highs::bilevel
                   const char* label);
 
       // Phase 1: KKT build + presolve/structure reports + Slater bounds.
-      void
+      PreparationOutcome
       build_reformulation(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases);
 

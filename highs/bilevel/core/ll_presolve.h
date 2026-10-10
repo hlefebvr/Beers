@@ -60,11 +60,23 @@
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/instance_data.h>
 #include <bilevel/data/ll_row_view.hpp>
+#include <bilevel/core/follower_unboundedness.h>
 
 namespace highs::bilevel
 {
   namespace core
   {
+
+    enum class BilevelPresolveOutcome { kReady, kInfeasible, kTimeLimit };
+
+    struct LLPresolveOptions
+    {
+      bool check_follower_unboundedness = false;
+      double follower_unboundedness_time_limit = 1.0;
+      int threads = 1;
+      std::chrono::steady_clock::time_point deadline =
+          std::chrono::steady_clock::time_point::max();
+    };
 
     /// C1.d counters, PER BOUND SIDE.  Kept apart on purpose: the two sides
     /// commit different dual shifts and reach different refusal causes (the
@@ -106,6 +118,10 @@ namespace highs::bilevel
       int    lambda_pinned       = 0;
       int    pairs_removed       = 0;
       double secs                = 0.0;
+      bool recession_checked     = false;
+      double recession_secs      = 0.0;
+      int recession_threads      = 1;
+      FollowerUnboundednessResult recession;
 
       int  bound_releases() const { return bound_releases_lb + bound_releases_ub; }
       bool fired() const
@@ -136,6 +152,8 @@ namespace highs::bilevel
      *   1. run(data)                -- BEFORE ModelBuilder::hpr.  Pins bounds
      *      in data.primal_vars and flips LL row senses in
      *      data.constraint_sense; remembers the rest for the steps below.
+     *      Its optional recession rule runs before these transformations,
+     *      and may return a terminal infeasibility or time-limit outcome.
      *   2. apply_dual_side(facts)   -- on the dual-column FACTS TABLE
      *      (dual_column_facts.hpp), seeded with the sign constraints.
      *      Zeroes the dual columns of dead rows / released bounds / fixed
@@ -145,8 +163,9 @@ namespace highs::bilevel
      * (C3, the stationarity interval FBBT over the dual boxes, is no longer
      * here: HPresolve::complementarityBoundTighten commits the same finite
      * member upper bounds from its scratch FBBT pass.)
-     * None of these touch a model: ModelBuilder::dual_lower_level creates
-     * the dual columns with the table's final boxes.
+     * These reductions do not mutate the main KKT model: ModelBuilder
+     * creates its dual columns with the table's final boxes. The optional
+     * recession rule solves a private auxiliary LP.
      *
      * Env gates: HBS_LL_PRESOLVE (master, default on; "off"/"0" disables),
      * sub-gates HBS_LL_DUALITY_FIX / HBS_LL_DEADROWS / HBS_LL_ELASTIC /
@@ -164,8 +183,11 @@ namespace highs::bilevel
       // --------------------------------------------------------------------
       // C1 -- data-level presolve.  Must run BEFORE ModelBuilder::hpr.
       // --------------------------------------------------------------------
-      void
-      run(InstanceData& data);
+      BilevelPresolveOutcome
+      run(InstanceData& data, const LLPresolveOptions& options = {});
+
+      BilevelPresolveOutcome outcome() const { return outcome_; }
+      const std::string& outcome_reason() const { return outcome_reason_; }
 
       // --------------------------------------------------------------------
       // C1 dual-side application, onto the dual-column facts table (LOCAL
@@ -824,6 +846,8 @@ namespace highs::bilevel
       // ---- state ----
       bool              enabled_ = true;
       LL_Presolve_Stats stats_;
+      BilevelPresolveOutcome outcome_ = BilevelPresolveOutcome::kReady;
+      std::string outcome_reason_;
       std::vector<Real> pin_values_;
 
       // per-variable (GLOBAL index): 0 = untouched, 'l'/'u' = duality-fixed

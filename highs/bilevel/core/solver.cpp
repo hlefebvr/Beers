@@ -9,7 +9,6 @@
 // -----------------------------------------------------------------------------
 
 #include <bilevel/core/solver.h>
-#include <bilevel/core/follower_unboundedness.h>
 
 #include <bilevel/data/log_layout.hpp>
 #include "mip/HighsLpRelaxation.h"
@@ -30,7 +29,7 @@ HiGHSBilevelSolver::solve(const Options& options)
       }
 
 // Everything that happens BEFORE HiGHS starts its MIP clock: the
-// optional follower check, reformulation, root cuts, heuristic wiring, and
+// bilevel presolve, reformulation, root cuts, heuristic wiring, and
 // preparation timing. Private, and called only from solve() -- a
 // public two-phase API would buy an invalid intermediate state, a second
 // `options` to keep consistent and an ordering rule for the caller to get
@@ -55,73 +54,15 @@ HiGHSBilevelSolver::prepare(const Options& options)
         // (print_config_banner is static) before constructing the Problem,
         // so the log shows signs of life during a long instance load.
 
-        // The optional theorem check sees raw bounds and rows. Neither
-        // upper-level nor lower-level presolve may run before this point.
-        if (options.check_follower_unboundedness())
+        const auto outcome = build_reformulation(options, prep_phases);
+        if (outcome != PreparationOutcome::kReady)
           {
-            namespace lg = ::highs::bilevel::util;
-            auto elapsed = [&] {
-              return problem_.construction_time() +
-                  std::chrono::duration<double>(std::chrono::steady_clock::now()
-                                                 - time_start_).count();
-            };
-            auto finish = [&](PreparationOutcome outcome, const std::string& reason) {
-              return PreparationResult{outcome, elapsed(), prep_phases, reason};
-            };
-            if (!std::isfinite(options.follower_unboundedness_time_limit()) ||
-                options.follower_unboundedness_time_limit() < 0)
-              throw std::invalid_argument("follower-unboundedness time limit must be finite and nonnegative");
-            std::cout << lg::log_title("Follower Unboundedness Check") << std::flush;
-            lg::log_phase_begin();
-            const auto check_started = std::chrono::steady_clock::now();
-            const double global_remaining = options.time_limit() - elapsed();
-            if (!(global_remaining > 0))
-              {
-                stamp_phase(prep_phases, "follower unboundedness check");
-                std::cout << lg::log_row("Result", "global time limit reached")
-                          << lg::log_phase_close() << "\n";
-                return finish(PreparationOutcome::kTimeLimit,
-                              "global time limit reached before follower check");
-              }
-            // Resolve the same LAST-wins passthrough as configure(), without
-            // building a KKT model or starting the global scheduler. Validate
-            // every override, including on the early-infeasibility path.
-            Highs option_probe;
-            option_probe.setOptionValue("output_flag", false);
-            if (option_probe.setOptionValue("threads", options.threads()) != HighsStatus::kOk)
-              throw std::invalid_argument("invalid thread count");
-            for (const auto& kv : options.highs_options())
-              if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
-                throw std::runtime_error("--highs-option: HiGHS rejected '" +
-                                         kv.first + "=" + kv.second + "'");
-            HighsInt effective_threads = 0;
-            option_probe.getOptionValue("threads", effective_threads);
-            const auto deadline = check_started +
-              std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                std::chrono::duration<double>(std::min(
-                  options.follower_unboundedness_time_limit(),
-                  global_remaining)));
-            const auto checked = check_follower_unboundedness(
-                problem_.instance_data(), int(effective_threads), deadline);
-            stamp_phase(prep_phases, "follower unboundedness check");
-            std::cout << lg::log_row("Result", checked.reason);
-            if (checked.lp_solved)
-              std::cout << lg::log_row("Auxiliary threads", std::to_string(effective_threads));
-            if (checked.outcome == FollowerUnboundednessOutcome::kImprovingDirection)
-              {
-                std::ostringstream value;
-                value << std::setprecision(12) << checked.improvement;
-                std::cout << lg::log_row("Improvement", value.str());
-              }
-            std::cout << lg::log_phase_close() << "\n" << std::flush;
-            if (checked.outcome == FollowerUnboundednessOutcome::kImprovingDirection)
-              return finish(PreparationOutcome::kInfeasible, checked.reason);
-            if (!(options.time_limit() > elapsed()))
-              return finish(PreparationOutcome::kTimeLimit,
-                            "global time limit reached during follower check");
+            const Real total = problem_.construction_time() +
+                std::chrono::duration<double>(std::chrono::steady_clock::now()
+                                               - time_start_).count();
+            return {outcome, total, std::move(prep_phases),
+                    problem_.presolve_outcome_reason()};
           }
-
-        build_reformulation(options, prep_phases);  // ("reformulation")
         add_root_cuts(options, prep_phases);        // ("strategy-value root cuts")
         setup_heuristics(options, prep_phases);     // ("heuristic setup")
 
@@ -175,7 +116,7 @@ HiGHSBilevelSolver::stamp_phase(std::vector<std::pair<std::string, Real>>& prep_
         phase_start_ = now;
       }
 
-void
+HiGHSBilevelSolver::PreparationOutcome
 HiGHSBilevelSolver::build_reformulation(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases)
       {
@@ -197,7 +138,45 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // outright and showed one FBBT round too few.
         std::cout << lg::log_title("Bilevel Presolve") << std::flush;
         lg::log_phase_begin();
-        problem_.run_bilevel_presolve();
+        LLPresolveOptions ll_options;
+        if (options.check_follower_unboundedness())
+          {
+            // Resolve the same last-wins thread setting as configure(). No
+            // optimization starts here: the follower presolver owns the rule.
+            Highs option_probe;
+            option_probe.setOptionValue("output_flag", false);
+            if (option_probe.setOptionValue("threads", options.threads()) != HighsStatus::kOk)
+              throw std::invalid_argument("invalid thread count");
+            for (const auto& kv : options.highs_options())
+              if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+                throw std::runtime_error("--highs-option: HiGHS rejected '" +
+                                         kv.first + "=" + kv.second + "'");
+            HighsInt effective_threads = 0;
+            option_probe.getOptionValue("threads", effective_threads);
+            ll_options.check_follower_unboundedness = true;
+            ll_options.follower_unboundedness_time_limit =
+                options.follower_unboundedness_time_limit();
+            ll_options.threads = int(effective_threads);
+            const auto now = std::chrono::steady_clock::now();
+            const Real remaining = options.time_limit() -
+                problem_.construction_time() -
+                std::chrono::duration<double>(now - time_start_).count();
+            ll_options.deadline = now +
+                std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                  std::chrono::duration<double>(std::max(Real(0), remaining)));
+          }
+        const auto presolve_outcome = problem_.run_bilevel_presolve(ll_options);
+        if (presolve_outcome != BilevelPresolveOutcome::kReady)
+          {
+            stamp_phase(prep_phases, "bilevel presolve");
+            problem_.ul_presolve().print_report();
+            problem_.ll_presolve().print_report();
+            std::cout << lg::log_phase_close_measured(
+                problem_.ul_presolve().stats().secs +
+                problem_.ll_presolve().stats().secs) << "\n" << std::flush;
+            return presolve_outcome == BilevelPresolveOutcome::kInfeasible
+                ? PreparationOutcome::kInfeasible : PreparationOutcome::kTimeLimit;
+          }
         // Build the LP model: HPR + dual lower level
         // Builds the HPR, derives the follower-side dual facts, creates the
         // dual block at those bounds, runs the SD-exact gate, registers the
@@ -318,6 +297,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
 
         // Slater dual bounds + the SD root-aggregation template.
         stamp_phase(prep_phases, "cut setup");
+        return PreparationOutcome::kReady;
       }
 
 void

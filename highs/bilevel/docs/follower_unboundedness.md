@@ -1,4 +1,4 @@
-# Optional initial follower-unboundedness detection
+# Optional follower-unboundedness rule in lower-level presolve
 
 Enable the check with:
 
@@ -6,7 +6,8 @@ Enable the check with:
 highs-bilevel -i INSTANCE --check-follower-unboundedness
 ```
 
-It is disabled by default and supports both `lp-lp` and `mip-lp`: the follower
+The rule is part of lower-level presolve, disabled by default, and supports
+both `lp-lp` and `mip-lp`: the follower
 is continuous in either mode. `--follower-unboundedness-time-limit SECONDS`
 sets its budget, default 1 second; 0 skips it. The budget covers scanning,
 model construction, solving and certificate validation, and is limited by
@@ -39,8 +40,12 @@ HiGHS infinity threshold:
 | Finite upper only | `[-1, 0]` |
 | Neither finite | `[-1, 1]` |
 
-The check runs immediately after loading, before upper-level or lower-level
-presolve changes bounds, and before KKT construction. It reads `D`, `dl`,
+Upper-level presolve runs first, followed by lower-level presolve and then
+KKT construction. `LLPresolve::run` owns the check and runs it before its
+duality fixings, bound releases and row changes. Upper-level presolve changes
+only leader bounds; it preserves the original follower bounds, `D`, `dl`
+and follower row senses needed by this rule. That invariant must be preserved
+if upper-level presolve is extended. The check reads `D`, `dl`,
 original follower bounds and follower row senses. It excludes upper-level
 rows, leader directions, follower RHS and artificial/shared bounds. Thus an
 upper row bounding the shared feasible set does not hide follower
@@ -85,13 +90,16 @@ underflow uncertainty, approximate equality residuals and tiny objective
 improvements cannot certify infeasibility. This deliberately loses some
 valid approximate rays rather than adding a false infeasibility verdict.
 
-Timeouts, solver errors and uncertified solutions fall back to the existing
-pipeline while overall time remains. A validated positive direction returns
-Infeasible with the explicit recession reason and exit code 2, without KKT
-construction, root cuts, heuristics or tree search. An exhausted overall
+Timeouts, solver errors and uncertified solutions let the remaining follower
+presolve rules continue while overall time remains. A validated positive
+direction returns a terminal presolve outcome, reported as Infeasible with
+the explicit recession reason and exit code 2, before KKT construction,
+root cuts, heuristics or tree search. An exhausted overall
 deadline returns Time limit and exit code 3. Both paths print a solving report,
-zero nodes and preparation phase timings; continued solves include the new
-phase in their usual preparation timing.
+zero nodes and preparation phase timings. The result and check cost appear
+under `Bilevel Presolve -> Lower level -> Unboundedness`; its time is included
+in lower-level presolve and total preparation. `HBS_LL_PRESOLVE=off` disables
+this rule along with the rest of lower-level presolve.
 
 The cone is global and does not change down the tree, so this option runs once
 and adds no node-level LPs or cuts. It remains optional because its cost can
@@ -105,4 +113,8 @@ leader-dependent RHS, cheap bypasses, tiny costs, dropped coefficients,
 near-dependent equalities, arithmetic guards and expired budgets.
 `hbs_follower_unboundedness_cli` checks both objective senses and relaxation
 modes, default-disabled behavior, early reports, timeouts, option validation
-and thread overrides, including continuation after an auxiliary solve.
+and thread overrides, including continuation after an auxiliary solve and
+the lower-level presolve master gate. Integration checks verify that
+upper-level presolve preserves the follower bounds, the recession rule
+returns through lower-level presolve, and later follower reductions still run
+after a cheap bypass.

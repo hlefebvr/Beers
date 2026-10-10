@@ -1,4 +1,6 @@
 #include "bilevel/core/follower_unboundedness.h"
+#include "bilevel/core/ll_presolve.h"
+#include "bilevel/core/ul_presolve.h"
 #include "Highs.h"
 #include "TestUtil.hpp"
 
@@ -109,6 +111,33 @@ int main() {
   shared.b.add_entry(shared.ul_num_primal_constraints, 3);
   expect(shared, Outcome::kImprovingDirection, true,
          "upper rows and leader-dependent follower RHS cannot restrict the cone");
+  auto integrated = shared;
+  highs::bilevel::core::ULPresolve upper_presolve;
+  upper_presolve.run(integrated);
+  check(integrated.primal_vars.lb(2) == shared.primal_vars.lb(2) &&
+        integrated.primal_vars.ub(2) == shared.primal_vars.ub(2),
+        "upper presolve preserves original follower bound finiteness");
+  highs::bilevel::core::LLPresolve lower_presolve;
+  highs::bilevel::core::LLPresolveOptions presolve_options;
+  presolve_options.check_follower_unboundedness = true;
+  presolve_options.deadline = Clock::now() + std::chrono::seconds(5);
+  const auto presolve_outcome = lower_presolve.run(integrated, presolve_options);
+  check(presolve_outcome == highs::bilevel::core::BilevelPresolveOutcome::kInfeasible,
+        "follower presolve owns the recession infeasibility outcome");
+  check(lower_presolve.stats().recession_checked &&
+        lower_presolve.stats().recession.outcome == Outcome::kImprovingDirection &&
+        lower_presolve.stats().secs >= lower_presolve.stats().recession_secs,
+        "follower statistics report the recession result and include its time");
+  auto boxed_before_fixing = instance({0}, {7}, {1});
+  highs::bilevel::core::LLPresolve fixing_presolve;
+  presolve_options.deadline = Clock::now() + std::chrono::seconds(5);
+  check(fixing_presolve.run(boxed_before_fixing, presolve_options) ==
+            highs::bilevel::core::BilevelPresolveOutcome::kReady &&
+        fixing_presolve.stats().recession.outcome == Outcome::kBoxed,
+        "cheap bypass sees original bounds before follower duality fixing");
+  check(boxed_before_fixing.primal_vars.lb(2) == 7 &&
+        boxed_before_fixing.primal_vars.ub(2) == 7,
+        "ordinary follower presolve continues after the recession bypass");
   auto empty_d = instance({0}, {inf}, {1}, {'=', '<'});
   empty_d.C.add_entry(0, empty_d.ul_num_primal_constraints, 1);
   expect(empty_d, Outcome::kImprovingDirection, true,

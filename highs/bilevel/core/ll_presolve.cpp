@@ -16,11 +16,56 @@ namespace highs::bilevel
 {
   namespace core
   {
-void
-LLPresolve::run(InstanceData& data)
+BilevelPresolveOutcome
+LLPresolve::run(InstanceData& data, const LLPresolveOptions& options)
       {
         const auto t0 = std::chrono::steady_clock::now();
+        outcome_ = BilevelPresolveOutcome::kReady;
+        outcome_reason_.clear();
+        stats_.recession_checked = false;
+        stats_.recession_secs = 0;
+        stats_.recession = FollowerUnboundednessResult{};
         enabled_ = ::highs::bilevel::util::hbs_env_gate_on("HBS_LL_PRESOLVE");
+        if (enabled_ && options.check_follower_unboundedness)
+          {
+            // Upper-level presolve changes leader boxes only. The original
+            // follower D/dl, row senses and bounds still reach this point.
+            // Check before any follower fixing, bound release or row flip.
+            if (!std::isfinite(options.follower_unboundedness_time_limit) ||
+                options.follower_unboundedness_time_limit < 0)
+              throw std::invalid_argument("follower-unboundedness time limit must be finite and nonnegative");
+            stats_.recession_checked = true;
+            stats_.recession_threads = options.threads;
+            const auto check_start = std::chrono::steady_clock::now();
+            const double remaining = std::chrono::duration<double>(
+                options.deadline - check_start).count();
+            if (!(remaining > 0))
+              stats_.recession.reason = "global time limit reached before follower check";
+            else
+              {
+                const auto check_deadline = check_start +
+                    std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                      std::chrono::duration<double>(std::min(
+                        options.follower_unboundedness_time_limit, remaining)));
+                stats_.recession = check_follower_unboundedness(
+                    data, options.threads, check_deadline);
+              }
+            const auto now = std::chrono::steady_clock::now();
+            stats_.recession_secs = std::chrono::duration<double>(now - check_start).count();
+            if (stats_.recession.outcome == FollowerUnboundednessOutcome::kImprovingDirection)
+              outcome_ = BilevelPresolveOutcome::kInfeasible;
+            else if (now >= options.deadline)
+              outcome_ = BilevelPresolveOutcome::kTimeLimit;
+            if (outcome_ != BilevelPresolveOutcome::kReady)
+              {
+                outcome_reason_ = outcome_ == BilevelPresolveOutcome::kInfeasible
+                    ? stats_.recession.reason
+                    : "global time limit reached during lower-level presolve";
+                enabled_ = false;  // No reductions/dual-side state were built.
+                stats_.secs += std::chrono::duration<double>(now - t0).count();
+                return outcome_;
+              }
+          }
         const Index n_vars = data.num_primal_vars;
         const Index n_ll_rows = data.ll_num_primal_constraints;
         fixed_side_.assign(n_vars, 0);
@@ -36,7 +81,7 @@ LLPresolve::run(InstanceData& data)
         eq_col_mark_.clear();
         eq_marks_computed_ = false;
         pinned_dual_ids_.clear();
-        if (!enabled_) return;
+        if (!enabled_) return outcome_;
 
         // Quadratic follower data (Gl) changes both the duality-fixing rule
         // and the stationarity system (Gl*y terms); none of the certificates
@@ -46,7 +91,9 @@ LLPresolve::run(InstanceData& data)
         if (data.Gl.num_nonzeros() > 0 || data.Hl.num_nonzeros() > 0)
           {
             enabled_ = false;
-            return;
+            stats_.secs += std::chrono::duration<double>(
+                std::chrono::steady_clock::now() - t0).count();
+            return outcome_;
           }
 
         // C1.e's detection rides inside build_ll_structure (it is the one
@@ -65,6 +112,7 @@ LLPresolve::run(InstanceData& data)
 
         stats_.secs += std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - t0).count();
+        return outcome_;
       }
 
 void
@@ -427,16 +475,27 @@ LLPresolve::print_report() const
               std::string("off (HBS_LL_PRESOLVE)"));
             return;
           }
-        if (!stats_.fired())
+        if (!stats_.fired() && !stats_.recession_checked)
           {
             std::cout << lg::log_row("Lower level", "no reductions");
             return;
           }
         std::cout << lg::log_row("Lower level");
-        // A RULE THAT FIRED NOTHING PRINTS NOTHING.  stats_.fired() above
-        // already established that something happened, so the reader wants the
-        // rules that did it, not a fixed ten-row form in which most values
-        // are 0 (the dominated-bounds row has always worked this way).
+        if (stats_.recession_checked)
+          {
+            row("Unboundedness", stats_.recession.reason);
+            if (stats_.recession.lp_solved)
+              row("LP threads", std::to_string(stats_.recession_threads));
+            if (stats_.recession.outcome == FollowerUnboundednessOutcome::kImprovingDirection)
+              {
+                std::ostringstream improvement;
+                improvement << std::setprecision(12) << stats_.recession.improvement;
+                row("Improvement", improvement.str());
+              }
+            row("Check time", lg::log_secs(stats_.recession_secs));
+          }
+        // Reduction rows that fired nothing remain hidden. The optional
+        // recession rule reports its bypass or inconclusive result too.
         if (stats_.duality_fix_lb + stats_.duality_fix_ub)
           {
             std::ostringstream oss;

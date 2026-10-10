@@ -25,7 +25,8 @@ struct FollowerUnboundednessResult {
 };
 
 // Beck et al., Theorem 4.6, in the loader's MAXIMIZE / <= convention.
-// Must be called on ORIGINAL data, before either bilevel presolve runs.
+// Must see ORIGINAL follower rows/bounds, before follower transformations.
+// Upper-level presolve may precede it while changing only leader bounds.
 // The absolute deadline covers scans, construction, solve and validation.
 FollowerUnboundednessResult check_follower_unboundedness(
     const util::InstanceData& data, int threads,

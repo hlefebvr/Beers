@@ -137,10 +137,15 @@ namespace highs::bilevel
 
       // The bilevel presolve phase on its own, so a caller can print the
       // phase title BEFORE the work rather than after it (log_layout.hpp).
-      // Idempotent: build_model calls it too, and a caller that did not
+      // Returns a terminal outcome if follower presolve proves infeasibility
+      // or its overall deadline expires. Idempotent: build_model calls it
+      // too, and a caller that did not
       // announce the phase still gets the reductions.
-      void
-      run_bilevel_presolve();
+      BilevelPresolveOutcome
+      run_bilevel_presolve(const LLPresolveOptions& options = {});
+
+      const std::string& presolve_outcome_reason() const
+      { return ll_presolve_.outcome_reason(); }
 
       // The Single-level Reformulation block's content rows: the size of the
       // reformulation as built (with the build's wall time) and the

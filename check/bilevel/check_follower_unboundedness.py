@@ -34,9 +34,9 @@ def main():
                 '@CONSTRSBEGIN\nRF\n@CONSTRSEND\n')
             return stem
 
-        def run(stem, args=(), code=0):
+        def run(stem, args=(), code=0, extra_env=None):
             p = subprocess.run([solver, '-i', str(stem), '-t', '10', '-P', 'off',
-                                *args], capture_output=True, text=True, env=env,
+                                *args], capture_output=True, text=True, env={**env, **(extra_env or {})},
                                timeout=25)
             out = p.stdout + p.stderr
             assert p.returncode == code, (stem.name, p.returncode, code, out)
@@ -50,20 +50,25 @@ def main():
         min_stem = instance('min_lower', 'MINIMIZE', -1)
         for stem in (max_stem, min_stem):
             out = run(stem, [flag], 2)
-            assert improving in out and 'Bilevel Presolve\n' not in out, out
+            assert improving in out and 'Bilevel Presolve\n' in out, out
+            assert out.index('Bilevel Presolve\n') < out.index('  Lower level\n') < out.index(improving), out
             assert 'Single-level Reformulation\n' not in out, out
             assert re.search(r'^  Nodes +0$', out, re.M), out
-            assert re.search(r'[0-9.]+s \(follower unboundedness check\)', out), out
+            assert re.search(r'[0-9.]+s \(bilevel presolve\)', out), out
+            assert re.search(r'^    Check time +[0-9.]+s$', out, re.M), out
             assert 'HiGHS Bilevel Solver' in out and 'Running HiGHS' not in out, out
         out = run(max_stem, code=2)
-        assert 'Follower Unboundedness Check\n' not in out and 'Bilevel Presolve\n' in out, out
+        assert 'Check time' not in out and 'Bilevel Presolve\n' in out, out
+        out = run(max_stem, [flag], 2, {'HBS_LL_PRESOLVE': 'off'})
+        assert 'off (HBS_LL_PRESOLVE)' in out and improving not in out, out
+        assert 'Check time' not in out, out
 
         for args, threads in [(['-j', '2'], '2'),
                               (['-j', '2', '--highs-option', 'threads=1'], '1'),
                               (['-j', '1', '--highs-option', 'threads=2'], '2'),
                               (['--highs-option', 'threads=0'], '0')]:
             out = run(max_stem, [flag, *args], 2)
-            assert re.search(r'^  Auxiliary threads +' + threads + '$', out, re.M), out
+            assert re.search(r'^    LP threads +' + threads + '$', out, re.M), out
             assert improving in out, out
         mip_stem = instance('mip_lower', 'MAXIMIZE', 1, integer_leader=True)
         assert improving in run(mip_stem, [flag, '-r', 'mip-lp'], 2)
@@ -76,11 +81,11 @@ def main():
         boxed = instance('boxed', 'MAXIMIZE', 1,
                          bound='LO BND Y 0\n UP BND Y 1')
         out = run(boxed, [flag])
-        assert 'all original follower variables boxed' in out and 'Auxiliary threads' not in out, out
+        assert 'all original follower variables boxed' in out and 'LP threads' not in out, out
         assert 'Bilevel Presolve\n' in out, out
         zero_box = instance('zero_box', 'MINIMIZE', 1)
         out = run(zero_box, [flag])
-        assert 'direction box objective is exactly zero' in out and 'Auxiliary threads' not in out, out
+        assert 'direction box objective is exactly zero' in out and 'LP threads' not in out, out
         equality = instance('equality', 'MAXIMIZE', 1, row_sense='E')
         out = run(equality, [flag, '-j', '2', '--highs-option', 'threads=1'])
         assert 'auxiliary optimum zero' in out and 'Bilevel Presolve\n' in out, out
@@ -90,7 +95,8 @@ def main():
         out = run(max_stem, [flag, '--follower-unboundedness-time-limit', '0.000000001'], 2)
         assert 'inconclusive: check budget exhausted' in out and 'Bilevel Presolve\n' in out, out
         out = run(max_stem, [flag, '-t', '0'], 3)
-        assert 'global time limit reached' in out and 'Bilevel Presolve\n' not in out, out
+        assert 'global time limit reached' in out and 'Bilevel Presolve\n' in out, out
+        assert 'Single-level Reformulation\n' not in out, out
         for value in ('-1', 'nan', 'inf', '1abc'):
             p = subprocess.run([solver, '--follower-unboundedness-time-limit', value],
                                capture_output=True, text=True, env=env, timeout=5)

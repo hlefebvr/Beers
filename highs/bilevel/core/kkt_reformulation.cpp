@@ -38,13 +38,17 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             std::chrono::steady_clock::now() - t0).count();
       }
 
-void
-KktReformulation::run_bilevel_presolve()
+BilevelPresolveOutcome
+KktReformulation::run_bilevel_presolve(const LLPresolveOptions& options)
       {
-        if (bilevel_presolve_done_) return;
+        if (bilevel_presolve_done_) return ll_presolve_.outcome();
+        // Keep upper-level presolve first: it changes only leader bounds,
+        // so D/dl and original follower bounds/senses remain available to
+        // the optional recession rule at the start of follower presolve.
         ul_presolve_.run(data_);
-        ll_presolve_.run(data_);
+        const auto outcome = ll_presolve_.run(data_, options);
         bilevel_presolve_done_ = true;
+        return outcome;
       }
 
 // The dual-side facts of the bilevel presolve, in the one order that
@@ -175,7 +179,8 @@ KktReformulation::build_model()
         // BEFORE ll_presolve so any future leader-box tightening feeds the
         // follower certificates. Pins bounds in data_ only; HBS_UL_PRESOLVE=off
         // disables.
-        run_bilevel_presolve();
+        if (run_bilevel_presolve() != BilevelPresolveOutcome::kReady)
+          throw std::logic_error("cannot build KKT model after terminal bilevel presolve");
         // Build HPR (upper + lower level constraints + UL objective)
         ModelBuilder::hpr(model_, data_);
         // Relax all integer/binary variables (LP-LP mode)
