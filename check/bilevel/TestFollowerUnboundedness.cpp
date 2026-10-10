@@ -1,0 +1,162 @@
+#include "bilevel/core/follower_unboundedness.h"
+#include "Highs.h"
+#include "TestUtil.hpp"
+
+#include <cfenv>
+#include <chrono>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace {
+using Data = highs::bilevel::util::InstanceData;
+using Outcome = highs::bilevel::core::FollowerUnboundednessOutcome;
+using Result = highs::bilevel::core::FollowerUnboundednessResult;
+using Clock = std::chrono::steady_clock;
+using hbs_test::check;
+
+Data instance(const std::vector<double>& lower,
+              const std::vector<double>& upper,
+              const std::vector<double>& costs,
+              const std::vector<char>& senses = {}) {
+  Data d;
+  // Nonzero leader offsets catch accidental use of local indices in D/dl.
+  d.ul_num_primal_vars = 2;
+  d.ll_num_primal_vars = int(lower.size());
+  d.num_primal_vars = 2 + d.ll_num_primal_vars;
+  d.ul_num_primal_constraints = 1;
+  d.ll_num_primal_constraints = int(senses.size());
+  d.num_primal_constraints = 1 + d.ll_num_primal_constraints;
+  d.primal_vars.resize(d.num_primal_vars);
+  d.primal_vars.add_entry(0, 0, 1, 'B');
+  d.primal_vars.add_entry(1, 0, 1, 'C');
+  for (int j = 0; j < d.ll_num_primal_vars; ++j) {
+    d.primal_vars.add_entry(j + 2, lower[j], upper[j], 'C');
+    d.dl.add_entry(j + 2, costs[j]);
+  }
+  d.constraint_sense = {'<'};
+  d.constraint_sense.insert(d.constraint_sense.end(), senses.begin(), senses.end());
+  return d;
+}
+
+void entry(Data& d, int row, int col, double value) {
+  d.D.add_entry(col + d.ul_num_primal_vars,
+                row + d.ul_num_primal_constraints, value);
+}
+
+Result run(const Data& d) {
+  return highs::bilevel::core::check_follower_unboundedness(
+      d, 1, Clock::now() + std::chrono::seconds(5));
+}
+
+void expect(const Data& d, Outcome outcome, bool solved, const char* message) {
+  const auto result = run(d);
+  check(result.outcome == outcome, message);
+  check(result.lp_solved == solved, std::string(message) + ": LP bypass/solve");
+  if (outcome == Outcome::kImprovingDirection)
+    check(result.improvement > 0, std::string(message) + ": positive objective");
+}
+}  // namespace
+
+int main() {
+  const double inf = kHighsInf;
+  expect(instance({-5}, {7}, {1}), Outcome::kBoxed, false,
+         "two finite original bounds force a zero direction");
+  expect(instance({0}, {inf}, {1}), Outcome::kImprovingDirection, true,
+         "lower-only bound permits a positive improving direction");
+  expect(instance({0}, {inf}, {-1}), Outcome::kZeroBoxObjective, false,
+         "lower-only bound excludes negative improvement");
+  expect(instance({-inf}, {7}, {-1}), Outcome::kImprovingDirection, true,
+         "upper-only bound permits a negative improving direction");
+  expect(instance({-inf}, {7}, {1}), Outcome::kZeroBoxObjective, false,
+         "upper-only bound excludes positive improvement");
+  expect(instance({-inf}, {inf}, {1}), Outcome::kImprovingDirection, true,
+         "free follower can improve positively");
+  expect(instance({-inf}, {inf}, {-1}), Outcome::kImprovingDirection, true,
+         "free follower can improve negatively");
+  expect(instance({-inf}, {inf}, {0}), Outcome::kZeroBoxObjective, false,
+         "unbounded feasible set with zero objective needs no LP");
+  expect(instance({0, -inf}, {5, inf}, {3, 0}), Outcome::kZeroBoxObjective, false,
+         "boxed objective variables plus a free zero-cost variable bypass");
+
+  auto bounded_by_row = instance({0}, {inf}, {1}, {'<'});
+  entry(bounded_by_row, 0, 0, 1);
+  expect(bounded_by_row, Outcome::kNoImprovingDirection, true,
+         "a follower upper row blocks improvement although bounds do not");
+  auto lower_row = instance({0}, {inf}, {1}, {'<'});
+  entry(lower_row, 0, 0, -1);
+  expect(lower_row, Outcome::kImprovingDirection, true,
+         "normalized <= follower inequality has the correct recession sign");
+  auto coupled_equalities = instance({0, 0}, {inf, inf}, {0, 1}, {'='});
+  entry(coupled_equalities, 0, 0, 1);
+  entry(coupled_equalities, 0, 1, -1);
+  expect(coupled_equalities, Outcome::kImprovingDirection, true,
+         "a nonzero direction can satisfy a follower equality exactly");
+  auto fractional = instance({0, 0}, {inf, inf}, {0, 1}, {'='});
+  entry(fractional, 0, 0, 9);
+  entry(fractional, 0, 1, -1);
+  expect(fractional, Outcome::kImprovingDirection, true,
+         "a 1/9 simplex coordinate is reconstructed into an exact dyadic ray");
+  auto pinned = instance({-inf}, {inf}, {1}, {'='});
+  entry(pinned, 0, 0, 1);
+  expect(pinned, Outcome::kNoImprovingDirection, true,
+         "a follower equality must not be treated as a one-sided row");
+
+  auto shared = lower_row;
+  shared.B.add_entry(shared.ul_num_primal_vars, 0, 1);
+  shared.a.add_entry(0, 1);  // UL y <= 1 boxes the shared feasible set.
+  shared.C.add_entry(0, shared.ul_num_primal_constraints, -100);
+  shared.b.add_entry(shared.ul_num_primal_constraints, 3);
+  expect(shared, Outcome::kImprovingDirection, true,
+         "upper rows and leader-dependent follower RHS cannot restrict the cone");
+  auto empty_d = instance({0}, {inf}, {1}, {'=', '<'});
+  empty_d.C.add_entry(0, empty_d.ul_num_primal_constraints, 1);
+  expect(empty_d, Outcome::kImprovingDirection, true,
+         "leader-only follower rows impose zero homogeneous direction rows");
+  expect(instance({-inf * 2}, {inf * 2}, {1}), Outcome::kImprovingDirection, true,
+         "HiGHS infinity threshold rather than IEEE finiteness defines free bounds");
+
+  auto tiny_objective = run(instance({0}, {inf}, {1e-12}));
+  check(tiny_objective.lp_solved && tiny_objective.outcome != Outcome::kZeroBoxObjective,
+        "tiny improving cost must not trigger an approximate-zero bypass");
+  auto tiny_row = instance({0}, {inf}, {1}, {'<'});
+  entry(tiny_row, 0, 0, 1e-12);
+  check(run(tiny_row).outcome != Outcome::kImprovingDirection,
+        "a dropped small matrix coefficient must not certify a false ray");
+  auto underflow = instance({0}, {inf}, {1}, {'<'});
+  entry(underflow, 0, 0, 1e-300);
+  check(run(underflow).outcome != Outcome::kImprovingDirection,
+        "extreme product underflow must not certify a false ray");
+  auto nearly_dependent = instance({-inf, -inf}, {inf, inf}, {0, 1}, {'=', '='});
+  entry(nearly_dependent, 0, 0, 1);
+  entry(nearly_dependent, 0, 1, 1);
+  entry(nearly_dependent, 1, 0, 1);
+  entry(nearly_dependent, 1, 1, 1 + 1e-10);
+  check(run(nearly_dependent).outcome != Outcome::kImprovingDirection,
+        "near-dependent equalities have only a zero exact direction");
+  auto quadratic = instance({0}, {inf}, {1});
+  quadratic.Gl.add_entry(2, 2, 1);
+  expect(quadratic, Outcome::kInconclusive, false,
+         "nonlinear follower objectives conservatively stand down");
+  auto invalid = instance({0}, {inf}, {1}, {'<'});
+  entry(invalid, 0, 0, std::numeric_limits<double>::quiet_NaN());
+  expect(invalid, Outcome::kInconclusive, false,
+         "nonfinite original matrix entries are inconclusive");
+
+  const auto expired = highs::bilevel::core::check_follower_unboundedness(
+      lower_row, 1, Clock::now() - std::chrono::seconds(1));
+  check(expired.outcome == Outcome::kInconclusive && !expired.lp_solved,
+        "expired check budget never starts an unlimited auxiliary solve");
+  const auto bad_threads = highs::bilevel::core::check_follower_unboundedness(
+      lower_row, -1, Clock::now() + std::chrono::seconds(5));
+  check(bad_threads.outcome == Outcome::kInconclusive && !bad_threads.lp_solved,
+        "invalid auxiliary thread settings cannot silently use defaults");
+
+  if (std::fesetround(FE_UPWARD) == 0) {
+    const auto rounded = run(lower_row);
+    std::fesetround(FE_TONEAREST);
+    check(rounded.outcome != Outcome::kImprovingDirection,
+          "unsupported rounding modes cannot certify a direction");
+  }
+  return hbs_test::failures ? 1 : 0;
+}

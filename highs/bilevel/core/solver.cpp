@@ -9,6 +9,7 @@
 // -----------------------------------------------------------------------------
 
 #include <bilevel/core/solver.h>
+#include <bilevel/core/follower_unboundedness.h>
 
 #include <bilevel/data/log_layout.hpp>
 #include "mip/HighsLpRelaxation.h"
@@ -21,19 +22,23 @@ void
 HiGHSBilevelSolver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
-        run_native_bnb(options, prepare(options));
+        const auto preparation = prepare(options);
+        if (preparation.outcome == PreparationOutcome::kReady)
+          run_native_bnb(options, preparation.total);
+        else
+          report_preparation_exit(preparation);
       }
 
 // Everything that happens BEFORE HiGHS starts its MIP clock: the
-// reformulation, the root cuts, the heuristic wiring, and the preparation
-// timing those three report.  Private, and called only from solve() -- a
+// optional follower check, reformulation, root cuts, heuristic wiring, and
+// preparation timing. Private, and called only from solve() -- a
 // public two-phase API would buy an invalid intermediate state, a second
 // `options` to keep consistent and an ordering rule for the caller to get
 // wrong, and nothing needs the seam (the one use for it, inspecting the
 // built model, is HBS_WRITE_MODEL inside run_mip).
 //
-// Returns the preparation total, which run_native_bnb reports.
-HiGHSBilevelSolver::Real
+// Returns an explicit outcome; only kReady may enter run_native_bnb.
+HiGHSBilevelSolver::PreparationResult
 HiGHSBilevelSolver::prepare(const Options& options)
       {
         // Named phase durations.  None of this would appear in the solving
@@ -50,6 +55,72 @@ HiGHSBilevelSolver::prepare(const Options& options)
         // (print_config_banner is static) before constructing the Problem,
         // so the log shows signs of life during a long instance load.
 
+        // The optional theorem check sees raw bounds and rows. Neither
+        // upper-level nor lower-level presolve may run before this point.
+        if (options.check_follower_unboundedness())
+          {
+            namespace lg = ::highs::bilevel::util;
+            auto elapsed = [&] {
+              return problem_.construction_time() +
+                  std::chrono::duration<double>(std::chrono::steady_clock::now()
+                                                 - time_start_).count();
+            };
+            auto finish = [&](PreparationOutcome outcome, const std::string& reason) {
+              return PreparationResult{outcome, elapsed(), prep_phases, reason};
+            };
+            if (!std::isfinite(options.follower_unboundedness_time_limit()) ||
+                options.follower_unboundedness_time_limit() < 0)
+              throw std::invalid_argument("follower-unboundedness time limit must be finite and nonnegative");
+            std::cout << lg::log_title("Follower Unboundedness Check") << std::flush;
+            lg::log_phase_begin();
+            const auto check_started = std::chrono::steady_clock::now();
+            const double global_remaining = options.time_limit() - elapsed();
+            if (!(global_remaining > 0))
+              {
+                stamp_phase(prep_phases, "follower unboundedness check");
+                std::cout << lg::log_row("Result", "global time limit reached")
+                          << lg::log_phase_close() << "\n";
+                return finish(PreparationOutcome::kTimeLimit,
+                              "global time limit reached before follower check");
+              }
+            // Resolve the same LAST-wins passthrough as configure(), without
+            // building a KKT model or starting the global scheduler. Validate
+            // every override, including on the early-infeasibility path.
+            Highs option_probe;
+            option_probe.setOptionValue("output_flag", false);
+            if (option_probe.setOptionValue("threads", options.threads()) != HighsStatus::kOk)
+              throw std::invalid_argument("invalid thread count");
+            for (const auto& kv : options.highs_options())
+              if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+                throw std::runtime_error("--highs-option: HiGHS rejected '" +
+                                         kv.first + "=" + kv.second + "'");
+            HighsInt effective_threads = 0;
+            option_probe.getOptionValue("threads", effective_threads);
+            const auto deadline = check_started +
+              std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::duration<double>(std::min(
+                  options.follower_unboundedness_time_limit(),
+                  global_remaining)));
+            const auto checked = check_follower_unboundedness(
+                problem_.instance_data(), int(effective_threads), deadline);
+            stamp_phase(prep_phases, "follower unboundedness check");
+            std::cout << lg::log_row("Result", checked.reason);
+            if (checked.lp_solved)
+              std::cout << lg::log_row("Auxiliary threads", std::to_string(effective_threads));
+            if (checked.outcome == FollowerUnboundednessOutcome::kImprovingDirection)
+              {
+                std::ostringstream value;
+                value << std::setprecision(12) << checked.improvement;
+                std::cout << lg::log_row("Improvement", value.str());
+              }
+            std::cout << lg::log_phase_close() << "\n" << std::flush;
+            if (checked.outcome == FollowerUnboundednessOutcome::kImprovingDirection)
+              return finish(PreparationOutcome::kInfeasible, checked.reason);
+            if (!(options.time_limit() > elapsed()))
+              return finish(PreparationOutcome::kTimeLimit,
+                            "global time limit reached during follower check");
+          }
+
         build_reformulation(options, prep_phases);  // ("reformulation")
         add_root_cuts(options, prep_phases);        // ("strategy-value root cuts")
         setup_heuristics(options, prep_phases);     // ("heuristic setup")
@@ -62,7 +133,35 @@ HiGHSBilevelSolver::prepare(const Options& options)
                                              - time_start_).count());
         problem_.publish_prep_time(prep_total, std::move(prep_phases));
         problem_.publish_follower_objective();
-        return prep_total;
+        return {PreparationOutcome::kReady, prep_total, {}, {}};
+      }
+
+void
+HiGHSBilevelSolver::report_preparation_exit(const PreparationResult& preparation)
+      {
+        namespace lg = ::highs::bilevel::util;
+        status_ = preparation.outcome == PreparationOutcome::kInfeasible
+                    ? StatusCode::INFEASIBLE : StatusCode::TIME_LIMIT;
+        incumbent_ = std::numeric_limits<Real>::infinity();
+        best_bound_ = status_ == StatusCode::INFEASIBLE
+                        ? incumbent_ : -incumbent_;
+        nodes_explored_ = 0;
+        char total[64];
+        std::snprintf(total, sizeof(total), "%.3fs total", preparation.total);
+        std::cout << "\n" << lg::log_bold("Solving report") << "\n"
+                  << lg::log_row("Status", exit_msg(status_))
+                  << lg::log_row("Reason", preparation.reason)
+                  << lg::log_row("Primal bound", "inf")
+                  << lg::log_row("Dual bound", status_ == StatusCode::INFEASIBLE ? "inf" : "-inf")
+                  << lg::log_row("Gap", "inf")
+                  << lg::log_row("Timing", total);
+        for (const auto& phase : preparation.phases)
+          {
+            char seconds[64];
+            std::snprintf(seconds, sizeof(seconds), "%.3fs (", phase.second);
+            std::cout << lg::log_row_cont(std::string(seconds) + phase.first + ")");
+          }
+        std::cout << lg::log_row("Nodes", "0");
       }
 
 void
@@ -332,6 +431,12 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                                      ? "lp-lp" : "mip-lp");
         std::cout << lg::log_row(
           "Time limit", std::to_string((long long)options.time_limit()) + " s");
+        if (options.check_follower_unboundedness())
+          {
+            std::ostringstream cap;
+            cap << options.follower_unboundedness_time_limit() << " s cap";
+            std::cout << lg::log_row("Follower check", "on, " + cap.str());
+          }
         std::cout << lg::log_row("Threads",
                                  std::to_string((long long)options.threads()));
         // Tree parallelism is its own switch (see Options::parallel_tree_);

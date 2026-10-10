@@ -28,6 +28,8 @@ namespace highs::bilevel
       Options()
         : time_limit_(3600.0)
         , threads_(1)
+        , check_follower_unboundedness_(false)
+        , follower_unboundedness_time_limit_(1.0)
         , branching_rule_(0)
         , verbose_(false)
         , complementarity_cuts_(true)
@@ -49,6 +51,8 @@ namespace highs::bilevel
       {}
 
       // setters (fluent)
+      Options& check_follower_unboundedness(bool v) { check_follower_unboundedness_ = v; return *this; }
+      Options& follower_unboundedness_time_limit(Real v) { follower_unboundedness_time_limit_ = v; return *this; }
       Options& time_limit(Real v)            { time_limit_ = v;              return *this; }
       Options& threads(Count v)              { threads_ = v;                 return *this; }
       Options& branching_rule(int v)              { branching_rule_ = v;              return *this; }
@@ -86,6 +90,8 @@ namespace highs::bilevel
       { highs_options_.emplace_back(name, value);                             return *this; }
 
       // getters
+      bool check_follower_unboundedness() const { return check_follower_unboundedness_; }
+      Real follower_unboundedness_time_limit() const { return follower_unboundedness_time_limit_; }
       Real  time_limit()            const { return time_limit_; }
       Count threads()               const { return threads_; }
       int   branching_rule()               const { return branching_rule_; }
@@ -115,6 +121,8 @@ namespace highs::bilevel
     private:
       Real  time_limit_;
       Count threads_;
+      bool check_follower_unboundedness_;  //< Optional original-follower recession LP
+      Real follower_unboundedness_time_limit_;  //< Whole check cap, seconds (0 skips)
       int   branching_rule_;
       bool  verbose_;
       bool  complementarity_cuts_;

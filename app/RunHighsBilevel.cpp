@@ -16,6 +16,7 @@
 #include <getopt.h>
 #include <sstream>
 #include <cstdlib>
+#include <cmath>
 #include <stdlib.h>
 #include <string>
 #include <utility>
@@ -67,7 +68,9 @@ enum HighsBilevelLongOpt : int {
   kOptHighsOption  = 1003,  // --highs-option name=value (repeatable)
   kOptSerialTree   = 1004,  // --serial-tree (force serial tree at j >= 2)
   kOptPreset       = 1005,  // --preset <name> (app/presets.cpp)
-  kOptNoBuiltinRootHeur = 1006  // --no-builtin-root-heur
+  kOptNoBuiltinRootHeur = 1006, // --no-builtin-root-heur
+  kOptCheckFollowerUnboundedness = 1007,
+  kOptFollowerUnboundednessTimeLimit = 1008
 };
 
 static int
@@ -125,6 +128,8 @@ main(int argc, char** argv)
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
+    { "check-follower-unboundedness", no_argument, nullptr, kOptCheckFollowerUnboundedness },
+    { "follower-unboundedness-time-limit", required_argument, nullptr, kOptFollowerUnboundednessTimeLimit },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
     { nullptr, no_argument, nullptr, 0 }
@@ -134,6 +139,8 @@ main(int argc, char** argv)
 
   std::string instance_path = "";
   int         time_limit    = 3600;
+  bool        check_follower_unboundedness = false;
+  double      follower_unboundedness_time_limit = 1.0;
   // The root-aggregated SD block is unconditional (only HBS_SD_EXACT
   // pre-empts it), so there is no option for it.  -R and -X are GONE: they
   // are absent from short_opts_ext above, so both are REJECTED with
@@ -216,6 +223,10 @@ main(int argc, char** argv)
       "                            heuristics still run)\n"
       "  -p, --presolve <mode>     on | off | choose (default). off = the\n"
       "                            original-column-space debug route\n"
+      "      --check-follower-unboundedness\n"
+      "                            optional initial recession LP (default off)\n"
+      "      --follower-unboundedness-time-limit <secs>\n"
+      "                            whole-check cap (default 1; 0 skips)\n"
       "  -V, --verbose             verbose output\n"
       "  -h, --help                this message\n"
       "\n  The root-aggregated SD block is ON unconditionally.\n"
@@ -274,6 +285,19 @@ main(int argc, char** argv)
         {
         case 'i': instance_path = optarg;  break;
         case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
+        case kOptCheckFollowerUnboundedness:
+          check_follower_unboundedness = true;
+          break;
+        case kOptFollowerUnboundednessTimeLimit:
+          follower_unboundedness_time_limit = parse_double(
+              optarg, "follower-unboundedness time limit");
+          if (!std::isfinite(follower_unboundedness_time_limit) ||
+              follower_unboundedness_time_limit < 0)
+            {
+              std::cerr << "Follower-unboundedness time limit must be finite and nonnegative\n";
+              return kExitError;
+            }
+          break;
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
         case kOptParallelTree: parallel_tree_mode = 1; break;
         case kOptSerialTree:   parallel_tree_mode = 0; break;
@@ -429,6 +453,8 @@ main(int argc, char** argv)
       typename Solver::Options options;
       options
         .time_limit(Real(time_limit))
+        .check_follower_unboundedness(check_follower_unboundedness)
+        .follower_unboundedness_time_limit(follower_unboundedness_time_limit)
         .branching_rule(branching_rule)
         .verbose(verbose)
         .complementarity_cuts(complementarity_cuts)

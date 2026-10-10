@@ -1,0 +1,35 @@
+#ifndef HIGHS_BILEVEL_FOLLOWER_UNBOUNDEDNESS_H
+#define HIGHS_BILEVEL_FOLLOWER_UNBOUNDEDNESS_H
+
+#include <chrono>
+#include <string>
+
+#include "bilevel/data/instance_data.h"
+
+namespace highs::bilevel::core {
+
+enum class FollowerUnboundednessOutcome {
+  kBoxed,
+  kZeroBoxObjective,
+  kNoImprovingDirection,
+  kImprovingDirection,
+  kInconclusive
+};
+
+struct FollowerUnboundednessResult {
+  FollowerUnboundednessOutcome outcome =
+      FollowerUnboundednessOutcome::kInconclusive;
+  std::string reason;
+  bool lp_solved = false;
+  double improvement = 0;
+};
+
+// Beck et al., Theorem 4.6, in the loader's MAXIMIZE / <= convention.
+// Must be called on ORIGINAL data, before either bilevel presolve runs.
+// The absolute deadline covers scans, construction, solve and validation.
+FollowerUnboundednessResult check_follower_unboundedness(
+    const util::InstanceData& data, int threads,
+    std::chrono::steady_clock::time_point deadline);
+
+}  // namespace highs::bilevel::core
+#endif

@@ -21,6 +21,15 @@ if(BUILD_BILEVEL)
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
+  add_executable(hbs-test-follower-unboundedness TestFollowerUnboundedness.cpp)
+  target_link_libraries(hbs-test-follower-unboundedness PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-follower-unboundedness PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-follower-unboundedness PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_follower_unboundedness COMMAND hbs-test-follower-unboundedness)
+  add_test(NAME hbs_follower_unboundedness_cli
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_follower_unboundedness.py"
+                   "$<TARGET_FILE:highs-bilevel-bin>")
+
   macro(_hbs_test TEST_NAME INSTANCE_RELPATH TIME_LIMIT SUFFIX)
     add_test(
       NAME "${TEST_NAME}${SUFFIX}_highs_bnb"
