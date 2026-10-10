@@ -28,6 +28,7 @@
 #include <bilevel/core/bilevel_heuristic.h>
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/options.hpp>
+#include <bilevel/core/packing_price_search.h>
 
 namespace highs::bilevel
 {
@@ -35,7 +36,8 @@ namespace highs::bilevel
   {
     /**
      * @class HiGHSBilevelSolver
-     * @brief Delegates complementarity B&B entirely to HiGHS's MIP engine.
+     * @brief Automatically selects certified packing-price search or the
+     *        general HiGHS complementarity backend.
      *
      * Lower-level presolve
      * --------------------
@@ -90,9 +92,8 @@ namespace highs::bilevel
         problem_.add_user_heuristic(std::move(heuristic));
       }
 
-      // Outcome of the last solve().  run_native_bnb sets this on every
-      // path (the MIPSolverExitCode switch has a default arm, and the
-      // plain-LP fallback only corrects an already-set status), so after
+      // Outcome of the last solve(). Each backend sets this on every
+      // returning path; numerical and time stops retain their bounds. After
       // solve() returns it is never INPROGRESS.  The app maps it to the
       // process exit status; a benchmark harness must be able to tell
       // "proven optimal" from "hit the wall" from "numerical trouble".
@@ -100,6 +101,11 @@ namespace highs::bilevel
       Real       incumbent() const { return incumbent_; }
       Real       best_bound() const { return best_bound_; }
       Count      nodes_explored() const { return nodes_explored_; }
+      // Non-null only when the last solve actually used resource-price
+      // search. Retains witnesses and bounds even after timeout/numerical
+      // failure. x is in original leader order, y in follower order.
+      const packing_price::Result* packing_price_result() const
+      { return packing_price_used_ ? &packing_price_result_ : nullptr; }
 
     private:
 
@@ -164,12 +170,22 @@ namespace highs::bilevel
       void
       run_native_bnb(const Options& options, Real prep_total);
 
+      // Called on the unpresolved instance, before prepare(). Returns true
+      // only after the packing backend has run; refusals continue with KKT.
+      bool
+      try_packing_price_search(const Options& options);
+
+      void
+      report_packing_price(const Options& options) const;
+
       // ---- Data ----
       Problem&      problem_;
       StatusCode   status_;
       Real          incumbent_;
       Real          best_bound_;
       Count         nodes_explored_;
+      bool          packing_price_used_ = false;
+      packing_price::Result packing_price_result_;
 
       TimePoint    time_start_;
       TimePoint    phase_start_;  //< rolling start of the current prep phase

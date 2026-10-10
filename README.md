@@ -28,7 +28,12 @@ which makes the relaxation weak and the numerics M-dependent. This solver instea
 each condition as a complementarity pair on the model** and enforces it in branch-and-bound:
 one child forces the primal side to zero, the other the dual side. No binaries, no big-M.
 
-With `k` registered pairs the tree is worst-case `2^k`, so the currency of every reduction in
+For continuous packing interdiction with matching objectives, the solver
+automatically detects the unit item caps and positive packing budgets, then
+uses [resource-price spatial search](highs/bilevel/docs/packing_price_search.md).
+No branching flag is required; other structures use the KKT pipeline.
+
+With `k` registered pairs the KKT tree is worst-case `2^k`, so the currency of every reduction in
 this solver is **pairs eliminated (Δk)** — not rows and columns removed. That shapes the whole
 design: a bilevel presolve that exploits *follower optimality*, complementarity cuts and
 propagation, λ-bound derivation, strong-duality root bounding, and heuristics that produce

@@ -9,7 +9,9 @@
 #define HIGHS_BILEVEL_OPTIONS_CCT 1
 
 #include <chrono>
+#include <cmath>
 #include <string>
+#include <stdexcept>
 #include <iostream>
 #include <iomanip>
 #include <utility>
@@ -46,6 +48,8 @@ namespace highs::bilevel
         , random_seed_(0)
         , preset_()
         , builtin_root_heuristics_(true)
+        , packing_price_search_(true)
+        , packing_price_gap_(1e-4)
       {}
 
       // setters (fluent)
@@ -82,6 +86,16 @@ namespace highs::bilevel
       /// (HiGHSBilevelSolver::add_heuristic) are unaffected.  CLI:
       /// --no-builtin-root-heur.
       Options& builtin_root_heuristics(bool v)    { builtin_root_heuristics_ = v;     return *this; }
+      /// Automatically select resource-price search for certified continuous
+      /// packing interdiction. False forces the general KKT backend.
+      Options& packing_price_search(bool v)      { packing_price_search_ = v;       return *this; }
+      Options& packing_price_gap(Real v)
+      {
+        if (!std::isfinite(v) || v <= 0 || v >= 1)
+          throw std::invalid_argument("packing price gap must be finite and strictly between 0 and 1");
+        packing_price_gap_ = v;
+        return *this;
+      }
       Options& add_highs_option(const std::string& name, const std::string& value)
       { highs_options_.emplace_back(name, value);                             return *this; }
 
@@ -106,6 +120,8 @@ namespace highs::bilevel
       int   random_seed()                  const { return random_seed_; }
       const std::string& preset()          const { return preset_; }
       bool  builtin_root_heuristics()      const { return builtin_root_heuristics_; }
+      bool  packing_price_search()         const { return packing_price_search_; }
+      Real  packing_price_gap()            const { return packing_price_gap_; }
       const std::vector<std::pair<std::string, std::string>>& highs_options() const
       { return highs_options_; }
 
@@ -159,6 +175,10 @@ namespace highs::bilevel
       std::string preset_;
       /// See builtin_root_heuristics(bool).
       bool  builtin_root_heuristics_;
+      /// Selection is automatic by structure; callbacks and raw HiGHS
+      /// overrides retain the KKT backend so their contracts are preserved.
+      bool  packing_price_search_;
+      Real  packing_price_gap_;
       /// Raw HiGHS options for the main KKT model (--highs-option name=value,
       /// repeatable), applied LAST in configure() so they override every
       /// driver-set value.  A measurement/experiment passthrough, not a

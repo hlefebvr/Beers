@@ -10,8 +10,24 @@
 
 #include <bilevel/core/solver.h>
 
+#include <cmath>
+#include <cstdlib>
+#include <sstream>
+#include <stdexcept>
+
 #include <bilevel/data/log_layout.hpp>
 #include "mip/HighsLpRelaxation.h"
+
+namespace {
+std::string
+packing_number(double value)
+{
+  std::ostringstream out;
+  out << std::setprecision(12) << value;
+  return out.str();
+}
+
+}  // namespace
 
 namespace highs::bilevel
 {
@@ -21,8 +37,113 @@ void
 HiGHSBilevelSolver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
+        packing_price_used_ = false;
+        packing_price_result_ = packing_price::Result();
+        status_ = StatusCode::INPROGRESS;
+        if (try_packing_price_search(options)) return;
         run_native_bnb(options, prepare(options));
       }
+
+bool
+HiGHSBilevelSolver::try_packing_price_search(const Options& options)
+      {
+        if (!options.packing_price_search()) return false;
+        namespace pp = packing_price;
+        pp::Data data;
+        std::string refusal;
+        if (problem_.relaxation_mode() != RelaxationMode::LP_LP)
+          refusal = "the packing backend requires lp-lp relaxation";
+        else if (!options.highs_options().empty())
+          refusal = "explicit raw HiGHS options require the KKT backend";
+        else if (!options.preset().empty())
+          refusal = "an explicit KKT preset requires the KKT backend";
+        else if (problem_.num_user_heuristics() > 0)
+          refusal = "registered user heuristics require the KKT backend";
+        else if (std::getenv("HBS_WRITE_MODEL") || std::getenv("HBS_WRITE_SOL"))
+          refusal = "requested KKT model/solution output requires the KKT backend";
+        else if (problem_.kkt_model().getNumCol() > 0)
+          refusal = "the KKT model has already been constructed";
+        else if (!pp::detect(problem_.instance_data(), true, true, data, refusal))
+          {}  // The detector supplies the structural refusal.
+        if (!refusal.empty()) {
+          std::cout << "[packing-price] fallback to KKT: " << refusal << "\n";
+          return false;
+        }
+        if (std::isnan(options.time_limit()) || options.time_limit() < 0)
+          throw std::invalid_argument("packing time limit must be nonnegative");
+        std::cout << "[packing-price] active: " << data.item_count << " items, "
+                  << data.follower_rows.size() << " resource prices; threads=1";
+        if (options.threads() > 1)
+          std::cout << " (requested budget " << options.threads() << ")";
+        std::cout << "\n" << std::flush;
+        pp::Options price_options;
+        // The general solver charges instance construction and preparation
+        // to its total wall budget. Charge structural selection the same way.
+        const double preparation = problem_.construction_time() +
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - time_start_).count();
+        price_options.time_limit = std::max(0.0, options.time_limit() - preparation);
+        price_options.relative_gap = options.packing_price_gap();
+        packing_price_result_ = pp::solve(data, price_options);
+        if (packing_price_result_.status == pp::Status::kUnsupported)
+          throw std::invalid_argument(packing_price_result_.message);
+        packing_price_used_ = true;
+        incumbent_ = packing_price_result_.upper_bound;
+        best_bound_ = packing_price_result_.lower_bound;
+        nodes_explored_ = packing_price_result_.splits;
+        switch (packing_price_result_.status) {
+          case pp::Status::kOptimal: status_ = StatusCode::OPTIMAL; break;
+          case pp::Status::kTimeLimit: status_ = StatusCode::TIME_LIMIT; break;
+          case pp::Status::kSearchLimit: status_ = StatusCode::SUBOPTIMAL; break;
+          case pp::Status::kNumerical: status_ = StatusCode::NUMERIC; break;
+          case pp::Status::kUnsupported: break;  // Refused before publication.
+        }
+        report_packing_price(options);
+        return true;
+      }
+
+void
+HiGHSBilevelSolver::report_packing_price(const Options& options) const
+{
+  const auto& result = packing_price_result_;
+  const double tolerance = options.packing_price_gap();
+  namespace pp = highs::bilevel::core::packing_price;
+  namespace lg = highs::bilevel::util;
+  const char* status = "Numerical trouble";
+  switch (result.status) {
+    case pp::Status::kOptimal: status = "Optimal"; break;
+    case pp::Status::kTimeLimit: status = "Time limit reached"; break;
+    case pp::Status::kSearchLimit: status = "Search limit reached"; break;
+    case pp::Status::kUnsupported: status = "Unsupported"; break;
+    case pp::Status::kNumerical: break;
+  }
+  std::cout << std::setprecision(12)
+            << lg::log_title("Solving report")
+            << lg::log_row("Status", status)
+            << lg::log_row("Primal bound", packing_number(result.upper_bound))
+            << lg::log_row("Dual bound", packing_number(result.lower_bound));
+  if (result.has_incumbent) {
+    const double gap = std::max(0.0, result.upper_bound - result.lower_bound) /
+                       std::max(1.0, std::fabs(result.upper_bound));
+    std::ostringstream value;
+    value << std::setprecision(8) << 100 * gap << "% (tolerance: "
+          << 100 * tolerance << "%)";
+    std::cout << lg::log_row("Gap", value.str());
+  } else {
+    std::cout << lg::log_row("Gap", "inf");
+  }
+  std::cout << lg::log_row("Solution status", result.has_incumbent ? "feasible" : "none")
+            << lg::log_row("Follower primal", packing_number(result.primal_objective))
+            << lg::log_row("Witness gap", packing_number(result.max_witness_duality_gap))
+            << lg::log_row("LP primal residual", packing_number(result.max_lp_primal_residual))
+            << lg::log_row("LP dual residual", packing_number(result.max_lp_dual_residual))
+            << lg::log_row("Nodes", std::to_string(result.splits))
+            << lg::log_row("Price dimensions", std::to_string(result.price_dimensions))
+            << lg::log_row("Price boxes open", std::to_string(result.active_boxes))
+            << lg::log_row("LP solves", std::to_string(result.lp_solves))
+            << lg::log_row("Primal evaluations", std::to_string(result.primal_calls))
+            << lg::log_row("Timing", packing_number(result.elapsed_seconds))
+            << lg::log_row("Termination", result.message) << std::flush;
+}
 
 // Everything that happens BEFORE HiGHS starts its MIP clock: the
 // reformulation, the root cuts, the heuristic wiring, and the preparation
@@ -324,7 +445,9 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                                        : "objective-cut improvement";
 
         lg::log_footer_time_limit(double(options.time_limit()));
-        std::cout << lg::log_title("Configuration");
+        std::cout << lg::log_title("Configuration")
+                  << lg::log_row("Backend", options.packing_price_search()
+                      ? "automatic (packing structure or KKT)" : "KKT (packing disabled)");
         if (!options.preset().empty())
           std::cout << lg::log_row("Preset", options.preset());
         std::cout << lg::log_row("Relaxation",

@@ -624,6 +624,10 @@ bool detect(const util::InstanceData& instance, bool leader_relaxed,
             bool follower_relaxed, Data& data, std::string& refusal) {
   data = Data();
   auto reject = [&](const std::string& why) { refusal = why; return false; };
+#if defined(__FAST_MATH__) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return reject("packing search requires IEEE floating-point semantics");
+#endif
   if (instance.has_ranged_rows)
     return reject("packing search refuses ranged original rows");
   const int n = instance.ll_num_primal_vars;

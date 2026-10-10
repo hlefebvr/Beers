@@ -34,6 +34,8 @@ if(BUILD_BILEVEL)
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_packing_price.py"
       "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
 
+  # These regressions exercise KKT reductions, cuts and pair branching.
+  # Keep that backend explicit; automatic dispatch has its own API/CLI cases.
   macro(_hbs_test TEST_NAME INSTANCE_RELPATH TIME_LIMIT SUFFIX)
     add_test(
       NAME "${TEST_NAME}${SUFFIX}_highs_bnb"
@@ -43,6 +45,7 @@ if(BUILD_BILEVEL)
               --solver-backend highs
               --time-limit     ${TIME_LIMIT}
               --relaxation     lp-lp
+              --solver-arg=--no-packing-price-search
               ${ARGN}
     )
   endmacro()

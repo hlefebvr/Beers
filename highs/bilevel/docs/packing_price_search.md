@@ -1,23 +1,33 @@
 # Experimental packing resource-price search
 
-`--packing-price-search` selects a native spatial search for a strictly
-recognized continuous packing interdiction subclass. It is off by default.
-The first implementation supports one thread and is intended for local
-algorithm development. A matched benchmark is required before making a
-production performance claim.
+The generic `HiGHSBilevelSolver::solve()` automatically selects resource-price
+spatial search when the original model satisfies the continuous packing
+interdiction detector. CLI and C++ API users need no backend or branching flag.
+The selection is enabled by default and runs before bilevel presolve or KKT
+construction. A matched benchmark is required before making a production
+performance claim.
 
 ```bash
-build/bin/highs-bilevel -i /path/to/instance -r lp-lp -j 1 -t 60 \
-  --packing-price-search --packing-price-gap 1e-4
+build/bin/highs-bilevel -i /path/to/instance -t 60
 ```
 
-The CLI prints `[packing-price] active:` when the detector accepts the
-instance. Unsupported structure and `mip-lp` print a refusal and continue
-through the normal KKT solver. An accepted instance with `-j > 1` or
-`--highs-option` overrides is a usage error. The experimental backend has
-fixed simplex and feasibility settings; KKT branching, cuts, PADM, presets,
-root heuristic controls and KKT environment hooks apply to the fallback
-only. The price gap option also applies to the experimental backend only.
+The log prints `[packing-price] active:` for an accepted model. Unsupported
+structure and `mip-lp` continue through the KKT solver with a refusal reason.
+Explicit raw `--highs-option` overrides, KKT presets, registered user heuristic callbacks,
+requests for KKT model/solution dumps and already constructed KKT models also
+keep the KKT path, so those requests remain effective.
+
+The current specialized search uses one effective thread, including when
+`-j` permits a larger thread budget. KKT branching, cuts, PADM, presets and
+KKT heuristic controls apply when KKT is selected. The configuration banner
+shows automatic selection before parsing; the selection line after loading
+identifies the actual backend.
+
+`--no-packing-price-search` (or `Options::packing_price_search(false)`) is an
+optional KKT comparison/debugging override. `--packing-price-search` is a
+redundant positive override retained for compatibility. `--packing-price-gap`
+may set the specialized stopping tolerance without an enabling flag; it is
+incompatible with the disabling flag.
 
 ## Accepted model
 
@@ -94,7 +104,9 @@ width and affected product violations, using normalized width when all
 scores are negligible. Splits use an interior LP price or the midpoint.
 Alternating leader/follower LPs provide incumbent candidates.
 
-All auxiliary solves share one wall deadline. If a child solve is interrupted,
+All auxiliary solves share one wall deadline. The generic solver charges
+instance construction and structural selection to the total time limit,
+then passes the remaining budget to the specialized search. If a child solve is interrupted,
 the parent's bound remains in the unresolved coverage until both children
 have valid bounds. Pruned bounds remain in the global minimum, so pruning at
 tolerance cannot turn an interrupted search into a false zero gap.
@@ -108,8 +120,11 @@ trouble and 5 for a search limit. `Nodes` counts price splits, not KKT nodes.
 The concrete public API is
 [`../core/packing_price_search.h`](../core/packing_price_search.h).
 It returns bounds, status, leader/follower witnesses, resource/cap prices,
-residuals, LP counts and open-box counts. The normal solver pipeline and
-`HiGHSBilevelSolver` remain the general interface.
+residuals, LP counts and open-box counts. `HiGHSBilevelSolver` is the general entry point and selects this backend
+automatically. `packing_price_result()` returns the retained result when it
+ran, including after a timeout or numerical stop; its ordinary status,
+incumbent, bound and node accessors are also populated. The KKT backend
+returns a null packing result.
 
 This backend does not use `ComplementarityBranchingPolicy`. That interface
 selects an existing pair whose children the MIP engine fixes to zero.
@@ -121,8 +136,10 @@ spatial tree. See [`branching_policies.md`](branching_policies.md).
 `hbs_unit_packing_price` checks independently known optima, asymmetric column
 mapping, primal and dual feasibility, search limits, exhausted deadlines,
 invalid data and detector refusals including loader ranged-row provenance.
-`hbs_packing_price_cli` compares active and ordinary KKT runs, checks fallback
-and validates effective integrality on a toy with LP-LP optimum 0.5 and
+`hbs_packing_price_cli` proves automatic activation without a backend flag,
+including a renamed model and a larger thread budget. It compares explicit
+KKT controls, checks fallback and validates effective integrality on a toy
+with LP-LP optimum 0.5 and
 MIP-LP optimum 1. Run these in the actual changed worktree, then the full HBS
 suite as specified by the development skill.
 
@@ -150,7 +167,9 @@ Every vertex value is at least 3, completing the independent proof.
 
 A frozen executable/library pair was checked on the Mac, using the same
 local instance copies as the Python prototype. All resulting bound brackets
-overlap the prototype brackets. No motherbase run was launched.
+overlap the prototype brackets. No motherbase run was launched. The selected cases recover 12 of 13
+previous census timeouts; two previously solved controls also pass. This is
+a selected sample, not a full rerun of the 300 census timeouts.
 
 | Selection | Requested relative gap | Native result |
 |---|---:|---|

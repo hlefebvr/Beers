@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Known optima, active gate, unsupported fallback, and effective integrality."""
+"""Automatic structural dispatch, known optima, overrides and integrality."""
 import math
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 binary, root = sys.argv[1:]
 root = Path(root)
@@ -20,41 +22,53 @@ def run(stem, arguments, expected, active):
     assert math.isclose(upper, expected, abs_tol=1e-5, rel_tol=1e-5), text
     assert lower <= expected + 1e-6, text
     assert ('[packing-price] active:' in text) == active, text
-    if '--packing-price-search' in arguments and not active:
+    if active:
+        assert 'Single-level Reformulation' not in text, text
+    elif '--no-packing-price-search' not in arguments:
         assert '[packing-price] fallback to KKT:' in text, text
     print(f'{stem}: {arguments}: objective {upper}, bound {lower}, packing active {active}')
 
 one = 'synthetic/synth_packing_price'
 two = 'synthetic/synth_packing_price_two'
 for stem, optimum in [(one, 0.5), (two, 3.0)]:
-    run(stem, ['-r', 'lp-lp'], optimum, False)
-    run(stem, ['-r', 'lp-lp', '--packing-price-search', '--packing-price-gap', '1e-6'], optimum, True)
+    # No backend/branching flag is needed; explicit KKT remains an A/B control.
+    run(stem, [], optimum, True)
+    run(stem, ['--no-packing-price-search'], optimum, False)
+    run(stem, ['--packing-price-gap', '1e-6'], optimum, True)
+    run(stem, ['--packing-price-search'], optimum, True)
 
-# The binary leader budget permits at most one interdiction, leaving profit1.
-# Relaxing both leaders allows1.5 interdictions and profit0.5. This distinct
-# optimum makes the fallback check sensitive to accidentally relaxing a MIP.
-run(one, ['-r', 'mip-lp', '--packing-price-search'], 1.0, False)
+# Detection depends on coefficients and level membership, never model names.
+with tempfile.TemporaryDirectory() as directory:
+    renamed = Path(directory) / 'unrelated_model_name'
+    for suffix in ('.mps', '.aux'):
+        shutil.copyfile(root / (one + suffix), renamed.with_suffix(suffix))
+    run(str(renamed), [], 0.5, True)
+
+# A thread budget of two permits the current single-threaded packing search.
+run(one, ['-j', '2'], 0.5, True)
+run('benchmark-interdiction/hp1.dat-100', [], 1494.22463768, True)
+# Explicit raw KKT options select the KKT engine instead of being ignored.
+run(one, ['--highs-option', 'mip_rel_gap=0.1'], 0.5, False)
+run(one, ['--preset', 'literature'], 0.5, False)
+# Distinct integer optimum prevents accidentally relaxing the leader.
 run(one, ['-r', 'mip-lp'], 1.0, False)
-# An unrelated zero-sum certificate alone is not sufficient for the detector.
-run('synthetic/synth_objconst', ['--packing-price-search'], 7.0, False)
-# The loader records original ranged rows even though its normal path keeps
-# only the upper side. The specialized search must refuse that provenance.
-run('synthetic/synth_packing_price_ranged', ['--packing-price-search'], 0.5, False)
+run(one, ['-r', 'mip-lp', '--no-packing-price-search'], 1.0, False)
+# Objective mismatch and original ranged-row provenance refuse specialization.
+run('synthetic/synth_objconst', [], 7.0, False)
+run('synthetic/synth_packing_price_ranged', [], 0.5, False)
 
 for arguments in [
-    ['--packing-price-gap', '0.1'],
-    ['--packing-price-search', '--packing-price-gap', 'nan'],
-    ['--packing-price-search', '--packing-price-gap', '0'],
-    ['--packing-price-search', '--packing-price-gap', '1'],
-    ['--packing-price-search', '-j', '2'],
-    ['--packing-price-search', '--highs-option', 'mip_rel_gap=0.1'],
+    ['--packing-price-gap', 'nan'],
+    ['--packing-price-gap', '0'],
+    ['--packing-price-gap', '1'],
+    ['--no-packing-price-search', '--packing-price-gap', '0.1'],
 ]:
     result = subprocess.run([binary, '-i', str(root / one), *arguments], capture_output=True, text=True, timeout=15)
     assert result.returncode == 1, (arguments, result.returncode, result.stdout, result.stderr)
 
-# A zero budget must produce a timeout, never a false optimal/infeasible result.
-result = subprocess.run([binary, '-i', str(root / one), '--packing-price-search', '-t', '0'],
+result = subprocess.run([binary, '-i', str(root / one), '-t', '0'],
                         capture_output=True, text=True, timeout=15)
 assert result.returncode == 3, (result.returncode, result.stdout, result.stderr)
 assert 'Time limit reached' in result.stdout, result.stdout
-print('CLI controls passed')
+assert '[packing-price] active:' in result.stdout, result.stdout
+print('Automatic CLI controls passed')

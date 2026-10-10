@@ -7,9 +7,11 @@
 #include <string>
 
 #include "bilevel/core/packing_price_search.h"
+#include "bilevel/core/solver.h"
 #include "bilevel/data/instance_loader.h"
 
 namespace pp = highs::bilevel::core::packing_price;
+namespace hb = highs::bilevel;
 using Instance = highs::bilevel::util::InstanceData;
 
 namespace {
@@ -247,4 +249,72 @@ TEST_CASE("Packing search refuses invalid data and handles exhausted deadlines",
     data.p[0] = std::numeric_limits<double>::quiet_NaN();
     CHECK(pp::solve(data).status == pp::Status::kUnsupported);
   }
+}
+
+
+namespace {
+class ObserveStart final : public hb::BilevelHeuristic {
+ public:
+  std::string name() const override { return "observe-packing-fallback"; }
+  void on_solve_start(const hb::BilevelHeuristicContext&) override { ++starts; }
+  void run(const hb::BilevelHeuristicContext&, hb::BilevelCandidateSink&) override {}
+  int starts = 0;
+};
+}
+
+TEST_CASE("Generic solver selects packing structure without backend options", "[packing_price]") {
+  const std::string stem = std::string(HBS_PRICE_INSTANCE_ROOT) + "/synth_packing_price";
+  auto mode = hb::core::RelaxationMode::LP_LP;
+  hb::core::Options options; options.time_limit(10);
+  bool expect_packing = true;
+  double optimum = 0.5;
+  std::shared_ptr<ObserveStart> observer;
+  SECTION("default API selection") {}
+  SECTION("larger thread budget permits a serial specialized backend") { options.threads(4); }
+  SECTION("explicit KKT comparison control") { options.packing_price_search(false); expect_packing = false; }
+  SECTION("effective leader integrality is preserved") {
+    mode = hb::core::RelaxationMode::MIP_LP; expect_packing = false; optimum = 1;
+  }
+  SECTION("raw KKT options remain effective") {
+    options.add_highs_option("mip_rel_gap", "0.1"); expect_packing = false;
+  }
+  SECTION("registered user heuristic runs through the KKT solver") {
+    observer = std::make_shared<ObserveStart>(); expect_packing = false;
+  }
+  hb::core::KktReformulation problem(stem + ".mps", stem + ".aux", mode);
+  hb::core::HiGHSBilevelSolver solver(problem);
+  if (observer) solver.add_heuristic(observer);
+  solver.solve(options);
+  REQUIRE(solver.status() == hb::core::StatusCode::OPTIMAL);
+  CHECK(solver.incumbent() == Approx(optimum).margin(1e-5));
+  CHECK(solver.best_bound() <= optimum + 1e-7);
+  REQUIRE((solver.packing_price_result() != nullptr) == expect_packing);
+  if (expect_packing) {
+    CHECK(problem.kkt_model().getNumCol() == 0);
+    CHECK(solver.nodes_explored() == solver.packing_price_result()->splits);
+    CHECK(solver.best_bound() == solver.packing_price_result()->lower_bound);
+    CHECK(solver.incumbent() == solver.packing_price_result()->upper_bound);
+    check_witness(one_price(), *solver.packing_price_result());
+  } else {
+    CHECK(problem.kkt_model().getNumCol() > 0);
+  }
+  if (observer) CHECK(observer->starts > 0);
+}
+
+TEST_CASE("Automatic packing status and gap options retain public API contracts", "[packing_price]") {
+  hb::core::Options options;
+  CHECK(options.packing_price_search());
+  CHECK(options.packing_price_gap() == 1e-4);
+  CHECK_THROWS_AS(options.packing_price_gap(0), std::invalid_argument);
+  CHECK_THROWS_AS(options.packing_price_gap(1), std::invalid_argument);
+  CHECK_THROWS_AS(options.packing_price_gap(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+  options.time_limit(0);
+  const std::string stem = std::string(HBS_PRICE_INSTANCE_ROOT) + "/synth_packing_price";
+  hb::core::KktReformulation problem(stem + ".mps", stem + ".aux");
+  hb::core::HiGHSBilevelSolver solver(problem);
+  solver.solve(options);
+  REQUIRE(solver.packing_price_result() != nullptr);
+  CHECK(solver.status() == hb::core::StatusCode::TIME_LIMIT);
+  CHECK(solver.best_bound() <= 0.5);
+  CHECK(problem.kkt_model().getNumCol() == 0);
 }

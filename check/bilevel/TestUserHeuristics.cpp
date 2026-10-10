@@ -1347,8 +1347,10 @@ namespace
       {
         check(result(out, "below_bound") == "1", "bogus: the point beats the root bound");
         check(result(out, "bogus") == "Queued", "bogus: queued at the root");
+        // Registered callbacks require KKT; use the same backend for the
+        // no-callback control even when the instance matches packing.
         const std::string ref = hbs_test::run_capture(
-          "\"" + binary + "\" -i \"" + inst + "\" -t 60 2>&1");
+          "\"" + binary + "\" -i \"" + inst + "\" -t 60 --no-packing-price-search 2>&1");
         const std::vector<std::string> a = normalized(ref, true);
         const std::vector<std::string> b = normalized(out, true);
         std::size_t k = 0;
@@ -1550,8 +1552,9 @@ namespace
       }
     else if (which == "portfolio")
       {
+        // Compare the same KKT engine; callbacks retain it by contract.
         const std::string ref = hbs_test::run_capture(
-          "\"" + binary + "\" -i \"" + inst + "\" -t 60 2>&1");
+          "\"" + binary + "\" -i \"" + inst + "\" -t 60 --no-packing-price-search 2>&1");
         const std::vector<std::string> a = normalized(ref, true);
         const std::vector<std::string> b = normalized(out, true);
         std::size_t k = 0;
