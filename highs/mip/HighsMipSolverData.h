@@ -102,6 +102,14 @@ enum MipSolutionSource : int {
   // (G/O/A/W/D) and this was the only one left sharing.
   kSolutionSourceBilevelComplRins,  // N
   kSolutionSourceCleanup,
+  // A user-registered bilevel heuristic (highs/bilevel/core/
+  // bilevel_heuristic.h).  Its letter is chosen per heuristic
+  // (HeuristicSchedule::source_letter, default "E" for external) and travels with the
+  // armed point (HighsCallbackInput::user_solution_letter), so the code is
+  // not a constant: see user_source_letter_.  Placed AFTER kSolutionSourceCleanup
+  // so the -V "Src:" key, which lists [0, kSolutionSourceCleanup), is
+  // unchanged -- the user letters are not built-in sources.
+  kSolutionSourceBilevelUser,
   kSolutionSourceCount
 };
 
@@ -245,6 +253,13 @@ struct HighsMipSolverData {
   // their LP points sit close to the root point and make poor re-seeds.
   int64_t usersol_node_freq_ = 0;
   int64_t usersol_min_depth_ = 0;
+  // Depth of the node whose LP point the Dive-origin query publishes
+  // (possiblyQueryExternalSolutionAtNode), -1 at every other origin; copied
+  // into HighsCallbackOutput::mip_node_depth.
+  int64_t usersol_query_depth_ = -1;
+  // Tree-table letter of the last kSolutionSourceBilevelUser incumbent (a
+  // user bilevel heuristic's own HeuristicSchedule::source_letter).
+  char user_source_letter_ = 'E';
   std::atomic<int64_t> usersol_node_count_{0};
   double firstlpsolobj;
   HighsBasis firstrootbasis;

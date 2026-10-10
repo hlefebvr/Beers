@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <deque>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -42,6 +43,7 @@
 #include "Highs.h"
 
 #include <bilevel/core/bilevel_greedy.h>
+#include <bilevel/core/bilevel_heuristic.h>
 #include <bilevel/core/bilevel_rounding.h>
 #include <bilevel/core/dual_vertex_search.h>
 #include <bilevel/core/det_effort.hpp>
@@ -493,6 +495,82 @@ namespace highs::bilevel::core
         CoutSilencer() : old_(std::cout.rdbuf()) { std::cout.rdbuf(sink_.rdbuf()); }
         ~CoutSilencer() { std::cout.rdbuf(old_); }
       };
+
+      // ---- user-defined heuristics (bilevel_heuristic.h) -----------------
+      //
+      // Registered through HiGHSBilevelSolver::add_heuristic before solve();
+      // run by KktHeuristics at the call points each schedule names.  EMPTY
+      // unless the caller registered one, and every code path that reads it
+      // is guarded on that, so a solve without registrations is
+      // byte-identical to one built without this block.  Budget: each entry
+      // has ONLY its own budget -- a per-call wall cap, and at nodes its own
+      // cumulative node pool and backoff.  Nothing here is charged to
+      // heur_spent_ or to the shared node pool, user runs never count toward
+      // the node dry streak, and neither the root pool latch nor
+      // node_heur_off_ suppresses one (design record:
+      // docs/user_heuristics_plan.md).
+      struct UserHeuristic
+      {
+        std::shared_ptr<BilevelHeuristic> h;
+        std::string name;        // table row / attribution (unique)
+        std::string tag;         // "[name]": HeurCandidate::tag points here
+        HeuristicSchedule sched; // snapshot taken at registration
+        char letter = 'E';       // validated tree-table letter
+        // node scaffold state (node_heur_scaffold), per method
+        Real  node_secs = Real(0);
+        Count node_runs = Count(0);
+        Count node_seen = Count(0);
+        Count node_backoff = Count(1);
+        Count node_nonimp = Count(0);
+        long long node_dispatch = 0;   // kNode dispatches seen (node_freq)
+        long long node_nodes = 0;      // open nodes since the last fire
+        Count root_runs = Count(0);    // root / sepa / root-done calls
+        Real  sepa_secs = Real(0);     // cumulative kRootSepaRound time
+        // failure handling: disabled after kUserMaxThrows CONSECUTIVE throws
+        Count throws_in_row = Count(0);
+        bool  disabled = false;
+      };
+      static constexpr Count kUserMaxThrows = 3;
+      // deque: entries never move once registered, so `tag` stays put for
+      // the HeurCandidate::tag pointers into it.
+      std::deque<UserHeuristic> user_heuristics_;
+      bool user_solve_started_ = false;   // on_solve_start fired
+      // follower_response service: a private BilevelGreedy with the HPR
+      // fallback off, built on the first request only.
+      std::unique_ptr<GreedyHeuristic> user_greedy_;
+      // submit_primal's dual completion: the KKT LP (integrality and pairs
+      // stripped, zero objective) with the primal block fixed per request;
+      // built on the first request.  Original column bounds kept for reset.
+      std::unique_ptr<Highs> user_dual_lp_;
+      std::vector<double> user_dual_lb0_, user_dual_ub0_;
+
+      // Options::builtin_root_heuristics: false switches the built-in ROOT
+      // engines off (RootHeuristicPass engines, the sepa-round lane, the
+      // kRootDone re-run and DVS-nopoint).  Node heuristics are unaffected.
+      bool builtin_root_ = true;
+
+      // Register `h` (snapshot of name() and schedule()); returns the entry.
+      UserHeuristic&
+      add_user_heuristic(std::shared_ptr<BilevelHeuristic> h);
+      // Any enabled entry whose schedule has this call-point bit.
+      bool has_user(unsigned call_point_bits) const;
+      // Node publication cadence the user heuristics asked for: 0 when the
+      // built-in node engines set HIGHS_USERSOL_NODE_FREQ (then node_freq
+      // counts kNode dispatches), else the min node_freq over the enabled
+      // kNode entries (then node_freq counts evaluated open nodes, in steps
+      // of this cadence).  Set by setup_root_heuristics.
+      long long user_node_pub_freq_ = 0;
+      // The HIGHS_USERSOL_NODE_FREQ value the user-owned cadence replaced,
+      // restored after the solve (restore_user_node_env).
+      bool user_env_set_ = false;
+      bool user_env_had_prev_ = false;
+      std::string user_env_prev_;
+      // A lazy node-PADM build (built-ins off) that failed: not retried.
+      bool padm_lazy_failed_ = false;
+      // The letter a schedule asked for, or 'E' (with a warning on stderr)
+      // when it is not an ASCII letter/digit or clashes with a built-in
+      // MipSolutionSource letter.
+      static char validate_source_letter(char c, const std::string& name);
 
       Real  padm_penalty0_ = Real(64);  // scale-aware penalty; node re-seeds use it
       Real  padm_node_secs_ = Real(0);  // cumulative node-run wall clock

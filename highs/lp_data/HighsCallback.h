@@ -93,6 +93,9 @@ struct HighsCallbackOutput {
   std::vector<double> cutpool_lower;
   std::vector<double> cutpool_upper;
   ExternalMipSolutionQueryOrigin external_solution_query_origin;
+  // Fork addition, C++ side only (ignored by the C conversion): the depth of
+  // the node whose LP point the Dive origin publishes; 0 at the root origins.
+  int64_t mip_node_depth = 0;
 
   operator HighsCallbackDataOut() const;
 };
@@ -122,6 +125,15 @@ struct HighsCallbackInput {
   // user-solution source: a callback that does not set this keeps upstream
   // behaviour exactly.  Not exposed through the C API.
   int user_solution_source = -1;
+  // With user_solution_source == kSolutionSourceBilevelUser: the tree-table
+  // letter of the user bilevel heuristic that produced the armed point
+  // (0 = the default "E").  Ignored for every other source.
+  char user_solution_letter = 0;
+  // Simplex ticks the certifier's dual-repair LP has spent in this
+  // callback (cumulative; set by the solver's certifier).  Lets a caller
+  // budget its certifications deterministically.  Not exposed through the
+  // C API.
+  double user_solution_cert_ticks = 0.0;
 
   using UserSolutionCertifier = bool (*)(void*, const std::vector<double>&);
   UserSolutionCertifier user_solution_certifier = nullptr;

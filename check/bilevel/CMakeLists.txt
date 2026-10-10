@@ -160,6 +160,12 @@ if(BUILD_BILEVEL)
   # objective-row RHS entry, so its optimum is 7.0 rather than 0.0.  A loader
   # that ignores HighsLp::offset_ returns 0.0 here.
   add_hbs_test(hbs_synth_objconst "synthetic/synth_objconst" 30)
+  # synth_uh_response (TestUserHeuristics' follower_response regressions):
+  # UL min Y - Z + 2W - 100, X, Z in [0,1]; LL max Y + W s.t. RF1: Y <= X,
+  # RF3: Y + X/2 <= 1.5, RF2: W <= Z, RF4: W + Z/2 <= 1.5, Y, W >= 0.  On
+  # [0,1] X <= 1.5 - X/2, so the follower answers Y = X, W = Z, and the
+  # leader objective is X + Z - 100: optimum X = Z = 0, -100.
+  add_hbs_test(hbs_synth_uh_response "synthetic/synth_uh_response" 30)
   add_hbs_test(hbs_synth_deadrow "synthetic/synth_deadrow" 30)
   add_hbs_test(hbs_synth_elastic "synthetic/synth_elastic" 30)
   add_hbs_test(hbs_synth_emptyd "synthetic/synth_emptyd" 30)
@@ -584,6 +590,107 @@ if(BUILD_BILEVEL)
     FAIL_REGULAR_EXPRESSION "\\[(dvs|clns|root-overlay|root-stack)"
     PASS_REGULAR_EXPRESSION "Status +Optimal")
 
+  # ---------------------------------------------------------------------------
+  # User-defined bilevel heuristics (highs/bilevel/core/bilevel_heuristic.h,
+  # HiGHSBilevelSolver::add_heuristic; design record
+  # highs/bilevel/docs/user_heuristics_plan.md).  TestUserHeuristics.cpp runs
+  # each case's solve in a child process and asserts on what its heuristics
+  # observed AND on the log (table row order, injection star, Src letter).
+  # ---------------------------------------------------------------------------
+  add_executable(hbs-test-user-heur TestUserHeuristics.cpp)
+  target_compile_features(hbs-test-user-heur PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-user-heur PROPERTIES UNITY_BUILD OFF)
+  target_link_libraries(hbs-test-user-heur PRIVATE ${PROJECT_NAMESPACE}::highs)
+  set(HBS_UH_GEN "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
+  set(HBS_UH_HP1 "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
+  # the completion is bilevel feasible at the root LP leader here, and the
+  # root incumbent survives to the first tree-table row (its Src letter)
+  set(HBS_UH_MIBLP "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_20_50_0110_15_5")
+  macro(add_hbs_user_heur CASE INSTANCE)
+    add_test(NAME hbs_user_heur_${CASE}
+             COMMAND hbs-test-user-heur ${CASE} "${INSTANCE}"
+                     "$<TARGET_FILE:highs-bilevel-bin>")
+  endmacro()
+  add_hbs_user_heur(order   "${HBS_UH_GEN}")   # registrations, kFirst vs kLast
+  add_hbs_user_heur(node    "${HBS_UH_GEN}")   # kNode dispatch, freq, depth
+  add_hbs_user_heur(sepa    "${HBS_UH_GEN}")   # kRootSepaRound + its pool
+  add_hbs_user_heur(rootdone "${HBS_UH_GEN}")  # kRootDone second pass
+  add_hbs_user_heur(nodeaccept "${HBS_UH_MIBLP}") # node kAccepted + re-arm
+  add_hbs_user_heur(bogus   "${HBS_UH_GEN}")   # rejected point moves nothing
+  add_hbs_user_heur(det     "${HBS_UH_MIBLP}") # tick-budgeted services: load-independent
+  add_hbs_user_heur(flooddet "${HBS_UH_HP1}")  # det mode: per-call certification limit
+  add_hbs_user_heur(primal  "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # dual completion w/o pairs (SD-exact)
+  add_hbs_user_heur(primaldeadline "${HBS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # completion refused past -t
+  add_hbs_user_heur(respopt "${HBS_UH_GEN}")  # kOk responses = follower optimum (independent LP)
+  add_test(NAME hbs_user_heur_respopt_hp1
+           COMMAND hbs-test-user-heur respopt "${HBS_UH_HP1}"
+                   "$<TARGET_FILE:highs-bilevel-bin>")
+  add_hbs_user_heur(response "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response") # constant + seed
+  add_test(NAME hbs_user_heur_response_corner
+           COMMAND hbs-test-user-heur response
+                   "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response"
+                   "$<TARGET_FILE:highs-bilevel-bin>")
+  set_tests_properties(hbs_user_heur_response_corner PROPERTIES
+    ENVIRONMENT "HBS_GREEDY_COMPLETION_CORNER=1")
+  add_hbs_user_heur(nodebudget "${HBS_UH_MIBLP}") # node certifications charged
+  add_hbs_user_heur(flood   "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8") # bounded certification
+  add_hbs_user_heur(nodepub "${HBS_UH_GEN}")   # user-owned node cadence
+  add_hbs_user_heur(nodeindep "${HBS_UH_GEN}") # own budget past the kill switch
+  set_tests_properties(hbs_user_heur_nodeindep PROPERTIES
+    ENVIRONMENT "HBS_NODE_HEUR_DRY_MAX=1")
+  add_hbs_user_heur(cap     "${HBS_UH_GEN}")   # per-call cap, should_stop
+  add_hbs_user_heur(throw   "${HBS_UH_GEN}")   # isolation + disable
+  add_hbs_user_heur(accept  "${HBS_UH_MIBLP}") # injected point, Src letter
+  add_hbs_user_heur(reject  "${HBS_UH_GEN}")   # not follower-optimal -> refused
+  add_hbs_user_heur(invalid "${HBS_UH_GEN}")   # sizes / NaN -> kInvalid
+  # The det case loads every core with busy threads; the cases that assert
+  # wall-clock budgets must not run beside it.
+  set_tests_properties(hbs_user_heur_det hbs_user_heur_cap hbs_user_heur_flood
+    hbs_user_heur_flooddet hbs_user_heur_nodepub hbs_user_heur_sepa
+    hbs_user_heur_throw PROPERTIES RESOURCE_LOCK hbs_user_heur_cpu)
+  # Default portfolio unchanged: no-op registrations leave the built-in log
+  # (everything but timings and the user rows) identical to highs-bilevel's.
+  add_test(NAME hbs_user_heur_portfolio_general20
+           COMMAND hbs-test-user-heur portfolio "${HBS_UH_GEN}"
+                   "$<TARGET_FILE:highs-bilevel-bin>")
+  add_test(NAME hbs_user_heur_portfolio_hp1
+           COMMAND hbs-test-user-heur portfolio "${HBS_UH_HP1}"
+                   "$<TARGET_FILE:highs-bilevel-bin>")
+  # Options::builtin_root_heuristics(false) (--no-builtin-root-heur): the
+  # reference optima still, with no built-in root engine in the table.
+  macro(add_hbs_test_nobuiltin TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
+    _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_nobuiltin"
+              --solver-arg=--no-builtin-root-heur
+              --require "^  Root heuristics +built-in off"
+              --forbid  "^  [ *] (Completion|Polish|PADM|DVS|CLNS)(?! [(]nodes[)])")
+  endmacro()
+  add_hbs_test_nobuiltin(hbs_user_heur_T1-6-2            "benchmark-pure-integer/T1-6-2"            60)
+  add_hbs_test_nobuiltin(hbs_user_heur_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"       60)
+  add_hbs_test_nobuiltin(hbs_user_heur_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
+  # here also: node PADM is NOT a root heuristic and must still run (it
+  # builds its instance lazily); warm-up 0 so it fires on this short solve
+  _hbs_test(hbs_user_heur_general20-20-10-20-20-4
+            "benchmark-interdiction/general20-20-10-20-20-4" 60 "_nobuiltin"
+            --solver-arg=--no-builtin-root-heur
+            --require "^  Root heuristics +built-in off"
+            --require "^ +PADM [(]nodes[)] +[1-9]"
+            --forbid  "^  [ *] (Completion|Polish|PADM|DVS|CLNS)(?! [(]nodes[)])")
+  set_tests_properties(hbs_user_heur_general20-20-10-20-20-4_nobuiltin_highs_bnb
+    PROPERTIES ENVIRONMENT "HBS_NODE_HEUR_START=0")
+  add_hbs_test_nobuiltin(hbs_user_heur_bmilplib_110_10   "benchmark-mixed-integer/bmilplib_110_10"  30)
+  add_hbs_test_nobuiltin(hbs_user_heur_miblp_20_20_50_0110_15_5
+                         "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 60)
+  # The standalone example (examples/bilevel_user_heuristic.cpp), when built.
+  if(TARGET bilevel_user_heuristic)
+    add_test(NAME hbs_user_heur_example
+             COMMAND bilevel_user_heuristic "${HBS_UH_HP1}" 60)
+    set_tests_properties(hbs_user_heur_example PROPERTIES
+      PASS_REGULAR_EXPRESSION "leader-bound-walk: [1-9][0-9]* call")
+    add_test(NAME hbs_user_heur_example_nobuiltin
+             COMMAND bilevel_user_heuristic "${HBS_UH_GEN}" 60 --no-builtin)
+    set_tests_properties(hbs_user_heur_example_nobuiltin PROPERTIES
+      PASS_REGULAR_EXPRESSION "status Optimal, objective -201[.]51")
+  endif()
 
   # ComplementarityBranchingPolicy (mip/HighsComplementarityBranching.h):
   # registry + option resolution, the built-in rules on controlled candidate

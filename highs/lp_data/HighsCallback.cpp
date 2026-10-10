@@ -57,6 +57,8 @@ void HighsCallback::clearHighsCallbackInput() {
   // again once the callback has returned, so no other callback type can
   // reach a stale one.
   this->data_in.user_solution_source = -1;
+  this->data_in.user_solution_letter = 0;
+  this->data_in.user_solution_cert_ticks = 0.0;
   this->data_in.user_solution_certifier = nullptr;
   this->data_in.user_solution_certifier_data = nullptr;
 }

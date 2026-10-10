@@ -36,6 +36,11 @@ synth_dualfix                  0.0
 # a leader objective CONSTANT of +7.  Same optimum shifted by exactly that
 # constant, so a loader that drops HighsLp::offset_ reports 0.0 and fails.
 synth_objconst                 7.0
+# synth_uh_response: UL min Y - Z + 2W - 100 (objective-row RHS +100), X, Z
+# in [0,1]; LL max Y + W s.t. Y <= X, Y + X/2 <= 1.5, W <= Z, W + Z/2 <= 1.5,
+# Y, W >= 0.  Y = X, W = Z on [0,1], so the leader objective is X + Z - 100:
+# X = Z = 0, -100.
+synth_uh_response           -100.0
 synth_deadrow                  0.0
 synth_elastic                  4.0
 synth_emptyd                  -2.0

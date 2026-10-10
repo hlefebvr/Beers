@@ -68,9 +68,9 @@ nothing.
 ctest --test-dir build -R hbs
 ```
 
-Every bilevel case is named `hbs_*`. The suite is seven unit-test binaries (presolve sign
+Every bilevel case is named `hbs_*`. The suite is eight unit-test binaries (presolve sign
 conventions and rules, strong-duality certificates and their refusals, cut validity, root
-aggregate delivery, complementarity branching policies) plus end-to-end solves checked against
+aggregate delivery, complementarity branching policies, user-defined heuristics) plus end-to-end solves checked against
 [`check/bilevel/reference_optima.txt`](check/bilevel/reference_optima.txt): 21 instances — 10
 from four benchmark families (interdiction, network interdiction, pure-integer, mixed-integer)
 and 11 hand-built synthetic ones whose optima are *derived* in the test's own comments. Plus

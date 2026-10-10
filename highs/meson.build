@@ -294,6 +294,7 @@ _srcs = [
     'mip/HighsSdRootAggregate.cpp',
     'mip/HighsTransformedLp.cpp',
     'bilevel/core/bilevel_greedy.cpp',
+    'bilevel/core/bilevel_heuristic.cpp',
     'bilevel/core/bilevel_rounding.cpp',
     'bilevel/core/dual_vertex_search.cpp',
     'bilevel/core/dual_bound_provider.cpp',

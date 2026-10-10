@@ -56,6 +56,7 @@
 // longer includes this header (it forward-declares KktHeuristics for the friend
 // and its two forwarder bodies live in kkt_heuristics.cpp), so the include
 // cycle the old class template existed to break is gone.
+#include <bilevel/core/bilevel_heuristic.h>
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/root_primal.hpp>
 #include <bilevel/padm/padm_heuristic.h>
@@ -280,6 +281,12 @@ namespace highs::bilevel
       void
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in);
+      // The completion lane above (Options::builtin_root_heuristics): its
+      // candidate is appended to `cands`; true when the lane ran, and the
+      // caller then runs the round's ONE inject_best.
+      bool
+      sepa_round_builtin(const HighsCallbackOutput* data_out,
+                         std::vector<HeurCandidate>& cands);
 
       // ONE heuristic round (greedy completion, polish, PADM, the
       // alternate-seed re-runs, the PADM lanes at -j >= 2, DVS, injection,
@@ -291,9 +298,120 @@ namespace highs::bilevel
       // budget checks between them, and its members are the state those
       // engines share.  This is the one site that builds one and runs it,
       // so the pass object's lifetime is exactly the round's.
+      //
+      // `user_bits`: which user-heuristic call-point bits take part in this
+      // round (HeuristicCallPoint::kRoot for the first-root-LP pass,
+      // kRootDone for the end-of-root re-run, both for the defensive
+      // first pass at kRootDone).
       void
       run_root_heuristic_pass(const HighsCallbackOutput* data_out,
-                              HighsCallbackInput* data_in);
+                              HighsCallbackInput* data_in,
+                              unsigned user_bits =
+                                unsigned(HeuristicCallPoint::kRoot));
+
+      // ---- user-defined heuristics (bilevel_heuristic.h) -----------------
+      //
+      // Everything below runs only when the caller registered a heuristic
+      // (HeuristicManager::user_heuristics_ non-empty); every dispatch site
+      // is guarded on that, which is what keeps a solve without
+      // registrations byte-identical.
+      using UserHeuristic = HeuristicManager::UserHeuristic;
+      // Hard cap on the certifications one root / sepa call of a user
+      // heuristic buys at its end (both modes), and on the unexamined user
+      // candidates one inject_best certifies.
+      static constexpr int kUserMaxCertifications = 64;
+      // HBS_DETERMINISTIC charge per certification beyond its repair LP:
+      // this fixed term + (nnz + cols + rows) of the KKT model.
+      static constexpr double kUserCertFixedTicks = 5.0e3;
+      struct UserRunResult
+      {
+        bool ran = false;
+        bool found = false;          // a candidate was submitted (any verdict)
+        Real best_obj = Real(1e300); // best submitted objective
+        Real secs = Real(0);         // wall seconds of the call
+        int  accepted = 0;           // node: points the gate took (armed)
+        Real accepted_obj = Real(1e300);  // node: the last (best) of them
+        bool threw = false;
+      };
+      // on_solve_start for every entry, once per solve (first hook call).
+      void
+      user_solve_start(const HighsCallbackOutput* data_out);
+      // ONE call of ONE user heuristic: a context and a sink valid for the
+      // call, its own wall cap (schedule time_cap, default 5 % of the B&B
+      // budget, clamped to the -t deadline and to `cap_limit`), exception
+      // isolation (disabled after kUserMaxThrows consecutive throws).
+      // `buffer` != nullptr: ROOT mode -- submissions are queued into it as
+      // kUser candidates and CERTIFIED when the call ends (verdict in
+      // c.cert; only accepted ones count in the round's decisions), then
+      // compete in the round's inject_best; the call leaves a
+      // heuristics-table row with its best accepted point.  nullptr: NODE mode -- every submission is
+      // certified at once through data_in.  Never touches heur_spent_.
+      UserRunResult
+      run_user_heuristic(UserHeuristic& u, HeuristicCallPoint call_point,
+                         const HighsCallbackOutput* data_out,
+                         HighsCallbackInput* data_in,
+                         std::vector<HeurCandidate>* buffer,
+                         Real cap_limit = std::numeric_limits<Real>::infinity());
+      // kNode: every kNode entry on its OWN budget -- own warm-up
+      // (node_start), node_freq / node_min_depth, own cumulative node pool
+      // (5 % of the B&B budget) and backoff.  Never the shared node pool,
+      // never the dry streak, not switched off by node_heur_off_.
+      void
+      user_run_node(const HighsCallbackOutput* data_out,
+                    HighsCallbackInput* data_in);
+      // kRootSepaRound: the opt-in entries, after the completion lane,
+      // appending to the SAME candidate vector (one inject_best per round);
+      // each on a cumulative sepa-round pool of one call cap.  True when
+      // one ran.
+      bool
+      sepa_round_user(const HighsCallbackOutput* data_out,
+                      HighsCallbackInput* data_in,
+                      std::vector<HeurCandidate>& cands);
+      // One call's cap: time_cap, or 5 % of the B&B budget (-t less
+      // preparation) when 0.
+      Real
+      user_call_cap(const UserHeuristic& u) const;
+      // The context's follower_response service: the follower's response
+      // at leader `x` through a private BilevelGreedy (HPR fallback off),
+      // within `wall_cap` wall seconds -- or, with `tick_mode`
+      // (HBS_DETERMINISTIC), within `wall_cap` EFFORT seconds enforced in
+      // simplex ticks (the wall then only a safety net); `effort_used`
+      // receives the effort spent.
+      FollowerResponse
+      user_follower_response(const RealVector& x,
+                             const HighsCallbackOutput* data_out,
+                             Real wall_cap, bool tick_mode = false,
+                             Real* effort_used = nullptr);
+      // submit_primal's dual completion: a KKT completion of the primal
+      // point `xy` = [x | y] -- the KKT LP with the primal block FIXED at xy
+      // and every dual whose primal side is slack pinned to 0, solved for
+      // the dual block (and any auxiliary column, e.g. SD-exact's) --
+      // written to `full`.  False when there is none (y is not a follower
+      // optimum at x, or the point violates a row or bound), or when the
+      // budget runs out: `budget` seconds of wall, or with `tick_mode`
+      // (HBS_DETERMINISTIC) effort seconds enforced in simplex ticks;
+      // `effort_used` receives the effort spent.  Independent of the
+      // certifier's pair-based dual repair, which does not run when the
+      // model carries no complementarity pairs (the SD-exact path).
+      // `wall_limit` is the -t deadline's remaining wall time: the
+      // completion never starts at or past it, and its wall stop (also the
+      // tick mode's safety net) is clamped to it.
+      bool
+      user_complete_duals(const RealVector& xy, RealVector& full, Real budget,
+                          bool tick_mode, Real* effort_used,
+                          Real wall_limit);
+      // The model's infinite_bound: a submitted value at or beyond it cannot
+      // be a primal value (HiGHS reads it as an infinite bound).
+      double
+      user_value_limit() const;
+      // The non-simplex part of one certification, in ticks (det mode).
+      double
+      user_cert_floor() const;
+      // The KKT model's objective (linear part + offset) at a full vector.
+      Real
+      kkt_objective(const RealVector& full) const;
+      Index
+      num_kkt_cols() const;
 
       // Dual-vertex search (HBS_DVS, default off): pivot walk on the
       // follower's dual polyhedron from the best integral candidate among
@@ -807,7 +925,9 @@ namespace highs::bilevel
 
       RootHeuristicPass(KktHeuristics& h, HeuristicManager& m, Highs& model,
                         const HighsCallbackOutput* data_out,
-                        HighsCallbackInput* data_in);
+                        HighsCallbackInput* data_in,
+                        unsigned user_bits =
+                          unsigned(HeuristicCallPoint::kRoot));
 
       // The round: the ordered engine calls, and the budget checks between
       // them.  Called exactly once per object.
@@ -844,14 +964,17 @@ namespace highs::bilevel
       void budget_check();  // sets stop_; callers read that, not a return
       Real wall_left_now() const;
       // The smallest objective in hand: the tree's incumbent and every
-      // found candidate.
-      Real best_point_obj() const;
+      // found candidate -- user candidates only when `with_user` (the seed
+      // bar excludes them: user points never seed a built-in engine).
+      Real best_point_obj(bool with_user = true) const;
       // Holding a point good enough to stop on -- NOT merely holding one.
       bool have_point() const;
       // Is this candidate worth SEEDING from?  See the seed sites.
       bool seed_improves(Real obj) const;
       // A candidate attains the root dual bound AND the MIP side takes it.
       bool heur_proves_optimal();
+      // A point the round may decide on (user candidates: accepted only).
+      static bool in_hand(const HeurCandidate& c);
       // Which stop ended the round, for the closing log line.  DERIVED
       // from the two flags rather than recorded beside them: the flags
       // stay the only state, so the name cannot drift from the predicates.
@@ -859,6 +982,13 @@ namespace highs::bilevel
       StopReason stop_reason() const;
       // HBS_HEUR_SKIP_GAP, read once per round.
       static Real heur_skip_gap();
+
+      // ---- user heuristics, at their slots ------------------------------
+      // Every registered entry of `slot` whose schedule has a bit of
+      // user_bits_, in registration order, each on its own cap (never the
+      // pool); skipped only at the bound or on the wall deadline.  Their
+      // candidates join cands_.  True when at least one ran.
+      bool run_user_slot(RootSlot slot);
 
       // ---- the polish, at its producer -----------------------------------
       void polish_and_push(HeurCandidate&& c, const char* tag);
@@ -926,6 +1056,10 @@ namespace highs::bilevel
       const bool round_budgeted_;
       // HBS_PADM_NOPOINT_CAP, in TOTAL over padm-root + padm-alt.
       const double padm_nopoint_cap_;
+      // User-heuristic call-point bits taking part in this round, and the
+      // call point their contexts report.
+      const unsigned user_bits_;
+      const HeuristicCallPoint user_cp_;
 
       // The best objective an earlier engine of THIS round handed PADM (a
       // greedy seed, an earlier PADM run): padm_run_root lowers it, and

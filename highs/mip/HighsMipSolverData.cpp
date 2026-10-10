@@ -311,6 +311,9 @@ std::string HighsMipSolverData::solutionSourceToString(
   } else if (solution_source == kSolutionSourceCleanup) {
     if (code) return " ";
     return "";
+  } else if (solution_source == kSolutionSourceBilevelUser) {
+    if (code) return std::string(1, user_source_letter_);
+    return "User heuristic";
   } else {
     printf("HighsMipSolverData::solutionSourceToString: Unknown source = %d\n",
            solution_source);
@@ -4986,10 +4989,11 @@ static std::array<char, 22> convertToPrintString(double val,
 
 void HighsMipSolverData::printSolutionSourceKey() const {
   std::stringstream ss;
-  // Last MipSolutionSource enum is kSolutionSourceCleanup - which is
-  // not a solution source, but used to force the last logging line to
-  // be printed
-  const int last_enum = kSolutionSourceCount - 1;
+  // kSolutionSourceCleanup - which is not a solution source, but used to
+  // force the last logging line to be printed - ends the key.  The fork's
+  // kSolutionSourceBilevelUser sits after it on purpose: its letter belongs
+  // to a user heuristic, not to the solver, so the key does not list it.
+  const int last_enum = kSolutionSourceCleanup;
   // Set the index of the last solution source to be printed in each
   // line of the key. Four or five can be printed, depending on the
   // lengths of the solution source strings in that line.
@@ -7465,8 +7469,10 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
           usersol_node_freq_ !=
       0)
     return;
+  usersol_query_depth_ = depth;
   queryExternalSolution(mipsolver.solution_objective_,
                         kExternalMipSolutionQueryOriginDive);
+  usersol_query_depth_ = -1;
 }
 
 // The presolved model's column boxes, mapped back to ORIGINAL space, for the
@@ -7637,6 +7643,10 @@ void HighsMipSolverData::queryExternalSolution(
     setCallbackDataOut(mipsolver_objective_value);
     callback->data_out.external_solution_query_origin =
         external_solution_query_origin;
+    callback->data_out.mip_node_depth =
+        external_solution_query_origin == kExternalMipSolutionQueryOriginDive
+            ? usersol_query_depth_
+            : 0;
     // Publish an LP relaxation point, postsolved to the original model
     // space, so an external heuristic can warm-start from it: the PLAIN
     // root LP optimum at the first-root-LP call point, the current LP
@@ -7820,6 +7830,11 @@ void HighsMipSolverData::queryExternalSolution(
           (user_src > kSolutionSourceNone && user_src < kSolutionSourceCount)
               ? user_src
               : int(kSolutionSourceUserSolution);
+      // A user bilevel heuristic names its own tree-table letter.
+      if (solution_source == kSolutionSourceBilevelUser)
+        user_source_letter_ = callback->data_in.user_solution_letter
+                                  ? callback->data_in.user_solution_letter
+                                  : 'E';
       const bool added = addIncumbent(
           user_solution_cert_.reduced, user_solution_objective_value,
           solution_source, print_display_line, is_user_solution);
@@ -7853,7 +7868,17 @@ void HighsMipSolverData::queryExternalSolution(
 
 bool HighsMipSolverData::userSolutionCertifierCallback(
     void* mipdata, const std::vector<double>& sol) {
-  return static_cast<HighsMipSolverData*>(mipdata)->certifyUserSolution(sol);
+  HighsMipSolverData& md = *static_cast<HighsMipSolverData*>(mipdata);
+  // The certification's deterministic cost -- the dual-repair LP's simplex
+  // ticks -- reported back to the caller (HighsCallbackInput::
+  // user_solution_cert_ticks), so it can budget certifications in work
+  // rather than wall time.
+  const double ticks0 = md.user_solution_cleanup_worker_.ticks();
+  const bool ok = md.certifyUserSolution(sol);
+  if (md.mipsolver.callback_)
+    md.mipsolver.callback_->data_in.user_solution_cert_ticks +=
+        md.user_solution_cleanup_worker_.ticks() - ticks0;
+  return ok;
 }
 
 // The acceptance gate for a candidate user solution, as a question that can be

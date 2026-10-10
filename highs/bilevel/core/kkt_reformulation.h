@@ -345,6 +345,35 @@ namespace highs::bilevel
       void
       install_greedy(const PadmRootOptions& opts);
 
+      // The C1.d commits greedy must move its duals onto (see
+      // install_greedy); shared with the user heuristics' follower_response
+      // service, which builds its own BilevelGreedy.
+      std::vector<greedy::BilevelGreedy::DomShift>
+      greedy_dom_shift() const;
+
+      // ---- user-defined heuristics (bilevel_heuristic.h) ------------------
+      // Register before solve(); forwarded to the HeuristicManager.
+      void
+      add_user_heuristic(std::shared_ptr<BilevelHeuristic> h);
+      std::size_t num_user_heuristics() const
+      { return heur_.user_heuristics_.size(); }
+      std::vector<std::string> user_heuristic_names() const
+      {
+        std::vector<std::string> n;
+        for (const auto& u : heur_.user_heuristics_) n.push_back(u.name);
+        return n;
+      }
+      // Options::builtin_root_heuristics: the bilevel side reads the manager
+      // flag, the MIP side's CLNS / root overlay the HiGHS option
+      // mip_bilevel_root_heuristics set here on the KKT model.  Call before
+      // setup_root_heuristics.  true leaves the model's options untouched.
+      void
+      set_builtin_root_heuristics(bool on);
+      // Undo the HIGHS_USERSOL_NODE_FREQ the user-owned node cadence set
+      // (no-op otherwise).  Called by the solver once run_mip returns.
+      void
+      restore_user_node_env();
+
       // Root-heuristic manager setup: registers the single user-solution
       // callback under which every root heuristic (PADM, greedy
       // follower-response, LP-point rounding) runs as an isolated peer; the
@@ -610,9 +639,15 @@ namespace highs::bilevel
         /// since-removed parallel greedy lanes, and the OFF arm of
         /// HBS_ROUND_CAND_GREEDY_ONLY.  A typed field makes the next one a
         /// compile error.
-        enum class Producer { kUnknown, kGreedy, kPadm, kRound };
+        /// kUser: a user-registered heuristic (bilevel_heuristic.h).  Its
+        /// points take part in the stop rules and the injection but NEVER
+        /// seed a built-in engine (seed_improves, the polish bar and the DVS
+        /// source all skip them).
+        enum class Producer { kUnknown, kGreedy, kPadm, kRound, kUser };
         Producer producer = Producer::kUnknown;
         const char* tag = "";
+        /// kUser only: the heuristic's tree-table letter.
+        char letter = 0;
         bool found = false;
         Real obj = Real(1e300);
         Real secs = Real(0);

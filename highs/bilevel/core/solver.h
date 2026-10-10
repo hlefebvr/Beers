@@ -25,6 +25,7 @@
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 #include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/pbc.hpp>
+#include <bilevel/core/bilevel_heuristic.h>
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/options.hpp>
 
@@ -77,6 +78,17 @@ namespace highs::bilevel
 
       void
       solve(const Options& options);
+
+      // Register a user-defined bilevel heuristic (bilevel_heuristic.h).
+      // Call BEFORE solve(); heuristics run in registration order within a
+      // call point / root slot.  The solver shares ownership for the solve,
+      // so the caller may keep its handle to read the heuristic's own state
+      // afterwards.  Throws std::invalid_argument on a null pointer.
+      void
+      add_heuristic(std::shared_ptr<BilevelHeuristic> heuristic)
+      {
+        problem_.add_user_heuristic(std::move(heuristic));
+      }
 
       // Outcome of the last solve().  run_native_bnb sets this on every
       // path (the MIPSolverExitCode switch has a default arm, and the

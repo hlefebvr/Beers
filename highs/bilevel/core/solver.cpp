@@ -262,8 +262,20 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
           padm_opts.seed_primal     = options.padm_seed_primal();
           padm_opts.node_freq       = options.padm_node_freq();
           padm_opts.node_min_depth  = options.padm_node_min_depth();
+          problem_.set_builtin_root_heuristics(
+            options.builtin_root_heuristics());
           problem_.setup_root_heuristics(padm_opts);
         }
+        // Registered user heuristics, one row in the open reformulation
+        // block (none registered: nothing printed).
+        if (problem_.num_user_heuristics() > 0)
+          {
+            std::string names;
+            for (const std::string& n : problem_.user_heuristic_names())
+              names += (names.empty() ? "" : ", ") + n;
+            std::cout << ::highs::bilevel::util::log_row("User heuristics",
+                                                         names);
+          }
         stamp_phase(prep_phases, "heuristic setup");
       }
 
@@ -367,6 +379,10 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         // prints its own line.  (docs/sd_lazy_modes.md)
         std::cout << lg::log_row("Strong duality",
                                  "root aggregation (permanent model rows)");
+        // Printed only when switched off, so a default banner is unchanged.
+        if (!options.builtin_root_heuristics())
+          std::cout << lg::log_row("Root heuristics",
+                                   "built-in off (user + HiGHS only)");
         if (options.padm_mode() == 0)
           std::cout << lg::log_row("PADM", "off");
         else
@@ -463,6 +479,14 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
         if (!solves_as_mip)
           std::cout << ::highs::bilevel::util::log_phase_close() << "\n";
 
+        // The user-owned node cadence's env value is the solve's, not the
+        // process's: restored however run_mip leaves (no-op unless a kNode
+        // user heuristic set it).
+        struct RestoreUserNodeEnv
+        {
+          Problem& p;
+          ~RestoreUserNodeEnv() { p.restore_user_node_env(); }
+        } restore_user_node_env{problem_};
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget,
                                                        options.branching_rule(),
                                                        options.complementarity_root_cuts(),
