@@ -396,6 +396,7 @@ InstanceLoader::constraints(const ::highs::bilevel::util::HgsAllConstrsLhs& all_
 	    // Ranged-row bookkeeping, split by level (see the note above).
 	    if (::highs::bilevel::util::hgs_constr_is_ranged(mps_model_, orig_constraint_idx))
 	      {
+		result_.has_ranged_rows = true;
 		if (num_ranged_rows == 0)
 		  first_ranged_row_name = ::highs::bilevel::util::hgs_constr_name(mps_model_, orig_constraint_idx);
 		++num_ranged_rows;

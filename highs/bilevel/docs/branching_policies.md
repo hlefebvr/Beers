@@ -196,3 +196,14 @@ a rule that reads `ctx.pseudocost`.
   runs each rule by name through `mip_complementarity_branching_policy`; add your rule's
   name to that loop (the `-b` flag only knows the four built-ins) to compare it against
   them. Run with `HBS_BRANCH_TRACE=1` to see every pair decision.
+
+
+## 7. Resource-price spatial branching
+
+The experimental [`packing_price_search`](packing_price_search.md) backend
+branches on continuous follower resource prices and rebuilds product envelopes
+inside each child interval. It has its own spatial search tree.
+`ComplementarityBranchingPolicy::select()` only chooses an existing validated
+complementarity pair; the engine supplies the two zero-side children. That
+interface cannot express price interval children or their local envelope rows.
+The backend consequently does not register a complementarity pair policy.

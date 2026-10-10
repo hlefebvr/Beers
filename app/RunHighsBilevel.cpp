@@ -20,9 +20,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <cmath>
 
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/solver.h>
+#include <bilevel/core/packing_price_search.h>
 #include <bilevel/core/status_codes.hpp>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/log_layout.hpp>
@@ -67,8 +69,66 @@ enum HighsBilevelLongOpt : int {
   kOptHighsOption  = 1003,  // --highs-option name=value (repeatable)
   kOptSerialTree   = 1004,  // --serial-tree (force serial tree at j >= 2)
   kOptPreset       = 1005,  // --preset <name> (app/presets.cpp)
-  kOptNoBuiltinRootHeur = 1006  // --no-builtin-root-heur
+  kOptNoBuiltinRootHeur = 1006,  // --no-builtin-root-heur
+  kOptPackingPriceSearch = 1007,
+  kOptPackingPriceGap = 1008
 };
+
+// The experimental packing backend has its own spatial tree. The pair
+// policy interface can select a complementarity pair, but cannot express
+// continuous price splits or rebuild the local product envelopes.
+static std::string
+packing_number(double value)
+{
+  std::ostringstream out;
+  out << std::setprecision(12) << value;
+  return out.str();
+}
+
+static int
+report_packing_price(const highs::bilevel::core::packing_price::Result& result,
+                     double tolerance)
+{
+  namespace pp = highs::bilevel::core::packing_price;
+  namespace lg = highs::bilevel::util;
+  const char* status = "Numerical trouble";
+  int exit_code = kExitNumeric;
+  switch (result.status) {
+    case pp::Status::kOptimal: status = "Optimal"; exit_code = kExitOptimal; break;
+    case pp::Status::kTimeLimit: status = "Time limit reached"; exit_code = kExitTimeLimit; break;
+    case pp::Status::kSearchLimit: status = "Search limit reached"; exit_code = kExitSuboptimal; break;
+    case pp::Status::kUnsupported: status = "Unsupported"; exit_code = kExitError; break;
+    case pp::Status::kNumerical: break;
+  }
+  std::cout << std::setprecision(12)
+            << lg::log_title("Solving report")
+            << lg::log_row("Status", status)
+            << lg::log_row("Primal bound", packing_number(result.upper_bound))
+            << lg::log_row("Dual bound", packing_number(result.lower_bound));
+  if (result.has_incumbent) {
+    const double gap = std::max(0.0, result.upper_bound - result.lower_bound) /
+                       std::max(1.0, std::fabs(result.upper_bound));
+    std::ostringstream value;
+    value << std::setprecision(8) << 100 * gap << "% (tolerance: "
+          << 100 * tolerance << "%)";
+    std::cout << lg::log_row("Gap", value.str());
+  } else {
+    std::cout << lg::log_row("Gap", "inf");
+  }
+  std::cout << lg::log_row("Solution status", result.has_incumbent ? "feasible" : "none")
+            << lg::log_row("Follower primal", packing_number(result.primal_objective))
+            << lg::log_row("Witness gap", packing_number(result.max_witness_duality_gap))
+            << lg::log_row("LP primal residual", packing_number(result.max_lp_primal_residual))
+            << lg::log_row("LP dual residual", packing_number(result.max_lp_dual_residual))
+            << lg::log_row("Nodes", std::to_string(result.splits))
+            << lg::log_row("Price dimensions", std::to_string(result.price_dimensions))
+            << lg::log_row("Price boxes open", std::to_string(result.active_boxes))
+            << lg::log_row("LP solves", std::to_string(result.lp_solves))
+            << lg::log_row("Primal evaluations", std::to_string(result.primal_calls))
+            << lg::log_row("Timing", packing_number(result.elapsed_seconds))
+            << lg::log_row("Termination", result.message) << std::flush;
+  return exit_code;
+}
 
 static int
 exit_code_of(highs::bilevel::core::StatusCode status)
@@ -125,6 +185,8 @@ main(int argc, char** argv)
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
+    { "packing-price-search", no_argument,      nullptr, kOptPackingPriceSearch },
+    { "packing-price-gap",   required_argument, nullptr, kOptPackingPriceGap },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
     { nullptr, no_argument, nullptr, 0 }
@@ -184,6 +246,9 @@ main(int argc, char** argv)
   std::string presolve = "choose";
   // --no-builtin-root-heur: Options::builtin_root_heuristics(false).
   bool builtin_root_heuristics = true;
+  bool packing_price_search = false;
+  double packing_price_gap = 1e-4;
+  bool packing_price_gap_given = false;
 
   auto parse_padm_mode = [](const std::string& m, int fallback) {
     if (m == "off")        return 0;
@@ -214,6 +279,11 @@ main(int argc, char** argv)
       "      --no-builtin-root-heur  switch the built-in bilevel ROOT\n"
       "                            heuristics off (node PADM, HiGHS and user\n"
       "                            heuristics still run)\n"
+      "      --packing-price-search  experimental resource-price search for\n"
+      "                            continuous packing interdiction (-r lp-lp, -j 1);\n"
+      "                            unsupported models use the ordinary KKT solver\n"
+      "      --packing-price-gap <g> relative stopping gap (default 0.0001);\n"
+      "                            requires --packing-price-search\n"
       "  -p, --presolve <mode>     on | off | choose (default). off = the\n"
       "                            original-column-space debug route\n"
       "  -V, --verbose             verbose output\n"
@@ -327,6 +397,11 @@ main(int argc, char** argv)
           break;
         case kOptPreset: preset_name = optarg; break;
         case kOptNoBuiltinRootHeur: builtin_root_heuristics = false; break;
+        case kOptPackingPriceSearch: packing_price_search = true; break;
+        case kOptPackingPriceGap:
+          packing_price_gap = parse_double(optarg, "packing price gap");
+          packing_price_gap_given = true;
+          break;
         case 'P': padm_mode = parse_padm_mode(optarg, padm_mode); break;
         case 'Q': padm_penalty = parse_double(optarg, "PADM penalty (-Q)"); break;
         case 'p':
@@ -348,6 +423,15 @@ main(int argc, char** argv)
           return kExitError;
         }
     }
+
+  if (packing_price_gap_given && !packing_price_search) {
+    std::cerr << "--packing-price-gap requires --packing-price-search\n";
+    return kExitError;
+  }
+  if (!std::isfinite(packing_price_gap) || packing_price_gap <= 0 || packing_price_gap >= 1) {
+    std::cerr << "--packing-price-gap must be finite and strictly between 0 and 1\n";
+    return kExitError;
+  }
 
   // --preset: export its knobs BEFORE anything below reads the environment.
   std::string preset_banner;
@@ -450,7 +534,15 @@ main(int argc, char** argv)
         options.add_highs_option(kv.first, kv.second);
 
       // Banner BEFORE the instance load (see print_config_banner).
-      Solver::print_config_banner(options, relaxation);
+      if (!packing_price_search) {
+        Solver::print_config_banner(options, relaxation);
+      } else {
+        namespace lg = highs::bilevel::util;
+        std::cout << lg::log_title("Run configuration")
+                  << lg::log_row("Backend requested", "packing resource-price search")
+                  << lg::log_row("Relative gap", packing_number(packing_price_gap))
+                  << lg::log_row("Threads", std::to_string(threads));
+      }
       std::cout << std::flush;
 
       std::string mps = FileHandling::get_mps_filename(instance_path);
@@ -475,6 +567,29 @@ main(int argc, char** argv)
           /*ll_relaxed=*/true);
       std::cout << highs::bilevel::util::log_phase_close() << "\n"
                 << std::flush;
+
+      if (packing_price_search) {
+        namespace pp = highs::bilevel::core::packing_price;
+        pp::Data data;
+        std::string refusal;
+        const bool lp_lp = relaxation == RelaxationMode::LP_LP;
+        const bool supported = lp_lp && pp::detect(problem.instance_data(), true, true, data, refusal);
+        if (supported) {
+          if (threads != 1 || !highs_options.empty()) {
+            std::cerr << "Packing price search requires -j 1 and does not accept --highs-option overrides\n";
+            return kExitError;
+          }
+          std::cout << "[packing-price] active: " << data.item_count << " items, "
+                    << data.follower_rows.size() << " resource prices\n" << std::flush;
+          pp::Options price_options;
+          price_options.time_limit = options.time_limit();
+          price_options.relative_gap = packing_price_gap;
+          return report_packing_price(pp::solve(data, price_options), packing_price_gap);
+        }
+        if (!lp_lp) refusal = "the experimental backend requires lp-lp relaxation";
+        std::cout << "[packing-price] fallback to KKT: " << refusal << "\n";
+        Solver::print_config_banner(options, relaxation);
+      }
 
       Solver solver(problem);
       solver.solve(options);

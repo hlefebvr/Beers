@@ -80,6 +80,10 @@ namespace highs::bilevel
       // optimum by exactly this value.  The follower has no constant: the .aux
       // file carries coefficients only.
       Real ul_obj_const = Real(0);
+      // The current loader warns and retains only one side of a ranged
+      // leader row. Structure-specific backends must refuse this provenance
+      // rather than certify the original ranged model from the stored row.
+      bool has_ranged_rows = false;
       /// upper level constraints
       SparseMatrix A;
       SparseMatrix B;

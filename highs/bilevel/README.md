@@ -70,6 +70,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | **`kkt_reformulation.h`** | The centre of the solver. Builds the KKT LP relaxation from the instance, derives the dual-column facts the dual block is created with, registers the complementarity pairs, owns the SD template, and owns the solve: `run_mip()` is what reaches `Highs::run()`. Start here. |
 | `solver.h` | Thin driver (`HiGHSBilevelSolver::solve`): sequences the phases, owns option plumbing and phase timing, and calls `kkt_reformulation`'s `run_mip()`. Holds no model state of its own. |
 | `options.hpp` | Solver options struct (CLI-facing). |
+| `packing_price_search.h` | Opt-in continuous packing interdiction backend: strict structural detection, resource-price box branching, rebuilt McCormick envelopes, repaired LP bounds and follower witnesses. Runs before the KKT pipeline. Guide: [`docs/packing_price_search.md`](docs/packing_price_search.md). |
 | `status_codes.hpp` | Exit statuses. |
 | `time_traits.hpp` | Clock traits used by the time budgets. |
 | **Presolve** | |

@@ -136,3 +136,15 @@ synth_gatemix                  2.0
 # two discriminating for the feature.
 tree-25_1-3-3_001             13.0
 rndgraph-25_1-3-3_002         15.0
+
+
+# Packing price controls, LP-LP. Unit budget x1+x2<=1.5 leaves total
+# availability at least .5, hence follower max min(1,2-x1-x2)=.5.
+# Binary leader control has optimum1 (not the LP-LP reference here).
+synth_packing_price            0.5
+# Same optimum with leader row .5<=x1+x2<=1.5; price detector must refuse
+# the original ranged row even though the loader records only its upper side.
+synth_packing_price_ranged     0.5
+# Exact primal/dual witness and global price-arrangement lower proof in
+# highs/bilevel/docs/packing_price_search.md, Independent two-price test proof.
+synth_packing_price_two        3.0
