@@ -77,6 +77,8 @@ the main `--presolve` setting. Its thread setting matches the effective main
 setting, including the last `--highs-option threads=...` override, so it does
 not initialize the global scheduler with a conflicting count. Overrides are
 validated even when the check exits before building the main model.
+Continuation also uses that effective setting for Slater preprocessing,
+strategy-value root LPs and PADM setup.
 
 Infeasibility requires a finite direction whose original direction bounds
 hold exactly, whose original inequalities have nonpositive residuals, and
@@ -122,7 +124,9 @@ and `-ffinite-math-only` and require an inconclusive result without an LP.
 `hbs_follower_unboundedness_cli` checks both objective senses and relaxation
 modes, default-disabled behavior, early reports, timeouts, option validation
 and thread overrides, including continuation after an auxiliary solve and
-the lower-level presolve master gate. Integration checks verify that
-upper-level presolve preserves the follower bounds, the recession rule
+the lower-level presolve master gate. Slater continuation with conflicting
+`-j` and `threads` overrides is checked with the rule enabled and disabled,
+in both relaxation modes, against the known optimum. Integration checks
+verify that upper-level presolve preserves the follower bounds, the recession rule
 returns through lower-level presolve, and later follower reductions still run
 after a cheap bypass.

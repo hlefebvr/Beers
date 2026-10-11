@@ -247,8 +247,8 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
         // tightens the dual column upper bounds, =row additionally adds the
         // aggregate certificate row for node-local propagation tightening).
-        // Must run after configure() so the aux LP solves use the
-        // initialized thread scheduler.
+        // Must run after configure() so the aux LP solves use the main
+        // model's effective thread setting, including raw overrides.
         const char* sl = std::getenv("HBS_SLATER");
         // off-words are "unset", not "arm report-only mode" -- with the old
         // presence test HBS_SLATER=0/off ENABLED the reporting pipeline
@@ -263,7 +263,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
               std::min(Real(30.0), Real(0.1) * options.time_limit());
             problem_.compute_slater_dual_bounds(s == "apply" || s == "row",
                                                  s == "row",
-                                                 options.threads(),
+                                                 configured_threads(),
                                                  slater_cap);
           }
 
@@ -323,7 +323,7 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
         // and Slater all measured exactly 0).  HBS_STRATEGY_CUTS=0 exists
         // only for literature-only comparison arms.
         problem_.add_strategy_value_root_cuts(options.time_limit(),
-                                              options.threads());
+                                              configured_threads());
         // Kelley closure with real LP solves, capped at
         // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
         // block before this timing existed.
@@ -345,7 +345,7 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
           padm_opts.time_limit      = options.padm_time_limit();
           padm_opts.max_iteration   = options.padm_max_iteration();
           padm_opts.bnb_time_limit  = options.time_limit();
-          padm_opts.threads         = options.threads();
+          padm_opts.threads         = configured_threads();
           padm_opts.ipm_init        = options.padm_ipm_init();
           padm_opts.seed_primal     = options.padm_seed_primal();
           padm_opts.node_freq       = options.padm_node_freq();

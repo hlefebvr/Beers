@@ -16,7 +16,8 @@ def main():
         root = Path(tmp)
 
         def instance(name, sense, cost, bound='LO BND Y 0', row_sense='G',
-                     row_y=1, shared_bound=True, integer_leader=False):
+                     row_y=1, shared_bound=True, integer_leader=False,
+                     row_x=-1, row_rhs=0):
             stem = root / name
             leader_bound = 'BV BND X' if integer_leader else 'UP BND X 1'
             rows = ' L RU\n' if shared_bound else ''
@@ -24,9 +25,9 @@ def main():
             rhs_upper = '    RHS RU 1\n' if shared_bound else ''
             stem.with_suffix('.mps').write_text(
                 f'NAME {name}\nROWS\n N OBJ\n{rows} {row_sense} RF\n'
-                f'COLUMNS\n    X OBJ 1\n    X RF -1\n'
+                f'COLUMNS\n    X OBJ 1\n    X RF {row_x}\n'
                 f'    Y OBJ 1\n    Y RF {row_y}\n{y_upper}'
-                f'RHS\n    RHS RF 0\n{rhs_upper}'
+                f'RHS\n    RHS RF {row_rhs}\n{rhs_upper}'
                 f'BOUNDS\n {leader_bound}\n {bound}\nENDATA\n')
             stem.with_suffix('.aux').write_text(
                 f'@NUMVARS\n1\n@NUMCONSTRS\n1\n@{sense}\n'
@@ -89,6 +90,32 @@ def main():
         equality = instance('equality', 'MAXIMIZE', 1, row_sense='E')
         out = run(equality, [flag, '-j', '2', '--highs-option', 'threads=1'])
         assert 'auxiliary optimum zero' in out and 'Bilevel Presolve\n' in out, out
+
+        # y <= 1 bounds the follower through a row, while its variable upper
+        # bound stays infinite. The recession LP must run, find optimum zero,
+        # then continue to Slater's LPs. The bilevel optimum is x=0, y=1.
+        slater = instance('slater_threads', 'MAXIMIZE', 1, row_sense='L',
+                          shared_bound=False, row_x=0, row_rhs=1,
+                          integer_leader=True)
+        thread_args = [(['-j', '2', '--highs-option', 'threads=1'], '1'),
+                       (['-j', '1', '--highs-option', 'threads=2'], '2'),
+                       (['-j', '2', '--highs-option', 'threads=0'], '0'),
+                       (['-j', '2', '--highs-option', 'threads=2',
+                         '--highs-option', 'threads=1'], '1')]
+        for mode in ('lp-lp', 'mip-lp'):
+            for enabled in (False, True):
+                for args, threads in thread_args:
+                    out = run(slater, ([flag] if enabled else []) +
+                              ['-r', mode, *args], extra_env={'HBS_SLATER': '1'})
+                    assert re.search(r'^  Status +Optimal$', out, re.M), out
+                    bound = re.search(r'^  Primal bound +([^\s]+)', out, re.M)
+                    assert bound and abs(float(bound[1]) - 1) < 1e-9, out
+                    assert '[slater] phi_max=1 ' in out, out
+                    if enabled:
+                        assert 'auxiliary optimum zero' in out, out
+                        assert re.search(r'^    LP threads +' + threads + '$', out, re.M), out
+                    else:
+                        assert 'Check time' not in out, out
 
         out = run(max_stem, [flag, '--follower-unboundedness-time-limit', '0'], 2)
         assert 'inconclusive: check budget exhausted' in out and 'Bilevel Presolve\n' in out, out

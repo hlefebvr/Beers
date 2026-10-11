@@ -115,6 +115,10 @@ namespace highs::bilevel
       PreparationResult prepare(const Options& options);
       void report_preparation_exit(const PreparationResult& preparation);
 
+      // Available after configure(); raw HiGHS overrides have been applied.
+      Count configured_threads() const
+        { return Count(problem_.kkt_model().getOptions().threads); }
+
       // prepare() phases, in call order.  Purely mechanical split of the
       // former monolithic body; each phase closes with a stamp_phase call
       // naming the prep-timing sub-line it accounts for.
