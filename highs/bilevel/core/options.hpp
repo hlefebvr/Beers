@@ -28,7 +28,7 @@ namespace highs::bilevel
       Options()
         : time_limit_(3600.0)
         , threads_(1)
-        , check_follower_unboundedness_(false)
+        , check_follower_unboundedness_(true)
         , follower_unboundedness_time_limit_(1.0)
         , branching_rule_(0)
         , verbose_(false)
@@ -121,7 +121,7 @@ namespace highs::bilevel
     private:
       Real  time_limit_;
       Count threads_;
-      bool check_follower_unboundedness_;  //< Optional original-follower recession LP
+      bool check_follower_unboundedness_;  //< Original-follower recession LP, default on
       Real follower_unboundedness_time_limit_;  //< Whole check cap, seconds (0 skips)
       int   branching_rule_;
       bool  verbose_;

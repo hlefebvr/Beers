@@ -1,12 +1,17 @@
-# Optional follower-unboundedness rule in lower-level presolve
+# Follower-unboundedness rule in lower-level presolve
 
-Enable the check with:
+The check runs by default:
 
 ```sh
-highs-bilevel -i INSTANCE --check-follower-unboundedness
+highs-bilevel -i INSTANCE
 ```
 
-The rule is part of lower-level presolve, disabled by default, and supports
+Disable it with `--no-check-follower-unboundedness`. The explicit
+`--check-follower-unboundedness` flag remains available; when both flags
+are given, the last one wins. The C++ solver API also enables it by default;
+`Options::check_follower_unboundedness(false)` disables it.
+
+The rule is part of lower-level presolve, enabled by default, and supports
 both `lp-lp` and `mip-lp`: the follower
 is continuous in either mode. `--follower-unboundedness-time-limit SECONDS`
 sets its budget, default 1 second; 0 skips it. The budget covers scanning,
@@ -109,8 +114,8 @@ in lower-level presolve and total preparation. `HBS_LL_PRESOLVE=off` disables
 this rule along with the rest of lower-level presolve.
 
 The cone is global and does not change down the tree, so this option runs once
-and adds no node-level LPs or cuts. It remains optional because its cost can
-exceed the KKT presolve time on some instances.
+and adds no node-level LPs or cuts. Its cost can exceed the KKT presolve time
+on some instances, so it can be disabled for comparisons or tuning.
 
 ## Regression checks
 
@@ -118,11 +123,13 @@ exceed the KKT presolve time on some instances.
 offsets, homogeneous inequality/equality rows, ignored upper rows and
 leader-dependent RHS, cheap bypasses, tiny costs, dropped coefficients,
 near-dependent equalities, arithmetic guards, expired budgets and large or
-unlimited API time limits, including ordinary continuation after a bypass.
+unlimited API time limits, including the solver API default, explicit opt-out
+and ordinary continuation after a bypass.
 Separate compiler-mode checks compile the actual routine with `-ffast-math`
 and `-ffinite-math-only` and require an inconclusive result without an LP.
 `hbs_follower_unboundedness_cli` checks both objective senses and relaxation
-modes, default-disabled behavior, early reports, timeouts, option validation
+modes, default-enabled behavior, explicit opt-out and last-wins flags,
+early reports, timeouts, option validation
 and thread overrides, including continuation after an auxiliary solve and
 the lower-level presolve master gate. Slater continuation with conflicting
 `-j` and `threads` overrides is checked with the rule enabled and disabled,

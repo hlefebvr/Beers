@@ -80,15 +80,26 @@ void unlimited_api_budget() {
         "@NUMVARS\n1\n@NUMCONSTRS\n1\n" << (unbounded ? "@MAXIMIZE\n" : "@MINIMIZE\n") <<
         "@VARSBEGIN\nY 1\n@VARSEND\n@CONSTRSBEGIN\nRF\n@CONSTRSEND\n";
     for (const double limit : {1e30, std::numeric_limits<double>::infinity()}) {
-      highs::bilevel::core::KktReformulation problem(stem.string() + ".mps", stem.string() + ".aux");
-      highs::bilevel::core::HiGHSBilevelSolver solver(problem);
-      highs::bilevel::core::Options options;
-      options.time_limit(limit).check_follower_unboundedness(true);
-      solver.solve(options);
-      check(solver.status() == (unbounded ? highs::bilevel::core::StatusCode::INFEASIBLE
-                                         : highs::bilevel::core::StatusCode::OPTIMAL),
-            std::string(std::isfinite(limit) ? "large finite" : "unlimited") +
-                " API budget supports " + (unbounded ? "an early proof" : "ordinary continuation"));
+      for (const bool enabled : {true, false}) {
+        highs::bilevel::core::KktReformulation problem(stem.string() + ".mps", stem.string() + ".aux");
+        highs::bilevel::core::HiGHSBilevelSolver solver(problem);
+        highs::bilevel::core::Options options;
+        check(options.check_follower_unboundedness() &&
+              options.follower_unboundedness_time_limit() == 1.0,
+              "API defaults enable the check with a one-second cap");
+        options.time_limit(limit);
+        if (!enabled) options.check_follower_unboundedness(false);
+        solver.solve(options);
+        check(solver.status() == (unbounded ? highs::bilevel::core::StatusCode::INFEASIBLE
+                                           : highs::bilevel::core::StatusCode::OPTIMAL),
+              std::string(std::isfinite(limit) ? "large finite" : "unlimited") +
+                  " API budget supports " + (unbounded ? "infeasibility detection" : "ordinary continuation"));
+        check(problem.ll_presolve().stats().recession_checked == enabled,
+              "API default runs the check and explicit false disables it");
+        if (unbounded && enabled)
+          check(problem.ll_presolve().stats().recession.outcome == Outcome::kImprovingDirection,
+                "default API check proves infeasibility before KKT construction");
+      }
     }
   }
 }

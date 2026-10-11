@@ -71,6 +71,8 @@ namespace highs::bilevel
 
     struct LLPresolveOptions
     {
+      // The solver supplies the public Options default and its deadline.
+      // Direct model construction without a solve keeps this LP disabled.
       bool check_follower_unboundedness = false;
       double follower_unboundedness_time_limit = 1.0;
       int threads = 1;

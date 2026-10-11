@@ -70,7 +70,8 @@ enum HighsBilevelLongOpt : int {
   kOptPreset       = 1005,  // --preset <name> (app/presets.cpp)
   kOptNoBuiltinRootHeur = 1006, // --no-builtin-root-heur
   kOptCheckFollowerUnboundedness = 1007,
-  kOptFollowerUnboundednessTimeLimit = 1008
+  kOptFollowerUnboundednessTimeLimit = 1008,
+  kOptNoCheckFollowerUnboundedness = 1009
 };
 
 static int
@@ -129,6 +130,7 @@ main(int argc, char** argv)
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
     { "check-follower-unboundedness", no_argument, nullptr, kOptCheckFollowerUnboundedness },
+    { "no-check-follower-unboundedness", no_argument, nullptr, kOptNoCheckFollowerUnboundedness },
     { "follower-unboundedness-time-limit", required_argument, nullptr, kOptFollowerUnboundednessTimeLimit },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
@@ -139,7 +141,7 @@ main(int argc, char** argv)
 
   std::string instance_path = "";
   int         time_limit    = 3600;
-  bool        check_follower_unboundedness = false;
+  bool        check_follower_unboundedness = true;
   double      follower_unboundedness_time_limit = 1.0;
   // The root-aggregated SD block is unconditional (only HBS_SD_EXACT
   // pre-empts it), so there is no option for it.  -R and -X are GONE: they
@@ -224,8 +226,9 @@ main(int argc, char** argv)
       "  -p, --presolve <mode>     on | off | choose (default). off = the\n"
       "                            original-column-space debug route\n"
       "      --check-follower-unboundedness\n"
-      "                            optional follower presolve recession LP\n"
-      "                            (default off)\n"
+      "                            follower presolve recession LP (default on)\n"
+      "      --no-check-follower-unboundedness\n"
+      "                            disable the follower recession check\n"
       "      --follower-unboundedness-time-limit <secs>\n"
       "                            whole-check cap (default 1; 0 skips)\n"
       "  -V, --verbose             verbose output\n"
@@ -288,6 +291,9 @@ main(int argc, char** argv)
         case 't': time_limit    = parse_int(optarg, "time limit (-t)"); break;
         case kOptCheckFollowerUnboundedness:
           check_follower_unboundedness = true;
+          break;
+        case kOptNoCheckFollowerUnboundedness:
+          check_follower_unboundedness = false;
           break;
         case kOptFollowerUnboundednessTimeLimit:
           follower_unboundedness_time_limit = parse_double(

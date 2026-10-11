@@ -46,11 +46,12 @@ def main():
             return out
 
         flag = '--check-follower-unboundedness'
+        disable = '--no-check-follower-unboundedness'
         improving = 'validated improving recession direction'
         max_stem = instance('max_lower', 'MAXIMIZE', 1)
         min_stem = instance('min_lower', 'MINIMIZE', -1)
         for stem in (max_stem, min_stem):
-            out = run(stem, [flag], 2)
+            out = run(stem, code=2)
             assert improving in out and 'Bilevel Presolve\n' in out, out
             assert out.index('Bilevel Presolve\n') < out.index('  Lower level\n') < out.index(improving), out
             assert 'Single-level Reformulation\n' not in out, out
@@ -58,9 +59,13 @@ def main():
             assert re.search(r'[0-9.]+s \(bilevel presolve\)', out), out
             assert re.search(r'^    Check time +[0-9.]+s$', out, re.M), out
             assert 'HiGHS Bilevel Solver' in out and 'Running HiGHS' not in out, out
-        out = run(max_stem, code=2)
-        assert 'Check time' not in out and 'Bilevel Presolve\n' in out, out
-        out = run(max_stem, [flag], 2, {'HBS_LL_PRESOLVE': 'off'})
+        assert improving in run(max_stem, [flag], 2)
+        assert improving in run(max_stem, [disable, flag], 2)
+        for args in ([disable], [flag, disable]):
+            out = run(max_stem, args, 2)
+            assert 'Check time' not in out and improving not in out, out
+            assert 'Single-level Reformulation\n' in out, out
+        out = run(max_stem, code=2, extra_env={'HBS_LL_PRESOLVE': 'off'})
         assert 'off (HBS_LL_PRESOLVE)' in out and improving not in out, out
         assert 'Check time' not in out, out
 
@@ -72,7 +77,8 @@ def main():
             assert re.search(r'^    LP threads +' + threads + '$', out, re.M), out
             assert improving in out, out
         mip_stem = instance('mip_lower', 'MAXIMIZE', 1, integer_leader=True)
-        assert improving in run(mip_stem, [flag, '-r', 'mip-lp'], 2)
+        assert improving in run(mip_stem, ['-r', 'mip-lp'], 2)
+        assert 'Check time' not in run(mip_stem, [disable, '-r', 'mip-lp'], 2)
 
         upper = instance('min_upper', 'MINIMIZE', 1,
                          bound='MI BND Y\n UP BND Y 0', row_sense='L')
@@ -81,14 +87,14 @@ def main():
         assert improving in run(free, [flag], 2)
         boxed = instance('boxed', 'MAXIMIZE', 1,
                          bound='LO BND Y 0\n UP BND Y 1')
-        out = run(boxed, [flag])
+        out = run(boxed)
         assert 'all original follower variables boxed' in out and 'LP threads' not in out, out
         assert 'Bilevel Presolve\n' in out, out
         zero_box = instance('zero_box', 'MINIMIZE', 1)
-        out = run(zero_box, [flag])
+        out = run(zero_box)
         assert 'direction box objective is exactly zero' in out and 'LP threads' not in out, out
         equality = instance('equality', 'MAXIMIZE', 1, row_sense='E')
-        out = run(equality, [flag, '-j', '2', '--highs-option', 'threads=1'])
+        out = run(equality, ['-j', '2', '--highs-option', 'threads=1'])
         assert 'auxiliary optimum zero' in out and 'Bilevel Presolve\n' in out, out
 
         # y <= 1 bounds the follower through a row, while its variable upper
@@ -105,7 +111,7 @@ def main():
         for mode in ('lp-lp', 'mip-lp'):
             for enabled in (False, True):
                 for args, threads in thread_args:
-                    out = run(slater, ([flag] if enabled else []) +
+                    out = run(slater, ([] if enabled else [disable]) +
                               ['-r', mode, *args], extra_env={'HBS_SLATER': '1'})
                     assert re.search(r'^  Status +Optimal$', out, re.M), out
                     bound = re.search(r'^  Primal bound +([^\s]+)', out, re.M)
@@ -117,11 +123,11 @@ def main():
                     else:
                         assert 'Check time' not in out, out
 
-        out = run(max_stem, [flag, '--follower-unboundedness-time-limit', '0'], 2)
+        out = run(max_stem, ['--follower-unboundedness-time-limit', '0'], 2)
         assert 'inconclusive: check budget exhausted' in out and 'Bilevel Presolve\n' in out, out
-        out = run(max_stem, [flag, '--follower-unboundedness-time-limit', '0.000000001'], 2)
+        out = run(max_stem, ['--follower-unboundedness-time-limit', '0.000000001'], 2)
         assert 'inconclusive: check budget exhausted' in out and 'Bilevel Presolve\n' in out, out
-        out = run(max_stem, [flag, '-t', '0'], 3)
+        out = run(max_stem, ['-t', '0'], 3)
         assert 'global time limit reached' in out and 'Bilevel Presolve\n' in out, out
         assert 'Single-level Reformulation\n' not in out, out
         for value in ('-1', 'nan', 'inf', '1abc'):
