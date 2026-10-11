@@ -90,10 +90,9 @@ namespace highs::bilevel
         problem_.add_user_heuristic(std::move(heuristic));
       }
 
-      // Outcome of the last solve().  run_native_bnb sets this on every
-      // path (the MIPSolverExitCode switch has a default arm, and the
-      // plain-LP fallback only corrects an already-set status), so after
-      // solve() returns it is never INPROGRESS.  The app maps it to the
+      // Outcome of the last solve(). Both native solving and preparation
+      // early exits set this on every non-throwing path, so after
+      // solve() returns it is never INPROGRESS. The app maps it to the
       // process exit status; a benchmark harness must be able to tell
       // "proven optimal" from "hit the wall" from "numerical trouble".
       StatusCode status() const { return status_; }
@@ -106,9 +105,19 @@ namespace highs::bilevel
       // ------------------------------------------------------------------
       // Everything before HiGHS starts its MIP clock.  Private on purpose:
       // see the definition for why there is no public two-phase API.
-      // Returns the preparation total that run_native_bnb reports.
-      Real
-      prepare(const Options& options);
+      enum class PreparationOutcome { kReady, kInfeasible, kTimeLimit };
+      struct PreparationResult {
+        PreparationOutcome outcome;
+        Real total;
+        std::vector<std::pair<std::string, Real>> phases;
+        std::string reason;
+      };
+      PreparationResult prepare(const Options& options);
+      void report_preparation_exit(const PreparationResult& preparation);
+
+      // Available after configure(); raw HiGHS overrides have been applied.
+      Count configured_threads() const
+        { return Count(problem_.kkt_model().getOptions().threads); }
 
       // prepare() phases, in call order.  Purely mechanical split of the
       // former monolithic body; each phase closes with a stamp_phase call
@@ -120,7 +129,7 @@ namespace highs::bilevel
                   const char* label);
 
       // Phase 1: KKT build + presolve/structure reports + Slater bounds.
-      void
+      PreparationOutcome
       build_reformulation(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases);
 

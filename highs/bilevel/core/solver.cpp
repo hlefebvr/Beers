@@ -21,19 +21,23 @@ void
 HiGHSBilevelSolver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
-        run_native_bnb(options, prepare(options));
+        const auto preparation = prepare(options);
+        if (preparation.outcome == PreparationOutcome::kReady)
+          run_native_bnb(options, preparation.total);
+        else
+          report_preparation_exit(preparation);
       }
 
 // Everything that happens BEFORE HiGHS starts its MIP clock: the
-// reformulation, the root cuts, the heuristic wiring, and the preparation
-// timing those three report.  Private, and called only from solve() -- a
+// bilevel presolve, reformulation, root cuts, heuristic wiring, and
+// preparation timing. Private, and called only from solve() -- a
 // public two-phase API would buy an invalid intermediate state, a second
 // `options` to keep consistent and an ordering rule for the caller to get
 // wrong, and nothing needs the seam (the one use for it, inspecting the
 // built model, is HBS_WRITE_MODEL inside run_mip).
 //
-// Returns the preparation total, which run_native_bnb reports.
-HiGHSBilevelSolver::Real
+// Returns an explicit outcome; only kReady may enter run_native_bnb.
+HiGHSBilevelSolver::PreparationResult
 HiGHSBilevelSolver::prepare(const Options& options)
       {
         // Named phase durations.  None of this would appear in the solving
@@ -50,7 +54,15 @@ HiGHSBilevelSolver::prepare(const Options& options)
         // (print_config_banner is static) before constructing the Problem,
         // so the log shows signs of life during a long instance load.
 
-        build_reformulation(options, prep_phases);  // ("reformulation")
+        const auto outcome = build_reformulation(options, prep_phases);
+        if (outcome != PreparationOutcome::kReady)
+          {
+            const Real total = problem_.construction_time() +
+                std::chrono::duration<double>(std::chrono::steady_clock::now()
+                                               - time_start_).count();
+            return {outcome, total, std::move(prep_phases),
+                    problem_.presolve_outcome_reason()};
+          }
         add_root_cuts(options, prep_phases);        // ("strategy-value root cuts")
         setup_heuristics(options, prep_phases);     // ("heuristic setup")
 
@@ -62,7 +74,35 @@ HiGHSBilevelSolver::prepare(const Options& options)
                                              - time_start_).count());
         problem_.publish_prep_time(prep_total, std::move(prep_phases));
         problem_.publish_follower_objective();
-        return prep_total;
+        return {PreparationOutcome::kReady, prep_total, {}, {}};
+      }
+
+void
+HiGHSBilevelSolver::report_preparation_exit(const PreparationResult& preparation)
+      {
+        namespace lg = ::highs::bilevel::util;
+        status_ = preparation.outcome == PreparationOutcome::kInfeasible
+                    ? StatusCode::INFEASIBLE : StatusCode::TIME_LIMIT;
+        incumbent_ = std::numeric_limits<Real>::infinity();
+        best_bound_ = status_ == StatusCode::INFEASIBLE
+                        ? incumbent_ : -incumbent_;
+        nodes_explored_ = 0;
+        char total[64];
+        std::snprintf(total, sizeof(total), "%.3fs total", preparation.total);
+        std::cout << "\n" << lg::log_bold("Solving report") << "\n"
+                  << lg::log_row("Status", exit_msg(status_))
+                  << lg::log_row("Reason", preparation.reason)
+                  << lg::log_row("Primal bound", "inf")
+                  << lg::log_row("Dual bound", status_ == StatusCode::INFEASIBLE ? "inf" : "-inf")
+                  << lg::log_row("Gap", "inf")
+                  << lg::log_row("Timing", total);
+        for (const auto& phase : preparation.phases)
+          {
+            char seconds[64];
+            std::snprintf(seconds, sizeof(seconds), "%.3fs (", phase.second);
+            std::cout << lg::log_row_cont(std::string(seconds) + phase.first + ")");
+          }
+        std::cout << lg::log_row("Nodes", "0");
       }
 
 void
@@ -76,7 +116,7 @@ HiGHSBilevelSolver::stamp_phase(std::vector<std::pair<std::string, Real>>& prep_
         phase_start_ = now;
       }
 
-void
+HiGHSBilevelSolver::PreparationOutcome
 HiGHSBilevelSolver::build_reformulation(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases)
       {
@@ -98,7 +138,54 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // outright and showed one FBBT round too few.
         std::cout << lg::log_title("Bilevel Presolve") << std::flush;
         lg::log_phase_begin();
-        problem_.run_bilevel_presolve();
+        LLPresolveOptions ll_options;
+        if (options.check_follower_unboundedness())
+          {
+            // Resolve the same last-wins thread setting as configure(). No
+            // optimization starts here: the follower presolver owns the rule.
+            Highs option_probe;
+            option_probe.setOptionValue("output_flag", false);
+            if (option_probe.setOptionValue("threads", options.threads()) != HighsStatus::kOk)
+              throw std::invalid_argument("invalid thread count");
+            for (const auto& kv : options.highs_options())
+              if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+                throw std::runtime_error("--highs-option: HiGHS rejected '" +
+                                         kv.first + "=" + kv.second + "'");
+            HighsInt effective_threads = 0;
+            option_probe.getOptionValue("threads", effective_threads);
+            ll_options.check_follower_unboundedness = true;
+            ll_options.follower_unboundedness_time_limit =
+                options.follower_unboundedness_time_limit();
+            ll_options.threads = int(effective_threads);
+            const auto now = std::chrono::steady_clock::now();
+            const Real remaining = options.time_limit() -
+                problem_.construction_time() -
+                std::chrono::duration<double>(now - time_start_).count();
+            const auto latest = std::chrono::steady_clock::time_point::max();
+            const double horizon = std::chrono::duration<double>(latest - now).count();
+            // The C++ API permits an unlimited or very large time budget.
+            // Saturate before converting seconds to the clock's integer ticks.
+            if (!(remaining > 0))
+              ll_options.deadline = now;
+            else if (!std::isfinite(remaining) || remaining >= horizon)
+              ll_options.deadline = latest;
+            else
+              ll_options.deadline = now +
+                  std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                    std::chrono::duration<double>(remaining));
+          }
+        const auto presolve_outcome = problem_.run_bilevel_presolve(ll_options);
+        if (presolve_outcome != BilevelPresolveOutcome::kReady)
+          {
+            stamp_phase(prep_phases, "bilevel presolve");
+            problem_.ul_presolve().print_report();
+            problem_.ll_presolve().print_report();
+            std::cout << lg::log_phase_close_measured(
+                problem_.ul_presolve().stats().secs +
+                problem_.ll_presolve().stats().secs) << "\n" << std::flush;
+            return presolve_outcome == BilevelPresolveOutcome::kInfeasible
+                ? PreparationOutcome::kInfeasible : PreparationOutcome::kTimeLimit;
+          }
         // Build the LP model: HPR + dual lower level
         // Builds the HPR, derives the follower-side dual facts, creates the
         // dual block at those bounds, runs the SD-exact gate, registers the
@@ -160,8 +247,8 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // Slater-type dual bounds (HBS_SLATER=1 report only, =apply
         // tightens the dual column upper bounds, =row additionally adds the
         // aggregate certificate row for node-local propagation tightening).
-        // Must run after configure() so the aux LP solves use the
-        // initialized thread scheduler.
+        // Must run after configure() so the aux LP solves use the main
+        // model's effective thread setting, including raw overrides.
         const char* sl = std::getenv("HBS_SLATER");
         // off-words are "unset", not "arm report-only mode" -- with the old
         // presence test HBS_SLATER=0/off ENABLED the reporting pipeline
@@ -176,7 +263,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
               std::min(Real(30.0), Real(0.1) * options.time_limit());
             problem_.compute_slater_dual_bounds(s == "apply" || s == "row",
                                                  s == "row",
-                                                 options.threads(),
+                                                 configured_threads(),
                                                  slater_cap);
           }
 
@@ -219,6 +306,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
 
         // Slater dual bounds + the SD root-aggregation template.
         stamp_phase(prep_phases, "cut setup");
+        return PreparationOutcome::kReady;
       }
 
 void
@@ -235,7 +323,7 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
         // and Slater all measured exactly 0).  HBS_STRATEGY_CUTS=0 exists
         // only for literature-only comparison arms.
         problem_.add_strategy_value_root_cuts(options.time_limit(),
-                                              options.threads());
+                                              configured_threads());
         // Kelley closure with real LP solves, capped at
         // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
         // block before this timing existed.
@@ -257,7 +345,7 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
           padm_opts.time_limit      = options.padm_time_limit();
           padm_opts.max_iteration   = options.padm_max_iteration();
           padm_opts.bnb_time_limit  = options.time_limit();
-          padm_opts.threads         = options.threads();
+          padm_opts.threads         = configured_threads();
           padm_opts.ipm_init        = options.padm_ipm_init();
           padm_opts.seed_primal     = options.padm_seed_primal();
           padm_opts.node_freq       = options.padm_node_freq();
@@ -332,6 +420,12 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
                                      ? "lp-lp" : "mip-lp");
         std::cout << lg::log_row(
           "Time limit", std::to_string((long long)options.time_limit()) + " s");
+        if (options.check_follower_unboundedness())
+          {
+            std::ostringstream cap;
+            cap << options.follower_unboundedness_time_limit() << " s cap";
+            std::cout << lg::log_row("Follower check", "on, " + cap.str());
+          }
         std::cout << lg::log_row("Threads",
                                  std::to_string((long long)options.threads()));
         // Tree parallelism is its own switch (see Options::parallel_tree_);
