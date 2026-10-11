@@ -1,12 +1,15 @@
 #include "bilevel/core/follower_unboundedness.h"
 #include "bilevel/core/ll_presolve.h"
 #include "bilevel/core/ul_presolve.h"
+#include "bilevel/core/solver.h"
 #include "Highs.h"
 #include "TestUtil.hpp"
 
 #include <cfenv>
 #include <chrono>
 #include <limits>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -57,6 +60,37 @@ void expect(const Data& d, Outcome outcome, bool solved, const char* message) {
   check(result.lp_solved == solved, std::string(message) + ": LP bypass/solve");
   if (outcome == Outcome::kImprovingDirection)
     check(result.improvement > 0, std::string(message) + ": positive objective");
+}
+
+void unlimited_api_budget() {
+  const auto directory = std::filesystem::temp_directory_path() /
+      ("hbs-recession-api-" + std::to_string(Clock::now().time_since_epoch().count()));
+  std::filesystem::create_directory(directory);
+  struct Cleanup {
+    std::filesystem::path directory;
+    ~Cleanup() { std::error_code error; std::filesystem::remove_all(directory, error); }
+  } cleanup{directory};
+  const auto stem = directory / "unbounded";
+  std::ofstream(stem.string() + ".mps") <<
+      "NAME GLOBAL\nROWS\n N OBJ\n G RF\nCOLUMNS\n"
+      "    X OBJ 1\n    X RF -1\n    Y OBJ 1\n    Y RF 1\n"
+      "RHS\n    RHS RF 0\nBOUNDS\n UP BND X 1\n LO BND Y 0\nENDATA\n";
+  for (const bool unbounded : {true, false}) {
+    std::ofstream(stem.string() + ".aux") <<
+        "@NUMVARS\n1\n@NUMCONSTRS\n1\n" << (unbounded ? "@MAXIMIZE\n" : "@MINIMIZE\n") <<
+        "@VARSBEGIN\nY 1\n@VARSEND\n@CONSTRSBEGIN\nRF\n@CONSTRSEND\n";
+    for (const double limit : {1e30, std::numeric_limits<double>::infinity()}) {
+      highs::bilevel::core::KktReformulation problem(stem.string() + ".mps", stem.string() + ".aux");
+      highs::bilevel::core::HiGHSBilevelSolver solver(problem);
+      highs::bilevel::core::Options options;
+      options.time_limit(limit).check_follower_unboundedness(true);
+      solver.solve(options);
+      check(solver.status() == (unbounded ? highs::bilevel::core::StatusCode::INFEASIBLE
+                                         : highs::bilevel::core::StatusCode::OPTIMAL),
+            std::string(std::isfinite(limit) ? "large finite" : "unlimited") +
+                " API budget supports " + (unbounded ? "an early proof" : "ordinary continuation"));
+    }
+  }
 }
 }  // namespace
 
@@ -138,6 +172,14 @@ int main() {
   check(boxed_before_fixing.primal_vars.lb(2) == 7 &&
         boxed_before_fixing.primal_vars.ub(2) == 7,
         "ordinary follower presolve continues after the recession bypass");
+  auto large_budget_data = shared;
+  highs::bilevel::core::LLPresolve large_budget_presolve;
+  auto large_budget_options = presolve_options;
+  large_budget_options.deadline = Clock::time_point::max();
+  large_budget_options.follower_unboundedness_time_limit = 1e30;
+  check(large_budget_presolve.run(large_budget_data, large_budget_options) ==
+            highs::bilevel::core::BilevelPresolveOutcome::kInfeasible,
+        "a large finite presolve cap cannot overflow the absolute deadline");
   auto empty_d = instance({0}, {inf}, {1}, {'=', '<'});
   empty_d.C.add_entry(0, empty_d.ul_num_primal_constraints, 1);
   expect(empty_d, Outcome::kImprovingDirection, true,
@@ -187,5 +229,6 @@ int main() {
     check(rounded.outcome != Outcome::kImprovingDirection,
           "unsupported rounding modes cannot certify a direction");
   }
+  unlimited_api_budget();
   return hbs_test::failures ? 1 : 0;
 }

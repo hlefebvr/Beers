@@ -43,10 +43,14 @@ LLPresolve::run(InstanceData& data, const LLPresolveOptions& options)
               stats_.recession.reason = "global time limit reached before follower check";
             else
               {
-                const auto check_deadline = check_start +
+                const double check_seconds = std::min(
+                    options.follower_unboundedness_time_limit, remaining);
+                // Reuse the absolute horizon instead of reconstructing it
+                // through a rounded double near time_point::max().
+                const auto check_deadline = check_seconds >= remaining
+                    ? options.deadline : check_start +
                     std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                      std::chrono::duration<double>(std::min(
-                        options.follower_unboundedness_time_limit, remaining)));
+                      std::chrono::duration<double>(check_seconds));
                 stats_.recession = check_follower_unboundedness(
                     data, options.threads, check_deadline);
               }

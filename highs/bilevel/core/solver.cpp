@@ -161,9 +161,18 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
             const Real remaining = options.time_limit() -
                 problem_.construction_time() -
                 std::chrono::duration<double>(now - time_start_).count();
-            ll_options.deadline = now +
-                std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                  std::chrono::duration<double>(std::max(Real(0), remaining)));
+            const auto latest = std::chrono::steady_clock::time_point::max();
+            const double horizon = std::chrono::duration<double>(latest - now).count();
+            // The C++ API permits an unlimited or very large time budget.
+            // Saturate before converting seconds to the clock's integer ticks.
+            if (!(remaining > 0))
+              ll_options.deadline = now;
+            else if (!std::isfinite(remaining) || remaining >= horizon)
+              ll_options.deadline = latest;
+            else
+              ll_options.deadline = now +
+                  std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                    std::chrono::duration<double>(remaining));
           }
         const auto presolve_outcome = problem_.run_bilevel_presolve(ll_options);
         if (presolve_outcome != BilevelPresolveOutcome::kReady)

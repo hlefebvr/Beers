@@ -66,7 +66,8 @@ class ExactSum {
 
 bool certificate(const HighsLp& lp, const std::vector<double>& direction,
                  Clock::time_point deadline, double& improvement) {
-#if defined(__FAST_MATH__)
+#if defined(__FAST_MATH__) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
   return false;
 #endif
   if (std::fegetround() != FE_TONEAREST ||
@@ -162,6 +163,13 @@ bool rational_direction(const std::vector<double>& direction,
 FollowerUnboundednessResult check_follower_unboundedness(
     const util::InstanceData& data, int threads, Clock::time_point deadline) {
   FollowerUnboundednessResult result;
+#if defined(__FAST_MATH__) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  // These modes can invalidate infinity-bound tests as well as exact sums.
+  // Refuse the whole rule before scanning data or invoking the LP solver.
+  result.reason = "inconclusive: unsupported floating-point arithmetic";
+  return result;
+#endif
   result.reason = "inconclusive: check budget exhausted";
   auto expired = [&] { return Clock::now() >= deadline; };
   if (expired()) return result;

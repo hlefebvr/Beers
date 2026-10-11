@@ -14,6 +14,9 @@ model construction, solving and certificate validation, and is limited by
 the remaining overall `-t` budget, including instance loading. These are
 cooperative deadlines, as in the underlying LP solver. The actual elapsed
 check time is charged to preparation and deducted from the subsequent solve.
+An unlimited or very large overall time limit supplied through the C++ API
+saturates at the clock's maximum deadline; the auxiliary check still obeys
+its own finite budget.
 
 ## Auxiliary problem and scope
 
@@ -89,6 +92,8 @@ rounding itself supplies no certificate. Unsupported arithmetic, overflow,
 underflow uncertainty, approximate equality residuals and tiny objective
 improvements cannot certify infeasibility. This deliberately loses some
 valid approximate rays rather than adding a false infeasibility verdict.
+Builds with `-ffast-math` or `-ffinite-math-only` refuse the rule before
+examining infinity bounds or starting an auxiliary LP.
 
 Timeouts, solver errors and uncertified solutions let the remaining follower
 presolve rules continue while overall time remains. A validated positive
@@ -110,7 +115,10 @@ exceed the KKT presolve time on some instances.
 `hbs_unit_follower_unboundedness` covers direction intervals, global index
 offsets, homogeneous inequality/equality rows, ignored upper rows and
 leader-dependent RHS, cheap bypasses, tiny costs, dropped coefficients,
-near-dependent equalities, arithmetic guards and expired budgets.
+near-dependent equalities, arithmetic guards, expired budgets and large or
+unlimited API time limits, including ordinary continuation after a bypass.
+Separate compiler-mode checks compile the actual routine with `-ffast-math`
+and `-ffinite-math-only` and require an inconclusive result without an LP.
 `hbs_follower_unboundedness_cli` checks both objective senses and relaxation
 modes, default-disabled behavior, early reports, timeouts, option validation
 and thread overrides, including continuation after an auxiliary solve and
