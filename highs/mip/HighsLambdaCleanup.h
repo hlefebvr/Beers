@@ -58,12 +58,14 @@ class HighsRelaxedStat {
 // everything else fixed at the node solution, finds the minimum-gap lambda:
 // min sum_pairs w_i * lambda_i, w_i = 1 per violated-partner pair by default
 // (HBS_LAMBDA_CLEANUP_W=gap restores w_i = |partner value|, which makes the
-// objective the TRUE complementarity gap -- docs/lambda_cleanup.md for why
+// objective the true gap for fixed first members -- docs/lambda_cleanup.md for why
 // uniform measures better).  lambda_i > 0 at that optimum means
 // stationarity plus the node's fixings FORCE the violation (a load-bearing
 // pair); optimum 0 means every violated pair's dual can be driven to zero, so
 // a fully complementary point exists at this (x, y) and the overlay is an
-// incumbent candidate.
+// incumbent candidate. Canonical packing response pairs can have a floated
+// first dual member, so their input-derived weights are heuristic only;
+// zero objective never substitutes for full overlay certification.
 //
 // Pair scoring then uses HBS_LAMBDA_CLEANUP_RANK: "product" (default) scores
 // |raw primal| * |cleaned dual|; "veto" scores with the raw dual but admits
@@ -185,8 +187,8 @@ struct HighsLambdaCleanup {
     return "built";
   }
   // True when no closure row carries fixed (node-solution-valued) entries.
-  // Then the cleanup LP is the EXACT dual-completion system of the subtree
-  // (stationarity involves no primal columns), and its proven infeasibility
+  // Then the cleanup LP is a necessary linear dual-completion system of the
+  // subtree (stationarity involves no primal columns), and its infeasibility
   // under the current local domain certifies that the subtree holds no
   // KKT-feasible point BETTER THAN THE CUTOFF -- the local dual bounds
   // include cutoff-conditional tightenings (redcost fixing), so the verdict
@@ -205,6 +207,15 @@ struct HighsLambdaCleanup {
   // dual column did not qualify for the float set (its cleaned value is then
   // simply its raw value).
   std::vector<HighsInt> pair_dual_col;
+  // Canonical packing pairs (q, mu_LB) with verified positive scales. Both are
+  // duals, so their first member may float. Used only for candidate repair;
+  // the cleanup LP does not enforce these nonlinear pairs.
+  struct PackingResponsePair {
+    HighsInt first, second;
+    double q_scale, mu_scale;
+  };
+  std::vector<PackingResponsePair> packing_response_pairs;
+  void normalizePackingResponseDuals(std::vector<double>& solution) const;
   std::vector<Row> rows;
 
   // Cumulative stats, reported once at end of solve.  Written from the

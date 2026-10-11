@@ -1187,6 +1187,15 @@ class Highs {
   HighsStatus setSdCapBound(const HighsLp::HighsSdCapBoundData& capbound);
 
   /**
+   * @brief Publish producer-certified packing-interdiction KKT metadata.
+   * The producer must prove the conditions documented on
+   * HighsLp::HighsPackingPriceData. Indices are current model columns.
+   * Structural public model edits discard this optional derived data.
+   */
+  HighsStatus setBilevelPackingPriceData(
+      const HighsLp::HighsPackingPriceData& data);
+
+  /**
    * @brief Publish the wall time the bilevel wrapper spent preparing the
    * model before run() (instance load, reformulation, bilevel presolve, cut
    * and heuristic setup).  The MIP solving report folds `prep.total` into

@@ -23,6 +23,19 @@ very file's predecessors.
 
 ### Branching
 
+**Packing price caps and structural pair weighting: no added closures in the
+local pilot.** On eight selected OR packing instances at 20 seconds each,
+one thread and complementarity probing disabled, max-product, price bounds
+alone, resource weighting alone, and their combination each closed only
+the two solved controls (2/8). The spatial price backend closed 5/8. On the
+three 500-item two-price instances, every KKT configuration retained roughly
+27% gaps; fewer nodes with caps did not yield a better lower bound. These
+runs used one immutable executable/library pin and sequential configurations
+on the Mac. This result concerns the initial caps/weighting transfer before
+canonical response pairs were added, and does not establish a broad corpus
+regression. See [`packing_complementarity.md`](packing_complementarity.md)
+for the stronger response-pair experiment and its scope.
+
 **The max-product rule is the baseline, not a shortcut.** Score `|s|·|λ|`, the complementarity
 residual. `pseudocost`, `probe` (probe-seeded pseudocost) and `maxminviolation` all measured
 *worse* on the interdiction/general family, by large margins on some instances, with rough

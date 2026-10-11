@@ -192,9 +192,196 @@ HighsComplBranchSelection HighsComplBranchingScoredPolicy::select(
   return sel;
 }
 
+HighsComplBranchSelection HighsComplBranchingPackingPolicy::select(
+    const HighsComplBranchContext& ctx) {
+  auto fallback = [&] {
+    return HighsComplBranchingScoredPolicy("max-product", complBranchScoreProduct,
+                                           true, true).select(ctx);
+  };
+  if (!ctx.packing_price || !ctx.lp_solution) return fallback();
+  const auto& data = *ctx.packing_price;
+  const auto& point = *ctx.lp_solution;
+  const HighsInt ncol = point.size();
+  if (data.resources.empty() || data.published_num_col != ncol) return fallback();
+  auto valid_col = [&](HighsInt c) { return c >= 0 && c < ncol; };
+  const size_t nr = data.resources.size();
+  std::vector<double> uncertainty(nr), influence(nr), weighted_proximity(nr, 0),
+                      weight_sum(nr, 0), item_proximity(data.items.size(), 0);
+  double max_influence = 0, max_profit = 1;
+  for (const auto& resource : data.resources)
+    max_influence = std::max(max_influence, resource.influence);
+  for (const auto& item : data.items) max_profit = std::max(max_profit, item.profit);
+  boosts_.assign(ncol, 1);
+  for (size_t i = 0; i < nr; ++i) {
+    const auto& resource = data.resources[i];
+    if (!valid_col(resource.dual_col) ||
+        !(std::isfinite(resource.initial_cap) && resource.initial_cap > 0) ||
+        !std::isfinite(resource.influence)) return fallback();
+    double lower = 0, upper = resource.initial_cap;
+    if (ctx.localdom && resource.dual_col < (HighsInt)ctx.localdom->col_lower_.size() &&
+        resource.dual_col < (HighsInt)ctx.localdom->col_upper_.size()) {
+      lower = std::max(0.0, ctx.localdom->col_lower_[resource.dual_col]);
+      upper = std::min(upper, ctx.localdom->col_upper_[resource.dual_col]);
+    }
+    uncertainty[i] = std::min(1.0, std::max(0.0, upper - lower) / resource.initial_cap);
+    influence[i] = max_influence > 0 ? std::min(1.0, std::max(0.0,
+                                  resource.influence / max_influence)) : 1.0;
+  }
+  for (size_t j = 0; j < data.items.size(); ++j) {
+    const auto& item = data.items[j];
+    if (!(std::isfinite(item.profit) && item.profit > 0)) return fallback();
+    long double reduced = item.profit;
+    for (const auto& entry : item.coefficients) {
+      if (entry.resource < 0 || entry.resource >= (HighsInt)nr ||
+          !(std::isfinite(entry.value) && entry.value > 0)) return fallback();
+      const double price = point[data.resources[entry.resource].dual_col];
+      if (!std::isfinite(price)) return fallback();
+      reduced -= (long double)entry.value * std::max(0.0, price);
+    }
+    // Proximity to p-F'pi=0 is a preference only. It cannot supply any
+    // bound, prune, candidate or alternative branch disjunction.
+    const double proximity = std::isfinite(reduced)
+        ? 1 / (1 + std::abs(reduced) / std::max(1.0, item.profit)) : 0;
+    item_proximity[j] = proximity;
+    for (const auto& entry : item.coefficients) {
+      const long double t = (long double)entry.value *
+          data.resources[entry.resource].initial_cap / item.profit;
+      const double normalized = std::isfinite(t) ? (double)(t / (1 + t)) : 1;
+      const double weight = (item.profit / max_profit) * normalized;
+      weighted_proximity[entry.resource] += weight * proximity;
+      weight_sum[entry.resource] += weight;
+    }
+  }
+  for (size_t i = 0; i < nr; ++i) {
+    const double proximity = weight_sum[i] > 0
+        ? weighted_proximity[i] / weight_sum[i] : 0;
+    boosts_[data.resources[i].dual_col] = 1 +
+        2 * influence[i] * uncertainty[i] * (0.5 + 0.5 * proximity);
+  }
+  for (size_t j = 0; j < data.items.size(); ++j) {
+    const auto& item = data.items[j];
+    double collective = 0;
+    for (const auto& entry : item.coefficients)
+      collective += influence[entry.resource] * uncertainty[entry.resource];
+    if (!item.coefficients.empty()) collective /= item.coefficients.size();
+    const double boost = 1 + 0.5 * collective * item_proximity[j];
+    for (HighsInt column : {item.cap_dual_col, item.lower_dual_col, item.upper_dual_col})
+      if (valid_col(column)) boosts_[column] = std::max(boosts_[column], boost);
+  }
+  HighsComplBranchSelection selection;
+  bool cleaned_active = false;
+  if (ctx.cleaned_dual)
+    for (const auto& candidate : ctx.candidates)
+      if (candidate.pair_index >= 0 &&
+          candidate.pair_index < (HighsInt)ctx.cleaned_dual->size() &&
+          std::isfinite((*ctx.cleaned_dual)[candidate.pair_index]) &&
+          std::abs((*ctx.cleaned_dual)[candidate.pair_index]) > ctx.feastol)
+        cleaned_active = true;
+  static const bool cleaned_veto = [] {
+    const char* rank = std::getenv("HBS_LAMBDA_CLEANUP_RANK");
+    return rank && std::strcmp(rank, "veto") == 0;
+  }();
+  HighsInt raw_pick = -1;
+  double raw_score = -kHighsInf;
+  for (size_t i = 0; i < ctx.candidates.size(); ++i) {
+    const auto& candidate = ctx.candidates[i];
+    const double boost = valid_col(candidate.value.dual_col)
+        ? boosts_[candidate.value.dual_col] : 1;
+    const double raw = complBranchScoreProduct(ctx, candidate) * boost;
+    if (raw > raw_score) { raw_score = raw; raw_pick = i; }
+    double score = raw;
+    if (cleaned_active && candidate.pair_index >= 0 &&
+        candidate.pair_index < (HighsInt)ctx.cleaned_dual->size()) {
+      const double dual = std::abs((*ctx.cleaned_dual)[candidate.pair_index]);
+      if (!std::isfinite(dual)) continue;
+      if (cleaned_veto && dual <= ctx.feastol) continue;
+      if (!cleaned_veto) score = std::abs(candidate.value.primal) * dual * boost;
+    }
+    if (score > selection.score) {
+      selection.source = HighsComplBranchSelection::Source::kViolated;
+      selection.index = i;
+      selection.score = score;
+    }
+  }
+  selection.cleanup_changed_pick = cleaned_active && raw_pick >= 0 &&
+                                   selection.index != raw_pick;
+  complBranchPromote(ctx, selection);
+  return selection;
+}
+
 // ===========================================================================
 // Registry.
 // ===========================================================================
+
+HighsInt complBranchPackingResponsePair(const HighsComplBranchContext& ctx,
+                                       const HighsLp& model) {
+  if (ctx.candidates.empty() || !ctx.packing_price || !ctx.lp_solution)
+    return -1;
+  const auto& data = *ctx.packing_price;
+  const auto& point = *ctx.lp_solution;
+  const HighsInt ncol = model.num_col_;
+  if (data.published_num_col != ncol || (HighsInt)point.size() != ncol)
+    return -1;
+  auto valid_col = [&](HighsInt col) { return col >= 0 && col < ncol; };
+  auto lower = [&](HighsInt col) {
+    return ctx.localdom ? ctx.localdom->col_lower_[col] : model.col_lower_[col];
+  };
+  auto upper = [&](HighsInt col) {
+    return ctx.localdom ? ctx.localdom->col_upper_[col] : model.col_upper_[col];
+  };
+  if (ctx.localdom && ((HighsInt)ctx.localdom->col_lower_.size() != ncol ||
+                      (HighsInt)ctx.localdom->col_upper_.size() != ncol))
+    return -1;
+  double max_profit = 1, max_influence = 1;
+  for (const auto& item : data.items) max_profit = std::max(max_profit, item.profit);
+  for (const auto& r : data.resources) max_influence = std::max(max_influence, r.influence);
+  HighsInt best_pair = -1;
+  double best_score = 0;
+  for (const auto& item : data.items) {
+    const HighsInt index = item.response_pair_index;
+    if (index < 0 || index >= (HighsInt)model.bilevel_.pairs.size()) continue;
+    const auto& pair = model.bilevel_.pairs[index];
+    const HighsInt q = item.cap_dual_col, mu = item.lower_dual_col;
+    if (!valid_col(q) || !valid_col(mu) || pair.first != q || pair.second != mu ||
+        pair.at_upper || pair.bound_val != 0 || lower(q) < 0 || lower(mu) < 0 ||
+        upper(q) <= ctx.feastol || upper(mu) <= ctx.feastol ||
+        !(std::isfinite(item.profit) && item.profit > 0)) continue;
+    long double lo = 0, hi = 0, at = 0;
+    double influence = 0;
+    bool valid = true;
+    for (const auto& entry : item.coefficients) {
+      if (entry.resource < 0 || entry.resource >= (HighsInt)data.resources.size() ||
+          !std::isfinite(entry.value) || entry.value <= 0) { valid = false; break; }
+      const auto& r = data.resources[entry.resource];
+      if (!valid_col(r.dual_col) || !std::isfinite(r.initial_cap) || r.initial_cap <= 0 ||
+          !std::isfinite(point[r.dual_col])) { valid = false; break; }
+      const double l = std::max(0.0, lower(r.dual_col));
+      const double u = std::min(r.initial_cap, upper(r.dual_col));
+      lo += (long double)entry.value * l;
+      hi += (long double)entry.value * std::max(l, u);
+      at += (long double)entry.value * std::max(0.0, point[r.dual_col]);
+      influence += std::min(1.0, std::max(0.0, r.influence / max_influence));
+    }
+    // An unpinned upper multiplier moves the threshold too. Its current
+    // value is a heuristic box shift; no bound/certificate uses this score.
+    if (valid_col(item.upper_dual_col)) {
+      const double upper_dual = point[item.upper_dual_col];
+      if (!std::isfinite(upper_dual)) valid = false;
+      else { lo += std::max(0.0, upper_dual); hi += std::max(0.0, upper_dual);
+             at += std::max(0.0, upper_dual); }
+    }
+    if (!valid || !std::isfinite(lo) || !std::isfinite(hi) || hi <= lo) continue;
+    const long double t = (item.profit - lo) / (hi - lo);
+    if (!(t > 0 && t < 1)) continue;
+    const double balance = (double)(4 * t * (1 - t));
+    const double proximity = (double)(1 / (1 + std::abs(item.profit - at) / item.profit));
+    if (!item.coefficients.empty()) influence /= item.coefficients.size();
+    const double score = balance * (0.5 + 0.5 * proximity) *
+                         (0.5 + 0.5 * influence) * item.profit / max_profit;
+    if (score > best_score) { best_score = score; best_pair = index; }
+  }
+  return best_pair;
+}
 
 namespace {
 
@@ -255,6 +442,10 @@ Registry& registry() {
         "rule 3: largest min(|s|,|lambda|), promotion",
         scoredFactory("maxminviolation", complBranchScoreMinViolation, false),
         false};
+    r->entries["packing-resource"] = {
+        "packing resource influence and price-uncertainty weighted product",
+        [] { return std::unique_ptr<ComplementarityBranchingPolicy>(
+                 new HighsComplBranchingPackingPolicy()); }, false};
     return r;
   }();
   return *reg;
@@ -348,6 +539,20 @@ std::string complementarityBranchingPolicyName(const HighsOptions& options,
       options.mip_complementarity_branching_rule);
 }
 
+std::string complementarityBranchingPolicyName(
+    const HighsOptions& options, const HighsLp::HighsPackingPriceData& packing,
+    bool* unknown) {
+  if (options.mip_complementarity_branching_policy.empty() &&
+      options.mip_complementarity_branching_rule == 0 &&
+      !packing.resources.empty()) {
+    if (unknown) *unknown = false;
+    return "packing-resource";
+  }
+  // In particular, an unknown explicit name follows the ordinary integer
+  // rule fallback. A typo must never opt into a structural policy.
+  return complementarityBranchingPolicyName(options, unknown);
+}
+
 bool complementarityBranchingSeedsPseudocost(const HighsOptions& options) {
   return ComplementarityBranchingPolicyRegistry::seedsPseudocostFromProbe(
       complementarityBranchingPolicyName(options));
@@ -375,8 +580,10 @@ namespace {
 // built-in when the configured name is unknown (reported once per solve by
 // complementarityBranchingCheckOptions) or its factory returns nullptr.
 std::unique_ptr<ComplementarityBranchingPolicy> createConfiguredPolicy(
-    const HighsOptions& options) {
-  const std::string name = complementarityBranchingPolicyName(options);
+    const HighsOptions& options, const HighsLp::HighsPackingPriceData* packing) {
+  const std::string name = packing
+      ? complementarityBranchingPolicyName(options, *packing)
+      : complementarityBranchingPolicyName(options);
   std::unique_ptr<ComplementarityBranchingPolicy> policy =
       ComplementarityBranchingPolicyRegistry::create(name);
   if (!policy) {
@@ -439,6 +646,13 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   const auto& sol = lp->getLpSolver().getSolution().col_value;
   if (sol.empty()) return false;
   HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+  const auto& packing_data = mipsolver.model_->bilevel_.packing_price;
+  const HighsLp::HighsPackingPriceData* packing =
+      !mipsolver.submip && !packing_data.resources.empty() &&
+      packing_data.published_num_col == mipsolver.model_->num_col_ &&
+      packing_data.published_num_col == (HighsInt)sol.size() &&
+      packing_data.mapped_generation == mipdata.numRestarts + 1
+          ? &packing_data : nullptr;
 
   // ---- Engine pre-selection step: lambda-cleanup ------------------------
   // λ-cleanup (HBS_LAMBDA_CLEANUP): the node LP's dual-block values are
@@ -488,6 +702,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
         if (mc >= 0 && mc < (HighsInt)overlay.size() && c < lc_float.size())
           overlay[mc] = lc_float[c];
       }
+      lc.normalizePackingResponseDuals(overlay);
       if (mipdata.complementarityFeasible(overlay)) {
         ++lc.gapzero_nodes_;
         ++lc.incumbent_attempts_;
@@ -523,11 +738,12 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     complBranching_ = std::make_shared<HighsComplBranchingState>();
   HighsComplBranchingState& state = *complBranching_;
   if (!state.policy)
-    state.policy = createConfiguredPolicy(*mipsolver.options_mip_);
+    state.policy = createConfiguredPolicy(*mipsolver.options_mip_, packing);
   std::vector<HighsComplBranchCandidate>& candidates = state.candidates;
   std::vector<HighsComplBranchCandidate>& promoted = state.promoted;
   candidates.clear();
   promoted.clear();
+  HighsInt response_promoted_index = -1;
 
   // ---- Candidate construction (violated pairs) --------------------------
   // Any pair that fails the leaf feasibility test (min(|s|,|lam|) >
@@ -615,6 +831,22 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
       if (!primalChildTightens(localdom, pv)) continue;
       promoted.push_back(makeCandidate(localdom, pi, pv, false));
     }
+    if (packing && std::strcmp(state.policy->name(), "packing-resource") == 0) {
+      HighsComplBranchContext response_ctx(candidates, promoted, feastol);
+      response_ctx.packing_price = packing;
+      response_ctx.lp_solution = &sol;
+      response_ctx.localdom = &localdom;
+      const HighsInt pi = complBranchPackingResponsePair(response_ctx, *mipsolver.model_);
+      if (pi >= 0) {
+        const auto pv = mipdata.complementarityPairValue(pi, sol, &localdom);
+        if (pv.valid && !pv.is_row && pv.col_boundtype == HighsBoundType::kUpper &&
+            pv.col_boundval == 0 && localdom.col_upper_[pv.dual_col] > feastol &&
+            primalChildTightens(localdom, pv)) {
+          response_promoted_index = promoted.size();
+          promoted.push_back(makeCandidate(localdom, pi, pv, false));
+        }
+      }
+    }
   }
 
   // ---- Selection (policy) -----------------------------------------------
@@ -625,6 +857,16 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     ctx.pseudocost = &pseudocost;
     ctx.localdom = &localdom;
     ctx.depth = localdom.getBranchDepth();
+    ctx.packing_price = packing;
+    ctx.lp_solution = &sol;
+    const char* packing_verbose = std::getenv("HBS_VERBOSE");
+    if (packing && std::strcmp(state.policy->name(), "packing-resource") == 0 &&
+        packing_verbose && std::atoi(packing_verbose) != 0 &&
+        !mipdata.packing_resource_policy_reported.exchange(true))
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                   "[packing-resource] complementarity policy active: "
+                   "%d resource prices, %d items\n",
+                   (int)packing->resources.size(), (int)packing->items.size());
     sel = state.policy->select(ctx);
     if (sel.cleanup_changed_pick) ++lc.picks_changed_;
     const bool sel_ok =
@@ -664,6 +906,9 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
           pick && pick->value.is_row ? (int)pick->value.row : -1, sel.score);
   }
   if (pick == nullptr) return false;
+  if (sel.source == HighsComplBranchSelection::Source::kPromoted &&
+      sel.index == response_promoted_index)
+    ++mipdata.packing_response_branches;
 
   // ---- Execution ---------------------------------------------------------
   // Branching points come from the clamped values: they feed pseudocost

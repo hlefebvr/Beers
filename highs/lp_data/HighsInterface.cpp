@@ -513,6 +513,7 @@ HighsStatus Highs::addColsInterface(
 
   // Increase the number of columns in the LP
   lp.num_col_ += ext_num_new_col;
+  lp.bilevel_.packing_price.clear();
   assert(lpDimensionsOk("addCols", lp, options.log_options));
 
   // Interpret possible introduction of infinite costs
@@ -645,6 +646,9 @@ HighsStatus Highs::addRowsInterface(HighsInt ext_num_new_row,
 
   // Increase the number of rows in the LP
   lp.num_row_ += ext_num_new_row;
+  // Appending rows leaves every old KKT equation and column identity
+  // intact: the resource certificate holds on the resulting subset too.
+  // This also preserves metadata when permanent SD rows are appended.
   assert(lpDimensionsOk("addRows", lp, options.log_options));
 
   // Deduce the consequences of adding new rows
@@ -781,6 +785,9 @@ static void deleteBilevelAnnotations(HighsLp& lp,
                                      const std::vector<HighsInt>* row_map,
                                      const HighsLogOptions& log_options) {
   if (lp.bilevel_.empty()) return;
+  // Derived packing certificates are tied to the exact published model.
+  // Public deletion is not the controlled cumulative presolve remap.
+  lp.bilevel_.packing_price.clear();
   auto map_index = [](const std::vector<HighsInt>* map, HighsInt ix) {
     if (!map) return ix;  // that space was not touched by this deletion
     return (ix >= 0 && ix < static_cast<HighsInt>(map->size())) ? (*map)[ix]
@@ -1073,6 +1080,7 @@ HighsStatus Highs::changeIntegralityInterface(
                            index_collection.dimension_, true));
   HighsStatus return_status = changeLpIntegrality(model_.lp_, index_collection,
                                                   local_integrality, options_);
+  model_.lp_.bilevel_.packing_price.clear();
   assert(return_status != HighsStatus::kError);
   // Deduce the consequences of new integrality
   invalidateModelStatus();
@@ -1099,6 +1107,7 @@ HighsStatus Highs::changeCostsInterface(HighsIndexCollection& index_collection,
   if (return_status == HighsStatus::kError) return return_status;
   HighsLp& lp = model_.lp_;
   changeLpCosts(lp, index_collection, local_colCost, options_.infinite_cost);
+  lp.bilevel_.packing_price.clear();
 
   // Interpret possible introduction of infinite costs
   lp.has_infinite_cost_ = lp.has_infinite_cost_ || local_has_infinite_cost;
@@ -1163,6 +1172,7 @@ HighsStatus Highs::changeColBoundsInterface(
   HighsLp& lp = model_.lp_;
 
   changeLpColBounds(lp, index_collection, local_colLower, local_colUpper);
+  lp.bilevel_.packing_price.clear();
   // Update HiGHS basis status and (any) simplex move status of
   // nonbasic variables whose bounds have changed
   setNonbasicStatusInterface(index_collection, true);
@@ -1214,6 +1224,7 @@ HighsStatus Highs::changeRowBoundsInterface(
   HighsLp& lp = model_.lp_;
 
   changeLpRowBounds(lp, index_collection, local_rowLower, local_rowUpper);
+  lp.bilevel_.packing_price.clear();
   // Update HiGHS basis status and (any) simplex move status of
   // nonbasic variables whose bounds have changed
   setNonbasicStatusInterface(index_collection, false);
@@ -1246,6 +1257,7 @@ void Highs::changeCoefficientInterface(const HighsInt ext_row,
       std::fabs(ext_new_value) <= options_.small_matrix_value;
   changeLpMatrixCoefficient(lp, ext_row, ext_col, ext_new_value,
                             zero_new_value);
+  lp.bilevel_.packing_price.clear();
   // Deduce the consequences of a changed element
   //
   // ToDo: Can do something more intelligent if element is in nonbasic
@@ -1291,6 +1303,7 @@ HighsStatus Highs::scaleColInterface(const HighsInt col,
                                       applyScalingToLpCol(lp, col, scale_value),
                                       return_status, "applyScalingToLpCol");
   if (return_status == HighsStatus::kError) return return_status;
+  lp.bilevel_.packing_price.clear();
 
   if (scale_value < 0 && basis.valid) {
     // Negative, so flip any nonbasic status
@@ -1338,6 +1351,7 @@ HighsStatus Highs::scaleRowInterface(const HighsInt row,
   return_status = interpretCallStatus(options_.log_options,
                                       applyScalingToLpRow(lp, row, scale_value),
                                       return_status, "applyScalingToLpRow");
+  if (return_status != HighsStatus::kError) lp.bilevel_.packing_price.clear();
   if (return_status == HighsStatus::kError) return return_status;
 
   if (scale_value < 0 && basis.valid) {
@@ -3339,6 +3353,8 @@ HighsStatus Highs::userScaleModel(HighsUserScaleData& data) {
   // ... and, if not, actually apply the scaling
   userScaleLp(this->model_.lp_, data);
   userScaleHessian(this->model_.hessian_, data);
+  if (data.user_objective_scale || data.user_bound_scale)
+    this->model_.lp_.bilevel_.packing_price.clear();
   return return_status;
 }
 

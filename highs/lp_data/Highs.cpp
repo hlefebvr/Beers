@@ -515,6 +515,7 @@ HighsStatus Highs::passModel(HighsModel model) {
   // Ensure that any non-zero Hessian of dimension less than the
   // number of columns in the model is completed
   if (hessian.dim_) completeHessian(this->model_.lp_.num_col_, hessian);
+  if (hessian.dim_ && hessian.numNz()) model_.lp_.bilevel_.packing_price.clear();
   // Possibly create image files of the constraint matrix and Hessian
   if (options_.write_matrix_image)
     writeLpMatrixPicToFile(options_, "LpMatrix", model_.lp_);
@@ -681,6 +682,7 @@ HighsStatus Highs::passHessian(HighsHessian hessian_) {
   // number of columns in the model is completed
   if (hessian.dim_) completeHessian(this->model_.lp_.num_col_, hessian);
 
+  if (hessian.dim_ && hessian.numNz()) model_.lp_.bilevel_.packing_price.clear();
   return_status = interpretCallStatus(options_.log_options, clearSolver(),
                                       return_status, "clearSolver");
   return returnFromHighs(return_status);
@@ -3102,6 +3104,44 @@ HighsStatus Highs::setSdCapBound(
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::setBilevelPackingPriceData(
+    const HighsLp::HighsPackingPriceData& data) {
+  const HighsLp& lp = model_.lp_;
+  auto valid_col = [&](HighsInt c) { return c >= 0 && c < lp.num_col_; };
+  if (lp.sense_ != ObjSense::kMinimize) return HighsStatus::kError;
+  for (const auto& resource : data.resources)
+    if (!valid_col(resource.dual_col) ||
+        !(std::isfinite(resource.capacity) && resource.capacity > 0) ||
+        !(std::isfinite(resource.initial_cap) && resource.initial_cap > 0) ||
+        !(std::isfinite(resource.influence) && resource.influence >= 0) ||
+        lp.col_lower_[resource.dual_col] < 0)
+      return HighsStatus::kError;
+  for (const auto& item : data.items) {
+    if (!valid_col(item.leader_col) || !valid_col(item.follower_col) ||
+        !valid_col(item.cap_dual_col) ||
+        (item.lower_dual_col != -1 && !valid_col(item.lower_dual_col)) ||
+        (item.upper_dual_col != -1 && !valid_col(item.upper_dual_col)) ||
+        item.cap_dual_scale != 1 || item.lower_dual_scale != 1 ||
+        !(std::isfinite(item.profit) && item.profit > 0))
+      return HighsStatus::kError;
+    for (const auto& coefficient : item.coefficients)
+      if (coefficient.resource < 0 ||
+          coefficient.resource >= (HighsInt)data.resources.size() ||
+          !(std::isfinite(coefficient.value) && coefficient.value > 0))
+        return HighsStatus::kError;
+  }
+  model_.lp_.bilevel_.packing_price = data;
+  if (!(model_.lp_.bilevel_.packing_price.total_profit > 0)) {
+    long double total = 0;
+    for (const auto& item : data.items) total += item.profit;
+    model_.lp_.bilevel_.packing_price.total_profit =
+        std::nextafter((double)total, kHighsInf);
+  }
+  model_.lp_.bilevel_.packing_price.published_num_col = lp.num_col_;
+  model_.lp_.bilevel_.packing_price.mapped_generation = 0;
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::setBilevelPrepTime(
     const HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime& prep) {
   model_.lp_.bilevel_.prep_time = prep;
@@ -3201,6 +3241,7 @@ HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col,
 }
 
 HighsStatus Highs::changeObjectiveSense(const ObjSense sense) {
+  model_.lp_.bilevel_.packing_price.clear();
   if ((sense == ObjSense::kMinimize) !=
       (model_.lp_.sense_ == ObjSense::kMinimize)) {
     model_.lp_.sense_ = sense;
@@ -3212,6 +3253,7 @@ HighsStatus Highs::changeObjectiveSense(const ObjSense sense) {
 }
 
 HighsStatus Highs::changeObjectiveOffset(const double offset) {
+  model_.lp_.bilevel_.packing_price.clear();
   // Update the objective value
   info_.objective_function_value += (offset - model_.lp_.offset_);
   model_.lp_.offset_ = offset;

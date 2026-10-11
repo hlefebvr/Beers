@@ -65,6 +65,7 @@
 #include <bilevel/core/dual_bound_provider.h>
 #include <bilevel/core/lambda_bound_derivation.h>
 #include <bilevel/core/lambda_bound_oracle.hpp>
+#include <bilevel/core/packing_price_search.h>
 #include <bilevel/core/bilevel_greedy.h>
 #include <bilevel/core/bilevel_rounding.h>
 #include <bilevel/padm/padm_reformulation.h>
@@ -141,6 +142,15 @@ namespace highs::bilevel
       // announce the phase still gets the reductions.
       void
       run_bilevel_presolve();
+
+      // These raw options affect model construction, so the generic
+      // driver forwards them before presolve/build (configure repeats them).
+      void configure_packing_price_support(
+          const std::vector<std::pair<std::string, std::string>>& highs_options);
+      bool packing_response_mode() const { return !packing_response_pairs_.empty(); }
+      // Only changes zero-cost follower duals. Candidate submission still
+      // runs the ordinary full model/complementarity feasibility gate.
+      void normalize_packing_response_duals(RealVector& full) const;
 
       // The Single-level Reformulation block's content rows: the size of the
       // reformulation as built (with the build's wall time) and the
@@ -749,6 +759,11 @@ namespace highs::bilevel
       // registration and assemble_kkt_solution()'s solution-filling branch.
       bool sd_exact_mode_ = false;
       bool bilevel_presolve_done_ = false;
+      packing_price::Data packing_data_;
+      bool packing_detected_ = false;
+      bool packing_detection_done_ = false;
+      void publish_packing_price_support();
+      std::vector<ComplPair> packing_response_pairs_;
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
       std::vector<SdExactLink> sd_exact_links_by_row_;
 

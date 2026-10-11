@@ -526,6 +526,8 @@ struct HighsOptionsStruct {
   bool mip_allow_cut_separation_at_nodes;
   bool mip_complementarity_cuts;
   bool mip_bilevel_root_heuristics;
+  bool mip_packing_price_bounds;
+  bool mip_packing_response_pairs;
   bool mip_complementarity_root_cuts;
   bool mip_complementarity_node_cuts;
   HighsInt mip_complementarity_cut_limit;
@@ -706,6 +708,8 @@ struct HighsOptionsStruct {
         mip_allow_cut_separation_at_nodes(true),
         mip_complementarity_cuts(true),
         mip_bilevel_root_heuristics(true),
+        mip_packing_price_bounds(true),
+        mip_packing_response_pairs(true),
         mip_complementarity_root_cuts(false),
         mip_complementarity_node_cuts(true),
         mip_complementarity_cut_limit(10),
@@ -1330,6 +1334,22 @@ class HighsOptions : public HighsOptionsStruct {
         "are unaffected.  Has no effect when no complementarity pairs are "
         "present.",
         advanced, &mip_bilevel_root_heuristics, true);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "mip_packing_price_bounds",
+        "Whether certified packing KKT models receive initial "
+        "resource-price bounds and incumbent-based global bound cuts. "
+        "Has no effect without packing metadata.",
+        advanced, &mip_packing_price_bounds, true);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "mip_packing_response_pairs",
+        "Whether producer-certified packing KKT models receive canonical "
+        "cap-dual/lower-bound-dual complementarity pairs. Has no effect "
+        "without packing structure; disables incompatible DVS heuristics.",
+        advanced, &mip_packing_response_pairs, true);
     records.push_back(record_bool);
 
     record_bool = new OptionRecordBool(

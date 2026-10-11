@@ -42,6 +42,15 @@ void
 KktReformulation::run_bilevel_presolve()
       {
         if (bilevel_presolve_done_) return;
+        if (!packing_detection_done_) {
+          std::string refusal;
+          // Here we need the packing identity, not a relaxation of leader
+          // integrality. Its dual budget bound also holds for integer x.
+          // relax_all_vars() still preserves leader types in MIP_LP mode.
+          packing_detected_ = packing_price::detect(
+              data_, true, true, packing_data_, refusal);
+          packing_detection_done_ = true;
+        }
         ul_presolve_.run(data_);
         ll_presolve_.run(data_);
         bilevel_presolve_done_ = true;
@@ -209,6 +218,7 @@ KktReformulation::build_model()
         // model, and a dual ub at <= 1e-8 makes its pair trivially satisfied
         // so registration skips it -- the pair is never created (Delta k).
         add_complementarity_pairs();
+        publish_packing_price_support();
 
         // NOTE the SD template is deliberately NOT installed here, even
         // though it is model content and reads these dual facts.

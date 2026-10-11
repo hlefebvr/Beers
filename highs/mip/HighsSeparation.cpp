@@ -26,6 +26,7 @@
 #include "mip/HighsTransformedLp.h"
 #include "mip/HighsComplementarityCuts.h"
 #include "mip/HighsSdCapBoundCuts.h"
+#include "mip/HighsPackingPriceCuts.h"
 
 // TEMPORARY INSTRUMENTATION (HBS_DEPTHSTAT=1): where in the tree do node
 // separation rounds happen, and where do they actually lift the node LP
@@ -119,6 +120,9 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // HBS_SD_CAPBOUND_LAZY.
   if (!mipsolver.model_->bilevel_.sd_capbound.links.empty())
     separators.emplace_back(new HighsSdCapBoundCuts(mipsolver, mipworker));
+  if (!mipsolver.submip && mipsolver.options_mip_->mip_packing_price_bounds &&
+      !mipsolver.model_->bilevel_.packing_price.resources.empty())
+    separators.emplace_back(new HighsPackingPriceCuts(mipsolver, mipworker));
 
   // Publish the node-depth slot to every separator (see HighsSeparator).
   for (const std::unique_ptr<HighsSeparator>& sep : separators)

@@ -75,6 +75,7 @@ KKT pipeline:
 | `solver.h` | Generic driver (`HiGHSBilevelSolver::solve`): selects packing structure or sequences the KKT phases, owns option plumbing and phase timing, and calls `kkt_reformulation`'s `run_mip()`. Holds no model state of its own. |
 | `options.hpp` | Solver options struct (CLI-facing). |
 | `packing_price_search.h` | Automatically selected continuous packing interdiction backend: strict structural detection, resource-price box branching, rebuilt McCormick envelopes, repaired LP bounds and follower witnesses. The generic solver selects it before the KKT pipeline. Guide: [`docs/packing_price_search.md`](docs/packing_price_search.md). |
+| `kkt_packing_price.cpp` | Reuses that detector for finite resource-price bounds and automatic resource-aware pair selection in the KKT tree. Guide: [`docs/packing_complementarity.md`](docs/packing_complementarity.md). |
 | `status_codes.hpp` | Exit statuses. |
 | `time_traits.hpp` | Clock traits used by the time budgets. |
 | **Presolve** | |

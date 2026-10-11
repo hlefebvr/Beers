@@ -672,6 +672,7 @@ bool detect(const util::InstanceData& instance, bool leader_relaxed,
   candidate.item_count = n;
   candidate.p = dl;
   candidate.leader_column.assign(n, -1);
+  candidate.cap_row.assign(n, -1);
   std::vector<int> reverse(n, -1);
   for (int i = 0; i < m; ++i) {
     if (instance.constraint_sense[l + i] != util::hgs_less_equal())
@@ -684,6 +685,7 @@ bool detect(const util::InstanceData& instance, bool leader_relaxed,
       if (candidate.leader_column[y] != -1 || reverse[x] != -1)
         return reject("item cap coupling is not a bijection");
       candidate.leader_column[y] = x;
+      candidate.cap_row[y] = i;
       reverse[x] = y;
     } else {
       if (!finite_positive(b[i]) || D[i].empty())
@@ -695,6 +697,7 @@ bool detect(const util::InstanceData& instance, bool leader_relaxed,
         row.push_back({e.first, e.second});
       }
       candidate.follower_rows.push_back(std::move(row));
+      candidate.follower_row.push_back(i);
       candidate.b.push_back(b[i]);
     }
   }

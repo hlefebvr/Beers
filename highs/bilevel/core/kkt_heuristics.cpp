@@ -1744,6 +1744,10 @@ namespace highs::bilevel
                               const char* tag, const char* row,
                               const char* src_tag)
       {
+        // DVS stores one primal partner per dual and cannot represent the
+        // additional q/mu pair alongside y/mu. Native pair search supports
+        // both; leave this heuristic off until it supports multiple partners.
+        if (r_.packing_response_mode()) return false;
         const auto t0 = std::chrono::steady_clock::now();
         P.time_cap = double(r_.heur_.heur_budget(Real(P.time_cap), Real(0),
                                                  data_out));
@@ -2180,8 +2184,11 @@ namespace highs::bilevel
           data_in->user_solution_source = source_for_tag(c.tag);
         bool accepted;
         if (!c.full.empty())
-          accepted = data_in->trySolution(HighsInt(c.full.size()),
-                                          c.full.data());
+          {
+            r_.normalize_packing_response_duals(c.full);
+            accepted = data_in->trySolution(HighsInt(c.full.size()),
+                                            c.full.data());
+          }
         else
           accepted = inject_padm_point(c.xy, c.duals, data_in, c.tag);
         c.cert = accepted ? HeurCandidate::Cert::kAccepted
@@ -3352,6 +3359,7 @@ namespace highs::bilevel
         // the model carries no z auxiliaries (the static lin_sd block is
         // deleted), so the primal and dual copies above are the whole point.
 
+        r_.normalize_packing_response_duals(sol);
         return sol;
       }
 
@@ -4064,6 +4072,7 @@ namespace highs::bilevel
         if (lp.getModelStatus() != HighsModelStatus::kOptimal)
           return false;
         full = lp.getSolution().col_value;
+        r_.normalize_packing_response_duals(full);
         return Index(full.size()) == num_kkt_cols();
       }
 

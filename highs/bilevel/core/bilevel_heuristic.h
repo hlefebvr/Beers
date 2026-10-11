@@ -235,7 +235,8 @@ namespace highs::bilevel
     /// First column of the dual block [ row duals | lb duals | ub duals ].
     virtual int first_dual_col() const = 0;
     int num_duals() const { return instance().num_ll_duals(); }
-    /// Complementarity pairs on columns: (primal column, dual column).
+    /// Original follower primal-dual pairs on columns. Packing response
+    /// pairs are normalized internally when candidates are submitted.
     virtual const std::vector<Pair>& column_pairs() const = 0;
     /// Complementarity pairs on rows: (KKT row, dual column).
     virtual const std::vector<Pair>& row_pairs() const = 0;

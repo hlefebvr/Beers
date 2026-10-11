@@ -219,6 +219,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // outright and showed one FBBT round too few.
         std::cout << lg::log_title("Bilevel Presolve") << std::flush;
         lg::log_phase_begin();
+        problem_.configure_packing_price_support(options.highs_options());
         problem_.run_bilevel_presolve();
         // Build the LP model: HPR + dual lower level
         // Builds the HPR, derives the follower-side dual facts, creates the

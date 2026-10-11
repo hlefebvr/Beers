@@ -22,7 +22,8 @@ engine:
    `min(|s|, |λ|) > feastol` *and* whose primal-side child would strictly tighten the
    local domain (flipping the pin side where only the other side tightens);
 3. builds the list of **promoted** pairs: open pairs that root probing found valuable,
-   offered only next to at least one candidate;
+   plus a canonical response offer for the structural packing rule, only next to
+   at least one candidate;
 4. asks the **policy** to pick one entry from one of the two lists;
 5. carries out the branch: sets the bound change, the sibling child (`λ := 0`) and the
    branching points the pseudocosts learn from.
@@ -42,12 +43,21 @@ policy can make the search slow, but it can't make it wrong.
 | Field | Meaning |
 |---|---|
 | `candidates` | Violated, branchable pairs, in ascending `pair_index` order. Never empty when `select()` is called. |
-| `promoted` | Probe-promoted open pairs, best first. Usually empty. |
+| `promoted` | Probe-promoted open pairs, followed by an optional packing response. Usually empty. |
 | `cleaned_dual` | λ-cleanup's canonical duals, indexed by `pair_index`; `nullptr` unless cleanup ran at this node. |
 | `pseudocost` | This search's pseudocosts (`nullptr` in unit tests). |
 | `localdom` | This search's local domain (`nullptr` in unit tests). |
 | `depth` | Branching depth of the node. |
 | `feastol` | The tolerance the candidate filter used. |
+| `packing_price` | Read-only packing metadata: identity resource prices and verified positive scales for item duals. |
+| `lp_solution` | This worker's current LP column values, when available. |
+
+Recognized packing KKT models automatically select the registered
+`packing-resource` policy when the named policy is empty and the integer
+rule is the default. An explicit named `max-product` retains the ordinary
+rule for comparison. Its resource-score signals are heuristic; the
+engine still owns the disjunctions. See
+[`packing_complementarity.md`](packing_complementarity.md).
 
 Each `HighsComplBranchCandidate` carries:
 - `pair_index`: the flat pair index. Column pairs come first (`[0, #column pairs)`), then

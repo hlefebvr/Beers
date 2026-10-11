@@ -174,6 +174,10 @@ namespace highs::bilevel
       col_sides_.assign(n_col_, {});
       for (const auto& p : lp.bilevel_.pairs)
         {
+          // A dual-dual response pair breaks the disjoint block and the
+          // single-partner representation below. Refuse it explicitly.
+          if (p.first >= first_dual_ && p.first < first_dual_ + n_dual_)
+            return false;
           const int k = (int)p.second - first_dual_;
           if (k < 0 || k >= n_dual_ || p.first < 0 || p.first >= n_col_)
             continue;

@@ -124,6 +124,60 @@ class HighsLp {
     }
   };
 
+  // Certified packing-interdiction structure with a continuous follower,
+  // in KKT columns. Leader integrality need not be relaxed.
+  // This is producer-certified metadata, not a detector. The producer
+  // proves min p'y, unit primal boxes, positive packing capacities and
+  // profits, nonnegative resource/cap duals, and nonnegative (or zero)
+  // contributions from every other follower-dual objective term after
+  // bilevel presolve. Each resource then satisfies
+  // capacity*pi <= p'y at KKT-feasible points. Item data is only a
+  // branching preference; resource bounds are independent strengthenings.
+  struct HighsPackingPriceData {
+    struct Resource {
+      HighsInt dual_col = -1;
+      double capacity = 0;
+      double influence = 0;
+      double initial_cap = 0;
+    };
+    struct ResourceCoefficient {
+      HighsInt resource = -1;
+      double value = 0;
+    };
+    struct Item {
+      // Original indices at publication; each association may become -1
+      // after presolve. They associate scoring preferences with candidates;
+      // surviving dual identities also permit canonical cleanup. The price
+      // threshold expression needs no x/y index.
+      HighsInt leader_col = -1;
+      HighsInt follower_col = -1;
+      HighsInt cap_dual_col = -1;
+      HighsInt lower_dual_col = -1;
+      HighsInt upper_dual_col = -1;
+      // Original multiplier = scale * current column. Positive pure scaling
+      // preserves zero sets; normalization must use original units.
+      double cap_dual_scale = 1;
+      double lower_dual_scale = 1;
+      HighsInt response_pair_index = -1;  // Verified native column-pair index.
+      double profit = 0;
+      std::vector<ResourceCoefficient> coefficients;
+    };
+    std::vector<Resource> resources;
+    std::vector<Item> items;
+    // Original profit sum remains available after item associations drop.
+    double total_profit = 0;
+    HighsInt published_num_col = -1;
+    HighsInt mapped_generation = -1;
+    bool empty() const { return resources.empty() && items.empty(); }
+    void clear() {
+      resources.clear();
+      items.clear();
+      total_profit = 0;
+      published_num_col = -1;
+      mapped_generation = -1;
+    }
+  };
+
   // Strong-duality template (z-free), consumed by the root aggregation.
   // The valid inequality  base'v + sum_i u_i*(expr_i . x) >= 0  is
   // linearized WITHOUT auxiliary z columns: a separator picks, per link and
@@ -318,6 +372,7 @@ class HighsLp {
   struct HighsBilevelAnnotations {
     // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
     HighsSdCapBoundData sd_capbound;
+    HighsPackingPriceData packing_price;
     // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0,
     // where s_i is `first`'s residual from one of its own bounds (see
     // HighsComplementarityPair).  Triggers MIP solver routing and native
@@ -438,12 +493,13 @@ class HighsLp {
       // is legitimate (see runMipPresolve's LIVENESS, NOT LINK COUNT note),
       // so testing links alone would report "empty" for a template whose
       // column indices a consumer still reads.
-      return sd_capbound.empty() && pairs.empty() &&
+      return sd_capbound.empty() && packing_price.empty() && pairs.empty() &&
              row_pairs.empty() && sd_template.links.empty() &&
              sd_template.base_index.empty() && follower_free_duals.empty();
     }
     void clear() {
       sd_capbound.clear();
+      packing_price.clear();
       pairs.clear();
       row_pairs.clear();
       sd_template = HighsSdTemplate();

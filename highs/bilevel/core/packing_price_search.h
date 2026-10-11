@@ -25,6 +25,9 @@ struct Data {
   // Item j's leader column in InstanceData. Empty means identity ordering
   // for directly constructed Data. Returned x uses original leader order.
   std::vector<int> leader_column;
+  // Original local follower-row indices, for consumers building a KKT
+  // model. Empty for directly constructed spatial-search Data.
+  std::vector<int> follower_row, cap_row;
 };
 
 // Detect against the unpresolved instance. Original integer column types

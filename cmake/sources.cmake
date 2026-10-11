@@ -404,6 +404,7 @@ set(highs_sources
     mip/HighsLambdaProbe.cpp
     mip/HighsSdRootAggregate.cpp
     mip/HighsSdCapBoundCuts.cpp
+    mip/HighsPackingPriceCuts.cpp
     mip/HighsTransformedLp.cpp
     bilevel/core/bilevel_greedy.cpp
     bilevel/core/bilevel_heuristic.cpp
@@ -415,6 +416,7 @@ set(highs_sources
     bilevel/core/kkt_heuristics.cpp
     bilevel/core/sd_exact_row.cpp
     bilevel/core/kkt_reformulation.cpp
+    bilevel/core/kkt_packing_price.cpp
     bilevel/core/lambda_bound_derivation.cpp
     bilevel/core/ll_presolve.cpp
     bilevel/core/slater_dual_bounds.cpp
@@ -566,6 +568,7 @@ set(highs_headers
     mip/HighsSeparator.h
     mip/HighsTableauSeparator.h
     mip/HighsComplementarityBranching.h
+    mip/HighsPackingPriceCuts.h
     mip/HighsComplementarityCuts.h
     mip/HighsAuxiliarySolve.h
     mip/HighsLambdaCleanup.h

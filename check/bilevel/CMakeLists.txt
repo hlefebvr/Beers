@@ -30,6 +30,15 @@ if(BUILD_BILEVEL)
   set_target_properties(hbs-test-packing-price PROPERTIES UNITY_BUILD OFF)
   add_test(NAME hbs_unit_packing_price COMMAND hbs-test-packing-price)
 
+  add_executable(hbs-test-packing-compl TestPackingComplementarity.cpp)
+  target_link_libraries(hbs-test-packing-compl PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_include_directories(hbs-test-packing-compl PRIVATE "${PROJECT_SOURCE_DIR}/extern/catch")
+  target_compile_features(hbs-test-packing-compl PRIVATE cxx_std_17)
+  target_compile_definitions(hbs-test-packing-compl PRIVATE
+    HBS_PACKING_INSTANCE_ROOT="${HBS_INSTANCE_ROOT}/synthetic")
+  set_target_properties(hbs-test-packing-compl PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_packing_complementarity COMMAND hbs-test-packing-compl)
+
   add_test(NAME hbs_packing_price_cli
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_packing_price.py"
       "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")

@@ -85,7 +85,8 @@
  * ------------------------------
  * mip_complementarity_branching_policy (string, default "") names a
  * registered policy.  Empty means "use the int option
- * mip_complementarity_branching_rule": 0 -> "max-product", 1 -> "pseudocost",
+ * mip_complementarity_branching_rule": 0 -> "max-product" (or automatically
+ * "packing-resource" with matching structure), 1 -> "pseudocost",
  * 2 -> "probe", 3 -> "maxminviolation".  An unknown name falls back to the int
  * rule; HighsMipSolver::run warns about it once per solve at set-up
  * (complementarityBranchingCheckOptions).
@@ -153,9 +154,9 @@ struct HighsComplBranchContext {
   // strictly tightens the local domain, in flat pair-index order.  Never
   // empty when a policy is asked to select.
   const std::vector<HighsComplBranchCandidate>& candidates;
-  // Probe-promoted open pairs (compl_leverage_pairs_ order, best first): both
+  // Probe-promoted open pairs, followed by an optional packing response: both
   // children strictly tighten, but the node LP may satisfy the pair.  Empty
-  // when the root probe published no leverage pairs.
+  // when neither promotion source supplied an offer.
   const std::vector<HighsComplBranchCandidate>& promoted;
   // lambda-cleanup's canonical duals, indexed by flat pair index; nullptr
   // unless the cleanup ran and produced them at this node.
@@ -178,6 +179,10 @@ struct HighsComplBranchContext {
   HighsInt depth;
   // The MIP feasibility tolerance the candidate filter used.
   double feastol;
+  // Read-only, column-space-checked packing metadata and this worker's own
+  // current LP point. Null for unsupported models/sub-MIPs/unit contexts.
+  const HighsLp::HighsPackingPriceData* packing_price = nullptr;
+  const std::vector<double>* lp_solution = nullptr;
 
   HighsComplBranchContext(
       const std::vector<HighsComplBranchCandidate>& candidates_,
@@ -204,6 +209,11 @@ struct HighsComplBranchSelection {
 
   bool empty() const { return source == Source::kNone; }
 };
+
+// Choose a still-open native canonical response pair for structural promotion.
+// Priority only: the caller validates both children and executes their pins.
+HighsInt complBranchPackingResponsePair(const HighsComplBranchContext& context,
+                                       const HighsLp& model);
 
 class ComplementarityBranchingPolicy {
  public:
@@ -271,6 +281,15 @@ class HighsComplBranchingScoredPolicy : public ComplementarityBranchingPolicy {
   bool promote_;
 };
 
+class HighsComplBranchingPackingPolicy : public ComplementarityBranchingPolicy {
+ public:
+  const char* name() const override { return "packing-resource"; }
+  HighsComplBranchSelection select(const HighsComplBranchContext& ctx) override;
+ private:
+  // Reused per-search storage; never shared between workers.
+  std::vector<double> boosts_;
+};
+
 // ---------------------------------------------------------------------------
 // Registry: name -> factory.
 // ---------------------------------------------------------------------------
@@ -325,6 +344,11 @@ const char* complementarityBranchingRuleName(HighsInt rule);
 // name; `unknown`, when given, is set in that case.
 std::string complementarityBranchingPolicyName(const HighsOptions& options,
                                                bool* unknown = nullptr);
+// Structural default selection; an explicit named policy or nonzero int
+// rule always retains the requested policy.
+std::string complementarityBranchingPolicyName(
+    const HighsOptions& options, const HighsLp::HighsPackingPriceData& packing,
+    bool* unknown = nullptr);
 // Whether the root probe should seed pseudocosts for the selected policy.
 bool complementarityBranchingSeedsPseudocost(const HighsOptions& options);
 // Resolve the configured policy once at solve set-up: logs a warning for an

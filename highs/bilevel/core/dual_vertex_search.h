@@ -28,6 +28,9 @@
 ///
 ///         Every candidate is a plain LP optimum of the full KKT model with
 ///         pins, handed to the solver's acceptance gate like any polish.
+///         The builder refuses dual-dual pairs: its side table stores one
+///         primal partner per dual. Packing canonical response pairs therefore
+///         use native complementarity search with DVS disabled.
 // -----------------------------------------------------------------------------
 #ifndef HIGHS_BILEVEL_DUAL_VERTEX_SEARCH_H
 #define HIGHS_BILEVEL_DUAL_VERTEX_SEARCH_H 1

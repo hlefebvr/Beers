@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <set>
 
 #include "Highs.h"
 #include "mip/HighsAuxiliarySolve.h"
@@ -66,6 +67,7 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   float_cols.clear();
   cleanup_col_of.clear();
   pair_dual_col.clear();
+  packing_response_pairs.clear();
   rows.clear();
 
   const HighsMipSolver& mipsolver = mipdata.mipsolver;
@@ -93,8 +95,47 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   // reuses the node LP objective, which is only exact when every overlaid
   // column has zero cost.
   std::vector<uint8_t> excluded(num_col, 0);
+  std::vector<uint8_t> packing_cap_dual(num_col, 0);
+  const auto& packing = model.bilevel_.packing_price;
+  const bool packing_diag = std::getenv("HBS_LAMBDA_CLEANUP_DIAG") != nullptr;
+  if (!mipsolver.submip && !packing.resources.empty() &&
+      packing.published_num_col == num_col &&
+      packing.mapped_generation == mipdata.numRestarts + 1) {
+    // Item associations carry verified positive pure scales. A native (q,mu_LB)
+    // pair is the canonical response restriction, not a primal/dual pair.
+    // Its q is also the second member of an original cap-row pair. Permit
+    // that zero-cost continuous dual to float without admitting primal
+    // columns. Original multiplier units are retained for normalization.
+    std::vector<uint8_t> dual_member(num_col, 0);
+    for (const auto& p : pairs)
+      if (p.second >= 0 && p.second < num_col) dual_member[p.second] = 1;
+    for (const auto& p : row_pairs)
+      if (p.second >= 0 && p.second < num_col) dual_member[p.second] = 1;
+    std::set<std::pair<HighsInt, HighsInt>> canonical_pairs;
+    for (const auto& p : pairs)
+      if (!p.at_upper && p.bound_val == 0.0)
+        canonical_pairs.emplace(p.first, p.second);
+    for (const auto& item : packing.items) {
+      const HighsInt q = item.cap_dual_col, mu = item.lower_dual_col;
+      if (q < 0 || mu < 0 || q >= num_col || mu >= num_col ||
+          !dual_member[q] || !dual_member[mu] ||
+          model.col_lower_[q] != 0.0 || model.col_lower_[mu] != 0.0 ||
+          model.col_cost_[q] != 0.0 || model.col_cost_[mu] != 0.0 ||
+          mipsolver.variableType(q) != HighsVarType::kContinuous ||
+          mipsolver.variableType(mu) != HighsVarType::kContinuous ||
+          !std::isfinite(item.cap_dual_scale) || item.cap_dual_scale <= 0 ||
+          !std::isfinite(item.lower_dual_scale) || item.lower_dual_scale <= 0)
+        continue;
+      if (canonical_pairs.count({q, mu})) {
+        packing_cap_dual[q] = 1;
+        packing_response_pairs.push_back(
+            {q, mu, item.cap_dual_scale, item.lower_dual_scale});
+      }
+    }
+  }
   for (const auto& p : pairs)
-    if (p.first >= 0 && p.first < num_col) excluded[p.first] = 1;
+    if (p.first >= 0 && p.first < num_col && !packing_cap_dual[p.first])
+      excluded[p.first] = 1;
   std::vector<uint8_t> is_rowpair_row(num_row, 0);
   for (const auto& rp : row_pairs) {
     if (rp.first < 0 || rp.first >= num_row) continue;
@@ -104,6 +145,31 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
     const double* vals;
     mipdata.getRow(rp.first, len, inds, vals);
     for (HighsInt k = 0; k < len; ++k) excluded[inds[k]] = 1;
+  }
+  if (packing_diag && !packing.items.empty()) {
+    HighsInt valid = 0, paired = 0, zero_lb = 0, free_cost = 0, cont = 0,
+             row_excluded = 0;
+    for (const auto& item : packing.items) {
+      const HighsInt q = item.cap_dual_col, mu = item.lower_dual_col;
+      if (q < 0 || mu < 0 || q >= num_col || mu >= num_col) continue;
+      ++valid;
+      for (const auto& p : pairs)
+        if (p.first == q && p.second == mu && !p.at_upper && p.bound_val == 0) {
+          ++paired; break;
+        }
+      zero_lb += model.col_lower_[q] == 0 && model.col_lower_[mu] == 0;
+      free_cost += model.col_cost_[q] == 0 && model.col_cost_[mu] == 0;
+      cont += mipsolver.variableType(q) == HighsVarType::kContinuous &&
+              mipsolver.variableType(mu) == HighsVarType::kContinuous;
+      row_excluded += packing_cap_dual[q] && excluded[q];
+    }
+    std::cout << "[packing-cleanup] width=" << packing.published_num_col
+              << "/" << num_col << " generation=" << packing.mapped_generation
+              << "/" << mipdata.numRestarts + 1 << " valid-dual-refs=" << valid
+              << " native-pairs=" << paired << " zero-lb=" << zero_lb
+              << " zero-cost=" << free_cost << " continuous=" << cont
+              << " eligible-pairs=" << packing_response_pairs.size()
+              << " row-support-exclusions=" << row_excluded << '\n';
   }
 
   auto eligible = [&](HighsInt col) {
@@ -177,8 +243,19 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
     ++refused_;
     float_cols.clear();
     cleanup_col_of.clear();
+    packing_response_pairs.clear();
     return;
   }
+
+  // Row-pair primal supports remain excluded even for recognized duals.
+  // Only pairs whose two members actually float can be repaired this way.
+  packing_response_pairs.erase(
+      std::remove_if(packing_response_pairs.begin(), packing_response_pairs.end(),
+                     [&](const PackingResponsePair& p) {
+                       return cleanup_col_of[p.first] < 0 ||
+                              cleanup_col_of[p.second] < 0;
+                     }),
+      packing_response_pairs.end());
 
   rows_self_contained = true;
   rows.reserve(R.size());
@@ -246,6 +323,32 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
               << " fixed-rows=" << fixed_rows << " fixed-nnz=" << fixed_nnz
               << " unmapped-pairs=" << unmapped_pairs << " of " << numpairs
               << "\n";
+  }
+}
+
+void HighsLambdaCleanup::normalizePackingResponseDuals(
+    std::vector<double>& solution) const {
+  for (const auto& pair : packing_response_pairs) {
+    if (pair.first >= (HighsInt)solution.size() ||
+        pair.second >= (HighsInt)solution.size())
+      continue;
+    double& q = solution[pair.first];
+    double& mu = solution[pair.second];
+    if (!std::isfinite(q) || !std::isfinite(mu) || q <= 0.0 || mu <= 0.0)
+      continue;
+    // Positive scale mappings and zero lower bounds were checked at build.
+    // Subtract in ORIGINAL multiplier units, then return to current units.
+    // Every caller must still certify the complete candidate afterward.
+    const long double original_q = (long double)q * pair.q_scale;
+    const long double original_mu = (long double)mu * pair.mu_scale;
+    if (!std::isfinite(original_q) || !std::isfinite(original_mu)) continue;
+    if (original_q >= original_mu) {
+      q = (double)((original_q - original_mu) / pair.q_scale);
+      mu = 0.0;
+    } else {
+      mu = (double)((original_mu - original_q) / pair.mu_scale);
+      q = 0.0;
+    }
   }
 }
 
@@ -465,6 +568,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     for (HighsInt i = 0; i < numpairs; ++i) {
       if (!pv[i].valid || pair_dual_col[i] < 0) continue;
       const double s = std::fabs(pv[i].primal);
+      // A canonical response pair may have a floated first member q. Its
+      // input q is only a weight here, not a complementarity certificate.
+      // Incumbents recompute every pair on the full normalized overlay.
       // Pairs with a ~zero partner get weight 0: they are free to absorb
       // dual mass, which is exactly what lets the gap reach 0 when possible.
       if (s <= feastol) continue;
@@ -719,6 +825,13 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
       continue;
     const HighsInt c = cleanup_col_of[pv.dual_col];
     if (c < 0) continue;
+    if (pv.primal_col >= 0 && cleanup_col_of[pv.primal_col] >= 0) {
+      // The first member of a canonical packing response pair is a dual
+      // being re-derived, not part of the fixed primal. Its INPUT value
+      // cannot force the other dual to zero. Solve the original fixed-primal
+      // completion, then canonicalize the returned duals below.
+      continue;
+    }
     if (std::fabs(pv.primal) > certtol) {
       // Pin to the value CLOSEST TO ZERO the model allows, not to a literal
       // zero.  Duals normally arrive with lower bound 0 and the two coincide,
@@ -853,6 +966,7 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     if (col < 0 || col >= (HighsInt)repaired.size()) continue;
     repaired[col] = v[c];
   }
+  normalizePackingResponseDuals(repaired);
   repair_time_ += mipdata.mipsolver.timer_.read() - t0;
   return true;
 }

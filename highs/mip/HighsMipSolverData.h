@@ -904,6 +904,12 @@ struct HighsMipSolverData {
   // M_reach. Dropping a link is therefore always sound: node v simply keeps
   // the weaker static row.
   void remapCapBoundLinks();
+  // Independently remap original resource prices, retaining only identity
+  // columns. Optional item duals may retain verified positive pure scales;
+  // item price expressions require their resource identities to survive.
+  void remapPackingPriceData();
+  std::atomic<bool> packing_resource_policy_reported{false};
+  HighsRelaxedStat<int64_t> packing_response_branches{0};
   void setupDomainPropagation();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
   void runSetup();

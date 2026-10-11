@@ -3177,6 +3177,7 @@ void HighsMipSolverData::runMipPresolve(
     // presolve, every restart, and the presolve-only path.
     if (!mipsolver.orig_model_->bilevel_.sd_capbound.links.empty())
       remapCapBoundLinks();
+    remapPackingPriceData();
   }
   mipsolver.timer_.stop(mipsolver.timer_.presolve_clock);
 
@@ -6662,6 +6663,109 @@ void HighsMipSolverData::remapCapBoundLinks() {
                  "lambda %g obj_ratio %g\n",
                  (int)kept, (int)src.links.size(), (int)dropped,
                  (int)dst.mapped_generation, dst.lambda, dst.obj_ratio);
+}
+
+void HighsMipSolverData::remapPackingPriceData() {
+  const auto& src = mipsolver.orig_model_->bilevel_.packing_price;
+  auto& dst = presolvedModel.bilevel_.packing_price;
+  dst = src;
+  dst.resources.clear();
+  dst.items.clear();
+  if (mipsolver.submip || src.resources.empty() ||
+      src.published_num_col != mipsolver.orig_model_->num_col_) {
+    dst.clear();
+    return;
+  }
+  const PresolvedColMap cmap = buildPresolvedColMap(presolvedModel.num_col_);
+  std::vector<HighsInt> resource_map(src.resources.size(), -1);
+  for (size_t i = 0; i < src.resources.size(); ++i) {
+    const auto& resource = src.resources[i];
+    const HighsInt pc = cmap.identityMapped(resource.dual_col);
+    if (pc < 0 || presolvedModel.col_lower_[pc] < 0) continue;
+    auto out = resource;
+    out.dual_col = pc;
+    resource_map[i] = dst.resources.size();
+    dst.resources.push_back(out);
+  }
+  auto map_optional = [&](HighsInt c) {
+    return c == -1 ? HighsInt(-1) : cmap.identityMapped(c);
+  };
+  // scaleMIP runs even with presolve=off. Retain only a proved positive
+  // single-column scale for item duals; resource price units stay unchanged.
+  presolve::HighsPostsolveStack::AffinePrimalMap dual_map;
+  std::vector<HighsInt> dual_support;
+  for (const auto& item : src.items)
+    for (HighsInt c : {item.cap_dual_col, item.lower_dual_col})
+      if (c >= 0 && c < cmap.n_orig && cmap.presolved_of[c] >= 0 &&
+          cmap.identityMapped(c) < 0 && !postSolveStack.origColZeroSetChanged(c))
+        dual_support.push_back(c);
+  const bool have_dual_map = dual_support.empty() ||
+      postSolveStack.buildAffinePrimalMap(dual_support, dual_map);
+  auto map_dual = [&](HighsInt c, double source_scale, double& scale) -> HighsInt {
+    scale = source_scale;
+    if (!std::isfinite(source_scale) || source_scale <= 0) return -1;
+    const HighsInt identity = map_optional(c);
+    if (identity >= 0) return identity;
+    if (!have_dual_map || c < 0 || c >= cmap.n_orig ||
+        postSolveStack.origColZeroSetChanged(c)) return -1;
+    const HighsInt pc = cmap.presolved_of[c];
+    if (pc < 0 || cmap.orig_col[pc] != c || presolvedModel.col_lower_[pc] < 0)
+      return -1;
+    const auto found = dual_map.expr.find(c);
+    if (found == dual_map.expr.end()) return -1;
+    const auto& expression = found->second;
+    if (expression.poisoned || expression.chosen || expression.constant != 0 ||
+        expression.lin.size() != 1 || expression.lin[0].first != pc ||
+        !std::isfinite(expression.lin[0].second) || expression.lin[0].second <= 0)
+      return -1;
+    const long double composed = (long double)source_scale * expression.lin[0].second;
+    scale = (double)composed;
+    if (!std::isfinite(scale) || scale <= 0) return -1;
+    return pc;
+  };
+  std::map<std::pair<HighsInt, HighsInt>, HighsInt> response_pair_of;
+  for (HighsInt k = 0; k < (HighsInt)presolvedModel.bilevel_.pairs.size(); ++k) {
+    const auto& p = presolvedModel.bilevel_.pairs[k];
+    if (!p.at_upper && p.bound_val == 0) response_pair_of[{p.first,p.second}] = k;
+  }
+  for (const auto& item : src.items) {
+    auto out = item;
+    out.leader_col = cmap.identityMapped(item.leader_col);
+    out.follower_col = cmap.identityMapped(item.follower_col);
+    out.cap_dual_col = map_dual(item.cap_dual_col, item.cap_dual_scale, out.cap_dual_scale);
+    out.lower_dual_col = map_dual(item.lower_dual_col, item.lower_dual_scale, out.lower_dual_scale);
+    out.upper_dual_col = map_optional(item.upper_dual_col);
+    out.response_pair_index = -1;
+    const auto pair = response_pair_of.find({out.cap_dual_col,out.lower_dual_col});
+    if (out.cap_dual_col >= 0 && out.lower_dual_col >= 0 &&
+        pair != response_pair_of.end()) out.response_pair_index = pair->second;
+    // Every item COLUMN association is optional for this scoring policy.
+    // Its original p-F'pi threshold uses only identity-surviving resource
+    // prices and scalar coefficients. Preserve that heuristic expression
+    // even when presolve transforms/removes x, y or the cap dual; the mapped
+    // associations then stay -1 and cannot be followed to another column.
+    // No bound or cut uses these item expressions.
+    bool all_resources_survive = true;
+    for (auto& coefficient : out.coefficients) {
+      if (coefficient.resource < 0 ||
+          coefficient.resource >= (HighsInt)resource_map.size() ||
+          resource_map[coefficient.resource] < 0) {
+        all_resources_survive = false;
+        break;
+      }
+      coefficient.resource = resource_map[coefficient.resource];
+    }
+    if (all_resources_survive) dst.items.push_back(std::move(out));
+  }
+  dst.published_num_col = presolvedModel.num_col_;
+  dst.mapped_generation = numRestarts + 1;
+  const char* packing_verbose = std::getenv("HBS_VERBOSE");
+  if (numRestarts == 0 && packing_verbose && std::atoi(packing_verbose) != 0)
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "[packing-resource] presolve metadata: %d/%d resources, "
+                 "%d/%d items retained\n",
+                 (int)dst.resources.size(), (int)src.resources.size(),
+                 (int)dst.items.size(), (int)src.items.size());
 }
 
 namespace {

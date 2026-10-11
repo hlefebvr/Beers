@@ -592,6 +592,11 @@ restart:
 // HBS_LAMBDA_CLEANUP_STATS line.  Everything here is either env-gated or
 // output_flag-gated; none of it affects the solution or the model status.
 void HighsMipSolver::reportSolveDiagnostics() {
+if (!submip && options_mip_->output_flag &&
+    highs::bilevel::util::hbs_env_on("HBS_VERBOSE", false) &&
+    mipdata_->packing_response_branches)
+  std::cout << "[packing-response] " << mipdata_->packing_response_branches
+            << " structural threshold branches\n";
 // Per-worker busy time / idleness (only meaningful when >1 worker ran).
 if (!submip && options_mip_->output_flag &&
     mipdata_->worker_busy_time_.size() > 1) {
