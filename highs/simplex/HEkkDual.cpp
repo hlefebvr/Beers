@@ -2946,9 +2946,14 @@ bool HEkkDual::reachedExactObjectiveBound() {
       // Set the duals as computed in the computeExactDualObjective call
       for (HighsInt i = 0; i < solver_num_col; i++)
         ekk_instance_.info_.workDual_[i] =
-            ekk_instance_.info_.workCost_[i] - dual_row.array[i];
+            ekk_instance_.basis_.nonbasicFlag_[i]
+                ? ekk_instance_.info_.workCost_[i] - dual_row.array[i]
+                : 0;
       for (HighsInt i = solver_num_col; i < solver_num_tot; i++)
-        ekk_instance_.info_.workDual_[i] = -dual_col.array[i - solver_num_col];
+        ekk_instance_.info_.workDual_[i] =
+            ekk_instance_.basis_.nonbasicFlag_[i]
+                ? -dual_col.array[i - solver_num_col]
+                : 0;
 
       // Since the computeExactDualObjectiveValue() call succeeded, if there are
       // any dual infeasibilities they can be removed by a bound flip
@@ -3003,10 +3008,16 @@ double HEkkDual::computeExactDualObjectiveValue(HVector& dual_col,
   dual_row.setup(lp.num_col_);
   dual_row.clear();
   if (dual_col.count) {
-    const bool quad_precision = false;
     const double expected_density = 1;
     simplex_nla->btran(dual_col, expected_density);
-    lp.a_matrix_.priceByColumn(quad_precision, dual_row, dual_col);
+    // Only nonbasic products enter the cutoff lower bound below. Basic
+    // reduced costs are zero by definition and are published as such on a
+    // successful bailout, so do not scan their matrix columns here. This
+    // uses the same accumulation order for every retained product. Fixed
+    // nonbasic columns still contribute and must be priced, including those
+    // that can be released on a later warm solve.
+    lp.a_matrix_.priceByColumnSelect(basis.nonbasicFlag_.data(), dual_row,
+                                    dual_col);
   }
   // Compute dual infeasibilities
   ekk_instance_.computeSimplexDualInfeasible();

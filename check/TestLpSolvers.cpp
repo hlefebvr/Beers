@@ -3,8 +3,46 @@
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
+#include "util/HighsNodeLpTiming.h"
 
 const bool dev_run = false;
+
+TEST_CASE("dual cutoff retains a usable warm basis", "[highs_lp_solver]") {
+  Highs highs;
+  REQUIRE(highs.setOptionValue("output_flag", false) == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("presolve", "off") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("solver", "simplex") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_strategy", kSimplexStrategyDual) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("objective_bound", -45.876) == HighsStatus::kOk);
+  REQUIRE(highs.readModel(std::string(HIGHS_DIR) + "/check/instances/e226.mps") ==
+          HighsStatus::kOk);
+  HighsNodeLpTiming timing;
+  {
+    HighsNodeLpTimingScope scope(&timing);
+    REQUIRE(highs.run() == HighsStatus::kOk);
+  }
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kObjectiveBound);
+  REQUIRE(timing.exact_objective_checks > 0);
+  const auto& basis = highs.getBasis();
+  const auto& solution = highs.getSolution();
+  REQUIRE(basis.valid);
+  REQUIRE(solution.dual_valid);
+  HighsInt num_basic_columns = 0;
+  for (HighsInt i = 0; i < highs.getNumCol(); ++i) {
+    if (basis.col_status[i] != HighsBasisStatus::kBasic) continue;
+    ++num_basic_columns;
+    REQUIRE(solution.col_dual[i] == 0);
+  }
+  REQUIRE(num_basic_columns > 0);
+  // Resume directly from the cutoff's native state, without a basis reinstall.
+  REQUIRE(highs.setOptionValue("objective_bound", kHighsInf) == HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(highs.getInfo().objective_function_value ==
+          Approx(-11.6389290663705).epsilon(1e-10));
+  highs.resetGlobalScheduler(true);
+}
 
 void testDualObjective(const std::string model) {
   HighsStatus return_status;
