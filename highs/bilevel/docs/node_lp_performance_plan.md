@@ -77,6 +77,10 @@ the fork's carried density estimates.
 
 ## Specialize incrementally inside HiGHS
 
+The first measured candidate is [eligible-column cutoff pricing](node_lp_cutoff_pricing.md).
+It targets the exact cutoff calculation identified by source-scoped profiling;
+its local gain is modest and does not settle the backend decision.
+
 The first specialization reuses the existing dual simplex and factorization:
 
 - Keep the solver state persistent across unchanged-matrix/cost solves.
