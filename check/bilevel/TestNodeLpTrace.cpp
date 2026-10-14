@@ -118,6 +118,7 @@ TEST_CASE("node LP replay preserves a warm update stream", "[node_lp_trace]") {
   REQUIRE(result.row_pins == 1);
   REQUIRE(result.bound_releases >= 3);
   REQUIRE(result.tree_warm.timing.initialise > 0);
+  REQUIRE(result.captured_tree_warm.timing.initialise > 0);
   REQUIRE(result.tree_warm.timing.choose_column > 0);
   REQUIRE(result.auxiliary.solves == 1);
   std::remove(file.c_str());
@@ -194,6 +195,7 @@ TEST_CASE("node LP replay retains objective cutoff exits", "[node_lp_trace]") {
   REQUIRE(replayNodeLpTrace(file, result, report));
   REQUIRE(result.mismatches == 0);
   REQUIRE(result.tree_warm.timing.exact_objective_checks > 0);
+  REQUIRE(result.captured_tree_warm.timing.exact_objective_checks > 0);
   REQUIRE(result.tree_warm.timing.exact_objective > 0);
   std::remove(file.c_str());
 }

@@ -23,10 +23,10 @@ struct HighsNodeLpTiming {
   uint64_t exact_objective_misses = 0;
 };
 
-inline HighsNodeLpTiming*& nodeLpTimingSink() {
-  static thread_local HighsNodeLpTiming* sink = nullptr;
-  return sink;
-}
+// A single out-of-line accessor keeps the thread-local state in libhighs.
+// Inline function-local TLS can be duplicated by the shared-library boundary,
+// disconnecting scopes created by external C++ callers from simplex timers.
+HighsNodeLpTiming*& nodeLpTimingSink();
 
 class HighsNodeLpTimingScope {
  public:

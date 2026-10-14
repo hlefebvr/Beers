@@ -8,6 +8,11 @@
 #include <limits>
 #include <stdexcept>
 
+HighsNodeLpTiming*& nodeLpTimingSink() {
+  static thread_local HighsNodeLpTiming* sink = nullptr;
+  return sink;
+}
+
 namespace {
 // Native-endian IEEE doubles, with a format/endianness/HighsInt-width guard.
 // The format is for short-lived research traces, not an archival model format.
