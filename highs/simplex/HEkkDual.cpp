@@ -3007,17 +3007,25 @@ double HEkkDual::computeExactDualObjectiveValue(HVector& dual_col,
   const HighsInt numTot = lp.num_col_ + lp.num_row_;
   dual_row.setup(lp.num_col_);
   dual_row.clear();
+  std::vector<int8_t> price_select;
+  bool omitted_zero_columns = false;
   if (dual_col.count) {
+    price_select.resize(lp.num_col_);
+    for (HighsInt iCol = 0; iCol < lp.num_col_; ++iCol) {
+      const bool fixed_zero = lp.col_lower_[iCol] == 0 && lp.col_upper_[iCol] == 0;
+      price_select[iCol] = basis.nonbasicFlag_[iCol] && !fixed_zero;
+      omitted_zero_columns |= basis.nonbasicFlag_[iCol] && fixed_zero;
+    }
     const double expected_density = 1;
     simplex_nla->btran(dual_col, expected_density);
     // Only nonbasic products enter the cutoff lower bound below. Basic
     // reduced costs are zero by definition and are published as such on a
     // successful bailout, so do not scan their matrix columns here. This
-    // uses the same accumulation order for every retained product. Fixed
-    // nonbasic columns still contribute and must be priced, including those
-    // that can be released on a later warm solve.
-    lp.a_matrix_.priceByColumnSelect(basis.nonbasicFlag_.data(), dual_row,
-                                    dual_col);
+    // uses the same accumulation order for every retained product. A nonbasic
+    // column fixed at zero contributes exactly zero, so its product is only
+    // needed if the cutoff succeeds and reduced costs will be published.
+    // Nonzero fixed columns still contribute and must be priced.
+    lp.a_matrix_.priceByColumnSelect(price_select.data(), dual_row, dual_col);
   }
   // Compute dual infeasibilities
   ekk_instance_.computeSimplexDualInfeasible();
@@ -3033,6 +3041,7 @@ double HEkkDual::computeExactDualObjectiveValue(HVector& dual_col,
   double norm_delta_dual = 0;
   for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
     if (!basis.nonbasicFlag_[iCol]) continue;
+    if (lp.col_lower_[iCol] == 0 && lp.col_upper_[iCol] == 0) continue;
     double exact_dual = lp.col_cost_[iCol] - dual_row.array[iCol];
     // The active value must be decided based on the exact dual. For a nonbasic
     // column the bound that must be used may flip due to cost perturbation
@@ -3100,7 +3109,26 @@ double HEkkDual::computeExactDualObjectiveValue(HVector& dual_col,
         ekk_instance_.options_->log_options, HighsLogType::kWarning,
         "||exact dual vector|| = %g; ||delta dual vector|| = %g: ratio = %g\n",
         norm_dual, norm_delta_dual, relative_delta);
-  return double(dual_objective);
+  const double value = double(dual_objective);
+  if (value > ekk_instance_.options_->objective_bound && omitted_zero_columns &&
+      dual_col.count) {
+    // A successful cutoff publishes all nonbasic reduced costs. Complete the
+    // omitted products before returning: later releases must see the same
+    // reduced costs as a full pricing pass. Preserve the HVector's index list
+    // while appending these disjoint products.
+    for (HighsInt iCol = 0; iCol < lp.num_col_; ++iCol)
+      price_select[iCol] = basis.nonbasicFlag_[iCol] &&
+                          lp.col_lower_[iCol] == 0 && lp.col_upper_[iCol] == 0;
+    HVector omitted;
+    omitted.setup(lp.num_col_);
+    lp.a_matrix_.priceByColumnSelect(price_select.data(), omitted, dual_col);
+    for (HighsInt i = 0; i < omitted.count; ++i) {
+      const HighsInt iCol = omitted.index[i];
+      dual_row.array[iCol] = omitted.array[iCol];
+      dual_row.index[dual_row.count++] = iCol;
+    }
+  }
+  return value;
 }
 
 HighsDebugStatus HEkkDual::debugDualSimplex(const std::string message,

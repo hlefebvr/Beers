@@ -7,6 +7,57 @@
 
 const bool dev_run = false;
 
+TEST_CASE("dual cutoff retains fixed column contributions and releases",
+          "[highs_lp_solver]") {
+  // min x + 2 y + 4 w, x + y + z + w >= 1,
+  // x,y >= 0, z=0, w=-1. Optimum -2; fixing x=0 raises it to 0.
+  HighsLp lp;
+  lp.num_col_ = 4;
+  lp.num_row_ = 1;
+  lp.col_cost_ = {1, 2, 0, 4};
+  lp.col_lower_ = {0, 0, 0, -1};
+  lp.col_upper_ = {10, 10, 0, -1};
+  lp.row_lower_ = {1};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = 4;
+  lp.a_matrix_.num_row_ = 1;
+  lp.a_matrix_.start_ = {0, 1, 2, 3, 4};
+  lp.a_matrix_.index_ = {0, 0, 0, 0};
+  lp.a_matrix_.value_ = {1, 1, 1, 1};
+  Highs highs;
+  REQUIRE(highs.setOptionValue("output_flag", false) == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("presolve", "off") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("solver", "simplex") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_strategy", kSimplexStrategyDual) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(highs.getInfo().objective_function_value == Approx(-2));
+  REQUIRE(highs.setOptionValue("objective_bound", -1) == HighsStatus::kOk);
+  REQUIRE(highs.changeColBounds(0, 0, 0) == HighsStatus::kOk);
+  REQUIRE(highs.changeRowBounds(0, 1, 1) == HighsStatus::kOk);
+  HighsNodeLpTiming timing;
+  {
+    HighsNodeLpTimingScope scope(&timing);
+    REQUIRE(highs.run() == HighsStatus::kOk);
+  }
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kObjectiveBound);
+  REQUIRE(timing.exact_objective_checks > 0);
+  REQUIRE(highs.getSolution().col_dual[2] == Approx(-2));
+  REQUIRE(highs.getSolution().col_dual[3] == Approx(2));
+  // Release a skipped zero column with negative reduced cost and the row pin.
+  REQUIRE(highs.setOptionValue("objective_bound", kHighsInf) == HighsStatus::kOk);
+  REQUIRE(highs.changeColBounds(2, 0, 10) == HighsStatus::kOk);
+  REQUIRE(highs.changeRowBounds(0, 1, kHighsInf) == HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(highs.getInfo().objective_function_value == Approx(-4));
+  REQUIRE(highs.getSolution().col_value[2] == Approx(2));
+  highs.resetGlobalScheduler(true);
+}
+
 TEST_CASE("dual cutoff retains a usable warm basis", "[highs_lp_solver]") {
   Highs highs;
   REQUIRE(highs.setOptionValue("output_flag", false) == HighsStatus::kOk);

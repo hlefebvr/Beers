@@ -270,6 +270,8 @@ class HEkkDual {
       const HighsInt simplex_dual_edge_weight_strategy);
 
   bool reachedExactObjectiveBound();
+  // For this cutoff check only: fixed-zero nonbasic products in dual_row are
+  // completed when the returned bound justifies publishing a cutoff result.
   double computeExactDualObjectiveValue(HVector& dual_col, HVector& dual_row);
 
   /**
