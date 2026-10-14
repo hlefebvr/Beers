@@ -1,9 +1,13 @@
+#include <cmath>
+#include <cstdlib>
 #include <fstream>
 
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
 #include "util/HighsNodeLpTiming.h"
+#include "util/HighsSparseMatrix.h"
+#include "util/HVector.h"
 
 const bool dev_run = false;
 
@@ -93,6 +97,202 @@ TEST_CASE("dual cutoff retains a usable warm basis", "[highs_lp_solver]") {
   REQUIRE(highs.getInfo().objective_function_value ==
           Approx(-11.6389290663705).epsilon(1e-10));
   highs.resetGlobalScheduler(true);
+}
+
+TEST_CASE("dual cutoff shadow is observational", "[.cutoff_price_shadow]") {
+  // Explicitly selected with HBS_EKK_CUTOFF_PRICE_SHADOW=1. The no-sink arm
+  // controls for the enabled environment; the diagnostic cannot fire there.
+  const char* enabled = std::getenv("HBS_EKK_CUTOFF_PRICE_SHADOW");
+  REQUIRE(enabled != nullptr);
+  REQUIRE(std::atoi(enabled) != 0);
+  struct Result {
+    HighsModelStatus cutoff_status;
+    HighsInfo cutoff_info;
+    HighsBasis cutoff_basis;
+    HighsSolution cutoff_solution;
+    HighsSimplexStats cutoff_stats;
+    HighsInfo released_info;
+    HighsBasis released_basis;
+    HighsSolution released_solution;
+    HighsNodeLpTiming timing;
+  };
+  auto run = [](bool timed) {
+    // Same model as the fixed-column regression: both zero and nonzero
+    // fixings, a row pin, a successful cutoff and a subsequent bound release.
+    HighsLp lp;
+    lp.num_col_ = 4;
+    lp.num_row_ = 1;
+    lp.col_cost_ = {1, 2, 0, 4};
+    lp.col_lower_ = {0, 0, 0, -1};
+    lp.col_upper_ = {10, 10, 0, -1};
+    lp.row_lower_ = {1};
+    lp.row_upper_ = {kHighsInf};
+    lp.a_matrix_.format_ = MatrixFormat::kColwise;
+    lp.a_matrix_.num_col_ = 4;
+    lp.a_matrix_.num_row_ = 1;
+    lp.a_matrix_.start_ = {0, 1, 2, 3, 4};
+    lp.a_matrix_.index_ = {0, 0, 0, 0};
+    lp.a_matrix_.value_ = {1, 1, 1, 1};
+    Highs highs;
+    REQUIRE(highs.setOptionValue("output_flag", false) == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("threads", 1) == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("presolve", "off") == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("solver", "simplex") == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("simplex_strategy", kSimplexStrategyDual) ==
+            HighsStatus::kOk);
+    REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+    REQUIRE(highs.run() == HighsStatus::kOk);
+    REQUIRE(highs.getInfo().objective_function_value == Approx(-2));
+    REQUIRE(highs.setOptionValue("objective_bound", -1) == HighsStatus::kOk);
+    REQUIRE(highs.changeColBounds(0, 0, 0) == HighsStatus::kOk);
+    REQUIRE(highs.changeRowBounds(0, 1, 1) == HighsStatus::kOk);
+    Result result;
+    {
+      HighsNodeLpTimingScope scope(timed ? &result.timing : nullptr);
+      REQUIRE(highs.run() == HighsStatus::kOk);
+    }
+    result.cutoff_status = highs.getModelStatus();
+    result.cutoff_info = highs.getInfo();
+    result.cutoff_basis = highs.getBasis();
+    result.cutoff_solution = highs.getSolution();
+    result.cutoff_stats = highs.getSimplexStats();
+    REQUIRE(result.cutoff_status == HighsModelStatus::kObjectiveBound);
+    REQUIRE(highs.setOptionValue("objective_bound", kHighsInf) == HighsStatus::kOk);
+    REQUIRE(highs.changeColBounds(2, 0, 10) == HighsStatus::kOk);
+    REQUIRE(highs.changeRowBounds(0, 1, kHighsInf) == HighsStatus::kOk);
+    REQUIRE(highs.run() == HighsStatus::kOk);
+    REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(highs.getInfo().objective_function_value == Approx(-4));
+    result.released_info = highs.getInfo();
+    result.released_basis = highs.getBasis();
+    result.released_solution = highs.getSolution();
+    highs.resetGlobalScheduler(true);
+    return result;
+  };
+  const Result control = run(false);
+  const Result observed = run(true);
+  REQUIRE(control.timing.exact_shadow_checks == 0);
+  REQUIRE(observed.timing.exact_objective_checks > 0);
+  REQUIRE(observed.timing.exact_shadow_checks ==
+          observed.timing.exact_objective_checks);
+  REQUIRE(observed.timing.exact_shadow_unavailable == 0);
+  REQUIRE(observed.timing.exact_shadow_decision_mismatches == 0);
+  REQUIRE(observed.timing.exact_shadow_nonfinite == 0);
+  REQUIRE(observed.timing.exact_shadow_max_product_error == 0);
+  REQUIRE(observed.timing.exact_shadow_max_bound_error == 0);
+  REQUIRE(observed.timing.exact_pi_samples ==
+          observed.timing.exact_objective_checks);
+  REQUIRE(observed.timing.exact_pi_density_sum > 0);
+  REQUIRE(observed.timing.exact_price_eligible_nnz > 0);
+  REQUIRE(observed.timing.exact_price_deferred_nnz > 0);
+  REQUIRE(observed.timing.exact_price_completion_nnz > 0);
+  REQUIRE(observed.timing.exact_shadow_visited_nnz > 0);
+  REQUIRE(observed.cutoff_status == control.cutoff_status);
+  REQUIRE(observed.cutoff_info.objective_function_value ==
+          control.cutoff_info.objective_function_value);
+  REQUIRE(observed.cutoff_info.simplex_iteration_count ==
+          control.cutoff_info.simplex_iteration_count);
+  REQUIRE(observed.cutoff_basis.col_status == control.cutoff_basis.col_status);
+  REQUIRE(observed.cutoff_basis.row_status == control.cutoff_basis.row_status);
+  REQUIRE(observed.cutoff_solution.col_value == control.cutoff_solution.col_value);
+  REQUIRE(observed.cutoff_solution.row_value == control.cutoff_solution.row_value);
+  REQUIRE(observed.cutoff_solution.col_dual == control.cutoff_solution.col_dual);
+  REQUIRE(observed.cutoff_solution.row_dual == control.cutoff_solution.row_dual);
+  REQUIRE(observed.cutoff_stats.col_aq_density == control.cutoff_stats.col_aq_density);
+  REQUIRE(observed.cutoff_stats.row_ep_density == control.cutoff_stats.row_ep_density);
+  REQUIRE(observed.cutoff_stats.row_ap_density == control.cutoff_stats.row_ap_density);
+  REQUIRE(observed.cutoff_stats.row_DSE_density == control.cutoff_stats.row_DSE_density);
+  REQUIRE(observed.released_info.objective_function_value ==
+          control.released_info.objective_function_value);
+  REQUIRE(observed.released_info.simplex_iteration_count ==
+          control.released_info.simplex_iteration_count);
+  REQUIRE(observed.released_basis.col_status == control.released_basis.col_status);
+  REQUIRE(observed.released_basis.row_status == control.released_basis.row_status);
+  REQUIRE(observed.released_solution.col_value == control.released_solution.col_value);
+  REQUIRE(observed.released_solution.row_value == control.released_solution.row_value);
+  REQUIRE(observed.released_solution.col_dual == control.released_solution.col_dual);
+  REQUIRE(observed.released_solution.row_dual == control.released_solution.row_dual);
+}
+
+TEST_CASE("dual cutoff shadow records zero pi", "[.cutoff_price_shadow]") {
+  const char* enabled = std::getenv("HBS_EKK_CUTOFF_PRICE_SHADOW");
+  REQUIRE(enabled != nullptr);
+  REQUIRE(std::atoi(enabled) != 0);
+  // Every feasible solution has objective zero, so a cutoff at -1 can be
+  // established from the logical basis before a pivot, with pi exactly zero.
+  HighsLp lp;
+  lp.num_col_ = 1;
+  lp.num_row_ = 1;
+  lp.col_cost_ = {0};
+  lp.col_lower_ = {0};
+  lp.col_upper_ = {1};
+  lp.row_lower_ = {1};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = 1;
+  lp.a_matrix_.num_row_ = 1;
+  lp.a_matrix_.start_ = {0, 1};
+  lp.a_matrix_.index_ = {0};
+  lp.a_matrix_.value_ = {1};
+  Highs highs;
+  REQUIRE(highs.setOptionValue("output_flag", false) == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("threads", 1) == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("presolve", "off") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("solver", "simplex") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_strategy", kSimplexStrategyDual) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("objective_bound", -1) == HighsStatus::kOk);
+  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  HighsNodeLpTiming timing;
+  {
+    HighsNodeLpTimingScope scope(&timing);
+    REQUIRE(highs.run() == HighsStatus::kOk);
+  }
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kObjectiveBound);
+  REQUIRE(timing.exact_objective_checks > 0);
+  REQUIRE(timing.exact_pi_samples == timing.exact_objective_checks);
+  REQUIRE(timing.exact_pi_density_sum == 0);
+  REQUIRE(timing.exact_price_eligible_nnz == 0);
+  REQUIRE(timing.exact_price_deferred_nnz == 0);
+  REQUIRE(timing.exact_price_completion_nnz == 0);
+  REQUIRE(timing.exact_shadow_checks == timing.exact_objective_checks);
+  REQUIRE(timing.exact_shadow_visited_nnz == 0);
+  REQUIRE(timing.exact_shadow_decision_mismatches == 0);
+  REQUIRE(timing.exact_shadow_nonfinite == 0);
+  highs.resetGlobalScheduler(true);
+}
+
+TEST_CASE("cutoff row pricing exposes existing cancellation and tiny rules",
+          "[highs_lp_solver]") {
+  HighsSparseMatrix columns;
+  columns.format_ = MatrixFormat::kColwise;
+  columns.num_row_ = 3;
+  columns.num_col_ = 4;
+  // Empty trailing columns keep this example in the hyper-sparse prefix.
+  columns.start_ = {0, 3, 4, 4, 4};
+  columns.index_ = {0, 1, 2, 0};
+  columns.value_ = {1, -1 + 1e-15, 2e-14, kHighsTiny};
+  HVector pi;
+  pi.setup(3);
+  pi.count = 3;
+  pi.index = {0, 1, 2};
+  pi.array = {1, 1, 1};
+  const int8_t nonbasic[] = {1, 1, 1, 1};
+  HighsSparseMatrix rows;
+  rows.createRowwisePartitioned(columns, nonbasic);
+  HVector column_result, row_result;
+  column_result.setup(4);
+  row_result.setup(4);
+  columns.priceByColumnSelect(nonbasic, column_result, pi);
+  rows.priceByRow(false, row_result, pi);
+  // The column kernel preserves the small residual of 1 + (-1 + 1e-15).
+  // Row pricing drops it at the intermediate update, before adding 2e-14.
+  REQUIRE(column_result.array[0] > row_result.array[0]);
+  REQUIRE(row_result.array[0] == 2e-14);
+  REQUIRE(column_result.array[0] - row_result.array[0] > 5e-16);
+  // The column kernel keeps strictly >kHighsTiny; row tight() keeps >=.
+  REQUIRE(column_result.array[1] == 0);
+  REQUIRE(row_result.array[1] == kHighsTiny);
 }
 
 void testDualObjective(const std::string model) {

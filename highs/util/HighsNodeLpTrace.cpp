@@ -1,5 +1,6 @@
 #include "util/HighsNodeLpTrace.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -17,7 +18,8 @@ namespace {
 // Native-endian IEEE doubles, with a format/endianness/HighsInt-width guard.
 // The format is for short-lived research traces, not an archival model format.
 const uint64_t kMagicV1 = UINT64_C(0x4842534e4c505431);
-const uint64_t kMagic = UINT64_C(0x4842534e4c505432);
+const uint64_t kMagicV2 = UINT64_C(0x4842534e4c505432);
+const uint64_t kMagic = UINT64_C(0x4842534e4c505433);
 const uint64_t kLimit = UINT64_C(100000000);
 const char* const kEnvironment[] = {
     "HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
@@ -38,6 +40,11 @@ int64_t getInt(std::istream& in) {
 uint64_t getCount(std::istream& in) {
   const int64_t n = getInt(in);
   require(n >= 0 && uint64_t(n) <= kLimit, "invalid trace length");
+  return uint64_t(n);
+}
+uint64_t getCounter(std::istream& in) {
+  const int64_t n = getInt(in);
+  require(n >= 0, "invalid trace work counter");
   return uint64_t(n);
 }
 void putDouble(std::ostream& out, double value) {
@@ -282,17 +289,39 @@ void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putDouble(out, t.factor_update); putInt(out, t.dual_iterations);
   putDouble(out, t.exact_objective); putInt(out, t.exact_objective_checks);
   putInt(out, t.exact_objective_misses);
+  putDouble(out, t.exact_btran); putDouble(out, t.exact_price);
+  putDouble(out, t.exact_pi_density_sum); putInt(out, t.exact_pi_samples);
+  putInt(out, t.exact_price_eligible_nnz); putInt(out, t.exact_price_deferred_nnz);
+  putInt(out, t.exact_price_completion_nnz);
+  putDouble(out, t.exact_shadow_price);
+  putDouble(out, t.exact_shadow_max_product_error);
+  putDouble(out, t.exact_shadow_max_bound_error);
+  putInt(out, t.exact_shadow_checks); putInt(out, t.exact_shadow_unavailable);
+  putInt(out, t.exact_shadow_visited_nnz);
+  putInt(out, t.exact_shadow_decision_mismatches); putInt(out, t.exact_shadow_nonfinite);
 }
-HighsNodeLpTiming getTiming(std::istream& in, const bool extended) {
+HighsNodeLpTiming getTiming(std::istream& in, const int version) {
   HighsNodeLpTiming t;
   t.solve_wall = getDouble(in); t.ekk_solve = getDouble(in); t.initialise = getDouble(in);
   t.rebuild = getDouble(in); t.choose_row = getDouble(in);
   t.choose_column = getDouble(in); t.ftran = getDouble(in);
   t.dual_update = getDouble(in); t.primal_update = getDouble(in);
   t.factor_update = getDouble(in); t.dual_iterations = getCount(in);
-  if (extended) {
+  if (version >= 2) {
     t.exact_objective = getDouble(in); t.exact_objective_checks = getCount(in);
     t.exact_objective_misses = getCount(in);
+  }
+  if (version >= 3) {
+    t.exact_btran = getDouble(in); t.exact_price = getDouble(in);
+    t.exact_pi_density_sum = getDouble(in); t.exact_pi_samples = getCounter(in);
+    t.exact_price_eligible_nnz = getCounter(in); t.exact_price_deferred_nnz = getCounter(in);
+    t.exact_price_completion_nnz = getCounter(in);
+    t.exact_shadow_price = getDouble(in);
+    t.exact_shadow_max_product_error = getDouble(in);
+    t.exact_shadow_max_bound_error = getDouble(in);
+    t.exact_shadow_checks = getCounter(in); t.exact_shadow_unavailable = getCounter(in);
+    t.exact_shadow_visited_nnz = getCounter(in);
+    t.exact_shadow_decision_mismatches = getCounter(in); t.exact_shadow_nonfinite = getCounter(in);
   }
   return t;
 }
@@ -305,6 +334,18 @@ void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
   a.exact_objective += b.exact_objective;
   a.exact_objective_checks += b.exact_objective_checks;
   a.exact_objective_misses += b.exact_objective_misses;
+  a.exact_btran += b.exact_btran; a.exact_price += b.exact_price;
+  a.exact_pi_density_sum += b.exact_pi_density_sum; a.exact_pi_samples += b.exact_pi_samples;
+  a.exact_price_eligible_nnz += b.exact_price_eligible_nnz;
+  a.exact_price_deferred_nnz += b.exact_price_deferred_nnz;
+  a.exact_price_completion_nnz += b.exact_price_completion_nnz;
+  a.exact_shadow_price += b.exact_shadow_price;
+  a.exact_shadow_max_product_error = std::max(a.exact_shadow_max_product_error, b.exact_shadow_max_product_error);
+  a.exact_shadow_max_bound_error = std::max(a.exact_shadow_max_bound_error, b.exact_shadow_max_bound_error);
+  a.exact_shadow_checks += b.exact_shadow_checks; a.exact_shadow_unavailable += b.exact_shadow_unavailable;
+  a.exact_shadow_visited_nnz += b.exact_shadow_visited_nnz;
+  a.exact_shadow_decision_mismatches += b.exact_shadow_decision_mismatches;
+  a.exact_shadow_nonfinite += b.exact_shadow_nonfinite;
 }
 void reportGroup(std::ostream& out, const char* name,
                  const HighsNodeLpReplayGroup& g) {
@@ -318,7 +359,21 @@ void reportGroup(std::ostream& out, const char* name,
       << " primal_update_s=" << t.primal_update << " factor_update_s=" << t.factor_update
       << " exact_objective_s=" << t.exact_objective
       << " exact_objective_checks=" << t.exact_objective_checks
-      << " exact_objective_misses=" << t.exact_objective_misses << '\n';
+      << " exact_objective_misses=" << t.exact_objective_misses
+      << " exact_btran_s=" << t.exact_btran << " exact_price_s=" << t.exact_price
+      << " exact_pi_density=" << (t.exact_pi_samples ? t.exact_pi_density_sum / t.exact_pi_samples : 0)
+      << " exact_pi_samples=" << t.exact_pi_samples
+      << " exact_eligible_nnz=" << t.exact_price_eligible_nnz
+      << " exact_deferred_nnz=" << t.exact_price_deferred_nnz
+      << " exact_completion_nnz=" << t.exact_price_completion_nnz
+      << " shadow_price_s=" << t.exact_shadow_price
+      << " shadow_max_product_error=" << t.exact_shadow_max_product_error
+      << " shadow_max_bound_error=" << t.exact_shadow_max_bound_error
+      << " shadow_checks=" << t.exact_shadow_checks
+      << " shadow_unavailable=" << t.exact_shadow_unavailable
+      << " shadow_visited_nnz=" << t.exact_shadow_visited_nnz
+      << " shadow_decision_mismatches=" << t.exact_shadow_decision_mismatches
+      << " shadow_nonfinite=" << t.exact_shadow_nonfinite << '\n';
 }
 }  // namespace
 
@@ -337,6 +392,8 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
     const char* value = std::getenv(name);
     putString(out_, value ? std::string("set:") + value : "unset");
   }
+  const char* shadow = std::getenv("HBS_EKK_CUTOFF_PRICE_SHADOW");
+  putString(out_, shadow ? std::string("set:") + shadow : "unset");
 }
 HighsNodeLpTrace::~HighsNodeLpTrace() {
   if (out_.is_open()) {
@@ -409,9 +466,9 @@ bool replayNodeLpTrace(const std::string& filename,
     std::ifstream in(filename, std::ios::binary);
     require(bool(in), "cannot open trace");
     const int64_t magic = getInt(in);
-    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV1),
+    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV2) || magic == int64_t(kMagicV1),
             "invalid trace magic or endianness");
-    const bool extended_timing = magic == int64_t(kMagic);
+    const int timing_version = magic == int64_t(kMagic) ? 3 : (magic == int64_t(kMagicV2) ? 2 : 1);
     require(getInt(in) == sizeof(HighsInt), "HighsInt width differs from capture");
     require(getDouble(in) == 1.2345678901234567, "incompatible double encoding");
     HighsProfiling profiling;
@@ -430,6 +487,10 @@ bool replayNodeLpTrace(const std::string& filename,
       require(expected == (value ? std::string("set:") + value : "unset"),
               "LP environment differs from capture; reproduce recorded LP gates");
     }
+    const std::string captured_shadow = timing_version >= 3 ? getString(in) : "unrecorded";
+    const char* replay_shadow = std::getenv("HBS_EKK_CUTOFF_PRICE_SHADOW");
+    report << "captured_shadow_environment=" << captured_shadow
+           << " replay_shadow_environment=" << (replay_shadow ? std::string("set:") + replay_shadow : "unset") << '\n';
     uint64_t sequence = 0;
     bool complete = false;
     for (;;) {
@@ -483,7 +544,7 @@ bool replayNodeLpTrace(const std::string& filename,
       const double expected_dual_max = getDouble(in);
       const double expected_primal_sum = getDouble(in);
       const double expected_dual_sum = getDouble(in);
-      const HighsNodeLpTiming captured_timing = getTiming(in, extended_timing);
+      const HighsNodeLpTiming captured_timing = getTiming(in, timing_version);
       require(getInt(in) == serial, "record footer mismatch");
       HighsNodeLpTiming timing;
       HighsStatus call;

@@ -84,6 +84,10 @@ solve wall time, HEkk solve time, initialization, dual rebuild, CHUZR,
 CHUZC, FTRAN, dual/primal updates, basis/factor updates, and exact objective
 cutoff computation. The exact cutoff bucket also counts checks and misses
 (the exact value did not justify the perturbed objective's crossing).
+It now separates exact BTRAN and pricing time, average transformed-dual-vector
+density, eligible/deferred matrix nonzeros, and successful-cutoff completion
+work. Work counters count entries visited over all checks; they can exceed
+the matrix's own nonzero count.
 CHUZC combines
 BTRAN, matrix pricing and the ratio test. FTRAN includes the bound-flip and
 steepest-edge transforms. The dual-update bucket also includes the immediately
@@ -92,7 +96,30 @@ Rebuild includes reinversion when required. Initialization includes the
 initial basis-factor setup, work arrays and initial primal/dual reconstruction.
 These nested timers do not sum independently to the total. Work outside the
 listed dual-simplex phases, including primal cleanup, remains in the residual
-HEkk/solve time. Factor and PRICE internals are not independently split yet.
+HEkk/solve time. General factor and pivot PRICE internals are not independently
+split yet; exact-cutoff BTRAN and PRICE have dedicated nested timers.
+
+`HBS_EKK_CUTOFF_PRICE_SHADOW=1` adds an opt-in diagnostic to an active timing
+scope. After the primary BTRAN, it compares the existing row kernel in separate
+buffers when the resident partitioned row matrix is valid. It records shadow
+pricing time/work, worst product and bound errors, cutoff-decision
+disagreements, non-finite cases, and unavailable matrices. It retains the
+original eligible column products and the original cutoff decision. It does
+report error maxima only for finite comparisons; a zero maximum with a
+non-finite count is not evidence of finite agreement. It does
+not initialize a row matrix or update pricing-density history for the shadow.
+The existing row kernel's summation order and intermediate/final tiny-value
+handling differ from column pricing; zero disagreement on one workload does
+not establish numerical interchangeability.
+
+Shadow work is additional work inside the solve timer. Its LP wall/HEkk time
+must not be compared with an unshadowed solve as a throughput result. Compare
+the isolated matrix-product times, errors and workload counts; then disable
+the shadow for performance controls. For example:
+
+```sh
+HBS_EKK_CUTOFF_PRICE_SHADOW=1 build/bin/highs-node-lp-replay /tmp/bmilplib.nodes.trace
+```
 
 `captured_*` measurements time the actual solve call and phases, excluding
 capture serialization. Replay prints every iteration deviation and its total,
@@ -120,12 +147,16 @@ deviations before treating replay timing as the source's throughput.
 The binary format has a magic/version guard, native endianness and IEEE-double
 sentinel, `HighsInt` width, capture HiGHS version/git hash, and an exact option
 schema. It is a short-lived research format, not an archival interchange
-format. Version 2 adds the exact-cutoff timing and counters; its reader also
-accepts version 1 traces, whose captured exact-cutoff fields are reported as
-zero because they were not measured. Use a compatible build. Replay refuses different values of the LP
+format. Version 2 added the exact-cutoff timing and counters; version 3 adds
+exact-product and shadow metrics. The reader accepts versions 1 and 2 too;
+their missing captured fields are reported as zero because they were not
+measured. Use a compatible build. Replay refuses different values of the LP
 behavior gates `HBS_EKK_DUAL_REUSE`, `HBS_EKK_OBJBOUND_FIRSTCHECK`,
 `HBS_DSE_CARRY`, and `HBS_NO_FROZEN_RANDVEC`; capture and replay should use the
-same environment for these. Callback behavior is not serialized.
+same environment for these. The diagnostic shadow environment is recorded
+and reported separately in version 3. It can differ at replay because the
+original products/decisions remain authoritative, but its timing overhead can
+affect a tight time limit. Callback behavior is not serialized.
 
 Tests exercise the live capture gate against an uncaptured control, actual tree
 records, serial replay, parallel refusal, resident factor retention, row pins,

@@ -31,6 +31,8 @@ const HighsInt kHighsSlicedLimit = kSimplexConcurrencyLimit;
 /**
  * @brief Dual simplex solver for HiGHS
  */
+struct HighsNodeLpTiming;
+
 class HEkkDual {
  public:
   HEkkDual(HEkk& simplex)
@@ -273,6 +275,15 @@ class HEkkDual {
   // For this cutoff check only: fixed-zero nonbasic products in dual_row are
   // completed when the returned bound justifies publishing a cutoff result.
   double computeExactDualObjectiveValue(HVector& dual_col, HVector& dual_row);
+  // Diagnostic row-pricing comparison. The existing column products and
+  // objective remain authoritative; these helpers never modify simplex state.
+  double cutoffObjectiveFromProducts(const HVector& dual_col,
+                                     const HVector& dual_row) const;
+  void compareCutoffPricingShadow(const HVector& dual_col,
+                                  const HVector& dual_row,
+                                  const double column_value,
+                                  HighsNodeLpTiming& timing) const;
+
 
   /**
    * @brief PAMI: Choose the indices of a good set of rows to leave the

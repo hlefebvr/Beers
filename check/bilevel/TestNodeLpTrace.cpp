@@ -199,3 +199,39 @@ TEST_CASE("node LP replay retains objective cutoff exits", "[node_lp_trace]") {
   REQUIRE(result.tree_warm.timing.exact_objective > 0);
   std::remove(file.c_str());
 }
+
+TEST_CASE("node LP trace preserves large work counters and worst errors", "[node_lp_trace]") {
+  const std::string file = path("-work.trace");
+  std::remove(file.c_str());
+  HighsLp lp = model();
+  HighsProfiling profiling;
+  Highs h; configure(h, profiling); h.passModel(lp);
+  {
+    HighsNodeLpTrace trace(file, lp);
+    REQUIRE(solve(trace, h, true, false) == HighsStatus::kOk);
+    for (int i = 0; i < 2; ++i) {
+      REQUIRE(trace.begin(h, true, true));
+      HighsStatus status;
+      {
+        HighsNodeLpTimingScope scope(&trace.timing());
+        status = h.optimizeLpNodeResolve();
+      }
+      // Synthetic metric fixtures: work counters may exceed the array-size
+      // limit; errors aggregate by maximum, not by sum or average.
+      auto& t = trace.timing();
+      t.exact_price_eligible_nnz = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
+      t.exact_shadow_max_product_error = i == 0 ? 0.25 : 0.1;
+      t.exact_shadow_max_bound_error = i == 0 ? 0.5 : 0.2;
+      trace.end(h, status);
+    }
+  }
+  HighsNodeLpReplayResult result;
+  std::ostringstream report;
+  REQUIRE(replayNodeLpTrace(file, result, report));
+  REQUIRE(result.captured_tree_warm.solves == 2);
+  const auto& t = result.captured_tree_warm.timing;
+  REQUIRE(t.exact_price_eligible_nnz == UINT64_C(1100000000));
+  REQUIRE(t.exact_shadow_max_product_error == Approx(0.25));
+  REQUIRE(t.exact_shadow_max_bound_error == Approx(0.5));
+  std::remove(file.c_str());
+}
