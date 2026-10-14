@@ -2964,6 +2964,7 @@ bool HEkkDual::reachedExactObjectiveBound() {
       // Perturbation-gap false alarm: hand the remaining crossings of this
       // solve to the density-based throttle.
       ++exact_obj_bound_misses_;
+      if (auto* trace = nodeLpTimingSink()) ++trace->exact_objective_misses;
     }
     highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kInfo,
                 "%s on iteration %" HIGHSINT_FORMAT
@@ -2979,6 +2980,8 @@ bool HEkkDual::reachedExactObjectiveBound() {
 
 double HEkkDual::computeExactDualObjectiveValue(HVector& dual_col,
                                                 HVector& dual_row) {
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::exact_objective);
+  if (auto* trace = nodeLpTimingSink()) ++trace->exact_objective_checks;
   const HighsLp& lp = ekk_instance_.lp_;
   const SimplexBasis& basis = ekk_instance_.basis_;
   const HighsSimplexInfo& info = ekk_instance_.info_;

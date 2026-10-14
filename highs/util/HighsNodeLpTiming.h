@@ -18,6 +18,9 @@ struct HighsNodeLpTiming {
   double primal_update = 0;
   double factor_update = 0;
   uint64_t dual_iterations = 0;
+  double exact_objective = 0;
+  uint64_t exact_objective_checks = 0;
+  uint64_t exact_objective_misses = 0;
 };
 
 inline HighsNodeLpTiming*& nodeLpTimingSink() {

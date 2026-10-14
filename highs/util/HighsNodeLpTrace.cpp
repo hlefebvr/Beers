@@ -11,7 +11,8 @@
 namespace {
 // Native-endian IEEE doubles, with a format/endianness/HighsInt-width guard.
 // The format is for short-lived research traces, not an archival model format.
-const uint64_t kMagic = UINT64_C(0x4842534e4c505431);
+const uint64_t kMagicV1 = UINT64_C(0x4842534e4c505431);
+const uint64_t kMagic = UINT64_C(0x4842534e4c505432);
 const uint64_t kLimit = UINT64_C(100000000);
 const char* const kEnvironment[] = {
     "HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
@@ -274,14 +275,20 @@ void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putDouble(out, t.choose_column); putDouble(out, t.ftran);
   putDouble(out, t.dual_update); putDouble(out, t.primal_update);
   putDouble(out, t.factor_update); putInt(out, t.dual_iterations);
+  putDouble(out, t.exact_objective); putInt(out, t.exact_objective_checks);
+  putInt(out, t.exact_objective_misses);
 }
-HighsNodeLpTiming getTiming(std::istream& in) {
+HighsNodeLpTiming getTiming(std::istream& in, const bool extended) {
   HighsNodeLpTiming t;
   t.solve_wall = getDouble(in); t.ekk_solve = getDouble(in); t.initialise = getDouble(in);
   t.rebuild = getDouble(in); t.choose_row = getDouble(in);
   t.choose_column = getDouble(in); t.ftran = getDouble(in);
   t.dual_update = getDouble(in); t.primal_update = getDouble(in);
   t.factor_update = getDouble(in); t.dual_iterations = getCount(in);
+  if (extended) {
+    t.exact_objective = getDouble(in); t.exact_objective_checks = getCount(in);
+    t.exact_objective_misses = getCount(in);
+  }
   return t;
 }
 void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
@@ -290,6 +297,9 @@ void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
   a.choose_column += b.choose_column; a.ftran += b.ftran;
   a.dual_update += b.dual_update; a.primal_update += b.primal_update;
   a.factor_update += b.factor_update; a.dual_iterations += b.dual_iterations;
+  a.exact_objective += b.exact_objective;
+  a.exact_objective_checks += b.exact_objective_checks;
+  a.exact_objective_misses += b.exact_objective_misses;
 }
 void reportGroup(std::ostream& out, const char* name,
                  const HighsNodeLpReplayGroup& g) {
@@ -300,7 +310,10 @@ void reportGroup(std::ostream& out, const char* name,
       << " init_s=" << t.initialise << " rebuild_s=" << t.rebuild
       << " choose_row_s=" << t.choose_row << " choose_column_s=" << t.choose_column
       << " ftran_s=" << t.ftran << " dual_update_s=" << t.dual_update
-      << " primal_update_s=" << t.primal_update << " factor_update_s=" << t.factor_update << '\n';
+      << " primal_update_s=" << t.primal_update << " factor_update_s=" << t.factor_update
+      << " exact_objective_s=" << t.exact_objective
+      << " exact_objective_checks=" << t.exact_objective_checks
+      << " exact_objective_misses=" << t.exact_objective_misses << '\n';
 }
 }  // namespace
 
@@ -390,7 +403,10 @@ bool replayNodeLpTrace(const std::string& filename,
   try {
     std::ifstream in(filename, std::ios::binary);
     require(bool(in), "cannot open trace");
-    require(getInt(in) == int64_t(kMagic), "invalid trace magic or endianness");
+    const int64_t magic = getInt(in);
+    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV1),
+            "invalid trace magic or endianness");
+    const bool extended_timing = magic == int64_t(kMagic);
     require(getInt(in) == sizeof(HighsInt), "HighsInt width differs from capture");
     require(getDouble(in) == 1.2345678901234567, "incompatible double encoding");
     HighsProfiling profiling;
@@ -462,7 +478,7 @@ bool replayNodeLpTrace(const std::string& filename,
       const double expected_dual_max = getDouble(in);
       const double expected_primal_sum = getDouble(in);
       const double expected_dual_sum = getDouble(in);
-      const HighsNodeLpTiming captured_timing = getTiming(in);
+      const HighsNodeLpTiming captured_timing = getTiming(in, extended_timing);
       require(getInt(in) == serial, "record footer mismatch");
       HighsNodeLpTiming timing;
       HighsStatus call;

@@ -193,5 +193,7 @@ TEST_CASE("node LP replay retains objective cutoff exits", "[node_lp_trace]") {
   std::ostringstream report;
   REQUIRE(replayNodeLpTrace(file, result, report));
   REQUIRE(result.mismatches == 0);
+  REQUIRE(result.tree_warm.timing.exact_objective_checks > 0);
+  REQUIRE(result.tree_warm.timing.exact_objective > 0);
   std::remove(file.c_str());
 }

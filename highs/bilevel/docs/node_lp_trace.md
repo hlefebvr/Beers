@@ -81,7 +81,10 @@ Each epoch reports dimensions, nonzeros and matrix density outside timed regions
 with reason bits 1 = initial, 2 = structural/cost change, 4 = explicit reset.
 Each group reports solves, zero-pivot and 1–3-pivot solves, simplex iterations,
 solve wall time, HEkk solve time, initialization, dual rebuild, CHUZR,
-CHUZC, FTRAN, dual/primal updates, and basis/factor updates. CHUZC combines
+CHUZC, FTRAN, dual/primal updates, basis/factor updates, and exact objective
+cutoff computation. The exact cutoff bucket also counts checks and misses
+(the exact value did not justify the perturbed objective's crossing).
+CHUZC combines
 BTRAN, matrix pricing and the ratio test. FTRAN includes the bound-flip and
 steepest-edge transforms. The dual-update bucket also includes the immediately
 preceding pivot verification; primal update includes edge-weight maintenance.
@@ -117,7 +120,9 @@ deviations before treating replay timing as the source's throughput.
 The binary format has a magic/version guard, native endianness and IEEE-double
 sentinel, `HighsInt` width, capture HiGHS version/git hash, and an exact option
 schema. It is a short-lived research format, not an archival interchange
-format. Use a compatible build. Replay refuses different values of the LP
+format. Version 2 adds the exact-cutoff timing and counters; its reader also
+accepts version 1 traces, whose captured exact-cutoff fields are reported as
+zero because they were not measured. Use a compatible build. Replay refuses different values of the LP
 behavior gates `HBS_EKK_DUAL_REUSE`, `HBS_EKK_OBJBOUND_FIRSTCHECK`,
 `HBS_DSE_CARRY`, and `HBS_NO_FROZEN_RANDVEC`; capture and replay should use the
 same environment for these. Callback behavior is not serialized.
