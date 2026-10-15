@@ -462,6 +462,54 @@ class HEkk {
   void retainRowwiseMatrix();
   void markArColumnDirty(HighsInt iCol);
   bool repartitionRetainedRowwiseMatrix();
+
+  // HBS_EKK_AR_POSITION_UPDATE (see bilevel/docs/node_lp_ar_position_update.md):
+  // the per-pivot partition update of ar_matrix_ finds each entry of the
+  // entering and leaving columns by a linear scan of its row. With strictly
+  // ordered columns every (row, column) pair occupies exactly one slot, so
+  // a map from column-wise entry to row-wise slot locates the same slot and
+  // the update performs exactly the original swaps. The maps belong to the
+  // retained matrix (built in retainRowwiseMatrix, maintained by every pivot
+  // and repartition) and are trusted only while arPositionsUsable().
+  //   ar_slot_of_entry_[e]: row-wise slot of column-wise entry e
+  //   ar_entry_of_slot_[k]: column-wise entry held by row-wise slot k
+  //   ar_full_entry_[k]: column-wise entry of canonical slot k (static)
+  bool ar_position_valid_ = false;
+  std::vector<HighsInt> ar_slot_of_entry_;
+  std::vector<HighsInt> ar_entry_of_slot_;
+  std::vector<HighsInt> ar_full_entry_;
+  // Shadow scratch: the original update applied to a copy for comparison.
+  HighsSparseMatrix ar_shadow_matrix_;
+  // Scan history of the retained matrix while the maps are not built.
+  uint64_t ar_scan_steps_ = 0;
+  uint64_t ar_scan_entries_ = 0;
+  // Build policy (ski-rental): building the maps costs about as much as
+  // kArPositionBuildScanFactor scan steps per nonzero (locally ~5 ns per
+  // nonzero against ~0.5 ns per scan step on xuLarge1000). A positioned
+  // entry costs a few random accesses: locally it lost to the sequential
+  // scan at 11-16 slots per entry (drayage) and won at 50-74 (OR30x250) and
+  // 100-400 (xuLarge1000), so the maps are built only where the scan visits
+  // at least kArPositionMinScanPerEntry slots per entry on average. The
+  // policy only chooses between kernels that produce the same layout.
+  static constexpr double kArPositionBuildScanFactor = 12;
+  static constexpr double kArPositionMinScanPerEntry = 32;
+  static bool arPositionUpdateEnabled();
+  static bool arPositionUpdateShadowEnabled();
+  bool arPositionsUsable() const;
+  // The retained matrix can carry maps (eligible, matching, sized).
+  bool arPositionsBuildable() const;
+  // HighsSparseMatrix::update on ar_matrix_, counting the scanned slots
+  // (steps) and the entries moved.
+  void countingArUpdate(HighsInt variable_in, HighsInt variable_out,
+                        uint64_t& steps, uint64_t& entries);
+  // Builds the three maps from the freshly retained canonical rows and the
+  // partitioned layout; leaves ar_position_valid_ false on any inconsistency.
+  void buildArPositions();
+  // HighsSparseMatrix::update with map lookups instead of row scans.
+  void positionedArUpdate(HighsInt variable_in, HighsInt variable_out);
+  // The per-pivot partition update of ar_matrix_ (public for the unit tests
+  // that drive it against the scanning update).
+  void updateMatrix(const HighsInt variable_in, const HighsInt variable_out);
   // HBS_EKK_PERSIST_CHECK: recompute every reused value and compare. A
   // diagnostic: failures are counted, reported on stderr and summarised at
   // exit, never acted upon.
@@ -709,7 +757,6 @@ class HEkk {
   bool isBadBasisChange(const SimplexAlgorithm algorithm,
                         const HighsInt variable_in, const HighsInt row_out,
                         const HighsInt rebuild_reason);
-  void updateMatrix(const HighsInt variable_in, const HighsInt variable_out);
 
   void computeInfeasibilitiesForReporting(
       const SimplexAlgorithm algorithm,

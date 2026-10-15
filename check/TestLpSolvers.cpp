@@ -60,6 +60,65 @@ bool repartitionTestEnabled() {
   return ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", true);
 }
 
+bool arPositionTestEnabled() {
+  return ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_POSITION_UPDATE", true);
+}
+
+bool arPositionShadowTestEnabled() {
+  return ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_POSITION_UPDATE_SHADOW",
+                                           false);
+}
+
+// Bitwise equality of two partitioned row-wise layouts.
+bool sameRowwiseLayout(const HighsSparseMatrix& a, const HighsSparseMatrix& b) {
+  return a.start_ == b.start_ && a.p_end_ == b.p_end_ && a.index_ == b.index_ &&
+         a.value_.size() == b.value_.size() &&
+         std::memcmp(a.value_.data(), b.value_.data(),
+                     sizeof(double) * a.value_.size()) == 0;
+}
+
+// A deterministic pivot on the EKK basis: the variable in row_out leaves,
+// variable_in enters. Returns the leaving variable.
+HighsInt pivotTestBasis(HEkk& ekk, const HighsInt row_out,
+                        const HighsInt variable_in) {
+  const HighsInt variable_out = ekk.basis_.basicIndex_[row_out];
+  ekk.basis_.basicIndex_[row_out] = variable_in;
+  ekk.basis_.nonbasicFlag_[variable_in] = kNonbasicFlagFalse;
+  ekk.basis_.nonbasicFlag_[variable_out] = kNonbasicFlagTrue;
+  return variable_out;
+}
+
+// Pivot `count` times, updating ekk.ar_matrix_ through HEkk::updateMatrix and
+// a reference through the scanning HighsSparseMatrix::update, requiring the
+// layouts to stay bitwise equal. Returns the number of structural pivots.
+HighsInt pivotAndCompare(HEkk& ekk, HighsSparseMatrix& reference,
+                         const HighsInt count, uint32_t seed) {
+  const HighsInt n = ekk.lp_.num_col_, m = ekk.lp_.num_row_;
+  HighsInt structural = 0;
+  for (HighsInt k = 0; k < count; ++k) {
+    seed = (seed * 1103515245u + 12345u) & 0x7fffffffu;
+    const HighsInt row_out = HighsInt(seed % uint32_t(m));
+    // Prefer structural entering columns, with occasional logicals.
+    HighsInt variable_in = -1;
+    for (HighsInt probe = 0; probe < n + m; ++probe) {
+      const HighsInt candidate =
+          HighsInt((seed / 7 + uint32_t(probe) * 13) % uint32_t(n + m));
+      if (ekk.basis_.nonbasicFlag_[candidate] == kNonbasicFlagTrue &&
+          (candidate < n || seed % 5 == 0)) {
+        variable_in = candidate;
+        break;
+      }
+    }
+    REQUIRE(variable_in >= 0);
+    const HighsInt variable_out = pivotTestBasis(ekk, row_out, variable_in);
+    if (variable_in < n || variable_out < n) ++structural;
+    ekk.updateMatrix(variable_in, variable_out);
+    reference.update(variable_in, variable_out, ekk.lp_.a_matrix_);
+    REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
+  }
+  return structural;
+}
+
 // A column-wise matrix with the given column lengths: column j holds rows
 // 0..len-1 (ascending) with varied, sign-mixed values.
 HighsLp dualRowPriceTestLp(const HighsInt num_row,
@@ -1316,6 +1375,189 @@ TEST_CASE("dual row price keeps fixed column pins and releases identical",
   REQUIRE(candidate.released.col_value == control.released.col_value);
   REQUIRE(candidate.released.col_dual == control.released.col_dual);
   REQUIRE(candidate.released_iterations == control.released_iterations);
+}
+
+TEST_CASE("row-wise position update reproduces the scanned partition update",
+          "[highs_lp_solver]") {
+  // Column lengths 1..m with sign-mixed values: rows hold entries of many
+  // columns, and pivots move entries to both ends of each partition.
+  const HighsInt m = 24;
+  std::vector<HighsInt> lengths;
+  for (HighsInt col = 0; col < 240; ++col) lengths.push_back(1 + (col * 7) % m);
+  HEkk ekk;
+  HighsNodeLpTiming timing;
+  HighsNodeLpTimingScope scope(&timing);
+  setupDualRowPriceEkk(ekk, dualRowPriceTestLp(m, lengths), {3, 7, 11});
+  const bool gate = arPositionTestEnabled();
+  const bool shadow = arPositionShadowTestEnabled();
+  const bool retained = repartitionTestEnabled();
+  // The gate builds the maps once the scans have paid for them; the gate-off
+  // shadow builds them at once.
+  REQUIRE(ekk.ar_position_valid_ == (retained && !gate && shadow));
+  HighsSparseMatrix reference;
+  reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
+                                     ekk.basis_.nonbasicFlag_.data());
+  REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
+  HighsInt structural = pivotAndCompare(ekk, reference, 150, 17);
+  // Long rows: the scans pay for the maps within the first pivots.
+  const bool maps = retained && (gate || shadow);
+  REQUIRE(ekk.ar_position_valid_ == maps);
+  REQUIRE(timing.ar_position_builds == (maps ? 1 : 0));
+  if (gate && retained) {
+    REQUIRE(timing.ar_scan_steps >=
+            HEkk::kArPositionBuildScanFactor * ekk.lp_.a_matrix_.numNz());
+    REQUIRE(timing.ar_scan_steps >=
+            HEkk::kArPositionMinScanPerEntry * timing.ar_scan_entries);
+    REQUIRE(timing.ar_position_updates > 0);
+  } else {
+    REQUIRE(timing.ar_scan_steps == 0);
+  }
+  // A basis reinstall: the retained matrix is repartitioned and the maps
+  // follow the rewritten rows, then pivots continue on them.
+  const HighsInt n = ekk.lp_.num_col_;
+  for (HighsInt row = 0; row < 5; ++row) {
+    HighsInt col = (row * 11 + 2) % n;
+    while (ekk.basis_.nonbasicFlag_[col] != kNonbasicFlagTrue) col = (col + 1) % n;
+    pivotTestBasis(ekk, row, col);
+  }
+  ekk.status_.has_ar_matrix = false;
+  ekk.initialisePartitionedRowwiseMatrix();
+  reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
+                                     ekk.basis_.nonbasicFlag_.data());
+  REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
+  REQUIRE(ekk.ar_position_valid_ == maps);
+  const uint64_t positioned_before = timing.ar_position_updates;
+  structural += pivotAndCompare(ekk, reference, 150, 29);
+  REQUIRE(timing.ar_position_builds == (maps ? 1 : 0));
+  REQUIRE(timing.ar_update_calls == 300);
+  // After the build every structural pivot is positioned.
+  if (gate && retained)
+    REQUIRE(timing.ar_position_updates > positioned_before);
+  else
+    REQUIRE(timing.ar_position_updates == 0);
+  REQUIRE(timing.ar_position_fallbacks ==
+          uint64_t(gate && !retained ? structural : 0));
+  if (shadow && retained) {
+    REQUIRE(timing.ar_update_shadow_checks == uint64_t(structural));
+    REQUIRE(timing.ar_update_shadow_mismatches == 0);
+  } else {
+    REQUIRE(timing.ar_update_shadow_checks == 0);
+  }
+  // A matrix change drops the maps with the retained matrix; the gate
+  // rebuilds them only after new scans.
+  ekk.invalidateBasisMatrix();
+  REQUIRE_FALSE(ekk.arPositionsUsable());
+  ekk.initialisePartitionedRowwiseMatrix();
+  REQUIRE(ekk.arPositionsUsable() == (retained && !gate && shadow));
+  REQUIRE(ekk.ar_scan_steps_ == 0);
+}
+
+TEST_CASE("row-wise position update keeps the scan on short rows",
+          "[highs_lp_solver]") {
+  // Banded columns of length 2: rows of at most two entries, where a scan
+  // step per entry is cheaper than a map lookup, so the maps never pay.
+  const HighsInt m = 30;
+  HighsLp lp = dualRowPriceTestLp(m, std::vector<HighsInt>(m, 1));
+  lp.a_matrix_.index_.clear();
+  lp.a_matrix_.value_.clear();
+  lp.a_matrix_.start_ = {0};
+  for (HighsInt col = 0; col < m; ++col) {
+    lp.a_matrix_.index_.push_back(col);
+    lp.a_matrix_.value_.push_back(1);
+    if (col + 1 < m) {
+      lp.a_matrix_.index_.push_back(col + 1);
+      lp.a_matrix_.value_.push_back(-1);
+    }
+    lp.a_matrix_.start_.push_back(HighsInt(lp.a_matrix_.index_.size()));
+  }
+  HEkk ekk;
+  HighsNodeLpTiming timing;
+  HighsNodeLpTimingScope scope(&timing);
+  setupDualRowPriceEkk(ekk, lp);
+  HighsSparseMatrix reference;
+  reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
+                                     ekk.basis_.nonbasicFlag_.data());
+  pivotAndCompare(ekk, reference, 400, 11);
+  if (arPositionTestEnabled() && repartitionTestEnabled()) {
+    REQUIRE(timing.ar_scan_steps >
+            HEkk::kArPositionBuildScanFactor * ekk.lp_.a_matrix_.numNz());
+    REQUIRE(timing.ar_scan_steps <
+            HEkk::kArPositionMinScanPerEntry * timing.ar_scan_entries);
+    REQUIRE(timing.ar_position_builds == 0);
+    REQUIRE(timing.ar_position_updates == 0);
+    REQUIRE_FALSE(ekk.ar_position_valid_);
+  }
+}
+
+TEST_CASE("row-wise position update refuses unordered and corrupted maps",
+          "[highs_lp_solver]") {
+  {
+    // Unordered column rows: no maps, the scanning update runs.
+    HEkk ekk;
+    HighsNodeLpTiming timing;
+    HighsNodeLpTimingScope scope(&timing);
+    setupDualRowPriceEkk(ekk, denseCutoffTestLp(false));
+    REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
+    ekk.buildArPositions();
+    REQUIRE_FALSE(ekk.ar_position_valid_);
+    HighsSparseMatrix reference;
+    reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
+                                       ekk.basis_.nonbasicFlag_.data());
+    const HighsInt structural = pivotAndCompare(ekk, reference, 20, 5);
+    REQUIRE(timing.ar_position_updates == 0);
+    REQUIRE(timing.ar_scan_steps == 0);
+    REQUIRE(timing.ar_position_fallbacks ==
+            uint64_t(arPositionTestEnabled() ? structural : 0));
+  }
+  if (!repartitionTestEnabled() ||
+      !(arPositionTestEnabled() || arPositionShadowTestEnabled()))
+    return;
+#ifdef NDEBUG
+  // A corrupted map (the release build has no slot assertion): the shadow
+  // must catch the different layout and fall back to the scanned update;
+  // without the shadow the corruption is visible in the layout, which shows
+  // the comparison above is live.
+  HEkk ekk;
+  HighsNodeLpTiming timing;
+  HighsNodeLpTimingScope scope(&timing);
+  setupDualRowPriceEkk(ekk, denseCutoffTestLp(), {});
+  ekk.buildArPositions();
+  REQUIRE(ekk.ar_position_valid_);
+  HighsSparseMatrix reference;
+  reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
+                                     ekk.basis_.nonbasicFlag_.data());
+  // Enter a nonbasic structural column, pointing its first entry at another
+  // column's slot in the same row.
+  const HighsSparseMatrix& a = ekk.lp_.a_matrix_;
+  HighsInt variable_in = -1, wrong_slot = -1;
+  for (HighsInt col = 0; col < ekk.lp_.num_col_ && variable_in < 0; ++col) {
+    if (ekk.basis_.nonbasicFlag_[col] != kNonbasicFlagTrue) continue;
+    const HighsInt row = a.index_[a.start_[col]];
+    for (HighsInt k = ekk.ar_matrix_.start_[row];
+         k < ekk.ar_matrix_.p_end_[row]; ++k)
+      if (ekk.ar_matrix_.index_[k] != col) {
+        variable_in = col;
+        wrong_slot = k;
+        break;
+      }
+  }
+  REQUIRE(variable_in >= 0);
+  ekk.ar_slot_of_entry_[a.start_[variable_in]] = wrong_slot;
+  const HighsInt variable_out = pivotTestBasis(ekk, 0, variable_in);
+  ekk.updateMatrix(variable_in, variable_out);
+  reference.update(variable_in, variable_out, a);
+  if (arPositionShadowTestEnabled()) {
+    REQUIRE(timing.ar_update_shadow_checks == 1);
+    REQUIRE(timing.ar_update_shadow_mismatches == 1);
+    REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
+    REQUIRE_FALSE(ekk.ar_position_valid_);
+    // Further pivots keep matching through the other kernels.
+    pivotAndCompare(ekk, reference, 10, 3);
+    REQUIRE(timing.ar_update_shadow_mismatches == 1);
+  } else {
+    REQUIRE_FALSE(sameRowwiseLayout(ekk.ar_matrix_, reference));
+  }
+#endif
 }
 
 TEST_CASE("mip-with-lp-solver", "[highs_lp_solver]") {

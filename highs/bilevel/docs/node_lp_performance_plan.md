@@ -92,6 +92,11 @@ row-storage reuse still needs memory, ordering and invalidation analysis.
 [Persistent HEkk state](node_lp_persistence.md) then removes repeated
 per-solve work (solve-error checks, basic-value computations, row-wise matrix
 rebuilds, perturbed duals) behind separate gates, with measured applicability.
+[Ordered row PRICE in `computeDual`](node_lp_dual_row_price.md) prices
+reconstruction through the resident row matrix, and the
+[positioned partition update](node_lp_ar_position_update.md) removes the
+per-pivot row scans of `HEkk::updateMatrix`; both are bitwise identical to
+the code they replace.
 
 The first specialization reuses the existing dual simplex and factorization:
 

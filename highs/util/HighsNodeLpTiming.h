@@ -153,6 +153,25 @@ struct HighsNodeLpTiming {
   uint64_t compute_dual_row_dense_refusals = 0;
   uint64_t compute_dual_shadow_checks = 0;
   uint64_t compute_dual_shadow_bit_mismatches = 0;
+  // V10: per-pivot partition update of the row-wise matrix
+  // (HBS_EKK_AR_POSITION_UPDATE). ar_update times every HEkk::updateMatrix
+  // call, whichever kernel ran, and is nested in factor_update for dual
+  // pivots; shadow time is diagnostic work inside it. Map construction is
+  // nested in the row-matrix build scopes.
+  double ar_update = 0;
+  double ar_update_shadow = 0;
+  double ar_position_build = 0;
+  uint64_t ar_update_calls = 0;
+  uint64_t ar_position_updates = 0;
+  uint64_t ar_position_fallbacks = 0;
+  uint64_t ar_position_builds = 0;
+  uint64_t ar_position_build_refusals = 0;
+  uint64_t ar_update_shadow_checks = 0;
+  uint64_t ar_update_shadow_mismatches = 0;
+  // Slots visited and entries moved by the counting scan before the maps
+  // are built (gate on).
+  uint64_t ar_scan_steps = 0;
+  uint64_t ar_scan_entries = 0;
   HighsEkkWorkCounters ekk;
 };
 

@@ -853,6 +853,21 @@ if(BUILD_BILEVEL)
       COMMAND unit_tests "[highs_lp_solver]")
     set_tests_properties(hbs_ekk_persist_lp_unit PROPERTIES TIMEOUT 600
       ENVIRONMENT "HBS_EKK_SOLVE_ERROR_CACHE=1;HBS_EKK_PRIMAL_DELTA=1;HBS_EKK_AR_REPARTITION=1;HBS_FREEZE_GUARD_TREE=1;HBS_EKK_DUAL_PERTURBED_REUSE=1")
+    # HBS_EKK_AR_POSITION_UPDATE (default on): the LP unit cases with its
+    # layout shadow (which must also catch a corrupted map) and with the gate
+    # off, each process-wide.
+    # Separate working directories: some cases write model files to the
+    # current directory, and ctest -j runs these beside unit_tests_all.
+    foreach(variant shadow off)
+      file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ar_position_${variant}")
+      add_test(NAME hbs_ekk_ar_position_lp_unit_${variant}
+        COMMAND unit_tests "[highs_lp_solver]"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ar_position_${variant}")
+    endforeach()
+    set_tests_properties(hbs_ekk_ar_position_lp_unit_shadow PROPERTIES
+      TIMEOUT 600 ENVIRONMENT "HBS_EKK_AR_POSITION_UPDATE_SHADOW=1")
+    set_tests_properties(hbs_ekk_ar_position_lp_unit_off PROPERTIES
+      TIMEOUT 600 ENVIRONMENT "HBS_EKK_AR_POSITION_UPDATE=0")
   endif()
 
 
