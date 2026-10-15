@@ -8,6 +8,15 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <time.h>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+#include "bilevel/data/env_flag.hpp"
 
 HighsNodeLpTiming*& nodeLpTimingSink() {
   static thread_local HighsNodeLpTiming* sink = nullptr;
@@ -23,11 +32,17 @@ const uint64_t kMagicV3 = UINT64_C(0x4842534e4c505433);
 const uint64_t kMagicV4 = UINT64_C(0x4842534e4c505434);
 const uint64_t kMagicV5 = UINT64_C(0x4842534e4c505435);
 const uint64_t kMagicV6 = UINT64_C(0x4842534e4c505436);
-const uint64_t kMagic = UINT64_C(0x4842534e4c505437);
+const uint64_t kMagicV7 = UINT64_C(0x4842534e4c505437);
+const uint64_t kMagic = UINT64_C(0x4842534e4c505438);
 const uint64_t kLimit = UINT64_C(100000000);
 const char* const kEnvironment[] = {
     "HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
     "HBS_NO_FROZEN_RANDVEC"};
+
+const char* const kPersistenceEnvironment[] = {
+    "HBS_EKK_SOLVE_ERROR_CACHE", "HBS_EKK_PRIMAL_REUSE",
+    "HBS_EKK_AR_REPARTITION", "HBS_EKK_PRIMAL_DELTA",
+    "HBS_EKK_DUAL_PERTURBED_REUSE", "HBS_FREEZE_GUARD_TREE"};
 
 void require(bool ok, const char* message) {
   if (!ok) throw std::runtime_error(message);
@@ -285,6 +300,23 @@ HighsOptions getOptions(std::istream& in) {
   options.setLogOptions();
   return options;
 }
+double threadCpuSeconds() {
+#ifdef _WIN32
+  FILETIME created, exited, kernel, user;
+  if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user))
+    return 0;
+  ULARGE_INTEGER k, u;
+  k.LowPart = kernel.dwLowDateTime; k.HighPart = kernel.dwHighDateTime;
+  u.LowPart = user.dwLowDateTime; u.HighPart = user.dwHighDateTime;
+  return 1e-7 * (double(k.QuadPart) + double(u.QuadPart));
+#elif defined(CLOCK_THREAD_CPUTIME_ID)
+  timespec ts;
+  if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;
+  return double(ts.tv_sec) + 1e-9 * double(ts.tv_nsec);
+#else
+  return 0;  // unavailable; wall time remains available on every platform
+#endif
+}
 void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putDouble(out, t.solve_wall); putDouble(out, t.ekk_solve); putDouble(out, t.initialise);
   putDouble(out, t.rebuild); putDouble(out, t.choose_row);
@@ -343,6 +375,34 @@ void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putDouble(out, t.proof_rowmax);
   putInt(out, t.proof_rowmax_column_builds);
   putInt(out, t.proof_rowmax_matrix_builds);
+  putInt(out, t.ekk.compute_dual_calls);
+  putDouble(out, t.ekk.compute_dual);
+  putInt(out, t.ekk.fresh_dual_reuses);
+  putInt(out, t.ekk.compute_primal_calls);
+  putDouble(out, t.ekk.compute_primal);
+  putInt(out, t.ekk.ar_matrix_builds);
+  putDouble(out, t.ekk.ar_matrix_build);
+  putInt(out, t.ekk.factor_solve_error_calls);
+  putInt(out, t.ekk.factor_solve_error_refactors);
+  putDouble(out, t.ekk.factor_solve_error);
+  putInt(out, t.ekk.perturbed_dual_solves);
+  putInt(out, t.ekk.solve_error_cache_hits);
+  putInt(out, t.ekk.primal_reuse_hits);
+  putInt(out, t.ekk.perturbed_dual_reuse_hits);
+  putInt(out, t.ekk.perturbed_dual_delta_hits);
+  putInt(out, t.ekk.perturbed_dual_delta_basic);
+  putInt(out, t.ekk.perturbed_dual_misses);
+  putInt(out, t.ekk.ar_repartitions);
+  putInt(out, t.ekk.ar_repartition_rows);
+  putInt(out, t.ekk.ar_row_max_builds);
+  putInt(out, t.ekk.primal_delta_hits);
+  putInt(out, t.ekk.primal_delta_columns);
+  putInt(out, t.ekk.primal_delta_fallbacks);
+  putInt(out, t.ekk.persist_checks);
+  putInt(out, t.ekk.persist_check_failures);
+  putDouble(out, t.ekk.persist_check_max_error);
+  putInt(out, t.ekk.invert_calls);
+  putInt(out, t.ekk.randvec_regenerations);
 }
 HighsNodeLpTiming getTiming(std::istream& in, const int version) {
   HighsNodeLpTiming t;
@@ -415,6 +475,36 @@ HighsNodeLpTiming getTiming(std::istream& in, const int version) {
     t.proof_rowmax_column_builds = getCounter(in);
     t.proof_rowmax_matrix_builds = getCounter(in);
   }
+  if (version >= 8) {
+    t.ekk.compute_dual_calls = getCounter(in);
+    t.ekk.compute_dual = getDouble(in);
+    t.ekk.fresh_dual_reuses = getCounter(in);
+    t.ekk.compute_primal_calls = getCounter(in);
+    t.ekk.compute_primal = getDouble(in);
+    t.ekk.ar_matrix_builds = getCounter(in);
+    t.ekk.ar_matrix_build = getDouble(in);
+    t.ekk.factor_solve_error_calls = getCounter(in);
+    t.ekk.factor_solve_error_refactors = getCounter(in);
+    t.ekk.factor_solve_error = getDouble(in);
+    t.ekk.perturbed_dual_solves = getCounter(in);
+    t.ekk.solve_error_cache_hits = getCounter(in);
+    t.ekk.primal_reuse_hits = getCounter(in);
+    t.ekk.perturbed_dual_reuse_hits = getCounter(in);
+    t.ekk.perturbed_dual_delta_hits = getCounter(in);
+    t.ekk.perturbed_dual_delta_basic = getCounter(in);
+    t.ekk.perturbed_dual_misses = getCounter(in);
+    t.ekk.ar_repartitions = getCounter(in);
+    t.ekk.ar_repartition_rows = getCounter(in);
+    t.ekk.ar_row_max_builds = getCounter(in);
+    t.ekk.primal_delta_hits = getCounter(in);
+    t.ekk.primal_delta_columns = getCounter(in);
+    t.ekk.primal_delta_fallbacks = getCounter(in);
+    t.ekk.persist_checks = getCounter(in);
+    t.ekk.persist_check_failures = getCounter(in);
+    t.ekk.persist_check_max_error = getDouble(in);
+    t.ekk.invert_calls = getCounter(in);
+    t.ekk.randvec_regenerations = getCounter(in);
+  }
   return t;
 }
 void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
@@ -478,13 +568,15 @@ void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
   a.proof_rowmax += b.proof_rowmax;
   a.proof_rowmax_column_builds += b.proof_rowmax_column_builds;
   a.proof_rowmax_matrix_builds += b.proof_rowmax_matrix_builds;
+  a.ekk.add(b.ekk);
 }
 void reportGroup(std::ostream& out, const char* name,
                  const HighsNodeLpReplayGroup& g) {
   const auto& t = g.timing;
   out << name << ": solves=" << g.solves << " zero_pivot=" << g.zero_pivot
       << " few_pivot=" << g.few_pivot << " iterations=" << g.iterations
-      << " solve_s=" << g.solve_seconds << " ekk_s=" << t.ekk_solve
+      << " solve_s=" << g.solve_seconds << " solve_cpu_s=" << g.solve_cpu_seconds
+      << " ekk_s=" << t.ekk_solve
       << " init_s=" << t.initialise << " rebuild_s=" << t.rebuild
       << " choose_row_s=" << t.choose_row << " choose_column_s=" << t.choose_column
       << " ftran_s=" << t.ftran << " dual_update_s=" << t.dual_update
@@ -547,6 +639,39 @@ void reportGroup(std::ostream& out, const char* name,
       << " proof_rowmax_column_builds=" << t.proof_rowmax_column_builds
       << " proof_rowmax_matrix_builds=" << t.proof_rowmax_matrix_builds << '\n';
 }
+// Fixed-cost work counters, serialized for native captures since V8.
+void reportEkkWork(std::ostream& out, const char* name,
+                   const HighsNodeLpReplayGroup& g) {
+  const HighsEkkWorkCounters& e = g.timing.ekk;
+  out << name << "_ekk: compute_dual_calls=" << e.compute_dual_calls
+      << " compute_dual_s=" << e.compute_dual
+      << " fresh_dual_reuses=" << e.fresh_dual_reuses
+      << " compute_primal_calls=" << e.compute_primal_calls
+      << " compute_primal_s=" << e.compute_primal
+      << " ar_matrix_builds=" << e.ar_matrix_builds
+      << " ar_matrix_build_s=" << e.ar_matrix_build
+      << " factor_solve_error_calls=" << e.factor_solve_error_calls
+      << " factor_solve_error_s=" << e.factor_solve_error
+      << " factor_solve_error_refactors=" << e.factor_solve_error_refactors
+      << " perturbed_dual_solves=" << e.perturbed_dual_solves
+      << " solve_error_cache_hits=" << e.solve_error_cache_hits
+      << " primal_reuse_hits=" << e.primal_reuse_hits
+      << " perturbed_dual_reuse_hits=" << e.perturbed_dual_reuse_hits
+      << " perturbed_dual_delta_hits=" << e.perturbed_dual_delta_hits
+      << " perturbed_dual_delta_basic=" << e.perturbed_dual_delta_basic
+      << " perturbed_dual_misses=" << e.perturbed_dual_misses
+      << " ar_repartitions=" << e.ar_repartitions
+      << " ar_repartition_rows=" << e.ar_repartition_rows
+      << " ar_row_max_builds=" << e.ar_row_max_builds
+      << " primal_delta_hits=" << e.primal_delta_hits
+      << " primal_delta_columns=" << e.primal_delta_columns
+      << " primal_delta_fallbacks=" << e.primal_delta_fallbacks
+      << " persist_checks=" << e.persist_checks
+      << " persist_check_failures=" << e.persist_check_failures
+      << " persist_check_max_error=" << e.persist_check_max_error
+      << " invert_calls=" << e.invert_calls
+      << " randvec_regenerations=" << e.randvec_regenerations << '\n';
+}
 }  // namespace
 
 HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
@@ -572,6 +697,10 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
   putString(out_, reuse ? std::string("set:") + reuse : "unset");
   const char* rowmax = std::getenv("HBS_EKK_INFEAS_ROWMAX");
   putString(out_, rowmax ? std::string("set:") + rowmax : "unset");
+  for (const char* name : kPersistenceEnvironment) {
+    const char* value = std::getenv(name);
+    putString(out_, value ? std::string("set:") + value : "unset");
+  }
 }
 HighsNodeLpTrace::~HighsNodeLpTrace() {
   if (out_.is_open()) {
@@ -641,23 +770,24 @@ bool replayNodeLpTrace(const std::string& filename,
                        HighsNodeLpReplayResult& result, std::ostream& report,
                        const bool allow_cutoff_row_price_change,
                        const bool allow_cutoff_price_reuse_change,
-                       const bool allow_infeas_rowmax_change) {
+                       const bool allow_infeas_rowmax_change,
+                       const bool ignore_time_limit,
+                       const bool allow_persistence_change) {
   result = HighsNodeLpReplayResult();
   try {
     std::ifstream in(filename, std::ios::binary);
     require(bool(in), "cannot open trace");
     const int64_t magic = getInt(in);
-    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV6) ||
+    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV7) || magic == int64_t(kMagicV6) ||
                 magic == int64_t(kMagicV5) ||
                 magic == int64_t(kMagicV4) ||
                 magic == int64_t(kMagicV3) ||
                 magic == int64_t(kMagicV2) || magic == int64_t(kMagicV1),
             "invalid trace magic or endianness");
-    const int timing_version = magic == int64_t(kMagic) ? 7 :
-        (magic == int64_t(kMagicV6) ? 6 :
-         (magic == int64_t(kMagicV5) ? 5 :
-          (magic == int64_t(kMagicV4) ? 4 :
-           (magic == int64_t(kMagicV3) ? 3 : (magic == int64_t(kMagicV2) ? 2 : 1)))));
+    const int timing_version = magic == int64_t(kMagic) ? 8 :
+        magic == int64_t(kMagicV7) ? 7 : magic == int64_t(kMagicV6) ? 6 :
+        magic == int64_t(kMagicV5) ? 5 : magic == int64_t(kMagicV4) ? 4 :
+        magic == int64_t(kMagicV3) ? 3 : magic == int64_t(kMagicV2) ? 2 : 1;
     require(getInt(in) == sizeof(HighsInt), "HighsInt width differs from capture");
     require(getDouble(in) == 1.2345678901234567, "incompatible double encoding");
     HighsProfiling profiling;
@@ -665,6 +795,13 @@ bool replayNodeLpTrace(const std::string& filename,
     solver.setOptionValue("output_flag", false);
     solver.setOptionValue("threads", 1);
     solver.setOptionValue("parallel", "off");
+    // HBS_FREEZE_GUARD_TREE moves the frozen-randvec guard to tree node
+    // solves of the MIP relaxation, which replay cannot reproduce: replay
+    // then keeps freezing on for every record (no guard at all) and ignores
+    // the recorded latch.
+    const bool keep_frozen_randvec =
+        ::highs::bilevel::util::hbs_env_on("HBS_FREEZE_GUARD_TREE", false);
+    if (keep_frozen_randvec) solver.setFrozenRandvecGuardExternal(true);
     require(solver.initializeMultiThreading() == HighsStatus::kOk,
             "serial scheduler initialization failed");
     solver.initializeSingleThreadedProfiling(&profiling);
@@ -685,7 +822,9 @@ bool replayNodeLpTrace(const std::string& filename,
     const std::string replay_row = row ? std::string("set:") + row : "unset";
     report << "captured_cutoff_row_environment=" << captured_row
            << " replay_cutoff_row_environment=" << replay_row
-           << " cutoff_row_change_allowed=" << allow_cutoff_row_price_change << '\n';
+           << " cutoff_row_change_allowed=" << allow_cutoff_row_price_change
+           << " time_limit_ignored=" << ignore_time_limit
+           << " randvec_latch_ignored=" << keep_frozen_randvec << '\n';
     require(timing_version < 4 || captured_row == replay_row || allow_cutoff_row_price_change,
             "cutoff row-pricing environment differs; use --allow-cutoff-row-price-change for an explicit A/B replay");
     const std::string captured_reuse = timing_version >= 6 ? getString(in) : "unrecorded";
@@ -704,6 +843,15 @@ bool replayNodeLpTrace(const std::string& filename,
            << " infeas_rowmax_change_allowed=" << allow_infeas_rowmax_change << '\n';
     require(timing_version < 7 || captured_rowmax == replay_rowmax || allow_infeas_rowmax_change,
             "infeasibility row-max environment differs; use --allow-infeas-rowmax-change for an explicit A/B replay");
+    for (const char* name : kPersistenceEnvironment) {
+      const std::string captured = timing_version >= 8 ? getString(in) : "unrecorded";
+      const char* value = std::getenv(name);
+      const std::string current = value ? std::string("set:") + value : "unset";
+      report << "persistence_environment=" << name << " captured=" << captured
+             << " replay=" << current << " change_allowed=" << allow_persistence_change << '\n';
+      require(timing_version < 8 || captured == current || allow_persistence_change,
+              "persistence environment differs; use --allow-persistence-change for an explicit A/B replay");
+    }
     uint64_t sequence = 0;
     bool complete = false;
     for (;;) {
@@ -736,6 +884,12 @@ bool replayNodeLpTrace(const std::string& filename,
       const bool reinstall = getInt(in) != 0;
       if (reinstall) {
         const HighsBasis basis = getBasis(in);
+        if (!epoch && basis.valid) {
+          const HighsBasis& resident = solver.getBasis();
+          if (resident.valid && resident.col_status == basis.col_status &&
+              resident.row_status == basis.row_status)
+            ++result.identical_reinstalls;
+        }
         require((basis.valid ? solver.setBasis(basis, "node LP replay") : solver.setBasis())
                     != HighsStatus::kError, "captured basis rejected");
         if (!epoch) ++result.basis_reinstalls;
@@ -745,8 +899,18 @@ bool replayNodeLpTrace(const std::string& filename,
       // Convert its remaining allowance to this resident replay's clock.
       options.time_limit = std::isfinite(options.time_limit) ?
           solver.getRunTime() + std::max(0.0, getDouble(in)) : getDouble(in);
+      // A/B replays of a time-limited capture: wall-clock limits make the
+      // tail records nondeterministic under load.
+      if (ignore_time_limit) options.time_limit = kHighsInf;
       require(solver.passOptions(options) != HighsStatus::kError, "captured options rejected");
-      if (getInt(in)) solver.disableFrozenRandvec();
+      if (getInt(in)) {
+        if (!keep_frozen_randvec) solver.disableFrozenRandvec();
+        ++result.randvec_latched_records;
+        if (result.randvec_latch_first_record < 0) {
+          result.randvec_latch_first_record = serial;
+          report << "randvec_latch record=" << serial << " tree=" << tree << '\n';
+        }
+      }
       const HighsStatus expected_call = HighsStatus(getInt(in));
       const HighsModelStatus expected_status = HighsModelStatus(getInt(in));
       const double expected_objective = getDouble(in);
@@ -762,10 +926,12 @@ bool replayNodeLpTrace(const std::string& filename,
       HighsNodeLpTiming timing;
       HighsStatus call;
       const auto t0 = std::chrono::steady_clock::now();
+      const double cpu0 = threadCpuSeconds();
       {
         HighsNodeLpTimingScope scope(&timing);
         call = fast ? solver.optimizeLpNodeResolve() : solver.optimizeLp();
       }
+      const double cpu = threadCpuSeconds() - cpu0;
       const double elapsed = std::chrono::duration<double>(
           std::chrono::steady_clock::now() - t0).count();
       auto& group = tree ? (epoch ? result.tree_anchor :
@@ -791,9 +957,21 @@ bool replayNodeLpTrace(const std::string& filename,
                << " captured=" << expected_iterations << " replay=" << iterations << '\n';
       }
       group.solve_seconds += elapsed;
+      group.solve_cpu_seconds += cpu;
       addTiming(group.timing, timing);
       const bool status_ok = solver.getModelStatus() == expected_status && call == expected_call;
       const double objective = solver.getInfo().objective_function_value;
+      {
+        uint64_t objective_bits = 0;
+        std::memcpy(&objective_bits, &objective, sizeof(objective_bits));
+        const uint64_t fields[4] = {uint64_t(call), uint64_t(solver.getModelStatus()),
+                                    uint64_t(iterations), objective_bits};
+        for (const uint64_t field : fields)
+          for (int byte = 0; byte < 8; ++byte) {
+            result.outcome_digest ^= (field >> (8 * byte)) & 0xff;
+            result.outcome_digest *= 1099511628211ull;
+          }
+      }
       // A cutoff value, infeasible objective or numerical exit is not an optimum.
       const bool objective_ok = expected_status != HighsModelStatus::kOptimal ||
           (std::isfinite(expected_objective) && std::isfinite(objective) &&
@@ -827,7 +1005,11 @@ bool replayNodeLpTrace(const std::string& filename,
            << " basis_reinstalls=" << result.basis_reinstalls
            << " bound_changes=" << result.bound_changes << " row_pins=" << result.row_pins
            << " bound_releases=" << result.bound_releases
-           << " iteration_deviations=" << result.iteration_deviations << " mismatches=" << result.mismatches << '\n';
+           << " iteration_deviations=" << result.iteration_deviations << " mismatches=" << result.mismatches
+           << " identical_reinstalls=" << result.identical_reinstalls
+           << " outcome_digest=" << std::hex << result.outcome_digest << std::dec
+           << " randvec_latched_records=" << result.randvec_latched_records
+           << " randvec_latch_first_record=" << result.randvec_latch_first_record << '\n';
     reportGroup(report, "captured_tree_warm", result.captured_tree_warm);
     reportGroup(report, "captured_tree_anchor", result.captured_tree_anchor);
     reportGroup(report, "captured_tree_restore", result.captured_tree_restore);
@@ -836,6 +1018,14 @@ bool replayNodeLpTrace(const std::string& filename,
     reportGroup(report, "tree_anchor", result.tree_anchor);
     reportGroup(report, "tree_restore", result.tree_restore);
     reportGroup(report, "resident_auxiliary", result.auxiliary);
+    reportEkkWork(report, "captured_tree_warm", result.captured_tree_warm);
+    reportEkkWork(report, "captured_tree_anchor", result.captured_tree_anchor);
+    reportEkkWork(report, "captured_tree_restore", result.captured_tree_restore);
+    reportEkkWork(report, "captured_resident_auxiliary", result.captured_auxiliary);
+    reportEkkWork(report, "tree_warm", result.tree_warm);
+    reportEkkWork(report, "tree_anchor", result.tree_anchor);
+    reportEkkWork(report, "tree_restore", result.tree_restore);
+    reportEkkWork(report, "resident_auxiliary", result.auxiliary);
     return result.mismatches == 0;
   } catch (const std::exception& e) {
     report << "replay error: " << e.what() << '\n';

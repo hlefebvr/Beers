@@ -132,6 +132,32 @@ the shadow for performance controls. For example:
 HBS_EKK_CUTOFF_PRICE_SHADOW=1 build/bin/highs-node-lp-replay /tmp/bmilplib.nodes.trace
 ```
 
+Replay groups also report `solve_cpu_s`, the thread CPU time of the solve
+calls; on a loaded machine it is a much steadier comparison than `solve_s`.
+Captured groups report zero for it.
+
+Each replay group also prints a `<group>_ekk` line of per-solve fixed work in
+HEkk: `computeDual`/`computePrimal` calls and time, fresh-dual reuses, row-wise
+matrix builds, factor solve-error checks (and the refactors they triggered),
+INVERTs, perturbed dual solves and random-vector regenerations. Since version 8 these counters
+are serialized and also reported for captured groups; older captures have zero
+for counters they did not record. The summary line
+adds `identical_reinstalls` (non-anchor basis reinstalls whose statuses equal
+the resident basis) and the frozen random-vector latch: the number of records
+captured with the latch off and the first such record, which is also printed as
+`randvec_latch record=...`.
+`outcome_digest` hashes every record's replay call status, model status,
+iteration count and objective bits. Equal digests summarize matching per-call outcomes in
+two replays; they do not record intermediate pivots or bases. Use explicit
+basis/pivot checks when those are required. A time-limited capture's tail records can
+hit the converted wall-clock limit at different points on a loaded machine,
+which makes those replays nondeterministic; `--no-time-limit` removes the
+per-record time limit for such A/B replays (those records then report their
+unlimited outcome as a status mismatch against the capture). With
+`HBS_FREEZE_GUARD_TREE` set, replay cannot reproduce the tree-only guard; it
+keeps the random vectors frozen for every record, ignores the recorded latch and
+prints `randvec_latch_ignored=1`.
+
 `captured_*` measurements time the actual solve call and phases, excluding
 capture serialization. Replay prints every iteration deviation and its total,
 so a different pivot path is visible. Epoch factorization costs must not be
@@ -195,7 +221,7 @@ shadow metrics; version 4 adds ordered-row measurements and records
 `HBS_EKK_CUTOFF_ROW_PRICE`. Version 5 adds native reconstruction attribution;
 version 6 adds cutoff-return pricing reuse counters and records
 `HBS_EKK_CUTOFF_PRICE_REUSE`. Version 7 adds proof row-max preparation metrics and records
-`HBS_EKK_INFEAS_ROWMAX`. The reader accepts versions 1 through 6 too. Missing
+`HBS_EKK_INFEAS_ROWMAX`. The reader accepts versions 1 through 7 too. Missing
 captured metrics are zero because they were not measured, and missing behavior
 gates are explicitly reported as `unrecorded`; those historical traces may
 exercise the new candidate. Replay refuses different values of the four
@@ -232,3 +258,25 @@ claim about source node throughput. The integration fixture
 status/objective mismatches, while still showing iteration deviations. Both
 outcomes are reported explicitly; the checks are not weakened for the harder
 trace.
+
+## Integrated persistence diagnostics (version 8)
+
+Version 8 keeps versions 5–7's native reconstruction attribution and adds
+`HighsEkkWorkCounters` to each captured record. Native and replay `_ekk` groups
+both report solve-error checks/cache hits, primal reuse/deltas, canonical row
+repartition work, perturbed-dual reuse and checker results. These counters and
+timers overlap existing reconstruction scopes; do not sum them as exclusive
+costs. Older captures have zero for counters they never measured.
+
+The header records the raw values of `HBS_EKK_SOLVE_ERROR_CACHE`,
+`HBS_EKK_PRIMAL_REUSE`, `HBS_EKK_AR_REPARTITION`, `HBS_EKK_PRIMAL_DELTA`,
+`HBS_EKK_DUAL_PERTURBED_REUSE`, and `HBS_FREEZE_GUARD_TREE`. Replay refuses
+changes unless `--allow-persistence-change` is supplied. This override does
+not authorize changes to the independently guarded cutoff or proof-rowmax
+gates. Checks of recorded status and optimal objectives remain active with
+all overrides and with `--no-time-limit`.
+
+Replay reports thread CPU seconds on Windows and platforms exposing
+`CLOCK_THREAD_CPUTIME_ID`; unsupported platforms report zero for that metric.
+Wall time remains available. `--no-time-limit` removes only the recorded solve
+time limit, which can make the tail of a time-limited capture deterministic.

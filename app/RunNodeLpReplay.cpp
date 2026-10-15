@@ -2,22 +2,26 @@
 #include "util/HighsNodeLpTrace.h"
 
 int main(int argc, char** argv) {
-  bool allow_row_change = false;
-  bool allow_reuse_change = false;
-  bool allow_rowmax_change = false;
-  int i = 1;
-  for (; i < argc - 1; ++i) {
-    const std::string argument(argv[i]);
-    if (argument == "--allow-cutoff-row-price-change") allow_row_change = true;
-    else if (argument == "--allow-cutoff-price-reuse-change") allow_reuse_change = true;
-    else if (argument == "--allow-infeas-rowmax-change") allow_rowmax_change = true;
-    else break;
+  bool row = false, reuse = false, rowmax = false;
+  bool no_limit = false, persistence = false, usage_error = false;
+  const char* trace = nullptr;
+  for (int i = 1; i < argc; ++i) {
+    const std::string value = argv[i];
+    if (value == "--allow-cutoff-row-price-change") row = true;
+    else if (value == "--allow-cutoff-price-reuse-change") reuse = true;
+    else if (value == "--allow-infeas-rowmax-change") rowmax = true;
+    else if (value == "--allow-persistence-change") persistence = true;
+    else if (value == "--no-time-limit") no_limit = true;
+    else if (!trace && !value.empty() && value[0] != '-') trace = argv[i];
+    else usage_error = true;
   }
-  if (i != argc - 1 || std::string(argv[i]).compare(0, 2, "--") == 0) {
-    std::cerr << "Usage: highs-node-lp-replay [--allow-cutoff-row-price-change] [--allow-cutoff-price-reuse-change] [--allow-infeas-rowmax-change] TRACE_FILE\n";
+  if (usage_error || !trace) {
+    std::cerr << "Usage: highs-node-lp-replay [--allow-cutoff-row-price-change]"
+                 " [--allow-cutoff-price-reuse-change] [--allow-infeas-rowmax-change]"
+                 " [--allow-persistence-change] [--no-time-limit] TRACE_FILE\n";
     return 2;
   }
   HighsNodeLpReplayResult result;
-  return replayNodeLpTrace(argv[i], result, std::cout, allow_row_change,
-                           allow_reuse_change, allow_rowmax_change) ? 0 : 1;
+  return replayNodeLpTrace(trace, result, std::cout, row, reuse, rowmax,
+                           no_limit, persistence) ? 0 : 1;
 }

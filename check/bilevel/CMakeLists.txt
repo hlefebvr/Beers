@@ -819,6 +819,24 @@ if(BUILD_BILEVEL)
       "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
   set_tests_properties(hbs_node_lp_trace_integration PROPERTIES TIMEOUT 240)
+  # HBS_EKK_* warm re-solve persistence gates: exact gates keep the replay
+  # digest, the persistence check passes (and fails under corruption), the
+  # rounding-changing gates fire, and a gated full solve keeps the optimum.
+  add_test(NAME hbs_ekk_persist_integration
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ekk_persist.py"
+      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
+      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+      "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
+  set_tests_properties(hbs_ekk_persist_integration PROPERTIES TIMEOUT 600)
+  # The HiGHS LP-solver unit tests (built with ALL_TESTS) with every gate on:
+  # the gates are process-wide environment switches, so the default unit run
+  # cannot exercise them (e.g. the row-wise matrix lifecycle checks).
+  if (TARGET unit_tests)
+    add_test(NAME hbs_ekk_persist_lp_unit
+      COMMAND unit_tests "[highs_lp_solver]")
+    set_tests_properties(hbs_ekk_persist_lp_unit PROPERTIES TIMEOUT 600
+      ENVIRONMENT "HBS_EKK_SOLVE_ERROR_CACHE=1;HBS_EKK_PRIMAL_DELTA=1;HBS_EKK_AR_REPARTITION=1;HBS_FREEZE_GUARD_TREE=1;HBS_EKK_DUAL_PERTURBED_REUSE=1")
+  endif()
 
 
   add_executable(hbs-test-compl-branching TestComplementarityBranching.cpp)

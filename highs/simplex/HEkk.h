@@ -51,6 +51,17 @@ struct HighsSimplexCutoffPrice {
   std::vector<double> products;
 };
 
+// Finite-aware persistence oracle result. Exact reuse compares representation,
+// including signed zero; incremental updates use the stated relative bound.
+struct HighsSimplexPersistComparison {
+  bool failed = false;
+  double error = 0;
+  static HighsSimplexPersistComparison compare(
+      const std::vector<double>& predicted,
+      const std::vector<double>& reference, bool relative,
+      bool corrupt = false);
+};
+
 class HEkk {
  public:
   // Latch off frozen-randvec reuse for the rest of this instance's life (the
@@ -58,6 +69,12 @@ class HEkk {
   // warm re-solves shows the frozen tie-break sequence is pathological).
   void disableFrozenRandvec() { freeze_randvec_latched_off_ = true; }
   bool frozenRandvecLatchedOff() const { return freeze_randvec_latched_off_; }
+  // HBS_FREEZE_GUARD_TREE: the owner samples the frozen-randvec guard itself
+  // (on tree node solves only), so the per-instance backstop in
+  // returnFromSolve must not sample this instance's other solves.
+  void setFrozenRandvecGuardExternal(const bool external) {
+    freeze_guard_external_ = external;
+  }
 
   HEkk()
       : callback_(nullptr),
@@ -116,6 +133,7 @@ class HEkk {
   void invalidateBasisMatrix();
   void invalidateBasis();
   void invalidateBasisArtifacts();
+  void invalidateBasisArtifactsKeepingMatrix();
 
   void updateStatus(LpAction action);
   void setNlaPointersForLpAndScale(const HighsLp& lp);
@@ -149,7 +167,7 @@ class HEkk {
   void deleteCols(const HighsIndexCollection& index_collection);
   void deleteRows(const HighsIndexCollection& index_collection);
   void unscaleSimplex(const HighsLp& incumbent_lp);
-  double factorSolveError();
+  double factorSolveError(bool use_scratch = false);
 
   bool proofOfPrimalInfeasibility();
   bool proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
@@ -304,6 +322,135 @@ class HEkk {
   // Deliberately NOT reset by clear(): it must never repeat a value.
   HighsInt matrix_generation_ = 0;
 
+  // Identity of the basis-matrix factorization and the basic index set it
+  // represents. Bumped by every INVERT, factor update, pivot, iterate restore
+  // and NLA (re)setup; never reset, so a stored value names exactly one
+  // factor state. Per-solve work that is a deterministic function of the
+  // factor (see PersistentWorkKey) can be reused only while it is unchanged.
+  uint64_t factor_generation_ = 0;
+  void bumpFactorGeneration() { ++factor_generation_; }
+
+  // Everything other than explicit inputs that a factor-based computation
+  // depends on: the factor, the constraint-matrix values and the space
+  // (scaled or unscaled) the LP currently occupies. The unscaled cleanup
+  // solve keeps the scaled factor but moves the unscaled LP in, so the
+  // space is part of the key.
+  struct PersistentWorkKey {
+    uint64_t factor_generation = ~uint64_t(0);
+    HighsInt matrix_generation = -1;
+    HighsInt num_col = -1;
+    HighsInt num_row = -1;
+    size_t num_nz = 0;
+    bool scaled = false;
+    bool operator==(const PersistentWorkKey& o) const {
+      return factor_generation == o.factor_generation &&
+             matrix_generation == o.matrix_generation &&
+             num_col == o.num_col && num_row == o.num_row &&
+             num_nz == o.num_nz && scaled == o.scaled;
+    }
+  };
+  PersistentWorkKey persistentWorkKey() const {
+    PersistentWorkKey key;
+    key.factor_generation = factor_generation_;
+    key.matrix_generation = matrix_generation_;
+    key.num_col = lp_.num_col_;
+    key.num_row = lp_.num_row_;
+    key.num_nz = lp_.a_matrix_.value_.size();
+    key.scaled = lp_.is_scaled_;
+    return key;
+  }
+
+  // HBS_EKK_SOLVE_ERROR_CACHE: the last factorSolveError() result and the
+  // state it was computed from. The check is deterministic (fixed seed), so
+  // an identical state reproduces the identical value.
+  bool has_solve_error_cache_ = false;
+  PersistentWorkKey solve_error_key_;
+  std::vector<HighsInt> solve_error_basic_index_;
+  double solve_error_density_ = 0;
+  double solve_error_value_ = 0;
+  double cachedFactorSolveError();
+
+  // HBS_EKK_PRIMAL_REUSE / HBS_EKK_PRIMAL_DELTA: the inputs and result of the
+  // last computePrimal(). baseValue_ = -B^{-1} sum_{j nonbasic} a_j x_j
+  // depends only on the factor (key), the basic index and the nonbasic
+  // values, so an unchanged state reproduces the stored result, and a state
+  // differing only in some nonbasic values differs by -B^{-1} sum a_j dx_j.
+  bool has_primal_cache_ = false;
+  PersistentWorkKey primal_cache_key_;
+  std::vector<HighsInt> primal_cache_basic_index_;
+  std::vector<double> primal_cache_work_value_;
+  std::vector<double> primal_cache_base_value_;
+  // Result density fed to the primal_col_density estimate (< 0: no FTRAN).
+  double primal_cache_local_density_ = -1;
+  // Input expected density of the full FTRAN. Reuse must retain both the
+  // lower (>0.15) and upper (>0.10) hyper/sparse selection predicates.
+  double primal_cache_input_density_ = 0;
+  // Matrix entries gathered by the full computation, and consecutive
+  // incremental updates applied since it.
+  int64_t primal_cache_full_work_ = 0;
+  HighsInt primal_cache_delta_chain_ = 0;
+  bool reuseComputedPrimal();
+  void storeComputedPrimal(double input_density, double local_density,
+                          int64_t full_work);
+  void computePrimalFull();
+  std::vector<double> primalValuesForCheck(double expected_density) const;
+
+  // HBS_EKK_DUAL_PERTURBED_REUSE: the last computeDual() made with perturbed
+  // costs. A warm re-solve that perturbs its costs again starts from the
+  // basis and factor its predecessor ended with -- where that solve's final
+  // rebuild computed exactly these duals. With frozen random vectors the
+  // perturbed costs differ only for columns whose bound type changed.
+  bool has_perturbed_dual_cache_ = false;
+  PersistentWorkKey perturbed_dual_key_;
+  std::vector<HighsInt> perturbed_dual_basic_index_;
+  std::vector<double> perturbed_dual_cost_;
+  std::vector<double> perturbed_dual_value_;
+  double perturbed_dual_local_density_ = -1;
+  double perturbed_dual_input_density_ = 0;
+  HighsInt perturbed_dual_delta_chain_ = 0;
+  HVector perturbed_dual_rhs_;
+  HVector perturbed_dual_row_;
+  static bool perturbedDualReuseEnabled();
+  bool reusePerturbedDuals();
+  void storePerturbedDuals(double input_density, double local_density);
+  std::vector<double> dualValuesForCheck(double expected_density) const;
+  void markDualsFresh();
+
+  // Bumped by every event that can replace constraint-matrix values without
+  // a matrix_generation_ bump: clear(), clearEkkData(), (un)dualization and
+  // any matrix-changing LpAction. Never reset.
+  uint64_t lp_matrix_epoch_ = 0;
+
+  // HBS_EKK_AR_REPARTITION: the row-wise matrix data are retained when only
+  // the partition (nonbasicFlag_) is invalidated -- by a basis install, an
+  // iterate restore or a move of the LP into the other scaling space -- and
+  // its rows are restored to exactly what createRowwisePartitioned() would
+  // build. ar_full_index_/ar_full_value_ hold each row in ascending column
+  // order (the canonical build order); a row needs rewriting only if a
+  // pivot reordered it or a column in it changed partition.
+  bool ar_retained_ = false;
+  uint64_t ar_retained_epoch_ = 0;
+  HighsInt ar_retained_matrix_generation_ = -1;
+  bool ar_retained_scaled_ = false;
+  size_t ar_retained_num_nz_ = 0;
+  std::vector<HighsInt> ar_full_index_;
+  std::vector<double> ar_full_value_;
+  std::vector<int8_t> ar_partition_flag_;
+  std::vector<int8_t> ar_row_dirty_;
+  std::vector<HighsInt> ar_dirty_rows_;
+  bool arRetainedMatches() const;
+  void retainRowwiseMatrix();
+  void markArColumnDirty(HighsInt iCol);
+  bool repartitionRetainedRowwiseMatrix();
+  // HBS_EKK_PERSIST_CHECK: recompute every reused value and compare. A
+  // diagnostic: failures are counted, reported on stderr and summarised at
+  // exit, never acted upon.
+  static bool persistCheckEnabled();
+  // HBS_EKK_PERSIST_CHECK_CORRUPT (tests only): offset added to each reused
+  // value before the check compares it, proving the comparison is live.
+  static double persistCheckCorruption();
+  static void recordPersistCheck(const char* what, double error, bool failed);
+
   // Dual steepest-edge weights salvaged from a re-installed basis, held
   // SCATTERED by variable index until HEkkDual asks for them.
   //
@@ -398,6 +545,7 @@ class HEkk {
   static constexpr HighsInt kFreezeGuardIterMean = 24;
   bool froze_randvec_this_solve_ = false;
   bool freeze_randvec_latched_off_ = false;
+  bool freeze_guard_external_ = false;
   HighsInt freeze_guard_iter_at_entry_ = 0;
   HighsInt freeze_guard_iters_[kFreezeGuardWindow] = {0};
   HighsInt freeze_guard_pos_ = 0;

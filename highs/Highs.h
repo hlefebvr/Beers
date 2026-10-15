@@ -1497,6 +1497,9 @@ class Highs {
   bool frozenRandvecLatchedOff() const {
     return ekk_instance_.frozenRandvecLatchedOff();
   }
+  void setFrozenRandvecGuardExternal(const bool external) {
+    ekk_instance_.setFrozenRandvecGuardExternal(external);
+  }
   // Opt-in diagnostics only: distinguish external basis installs and solver /
   // iterate resets from pivots or bound-status normalization.
   void enableNodeLpTraceTracking() { node_lp_trace_tracking_ = true; }

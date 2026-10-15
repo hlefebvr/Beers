@@ -38,6 +38,9 @@ struct HighsNodeLpReplayGroup {
   uint64_t few_pivot = 0;  // 1..3 simplex iterations
   uint64_t iterations = 0;
   double solve_seconds = 0;
+  // Replay only: thread CPU time of the solve calls, which is far less
+  // sensitive than wall time to other load on the machine.
+  double solve_cpu_seconds = 0;
   HighsNodeLpTiming timing;
 };
 
@@ -51,6 +54,15 @@ struct HighsNodeLpReplayResult {
   uint64_t bound_releases = 0;
   uint64_t mismatches = 0;
   uint64_t iteration_deviations = 0;
+  // Records whose capture had the frozen random-vector latch off, and the
+  // first such record (-1 if the latch never tripped).
+  uint64_t randvec_latched_records = 0;
+  // Non-epoch basis reinstalls whose statuses equal the resident basis.
+  uint64_t identical_reinstalls = 0;
+  // FNV-1a over every record's replay status, iteration count and objective
+  // bits: equal digests summarize equal recorded outcomes (not every pivot).
+  uint64_t outcome_digest = 1469598103934665603ull;
+  int64_t randvec_latch_first_record = -1;
   HighsNodeLpReplayGroup tree_warm;
   HighsNodeLpReplayGroup tree_anchor;
   HighsNodeLpReplayGroup tree_restore;
@@ -67,6 +79,8 @@ bool replayNodeLpTrace(const std::string& filename,
                        HighsNodeLpReplayResult& result, std::ostream& report,
                        bool allow_cutoff_row_price_change = false,
                        bool allow_cutoff_price_reuse_change = false,
-                       bool allow_infeas_rowmax_change = false);
+                       bool allow_infeas_rowmax_change = false,
+                       bool ignore_time_limit = false,
+                       bool allow_persistence_change = false);
 
 #endif

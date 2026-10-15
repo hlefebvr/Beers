@@ -150,6 +150,8 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
     ekk_instance_.initialiseCost(SimplexAlgorithm::kDual, kSolvePhaseUnknown);
     if (!dualValueReuseEnabled() || !ekk_instance_.freshDualValuesReusable())
       ekk_instance_.computeDual();
+    else
+      nodeLpCount(&HighsEkkWorkCounters::fresh_dual_reuses);
     ekk_instance_.computeSimplexDualInfeasible();
   }
   // Record whether the solution with unperturbed costs is dual feasible
@@ -284,8 +286,12 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
 
   if (perturb_costs) {
     HighsNodeLpTimer entry_timer(&HighsNodeLpTiming::dual_entry_perturbed);
-    // Compute the dual values with perturbed costs
-    ekk_instance_.computeDual();
+    nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_solves);
+    // Compute the dual values with perturbed costs, or reuse/update those of
+    // the previous solve's final rebuild (HBS_EKK_DUAL_PERTURBED_REUSE).
+    if (!HEkk::perturbedDualReuseEnabled() ||
+        !ekk_instance_.reusePerturbedDuals())
+      ekk_instance_.computeDual();
     // Determine the number of dual infeasibilities after fixed
     // variable flips
     computeDualInfeasibilitiesWithFixedVariableFlips();
@@ -1215,6 +1221,8 @@ void HEkkDual::rebuild() {
   if (!dualValueReuseEnabled() || !ekk_instance_.freshDualValuesReusable()) {
     HighsNodeLpTimer dual_timer(&HighsNodeLpTiming::dual_rebuild_dual);
     ekk_instance_.computeDual();
+  } else {
+    nodeLpCount(&HighsEkkWorkCounters::fresh_dual_reuses);
   }
 
   if (info.backtracking_) {

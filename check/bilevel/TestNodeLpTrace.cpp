@@ -3,6 +3,8 @@
 #include "util/HighsNodeLpTrace.h"
 
 #include <cstdio>
+#include <cstring>
+#include <iterator>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -246,6 +248,9 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
       t.proof_rowmax = i == 0 ? 0.01 : 0.02;
       t.proof_rowmax_column_builds = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
       t.proof_rowmax_matrix_builds = i == 0 ? 5 : 6;
+      t.ekk.solve_error_cache_hits = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
+      t.ekk.ar_matrix_build = i == 0 ? 0.1 : 0.2;
+      t.ekk.persist_check_max_error = i == 0 ? 0.2 : 0.1;
       trace.end(h, status);
     }
   }
@@ -274,13 +279,17 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
   REQUIRE(t.proof_rowmax == Approx(0.03));
   REQUIRE(t.proof_rowmax_column_builds == UINT64_C(1100000000));
   REQUIRE(t.proof_rowmax_matrix_builds == 11);
+  REQUIRE(t.ekk.solve_error_cache_hits == UINT64_C(1100000000));
+  REQUIRE(t.ekk.ar_matrix_build == Approx(0.3));
+  REQUIRE(t.ekk.persist_check_max_error == Approx(0.2));
   std::remove(file.c_str());
 }
 
 TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_lp_trace]") {
-  const int gate_number = GENERATE(0, 1, 2);
+  const int gate_number = GENERATE(0, 1, 2, 3, 4, 5, 6, 7, 8);
   const bool reuse_gate = gate_number == 1;
   const bool rowmax_gate = gate_number == 2;
+  const bool persistence_gate = gate_number >= 3;
   const std::string file = path(rowmax_gate ? "-rowmax-gate.trace" :
                                reuse_gate ? "-reuse-gate.trace" : "-row-gate.trace");
   std::remove(file.c_str());
@@ -320,16 +329,78 @@ TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_
   HighsNodeLpReplayResult result;
   std::ostringstream report;
   REQUIRE_FALSE(replayNodeLpTrace(file, result, report));
-  REQUIRE(report.str().find(rowmax_gate ? "infeasibility row-max environment differs" :
+  REQUIRE(report.str().find(persistence_gate ? "persistence environment differs" :
+                           rowmax_gate ? "infeasibility row-max environment differs" :
                            reuse_gate ? "cutoff price-reuse environment differs" :
                                         "cutoff row-pricing environment differs") != std::string::npos);
   report.str(""); report.clear();
   REQUIRE_FALSE(replayNodeLpTrace(file, result, report, gate_number != 0,
-                                  !reuse_gate, !rowmax_gate));
+                                  !reuse_gate, !rowmax_gate, false, !persistence_gate));
   report.str(""); report.clear();
-  REQUIRE(replayNodeLpTrace(file, result, report, gate_number == 0, reuse_gate, rowmax_gate));
-  REQUIRE(report.str().find(rowmax_gate ? "infeas_rowmax_change_allowed=1" :
+  REQUIRE(replayNodeLpTrace(file, result, report, gate_number == 0, reuse_gate, rowmax_gate, false, persistence_gate));
+  REQUIRE(report.str().find(persistence_gate ? "change_allowed=1" :
+                           rowmax_gate ? "infeas_rowmax_change_allowed=1" :
                            reuse_gate ? "cutoff_price_reuse_change_allowed=1" :
                                         "cutoff_row_change_allowed=1") != std::string::npos);
   std::remove(file.c_str());
+}
+
+// A one-record V8 fixture lets us remove the append-only header and timing
+// additions independently, exercising every historical reader layout.
+TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
+  const int version = GENERATE(1, 2, 3, 4, 5, 6, 7);
+  const std::string current = path("-current.trace");
+  const std::string old = path("-historical.trace");
+  std::remove(current.c_str()); std::remove(old.c_str());
+  HighsLp lp = model();
+  HighsProfiling profiling;
+  Highs h; configure(h, profiling); h.passModel(lp);
+  {
+    HighsNodeLpTrace trace(current, lp);
+    REQUIRE(solve(trace, h, true, false) == HighsStatus::kOk);
+  }
+  std::ifstream input(current, std::ios::binary);
+  std::vector<char> bytes((std::istreambuf_iterator<char>(input)),
+                          std::istreambuf_iterator<char>());
+  // Three fixed header words, then version/hash, four legacy gates,
+  // shadow, row-price, cutoff-reuse, rowmax and six persistence gates.
+  size_t offset = 3 * sizeof(int64_t);
+  std::vector<size_t> end;
+  for (int i = 0; i < 16; ++i) {
+    REQUIRE(offset + sizeof(int64_t) <= bytes.size());
+    int64_t size;
+    std::memcpy(&size, bytes.data() + offset, sizeof(size));
+    REQUIRE(size >= 0);
+    offset += sizeof(int64_t) + size;
+    REQUIRE(offset <= bytes.size());
+    end.push_back(offset);
+  }
+  const size_t header_end = offset;
+  const int fields = 6 + (version >= 3) + (version >= 4) +
+                         (version >= 6) + (version >= 7);
+  // Timing fields are scalar 64-bit words, followed by record footer and
+  // stream terminator. Adding a future version must update this fixture.
+  const size_t timing_words[] = {0, 11, 14, 29, 40, 61, 65, 69, 97};
+  const size_t timing_begin = bytes.size() - (timing_words[8] + 2) * 8;
+  REQUIRE(timing_begin > header_end);
+  const int64_t magic = INT64_C(0x4842534e4c505430) + version;
+  std::memcpy(bytes.data(), &magic, sizeof(magic));
+  {
+    std::ofstream output(old, std::ios::binary);
+    output.write(bytes.data(), end[fields - 1]);
+    output.write(bytes.data() + header_end,
+                 timing_begin - header_end + timing_words[version] * 8);
+    output.write(bytes.data() + bytes.size() - 16, 16);
+  }
+  HighsNodeLpReplayResult result;
+  std::ostringstream report;
+  REQUIRE(replayNodeLpTrace(old, result, report));
+  INFO(report.str());
+  REQUIRE(result.mismatches == 0);
+  REQUIRE(result.tree_anchor.solves == 1);
+  REQUIRE(result.captured_tree_anchor.solves == 1);
+  REQUIRE(result.captured_tree_anchor.timing.ekk.compute_dual_calls == 0);
+  REQUIRE((result.captured_tree_anchor.timing.compute_dual_calls > 0) == (version >= 5));
+  REQUIRE((report.str().find("captured=unrecorded") != std::string::npos));
+  std::remove(current.c_str()); std::remove(old.c_str());
 }

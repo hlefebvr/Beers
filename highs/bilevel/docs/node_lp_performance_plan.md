@@ -89,6 +89,9 @@ eliminates duplicate return pricing, but its net timing evidence is mixed.
 A separate proof-local row-max scan avoids 13 temporary row-matrix builds in
 the dense pilot and lowers restored-call time locally. Broader basis-only
 row-storage reuse still needs memory, ordering and invalidation analysis.
+[Persistent HEkk state](node_lp_persistence.md) then removes repeated
+per-solve work (solve-error checks, basic-value computations, row-wise matrix
+rebuilds, perturbed duals) behind separate gates, with measured applicability.
 
 The first specialization reuses the existing dual simplex and factorization:
 

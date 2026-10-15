@@ -309,6 +309,12 @@ class HighsLpBackend : public LpSolverInterface {
     node_lp_trace_tree_ = tree;
   }
   void disableFrozenRandvec() { highs_.disableFrozenRandvec(); }
+  // HBS_FREEZE_GUARD_TREE: the owner decides which solves it samples here,
+  // so HEkk's own backstop guard is switched off (Highs::
+  // setFrozenRandvecGuardExternal).  A clone starts with the backstop on.
+  void setFrozenRandvecGuardExternal(bool external) {
+    highs_.setFrozenRandvecGuardExternal(external);
+  }
   bool frozenRandvecLatchedOff() const {
     return highs_.frozenRandvecLatchedOff();
   }
