@@ -878,6 +878,19 @@ if(BUILD_BILEVEL)
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
   set_tests_properties(hbs_ekk_ar_position_integration PROPERTIES TIMEOUT 600)
 
+  # The probe-propagation speedups (row range pre-test, fused capacity
+  # threshold, lambda-probe dual-first scan) keep full solves bit-identical,
+  # in lp-lp, mip-lp and a plain MIP, and their shadows find no mismatch.
+  if(TARGET highs-bin)
+    add_test(NAME hbs_lambda_probe_propagation_identity
+      COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_probe_propagation.py"
+        "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-bin>"
+        "${HBS_INSTANCE_ROOT}" "${PROJECT_SOURCE_DIR}/check/instances/bell5.mps")
+    set_tests_properties(hbs_lambda_probe_propagation_identity PROPERTIES
+      TIMEOUT 900)
+  endif()
+
 
   add_executable(hbs-test-compl-branching TestComplementarityBranching.cpp)
   target_link_libraries(hbs-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)

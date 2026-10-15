@@ -186,6 +186,7 @@ Reference material — read these before changing the corresponding subsystem.
 | [`node_lp_reconstruction.md`](docs/node_lp_reconstruction.md) | Native reconstruction attribution and guarded cutoff/proof shortcuts |
 | [`node_lp_dual_row_price.md`](docs/node_lp_dual_row_price.md) | Bitwise-identical ordered row PRICE in `computeDual` and its density switch |
 | [`node_lp_ar_position_update.md`](docs/node_lp_ar_position_update.md) | Bitwise-identical per-pivot row-matrix partition update through entry-to-slot maps |
+| [`lambda_probe_propagation.md`](docs/lambda_probe_propagation.md) | Where the lambda-side probe spends its propagation time; trajectory-identical row pre-test, fused capacity threshold and dual-first candidate scan |
 | [`node_lp_persistence.md`](docs/node_lp_persistence.md) | Persistent factor/basic-value/row storage, guarded experiments and integration validation |
 | [`node_lp_fast_lanes.md`](docs/node_lp_fast_lanes.md) | The warm node-LP re-solve lane |
 | [`determinism.md`](docs/determinism.md) · [`parallel_tree_search.md`](docs/parallel_tree_search.md) | Reproducibility; parallel search |
