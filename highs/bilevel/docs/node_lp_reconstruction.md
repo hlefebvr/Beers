@@ -1,8 +1,9 @@
-# Native node-LP reconstruction and cutoff-return pricing
+# Native node-LP reconstruction
 
 This extends the ordered cutoff pricing work. It does not change the LP
-backend or remove primal feasibility work. The target is repeated column
-pricing when returning immediately after an objective-bound cutoff.
+backend or remove primal feasibility work. The targets are repeated column
+pricing at an objective-bound return and a row-matrix construction needed
+only for maxima during infeasibility verification.
 
 ## Native attribution
 
@@ -136,9 +137,45 @@ use the original column arithmetic. An already resident row matrix follows
 the existing path, and a later recovery solve constructs its matrix normally.
 
 Version-7 counters and timings distinguish proof-triggered row-matrix builds
-from direct column scans. The 43 constructions versus 30 restored calls and
-13 infeasible returns suggest 13 avoidable builds, but that attribution needs
-the new scoped OFF/ON controls before being treated as measured evidence.
+from direct column scans. Four alternating native OFF/ON pairs from immutable
+source `08823c897e` confirm the attribution: each OFF capture constructs 43
+row matrices, including 13 in absent-row-matrix proof preparation; each ON
+capture constructs 30 row matrices and replaces those 13 proof constructions
+with 13 direct column scans. Both gates for cutoff pricing remain unchanged
+and ON in these controls. There are 30 restored calls and 1,534 iterations
+per capture, with 17 Optimal and 13 Infeasible outcomes. Every pair has the
+same per-call status, objective bits and iteration count. Each capture also
+replays with zero strict mismatches.
+
+| Native restored median, four row-max OFF/ON pairs | OFF | ON |
+| --- | ---: | ---: |
+| LP solve | 1.105700 s | 0.921818 s |
+| Proof validation | 0.241782 s | 0.121527 s |
+| Absent-row-matrix proof max preparation | 0.139116 s | 0.016354 s |
+| All row partition construction | 0.376837 s | 0.220108 s |
+
+This is 16.6% less restored-call time (1.20x) and 88.2% less proof row-max
+preparation on this local dense workload. The timers overlap, and absolute
+timings vary between runs. These four pairs support the targeted local gain,
+not an aggregate or full-solver speedup.
+
+The new source passes all 116 selected CTests. Focused checks pass 527
+assertions in 25 cases with row-max reuse ON and OFF, and 525 with both new
+shortcuts OFF; trace tests pass 239 assertions in six cases. An actual scaled
+infeasible LP returns a dual ray whose row combination exceeds its box upper
+bound, then becomes feasible after a bound release. Direct proof tests cover
+resident/absent row storage, empty rows, empty proofs, inclusive tiny
+filtering, negative coefficients and failed-proof recovery. A separate
+T1-6-2 `mip-lp` OFF/ON control matches Optimal, reported bounds
+`-134.666666667` and 112 nodes. Raw native controls and reproduction driver
+are under `proof-rowmax-native-controls/` and `validate_rowmax.py` in the
+evaluation scratch directory. The immutable pin retains the configure-time
+`66ff3df6dd` stamp; its manifest records source `08823c897e` and library hashes.
+Six additional full solver controls against the cutoff-reuse source
+`6035e7097b` match reported status, primal/dual bounds and node count. The six
+historical replay outcome/iteration-deviation signatures also match, retaining
+their existing mismatches. Raw controls are in `proof-rowmax-comparison/`.
+Single full-solver timing pairs are not evidence of an end-to-end gain.
 
 A broader basis-only row-storage cache remains a separate decision. It must
 separate coefficient/scaling validity from partition validity and reproduce

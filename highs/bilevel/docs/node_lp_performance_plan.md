@@ -85,8 +85,10 @@ which uses sparse BTRAN vectors to avoid dense column scans while retaining
 original column confirmation for every proposed cutoff.
 [Native reconstruction profiling and cutoff-return reuse](node_lp_reconstruction.md)
 now attribute the remaining warm setup/cleanup work. The narrow reuse candidate
-eliminates duplicate return pricing, but its net timing evidence is mixed;
-restored-basis row construction is the next separately measured target.
+eliminates duplicate return pricing, but its net timing evidence is mixed.
+A separate proof-local row-max scan avoids 13 temporary row-matrix builds in
+the dense pilot and lowers restored-call time locally. Broader basis-only
+row-storage reuse still needs memory, ordering and invalidation analysis.
 
 The first specialization reuses the existing dual simplex and factorization:
 
