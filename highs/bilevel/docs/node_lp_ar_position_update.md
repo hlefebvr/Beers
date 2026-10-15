@@ -36,10 +36,13 @@ arithmetic is involved.
 
 Three `HighsInt` arrays of length `nnz`:
 
-- `ar_slot_of_entry_[e]`: current row-wise slot of column-wise entry `e`;
-- `ar_entry_of_slot_[k]`: column-wise entry currently held by slot `k`;
-- `ar_full_entry_[k]`: column-wise entry of slot `k` in the canonical
-  (ascending column) row copy kept by `HBS_EKK_AR_REPARTITION`.
+- `ar_canonical_of_entry_[e]`: canonical row-slot identity of CSC entry `e`;
+- `ar_slot_of_canonical_[c]`: current row-wise slot of canonical identity `c`;
+- `ar_canonical_of_slot_[k]`: canonical identity currently held by slot `k`.
+
+Canonical identities are positions in the ascending-column full row copy
+kept by `HBS_EKK_AR_REPARTITION`. They remain within their row's contiguous
+range through every pivot and basis restore.
 
 The build is O(nnz + m + n): a cursor for each row names the next canonical
 slot as the original columns are visited in ascending column order. The
@@ -49,9 +52,10 @@ current partitioned slots, so maps can be built at any pivot of a retained
 matrix. Each swap of
 the positioned update exchanges the two slots' entries and updates both
 entries' slots. `repartitionRetainedRowwiseMatrix()` writes each dirty row
-from the canonical copy and writes the maps for the rewritten slots from
-`ar_full_entry_`, so basis reinstalls keep the maps without an O(nnz)
-rebuild.
+from the canonical copy and uses each canonical position directly as its
+identity. Both dynamic maps are maintained through row-local writes; no
+CSC-order scattered inverse writes or static-map reads are needed during
+repartition. Basis reinstalls keep the maps without an O(nnz) rebuild.
 
 The maps are used only while `arPositionsUsable()` holds: built and not
 invalidated, finite duplicate-free matrix, `arRetainedMatches()` (matrix epoch,
@@ -245,3 +249,17 @@ An independent column-sized scatter buffer avoids stale row-cursor values.
 The three persistent nnz maps are unchanged in size; transient build scratch
 uses O(m + n) indices. Existing epoch/generation/scale checks remain active.
 This extends map applicability; it does not weaken either PRICE ordering guard.
+
+## Row-local map identities
+
+The original maps identified entries by CSC position. During a dense basis
+restore this scattered inverse-map writes across columns, largely cancelling
+the saved pivot scans. The maps now identify entries by their canonical row
+position. A pivot first translates its CSC entry through the static map,
+then locates its current slot; swapped identities remain in the same row.
+Repartition already knows the canonical position and updates both dynamic
+maps within that row's contiguous range. The number and sizes of persistent
+arrays remain unchanged. Tests check both inverse maps immediately after
+repartition, before a later pivot could expose stale entries, as well as the
+bitwise layout against the original scanning update. Warm and restore timing
+must be evaluated separately because pivots add a dependent lookup.

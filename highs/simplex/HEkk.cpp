@@ -2956,12 +2956,11 @@ bool HEkk::repartitionRetainedRowwiseMatrix() {
       ar_matrix_.index_[to] = iCol;
       ar_matrix_.value_[to] = ar_full_value_[iEl];
       if (positions) {
-        // Most of a dirty row usually keeps its slots; skip the scattered
-        // write for those.
-        const HighsInt e = ar_full_entry_[iEl];
-        if (ar_entry_of_slot_[to] != e) {
-          ar_entry_of_slot_[to] = e;
-          ar_slot_of_entry_[e] = to;
+        // Canonical ids and slots both stay in this row's contiguous range.
+        // No CSC-order inverse writes are needed during a basis restore.
+        if (ar_canonical_of_slot_[to] != iEl) {
+          ar_canonical_of_slot_[to] = iEl;
+          ar_slot_of_canonical_[iEl] = to;
         }
       }
       to++;
@@ -2973,12 +2972,11 @@ bool HEkk::repartitionRetainedRowwiseMatrix() {
       ar_matrix_.index_[to] = iCol;
       ar_matrix_.value_[to] = ar_full_value_[iEl];
       if (positions) {
-        // Most of a dirty row usually keeps its slots; skip the scattered
-        // write for those.
-        const HighsInt e = ar_full_entry_[iEl];
-        if (ar_entry_of_slot_[to] != e) {
-          ar_entry_of_slot_[to] = e;
-          ar_slot_of_entry_[e] = to;
+        // Canonical ids and slots both stay in this row's contiguous range.
+        // No CSC-order inverse writes are needed during a basis restore.
+        if (ar_canonical_of_slot_[to] != iEl) {
+          ar_canonical_of_slot_[to] = iEl;
+          ar_slot_of_canonical_[iEl] = to;
         }
       }
       to++;
@@ -4731,9 +4729,9 @@ bool HEkk::arPositionsUsable() const {
          ar_matrix_.format_ == MatrixFormat::kRowwisePartitioned &&
          lp_.a_matrix_.format_ == MatrixFormat::kColwise &&
          ar_matrix_.index_.size() == num_nz &&
-         ar_slot_of_entry_.size() == num_nz &&
-         ar_entry_of_slot_.size() == num_nz &&
-         ar_full_entry_.size() == num_nz &&
+         ar_slot_of_canonical_.size() == num_nz &&
+         ar_canonical_of_slot_.size() == num_nz &&
+         ar_canonical_of_entry_.size() == num_nz &&
          lp_.a_matrix_.start_.size() == size_t(lp_.num_col_) + 1;
 }
 
@@ -4812,7 +4810,7 @@ void HEkk::buildArPositions() {
   // Visit original columns in ascending order, placing each CSC entry in
   // the next canonical slot of its row. This works for any CSC row order
   // without sorting or changing coefficients. Each row sees ascending columns.
-  ar_full_entry_.resize(num_nz);
+  ar_canonical_of_entry_.resize(num_nz);
   std::vector<HighsInt> row_cursor(ar_matrix_.start_.begin(),
                                   ar_matrix_.start_.end() - 1);
   bool ok = true;
@@ -4826,43 +4824,44 @@ void HEkk::buildArPositions() {
         ok = false;
         break;
       }
-      ar_full_entry_[k] = e;
+      ar_canonical_of_entry_[e] = k;
     }
   }
   for (HighsInt row = 0; row < num_row && ok; ++row)
     ok = row_cursor[row] == ar_matrix_.start_[row + 1];
   if (ok) {
     // The partitioned layout holds each row's entries in another order:
-    // look each column's entry up through a per-row scatter.
-    ar_slot_of_entry_.assign(num_nz, -1);
-    ar_entry_of_slot_.resize(num_nz);
-    std::vector<HighsInt> entry_of_col(num_col, -1);
+    // look each column's canonical id up through a per-row scatter.
+    ar_slot_of_canonical_.assign(num_nz, -1);
+    ar_canonical_of_slot_.resize(num_nz);
+    std::vector<HighsInt> canonical_of_col(num_col, -1);
     for (HighsInt iRow = 0; iRow < num_row && ok; iRow++) {
       const HighsInt start = ar_matrix_.start_[iRow];
       const HighsInt end = ar_matrix_.start_[iRow + 1];
       for (HighsInt k = start; k < end; k++)
-        entry_of_col[ar_full_index_[k]] = ar_full_entry_[k];
+        canonical_of_col[ar_full_index_[k]] = k;
       for (HighsInt k = start; k < end; k++) {
         const HighsInt iCol = ar_matrix_.index_[k];
         if (iCol < 0 || iCol >= num_col) {
           ok = false;
           break;
         }
-        const HighsInt e = entry_of_col[iCol];
-        if (e < 0 || size_t(e) >= num_nz || a.index_[e] != iRow ||
-            ar_slot_of_entry_[e] != -1) {
+        const HighsInt canonical = canonical_of_col[iCol];
+        if (canonical < start || canonical >= end ||
+            ar_full_index_[canonical] != iCol ||
+            ar_slot_of_canonical_[canonical] != -1) {
           ok = false;
           break;
         }
-        ar_entry_of_slot_[k] = e;
-        ar_slot_of_entry_[e] = k;
+        ar_canonical_of_slot_[k] = canonical;
+        ar_slot_of_canonical_[canonical] = k;
       }
     }
   }
   if (!ok) {
-    ar_slot_of_entry_.clear();
-    ar_entry_of_slot_.clear();
-    ar_full_entry_.clear();
+    ar_slot_of_canonical_.clear();
+    ar_canonical_of_slot_.clear();
+    ar_canonical_of_entry_.clear();
     if (trace) ++trace->ar_position_build_refusals;
     if (arPositionUpdateShadowEnabled()) arShadowSummary().refusals++;
     return;
@@ -4880,24 +4879,25 @@ void HEkk::positionedArUpdate(const HighsInt variable_in,
   HighsInt* index = ar_matrix_.index_.data();
   double* value = ar_matrix_.value_.data();
   HighsInt* p_end = ar_matrix_.p_end_.data();
-  HighsInt* slot_of_entry = ar_slot_of_entry_.data();
-  HighsInt* entry_of_slot = ar_entry_of_slot_.data();
+  const HighsInt* canonical_of_entry = ar_canonical_of_entry_.data();
+  HighsInt* slot_of_canonical = ar_slot_of_canonical_.data();
+  HighsInt* canonical_of_slot = ar_canonical_of_slot_.data();
   const auto swap_slots = [&](const HighsInt find, const HighsInt to) {
     std::swap(index[find], index[to]);
     std::swap(value[find], value[to]);
-    const HighsInt e_find = entry_of_slot[find];
-    const HighsInt e_to = entry_of_slot[to];
-    entry_of_slot[find] = e_to;
-    entry_of_slot[to] = e_find;
-    slot_of_entry[e_to] = find;
-    slot_of_entry[e_find] = to;
+    const HighsInt c_find = canonical_of_slot[find];
+    const HighsInt c_to = canonical_of_slot[to];
+    canonical_of_slot[find] = c_to;
+    canonical_of_slot[to] = c_find;
+    slot_of_canonical[c_to] = find;
+    slot_of_canonical[c_find] = to;
   };
   if (variable_in < lp_.num_col_) {
     for (HighsInt iEl = a.start_[variable_in]; iEl < a.start_[variable_in + 1];
          iEl++) {
       const HighsInt iRow = a.index_[iEl];
       const HighsInt iSwap = --p_end[iRow];
-      const HighsInt iFind = slot_of_entry[iEl];
+      const HighsInt iFind = slot_of_canonical[canonical_of_entry[iEl]];
       assert(index[iFind] == variable_in);
       swap_slots(iFind, iSwap);
     }
@@ -4907,7 +4907,7 @@ void HEkk::positionedArUpdate(const HighsInt variable_in,
          iEl < a.start_[variable_out + 1]; iEl++) {
       const HighsInt iRow = a.index_[iEl];
       const HighsInt iSwap = p_end[iRow]++;
-      const HighsInt iFind = slot_of_entry[iEl];
+      const HighsInt iFind = slot_of_canonical[canonical_of_entry[iEl]];
       assert(index[iFind] == variable_out);
       swap_slots(iFind, iSwap);
     }

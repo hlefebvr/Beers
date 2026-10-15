@@ -471,15 +471,17 @@ class HEkk {
   // the update performs exactly the original swaps. The maps belong to the
   // retained matrix (built in retainRowwiseMatrix, maintained by every pivot
   // and repartition) and are trusted only while arPositionsUsable().
-  //   ar_slot_of_entry_[e]: row-wise slot of column-wise entry e
-  //   ar_entry_of_slot_[k]: column-wise entry held by row-wise slot k
-  //   ar_full_entry_[k]: column-wise entry of canonical slot k (static)
+  // Canonical ids are positions in the retained ascending-column full rows:
+  //   ar_slot_of_canonical_[c]: current row-wise slot of canonical id c
+  //   ar_canonical_of_slot_[k]: canonical id held by current row-wise slot k
+  //   ar_canonical_of_entry_[e]: canonical id of column-wise entry e (static)
+  // Dynamic maps stay row-local, including when repartition rewrites a row.
   // Independent of PRICE eligibility: maps require uniqueness, not row order.
   bool ar_position_eligible_ = false;
   bool ar_position_valid_ = false;
-  std::vector<HighsInt> ar_slot_of_entry_;
-  std::vector<HighsInt> ar_entry_of_slot_;
-  std::vector<HighsInt> ar_full_entry_;
+  std::vector<HighsInt> ar_slot_of_canonical_;
+  std::vector<HighsInt> ar_canonical_of_slot_;
+  std::vector<HighsInt> ar_canonical_of_entry_;
   // Shadow scratch: the original update applied to a copy for comparison.
   HighsSparseMatrix ar_shadow_matrix_;
   // Scan history of the retained matrix while the maps are not built.

@@ -77,41 +77,38 @@ bool sameRowwiseLayout(const HighsSparseMatrix& a, const HighsSparseMatrix& b) {
                      sizeof(double) * a.value_.size()) == 0;
 }
 
-// Check both inverse maps and the static canonical-row map, including the
+// Check both inverse maps and the static CSC-to-canonical map, including the
 // original coefficient bits. A later random pivot need not touch every slot.
 void requireArPositionBijection(const HEkk& ekk) {
   REQUIRE(ekk.arPositionsUsable());
   const HighsSparseMatrix& a = ekk.lp_.a_matrix_;
   const HighsSparseMatrix& rows = ekk.ar_matrix_;
   const size_t nnz = a.value_.size();
-  REQUIRE(ekk.ar_slot_of_entry_.size() == nnz);
-  REQUIRE(ekk.ar_entry_of_slot_.size() == nnz);
-  REQUIRE(ekk.ar_full_entry_.size() == nnz);
+  REQUIRE(ekk.ar_canonical_of_entry_.size() == nnz);
+  REQUIRE(ekk.ar_slot_of_canonical_.size() == nnz);
+  REQUIRE(ekk.ar_canonical_of_slot_.size() == nnz);
   std::vector<int8_t> seen(nnz, 0), canonical_seen(nnz, 0);
-  for (HighsInt row = 0; row < a.num_row_; ++row) {
-    for (HighsInt slot = rows.start_[row]; slot < rows.start_[row + 1]; ++slot) {
-      const HighsInt col = rows.index_[slot];
-      REQUIRE(col >= 0);
-      REQUIRE(col < a.num_col_);
-      const HighsInt entry = ekk.ar_entry_of_slot_[slot];
-      REQUIRE(entry >= a.start_[col]);
-      REQUIRE(entry < a.start_[col + 1]);
-      REQUIRE(a.index_[entry] == row);
-      REQUIRE(ekk.ar_slot_of_entry_[entry] == slot);
-      REQUIRE(seen[entry]++ == 0);
-      REQUIRE(std::memcmp(&rows.value_[slot], &a.value_[entry],
+  for (HighsInt col = 0; col < a.num_col_; ++col) {
+    for (HighsInt entry = a.start_[col]; entry < a.start_[col + 1]; ++entry) {
+      const HighsInt row = a.index_[entry];
+      REQUIRE(row >= 0);
+      REQUIRE(row < a.num_row_);
+      const HighsInt canonical = ekk.ar_canonical_of_entry_[entry];
+      REQUIRE(canonical >= rows.start_[row]);
+      REQUIRE(canonical < rows.start_[row + 1]);
+      REQUIRE(ekk.ar_full_index_[canonical] == col);
+      REQUIRE(canonical_seen[canonical]++ == 0);
+      REQUIRE(std::memcmp(&ekk.ar_full_value_[canonical], &a.value_[entry],
                           sizeof(double)) == 0);
 
-      const HighsInt canonical_col = ekk.ar_full_index_[slot];
-      REQUIRE(canonical_col >= 0);
-      REQUIRE(canonical_col < a.num_col_);
-      const HighsInt canonical_entry = ekk.ar_full_entry_[slot];
-      REQUIRE(canonical_entry >= a.start_[canonical_col]);
-      REQUIRE(canonical_entry < a.start_[canonical_col + 1]);
-      REQUIRE(a.index_[canonical_entry] == row);
-      REQUIRE(canonical_seen[canonical_entry]++ == 0);
-      REQUIRE(std::memcmp(&ekk.ar_full_value_[slot],
-                          &a.value_[canonical_entry], sizeof(double)) == 0);
+      const HighsInt slot = ekk.ar_slot_of_canonical_[canonical];
+      REQUIRE(slot >= rows.start_[row]);
+      REQUIRE(slot < rows.start_[row + 1]);
+      REQUIRE(rows.index_[slot] == col);
+      REQUIRE(ekk.ar_canonical_of_slot_[slot] == canonical);
+      REQUIRE(seen[slot]++ == 0);
+      REQUIRE(std::memcmp(&rows.value_[slot], &a.value_[entry],
+                          sizeof(double)) == 0);
     }
   }
   REQUIRE(std::all_of(seen.begin(), seen.end(), [](int8_t n) { return n == 1; }));
@@ -1472,6 +1469,7 @@ TEST_CASE("row-wise position update reproduces the scanned partition update",
                                      ekk.basis_.nonbasicFlag_.data());
   REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
   REQUIRE(ekk.ar_position_valid_ == maps);
+  if (maps) requireArPositionBijection(ekk);
   const uint64_t positioned_before = timing.ar_position_updates;
   structural += pivotAndCompare(ekk, reference, 150, 29);
   REQUIRE(timing.ar_position_builds == (maps ? 1 : 0));
@@ -1628,7 +1626,8 @@ TEST_CASE("row-wise position build refuses a malformed partition scatter",
   HEkk ekk;
   HighsNodeLpTiming timing;
   HighsNodeLpTimingScope scope(&timing);
-  // The empty last column's cursor ends at nnz, and it has no slot in row 0.
+  // The empty last column has no slot in row 0: the per-row scatter must
+  // reject its missing-entry sentinel rather than indexing it as a CSC entry.
   setupDualRowPriceEkk(ekk, dualRowPriceTestLp(2, {2, 1, 0}));
   ekk.buildArPositions();
   REQUIRE(ekk.arPositionsUsable());
@@ -1786,7 +1785,9 @@ TEST_CASE("row-wise position update exposes corrupted maps",
       }
   }
   REQUIRE(variable_in >= 0);
-  ekk.ar_slot_of_entry_[a.start_[variable_in]] = wrong_slot;
+  const HighsInt canonical =
+      ekk.ar_canonical_of_entry_[a.start_[variable_in]];
+  ekk.ar_slot_of_canonical_[canonical] = wrong_slot;
   const HighsInt variable_out = pivotTestBasis(ekk, 0, variable_in);
   ekk.updateMatrix(variable_in, variable_out);
   reference.update(variable_in, variable_out, a);
