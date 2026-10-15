@@ -32,7 +32,7 @@
 namespace {
 bool primalReuseEnabled() {
   static const bool enabled =
-      ::highs::bilevel::util::hbs_env_on("HBS_EKK_PRIMAL_REUSE", false);
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_PRIMAL_REUSE", true);
   return enabled;
 }
 
@@ -50,13 +50,13 @@ constexpr HighsInt kPerturbedDualMaxChain = 16;
 
 bool arRepartitionEnabled() {
   static const bool enabled =
-      ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", false);
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", true);
   return enabled;
 }
 
 bool solveErrorCacheEnabled() {
   static const bool enabled =
-      ::highs::bilevel::util::hbs_env_on("HBS_EKK_SOLVE_ERROR_CACHE", false);
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_SOLVE_ERROR_CACHE", true);
   return enabled;
 }
 

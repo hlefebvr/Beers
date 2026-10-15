@@ -165,7 +165,7 @@ cost there because restore solves dominate that tree.
 
 ## Recommendation
 
-Default on: the exact bundle (`HBS_EKK_SOLVE_ERROR_CACHE`,
+Default on (since 2026-10-15; `=0` disables each): the exact bundle (`HBS_EKK_SOLVE_ERROR_CACHE`,
 `HBS_EKK_PRIMAL_REUSE`, `HBS_EKK_AR_REPARTITION`). It leaves pivots unchanged
 and gained 1-15% nodes per second on 8 of 9 instances, without a loss.
 Measure `HBS_FREEZE_GUARD_TREE` with `HBS_EKK_DUAL_PERTURBED_REUSE` (and

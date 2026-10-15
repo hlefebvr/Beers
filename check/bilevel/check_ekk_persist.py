@@ -31,6 +31,8 @@ base_env = {k: v for k, v in os.environ.items()
             ("HBS_NODE_LP_TRACE", "HBS_FREEZE_GUARD_TREE")}
 EXACT = {"HBS_EKK_SOLVE_ERROR_CACHE": "1", "HBS_EKK_PRIMAL_REUSE": "1",
          "HBS_EKK_AR_REPARTITION": "1"}
+# The exact bundle is on by default; the control turns it off explicitly.
+OFF = {k: "0" for k in EXACT}
 ALL = dict(EXACT, HBS_EKK_PRIMAL_DELTA="1", HBS_EKK_DUAL_PERTURBED_REUSE="1",
            HBS_FREEZE_GUARD_TREE="1")
 
@@ -81,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix="hbs-ekk-persist-") as tmp:
             dict(base_env, HBS_NODE_LP_TRACE=str(trace)))
         assert trace.exists(), "trace gate never fired"
         replay_args = [replay, "--no-time-limit", str(trace)]
-        control = run(replay_args, base_env, allow_fail=True)
+        control = run(replay_args, dict(base_env, **OFF), allow_fail=True)
         exact = run(replay_args, dict(base_env, **EXACT), allow_fail=True)
         assert digest(exact) == digest(control), (instance, control, exact)
         assert mismatches(exact) == mismatches(control), (instance, exact)
@@ -110,7 +112,7 @@ with tempfile.TemporaryDirectory(prefix="hbs-ekk-persist-") as tmp:
 
     first = instances[0]
     args = [solver, "-i", first, "-t", "60", "-j", "1", "-r", "lp-lp"]
-    control_solve = outcome(run(args, base_env))
+    control_solve = outcome(run(args, dict(base_env, **OFF)))
     gated_solve = outcome(run(args, dict(base_env, **ALL)))
     reference = load_reference_optimum(first)
     assert control_solve[0] == gated_solve[0] == "Optimal", (control_solve, gated_solve)
