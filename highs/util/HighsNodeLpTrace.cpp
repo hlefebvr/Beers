@@ -34,7 +34,8 @@ const uint64_t kMagicV5 = UINT64_C(0x4842534e4c505435);
 const uint64_t kMagicV6 = UINT64_C(0x4842534e4c505436);
 const uint64_t kMagicV7 = UINT64_C(0x4842534e4c505437);
 const uint64_t kMagicV8 = UINT64_C(0x4842534e4c505438);
-const uint64_t kMagic = UINT64_C(0x4842534e4c505439);
+const uint64_t kMagicV9 = UINT64_C(0x4842534e4c505439);
+const uint64_t kMagic = UINT64_C(0x4842534e4c50543a);
 const uint64_t kLimit = UINT64_C(100000000);
 const char* const kEnvironment[] = {
     "HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
@@ -49,6 +50,10 @@ const char* const kPersistenceEnvironment[] = {
 const char* const kDualRowPriceEnvironment = "HBS_EKK_DUAL_ROW_PRICE";
 const char* const kDualRowPriceShadowEnvironment =
     "HBS_EKK_DUAL_ROW_PRICE_SHADOW";
+// V10: row-wise partition update gate, then its observational shadow.
+const char* const kArPositionEnvironment = "HBS_EKK_AR_POSITION_UPDATE";
+const char* const kArPositionShadowEnvironment =
+    "HBS_EKK_AR_POSITION_UPDATE_SHADOW";
 std::string environmentValue(const char* name) {
   const char* value = std::getenv(name);
   return value ? std::string("set:") + value : "unset";
@@ -423,6 +428,18 @@ void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putInt(out, t.compute_dual_row_dense_refusals);
   putInt(out, t.compute_dual_shadow_checks);
   putInt(out, t.compute_dual_shadow_bit_mismatches);
+  putDouble(out, t.ar_update);
+  putDouble(out, t.ar_update_shadow);
+  putDouble(out, t.ar_position_build);
+  putInt(out, t.ar_update_calls);
+  putInt(out, t.ar_position_updates);
+  putInt(out, t.ar_position_fallbacks);
+  putInt(out, t.ar_position_builds);
+  putInt(out, t.ar_position_build_refusals);
+  putInt(out, t.ar_update_shadow_checks);
+  putInt(out, t.ar_update_shadow_mismatches);
+  putInt(out, t.ar_scan_steps);
+  putInt(out, t.ar_scan_entries);
 }
 HighsNodeLpTiming getTiming(std::istream& in, const int version) {
   HighsNodeLpTiming t;
@@ -537,6 +554,20 @@ HighsNodeLpTiming getTiming(std::istream& in, const int version) {
     t.compute_dual_shadow_checks = getCounter(in);
     t.compute_dual_shadow_bit_mismatches = getCounter(in);
   }
+  if (version >= 10) {
+    t.ar_update = getDouble(in);
+    t.ar_update_shadow = getDouble(in);
+    t.ar_position_build = getDouble(in);
+    t.ar_update_calls = getCounter(in);
+    t.ar_position_updates = getCounter(in);
+    t.ar_position_fallbacks = getCounter(in);
+    t.ar_position_builds = getCounter(in);
+    t.ar_position_build_refusals = getCounter(in);
+    t.ar_update_shadow_checks = getCounter(in);
+    t.ar_update_shadow_mismatches = getCounter(in);
+    t.ar_scan_steps = getCounter(in);
+    t.ar_scan_entries = getCounter(in);
+  }
   return t;
 }
 void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
@@ -610,6 +641,18 @@ void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
   a.compute_dual_row_dense_refusals += b.compute_dual_row_dense_refusals;
   a.compute_dual_shadow_checks += b.compute_dual_shadow_checks;
   a.compute_dual_shadow_bit_mismatches += b.compute_dual_shadow_bit_mismatches;
+  a.ar_update += b.ar_update;
+  a.ar_update_shadow += b.ar_update_shadow;
+  a.ar_position_build += b.ar_position_build;
+  a.ar_update_calls += b.ar_update_calls;
+  a.ar_position_updates += b.ar_position_updates;
+  a.ar_position_fallbacks += b.ar_position_fallbacks;
+  a.ar_position_builds += b.ar_position_builds;
+  a.ar_position_build_refusals += b.ar_position_build_refusals;
+  a.ar_update_shadow_checks += b.ar_update_shadow_checks;
+  a.ar_update_shadow_mismatches += b.ar_update_shadow_mismatches;
+  a.ar_scan_steps += b.ar_scan_steps;
+  a.ar_scan_entries += b.ar_scan_entries;
   a.ekk.add(b.ekk);
 }
 void reportGroup(std::ostream& out, const char* name,
@@ -690,6 +733,18 @@ void reportGroup(std::ostream& out, const char* name,
       << " compute_dual_row_dense_refusals=" << t.compute_dual_row_dense_refusals
       << " compute_dual_shadow_checks=" << t.compute_dual_shadow_checks
       << " compute_dual_shadow_bit_mismatches=" << t.compute_dual_shadow_bit_mismatches
+      << " ar_update_s=" << t.ar_update
+      << " ar_update_shadow_s=" << t.ar_update_shadow
+      << " ar_position_build_s=" << t.ar_position_build
+      << " ar_update_calls=" << t.ar_update_calls
+      << " ar_position_updates=" << t.ar_position_updates
+      << " ar_position_fallbacks=" << t.ar_position_fallbacks
+      << " ar_position_builds=" << t.ar_position_builds
+      << " ar_position_build_refusals=" << t.ar_position_build_refusals
+      << " ar_update_shadow_checks=" << t.ar_update_shadow_checks
+      << " ar_update_shadow_mismatches=" << t.ar_update_shadow_mismatches
+      << " ar_scan_steps=" << t.ar_scan_steps
+      << " ar_scan_entries=" << t.ar_scan_entries
       << '\n';
 }
 // Fixed-cost work counters, serialized for native captures since V8.
@@ -756,6 +811,8 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
   }
   putString(out_, environmentValue(kDualRowPriceEnvironment));
   putString(out_, environmentValue(kDualRowPriceShadowEnvironment));
+  putString(out_, environmentValue(kArPositionEnvironment));
+  putString(out_, environmentValue(kArPositionShadowEnvironment));
 }
 HighsNodeLpTrace::~HighsNodeLpTrace() {
   if (out_.is_open()) {
@@ -828,21 +885,23 @@ bool replayNodeLpTrace(const std::string& filename,
                        const bool allow_infeas_rowmax_change,
                        const bool ignore_time_limit,
                        const bool allow_persistence_change,
-                       const bool allow_dual_row_price_change) {
+                       const bool allow_dual_row_price_change,
+                       const bool allow_ar_position_change) {
   result = HighsNodeLpReplayResult();
   try {
     std::ifstream in(filename, std::ios::binary);
     require(bool(in), "cannot open trace");
     const int64_t magic = getInt(in);
-    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV8) ||
+    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV9) ||
+                magic == int64_t(kMagicV8) ||
                 magic == int64_t(kMagicV7) || magic == int64_t(kMagicV6) ||
                 magic == int64_t(kMagicV5) ||
                 magic == int64_t(kMagicV4) ||
                 magic == int64_t(kMagicV3) ||
                 magic == int64_t(kMagicV2) || magic == int64_t(kMagicV1),
             "invalid trace magic or endianness");
-    const int timing_version = magic == int64_t(kMagic) ? 9 :
-        magic == int64_t(kMagicV8) ? 8 : magic == int64_t(kMagicV7) ? 7 : magic == int64_t(kMagicV6) ? 6 :
+    const int timing_version = magic == int64_t(kMagic) ? 10 :
+        magic == int64_t(kMagicV9) ? 9 : magic == int64_t(kMagicV8) ? 8 : magic == int64_t(kMagicV7) ? 7 : magic == int64_t(kMagicV6) ? 6 :
         magic == int64_t(kMagicV5) ? 5 : magic == int64_t(kMagicV4) ? 4 :
         magic == int64_t(kMagicV3) ? 3 : magic == int64_t(kMagicV2) ? 2 : 1;
     require(getInt(in) == sizeof(HighsInt), "HighsInt width differs from capture");
@@ -923,6 +982,20 @@ bool replayNodeLpTrace(const std::string& filename,
     require(timing_version < 9 || captured_dual_row == replay_dual_row ||
                 allow_dual_row_price_change,
             "dual row-pricing environment differs; use --allow-dual-row-price-change for an explicit A/B replay");
+    const std::string captured_ar_position =
+        timing_version >= 10 ? getString(in) : "unrecorded";
+    const std::string captured_ar_position_shadow =
+        timing_version >= 10 ? getString(in) : "unrecorded";
+    const std::string replay_ar_position = environmentValue(kArPositionEnvironment);
+    report << "captured_ar_position_environment=" << captured_ar_position
+           << " replay_ar_position_environment=" << replay_ar_position
+           << " ar_position_change_allowed=" << allow_ar_position_change
+           << " captured_ar_position_shadow_environment=" << captured_ar_position_shadow
+           << " replay_ar_position_shadow_environment="
+           << environmentValue(kArPositionShadowEnvironment) << '\n';
+    require(timing_version < 10 || captured_ar_position == replay_ar_position ||
+                allow_ar_position_change,
+            "row-wise position-update environment differs; use --allow-ar-position-change for an explicit A/B replay");
     uint64_t sequence = 0;
     bool complete = false;
     for (;;) {

@@ -82,6 +82,7 @@ bool replayNodeLpTrace(const std::string& filename,
                        bool allow_infeas_rowmax_change = false,
                        bool ignore_time_limit = false,
                        bool allow_persistence_change = false,
-                       bool allow_dual_row_price_change = false);
+                       bool allow_dual_row_price_change = false,
+                       bool allow_ar_position_change = false);
 
 #endif

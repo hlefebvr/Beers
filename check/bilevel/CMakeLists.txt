@@ -869,6 +869,13 @@ if(BUILD_BILEVEL)
     set_tests_properties(hbs_ekk_ar_position_lp_unit_off PROPERTIES
       TIMEOUT 600 ENVIRONMENT "HBS_EKK_AR_POSITION_UPDATE=0")
   endif()
+  # Full solves with the position update on, off and shadowed agree exactly
+  # and the gate fires; the trace records it and replay guards the gate.
+  add_test(NAME hbs_ekk_ar_position_integration
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ar_position.py"
+      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
+      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  set_tests_properties(hbs_ekk_ar_position_integration PROPERTIES TIMEOUT 600)
 
 
   add_executable(hbs-test-compl-branching TestComplementarityBranching.cpp)

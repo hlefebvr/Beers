@@ -288,6 +288,18 @@ and time. The header records `HBS_EKK_DUAL_ROW_PRICE` and
 value. Other overrides do not authorize this gate. See
 [the PRICE contract](node_lp_dual_row_price.md).
 
+## Row-wise position update (version 10)
+
+Version 10 appends `HEkk::updateMatrix` counters to each record: calls and
+inclusive time (`ar_update_s`, nested in `factor_update_s` for dual pivots),
+positioned updates and fallback pivots, counting-scan steps and entries, map
+builds, refusals and build time, and shadow checks, layout mismatches and
+time. The header records
+`HBS_EKK_AR_POSITION_UPDATE` and `HBS_EKK_AR_POSITION_UPDATE_SHADOW`; replay
+refuses a changed gate unless `--allow-ar-position-change` is supplied, and
+only reports the shadow value. Other overrides do not authorize this gate.
+See [the update contract](node_lp_ar_position_update.md).
+
 Replay reports thread CPU seconds on Windows and platforms exposing
 `CLOCK_THREAD_CPUTIME_ID`; unsupported platforms report zero for that metric.
 Wall time remains available. `--no-time-limit` removes only the recorded solve
