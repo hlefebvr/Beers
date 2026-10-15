@@ -3864,13 +3864,7 @@ void HEkk::computeDual(const HighsSimplexCutoffPrice* cutoff_price) {
       // Only nonbasic reduced costs are consumed (dual infeasibility,
       // dual objective, pricing); basic duals are zero by definition
       // and are written as such below, so don't price basic columns.
-      analysis_.simplexTimerStart(PriceFullClock);
-      {
-        HighsNodeLpTimer price_timer(&HighsNodeLpTiming::compute_dual_price);
-        lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), dual_row,
-                                          dual_col);
-      }
-      analysis_.simplexTimerStop(PriceFullClock);
+      computeDualPrice(dual_col, dual_row);
       products = &dual_row.array;
     }
     for (HighsInt i = 0; i < lp_.num_col_; i++)
@@ -3903,6 +3897,249 @@ void HEkk::computeDual(const HighsSimplexCutoffPrice* cutoff_price) {
     storePerturbedDuals(input_density, local_dual_col_density);
 
   analysis_.simplexTimerStop(ComputeDualClock);
+}
+
+namespace {
+// HBS_EKK_DUAL_ROW_PRICE density switch: the weighted row coefficient visits
+// plus the row kernel's pi scan and result packing must not exceed the column
+// scan's nonbasic coefficient visits plus its column loop. Weights measured
+// locally (node_lp_dual_row_price.md). The choice is a pure function of pi, the
+// matrix and the partition, so it is the same in every run reaching the same
+// state, whichever kernel earlier calls used.
+// A column scan accumulates each column through one dependent chain of
+// multiply-adds, so long columns are latency bound, whereas the row scatter's
+// updates within a row are independent. Per coefficient, the row kernel cost
+// about 1.25x the column scan on short columns (OR30x250, drayage, enigma:
+// average nonbasic column length 2-5) and about 0.6x on long ones (xuLarge,
+// bmilplib: hundreds). Matrices whose average column length is below
+// kDualRowPriceLongColumn use the conservative short-column weight. With
+// short columns, a valid BTRAN index count above kDualRowPriceShortDenseCount
+// of the rows cannot pass the switch for evenly filled rows (1.25 d > 1 for
+// d > 0.8), so it refuses without the O(m) scan.
+constexpr double kDualRowPriceShortColumnWeight = 1.25;
+constexpr double kDualRowPriceLongColumnWeight = 0.6;
+constexpr double kDualRowPriceLongColumn = 32;
+constexpr double kDualRowPriceShortDenseCount = 0.8;
+
+struct DualRowPriceShadowSummary {
+  std::atomic<uint64_t> prices{0};
+  std::atomic<uint64_t> rows{0};
+  std::atomic<uint64_t> guards{0};
+  std::atomic<uint64_t> dense{0};
+  std::atomic<uint64_t> checks{0};
+  std::atomic<uint64_t> mismatches{0};
+  ~DualRowPriceShadowSummary() {
+    if (prices.load())
+      fprintf(stderr,
+              "[HBS_EKK_DUAL_ROW_PRICE_SHADOW] %llu prices, %llu row, %llu "
+              "guard refusals, %llu dense refusals, %llu checks, %llu bit "
+              "mismatches\n",
+              (unsigned long long)prices.load(), (unsigned long long)rows.load(),
+              (unsigned long long)guards.load(), (unsigned long long)dense.load(),
+              (unsigned long long)checks.load(),
+              (unsigned long long)mismatches.load());
+  }
+};
+DualRowPriceShadowSummary& dualRowPriceShadowSummary() {
+  static DualRowPriceShadowSummary summary;
+  return summary;
+}
+
+bool samePricedResult(const HVector& a, const HVector& b, const HighsInt n) {
+  if (a.count != b.count ||
+      std::memcmp(a.array.data(), b.array.data(), sizeof(double) * n) != 0)
+    return false;
+  return std::equal(a.index.begin(), a.index.begin() + a.count,
+                    b.index.begin());
+}
+}  // namespace
+
+bool HEkk::dualRowPriceEnabled() {
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return false;
+#else
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_DUAL_ROW_PRICE", true);
+  return enabled;
+#endif
+}
+
+bool HEkk::dualRowPriceShadowEnabled() {
+  static const bool enabled = ::highs::bilevel::util::hbs_env_on(
+      "HBS_EKK_DUAL_ROW_PRICE_SHADOW", false);
+  return enabled;
+}
+
+bool HEkk::orderedRowPriceArithmeticAgrees() {
+  static const bool agrees = [] {
+    // Runtime values keep the compiler from folding the probe differently
+    // from production calls into the same out-of-line kernels.
+    volatile int exponent = -27;
+    const double delta = std::ldexp(1.0, exponent);
+    HighsSparseMatrix columns;
+    columns.format_ = MatrixFormat::kColwise;
+    columns.num_row_ = 4;
+    columns.num_col_ = 4;
+    // Column 0: mul+add gives 0 but FMA gives -2^-44. Column 1: a 1.1e-15
+    // cancellation residual that intermediate tiny clipping would drop before
+    // adding 2e-14. Column 2: exactly on the strict final tiny boundary.
+    // Column 3: basic, must stay zero.
+    columns.start_ = {0, 2, 5, 6, 7};
+    columns.index_ = {0, 1, 0, 2, 3, 0, 1};
+    columns.value_ = {-1024, 1 - delta, 1, -1 + 1e-15, 2e-14, kHighsTiny, 3};
+    if (!columns.hasOrderedFiniteColumns()) return false;
+    const int8_t select[] = {1, 1, 1, 0};
+    HighsSparseMatrix rows;
+    rows.createRowwisePartitioned(columns, select);
+    HVector pi, by_column, by_row;
+    pi.setup(4);
+    pi.array = {1, 1024 * (1 + delta), 1, 1};
+    pi.count = 4;
+    pi.index = {0, 1, 2, 3};
+    by_column.setup(4);
+    by_row.setup(4);
+    columns.priceByColumnSelect(select, by_column, pi);
+    rows.priceByRowSelectOrdered(select, by_row, pi);
+    return samePricedResult(by_column, by_row, 4) && by_row.array[3] == 0;
+  }();
+  return agrees;
+}
+
+HEkk::DualRowPriceChoice HEkk::dualRowPriceChoice(const HVector& pi,
+                                                  uint64_t& row_nnz,
+                                                  uint64_t& column_nnz) const {
+  row_nnz = 0;
+  column_nnz = 0;
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return DualRowPriceChoice::kGuard;
+#else
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_col = lp_.num_col_;
+  const HighsSparseMatrix& matrix = ar_matrix_;
+  // The resident row matrix must hold exactly the current matrix values
+  // (retained generation/epoch/scale), its columns must be strictly ordered
+  // and finite, and its nonbasic prefix must be exactly the current
+  // nonbasic structural set. ar_partition_flag_ follows every pivot,
+  // repartition and rebuild of a retained matrix, so comparing it with
+  // nonbasicFlag_ is an O(n) proof of the partition.
+  if (!status_.has_ar_matrix || !ar_matrix_cutoff_eligible_ ||
+      !arRetainedMatches() ||
+      matrix.format_ != MatrixFormat::kRowwisePartitioned ||
+      matrix.num_row_ != num_row || matrix.num_col_ != num_col ||
+      matrix.start_.size() != size_t(num_row) + 1 ||
+      matrix.p_end_.size() != size_t(num_row) ||
+      matrix.index_.size() != matrix.value_.size() ||
+      matrix.value_.size() != lp_.a_matrix_.value_.size() ||
+      simplex_in_scaled_space_ != lp_.is_scaled_ ||
+      pi.array.size() != size_t(num_row) ||
+      basis_.nonbasicFlag_.size() < size_t(num_col) ||
+      ar_partition_flag_.size() != size_t(num_col) ||
+      (num_col > 0 &&
+       std::memcmp(ar_partition_flag_.data(), basis_.nonbasicFlag_.data(),
+                   size_t(num_col)) != 0) ||
+      !orderedRowPriceArithmeticAgrees())
+    return DualRowPriceChoice::kGuard;
+  const bool long_columns =
+      double(lp_.a_matrix_.numNz()) >= kDualRowPriceLongColumn * double(num_col);
+  if (!long_columns && pi.count >= 0 && pi.count <= num_row &&
+      double(pi.count) > kDualRowPriceShortDenseCount * double(num_row))
+    return DualRowPriceChoice::kDense;
+  // The column scan reads pi for every nonbasic entry: a nonfinite pi can
+  // make any product nonfinite, so only finite pi qualifies.
+  for (HighsInt row = 0; row < num_row; ++row) {
+    const double multiplier = pi.array[row];
+    if (!std::isfinite(multiplier)) {
+      row_nnz = 0;
+      column_nnz = 0;
+      return DualRowPriceChoice::kGuard;
+    }
+    const uint64_t length = uint64_t(matrix.p_end_[row] - matrix.start_[row]);
+    column_nnz += length;
+    if (multiplier != 0) row_nnz += length;
+  }
+  const double weight = long_columns ? kDualRowPriceLongColumnWeight
+                                    : kDualRowPriceShortColumnWeight;
+  const double row_work =
+      weight * double(row_nnz) + double(num_row) + double(num_col);
+  const double column_work = double(column_nnz) + double(num_col);
+  return row_work <= column_work
+             ? DualRowPriceChoice::kRow
+             : DualRowPriceChoice::kDense;
+#endif
+}
+
+void HEkk::computeDualPrice(const HVector& dual_col, HVector& dual_row) {
+  HighsNodeLpTiming* trace = nodeLpTimingSink();
+  const bool shadow = dualRowPriceShadowEnabled();
+  uint64_t row_nnz = 0;
+  uint64_t column_nnz = 0;
+  DualRowPriceChoice choice = DualRowPriceChoice::kGate;
+  if (dualRowPriceEnabled() || shadow)
+    choice = dualRowPriceChoice(dual_col, row_nnz, column_nnz);
+  // Shadow mode can examine the guard and density decision without the gate,
+  // but only the gate selects the row kernel.
+  const bool use_row = dualRowPriceEnabled() && choice == DualRowPriceChoice::kRow;
+  if (!dualRowPriceEnabled() && choice != DualRowPriceChoice::kGuard)
+    choice = DualRowPriceChoice::kGate;
+  analysis_.simplexTimerStart(PriceFullClock);
+  {
+    HighsNodeLpTimer price_timer(&HighsNodeLpTiming::compute_dual_price);
+    if (use_row) {
+      HighsNodeLpTimer row_timer(&HighsNodeLpTiming::compute_dual_row_price);
+      ar_matrix_.priceByRowSelectOrdered(basis_.nonbasicFlag_.data(), dual_row,
+                                         dual_col);
+    } else {
+      lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), dual_row,
+                                        dual_col);
+    }
+  }
+  analysis_.simplexTimerStop(PriceFullClock);
+  if (trace) {
+    if (column_nnz == 0) {
+      // Count the column scan's actual visits only for the diagnostic sink.
+      column_nnz = 0;
+      for (HighsInt col = 0; col < lp_.num_col_; ++col)
+        if (basis_.nonbasicFlag_[col])
+          column_nnz += uint64_t(lp_.a_matrix_.start_[col + 1] -
+                                 lp_.a_matrix_.start_[col]);
+    }
+    ++trace->compute_dual_price_calls;
+    trace->compute_dual_column_nnz += column_nnz;
+    trace->compute_dual_visited_nnz += use_row ? row_nnz : column_nnz;
+    trace->compute_dual_row_calls += use_row;
+    trace->compute_dual_row_guard_refusals +=
+        choice == DualRowPriceChoice::kGuard;
+    trace->compute_dual_row_dense_refusals +=
+        choice == DualRowPriceChoice::kDense;
+  }
+  if (!shadow) return;
+  DualRowPriceShadowSummary& summary = dualRowPriceShadowSummary();
+  summary.prices++;
+  summary.rows += use_row;
+  summary.guards += choice == DualRowPriceChoice::kGuard;
+  summary.dense += choice == DualRowPriceChoice::kDense;
+  // Compare every call whose guards pass, including dense refusals and the
+  // gate-off control, so the evidence is not limited to selected calls.
+  if (choice == DualRowPriceChoice::kGuard) return;
+  HighsNodeLpTimer shadow_timer(&HighsNodeLpTiming::compute_dual_shadow_price);
+  HVector other;
+  other.setup(lp_.num_col_);
+  if (use_row)
+    lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), other,
+                                      dual_col);
+  else
+    ar_matrix_.priceByRowSelectOrdered(basis_.nonbasicFlag_.data(), other,
+                                       dual_col);
+  const bool same = samePricedResult(dual_row, other, lp_.num_col_);
+  summary.checks++;
+  if (!same && summary.mismatches++ < 20)
+    fprintf(stderr, "[HBS_EKK_DUAL_ROW_PRICE_SHADOW] bit mismatch\n");
+  if (trace) {
+    ++trace->compute_dual_shadow_checks;
+    trace->compute_dual_shadow_bit_mismatches += !same;
+  }
 }
 
 void HEkk::markDualsFresh() {

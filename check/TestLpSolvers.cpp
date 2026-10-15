@@ -7,6 +7,7 @@
 
 #include "HCheckConfig.h"
 #include "Highs.h"
+#include "bilevel/data/env_flag.hpp"
 #include "catch.hpp"
 #include "simplex/HEkkDual.h"
 #include "util/HighsNodeLpTiming.h"
@@ -39,6 +40,95 @@ bool infeasibilityRowMaxTestEnabled() {
   const char* value = std::getenv("HBS_EKK_INFEAS_ROWMAX");
   return !value || std::atoi(value) != 0;
 #endif
+}
+
+bool dualRowPriceTestEnabled() {
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return false;
+#else
+  return ::highs::bilevel::util::hbs_env_on("HBS_EKK_DUAL_ROW_PRICE", true);
+#endif
+}
+
+bool dualRowPriceShadowTestEnabled() {
+  return ::highs::bilevel::util::hbs_env_on("HBS_EKK_DUAL_ROW_PRICE_SHADOW",
+                                           false);
+}
+
+bool repartitionTestEnabled() {
+  return ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", true);
+}
+
+// A column-wise matrix with the given column lengths: column j holds rows
+// 0..len-1 (ascending) with varied, sign-mixed values.
+HighsLp dualRowPriceTestLp(const HighsInt num_row,
+                           const std::vector<HighsInt>& lengths) {
+  HighsLp lp;
+  lp.num_row_ = num_row;
+  lp.num_col_ = HighsInt(lengths.size());
+  lp.col_cost_.assign(lp.num_col_, 1);
+  lp.col_lower_.assign(lp.num_col_, 0);
+  lp.col_upper_.assign(lp.num_col_, 10);
+  lp.row_lower_.assign(lp.num_row_, -kHighsInf);
+  lp.row_upper_.assign(lp.num_row_, 1);
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_row_ = num_row;
+  lp.a_matrix_.num_col_ = lp.num_col_;
+  lp.a_matrix_.start_ = {0};
+  for (HighsInt col = 0; col < lp.num_col_; ++col) {
+    for (HighsInt row = 0; row < lengths[col]; ++row) {
+      lp.a_matrix_.index_.push_back(row);
+      const double magnitude = 1 + 0.1 * double((col * 7 + row * 3) % 11);
+      lp.a_matrix_.value_.push_back(((col + row) % 3 == 0 ? -1 : 1) * magnitude);
+    }
+    lp.a_matrix_.start_.push_back(HighsInt(lp.a_matrix_.index_.size()));
+  }
+  return lp;
+}
+
+// Set up the EKK state used by computeDual's PRICE: basic logicals except
+// for the listed basic structural columns, and a resident row matrix.
+void setupDualRowPriceEkk(HEkk& ekk, const HighsLp& lp,
+                          const std::vector<HighsInt>& basic_cols = {}) {
+  ekk.lp_ = lp;
+  const HighsInt n = lp.num_col_, m = lp.num_row_;
+  ekk.simplex_in_scaled_space_ = false;
+  ekk.basis_.setup(n, m);
+  ekk.basis_.nonbasicFlag_.assign(n + m, kNonbasicFlagTrue);
+  for (HighsInt row = 0; row < m; ++row) {
+    ekk.basis_.basicIndex_[row] = n + row;
+    ekk.basis_.nonbasicFlag_[n + row] = kNonbasicFlagFalse;
+  }
+  for (size_t k = 0; k < basic_cols.size(); ++k) {
+    const HighsInt col = basic_cols[k];
+    ekk.basis_.nonbasicFlag_[n + HighsInt(k)] = kNonbasicFlagTrue;
+    ekk.basis_.basicIndex_[k] = col;
+    ekk.basis_.nonbasicFlag_[col] = kNonbasicFlagFalse;
+  }
+  ekk.info_.simplex_strategy = kSimplexStrategyDualPlain;
+  ekk.status_.has_ar_matrix = false;
+  ekk.initialisePartitionedRowwiseMatrix();
+}
+
+// Column-oracle products and the dual-PRICE products must agree bit for bit,
+// including the index list. Returns the choice for the caller to check.
+HEkk::DualRowPriceChoice requireDualPriceMatchesColumns(HEkk& ekk,
+                                                        const HVector& pi) {
+  HVector oracle, candidate;
+  oracle.setup(ekk.lp_.num_col_);
+  candidate.setup(ekk.lp_.num_col_);
+  ekk.lp_.a_matrix_.priceByColumnSelect(ekk.basis_.nonbasicFlag_.data(), oracle,
+                                        pi);
+  ekk.computeDualPrice(pi, candidate);
+  REQUIRE(std::memcmp(oracle.array.data(), candidate.array.data(),
+                      sizeof(double) * ekk.lp_.num_col_) == 0);
+  REQUIRE(candidate.count == oracle.count);
+  REQUIRE(std::equal(candidate.index.begin(),
+                     candidate.index.begin() + candidate.count,
+                     oracle.index.begin()));
+  uint64_t row_nnz = 0, column_nnz = 0;
+  return ekk.dualRowPriceChoice(pi, row_nnz, column_nnz);
 }
 
 HighsLp denseCutoffTestLp(const bool ordered = true) {
@@ -958,6 +1048,274 @@ void testDualObjective(const std::string model) {
   REQUIRE(relative_primal_dual_gap < 1e-12);
 
   highs.resetGlobalScheduler(true);
+}
+
+TEST_CASE("dual row price matches the column scan bitwise",
+          "[highs_lp_solver]") {
+  REQUIRE(HEkk::orderedRowPriceArithmeticAgrees());
+  // Long columns (dense), columns 5 and 9 basic.
+  const HighsInt m = 40;
+  HEkk ekk;
+  setupDualRowPriceEkk(ekk, dualRowPriceTestLp(m, std::vector<HighsInt>(30, m)),
+                       {5, 9});
+  if (!repartitionTestEnabled()) {
+    HVector pi;
+    pi.setup(m);
+    pi.array[0] = 1;
+    REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+            HEkk::DualRowPriceChoice::kGuard);
+    return;
+  }
+  HighsNodeLpTiming timing;
+  HighsNodeLpTimingScope scope(&timing);
+  HVector pi;
+  pi.setup(m);
+  // Sparse pi with negative zeros in unpriced rows, a cancellation that
+  // leaves a tiny residual and a product exactly on the tiny boundary.
+  pi.array[0] = 1;
+  pi.array[1] = -0.0;
+  pi.array[3] = 1e-300;
+  pi.array[7] = -0.0;
+  pi.count = 4;
+  pi.index = std::vector<HighsInt>(m, 0);
+  pi.index[0] = 7; pi.index[1] = 0; pi.index[2] = 3; pi.index[3] = 1;
+  uint64_t row_nnz = 0, column_nnz = 0;
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) ==
+          HEkk::DualRowPriceChoice::kRow);
+  REQUIRE(column_nnz == uint64_t(28 * m));
+  REQUIRE(row_nnz == uint64_t(2 * 28));
+  REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+          HEkk::DualRowPriceChoice::kRow);
+  // Products that cancel to +0/-0 and a tiny residual in the column order.
+  ekk.lp_.a_matrix_.value_[0] = 1;
+  ekk.lp_.a_matrix_.value_[1] = -1 + 1e-15;
+  ekk.lp_.a_matrix_.value_[2] = 2e-14;
+  // A matrix value change must replace the retained row values.
+  ekk.invalidateBasisMatrix();
+  ekk.initialisePartitionedRowwiseMatrix();
+  REQUIRE(ekk.ar_matrix_.value_[ekk.ar_matrix_.start_[1]] == -1 + 1e-15);
+  for (HighsInt row = 0; row < m; ++row) pi.array[row] = row < 3 ? 1 : 0;
+  pi.count = -m;  // dense sentinel
+  REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+          HEkk::DualRowPriceChoice::kRow);
+  // Fully dense pi on long columns still selects the row kernel.
+  for (HighsInt row = 0; row < m; ++row)
+    pi.array[row] = (row % 2 ? -1.0 : 1.0) / double(row + 1);
+  REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+          HEkk::DualRowPriceChoice::kRow);
+  if (dualRowPriceTestEnabled()) {
+    REQUIRE(timing.compute_dual_row_calls == 3);
+    REQUIRE(timing.compute_dual_visited_nnz < timing.compute_dual_column_nnz);
+  } else {
+    REQUIRE(timing.compute_dual_row_calls == 0);
+    REQUIRE(timing.compute_dual_visited_nnz == timing.compute_dual_column_nnz);
+  }
+  REQUIRE(timing.compute_dual_price_calls == 3);
+  if (dualRowPriceShadowTestEnabled()) {
+    REQUIRE(timing.compute_dual_shadow_checks == 3);
+    REQUIRE(timing.compute_dual_shadow_bit_mismatches == 0);
+  }
+}
+
+TEST_CASE("dual row price density switch selects both kernels",
+          "[highs_lp_solver]") {
+  if (!repartitionTestEnabled()) return;
+  // Short columns: a sparse pi selects rows, a dense pi the column scan.
+  const HighsInt m = 60;
+  std::vector<HighsInt> lengths(200);
+  for (HighsInt col = 0; col < 200; ++col) lengths[col] = 1 + col % 4;
+  HEkk ekk;
+  setupDualRowPriceEkk(ekk, dualRowPriceTestLp(m, lengths), {2});
+  HVector pi;
+  pi.setup(m);
+  pi.array[0] = 2;
+  pi.count = -m;
+  REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+          HEkk::DualRowPriceChoice::kRow);
+  for (HighsInt row = 0; row < m; ++row) pi.array[row] = 1 + row;
+  REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+          HEkk::DualRowPriceChoice::kDense);
+  // A valid index count above the short-column limit refuses before the scan.
+  pi.count = m;
+  for (HighsInt row = 0; row < m; ++row) pi.index[row] = row;
+  uint64_t row_nnz = 1, column_nnz = 1;
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) ==
+          HEkk::DualRowPriceChoice::kDense);
+  REQUIRE(row_nnz == 0);
+  REQUIRE(column_nnz == 0);
+  REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+          HEkk::DualRowPriceChoice::kDense);
+  pi.count = -m;
+  // The decision depends only on pi and the partition, not on history.
+  pi.array.assign(m, 0);
+  pi.array[0] = 2;
+  REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+          HEkk::DualRowPriceChoice::kRow);
+}
+
+TEST_CASE("dual row price refuses unordered nonfinite and stale inputs",
+          "[highs_lp_solver]") {
+  {
+    // Failing control for the bitwise contract: with rows stored in
+    // descending order the row kernel's ascending accumulation rounds
+    // differently ((1 + 1e16) - 1e16 = 0 versus (-1e16 + 1e16) + 1 = 1).
+    HighsSparseMatrix columns;
+    columns.format_ = MatrixFormat::kColwise;
+    columns.num_row_ = 3;
+    columns.num_col_ = 1;
+    columns.start_ = {0, 3};
+    columns.index_ = {2, 1, 0};
+    columns.value_ = {1, 1e16, -1e16};
+    REQUIRE_FALSE(columns.hasOrderedFiniteColumns());
+    const int8_t select[] = {1};
+    HighsSparseMatrix rows;
+    rows.createRowwisePartitioned(columns, select);
+    HVector ones, by_column, by_row;
+    ones.setup(3);
+    ones.array = {1, 1, 1};
+    ones.count = -3;
+    by_column.setup(1);
+    by_row.setup(1);
+    columns.priceByColumnSelect(select, by_column, ones);
+    rows.priceByRowSelectOrdered(select, by_row, ones);
+    REQUIRE(by_column.array[0] == 0);
+    REQUIRE(by_row.array[0] == 1);
+  }
+  const HighsInt m = 16;
+  HVector pi;
+  pi.setup(m);
+  pi.array[0] = 1;
+  pi.count = -m;
+  {
+    // Unordered column rows: row order differs from column order.
+    HEkk ekk;
+    setupDualRowPriceEkk(ekk, denseCutoffTestLp(false));
+    REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
+    REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+            HEkk::DualRowPriceChoice::kGuard);
+  }
+  {
+    // A nonfinite coefficient makes the matrix ineligible.
+    HighsLp lp = denseCutoffTestLp();
+    lp.a_matrix_.value_[5] = kHighsInf;
+    HEkk ekk;
+    setupDualRowPriceEkk(ekk, lp);
+    REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
+    uint64_t row_nnz = 0, column_nnz = 0;
+    REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) ==
+            HEkk::DualRowPriceChoice::kGuard);
+  }
+  HEkk ekk;
+  setupDualRowPriceEkk(ekk, denseCutoffTestLp());
+  uint64_t row_nnz = 0, column_nnz = 0;
+  const HEkk::DualRowPriceChoice usable =
+      repartitionTestEnabled() ? HEkk::DualRowPriceChoice::kRow
+                               : HEkk::DualRowPriceChoice::kGuard;
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) == usable);
+  // Nonfinite multipliers.
+  pi.array[3] = kHighsInf;
+  REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+          HEkk::DualRowPriceChoice::kGuard);
+  pi.array[3] = std::numeric_limits<double>::quiet_NaN();
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) ==
+          HEkk::DualRowPriceChoice::kGuard);
+  REQUIRE(row_nnz == 0);
+  REQUIRE(column_nnz == 0);
+  pi.array[3] = 0;
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) == usable);
+  // A nonbasic flag changed without a row-matrix update: stale partition.
+  ekk.basis_.nonbasicFlag_[4] = kNonbasicFlagFalse;
+  REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
+          HEkk::DualRowPriceChoice::kGuard);
+  ekk.basis_.nonbasicFlag_[4] = kNonbasicFlagTrue;
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) == usable);
+  // Scale-space mismatch and a matrix-changing action.
+  ekk.lp_.is_scaled_ = true;
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) ==
+          HEkk::DualRowPriceChoice::kGuard);
+  ekk.lp_.is_scaled_ = false;
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) == usable);
+  ekk.invalidateBasisMatrix();
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) ==
+          HEkk::DualRowPriceChoice::kGuard);
+  ekk.initialisePartitionedRowwiseMatrix();
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) == usable);
+  // A basis change followed by the retained-matrix repartition restores the
+  // partition proof.
+  const HighsInt n = ekk.lp_.num_col_;
+  ekk.basis_.nonbasicFlag_[4] = kNonbasicFlagFalse;
+  ekk.basis_.nonbasicFlag_[n + 2] = kNonbasicFlagTrue;
+  ekk.basis_.basicIndex_[2] = 4;
+  ekk.status_.has_ar_matrix = false;
+  ekk.initialisePartitionedRowwiseMatrix();
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) == usable);
+  REQUIRE(requireDualPriceMatchesColumns(ekk, pi) == usable);
+  ekk.invalidateBasisArtifacts();
+  REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) ==
+          HEkk::DualRowPriceChoice::kGuard);
+}
+
+TEST_CASE("dual row price keeps fixed column pins and releases identical",
+          "[highs_lp_solver]") {
+  struct Result {
+    HighsSolution fixed;
+    HighsSolution released;
+    HighsInt fixed_iterations;
+    HighsInt released_iterations;
+    HighsNodeLpTiming timing;
+  };
+  auto run = [](const bool ordered) {
+    Highs highs;
+    REQUIRE(highs.setOptionValue("output_flag", false) == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("threads", 1) == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("presolve", "off") == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("solver", "simplex") == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("simplex_strategy", kSimplexStrategyDual) ==
+            HighsStatus::kOk);
+    REQUIRE(highs.passModel(denseCutoffTestLp(ordered)) == HighsStatus::kOk);
+    REQUIRE(highs.run() == HighsStatus::kOk);
+    REQUIRE(highs.getInfo().objective_function_value == Approx(-2));
+    Result result;
+    {
+      HighsNodeLpTimingScope scope(&result.timing);
+      // Pin x at zero (a fixed nonbasic column that is still priced) and the
+      // first row, then release both and the fixed-at-zero column.
+      REQUIRE(highs.changeColBounds(0, 0, 0) == HighsStatus::kOk);
+      REQUIRE(highs.changeRowBounds(0, 1, 1) == HighsStatus::kOk);
+      REQUIRE(highs.run() == HighsStatus::kOk);
+      REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+      result.fixed = highs.getSolution();
+      result.fixed_iterations = highs.getInfo().simplex_iteration_count;
+      REQUIRE(highs.changeColBounds(0, 0, 10) == HighsStatus::kOk);
+      REQUIRE(highs.changeColBounds(2, 0, 10) == HighsStatus::kOk);
+      REQUIRE(highs.changeRowBounds(0, 1, kHighsInf) == HighsStatus::kOk);
+      REQUIRE(highs.run() == HighsStatus::kOk);
+    }
+    REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(highs.getInfo().objective_function_value == Approx(-4));
+    result.released = highs.getSolution();
+    result.released_iterations = highs.getInfo().simplex_iteration_count;
+    highs.resetGlobalScheduler(true);
+    return result;
+  };
+  const Result candidate = run(true);
+  const Result control = run(false);
+  REQUIRE(control.timing.compute_dual_row_calls == 0);
+  REQUIRE(control.timing.compute_dual_price_calls > 0);
+  if (dualRowPriceTestEnabled() && repartitionTestEnabled())
+    REQUIRE(candidate.timing.compute_dual_row_calls > 0);
+  else
+    REQUIRE(candidate.timing.compute_dual_row_calls == 0);
+  if (dualRowPriceShadowTestEnabled() && repartitionTestEnabled()) {
+    REQUIRE(candidate.timing.compute_dual_shadow_checks > 0);
+    REQUIRE(candidate.timing.compute_dual_shadow_bit_mismatches == 0);
+  }
+  REQUIRE(candidate.fixed.col_dual == control.fixed.col_dual);
+  REQUIRE(candidate.fixed.row_dual == control.fixed.row_dual);
+  REQUIRE(candidate.fixed_iterations == control.fixed_iterations);
+  REQUIRE(candidate.released.col_value == control.released.col_value);
+  REQUIRE(candidate.released.col_dual == control.released.col_dual);
+  REQUIRE(candidate.released_iterations == control.released_iterations);
 }
 
 TEST_CASE("mip-with-lp-solver", "[highs_lp_solver]") {

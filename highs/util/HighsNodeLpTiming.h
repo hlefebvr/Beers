@@ -138,6 +138,21 @@ struct HighsNodeLpTiming {
   double proof_rowmax = 0;
   uint64_t proof_rowmax_column_builds = 0;
   uint64_t proof_rowmax_matrix_builds = 0;
+  // V9: computeDual PRICE kernel selection (HBS_EKK_DUAL_ROW_PRICE).
+  // compute_dual_price above still times whichever kernel ran; row time is
+  // its subset. Shadow time is extra diagnostic work outside both.
+  double compute_dual_row_price = 0;
+  double compute_dual_shadow_price = 0;
+  uint64_t compute_dual_price_calls = 0;
+  uint64_t compute_dual_row_calls = 0;
+  // Coefficients visited by the selected kernels, and the nonbasic column
+  // entries a column scan visits for the same calls.
+  uint64_t compute_dual_visited_nnz = 0;
+  uint64_t compute_dual_column_nnz = 0;
+  uint64_t compute_dual_row_guard_refusals = 0;
+  uint64_t compute_dual_row_dense_refusals = 0;
+  uint64_t compute_dual_shadow_checks = 0;
+  uint64_t compute_dual_shadow_bit_mismatches = 0;
   HighsEkkWorkCounters ekk;
 };
 

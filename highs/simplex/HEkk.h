@@ -253,6 +253,26 @@ class HEkk {
   // Computed only with ar_matrix_, from original column order and finite
   // values. It is usable only while status_.has_ar_matrix remains true.
   bool ar_matrix_cutoff_eligible_ = false;
+
+  // HBS_EKK_DUAL_ROW_PRICE (see bilevel/docs/node_lp_dual_row_price.md):
+  // computeDual's nonbasic PRICE through the ordered nonbasic prefix of the
+  // partitioned row-wise matrix when pi is sparse. The products are bitwise
+  // those of priceByColumnSelect(nonbasicFlag_); every guard failure keeps
+  // the column scan.
+  enum class DualRowPriceChoice { kRow, kGate, kGuard, kDense };
+  // Guards and density switch. row_nnz is the row kernel's coefficient
+  // visits; column_nnz the column scan's (the nonbasic columns' entries).
+  // Both are zero when the choice is made without the pi scan.
+  DualRowPriceChoice dualRowPriceChoice(const HVector& pi, uint64_t& row_nnz,
+                                        uint64_t& column_nnz) const;
+  // The nonbasic products of computeDual: dual_row is set up by the caller
+  // for num_col_ entries and zero; dual_col is the BTRAN result pi.
+  void computeDualPrice(const HVector& dual_col, HVector& dual_row);
+  static bool dualRowPriceEnabled();
+  static bool dualRowPriceShadowEnabled();
+  // One-time check that this build's row and column kernels give bitwise
+  // equal products on inputs where FMA contraction or tiny clipping differs.
+  static bool orderedRowPriceArithmeticAgrees();
   HighsSparseMatrix scaled_a_matrix_;
   HSimplexNla simplex_nla_;
 
