@@ -21,6 +21,16 @@ bool cutoffRowTestEnabled() {
   return !value || std::atoi(value) != 0;
 }
 
+bool cutoffPriceReuseTestEnabled() {
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return false;
+#else
+  const char* value = std::getenv("HBS_EKK_CUTOFF_PRICE_REUSE");
+  return !value || std::atoi(value) != 0;
+#endif
+}
+
 HighsLp denseCutoffTestLp(const bool ordered = true) {
   // The active first row is the fixed-column example below. Free rows leave
   // pi sparse; the extra expensive columns make scans/packing economical.
@@ -92,6 +102,15 @@ TEST_CASE("dual cutoff retains fixed column contributions and releases",
   }
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kObjectiveBound);
   REQUIRE(timing.exact_objective_checks > 0);
+  if (cutoffPriceReuseTestEnabled()) {
+    REQUIRE(timing.cutoff_price_reuse_attempts == 1);
+    REQUIRE(timing.cutoff_price_reuse_hits == 1);
+    REQUIRE(timing.cutoff_price_reuse_state_refusals == 0);
+    REQUIRE(timing.cutoff_price_reuse_pi_refusals == 0);
+  } else {
+    REQUIRE(timing.cutoff_price_reuse_attempts == 0);
+    REQUIRE(timing.cutoff_price_reuse_hits == 0);
+  }
   REQUIRE(highs.getSolution().col_dual[2] == Approx(-2));
   REQUIRE(highs.getSolution().col_dual[3] == Approx(2));
   // Release a skipped zero column with negative reduced cost and the row pin.
@@ -654,6 +673,99 @@ TEST_CASE("ordered cutoff column confirmation corrects differing row estimates",
     }
   }
   settings.resetGlobalScheduler(true);
+}
+
+TEST_CASE("cutoff pricing reuse refuses stale and nonfinite inputs",
+          "[highs_lp_solver]") {
+  HEkk ekk;
+  ekk.lp_ = denseCutoffTestLp();
+  const HighsInt n = ekk.lp_.num_col_, m = ekk.lp_.num_row_;
+  ekk.basis_.setup(n, m);
+  ekk.basis_.nonbasicFlag_.assign(n + m, 1);
+  ekk.basis_.basicIndex_[0] = 0;
+  ekk.basis_.nonbasicFlag_[0] = 0;
+  for (HighsInt row = 1; row < m; ++row) {
+    ekk.basis_.basicIndex_[row] = n + row;
+    ekk.basis_.nonbasicFlag_[n + row] = 0;
+  }
+  ekk.info_.simplex_strategy = kSimplexStrategyDualPlain;
+  ekk.info_.workDual_.assign(n + m, 0);
+  ekk.info_.workCost_.assign(n + m, 0);
+  ekk.info_.workShift_.assign(n + m, 0);
+  for (HighsInt col = 0; col < n; ++col)
+    ekk.info_.workCost_[col] = ekk.lp_.col_cost_[col];
+  HVector pi;
+  pi.setup(m);
+  pi.array[0] = 1;
+  const auto expected_pi = pi.array;
+  HVector products;
+  products.setup(n);
+  ekk.lp_.a_matrix_.priceByColumnSelect(ekk.basis_.nonbasicFlag_.data(),
+                                       products, pi);
+  HighsSimplexCutoffPrice cache;
+  REQUIRE(cache.capture(ekk, pi, products));
+  REQUIRE(cache.matchesState(ekk));
+  REQUIRE(cache.matchesPi(expected_pi));
+  bool expect_hit = false, state_refusal = false;
+  SECTION("same multipliers reuse complete products") { expect_hit = true; }
+  SECTION("different multiplier falls back to original products") {
+    cache.pi[0] = std::nextafter(cache.pi[0], kHighsInf);
+    cache.products[2] = 12345;
+  }
+  SECTION("signed zero multiplier difference also falls back") {
+    REQUIRE(cache.pi[1] == 0);
+    cache.pi[1] = std::copysign(0.0, std::signbit(cache.pi[1]) ? 1.0 : -1.0);
+    cache.products[2] = 12345;
+  }
+  SECTION("effective cost mismatch falls back") {
+    cache.effective_cost[0] += 1;
+    cache.products[2] = 12345;
+    state_refusal = true;
+  }
+  SECTION("basis mismatch falls back") {
+    cache.basic_index[0] = 1;
+    cache.products[2] = 12345;
+    state_refusal = true;
+  }
+  SECTION("matrix identity mismatch falls back") {
+    cache.matrix_values = nullptr;
+    cache.products[2] = 12345;
+    state_refusal = true;
+  }
+  SECTION("scaling space mismatch falls back") {
+    cache.simplex_in_scaled_space = !cache.simplex_in_scaled_space;
+    cache.products[2] = 12345;
+    state_refusal = true;
+  }
+  SECTION("nonfinite products cannot be captured") {
+    pi.setup(m);
+    pi.array[0] = 1;
+    products.setup(n);
+    products.array[2] = kHighsInf;
+    REQUIRE_FALSE(cache.capture(ekk, pi, products));
+    REQUIRE_FALSE(cache.valid());
+    state_refusal = true;
+  }
+  SECTION("nonfinite multipliers cannot be captured") {
+    pi.setup(m);
+    pi.array[0] = 1;
+    pi.array[0] = std::numeric_limits<double>::quiet_NaN();
+    products.setup(n);
+    REQUIRE_FALSE(cache.capture(ekk, pi, products));
+    REQUIRE_FALSE(cache.valid());
+    state_refusal = true;
+  }
+  SECTION("cost shifts cannot be captured") {
+    pi.setup(m);
+    pi.array[0] = 1;
+    products.setup(n);
+    ekk.info_.costs_shifted = true;
+    REQUIRE_FALSE(cache.capture(ekk, pi, products));
+    ekk.info_.costs_shifted = false;
+    state_refusal = true;
+  }
+  REQUIRE(cache.matchesState(ekk) == !state_refusal);
+  REQUIRE((cache.matchesState(ekk) && cache.matchesPi(expected_pi)) == expect_hit);
 }
 
 void testDualObjective(const std::string model) {

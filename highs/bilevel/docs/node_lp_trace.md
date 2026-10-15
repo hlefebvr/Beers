@@ -163,6 +163,12 @@ subtract them all from EKK time. Compare native warm and restored groups
 separately from reconstructed replay, and count actual calls before selecting
 a cache or reconstruction optimization.
 
+Version 6 records cutoff-return pricing reuse attempts, hits, state refusals
+and bitwise multiplier refusals. A hit skips only column pricing after the
+normal reconstruction BTRAN. The BTRAN, reduced-cost updates and fresh-dual
+snapshot remain in their existing scopes. `compute_dual_price_s` therefore
+measures the column pricing that still runs, including fallback work.
+
 ## Limits of the first version
 
 Native basis factors, basis ordering, running density estimates, perturbation
@@ -177,14 +183,18 @@ sentinel, `HighsInt` width, capture HiGHS version/git hash, and an exact option
 schema. It is a short-lived research format, not an archival interchange
 format. Version 2 added exact-cutoff timing; version 3 added exact-product and
 shadow metrics; version 4 adds ordered-row measurements and records
-`HBS_EKK_CUTOFF_ROW_PRICE`. Version 5 adds native reconstruction attribution. The reader accepts versions 1 through 4 too. Missing
-captured metrics are zero because they were not measured, and the missing row
-gate is explicitly reported as `unrecorded`; those historical traces may
+`HBS_EKK_CUTOFF_ROW_PRICE`. Version 5 adds native reconstruction attribution;
+version 6 adds cutoff-return pricing reuse counters and records
+`HBS_EKK_CUTOFF_PRICE_REUSE`. The reader accepts versions 1 through 5 too. Missing
+captured metrics are zero because they were not measured, and missing behavior
+gates are explicitly reported as `unrecorded`; those historical traces may
 exercise the new candidate. Replay refuses different values of the four
 original LP gates `HBS_EKK_DUAL_REUSE`, `HBS_EKK_OBJBOUND_FIRSTCHECK`,
 `HBS_DSE_CARRY`, and `HBS_NO_FROZEN_RANDVEC`. Version 4 also requires the captured
 row-pricing gate unless `--allow-cutoff-row-price-change` explicitly requests
-an A/B experiment. This override applies only to that new gate. Raw statuses,
+an A/B experiment. Version 6 similarly requires the pricing-reuse gate unless
+`--allow-cutoff-price-reuse-change` is supplied. Each override applies only to
+its named gate. Raw statuses,
 objective validation and iteration-deviation reporting remain active.
 
 For a version-4 trace captured with the default row gate, an explicit control

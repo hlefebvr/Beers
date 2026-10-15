@@ -64,6 +64,14 @@ static bool cutoffRowPriceEnabled() {
   return enabled;
 }
 
+static bool cutoffPriceReuseEnabled() {
+  static const bool enabled = [] {
+    const char* value = std::getenv("HBS_EKK_CUTOFF_PRICE_REUSE");
+    return !value || std::atoi(value) != 0;
+  }();
+  return enabled;
+}
+
 namespace {
 // The direct row kernel visits every indexed row's nonbasic prefix unless a
 // zero multiplier is skipped in its hyper-sparse prefix. Only that uncommon
@@ -349,7 +357,11 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
     }
     // Return if bailing out from solve
     if (ekk_instance_.solve_bailout_)
-      return ekk_instance_.returnFromSolve(HighsStatus::kWarning);
+      return ekk_instance_.returnFromSolve(
+          HighsStatus::kWarning,
+          model_status == HighsModelStatus::kObjectiveBound &&
+                  exact_cutoff_price_.valid()
+              ? &exact_cutoff_price_ : nullptr);
     // Can have all possible cases of solve_phase
     assert(solve_phase >= kSolvePhaseMin && solve_phase <= kSolvePhaseMax);
     // Look for scenarios when the major solving loop ends
@@ -660,6 +672,7 @@ void HEkkDual::initialiseSolve() {
   // Fresh solve: the first perturbed objective-bound crossing checks the
   // exact value immediately (see reachedExactObjectiveBound).
   exact_obj_bound_misses_ = 0;
+  exact_cutoff_price_.clear();
 
   initial_basis_is_logical_ = true;
   for (HighsInt iRow = 0; iRow < solver_num_row; iRow++) {
@@ -3031,6 +3044,13 @@ bool HEkkDual::reachedExactObjectiveBound() {
 
       // no shifts should have occurred
       assert(!ekk_instance_.info_.costs_shifted);
+      // These are complete original-column products, including fixed-zero
+      // completion. Their only consumer is the immediate ObjectiveBound
+      // return above: no pivot, restore or LP mutation can intervene. Capture
+      // refuses shifts/nonfinite data; computeDual keeps its own full BTRAN
+      // and tests the actual pi before reusing any product.
+      if (cutoffPriceReuseEnabled())
+        exact_cutoff_price_.capture(ekk_instance_, dual_col, dual_row);
       reached_exact_objective_bound = true;
       ekk_instance_.model_status_ = HighsModelStatus::kObjectiveBound;
     } else {

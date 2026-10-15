@@ -27,6 +27,102 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
+#include <utility>
+
+bool HighsSimplexCutoffPrice::capture(const HEkk& ekk, HVector& column,
+                                     HVector& row) {
+  clear();
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return false;
+#else
+  const HighsLp& lp = ekk.lp_;
+  const HighsInt num_tot = lp.num_col_ + lp.num_row_;
+  if (lp.num_col_ <= 0 || lp.num_row_ <= 0 ||
+      lp.sense_ != ObjSense::kMinimize || ekk.info_.costs_shifted ||
+      ekk.info_.costs_perturbed || column.array.size() != size_t(lp.num_row_) ||
+      row.array.size() != size_t(lp.num_col_) ||
+      ekk.basis_.basicIndex_.size() != size_t(lp.num_row_) ||
+      ekk.basis_.nonbasicFlag_.size() != size_t(num_tot) ||
+      ekk.info_.workCost_.size() != size_t(num_tot) ||
+      ekk.info_.workShift_.size() != size_t(num_tot))
+    return false;
+  // An initially zero RHS already skips both BTRAN and PRICE in computeDual.
+  // Check the actual effective RHS too, since a cost scaling factor may differ
+  // from the original-cost RHS used for the cutoff certificate.
+  bool original_rhs_nonzero = false;
+  bool effective_rhs_nonzero = false;
+  for (HighsInt var : ekk.basis_.basicIndex_) {
+    if (var < 0 || var >= num_tot) return false;
+    original_rhs_nonzero |= var < lp.num_col_ && lp.col_cost_[var] != 0;
+    effective_rhs_nonzero |=
+        ekk.info_.workCost_[var] + ekk.info_.workShift_[var] != 0;
+  }
+  if (!original_rhs_nonzero || !effective_rhs_nonzero) return false;
+  for (double value : column.array)
+    if (!std::isfinite(value)) return false;
+  for (double value : row.array)
+    if (!std::isfinite(value)) return false;
+  effective_cost.resize(num_tot);
+  for (HighsInt var = 0; var < num_tot; ++var) {
+    const double value = ekk.info_.workCost_[var] + ekk.info_.workShift_[var];
+    if (!std::isfinite(value)) return false;
+    effective_cost[var] = value;
+  }
+  num_col = lp.num_col_;
+  num_row = lp.num_row_;
+  iteration = ekk.iteration_count_;
+  lp_is_scaled = lp.is_scaled_;
+  simplex_in_scaled_space = ekk.simplex_in_scaled_space_;
+  sense = lp.sense_;
+  matrix_format = lp.a_matrix_.format_;
+  matrix_values = lp.a_matrix_.value_.data();
+  matrix_indices = lp.a_matrix_.index_.data();
+  matrix_starts = lp.a_matrix_.start_.data();
+  matrix_nnz = lp.a_matrix_.value_.size();
+  basic_index = ekk.basis_.basicIndex_;
+  nonbasic_flag = ekk.basis_.nonbasicFlag_;
+  pi = std::move(column.array);
+  products = std::move(row.array);
+  owner = &ekk;
+  return true;
+#endif
+}
+
+bool HighsSimplexCutoffPrice::matchesState(const HEkk& ekk) const {
+  const HighsLp& lp = ekk.lp_;
+  if (owner != &ekk || num_col != lp.num_col_ || num_row != lp.num_row_ ||
+      iteration != ekk.iteration_count_ || lp_is_scaled != lp.is_scaled_ ||
+      simplex_in_scaled_space != ekk.simplex_in_scaled_space_ ||
+      sense != lp.sense_ || ekk.info_.costs_shifted ||
+      ekk.info_.costs_perturbed || matrix_format != lp.a_matrix_.format_ ||
+      matrix_values != lp.a_matrix_.value_.data() ||
+      matrix_indices != lp.a_matrix_.index_.data() ||
+      matrix_starts != lp.a_matrix_.start_.data() ||
+      matrix_nnz != lp.a_matrix_.value_.size() ||
+      basic_index != ekk.basis_.basicIndex_ ||
+      nonbasic_flag != ekk.basis_.nonbasicFlag_ ||
+      effective_cost.size() != ekk.info_.workCost_.size() ||
+      effective_cost.size() != ekk.info_.workShift_.size() ||
+      pi.size() != size_t(num_row) || products.size() != size_t(num_col))
+    return false;
+  // The token is only offered synchronously before any LP edit; pointer/dim
+  // guards are defensive, not an epoch scheme for in-place matrix changes.
+  for (size_t var = 0; var < effective_cost.size(); ++var) {
+    const double value = ekk.info_.workCost_[var] + ekk.info_.workShift_[var];
+    if (std::memcmp(&effective_cost[var], &value, sizeof(double)) != 0)
+      return false;
+  }
+  return true;
+}
+
+bool HighsSimplexCutoffPrice::matchesPi(
+    const std::vector<double>& column) const {
+  return valid() && pi.size() == column.size() &&
+         (pi.empty() ||
+          std::memcmp(pi.data(), column.data(), pi.size() * sizeof(double)) == 0);
+}
 
 // Diagnostic accumulators (HBS_NODE_PROFILE) live in the shared
 // HighsNodeProfile instance; see util/HighsNodeProfile.h.
@@ -3251,9 +3347,15 @@ void HEkk::computePrimal() {
   analysis_.simplexTimerStop(ComputePrimalClock);
 }
 
-void HEkk::computeDual() {
+void HEkk::computeDual(const HighsSimplexCutoffPrice* cutoff_price) {
   HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::compute_dual);
-  if (auto* trace = nodeLpTimingSink()) ++trace->compute_dual_calls;
+  HighsNodeLpTiming* trace = nodeLpTimingSink();
+  if (trace) ++trace->compute_dual_calls;
+  const bool reuse_state = cutoff_price && cutoff_price->matchesState(*this);
+  if (trace && cutoff_price) {
+    ++trace->cutoff_price_reuse_attempts;
+    if (!reuse_state) ++trace->cutoff_price_reuse_state_refusals;
+  }
   analysis_.simplexTimerStart(ComputeDualClock);
   // Buffer for the pi vector, retained across calls for the same reason as
   // compute_primal_col_ (see computePrimal): avoid a per-call setup()
@@ -3287,21 +3389,31 @@ void HEkk::computeDual() {
       HighsNodeLpTimer btran_timer(&HighsNodeLpTiming::compute_dual_btran);
       fullBtran(dual_col);
     }
-    // Create a local buffer for the values of reduced costs
+    // A confirmed cutoff may already have complete original-column products.
+    // Always keep the normal BTRAN above, including its density and analysis
+    // effects. Only exactly matching pi permits reuse of those products.
     HVector dual_row;
-    dual_row.setup(lp_.num_col_);
-    // Only nonbasic reduced costs are consumed (dual infeasibility,
-    // dual objective, pricing); basic duals are zero by definition
-    // and are written as such below, so don't price basic columns.
-    analysis_.simplexTimerStart(PriceFullClock);
-    {
-      HighsNodeLpTimer price_timer(&HighsNodeLpTiming::compute_dual_price);
-      lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), dual_row,
-                                        dual_col);
+    const std::vector<double>* products;
+    if (reuse_state && cutoff_price->matchesPi(dual_col.array)) {
+      products = &cutoff_price->products;
+      if (trace) ++trace->cutoff_price_reuse_hits;
+    } else {
+      if (trace && reuse_state) ++trace->cutoff_price_reuse_pi_refusals;
+      dual_row.setup(lp_.num_col_);
+      // Only nonbasic reduced costs are consumed (dual infeasibility,
+      // dual objective, pricing); basic duals are zero by definition
+      // and are written as such below, so don't price basic columns.
+      analysis_.simplexTimerStart(PriceFullClock);
+      {
+        HighsNodeLpTimer price_timer(&HighsNodeLpTiming::compute_dual_price);
+        lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), dual_row,
+                                          dual_col);
+      }
+      analysis_.simplexTimerStop(PriceFullClock);
+      products = &dual_row.array;
     }
-    analysis_.simplexTimerStop(PriceFullClock);
     for (HighsInt i = 0; i < lp_.num_col_; i++)
-      if (basis_.nonbasicFlag_[i]) info_.workDual_[i] -= dual_row.array[i];
+      if (basis_.nonbasicFlag_[i]) info_.workDual_[i] -= (*products)[i];
     for (HighsInt i = lp_.num_col_; i < num_tot; i++)
       if (basis_.nonbasicFlag_[i])
         info_.workDual_[i] -= dual_col.array[i - lp_.num_col_];
@@ -3312,6 +3424,10 @@ void HEkk::computeDual() {
       debugComputeDual();
       debugSimplexDualInfeasible("(new duals)", true);
     }
+  } else if (trace && reuse_state) {
+    // Defensive: capture refuses a zero effective RHS, so a valid same-solve
+    // token cannot reach this branch without intervening state changes.
+    ++trace->cutoff_price_reuse_state_refusals;
   }
   // Indicate that the dual infeasibility information isn't known
   info_.num_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
@@ -3832,7 +3948,9 @@ HighsStatus HEkk::returnFromEkkSolve(const HighsStatus return_status) {
   return return_status;
 }
 
-HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
+HighsStatus HEkk::returnFromSolve(
+    const HighsStatus return_status,
+    const HighsSimplexCutoffPrice* cutoff_price) {
   HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::solve_return);
   if (auto* trace = nodeLpTimingSink()) ++trace->solve_return_calls;
   // Always called before returning from HEkkPrimal/Dual::solve()
@@ -3974,7 +4092,9 @@ HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
       initialiseCost(SimplexAlgorithm::kDual, kSolvePhase2);
       {
         HighsNodeLpTimer dual_timer(&HighsNodeLpTiming::solve_return_dual);
-        computeDual();
+        computeDual(model_status_ == HighsModelStatus::kObjectiveBound &&
+                            exit_algorithm_ == SimplexAlgorithm::kDual
+                        ? cutoff_price : nullptr);
       }
       computeSimplexInfeasible();
       break;

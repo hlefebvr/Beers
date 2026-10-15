@@ -19,6 +19,37 @@
 #include "util/HighsRandom.h"
 
 class HighsLpSolverObject;
+class HEkk;
+
+// Complete original-column products from a confirmed cutoff, owned by the
+// current HEkkDual::solve. Only its immediate ObjectiveBound return may offer
+// them to computeDual: this is not a resident cache across solves or LP edits.
+// Normal BTRAN still runs and its full pi array must match bit for bit.
+struct HighsSimplexCutoffPrice {
+  bool capture(const HEkk& ekk, HVector& pi, HVector& products);
+  bool matchesState(const HEkk& ekk) const;
+  bool matchesPi(const std::vector<double>& pi) const;
+  bool valid() const { return owner != nullptr; }
+  void clear() { owner = nullptr; }
+
+  const HEkk* owner = nullptr;
+  HighsInt num_col = 0;
+  HighsInt num_row = 0;
+  HighsInt iteration = 0;
+  bool lp_is_scaled = false;
+  bool simplex_in_scaled_space = false;
+  ObjSense sense = ObjSense::kMinimize;
+  MatrixFormat matrix_format = MatrixFormat::kColwise;
+  const double* matrix_values = nullptr;
+  const HighsInt* matrix_indices = nullptr;
+  const HighsInt* matrix_starts = nullptr;
+  size_t matrix_nnz = 0;
+  std::vector<HighsInt> basic_index;
+  std::vector<int8_t> nonbasic_flag;
+  std::vector<double> effective_cost;
+  std::vector<double> pi;
+  std::vector<double> products;
+};
 
 class HEkk {
  public:
@@ -489,7 +520,7 @@ class HEkk {
                        const HighsInt debug_report = kDebugReportOff);
   void fullPrice(const HVector& full_col, HVector& full_row);
   void computePrimal();
-  void computeDual();
+  void computeDual(const HighsSimplexCutoffPrice* cutoff_price = nullptr);
   double computeDualForTableauColumn(const HighsInt iVar,
                                      const HVector& tableau_column) const;
   bool reinvertOnNumericalTrouble(const std::string method_name,
@@ -526,7 +557,9 @@ class HEkk {
   void invalidateDualMaxSumInfeasibilityRecord();
   bool bailout();
   HighsStatus returnFromEkkSolve(const HighsStatus return_status);
-  HighsStatus returnFromSolve(const HighsStatus return_status);
+  HighsStatus returnFromSolve(
+      const HighsStatus return_status,
+      const HighsSimplexCutoffPrice* cutoff_price = nullptr);
 
   void initialiseAnalysis();
   std::string rebuildReason(const HighsInt rebuild_reason) const;
