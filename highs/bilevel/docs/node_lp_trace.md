@@ -259,6 +259,15 @@ status/objective mismatches, while still showing iteration deviations. Both
 outcomes are reported explicitly; the checks are not weakened for the harder
 trace.
 
+The PR #20 follow-up also probed `bmilplib_410_8`. Native ON/OFF/capture
+solves agreed, but strict replay found one raw-status mismatch at record 14:
+captured `Infeasible`, replayed `ObjectiveBound`. The same trace gives the
+same mismatch and digest on the pre-follow-up build (`90250767df`), the
+unordered-map and universal-row-id builds, and the final hybrid, with the
+position gate both ON and OFF. No position maps were built or used in this
+stream. It is not accepted as an additional replay regression fixture or as
+source-throughput evidence; the strict mismatch check remains unchanged.
+
 ## Integrated persistence diagnostics (version 8)
 
 Version 8 keeps versions 5–7's native reconstruction attribution and adds
@@ -293,14 +302,21 @@ value. Other overrides do not authorize this gate. See
 Version 10 appends `HEkk::updateMatrix` counters to each record: calls and
 inclusive time (`ar_update_s`, nested in `factor_update_s` for dual pivots),
 positioned updates and fallback pivots, counting-scan steps and entries, map
-builds, refusals and build time, and shadow checks, layout mismatches and
-time. The header records
-`HBS_EKK_AR_POSITION_UPDATE` and `HBS_EKK_AR_POSITION_UPDATE_SHADOW`; replay
-refuses a changed gate unless `--allow-ar-position-change` is supplied, and
-only reports the shadow value. Other overrides do not authorize this gate.
+builds, refusals and build time. Three retired diagnostic scalar slots stay
+reserved/zero to preserve V10's binary layout. The header records
+`HBS_EKK_AR_POSITION_UPDATE` and a reserved legacy string; replay refuses a
+changed gate unless `--allow-ar-position-change` is supplied. Other overrides
+do not authorize this gate.
 See [the update contract](node_lp_ar_position_update.md).
 
 Replay reports thread CPU seconds on Windows and platforms exposing
 `CLOCK_THREAD_CPUTIME_ID`; unsupported platforms report zero for that metric.
 Wall time remains available. `--no-time-limit` removes only the recorded solve
 time limit, which can make the tail of a time-limited capture deterministic.
+
+The production position-update shadow was removed after validation. V10
+continues to write zero into its three retired diagnostic scalar slots and
+`unset` into its retired header slot, and reads/discards these values from
+older captures. These compatibility slots add no production copy, comparison,
+environment gate or process summary. Position-map regression tests keep direct
+scanning-kernel oracles outside the solver library.

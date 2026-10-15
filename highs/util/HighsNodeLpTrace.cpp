@@ -50,10 +50,8 @@ const char* const kPersistenceEnvironment[] = {
 const char* const kDualRowPriceEnvironment = "HBS_EKK_DUAL_ROW_PRICE";
 const char* const kDualRowPriceShadowEnvironment =
     "HBS_EKK_DUAL_ROW_PRICE_SHADOW";
-// V10: row-wise partition update gate, then its observational shadow.
+// V10: row-wise partition update gate, then a reserved legacy string.
 const char* const kArPositionEnvironment = "HBS_EKK_AR_POSITION_UPDATE";
-const char* const kArPositionShadowEnvironment =
-    "HBS_EKK_AR_POSITION_UPDATE_SHADOW";
 std::string environmentValue(const char* name) {
   const char* value = std::getenv(name);
   return value ? std::string("set:") + value : "unset";
@@ -429,15 +427,15 @@ void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putInt(out, t.compute_dual_shadow_checks);
   putInt(out, t.compute_dual_shadow_bit_mismatches);
   putDouble(out, t.ar_update);
-  putDouble(out, t.ar_update_shadow);
+  putDouble(out, 0);  // reserved V10 development diagnostic
   putDouble(out, t.ar_position_build);
   putInt(out, t.ar_update_calls);
   putInt(out, t.ar_position_updates);
   putInt(out, t.ar_position_fallbacks);
   putInt(out, t.ar_position_builds);
   putInt(out, t.ar_position_build_refusals);
-  putInt(out, t.ar_update_shadow_checks);
-  putInt(out, t.ar_update_shadow_mismatches);
+  putInt(out, 0);  // reserved V10 development diagnostic
+  putInt(out, 0);  // reserved V10 development diagnostic
   putInt(out, t.ar_scan_steps);
   putInt(out, t.ar_scan_entries);
 }
@@ -556,15 +554,15 @@ HighsNodeLpTiming getTiming(std::istream& in, const int version) {
   }
   if (version >= 10) {
     t.ar_update = getDouble(in);
-    t.ar_update_shadow = getDouble(in);
+    getDouble(in);  // reserved V10 development diagnostic
     t.ar_position_build = getDouble(in);
     t.ar_update_calls = getCounter(in);
     t.ar_position_updates = getCounter(in);
     t.ar_position_fallbacks = getCounter(in);
     t.ar_position_builds = getCounter(in);
     t.ar_position_build_refusals = getCounter(in);
-    t.ar_update_shadow_checks = getCounter(in);
-    t.ar_update_shadow_mismatches = getCounter(in);
+    getCounter(in);  // reserved V10 development diagnostic
+    getCounter(in);  // reserved V10 development diagnostic
     t.ar_scan_steps = getCounter(in);
     t.ar_scan_entries = getCounter(in);
   }
@@ -642,15 +640,12 @@ void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
   a.compute_dual_shadow_checks += b.compute_dual_shadow_checks;
   a.compute_dual_shadow_bit_mismatches += b.compute_dual_shadow_bit_mismatches;
   a.ar_update += b.ar_update;
-  a.ar_update_shadow += b.ar_update_shadow;
   a.ar_position_build += b.ar_position_build;
   a.ar_update_calls += b.ar_update_calls;
   a.ar_position_updates += b.ar_position_updates;
   a.ar_position_fallbacks += b.ar_position_fallbacks;
   a.ar_position_builds += b.ar_position_builds;
   a.ar_position_build_refusals += b.ar_position_build_refusals;
-  a.ar_update_shadow_checks += b.ar_update_shadow_checks;
-  a.ar_update_shadow_mismatches += b.ar_update_shadow_mismatches;
   a.ar_scan_steps += b.ar_scan_steps;
   a.ar_scan_entries += b.ar_scan_entries;
   a.ekk.add(b.ekk);
@@ -734,15 +729,12 @@ void reportGroup(std::ostream& out, const char* name,
       << " compute_dual_shadow_checks=" << t.compute_dual_shadow_checks
       << " compute_dual_shadow_bit_mismatches=" << t.compute_dual_shadow_bit_mismatches
       << " ar_update_s=" << t.ar_update
-      << " ar_update_shadow_s=" << t.ar_update_shadow
       << " ar_position_build_s=" << t.ar_position_build
       << " ar_update_calls=" << t.ar_update_calls
       << " ar_position_updates=" << t.ar_position_updates
       << " ar_position_fallbacks=" << t.ar_position_fallbacks
       << " ar_position_builds=" << t.ar_position_builds
       << " ar_position_build_refusals=" << t.ar_position_build_refusals
-      << " ar_update_shadow_checks=" << t.ar_update_shadow_checks
-      << " ar_update_shadow_mismatches=" << t.ar_update_shadow_mismatches
       << " ar_scan_steps=" << t.ar_scan_steps
       << " ar_scan_entries=" << t.ar_scan_entries
       << '\n';
@@ -812,7 +804,7 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
   putString(out_, environmentValue(kDualRowPriceEnvironment));
   putString(out_, environmentValue(kDualRowPriceShadowEnvironment));
   putString(out_, environmentValue(kArPositionEnvironment));
-  putString(out_, environmentValue(kArPositionShadowEnvironment));
+  putString(out_, "unset");  // reserved V10 development diagnostic
 }
 HighsNodeLpTrace::~HighsNodeLpTrace() {
   if (out_.is_open()) {
@@ -984,15 +976,11 @@ bool replayNodeLpTrace(const std::string& filename,
             "dual row-pricing environment differs; use --allow-dual-row-price-change for an explicit A/B replay");
     const std::string captured_ar_position =
         timing_version >= 10 ? getString(in) : "unrecorded";
-    const std::string captured_ar_position_shadow =
-        timing_version >= 10 ? getString(in) : "unrecorded";
+    if (timing_version >= 10) getString(in);  // reserved legacy diagnostic
     const std::string replay_ar_position = environmentValue(kArPositionEnvironment);
     report << "captured_ar_position_environment=" << captured_ar_position
            << " replay_ar_position_environment=" << replay_ar_position
-           << " ar_position_change_allowed=" << allow_ar_position_change
-           << " captured_ar_position_shadow_environment=" << captured_ar_position_shadow
-           << " replay_ar_position_shadow_environment="
-           << environmentValue(kArPositionShadowEnvironment) << '\n';
+           << " ar_position_change_allowed=" << allow_ar_position_change << '\n';
     require(timing_version < 10 || captured_ar_position == replay_ar_position ||
                 allow_ar_position_change,
             "row-wise position-update environment differs; use --allow-ar-position-change for an explicit A/B replay");

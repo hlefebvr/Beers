@@ -854,23 +854,24 @@ if(BUILD_BILEVEL)
     set_tests_properties(hbs_ekk_persist_lp_unit PROPERTIES TIMEOUT 600
       ENVIRONMENT "HBS_EKK_SOLVE_ERROR_CACHE=1;HBS_EKK_PRIMAL_DELTA=1;HBS_EKK_AR_REPARTITION=1;HBS_FREEZE_GUARD_TREE=1;HBS_EKK_DUAL_PERTURBED_REUSE=1")
     # HBS_EKK_AR_POSITION_UPDATE (default on): the LP unit cases with its
-    # layout shadow (which must also catch a corrupted map) and with the gate
-    # off, each process-wide.
+    # maps explicitly on and off, each process-wide. Tests compare each
+    # update to the original scan and detect a deliberately corrupted map.
     # Separate working directories: some cases write model files to the
     # current directory, and ctest -j runs these beside unit_tests_all.
-    foreach(variant shadow off)
+    foreach(variant maps off)
       file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ar_position_${variant}")
       add_test(NAME hbs_ekk_ar_position_lp_unit_${variant}
         COMMAND unit_tests "[highs_lp_solver]"
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ar_position_${variant}")
     endforeach()
-    set_tests_properties(hbs_ekk_ar_position_lp_unit_shadow PROPERTIES
-      TIMEOUT 600 ENVIRONMENT "HBS_EKK_AR_POSITION_UPDATE_SHADOW=1")
+    set_tests_properties(hbs_ekk_ar_position_lp_unit_maps PROPERTIES
+      TIMEOUT 600 ENVIRONMENT "HBS_EKK_AR_POSITION_UPDATE=1")
     set_tests_properties(hbs_ekk_ar_position_lp_unit_off PROPERTIES
       TIMEOUT 600 ENVIRONMENT "HBS_EKK_AR_POSITION_UPDATE=0")
   endif()
-  # Full solves with the position update on, off and shadowed agree exactly
-  # and the gate fires; the trace records it and replay guards the gate.
+  # Full solves with the position update on and off agree exactly
+  # and counting fires; large direct unit cases prove positioned updates.
+  # The trace records the gate and replay guards its value.
   add_test(NAME hbs_ekk_ar_position_integration
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ar_position.py"
       "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"

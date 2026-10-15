@@ -146,6 +146,20 @@ ladder added ~18% total wall-clock re-deriving the identical point.
 
 ---
 
+### Node LP matrix bookkeeping
+
+**Universal canonical row identities slow short-row positioned updates.**
+Local serial replay controls on 2026-10-15 (`76711277fc` versus
+`ddf8a95d3a`, five alternating pairs) reduced xuLarge1000-1 restore
+repartition time by about 30%, but increased OR30x250's warm positioned-update
+time from 8.7 ms to 17.0 ms. The added dependent CSC-to-canonical lookup is
+worth avoiding on short rows. Use canonical identities only for long-row
+matrices; retain direct CSC identities otherwise. These loaded-Mac kernel
+measurements do not establish an aggregate solver speedup. See the
+[position-map contract](node_lp_ar_position_update.md#row-local-map-identities).
+
+---
+
 ## 2. Unsound reductions — do not re-enable
 
 **Forcing a row active from an implied λ bound.** Triggering on `implColLower[λ_i] > ε` and

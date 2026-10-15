@@ -471,19 +471,22 @@ class HEkk {
   // the update performs exactly the original swaps. The maps belong to the
   // retained matrix (built in retainRowwiseMatrix, maintained by every pivot
   // and repartition) and are trusted only while arPositionsUsable().
-  // Canonical ids are positions in the retained ascending-column full rows:
-  //   ar_slot_of_canonical_[c]: current row-wise slot of canonical id c
-  //   ar_canonical_of_slot_[k]: canonical id held by current row-wise slot k
-  //   ar_canonical_of_entry_[e]: canonical id of column-wise entry e (static)
-  // Dynamic maps stay row-local, including when repartition rewrites a row.
+  // Ids are CSC entries for short rows, canonical full-row slots for long
+  // rows. The mode is fixed when the matrix is retained. Canonical ids keep
+  // restore writes row-local, at the cost of one extra lookup per pivot entry.
+  //   ar_slot_of_id_[id]: current row-wise slot of id
+  //   ar_id_of_slot_[k]: id held by current row-wise slot k
+  //   ar_position_static_map_: CSC -> canonical in row-id mode; the reverse
+  //                            in CSC-id mode (for repartition).
   // Independent of PRICE eligibility: maps require uniqueness, not row order.
   bool ar_position_eligible_ = false;
   bool ar_position_valid_ = false;
-  std::vector<HighsInt> ar_slot_of_canonical_;
-  std::vector<HighsInt> ar_canonical_of_slot_;
-  std::vector<HighsInt> ar_canonical_of_entry_;
-  // Shadow scratch: the original update applied to a copy for comparison.
-  HighsSparseMatrix ar_shadow_matrix_;
+  bool ar_position_row_ids_ = false;
+  std::vector<HighsInt> ar_slot_of_id_;
+  std::vector<HighsInt> ar_id_of_slot_;
+  std::vector<HighsInt> ar_position_static_map_;
+  // Local replay heuristic; it only selects equivalent map representations.
+  static constexpr double kArPositionRowIdMinRowLength = 128;
   // Scan history of the retained matrix while the maps are not built.
   uint64_t ar_scan_steps_ = 0;
   uint64_t ar_scan_entries_ = 0;
@@ -498,7 +501,6 @@ class HEkk {
   static constexpr double kArPositionBuildScanFactor = 12;
   static constexpr double kArPositionMinScanPerEntry = 32;
   static bool arPositionUpdateEnabled();
-  static bool arPositionUpdateShadowEnabled();
   bool arPositionsUsable() const;
   // The retained matrix can carry maps (eligible, matching, sized).
   bool arPositionsBuildable() const;

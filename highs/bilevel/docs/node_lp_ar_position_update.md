@@ -36,26 +36,31 @@ arithmetic is involved.
 
 Three `HighsInt` arrays of length `nnz`:
 
-- `ar_canonical_of_entry_[e]`: canonical row-slot identity of CSC entry `e`;
-- `ar_slot_of_canonical_[c]`: current row-wise slot of canonical identity `c`;
-- `ar_canonical_of_slot_[k]`: canonical identity currently held by slot `k`.
+- `ar_slot_of_id_[id]`: current row-wise slot of an entry identity;
+- `ar_id_of_slot_[k]`: identity currently held by slot `k`;
+- `ar_position_static_map_`: translation between CSC positions and canonical
+  full-row positions.
 
-Canonical identities are positions in the ascending-column full row copy
-kept by `HBS_EKK_AR_REPARTITION`. They remain within their row's contiguous
-range through every pivot and basis restore.
+The identity mode is fixed when a matrix is retained. At an average row
+length of at least 128 (`kArPositionRowIdMinRowLength`), identities are slots
+in the ascending-column full row copy kept by `HBS_EKK_AR_REPARTITION`.
+The static map translates CSC entries to those identities; dynamic maps stay
+within each row's contiguous range through pivots and restores. Shorter-row
+matrices keep CSC identities, giving pivots a direct lookup; their static map
+translates canonical positions to CSC identities for repartition. The 128
+threshold is a local performance heuristic selecting equivalent representations,
+not a correctness condition or an additional user option.
 
 The build is O(nnz + m + n): a cursor for each row names the next canonical
 slot as the original columns are visited in ascending column order. The
 builder checks its column, coefficient bits and final row cursor, regardless
 of the original CSC row ordering. A per-row column scatter then maps the
 current partitioned slots, so maps can be built at any pivot of a retained
-matrix. Each swap of
-the positioned update exchanges the two slots' entries and updates both
-entries' slots. `repartitionRetainedRowwiseMatrix()` writes each dirty row
-from the canonical copy and uses each canonical position directly as its
-identity. Both dynamic maps are maintained through row-local writes; no
-CSC-order scattered inverse writes or static-map reads are needed during
-repartition. Basis reinstalls keep the maps without an O(nnz) rebuild.
+matrix. Each swap exchanges the two slots' entries and updates both entries'
+slots. Repartition writes each dirty row from the canonical copy and updates
+the inverses only where identities changed. Long-row matrices use canonical
+positions directly, avoiding CSC-order scattered writes and static-map reads
+during restore. Basis reinstalls keep the maps without an O(nnz) rebuild.
 
 The maps are used only while `arPositionsUsable()` holds: built and not
 invalidated, finite duplicate-free matrix, `arRetainedMatches()` (matrix epoch,
@@ -96,23 +101,20 @@ three bitwise-equivalent kernels runs.
 ## Diagnostics
 
 `HBS_EKK_AR_POSITION_UPDATE=0` restores `HighsSparseMatrix::update` (no maps
-and no counting). `HBS_EKK_AR_POSITION_UPDATE_SHADOW=1` checks every
-structural pivot that uses the positioned or counting kernel: it applies
-`HighsSparseMatrix::update` to a copy of the previous layout and compares `start_`, `p_end_`, `index_`
-and `value_` with `memcmp`. With the gate off the shadow builds the maps at
-once, so every pivot of a retained eligible matrix is compared. A mismatch
-keeps the scanning result and drops the maps; with the gate off the published
-layout is therefore always the scanning update's. The process prints a summary to stderr (map builds, refusals,
-fallback pivots, checks, layout mismatches). The shadow copies the whole row
-matrix on each pivot and is not throughput evidence.
+and no counting). Test-only scanning oracles compare every generated update
+and restore layout with the original kernel, and deliberately corrupted maps
+prove those comparisons detect disagreement. There is no production shadow
+mode, row-matrix copy or process-wide comparison summary.
 
 Trace version 10 records per-record `updateMatrix` calls and time
 (`ar_update_s`, nested in `factor_update_s` for dual pivots), positioned
-updates, fallbacks (gate on, matrix not eligible), counting-scan steps and
-entries, map builds, refusals and build time, and shadow checks, mismatches
-and time. The header records the gate and its shadow; replay
-refuses a changed gate unless `--allow-ar-position-change` is given. Versions
-1-9 remain readable.
+updates, fallbacks, counting-scan steps and entries, map builds, refusals and
+build time. Map construction may be inside `ar_update_s`; do not sum inclusive
+timers. The header records the position gate; replay refuses a changed gate
+unless `--allow-ar-position-change` is given. Versions 1–9 remain readable.
+Three retired development-diagnostic scalar slots and one header string stay
+reserved/zero in version 10, and are read/discarded for old traces, preserving
+its existing binary layout without runtime shadow code or a shadow option.
 
 ## Why this lever
 
@@ -208,23 +210,25 @@ drayage's per-pivot update time, which led to the build rule.
 
 ## Tests
 
-`check/TestLpSolvers.cpp` drives `updateMatrix` through 300 pseudo-random
-pivots (structural and logical, entering and leaving) with a basis reinstall
-and repartition in between, against a reference matrix updated by
-`HighsSparseMatrix::update`, comparing layouts bitwise after every pivot. It
-checks the lazy build (long rows build once the scans pay, a banded matrix
-with two-entry rows never builds), positioned updates, fallbacks and shadow
-counts under each gate setting, unordered duplicate-free matrix support,
-duplicate refusal, and, in release
-builds, a deliberately corrupted map: the shadow detects it and falls back to the scanning layout,
-and without the shadow the corrupted layout differs from the reference (the
-comparison is live). `hbs_ekk_ar_position_lp_unit_shadow` and
-`hbs_ekk_ar_position_lp_unit_off` run all `[highs_lp_solver]` cases with the
-shadow and with the gate off. `hbs_ekk_ar_position_integration` requires
-identical full-solve status, bounds, nodes, LP iterations and ticks for gate
-on, off and shadow on `bmilplib_110_10`, nonzero shadow checks with no
-mismatch, positioned updates without fallback in a captured trace, and the
-replay gate guard.
+`check/TestLpSolvers.cpp` drives the positioned and counting updates through
+pseudo-random structural/logical pivots and basis restores, against the
+original `HighsSparseMatrix::update`, comparing layouts bitwise after every
+pivot. Tests check lazy map builds, short-row scans, ordered and unordered
+unique columns, duplicate/nonfinite refusal, same-nnz coefficient edits,
+scale/unscale transitions, and the inverse-map bijection immediately after
+repartition. In release builds a deliberately corrupted map produces a
+layout disagreement that the test-local comparison detects. The production
+library carries no copy/compare fallback for this development instrument.
+
+`hbs_ekk_ar_position_lp_unit_maps` and `hbs_ekk_ar_position_lp_unit_off` run
+all LP-solver unit cases with the map gate explicitly on and off.
+`hbs_ekk_ar_position_integration` requires full-solve ON/OFF/capture agreement
+on status, bounds, nodes, LP iterations and ticks, counting or positioned work
+in capture/replay, strict zero replay mismatches, and the independent gate
+refusal. The small `bmilplib_110_10` resident LP uses counting, while the
+large direct cases prove positioned updates occur. The optional
+`--require-positioned` integration check requires both map construction and
+positioned updates for fixtures known to amortize the build.
 
 ## Review hardening
 
@@ -254,12 +258,27 @@ This extends map applicability; it does not weaken either PRICE ordering guard.
 
 The original maps identified entries by CSC position. During a dense basis
 restore this scattered inverse-map writes across columns, largely cancelling
-the saved pivot scans. The maps now identify entries by their canonical row
-position. A pivot first translates its CSC entry through the static map,
-then locates its current slot; swapped identities remain in the same row.
-Repartition already knows the canonical position and updates both dynamic
-maps within that row's contiguous range. The number and sizes of persistent
-arrays remain unchanged. Tests check both inverse maps immediately after
-repartition, before a later pivot could expose stale entries, as well as the
-bitwise layout against the original scanning update. Warm and restore timing
-must be evaluated separately because pivots add a dependent lookup.
+the saved pivot scans. Canonical row identities keep restore writes local,
+but add a dependent lookup to each pivot entry. A universal canonical-id
+experiment (`76711277fc` versus `ddf8a95d3a`, five alternating local replay
+pairs) reduced xuLarge1000-1 restore repartition time by about 30%, while
+roughly doubling OR30x250's warm positioned-update time (8.7 ms to 17.0 ms).
+It is therefore not the universal layout: the final implementation selects
+canonical ids only for long-row matrices, and keeps direct CSC ids otherwise.
+
+The number and sizes of persistent arrays remain unchanged. Tests explicitly
+exercise both representations, including unordered CSC, empty columns,
+300 generated pivots, immediate post-restore inverse-map checks and
+a corrupted-map negative control. Warm and restore timing must be evaluated
+separately because their lookup and memory-access costs differ.
+
+## Final follow-up validation
+
+The final hybrid and production-shadow removal passed a local CMake Release
+build, all 123 selected bilevel/C API CTests, the complete ordinary HiGHS
+suite (1,771,671 assertions in 355 cases), and the LP suite with
+`HBS_EKK_AR_REPARTITION=0` (3,266 assertions in 36 cases). The registered
+ON/OFF cases and strict trace integration passed. V10 tests also replay
+nonzero retired diagnostic fields, and versions 1–9 remain covered. Larger
+strict replay and native controls are reported separately from these tests;
+aggregate throughput and out-of-sample threshold tuning remain open.

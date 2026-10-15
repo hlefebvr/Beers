@@ -262,15 +262,12 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
       t.compute_dual_shadow_checks = i == 0 ? 5 : 6;
       t.compute_dual_shadow_bit_mismatches = i == 0 ? 0 : 1;
       t.ar_update = i == 0 ? 0.05 : 0.06;
-      t.ar_update_shadow = i == 0 ? 0.01 : 0.02;
       t.ar_position_build = i == 0 ? 0.03 : 0.04;
       t.ar_update_calls = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
       t.ar_position_updates = i == 0 ? UINT64_C(400000000) : UINT64_C(500000000);
       t.ar_position_fallbacks = i == 0 ? 1 : 2;
       t.ar_position_builds = i == 0 ? 2 : 3;
       t.ar_position_build_refusals = i == 0 ? 3 : 4;
-      t.ar_update_shadow_checks = i == 0 ? 7 : 8;
-      t.ar_update_shadow_mismatches = i == 0 ? 0 : 1;
       t.ar_scan_steps = i == 0 ? UINT64_C(700000000) : UINT64_C(800000000);
       t.ar_scan_entries = i == 0 ? 9 : 10;
       trace.end(h, status);
@@ -316,15 +313,12 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
   REQUIRE(t.compute_dual_shadow_bit_mismatches == 1);
   REQUIRE(report.str().find("compute_dual_row_calls=7") != std::string::npos);
   REQUIRE(t.ar_update == Approx(0.11));
-  REQUIRE(t.ar_update_shadow == Approx(0.03));
   REQUIRE(t.ar_position_build == Approx(0.07));
   REQUIRE(t.ar_update_calls == UINT64_C(1100000000));
   REQUIRE(t.ar_position_updates == UINT64_C(900000000));
   REQUIRE(t.ar_position_fallbacks == 3);
   REQUIRE(t.ar_position_builds == 5);
   REQUIRE(t.ar_position_build_refusals == 7);
-  REQUIRE(t.ar_update_shadow_checks == 15);
-  REQUIRE(t.ar_update_shadow_mismatches == 1);
   REQUIRE(t.ar_scan_steps == UINT64_C(1500000000));
   REQUIRE(t.ar_scan_entries == 19);
   REQUIRE(report.str().find("ar_position_updates=900000000") != std::string::npos);
@@ -423,7 +417,7 @@ TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
   // Three fixed header words, then version/hash, four legacy gates,
   // shadow, row-price, cutoff-reuse, rowmax, six persistence gates, the
   // dual row-price gate and its shadow, and the row-wise position-update gate
-  // and its shadow.
+  // and its reserved legacy diagnostic string.
   size_t offset = 3 * sizeof(int64_t);
   std::vector<size_t> end;
   for (int i = 0; i < 20; ++i) {
@@ -470,4 +464,56 @@ TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
           std::string::npos);
   REQUIRE(result.captured_tree_anchor.timing.ar_update_calls == 0);
   std::remove(current.c_str()); std::remove(old.c_str());
+}
+
+// Old V10 traces can contain nonzero diagnostics removed from the runtime.
+TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") {
+  const std::string file = path("-retired-v10.trace");
+  std::remove(file.c_str());
+  HighsLp lp = model();
+  HighsProfiling profiling;
+  Highs h; configure(h, profiling); h.passModel(lp);
+  {
+    HighsNodeLpTrace trace(file, lp);
+    REQUIRE(solve(trace, h, true, false) == HighsStatus::kOk);
+  }
+  std::ifstream input(file, std::ios::binary);
+  std::vector<char> bytes((std::istreambuf_iterator<char>(input)),
+                          std::istreambuf_iterator<char>());
+  input.close();
+  size_t offset = 3 * sizeof(int64_t);
+  for (int i = 0; i < 20; ++i) {
+    REQUIRE(offset + sizeof(int64_t) <= bytes.size());
+    int64_t size;
+    std::memcpy(&size, bytes.data() + offset, sizeof(size));
+    REQUIRE(size >= 0);
+    offset += sizeof(int64_t);
+    REQUIRE(offset + size <= bytes.size());
+    if (i == 19) {
+      REQUIRE(size == 5);
+      REQUIRE(std::string(bytes.data() + offset, size) == "unset");
+      std::memcpy(bytes.data() + offset, "set:1", 5);
+    }
+    offset += size;
+  }
+  const size_t timing_begin = bytes.size() - (119 + 2) * 8;
+  REQUIRE(timing_begin > offset);
+  const double old_time = 1.25;
+  std::memcpy(bytes.data() + timing_begin + 108 * 8, &old_time, 8);
+  for (int word : {115, 116}) {
+    const int64_t old_count = 123456789;
+    std::memcpy(bytes.data() + timing_begin + word * 8, &old_count, 8);
+  }
+  {
+    std::ofstream output(file, std::ios::binary);
+    output.write(bytes.data(), bytes.size());
+  }
+  HighsNodeLpReplayResult result;
+  std::ostringstream report;
+  REQUIRE(replayNodeLpTrace(file, result, report));
+  INFO(report.str());
+  REQUIRE(result.mismatches == 0);
+  REQUIRE(result.tree_anchor.solves == 1);
+  REQUIRE(result.captured_tree_anchor.solves == 1);
+  std::remove(file.c_str());
 }
