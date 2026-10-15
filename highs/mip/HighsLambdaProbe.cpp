@@ -7,7 +7,10 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsLambdaProbe.h"
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <utility>
 
 #include "bilevel/data/env_flag.hpp"
@@ -19,6 +22,44 @@ bool lambdaProbeEnabled() {
       highs::bilevel::util::hbs_env_on("HBS_LAMBDA_PROBE", true);
   return on;
 }
+
+// HBS_LAMBDA_PROBE_STATS: process totals of the probe's decisions, printed
+// at exit, with the wall time spent in lambdaProbeNode after the incremental
+// skip (diagnostic only; no decision reads a clock).  Print-only; the
+// fingerprint hashes every probed evaluation's
+// candidate count, refutations and pins in call order (one value per process,
+// so it compares runs only at -j 1, where the tree is deterministic).
+namespace {
+struct LambdaProbeStats {
+  std::atomic<int64_t> evals{0}, probed{0}, cand{0}, tier1{0}, shallow{0},
+      deep{0}, refuted{0}, pins{0}, work{0}, nanos{0};
+  std::atomic<uint64_t> fingerprint{1469598103934665603ull};
+  void mix(uint64_t v) {
+    uint64_t h = fingerprint.load(std::memory_order_relaxed);
+    h = (h ^ v) * 1099511628211ull;
+    fingerprint.store(h, std::memory_order_relaxed);
+  }
+  ~LambdaProbeStats() {
+    fprintf(stderr,
+            "[lambda-probe-stats] evals %lld probed %lld candidates %lld "
+            "tier1 %lld shallow %lld deep %lld refuted %lld pins %lld work "
+            "%lld fingerprint %016llx time %.3f\n",
+            (long long)evals.load(), (long long)probed.load(),
+            (long long)cand.load(), (long long)tier1.load(),
+            (long long)shallow.load(), (long long)deep.load(),
+            (long long)refuted.load(), (long long)pins.load(),
+            (long long)work.load(), (unsigned long long)fingerprint.load(),
+            1e-9 * (double)nanos.load());
+  }
+};
+LambdaProbeStats* lambdaProbeStats() {
+  static const bool on =
+      highs::bilevel::util::hbs_env_on("HBS_LAMBDA_PROBE_STATS", false);
+  if (!on) return nullptr;
+  static LambdaProbeStats stats;
+  return &stats;
+}
+}  // namespace
 
 void HighsLambdaProbe::build(const HighsMipSolverData& mipdata) {
   const HighsLp& model = *mipdata.mipsolver.model_;
@@ -74,6 +115,21 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     }
   }
 
+  LambdaProbeStats* stats = lambdaProbeStats();
+  struct StatsClock {
+    LambdaProbeStats* stats;
+    std::chrono::steady_clock::time_point t0;
+    ~StatsClock() {
+      if (stats)
+        stats->nanos.fetch_add(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - t0)
+                .count(),
+            std::memory_order_relaxed);
+    }
+  } stats_clock{stats, stats ? std::chrono::steady_clock::now()
+                             : std::chrono::steady_clock::time_point()};
+  if (stats) stats->evals.fetch_add(1, std::memory_order_relaxed);
   ++worker.evals;
   const bool exploring = worker.evals % HighsLambdaProbeWorker::kExplore == 0;
   const bool gated = worker.yieldGated();
@@ -130,6 +186,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
       const double dw = (double)(localdom.getPropWork() - wd);
       explore_work += dw;
       worker.recordDeep(dw, localdom.infeasible());
+      if (stats) stats->deep.fetch_add(1, std::memory_order_relaxed);
     } else {
       localdom.clearPropagationQueues();
     }
@@ -148,9 +205,16 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     // Tier 1 first: lambda_i <= 0 already crosses a row of lambda_i's own
     // column at the current activities -- the infeasibility the bound change
     // itself would flag, read without making it.
-    if (localdom.upperBoundChangeInfeasible(dc, 0.0) ||
-        refuted(HighsDomainChange(0.0, dc, HighsBoundType::kUpper)))
+    if (localdom.upperBoundChangeInfeasible(dc, 0.0)) {
+      if (stats) stats->tier1.fetch_add(1, std::memory_order_relaxed);
       topin.push_back(c.first);
+    } else {
+      if (stats) stats->shallow.fetch_add(1, std::memory_order_relaxed);
+      if (refuted(HighsDomainChange(0.0, dc, HighsBoundType::kUpper))) {
+        if (stats) stats->refuted.fetch_add(1, std::memory_order_relaxed);
+        topin.push_back(c.first);
+      }
+    }
   }
   localdom.setPropagateRoundLimit(-1);
 
@@ -183,5 +247,16 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     worker.last_pos = -1;
   }
   worker.work += (double)(localdom.getPropWork() - w0) + (double)np;
+  if (stats) {
+    stats->probed.fetch_add(1, std::memory_order_relaxed);
+    stats->cand.fetch_add((int64_t)cand.size(), std::memory_order_relaxed);
+    stats->pins.fetch_add(nfix, std::memory_order_relaxed);
+    stats->work.fetch_add(localdom.getPropWork() - w0 + np,
+                          std::memory_order_relaxed);
+    stats->mix((uint64_t)cand.size());
+    stats->mix((uint64_t)(localdom.getPropWork() - w0));
+    for (HighsInt i : topin) stats->mix((uint64_t)i);
+    stats->mix((uint64_t)nfix);
+  }
   return nfix;
 }
