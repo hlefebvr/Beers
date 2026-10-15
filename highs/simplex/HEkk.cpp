@@ -45,6 +45,9 @@ bool primalDeltaEnabled() {
 // Incremental updates chained on one factor before a full recompute.
 constexpr HighsInt kPrimalDeltaMaxChain = 16;
 
+// Incremental dual updates chained on one factor before a full recompute.
+constexpr HighsInt kPerturbedDualMaxChain = 16;
+
 bool arRepartitionEnabled() {
   static const bool enabled =
       ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", false);
@@ -75,6 +78,12 @@ PersistCheckSummary& persistCheckSummary() {
   return summary;
 }
 }  // namespace
+
+bool HEkk::perturbedDualReuseEnabled() {
+  static const bool enabled = ::highs::bilevel::util::hbs_env_on(
+      "HBS_EKK_DUAL_PERTURBED_REUSE", false);
+  return enabled;
+}
 
 bool HEkk::persistCheckEnabled() {
   static const bool enabled =
@@ -3637,8 +3646,10 @@ void HEkk::computeDual() {
   for (HighsInt i = 0; i < num_tot; i++)
     info_.workDual_[i] = info_.workCost_[i] + info_.workShift_[i];
 
+  double local_dual_col_density = -1;
   if (dual_col.count) {
     fullBtran(dual_col);
+    local_dual_col_density = (double)dual_col.count / lp_.num_row_;
     // Create a local buffer for the values of reduced costs
     HVector dual_row;
     dual_row.setup(lp_.num_col_);
@@ -3670,12 +3681,145 @@ void HEkk::computeDual() {
   // Snapshot the inputs these duals were computed from, so that a
   // later re-solve whose basis and effective costs are unchanged can
   // reuse workDual_ (see initialiseForSolve)
+  markDualsFresh();
+  if (perturbedDualReuseEnabled() && info_.costs_perturbed)
+    storePerturbedDuals(local_dual_col_density);
+
+  analysis_.simplexTimerStop(ComputeDualClock);
+}
+
+void HEkk::markDualsFresh() {
+  const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
   fresh_dual_basic_index_ = basis_.basicIndex_;
   fresh_dual_effective_cost_.resize(num_tot);
   for (HighsInt i = 0; i < num_tot; i++)
     fresh_dual_effective_cost_[i] = info_.workCost_[i] + info_.workShift_[i];
+}
 
-  analysis_.simplexTimerStop(ComputeDualClock);
+void HEkk::storePerturbedDuals(const double local_density) {
+  const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
+  has_perturbed_dual_cache_ = true;
+  perturbed_dual_key_ = persistentWorkKey();
+  perturbed_dual_basic_index_ = basis_.basicIndex_;
+  perturbed_dual_cost_.resize(num_tot);
+  for (HighsInt i = 0; i < num_tot; i++)
+    perturbed_dual_cost_[i] = info_.workCost_[i] + info_.workShift_[i];
+  perturbed_dual_value_.assign(info_.workDual_.begin(),
+                               info_.workDual_.begin() + num_tot);
+  perturbed_dual_local_density_ = local_density;
+  perturbed_dual_delta_chain_ = 0;
+}
+
+bool HEkk::reusePerturbedDuals() {
+  // Called in place of computeDual() once HEkkDual has perturbed the costs.
+  // For the stored factor key and basic index, workDual_ = c - A^T B^{-T} c_B
+  // is linear in the effective costs: an unchanged cost vector reproduces
+  // the stored duals (the full computation is deterministic), and a change
+  // dc moves nonbasic duals by dc_N - A_N^T B^{-T} dc_B. Bound-type changes
+  // (e.g. a branching fixing) change the perturbation of a few columns.
+  if (!has_perturbed_dual_cache_) return false;
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_col = lp_.num_col_;
+  const HighsInt num_tot = num_col + num_row;
+  if (!(perturbed_dual_key_ == persistentWorkKey()) ||
+      perturbed_dual_basic_index_ != basis_.basicIndex_ ||
+      (HighsInt)perturbed_dual_cost_.size() != num_tot ||
+      !status_.has_ar_matrix) {
+    nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_misses);
+    return false;
+  }
+  HighsInt num_basic_change = 0;
+  HighsInt num_nonbasic_change = 0;
+  for (HighsInt i = 0; i < num_tot; i++) {
+    if (info_.workCost_[i] + info_.workShift_[i] == perturbed_dual_cost_[i])
+      continue;
+    if (basis_.nonbasicFlag_[i])
+      num_nonbasic_change++;
+    else
+      num_basic_change++;
+  }
+  if (num_basic_change + num_nonbasic_change > 0 &&
+      (perturbed_dual_delta_chain_ >= kPerturbedDualMaxChain ||
+       10 * num_basic_change > num_row)) {
+    nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_misses);
+    return false;
+  }
+  HVector& rhs = perturbed_dual_rhs_;
+  if ((HighsInt)rhs.array.size() != num_row) rhs.setup(num_row);
+  rhs.clear();
+  if (num_basic_change) {
+    // The cost changes of basic variables, by position in the basis
+    for (HighsInt iRow = 0; iRow < num_row; iRow++) {
+      const HighsInt iVar = basis_.basicIndex_[iRow];
+      const double change = info_.workCost_[iVar] + info_.workShift_[iVar] -
+                            perturbed_dual_cost_[iVar];
+      if (change == 0) continue;
+      rhs.index[rhs.count++] = iRow;
+      rhs.array[iRow] = change;
+    }
+  }
+  std::vector<double> predicted(perturbed_dual_value_);
+  for (HighsInt i = 0; i < num_tot; i++) {
+    if (!basis_.nonbasicFlag_[i]) continue;
+    const double change =
+        info_.workCost_[i] + info_.workShift_[i] - perturbed_dual_cost_[i];
+    if (change != 0) predicted[i] += change;
+  }
+  if (rhs.count) {
+    simplex_nla_.btran(rhs, info_.row_ep_density,
+                       analysis_.pointer_serial_factor_clocks);
+    HVector& row = perturbed_dual_row_;
+    if ((HighsInt)row.array.size() != num_col) row.setup(num_col);
+    row.clear();
+    if (rhs.count > 0.75 * num_row) {
+      lp_.a_matrix_.priceByColumn(false, row, rhs);
+    } else {
+      // Partitioned row-wise PRICE visits nonbasic columns only.
+      ar_matrix_.priceByRowWithSwitch(false, row, rhs, info_.row_ap_density, 0,
+                                      kHyperPriceDensity);
+    }
+    for (HighsInt i = 0; i < num_col; i++)
+      if (basis_.nonbasicFlag_[i]) predicted[i] -= row.array[i];
+    for (HighsInt i = num_col; i < num_tot; i++)
+      if (basis_.nonbasicFlag_[i]) predicted[i] -= rhs.array[i - num_col];
+  }
+  const bool changed = num_basic_change + num_nonbasic_change > 0;
+  if (persistCheckEnabled()) {
+    // Diagnostic: take the ordinary path and compare. Behaviour stays that
+    // of the gate off.
+    computeDual();
+    double error = 0;
+    double scale = 1;
+    for (HighsInt i = 0; i < num_tot; i++) {
+      error = std::max(error, std::fabs(predicted[i] - info_.workDual_[i]));
+      scale = std::max(scale, std::fabs(info_.workDual_[i]));
+    }
+    const bool failed = changed ? error > 1e-9 * scale : error != 0;
+    recordPersistCheck(changed ? "perturbed dual delta" : "perturbed dual reuse",
+                       error, failed);
+    return true;
+  }
+  std::copy(predicted.begin(), predicted.end(), info_.workDual_.begin());
+  if (changed) {
+    for (HighsInt i = 0; i < num_tot; i++)
+      perturbed_dual_cost_[i] = info_.workCost_[i] + info_.workShift_[i];
+    perturbed_dual_value_.swap(predicted);
+    perturbed_dual_delta_chain_++;
+    nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_delta_hits);
+    if (HighsNodeLpTiming* sink = nodeLpTimingSink())
+      sink->ekk.perturbed_dual_delta_basic += num_basic_change;
+  } else {
+    // Replay the density-estimate update of the full computation.
+    if (perturbed_dual_local_density_ >= 0)
+      updateOperationResultDensity(perturbed_dual_local_density_,
+                                   info_.dual_col_density);
+    nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_reuse_hits);
+  }
+  info_.num_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
+  info_.max_dual_infeasibility = kHighsIllegalInfeasibilityMeasure;
+  info_.sum_dual_infeasibilities = kHighsIllegalInfeasibilityMeasure;
+  markDualsFresh();
+  return true;
 }
 
 double HEkk::computeDualForTableauColumn(const HighsInt iVar,

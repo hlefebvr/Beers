@@ -348,6 +348,25 @@ class HEkk {
   void storeComputedPrimal(double local_density, int64_t full_work);
   void computePrimalFull();
 
+  // HBS_EKK_DUAL_PERTURBED_REUSE: the last computeDual() made with perturbed
+  // costs. A warm re-solve that perturbs its costs again starts from the
+  // basis and factor its predecessor ended with -- where that solve's final
+  // rebuild computed exactly these duals. With frozen random vectors the
+  // perturbed costs differ only for columns whose bound type changed.
+  bool has_perturbed_dual_cache_ = false;
+  PersistentWorkKey perturbed_dual_key_;
+  std::vector<HighsInt> perturbed_dual_basic_index_;
+  std::vector<double> perturbed_dual_cost_;
+  std::vector<double> perturbed_dual_value_;
+  double perturbed_dual_local_density_ = -1;
+  HighsInt perturbed_dual_delta_chain_ = 0;
+  HVector perturbed_dual_rhs_;
+  HVector perturbed_dual_row_;
+  static bool perturbedDualReuseEnabled();
+  bool reusePerturbedDuals();
+  void storePerturbedDuals(double local_density);
+  void markDualsFresh();
+
   // Bumped by every event that can replace constraint-matrix values without
   // a matrix_generation_ bump: clear(), clearEkkData(), (un)dualization and
   // any matrix-changing LpAction. Never reset.

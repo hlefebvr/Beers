@@ -20,6 +20,10 @@ struct HighsEkkWorkCounters {
   uint64_t perturbed_dual_solves = 0;
   uint64_t solve_error_cache_hits = 0;
   uint64_t primal_reuse_hits = 0;
+  uint64_t perturbed_dual_reuse_hits = 0;
+  uint64_t perturbed_dual_delta_hits = 0;
+  uint64_t perturbed_dual_delta_basic = 0;
+  uint64_t perturbed_dual_misses = 0;
   uint64_t ar_repartitions = 0;
   uint64_t ar_repartition_rows = 0;
   uint64_t ar_row_max_builds = 0;
@@ -44,6 +48,10 @@ struct HighsEkkWorkCounters {
     perturbed_dual_solves += b.perturbed_dual_solves;
     solve_error_cache_hits += b.solve_error_cache_hits;
     primal_reuse_hits += b.primal_reuse_hits;
+    perturbed_dual_reuse_hits += b.perturbed_dual_reuse_hits;
+    perturbed_dual_delta_hits += b.perturbed_dual_delta_hits;
+    perturbed_dual_delta_basic += b.perturbed_dual_delta_basic;
+    perturbed_dual_misses += b.perturbed_dual_misses;
     ar_repartitions += b.ar_repartitions;
     ar_repartition_rows += b.ar_repartition_rows;
     ar_row_max_builds += b.ar_row_max_builds;
