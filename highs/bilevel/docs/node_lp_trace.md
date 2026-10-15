@@ -132,6 +132,10 @@ the shadow for performance controls. For example:
 HBS_EKK_CUTOFF_PRICE_SHADOW=1 build/bin/highs-node-lp-replay /tmp/bmilplib.nodes.trace
 ```
 
+Replay groups also report `solve_cpu_s`, the thread CPU time of the solve
+calls; on a loaded machine it is a much steadier comparison than `solve_s`.
+Captured groups report zero for it.
+
 Each replay group also prints a `<group>_ekk` line of per-solve fixed work in
 HEkk: `computeDual`/`computePrimal` calls and time, fresh-dual reuses, row-wise
 matrix builds, factor solve-error checks (and the refactors they triggered),

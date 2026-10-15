@@ -38,6 +38,9 @@ struct HighsNodeLpReplayGroup {
   uint64_t few_pivot = 0;  // 1..3 simplex iterations
   uint64_t iterations = 0;
   double solve_seconds = 0;
+  // Replay only: thread CPU time of the solve calls, which is far less
+  // sensitive than wall time to other load on the machine.
+  double solve_cpu_seconds = 0;
   HighsNodeLpTiming timing;
 };
 

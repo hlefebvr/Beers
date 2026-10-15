@@ -8,6 +8,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <time.h>
 
 #include "bilevel/data/env_flag.hpp"
 
@@ -284,6 +285,11 @@ HighsOptions getOptions(std::istream& in) {
   options.setLogOptions();
   return options;
 }
+double threadCpuSeconds() {
+  timespec ts;
+  if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;
+  return double(ts.tv_sec) + 1e-9 * double(ts.tv_nsec);
+}
 void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putDouble(out, t.solve_wall); putDouble(out, t.ekk_solve); putDouble(out, t.initialise);
   putDouble(out, t.rebuild); putDouble(out, t.choose_row);
@@ -391,7 +397,8 @@ void reportGroup(std::ostream& out, const char* name,
   const auto& t = g.timing;
   out << name << ": solves=" << g.solves << " zero_pivot=" << g.zero_pivot
       << " few_pivot=" << g.few_pivot << " iterations=" << g.iterations
-      << " solve_s=" << g.solve_seconds << " ekk_s=" << t.ekk_solve
+      << " solve_s=" << g.solve_seconds << " solve_cpu_s=" << g.solve_cpu_seconds
+      << " ekk_s=" << t.ekk_solve
       << " init_s=" << t.initialise << " rebuild_s=" << t.rebuild
       << " choose_row_s=" << t.choose_row << " choose_column_s=" << t.choose_column
       << " ftran_s=" << t.ftran << " dual_update_s=" << t.dual_update
@@ -667,10 +674,12 @@ bool replayNodeLpTrace(const std::string& filename,
       HighsNodeLpTiming timing;
       HighsStatus call;
       const auto t0 = std::chrono::steady_clock::now();
+      const double cpu0 = threadCpuSeconds();
       {
         HighsNodeLpTimingScope scope(&timing);
         call = fast ? solver.optimizeLpNodeResolve() : solver.optimizeLp();
       }
+      const double cpu = threadCpuSeconds() - cpu0;
       const double elapsed = std::chrono::duration<double>(
           std::chrono::steady_clock::now() - t0).count();
       auto& group = tree ? (epoch ? result.tree_anchor :
@@ -696,6 +705,7 @@ bool replayNodeLpTrace(const std::string& filename,
                << " captured=" << expected_iterations << " replay=" << iterations << '\n';
       }
       group.solve_seconds += elapsed;
+      group.solve_cpu_seconds += cpu;
       addTiming(group.timing, timing);
       const bool status_ok = solver.getModelStatus() == expected_status && call == expected_call;
       const double objective = solver.getInfo().objective_function_value;
