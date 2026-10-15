@@ -20,7 +20,9 @@ struct HighsEkkWorkCounters {
   uint64_t perturbed_dual_solves = 0;
   uint64_t solve_error_cache_hits = 0;
   uint64_t primal_reuse_hits = 0;
-
+  uint64_t primal_delta_hits = 0;
+  uint64_t primal_delta_columns = 0;
+  uint64_t primal_delta_fallbacks = 0;
   // HBS_EKK_PERSIST_CHECK: reused values recomputed and compared.
   uint64_t persist_checks = 0;
   uint64_t persist_check_failures = 0;
@@ -39,7 +41,9 @@ struct HighsEkkWorkCounters {
     perturbed_dual_solves += b.perturbed_dual_solves;
     solve_error_cache_hits += b.solve_error_cache_hits;
     primal_reuse_hits += b.primal_reuse_hits;
-
+    primal_delta_hits += b.primal_delta_hits;
+    primal_delta_columns += b.primal_delta_columns;
+    primal_delta_fallbacks += b.primal_delta_fallbacks;
     persist_checks += b.persist_checks;
     persist_check_failures += b.persist_check_failures;
     if (b.persist_check_max_error > persist_check_max_error)

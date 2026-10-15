@@ -36,6 +36,15 @@ bool primalReuseEnabled() {
   return enabled;
 }
 
+bool primalDeltaEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_PRIMAL_DELTA", false);
+  return enabled;
+}
+
+// Incremental updates chained on one factor before a full recompute.
+constexpr HighsInt kPrimalDeltaMaxChain = 16;
+
 bool solveErrorCacheEnabled() {
   static const bool enabled =
       ::highs::bilevel::util::hbs_env_on("HBS_EKK_SOLVE_ERROR_CACHE", false);
@@ -3275,18 +3284,20 @@ void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
 }
 
 void HEkk::computePrimal() {
-  if (primalReuseEnabled() && reuseComputedPrimal()) return;
+  if ((primalReuseEnabled() || primalDeltaEnabled()) && reuseComputedPrimal())
+    return;
   computePrimalFull();
 }
 
 bool HEkk::reuseComputedPrimal() {
-  // HBS_EKK_PRIMAL_REUSE: reuse a stored computePrimal() result for the same
-  // factor, matrix, scaling space and basic index when every nonbasic value
-  // is unchanged. The full computation then reproduces it -- e.g. on the
-  // first rebuild of a solve whose initialisation already computed it, or at
-  // the initialisation of a re-solve whose bound changes all fell on basic
-  // variables. Basic-variable bounds only enter baseLower_/baseUpper_,
-  // which are always refreshed.
+  // Both gates reuse a stored computePrimal() result for the same factor,
+  // matrix, scaling space and basic index. HBS_EKK_PRIMAL_REUSE requires
+  // every nonbasic value to be unchanged: the result is then what the full
+  // computation reproduces, e.g. on the first rebuild of a solve whose
+  // initialisation already computed it. HBS_EKK_PRIMAL_DELTA also accepts
+  // changed nonbasic values (bound changes, bound flips) and applies
+  // delta_x_B = -B^{-1} sum_j a_j delta_x_j with one FTRAN. Basic-variable
+  // bounds only enter baseLower_/baseUpper_, which are always refreshed.
   if (!has_primal_cache_) return false;
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_tot = lp_.num_col_ + num_row;
@@ -3294,27 +3305,82 @@ bool HEkk::reuseComputedPrimal() {
       primal_cache_basic_index_ != basis_.basicIndex_ ||
       (HighsInt)primal_cache_work_value_.size() != num_tot)
     return false;
-  for (HighsInt i = 0; i < num_tot; i++)
-    if (basis_.nonbasicFlag_[i] &&
-        info_.workValue_[i] != primal_cache_work_value_[i])
+  HVector& primal_col = compute_primal_col_;
+  if ((HighsInt)primal_col.array.size() != num_row) primal_col.setup(num_row);
+  primal_col.clear();
+  HighsInt num_changed = 0;
+  int64_t delta_work = 0;
+  const bool delta = primalDeltaEnabled();
+  for (HighsInt i = 0; i < num_tot; i++) {
+    if (!basis_.nonbasicFlag_[i]) continue;
+    const double value = info_.workValue_[i];
+    const double cached = primal_cache_work_value_[i];
+    if (value == cached) continue;
+    if (!delta) return false;
+    num_changed++;
+    delta_work += i < lp_.num_col_
+                      ? lp_.a_matrix_.start_[i + 1] - lp_.a_matrix_.start_[i]
+                      : 1;
+    // An incremental update must be clearly cheaper than the full gather
+    // (and a long chain of updates is refreshed by a full computation).
+    if (2 * delta_work > primal_cache_full_work_ ||
+        primal_cache_delta_chain_ >= kPrimalDeltaMaxChain) {
+      nodeLpCount(&HighsEkkWorkCounters::primal_delta_fallbacks);
       return false;
+    }
+    lp_.a_matrix_.collectAj(primal_col, i, value - cached);
+  }
+  if (num_changed && !primal_col.count) {
+    // Cancellation below kHighsTiny everywhere: let the full computation
+    // decide, rather than reasoning about a numerically empty update.
+    nodeLpCount(&HighsEkkWorkCounters::primal_delta_fallbacks);
+    return false;
+  }
   if (persistCheckEnabled()) {
     // Diagnostic: take the ordinary path and compare its result with what
     // reuse would have produced. Behaviour stays that of the gate off.
-    const std::vector<double> predicted = primal_cache_base_value_;
+    std::vector<double> predicted = primal_cache_base_value_;
+    if (num_changed) {
+      HVector delta_col = primal_col;
+      simplex_nla_.ftran(delta_col, info_.primal_col_density,
+                         analysis_.pointer_serial_factor_clocks);
+      for (HighsInt i = 0; i < num_row; i++)
+        predicted[i] -= delta_col.array[i];
+    }
     computePrimalFull();
     double error = 0;
-    for (HighsInt i = 0; i < num_row; i++)
+    double scale = 1;
+    for (HighsInt i = 0; i < num_row; i++) {
       error = std::max(error, std::fabs(predicted[i] - info_.baseValue_[i]));
-    recordPersistCheck("primal reuse", error, error != 0);
+      scale = std::max(scale, std::fabs(info_.baseValue_[i]));
+    }
+    // A reused result must be bitwise identical; an incremental one must
+    // agree to well below the primal feasibility tolerance.
+    const bool failed = num_changed ? error > 1e-9 * scale : error != 0;
+    recordPersistCheck(num_changed ? "primal delta" : "primal reuse", error,
+                       failed);
     return true;
   }
-  // Replay the density-estimate update the full computation would make, so
-  // later path choices are unchanged too.
-  if (primal_cache_local_density_ >= 0)
-    updateOperationResultDensity(primal_cache_local_density_,
-                                 info_.primal_col_density);
-  nodeLpCount(&HighsEkkWorkCounters::primal_reuse_hits);
+  if (num_changed) {
+    simplex_nla_.ftran(primal_col, info_.primal_col_density,
+                       analysis_.pointer_serial_factor_clocks);
+    for (HighsInt i = 0; i < num_row; i++)
+      primal_cache_base_value_[i] -= primal_col.array[i];
+    for (HighsInt i = 0; i < num_tot; i++)
+      if (basis_.nonbasicFlag_[i])
+        primal_cache_work_value_[i] = info_.workValue_[i];
+    primal_cache_delta_chain_++;
+    nodeLpCount(&HighsEkkWorkCounters::primal_delta_hits);
+    if (HighsNodeLpTiming* sink = nodeLpTimingSink())
+      sink->ekk.primal_delta_columns += num_changed;
+  } else {
+    // Unchanged inputs: replay the density-estimate update the full
+    // computation would make, so later path choices are unchanged too.
+    if (primal_cache_local_density_ >= 0)
+      updateOperationResultDensity(primal_cache_local_density_,
+                                   info_.primal_col_density);
+    nodeLpCount(&HighsEkkWorkCounters::primal_reuse_hits);
+  }
   for (HighsInt i = 0; i < num_row; i++) {
     const HighsInt iCol = basis_.basicIndex_[i];
     info_.baseValue_[i] = primal_cache_base_value_[i];
@@ -3327,7 +3393,8 @@ bool HEkk::reuseComputedPrimal() {
   return true;
 }
 
-void HEkk::storeComputedPrimal(const double local_density) {
+void HEkk::storeComputedPrimal(const double local_density,
+                               const int64_t full_work) {
   const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
   has_primal_cache_ = true;
   primal_cache_key_ = persistentWorkKey();
@@ -3337,6 +3404,8 @@ void HEkk::storeComputedPrimal(const double local_density) {
   primal_cache_base_value_.assign(info_.baseValue_.begin(),
                                   info_.baseValue_.begin() + lp_.num_row_);
   primal_cache_local_density_ = local_density;
+  primal_cache_full_work_ = full_work;
+  primal_cache_delta_chain_ = 0;
 }
 
 void HEkk::computePrimalFull() {
@@ -3357,9 +3426,13 @@ void HEkk::computePrimalFull() {
   // skipping the allocation and leaving the arrays empty.
   if ((HighsInt)primal_col.array.size() != num_row) primal_col.setup(num_row);
   primal_col.clear();
+  int64_t full_work = 0;
   for (HighsInt i = 0; i < num_col + num_row; i++) {
     if (basis_.nonbasicFlag_[i] && info_.workValue_[i] != 0) {
       lp_.a_matrix_.collectAj(primal_col, i, info_.workValue_[i]);
+      full_work += i < num_col
+                       ? lp_.a_matrix_.start_[i + 1] - lp_.a_matrix_.start_[i]
+                       : 1;
     }
   }
   double local_primal_col_density = -1;
@@ -3384,7 +3457,8 @@ void HEkk::computePrimalFull() {
   info_.max_primal_infeasibility = kHighsIllegalInfeasibilityMeasure;
   info_.sum_primal_infeasibilities = kHighsIllegalInfeasibilityMeasure;
 
-  if (primalReuseEnabled()) storeComputedPrimal(local_primal_col_density);
+  if (primalReuseEnabled() || primalDeltaEnabled())
+    storeComputedPrimal(local_primal_col_density, full_work);
   analysis_.simplexTimerStop(ComputePrimalClock);
 }
 
