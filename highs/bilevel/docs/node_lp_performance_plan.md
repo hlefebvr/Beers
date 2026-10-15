@@ -83,6 +83,9 @@ its local gain is modest and does not settle the backend decision.
 The next candidate is [ordered row cutoff pricing](node_lp_ordered_pricing.md),
 which uses sparse BTRAN vectors to avoid dense column scans while retaining
 original column confirmation for every proposed cutoff.
+[Persistent HEkk state](node_lp_persistence.md) then removes repeated
+per-solve work (solve-error checks, basic-value computations, row-wise matrix
+rebuilds, perturbed duals) behind separate gates, with measured applicability.
 
 The first specialization reuses the existing dual simplex and factorization:
 
