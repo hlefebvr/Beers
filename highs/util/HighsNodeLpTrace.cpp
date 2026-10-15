@@ -33,7 +33,8 @@ const uint64_t kMagicV4 = UINT64_C(0x4842534e4c505434);
 const uint64_t kMagicV5 = UINT64_C(0x4842534e4c505435);
 const uint64_t kMagicV6 = UINT64_C(0x4842534e4c505436);
 const uint64_t kMagicV7 = UINT64_C(0x4842534e4c505437);
-const uint64_t kMagic = UINT64_C(0x4842534e4c505438);
+const uint64_t kMagicV8 = UINT64_C(0x4842534e4c505438);
+const uint64_t kMagic = UINT64_C(0x4842534e4c505439);
 const uint64_t kLimit = UINT64_C(100000000);
 const char* const kEnvironment[] = {
     "HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
@@ -43,6 +44,15 @@ const char* const kPersistenceEnvironment[] = {
     "HBS_EKK_SOLVE_ERROR_CACHE", "HBS_EKK_PRIMAL_REUSE",
     "HBS_EKK_AR_REPARTITION", "HBS_EKK_PRIMAL_DELTA",
     "HBS_EKK_DUAL_PERTURBED_REUSE", "HBS_FREEZE_GUARD_TREE"};
+
+// V9: computeDual PRICE kernel gate, then its observational shadow.
+const char* const kDualRowPriceEnvironment = "HBS_EKK_DUAL_ROW_PRICE";
+const char* const kDualRowPriceShadowEnvironment =
+    "HBS_EKK_DUAL_ROW_PRICE_SHADOW";
+std::string environmentValue(const char* name) {
+  const char* value = std::getenv(name);
+  return value ? std::string("set:") + value : "unset";
+}
 
 void require(bool ok, const char* message) {
   if (!ok) throw std::runtime_error(message);
@@ -403,6 +413,16 @@ void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putDouble(out, t.ekk.persist_check_max_error);
   putInt(out, t.ekk.invert_calls);
   putInt(out, t.ekk.randvec_regenerations);
+  putDouble(out, t.compute_dual_row_price);
+  putDouble(out, t.compute_dual_shadow_price);
+  putInt(out, t.compute_dual_price_calls);
+  putInt(out, t.compute_dual_row_calls);
+  putInt(out, t.compute_dual_visited_nnz);
+  putInt(out, t.compute_dual_column_nnz);
+  putInt(out, t.compute_dual_row_guard_refusals);
+  putInt(out, t.compute_dual_row_dense_refusals);
+  putInt(out, t.compute_dual_shadow_checks);
+  putInt(out, t.compute_dual_shadow_bit_mismatches);
 }
 HighsNodeLpTiming getTiming(std::istream& in, const int version) {
   HighsNodeLpTiming t;
@@ -505,6 +525,18 @@ HighsNodeLpTiming getTiming(std::istream& in, const int version) {
     t.ekk.invert_calls = getCounter(in);
     t.ekk.randvec_regenerations = getCounter(in);
   }
+  if (version >= 9) {
+    t.compute_dual_row_price = getDouble(in);
+    t.compute_dual_shadow_price = getDouble(in);
+    t.compute_dual_price_calls = getCounter(in);
+    t.compute_dual_row_calls = getCounter(in);
+    t.compute_dual_visited_nnz = getCounter(in);
+    t.compute_dual_column_nnz = getCounter(in);
+    t.compute_dual_row_guard_refusals = getCounter(in);
+    t.compute_dual_row_dense_refusals = getCounter(in);
+    t.compute_dual_shadow_checks = getCounter(in);
+    t.compute_dual_shadow_bit_mismatches = getCounter(in);
+  }
   return t;
 }
 void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
@@ -568,6 +600,16 @@ void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
   a.proof_rowmax += b.proof_rowmax;
   a.proof_rowmax_column_builds += b.proof_rowmax_column_builds;
   a.proof_rowmax_matrix_builds += b.proof_rowmax_matrix_builds;
+  a.compute_dual_row_price += b.compute_dual_row_price;
+  a.compute_dual_shadow_price += b.compute_dual_shadow_price;
+  a.compute_dual_price_calls += b.compute_dual_price_calls;
+  a.compute_dual_row_calls += b.compute_dual_row_calls;
+  a.compute_dual_visited_nnz += b.compute_dual_visited_nnz;
+  a.compute_dual_column_nnz += b.compute_dual_column_nnz;
+  a.compute_dual_row_guard_refusals += b.compute_dual_row_guard_refusals;
+  a.compute_dual_row_dense_refusals += b.compute_dual_row_dense_refusals;
+  a.compute_dual_shadow_checks += b.compute_dual_shadow_checks;
+  a.compute_dual_shadow_bit_mismatches += b.compute_dual_shadow_bit_mismatches;
   a.ekk.add(b.ekk);
 }
 void reportGroup(std::ostream& out, const char* name,
@@ -637,7 +679,18 @@ void reportGroup(std::ostream& out, const char* name,
       << " infeasibility_proof_s=" << t.infeasibility_proof
       << " proof_rowmax_s=" << t.proof_rowmax
       << " proof_rowmax_column_builds=" << t.proof_rowmax_column_builds
-      << " proof_rowmax_matrix_builds=" << t.proof_rowmax_matrix_builds << '\n';
+      << " proof_rowmax_matrix_builds=" << t.proof_rowmax_matrix_builds
+      << " compute_dual_row_price_s=" << t.compute_dual_row_price
+      << " compute_dual_shadow_price_s=" << t.compute_dual_shadow_price
+      << " compute_dual_price_calls=" << t.compute_dual_price_calls
+      << " compute_dual_row_calls=" << t.compute_dual_row_calls
+      << " compute_dual_visited_nnz=" << t.compute_dual_visited_nnz
+      << " compute_dual_column_nnz=" << t.compute_dual_column_nnz
+      << " compute_dual_row_guard_refusals=" << t.compute_dual_row_guard_refusals
+      << " compute_dual_row_dense_refusals=" << t.compute_dual_row_dense_refusals
+      << " compute_dual_shadow_checks=" << t.compute_dual_shadow_checks
+      << " compute_dual_shadow_bit_mismatches=" << t.compute_dual_shadow_bit_mismatches
+      << '\n';
 }
 // Fixed-cost work counters, serialized for native captures since V8.
 void reportEkkWork(std::ostream& out, const char* name,
@@ -701,6 +754,8 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
     const char* value = std::getenv(name);
     putString(out_, value ? std::string("set:") + value : "unset");
   }
+  putString(out_, environmentValue(kDualRowPriceEnvironment));
+  putString(out_, environmentValue(kDualRowPriceShadowEnvironment));
 }
 HighsNodeLpTrace::~HighsNodeLpTrace() {
   if (out_.is_open()) {
@@ -772,20 +827,22 @@ bool replayNodeLpTrace(const std::string& filename,
                        const bool allow_cutoff_price_reuse_change,
                        const bool allow_infeas_rowmax_change,
                        const bool ignore_time_limit,
-                       const bool allow_persistence_change) {
+                       const bool allow_persistence_change,
+                       const bool allow_dual_row_price_change) {
   result = HighsNodeLpReplayResult();
   try {
     std::ifstream in(filename, std::ios::binary);
     require(bool(in), "cannot open trace");
     const int64_t magic = getInt(in);
-    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV7) || magic == int64_t(kMagicV6) ||
+    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV8) ||
+                magic == int64_t(kMagicV7) || magic == int64_t(kMagicV6) ||
                 magic == int64_t(kMagicV5) ||
                 magic == int64_t(kMagicV4) ||
                 magic == int64_t(kMagicV3) ||
                 magic == int64_t(kMagicV2) || magic == int64_t(kMagicV1),
             "invalid trace magic or endianness");
-    const int timing_version = magic == int64_t(kMagic) ? 8 :
-        magic == int64_t(kMagicV7) ? 7 : magic == int64_t(kMagicV6) ? 6 :
+    const int timing_version = magic == int64_t(kMagic) ? 9 :
+        magic == int64_t(kMagicV8) ? 8 : magic == int64_t(kMagicV7) ? 7 : magic == int64_t(kMagicV6) ? 6 :
         magic == int64_t(kMagicV5) ? 5 : magic == int64_t(kMagicV4) ? 4 :
         magic == int64_t(kMagicV3) ? 3 : magic == int64_t(kMagicV2) ? 2 : 1;
     require(getInt(in) == sizeof(HighsInt), "HighsInt width differs from capture");
@@ -852,6 +909,20 @@ bool replayNodeLpTrace(const std::string& filename,
       require(timing_version < 8 || captured == current || allow_persistence_change,
               "persistence environment differs; use --allow-persistence-change for an explicit A/B replay");
     }
+    const std::string captured_dual_row =
+        timing_version >= 9 ? getString(in) : "unrecorded";
+    const std::string captured_dual_row_shadow =
+        timing_version >= 9 ? getString(in) : "unrecorded";
+    const std::string replay_dual_row = environmentValue(kDualRowPriceEnvironment);
+    report << "captured_dual_row_price_environment=" << captured_dual_row
+           << " replay_dual_row_price_environment=" << replay_dual_row
+           << " dual_row_price_change_allowed=" << allow_dual_row_price_change
+           << " captured_dual_row_price_shadow_environment=" << captured_dual_row_shadow
+           << " replay_dual_row_price_shadow_environment="
+           << environmentValue(kDualRowPriceShadowEnvironment) << '\n';
+    require(timing_version < 9 || captured_dual_row == replay_dual_row ||
+                allow_dual_row_price_change,
+            "dual row-pricing environment differs; use --allow-dual-row-price-change for an explicit A/B replay");
     uint64_t sequence = 0;
     bool complete = false;
     for (;;) {

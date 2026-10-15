@@ -251,6 +251,16 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
       t.ekk.solve_error_cache_hits = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
       t.ekk.ar_matrix_build = i == 0 ? 0.1 : 0.2;
       t.ekk.persist_check_max_error = i == 0 ? 0.2 : 0.1;
+      t.compute_dual_row_price = i == 0 ? 0.04 : 0.03;
+      t.compute_dual_shadow_price = i == 0 ? 0.02 : 0.01;
+      t.compute_dual_price_calls = i == 0 ? 6 : 7;
+      t.compute_dual_row_calls = i == 0 ? 3 : 4;
+      t.compute_dual_visited_nnz = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
+      t.compute_dual_column_nnz = i == 0 ? UINT64_C(700000000) : UINT64_C(800000000);
+      t.compute_dual_row_guard_refusals = i == 0 ? 1 : 2;
+      t.compute_dual_row_dense_refusals = i == 0 ? 2 : 3;
+      t.compute_dual_shadow_checks = i == 0 ? 5 : 6;
+      t.compute_dual_shadow_bit_mismatches = i == 0 ? 0 : 1;
       trace.end(h, status);
     }
   }
@@ -282,15 +292,28 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
   REQUIRE(t.ekk.solve_error_cache_hits == UINT64_C(1100000000));
   REQUIRE(t.ekk.ar_matrix_build == Approx(0.3));
   REQUIRE(t.ekk.persist_check_max_error == Approx(0.2));
+  REQUIRE(t.compute_dual_row_price == Approx(0.07));
+  REQUIRE(t.compute_dual_shadow_price == Approx(0.03));
+  REQUIRE(t.compute_dual_price_calls == 13);
+  REQUIRE(t.compute_dual_row_calls == 7);
+  REQUIRE(t.compute_dual_visited_nnz == UINT64_C(1100000000));
+  REQUIRE(t.compute_dual_column_nnz == UINT64_C(1500000000));
+  REQUIRE(t.compute_dual_row_guard_refusals == 3);
+  REQUIRE(t.compute_dual_row_dense_refusals == 5);
+  REQUIRE(t.compute_dual_shadow_checks == 11);
+  REQUIRE(t.compute_dual_shadow_bit_mismatches == 1);
+  REQUIRE(report.str().find("compute_dual_row_calls=7") != std::string::npos);
   std::remove(file.c_str());
 }
 
 TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_lp_trace]") {
-  const int gate_number = GENERATE(0, 1, 2, 3, 4, 5, 6, 7, 8);
+  const int gate_number = GENERATE(0, 1, 2, 3, 4, 5, 6, 7, 8, 9);
   const bool reuse_gate = gate_number == 1;
   const bool rowmax_gate = gate_number == 2;
-  const bool persistence_gate = gate_number >= 3;
-  const std::string file = path(rowmax_gate ? "-rowmax-gate.trace" :
+  const bool persistence_gate = gate_number >= 3 && gate_number <= 8;
+  const bool dual_row_gate = gate_number == 9;
+  const std::string file = path(dual_row_gate ? "-dual-row-gate.trace" :
+                               rowmax_gate ? "-rowmax-gate.trace" :
                                reuse_gate ? "-reuse-gate.trace" : "-row-gate.trace");
   std::remove(file.c_str());
   HighsLp lp = model();
@@ -329,16 +352,20 @@ TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_
   HighsNodeLpReplayResult result;
   std::ostringstream report;
   REQUIRE_FALSE(replayNodeLpTrace(file, result, report));
-  REQUIRE(report.str().find(persistence_gate ? "persistence environment differs" :
+  REQUIRE(report.str().find(dual_row_gate ? "dual row-pricing environment differs" :
+                           persistence_gate ? "persistence environment differs" :
                            rowmax_gate ? "infeasibility row-max environment differs" :
                            reuse_gate ? "cutoff price-reuse environment differs" :
                                         "cutoff row-pricing environment differs") != std::string::npos);
   report.str(""); report.clear();
   REQUIRE_FALSE(replayNodeLpTrace(file, result, report, gate_number != 0,
-                                  !reuse_gate, !rowmax_gate, false, !persistence_gate));
+                                  !reuse_gate, !rowmax_gate, false, !persistence_gate,
+                                  !dual_row_gate));
   report.str(""); report.clear();
-  REQUIRE(replayNodeLpTrace(file, result, report, gate_number == 0, reuse_gate, rowmax_gate, false, persistence_gate));
-  REQUIRE(report.str().find(persistence_gate ? "change_allowed=1" :
+  REQUIRE(replayNodeLpTrace(file, result, report, gate_number == 0, reuse_gate, rowmax_gate,
+                            false, persistence_gate, dual_row_gate));
+  REQUIRE(report.str().find(dual_row_gate ? "dual_row_price_change_allowed=1" :
+                           persistence_gate ? "change_allowed=1" :
                            rowmax_gate ? "infeas_rowmax_change_allowed=1" :
                            reuse_gate ? "cutoff_price_reuse_change_allowed=1" :
                                         "cutoff_row_change_allowed=1") != std::string::npos);
@@ -348,7 +375,7 @@ TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_
 // A one-record V8 fixture lets us remove the append-only header and timing
 // additions independently, exercising every historical reader layout.
 TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
-  const int version = GENERATE(1, 2, 3, 4, 5, 6, 7);
+  const int version = GENERATE(1, 2, 3, 4, 5, 6, 7, 8);
   const std::string current = path("-current.trace");
   const std::string old = path("-historical.trace");
   std::remove(current.c_str()); std::remove(old.c_str());
@@ -363,10 +390,11 @@ TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
   std::vector<char> bytes((std::istreambuf_iterator<char>(input)),
                           std::istreambuf_iterator<char>());
   // Three fixed header words, then version/hash, four legacy gates,
-  // shadow, row-price, cutoff-reuse, rowmax and six persistence gates.
+  // shadow, row-price, cutoff-reuse, rowmax, six persistence gates and the
+  // dual row-price gate and its shadow.
   size_t offset = 3 * sizeof(int64_t);
   std::vector<size_t> end;
-  for (int i = 0; i < 16; ++i) {
+  for (int i = 0; i < 18; ++i) {
     REQUIRE(offset + sizeof(int64_t) <= bytes.size());
     int64_t size;
     std::memcpy(&size, bytes.data() + offset, sizeof(size));
@@ -377,11 +405,11 @@ TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
   }
   const size_t header_end = offset;
   const int fields = 6 + (version >= 3) + (version >= 4) +
-                         (version >= 6) + (version >= 7);
+                         (version >= 6) + (version >= 7) + 6 * (version >= 8);
   // Timing fields are scalar 64-bit words, followed by record footer and
   // stream terminator. Adding a future version must update this fixture.
-  const size_t timing_words[] = {0, 11, 14, 29, 40, 61, 65, 69, 97};
-  const size_t timing_begin = bytes.size() - (timing_words[8] + 2) * 8;
+  const size_t timing_words[] = {0, 11, 14, 29, 40, 61, 65, 69, 97, 107};
+  const size_t timing_begin = bytes.size() - (timing_words[9] + 2) * 8;
   REQUIRE(timing_begin > header_end);
   const int64_t magic = INT64_C(0x4842534e4c505430) + version;
   std::memcpy(bytes.data(), &magic, sizeof(magic));
@@ -399,8 +427,11 @@ TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
   REQUIRE(result.mismatches == 0);
   REQUIRE(result.tree_anchor.solves == 1);
   REQUIRE(result.captured_tree_anchor.solves == 1);
-  REQUIRE(result.captured_tree_anchor.timing.ekk.compute_dual_calls == 0);
+  REQUIRE((result.captured_tree_anchor.timing.ekk.compute_dual_calls > 0) == (version >= 8));
+  REQUIRE(result.captured_tree_anchor.timing.compute_dual_price_calls == 0);
   REQUIRE((result.captured_tree_anchor.timing.compute_dual_calls > 0) == (version >= 5));
-  REQUIRE((report.str().find("captured=unrecorded") != std::string::npos));
+  REQUIRE((report.str().find("captured=unrecorded") != std::string::npos) == (version < 8));
+  REQUIRE(report.str().find("captured_dual_row_price_environment=unrecorded") !=
+          std::string::npos);
   std::remove(current.c_str()); std::remove(old.c_str());
 }

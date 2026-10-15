@@ -276,6 +276,18 @@ not authorize changes to the independently guarded cutoff or proof-rowmax
 gates. Checks of recorded status and optimal objectives remain active with
 all overrides and with `--no-time-limit`.
 
+## Dual row PRICE (version 9)
+
+Version 9 appends `computeDual` PRICE counters to each record: PRICE calls,
+calls using the ordered row kernel, guard and density refusals, coefficients
+visited by the selected kernels and by an equivalent column scan, row-kernel
+time (a subset of `compute_dual_price`) and shadow comparisons, bit mismatches
+and time. The header records `HBS_EKK_DUAL_ROW_PRICE` and
+`HBS_EKK_DUAL_ROW_PRICE_SHADOW`; replay refuses a changed gate unless
+`--allow-dual-row-price-change` is supplied, and only reports the shadow
+value. Other overrides do not authorize this gate. See
+[the PRICE contract](node_lp_dual_row_price.md).
+
 Replay reports thread CPU seconds on Windows and platforms exposing
 `CLOCK_THREAD_CPUTIME_ID`; unsupported platforms report zero for that metric.
 Wall time remains available. `--no-time-limit` removes only the recorded solve
