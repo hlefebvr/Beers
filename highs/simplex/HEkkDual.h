@@ -11,6 +11,8 @@
 #ifndef SIMPLEX_HEKKDUAL_H_
 #define SIMPLEX_HEKKDUAL_H_
 
+#include <cstdint>
+
 #include <set>
 #include <string>
 #include <vector>
@@ -272,13 +274,21 @@ class HEkkDual {
       const HighsInt simplex_dual_edge_weight_strategy);
 
   bool reachedExactObjectiveBound();
-  // For this cutoff check only: fixed-zero nonbasic products in dual_row are
-  // completed when the returned bound justifies publishing a cutoff result.
+  // Finite row estimates may refute a cutoff. Every proposed cutoff and every
+  // nonfinite estimate is confirmed by original column pricing; fixed-zero
+  // nonbasic products are completed before publishing a successful cutoff.
   double computeExactDualObjectiveValue(HVector& dual_col, HVector& dual_row);
-  // Diagnostic row-pricing comparison. The existing column products and
-  // objective remain authoritative; these helpers never modify simplex state.
+  bool useCutoffRowPricing(const HVector& dual_col, const uint64_t column_nnz,
+                           uint64_t& row_nnz) const;
+  // Product-based bound estimate and observational comparisons: no changes to
+  // factors, basis, live duals or pricing-density history.
   double cutoffObjectiveFromProducts(const HVector& dual_col,
                                      const HVector& dual_row) const;
+  void compareOrderedCutoffPricing(const std::vector<double>& row_products,
+                                   const HVector& column_products,
+                                   const double row_value,
+                                   const double column_value,
+                                   HighsNodeLpTiming& timing) const;
   void compareCutoffPricingShadow(const HVector& dual_col,
                                   const HVector& dual_row,
                                   const double column_value,

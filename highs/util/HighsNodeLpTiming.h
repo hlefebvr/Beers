@@ -36,6 +36,17 @@ struct HighsNodeLpTiming {
   uint64_t exact_shadow_visited_nnz = 0;
   uint64_t exact_shadow_decision_mismatches = 0;
   uint64_t exact_shadow_nonfinite = 0;
+  double exact_row_price = 0;
+  double exact_row_confirmation_price = 0;
+  double exact_row_max_product_error = 0;
+  double exact_row_max_bound_error = 0;
+  uint64_t exact_row_checks = 0;
+  uint64_t exact_row_unavailable = 0;
+  uint64_t exact_row_visited_nnz = 0;
+  uint64_t exact_row_confirmations = 0;
+  uint64_t exact_row_nonfinite = 0;
+  uint64_t exact_row_product_bit_mismatches = 0;
+  uint64_t exact_row_decision_mismatches = 0;
 };
 
 // A single out-of-line accessor keeps the thread-local state in libhighs.

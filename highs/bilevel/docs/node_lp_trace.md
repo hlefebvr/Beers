@@ -100,17 +100,28 @@ HEkk/solve time. General factor and pivot PRICE internals are not independently
 split yet; exact-cutoff BTRAN and PRICE have dedicated nested timers.
 
 `HBS_EKK_CUTOFF_PRICE_SHADOW=1` adds an opt-in diagnostic to an active timing
-scope. After the primary BTRAN, it compares the existing row kernel in separate
-buffers when the resident partitioned row matrix is valid. It records shadow
-pricing time/work, worst product and bound errors, cutoff-decision
-disagreements, non-finite cases, and unavailable matrices. It retains the
-original eligible column products and the original cutoff decision. It does
-report error maxima only for finite comparisons; a zero maximum with a
-non-finite count is not evidence of finite agreement. It does
-not initialize a row matrix or update pricing-density history for the shadow.
-The existing row kernel's summation order and intermediate/final tiny-value
-handling differ from column pricing; zero disagreement on one workload does
-not establish numerical interchangeability.
+scope. When the ordered-row cutoff candidate is selected, it compares its
+products against original column pricing for every check, including misses.
+The `row_*` fields report selected checks, rejected eligibility/work estimates,
+visited entries, production confirmation counts and time, nonfinite estimates,
+bitwise product disagreement counts, worst finite product/bound errors and
+cutoff-decision disagreements. `row_price_s` is the ordered scatter time;
+`row_confirmation_price_s` is the mandatory production oracle pricing time.
+The extra oracle used only for shadow comparison belongs to `shadow_price_s`.
+`exact_eligible_nnz` is potential column work on selected row checks, not
+visited column entries. `row_visited_nnz` counts resident row-prefix visits,
+including entries rejected by the fixed-zero selection mask. Production
+confirmation time is nested inside `exact_price_s` and must not be added to it.
+The original column oracle confirms every predicted successful cutoff before
+pruning or publishing duals. Finite row misses can delay cutoff if arithmetic
+rounding differs. See [the acceptance contract](node_lp_ordered_pricing.md).
+
+When the row candidate is not selected, the existing row kernel can still be
+compared with column pricing in separate buffers; those comparisons use the
+`shadow_*` fields. Its summation order and tiny-value handling differ from the
+column kernel. Error maxima are recorded only for finite comparisons; zero
+error alongside nonfinite counts does not establish finite agreement. The
+shadow never initializes a row matrix or updates pricing-density history.
 
 Shadow work is additional work inside the solve timer. Its LP wall/HEkk time
 must not be compared with an unshadowed solve as a throughput result. Compare
@@ -147,16 +158,28 @@ deviations before treating replay timing as the source's throughput.
 The binary format has a magic/version guard, native endianness and IEEE-double
 sentinel, `HighsInt` width, capture HiGHS version/git hash, and an exact option
 schema. It is a short-lived research format, not an archival interchange
-format. Version 2 added the exact-cutoff timing and counters; version 3 adds
-exact-product and shadow metrics. The reader accepts versions 1 and 2 too;
-their missing captured fields are reported as zero because they were not
-measured. Use a compatible build. Replay refuses different values of the LP
-behavior gates `HBS_EKK_DUAL_REUSE`, `HBS_EKK_OBJBOUND_FIRSTCHECK`,
-`HBS_DSE_CARRY`, and `HBS_NO_FROZEN_RANDVEC`; capture and replay should use the
-same environment for these. The diagnostic shadow environment is recorded
-and reported separately in version 3. It can differ at replay because the
-original products/decisions remain authoritative, but its timing overhead can
-affect a tight time limit. Callback behavior is not serialized.
+format. Version 2 added exact-cutoff timing; version 3 added exact-product and
+shadow metrics; version 4 adds ordered-row measurements and records
+`HBS_EKK_CUTOFF_ROW_PRICE`. The reader accepts versions 1 through 3 too. Missing
+captured metrics are zero because they were not measured, and the missing row
+gate is explicitly reported as `unrecorded`; those historical traces may
+exercise the new candidate. Replay refuses different values of the four
+original LP gates `HBS_EKK_DUAL_REUSE`, `HBS_EKK_OBJBOUND_FIRSTCHECK`,
+`HBS_DSE_CARRY`, and `HBS_NO_FROZEN_RANDVEC`. Version 4 also requires the captured
+row-pricing gate unless `--allow-cutoff-row-price-change` explicitly requests
+an A/B experiment. This override applies only to that new gate. Raw statuses,
+objective validation and iteration-deviation reporting remain active.
+
+For a version-4 trace captured with the default row gate, an explicit control
+is:
+
+```sh
+HBS_EKK_CUTOFF_ROW_PRICE=0 build/bin/highs-node-lp-replay --allow-cutoff-row-price-change /tmp/bmilplib.nodes.trace
+```
+
+The diagnostic shadow environment is recorded separately since version 3 and
+may differ on replay; its overhead can affect a tight time limit. Callback
+behavior is not serialized.
 
 Tests exercise the live capture gate against an uncaptured control, actual tree
 records, serial replay, parallel refusal, resident factor retention, row pins,

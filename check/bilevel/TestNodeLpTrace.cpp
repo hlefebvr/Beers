@@ -3,6 +3,7 @@
 #include "util/HighsNodeLpTrace.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -222,6 +223,10 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
       t.exact_price_eligible_nnz = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
       t.exact_shadow_max_product_error = i == 0 ? 0.25 : 0.1;
       t.exact_shadow_max_bound_error = i == 0 ? 0.5 : 0.2;
+      t.exact_row_visited_nnz = i == 0 ? UINT64_C(700000000) : UINT64_C(800000000);
+      t.exact_row_product_bit_mismatches = i == 0 ? 3 : 4;
+      t.exact_row_max_product_error = i == 0 ? 0.4 : 0.2;
+      t.exact_row_max_bound_error = i == 0 ? 0.6 : 0.3;
       trace.end(h, status);
     }
   }
@@ -233,5 +238,55 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
   REQUIRE(t.exact_price_eligible_nnz == UINT64_C(1100000000));
   REQUIRE(t.exact_shadow_max_product_error == Approx(0.25));
   REQUIRE(t.exact_shadow_max_bound_error == Approx(0.5));
+  REQUIRE(t.exact_row_visited_nnz == UINT64_C(1500000000));
+  REQUIRE(t.exact_row_product_bit_mismatches == 7);
+  REQUIRE(t.exact_row_max_product_error == Approx(0.4));
+  REQUIRE(t.exact_row_max_bound_error == Approx(0.6));
+  std::remove(file.c_str());
+}
+
+TEST_CASE("node LP replay requires explicit cutoff pricing A/B", "[node_lp_trace]") {
+  const std::string file = path("-row-gate.trace");
+  std::remove(file.c_str());
+  HighsLp lp = model();
+  HighsProfiling profiling;
+  Highs h; configure(h, profiling); h.passModel(lp);
+  {
+    HighsNodeLpTrace trace(file, lp);
+    REQUIRE(solve(trace, h, true, false) == HighsStatus::kOk);
+  }
+  // Change only the serialized environment. No process-global solver gate is
+  // changed by this test. Header fields before the row gate: 3 scalar words,
+  // version/git, four legacy environments and one diagnostic environment.
+  {
+    std::fstream stream(file, std::ios::in | std::ios::out | std::ios::binary);
+    REQUIRE(bool(stream));
+    stream.seekg(3 * sizeof(int64_t));
+    for (int i = 0; i < 7; ++i) {
+      int64_t size;
+      stream.read(reinterpret_cast<char*>(&size), sizeof(size));
+      REQUIRE(size >= 0);
+      stream.seekg(size, std::ios::cur);
+    }
+    const auto offset = stream.tellg();
+    int64_t size;
+    stream.read(reinterpret_cast<char*>(&size), sizeof(size));
+    REQUIRE(size > 0);
+    std::string gate(size, ' ');
+    stream.read(&gate[0], size);
+    REQUIRE(bool(stream));
+    // Invalid raw value of the same length makes the header a different gate
+    // without shifting subsequent records or changing the workload itself.
+    gate[0] = gate[0] == 'X' ? 'Y' : 'X';
+    stream.seekp(offset + std::streamoff(sizeof(int64_t)));
+    stream.write(gate.data(), size);
+  }
+  HighsNodeLpReplayResult result;
+  std::ostringstream report;
+  REQUIRE_FALSE(replayNodeLpTrace(file, result, report));
+  REQUIRE(report.str().find("cutoff row-pricing environment differs") != std::string::npos);
+  report.str(""); report.clear();
+  REQUIRE(replayNodeLpTrace(file, result, report, true));
+  REQUIRE(report.str().find("cutoff_row_change_allowed=1") != std::string::npos);
   std::remove(file.c_str());
 }

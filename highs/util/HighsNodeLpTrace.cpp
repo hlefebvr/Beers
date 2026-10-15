@@ -19,7 +19,8 @@ namespace {
 // The format is for short-lived research traces, not an archival model format.
 const uint64_t kMagicV1 = UINT64_C(0x4842534e4c505431);
 const uint64_t kMagicV2 = UINT64_C(0x4842534e4c505432);
-const uint64_t kMagic = UINT64_C(0x4842534e4c505433);
+const uint64_t kMagicV3 = UINT64_C(0x4842534e4c505433);
+const uint64_t kMagic = UINT64_C(0x4842534e4c505434);
 const uint64_t kLimit = UINT64_C(100000000);
 const char* const kEnvironment[] = {
     "HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
@@ -299,6 +300,17 @@ void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putInt(out, t.exact_shadow_checks); putInt(out, t.exact_shadow_unavailable);
   putInt(out, t.exact_shadow_visited_nnz);
   putInt(out, t.exact_shadow_decision_mismatches); putInt(out, t.exact_shadow_nonfinite);
+  putDouble(out, t.exact_row_price);
+  putDouble(out, t.exact_row_confirmation_price);
+  putDouble(out, t.exact_row_max_product_error);
+  putDouble(out, t.exact_row_max_bound_error);
+  putInt(out, t.exact_row_checks);
+  putInt(out, t.exact_row_unavailable);
+  putInt(out, t.exact_row_visited_nnz);
+  putInt(out, t.exact_row_confirmations);
+  putInt(out, t.exact_row_nonfinite);
+  putInt(out, t.exact_row_product_bit_mismatches);
+  putInt(out, t.exact_row_decision_mismatches);
 }
 HighsNodeLpTiming getTiming(std::istream& in, const int version) {
   HighsNodeLpTiming t;
@@ -323,6 +335,19 @@ HighsNodeLpTiming getTiming(std::istream& in, const int version) {
     t.exact_shadow_visited_nnz = getCounter(in);
     t.exact_shadow_decision_mismatches = getCounter(in); t.exact_shadow_nonfinite = getCounter(in);
   }
+  if (version >= 4) {
+    t.exact_row_price = getDouble(in);
+    t.exact_row_confirmation_price = getDouble(in);
+    t.exact_row_max_product_error = getDouble(in);
+    t.exact_row_max_bound_error = getDouble(in);
+    t.exact_row_checks = getCounter(in);
+    t.exact_row_unavailable = getCounter(in);
+    t.exact_row_visited_nnz = getCounter(in);
+    t.exact_row_confirmations = getCounter(in);
+    t.exact_row_nonfinite = getCounter(in);
+    t.exact_row_product_bit_mismatches = getCounter(in);
+    t.exact_row_decision_mismatches = getCounter(in);
+  }
   return t;
 }
 void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
@@ -346,6 +371,17 @@ void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
   a.exact_shadow_visited_nnz += b.exact_shadow_visited_nnz;
   a.exact_shadow_decision_mismatches += b.exact_shadow_decision_mismatches;
   a.exact_shadow_nonfinite += b.exact_shadow_nonfinite;
+  a.exact_row_price += b.exact_row_price;
+  a.exact_row_confirmation_price += b.exact_row_confirmation_price;
+  a.exact_row_max_product_error = std::max(a.exact_row_max_product_error, b.exact_row_max_product_error);
+  a.exact_row_max_bound_error = std::max(a.exact_row_max_bound_error, b.exact_row_max_bound_error);
+  a.exact_row_checks += b.exact_row_checks;
+  a.exact_row_unavailable += b.exact_row_unavailable;
+  a.exact_row_visited_nnz += b.exact_row_visited_nnz;
+  a.exact_row_confirmations += b.exact_row_confirmations;
+  a.exact_row_nonfinite += b.exact_row_nonfinite;
+  a.exact_row_product_bit_mismatches += b.exact_row_product_bit_mismatches;
+  a.exact_row_decision_mismatches += b.exact_row_decision_mismatches;
 }
 void reportGroup(std::ostream& out, const char* name,
                  const HighsNodeLpReplayGroup& g) {
@@ -373,7 +409,18 @@ void reportGroup(std::ostream& out, const char* name,
       << " shadow_unavailable=" << t.exact_shadow_unavailable
       << " shadow_visited_nnz=" << t.exact_shadow_visited_nnz
       << " shadow_decision_mismatches=" << t.exact_shadow_decision_mismatches
-      << " shadow_nonfinite=" << t.exact_shadow_nonfinite << '\n';
+      << " shadow_nonfinite=" << t.exact_shadow_nonfinite
+      << " row_price_s=" << t.exact_row_price
+      << " row_confirmation_price_s=" << t.exact_row_confirmation_price
+      << " row_max_product_error=" << t.exact_row_max_product_error
+      << " row_max_bound_error=" << t.exact_row_max_bound_error
+      << " row_checks=" << t.exact_row_checks
+      << " row_unavailable=" << t.exact_row_unavailable
+      << " row_visited_nnz=" << t.exact_row_visited_nnz
+      << " row_confirmations=" << t.exact_row_confirmations
+      << " row_nonfinite=" << t.exact_row_nonfinite
+      << " row_product_bit_mismatches=" << t.exact_row_product_bit_mismatches
+      << " row_decision_mismatches=" << t.exact_row_decision_mismatches << '\n';
 }
 }  // namespace
 
@@ -394,6 +441,8 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
   }
   const char* shadow = std::getenv("HBS_EKK_CUTOFF_PRICE_SHADOW");
   putString(out_, shadow ? std::string("set:") + shadow : "unset");
+  const char* row = std::getenv("HBS_EKK_CUTOFF_ROW_PRICE");
+  putString(out_, row ? std::string("set:") + row : "unset");
 }
 HighsNodeLpTrace::~HighsNodeLpTrace() {
   if (out_.is_open()) {
@@ -460,15 +509,18 @@ void HighsNodeLpTrace::end(Highs& solver, HighsStatus call_status) {
 }
 
 bool replayNodeLpTrace(const std::string& filename,
-                       HighsNodeLpReplayResult& result, std::ostream& report) {
+                       HighsNodeLpReplayResult& result, std::ostream& report,
+                       const bool allow_cutoff_row_price_change) {
   result = HighsNodeLpReplayResult();
   try {
     std::ifstream in(filename, std::ios::binary);
     require(bool(in), "cannot open trace");
     const int64_t magic = getInt(in);
-    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV2) || magic == int64_t(kMagicV1),
+    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV3) ||
+                magic == int64_t(kMagicV2) || magic == int64_t(kMagicV1),
             "invalid trace magic or endianness");
-    const int timing_version = magic == int64_t(kMagic) ? 3 : (magic == int64_t(kMagicV2) ? 2 : 1);
+    const int timing_version = magic == int64_t(kMagic) ? 4 :
+        (magic == int64_t(kMagicV3) ? 3 : (magic == int64_t(kMagicV2) ? 2 : 1));
     require(getInt(in) == sizeof(HighsInt), "HighsInt width differs from capture");
     require(getDouble(in) == 1.2345678901234567, "incompatible double encoding");
     HighsProfiling profiling;
@@ -491,6 +543,14 @@ bool replayNodeLpTrace(const std::string& filename,
     const char* replay_shadow = std::getenv("HBS_EKK_CUTOFF_PRICE_SHADOW");
     report << "captured_shadow_environment=" << captured_shadow
            << " replay_shadow_environment=" << (replay_shadow ? std::string("set:") + replay_shadow : "unset") << '\n';
+    const std::string captured_row = timing_version >= 4 ? getString(in) : "unrecorded";
+    const char* row = std::getenv("HBS_EKK_CUTOFF_ROW_PRICE");
+    const std::string replay_row = row ? std::string("set:") + row : "unset";
+    report << "captured_cutoff_row_environment=" << captured_row
+           << " replay_cutoff_row_environment=" << replay_row
+           << " cutoff_row_change_allowed=" << allow_cutoff_row_price_change << '\n';
+    require(timing_version < 4 || captured_row == replay_row || allow_cutoff_row_price_change,
+            "cutoff row-pricing environment differs; use --allow-cutoff-row-price-change for an explicit A/B replay");
     uint64_t sequence = 0;
     bool complete = false;
     for (;;) {

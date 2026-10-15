@@ -80,6 +80,9 @@ the fork's carried density estimates.
 The first measured candidate is [eligible-column cutoff pricing](node_lp_cutoff_pricing.md).
 It targets the exact cutoff calculation identified by source-scoped profiling;
 its local gain is modest and does not settle the backend decision.
+The next candidate is [ordered row cutoff pricing](node_lp_ordered_pricing.md),
+which uses sparse BTRAN vectors to avoid dense column scans while retaining
+original column confirmation for every proposed cutoff.
 
 The first specialization reuses the existing dual simplex and factorization:
 

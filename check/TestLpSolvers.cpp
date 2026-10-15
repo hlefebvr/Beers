@@ -1,15 +1,58 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
+#include <limits>
 
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
+#include "simplex/HEkkDual.h"
 #include "util/HighsNodeLpTiming.h"
 #include "util/HighsSparseMatrix.h"
 #include "util/HVector.h"
 
 const bool dev_run = false;
+
+namespace {
+bool cutoffRowTestEnabled() {
+  const char* value = std::getenv("HBS_EKK_CUTOFF_ROW_PRICE");
+  return !value || std::atoi(value) != 0;
+}
+
+HighsLp denseCutoffTestLp(const bool ordered = true) {
+  // The active first row is the fixed-column example below. Free rows leave
+  // pi sparse; the extra expensive columns make scans/packing economical.
+  HighsLp lp;
+  lp.num_col_ = 20;
+  lp.num_row_ = 16;
+  lp.col_cost_.assign(lp.num_col_, 100);
+  lp.col_cost_[0] = 1;
+  lp.col_cost_[1] = 2;
+  lp.col_cost_[2] = 0;
+  lp.col_cost_[3] = 4;
+  lp.col_lower_.assign(lp.num_col_, 0);
+  lp.col_upper_.assign(lp.num_col_, 10);
+  lp.col_upper_[2] = 0;
+  lp.col_lower_[3] = lp.col_upper_[3] = -1;
+  lp.row_lower_.assign(lp.num_row_, -kHighsInf);
+  lp.row_upper_.assign(lp.num_row_, kHighsInf);
+  lp.row_lower_[0] = 1;
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = lp.num_col_;
+  lp.a_matrix_.num_row_ = lp.num_row_;
+  lp.a_matrix_.start_.clear();
+  for (HighsInt col = 0; col <= lp.num_col_; ++col)
+    lp.a_matrix_.start_.push_back(col * lp.num_row_);
+  for (HighsInt col = 0; col < lp.num_col_; ++col)
+    for (HighsInt row = 0; row < lp.num_row_; ++row) {
+      lp.a_matrix_.index_.push_back(ordered ? row : lp.num_row_ - 1 - row);
+      lp.a_matrix_.value_.push_back(1);
+    }
+  return lp;
+}
+}  // namespace
 
 TEST_CASE("dual cutoff retains fixed column contributions and releases",
           "[highs_lp_solver]") {
@@ -293,6 +336,324 @@ TEST_CASE("cutoff row pricing exposes existing cancellation and tiny rules",
   // The column kernel keeps strictly >kHighsTiny; row tight() keeps >=.
   REQUIRE(column_result.array[1] == 0);
   REQUIRE(row_result.array[1] == kHighsTiny);
+}
+
+TEST_CASE("ordered cutoff row pricing preserves cancellation tiny and row order",
+          "[highs_lp_solver]") {
+  HighsSparseMatrix columns;
+  columns.format_ = MatrixFormat::kColwise;
+  columns.num_row_ = 3;
+  columns.num_col_ = 4;
+  columns.start_ = {0, 3, 4, 5, 6};
+  columns.index_ = {0, 1, 2, 0, 0, 0};
+  columns.value_ = {1, -1 + 1e-15, 2e-14, kHighsTiny, 3, 5};
+  REQUIRE(columns.hasOrderedFiniteColumns());
+  HVector pi;
+  pi.setup(3);
+  pi.array = {1, 1, 1};
+  // Unordered indices and a real dense-count sentinel must both be ignored.
+  pi.count = 3;
+  pi.index = {2, 0, 1};
+  int8_t nonbasic[] = {1, 1, 1, 1};
+  HighsSparseMatrix rows;
+  rows.createRowwisePartitioned(columns, nonbasic);
+  HVector oracle, candidate;
+  oracle.setup(4);
+  candidate.setup(4);
+  for (const HighsInt count : {HighsInt(3), HighsInt(-3)}) {
+    pi.count = count;
+    oracle.clear();
+    candidate.clear();
+    columns.priceByColumnSelect(nonbasic, oracle, pi);
+    rows.priceByRowSelectOrdered(nonbasic, candidate, pi);
+    REQUIRE(candidate.array == oracle.array);
+    REQUIRE(candidate.count == oracle.count);
+    REQUIRE(std::equal(candidate.index.begin(),
+                       candidate.index.begin() + candidate.count,
+                       oracle.index.begin()));
+    REQUIRE(candidate.array[0] > 2e-14);
+    REQUIRE(candidate.array[1] == 0);
+  }
+  // Make column 2 basic, then return it to the nonbasic prefix. The swaps
+  // change per-row column order, which must not change any column's row order.
+  rows.update(2, columns.num_col_ + 1, columns);
+  nonbasic[2] = 0;
+  REQUIRE(rows.debugPartitionOk(nonbasic));
+  REQUIRE(rows.index_[rows.start_[0] + 2] == 3);
+  candidate.clear();
+  rows.priceByRowSelectOrdered(nonbasic, candidate, pi);
+  REQUIRE(candidate.array[2] == 0);
+  rows.update(columns.num_col_ + 1, 2, columns);
+  nonbasic[2] = 1;
+  REQUIRE(rows.debugPartitionOk(nonbasic));
+  candidate.clear();
+  rows.priceByRowSelectOrdered(nonbasic, candidate, pi);
+  REQUIRE(candidate.array == oracle.array);
+  pi.array[1] = 0;
+  candidate.clear();
+  oracle.clear();
+  rows.priceByRowSelectOrdered(nonbasic, candidate, pi);
+  columns.priceByColumnSelect(nonbasic, oracle, pi);
+  REQUIRE(candidate.array == oracle.array);
+}
+
+TEST_CASE("ordered cutoff row pricing checks FMA column equality on this build",
+          "[highs_lp_solver]") {
+  HighsSparseMatrix columns;
+  columns.format_ = MatrixFormat::kColwise;
+  columns.num_row_ = 2;
+  columns.num_col_ = 1;
+  columns.start_ = {0, 2};
+  columns.index_ = {0, 1};
+  const double delta = std::ldexp(1.0, -27);
+  columns.value_ = {-1024, 1 - delta};
+  HVector pi, oracle, candidate;
+  pi.setup(2);
+  pi.array = {1, 1024 * (1 + delta)};
+  pi.count = -2;
+  oracle.setup(1);
+  candidate.setup(1);
+  const int8_t select[] = {1};
+  HighsSparseMatrix rows;
+  rows.createRowwisePartitioned(columns, select);
+  columns.priceByColumnSelect(select, oracle, pi);
+  rows.priceByRowSelectOrdered(select, candidate, pi);
+  const double fused = -std::ldexp(1.0, -44);
+  // The source expressions permit contraction. Record this lane's equality,
+  // rather than assuming that every supported compiler chooses the same FMA.
+  const bool identical = std::memcmp(oracle.array.data(), candidate.array.data(),
+                                    sizeof(double)) == 0;
+  INFO("ordered row and column products bitwise equal on this build: "
+       << identical);
+  REQUIRE((oracle.array[0] == 0 || oracle.array[0] == fused));
+  REQUIRE((candidate.array[0] == 0 || candidate.array[0] == fused));
+  REQUIRE(std::fabs(fused) > kHighsTiny);
+}
+
+TEST_CASE("ordered cutoff row pricing validates cached matrix lifecycle",
+          "[highs_lp_solver]") {
+  HEkk ekk;
+  ekk.lp_ = denseCutoffTestLp();
+  const HighsInt n = ekk.lp_.num_col_, m = ekk.lp_.num_row_;
+  const uint64_t nnz = uint64_t(ekk.lp_.a_matrix_.numNz());
+  ekk.basis_.setup(n, m);
+  ekk.basis_.nonbasicFlag_.assign(n + m, 1);
+  ekk.info_.simplex_strategy = kSimplexStrategyDualPlain;
+  ekk.initialisePartitionedRowwiseMatrix();
+  REQUIRE(ekk.ar_matrix_cutoff_eligible_);
+  HEkkDual dual(ekk);
+  HVector pi;
+  pi.setup(m);
+  pi.array[0] = 1;
+  pi.count = -m;
+  uint64_t visited = 0;
+  REQUIRE(dual.useCutoffRowPricing(pi, nnz, visited));
+  REQUIRE(visited == uint64_t(n));
+  ekk.updateStatus(LpAction::kNewBounds);
+  REQUIRE(ekk.status_.has_ar_matrix);
+  REQUIRE(dual.useCutoffRowPricing(pi, nnz, visited));
+  // Current scale space must match the resident matrix before use.
+  ekk.lp_.is_scaled_ = true;
+  REQUIRE_FALSE(dual.useCutoffRowPricing(pi, nnz, visited));
+  ekk.status_.has_ar_matrix = false;
+  ekk.simplex_in_scaled_space_ = true;
+  ekk.lp_.a_matrix_.value_[0] *= 2;
+  ekk.initialisePartitionedRowwiseMatrix();
+  REQUIRE(dual.useCutoffRowPricing(pi, nnz, visited));
+  REQUIRE(ekk.ar_matrix_.value_[0] == 2);
+  pi.array[0] = kHighsInf;
+  REQUIRE_FALSE(dual.useCutoffRowPricing(pi, nnz, visited));
+  pi.array[0] = std::numeric_limits<double>::quiet_NaN();
+  REQUIRE_FALSE(dual.useCutoffRowPricing(pi, nnz, visited));
+  pi.array[0] = 1;
+  REQUIRE_FALSE(dual.useCutoffRowPricing(pi, 4, visited));
+  ekk.invalidateBasisArtifacts();
+  REQUIRE_FALSE(dual.useCutoffRowPricing(pi, nnz, visited));
+  ekk.lp_.a_matrix_.index_[1] = 2;  // duplicate original row ID
+  ekk.initialisePartitionedRowwiseMatrix();
+  REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
+  REQUIRE_FALSE(dual.useCutoffRowPricing(pi, nnz, visited));
+  HighsSparseMatrix unordered = denseCutoffTestLp(false).a_matrix_;
+  REQUIRE_FALSE(unordered.hasOrderedFiniteColumns());
+  HighsSparseMatrix nonfinite = denseCutoffTestLp().a_matrix_;
+  nonfinite.value_[0] = kHighsInf;
+  REQUIRE_FALSE(nonfinite.hasOrderedFiniteColumns());
+  nonfinite.value_[0] = std::numeric_limits<double>::quiet_NaN();
+  REQUIRE_FALSE(nonfinite.hasOrderedFiniteColumns());
+  // Structural invalidation must make the old property inaccessible. A new
+  // ar build recomputes it, including after an appended row (no DSE bump).
+  ekk.updateStatus(LpAction::kNewRows);
+  REQUIRE_FALSE(ekk.status_.has_ar_matrix);
+  REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
+  HighsLp appended = denseCutoffTestLp();
+  appended.num_row_ = m + 1;
+  appended.a_matrix_.num_row_ = m + 1;
+  appended.row_lower_.push_back(-kHighsInf);
+  appended.row_upper_.push_back(kHighsInf);
+  appended.a_matrix_.start_.clear();
+  for (HighsInt col = 0; col <= n; ++col)
+    appended.a_matrix_.start_.push_back(col * (m + 1));
+  appended.a_matrix_.index_.clear();
+  appended.a_matrix_.value_.clear();
+  for (HighsInt col = 0; col < n; ++col)
+    for (HighsInt row = 0; row <= m; ++row) {
+      appended.a_matrix_.index_.push_back(row);
+      appended.a_matrix_.value_.push_back(1);
+    }
+  ekk.lp_ = appended;
+  ekk.basis_.nonbasicFlag_.assign(n + m + 1, 1);
+  ekk.initialisePartitionedRowwiseMatrix();
+  REQUIRE(ekk.status_.has_ar_matrix);
+  REQUIRE(ekk.ar_matrix_cutoff_eligible_);
+  REQUIRE(ekk.ar_matrix_.num_row_ == m + 1);
+}
+
+TEST_CASE("ordered cutoff row pricing confirms native pins and releases",
+          "[highs_lp_solver]") {
+  struct Result {
+    HighsSolution cutoff;
+    HighsSolution released;
+    HighsNodeLpTiming timing;
+  };
+  auto run = [](const bool ordered) {
+    Highs highs;
+    REQUIRE(highs.setOptionValue("output_flag", false) == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("threads", 1) == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("presolve", "off") == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("solver", "simplex") == HighsStatus::kOk);
+    REQUIRE(highs.setOptionValue("simplex_strategy", kSimplexStrategyDual) ==
+            HighsStatus::kOk);
+    REQUIRE(highs.passModel(denseCutoffTestLp(ordered)) == HighsStatus::kOk);
+    REQUIRE(highs.run() == HighsStatus::kOk);
+    REQUIRE(highs.getInfo().objective_function_value == Approx(-2));
+    REQUIRE(highs.setOptionValue("objective_bound", -1) == HighsStatus::kOk);
+    REQUIRE(highs.changeColBounds(0, 0, 0) == HighsStatus::kOk);
+    REQUIRE(highs.changeRowBounds(0, 1, 1) == HighsStatus::kOk);
+    Result result;
+    {
+      HighsNodeLpTimingScope scope(&result.timing);
+      REQUIRE(highs.run() == HighsStatus::kOk);
+    }
+    REQUIRE(highs.getModelStatus() == HighsModelStatus::kObjectiveBound);
+    result.cutoff = highs.getSolution();
+    REQUIRE(result.cutoff.col_dual[2] == Approx(-2));
+    REQUIRE(result.cutoff.col_dual[3] == Approx(2));
+    REQUIRE(highs.setOptionValue("objective_bound", kHighsInf) == HighsStatus::kOk);
+    REQUIRE(highs.changeColBounds(2, 0, 10) == HighsStatus::kOk);
+    REQUIRE(highs.changeRowBounds(0, 1, kHighsInf) == HighsStatus::kOk);
+    REQUIRE(highs.run() == HighsStatus::kOk);
+    REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(highs.getInfo().objective_function_value == Approx(-4));
+    result.released = highs.getSolution();
+    highs.resetGlobalScheduler(true);
+    return result;
+  };
+  const Result candidate = run(true);
+  const Result control = run(false);
+  if (cutoffRowTestEnabled()) {
+    REQUIRE(candidate.timing.exact_row_checks > 0);
+    REQUIRE(candidate.timing.exact_row_confirmations > 0);
+    REQUIRE(candidate.timing.exact_row_visited_nnz > 0);
+    REQUIRE(control.timing.exact_row_unavailable > 0);
+  } else {
+    REQUIRE(candidate.timing.exact_row_checks == 0);
+  }
+  REQUIRE(control.timing.exact_row_checks == 0);
+  REQUIRE(candidate.cutoff.col_dual == control.cutoff.col_dual);
+  REQUIRE(candidate.cutoff.row_dual == control.cutoff.row_dual);
+  REQUIRE(candidate.released.col_value == control.released.col_value);
+  REQUIRE(candidate.released.row_value == control.released.row_value);
+}
+
+TEST_CASE("ordered cutoff column confirmation corrects differing row estimates",
+          "[highs_lp_solver]") {
+  Highs settings;
+  REQUIRE(settings.setOptionValue("output_flag", false) == HighsStatus::kOk);
+  REQUIRE(settings.setOptionValue("threads", 1) == HighsStatus::kOk);
+  REQUIRE(settings.initializeMultiThreading() == HighsStatus::kOk);
+  HighsOptions options = settings.getOptions();
+  HighsTimer timer;
+  HEkk ekk;
+  ekk.options_ = &options;
+  ekk.timer_ = &timer;
+  ekk.lp_ = denseCutoffTestLp();
+  const HighsInt n = ekk.lp_.num_col_, m = ekk.lp_.num_row_;
+  ekk.basis_.setup(n, m);
+  ekk.basis_.nonbasicFlag_.assign(n + m, 1);
+  ekk.basis_.nonbasicMove_.assign(n + m, 1);
+  ekk.basis_.basicIndex_[0] = 0;
+  ekk.basis_.nonbasicFlag_[0] = 0;
+  for (HighsInt row = 1; row < m; ++row) {
+    ekk.basis_.basicIndex_[row] = n + row;
+    ekk.basis_.nonbasicFlag_[n + row] = 0;
+  }
+  ekk.basis_.nonbasicMove_[2] = ekk.basis_.nonbasicMove_[3] = 0;
+  ekk.info_.simplex_strategy = kSimplexStrategyDualPlain;
+  ekk.info_.workDual_.assign(n + m, 0);
+  ekk.info_.workValue_.assign(n + m, 0);
+  ekk.info_.workLower_.assign(n + m, 0);
+  ekk.info_.workUpper_.assign(n + m, 10);
+  ekk.info_.workRange_.assign(n + m, 10);
+  ekk.info_.workValue_[3] = -1;
+  ekk.info_.workValue_[n] = -1;
+  ekk.info_.workLower_[3] = ekk.info_.workUpper_[3] = -1;
+  ekk.info_.workUpper_[2] = 0;
+  ekk.status_.has_basis = true;
+  ekk.info_.factor_pivot_threshold = options.factor_pivot_threshold;
+  ekk.initialiseSimplexStats();
+  REQUIRE(ekk.initialiseSimplexLpBasisAndFactor(true) == HighsStatus::kOk);
+  ekk.initialisePartitionedRowwiseMatrix();
+  REQUIRE(ekk.ar_matrix_cutoff_eligible_);
+  HighsInt w_entry = -1;
+  for (HighsInt el = ekk.ar_matrix_.start_[0];
+       el < ekk.ar_matrix_.p_end_[0]; ++el)
+    if (ekk.ar_matrix_.index_[el] == 3) w_entry = el;
+  REQUIRE(w_entry >= 0);
+  // Deliberately inject a differing resident product after the eligibility
+  // check. This is an oracle regression: it must correct an inaccurate row
+  // estimate regardless of whether this compiler naturally exposes an FMA
+  // difference. The original matrix and its column oracle stay untouched.
+  ekk.ar_matrix_.value_[w_entry] = 10;
+  double expected = -2;
+  SECTION("successful cutoff publishes original products including zero fixes") {
+    options.objective_bound = -3;
+  }
+  SECTION("column oracle rejects a row-only proposed cutoff") {
+    options.objective_bound = 0;
+  }
+  SECTION("nonfinite row estimate also requires original confirmation") {
+    options.objective_bound = 1;
+    ekk.lp_.col_cost_[0] = 2;
+    ekk.ar_matrix_.value_[w_entry] = (std::numeric_limits<double>::max)();
+    expected = 0;
+  }
+  HEkkDual dual(ekk);
+  HVector pi, products;
+  HighsNodeLpTiming timing;
+  double value;
+  {
+    HighsNodeLpTimingScope scope(&timing);
+    value = dual.computeExactDualObjectiveValue(pi, products);
+  }
+  REQUIRE(value == Approx(expected));
+  REQUIRE(products.array[0] == 0);  // basic dual remains exactly zero
+  REQUIRE(products.array[3] == pi.array[0]);  // original coefficient 1
+  if (value > options.objective_bound)
+    REQUIRE(products.array[2] == pi.array[0]);  // zero-fixed completion
+  else
+    REQUIRE(products.array[2] == 0);
+  if (cutoffRowTestEnabled()) {
+    REQUIRE(timing.exact_row_checks == 1);
+    REQUIRE(timing.exact_row_confirmations == 1);
+    if (expected == 0) REQUIRE(timing.exact_row_nonfinite == 1);
+    const char* shadow = std::getenv("HBS_EKK_CUTOFF_PRICE_SHADOW");
+    if (shadow && std::atoi(shadow) != 0) {
+      REQUIRE(timing.exact_row_product_bit_mismatches > 0);
+      if (options.objective_bound == 0)
+        REQUIRE(timing.exact_row_decision_mismatches == 1);
+    }
+  }
+  settings.resetGlobalScheduler(true);
 }
 
 void testDualObjective(const std::string model) {

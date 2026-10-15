@@ -201,6 +201,9 @@ class HEkk {
 
   bool simplex_in_scaled_space_;
   HighsSparseMatrix ar_matrix_;
+  // Computed only with ar_matrix_, from original column order and finite
+  // values. It is usable only while status_.has_ar_matrix remains true.
+  bool ar_matrix_cutoff_eligible_ = false;
   HighsSparseMatrix scaled_a_matrix_;
   HSimplexNla simplex_nla_;
 

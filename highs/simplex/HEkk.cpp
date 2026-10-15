@@ -160,6 +160,7 @@ void HEkk::clearEkkData() {
 
   this->simplex_in_scaled_space_ = false;
   this->ar_matrix_.clear();
+  this->ar_matrix_cutoff_eligible_ = false;
   this->scaled_a_matrix_.clear();
   this->fresh_dual_basic_index_.clear();
   this->fresh_dual_effective_cost_.clear();
@@ -2560,6 +2561,7 @@ void HEkk::initialisePartitionedRowwiseMatrix() {
   // Row maxima cached from a previous row-wise matrix may correspond
   // to different values (e.g. another scale space)
   ar_matrix_max_abs_value_.clear();
+  ar_matrix_cutoff_eligible_ = lp_.a_matrix_.hasOrderedFiniteColumns();
   ar_matrix_.createRowwisePartitioned(lp_.a_matrix_,
                                       basis_.nonbasicFlag_.data());
   assert(ar_matrix_.debugPartitionOk(basis_.nonbasicFlag_.data()));

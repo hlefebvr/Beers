@@ -64,6 +64,7 @@ struct HighsNodeLpReplayResult {
 // Returns false for malformed/incomplete streams and status/objective mismatches.
 // Parsing, updates, and basis installation are outside solve_seconds.
 bool replayNodeLpTrace(const std::string& filename,
-                       HighsNodeLpReplayResult& result, std::ostream& report);
+                       HighsNodeLpReplayResult& result, std::ostream& report,
+                       bool allow_cutoff_row_price_change = false);
 
 #endif
