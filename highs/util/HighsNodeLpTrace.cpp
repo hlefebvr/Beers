@@ -673,6 +673,17 @@ bool replayNodeLpTrace(const std::string& filename,
       addTiming(group.timing, timing);
       const bool status_ok = solver.getModelStatus() == expected_status && call == expected_call;
       const double objective = solver.getInfo().objective_function_value;
+      {
+        uint64_t objective_bits = 0;
+        std::memcpy(&objective_bits, &objective, sizeof(objective_bits));
+        const uint64_t fields[4] = {uint64_t(call), uint64_t(solver.getModelStatus()),
+                                    uint64_t(iterations), objective_bits};
+        for (const uint64_t field : fields)
+          for (int byte = 0; byte < 8; ++byte) {
+            result.outcome_digest ^= (field >> (8 * byte)) & 0xff;
+            result.outcome_digest *= 1099511628211ull;
+          }
+      }
       // A cutoff value, infeasible objective or numerical exit is not an optimum.
       const bool objective_ok = expected_status != HighsModelStatus::kOptimal ||
           (std::isfinite(expected_objective) && std::isfinite(objective) &&
@@ -708,6 +719,7 @@ bool replayNodeLpTrace(const std::string& filename,
            << " bound_releases=" << result.bound_releases
            << " iteration_deviations=" << result.iteration_deviations << " mismatches=" << result.mismatches
            << " identical_reinstalls=" << result.identical_reinstalls
+           << " outcome_digest=" << std::hex << result.outcome_digest << std::dec
            << " randvec_latched_records=" << result.randvec_latched_records
            << " randvec_latch_first_record=" << result.randvec_latch_first_record << '\n';
     reportGroup(report, "captured_tree_warm", result.captured_tree_warm);

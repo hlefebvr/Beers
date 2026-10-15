@@ -56,6 +56,9 @@ struct HighsNodeLpReplayResult {
   uint64_t randvec_latched_records = 0;
   // Non-epoch basis reinstalls whose statuses equal the resident basis.
   uint64_t identical_reinstalls = 0;
+  // FNV-1a over every record's replay status, iteration count and objective
+  // bits: equal digests mean an identical replay trajectory.
+  uint64_t outcome_digest = 1469598103934665603ull;
   int64_t randvec_latch_first_record = -1;
   HighsNodeLpReplayGroup tree_warm;
   HighsNodeLpReplayGroup tree_anchor;

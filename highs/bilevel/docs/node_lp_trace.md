@@ -141,6 +141,10 @@ adds `identical_reinstalls` (non-anchor basis reinstalls whose statuses equal
 the resident basis) and the frozen random-vector latch: the number of records
 captured with the latch off and the first such record, which is also printed as
 `randvec_latch record=...`.
+`outcome_digest` hashes every record's replay call status, model status,
+iteration count and objective bits. Two replays of one trace with equal digests
+followed an identical trajectory; use it to show that an optimisation which
+should not change pivots indeed did not.
 
 `captured_*` measurements time the actual solve call and phases, excluding
 capture serialization. Replay prints every iteration deviation and its total,
