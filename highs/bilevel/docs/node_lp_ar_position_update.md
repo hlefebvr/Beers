@@ -217,3 +217,15 @@ identical full-solve status, bounds, nodes, LP iterations and ticks for gate
 on, off and shadow on `bmilplib_110_10`, nonzero shadow checks with no
 mismatch, positioned updates without fallback in a captured trace, and the
 replay gate guard.
+
+## Review hardening
+
+The integration replay test now requires successful ON/OFF replay exits and
+zero source/replay status or optimal-objective mismatches, in addition to
+matching outcome digests. Only the deliberate metadata-refusal call may fail.
+Focused lifecycle cases apply real same-nnz coefficient edits and nontrivial
+scaling/unscaling after maps exist, then rebuild and compare subsequent
+pivots with the original scanning update. A malformed partition referring to
+an empty column is refused before the map builder indexes its scratch-derived
+entry. The tiny proof-rowmax timing test uses its work counter to prove the
+operation ran and permits a zero elapsed clock tick.

@@ -4662,8 +4662,8 @@ void HEkk::updateMatrix(const HighsInt variable_in,
     arShadowSummary().checks++;
     if (!same) {
       arShadowSummary().mismatches++;
-      // Fail safe: keep the original update's layout and stop trusting the
-      // maps until the next retained build.
+      // Fail safe: keep the original update's layout and drop the maps. A
+      // later counting pivot may build fresh maps from the restored layout.
       ar_matrix_ = ar_shadow_matrix_;
       ar_position_valid_ = false;
     }
@@ -4824,7 +4824,8 @@ void HEkk::buildArPositions() {
           break;
         }
         const HighsInt e = entry_of_col[iCol];
-        if (a.index_[e] != iRow || ar_slot_of_entry_[e] != -1) {
+        if (e < 0 || size_t(e) >= num_nz || a.index_[e] != iRow ||
+            ar_slot_of_entry_[e] != -1) {
           ok = false;
           break;
         }

@@ -53,6 +53,12 @@ def digest(report):
     return found.group(1)
 
 
+def require_no_mismatches(report):
+    found = re.search(r"^epochs=.*\bmismatches=(\d+)\b", report, re.M)
+    assert found, report
+    assert int(found.group(1)) == 0, report
+
+
 args = [solver, "-i", instance, "-t", "60", "-j", "1", "-r", "lp-lp"]
 on = run(args, base_env)
 off = run(args, dict(base_env, HBS_EKK_AR_POSITION_UPDATE="0"))
@@ -70,7 +76,8 @@ with tempfile.TemporaryDirectory(prefix="hbs-ar-position-") as tmp:
     trace = Path(tmp) / "nodes.trace"
     run(args, dict(base_env, HBS_NODE_LP_TRACE=str(trace)))
     assert trace.exists(), "trace gate never fired"
-    replay_on = run([replay, "--no-time-limit", str(trace)], base_env, allow_fail=True)
+    replay_on = run([replay, "--no-time-limit", str(trace)], base_env)
+    require_no_mismatches(replay_on)
     assert "captured_ar_position_environment=unset" in replay_on, replay_on
     assert (total(replay_on, "ar_position_updates") +
             total(replay_on, "ar_scan_entries")) > 0, replay_on
@@ -79,7 +86,8 @@ with tempfile.TemporaryDirectory(prefix="hbs-ar-position-") as tmp:
     refused = run([replay, "--no-time-limit", str(trace)], off_env, allow_fail=True)
     assert "row-wise position-update environment differs" in refused, refused
     replay_off = run([replay, "--no-time-limit", "--allow-ar-position-change", str(trace)],
-                     off_env, allow_fail=True)
+                     off_env)
+    require_no_mismatches(replay_off)
     assert total(replay_off, "ar_position_updates") == 0, replay_off
     assert total(replay_off, "ar_scan_entries") == 0, replay_off
     assert digest(replay_off) == digest(replay_on), (replay_on, replay_off)

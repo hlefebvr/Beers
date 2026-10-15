@@ -328,8 +328,12 @@ TEST_CASE("scaled infeasibility proof avoids row matrix reconstruction",
     REQUIRE(timing.proof_rowmax_column_builds == 0);
     REQUIRE(timing.proof_rowmax_matrix_builds == 1);
   }
-  REQUIRE(timing.infeasibility_proof > 0);
-  REQUIRE(timing.proof_rowmax > 0);
+  // Counters prove the timed work ran even on a clock whose resolution rounds
+  // this small solve's elapsed time down to zero.
+  REQUIRE(timing.proof_rowmax_column_builds + timing.proof_rowmax_matrix_builds >
+          0);
+  REQUIRE(timing.infeasibility_proof >= 0);
+  REQUIRE(timing.proof_rowmax >= 0);
   bool has_ray = false;
   std::vector<double> ray(1);
   REQUIRE(highs.getDualRay(has_ray, ray.data()) == HighsStatus::kOk);
@@ -1487,6 +1491,110 @@ TEST_CASE("row-wise position update keeps the scan on short rows",
     REQUIRE(timing.ar_position_updates == 0);
     REQUIRE_FALSE(ekk.ar_position_valid_);
   }
+}
+
+TEST_CASE("row-wise position maps invalidate after coefficient and scale changes",
+          "[highs_lp_solver]") {
+  if (!repartitionTestEnabled() ||
+      !(arPositionTestEnabled() || arPositionShadowTestEnabled()))
+    return;
+  HEkk ekk;
+  HighsNodeLpTiming timing;
+  HighsNodeLpTimingScope scope(&timing);
+  setupDualRowPriceEkk(ekk, dualRowPriceTestLp(12, std::vector<HighsInt>(80, 12)),
+                       {3, 7});
+  ekk.buildArPositions();
+  REQUIRE(ekk.arPositionsUsable());
+  HighsSparseMatrix reference;
+  reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
+                                     ekk.basis_.nonbasicFlag_.data());
+  pivotAndCompare(ekk, reference, 20, 13);
+
+  // An actual coefficient edit with unchanged dimensions and nnz must discard
+  // the old maps, not merely compare their array sizes with the new matrix.
+  const HighsInt nnz = ekk.lp_.a_matrix_.numNz();
+  const std::vector<double> before_edit = ekk.lp_.a_matrix_.value_;
+  HighsLp edited_lp = ekk.lp_;
+  const auto edited_basis = ekk.basis_;
+  edited_lp.a_matrix_.value_[5] *= -2;
+  ekk.updateStatus(LpAction::kChangedCoefficient);
+  REQUIRE_FALSE(ekk.arPositionsUsable());
+  // A coefficient update clears EKK entirely. Like its real caller, retain
+  // the edited model and basis outside EKK and reinstall them afterwards.
+  ekk.lp_ = edited_lp;
+  ekk.basis_ = edited_basis;
+  ekk.info_.simplex_strategy = kSimplexStrategyDualPlain;
+  REQUIRE(ekk.lp_.a_matrix_.numNz() == nnz);
+  REQUIRE(ekk.lp_.a_matrix_.value_ != before_edit);
+  REQUIRE_FALSE(ekk.arPositionsUsable());
+  ekk.initialisePartitionedRowwiseMatrix();
+  ekk.buildArPositions();
+  REQUIRE(ekk.arPositionsUsable());
+  reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
+                                     ekk.basis_.nonbasicFlag_.data());
+  REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
+  pivotAndCompare(ekk, reference, 20, 19);
+
+  // Apply real, nontrivial scaling only after the maps are valid. Both scale
+  // spaces keep the same sparsity, but hold different coefficient values.
+  ekk.lp_.scale_.has_scaling = true;
+  ekk.lp_.scale_.num_col = ekk.lp_.num_col_;
+  ekk.lp_.scale_.num_row = ekk.lp_.num_row_;
+  ekk.lp_.scale_.cost = 1;
+  ekk.lp_.scale_.col.assign(ekk.lp_.num_col_, 2);
+  ekk.lp_.scale_.row.assign(ekk.lp_.num_row_, 4);
+  const std::vector<double> unscaled_values = ekk.lp_.a_matrix_.value_;
+  ekk.lp_.applyScale();
+  ekk.simplex_in_scaled_space_ = true;
+  REQUIRE(ekk.lp_.is_scaled_);
+  REQUIRE(ekk.lp_.a_matrix_.value_[5] == unscaled_values[5] * 8);
+  REQUIRE_FALSE(ekk.arPositionsUsable());
+  ekk.updateStatus(LpAction::kScale);
+  REQUIRE(ekk.lp_.a_matrix_.numNz() == nnz);
+  REQUIRE(ekk.lp_.a_matrix_.value_[5] == unscaled_values[5] * 8);
+  REQUIRE_FALSE(ekk.arPositionsUsable());
+  ekk.initialisePartitionedRowwiseMatrix();
+  ekk.buildArPositions();
+  REQUIRE(ekk.arPositionsUsable());
+  reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
+                                     ekk.basis_.nonbasicFlag_.data());
+  REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
+  pivotAndCompare(ekk, reference, 20, 23);
+
+  ekk.lp_.unapplyScale();
+  ekk.simplex_in_scaled_space_ = false;
+  REQUIRE_FALSE(ekk.lp_.is_scaled_);
+  REQUIRE(ekk.lp_.a_matrix_.value_ == unscaled_values);
+  REQUIRE_FALSE(ekk.arPositionsUsable());
+  ekk.updateStatus(LpAction::kScale);
+  REQUIRE(ekk.lp_.a_matrix_.numNz() == nnz);
+  REQUIRE(ekk.lp_.a_matrix_.value_ == unscaled_values);
+  ekk.initialisePartitionedRowwiseMatrix();
+  ekk.buildArPositions();
+  REQUIRE(ekk.arPositionsUsable());
+  reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
+                                     ekk.basis_.nonbasicFlag_.data());
+  REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
+  pivotAndCompare(ekk, reference, 20, 31);
+}
+
+TEST_CASE("row-wise position build refuses a malformed partition scatter",
+          "[highs_lp_solver]") {
+  if (!repartitionTestEnabled() ||
+      !(arPositionTestEnabled() || arPositionShadowTestEnabled()))
+    return;
+  HEkk ekk;
+  HighsNodeLpTiming timing;
+  HighsNodeLpTimingScope scope(&timing);
+  // The empty last column's cursor ends at nnz, and it has no slot in row 0.
+  setupDualRowPriceEkk(ekk, dualRowPriceTestLp(2, {2, 1, 0}));
+  ekk.buildArPositions();
+  REQUIRE(ekk.arPositionsUsable());
+  const uint64_t refusals = timing.ar_position_build_refusals;
+  ekk.ar_matrix_.index_[ekk.ar_matrix_.start_[0]] = 2;
+  ekk.buildArPositions();
+  REQUIRE_FALSE(ekk.ar_position_valid_);
+  REQUIRE(timing.ar_position_build_refusals == refusals + 1);
 }
 
 TEST_CASE("row-wise position update refuses unordered and corrupted maps",
