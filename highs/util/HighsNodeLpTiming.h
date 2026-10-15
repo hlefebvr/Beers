@@ -18,6 +18,11 @@ struct HighsEkkWorkCounters {
   uint64_t factor_solve_error_refactors = 0;
   double factor_solve_error = 0;
   uint64_t perturbed_dual_solves = 0;
+  uint64_t solve_error_cache_hits = 0;
+  // HBS_EKK_PERSIST_CHECK: reused values recomputed and compared.
+  uint64_t persist_checks = 0;
+  uint64_t persist_check_failures = 0;
+  double persist_check_max_error = 0;
   uint64_t invert_calls = 0;
   uint64_t randvec_regenerations = 0;
   void add(const HighsEkkWorkCounters& b) {
@@ -30,6 +35,11 @@ struct HighsEkkWorkCounters {
     factor_solve_error += b.factor_solve_error;
     factor_solve_error_refactors += b.factor_solve_error_refactors;
     perturbed_dual_solves += b.perturbed_dual_solves;
+    solve_error_cache_hits += b.solve_error_cache_hits;
+    persist_checks += b.persist_checks;
+    persist_check_failures += b.persist_check_failures;
+    if (b.persist_check_max_error > persist_check_max_error)
+      persist_check_max_error = b.persist_check_max_error;
     invert_calls += b.invert_calls;
     randvec_regenerations += b.randvec_regenerations;
   }

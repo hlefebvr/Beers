@@ -25,8 +25,59 @@
 #include "util/HighsNodeProfile.h"
 #include "util/HighsNodeLpTiming.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
+
+namespace {
+bool solveErrorCacheEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_SOLVE_ERROR_CACHE", false);
+  return enabled;
+}
+
+struct PersistCheckSummary {
+  std::atomic<uint64_t> checks{0};
+  std::atomic<uint64_t> failures{0};
+  std::atomic<double> max_error{0};
+  ~PersistCheckSummary() {
+    if (checks.load())
+      fprintf(stderr,
+              "[HBS_EKK_PERSIST_CHECK] %llu checks, %llu failures, max "
+              "error %g\n",
+              (unsigned long long)checks.load(),
+              (unsigned long long)failures.load(), max_error.load());
+  }
+};
+PersistCheckSummary& persistCheckSummary() {
+  static PersistCheckSummary summary;
+  return summary;
+}
+}  // namespace
+
+bool HEkk::persistCheckEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_PERSIST_CHECK", false);
+  return enabled;
+}
+
+void HEkk::recordPersistCheck(const char* what, const double error,
+                              const bool failed) {
+  PersistCheckSummary& summary = persistCheckSummary();
+  summary.checks++;
+  double seen = summary.max_error.load();
+  while (error > seen && !summary.max_error.compare_exchange_weak(seen, error)) {
+  }
+  if (HighsNodeLpTiming* sink = nodeLpTimingSink()) {
+    sink->ekk.persist_checks++;
+    if (error > sink->ekk.persist_check_max_error)
+      sink->ekk.persist_check_max_error = error;
+    if (failed) sink->ekk.persist_check_failures++;
+  }
+  if (failed && summary.failures++ < 20)
+    fprintf(stderr, "[HBS_EKK_PERSIST_CHECK] %s mismatch: error %g\n", what,
+            error);
+}
 
 // Diagnostic accumulators (HBS_NODE_PROFILE) live in the shared
 // HighsNodeProfile instance; see util/HighsNodeProfile.h.
@@ -71,6 +122,7 @@ void HEkk::clear() {
   this->clearEkkPointers();
   this->basis_.clear();
   this->simplex_nla_.clear();
+  this->bumpFactorGeneration();
   this->clearEkkAllStatus();
   this->clearRayRecords();
 }
@@ -329,6 +381,7 @@ void HEkk::invalidateBasisMatrix() {
   // values, the simplex NLA becomes invalid, the simplex basis is
   // no longer valid, and
   this->status_.has_nla = false;
+  this->bumpFactorGeneration();
   invalidateBasis();
 }
 
@@ -336,6 +389,7 @@ void HEkk::invalidateBasis() {
   // Invalidate the basis of the simplex LP, and all its other
   // basis-related properties
   this->status_.has_basis = false;
+  this->bumpFactorGeneration();
   this->invalidateBasisArtifacts();
 }
 
@@ -1738,6 +1792,7 @@ HighsStatus HEkk::initialiseSimplexLpBasisAndFactor(
         &(this->analysis_),               //&analysis_,
         local_scaled_a_matrix, this->info_.factor_pivot_threshold);
     status_.has_nla = true;
+    bumpFactorGeneration();
   }
 
   if (!status_.has_invert) {
@@ -1812,6 +1867,7 @@ void HEkk::initialiseEkk() {
   initialiseControl();
   initialiseSimplexLpRandomVectors();
   simplex_nla_.clear();
+  bumpFactorGeneration();
   clearBadBasisChange();
   status_.initialised_for_new_lp = true;
 }
@@ -2274,7 +2330,8 @@ bool HEkk::rebuildRefactor(HighsInt rebuild_reason) {
       const double error_tolerance =
           options_->rebuild_refactor_solution_error_tolerance;
       if (error_tolerance > 0) {
-        solution_error = factorSolveError();
+        solution_error = solveErrorCacheEnabled() ? cachedFactorSolveError()
+                                                  : factorSolveError();
         refactor = solution_error > error_tolerance;
         if (refactor)
           nodeLpCount(&HighsEkkWorkCounters::factor_solve_error_refactors);
@@ -2306,6 +2363,7 @@ HighsInt HEkk::computeFactor() {
   // Perform INVERT
   analysis_.simplexTimerStart(InvertClock);
   const HighsInt rank_deficiency = simplex_nla_.invert();
+  bumpFactorGeneration();
   analysis_.simplexTimerStop(InvertClock);
   //
   // Set up hot start information
@@ -3406,6 +3464,7 @@ void HEkk::updateFactor(HVector* column, HVector* row_ep, HighsInt* iRow,
                         HighsInt* hint) {
   analysis_.simplexTimerStart(UpdateFactorClock);
   simplex_nla_.update(column, row_ep, iRow, hint);
+  bumpFactorGeneration();
   // Now have a representation of B^{-1}, but it is not fresh
   status_.has_invert = true;
   if (info_.update_count >= info_.update_limit)
@@ -3436,6 +3495,7 @@ void HEkk::updatePivots(const HighsInt variable_in, const HighsInt row_out,
                         const HighsInt move_out) {
   analysis_.simplexTimerStart(UpdatePivotsClock);
   HighsInt variable_out = basis_.basicIndex_[row_out];
+  bumpFactorGeneration();
 
   // workDual_ is now maintained incrementally, so the computeDual
   // snapshot no longer certifies it -- even if pivoting returns to
@@ -4183,6 +4243,7 @@ HighsStatus HEkk::getIterate() {
   SimplexIterate& iterate = this->simplex_nla_.simplex_iterate_;
   if (!iterate.valid_) return HighsStatus::kError;
   this->simplex_nla_.getInvert();
+  this->bumpFactorGeneration();
   this->basis_ = iterate.basis_;
   // Wholesale basis install (see setBasis): the preserved partitioned
   // row-wise matrix no longer matches nonbasicFlag_.
@@ -4194,6 +4255,37 @@ HighsStatus HEkk::getIterate() {
   }
   this->status_.has_invert = true;
   return HighsStatus::kOk;
+}
+
+double HEkk::cachedFactorSolveError() {
+  // factorSolveError() is a deterministic function (fixed seed) of the
+  // factor, basic index, constraint matrix in the current space, the
+  // nonbasic partition and the expected FTRAN density. When none of these
+  // has changed since the last check -- typically the first rebuild of a warm
+  // bounds-only re-solve, which re-checks the factor that passed at the end
+  // of the previous solve -- the stored value is exactly what a recompute
+  // would return, so reusing it leaves every refactor decision unchanged.
+  const PersistentWorkKey key = persistentWorkKey();
+  const double density = info_.col_aq_density;
+  if (has_solve_error_cache_ && solve_error_key_ == key &&
+      solve_error_density_ == density &&
+      solve_error_basic_index_ == basis_.basicIndex_) {
+    nodeLpCount(&HighsEkkWorkCounters::solve_error_cache_hits);
+    if (persistCheckEnabled()) {
+      const double fresh = factorSolveError();
+      recordPersistCheck("factor solve error",
+                         std::fabs(fresh - solve_error_value_),
+                         fresh != solve_error_value_);
+    }
+    return solve_error_value_;
+  }
+  const double value = factorSolveError();
+  has_solve_error_cache_ = true;
+  solve_error_key_ = key;
+  solve_error_density_ = density;
+  solve_error_basic_index_ = basis_.basicIndex_;
+  solve_error_value_ = value;
+  return value;
 }
 
 double HEkk::factorSolveError() {

@@ -273,6 +273,60 @@ class HEkk {
   // Deliberately NOT reset by clear(): it must never repeat a value.
   HighsInt matrix_generation_ = 0;
 
+  // Identity of the basis-matrix factorization and the basic index set it
+  // represents. Bumped by every INVERT, factor update, pivot, iterate restore
+  // and NLA (re)setup; never reset, so a stored value names exactly one
+  // factor state. Per-solve work that is a deterministic function of the
+  // factor (see PersistentWorkKey) can be reused only while it is unchanged.
+  uint64_t factor_generation_ = 0;
+  void bumpFactorGeneration() { ++factor_generation_; }
+
+  // Everything other than explicit inputs that a factor-based computation
+  // depends on: the factor, the constraint-matrix values and the space
+  // (scaled or unscaled) the LP currently occupies. The unscaled cleanup
+  // solve keeps the scaled factor but moves the unscaled LP in, so the
+  // space is part of the key.
+  struct PersistentWorkKey {
+    uint64_t factor_generation = ~uint64_t(0);
+    HighsInt matrix_generation = -1;
+    HighsInt num_col = -1;
+    HighsInt num_row = -1;
+    size_t num_nz = 0;
+    bool scaled = false;
+    bool operator==(const PersistentWorkKey& o) const {
+      return factor_generation == o.factor_generation &&
+             matrix_generation == o.matrix_generation &&
+             num_col == o.num_col && num_row == o.num_row &&
+             num_nz == o.num_nz && scaled == o.scaled;
+    }
+  };
+  PersistentWorkKey persistentWorkKey() const {
+    PersistentWorkKey key;
+    key.factor_generation = factor_generation_;
+    key.matrix_generation = matrix_generation_;
+    key.num_col = lp_.num_col_;
+    key.num_row = lp_.num_row_;
+    key.num_nz = lp_.a_matrix_.value_.size();
+    key.scaled = lp_.is_scaled_;
+    return key;
+  }
+
+  // HBS_EKK_SOLVE_ERROR_CACHE: the last factorSolveError() result and the
+  // state it was computed from. The check is deterministic (fixed seed), so
+  // an identical state reproduces the identical value.
+  bool has_solve_error_cache_ = false;
+  PersistentWorkKey solve_error_key_;
+  std::vector<HighsInt> solve_error_basic_index_;
+  double solve_error_density_ = 0;
+  double solve_error_value_ = 0;
+  double cachedFactorSolveError();
+
+  // HBS_EKK_PERSIST_CHECK: recompute every reused value and compare. A
+  // diagnostic: failures are counted, reported on stderr and summarised at
+  // exit, never acted upon.
+  static bool persistCheckEnabled();
+  static void recordPersistCheck(const char* what, double error, bool failed);
+
   // Dual steepest-edge weights salvaged from a re-installed basis, held
   // SCATTERED by variable index until HEkkDual asks for them.
   //
