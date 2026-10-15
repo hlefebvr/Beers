@@ -68,4 +68,66 @@ control requires `--allow-cutoff-price-reuse-change`.
 
 ## Validation and measurements
 
-Implementation controls and measurements are in progress.
+All 116 selected CTests pass, including ordinary HiGHS and bilevel cases.
+Focused LP checks pass 455 assertions in 23 cases with reuse on and 453 in
+23 cases in a separate disabled process. The trace tests pass 205 assertions
+in six cases, including deliberate raw-gate mismatches that require the
+appropriate independent replay override. Tests cover an actual reuse hit,
+fixed-zero/nonzero columns, pinned rows and releases, warm resumption, and
+refusals for changed multipliers (including signed zero), costs, basis,
+matrix identity, scaling space, shifts and nonfinite data.
+
+Immutable candidate source `6035e7097b` and profiling baseline `bbe3cc1992`
+include private libraries and SHA256 manifests with verified load paths. Both
+binaries embed the older configure-time stamp `66ff3df6dd`; the manifests name
+the actual built commits. Six full solver controls match reported status,
+primal/dual bounds and nodes. Their replay outcome/deviation signatures also
+match, including existing source/replay mismatches (0, 10, 0, 1, 1, 0); these
+imperfect traces are functional checks, not throughput evidence.
+
+Four alternating native same-build OFF/ON pairs on xuLarge1000 have identical
+per-call status, objective bits and iteration counts. Each capture has 80
+warm calls, 354 iterations and 16 eligible returns. ON has 16 attempts and
+16 hits, with no refusals; OFF has no attempts. Each capture replays without
+strict mismatches. A separate T1-6-2 `mip-lp` pair matches Optimal, reported
+bounds `-134.666666667` and 112 nodes.
+
+| Native warm median, four OFF/ON pairs | OFF | ON |
+| --- | ---: | ---: |
+| LP solve | 0.465458 s | 0.463118 s |
+| Reconstruction column pricing | 0.218194 s | 0.198331 s |
+| Return dual reconstruction | 0.029539 s | 0.000353 s |
+
+The targeted return work falls by about 98.8%, but total warm time is only
+0.5% lower. Timing evidence for net throughput remains mixed: eight additional
+same-build OFF/ON replay pairs have warm medians 0.498453 versus 0.430194
+seconds, while four earlier cross-binary replay pairs against `bbe3cc1992`
+have medians 0.433256 versus 0.466245 seconds (the candidate is 7.6% slower).
+The absolute timings vary substantially, and the replay improvement exceeds
+the measured cutoff-return cost alone. These observations do not establish a
+reliable overall speedup. Keep this candidate separate in the owner's later
+aggregate evaluation; the independently gated OFF control is essential.
+
+Raw controls are in evaluation scratch directories `reconstruction-comparison/`,
+`reconstruction-native-controls/` and `reconstruction-replay-controls/`, with
+reproduction drivers beside them. No remote campaign or dashboard result was
+published. Matching this fork's builds is not an independent numerical
+certificate, nor a comparison with CPLEX or SoPlex.
+
+## Next measured target
+
+Restored-basis row partition construction merits a separate change. Basis
+installation/backtracking can invalidate the partition although coefficient
+incidence is unchanged. The current reconstruction both checks column order
+and transposes all coefficients into a new partitioned row matrix. Bounds and
+cost changes already retain the row matrix; repeating that optimization is
+unnecessary.
+
+First distinguish eligibility-scan and transpose/partition time. A proposed
+reuse must separate coefficient/scaling validity from basis-partition validity
+and reproduce the existing prefix/suffix column order. Arbitrary row storage
+has been permuted by pivots; repartitioning that order could alter pricing and
+ratio-test trajectories. There is no existing bulk repartition operation.
+Account for an additional immutable row copy before choosing that design, and
+retain full reconstruction after coefficient, structural or scaling changes.
+
