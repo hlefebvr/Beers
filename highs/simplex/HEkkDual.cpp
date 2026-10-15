@@ -140,6 +140,8 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
   ekk_instance_.initialiseCost(SimplexAlgorithm::kDual, kSolvePhaseUnknown);
   if (!dualValueReuseEnabled() || !ekk_instance_.freshDualValuesReusable())
     ekk_instance_.computeDual();
+  else
+    nodeLpCount(&HighsEkkWorkCounters::fresh_dual_reuses);
   ekk_instance_.computeSimplexDualInfeasible();
   // Record whether the solution with unperturbed costs is dual feasible
   const bool dual_feasible_with_unperturbed_costs =
@@ -272,6 +274,7 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
   info.backtracking_basis_edge_weight_.resize(solver_num_tot);
 
   if (perturb_costs) {
+    nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_solves);
     // Compute the dual values with perturbed costs
     ekk_instance_.computeDual();
     // Determine the number of dual infeasibilities after fixed
@@ -1192,6 +1195,8 @@ void HEkkDual::rebuild() {
   // re-solve), in which case workDual_ is already exact.
   if (!dualValueReuseEnabled() || !ekk_instance_.freshDualValuesReusable())
     ekk_instance_.computeDual();
+  else
+    nodeLpCount(&HighsEkkWorkCounters::fresh_dual_reuses);
 
   if (info.backtracking_) {
     // If backtracking, may change phase, so drop out

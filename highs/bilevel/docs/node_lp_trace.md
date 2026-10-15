@@ -132,6 +132,16 @@ the shadow for performance controls. For example:
 HBS_EKK_CUTOFF_PRICE_SHADOW=1 build/bin/highs-node-lp-replay /tmp/bmilplib.nodes.trace
 ```
 
+Each replay group also prints a `<group>_ekk` line of per-solve fixed work in
+HEkk: `computeDual`/`computePrimal` calls and time, fresh-dual reuses, row-wise
+matrix builds, factor solve-error checks (and the refactors they triggered),
+INVERTs, perturbed dual solves and random-vector regenerations. These counters
+are not serialized, so the captured groups have no equivalent. The summary line
+adds `identical_reinstalls` (non-anchor basis reinstalls whose statuses equal
+the resident basis) and the frozen random-vector latch: the number of records
+captured with the latch off and the first such record, which is also printed as
+`randvec_latch record=...`.
+
 `captured_*` measurements time the actual solve call and phases, excluding
 capture serialization. Replay prints every iteration deviation and its total,
 so a different pivot path is visible. Epoch factorization costs must not be

@@ -382,6 +382,7 @@ void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
   a.exact_row_nonfinite += b.exact_row_nonfinite;
   a.exact_row_product_bit_mismatches += b.exact_row_product_bit_mismatches;
   a.exact_row_decision_mismatches += b.exact_row_decision_mismatches;
+  a.ekk.add(b.ekk);
 }
 void reportGroup(std::ostream& out, const char* name,
                  const HighsNodeLpReplayGroup& g) {
@@ -421,6 +422,24 @@ void reportGroup(std::ostream& out, const char* name,
       << " row_nonfinite=" << t.exact_row_nonfinite
       << " row_product_bit_mismatches=" << t.exact_row_product_bit_mismatches
       << " row_decision_mismatches=" << t.exact_row_decision_mismatches << '\n';
+}
+// Replay-only fixed-cost work counters (not serialized; see HighsNodeLpTiming.h).
+void reportEkkWork(std::ostream& out, const char* name,
+                   const HighsNodeLpReplayGroup& g) {
+  const HighsEkkWorkCounters& e = g.timing.ekk;
+  out << name << "_ekk: compute_dual_calls=" << e.compute_dual_calls
+      << " compute_dual_s=" << e.compute_dual
+      << " fresh_dual_reuses=" << e.fresh_dual_reuses
+      << " compute_primal_calls=" << e.compute_primal_calls
+      << " compute_primal_s=" << e.compute_primal
+      << " ar_matrix_builds=" << e.ar_matrix_builds
+      << " ar_matrix_build_s=" << e.ar_matrix_build
+      << " factor_solve_error_calls=" << e.factor_solve_error_calls
+      << " factor_solve_error_s=" << e.factor_solve_error
+      << " factor_solve_error_refactors=" << e.factor_solve_error_refactors
+      << " perturbed_dual_solves=" << e.perturbed_dual_solves
+      << " invert_calls=" << e.invert_calls
+      << " randvec_regenerations=" << e.randvec_regenerations << '\n';
 }
 }  // namespace
 
@@ -583,6 +602,12 @@ bool replayNodeLpTrace(const std::string& filename,
       const bool reinstall = getInt(in) != 0;
       if (reinstall) {
         const HighsBasis basis = getBasis(in);
+        if (!epoch && basis.valid) {
+          const HighsBasis& resident = solver.getBasis();
+          if (resident.valid && resident.col_status == basis.col_status &&
+              resident.row_status == basis.row_status)
+            ++result.identical_reinstalls;
+        }
         require((basis.valid ? solver.setBasis(basis, "node LP replay") : solver.setBasis())
                     != HighsStatus::kError, "captured basis rejected");
         if (!epoch) ++result.basis_reinstalls;
@@ -593,7 +618,14 @@ bool replayNodeLpTrace(const std::string& filename,
       options.time_limit = std::isfinite(options.time_limit) ?
           solver.getRunTime() + std::max(0.0, getDouble(in)) : getDouble(in);
       require(solver.passOptions(options) != HighsStatus::kError, "captured options rejected");
-      if (getInt(in)) solver.disableFrozenRandvec();
+      if (getInt(in)) {
+        solver.disableFrozenRandvec();
+        ++result.randvec_latched_records;
+        if (result.randvec_latch_first_record < 0) {
+          result.randvec_latch_first_record = serial;
+          report << "randvec_latch record=" << serial << " tree=" << tree << '\n';
+        }
+      }
       const HighsStatus expected_call = HighsStatus(getInt(in));
       const HighsModelStatus expected_status = HighsModelStatus(getInt(in));
       const double expected_objective = getDouble(in);
@@ -674,7 +706,10 @@ bool replayNodeLpTrace(const std::string& filename,
            << " basis_reinstalls=" << result.basis_reinstalls
            << " bound_changes=" << result.bound_changes << " row_pins=" << result.row_pins
            << " bound_releases=" << result.bound_releases
-           << " iteration_deviations=" << result.iteration_deviations << " mismatches=" << result.mismatches << '\n';
+           << " iteration_deviations=" << result.iteration_deviations << " mismatches=" << result.mismatches
+           << " identical_reinstalls=" << result.identical_reinstalls
+           << " randvec_latched_records=" << result.randvec_latched_records
+           << " randvec_latch_first_record=" << result.randvec_latch_first_record << '\n';
     reportGroup(report, "captured_tree_warm", result.captured_tree_warm);
     reportGroup(report, "captured_tree_anchor", result.captured_tree_anchor);
     reportGroup(report, "captured_tree_restore", result.captured_tree_restore);
@@ -683,6 +718,10 @@ bool replayNodeLpTrace(const std::string& filename,
     reportGroup(report, "tree_anchor", result.tree_anchor);
     reportGroup(report, "tree_restore", result.tree_restore);
     reportGroup(report, "resident_auxiliary", result.auxiliary);
+    reportEkkWork(report, "tree_warm", result.tree_warm);
+    reportEkkWork(report, "tree_anchor", result.tree_anchor);
+    reportEkkWork(report, "tree_restore", result.tree_restore);
+    reportEkkWork(report, "resident_auxiliary", result.auxiliary);
     return result.mismatches == 0;
   } catch (const std::exception& e) {
     report << "replay error: " << e.what() << '\n';

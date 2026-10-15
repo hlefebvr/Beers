@@ -4,6 +4,37 @@
 #include <chrono>
 #include <cstdint>
 
+// Per-solve fixed-cost work counters in HEkk. Replay-only diagnostics: they
+// are not part of the trace format, so captured groups always report zero.
+struct HighsEkkWorkCounters {
+  uint64_t compute_dual_calls = 0;
+  double compute_dual = 0;
+  uint64_t fresh_dual_reuses = 0;
+  uint64_t compute_primal_calls = 0;
+  double compute_primal = 0;
+  uint64_t ar_matrix_builds = 0;
+  double ar_matrix_build = 0;
+  uint64_t factor_solve_error_calls = 0;
+  uint64_t factor_solve_error_refactors = 0;
+  double factor_solve_error = 0;
+  uint64_t perturbed_dual_solves = 0;
+  uint64_t invert_calls = 0;
+  uint64_t randvec_regenerations = 0;
+  void add(const HighsEkkWorkCounters& b) {
+    compute_dual_calls += b.compute_dual_calls; compute_dual += b.compute_dual;
+    fresh_dual_reuses += b.fresh_dual_reuses;
+    compute_primal_calls += b.compute_primal_calls;
+    compute_primal += b.compute_primal;
+    ar_matrix_builds += b.ar_matrix_builds; ar_matrix_build += b.ar_matrix_build;
+    factor_solve_error_calls += b.factor_solve_error_calls;
+    factor_solve_error += b.factor_solve_error;
+    factor_solve_error_refactors += b.factor_solve_error_refactors;
+    perturbed_dual_solves += b.perturbed_dual_solves;
+    invert_calls += b.invert_calls;
+    randvec_regenerations += b.randvec_regenerations;
+  }
+};
+
 // Thread-local, call-scoped timing sink. No global LP or auxiliary solve is
 // attributed to a tree record merely because a diagnostic environment is set.
 struct HighsNodeLpTiming {
@@ -47,12 +78,18 @@ struct HighsNodeLpTiming {
   uint64_t exact_row_nonfinite = 0;
   uint64_t exact_row_product_bit_mismatches = 0;
   uint64_t exact_row_decision_mismatches = 0;
+  HighsEkkWorkCounters ekk;
 };
 
 // A single out-of-line accessor keeps the thread-local state in libhighs.
 // Inline function-local TLS can be duplicated by the shared-library boundary,
 // disconnecting scopes created by external C++ callers from simplex timers.
 HighsNodeLpTiming*& nodeLpTimingSink();
+
+// Count one occurrence in the active sink, if any.
+inline void nodeLpCount(uint64_t HighsEkkWorkCounters::*field) {
+  if (HighsNodeLpTiming* sink = nodeLpTimingSink()) ++(sink->ekk.*field);
+}
 
 class HighsNodeLpTimingScope {
  public:
@@ -77,6 +114,23 @@ class HighsNodeLpTimer {
  private:
   HighsNodeLpTiming* sink_;
   double HighsNodeLpTiming::*field_;
+  std::chrono::steady_clock::time_point start_;
+};
+
+class HighsEkkWorkTimer {
+ public:
+  explicit HighsEkkWorkTimer(double HighsEkkWorkCounters::*field)
+      : sink_(nodeLpTimingSink()), field_(field) {
+    if (sink_) start_ = std::chrono::steady_clock::now();
+  }
+  ~HighsEkkWorkTimer() {
+    if (sink_)
+      sink_->ekk.*field_ += std::chrono::duration<double>(
+          std::chrono::steady_clock::now() - start_).count();
+  }
+ private:
+  HighsNodeLpTiming* sink_;
+  double HighsEkkWorkCounters::*field_;
   std::chrono::steady_clock::time_point start_;
 };
 

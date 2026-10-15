@@ -1848,7 +1848,11 @@ void HEkk::initialiseForSolve() {
   // the stored duals are still exact and the O(nnz) full PRICE in
   // computeDual() is skipped.  The comparison is by value, so any
   // unnotified change fails safe to the recompute.
-  if (!freshDualValuesReusable()) computeDual();  // Timed
+  if (!freshDualValuesReusable()) {
+    computeDual();  // Timed
+  } else {
+    nodeLpCount(&HighsEkkWorkCounters::fresh_dual_reuses);
+  }
   computeSimplexInfeasible();             // Timed
   computeDualObjectiveValue();    // Timed
   computePrimalObjectiveValue();  // Timed
@@ -1936,6 +1940,7 @@ void HEkk::initialiseSimplexLpRandomVectors() {
     froze_randvec_this_solve_ = true;
   if (froze_randvec_this_solve_)
     return;
+  nodeLpCount(&HighsEkkWorkCounters::randvec_regenerations);
   // Instantiate and (re-)initialise the random number generator
   //  HighsRandom random;
   HighsRandom& random = random_;
@@ -2271,6 +2276,8 @@ bool HEkk::rebuildRefactor(HighsInt rebuild_reason) {
       if (error_tolerance > 0) {
         solution_error = factorSolveError();
         refactor = solution_error > error_tolerance;
+        if (refactor)
+          nodeLpCount(&HighsEkkWorkCounters::factor_solve_error_refactors);
       }
     }
   }
@@ -2291,6 +2298,7 @@ bool HEkk::rebuildRefactor(HighsInt rebuild_reason) {
 HighsInt HEkk::computeFactor() {
   assert(status_.has_nla);
   if (status_.has_fresh_invert) return 0;
+  nodeLpCount(&HighsEkkWorkCounters::invert_calls);
   // Clear any bad basis changes
   clearBadBasisChange();
   highsAssert(lpFactorRowCompatible(),
@@ -2557,6 +2565,8 @@ void HEkk::resetSyntheticClock() {
 
 void HEkk::initialisePartitionedRowwiseMatrix() {
   if (status_.has_ar_matrix) return;
+  HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::ar_matrix_build);
+  nodeLpCount(&HighsEkkWorkCounters::ar_matrix_builds);
   analysis_.simplexTimerStart(matrixSetupClock);
   // Row maxima cached from a previous row-wise matrix may correspond
   // to different values (e.g. another scale space)
@@ -3201,6 +3211,8 @@ void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
 }
 
 void HEkk::computePrimal() {
+  HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::compute_primal);
+  nodeLpCount(&HighsEkkWorkCounters::compute_primal_calls);
   analysis_.simplexTimerStart(ComputePrimalClock);
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_col = lp_.num_col_;
@@ -3246,6 +3258,8 @@ void HEkk::computePrimal() {
 }
 
 void HEkk::computeDual() {
+  HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::compute_dual);
+  nodeLpCount(&HighsEkkWorkCounters::compute_dual_calls);
   analysis_.simplexTimerStart(ComputeDualClock);
   // Buffer for the pi vector, retained across calls for the same reason as
   // compute_primal_col_ (see computePrimal): avoid a per-call setup()
@@ -4183,6 +4197,8 @@ HighsStatus HEkk::getIterate() {
 }
 
 double HEkk::factorSolveError() {
+  HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::factor_solve_error);
+  nodeLpCount(&HighsEkkWorkCounters::factor_solve_error_calls);
   // Cheap assessment of factor accuracy.
   //
   // Forms a random solution with at most 50 nonzeros, solves for

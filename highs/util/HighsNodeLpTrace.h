@@ -51,6 +51,12 @@ struct HighsNodeLpReplayResult {
   uint64_t bound_releases = 0;
   uint64_t mismatches = 0;
   uint64_t iteration_deviations = 0;
+  // Records whose capture had the frozen random-vector latch off, and the
+  // first such record (-1 if the latch never tripped).
+  uint64_t randvec_latched_records = 0;
+  // Non-epoch basis reinstalls whose statuses equal the resident basis.
+  uint64_t identical_reinstalls = 0;
+  int64_t randvec_latch_first_record = -1;
   HighsNodeLpReplayGroup tree_warm;
   HighsNodeLpReplayGroup tree_anchor;
   HighsNodeLpReplayGroup tree_restore;
