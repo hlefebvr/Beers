@@ -440,6 +440,9 @@ void reportEkkWork(std::ostream& out, const char* name,
       << " perturbed_dual_solves=" << e.perturbed_dual_solves
       << " solve_error_cache_hits=" << e.solve_error_cache_hits
       << " primal_reuse_hits=" << e.primal_reuse_hits
+      << " ar_repartitions=" << e.ar_repartitions
+      << " ar_repartition_rows=" << e.ar_repartition_rows
+      << " ar_row_max_builds=" << e.ar_row_max_builds
       << " primal_delta_hits=" << e.primal_delta_hits
       << " primal_delta_columns=" << e.primal_delta_columns
       << " primal_delta_fallbacks=" << e.primal_delta_fallbacks

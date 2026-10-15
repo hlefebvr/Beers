@@ -45,6 +45,12 @@ bool primalDeltaEnabled() {
 // Incremental updates chained on one factor before a full recompute.
 constexpr HighsInt kPrimalDeltaMaxChain = 16;
 
+bool arRepartitionEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", false);
+  return enabled;
+}
+
 bool solveErrorCacheEnabled() {
   static const bool enabled =
       ::highs::bilevel::util::hbs_env_on("HBS_EKK_SOLVE_ERROR_CACHE", false);
@@ -138,6 +144,7 @@ void HEkk::clear() {
   this->basis_.clear();
   this->simplex_nla_.clear();
   this->bumpFactorGeneration();
+  this->lp_matrix_epoch_++;
   this->clearEkkAllStatus();
   this->clearRayRecords();
 }
@@ -212,6 +219,7 @@ void HEkk::clearEkkDualEdgeWeightData() {
 }
 
 void HEkk::clearEkkData() {
+  lp_matrix_epoch_++;
   // Clears Ekk-specific data scalars and vectors. Doesn't clear
   // status, as this is done elsewhere
   //
@@ -397,18 +405,27 @@ void HEkk::invalidateBasisMatrix() {
   // no longer valid, and
   this->status_.has_nla = false;
   this->bumpFactorGeneration();
+  this->lp_matrix_epoch_++;
   invalidateBasis();
 }
 
 void HEkk::invalidateBasis() {
   // Invalidate the basis of the simplex LP, and all its other
-  // basis-related properties
+  // basis-related properties. The matrix is unchanged, so a row-wise matrix
+  // retained by HBS_EKK_AR_REPARTITION stays usable after repartitioning.
   this->status_.has_basis = false;
   this->bumpFactorGeneration();
-  this->invalidateBasisArtifacts();
+  this->invalidateBasisArtifactsKeepingMatrix();
 }
 
 void HEkk::invalidateBasisArtifacts() {
+  // A caller invalidating the artifacts directly may have changed the matrix
+  // as well: never reuse a retained row-wise matrix afterwards.
+  this->lp_matrix_epoch_++;
+  this->invalidateBasisArtifactsKeepingMatrix();
+}
+
+void HEkk::invalidateBasisArtifactsKeepingMatrix() {
   // A basis that is being invalidated cannot own carried weights.
   this->clearCarriedDualEdgeWeights();
   // Invalidate the artifacts of the basis of the simplex LP
@@ -454,6 +471,17 @@ void HEkk::updateStatus(LpAction action) {
       this->matrix_generation_++;
       break;
     default:
+      break;
+  }
+  switch (action) {
+    case LpAction::kNewCosts:
+    case LpAction::kNewBounds:
+    case LpAction::kNewBasis:
+    case LpAction::kBacktracking:
+      break;
+    default:
+      // Every other action can change matrix values or dimensions.
+      this->lp_matrix_epoch_++;
       break;
   }
   switch (action) {
@@ -612,6 +640,7 @@ HighsSparseMatrix* HEkk::getScaledAMatrixPointer() {
 }
 
 HighsStatus HEkk::dualize() {
+  lp_matrix_epoch_++;
   assert(lp_.a_matrix_.isColwise());
   original_num_col_ = lp_.num_col_;
   original_num_row_ = lp_.num_row_;
@@ -918,6 +947,7 @@ HighsStatus HEkk::dualize() {
 
 HighsStatus HEkk::undualize() {
   if (!this->status_.is_dualized) return HighsStatus::kOk;
+  lp_matrix_epoch_++;
   HighsInt dual_num_col = lp_.num_col_;
   HighsInt primal_num_tot = original_num_col_ + original_num_row_;
   // These two aren't used (yet)
@@ -2636,8 +2666,118 @@ void HEkk::resetSyntheticClock() {
   this->total_synthetic_tick_ = 0;
 }
 
+bool HEkk::arRetainedMatches() const {
+  return ar_retained_ && ar_retained_epoch_ == lp_matrix_epoch_ &&
+         ar_retained_matrix_generation_ == matrix_generation_ &&
+         ar_retained_scaled_ == lp_.is_scaled_ &&
+         ar_matrix_.num_col_ == lp_.num_col_ &&
+         ar_matrix_.num_row_ == lp_.num_row_ &&
+         ar_retained_num_nz_ == lp_.a_matrix_.value_.size() &&
+         ar_matrix_.value_.size() == ar_retained_num_nz_;
+}
+
+void HEkk::retainRowwiseMatrix() {
+  // Called right after createRowwisePartitioned(): each row holds its
+  // nonbasic then its basic entries, each in ascending column order. Merge
+  // them into the canonical full row.
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_col = lp_.num_col_;
+  const size_t num_nz = ar_matrix_.value_.size();
+  ar_full_index_.resize(num_nz);
+  ar_full_value_.resize(num_nz);
+  for (HighsInt iRow = 0; iRow < num_row; iRow++) {
+    HighsInt nb = ar_matrix_.start_[iRow];
+    const HighsInt nb_end = ar_matrix_.p_end_[iRow];
+    HighsInt b = nb_end;
+    const HighsInt b_end = ar_matrix_.start_[iRow + 1];
+    HighsInt to = ar_matrix_.start_[iRow];
+    while (nb < nb_end || b < b_end) {
+      const bool take_nb =
+          b >= b_end ||
+          (nb < nb_end && ar_matrix_.index_[nb] < ar_matrix_.index_[b]);
+      const HighsInt from = take_nb ? nb++ : b++;
+      ar_full_index_[to] = ar_matrix_.index_[from];
+      ar_full_value_[to] = ar_matrix_.value_[from];
+      to++;
+    }
+  }
+  ar_partition_flag_.assign(basis_.nonbasicFlag_.begin(),
+                            basis_.nonbasicFlag_.begin() + num_col);
+  ar_row_dirty_.assign(num_row, 0);
+  ar_dirty_rows_.clear();
+  ar_retained_ = true;
+  ar_retained_epoch_ = lp_matrix_epoch_;
+  ar_retained_matrix_generation_ = matrix_generation_;
+  ar_retained_scaled_ = lp_.is_scaled_;
+  ar_retained_num_nz_ = num_nz;
+}
+
+void HEkk::markArColumnDirty(const HighsInt iCol) {
+  for (HighsInt iEl = lp_.a_matrix_.start_[iCol];
+       iEl < lp_.a_matrix_.start_[iCol + 1]; iEl++) {
+    const HighsInt iRow = lp_.a_matrix_.index_[iEl];
+    if (!ar_row_dirty_[iRow]) {
+      ar_row_dirty_[iRow] = 1;
+      ar_dirty_rows_.push_back(iRow);
+    }
+  }
+}
+
+bool HEkk::repartitionRetainedRowwiseMatrix() {
+  if (!arRetainedMatches()) return false;
+  const HighsInt num_col = lp_.num_col_;
+  for (HighsInt iCol = 0; iCol < num_col; iCol++) {
+    if (ar_partition_flag_[iCol] == basis_.nonbasicFlag_[iCol]) continue;
+    ar_partition_flag_[iCol] = basis_.nonbasicFlag_[iCol];
+    markArColumnDirty(iCol);
+  }
+  // Rewrite each row a pivot reordered or a partition change touched; any
+  // other row is still exactly as the canonical build left it.
+  for (const HighsInt iRow : ar_dirty_rows_) {
+    const HighsInt start = ar_matrix_.start_[iRow];
+    const HighsInt end = ar_matrix_.start_[iRow + 1];
+    HighsInt to = start;
+    for (HighsInt iEl = start; iEl < end; iEl++) {
+      const HighsInt iCol = ar_full_index_[iEl];
+      if (!ar_partition_flag_[iCol]) continue;
+      ar_matrix_.index_[to] = iCol;
+      ar_matrix_.value_[to] = ar_full_value_[iEl];
+      to++;
+    }
+    ar_matrix_.p_end_[iRow] = to;
+    for (HighsInt iEl = start; iEl < end; iEl++) {
+      const HighsInt iCol = ar_full_index_[iEl];
+      if (ar_partition_flag_[iCol]) continue;
+      ar_matrix_.index_[to] = iCol;
+      ar_matrix_.value_[to] = ar_full_value_[iEl];
+      to++;
+    }
+    ar_row_dirty_[iRow] = 0;
+  }
+  if (HighsNodeLpTiming* sink = nodeLpTimingSink()) {
+    sink->ekk.ar_repartitions++;
+    sink->ekk.ar_repartition_rows += ar_dirty_rows_.size();
+  }
+  ar_dirty_rows_.clear();
+  if (persistCheckEnabled()) {
+    HighsSparseMatrix fresh;
+    fresh.createRowwisePartitioned(lp_.a_matrix_, basis_.nonbasicFlag_.data());
+    const bool same = fresh.start_ == ar_matrix_.start_ &&
+                      fresh.p_end_ == ar_matrix_.p_end_ &&
+                      fresh.index_ == ar_matrix_.index_ &&
+                      fresh.value_ == ar_matrix_.value_;
+    recordPersistCheck("row-wise repartition", same ? 0.0 : 1.0, !same);
+  }
+  assert(ar_matrix_.debugPartitionOk(basis_.nonbasicFlag_.data()));
+  status_.has_ar_matrix = true;
+  return true;
+}
+
 void HEkk::initialisePartitionedRowwiseMatrix() {
   if (status_.has_ar_matrix) return;
+  // The row maxima and cutoff eligibility are properties of the retained
+  // values, which a repartition leaves unchanged.
+  if (arRepartitionEnabled() && repartitionRetainedRowwiseMatrix()) return;
   HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::ar_matrix_build);
   nodeLpCount(&HighsEkkWorkCounters::ar_matrix_builds);
   analysis_.simplexTimerStart(matrixSetupClock);
@@ -2648,6 +2788,10 @@ void HEkk::initialisePartitionedRowwiseMatrix() {
   ar_matrix_.createRowwisePartitioned(lp_.a_matrix_,
                                       basis_.nonbasicFlag_.data());
   assert(ar_matrix_.debugPartitionOk(basis_.nonbasicFlag_.data()));
+  if (arRepartitionEnabled())
+    retainRowwiseMatrix();
+  else
+    ar_retained_ = false;
   analysis_.simplexTimerStop(matrixSetupClock);
   status_.has_ar_matrix = true;
 }
@@ -3748,6 +3892,18 @@ void HEkk::updateMatrix(const HighsInt variable_in,
                         const HighsInt variable_out) {
   analysis_.simplexTimerStart(UpdateMatrixClock);
   ar_matrix_.update(variable_in, variable_out, lp_.a_matrix_);
+  if (ar_retained_ && arRetainedMatches()) {
+    // The swaps reorder every row of both columns; track them and the new
+    // partition so a later repartition knows exactly which rows to restore.
+    if (variable_in < lp_.num_col_) {
+      ar_partition_flag_[variable_in] = kNonbasicFlagFalse;
+      markArColumnDirty(variable_in);
+    }
+    if (variable_out < lp_.num_col_) {
+      ar_partition_flag_[variable_out] = kNonbasicFlagTrue;
+      markArColumnDirty(variable_out);
+    }
+  }
   //  assert(ar_matrix_.debugPartitionOk(basis_.nonbasicFlag_.data()));
   analysis_.simplexTimerStop(UpdateMatrixClock);
 }
@@ -4884,6 +5040,32 @@ double HEkk::getValueScale(const HighsInt count,
 }
 
 double HEkk::getMaxAbsRowValue(HighsInt row) {
+  if (arRepartitionEnabled() && !status_.has_ar_matrix) {
+    // Same maxima, from the column-wise matrix: building a row-wise matrix
+    // here (the unscaled infeasibility-proof check) would displace the
+    // retained scaled one, which the next scaled solve then rebuilds.
+    const HighsInt num_row = lp_.num_row_;
+    if (row_max_epoch_ != lp_matrix_epoch_ ||
+        row_max_matrix_generation_ != matrix_generation_ ||
+        row_max_scaled_ != lp_.is_scaled_ || row_max_num_row_ != num_row ||
+        row_max_num_nz_ != lp_.a_matrix_.value_.size()) {
+      nodeLpCount(&HighsEkkWorkCounters::ar_row_max_builds);
+      row_max_abs_value_.assign(num_row, -1.0);
+      for (HighsInt iCol = 0; iCol < lp_.num_col_; iCol++)
+        for (HighsInt iEl = lp_.a_matrix_.start_[iCol];
+             iEl < lp_.a_matrix_.start_[iCol + 1]; iEl++) {
+          const HighsInt iRow = lp_.a_matrix_.index_[iEl];
+          row_max_abs_value_[iRow] = std::max(
+              row_max_abs_value_[iRow], std::abs(lp_.a_matrix_.value_[iEl]));
+        }
+      row_max_epoch_ = lp_matrix_epoch_;
+      row_max_matrix_generation_ = matrix_generation_;
+      row_max_scaled_ = lp_.is_scaled_;
+      row_max_num_row_ = num_row;
+      row_max_num_nz_ = lp_.a_matrix_.value_.size();
+    }
+    return row_max_abs_value_[row];
+  }
   if (!status_.has_ar_matrix) initialisePartitionedRowwiseMatrix();
 
   // The row maxima are static properties of the matrix, but this is

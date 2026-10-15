@@ -85,6 +85,7 @@ class HEkk {
   void invalidateBasisMatrix();
   void invalidateBasis();
   void invalidateBasisArtifacts();
+  void invalidateBasisArtifactsKeepingMatrix();
 
   void updateStatus(LpAction action);
   void setNlaPointersForLpAndScale(const HighsLp& lp);
@@ -340,6 +341,42 @@ class HEkk {
   bool reuseComputedPrimal();
   void storeComputedPrimal(double local_density, int64_t full_work);
   void computePrimalFull();
+
+  // Bumped by every event that can replace constraint-matrix values without
+  // a matrix_generation_ bump: clear(), clearEkkData(), (un)dualization and
+  // any matrix-changing LpAction. Never reset.
+  uint64_t lp_matrix_epoch_ = 0;
+
+  // HBS_EKK_AR_REPARTITION: the row-wise matrix data are retained when only
+  // the partition (nonbasicFlag_) is invalidated -- by a basis install, an
+  // iterate restore or a move of the LP into the other scaling space -- and
+  // its rows are restored to exactly what createRowwisePartitioned() would
+  // build. ar_full_index_/ar_full_value_ hold each row in ascending column
+  // order (the canonical build order); a row needs rewriting only if a
+  // pivot reordered it or a column in it changed partition.
+  bool ar_retained_ = false;
+  uint64_t ar_retained_epoch_ = 0;
+  HighsInt ar_retained_matrix_generation_ = -1;
+  bool ar_retained_scaled_ = false;
+  size_t ar_retained_num_nz_ = 0;
+  std::vector<HighsInt> ar_full_index_;
+  std::vector<double> ar_full_value_;
+  std::vector<int8_t> ar_partition_flag_;
+  std::vector<int8_t> ar_row_dirty_;
+  std::vector<HighsInt> ar_dirty_rows_;
+  bool arRetainedMatches() const;
+  void retainRowwiseMatrix();
+  void markArColumnDirty(HighsInt iCol);
+  bool repartitionRetainedRowwiseMatrix();
+  // Row maxima of |a_ij| computed column-wise for the current matrix and
+  // space, so that an infeasibility proof in the other space does not build
+  // (and so displace) a row-wise matrix just to obtain them.
+  std::vector<double> row_max_abs_value_;
+  uint64_t row_max_epoch_ = ~uint64_t(0);
+  HighsInt row_max_matrix_generation_ = -1;
+  bool row_max_scaled_ = false;
+  HighsInt row_max_num_row_ = -1;
+  size_t row_max_num_nz_ = 0;
 
   // HBS_EKK_PERSIST_CHECK: recompute every reused value and compare. A
   // diagnostic: failures are counted, reported on stderr and summarised at
