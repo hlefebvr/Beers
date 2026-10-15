@@ -77,6 +77,48 @@ bool sameRowwiseLayout(const HighsSparseMatrix& a, const HighsSparseMatrix& b) {
                      sizeof(double) * a.value_.size()) == 0;
 }
 
+// Check both inverse maps and the static canonical-row map, including the
+// original coefficient bits. A later random pivot need not touch every slot.
+void requireArPositionBijection(const HEkk& ekk) {
+  REQUIRE(ekk.arPositionsUsable());
+  const HighsSparseMatrix& a = ekk.lp_.a_matrix_;
+  const HighsSparseMatrix& rows = ekk.ar_matrix_;
+  const size_t nnz = a.value_.size();
+  REQUIRE(ekk.ar_slot_of_entry_.size() == nnz);
+  REQUIRE(ekk.ar_entry_of_slot_.size() == nnz);
+  REQUIRE(ekk.ar_full_entry_.size() == nnz);
+  std::vector<int8_t> seen(nnz, 0), canonical_seen(nnz, 0);
+  for (HighsInt row = 0; row < a.num_row_; ++row) {
+    for (HighsInt slot = rows.start_[row]; slot < rows.start_[row + 1]; ++slot) {
+      const HighsInt col = rows.index_[slot];
+      REQUIRE(col >= 0);
+      REQUIRE(col < a.num_col_);
+      const HighsInt entry = ekk.ar_entry_of_slot_[slot];
+      REQUIRE(entry >= a.start_[col]);
+      REQUIRE(entry < a.start_[col + 1]);
+      REQUIRE(a.index_[entry] == row);
+      REQUIRE(ekk.ar_slot_of_entry_[entry] == slot);
+      REQUIRE(seen[entry]++ == 0);
+      REQUIRE(std::memcmp(&rows.value_[slot], &a.value_[entry],
+                          sizeof(double)) == 0);
+
+      const HighsInt canonical_col = ekk.ar_full_index_[slot];
+      REQUIRE(canonical_col >= 0);
+      REQUIRE(canonical_col < a.num_col_);
+      const HighsInt canonical_entry = ekk.ar_full_entry_[slot];
+      REQUIRE(canonical_entry >= a.start_[canonical_col]);
+      REQUIRE(canonical_entry < a.start_[canonical_col + 1]);
+      REQUIRE(a.index_[canonical_entry] == row);
+      REQUIRE(canonical_seen[canonical_entry]++ == 0);
+      REQUIRE(std::memcmp(&ekk.ar_full_value_[slot],
+                          &a.value_[canonical_entry], sizeof(double)) == 0);
+    }
+  }
+  REQUIRE(std::all_of(seen.begin(), seen.end(), [](int8_t n) { return n == 1; }));
+  REQUIRE(std::all_of(canonical_seen.begin(), canonical_seen.end(),
+                      [](int8_t n) { return n == 1; }));
+}
+
 // A deterministic pivot on the EKK basis: the variable in row_out leaves,
 // variable_in enters. Returns the leaving variable.
 HighsInt pivotTestBasis(HEkk& ekk, const HighsInt row_out,
@@ -1597,26 +1639,120 @@ TEST_CASE("row-wise position build refuses a malformed partition scatter",
   REQUIRE(timing.ar_position_build_refusals == refusals + 1);
 }
 
-TEST_CASE("row-wise position update refuses unordered and corrupted maps",
+TEST_CASE("row-wise position maps accept unordered unique columns without pricing",
           "[highs_lp_solver]") {
-  {
-    // Unordered column rows: no maps, the scanning update runs.
-    HEkk ekk;
-    HighsNodeLpTiming timing;
-    HighsNodeLpTimingScope scope(&timing);
-    setupDualRowPriceEkk(ekk, denseCutoffTestLp(false));
-    REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
-    ekk.buildArPositions();
-    REQUIRE_FALSE(ekk.ar_position_valid_);
-    HighsSparseMatrix reference;
-    reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
-                                       ekk.basis_.nonbasicFlag_.data());
-    const HighsInt structural = pivotAndCompare(ekk, reference, 20, 5);
-    REQUIRE(timing.ar_position_updates == 0);
-    REQUIRE(timing.ar_scan_steps == 0);
-    REQUIRE(timing.ar_position_fallbacks ==
-            uint64_t(arPositionTestEnabled() ? structural : 0));
+  const HighsInt m = 24, n = 240;
+  std::vector<HighsInt> lengths(n);
+  for (HighsInt col = 0; col < n; ++col)
+    lengths[col] = col % 17 ? 1 + (col * 7) % m : 0;
+  lengths.back() = 0;
+  HighsLp lp = dualRowPriceTestLp(m, lengths);
+  for (HighsInt col = 0; col < n; ++col) {
+    const HighsInt begin = lp.a_matrix_.start_[col];
+    const HighsInt end = lp.a_matrix_.start_[col + 1];
+    if (col % 2) {
+      std::reverse(lp.a_matrix_.index_.begin() + begin,
+                   lp.a_matrix_.index_.begin() + end);
+      std::reverse(lp.a_matrix_.value_.begin() + begin,
+                   lp.a_matrix_.value_.begin() + end);
+    } else {
+      const HighsInt middle = begin + (end - begin) / 2;
+      std::rotate(lp.a_matrix_.index_.begin() + begin,
+                  lp.a_matrix_.index_.begin() + middle,
+                  lp.a_matrix_.index_.begin() + end);
+      std::rotate(lp.a_matrix_.value_.begin() + begin,
+                  lp.a_matrix_.value_.begin() + middle,
+                  lp.a_matrix_.value_.begin() + end);
+    }
   }
+  // Preserve a signed-zero coefficient's bits through all slot swaps too.
+  lp.a_matrix_.value_[5] = -0.0;
+  const HighsSparseMatrix original = lp.a_matrix_;
+  REQUIRE_FALSE(original.hasOrderedFiniteColumns());
+  HEkk ekk;
+  HighsNodeLpTiming timing;
+  HighsNodeLpTimingScope scope(&timing);
+  setupDualRowPriceEkk(ekk, lp, {3, 7, 11});
+  REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
+  ekk.buildArPositions();
+  const bool maps = repartitionTestEnabled() &&
+                    (arPositionTestEnabled() || arPositionShadowTestEnabled());
+  REQUIRE(ekk.ar_position_valid_ == maps);
+  if (maps) requireArPositionBijection(ekk);
+  HighsSparseMatrix reference;
+  reference.createRowwisePartitioned(original, ekk.basis_.nonbasicFlag_.data());
+  REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
+  HighsInt structural = pivotAndCompare(ekk, reference, 150, 41);
+  if (maps) requireArPositionBijection(ekk);
+
+  HVector pi;
+  pi.setup(m);
+  pi.array[0] = 1;
+  pi.count = -m;
+  uint64_t visited = 0, column_nnz = 0;
+  HEkkDual dual(ekk);
+  REQUIRE_FALSE(dual.useCutoffRowPricing(pi, uint64_t(original.numNz()), visited));
+  REQUIRE(ekk.dualRowPriceChoice(pi, visited, column_nnz) ==
+          HEkk::DualRowPriceChoice::kGuard);
+
+  // Reinstall a different valid basis; canonical reconstruction must maintain
+  // the maps even though CSC row order differs from ascending row order.
+  for (HighsInt row = 0; row < 5; ++row) {
+    HighsInt col = (row * 11 + 2) % n;
+    while (ekk.basis_.nonbasicFlag_[col] != kNonbasicFlagTrue) col = (col + 1) % n;
+    pivotTestBasis(ekk, row, col);
+  }
+  ekk.status_.has_ar_matrix = false;
+  ekk.initialisePartitionedRowwiseMatrix();
+  REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
+  REQUIRE(ekk.ar_position_valid_ == maps);
+  if (maps) requireArPositionBijection(ekk);
+  reference.createRowwisePartitioned(original, ekk.basis_.nonbasicFlag_.data());
+  REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
+  structural += pivotAndCompare(ekk, reference, 150, 53);
+  if (maps) requireArPositionBijection(ekk);
+  REQUIRE(timing.ar_position_updates ==
+          uint64_t(maps && arPositionTestEnabled() ? structural : 0));
+  if (maps && arPositionShadowTestEnabled()) {
+    REQUIRE(timing.ar_update_shadow_checks == uint64_t(structural));
+    REQUIRE(timing.ar_update_shadow_mismatches == 0);
+  }
+  REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
+  REQUIRE_FALSE(dual.useCutoffRowPricing(pi, uint64_t(original.numNz()), visited));
+  REQUIRE(ekk.dualRowPriceChoice(pi, visited, column_nnz) ==
+          HEkk::DualRowPriceChoice::kGuard);
+  REQUIRE(sameRowwiseLayout(ekk.lp_.a_matrix_, original));
+}
+
+TEST_CASE("row-wise position maps refuse duplicate and nonfinite columns",
+          "[highs_lp_solver]") {
+  HighsLp lp = dualRowPriceTestLp(12, std::vector<HighsInt>(80, 12));
+  SECTION("repeated row in one column") {
+    // This is a duplicate (row, col), rather than an ordering violation.
+    lp.a_matrix_.index_[1] = lp.a_matrix_.index_[0];
+  }
+  SECTION("nonfinite value") { lp.a_matrix_.value_[5] = kHighsInf; }
+  HEkk ekk;
+  HighsNodeLpTiming timing;
+  HighsNodeLpTimingScope scope(&timing);
+  setupDualRowPriceEkk(ekk, lp);
+  REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
+  ekk.buildArPositions();
+  REQUIRE_FALSE(ekk.ar_position_valid_);
+  REQUIRE_FALSE(ekk.arPositionsUsable());
+  REQUIRE(timing.ar_position_builds == 0);
+  HVector pi;
+  pi.setup(lp.num_row_);
+  pi.array[0] = 1;
+  pi.count = -lp.num_row_;
+  uint64_t visited = 0;
+  HEkkDual dual(ekk);
+  REQUIRE_FALSE(dual.useCutoffRowPricing(pi, uint64_t(lp.a_matrix_.numNz()),
+                                       visited));
+}
+
+TEST_CASE("row-wise position update exposes corrupted maps",
+          "[highs_lp_solver]") {
   if (!repartitionTestEnabled() ||
       !(arPositionTestEnabled() || arPositionShadowTestEnabled()))
     return;

@@ -409,6 +409,7 @@ void HEkk::clearEkkData() {
   this->simplex_in_scaled_space_ = false;
   this->ar_matrix_.clear();
   this->ar_matrix_cutoff_eligible_ = false;
+  this->ar_position_eligible_ = false;
   this->ar_position_valid_ = false;
   this->scaled_a_matrix_.clear();
   this->fresh_dual_basic_index_.clear();
@@ -2853,6 +2854,7 @@ bool HEkk::arRetainedMatches() const {
 }
 
 void HEkk::retainRowwiseMatrix() {
+  ar_position_eligible_ = false;
   ar_position_valid_ = false;
   if (!finiteValues(ar_matrix_.value_)) {
     ar_retained_ = false;
@@ -2880,6 +2882,26 @@ void HEkk::retainRowwiseMatrix() {
       ar_full_index_[to] = ar_matrix_.index_[from];
       ar_full_value_[to] = ar_matrix_.value_[from];
       to++;
+    }
+  }
+  // Row PRICE needs ascending row indices in the original columns to keep
+  // its summation order. Position lookups only need unique (row, column)
+  // entries. The merged canonical rows are column-ordered in either case.
+  ar_position_eligible_ = ar_matrix_cutoff_eligible_;
+  if (!ar_position_eligible_ &&
+      (arPositionUpdateEnabled() || arPositionUpdateShadowEnabled())) {
+    ar_position_eligible_ = true;
+    for (HighsInt row = 0; row < num_row && ar_position_eligible_; ++row) {
+      HighsInt previous = -1;
+      for (HighsInt k = ar_matrix_.start_[row];
+           k < ar_matrix_.start_[row + 1]; ++k) {
+        const HighsInt col = ar_full_index_[k];
+        if (col <= previous || col >= num_col) {
+          ar_position_eligible_ = false;
+          break;
+        }
+        previous = col;
+      }
     }
   }
   ar_partition_flag_.assign(basis_.nonbasicFlag_.begin(),
@@ -4704,7 +4726,7 @@ void HEkk::updateMatrix(const HighsInt variable_in,
 
 bool HEkk::arPositionsUsable() const {
   const size_t num_nz = lp_.a_matrix_.value_.size();
-  return ar_position_valid_ && ar_matrix_cutoff_eligible_ &&
+  return ar_position_valid_ && ar_position_eligible_ &&
          arRetainedMatches() &&
          ar_matrix_.format_ == MatrixFormat::kRowwisePartitioned &&
          lp_.a_matrix_.format_ == MatrixFormat::kColwise &&
@@ -4717,7 +4739,7 @@ bool HEkk::arPositionsUsable() const {
 
 bool HEkk::arPositionsBuildable() const {
   const size_t num_nz = lp_.a_matrix_.value_.size();
-  return ar_retained_ && ar_matrix_cutoff_eligible_ && arRetainedMatches() &&
+  return ar_retained_ && ar_position_eligible_ && arRetainedMatches() &&
          ar_matrix_.format_ == MatrixFormat::kRowwisePartitioned &&
          lp_.a_matrix_.format_ == MatrixFormat::kColwise &&
          ar_matrix_.index_.size() == num_nz &&
@@ -4771,14 +4793,15 @@ void HEkk::buildArPositions() {
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_col = lp_.num_col_;
   const size_t num_nz = ar_matrix_.value_.size();
-  // Strictly ascending row indices per column (cutoff eligibility) are what
-  // make each (row, column) slot unique, so that a map lookup finds the
-  // slot the linear scan finds.
+  // The retained canonical rows proved uniqueness independently of the
+  // original columns' row order. Check shapes before traversing either view.
   const bool shape_ok = arPositionsBuildable() &&
                         a.start_.size() == size_t(num_col) + 1 &&
                         size_t(a.start_[num_col]) == num_nz &&
                         a.index_.size() >= num_nz &&
+                        a.value_.size() >= num_nz &&
                         ar_full_index_.size() == num_nz &&
+                        ar_full_value_.size() == num_nz &&
                         ar_matrix_.index_.size() == num_nz &&
                         ar_matrix_.start_.size() == size_t(num_row) + 1;
   if (!shape_ok) {
@@ -4786,32 +4809,34 @@ void HEkk::buildArPositions() {
     if (arPositionUpdateShadowEnabled()) arShadowSummary().refusals++;
     return;
   }
-  // Canonical rows are visited in ascending row order, and each column's
-  // entries are in ascending row order, so a per-column cursor names the
-  // column-wise entry of every canonical slot.
+  // Visit original columns in ascending order, placing each CSC entry in
+  // the next canonical slot of its row. This works for any CSC row order
+  // without sorting or changing coefficients. Each row sees ascending columns.
   ar_full_entry_.resize(num_nz);
-  std::vector<HighsInt> cursor(a.start_.begin(), a.start_.end() - 1);
+  std::vector<HighsInt> row_cursor(ar_matrix_.start_.begin(),
+                                  ar_matrix_.start_.end() - 1);
   bool ok = true;
-  for (HighsInt iRow = 0; iRow < num_row && ok; iRow++) {
-    for (HighsInt k = ar_matrix_.start_[iRow]; k < ar_matrix_.start_[iRow + 1];
-         k++) {
-      const HighsInt iCol = ar_full_index_[k];
-      if (iCol < 0 || iCol >= num_col || cursor[iCol] >= a.start_[iCol + 1] ||
-          a.index_[cursor[iCol]] != iRow) {
+  for (HighsInt col = 0; col < num_col && ok; ++col) {
+    for (HighsInt e = a.start_[col]; e < a.start_[col + 1]; ++e) {
+      const HighsInt row = a.index_[e];
+      if (row < 0 || row >= num_row) { ok = false; break; }
+      const HighsInt k = row_cursor[row]++;
+      if (k >= ar_matrix_.start_[row + 1] || ar_full_index_[k] != col ||
+          std::memcmp(&ar_full_value_[k], &a.value_[e], sizeof(double)) != 0) {
         ok = false;
         break;
       }
-      ar_full_entry_[k] = cursor[iCol]++;
+      ar_full_entry_[k] = e;
     }
   }
-  for (HighsInt iCol = 0; iCol < num_col && ok; iCol++)
-    ok = cursor[iCol] == a.start_[iCol + 1];
+  for (HighsInt row = 0; row < num_row && ok; ++row)
+    ok = row_cursor[row] == ar_matrix_.start_[row + 1];
   if (ok) {
     // The partitioned layout holds each row's entries in another order:
     // look each column's entry up through a per-row scatter.
     ar_slot_of_entry_.assign(num_nz, -1);
     ar_entry_of_slot_.resize(num_nz);
-    std::vector<HighsInt>& entry_of_col = cursor;  // reused as scratch
+    std::vector<HighsInt> entry_of_col(num_col, -1);
     for (HighsInt iRow = 0; iRow < num_row && ok; iRow++) {
       const HighsInt start = ar_matrix_.start_[iRow];
       const HighsInt end = ar_matrix_.start_[iRow + 1];

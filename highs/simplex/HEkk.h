@@ -465,8 +465,8 @@ class HEkk {
 
   // HBS_EKK_AR_POSITION_UPDATE (see bilevel/docs/node_lp_ar_position_update.md):
   // the per-pivot partition update of ar_matrix_ finds each entry of the
-  // entering and leaving columns by a linear scan of its row. With strictly
-  // ordered columns every (row, column) pair occupies exactly one slot, so
+  // entering and leaving columns by a linear scan of its row. With unique
+  // (row, column) entries each has one slot, even if CSC row order is arbitrary, so
   // a map from column-wise entry to row-wise slot locates the same slot and
   // the update performs exactly the original swaps. The maps belong to the
   // retained matrix (built in retainRowwiseMatrix, maintained by every pivot
@@ -474,6 +474,8 @@ class HEkk {
   //   ar_slot_of_entry_[e]: row-wise slot of column-wise entry e
   //   ar_entry_of_slot_[k]: column-wise entry held by row-wise slot k
   //   ar_full_entry_[k]: column-wise entry of canonical slot k (static)
+  // Independent of PRICE eligibility: maps require uniqueness, not row order.
+  bool ar_position_eligible_ = false;
   bool ar_position_valid_ = false;
   std::vector<HighsInt> ar_slot_of_entry_;
   std::vector<HighsInt> ar_entry_of_slot_;

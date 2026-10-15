@@ -23,9 +23,9 @@ slot holding the entering column in row `r`, and swaps index and value with
 the slot at the new partition end. It then processes the leaving column the
 same way with an incremented partition end.
 
-With strictly ascending row indices in every column (the cutoff-eligibility
-property `hasOrderedFiniteColumns()`), a column occurs at most once in each
-row, so each (row, column) pair occupies exactly one row-wise slot. The
+With unique (row, column) entries, a column occurs at most once in each
+row, so each pair occupies exactly one row-wise slot. Original CSC row
+indices need not be sorted; duplicate entries are explicitly refused. The
 linear scan finds that unique slot whatever its position; the map names it
 directly. The positioned update uses the same loop order, the same partition
 end arithmetic and the same swaps, so every intermediate and final layout,
@@ -41,11 +41,12 @@ Three `HighsInt` arrays of length `nnz`:
 - `ar_full_entry_[k]`: column-wise entry of slot `k` in the canonical
   (ascending column) row copy kept by `HBS_EKK_AR_REPARTITION`.
 
-The build is O(nnz + n): canonical rows are visited in ascending row order,
-so a per-column cursor names each canonical slot's entry (the build checks
-`a.index_[entry] == row` and that every column's cursor ends exactly at its
-column end); a per-row scatter then maps the current partitioned slots, so
-the maps can be built at any pivot of a retained matrix. Each swap of
+The build is O(nnz + m + n): a cursor for each row names the next canonical
+slot as the original columns are visited in ascending column order. The
+builder checks its column, coefficient bits and final row cursor, regardless
+of the original CSC row ordering. A per-row column scatter then maps the
+current partitioned slots, so maps can be built at any pivot of a retained
+matrix. Each swap of
 the positioned update exchanges the two slots' entries and updates both
 entries' slots. `repartitionRetainedRowwiseMatrix()` writes each dirty row
 from the canonical copy and writes the maps for the rewritten slots from
@@ -53,13 +54,15 @@ from the canonical copy and writes the maps for the rewritten slots from
 rebuild.
 
 The maps are used only while `arPositionsUsable()` holds: built and not
-invalidated, cutoff-eligible matrix, `arRetainedMatches()` (matrix epoch,
+invalidated, finite duplicate-free matrix, `arRetainedMatches()` (matrix epoch,
 generation, scaling space and dimensions unchanged since the retained build)
 and consistent array sizes. Any other pivot runs the scanning update and
 drops the maps until the next retained build. `clear()`, a build without
 retention (`HBS_EKK_AR_REPARTITION=0`) and a nonfinite matrix also drop them.
-Unordered or nonfinite matrices (for example enigma's and rndgraph's node
-LPs) never build maps; their pivots are counted as fallbacks.
+Nonfinite matrices and duplicate (row, column) entries never build maps;
+their pivots are counted as fallbacks. Position-map eligibility is separate
+from ordered row PRICE: an unordered matrix still refuses row PRICE, whose
+summation-order contract is unchanged.
 
 Memory: 12 bytes per nonzero with 32-bit `HighsInt`, per `HEkk` that has a
 retained row matrix, in addition to the 12 bytes per nonzero of the canonical
@@ -145,7 +148,7 @@ The row scans of `updateMatrix` were the largest trajectory-preserving item:
 8.4% of the whole xuLarge1000-1 MIP solve (root probing included) and 10.2%
 of its tree with the λ-cleanup share.
 
-## Measurements
+## Measurements before the review follow-ups
 
 Local Mac, pin `d9af09edf7`, machine load 14-40 from unrelated jobs; not a
 benchmark claim.
@@ -207,7 +210,8 @@ and repartition in between, against a reference matrix updated by
 `HighsSparseMatrix::update`, comparing layouts bitwise after every pivot. It
 checks the lazy build (long rows build once the scans pay, a banded matrix
 with two-entry rows never builds), positioned updates, fallbacks and shadow
-counts under each gate setting, unordered-matrix refusal, and, in release
+counts under each gate setting, unordered duplicate-free matrix support,
+duplicate refusal, and, in release
 builds, a deliberately corrupted map: the shadow detects it and falls back to the scanning layout,
 and without the shadow the corrupted layout differs from the reference (the
 comparison is live). `hbs_ekk_ar_position_lp_unit_shadow` and
@@ -229,3 +233,15 @@ pivots with the original scanning update. A malformed partition referring to
 an empty column is refused before the map builder indexes its scratch-derived
 entry. The tiny proof-rowmax timing test uses its work counter to prove the
 operation ran and permits a zero elapsed clock tick.
+
+## Unordered column storage
+
+`ar_position_eligible_` is established once per retained matrix. Already
+ordered finite columns qualify directly; otherwise the merged canonical
+rows must have strictly increasing column indices. This rejects duplicates
+without sorting or modifying the original CSC arrays. The position builder
+uses a row cursor and verifies coefficient bits against the canonical copy.
+An independent column-sized scatter buffer avoids stale row-cursor values.
+The three persistent nnz maps are unchanged in size; transient build scratch
+uses O(m + n) indices. Existing epoch/generation/scale checks remain active.
+This extends map applicability; it does not weaken either PRICE ordering guard.
