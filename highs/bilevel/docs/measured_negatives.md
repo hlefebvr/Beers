@@ -194,6 +194,18 @@ they are not re-reported.
   pair query, and a stored-conflict check said to skip its worst case. One refutation in this
   class was itself later found to be wrong — which is the strongest argument in this file for
   re-deriving from the tree rather than trusting any entry here, including this one.
+- **"The λ-cleanup auxiliary LP loses its DSE weights after a primal solve."** An
+  aux-branch measurement (dual simplex at about 89 µs per iteration after a primal or
+  path-basis solve against 65 µs otherwise) suggested this. On the node-LP stack with the
+  sparse fast lane (draft PR #19, 2026-10-15) a per-solve diagnostic on xuLarge1000-1,
+  drayage-25-23_0_100, OR30x250-0.25_6.dat-50 and enigma-0.500000 found every warm aux solve
+  to be dual simplex with steepest-edge weights present at entry, no top-level primal solve
+  and no DSE-to-Devex switch; only the one or two cold logical-basis solves per run start
+  without weights, where unit weights are exact. Primal iterations occur only as the dual's
+  own cleanup. The observation belonged to the unmerged `CHOOSE_SIMPLEX`/`PATH_BASIS`
+  experiment; there is nothing to carry. (On drayage each aux call does pay a second,
+  unscaled cleanup solve of 34-56 iterations with about 1 ms of setup; removing it would
+  change results, not just speed.)
 
 ---
 

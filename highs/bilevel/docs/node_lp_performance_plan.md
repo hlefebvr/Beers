@@ -97,6 +97,13 @@ reconstruction through the resident row matrix, and the
 [positioned partition update](node_lp_ar_position_update.md) removes the
 per-pivot row scans of `HEkk::updateMatrix`; both are bitwise identical to
 the code they replace.
+A re-profile of PR #19 (in [the update contract](node_lp_ar_position_update.md))
+puts the remaining tree time elsewhere: dual pivoting on large sparse LPs
+(drayage: 66% of the tree, DSE FTRAN 20%), the λ-cleanup auxiliary LP
+(12-23%; on drayage each call adds an unscaled cleanup re-solve), λ-probe
+domain propagation (20-35% on xuLarge1000 and OR30x250) and, on dense
+models, domain backtracking. Incremental bound application in
+`initialiseForSolve` has at most 0.3-0.6% of tree time to remove.
 
 The first specialization reuses the existing dual simplex and factorization:
 

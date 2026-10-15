@@ -107,6 +107,98 @@ and time. The header records the gate and its shadow; replay
 refuses a changed gate unless `--allow-ar-position-change` is given. Versions
 1-9 remain readable.
 
+## Why this lever
+
+Chosen from a re-profile of draft PR #19 (`d9640754e4`) on four instances,
+`-t 300 -j 1 -r lp-lp --highs-option mip_max_nodes=300`, local Mac, machine
+load 15-80 from unrelated jobs. Shares are of `HighsTreeSearchDriver::run`
+samples (macOS `sample`, 1 ms); inner items are inclusive within their
+group and overlap.
+
+| Tree share | xuLarge1000-1 | drayage-25-23 | OR30x250-0.25_6 |
+| --- | ---: | ---: | ---: |
+| Main node LP | 45.5% | 75.3% | 38.7% |
+| - `updateMatrix` row scans | 8.4% | 0.1% | 0.8% |
+| - `computeDual` (after #19) | 9.7% | 2.0% | 1.6% |
+| - exact cutoff / infeasibility proof | 5.1% / 4.4% | 0 / 0 | 0 / 0 |
+| - `initialiseForSolve` (of which repartition / random vectors) | 4.7% (3.6% / 0.2%) | 1.4% (0.1% / 0.6%) | 1.7% (0 / 0.8%) |
+| - dual iterations (CHUZR, CHUZC, FTRAN incl. DSE, updates) | 18.4% | 65.6% (DSE FTRAN 19.9%) | 27.7% |
+| λ-cleanup auxiliary LP | 11.7% | 21.9% | 23.0% |
+| λ-probe pins (domain propagation) | 20.3% | 0.3% | 35.1% |
+| Domain backtrack and bookkeeping | 17.3% | 0.5% | 1.6% |
+
+enigma-0.500000's tree (0.04 s) is too short to sample: node LP 17 ms and
+λ-cleanup 16 ms by `HBS_NODE_PROFILE`; its node LPs have unordered columns.
+
+The two candidates named before the profile had little removable time:
+
+- Applying changed bounds incrementally in `initialiseForSolve` could remove
+  at most its own bound/cost/infeasibility work, 0.3-0.6% of tree time; the
+  rest is repartition (already incremental), factor setup and random-vector
+  regeneration, which advances the RNG and is trajectory-relevant.
+- The λ-cleanup DSE hypothesis was refuted (see
+  [measured negatives](measured_negatives.md)): every warm aux solve is dual
+  simplex with weights present at entry. Aux cost is ordinary dual pivoting
+  (5-53 µs per iteration) plus, on drayage, an unscaled cleanup re-solve.
+
+The row scans of `updateMatrix` were the largest trajectory-preserving item:
+8.4% of the whole xuLarge1000-1 MIP solve (root probing included) and 10.2%
+of its tree with the λ-cleanup share.
+
+## Measurements
+
+Local Mac, pin `d9af09edf7`, machine load 14-40 from unrelated jobs; not a
+benchmark claim.
+
+Identity, gate ON/OFF/shadow, same binary: xuLarge1000-1, drayage-25-23,
+OR30x250-0.25_6, enigma-0.5, interdiction55-10, general20-20-10-20-20-4,
+rndgraph-25_1-3-3_002, bmilplib_410_8, xuLarge600-1 (`lp-lp`) and T1-6-2
+(`mip-lp`) agree on status, primal and dual bound, nodes, LP iterations,
+synthetic ticks and λ-cleanup calls and iterations, with 387,704 shadow
+comparisons and no mismatch. drayage is the exception in totals only: its
+residual heuristic wall budgets bite under this load, so total LP iterations
+and λ-cleanup calls move between repeated runs of the same arm (an OFF/OFF
+pair differed exactly as ON/OFF pairs did), while its 238 node-LP calls and
+432.366 iterations per call are identical in every run. Replays of a trace
+captured with the gate on give identical outcome digests and zero
+mismatches with the gate off on all four instances.
+
+Replay, five alternating ON/OFF pairs per trace, median thread CPU seconds
+(range):
+
+| Trace, group | ON | OFF | ratio | `updateMatrix` s ON / OFF |
+| --- | ---: | ---: | ---: | ---: |
+| xuLarge1000-1 warm (80) | 0.252 (0.250-0.276) | 0.290 (0.280-0.309) | 0.87 | 0.037 / 0.086 |
+| xuLarge1000-1 restore (30) | 0.622 (0.586-0.649) | 0.620 (0.589-0.635) | 1.00 | 0.012 / 0.068 |
+| xuLarge1000-1 resident aux (9) | 0.375 | 0.380 | 0.99 | 0.009 / 0.008 |
+| OR30x250 warm (305) | 0.364 (0.346-0.384) | 0.386 (0.365-0.397) | 0.94 | 0.005 / 0.014 |
+| drayage-25-23 warm (160) | 5.68 | 5.79 | 0.98 | 0.021 / 0.022 (maps never built) |
+| drayage-25-23 restore (78) | 17.02 | 17.17 | 0.99 | 0.060 / 0.053 |
+| enigma-0.5 warm (232) | 0.0128 | 0.0133 | 0.97 | ineligible (unordered) |
+
+On restore solves the saved scans (56 ms) are paid back by keeping the maps
+through each repartition (`row_partition_s` about +60 ms over 30
+repartitions, which rewrite almost every row of xuLarge1000). Skipping
+unchanged slots trimmed this only slightly. The resident auxiliary group (root
+cut loop) never builds maps under the build rule.
+
+Native full solves, four alternating ON/OFF pairs, medians (ranges):
+
+| Instance | node-LP s ON / OFF | λ-cleanup s ON / OFF | process user CPU s ON / OFF |
+| --- | ---: | ---: | ---: |
+| xuLarge1000-1 | 0.845 / 0.948 (0.831-0.866 / 0.857-0.988) | 0.307 / 0.353 | 13.24 / 14.09 (13.15-13.27 / 13.90-14.21) |
+| OR30x250-0.25_6 | 0.482 / 0.535 | 0.384 / 0.405 | 2.58 / 2.60 |
+| drayage-25-23 | 25.84 / 25.67 | 12.67 / 12.32 | 43.57 / 43.81 |
+| enigma-0.5 | 0.024 / 0.027 | 0.023 / 0.024 | 0.12 / 0.12 |
+
+xuLarge1000-1's whole-process CPU is 6% lower with non-overlapping ranges
+(root probing benefits too); its branch-and-bound wall time did not move
+measurably under this load (3.95 / 3.83 s, ranges overlap). OR30x250 and
+enigma differences are within their ranges; drayage keeps the scan, as
+intended. A first, eager version built the maps with every retained matrix:
+it was 15% slower on xuLarge1000's root cut loop replay and doubled
+drayage's per-pivot update time, which led to the build rule.
+
 ## Tests
 
 `check/TestLpSolvers.cpp` drives `updateMatrix` through 300 pseudo-random
