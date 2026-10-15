@@ -242,6 +242,10 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
       t.cutoff_price_reuse_hits = i == 0 ? 2 : 3;
       t.cutoff_price_reuse_state_refusals = i == 0 ? 3 : 4;
       t.cutoff_price_reuse_pi_refusals = i == 0 ? 4 : 5;
+      t.infeasibility_proof = i == 0 ? 0.1 : 0.2;
+      t.proof_rowmax = i == 0 ? 0.01 : 0.02;
+      t.proof_rowmax_column_builds = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
+      t.proof_rowmax_matrix_builds = i == 0 ? 5 : 6;
       trace.end(h, status);
     }
   }
@@ -266,12 +270,19 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
   REQUIRE(t.cutoff_price_reuse_hits == 5);
   REQUIRE(t.cutoff_price_reuse_state_refusals == 7);
   REQUIRE(t.cutoff_price_reuse_pi_refusals == 9);
+  REQUIRE(t.infeasibility_proof == Approx(0.3));
+  REQUIRE(t.proof_rowmax == Approx(0.03));
+  REQUIRE(t.proof_rowmax_column_builds == UINT64_C(1100000000));
+  REQUIRE(t.proof_rowmax_matrix_builds == 11);
   std::remove(file.c_str());
 }
 
-TEST_CASE("node LP replay requires explicit cutoff pricing A/B", "[node_lp_trace]") {
-  const bool reuse_gate = GENERATE(false, true);
-  const std::string file = path(reuse_gate ? "-reuse-gate.trace" : "-row-gate.trace");
+TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_lp_trace]") {
+  const int gate_number = GENERATE(0, 1, 2);
+  const bool reuse_gate = gate_number == 1;
+  const bool rowmax_gate = gate_number == 2;
+  const std::string file = path(rowmax_gate ? "-rowmax-gate.trace" :
+                               reuse_gate ? "-reuse-gate.trace" : "-row-gate.trace");
   std::remove(file.c_str());
   HighsLp lp = model();
   HighsProfiling profiling;
@@ -287,7 +298,7 @@ TEST_CASE("node LP replay requires explicit cutoff pricing A/B", "[node_lp_trace
     std::fstream stream(file, std::ios::in | std::ios::out | std::ios::binary);
     REQUIRE(bool(stream));
     stream.seekg(3 * sizeof(int64_t));
-    for (int i = 0; i < (reuse_gate ? 8 : 7); ++i) {
+    for (int i = 0; i < (7 + gate_number); ++i) {
       int64_t size;
       stream.read(reinterpret_cast<char*>(&size), sizeof(size));
       REQUIRE(size >= 0);
@@ -309,11 +320,16 @@ TEST_CASE("node LP replay requires explicit cutoff pricing A/B", "[node_lp_trace
   HighsNodeLpReplayResult result;
   std::ostringstream report;
   REQUIRE_FALSE(replayNodeLpTrace(file, result, report));
-  REQUIRE(report.str().find(reuse_gate ? "cutoff price-reuse environment differs" :
+  REQUIRE(report.str().find(rowmax_gate ? "infeasibility row-max environment differs" :
+                           reuse_gate ? "cutoff price-reuse environment differs" :
                                         "cutoff row-pricing environment differs") != std::string::npos);
   report.str(""); report.clear();
-  REQUIRE(replayNodeLpTrace(file, result, report, !reuse_gate, reuse_gate));
-  REQUIRE(report.str().find(reuse_gate ? "cutoff_price_reuse_change_allowed=1" :
+  REQUIRE_FALSE(replayNodeLpTrace(file, result, report, gate_number != 0,
+                                  !reuse_gate, !rowmax_gate));
+  report.str(""); report.clear();
+  REQUIRE(replayNodeLpTrace(file, result, report, gate_number == 0, reuse_gate, rowmax_gate));
+  REQUIRE(report.str().find(rowmax_gate ? "infeas_rowmax_change_allowed=1" :
+                           reuse_gate ? "cutoff_price_reuse_change_allowed=1" :
                                         "cutoff_row_change_allowed=1") != std::string::npos);
   std::remove(file.c_str());
 }

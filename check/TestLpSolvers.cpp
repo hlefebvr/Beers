@@ -31,6 +31,16 @@ bool cutoffPriceReuseTestEnabled() {
 #endif
 }
 
+bool infeasibilityRowMaxTestEnabled() {
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return false;
+#else
+  const char* value = std::getenv("HBS_EKK_INFEAS_ROWMAX");
+  return !value || std::atoi(value) != 0;
+#endif
+}
+
 HighsLp denseCutoffTestLp(const bool ordered = true) {
   // The active first row is the fixed-column example below. Free rows leave
   // pi sparse; the extra expensive columns make scans/packing economical.
@@ -122,6 +132,166 @@ TEST_CASE("dual cutoff retains fixed column contributions and releases",
   REQUIRE(highs.getInfo().objective_function_value == Approx(-4));
   REQUIRE(highs.getSolution().col_value[2] == Approx(2));
   highs.resetGlobalScheduler(true);
+}
+
+TEST_CASE("scaled infeasibility proof avoids row matrix reconstruction",
+          "[highs_lp_solver]") {
+  // 1024*x >= 2048 with 0 <= x <= 1 is infeasible. The scaled proof must
+  // still certify the original unscaled LP. Releasing the upper bound to 3
+  // then checks that normal solver setup recovers after proof-local work.
+  HighsLp lp;
+  lp.num_col_ = lp.num_row_ = 1;
+  lp.col_cost_ = {0};
+  lp.col_lower_ = {0};
+  lp.col_upper_ = {1};
+  lp.row_lower_ = {2048};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = lp.a_matrix_.num_row_ = 1;
+  lp.a_matrix_.start_ = {0, 1};
+  lp.a_matrix_.index_ = {0};
+  lp.a_matrix_.value_ = {1024};
+  Highs highs;
+  REQUIRE(highs.setOptionValue("output_flag", false) == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("threads", 1) == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("presolve", "off") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("solver", "simplex") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_strategy", kSimplexStrategyDual) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_scale_strategy",
+                               kSimplexScaleStrategyForcedEquilibration) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_unscaled_solution_strategy",
+                               kSimplexUnscaledSolutionStrategyRefine) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  HighsNodeLpTiming timing;
+  {
+    HighsNodeLpTimingScope scope(&timing);
+    REQUIRE(highs.run() == HighsStatus::kOk);
+  }
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kInfeasible);
+  REQUIRE(highs.getLp().scale_.has_scaling);
+  if (infeasibilityRowMaxTestEnabled()) {
+    REQUIRE(timing.proof_rowmax_column_builds == 1);
+    REQUIRE(timing.proof_rowmax_matrix_builds == 0);
+  } else {
+    REQUIRE(timing.proof_rowmax_column_builds == 0);
+    REQUIRE(timing.proof_rowmax_matrix_builds == 1);
+  }
+  REQUIRE(timing.infeasibility_proof > 0);
+  REQUIRE(timing.proof_rowmax > 0);
+  bool has_ray = false;
+  std::vector<double> ray(1);
+  REQUIRE(highs.getDualRay(has_ray, ray.data()) == HighsStatus::kOk);
+  REQUIRE(has_ray);
+  REQUIRE(std::isfinite(ray[0]));
+  REQUIRE(ray[0] > 0);
+  // The row combination's lower bound exceeds the maximum over the box.
+  REQUIRE(ray[0] * lp.row_lower_[0] >
+          ray[0] * lp.a_matrix_.value_[0] * lp.col_upper_[0]);
+  REQUIRE(highs.changeColBounds(0, 0, 3) == HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(highs.getSolution().col_value[0] >= 2 - 1e-7);
+  REQUIRE(highs.getSolution().col_value[0] <= 3 + 1e-7);
+  highs.resetGlobalScheduler(true);
+}
+
+TEST_CASE("infeasibility row maxima preserve filtering and failed proof recovery",
+          "[highs_lp_solver]") {
+  Highs settings;
+  REQUIRE(settings.setOptionValue("output_flag", false) == HighsStatus::kOk);
+  HighsOptions options = settings.getOptions();
+  HighsTimer timer;
+  HEkk ekk;
+  ekk.options_ = &options;
+  ekk.timer_ = &timer;
+  HighsLp& lp = ekk.lp_;
+  lp.num_col_ = lp.num_row_ = 1;
+  lp.col_cost_ = {0};
+  lp.col_lower_ = {0};
+  lp.col_upper_ = {1};
+  lp.row_lower_ = {3};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = lp.a_matrix_.num_row_ = 1;
+  lp.a_matrix_.start_ = {0, 1};
+  lp.a_matrix_.index_ = {0};
+  lp.a_matrix_.value_ = {2};
+  HVector pi;
+  pi.setup(1);
+  pi.count = 1;
+  pi.index[0] = 0;
+  pi.array[0] = 1;
+  bool expected_proof = true, resident = false, no_rows = false;
+  bool expect_filtered_multiplier = false;
+  SECTION("finite maxima") {}
+  SECTION("empty rows retain the minus one sentinel") {
+    lp.a_matrix_.start_ = {0, 0};
+    lp.a_matrix_.index_.clear();
+    lp.a_matrix_.value_.clear();
+  }
+  SECTION("inclusive tiny threshold filters the multiplier") {
+    lp.a_matrix_.value_[0] = options.small_matrix_value;
+    expected_proof = false;
+    expect_filtered_multiplier = true;
+  }
+  SECTION("value above tiny threshold retains the multiplier") {
+    lp.a_matrix_.value_[0] =
+        std::nextafter(options.small_matrix_value, kHighsInf);
+  }
+  SECTION("maximum considers negative entries in all columns") {
+    lp.num_col_ = lp.a_matrix_.num_col_ = 2;
+    lp.col_cost_.push_back(0);
+    lp.col_lower_ = lp.col_upper_ = {0, 0};
+    lp.a_matrix_.start_ = {0, 1, 2};
+    lp.a_matrix_.index_.push_back(0);
+    lp.a_matrix_.value_.push_back(-4);
+    pi.array[0] = options.small_matrix_value / 3;
+    lp.row_lower_[0] = 1e9;
+  }
+  SECTION("resident row matrix keeps the original path") { resident = true; }
+  SECTION("empty proof does not prepare any maxima") {
+    pi.count = 0;
+    pi.array[0] = 0;
+    expected_proof = false;
+    no_rows = true;
+  }
+  SECTION("zero gap refuses the proof and allows ordinary row setup") {
+    lp.row_lower_[0] = 2;
+    expected_proof = false;
+  }
+  ekk.basis_.setup(lp.num_col_, lp.num_row_);
+  ekk.basis_.nonbasicFlag_.assign(lp.num_col_ + lp.num_row_, 1);
+  ekk.basis_.nonbasicFlag_[lp.num_col_] = 0;
+  if (resident) ekk.initialisePartitionedRowwiseMatrix();
+  HighsNodeLpTiming timing;
+  {
+    HighsNodeLpTimingScope scope(&timing);
+    REQUIRE(ekk.proofOfPrimalInfeasibility(pi, 1, 0) == expected_proof);
+  }
+  if (expect_filtered_multiplier) REQUIRE(pi.array[0] == 0);
+  if (resident || no_rows) {
+    REQUIRE(timing.proof_rowmax_column_builds == 0);
+    REQUIRE(timing.proof_rowmax_matrix_builds == 0);
+    REQUIRE(ekk.status_.has_ar_matrix == resident);
+  } else if (infeasibilityRowMaxTestEnabled()) {
+    REQUIRE(timing.proof_rowmax_column_builds == 1);
+    REQUIRE(timing.proof_rowmax_matrix_builds == 0);
+    REQUIRE_FALSE(ekk.status_.has_ar_matrix);
+  } else {
+    REQUIRE(timing.proof_rowmax_column_builds == 0);
+    REQUIRE(timing.proof_rowmax_matrix_builds == 1);
+    REQUIRE(ekk.status_.has_ar_matrix);
+  }
+  if (!expected_proof) {
+    // A failed proof cannot mark row storage valid or obstruct the normal
+    // setup needed for the ensuing unscaled solve.
+    ekk.initialisePartitionedRowwiseMatrix();
+    REQUIRE(ekk.status_.has_ar_matrix);
+    REQUIRE(ekk.ar_matrix_.debugPartitionOk(ekk.basis_.nonbasicFlag_.data()));
+  }
 }
 
 TEST_CASE("dual cutoff retains a usable warm basis", "[highs_lp_solver]") {

@@ -169,6 +169,15 @@ normal reconstruction BTRAN. The BTRAN, reduced-cost updates and fresh-dual
 snapshot remain in their existing scopes. `compute_dual_price_s` therefore
 measures the column pricing that still runs, including fallback work.
 
+Version 7 adds `infeasibility_proof_s`, nested `proof_rowmax_s` and counts of
+proof-triggered column-max scans versus full row-matrix constructions. The
+proof timer covers the validation overload used by internal and external
+checks; the external wrapper's preliminary BTRAN remains outside it. Row-max
+preparation may also include an existing `row_partition_s` scope. These are
+inclusive timers and must not be summed. The independent
+`HBS_EKK_INFEAS_ROWMAX` gate is recorded; deliberate changes require
+`--allow-infeas-rowmax-change`.
+
 ## Limits of the first version
 
 Native basis factors, basis ordering, running density estimates, perturbation
@@ -185,7 +194,8 @@ format. Version 2 added exact-cutoff timing; version 3 added exact-product and
 shadow metrics; version 4 adds ordered-row measurements and records
 `HBS_EKK_CUTOFF_ROW_PRICE`. Version 5 adds native reconstruction attribution;
 version 6 adds cutoff-return pricing reuse counters and records
-`HBS_EKK_CUTOFF_PRICE_REUSE`. The reader accepts versions 1 through 5 too. Missing
+`HBS_EKK_CUTOFF_PRICE_REUSE`. Version 7 adds proof row-max preparation metrics and records
+`HBS_EKK_INFEAS_ROWMAX`. The reader accepts versions 1 through 6 too. Missing
 captured metrics are zero because they were not measured, and missing behavior
 gates are explicitly reported as `unrecorded`; those historical traces may
 exercise the new candidate. Replay refuses different values of the four

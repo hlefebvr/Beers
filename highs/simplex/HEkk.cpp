@@ -127,6 +127,18 @@ bool HighsSimplexCutoffPrice::matchesPi(
 // Diagnostic accumulators (HBS_NODE_PROFILE) live in the shared
 // HighsNodeProfile instance; see util/HighsNodeProfile.h.
 static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+static bool infeasibilityRowMaxEnabled() {
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return false;
+#else
+  static const bool enabled = [] {
+    const char* value = std::getenv("HBS_EKK_INFEAS_ROWMAX");
+    return !value || std::atoi(value) != 0;
+  }();
+  return enabled;
+#endif
+}
 static inline double ekk_now() {
   return std::chrono::duration<double>(
              std::chrono::steady_clock::now().time_since_epoch())
@@ -4568,6 +4580,7 @@ bool HEkk::proofOfPrimalInfeasibility() {
 
 bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
                                       const HighsInt row_out) {
+  HighsNodeLpTimer proof_timer(&HighsNodeLpTiming::infeasibility_proof);
   // To be called from inside HEkkDual
   HighsLp& lp = this->lp_;
 
@@ -4583,6 +4596,52 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
   }
 
   const bool use_row_wise_matrix = status_.has_ar_matrix;
+  // In unscaled ray verification no row matrix may exist. Only row maxima
+  // are needed here: the proof product below deliberately keeps the column
+  // path chosen on entry. Prepare these once, lazily, without a persistent
+  // cache that would need invalidation across scales or LP edits.
+  std::vector<double> proof_row_max;
+  bool row_max_prepared = false;
+  auto proofRowMax = [&](const HighsInt row) {
+    if (use_row_wise_matrix) return getMaxAbsRowValue(row);
+    if (!row_max_prepared) {
+      HighsNodeLpTimer rowmax_timer(&HighsNodeLpTiming::proof_rowmax);
+      row_max_prepared = true;
+      const HighsSparseMatrix& matrix = lp.a_matrix_;
+      if (infeasibilityRowMaxEnabled() && matrix.isColwise() &&
+          matrix.num_row_ == lp.num_row_ && matrix.num_col_ == lp.num_col_) {
+        proof_row_max.assign(lp.num_row_, -1.0);
+        bool finite = true;
+        for (HighsInt col = 0; col < lp.num_col_ && finite; ++col) {
+          for (HighsInt el = matrix.start_[col]; el < matrix.start_[col + 1];
+               ++el) {
+            const double value = std::abs(matrix.value_[el]);
+            if (!std::isfinite(value)) {
+              finite = false;
+              break;
+            }
+            const HighsInt matrix_row = matrix.index_[el];
+            proof_row_max[matrix_row] =
+                std::max(proof_row_max[matrix_row], value);
+          }
+        }
+        if (finite) {
+          if (auto* trace = nodeLpTimingSink())
+            ++trace->proof_rowmax_column_builds;
+        } else {
+          // Retain the original path for unsupported nonfinite matrix data.
+          proof_row_max.clear();
+        }
+      }
+      if (proof_row_max.empty()) {
+        if (!status_.has_ar_matrix)
+          if (auto* trace = nodeLpTimingSink())
+            ++trace->proof_rowmax_matrix_builds;
+        return getMaxAbsRowValue(row);
+      }
+    }
+    return proof_row_max.empty() ? getMaxAbsRowValue(row) : proof_row_max[row];
+  };
   const bool use_iterative_refinement = false;  // debug_iteration_report_;//
   if (use_iterative_refinement) {
     simplex_nla_.reportArray("Row e_p.0", lp.num_col_, &row_ep, true);
@@ -4610,7 +4669,7 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
     // getDualRayInterface.
     const double row_ep_value = row_ep.array[iRow];
     assert(row_ep_value);
-    if (std::abs(row_ep_value * getMaxAbsRowValue(iRow)) <=
+    if (std::abs(row_ep_value * proofRowMax(iRow)) <=
         options_->small_matrix_value) {
       if (debug_proof_report) {
         const double abs_row_ep_value = std::abs(row_ep_value);

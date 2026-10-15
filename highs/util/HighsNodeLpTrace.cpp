@@ -22,7 +22,8 @@ const uint64_t kMagicV2 = UINT64_C(0x4842534e4c505432);
 const uint64_t kMagicV3 = UINT64_C(0x4842534e4c505433);
 const uint64_t kMagicV4 = UINT64_C(0x4842534e4c505434);
 const uint64_t kMagicV5 = UINT64_C(0x4842534e4c505435);
-const uint64_t kMagic = UINT64_C(0x4842534e4c505436);
+const uint64_t kMagicV6 = UINT64_C(0x4842534e4c505436);
+const uint64_t kMagic = UINT64_C(0x4842534e4c505437);
 const uint64_t kLimit = UINT64_C(100000000);
 const char* const kEnvironment[] = {
     "HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
@@ -338,6 +339,10 @@ void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putInt(out, t.cutoff_price_reuse_hits);
   putInt(out, t.cutoff_price_reuse_state_refusals);
   putInt(out, t.cutoff_price_reuse_pi_refusals);
+  putDouble(out, t.infeasibility_proof);
+  putDouble(out, t.proof_rowmax);
+  putInt(out, t.proof_rowmax_column_builds);
+  putInt(out, t.proof_rowmax_matrix_builds);
 }
 HighsNodeLpTiming getTiming(std::istream& in, const int version) {
   HighsNodeLpTiming t;
@@ -404,6 +409,12 @@ HighsNodeLpTiming getTiming(std::istream& in, const int version) {
     t.cutoff_price_reuse_state_refusals = getCounter(in);
     t.cutoff_price_reuse_pi_refusals = getCounter(in);
   }
+  if (version >= 7) {
+    t.infeasibility_proof = getDouble(in);
+    t.proof_rowmax = getDouble(in);
+    t.proof_rowmax_column_builds = getCounter(in);
+    t.proof_rowmax_matrix_builds = getCounter(in);
+  }
   return t;
 }
 void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
@@ -463,6 +474,10 @@ void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
   a.cutoff_price_reuse_hits += b.cutoff_price_reuse_hits;
   a.cutoff_price_reuse_state_refusals += b.cutoff_price_reuse_state_refusals;
   a.cutoff_price_reuse_pi_refusals += b.cutoff_price_reuse_pi_refusals;
+  a.infeasibility_proof += b.infeasibility_proof;
+  a.proof_rowmax += b.proof_rowmax;
+  a.proof_rowmax_column_builds += b.proof_rowmax_column_builds;
+  a.proof_rowmax_matrix_builds += b.proof_rowmax_matrix_builds;
 }
 void reportGroup(std::ostream& out, const char* name,
                  const HighsNodeLpReplayGroup& g) {
@@ -526,7 +541,11 @@ void reportGroup(std::ostream& out, const char* name,
       << " cutoff_price_reuse_attempts=" << t.cutoff_price_reuse_attempts
       << " cutoff_price_reuse_hits=" << t.cutoff_price_reuse_hits
       << " cutoff_price_reuse_state_refusals=" << t.cutoff_price_reuse_state_refusals
-      << " cutoff_price_reuse_pi_refusals=" << t.cutoff_price_reuse_pi_refusals << '\n';
+      << " cutoff_price_reuse_pi_refusals=" << t.cutoff_price_reuse_pi_refusals
+      << " infeasibility_proof_s=" << t.infeasibility_proof
+      << " proof_rowmax_s=" << t.proof_rowmax
+      << " proof_rowmax_column_builds=" << t.proof_rowmax_column_builds
+      << " proof_rowmax_matrix_builds=" << t.proof_rowmax_matrix_builds << '\n';
 }
 }  // namespace
 
@@ -551,6 +570,8 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
   putString(out_, row ? std::string("set:") + row : "unset");
   const char* reuse = std::getenv("HBS_EKK_CUTOFF_PRICE_REUSE");
   putString(out_, reuse ? std::string("set:") + reuse : "unset");
+  const char* rowmax = std::getenv("HBS_EKK_INFEAS_ROWMAX");
+  putString(out_, rowmax ? std::string("set:") + rowmax : "unset");
 }
 HighsNodeLpTrace::~HighsNodeLpTrace() {
   if (out_.is_open()) {
@@ -619,21 +640,24 @@ void HighsNodeLpTrace::end(Highs& solver, HighsStatus call_status) {
 bool replayNodeLpTrace(const std::string& filename,
                        HighsNodeLpReplayResult& result, std::ostream& report,
                        const bool allow_cutoff_row_price_change,
-                       const bool allow_cutoff_price_reuse_change) {
+                       const bool allow_cutoff_price_reuse_change,
+                       const bool allow_infeas_rowmax_change) {
   result = HighsNodeLpReplayResult();
   try {
     std::ifstream in(filename, std::ios::binary);
     require(bool(in), "cannot open trace");
     const int64_t magic = getInt(in);
-    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV5) ||
+    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV6) ||
+                magic == int64_t(kMagicV5) ||
                 magic == int64_t(kMagicV4) ||
                 magic == int64_t(kMagicV3) ||
                 magic == int64_t(kMagicV2) || magic == int64_t(kMagicV1),
             "invalid trace magic or endianness");
-    const int timing_version = magic == int64_t(kMagic) ? 6 :
-        (magic == int64_t(kMagicV5) ? 5 :
-         (magic == int64_t(kMagicV4) ? 4 :
-          (magic == int64_t(kMagicV3) ? 3 : (magic == int64_t(kMagicV2) ? 2 : 1))));
+    const int timing_version = magic == int64_t(kMagic) ? 7 :
+        (magic == int64_t(kMagicV6) ? 6 :
+         (magic == int64_t(kMagicV5) ? 5 :
+          (magic == int64_t(kMagicV4) ? 4 :
+           (magic == int64_t(kMagicV3) ? 3 : (magic == int64_t(kMagicV2) ? 2 : 1)))));
     require(getInt(in) == sizeof(HighsInt), "HighsInt width differs from capture");
     require(getDouble(in) == 1.2345678901234567, "incompatible double encoding");
     HighsProfiling profiling;
@@ -672,6 +696,14 @@ bool replayNodeLpTrace(const std::string& filename,
            << " cutoff_price_reuse_change_allowed=" << allow_cutoff_price_reuse_change << '\n';
     require(timing_version < 6 || captured_reuse == replay_reuse || allow_cutoff_price_reuse_change,
             "cutoff price-reuse environment differs; use --allow-cutoff-price-reuse-change for an explicit A/B replay");
+    const std::string captured_rowmax = timing_version >= 7 ? getString(in) : "unrecorded";
+    const char* rowmax = std::getenv("HBS_EKK_INFEAS_ROWMAX");
+    const std::string replay_rowmax = rowmax ? std::string("set:") + rowmax : "unset";
+    report << "captured_infeas_rowmax_environment=" << captured_rowmax
+           << " replay_infeas_rowmax_environment=" << replay_rowmax
+           << " infeas_rowmax_change_allowed=" << allow_infeas_rowmax_change << '\n';
+    require(timing_version < 7 || captured_rowmax == replay_rowmax || allow_infeas_rowmax_change,
+            "infeasibility row-max environment differs; use --allow-infeas-rowmax-change for an explicit A/B replay");
     uint64_t sequence = 0;
     bool complete = false;
     for (;;) {

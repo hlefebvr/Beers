@@ -72,6 +72,10 @@ struct HighsNodeLpTiming {
   uint64_t cutoff_price_reuse_hits = 0;
   uint64_t cutoff_price_reuse_state_refusals = 0;
   uint64_t cutoff_price_reuse_pi_refusals = 0;
+  double infeasibility_proof = 0;
+  double proof_rowmax = 0;
+  uint64_t proof_rowmax_column_builds = 0;
+  uint64_t proof_rowmax_matrix_builds = 0;
 };
 
 // A single out-of-line accessor keeps the thread-local state in libhighs.

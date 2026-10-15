@@ -114,7 +114,7 @@ reproduction drivers beside them. No remote campaign or dashboard result was
 published. Matching this fork's builds is not an independent numerical
 certificate, nor a comparison with CPLEX or SoPlex.
 
-## Next measured target
+## Infeasibility-proof row maxima
 
 Restored-basis row partition construction merits a separate change. Basis
 installation/backtracking can invalidate the partition although coefficient
@@ -123,11 +123,25 @@ and transposes all coefficients into a new partitioned row matrix. Bounds and
 cost changes already retain the row matrix; repeating that optimization is
 unnecessary.
 
-First distinguish eligibility-scan and transpose/partition time. A proposed
-reuse must separate coefficient/scaling validity from basis-partition validity
-and reproduce the existing prefix/suffix column order. Arbitrary row storage
-has been permuted by pivots; repartitioning that order could alter pricing and
-ratio-test trajectories. There is no existing bulk repartition operation.
-Account for an additional immutable row copy before choosing that design, and
-retain full reconstruction after coefficient, structural or scaling changes.
+The narrower candidate targets proofs entered without a resident row matrix,
+such as checks after moving a scaled infeasible LP back to unscaled space.
+The proof captures its column-pricing choice before requesting row maxima;
+the original maxima accessor then constructs a full row matrix anyway.
+`HBS_EKK_INFEAS_ROWMAX=0` retains that behavior; the default is on. A proof-local
+row-max vector can replace the construction without a persistent cache or
+row-order change. Nonfinite or unsupported matrix data and unsafe arithmetic
+builds retain the original path. It is computed lazily, once, from current original columns.
+The empty-row sentinel and maxima policy are unchanged. Proof products still
+use the original column arithmetic. An already resident row matrix follows
+the existing path, and a later recovery solve constructs its matrix normally.
 
+Version-7 counters and timings distinguish proof-triggered row-matrix builds
+from direct column scans. The 43 constructions versus 30 restored calls and
+13 infeasible returns suggest 13 avoidable builds, but that attribution needs
+the new scoped OFF/ON controls before being treated as measured evidence.
+
+A broader basis-only row-storage cache remains a separate decision. It must
+separate coefficient/scaling validity from partition validity and reproduce
+the existing prefix/suffix order: arbitrary row storage is permuted by pivots.
+There is no existing bulk repartition operation. Account for extra immutable
+row storage and retain full reconstruction after matrix/scaling changes.
