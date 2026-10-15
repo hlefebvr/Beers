@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <numeric>
 #include <queue>
 
@@ -1514,6 +1515,41 @@ inline bool propRowEntryCannotTighten(double val, double lb, double ub,
   const double s = slack - margin;
   return s >= range && s > a * epsilon;
 }
+
+// HBS_PROP_FUSED_CAPACITY -- a model row that propagate() scans with
+// propagateRowUpper / propagateRowLower then rescans in
+// recomputeCapacityThreshold, with the same column bounds (the scans are
+// const; their deductions are applied afterwards).  The first full scan
+// computes the threshold in the same entry order with the same expression,
+// so the stored value is bitwise the recomputed one.  Rows with more than
+// one infinite contribution on both sides, which neither scan visits, keep
+// the separate pass.  HBS_PROP_FUSED_CAPACITY_SHADOW recomputes the threshold
+// after every fused scan, keeps the recomputed value and counts bitwise
+// differences.
+enum class PropFusedCapacity { kOff, kOn, kShadow };
+PropFusedCapacity propFusedCapacityMode() {
+  static const PropFusedCapacity mode =
+      highs::bilevel::util::hbs_env_on("HBS_PROP_FUSED_CAPACITY_SHADOW", false)
+          ? PropFusedCapacity::kShadow
+      : highs::bilevel::util::hbs_env_on("HBS_PROP_FUSED_CAPACITY", true)
+          ? PropFusedCapacity::kOn
+          : PropFusedCapacity::kOff;
+  return mode;
+}
+struct PropFusedCapacityShadow {
+  std::atomic<int64_t> checks{0}, mismatches{0};
+  ~PropFusedCapacityShadow() {
+    fprintf(stderr,
+            "[prop-fused-capacity-shadow] checks %lld mismatches %lld\n",
+            (long long)checks.load(), (long long)mismatches.load());
+  }
+};
+void propFusedCapacityShadowCheck(double fused, double recomputed) {
+  static PropFusedCapacityShadow shadow;
+  shadow.checks.fetch_add(1, std::memory_order_relaxed);
+  if (std::memcmp(&fused, &recomputed, sizeof(double)) != 0)
+    shadow.mismatches.fetch_add(1, std::memory_order_relaxed);
+}
 }  // namespace
 
 HighsInt HighsDomain::propagateRowUpper(const HighsInt* Rindex,
@@ -1521,9 +1557,12 @@ HighsInt HighsDomain::propagateRowUpper(const HighsInt* Rindex,
                                         double Rupper,
                                         const HighsCDouble& minactivity,
                                         HighsInt ninfmin,
-                                        HighsDomainChange* boundchgs) const {
+                                        HighsDomainChange* boundchgs,
+                                        double* capacity) const {
   assert(std::isfinite(double(minactivity)));
   if (ninfmin > 1) return 0;
+  const double captol = mipsolver->mipdata_->feastol;
+  double cap = -captol;
   HighsInt numchgs = 0;
   const PropRowSkip skipmode =
       ninfmin == 0 ? propRowSkipMode() : PropRowSkip::kOff;
@@ -1532,6 +1571,16 @@ HighsInt HighsDomain::propagateRowUpper(const HighsInt* Rindex,
       kPropRowSkipRel * (std::fabs(Rupper) + std::fabs(double(minactivity)));
   const double skipeps = mipsolver->mipdata_->epsilon;
   for (HighsInt i = 0; i != Rlen; ++i) {
+    if (capacity) {
+      // recomputeCapacityThreshold's loop body, fused (see HBS_PROP_FUSED_CAPACITY)
+      const double lb = col_lower_[Rindex[i]], ub = col_upper_[Rindex[i]];
+      if (ub != lb) {
+        const double threshold =
+            std::fabs(Rvalue[i]) *
+            boundRange(ub, lb, captol, mipsolver->variableType(Rindex[i]));
+        cap = std::max({cap, threshold, captol});
+      }
+    }
     bool wouldskip = false;
     if (skipmode != PropRowSkip::kOff) {
       wouldskip = propRowEntryCannotTighten(
@@ -1581,6 +1630,7 @@ HighsInt HighsDomain::propagateRowUpper(const HighsInt* Rindex,
     }
   }
 
+  if (capacity) *capacity = cap;
   return numchgs;
 }
 
@@ -1589,9 +1639,12 @@ HighsInt HighsDomain::propagateRowLower(const HighsInt* Rindex,
                                         double Rlower,
                                         const HighsCDouble& maxactivity,
                                         HighsInt ninfmax,
-                                        HighsDomainChange* boundchgs) const {
+                                        HighsDomainChange* boundchgs,
+                                        double* capacity) const {
   assert(std::isfinite(double(maxactivity)));
   if (ninfmax > 1) return 0;
+  const double captol = mipsolver->mipdata_->feastol;
+  double cap = -captol;
   HighsInt numchgs = 0;
   const PropRowSkip skipmode =
       ninfmax == 0 ? propRowSkipMode() : PropRowSkip::kOff;
@@ -1600,6 +1653,16 @@ HighsInt HighsDomain::propagateRowLower(const HighsInt* Rindex,
       kPropRowSkipRel * (std::fabs(Rlower) + std::fabs(double(maxactivity)));
   const double skipeps = mipsolver->mipdata_->epsilon;
   for (HighsInt i = 0; i != Rlen; ++i) {
+    if (capacity) {
+      // recomputeCapacityThreshold's loop body, fused (see HBS_PROP_FUSED_CAPACITY)
+      const double lb = col_lower_[Rindex[i]], ub = col_upper_[Rindex[i]];
+      if (ub != lb) {
+        const double threshold =
+            std::fabs(Rvalue[i]) *
+            boundRange(ub, lb, captol, mipsolver->variableType(Rindex[i]));
+        cap = std::max({cap, threshold, captol});
+      }
+    }
     bool wouldskip = false;
     if (skipmode != PropRowSkip::kOff) {
       wouldskip = propRowEntryCannotTighten(
@@ -1648,6 +1711,7 @@ HighsInt HighsDomain::propagateRowLower(const HighsInt* Rindex,
     }
   }
 
+  if (capacity) *capacity = cap;
   return numchgs;
 }
 
@@ -2836,6 +2900,11 @@ bool HighsDomain::propagate() {
           const HighsInt* Rindex = mipsolver->mipdata_->ARindex_.data() + start;
           const double* Rvalue = mipsolver->mipdata_->ARvalue_.data() + start;
           bool recomputeCapThreshold = false;
+          // HBS_PROP_FUSED_CAPACITY: the first full scan of the row below
+          // also computes its capacity threshold
+          const bool fuse = propFusedCapacityMode() != PropFusedCapacity::kOff;
+          double fusedcap = 0.0;
+          bool havecap = false;
 
           // Use the node-local (mutable) row bounds so that row-active
           // complementarity branching, which tightens row_upper_/row_lower_,
@@ -2845,9 +2914,12 @@ bool HighsDomain::propagate() {
               (activitymaxinf_[i] != 0 ||
                activitymax_[i] > row_upper_[i] + mipsolver->mipdata_->feastol)) {
             activitymin_[i].renormalize();
+            const bool cap = fuse && activitymininf_[i] <= 1;
             propRowNumChangedBounds_[k].first = propagateRowUpper(
                 Rindex, Rvalue, Rlen, row_upper_[i], activitymin_[i],
-                activitymininf_[i], &changedbounds[2 * start]);
+                activitymininf_[i], &changedbounds[2 * start],
+                cap ? &fusedcap : nullptr);
+            havecap = cap;
 
             recomputeCapThreshold = true;
           }
@@ -2856,15 +2928,27 @@ bool HighsDomain::propagate() {
               (activitymininf_[i] != 0 ||
                activitymin_[i] < row_lower_[i] - mipsolver->mipdata_->feastol)) {
             activitymax_[i].renormalize();
+            const bool cap = fuse && !havecap && activitymaxinf_[i] <= 1;
             propRowNumChangedBounds_[k].second = propagateRowLower(
                 Rindex, Rvalue, Rlen, row_lower_[i], activitymax_[i],
                 activitymaxinf_[i],
-                &changedbounds[2 * start + propRowNumChangedBounds_[k].first]);
+                &changedbounds[2 * start + propRowNumChangedBounds_[k].first],
+                cap ? &fusedcap : nullptr);
+            havecap = havecap || cap;
 
             recomputeCapThreshold = true;
           }
 
-          if (recomputeCapThreshold) recomputeCapacityThreshold(i);
+          if (recomputeCapThreshold) {
+            if (!havecap) {
+              recomputeCapacityThreshold(i);
+            } else if (propFusedCapacityMode() == PropFusedCapacity::kShadow) {
+              recomputeCapacityThreshold(i);
+              propFusedCapacityShadowCheck(fusedcap, capacityThreshold_[i]);
+            } else {
+              capacityThreshold_[i] = fusedcap;
+            }
+          }
         };
 
         // printf("numproprows (model): %" HIGHSINT_FORMAT "\n", numproprows);
