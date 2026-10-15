@@ -85,6 +85,14 @@ bool HEkk::perturbedDualReuseEnabled() {
   return enabled;
 }
 
+double HEkk::persistCheckCorruption() {
+  static const double offset = ::highs::bilevel::util::hbs_env_on(
+                                   "HBS_EKK_PERSIST_CHECK_CORRUPT", false)
+                                   ? 1.0
+                                   : 0.0;
+  return offset;
+}
+
 bool HEkk::persistCheckEnabled() {
   static const bool enabled =
       ::highs::bilevel::util::hbs_env_on("HBS_EKK_PERSIST_CHECK", false);
@@ -2771,6 +2779,7 @@ bool HEkk::repartitionRetainedRowwiseMatrix() {
   if (persistCheckEnabled()) {
     HighsSparseMatrix fresh;
     fresh.createRowwisePartitioned(lp_.a_matrix_, basis_.nonbasicFlag_.data());
+    if (!fresh.value_.empty()) fresh.value_[0] += persistCheckCorruption();
     const bool same = fresh.start_ == ar_matrix_.start_ &&
                       fresh.p_end_ == ar_matrix_.p_end_ &&
                       fresh.index_ == ar_matrix_.index_ &&
@@ -3493,6 +3502,7 @@ bool HEkk::reuseComputedPrimal() {
     // Diagnostic: take the ordinary path and compare its result with what
     // reuse would have produced. Behaviour stays that of the gate off.
     std::vector<double> predicted = primal_cache_base_value_;
+    if (num_row) predicted[0] += persistCheckCorruption();
     if (num_changed) {
       HVector delta_col = primal_col;
       simplex_nla_.ftran(delta_col, info_.primal_col_density,
@@ -3787,6 +3797,11 @@ bool HEkk::reusePerturbedDuals() {
   if (persistCheckEnabled()) {
     // Diagnostic: take the ordinary path and compare. Behaviour stays that
     // of the gate off.
+    for (HighsInt i = 0; i < num_tot; i++)
+      if (basis_.nonbasicFlag_[i]) {
+        predicted[i] += persistCheckCorruption();
+        break;
+      }
     computeDual();
     double error = 0;
     double scale = 1;
@@ -4722,9 +4737,9 @@ double HEkk::cachedFactorSolveError() {
     nodeLpCount(&HighsEkkWorkCounters::solve_error_cache_hits);
     if (persistCheckEnabled()) {
       const double fresh = factorSolveError();
-      recordPersistCheck("factor solve error",
-                         std::fabs(fresh - solve_error_value_),
-                         fresh != solve_error_value_);
+      const double reused = solve_error_value_ + persistCheckCorruption();
+      recordPersistCheck("factor solve error", std::fabs(fresh - reused),
+                         fresh != reused);
     }
     return solve_error_value_;
   }

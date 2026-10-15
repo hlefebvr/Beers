@@ -407,6 +407,9 @@ class HEkk {
   // diagnostic: failures are counted, reported on stderr and summarised at
   // exit, never acted upon.
   static bool persistCheckEnabled();
+  // HBS_EKK_PERSIST_CHECK_CORRUPT (tests only): offset added to each reused
+  // value before the check compares it, proving the comparison is live.
+  static double persistCheckCorruption();
   static void recordPersistCheck(const char* what, double error, bool failed);
 
   // Dual steepest-edge weights salvaged from a re-installed basis, held
