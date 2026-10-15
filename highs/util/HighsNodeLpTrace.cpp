@@ -20,7 +20,8 @@ namespace {
 const uint64_t kMagicV1 = UINT64_C(0x4842534e4c505431);
 const uint64_t kMagicV2 = UINT64_C(0x4842534e4c505432);
 const uint64_t kMagicV3 = UINT64_C(0x4842534e4c505433);
-const uint64_t kMagic = UINT64_C(0x4842534e4c505434);
+const uint64_t kMagicV4 = UINT64_C(0x4842534e4c505434);
+const uint64_t kMagic = UINT64_C(0x4842534e4c505435);
 const uint64_t kLimit = UINT64_C(100000000);
 const char* const kEnvironment[] = {
     "HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
@@ -311,6 +312,27 @@ void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putInt(out, t.exact_row_nonfinite);
   putInt(out, t.exact_row_product_bit_mismatches);
   putInt(out, t.exact_row_decision_mismatches);
+  putDouble(out, t.compute_dual);
+  putDouble(out, t.compute_dual_btran);
+  putDouble(out, t.compute_dual_price);
+  putDouble(out, t.compute_primal);
+  putDouble(out, t.dual_entry_unperturbed);
+  putDouble(out, t.dual_entry_perturbed);
+  putDouble(out, t.dual_cleanup);
+  putDouble(out, t.dual_cleanup_dual);
+  putDouble(out, t.dual_rebuild_dual);
+  putDouble(out, t.solve_return);
+  putDouble(out, t.solve_return_dual);
+  putDouble(out, t.factor_rebuild);
+  putDouble(out, t.row_partition);
+  putDouble(out, t.dual_setup);
+  putDouble(out, t.primal_recovery);
+  putInt(out, t.compute_dual_calls);
+  putInt(out, t.compute_primal_calls);
+  putInt(out, t.dual_cleanup_calls);
+  putInt(out, t.solve_return_calls);
+  putInt(out, t.factor_rebuild_calls);
+  putInt(out, t.row_partition_calls);
 }
 HighsNodeLpTiming getTiming(std::istream& in, const int version) {
   HighsNodeLpTiming t;
@@ -348,6 +370,29 @@ HighsNodeLpTiming getTiming(std::istream& in, const int version) {
     t.exact_row_product_bit_mismatches = getCounter(in);
     t.exact_row_decision_mismatches = getCounter(in);
   }
+  if (version >= 5) {
+    t.compute_dual = getDouble(in);
+    t.compute_dual_btran = getDouble(in);
+    t.compute_dual_price = getDouble(in);
+    t.compute_primal = getDouble(in);
+    t.dual_entry_unperturbed = getDouble(in);
+    t.dual_entry_perturbed = getDouble(in);
+    t.dual_cleanup = getDouble(in);
+    t.dual_cleanup_dual = getDouble(in);
+    t.dual_rebuild_dual = getDouble(in);
+    t.solve_return = getDouble(in);
+    t.solve_return_dual = getDouble(in);
+    t.factor_rebuild = getDouble(in);
+    t.row_partition = getDouble(in);
+    t.dual_setup = getDouble(in);
+    t.primal_recovery = getDouble(in);
+    t.compute_dual_calls = getCounter(in);
+    t.compute_primal_calls = getCounter(in);
+    t.dual_cleanup_calls = getCounter(in);
+    t.solve_return_calls = getCounter(in);
+    t.factor_rebuild_calls = getCounter(in);
+    t.row_partition_calls = getCounter(in);
+  }
   return t;
 }
 void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
@@ -382,6 +427,27 @@ void addTiming(HighsNodeLpTiming& a, const HighsNodeLpTiming& b) {
   a.exact_row_nonfinite += b.exact_row_nonfinite;
   a.exact_row_product_bit_mismatches += b.exact_row_product_bit_mismatches;
   a.exact_row_decision_mismatches += b.exact_row_decision_mismatches;
+  a.compute_dual += b.compute_dual;
+  a.compute_dual_btran += b.compute_dual_btran;
+  a.compute_dual_price += b.compute_dual_price;
+  a.compute_primal += b.compute_primal;
+  a.dual_entry_unperturbed += b.dual_entry_unperturbed;
+  a.dual_entry_perturbed += b.dual_entry_perturbed;
+  a.dual_cleanup += b.dual_cleanup;
+  a.dual_cleanup_dual += b.dual_cleanup_dual;
+  a.dual_rebuild_dual += b.dual_rebuild_dual;
+  a.solve_return += b.solve_return;
+  a.solve_return_dual += b.solve_return_dual;
+  a.factor_rebuild += b.factor_rebuild;
+  a.row_partition += b.row_partition;
+  a.dual_setup += b.dual_setup;
+  a.primal_recovery += b.primal_recovery;
+  a.compute_dual_calls += b.compute_dual_calls;
+  a.compute_primal_calls += b.compute_primal_calls;
+  a.dual_cleanup_calls += b.dual_cleanup_calls;
+  a.solve_return_calls += b.solve_return_calls;
+  a.factor_rebuild_calls += b.factor_rebuild_calls;
+  a.row_partition_calls += b.row_partition_calls;
 }
 void reportGroup(std::ostream& out, const char* name,
                  const HighsNodeLpReplayGroup& g) {
@@ -420,7 +486,28 @@ void reportGroup(std::ostream& out, const char* name,
       << " row_confirmations=" << t.exact_row_confirmations
       << " row_nonfinite=" << t.exact_row_nonfinite
       << " row_product_bit_mismatches=" << t.exact_row_product_bit_mismatches
-      << " row_decision_mismatches=" << t.exact_row_decision_mismatches << '\n';
+      << " row_decision_mismatches=" << t.exact_row_decision_mismatches
+      << " compute_dual_s=" << t.compute_dual
+      << " compute_dual_btran_s=" << t.compute_dual_btran
+      << " compute_dual_price_s=" << t.compute_dual_price
+      << " compute_primal_s=" << t.compute_primal
+      << " dual_entry_unperturbed_s=" << t.dual_entry_unperturbed
+      << " dual_entry_perturbed_s=" << t.dual_entry_perturbed
+      << " dual_cleanup_s=" << t.dual_cleanup
+      << " dual_cleanup_dual_s=" << t.dual_cleanup_dual
+      << " dual_rebuild_dual_s=" << t.dual_rebuild_dual
+      << " solve_return_s=" << t.solve_return
+      << " solve_return_dual_s=" << t.solve_return_dual
+      << " factor_rebuild_s=" << t.factor_rebuild
+      << " row_partition_s=" << t.row_partition
+      << " dual_setup_s=" << t.dual_setup
+      << " primal_recovery_s=" << t.primal_recovery
+      << " compute_dual_calls=" << t.compute_dual_calls
+      << " compute_primal_calls=" << t.compute_primal_calls
+      << " dual_cleanup_calls=" << t.dual_cleanup_calls
+      << " solve_return_calls=" << t.solve_return_calls
+      << " factor_rebuild_calls=" << t.factor_rebuild_calls
+      << " row_partition_calls=" << t.row_partition_calls << '\n';
 }
 }  // namespace
 
@@ -516,11 +603,13 @@ bool replayNodeLpTrace(const std::string& filename,
     std::ifstream in(filename, std::ios::binary);
     require(bool(in), "cannot open trace");
     const int64_t magic = getInt(in);
-    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV3) ||
+    require(magic == int64_t(kMagic) || magic == int64_t(kMagicV4) ||
+                magic == int64_t(kMagicV3) ||
                 magic == int64_t(kMagicV2) || magic == int64_t(kMagicV1),
             "invalid trace magic or endianness");
-    const int timing_version = magic == int64_t(kMagic) ? 4 :
-        (magic == int64_t(kMagicV3) ? 3 : (magic == int64_t(kMagicV2) ? 2 : 1));
+    const int timing_version = magic == int64_t(kMagic) ? 5 :
+        (magic == int64_t(kMagicV4) ? 4 :
+         (magic == int64_t(kMagicV3) ? 3 : (magic == int64_t(kMagicV2) ? 2 : 1)));
     require(getInt(in) == sizeof(HighsInt), "HighsInt width differs from capture");
     require(getDouble(in) == 1.2345678901234567, "incompatible double encoding");
     HighsProfiling profiling;

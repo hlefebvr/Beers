@@ -137,10 +137,13 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
   // re-solve the unperturbed effective costs match the computeDual snapshot,
   // so workDual_ is already exact and the O(nnz) BTRAN+PRICE is skipped
   // (see HEkk::freshDualValuesReusable; value-compare, fails safe).
-  ekk_instance_.initialiseCost(SimplexAlgorithm::kDual, kSolvePhaseUnknown);
-  if (!dualValueReuseEnabled() || !ekk_instance_.freshDualValuesReusable())
-    ekk_instance_.computeDual();
-  ekk_instance_.computeSimplexDualInfeasible();
+  {
+    HighsNodeLpTimer entry_timer(&HighsNodeLpTiming::dual_entry_unperturbed);
+    ekk_instance_.initialiseCost(SimplexAlgorithm::kDual, kSolvePhaseUnknown);
+    if (!dualValueReuseEnabled() || !ekk_instance_.freshDualValuesReusable())
+      ekk_instance_.computeDual();
+    ekk_instance_.computeSimplexDualInfeasible();
+  }
   // Record whether the solution with unperturbed costs is dual feasible
   const bool dual_feasible_with_unperturbed_costs =
       info.num_dual_infeasibilities == 0;
@@ -272,6 +275,7 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
   info.backtracking_basis_edge_weight_.resize(solver_num_tot);
 
   if (perturb_costs) {
+    HighsNodeLpTimer entry_timer(&HighsNodeLpTiming::dual_entry_perturbed);
     // Compute the dual values with perturbed costs
     ekk_instance_.computeDual();
     // Determine the number of dual infeasibilities after fixed
@@ -443,7 +447,11 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
           info.primal_simplex_bound_perturbation_multiplier;
       info.primal_simplex_bound_perturbation_multiplier = 0;
       HEkkPrimal primal_solver(ekk_instance_);
-      HighsStatus call_status = primal_solver.solve(true);
+      HighsStatus call_status;
+      {
+        HighsNodeLpTimer recovery_timer(&HighsNodeLpTiming::primal_recovery);
+        call_status = primal_solver.solve(true);
+      }
       // Restore any bound perturbation
       info.primal_simplex_bound_perturbation_multiplier =
           save_primal_simplex_bound_perturbation_multiplier;
@@ -636,6 +644,7 @@ void HEkkDual::initSlice(const HighsInt initial_num_slice) {
 }
 
 void HEkkDual::initialiseSolve() {
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::dual_setup);
   // Copy values of simplex solver options to dual simplex options
   primal_feasibility_tolerance =
       ekk_instance_.options_->primal_feasibility_tolerance;
@@ -1190,8 +1199,10 @@ void HEkkDual::rebuild() {
   // Recompute dual solution -- unless the basis and effective costs still
   // match the last computeDual snapshot (first rebuild of a warm bounds-only
   // re-solve), in which case workDual_ is already exact.
-  if (!dualValueReuseEnabled() || !ekk_instance_.freshDualValuesReusable())
+  if (!dualValueReuseEnabled() || !ekk_instance_.freshDualValuesReusable()) {
+    HighsNodeLpTimer dual_timer(&HighsNodeLpTiming::dual_rebuild_dual);
     ekk_instance_.computeDual();
+  }
 
   if (info.backtracking_) {
     // If backtracking, may change phase, so drop out
@@ -1248,6 +1259,8 @@ void HEkkDual::rebuild() {
 }
 
 void HEkkDual::cleanup() {
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::dual_cleanup);
+  if (auto* trace = nodeLpTimingSink()) ++trace->dual_cleanup_calls;
   if (solve_phase == kSolvePhase1) {
     // Take action to prevent infinite loop. Shouldn't get to this
     // stage, since cost perturbation isn't permitted unless the dual
@@ -1278,7 +1291,10 @@ void HEkkDual::cleanup() {
   if (ekk_instance_.options_->highs_debug_level > kHighsDebugLevelCheap)
     original_workDual = info.workDual_;
   // Compute the dual values
-  ekk_instance_.computeDual();
+  {
+    HighsNodeLpTimer dual_timer(&HighsNodeLpTiming::dual_cleanup_dual);
+    ekk_instance_.computeDual();
+  }
   // Possibly analyse the change in duals
   //  debugCleanup(ekk_instance_, original_workDual);
   // Compute the dual infeasibilities

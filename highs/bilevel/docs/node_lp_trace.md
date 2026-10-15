@@ -146,6 +146,23 @@ The executable exits nonzero on a mismatch or malformed/incomplete stream.
 A numerical/limit status disagreement is evidence to inspect, not permission
 to silently reclassify it as equivalent.
 
+## Native reconstruction attribution
+
+Version 5 adds call-scoped times for `computeDual` (including nested BTRAN and
+column pricing), `computePrimal`, dual solve initialization, cleanup, primal
+recovery, return-from-solve, factor construction and row partition construction.
+Counts accompany the main reconstruction calls. Call-site buckets distinguish
+unperturbed and perturbed dual entry, cleanup, rebuild and return dual work.
+They observe the existing operations and do not change numerical decisions.
+
+These times overlap: `compute_dual_price_s` and `compute_dual_btran_s` are inside
+`compute_dual_s`; call-site dual buckets are alternative classifications of
+that same work, and cleanup/return/factor/row work can also be inside existing
+initialization or rebuild scopes. Do not add these buckets to each other or
+subtract them all from EKK time. Compare native warm and restored groups
+separately from reconstructed replay, and count actual calls before selecting
+a cache or reconstruction optimization.
+
 ## Limits of the first version
 
 Native basis factors, basis ordering, running density estimates, perturbation
@@ -160,7 +177,7 @@ sentinel, `HighsInt` width, capture HiGHS version/git hash, and an exact option
 schema. It is a short-lived research format, not an archival interchange
 format. Version 2 added exact-cutoff timing; version 3 added exact-product and
 shadow metrics; version 4 adds ordered-row measurements and records
-`HBS_EKK_CUTOFF_ROW_PRICE`. The reader accepts versions 1 through 3 too. Missing
+`HBS_EKK_CUTOFF_ROW_PRICE`. Version 5 adds native reconstruction attribution. The reader accepts versions 1 through 4 too. Missing
 captured metrics are zero because they were not measured, and the missing row
 gate is explicitly reported as `unrecorded`; those historical traces may
 exercise the new candidate. Replay refuses different values of the four

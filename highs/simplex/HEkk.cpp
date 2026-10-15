@@ -2291,6 +2291,8 @@ bool HEkk::rebuildRefactor(HighsInt rebuild_reason) {
 HighsInt HEkk::computeFactor() {
   assert(status_.has_nla);
   if (status_.has_fresh_invert) return 0;
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::factor_rebuild);
+  if (auto* trace = nodeLpTimingSink()) ++trace->factor_rebuild_calls;
   // Clear any bad basis changes
   clearBadBasisChange();
   highsAssert(lpFactorRowCompatible(),
@@ -2557,6 +2559,8 @@ void HEkk::resetSyntheticClock() {
 
 void HEkk::initialisePartitionedRowwiseMatrix() {
   if (status_.has_ar_matrix) return;
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::row_partition);
+  if (auto* trace = nodeLpTimingSink()) ++trace->row_partition_calls;
   analysis_.simplexTimerStart(matrixSetupClock);
   // Row maxima cached from a previous row-wise matrix may correspond
   // to different values (e.g. another scale space)
@@ -3201,6 +3205,8 @@ void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
 }
 
 void HEkk::computePrimal() {
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::compute_primal);
+  if (auto* trace = nodeLpTimingSink()) ++trace->compute_primal_calls;
   analysis_.simplexTimerStart(ComputePrimalClock);
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_col = lp_.num_col_;
@@ -3246,6 +3252,8 @@ void HEkk::computePrimal() {
 }
 
 void HEkk::computeDual() {
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::compute_dual);
+  if (auto* trace = nodeLpTimingSink()) ++trace->compute_dual_calls;
   analysis_.simplexTimerStart(ComputeDualClock);
   // Buffer for the pi vector, retained across calls for the same reason as
   // compute_primal_col_ (see computePrimal): avoid a per-call setup()
@@ -3275,7 +3283,10 @@ void HEkk::computeDual() {
     info_.workDual_[i] = info_.workCost_[i] + info_.workShift_[i];
 
   if (dual_col.count) {
-    fullBtran(dual_col);
+    {
+      HighsNodeLpTimer btran_timer(&HighsNodeLpTiming::compute_dual_btran);
+      fullBtran(dual_col);
+    }
     // Create a local buffer for the values of reduced costs
     HVector dual_row;
     dual_row.setup(lp_.num_col_);
@@ -3283,8 +3294,11 @@ void HEkk::computeDual() {
     // dual objective, pricing); basic duals are zero by definition
     // and are written as such below, so don't price basic columns.
     analysis_.simplexTimerStart(PriceFullClock);
-    lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), dual_row,
-                                      dual_col);
+    {
+      HighsNodeLpTimer price_timer(&HighsNodeLpTiming::compute_dual_price);
+      lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), dual_row,
+                                        dual_col);
+    }
     analysis_.simplexTimerStop(PriceFullClock);
     for (HighsInt i = 0; i < lp_.num_col_; i++)
       if (basis_.nonbasicFlag_[i]) info_.workDual_[i] -= dual_row.array[i];
@@ -3819,6 +3833,8 @@ HighsStatus HEkk::returnFromEkkSolve(const HighsStatus return_status) {
 }
 
 HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::solve_return);
+  if (auto* trace = nodeLpTimingSink()) ++trace->solve_return_calls;
   // Always called before returning from HEkkPrimal/Dual::solve()
   if (solve_bailout_) {
     // If bailout has already been decided: check that it's for one of
@@ -3902,7 +3918,10 @@ HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
         // Reset the simplex costs and recompute duals after primal
         // phase 1
         initialiseCost(SimplexAlgorithm::kDual, kSolvePhase2);
-        computeDual();
+        {
+          HighsNodeLpTimer dual_timer(&HighsNodeLpTiming::solve_return_dual);
+          computeDual();
+        }
       }
       computeSimplexInfeasible();
       // Primal solution shouldn't be feasible
@@ -3953,7 +3972,10 @@ HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
       computePrimal();
       // Reset the simplex costs and recompute duals
       initialiseCost(SimplexAlgorithm::kDual, kSolvePhase2);
-      computeDual();
+      {
+        HighsNodeLpTimer dual_timer(&HighsNodeLpTiming::solve_return_dual);
+        computeDual();
+      }
       computeSimplexInfeasible();
       break;
     }

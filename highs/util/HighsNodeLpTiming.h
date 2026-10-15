@@ -47,6 +47,27 @@ struct HighsNodeLpTiming {
   uint64_t exact_row_nonfinite = 0;
   uint64_t exact_row_product_bit_mismatches = 0;
   uint64_t exact_row_decision_mismatches = 0;
+  double compute_dual = 0;
+  double compute_dual_btran = 0;
+  double compute_dual_price = 0;
+  double compute_primal = 0;
+  double dual_entry_unperturbed = 0;
+  double dual_entry_perturbed = 0;
+  double dual_cleanup = 0;
+  double dual_cleanup_dual = 0;
+  double dual_rebuild_dual = 0;
+  double solve_return = 0;
+  double solve_return_dual = 0;
+  double factor_rebuild = 0;
+  double row_partition = 0;
+  double dual_setup = 0;
+  double primal_recovery = 0;
+  uint64_t compute_dual_calls = 0;
+  uint64_t compute_primal_calls = 0;
+  uint64_t dual_cleanup_calls = 0;
+  uint64_t solve_return_calls = 0;
+  uint64_t factor_rebuild_calls = 0;
+  uint64_t row_partition_calls = 0;
 };
 
 // A single out-of-line accessor keeps the thread-local state in libhighs.

@@ -122,6 +122,12 @@ TEST_CASE("node LP replay preserves a warm update stream", "[node_lp_trace]") {
   REQUIRE(result.captured_tree_warm.timing.initialise > 0);
   REQUIRE(result.tree_warm.timing.choose_column > 0);
   REQUIRE(result.auxiliary.solves == 1);
+  REQUIRE(result.auxiliary.timing.compute_dual_calls > 0);
+  REQUIRE(result.captured_auxiliary.timing.compute_dual_calls > 0);
+  REQUIRE(result.captured_auxiliary.timing.compute_dual > 0);
+  REQUIRE(result.captured_auxiliary.timing.compute_primal_calls > 0);
+  REQUIRE(result.captured_auxiliary.timing.factor_rebuild_calls > 0);
+  REQUIRE(result.captured_auxiliary.timing.row_partition_calls > 0);
   std::remove(file.c_str());
 }
 
@@ -227,6 +233,11 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
       t.exact_row_product_bit_mismatches = i == 0 ? 3 : 4;
       t.exact_row_max_product_error = i == 0 ? 0.4 : 0.2;
       t.exact_row_max_bound_error = i == 0 ? 0.6 : 0.3;
+      t.compute_dual = i == 0 ? 0.3 : 0.2;
+      t.compute_dual_price = i == 0 ? 0.2 : 0.1;
+      t.solve_return_dual = i == 0 ? 0.1 : 0.05;
+      t.compute_dual_calls = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
+      t.factor_rebuild_calls = i == 0 ? 2 : 3;
       trace.end(h, status);
     }
   }
@@ -242,6 +253,11 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
   REQUIRE(t.exact_row_product_bit_mismatches == 7);
   REQUIRE(t.exact_row_max_product_error == Approx(0.4));
   REQUIRE(t.exact_row_max_bound_error == Approx(0.6));
+  REQUIRE(t.compute_dual == Approx(0.5));
+  REQUIRE(t.compute_dual_price == Approx(0.3));
+  REQUIRE(t.solve_return_dual == Approx(0.15));
+  REQUIRE(t.compute_dual_calls == UINT64_C(1100000000));
+  REQUIRE(t.factor_rebuild_calls == 5);
   std::remove(file.c_str());
 }
 
