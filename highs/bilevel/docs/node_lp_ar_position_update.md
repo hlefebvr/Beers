@@ -282,3 +282,29 @@ ON/OFF cases and strict trace integration passed. V10 tests also replay
 nonzero retired diagnostic fields, and versions 1–9 remain covered. Larger
 strict replay and native controls are reported separately from these tests;
 aggregate throughput and out-of-sample threshold tuning remain open.
+
+The final source pin `0afdea849e` was compared serially with `ddf8a95d3a`
+(unordered support, original CSC identities) on the same four accepted V10
+captures. Five alternating pairs each for xuLarge1000-1, OR30x250-0.25_6 and
+enigma-0.5, two for drayage: all 34 replays exited successfully, had zero
+source/replay status or optimal-objective mismatches, and shared each trace's
+per-call outcome digest. Binaries and private libraries were hash-pinned and
+their loaded library paths checked. No competing task build or solve ran.
+
+| Replay group | Baseline / final median CPU seconds | Final / baseline |
+| --- | ---: | ---: |
+| xuLarge1000-1 warm | 0.2863 / 0.2903 | 1.014 |
+| xuLarge1000-1 restore | 0.6772 / 0.6530 | 0.964 |
+| OR30x250 warm | 0.4267 / 0.4052 | 0.950 |
+| OR30x250 restore | 0.03884 / 0.03669 | 0.945 |
+| enigma warm / restore | 0.01516 / 0.01615; 0.01045 / 0.01088 | 1.065 / 1.042 |
+| drayage warm / restore | 6.027 / 6.229; 18.019 / 18.363 | 1.033 / 1.019 |
+
+The targeted dense restore repartition timer fell from 0.1340 s to 0.09785 s
+(0.730x; baseline range 0.1288–0.1843, final 0.08029–0.10277). OR warm update
+time was 6.55 ms to 5.55 ms, avoiding the universal row-id experiment's
+regression. Enigma and drayage did not build position maps. Other CPU ranges
+overlap; these loaded arm64 Mac controls (1-minute load 25–29) establish the
+local restore improvement, not aggregate or cross-platform solver speedups.
+The thresholds remain in-sample heuristics. Records and pin manifests live in
+the evaluation task's `scratchpad/ar-position-followups-20261015` directory.
