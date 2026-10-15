@@ -533,7 +533,8 @@ void HighsNodeLpTrace::end(Highs& solver, HighsStatus call_status) {
 
 bool replayNodeLpTrace(const std::string& filename,
                        HighsNodeLpReplayResult& result, std::ostream& report,
-                       const bool allow_cutoff_row_price_change) {
+                       const bool allow_cutoff_row_price_change,
+                       const bool ignore_time_limit) {
   result = HighsNodeLpReplayResult();
   try {
     std::ifstream in(filename, std::ios::binary);
@@ -571,7 +572,8 @@ bool replayNodeLpTrace(const std::string& filename,
     const std::string replay_row = row ? std::string("set:") + row : "unset";
     report << "captured_cutoff_row_environment=" << captured_row
            << " replay_cutoff_row_environment=" << replay_row
-           << " cutoff_row_change_allowed=" << allow_cutoff_row_price_change << '\n';
+           << " cutoff_row_change_allowed=" << allow_cutoff_row_price_change
+           << " time_limit_ignored=" << ignore_time_limit << '\n';
     require(timing_version < 4 || captured_row == replay_row || allow_cutoff_row_price_change,
             "cutoff row-pricing environment differs; use --allow-cutoff-row-price-change for an explicit A/B replay");
     uint64_t sequence = 0;
@@ -621,6 +623,9 @@ bool replayNodeLpTrace(const std::string& filename,
       // Convert its remaining allowance to this resident replay's clock.
       options.time_limit = std::isfinite(options.time_limit) ?
           solver.getRunTime() + std::max(0.0, getDouble(in)) : getDouble(in);
+      // A/B replays of a time-limited capture: wall-clock limits make the
+      // tail records nondeterministic under load.
+      if (ignore_time_limit) options.time_limit = kHighsInf;
       require(solver.passOptions(options) != HighsStatus::kError, "captured options rejected");
       if (getInt(in)) {
         solver.disableFrozenRandvec();

@@ -144,7 +144,11 @@ captured with the latch off and the first such record, which is also printed as
 `outcome_digest` hashes every record's replay call status, model status,
 iteration count and objective bits. Two replays of one trace with equal digests
 followed an identical trajectory; use it to show that an optimisation which
-should not change pivots indeed did not.
+should not change pivots indeed did not. A time-limited capture's tail records can
+hit the converted wall-clock limit at different points on a loaded machine,
+which makes those replays nondeterministic; `--no-time-limit` removes the
+per-record time limit for such A/B replays (those records then report their
+unlimited outcome as a status mismatch against the capture).
 
 `captured_*` measurements time the actual solve call and phases, excluding
 capture serialization. Replay prints every iteration deviation and its total,

@@ -1,14 +1,30 @@
 #include <iostream>
+#include <string>
 #include "util/HighsNodeLpTrace.h"
 
 int main(int argc, char** argv) {
-  const bool allow_change = argc == 3 &&
-      std::string(argv[1]) == "--allow-cutoff-row-price-change";
-  if (argc != 2 && !allow_change) {
-    std::cerr << "Usage: highs-node-lp-replay [--allow-cutoff-row-price-change] TRACE_FILE\n";
+  bool allow_change = false;
+  bool ignore_time_limit = false;
+  const char* trace = nullptr;
+  bool usage_error = false;
+  for (int arg = 1; arg < argc; ++arg) {
+    const std::string value = argv[arg];
+    if (value == "--allow-cutoff-row-price-change") {
+      allow_change = true;
+    } else if (value == "--no-time-limit") {
+      ignore_time_limit = true;
+    } else if (!trace && !value.empty() && value[0] != '-') {
+      trace = argv[arg];
+    } else {
+      usage_error = true;
+    }
+  }
+  if (usage_error || !trace) {
+    std::cerr << "Usage: highs-node-lp-replay [--allow-cutoff-row-price-change]"
+                 " [--no-time-limit] TRACE_FILE\n";
     return 2;
   }
   HighsNodeLpReplayResult result;
-  return replayNodeLpTrace(argv[allow_change ? 2 : 1], result, std::cout,
-                           allow_change) ? 0 : 1;
+  return replayNodeLpTrace(trace, result, std::cout, allow_change,
+                           ignore_time_limit) ? 0 : 1;
 }
