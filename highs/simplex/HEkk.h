@@ -321,6 +321,21 @@ class HEkk {
   double solve_error_value_ = 0;
   double cachedFactorSolveError();
 
+  // HBS_EKK_PRIMAL_REUSE: the inputs and result of the last computePrimal().
+  // baseValue_ = -B^{-1} sum_{j nonbasic} a_j x_j depends only on the factor
+  // (key), the basic index and the nonbasic values, so an unchanged state
+  // reproduces the stored result.
+  bool has_primal_cache_ = false;
+  PersistentWorkKey primal_cache_key_;
+  std::vector<HighsInt> primal_cache_basic_index_;
+  std::vector<double> primal_cache_work_value_;
+  std::vector<double> primal_cache_base_value_;
+  // Result density fed to the primal_col_density estimate (< 0: no FTRAN).
+  double primal_cache_local_density_ = -1;
+  bool reuseComputedPrimal();
+  void storeComputedPrimal(double local_density);
+  void computePrimalFull();
+
   // HBS_EKK_PERSIST_CHECK: recompute every reused value and compare. A
   // diagnostic: failures are counted, reported on stderr and summarised at
   // exit, never acted upon.

@@ -19,6 +19,8 @@ struct HighsEkkWorkCounters {
   double factor_solve_error = 0;
   uint64_t perturbed_dual_solves = 0;
   uint64_t solve_error_cache_hits = 0;
+  uint64_t primal_reuse_hits = 0;
+
   // HBS_EKK_PERSIST_CHECK: reused values recomputed and compared.
   uint64_t persist_checks = 0;
   uint64_t persist_check_failures = 0;
@@ -36,6 +38,8 @@ struct HighsEkkWorkCounters {
     factor_solve_error_refactors += b.factor_solve_error_refactors;
     perturbed_dual_solves += b.perturbed_dual_solves;
     solve_error_cache_hits += b.solve_error_cache_hits;
+    primal_reuse_hits += b.primal_reuse_hits;
+
     persist_checks += b.persist_checks;
     persist_check_failures += b.persist_check_failures;
     if (b.persist_check_max_error > persist_check_max_error)

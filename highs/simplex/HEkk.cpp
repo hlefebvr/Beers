@@ -30,6 +30,12 @@
 #include <cstdlib>
 
 namespace {
+bool primalReuseEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_PRIMAL_REUSE", false);
+  return enabled;
+}
+
 bool solveErrorCacheEnabled() {
   static const bool enabled =
       ::highs::bilevel::util::hbs_env_on("HBS_EKK_SOLVE_ERROR_CACHE", false);
@@ -3269,6 +3275,71 @@ void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
 }
 
 void HEkk::computePrimal() {
+  if (primalReuseEnabled() && reuseComputedPrimal()) return;
+  computePrimalFull();
+}
+
+bool HEkk::reuseComputedPrimal() {
+  // HBS_EKK_PRIMAL_REUSE: reuse a stored computePrimal() result for the same
+  // factor, matrix, scaling space and basic index when every nonbasic value
+  // is unchanged. The full computation then reproduces it -- e.g. on the
+  // first rebuild of a solve whose initialisation already computed it, or at
+  // the initialisation of a re-solve whose bound changes all fell on basic
+  // variables. Basic-variable bounds only enter baseLower_/baseUpper_,
+  // which are always refreshed.
+  if (!has_primal_cache_) return false;
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_tot = lp_.num_col_ + num_row;
+  if (!(primal_cache_key_ == persistentWorkKey()) ||
+      primal_cache_basic_index_ != basis_.basicIndex_ ||
+      (HighsInt)primal_cache_work_value_.size() != num_tot)
+    return false;
+  for (HighsInt i = 0; i < num_tot; i++)
+    if (basis_.nonbasicFlag_[i] &&
+        info_.workValue_[i] != primal_cache_work_value_[i])
+      return false;
+  if (persistCheckEnabled()) {
+    // Diagnostic: take the ordinary path and compare its result with what
+    // reuse would have produced. Behaviour stays that of the gate off.
+    const std::vector<double> predicted = primal_cache_base_value_;
+    computePrimalFull();
+    double error = 0;
+    for (HighsInt i = 0; i < num_row; i++)
+      error = std::max(error, std::fabs(predicted[i] - info_.baseValue_[i]));
+    recordPersistCheck("primal reuse", error, error != 0);
+    return true;
+  }
+  // Replay the density-estimate update the full computation would make, so
+  // later path choices are unchanged too.
+  if (primal_cache_local_density_ >= 0)
+    updateOperationResultDensity(primal_cache_local_density_,
+                                 info_.primal_col_density);
+  nodeLpCount(&HighsEkkWorkCounters::primal_reuse_hits);
+  for (HighsInt i = 0; i < num_row; i++) {
+    const HighsInt iCol = basis_.basicIndex_[i];
+    info_.baseValue_[i] = primal_cache_base_value_[i];
+    info_.baseLower_[i] = info_.workLower_[iCol];
+    info_.baseUpper_[i] = info_.workUpper_[iCol];
+  }
+  info_.num_primal_infeasibilities = kHighsIllegalInfeasibilityCount;
+  info_.max_primal_infeasibility = kHighsIllegalInfeasibilityMeasure;
+  info_.sum_primal_infeasibilities = kHighsIllegalInfeasibilityMeasure;
+  return true;
+}
+
+void HEkk::storeComputedPrimal(const double local_density) {
+  const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
+  has_primal_cache_ = true;
+  primal_cache_key_ = persistentWorkKey();
+  primal_cache_basic_index_ = basis_.basicIndex_;
+  primal_cache_work_value_.assign(info_.workValue_.begin(),
+                                  info_.workValue_.begin() + num_tot);
+  primal_cache_base_value_.assign(info_.baseValue_.begin(),
+                                  info_.baseValue_.begin() + lp_.num_row_);
+  primal_cache_local_density_ = local_density;
+}
+
+void HEkk::computePrimalFull() {
   HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::compute_primal);
   nodeLpCount(&HighsEkkWorkCounters::compute_primal_calls);
   analysis_.simplexTimerStart(ComputePrimalClock);
@@ -3291,13 +3362,14 @@ void HEkk::computePrimal() {
       lp_.a_matrix_.collectAj(primal_col, i, info_.workValue_[i]);
     }
   }
+  double local_primal_col_density = -1;
   // It's possible that the buffer has no nonzeros, so performing
   // FTRAN is unnecessary. Not much of a saving, but the zero density
   // looks odd in the analysis!
   if (primal_col.count) {
     simplex_nla_.ftran(primal_col, info_.primal_col_density,
                        analysis_.pointer_serial_factor_clocks);
-    const double local_primal_col_density = (double)primal_col.count / num_row;
+    local_primal_col_density = (double)primal_col.count / num_row;
     updateOperationResultDensity(local_primal_col_density,
                                  info_.primal_col_density);
   }
@@ -3312,6 +3384,7 @@ void HEkk::computePrimal() {
   info_.max_primal_infeasibility = kHighsIllegalInfeasibilityMeasure;
   info_.sum_primal_infeasibilities = kHighsIllegalInfeasibilityMeasure;
 
+  if (primalReuseEnabled()) storeComputedPrimal(local_primal_col_density);
   analysis_.simplexTimerStop(ComputePrimalClock);
 }
 
