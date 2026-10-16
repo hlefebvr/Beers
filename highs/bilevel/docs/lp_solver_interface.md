@@ -233,7 +233,7 @@ adapter or `nullptr` for any other backend.
 | Mechanism | Purpose | Rule |
 |---|---|---|
 | Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
-| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), `loadHighsLp`; the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, or for performance-only latches. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
+| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, or for performance-only latches. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
 | Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M8, M9, `setSolution` warm starts) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall |
 
 ## Ownership and lifetime
@@ -965,9 +965,10 @@ HiGHS set-up with no neutral meaning), and the static `loadHighsLpInto`
 5. **Limits are per solve.** The repair LP already set its time limit
    before each solve; the request carries the same `max(remaining, 0.1)`.
    The probe and EF wrote `remaining` as an absolute limit on a fresh
-   instance's run clock (microseconds since construction); the backend now
-   adds `getRunTime()`, which differs by that offset and matters only when
-   the limit binds. The repair's tick cap becomes `work_limit`, relative to
+   instance's run clock; the backend now writes `getRunTime() +
+   remaining`. The two are identical: HiGHS starts the run clock only when
+   a solve starts (`Highs::calledOptimizeModel`, `timer_.start()`), so on a
+   fresh instance `getRunTime()` reads 0. The repair's tick cap becomes `work_limit`, relative to
    the solve's start: the backend's stop is `effort() + cap`, the old
    `ticks0 + cap` (a unit is a tick, the conversion multiplies by 1.0), and
    an infinite cap installs nothing, as the old code started no callback.
