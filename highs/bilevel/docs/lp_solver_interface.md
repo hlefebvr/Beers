@@ -253,7 +253,7 @@ adapter or `nullptr` for any other backend.
 | Interface | HiGHS (`HighsLpBackend`) | CPLEX |
 |---|---|---|
 | construct / `clone` | `Highs`; `output_flag=false`, `passOptions`, `passModel`, `setBasis` | `CPXopenCPLEX` + `CPXcreateprob` / `CPXcloneprob` |
-| `configure` | `setOptionValue` (tolerances, `random_seed`, `output_flag`, `presolve`, `solver`/`simplex_strategy`) | `CPXsetdblparam`/`CPXsetintparam`: `EPRHS`, `EPOPT`, `RANDOMSEED`, `SCRIND`, `PREIND`, `LPMETHOD` |
+| `configure` | `setOptionValue` (tolerances, `random_seed`, `output_flag`, `presolve`, `solver`/`simplex_strategy`, `simplex_iteration_limit`, `parallel` on/off; `LpThreads::kSerial` sets `parallel = off` at each solve regardless) | `CPXsetdblparam`/`CPXsetintparam`: `EPRHS`, `EPOPT`, `RANDOMSEED`, `SCRIND`, `PREIND`, `LPMETHOD`, `ITLIM`; `parallel = kOff` -> `CPX_PARAM_THREADS = 1` unless `kFixed` sets the threads |
 | `loadModel` | `toHighsLp` + `passModel(HighsLp)` | `CPXcopylp` (+ `CPXchgobjoffset`) |
 | model queries | `getLp()` fields; `getColumn` / `getRow` from the stored matrix in either orientation | `CPXgetnumcols`, `CPXgetnumrows`, `CPXgetobjsen`, `CPXgetobjoffset`, `CPXgetobj`, `CPXgetlb` / `CPXgetub`, `CPXgetrhs` + `CPXgetsense` + `CPXgetrngval`, `CPXgetcols` / `CPXgetrows` |
 | `changeObjectiveSense` / `Offset` | `changeObjectiveSense` / `changeObjectiveOffset` | `CPXchgobjsen` / `CPXchgobjoffset` |

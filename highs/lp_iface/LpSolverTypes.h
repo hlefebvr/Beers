@@ -249,8 +249,9 @@ struct LpSettings {
   LpMethod method = LpMethod::kDefault;
   LpThreads threads = LpThreads::kInherit;
   int num_threads = 0;  // used by LpThreads::kFixed only
-  // Parallelism inside one solve (parallel simplex variants), independent
-  // of the thread policy above.  kDefault: leave alone.
+  // Parallelism inside one solve.  kDefault: leave alone.  The thread
+  // policy takes precedence: kSerial implies no intra-solve parallelism
+  // whatever this says; with kInherit or kFixed this toggle decides.
   LpToggle parallel = LpToggle::kDefault;
   // Simplex iteration limit of every solve that does not set its own.  < 0:
   // leave alone; kLpCountInf: no limit.
