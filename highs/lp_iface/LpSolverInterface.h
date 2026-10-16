@@ -93,7 +93,9 @@ class LpSolverInterface {
   virtual const double* rowUpperData() const = 0;
   // Read-only view of A column-wise, no copy: column j holds row indices
   // index[start[j] .. start[j + 1]) with values value[...], in the
-  // backend's entry order (the order getColumn() reports).  Valid until the
+  // backend's entry order (the order getColumn() reports).  That order is
+  // unspecified (HiGHS: load order, added rows appended); callers must not
+  // infer a row's identity from its position in the column.  Valid until the
   // next mutating call.  false (pointers untouched) when the backend cannot
   // provide it; getColumn() always works.
   virtual bool colwiseMatrixData(const LpIndex*& start, const LpIndex*& index,

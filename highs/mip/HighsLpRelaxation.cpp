@@ -2731,18 +2731,20 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
                 mipsolver.mipdata_->feastol)
               continue;
 
-            // The column's cut entries follow its model entries.
-            const HighsInt colStart =
-                matrix.start[i] + (mipsolver.model_->a_matrix_.start_[i + 1] -
-                                   mipsolver.model_->a_matrix_.start_[i]);
+            const HighsInt colStart = matrix.start[i];
             const HighsInt colEnd = matrix.start[i + 1];
+            const HighsInt numModelEntries =
+                mipsolver.model_->a_matrix_.start_[i + 1] -
+                mipsolver.model_->a_matrix_.start_[i];
 
             // skip further checks if the column has no entry in any cut
-            if (colStart == colEnd) continue;
+            if (colEnd - colStart == numModelEntries) continue;
 
+            // Only the cut rows' entries; where in the column they sit is
+            // the backend's business.
             for (HighsInt j = colStart; j < colEnd; ++j) {
               HighsInt row = matrix.index[j];
-              assert(row >= mipsolver.numRow());
+              if (row < mipsolver.numRow()) continue;
 
               // age is already zero, so irrelevant whether we reset it
               if (lprows[row].age == 0) continue;
