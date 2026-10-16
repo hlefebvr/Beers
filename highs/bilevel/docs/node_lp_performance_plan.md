@@ -91,7 +91,10 @@ the dense pilot and lowers restored-call time locally. Broader basis-only
 row-storage reuse still needs memory, ordering and invalidation analysis.
 [Persistent HEkk state](node_lp_persistence.md) then removes repeated
 per-solve work (solve-error checks, basic-value computations, row-wise matrix
-rebuilds, perturbed duals) behind separate gates, with measured applicability.
+rebuilds) behind separate gates, with measured applicability; its two
+rounding-changing gates (primal delta, perturbed-dual reuse) were removed on
+2026-10-16 as inert in a seed-paired set50 evaluation
+([measured negatives](measured_negatives.md#node-lp-matrix-bookkeeping)).
 [Ordered row PRICE in `computeDual`](node_lp_dual_row_price.md) prices
 reconstruction through the resident row matrix, and the
 [positioned partition update](node_lp_ar_position_update.md) removes the

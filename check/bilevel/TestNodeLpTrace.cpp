@@ -326,9 +326,11 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
 }
 
 TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_lp_trace]") {
-  // Header gate positions: 9 is the dual row-price gate, 10 its shadow
-  // (diagnostic, never refused) and 11 the row-wise position-update gate.
-  const int gate_number = GENERATE(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11);
+  // Header gate positions: 3-8 are the persistence gates, of which 6 and 7
+  // are the retired slots (never refused, see the retired-slot case below),
+  // 9 is the dual row-price gate, 10 its shadow (diagnostic, never refused)
+  // and 11 the row-wise position-update gate.
+  const int gate_number = GENERATE(0, 1, 2, 3, 4, 5, 8, 9, 11);
   const bool reuse_gate = gate_number == 1;
   const bool rowmax_gate = gate_number == 2;
   const bool persistence_gate = gate_number >= 3 && gate_number <= 8;
@@ -466,7 +468,8 @@ TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
   std::remove(current.c_str()); std::remove(old.c_str());
 }
 
-// Old V10 traces can contain nonzero diagnostics removed from the runtime.
+// Old V10 traces can contain nonzero diagnostics and set gates removed from
+// the runtime.
 TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") {
   const std::string file = path("-retired-v10.trace");
   std::remove(file.c_str());
@@ -498,6 +501,27 @@ TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") 
   }
   const size_t timing_begin = bytes.size() - (119 + 2) * 8;
   REQUIRE(timing_begin > offset);
+  // Retired persistence gates (HBS_EKK_PRIMAL_DELTA, HBS_EKK_DUAL_PERTURBED_
+  // REUSE) recorded as set by an older capture, and their retired counters
+  // (words 82-85 and 89-91 of the V8 block) holding values.
+  {
+    size_t at = 3 * sizeof(int64_t);
+    for (int i = 0; i < 15; ++i) {
+      int64_t size;
+      std::memcpy(&size, bytes.data() + at, sizeof(size));
+      at += sizeof(int64_t);
+      if (i == 13 || i == 14) {
+        REQUIRE(size == 5);
+        REQUIRE(std::string(bytes.data() + at, size) == "unset");
+        std::memcpy(bytes.data() + at, "set:1", 5);
+      }
+      at += size;
+    }
+  }
+  for (int word : {82, 83, 84, 85, 89, 90, 91}) {
+    const int64_t old_count = 987654321;
+    std::memcpy(bytes.data() + timing_begin + word * 8, &old_count, 8);
+  }
   const double old_time = 1.25;
   std::memcpy(bytes.data() + timing_begin + 108 * 8, &old_time, 8);
   for (int word : {115, 116}) {
@@ -515,5 +539,12 @@ TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") 
   REQUIRE(result.mismatches == 0);
   REQUIRE(result.tree_anchor.solves == 1);
   REQUIRE(result.captured_tree_anchor.solves == 1);
+  REQUIRE(report.str().find("retired_persistence_environment=HBS_EKK_PRIMAL_DELTA "
+                            "captured=set:1 ignored=1") != std::string::npos);
+  REQUIRE(report.str().find("retired_persistence_environment="
+                            "HBS_EKK_DUAL_PERTURBED_REUSE captured=set:1 ignored=1") !=
+          std::string::npos);
+  REQUIRE(report.str().find("perturbed_dual_reuse_hits") == std::string::npos);
+  REQUIRE(report.str().find("987654321") == std::string::npos);
   std::remove(file.c_str());
 }

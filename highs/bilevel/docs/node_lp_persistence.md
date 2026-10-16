@@ -57,7 +57,7 @@ on every solve, and `HEkkDual`'s ordinary flip/shift/phase-1 recovery handles
 a wrong sign.
 
 `HBS_EKK_PERSIST_CHECK=1` recomputes every reused value and compares it
-(bitwise for reuse, 1e-9 relative for incremental updates);
+bitwise;
 `HBS_EKK_PERSIST_CHECK_CORRUPT=1` offsets each reused value before the
 comparison so that every check must fail.
 
@@ -67,10 +67,17 @@ comparison so that every check must fail.
 |---|---|---|
 | `HBS_EKK_SOLVE_ERROR_CACHE` | reuse the last `factorSolveError()` value for an unchanged key, basic index and expected density | identical |
 | `HBS_EKK_PRIMAL_REUSE` | reuse the last `computePrimal()` result for an unchanged key, basic index and nonbasic values | identical in every control |
-| `HBS_EKK_PRIMAL_DELTA` | also update `x_B -= B^{-1} sum a_j dx_j` with one FTRAN when only nonbasic values changed | rounding differs |
 | `HBS_EKK_AR_REPARTITION` | keep the row-wise matrix through partition-only invalidations; rewrite only reordered or repartitioned rows from a canonical copy | identical (bitwise equal to a fresh build) |
 | `HBS_FREEZE_GUARD_TREE` | sample the freeze guard on warm tree solves only; no backstop on the resident LP | tie-breaking differs |
-| `HBS_EKK_DUAL_PERTURBED_REUSE` | reuse or update the previous final rebuild's perturbed duals (`dc_N - A_N^T B^{-T} dc_B`) | rounding differs |
+
+Two further gates of the original branch, `HBS_EKK_PRIMAL_DELTA` (update
+`x_B -= B^{-1} sum a_j dx_j` with one FTRAN when only nonbasic values
+changed) and `HBS_EKK_DUAL_PERTURBED_REUSE` (reuse or update the previous
+final rebuild's perturbed duals), changed rounding and were removed on
+2026-10-16 after a seed-paired set50 evaluation found them neutral or inert
+(pooled 0.997 and 1.001; the latter left 40/40 trees identical). The
+measurements below still name them as historical evidence; see
+[measured negatives](measured_negatives.md#node-lp-matrix-bookkeeping).
 
 Rate-limiting `factorSolveError()` was rejected: on enigma-0.9 the check
 triggers 164 refactors in 189k calls, at update counts from 2 upward, so
@@ -90,8 +97,8 @@ capacity). It shares the resident row starts. With 32-bit indices, the
 coefficient copy adds approximately 12 bytes per matrix nonzero per HEkk.
 
 Persistence checks reject nonfinite values and compare exact reuse bitwise,
-including signed zero. Incremental comparisons use finite-aware relative
-errors. The checker uses independent scratch reconstruction and preserves the
+including signed zero. (Incremental comparisons used finite-aware relative
+errors until the incremental gates were removed.) The checker uses independent scratch reconstruction and preserves the
 production caches and update chains. Exact primal reuse additionally guards
 the FTRAN traversal selected by the input density. Version 8 of the trace
 records persistence gates and native work counters alongside PR #17 metrics.
@@ -192,10 +199,12 @@ Default on (since 2026-10-15; `=0` disables each): the exact bundle (`HBS_EKK_SO
 `HBS_EKK_PRIMAL_REUSE`, `HBS_EKK_AR_REPARTITION`). The original controls matched final nodes and LP iterations
 and reported 1-15% higher nodes per second on 8 of 9 instances. This is
 historical local evidence; the combined build needs separate evaluation.
-Measure `HBS_FREEZE_GUARD_TREE` with `HBS_EKK_DUAL_PERTURBED_REUSE` (and
-optionally `HBS_EKK_PRIMAL_DELTA`) as one curated-benchmark arm with paired
-seeds before a default change: they change trees, and the local results
-(0.98-1.42) cannot separate throughput from trajectory.
+The 2026-10-16 seed-paired set50 evaluation (campaign `stack-eval-20261016`
+in the evaluation scratchpad) removed `HBS_EKK_DUAL_PERTURBED_REUSE` (inert:
+1.001, 40/40 identical trees) and `HBS_EKK_PRIMAL_DELTA` (0.997, within
+noise). `HBS_FREEZE_GUARD_TREE` measured a pooled time-limit node-rate gain
+of 7.8% with solved-instance time neutral (1.001) and stays off pending a
+time-limit-heavy throughput check.
 
 ## Not done
 

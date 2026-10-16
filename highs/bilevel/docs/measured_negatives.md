@@ -158,6 +158,28 @@ matrices; retain direct CSC identities otherwise. These loaded-Mac kernel
 measurements do not establish an aggregate solver speedup. See the
 [position-map contract](node_lp_ar_position_update.md#row-local-map-identities).
 
+**Rounding-changing warm re-solve persistence: removed as inert.** Two
+default-off gates from the persistent-HEkk branch were measured seed-paired
+on 2026-10-16 (set50: 50 curated-espresso instances stratified by family,
+120 s, `-j 1`, seeds 1-3, each seed against a same-binary control, #20 stack
+`e394cf995f`; campaign `highs-bilevel-evaluation/scratchpad/stack-eval-20261016/` (REPORT.md, an-set50-seeds.txt; motherbase `results/se16-s50-*`, unfinalized)).
+`HBS_EKK_DUAL_PERTURBED_REUSE` (reuse or update the previous final rebuild's
+perturbed duals) gave a pooled time ratio of 1.001 with **identical trees on
+40 of 40 solved instances in every seed** and time-limit node rates of
+0.988-0.991; combined with `HBS_FREEZE_GUARD_TREE` it was again 1.001 and
+40/40 identical. It fires only while the random vectors stay frozen, and
+the perturbed `computeDual()` it skips is already cheap after the ordered
+row PRICE. `HBS_EKK_PRIMAL_DELTA` (one aggregate FTRAN for changed nonbasic
+values) gave 0.997 (per seed 0.973 / 1.011 / 1.007) while changing about half
+the trees; its pooled time-limit node-rate gain of 3.7% is drayage alone, an
+instance whose totals drift between identical runs. Set-level seed noise is
+about 5% and time-limit node rate +-1.5%, so neither is distinguishable from
+noise. The local replay controls that motivated them (warm-group CPU 0.70-0.85
+with all gates) did not survive into end-to-end time. Both gates, their
+counters and the relative-tolerance checker lane were removed; trace V8-V10
+keep their slots as reserved values. Do not re-propose without a mechanism
+that also removes a real per-node cost on the current stack.
+
 ---
 
 ## 2. Unsound reductions — do not re-enable

@@ -837,8 +837,8 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_lambda_sparse_identity hbs_lambda_sparse_parallel
     PROPERTIES TIMEOUT 240)
   # HBS_EKK_* warm re-solve persistence gates: exact gates keep the replay
-  # digest, the persistence check passes (and fails under corruption), the
-  # rounding-changing gates fire, and a gated full solve keeps the optimum.
+  # digest, the persistence check passes (and fails under corruption), and a
+  # gated full solve keeps the optimum.
   add_test(NAME hbs_ekk_persist_integration
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ekk_persist.py"
       "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
@@ -852,7 +852,7 @@ if(BUILD_BILEVEL)
     add_test(NAME hbs_ekk_persist_lp_unit
       COMMAND unit_tests "[highs_lp_solver]")
     set_tests_properties(hbs_ekk_persist_lp_unit PROPERTIES TIMEOUT 600
-      ENVIRONMENT "HBS_EKK_SOLVE_ERROR_CACHE=1;HBS_EKK_PRIMAL_DELTA=1;HBS_EKK_AR_REPARTITION=1;HBS_FREEZE_GUARD_TREE=1;HBS_EKK_DUAL_PERTURBED_REUSE=1")
+      ENVIRONMENT "HBS_EKK_SOLVE_ERROR_CACHE=1;HBS_EKK_PRIMAL_REUSE=1;HBS_EKK_AR_REPARTITION=1;HBS_FREEZE_GUARD_TREE=1")
     # HBS_EKK_AR_POSITION_UPDATE (default on): the LP unit cases with its
     # maps explicitly on and off, each process-wide. Tests compare each
     # update to the original scan and detect a deliberately corrupted map.

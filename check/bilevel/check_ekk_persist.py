@@ -9,8 +9,8 @@ limits (deterministic):
 * every gate together with HBS_EKK_PERSIST_CHECK reports checks and no
   failures, while HBS_EKK_PERSIST_CHECK_CORRUPT makes the same checks fail
   (the instrument is live);
-* every gate together keeps the replay's status/objective agreement with the
-  capture, and the rounding-changing gates fire somewhere in the set.
+* every gate together (with HBS_FREEZE_GUARD_TREE) keeps the replay's
+  status/objective agreement with the capture.
 
 A full solve with every gate must reproduce the control's optimum.
 """
@@ -33,8 +33,7 @@ EXACT = {"HBS_EKK_SOLVE_ERROR_CACHE": "1", "HBS_EKK_PRIMAL_REUSE": "1",
          "HBS_EKK_AR_REPARTITION": "1"}
 # The exact bundle is on by default; the control turns it off explicitly.
 OFF = {k: "0" for k in EXACT}
-ALL = dict(EXACT, HBS_EKK_PRIMAL_DELTA="1", HBS_EKK_DUAL_PERTURBED_REUSE="1",
-           HBS_FREEZE_GUARD_TREE="1")
+ALL = dict(EXACT, HBS_FREEZE_GUARD_TREE="1")
 
 
 def run(args, env, allow_fail=False):
@@ -74,8 +73,6 @@ def outcome(text):
     return status[-1], float(obj[-1])
 
 
-fired = {"primal_delta_hits": 0, "perturbed_dual_reuse_hits": 0,
-         "perturbed_dual_delta_hits": 0}
 with tempfile.TemporaryDirectory(prefix="hbs-ekk-persist-") as tmp:
     for index, instance in enumerate(instances):
         trace = Path(tmp) / f"nodes{index}.trace"
@@ -106,12 +103,8 @@ with tempfile.TemporaryDirectory(prefix="hbs-ekk-persist-") as tmp:
         assert digest(corrupt) == digest(checked), (instance, corrupt, checked)
         assert mismatches(checked) == mismatches(corrupt) == mismatches(every), instance
         assert mismatches(every) == mismatches(control), (instance, every)
-        for name in fired:
-            fired[name] += counter(every, name)
         print(f"{Path(instance).name}: digest {digest(control)}, {checks} checks, "
               f"{mismatches(control)} replay mismatches in every arm")
-    for name, count in fired.items():
-        assert count > 0, (name, fired)
 
     first = instances[0]
     args = [solver, "-i", first, "-t", "60", "-j", "1", "-r", "lp-lp"]
@@ -122,4 +115,4 @@ with tempfile.TemporaryDirectory(prefix="hbs-ekk-persist-") as tmp:
     assert reference is not None and math.isclose(gated_solve[1], reference,
                                                   rel_tol=1e-6, abs_tol=1e-6)
     assert math.isclose(control_solve[1], gated_solve[1], rel_tol=1e-9, abs_tol=1e-9)
-    print(f"gates fired: {fired}; full solve {gated_solve} matches control")
+    print(f"full solve {gated_solve} matches control")

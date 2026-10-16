@@ -287,11 +287,8 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
   if (perturb_costs) {
     HighsNodeLpTimer entry_timer(&HighsNodeLpTiming::dual_entry_perturbed);
     nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_solves);
-    // Compute the dual values with perturbed costs, or reuse/update those of
-    // the previous solve's final rebuild (HBS_EKK_DUAL_PERTURBED_REUSE).
-    if (!HEkk::perturbedDualReuseEnabled() ||
-        !ekk_instance_.reusePerturbedDuals())
-      ekk_instance_.computeDual();
+    // Compute the dual values with perturbed costs
+    ekk_instance_.computeDual();
     // Determine the number of dual infeasibilities after fixed
     // variable flips
     computeDualInfeasibilitiesWithFixedVariableFlips();

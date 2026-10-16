@@ -147,18 +147,6 @@ bool primalReuseEnabled() {
   return enabled;
 }
 
-bool primalDeltaEnabled() {
-  static const bool enabled =
-      ::highs::bilevel::util::hbs_env_on("HBS_EKK_PRIMAL_DELTA", false);
-  return enabled;
-}
-
-// Incremental updates chained on one factor before a full recompute.
-constexpr HighsInt kPrimalDeltaMaxChain = 16;
-
-// Incremental dual updates chained on one factor before a full recompute.
-constexpr HighsInt kPerturbedDualMaxChain = 16;
-
 bool arRepartitionEnabled() {
   static const bool enabled =
       ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", true);
@@ -192,7 +180,7 @@ PersistCheckSummary& persistCheckSummary() {
 
 HighsSimplexPersistComparison HighsSimplexPersistComparison::compare(
     const std::vector<double>& predicted, const std::vector<double>& reference,
-    const bool relative, const bool corrupt) {
+    const bool corrupt) {
   HighsSimplexPersistComparison result;
   if (predicted.size() != reference.size() || !finiteValues(predicted) ||
       !finiteValues(reference)) {
@@ -200,7 +188,6 @@ HighsSimplexPersistComparison HighsSimplexPersistComparison::compare(
     result.error = kHighsInf;
     return result;
   }
-  double scale = 1;
   for (size_t i = 0; i < predicted.size(); ++i) {
     const double difference = std::fabs(predicted[i] - reference[i]);
     if (!std::isfinite(difference)) {
@@ -209,11 +196,10 @@ HighsSimplexPersistComparison HighsSimplexPersistComparison::compare(
       return result;
     }
     result.error = std::max(result.error, difference);
-    scale = std::max(scale, std::fabs(reference[i]));
   }
-  result.failed = relative ? result.error > 1e-9 * scale :
-      (!predicted.empty() && std::memcmp(predicted.data(), reference.data(),
-                                         predicted.size() * sizeof(double)));
+  result.failed =
+      !predicted.empty() && std::memcmp(predicted.data(), reference.data(),
+                                        predicted.size() * sizeof(double));
   // Fault injection must remain detectable for large values and empty arrays,
   // where adding one may round away. It never touches production state.
   if (corrupt) {
@@ -221,12 +207,6 @@ HighsSimplexPersistComparison HighsSimplexPersistComparison::compare(
     result.error = std::max(result.error, 1.0);
   }
   return result;
-}
-
-bool HEkk::perturbedDualReuseEnabled() {
-  static const bool enabled = ::highs::bilevel::util::hbs_env_on(
-      "HBS_EKK_DUAL_PERTURBED_REUSE", false);
-  return enabled;
 }
 
 double HEkk::persistCheckCorruption() {
@@ -2991,7 +2971,7 @@ bool HEkk::repartitionRetainedRowwiseMatrix() {
     HighsSparseMatrix fresh;
     fresh.createRowwisePartitioned(lp_.a_matrix_, basis_.nonbasicFlag_.data());
     const auto check = HighsSimplexPersistComparison::compare(
-        ar_matrix_.value_, fresh.value_, false, persistCheckCorruption() != 0);
+        ar_matrix_.value_, fresh.value_, persistCheckCorruption() != 0);
     const bool same = fresh.start_ == ar_matrix_.start_ &&
                       fresh.p_end_ == ar_matrix_.p_end_ &&
                       fresh.index_ == ar_matrix_.index_;
@@ -3663,14 +3643,13 @@ void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
 }
 
 void HEkk::computePrimal() {
-  if ((primalReuseEnabled() || primalDeltaEnabled()) && reuseComputedPrimal())
-    return;
+  if (primalReuseEnabled() && reuseComputedPrimal()) return;
   computePrimalFull();
 }
 
 bool HEkk::reuseComputedPrimal() {
   // An exact reuse retains the full FTRAN's factor, RHS and both density
-  // selection predicates. Incremental updates remain a separate opt-in lane.
+  // selection predicates.
   if (!has_primal_cache_) return false;
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_tot = lp_.num_col_ + num_row;
@@ -3682,65 +3661,22 @@ bool HEkk::reuseComputedPrimal() {
       !std::isfinite(info_.primal_col_density))
     return false;
   const double input_density = info_.primal_col_density;
-  HVector& primal_col = compute_primal_col_;
-  if ((HighsInt)primal_col.array.size() != num_row) primal_col.setup(num_row);
-  primal_col.clear();
-  HighsInt num_changed = 0;
-  int64_t delta_work = 0;
-  const bool delta = primalDeltaEnabled();
   for (HighsInt i = 0; i < num_tot; i++) {
     if (!basis_.nonbasicFlag_[i]) continue;
     const double value = info_.workValue_[i];
     const double cached = primal_cache_work_value_[i];
     if (!std::isfinite(value) || !std::isfinite(cached)) return false;
-    if (value == cached) {
-      if (std::memcmp(&value, &cached, sizeof(double)) != 0) return false;
-      continue;
-    }
-    if (!delta) return false;
-    num_changed++;
-    delta_work += i < lp_.num_col_
-                      ? lp_.a_matrix_.start_[i + 1] - lp_.a_matrix_.start_[i]
-                      : 1;
-    if (delta_work > primal_cache_full_work_ / 2 ||
-        primal_cache_delta_chain_ >= kPrimalDeltaMaxChain ||
-        !std::isfinite(value - cached)) {
-      nodeLpCount(&HighsEkkWorkCounters::primal_delta_fallbacks);
+    if (value != cached || std::memcmp(&value, &cached, sizeof(double)) != 0)
       return false;
-    }
-    lp_.a_matrix_.collectAj(primal_col, i, value - cached);
   }
-  if (!num_changed && primal_cache_delta_chain_ == 0 &&
-      primal_cache_local_density_ >= 0 &&
+  if (primal_cache_local_density_ >= 0 &&
       !sameDensityKernels(primal_cache_input_density_, input_density,
                           kHyperFtranL, kHyperFtranU))
     return false;
-  if (num_changed && !primal_col.count) {
-    nodeLpCount(&HighsEkkWorkCounters::primal_delta_fallbacks);
-    return false;
-  }
-  if (num_changed) {
-    if (!finiteValues(primal_col.array)) return false;
-    simplex_nla_.ftran(primal_col, input_density,
-                       analysis_.pointer_serial_factor_clocks);
-    for (HighsInt i = 0; i < num_row; i++)
-      if (!std::isfinite(primal_cache_base_value_[i] - primal_col.array[i]))
-        return false;
-    for (HighsInt i = 0; i < num_row; i++)
-      primal_cache_base_value_[i] -= primal_col.array[i];
-    for (HighsInt i = 0; i < num_tot; i++)
-      if (basis_.nonbasicFlag_[i])
-        primal_cache_work_value_[i] = info_.workValue_[i];
-    primal_cache_delta_chain_++;
-    nodeLpCount(&HighsEkkWorkCounters::primal_delta_hits);
-    if (HighsNodeLpTiming* sink = nodeLpTimingSink())
-      sink->ekk.primal_delta_columns += num_changed;
-  } else {
-    if (primal_cache_local_density_ >= 0)
-      updateOperationResultDensity(primal_cache_local_density_,
-                                   info_.primal_col_density);
-    nodeLpCount(&HighsEkkWorkCounters::primal_reuse_hits);
-  }
+  if (primal_cache_local_density_ >= 0)
+    updateOperationResultDensity(primal_cache_local_density_,
+                                 info_.primal_col_density);
+  nodeLpCount(&HighsEkkWorkCounters::primal_reuse_hits);
   for (HighsInt i = 0; i < num_row; i++) {
     const HighsInt iCol = basis_.basicIndex_[i];
     info_.baseValue_[i] = primal_cache_base_value_[i];
@@ -3752,19 +3688,17 @@ bool HEkk::reuseComputedPrimal() {
   info_.sum_primal_infeasibilities = kHighsIllegalInfeasibilityMeasure;
   if (persistCheckEnabled()) {
     // Scratch RHS/results and no factor-clock pointer: the oracle changes no
-    // live values, density estimates, snapshots or incremental chain state.
+    // live values, density estimates or snapshots.
     const auto check = HighsSimplexPersistComparison::compare(
         primal_cache_base_value_, primalValuesForCheck(input_density),
-        primal_cache_delta_chain_ > 0, persistCheckCorruption() != 0);
-    recordPersistCheck(primal_cache_delta_chain_ ? "primal delta" : "primal reuse",
-                       check.error, check.failed);
+        persistCheckCorruption() != 0);
+    recordPersistCheck("primal reuse", check.error, check.failed);
   }
   return true;
 }
 
 void HEkk::storeComputedPrimal(const double input_density,
-                               const double local_density,
-                               const int64_t full_work) {
+                               const double local_density) {
   has_primal_cache_ = false;
   const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
   if (!std::isfinite(input_density)) return;
@@ -3780,8 +3714,6 @@ void HEkk::storeComputedPrimal(const double input_density,
                                   info_.baseValue_.begin() + lp_.num_row_);
   primal_cache_input_density_ = input_density;
   primal_cache_local_density_ = local_density;
-  primal_cache_full_work_ = full_work;
-  primal_cache_delta_chain_ = 0;
   has_primal_cache_ = true;
 }
 
@@ -3817,14 +3749,9 @@ void HEkk::computePrimalFull() {
   // skipping the allocation and leaving the arrays empty.
   if ((HighsInt)primal_col.array.size() != num_row) primal_col.setup(num_row);
   primal_col.clear();
-  int64_t full_work = 0;
   for (HighsInt i = 0; i < num_col + num_row; i++) {
-    if (basis_.nonbasicFlag_[i] && info_.workValue_[i] != 0) {
+    if (basis_.nonbasicFlag_[i] && info_.workValue_[i] != 0)
       lp_.a_matrix_.collectAj(primal_col, i, info_.workValue_[i]);
-      full_work += i < num_col
-                       ? lp_.a_matrix_.start_[i + 1] - lp_.a_matrix_.start_[i]
-                       : 1;
-    }
   }
   const double input_density = info_.primal_col_density;
   double local_primal_col_density = -1;
@@ -3849,8 +3776,8 @@ void HEkk::computePrimalFull() {
   info_.max_primal_infeasibility = kHighsIllegalInfeasibilityMeasure;
   info_.sum_primal_infeasibilities = kHighsIllegalInfeasibilityMeasure;
 
-  if (primalReuseEnabled() || primalDeltaEnabled())
-    storeComputedPrimal(input_density, local_primal_col_density, full_work);
+  if (primalReuseEnabled())
+    storeComputedPrimal(input_density, local_primal_col_density);
   analysis_.simplexTimerStop(ComputePrimalClock);
 }
 
@@ -3893,8 +3820,6 @@ void HEkk::computeDual(const HighsSimplexCutoffPrice* cutoff_price) {
   for (HighsInt i = 0; i < num_tot; i++)
     info_.workDual_[i] = info_.workCost_[i] + info_.workShift_[i];
 
-  const double input_density = info_.dual_col_density;
-  double local_dual_col_density = -1;
   if (dual_col.count) {
     {
       HighsNodeLpTimer btran_timer(&HighsNodeLpTiming::compute_dual_btran);
@@ -3903,7 +3828,6 @@ void HEkk::computeDual(const HighsSimplexCutoffPrice* cutoff_price) {
     // A confirmed cutoff may already have complete original-column products.
     // Always keep the normal BTRAN above, including its density and analysis
     // effects. Only exactly matching pi permits reuse of those products.
-    local_dual_col_density = (double)dual_col.count / lp_.num_row_;
     HVector dual_row;
     const std::vector<double>* products;
     if (reuse_state && cutoff_price->matchesPi(dual_col.array)) {
@@ -3944,8 +3868,6 @@ void HEkk::computeDual(const HighsSimplexCutoffPrice* cutoff_price) {
   // later re-solve whose basis and effective costs are unchanged can
   // reuse workDual_ (see initialiseForSolve)
   markDualsFresh();
-  if (perturbedDualReuseEnabled() && info_.costs_perturbed)
-    storePerturbedDuals(input_density, local_dual_col_density);
 
   analysis_.simplexTimerStop(ComputeDualClock);
 }
@@ -4205,165 +4127,6 @@ void HEkk::markDualsFresh() {
   fresh_dual_effective_cost_.resize(num_tot);
   for (HighsInt i = 0; i < num_tot; i++)
     fresh_dual_effective_cost_[i] = info_.workCost_[i] + info_.workShift_[i];
-}
-
-void HEkk::storePerturbedDuals(const double input_density,
-                                const double local_density) {
-  has_perturbed_dual_cache_ = false;
-  const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
-  if (!std::isfinite(input_density)) return;
-  for (HighsInt var = 0; var < num_tot; ++var)
-    if (!std::isfinite(info_.workDual_[var]) ||
-        !std::isfinite(info_.workCost_[var] + info_.workShift_[var])) return;
-  perturbed_dual_key_ = persistentWorkKey();
-  perturbed_dual_basic_index_ = basis_.basicIndex_;
-  perturbed_dual_cost_.resize(num_tot);
-  for (HighsInt i = 0; i < num_tot; i++)
-    perturbed_dual_cost_[i] = info_.workCost_[i] + info_.workShift_[i];
-  perturbed_dual_value_.assign(info_.workDual_.begin(),
-                               info_.workDual_.begin() + num_tot);
-  perturbed_dual_input_density_ = input_density;
-  perturbed_dual_local_density_ = local_density;
-  perturbed_dual_delta_chain_ = 0;
-  has_perturbed_dual_cache_ = true;
-}
-
-std::vector<double> HEkk::dualValuesForCheck(const double expected_density) const {
-  const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
-  HVector pi;
-  pi.setup(lp_.num_row_);
-  for (HighsInt row = 0; row < lp_.num_row_; ++row) {
-    const HighsInt var = basis_.basicIndex_[row];
-    const double value = info_.workCost_[var] + info_.workShift_[var];
-    if (value) {
-      pi.index[pi.count++] = row;
-      pi.array[row] = value;
-    }
-  }
-  std::vector<double> dual(num_tot);
-  for (HighsInt var = 0; var < num_tot; ++var)
-    dual[var] = info_.workCost_[var] + info_.workShift_[var];
-  if (pi.count) {
-    simplex_nla_.btran(pi, expected_density);
-    HVector products;
-    products.setup(lp_.num_col_);
-    lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), products, pi);
-    for (HighsInt var = 0; var < lp_.num_col_; ++var)
-      if (basis_.nonbasicFlag_[var]) dual[var] -= products.array[var];
-    for (HighsInt var = lp_.num_col_; var < num_tot; ++var)
-      if (basis_.nonbasicFlag_[var]) dual[var] -= pi.array[var - lp_.num_col_];
-    for (HighsInt var : basis_.basicIndex_) dual[var] = 0;
-  }
-  return dual;
-}
-
-bool HEkk::reusePerturbedDuals() {
-  // The approximate update lane is opt-in. Exact repeats additionally retain
-  // the full BTRAN's density selection predicates, not just its factor/RHS.
-  if (!has_perturbed_dual_cache_) return false;
-  const HighsInt num_row = lp_.num_row_;
-  const HighsInt num_col = lp_.num_col_;
-  const HighsInt num_tot = num_col + num_row;
-  if (!(perturbed_dual_key_ == persistentWorkKey()) ||
-      perturbed_dual_basic_index_ != basis_.basicIndex_ ||
-      perturbed_dual_cost_.size() != size_t(num_tot) ||
-      perturbed_dual_value_.size() != size_t(num_tot) ||
-      !finiteValues(perturbed_dual_cost_) ||
-      !finiteValues(perturbed_dual_value_) ||
-      !std::isfinite(info_.dual_col_density) || !status_.has_ar_matrix) {
-    nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_misses);
-    return false;
-  }
-  const double input_density = info_.dual_col_density;
-  HighsInt num_basic_change = 0;
-  HighsInt num_nonbasic_change = 0;
-  for (HighsInt i = 0; i < num_tot; i++) {
-    const double cost = info_.workCost_[i] + info_.workShift_[i];
-    if (!std::isfinite(cost) || !std::isfinite(cost - perturbed_dual_cost_[i]))
-      return false;
-    if (cost == perturbed_dual_cost_[i]) {
-      if (std::memcmp(&cost, &perturbed_dual_cost_[i], sizeof(double)) != 0)
-        return false;
-      continue;
-    }
-    if (basis_.nonbasicFlag_[i]) num_nonbasic_change++;
-    else num_basic_change++;
-  }
-  const bool changed = num_basic_change + num_nonbasic_change > 0;
-  if ((changed && (perturbed_dual_delta_chain_ >= kPerturbedDualMaxChain ||
-                   num_basic_change > num_row / 10)) ||
-      (!changed && perturbed_dual_delta_chain_ == 0 &&
-       perturbed_dual_local_density_ >= 0 &&
-       !sameDensityKernels(perturbed_dual_input_density_, input_density,
-                           kHyperBtranL, kHyperBtranU))) {
-    nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_misses);
-    return false;
-  }
-  HVector& rhs = perturbed_dual_rhs_;
-  if ((HighsInt)rhs.array.size() != num_row) rhs.setup(num_row);
-  rhs.clear();
-  if (num_basic_change) {
-    for (HighsInt iRow = 0; iRow < num_row; iRow++) {
-      const HighsInt iVar = basis_.basicIndex_[iRow];
-      const double change = info_.workCost_[iVar] + info_.workShift_[iVar] -
-                            perturbed_dual_cost_[iVar];
-      if (change == 0) continue;
-      rhs.index[rhs.count++] = iRow;
-      rhs.array[iRow] = change;
-    }
-  }
-  std::vector<double> predicted(perturbed_dual_value_);
-  for (HighsInt i = 0; i < num_tot; i++) {
-    if (!basis_.nonbasicFlag_[i]) continue;
-    const double change =
-        info_.workCost_[i] + info_.workShift_[i] - perturbed_dual_cost_[i];
-    if (change != 0) predicted[i] += change;
-  }
-  if (rhs.count) {
-    simplex_nla_.btran(rhs, info_.row_ep_density,
-                       analysis_.pointer_serial_factor_clocks);
-    HVector& row = perturbed_dual_row_;
-    if ((HighsInt)row.array.size() != num_col) row.setup(num_col);
-    row.clear();
-    if (rhs.count > 0.75 * num_row)
-      lp_.a_matrix_.priceByColumn(false, row, rhs);
-    else
-      ar_matrix_.priceByRowWithSwitch(false, row, rhs, info_.row_ap_density, 0,
-                                      kHyperPriceDensity);
-    for (HighsInt i = 0; i < num_col; i++)
-      if (basis_.nonbasicFlag_[i]) predicted[i] -= row.array[i];
-    for (HighsInt i = num_col; i < num_tot; i++)
-      if (basis_.nonbasicFlag_[i]) predicted[i] -= rhs.array[i - num_col];
-  }
-  if (!finiteValues(predicted)) return false;
-  std::copy(predicted.begin(), predicted.end(), info_.workDual_.begin());
-  if (changed) {
-    for (HighsInt i = 0; i < num_tot; i++)
-      perturbed_dual_cost_[i] = info_.workCost_[i] + info_.workShift_[i];
-    perturbed_dual_value_.swap(predicted);
-    perturbed_dual_delta_chain_++;
-    nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_delta_hits);
-    if (HighsNodeLpTiming* sink = nodeLpTimingSink())
-      sink->ekk.perturbed_dual_delta_basic += num_basic_change;
-  } else {
-    if (perturbed_dual_local_density_ >= 0)
-      updateOperationResultDensity(perturbed_dual_local_density_,
-                                   info_.dual_col_density);
-    nodeLpCount(&HighsEkkWorkCounters::perturbed_dual_reuse_hits);
-  }
-  info_.num_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
-  info_.max_dual_infeasibility = kHighsIllegalInfeasibilityMeasure;
-  info_.sum_dual_infeasibilities = kHighsIllegalInfeasibilityMeasure;
-  markDualsFresh();
-  if (persistCheckEnabled()) {
-    const auto check = HighsSimplexPersistComparison::compare(
-        perturbed_dual_value_, dualValuesForCheck(input_density),
-        perturbed_dual_delta_chain_ > 0, persistCheckCorruption() != 0);
-    recordPersistCheck(perturbed_dual_delta_chain_ ? "perturbed dual delta" :
-                                                   "perturbed dual reuse",
-                       check.error, check.failed);
-  }
-  return true;
 }
 
 double HEkk::computeDualForTableauColumn(const HighsInt iVar,
@@ -5542,7 +5305,7 @@ double HEkk::cachedFactorSolveError() {
     if (persistCheckEnabled()) {
       const double fresh = factorSolveError(true);
       const auto check = HighsSimplexPersistComparison::compare(
-          {solve_error_value_}, {fresh}, false, persistCheckCorruption() != 0);
+          {solve_error_value_}, {fresh}, persistCheckCorruption() != 0);
       recordPersistCheck("factor solve error", check.error, check.failed);
     }
     return solve_error_value_;

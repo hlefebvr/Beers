@@ -51,15 +51,14 @@ struct HighsSimplexCutoffPrice {
   std::vector<double> products;
 };
 
-// Finite-aware persistence oracle result. Exact reuse compares representation,
-// including signed zero; incremental updates use the stated relative bound.
+// Finite-aware persistence oracle result. Reuse is exact, so it compares
+// representation, including signed zero.
 struct HighsSimplexPersistComparison {
   bool failed = false;
   double error = 0;
   static HighsSimplexPersistComparison compare(
       const std::vector<double>& predicted,
-      const std::vector<double>& reference, bool relative,
-      bool corrupt = false);
+      const std::vector<double>& reference, bool corrupt = false);
 };
 
 class HEkk {
@@ -390,11 +389,10 @@ class HEkk {
   double solve_error_value_ = 0;
   double cachedFactorSolveError();
 
-  // HBS_EKK_PRIMAL_REUSE / HBS_EKK_PRIMAL_DELTA: the inputs and result of the
-  // last computePrimal(). baseValue_ = -B^{-1} sum_{j nonbasic} a_j x_j
-  // depends only on the factor (key), the basic index and the nonbasic
-  // values, so an unchanged state reproduces the stored result, and a state
-  // differing only in some nonbasic values differs by -B^{-1} sum a_j dx_j.
+  // HBS_EKK_PRIMAL_REUSE: the inputs and result of the last computePrimal().
+  // baseValue_ = -B^{-1} sum_{j nonbasic} a_j x_j depends only on the factor
+  // (key), the basic index and the nonbasic values, so an unchanged state
+  // reproduces the stored result.
   bool has_primal_cache_ = false;
   PersistentWorkKey primal_cache_key_;
   std::vector<HighsInt> primal_cache_basic_index_;
@@ -405,35 +403,11 @@ class HEkk {
   // Input expected density of the full FTRAN. Reuse must retain both the
   // lower (>0.15) and upper (>0.10) hyper/sparse selection predicates.
   double primal_cache_input_density_ = 0;
-  // Matrix entries gathered by the full computation, and consecutive
-  // incremental updates applied since it.
-  int64_t primal_cache_full_work_ = 0;
-  HighsInt primal_cache_delta_chain_ = 0;
   bool reuseComputedPrimal();
-  void storeComputedPrimal(double input_density, double local_density,
-                          int64_t full_work);
+  void storeComputedPrimal(double input_density, double local_density);
   void computePrimalFull();
   std::vector<double> primalValuesForCheck(double expected_density) const;
 
-  // HBS_EKK_DUAL_PERTURBED_REUSE: the last computeDual() made with perturbed
-  // costs. A warm re-solve that perturbs its costs again starts from the
-  // basis and factor its predecessor ended with -- where that solve's final
-  // rebuild computed exactly these duals. With frozen random vectors the
-  // perturbed costs differ only for columns whose bound type changed.
-  bool has_perturbed_dual_cache_ = false;
-  PersistentWorkKey perturbed_dual_key_;
-  std::vector<HighsInt> perturbed_dual_basic_index_;
-  std::vector<double> perturbed_dual_cost_;
-  std::vector<double> perturbed_dual_value_;
-  double perturbed_dual_local_density_ = -1;
-  double perturbed_dual_input_density_ = 0;
-  HighsInt perturbed_dual_delta_chain_ = 0;
-  HVector perturbed_dual_rhs_;
-  HVector perturbed_dual_row_;
-  static bool perturbedDualReuseEnabled();
-  bool reusePerturbedDuals();
-  void storePerturbedDuals(double input_density, double local_density);
-  std::vector<double> dualValuesForCheck(double expected_density) const;
   void markDualsFresh();
 
   // Bumped by every event that can replace constraint-matrix values without

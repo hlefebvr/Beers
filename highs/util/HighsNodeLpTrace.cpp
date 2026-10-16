@@ -41,10 +41,21 @@ const char* const kEnvironment[] = {
     "HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
     "HBS_NO_FROZEN_RANDVEC"};
 
-const char* const kPersistenceEnvironment[] = {
-    "HBS_EKK_SOLVE_ERROR_CACHE", "HBS_EKK_PRIMAL_REUSE",
-    "HBS_EKK_AR_REPARTITION", "HBS_EKK_PRIMAL_DELTA",
-    "HBS_EKK_DUAL_PERTURBED_REUSE", "HBS_FREEZE_GUARD_TREE"};
+// V8 persistence gates. The fourth and fifth slots belonged to the removed
+// HBS_EKK_PRIMAL_DELTA and HBS_EKK_DUAL_PERTURBED_REUSE gates: captures write
+// "unset" there and replay reports but never compares them, so the V10 layout
+// (and every older reader layout) is unchanged.
+struct PersistenceGate {
+  const char* name;
+  bool retired;
+};
+const PersistenceGate kPersistenceEnvironment[] = {
+    {"HBS_EKK_SOLVE_ERROR_CACHE", false},
+    {"HBS_EKK_PRIMAL_REUSE", false},
+    {"HBS_EKK_AR_REPARTITION", false},
+    {"HBS_EKK_PRIMAL_DELTA", true},
+    {"HBS_EKK_DUAL_PERTURBED_REUSE", true},
+    {"HBS_FREEZE_GUARD_TREE", false}};
 
 // V9: computeDual PRICE kernel gate, then its observational shadow.
 const char* const kDualRowPriceEnvironment = "HBS_EKK_DUAL_ROW_PRICE";
@@ -401,16 +412,13 @@ void putTiming(std::ostream& out, const HighsNodeLpTiming& t) {
   putInt(out, t.ekk.perturbed_dual_solves);
   putInt(out, t.ekk.solve_error_cache_hits);
   putInt(out, t.ekk.primal_reuse_hits);
-  putInt(out, t.ekk.perturbed_dual_reuse_hits);
-  putInt(out, t.ekk.perturbed_dual_delta_hits);
-  putInt(out, t.ekk.perturbed_dual_delta_basic);
-  putInt(out, t.ekk.perturbed_dual_misses);
+  // Four reserved slots of the removed perturbed-dual reuse counters.
+  for (int i = 0; i < 4; ++i) putInt(out, 0);
   putInt(out, t.ekk.ar_repartitions);
   putInt(out, t.ekk.ar_repartition_rows);
   putInt(out, t.ekk.ar_row_max_builds);
-  putInt(out, t.ekk.primal_delta_hits);
-  putInt(out, t.ekk.primal_delta_columns);
-  putInt(out, t.ekk.primal_delta_fallbacks);
+  // Three reserved slots of the removed primal delta counters.
+  for (int i = 0; i < 3; ++i) putInt(out, 0);
   putInt(out, t.ekk.persist_checks);
   putInt(out, t.ekk.persist_check_failures);
   putDouble(out, t.ekk.persist_check_max_error);
@@ -524,16 +532,13 @@ HighsNodeLpTiming getTiming(std::istream& in, const int version) {
     t.ekk.perturbed_dual_solves = getCounter(in);
     t.ekk.solve_error_cache_hits = getCounter(in);
     t.ekk.primal_reuse_hits = getCounter(in);
-    t.ekk.perturbed_dual_reuse_hits = getCounter(in);
-    t.ekk.perturbed_dual_delta_hits = getCounter(in);
-    t.ekk.perturbed_dual_delta_basic = getCounter(in);
-    t.ekk.perturbed_dual_misses = getCounter(in);
+    // Removed perturbed-dual reuse counters (V8-V10 captures may hold values).
+    for (int i = 0; i < 4; ++i) getCounter(in);
     t.ekk.ar_repartitions = getCounter(in);
     t.ekk.ar_repartition_rows = getCounter(in);
     t.ekk.ar_row_max_builds = getCounter(in);
-    t.ekk.primal_delta_hits = getCounter(in);
-    t.ekk.primal_delta_columns = getCounter(in);
-    t.ekk.primal_delta_fallbacks = getCounter(in);
+    // Removed primal delta counters.
+    for (int i = 0; i < 3; ++i) getCounter(in);
     t.ekk.persist_checks = getCounter(in);
     t.ekk.persist_check_failures = getCounter(in);
     t.ekk.persist_check_max_error = getDouble(in);
@@ -756,16 +761,9 @@ void reportEkkWork(std::ostream& out, const char* name,
       << " perturbed_dual_solves=" << e.perturbed_dual_solves
       << " solve_error_cache_hits=" << e.solve_error_cache_hits
       << " primal_reuse_hits=" << e.primal_reuse_hits
-      << " perturbed_dual_reuse_hits=" << e.perturbed_dual_reuse_hits
-      << " perturbed_dual_delta_hits=" << e.perturbed_dual_delta_hits
-      << " perturbed_dual_delta_basic=" << e.perturbed_dual_delta_basic
-      << " perturbed_dual_misses=" << e.perturbed_dual_misses
       << " ar_repartitions=" << e.ar_repartitions
       << " ar_repartition_rows=" << e.ar_repartition_rows
       << " ar_row_max_builds=" << e.ar_row_max_builds
-      << " primal_delta_hits=" << e.primal_delta_hits
-      << " primal_delta_columns=" << e.primal_delta_columns
-      << " primal_delta_fallbacks=" << e.primal_delta_fallbacks
       << " persist_checks=" << e.persist_checks
       << " persist_check_failures=" << e.persist_check_failures
       << " persist_check_max_error=" << e.persist_check_max_error
@@ -797,10 +795,8 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
   putString(out_, reuse ? std::string("set:") + reuse : "unset");
   const char* rowmax = std::getenv("HBS_EKK_INFEAS_ROWMAX");
   putString(out_, rowmax ? std::string("set:") + rowmax : "unset");
-  for (const char* name : kPersistenceEnvironment) {
-    const char* value = std::getenv(name);
-    putString(out_, value ? std::string("set:") + value : "unset");
-  }
+  for (const PersistenceGate& gate : kPersistenceEnvironment)
+    putString(out_, gate.retired ? "unset" : environmentValue(gate.name));
   putString(out_, environmentValue(kDualRowPriceEnvironment));
   putString(out_, environmentValue(kDualRowPriceShadowEnvironment));
   putString(out_, environmentValue(kArPositionEnvironment));
@@ -951,11 +947,16 @@ bool replayNodeLpTrace(const std::string& filename,
            << " infeas_rowmax_change_allowed=" << allow_infeas_rowmax_change << '\n';
     require(timing_version < 7 || captured_rowmax == replay_rowmax || allow_infeas_rowmax_change,
             "infeasibility row-max environment differs; use --allow-infeas-rowmax-change for an explicit A/B replay");
-    for (const char* name : kPersistenceEnvironment) {
+    for (const PersistenceGate& gate : kPersistenceEnvironment) {
       const std::string captured = timing_version >= 8 ? getString(in) : "unrecorded";
-      const char* value = std::getenv(name);
-      const std::string current = value ? std::string("set:") + value : "unset";
-      report << "persistence_environment=" << name << " captured=" << captured
+      if (gate.retired) {
+        // The gate no longer exists: replay always runs without it.
+        report << "retired_persistence_environment=" << gate.name
+               << " captured=" << captured << " ignored=1\n";
+        continue;
+      }
+      const std::string current = environmentValue(gate.name);
+      report << "persistence_environment=" << gate.name << " captured=" << captured
              << " replay=" << current << " change_allowed=" << allow_persistence_change << '\n';
       require(timing_version < 8 || captured == current || allow_persistence_change,
               "persistence environment differs; use --allow-persistence-change for an explicit A/B replay");

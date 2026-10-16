@@ -272,15 +272,21 @@ source-throughput evidence; the strict mismatch check remains unchanged.
 
 Version 8 keeps versions 5–7's native reconstruction attribution and adds
 `HighsEkkWorkCounters` to each captured record. Native and replay `_ekk` groups
-both report solve-error checks/cache hits, primal reuse/deltas, canonical row
-repartition work, perturbed-dual reuse and checker results. These counters and
+both report solve-error checks/cache hits, primal reuse, canonical row
+repartition work and checker results. The four perturbed-dual reuse counters
+and three primal-delta counters of the removed gates keep their V8 slots:
+captures write zero and replay discards whatever an older capture recorded. These counters and
 timers overlap existing reconstruction scopes; do not sum them as exclusive
 costs. Older captures have zero for counters they never measured.
 
 The header records the raw values of `HBS_EKK_SOLVE_ERROR_CACHE`,
-`HBS_EKK_PRIMAL_REUSE`, `HBS_EKK_AR_REPARTITION`, `HBS_EKK_PRIMAL_DELTA`,
-`HBS_EKK_DUAL_PERTURBED_REUSE`, and `HBS_FREEZE_GUARD_TREE`. Replay refuses
-changes unless `--allow-persistence-change` is supplied. This override does
+`HBS_EKK_PRIMAL_REUSE`, `HBS_EKK_AR_REPARTITION` and `HBS_FREEZE_GUARD_TREE`,
+plus two reserved slots that held the removed `HBS_EKK_PRIMAL_DELTA` and
+`HBS_EKK_DUAL_PERTURBED_REUSE` (captures write `unset`; replay prints
+`retired_persistence_environment=<name> captured=<value> ignored=1` and never
+refuses them, because no current binary can reproduce them). The layout, and
+so the version, is unchanged. Replay refuses
+changes of the four live gates unless `--allow-persistence-change` is supplied. This override does
 not authorize changes to the independently guarded cutoff or proof-rowmax
 gates. Checks of recorded status and optimal objectives remain active with
 all overrides and with `--no-time-limit`.
