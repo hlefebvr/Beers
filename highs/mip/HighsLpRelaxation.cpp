@@ -1958,11 +1958,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     return Status::kError;
   }
 
-  // HiGHS's kModelEmpty maps to kOptimal and only an LP without columns
-  // has it; it took the unexpected-status branch.  HiGHS's kObjectiveTarget
-  // (merged into kUnknown) needs objective_target, which no relaxation sets.
-  const bool model_empty =
-      info.status == LpStatus::kOptimal && lpsolver->numCols() == 0;
+  // An LP without columns (HiGHS: kModelEmpty after any solve) took the
+  // unexpected-status branch, whatever its rows say; keep that.  HiGHS's
+  // kObjectiveTarget (merged into kUnknown) needs objective_target, which
+  // no relaxation sets.
+  const bool model_empty = lpsolver->numCols() == 0;
   switch (model_empty ? LpStatus::kError : info.status) {
     case LpStatus::kObjectiveCutoff:
       ++numSolved;

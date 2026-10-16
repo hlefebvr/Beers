@@ -123,8 +123,11 @@ LpStatus HighsLpBackend::statusFromHighs(HighsModelStatus model_status) {
     case HighsModelStatus::kNotset:
       return LpStatus::kNotSolved;
     case HighsModelStatus::kOptimal:
-    case HighsModelStatus::kModelEmpty:
       return LpStatus::kOptimal;
+    // An LP without columns: optimal or infeasible depending on its row
+    // bounds, which this mapping does not see (fillResult decides).
+    case HighsModelStatus::kModelEmpty:
+      return LpStatus::kUnknown;
     case HighsModelStatus::kInfeasible:
       return LpStatus::kInfeasible;
     case HighsModelStatus::kUnbounded:
@@ -918,6 +921,18 @@ void HighsLpBackend::fillResult(HighsStatus call_status,
   result.call_status = returnFromHighs(call_status);
   result.native_status = static_cast<int>(model_status);
   result.status = statusFromHighs(model_status);
+  if (model_status == HighsModelStatus::kModelEmpty) {
+    // No columns, so every row activity is 0: infeasible iff some row's
+    // bounds exclude 0 (beyond the primal feasibility tolerance).
+    const HighsLp& lp = highs_.getLp();
+    const double tol = highs_.getOptions().primal_feasibility_tolerance;
+    result.status = LpStatus::kOptimal;
+    for (HighsInt i = 0; i < lp.num_row_; i++)
+      if (lp.row_lower_[i] > tol || lp.row_upper_[i] < -tol) {
+        result.status = LpStatus::kInfeasible;
+        break;
+      }
+  }
   if (model_status == HighsModelStatus::kInterrupt && work_stop_fired_ &&
       !interrupt_fired_)
     result.status = LpStatus::kWorkLimit;

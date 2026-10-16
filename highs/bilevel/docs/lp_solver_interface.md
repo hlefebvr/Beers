@@ -111,8 +111,8 @@ CPLEX backend's own function in stage 5), not in the neutral layer.
 | `LpStatus` | `HighsModelStatus` | CPLEX `CPXgetstat` |
 |---|---|---|
 | `kNotSolved` | `kNotset` | (no solve) |
-| `kOptimal` | `kOptimal`, `kModelEmpty` | `CPX_STAT_OPTIMAL` |
-| `kInfeasible` | `kInfeasible` | `CPX_STAT_INFEASIBLE` |
+| `kOptimal` | `kOptimal`; `kModelEmpty` whose rows all admit 0 | `CPX_STAT_OPTIMAL` |
+| `kInfeasible` | `kInfeasible`; `kModelEmpty` with a row that excludes 0 | `CPX_STAT_INFEASIBLE` |
 | `kUnbounded` | `kUnbounded` | `CPX_STAT_UNBOUNDED` |
 | `kUnboundedOrInfeasible` | `kUnboundedOrInfeasible` | `CPX_STAT_INForUNBD` |
 | `kObjectiveCutoff` | `kObjectiveBound` | `CPX_STAT_ABORT_OBJ_LIM`, `CPX_STAT_ABORT_DUAL_OBJ_LIM` |
@@ -589,7 +589,7 @@ guard sample, M7's set-up, and `rootRaceEligible`.
 |---|---|---|
 | Callers switch to the query methods | Zero-copy views for bounds, costs and A (decision 1); `getModel` for full copies | Hot paths |
 | Interface as stage 1 left it | Added: `numNonzeros`, the five `*Data` views, `colwiseMatrixData`, `getModel`, `colBasisStatus` / `rowBasisStatus`, `currentSolveState`, `mutableColValues` / `mutableColDuals`, `basisInverseRowDense`, `tableauRowDense`, `dualFeasibilityTolerance`, `LpSettings::iteration_limit`; backend set-up `setHighsOptionValue`, `initializeSingleThreadedProfiling`, `setBarrierSolver`, `sampleNodeResolveIterations` | Each replaces a raw read or write the MIP layer made; all are neutral concepts (the dense rows exist because HiGHS's dense and sparse B^{-1} kernels differ in the last bits, and the cuts used the dense ones) |
-| `run()` switches on `HighsModelStatus` | Switches on `LpStatus`. `kModelEmpty` (merged into `kOptimal`) is recognised as `kOptimal` with no columns and keeps its unexpected-status branch; `kObjectiveTarget` (merged into `kUnknown`) needs `objective_target`, which no relaxation sets; `kHighsInterrupt` is a MIP status, never an LP one | Status table rule |
+| `run()` switches on `HighsModelStatus` | Switches on `LpStatus`. An LP without columns (HiGHS `kModelEmpty`, which the backend now reports as optimal or infeasible from the row bounds; the static map gives `kUnknown`) is recognised by its column count and keeps its unexpected-status branch; `kObjectiveTarget` (merged into `kUnknown`) needs `objective_target`, which no relaxation sets; `kHighsInterrupt` is a MIP status, never an LP one | Status table rule |
 | Cumulative sticky time limit | Per-solve `time_limit` | Same value at each solve, up to the microseconds between two `getRunTime()` calls; a solve outside `run()` (`removeCuts`) and a copy now see a fresh limit rather than the last `run()`'s absolute one. Matters only when the limit binds |
 | Warnings printed `modelStatusToString` | `lpStatusToString` (M8's own lines keep HiGHS's) | Neutral status names |
 | Dead `ipm_logging` / `dump_ipm_lp` blocks and commented-out code in `run()` | Removed | Raw `Highs` calls in compiled-out branches |

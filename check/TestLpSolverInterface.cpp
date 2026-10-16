@@ -538,8 +538,10 @@ TEST_CASE("LpIfaceStatusMap", "[lp_iface]") {
         expected = LpStatus::kNotSolved;
         break;
       case HighsModelStatus::kOptimal:
-      case HighsModelStatus::kModelEmpty:
         expected = LpStatus::kOptimal;
+        break;
+      case HighsModelStatus::kModelEmpty:
+        expected = LpStatus::kUnknown;  // a solve refines it (row bounds)
         break;
       case HighsModelStatus::kInfeasible:
         expected = LpStatus::kInfeasible;
@@ -2027,4 +2029,23 @@ TEST_CASE("LpIfaceSettingsParallel", "[lp_iface]") {
   settings.parallel = LpToggle::kOn;
   REQUIRE(be.configure(settings) == LpReturn::kOk);
   REQUIRE(options.parallel == kHighsOnString);
+}
+
+TEST_CASE("LpIfaceEmptyModelStatus", "[lp_iface]") {
+  // No columns: every row activity is 0, so the rows' bounds decide.
+  for (int infeasible = 0; infeasible < 2; infeasible++) {
+    HighsLpBackend be;
+    LpModel model;
+    model.num_col = 0;
+    model.num_row = 1;
+    model.row_lower = {infeasible ? 1.0 : -1.0};
+    model.row_upper = {2.0};
+    model.a_start = {0};
+    REQUIRE(be.loadModel(model) == LpReturn::kOk);
+    LpSolveResult result;
+    be.solve(LpSolveRequest(), result);
+    REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kModelEmpty);
+    REQUIRE(result.status ==
+            (infeasible ? LpStatus::kInfeasible : LpStatus::kOptimal));
+  }
 }
