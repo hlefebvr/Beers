@@ -1,0 +1,1225 @@
+// Stage 1 of the solver-neutral LP interface (highs/lp_iface/): the HiGHS
+// backend must forward every call bitwise, convert work units at exactly one
+// point, restore per-solve overrides, and refuse what it cannot do.
+// Design and brief: highs/bilevel/docs/lp_solver_interface.md.
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "Avgas.h"
+#include "HCheckConfig.h"
+#include "Highs.h"
+#include "catch.hpp"
+#include "lp_iface/HighsLpBackend.h"
+#include "lp_iface/LpSolverInterface.h"
+#include "parallel/HighsParallel.h"
+
+namespace {
+
+// min x + y  s.t.  x + y >= 1,  0 <= x, y <= 10:  optimum 1.
+HighsLp ifaceTinyLp() {
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 1;
+  lp.col_cost_ = {1.0, 1.0};
+  lp.col_lower_ = {0.0, 0.0};
+  lp.col_upper_ = {10.0, 10.0};
+  lp.row_lower_ = {1.0};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0};
+  lp.a_matrix_.value_ = {1.0, 1.0};
+  return lp;
+}
+
+HighsLp ifaceAvgasLp() {
+  Avgas avgas;
+  HighsInt num_row = 0;
+  HighsInt num_row_nz = 0;
+  std::vector<double> row_lower, row_upper, ar_value;
+  std::vector<HighsInt> ar_start, ar_index;
+  for (HighsInt row = 0; row < avgas_num_row; row++)
+    avgas.addRow(row, num_row, num_row_nz, row_lower, row_upper, ar_start,
+                 ar_index, ar_value);
+  HighsInt num_col = 0;
+  HighsInt num_col_nz = 0;
+  std::vector<double> cost, col_lower, col_upper, a_value;
+  std::vector<HighsInt> a_start, a_index;
+  for (HighsInt col = 0; col < avgas_num_col; col++)
+    avgas.addCol(col, num_col, num_col_nz, cost, col_lower, col_upper, a_start,
+                 a_index, a_value);
+  a_start.push_back(num_col_nz);
+  HighsLp lp;
+  lp.num_col_ = num_col;
+  lp.num_row_ = num_row;
+  lp.col_cost_ = cost;
+  lp.col_lower_ = col_lower;
+  lp.col_upper_ = col_upper;
+  lp.row_lower_ = row_lower;
+  lp.row_upper_ = row_upper;
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = a_start;
+  lp.a_matrix_.index_ = a_index;
+  lp.a_matrix_.value_ = a_value;
+  return lp;
+}
+
+// x + y >= 3 and x + y <= 1 over 0 <= x, y <= 10.
+HighsLp ifaceInfeasibleLp() {
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 2;
+  lp.col_cost_ = {1.0, 2.0};
+  lp.col_lower_ = {0.0, 0.0};
+  lp.col_upper_ = {10.0, 10.0};
+  lp.row_lower_ = {3.0, -kHighsInf};
+  lp.row_upper_ = {kHighsInf, 1.0};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 2, 4};
+  lp.a_matrix_.index_ = {0, 1, 0, 1};
+  lp.a_matrix_.value_ = {1.0, 1.0, 1.0, 1.0};
+  return lp;
+}
+
+// min -x - y  s.t.  x - y <= 1,  x, y >= 0: unbounded along (1, 1).
+HighsLp ifaceUnboundedLp() {
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 1;
+  lp.col_cost_ = {-1.0, -1.0};
+  lp.col_lower_ = {0.0, 0.0};
+  lp.col_upper_ = {kHighsInf, kHighsInf};
+  lp.row_lower_ = {-kHighsInf};
+  lp.row_upper_ = {1.0};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0};
+  lp.a_matrix_.value_ = {1.0, -1.0};
+  return lp;
+}
+
+// A ranged row, an equality row and a free row.
+HighsLp ifaceRowKindsLp() {
+  HighsLp lp;
+  lp.num_col_ = 3;
+  lp.num_row_ = 3;
+  lp.col_cost_ = {-1.0, -2.0, 1.0};
+  lp.col_lower_ = {0.0, 0.0, 0.0};
+  lp.col_upper_ = {3.0, 3.0, 3.0};
+  // 1 <= x + y + z <= 4;  x - y = 0.5;  x + z free.
+  lp.row_lower_ = {1.0, 0.5, -kHighsInf};
+  lp.row_upper_ = {4.0, 0.5, kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 3, 5, 7};
+  lp.a_matrix_.index_ = {0, 1, 2, 0, 1, 0, 2};
+  lp.a_matrix_.value_ = {1.0, 1.0, 1.0, 1.0, -1.0, 1.0, 1.0};
+  return lp;
+}
+
+HighsLp ifaceMpsLp(const std::string& name) {
+  Highs reader;
+  reader.setOptionValue("output_flag", false);
+  const std::string file =
+      std::string(HIGHS_DIR) + "/check/instances/" + name + ".mps";
+  REQUIRE(reader.readModel(file) == HighsStatus::kOk);
+  HighsLp lp = reader.getLp();
+  lp.integrality_.clear();
+  return lp;
+}
+
+HighsLp ifaceAdlittle() { return ifaceMpsLp("adlittle"); }
+
+// Highs::optimizeLp dereferences the profiling target (the MIP passes its
+// own); run() sets one up itself.  Base-from-member, so the target outlives
+// the Highs that points at it.
+struct ProfilingHolder {
+  HighsProfiling profiling_target;
+};
+
+// A raw Highs set up as the backend sets up its own (silent), with a
+// profiling target when it will be solved through optimizeLp.
+class RawHighs : private ProfilingHolder, public Highs {
+ public:
+  explicit RawHighs(HighsLpEntry entry = HighsLpEntry::kRun) {
+    setOptionValue("output_flag", false);
+    if (entry == HighsLpEntry::kOptimizeLp)
+      initializeSingleThreadedProfiling(&profiling_target);
+  }
+};
+
+// The backend with a profiling target for the kOptimizeLp entry, the way
+// the MIP owner would give it one (through the configuration/raw hatch).
+class ProfiledBackend : private ProfilingHolder, public HighsLpBackend {
+ public:
+  explicit ProfiledBackend(HighsLpEntry entry = HighsLpEntry::kRun,
+                           uint32_t mask = 0)
+      : mask_(mask) {
+    setEntry(entry);
+    if (entry == HighsLpEntry::kOptimizeLp)
+      highs().initializeSingleThreadedProfiling(&profiling_target);
+  }
+  // Optionally masks capabilities and routes the iterate snapshot to the
+  // base-class emulation.
+  uint32_t capabilities() const override {
+    return HighsLpBackend::capabilities() & ~mask_;
+  }
+  LpReturn saveIterate() override {
+    if (mask_ & kLpCapabilityIterateSnapshot)
+      return LpSolverInterface::saveIterate();
+    return HighsLpBackend::saveIterate();
+  }
+  LpReturn restoreIterate() override {
+    if (mask_ & kLpCapabilityIterateSnapshot)
+      return LpSolverInterface::restoreIterate();
+    return HighsLpBackend::restoreIterate();
+  }
+
+ private:
+  uint32_t mask_;
+};
+
+void makeRaw(Highs& h) { h.setOptionValue("output_flag", false); }
+
+LpReturn R(HighsStatus status) { return HighsLpBackend::returnFromHighs(status); }
+
+// HighsLp -> LpModel through the backend's conversion.
+LpModel toModel(const HighsLp& lp) {
+  LpModel model;
+  REQUIRE(HighsLpBackend::fromHighsLp(lp, model) == LpReturn::kOk);
+  REQUIRE(model.consistent());
+  return model;
+}
+
+// The backend's model queries agree exactly with a raw Highs's model.
+void requireSameModel(const HighsLp& lp, const LpSolverInterface& be) {
+  REQUIRE(be.numCols() == lp.num_col_);
+  REQUIRE(be.numRows() == lp.num_row_);
+  REQUIRE((be.objectiveSense() == LpSense::kMaximize) ==
+          (lp.sense_ == ObjSense::kMaximize));
+  REQUIRE(be.objectiveOffset() == lp.offset_);
+  const LpIndex n = be.numCols();
+  const LpIndex m = be.numRows();
+  std::vector<double> a(n), b(n), c(n);
+  if (n > 0) {
+    REQUIRE(be.getColCosts(0, n - 1, a.data()) == LpReturn::kOk);
+    REQUIRE(be.getColBounds(0, n - 1, b.data(), c.data()) == LpReturn::kOk);
+    REQUIRE(a == lp.col_cost_);
+    REQUIRE(b == lp.col_lower_);
+    REQUIRE(c == lp.col_upper_);
+  }
+  if (m > 0) {
+    std::vector<double> rl(m), ru(m);
+    REQUIRE(be.getRowBounds(0, m - 1, rl.data(), ru.data()) == LpReturn::kOk);
+    REQUIRE(rl == lp.row_lower_);
+    REQUIRE(ru == lp.row_upper_);
+  }
+  // (Fixtures built by hand leave the matrix dimensions unset.)
+  HighsSparseMatrix colwise = lp.a_matrix_;
+  colwise.num_col_ = lp.num_col_;
+  colwise.num_row_ = lp.num_row_;
+  colwise.ensureColwise();
+  std::vector<LpIndex> index;
+  std::vector<double> value;
+  for (LpIndex j = 0; j < n; j++) {
+    REQUIRE(be.getColumn(j, index, value) == LpReturn::kOk);
+    const HighsInt from = colwise.start_[j];
+    REQUIRE(index.size() == size_t(colwise.start_[j + 1] - from));
+    for (size_t k = 0; k < index.size(); k++) {
+      REQUIRE(index[k] == colwise.index_[from + k]);
+      REQUIRE(value[k] == colwise.value_[from + k]);
+    }
+  }
+  HighsSparseMatrix rowwise = colwise;
+  rowwise.ensureRowwise();
+  for (LpIndex i = 0; i < m; i++) {
+    REQUIRE(be.getRow(i, index, value) == LpReturn::kOk);
+    const HighsInt from = rowwise.start_[i];
+    REQUIRE(index.size() == size_t(rowwise.start_[i + 1] - from));
+    for (size_t k = 0; k < index.size(); k++) {
+      REQUIRE(index[k] == rowwise.index_[from + k]);
+      REQUIRE(value[k] == rowwise.value_[from + k]);
+    }
+  }
+}
+
+// A basic structural column strictly above its lower bound, or -1.  Halving
+// its distance to the lower bound makes the current basis primal
+// infeasible, so the next dual simplex solve must pivot.
+LpIndex basicColumnAboveLower(const LpSolverInterface& be) {
+  LpBasis basis;
+  be.getBasis(basis);
+  const LpIndex n = be.numCols();
+  std::vector<double> lower(n);
+  be.getColBounds(0, n - 1, lower.data(), nullptr);
+  for (LpIndex j = 0; j < n; j++)
+    if (basis.col_status[j] == LpBasisStatus::kBasic &&
+        be.colValues()[j] > lower[j] + 1e-6)
+      return j;
+  return -1;
+}
+
+HighsStatus solveRaw(Highs& h, HighsLpEntry entry, bool node_resolve = false) {
+  if (entry == HighsLpEntry::kRun) return h.run();
+  return node_resolve ? h.optimizeLpNodeResolve() : h.optimizeLp();
+}
+
+std::unique_ptr<HighsLpBackend> makeBackend(HighsLpEntry entry) {
+  return std::unique_ptr<HighsLpBackend>(new ProfiledBackend(entry));
+}
+
+// Bitwise comparison of one solve on a raw Highs and on the backend.
+void requireSameSolve(Highs& raw, HighsStatus raw_call, LpSolverInterface& be,
+                      LpReturn be_call, const LpSolveResult& result) {
+  REQUIRE(be_call == R(raw_call));
+  REQUIRE(result.call_status == R(raw_call));
+  const HighsModelStatus raw_status = raw.getModelStatus();
+  REQUIRE(result.native_status == static_cast<int>(raw_status));
+  REQUIRE(result.status == HighsLpBackend::statusFromHighs(raw_status));
+  const HighsInfo& info = raw.getInfo();
+  REQUIRE(result.objective == info.objective_function_value);
+  REQUIRE(be.objectiveValue() == info.objective_function_value);
+  REQUIRE(result.simplex_iterations == info.simplex_iteration_count);
+  REQUIRE(result.ipm_iterations == info.ipm_iteration_count);
+  REQUIRE(result.crossover_iterations == info.crossover_iteration_count);
+  REQUIRE(result.basis_valid ==
+          (info.basis_validity == kBasisValidityValid));
+  REQUIRE(result.max_primal_infeasibility == info.max_primal_infeasibility);
+  REQUIRE(result.max_dual_infeasibility == info.max_dual_infeasibility);
+  const HighsSolution& sol = raw.getSolution();
+  REQUIRE(be.primalValuesValid() == sol.value_valid);
+  REQUIRE(be.dualValuesValid() == sol.dual_valid);
+  REQUIRE(be.colValues() == sol.col_value);
+  REQUIRE(be.colDuals() == sol.col_dual);
+  REQUIRE(be.rowValues() == sol.row_value);
+  REQUIRE(be.rowDuals() == sol.row_dual);
+  LpBasis basis;
+  REQUIRE(be.getBasis(basis) == LpReturn::kOk);
+  const HighsBasis& raw_basis = raw.getBasis();
+  REQUIRE(basis.valid == raw_basis.valid);
+  REQUIRE(basis.exact == !raw_basis.alien);
+  REQUIRE(basis.col_status.size() == raw_basis.col_status.size());
+  REQUIRE(basis.row_status.size() == raw_basis.row_status.size());
+  for (size_t j = 0; j < basis.col_status.size(); j++)
+    REQUIRE(static_cast<int>(basis.col_status[j]) ==
+            static_cast<int>(raw_basis.col_status[j]));
+  for (size_t i = 0; i < basis.row_status.size(); i++)
+    REQUIRE(static_cast<int>(basis.row_status[i]) ==
+            static_cast<int>(raw_basis.row_status[i]));
+  REQUIRE(basis.scattered_dual_edge_weight ==
+          raw_basis.scattered_dual_edge_weight);
+  REQUIRE(basis.payload_stamp == raw_basis.dse_generation);
+  REQUIRE(basis.payload_stamp_cols == raw_basis.dse_num_col);
+  REQUIRE(be.effort() == raw.cumulativeSyntheticTick());
+}
+
+// The scripted sequence of LpIfaceForwardingBitwise.  The raw side calls
+// Highs with HighsInt indices; the backend gets LpIndex indices (the same
+// type unless HIGHSINT64).
+// load_mode: 0 = LpModel rvalue (vectors moved), 1 = LpModel lvalue
+// (copied), 2 = HighsLp directly.
+void runForwardingScript(const HighsLp& lp, HighsLpEntry entry,
+                         int load_mode) {
+  RawHighs raw(entry);
+  std::unique_ptr<HighsLpBackend> be = makeBackend(entry);
+  LpSolveResult result;
+  HighsStatus raw_call;
+  LpReturn be_call;
+
+  // Load and solve.
+  const LpModel model = toModel(lp);
+  const LpReturn be_load = load_mode == 0   ? be->loadModel(toModel(lp))
+                           : load_mode == 1 ? be->loadModel(model)
+                                            : be->loadHighsLp(lp);
+  REQUIRE(R(raw.passModel(lp)) == be_load);
+  requireSameModel(raw.getLp(), *be);
+  raw_call = solveRaw(raw, entry);
+  be_call = be->solve(LpSolveRequest(), result);
+  requireSameSolve(raw, raw_call, *be, be_call, result);
+
+  const HighsInt n = lp.num_col_;
+  const LpIndex be_n = static_cast<LpIndex>(n);
+  // Set and range bound edits.
+  {
+    const HighsInt col = 0;
+    const LpIndex be_col = 0;
+    const double lower = lp.col_lower_[0];
+    const double upper =
+        std::min(lp.col_upper_[0], std::max(lp.col_lower_[0], 0.0) + 1.0);
+    REQUIRE(R(raw.changeColsBounds(1, &col, &lower, &upper)) ==
+            be->changeColBounds(1, &be_col, &lower, &upper));
+    const double last_lower = lp.col_lower_[n - 1];
+    const double last_upper = lp.col_upper_[n - 1];
+    REQUIRE(R(raw.changeColsBounds(n - 1, n - 1, &last_lower, &last_upper)) ==
+            be->changeColBoundsRange(be_n - 1, be_n - 1, &last_lower,
+                                     &last_upper));
+    const HighsInt row = 0;
+    const LpIndex be_row = 0;
+    const double row_lower = lp.row_lower_[0];
+    const double row_upper = lp.row_upper_[0];
+    REQUIRE(R(raw.changeRowsBounds(1, &row, &row_lower, &row_upper)) ==
+            be->changeRowBounds(1, &be_row, &row_lower, &row_upper));
+    REQUIRE(R(raw.changeRowsBounds(0, 0, &row_lower, &row_upper)) ==
+            be->changeRowBoundsRange(0, 0, &row_lower, &row_upper));
+  }
+  // Cost edits.
+  {
+    const HighsInt col = 0;
+    const LpIndex be_col = 0;
+    const double cost0 = lp.col_cost_[0] + 0.5;
+    REQUIRE(R(raw.changeColsCost(1, &col, &cost0)) ==
+            be->changeColCosts(1, &be_col, &cost0));
+    const double cost_last = 2.0 * lp.col_cost_[n - 1];
+    REQUIRE(R(raw.changeColsCost(n - 1, n - 1, &cost_last)) ==
+            be->changeColCostsRange(be_n - 1, be_n - 1, &cost_last));
+  }
+  requireSameModel(raw.getLp(), *be);
+  raw_call = solveRaw(raw, entry);
+  be_call = be->solve(LpSolveRequest(), result);
+  requireSameSolve(raw, raw_call, *be, be_call, result);
+
+  // addRows: a nonbinding row on column 0.
+  {
+    const double lower = -kHighsInf;
+    const double upper = 1e6;
+    const HighsInt start = 0;
+    const HighsInt index = 0;
+    const LpIndex be_start = 0;
+    const LpIndex be_index = 0;
+    const double value = 1.0;
+    REQUIRE(R(raw.addRows(1, &lower, &upper, 1, &start, &index, &value)) ==
+            be->addRows(1, &lower, &upper, 1, &be_start, &be_index, &value));
+  }
+  requireSameModel(raw.getLp(), *be);
+  raw_call = solveRaw(raw, entry);
+  be_call = be->solve(LpSolveRequest(), result);
+  requireSameSolve(raw, raw_call, *be, be_call, result);
+
+  // deleteRowsMask: drop the added row; the masks come back identical.
+  {
+    const HighsInt m = raw.getLp().num_row_;
+    REQUIRE(be->numRows() == m);
+    std::vector<HighsInt> raw_mask(m, 0);
+    std::vector<LpIndex> be_mask(m, 0);
+    raw_mask[m - 1] = 1;
+    be_mask[m - 1] = 1;
+    REQUIRE(R(raw.deleteRows(raw_mask.data())) ==
+            be->deleteRowsMask(be_mask.data()));
+    for (HighsInt i = 0; i < m; i++) REQUIRE(raw_mask[i] == be_mask[i]);
+  }
+  // Warm re-solve (with the node-resolve hint on the kOptimizeLp entry).
+  {
+    LpSolveRequest request;
+    request.hints = kLpHintNodeResolve;
+    raw_call = solveRaw(raw, entry, true);
+    be_call = be->solve(request, result);
+    requireSameSolve(raw, raw_call, *be, be_call, result);
+  }
+  // Cold solve.
+  {
+    LpSolveRequest request;
+    request.start = LpStart::kCold;
+    raw.clearSolver();
+    raw_call = solveRaw(raw, entry);
+    be_call = be->solve(request, result);
+    requireSameSolve(raw, raw_call, *be, be_call, result);
+  }
+  // Basis round trip, then a warm solve.
+  {
+    HighsBasis raw_basis = raw.getBasis();
+    REQUIRE(raw.setBasis(raw_basis) == HighsStatus::kOk);
+    LpBasis basis;
+    REQUIRE(be->getBasis(basis) == LpReturn::kOk);
+    REQUIRE(be->setBasis(basis) == LpReturn::kOk);
+    raw_call = solveRaw(raw, entry);
+    be_call = be->solve(LpSolveRequest(), result);
+    requireSameSolve(raw, raw_call, *be, be_call, result);
+  }
+  requireSameModel(raw.getLp(), *be);
+}
+
+}  // namespace
+
+TEST_CASE("LpIfaceStatusMap", "[lp_iface]") {
+  for (int s = static_cast<int>(HighsModelStatus::kMin);
+       s <= static_cast<int>(HighsModelStatus::kMax); s++) {
+    const HighsModelStatus ms = static_cast<HighsModelStatus>(s);
+    LpStatus expected = LpStatus::kError;
+    switch (ms) {
+      case HighsModelStatus::kNotset:
+        expected = LpStatus::kNotSolved;
+        break;
+      case HighsModelStatus::kOptimal:
+      case HighsModelStatus::kModelEmpty:
+        expected = LpStatus::kOptimal;
+        break;
+      case HighsModelStatus::kInfeasible:
+        expected = LpStatus::kInfeasible;
+        break;
+      case HighsModelStatus::kUnbounded:
+        expected = LpStatus::kUnbounded;
+        break;
+      case HighsModelStatus::kUnboundedOrInfeasible:
+        expected = LpStatus::kUnboundedOrInfeasible;
+        break;
+      case HighsModelStatus::kObjectiveBound:
+        expected = LpStatus::kObjectiveCutoff;
+        break;
+      case HighsModelStatus::kIterationLimit:
+        expected = LpStatus::kIterationLimit;
+        break;
+      case HighsModelStatus::kTimeLimit:
+        expected = LpStatus::kTimeLimit;
+        break;
+      case HighsModelStatus::kInterrupt:
+      case HighsModelStatus::kHighsInterrupt:
+        expected = LpStatus::kInterrupted;
+        break;
+      case HighsModelStatus::kUnknown:
+      case HighsModelStatus::kObjectiveTarget:
+        expected = LpStatus::kUnknown;
+        break;
+      default:
+        expected = LpStatus::kError;
+        break;
+    }
+    REQUIRE(HighsLpBackend::statusFromHighs(ms) == expected);
+  }
+  std::set<std::string> names;
+  for (int s = static_cast<int>(LpStatus::kNotSolved);
+       s <= static_cast<int>(LpStatus::kError); s++)
+    names.insert(lpStatusToString(static_cast<LpStatus>(s)));
+  REQUIRE(names.size() == 12);
+}
+
+TEST_CASE("LpIfaceSelection", "[lp_iface]") {
+  const LpBackendKind kinds[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex};
+  for (LpBackendKind kind : kinds) {
+    LpBackendKind parsed = kind == LpBackendKind::kHiGHS
+                               ? LpBackendKind::kCplex
+                               : LpBackendKind::kHiGHS;
+    REQUIRE(lpBackendFromString(lpBackendName(kind), parsed));
+    REQUIRE(parsed == kind);
+  }
+  LpBackendKind untouched = LpBackendKind::kCplex;
+  REQUIRE(!lpBackendFromString("gurobi", untouched));
+  REQUIRE(!lpBackendFromString("HiGHS", untouched));
+  REQUIRE(untouched == LpBackendKind::kCplex);
+
+  REQUIRE(lpBackendAvailable(LpBackendKind::kHiGHS));
+  REQUIRE(!lpBackendAvailable(LpBackendKind::kCplex));
+  REQUIRE(defaultLpBackend() == LpBackendKind::kHiGHS);
+
+  std::string error;
+  REQUIRE(createLpSolver(LpBackendKind::kCplex, &error) == nullptr);
+  REQUIRE(!error.empty());
+  std::unique_ptr<LpSolverInterface> highs =
+      createLpSolver(LpBackendKind::kHiGHS);
+  REQUIRE(highs != nullptr);
+  REQUIRE(highs->kind() == LpBackendKind::kHiGHS);
+  // Backend-specific access goes through kind() and the concrete class.
+  REQUIRE(HighsLpBackend::from(highs.get()) != nullptr);
+  REQUIRE(HighsLpBackend::from(static_cast<LpSolverInterface*>(nullptr)) ==
+          nullptr);
+  REQUIRE(highs->numCols() == 0);
+}
+
+TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
+  std::vector<HighsLp> fixtures;
+  fixtures.push_back(ifaceTinyLp());
+  fixtures.push_back(ifaceAvgasLp());
+  fixtures.push_back(ifaceInfeasibleLp());
+  fixtures.push_back(ifaceUnboundedLp());
+  fixtures.push_back(ifaceRowKindsLp());
+  fixtures.push_back(ifaceAdlittle());
+  const HighsLpEntry entries[] = {HighsLpEntry::kRun,
+                                  HighsLpEntry::kOptimizeLp};
+  for (size_t f = 0; f < fixtures.size(); f++) {
+    for (HighsLpEntry entry : entries) {
+      INFO("fixture " << f << " entry " << static_cast<int>(entry));
+      for (int load_mode = 0; load_mode < 3; load_mode++)
+        runForwardingScript(fixtures[f], entry, load_mode);
+    }
+  }
+}
+
+TEST_CASE("LpIfaceRequestRestores", "[lp_iface]") {
+  const LpMethod methods[] = {LpMethod::kDualSimplex, LpMethod::kPrimalSimplex,
+                              LpMethod::kBarrier, LpMethod::kFirstOrder};
+  for (LpMethod method : methods) {
+    HighsLpBackend be;
+    Highs& h = be.highs();
+    REQUIRE(be.loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
+    // Distinctive pre-solve values.
+    h.setOptionValue("time_limit", 1234.5);
+    h.setOptionValue("objective_bound", 9.75e7);
+    h.setOptionValue("simplex_iteration_limit", HighsInt{77777});
+    h.setOptionValue("ipm_iteration_limit", HighsInt{555});
+    h.setOptionValue("presolve", kHighsChooseString);
+    h.setOptionValue("run_crossover", kHighsChooseString);
+    h.setOptionValue("simplex_strategy", HighsInt{kSimplexStrategyChoose});
+    h.setOptionValue("solver", kHighsChooseString);
+    const HighsOptions before = h.getOptions();
+
+    std::atomic<bool> flag(false);
+    LpSolveRequest request;
+    request.method = method;
+    request.presolve = LpToggle::kOff;
+    request.crossover = LpToggle::kOn;
+    request.time_limit = 100.0;
+    request.work_limit = 1e12;
+    request.work_deadline = 1e13;
+    request.iteration_limit = 100000;
+    request.ipm_iteration_limit = 1000;
+    request.objective_cutoff = 1e9;
+    request.interrupt = &flag;
+    LpSolveResult result;
+    be.solve(request, result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+
+    const HighsOptions& after = h.getOptions();
+    REQUIRE(after.time_limit == before.time_limit);
+    REQUIRE(after.objective_bound == before.objective_bound);
+    REQUIRE(after.simplex_iteration_limit == before.simplex_iteration_limit);
+    REQUIRE(after.ipm_iteration_limit == before.ipm_iteration_limit);
+    REQUIRE(after.presolve == before.presolve);
+    REQUIRE(after.run_crossover == before.run_crossover);
+    REQUIRE(after.simplex_strategy == before.simplex_strategy);
+    REQUIRE(after.solver == before.solver);
+    REQUIRE(after.threads == before.threads);
+    REQUIRE(after.parallel == before.parallel);
+  }
+}
+
+TEST_CASE("LpIfaceLimits", "[lp_iface]") {
+  // Iteration limit.
+  {
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.iteration_limit = 1;
+    request.presolve = LpToggle::kOff;
+    LpSolveResult result;
+    be.solve(request, result);
+    REQUIRE(result.status == LpStatus::kIterationLimit);
+    REQUIRE(result.native_status ==
+            static_cast<HighsInt>(HighsModelStatus::kIterationLimit));
+  }
+  // Cutoff below the optimum (the node-LP entry, as the MIP uses it).
+  {
+    std::unique_ptr<HighsLpBackend> be =
+        makeBackend(HighsLpEntry::kOptimizeLp);
+    REQUIRE(be->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+    LpSolveResult result;
+    be->solve(LpSolveRequest(), result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    const double optimum = result.objective;
+    // A warm, dual-feasible re-solve after a bound change: dual simplex
+    // phase 2 starts above the cutoff (HEkkDual::bailoutOnDualObjective).
+    const LpIndex col = basicColumnAboveLower(*be);
+    REQUIRE(col >= 0);
+    double lower = 0;
+    REQUIRE(be->getColBounds(col, col, &lower, nullptr) == LpReturn::kOk);
+    const double upper = 0.5 * (lower + be->colValues()[col]);
+    REQUIRE(be->changeColBounds(1, &col, &lower, &upper) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.objective_cutoff = optimum - 0.5 * std::fabs(optimum);
+    be->solve(request, result);
+    REQUIRE(result.status == LpStatus::kObjectiveCutoff);
+    REQUIRE(be->highs().getOptions().objective_bound == kHighsInf);
+  }
+  // A finite cutoff on a maximisation model is refused before any work.
+  {
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(ifaceTinyLp())) == LpReturn::kOk);
+    REQUIRE(be.changeObjectiveSense(LpSense::kMaximize) == LpReturn::kOk);
+    const double effort_before = be.effort();
+    LpSolveRequest request;
+    request.objective_cutoff = 5.0;
+    LpSolveResult result;
+    REQUIRE(be.solve(request, result) == LpReturn::kError);
+    REQUIRE(result.status == LpStatus::kError);
+    REQUIRE(result.native_status == -1);
+    REQUIRE(be.effort() == effort_before);
+    REQUIRE(result.work == 0.0);
+    REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kNotset);
+  }
+}
+
+TEST_CASE("LpIfaceWorkClamp", "[lp_iface]") {
+  const HighsLp lp = ifaceAdlittle();
+  // Full solve's ticks, to pick a limit that stops mid-solve.
+  double full_ticks = 0;
+  {
+    Highs h;
+    makeRaw(h);
+    REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    full_ticks = h.cumulativeSyntheticTick();
+  }
+  REQUIRE(full_ticks > 0);
+  const double limit = 0.1 * full_ticks;
+
+  for (int use_deadline = 0; use_deadline < 2; use_deadline++) {
+    // Raw Highs with today's clamp lambda.
+    Highs raw;
+    makeRaw(raw);
+    REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+    const double stop = raw.cumulativeSyntheticTick() + limit;
+    Highs* rp = &raw;
+    raw.setCallback(
+        [rp, stop](int, const std::string&, const HighsCallbackOutput*,
+                   HighsCallbackInput* data_in, void*) {
+          if (rp->cumulativeSyntheticTick() > stop)
+            data_in->user_interrupt = true;
+        },
+        nullptr);
+    raw.startCallback(kCallbackSimplexInterrupt);
+    raw.run();
+    REQUIRE(raw.getModelStatus() == HighsModelStatus::kInterrupt);
+
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    LpSolveRequest request;
+    if (use_deadline)
+      request.work_deadline = be.effort() + limit;
+    else
+      request.work_limit = limit;
+    LpSolveResult result;
+    be.solve(request, result);
+    REQUIRE(result.status == LpStatus::kWorkLimit);
+    REQUIRE(result.native_status ==
+            static_cast<HighsInt>(HighsModelStatus::kInterrupt));
+    REQUIRE(result.simplex_iterations == raw.getInfo().simplex_iteration_count);
+    REQUIRE(be.effort() == raw.cumulativeSyntheticTick());
+    REQUIRE(result.work == be.effort());
+    REQUIRE(result.simplex_iterations > 0);
+
+    // The clamp is disarmed: the next solve without a limit completes.
+    be.solve(LpSolveRequest(), result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+  }
+}
+
+TEST_CASE("LpIfaceInterrupt", "[lp_iface]") {
+  const HighsLp lp = ifaceAdlittle();
+  // A preset flag, even together with an exhausted work limit.
+  for (int with_work = 0; with_work < 2; with_work++) {
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    std::atomic<bool> flag(true);
+    LpSolveRequest request;
+    request.interrupt = &flag;
+    if (with_work) request.work_limit = 0.0;
+    LpSolveResult result;
+    be.solve(request, result);
+    REQUIRE(result.status == LpStatus::kInterrupted);
+    REQUIRE(result.native_status ==
+            static_cast<HighsInt>(HighsModelStatus::kInterrupt));
+  }
+  // A chained callback is invoked; it does not interrupt here.
+  {
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    int calls = 0;
+    be.setCallbackChain(
+        [&calls](int callback_type, const std::string&,
+                 const HighsCallbackOutput*, HighsCallbackInput*, void*) {
+          if (callback_type == kCallbackSimplexInterrupt) calls++;
+        },
+        nullptr);
+    LpSolveResult result;
+    be.solve(LpSolveRequest(), result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    REQUIRE(calls > 0);
+  }
+  // A chained callback's interrupt is kInterrupted, not kWorkLimit.
+  {
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    int calls = 0;
+    be.setCallbackChain(
+        [&calls](int, const std::string&, const HighsCallbackOutput*,
+                 HighsCallbackInput* data_in, void*) {
+          if (++calls >= 3) data_in->user_interrupt = true;
+        },
+        nullptr);
+    LpSolveRequest request;
+    request.work_limit = 1e12;  // armed but never fires
+    LpSolveResult result;
+    be.solve(request, result);
+    REQUIRE(calls >= 3);
+    REQUIRE(result.status == LpStatus::kInterrupted);
+  }
+}
+
+TEST_CASE("LpIfaceEffort", "[lp_iface]") {
+  HighsLpBackend be;
+  REQUIRE(be.effort() == 0.0);
+  REQUIRE(be.loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+  double previous = be.effort();
+  LpSolveResult result;
+  be.solve(LpSolveRequest(), result);
+  REQUIRE(be.effort() > previous);
+  REQUIRE(result.work == be.effort() - previous);
+  previous = be.effort();
+  REQUIRE(be.clearSolverState() == LpReturn::kOk);
+  REQUIRE(be.effort() == previous);
+  REQUIRE(be.loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
+  REQUIRE(be.effort() == previous);
+  be.solve(LpSolveRequest(), result);
+  REQUIRE(be.effort() >= previous);
+  REQUIRE(result.work == be.effort() - previous);
+  REQUIRE(be.lastResult().work == result.work);
+  REQUIRE(be.effort() == be.highs().cumulativeSyntheticTick());
+}
+
+TEST_CASE("LpIfaceFarkas", "[lp_iface]") {
+  // The node-LP pattern: solve a feasible LP, tighten bounds until it is
+  // infeasible, warm re-solve; dual simplex phase 2 then records a dual ray.
+  // (x + y >= 1 and x - y <= 5 over [0, 10]^2, then x, y <= 0.2.)
+  HighsLp lp = ifaceInfeasibleLp();
+  lp.row_lower_ = {1.0, -kHighsInf};
+  lp.row_upper_ = {kHighsInf, 5.0};
+  lp.a_matrix_.value_ = {1.0, 1.0, 1.0, -1.0};
+  const HighsInt cols[] = {0, 1};
+  const double lower[] = {0.0, 0.0};
+  const double upper[] = {0.2, 0.2};
+
+  RawHighs raw(HighsLpEntry::kOptimizeLp);
+  REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+  raw.optimizeLp();
+  REQUIRE(raw.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(raw.changeColsBounds(2, cols, lower, upper) == HighsStatus::kOk);
+  raw.optimizeLp();
+  REQUIRE(raw.getModelStatus() == HighsModelStatus::kInfeasible);
+  bool raw_has = false;
+  HVector raw_ray;
+  raw_ray.setup(lp.num_row_);
+  REQUIRE(raw.getDualRaySparse(raw_has, raw_ray) == HighsStatus::kOk);
+  REQUIRE(raw_has);
+
+  std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
+  REQUIRE(be->hasCapability(kLpCapabilityFarkasRay));
+  REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
+  LpSolveResult result;
+  be->solve(LpSolveRequest(), result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  REQUIRE(be->changeColBounds(2, cols, lower, upper) == LpReturn::kOk);
+  be->solve(LpSolveRequest(), result);
+  REQUIRE(result.status == LpStatus::kInfeasible);
+  lp.col_upper_ = {0.2, 0.2};
+  bool has_ray = false;
+  LpSparseVector w;
+  REQUIRE(be->getFarkasRay(has_ray, w) == LpReturn::kOk);
+  REQUIRE(has_ray);
+  REQUIRE(w.dim == lp.num_row_);
+  REQUIRE(w.count == raw_ray.count);
+  for (HighsInt k = 0; k < w.count; k++) {
+    REQUIRE(w.index[k] == raw_ray.index[k]);
+    REQUIRE(w.array[w.index[k]] == -raw_ray.array[raw_ray.index[k]]);
+  }
+  // (w^T A) x <= sum_i w_i (w_i > 0 ? upper_i : lower_i) has no solution
+  // in the column box.
+  std::vector<double> agg(lp.num_col_, 0.0);
+  double rhs = 0.0;
+  for (HighsInt k = 0; k < w.count; k++) {
+    const HighsInt i = w.index[k];
+    const double wi = w.array[i];
+    const double side = wi > 0 ? lp.row_upper_[i] : lp.row_lower_[i];
+    if (wi == 0.0) continue;
+    REQUIRE(std::fabs(side) < kHighsInf);
+    rhs += wi * side;
+  }
+  for (HighsInt j = 0; j < lp.num_col_; j++)
+    for (HighsInt el = lp.a_matrix_.start_[j]; el < lp.a_matrix_.start_[j + 1];
+         el++)
+      agg[j] += w.array[lp.a_matrix_.index_[el]] * lp.a_matrix_.value_[el];
+  double min_lhs = 0.0;
+  for (HighsInt j = 0; j < lp.num_col_; j++)
+    min_lhs += std::min(agg[j] * lp.col_lower_[j], agg[j] * lp.col_upper_[j]);
+  REQUIRE(min_lhs > rhs + 1e-9);
+}
+
+TEST_CASE("LpIfaceTableau", "[lp_iface]") {
+  std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
+  REQUIRE(be->loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
+  LpSolveResult result;
+  be->solve(LpSolveRequest(), result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  REQUIRE(be->hasFactorization());
+  Highs& h = be->highs();
+  const HighsInt num_col = be->numCols();
+  const HighsInt num_row = be->numRows();
+  const HighsInt* header = be->basicHeader();
+  REQUIRE(header != nullptr);
+  std::vector<HighsInt> raw_header(num_row);
+  REQUIRE(h.getBasicVariables(raw_header.data()) == HighsStatus::kOk);
+  for (HighsInt p = 0; p < num_row; p++) {
+    const HighsInt translated =
+        raw_header[p] >= 0 ? raw_header[p] : num_col + (-raw_header[p] - 1);
+    REQUIRE(header[p] == translated);
+  }
+  // Re-read the header: getBasicVariables does not move it.
+  header = be->basicHeader();
+  LpSparseVector column, row, row_binv, binv;
+  HVector raw_binv;
+  raw_binv.setup(num_row);
+  std::vector<double> raw_row(num_col);
+  std::vector<HighsInt> raw_row_index(num_col);
+  HighsInt num_structural = 0;
+  for (HighsInt p = 0; p < num_row; p++) {
+    const HighsInt var = header[p];
+    if (var < num_col) {
+      num_structural++;
+      REQUIRE(be->tableauColumn(var, column) == LpReturn::kOk);
+      REQUIRE(column.dim == num_row);
+      for (HighsInt i = 0; i < num_row; i++)
+        REQUIRE(std::fabs(column.array[i] - (i == p ? 1.0 : 0.0)) < 1e-9);
+      for (HighsInt k = 0; k < column.count; k++)
+        REQUIRE(column.array[column.index[k]] != 0.0);
+    }
+    // basisInverseRow equals the raw sparse B^{-1} row, in order.
+    REQUIRE(be->basisInverseRow(p, binv) == LpReturn::kOk);
+    REQUIRE(h.getBasisInverseRowSparse(p, raw_binv) == HighsStatus::kOk);
+    REQUIRE(binv.count == raw_binv.count);
+    for (HighsInt k = 0; k < binv.count; k++) {
+      REQUIRE(binv.index[k] == raw_binv.index[k]);
+      REQUIRE(binv.array[binv.index[k]] == raw_binv.array[raw_binv.index[k]]);
+    }
+    // tableauRow is bitwise raw getReducedRow, with and without B^{-1} row.
+    for (int pass = 0; pass < 2; pass++) {
+      HighsInt raw_nz = 0;
+      LpSparseVector& out = pass == 0 ? row : row_binv;
+      REQUIRE(be->tableauRow(p, out, pass == 0 ? nullptr : &binv) ==
+              LpReturn::kOk);
+      REQUIRE(h.getReducedRow(p, raw_row.data(), &raw_nz, raw_row_index.data(),
+                              pass == 0 ? nullptr : binv.array.data()) ==
+              HighsStatus::kOk);
+      REQUIRE(out.count == raw_nz);
+      for (HighsInt k = 0; k < raw_nz; k++)
+        REQUIRE(out.index[k] == raw_row_index[k]);
+      REQUIRE(out.array == raw_row);
+    }
+  }
+  REQUIRE(num_structural > 0);
+  REQUIRE(be->dualEdgeWeights() == h.getDualEdgeWeights());
+}
+
+TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
+  std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
+  REQUIRE(be->loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
+  LpSolveResult result;
+  be->solve(LpSolveRequest(), result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  const double optimum = result.objective;
+
+  LpBasis first, second;
+  REQUIRE(be->getBasis(first) == LpReturn::kOk);
+  REQUIRE(first.valid);
+  REQUIRE(first.exact);
+  REQUIRE(first.payload_backend == LpBackendKind::kHiGHS);
+  REQUIRE(be->setBasis(first) == LpReturn::kOk);
+  REQUIRE(be->getBasis(second) == LpReturn::kOk);
+  REQUIRE(second.valid == first.valid);
+  REQUIRE(second.exact == first.exact);
+  REQUIRE(second.col_status == first.col_status);
+  REQUIRE(second.row_status == first.row_status);
+  REQUIRE(second.scattered_dual_edge_weight ==
+          first.scattered_dual_edge_weight);
+  REQUIRE(second.payload_stamp == first.payload_stamp);
+  REQUIRE(second.payload_stamp_cols == first.payload_stamp_cols);
+  be->solve(LpSolveRequest(), result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  REQUIRE(result.simplex_iterations == 0);
+  REQUIRE(result.objective == optimum);
+
+  // An incomplete basis with exact = false is repaired like an alien basis.
+  const HighsLp lp = ifaceAvgasLp();
+  LpBasis partial;
+  partial.valid = true;
+  partial.exact = false;
+  partial.col_status.assign(lp.num_col_, LpBasisStatus::kLower);
+  partial.row_status.assign(lp.num_row_, LpBasisStatus::kBasic);
+  partial.row_status[0] = LpBasisStatus::kLower;  // one basic short
+  partial.col_status[0] = LpBasisStatus::kBasic;
+  partial.col_status[1] = LpBasisStatus::kBasic;  // ...and two columns extra
+  HighsBasis alien;
+  HighsLpBackend::toHighsBasis(partial, alien);
+  REQUIRE(alien.alien);
+
+  RawHighs raw(HighsLpEntry::kOptimizeLp);
+  REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+  std::unique_ptr<HighsLpBackend> fresh =
+      makeBackend(HighsLpEntry::kOptimizeLp);
+  REQUIRE(fresh->loadModel(toModel(lp)) == LpReturn::kOk);
+  const HighsStatus raw_set = raw.setBasis(alien);
+  REQUIRE(fresh->setBasis(partial) == R(raw_set));
+  REQUIRE(raw_set == HighsStatus::kOk);
+  LpBasis repaired;
+  REQUIRE(fresh->getBasis(repaired) == LpReturn::kOk);
+  REQUIRE(repaired.exact);
+  for (HighsInt j = 0; j < lp.num_col_; j++)
+    REQUIRE(static_cast<int>(repaired.col_status[j]) ==
+            static_cast<int>(raw.getBasis().col_status[j]));
+  for (HighsInt i = 0; i < lp.num_row_; i++)
+    REQUIRE(static_cast<int>(repaired.row_status[i]) ==
+            static_cast<int>(raw.getBasis().row_status[i]));
+  const HighsStatus raw_call = raw.optimizeLp();
+  const LpReturn be_call = fresh->solve(LpSolveRequest(), result);
+  requireSameSolve(raw, raw_call, *fresh, be_call, result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+}
+
+TEST_CASE("LpIfaceIterate", "[lp_iface]") {
+  const HighsLp lp = ifaceAvgasLp();
+  // Native snapshot: bitwise against raw putIterate / getIterate.
+  {
+    RawHighs raw(HighsLpEntry::kOptimizeLp);
+    REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+    std::unique_ptr<HighsLpBackend> be =
+        makeBackend(HighsLpEntry::kOptimizeLp);
+    REQUIRE(be->hasCapability(kLpCapabilityIterateSnapshot));
+    REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
+    LpSolveResult result;
+    HighsStatus raw_call = raw.optimizeLp();
+    LpReturn be_call = be->solve(LpSolveRequest(), result);
+    requireSameSolve(raw, raw_call, *be, be_call, result);
+
+    REQUIRE(R(raw.putIterate()) == be->saveIterate());
+    const LpIndex col = basicColumnAboveLower(*be);
+    REQUIRE(col >= 0);
+    const HighsInt raw_col = col;
+    const double lower = lp.col_lower_[col];
+    const double upper = 0.5 * (lower + be->colValues()[col]);
+    REQUIRE(R(raw.changeColsBounds(1, &raw_col, &lower, &upper)) ==
+            be->changeColBounds(1, &col, &lower, &upper));
+    raw_call = raw.optimizeLp();
+    be_call = be->solve(LpSolveRequest(), result);
+    requireSameSolve(raw, raw_call, *be, be_call, result);
+    REQUIRE(result.simplex_iterations > 0);
+
+    REQUIRE(R(raw.getIterate()) == be->restoreIterate());
+    raw_call = raw.optimizeLp();
+    be_call = be->solve(LpSolveRequest(), result);
+    requireSameSolve(raw, raw_call, *be, be_call, result);
+  }
+  // Base-class emulation: getBasis / setBasis.
+  {
+    ProfiledBackend be(HighsLpEntry::kOptimizeLp, kLpCapabilityIterateSnapshot);
+    REQUIRE(!be.hasCapability(kLpCapabilityIterateSnapshot));
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    LpSolveResult result;
+    be.solve(LpSolveRequest(), result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    const double optimum = result.objective;
+    REQUIRE(be.saveIterate() == LpReturn::kOk);
+    LpBasis saved;
+    be.getBasis(saved);
+
+    const HighsInt col = basicColumnAboveLower(be);
+    REQUIRE(col >= 0);
+    const double lower = lp.col_lower_[col];
+    const double upper = 0.5 * (lower + be.colValues()[col]);
+    REQUIRE(be.changeColBounds(1, &col, &lower, &upper) == LpReturn::kOk);
+    be.solve(LpSolveRequest(), result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    REQUIRE(result.simplex_iterations > 0);
+    LpBasis moved;
+    be.getBasis(moved);
+    REQUIRE((moved.col_status != saved.col_status ||
+             moved.row_status != saved.row_status));
+
+    const double old_upper = lp.col_upper_[col];
+    REQUIRE(be.changeColBounds(1, &col, &lower, &old_upper) ==
+            LpReturn::kOk);
+    REQUIRE(be.restoreIterate() == LpReturn::kOk);
+    be.solve(LpSolveRequest(), result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    REQUIRE(result.simplex_iterations == 0);
+    REQUIRE(std::fabs(result.objective - optimum) < 1e-9);
+
+    // A structural edit drops the emulated snapshot.
+    const double row_lower = -kHighsInf;
+    const double row_upper = 1e6;
+    const LpIndex start = 0;
+    const LpIndex index = 0;
+    const double value = 1.0;
+    REQUIRE(be.addRows(1, &row_lower, &row_upper, 1, &start, &index, &value) ==
+            LpReturn::kOk);
+    REQUIRE(be.restoreIterate() == LpReturn::kError);
+  }
+}
+
+TEST_CASE("LpIfaceClone", "[lp_iface]") {
+  const HighsLpEntry entries[] = {HighsLpEntry::kRun,
+                                  HighsLpEntry::kOptimizeLp};
+  for (HighsLpEntry entry : entries) {
+    std::unique_ptr<HighsLpBackend> be = makeBackend(entry);
+    LpSettings settings;
+    settings.random_seed = 7;
+    REQUIRE(be->configure(settings) == LpReturn::kOk);
+    REQUIRE(be->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+    LpSolveResult result;
+    be->solve(LpSolveRequest(), result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    // Perturb so the clone has a nontrivial warm start.
+    const HighsInt col = 0;
+    const double lower = 0.0;
+    const double upper = 0.5 * be->colValues()[0] + 1.0;
+    REQUIRE(be->changeColBounds(1, &col, &lower, &upper) == LpReturn::kOk);
+
+    // The raw copy recipe (HighsLpRelaxation copy constructor).
+    const Highs& source = be->highs();
+    RawHighs raw(entry);
+    raw.setOptionValue("output_flag", false);
+    raw.passOptions(source.getOptions());
+    raw.passModel(source.getLp());
+    raw.setBasis(source.getBasis());
+
+    HighsProfiling copy_profiling;  // optimizeLp needs a target (see above)
+    std::unique_ptr<LpSolverInterface> copy = be->clone();
+    if (entry == HighsLpEntry::kOptimizeLp)
+      HighsLpBackend::from(copy.get())->highs().initializeSingleThreadedProfiling(&copy_profiling);
+    REQUIRE(copy->effort() == 0.0);
+    REQUIRE(HighsLpBackend::from(copy.get())->entry() == entry);
+    REQUIRE(HighsLpBackend::from(copy.get())->highs().getOptions().random_seed == 7);
+    const HighsStatus raw_call = solveRaw(raw, entry);
+    const LpReturn copy_call = copy->solve(LpSolveRequest(), result);
+    requireSameSolve(raw, raw_call, *copy, copy_call, result);
+  }
+}
+
+TEST_CASE("LpIfaceThreads", "[lp_iface]") {
+  LpSettings serial;
+  serial.threads = LpThreads::kSerial;
+
+  // A fresh thread, which belongs to no scheduler.
+  {
+    LpStatus status = LpStatus::kNotSolved;
+    std::thread t([&]() {
+      HighsLpBackend be;
+      be.configure(serial);
+      be.loadModel(toModel(ifaceTinyLp()));
+      LpSolveResult result;
+      be.solve(LpSolveRequest(), result);
+      status = result.status;
+    });
+    t.join();
+    REQUIRE(status == LpStatus::kOptimal);
+  }
+
+  const int kThreads = 2;
+  Highs outer;
+  outer.resetGlobalScheduler(true);
+  outer.setOptionValue("output_flag", false);
+  outer.setOptionValue("threads", kThreads);
+  REQUIRE(outer.passModel(ifaceTinyLp()) == HighsStatus::kOk);
+  REQUIRE(outer.run() == HighsStatus::kOk);
+  REQUIRE(highs::parallel::attached_num_threads() == kThreads);
+
+  // Control: kInherit with a hard-coded threads=1 is refused at -j 2.
+  {
+    HighsLpBackend be;
+    be.highs().setOptionValue("threads", HighsInt{1});
+    REQUIRE(be.loadModel(toModel(ifaceTinyLp())) == LpReturn::kOk);
+    LpSolveResult result;
+    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kError);
+    // kSerial on the same instance fixes it.
+    REQUIRE(be.configure(serial) == LpReturn::kOk);
+    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+  }
+
+  // A worker of the -j 2 scheduler.
+  {
+    std::atomic<bool> ran(false);
+    LpStatus status = LpStatus::kNotSolved;
+    int attached = -1;
+    highs::parallel::spawn([&]() {
+      attached = highs::parallel::attached_num_threads();
+      HighsLpBackend be;
+      be.highs().setOptionValue("threads", HighsInt{1});
+      be.configure(serial);
+      be.loadModel(toModel(ifaceTinyLp()));
+      LpSolveResult result;
+      be.solve(LpSolveRequest(), result);
+      status = result.status;
+      ran.store(true, std::memory_order_release);
+    });
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!ran.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < deadline)
+      std::this_thread::yield();
+    highs::parallel::sync();
+    REQUIRE(attached == kThreads);
+    REQUIRE(status == LpStatus::kOptimal);
+  }
+
+  outer.resetGlobalScheduler(true);
+}
+
+TEST_CASE("LpIfaceRefusals", "[lp_iface]") {
+  HighsLpBackend be;
+  REQUIRE(be.loadModel(toModel(ifaceTinyLp())) == LpReturn::kOk);
+  // Integer column: refused by the HighsLp load and by the conversion,
+  // model untouched.
+  HighsLp mip = ifaceAvgasLp();
+  mip.integrality_.assign(mip.num_col_, HighsVarType::kContinuous);
+  mip.integrality_[1] = HighsVarType::kInteger;
+  REQUIRE(be.loadHighsLp(mip) == LpReturn::kError);
+  REQUIRE(be.loadHighsLp(HighsLp(mip)) == LpReturn::kError);
+  LpModel converted;
+  REQUIRE(HighsLpBackend::fromHighsLp(mip, converted) == LpReturn::kError);
+  // An inconsistent LpModel: refused, model untouched.
+  LpModel broken = toModel(ifaceAvgasLp());
+  broken.a_index[0] = broken.num_row;  // row index out of range
+  REQUIRE(!broken.consistent());
+  REQUIRE(be.loadModel(broken) == LpReturn::kError);
+  broken = toModel(ifaceAvgasLp());
+  broken.col_cost.pop_back();
+  REQUIRE(be.loadModel(std::move(broken)) == LpReturn::kError);
+  requireSameModel(ifaceTinyLp(), be);
+  // An all-continuous integrality_ is accepted.
+  mip.integrality_[1] = HighsVarType::kContinuous;
+  REQUIRE(be.loadHighsLp(mip) == LpReturn::kOk);
+  REQUIRE(be.numCols() == avgas_num_col);
+
+  // Base defaults of the optional methods refuse.
+  LpSolveResult result;
+  be.solve(LpSolveRequest(), result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  bool has_ray = true;
+  LpSparseVector v;
+  REQUIRE(be.LpSolverInterface::getFarkasRay(has_ray, v) ==
+          LpReturn::kWarning);
+  REQUIRE(!has_ray);
+  REQUIRE(!be.LpSolverInterface::hasFactorization());
+  REQUIRE(be.LpSolverInterface::basicHeader() == nullptr);
+  REQUIRE(be.LpSolverInterface::basisInverseRow(0, v) == LpReturn::kWarning);
+  REQUIRE(be.LpSolverInterface::tableauRow(0, v) == LpReturn::kWarning);
+  REQUIRE(be.LpSolverInterface::tableauColumn(0, v) == LpReturn::kWarning);
+  REQUIRE(be.LpSolverInterface::dualEdgeWeights() == nullptr);
+  // The HiGHS overrides do answer.
+  REQUIRE(be.hasFactorization());
+  REQUIRE(be.basicHeader() != nullptr);
+
+  // A method without its capability is refused before any work.
+  ProfiledBackend masked(HighsLpEntry::kRun, kLpCapabilityBarrier);
+  REQUIRE(masked.loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
+  LpSolveRequest request;
+  request.method = LpMethod::kBarrier;
+  REQUIRE(masked.solve(request, result) == LpReturn::kError);
+  REQUIRE(result.status == LpStatus::kError);
+  REQUIRE(result.native_status == -1);
+  REQUIRE(masked.effort() == 0.0);
+  REQUIRE(masked.highs().getModelStatus() == HighsModelStatus::kNotset);
+  // ... and kDefault still works.
+  REQUIRE(masked.solve(LpSolveRequest(), result) == LpReturn::kOk);
+  REQUIRE(result.status == LpStatus::kOptimal);
+}

@@ -61,6 +61,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestLPFileFormat.cpp
       TestLpModification.cpp
       TestLpOrientation.cpp
+      TestLpSolverInterface.cpp
       TestLpSolvers.cpp
       TestLpValidation.cpp
       TestMain.cpp
