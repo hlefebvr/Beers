@@ -194,8 +194,6 @@ class ProfiledBackend : private ProfilingHolder, public HighsLpBackend {
   uint32_t mask_;
 };
 
-void makeRaw(Highs& h) { h.setOptionValue("output_flag", false); }
-
 LpReturn R(HighsStatus status) { return HighsLpBackend::returnFromHighs(status); }
 
 // HighsLp -> LpModel through the backend's conversion.
