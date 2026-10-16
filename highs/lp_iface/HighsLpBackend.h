@@ -106,7 +106,15 @@ class HighsLpBackend : public LpSolverInterface {
   // kCallbackSimplexInterrupt: barrier honours the work limit, stopping
   // within that clean-up, whenever crossover can run (`crossover` kOn, or
   // kDefault with run_crossover "on" or "choose"); without crossover it
-  // counts nothing and refuses.  First order (PDLP) polls no callback and
+  // counts nothing and refuses.  The clean-up runs only in two cases:
+  // (1) IPX/HiPO returns an unwelcome status (kUnknown, or
+  // kUnboundedOrInfeasible without allow_unbounded_or_infeasible) and
+  // run_crossover != "off" and !run_centring (HighsSolve.cpp, solveLp);
+  // (2) after postsolve of a presolved LP that recovered a valid basis
+  // (crossover ran): a simplex solve of the original LP from that basis,
+  // often 0 iterations (Highs.cpp, "Solving the original LP from the
+  // solution after postsolve").  Otherwise a barrier solve does no counted
+  // work, and the limit never binds.  First order (PDLP) polls no callback and
   // counts no ticks: neither.  Any other `solver` value: neither.  Two
   // options override every method, explicit ones included: run_centring
   // (IPX for the analytic centre: the interrupt only) and icrash (ICrash
