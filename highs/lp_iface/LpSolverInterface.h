@@ -149,8 +149,8 @@ class LpSolverInterface {
   virtual LpReturn setBasis(const LpBasis& basis) = 0;
   virtual bool basisValid() const = 0;
   // Status of one column / row in the current basis, without copying it.
-  // Precondition: a basis of the current dimensions is held (basisValid(),
-  // or statuses the backend kept after an invalidating edit).
+  // Precondition: basisValid().  After an edit that may invalidate the
+  // basis the result is backend-defined; callers check basisValid() first.
   virtual LpBasisStatus colBasisStatus(LpIndex col) const = 0;
   virtual LpBasisStatus rowBasisStatus(LpIndex row) const = 0;
   // Drop basis, factorization and solution; the next solve is cold.
