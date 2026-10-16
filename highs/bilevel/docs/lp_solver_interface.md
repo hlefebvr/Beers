@@ -1614,8 +1614,15 @@ None needed a contract change. To decide in stage 5b or later:
    `kLower` and `kUpper` are equivalent, a backend may report either and
    `setBasis` accepts either. `LpIfaceConformanceBasisRoundTrip` installs
    the swapped statuses into every backend (0-iteration re-solve).
-3. **A column-less LP's objective.** HiGHS reports 0 for its `kModelEmpty`,
-   CPLEX the offset. The contract is silent; the test compares statuses only.
+3. **A column-less LP's objective** (decided in the review). HiGHS
+   reported 0 for its `kModelEmpty`, CPLEX the offset. Contract
+   (`LpStatus::kOptimal`): the objective is the offset. The HiGHS backend
+   now reports the offset in `fillResult` and `objectiveValue()` for
+   `kModelEmpty` only. Bitwise neutral for the solver:
+   `HighsLpRelaxation::run` sends a column-less LP to its error branch
+   before reading an objective, the stage 4b audit found no column-less
+   aux LP, and the `-j 1` control (interdiction40-7, 2AP05-1,
+   enigma-0.500000) is identical to the stage 4 head (54564fd52d).
 4. **Work units.** The provisional `nativeEffortPerUnit` of 1.0 is about six
    orders of magnitude off (above); stage 5b must calibrate before any site
    that passes a work limit runs on CPLEX.

@@ -4190,10 +4190,13 @@ TEST_CASE("LpIfaceConformanceEmptyModel", "[lp_iface]") {
       REQUIRE(be->loadModel(model) == LpReturn::kOk);
       LpSolveResult result;
       REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
-      // (The objective of a column-less LP is not compared: HiGHS reports
-      // 0 for its kModelEmpty, CPLEX the offset.)
       REQUIRE(result.status ==
               (infeasible ? LpStatus::kInfeasible : LpStatus::kOptimal));
+      // Its objective is the offset.
+      if (!infeasible) {
+        REQUIRE(result.objective == 2.5);
+        REQUIRE(be->objectiveValue() == 2.5);
+      }
     }
     // Nothing at all.
     std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);

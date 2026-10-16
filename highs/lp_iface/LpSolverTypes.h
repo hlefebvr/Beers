@@ -63,7 +63,8 @@ enum class LpBackendKind { kNone = 0, kHiGHS, kCplex };
 //
 //  kNotSolved              no solve yet
 //  kOptimal                optimal (an LP without columns is optimal iff
-//                          every row admits 0, else infeasible)
+//                          every row admits 0, else infeasible; its
+//                          objective is the offset)
 //  kInfeasible             primal infeasible
 //  kUnbounded              primal unbounded
 //  kUnboundedOrInfeasible  one of the two, not told apart

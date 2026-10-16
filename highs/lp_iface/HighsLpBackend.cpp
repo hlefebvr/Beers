@@ -982,6 +982,10 @@ void HighsLpBackend::fillResult(HighsStatus call_status,
       !interrupt_fired_)
     result.status = LpStatus::kWorkLimit;
   result.objective = info.objective_function_value;
+  // An LP without columns: its objective is the offset (HiGHS invalidates
+  // its info and reports 0).
+  if (model_status == HighsModelStatus::kModelEmpty)
+    result.objective = highs_.getLp().offset_;
   result.primal_status = lp_iface_highs::solutionStatusFromHighs(info.primal_solution_status);
   result.dual_status = lp_iface_highs::solutionStatusFromHighs(info.dual_solution_status);
   result.basis_valid = info.basis_validity == kBasisValidityValid;
@@ -1116,6 +1120,9 @@ const std::vector<double>& HighsLpBackend::rowDuals() const {
 }
 
 double HighsLpBackend::objectiveValue() const {
+  // An LP without columns (kModelEmpty): the offset, as fillResult reports.
+  if (highs_.getModelStatus() == HighsModelStatus::kModelEmpty)
+    return highs_.getLp().offset_;
   return highs_.getInfo().objective_function_value;
 }
 
