@@ -170,9 +170,11 @@ TEST_CASE("DSE FTRAN retains tiny divided results and nonfinite fallback",
   std::vector<double> x(m, 0);
   for (HighsInt j = 0; j < 11; ++j) x[j] = 1;
   fillDseFactorRhs(oracle, matrix, basis, x, false);
-  const HighsInt tiny_row = matrix.index_[matrix.start_[0]];
+  // buildFinish permutes basis into factor-row order. RHS rows must be
+  // obtained through that current basis, not the original column numbers.
+  const HighsInt tiny_row = matrix.index_[matrix.start_[basis[0]]];
   oracle.array[tiny_row] = 2 * kHighsTiny;
-  const HighsInt zero_row = matrix.index_[matrix.start_[20]];
+  const HighsInt zero_row = matrix.index_[matrix.start_[basis[20]]];
   oracle.array[zero_row] = -0.0;
   oracle.index[oracle.count++] = zero_row;
   HVector candidate = oracle;
@@ -235,27 +237,37 @@ TEST_CASE("DSE FTRAN matches ordinary solves across FT updates and reinversion",
     }
   };
   compare();
-  for (HighsInt row_out : {0, 7, 19}) {
+  // Distinct columns over a long FT chain, in an order unrelated to either
+  // the original columns or buildFinish's permutation of the basis. Replacing
+  // B_j by 1.25*B_j + 0.25*B_(j+3) keeps every intermediate basis nonsingular.
+  const HighsInt update_count = 64;
+  for (HighsInt step = 0; step < update_count; ++step) {
+    const HighsInt original = (37 * step + 7) % m;
+    const auto leaving = std::find(basis.begin(), basis.end(), original);
+    REQUIRE(leaving != basis.end());
+    const HighsInt row_out = HighsInt(leaving - basis.begin());
+    CAPTURE(step, original, row_out);
     HVector aq, ep;
     aq.setup(m);
     ep.setup(m);
     aq.packFlag = ep.packFlag = true;
-    const HighsInt entering = m + row_out;
+    const HighsInt entering = m + original;
     matrix.collectAj(aq, entering, 1);
     ep.count = 1;
     ep.index[0] = row_out;
     ep.array[row_out] = 1;
     test_factor.ftranCall(aq, 1.0);
     test_factor.btranCall(ep, 1.0);
-    REQUIRE(std::fabs(aq.array[row_out]) > 0.1);
+    REQUIRE(aq.array[row_out] == Approx(1.25).epsilon(1e-10));
     basis[row_out] = entering;
     HighsInt hint = 0, pivot_row = row_out;
     test_factor.update(&aq, &ep, &pivot_row, &hint);
     REQUIRE(hint == 0);
     const auto updated = test_factor.getInvert();
-    REQUIRE(updated.u_pivot_index.size() > size_t(m));
-    REQUIRE(std::find(updated.u_pivot_index.begin(), updated.u_pivot_index.end(),
-                      -1) != updated.u_pivot_index.end());
+    REQUIRE(updated.u_pivot_index.size() == size_t(m + step + 1));
+    REQUIRE(updated.pf_pivot_index.size() == size_t(step + 1));
+    REQUIRE(std::count(updated.u_pivot_index.begin(), updated.u_pivot_index.end(),
+                       -1) == step + 1);
     compare();
   }
   REQUIRE(test_factor.build() == 0);
