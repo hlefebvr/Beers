@@ -56,6 +56,12 @@ struct HighsLpBackendConfig {
   // returnFromSolveLpSimplex dereferences it.  Give it here, through
   // setProfiling, or with Highs::initializeSingleThreadedProfiling on
   // highs(), exactly as a raw Highs needs it today.
+  // kOptimizeLp also requires the calling thread to belong to a task
+  // scheduler (the MIP's solve thread or one of its workers):
+  // Highs::optimizeLp does not initialise one (run() does, in
+  // initializeMultiThreading), and HEkk::chooseSimplexStrategyThreads
+  // dereferences it.  On a bare thread, call
+  // highs::parallel::initialize_scheduler() first.
   HighsProfiling* profiling = nullptr;
   // output_flag = false at construction (every internal LP today).
   bool silent = true;

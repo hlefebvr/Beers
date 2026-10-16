@@ -134,9 +134,16 @@ HighsLp ifaceMpsLp(const std::string& name) {
 
 HighsLp ifaceAdlittle() { return ifaceMpsLp("adlittle"); }
 
-// Highs::optimizeLp dereferences the profiling target (the MIP passes its
-// own); run() sets one up itself.  Base-from-member, so the target outlives
-// the Highs that points at it.
+// Highs::optimizeLp needs two things run() would set up itself (the MIP
+// has both when it calls optimizeLp): a profiling target, and a task
+// scheduler on the calling thread (HEkk::chooseSimplexStrategyThreads asks
+// it for its size).  The fixtures provide both.  initialize_scheduler() is a
+// no-op when the thread already has one, and uses the default size, as a
+// default run() would.
+void ensureScheduler() { highs::parallel::initialize_scheduler(); }
+
+// Base-from-member, so the profiling target outlives the Highs that points
+// at it.
 struct ProfilingHolder {
   HighsProfiling profiling_target;
 };
@@ -147,8 +154,10 @@ class RawHighs : private ProfilingHolder, public Highs {
  public:
   explicit RawHighs(HighsLpEntry entry = HighsLpEntry::kRun) {
     setOptionValue("output_flag", false);
-    if (entry == HighsLpEntry::kOptimizeLp)
+    if (entry == HighsLpEntry::kOptimizeLp) {
+      ensureScheduler();
       initializeSingleThreadedProfiling(&profiling_target);
+    }
   }
 };
 
@@ -160,8 +169,10 @@ class ProfiledBackend : private ProfilingHolder, public HighsLpBackend {
                            uint32_t mask = 0)
       : mask_(mask) {
     setEntry(entry);
-    if (entry == HighsLpEntry::kOptimizeLp)
+    if (entry == HighsLpEntry::kOptimizeLp) {
+      ensureScheduler();
       highs().initializeSingleThreadedProfiling(&profiling_target);
+    }
   }
   // Optionally masks capabilities and routes the iterate snapshot to the
   // base-class emulation.
