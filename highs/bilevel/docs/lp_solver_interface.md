@@ -1605,8 +1605,10 @@ None needed a contract change. To decide in stage 5b or later:
    next solve returns `kInfeasible` with no ray, no iterations and 0 work,
    and may drop the basis; a narrower crossing may be solved with
    consistent bounds. HiGHS already does this (`calledOptimizeModel`'s
-   `infeasibleBoundsOk`; its node-resolve fast lane skips the check, an
-   exception the header states, and its load warns), so the HiGHS backend
+   `infeasibleBoundsOk`; its node-resolve fast lane `optimizeLpNodeResolve`
+   skips the check, the exception the header states for
+   `kLpHintNodeResolve`, and its load returns `kWarning`, which the header
+   allows), so the HiGHS backend
    is unchanged. A row with `lower > upper` has no CPLEX form (a negative
    `rngval` means `[rhs + rngval, rhs]`, a different nonempty row), so the
    CPLEX backend writes an `'E'` row at the midpoint per crossed row (a

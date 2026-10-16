@@ -108,15 +108,15 @@ class LpSolverInterface {
 
   // ---- Edits ------------------------------------------------------------
   // Crossed bounds (lower > upper) are accepted by every load and edit
-  // (kOk, or kWarning: HiGHS warns on a load), and
+  // (kOk, or kWarning: a backend may warn), and
   // the views and queries report them as given.  While a row or column
   // crosses by at least the primal feasibility tolerance, the next solve
   // returns kInfeasible with no ray, no iterations and 0 work, and may drop
   // the basis.  A narrower crossing may be solved with the bounds made
   // consistent (the views then show what the backend solved).  Exception:
-  // a backend's kLpHintNodeResolve fast lane may skip the check (HiGHS's
-  // optimizeLpNodeResolve does) and reach kInfeasible by solving; callers
-  // that pass the hint never cross bounds.
+  // a backend's kLpHintNodeResolve fast lane may skip the check and reach
+  // kInfeasible by solving (design note); callers that pass the hint never
+  // cross bounds.
   virtual LpReturn changeObjectiveSense(LpSense sense) = 0;
   virtual LpReturn changeObjectiveOffset(double offset) = 0;
   // Set forms: indices in any order, no duplicates.  Range forms: [from, to]
@@ -283,9 +283,9 @@ class LpSolverInterface {
   // feasible, and the result contract is unchanged).  kError (instance
   // untouched) for a wrong size, an empty model or a null pointer.
   // Without the capability: kWarning, nothing done (the solve starts as it
-  // would).  A backend may use the start only in some methods (CPLEX:
-  // primal simplex and crossover; it then runs primal simplex for
-  // kDefault); an explicit method that ignores it solves as without one.
+  // would).  A backend may use the start only in some methods (and then
+  // prefer one of them for kDefault; design note); an explicit method that
+  // ignores it solves as without one.
   virtual LpReturn setPrimalStart(LpIndex num, const double* col_values);
 
   // ---- Optional: dual edge weights (kLpCapabilityDualEdgeWeights) --------
