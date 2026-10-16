@@ -101,6 +101,13 @@ class HighsLpBackend : public LpSolverInterface {
   // interrupt flag and not the work limit.  First order (PDLP) polls no
   // callback and counts no ticks: neither.  Any other `solver` value:
   // neither.
+  //
+  // Thread policy (applied at each solve, not restored): kSerial sets
+  // threads = auxiliarySolveThreads() and parallel = off (runAuxiliary).
+  // kFixed sets threads = num_threads; Highs::run() then refuses the solve
+  // (kError before any work) unless num_threads equals the size of the
+  // scheduler the calling thread belongs to.  On a thread with no
+  // scheduler, run() creates one of num_threads.
   bool honoursWorkLimit(LpMethod method) const override;
   bool honoursInterrupt(LpMethod method) const override;
 

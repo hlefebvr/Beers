@@ -1206,6 +1206,45 @@ TEST_CASE("LpIfaceThreads", "[lp_iface]") {
     REQUIRE(result.status == LpStatus::kOptimal);
   }
 
+  // kFixed: run() accepts only the calling thread's scheduler size.
+  {
+    LpSettings fixed;
+    fixed.threads = LpThreads::kFixed;
+    fixed.num_threads = kThreads;
+    HighsLpBackend be;
+    REQUIRE(be.configure(fixed) == LpReturn::kOk);
+    REQUIRE(be.loadModel(toModel(ifaceTinyLp())) == LpReturn::kOk);
+    LpSolveResult result;
+    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    REQUIRE(be.highs().getOptions().threads == kThreads);
+    fixed.num_threads = 1;
+    REQUIRE(be.configure(fixed) == LpReturn::kOk);
+    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kError);
+    REQUIRE(be.highs().getOptions().threads == 1);
+  }
+  // kFixed on a fresh thread creates a scheduler of that size.
+  {
+    LpStatus status = LpStatus::kNotSolved;
+    int attached = -1;
+    std::thread t([&]() {
+      LpSettings fixed;
+      fixed.threads = LpThreads::kFixed;
+      fixed.num_threads = 1;
+      HighsLpBackend be;
+      be.configure(fixed);
+      be.loadModel(toModel(ifaceTinyLp()));
+      LpSolveResult result;
+      be.solve(LpSolveRequest(), result);
+      status = result.status;
+      attached = highs::parallel::attached_num_threads();
+      Highs::resetGlobalScheduler(true);
+    });
+    t.join();
+    REQUIRE(status == LpStatus::kOptimal);
+    REQUIRE(attached == 1);
+  }
+
   // A worker of the -j 2 scheduler.
   {
     std::atomic<bool> ran(false);
