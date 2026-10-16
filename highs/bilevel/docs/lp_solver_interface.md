@@ -1096,10 +1096,22 @@ per solve. No timing comparison was made.
    prerequisite.
 8. **Backend defaults on the repair LP and the EF.** Both run with the
    backend's default dual feasibility tolerance (HiGHS 1e-7; CPLEX's
-   `EPOPT` default is 1e-6) and seed (Stage 4a, decision 3). Another
-   tolerance can change which repairs certify (each is re-checked by
-   `solutionFeasible`) and which aggregated row the EF delivers. Stage 5
-   decides from matched runs whether to pin them.
+   `EPOPT` default is 1e-6) and seed (Stage 4a, decision 3). This is a
+   strength calibration, not a correctness question (stage 4a review):
+   - Repair LP: its point is re-certified by `solutionFeasible` before it
+     can become an incumbent, and the primal tolerance is already pinned;
+     the dual tolerance can only change the repair's quality or whether it
+     is lost.
+   - EF: `sdAggregateBlock` takes each block row's side by the sign of its
+     multiplier (`lo` for `y > 0`, `up` for `y < 0`), so the aggregate is a
+     valid inequality for any multipliers, and it refuses the row unless
+     every z coefficient cancels to within an absolute 1e-9. Other
+     multipliers give a different valid row (or none), never an invalid
+     one.
+   - Probe: its tolerances already reach every backend through
+     `relaxationSettings`.
+
+   Stage 5 decides from matched runs whether pinning them pays.
 
 Related: [lp_groundwork.md](lp_groundwork.md),
 [node_lp_fast_lanes.md](node_lp_fast_lanes.md),
