@@ -983,11 +983,10 @@ LpReturn HighsLpBackend::basisInverseRow(LpIndex position,
 LpReturn HighsLpBackend::tableauRow(LpIndex position, LpSparseVector& row,
                                     const LpSparseVector* binv_row) {
   const LpIndex num_col = numCols();
+  // Cleared first, so an error leaves an empty vector.  On success
   // getReducedRow overwrites every entry of the dense row and lists the
   // nonzeros in column order.
-  if (row.dim != num_col || static_cast<LpIndex>(row.array.size()) != num_col)
-    row.setup(num_col);
-  row.count = 0;
+  prepareDense(num_col, row);
   const double* binv = binv_row ? binv_row->array.data() : nullptr;
   if (!convert_index_) {
     HighsInt count = 0;

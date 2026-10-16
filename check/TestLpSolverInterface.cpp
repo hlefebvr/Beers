@@ -940,6 +940,23 @@ TEST_CASE("LpIfaceTableau", "[lp_iface]") {
   }
   REQUIRE(num_structural > 0);
   REQUIRE(be->dualEdgeWeights() == h.getDualEdgeWeights());
+
+  // Without a factorization every query fails and leaves its output empty
+  // (row, binv and column still hold the last position's nonzeros).
+  REQUIRE(row.count > 0);
+  std::unique_ptr<HighsLpBackend> unsolved =
+      makeBackend(HighsLpEntry::kOptimizeLp, convert != 0);
+  REQUIRE(unsolved->loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
+  REQUIRE(!unsolved->hasFactorization());
+  REQUIRE(unsolved->basicHeader() == nullptr);
+  LpSparseVector* outputs[] = {&row, &binv, &column};
+  REQUIRE(unsolved->tableauRow(0, row) == LpReturn::kError);
+  REQUIRE(unsolved->basisInverseRow(0, binv) == LpReturn::kError);
+  REQUIRE(unsolved->tableauColumn(0, column) == LpReturn::kError);
+  for (LpSparseVector* v : outputs) {
+    REQUIRE(v->count == 0);
+    for (double x : v->array) REQUIRE(x == 0.0);
+  }
   }
 }
 
