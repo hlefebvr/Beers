@@ -41,7 +41,7 @@ static_assert(sizeof(LpIndex) <= sizeof(HighsInt),
 
 // Named, not anonymous: the library is built as a unity build, where an
 // anonymous namespace is shared with neighbouring files.
-namespace lp_iface_highs_backend {
+namespace lp_iface_highs {
 
 const bool kSameIndex = std::is_same<LpIndex, HighsInt>::value;
 
@@ -113,9 +113,7 @@ void takeIndices(std::vector<LpIndex>&& from, std::vector<HighsInt>& to,
   convertVector(from, to);
 }
 
-}  // namespace lp_iface_highs_backend
-
-using namespace lp_iface_highs_backend;
+}  // namespace lp_iface_highs
 
 // ---- Mappings -----------------------------------------------------------------
 
@@ -174,7 +172,7 @@ const HighsInt* HighsLpBackend::highsIndex(const LpIndex* data, LpIndex num,
 }
 
 LpReturn HighsLpBackend::fromHighsLp(const HighsLp& from, LpModel& to) {
-  if (hasNonContinuous(from)) return LpReturn::kError;
+  if (lp_iface_highs::hasNonContinuous(from)) return LpReturn::kError;
   const HighsSparseMatrix* matrix = &from.a_matrix_;
   HighsSparseMatrix colwise;
   if (!from.a_matrix_.isColwise()) {
@@ -184,16 +182,16 @@ LpReturn HighsLpBackend::fromHighsLp(const HighsLp& from, LpModel& to) {
   }
   to.num_col = static_cast<LpIndex>(from.num_col_);
   to.num_row = static_cast<LpIndex>(from.num_row_);
-  to.sense = senseFromHighs(from.sense_);
+  to.sense = lp_iface_highs::senseFromHighs(from.sense_);
   to.offset = from.offset_;
   to.col_cost = from.col_cost_;
   to.col_lower = from.col_lower_;
   to.col_upper = from.col_upper_;
   to.row_lower = from.row_lower_;
   to.row_upper = from.row_upper_;
-  convertVector(matrix->start_, to.a_start);
+  lp_iface_highs::convertVector(matrix->start_, to.a_start);
   if (to.a_start.empty()) to.a_start.assign(1, 0);
-  convertVector(matrix->index_, to.a_index);
+  lp_iface_highs::convertVector(matrix->index_, to.a_index);
   to.a_value = matrix->value_;
   return LpReturn::kOk;
 }
@@ -202,7 +200,7 @@ void HighsLpBackend::toHighsLp(const LpModel& from, HighsLp& to) {
   to.clear();
   to.num_col_ = from.num_col;
   to.num_row_ = from.num_row;
-  to.sense_ = senseToHighs(from.sense);
+  to.sense_ = lp_iface_highs::senseToHighs(from.sense);
   to.offset_ = from.offset;
   to.col_cost_ = from.col_cost;
   to.col_lower_ = from.col_lower;
@@ -212,8 +210,8 @@ void HighsLpBackend::toHighsLp(const LpModel& from, HighsLp& to) {
   to.a_matrix_.format_ = MatrixFormat::kColwise;
   to.a_matrix_.num_col_ = from.num_col;
   to.a_matrix_.num_row_ = from.num_row;
-  convertVector(from.a_start, to.a_matrix_.start_);
-  convertVector(from.a_index, to.a_matrix_.index_);
+  lp_iface_highs::convertVector(from.a_start, to.a_matrix_.start_);
+  lp_iface_highs::convertVector(from.a_index, to.a_matrix_.index_);
   to.a_matrix_.value_ = from.a_value;
 }
 
@@ -221,7 +219,7 @@ void HighsLpBackend::toHighsLp(LpModel&& from, HighsLp& to) {
   to.clear();
   to.num_col_ = from.num_col;
   to.num_row_ = from.num_row;
-  to.sense_ = senseToHighs(from.sense);
+  to.sense_ = lp_iface_highs::senseToHighs(from.sense);
   to.offset_ = from.offset;
   to.col_cost_.swap(from.col_cost);
   to.col_lower_.swap(from.col_lower);
@@ -233,8 +231,8 @@ void HighsLpBackend::toHighsLp(LpModel&& from, HighsLp& to) {
   to.a_matrix_.num_row_ = from.num_row;
   const std::integral_constant<bool, std::is_same<LpIndex, HighsInt>::value>
       same;
-  takeIndices(std::move(from.a_start), to.a_matrix_.start_, same);
-  takeIndices(std::move(from.a_index), to.a_matrix_.index_, same);
+  lp_iface_highs::takeIndices(std::move(from.a_start), to.a_matrix_.start_, same);
+  lp_iface_highs::takeIndices(std::move(from.a_index), to.a_matrix_.index_, same);
   to.a_matrix_.value_.swap(from.a_value);
   from.clear();
 }
@@ -282,7 +280,7 @@ void HighsLpBackend::toHighsBasis(const LpBasis& from, HighsBasis& to) {
 // ---- Lifecycle ------------------------------------------------------------------
 
 HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
-    : config_(config), convert_index_(!kSameIndex) {
+    : config_(config), convert_index_(!lp_iface_highs::kSameIndex) {
   // Both are +infinity (numeric_limits); not a constant expression in C++11.
   assert(kLpInf == kHighsInf);
   assert(highs_.getOptions().infinite_bound == kLpInfiniteBound);
@@ -343,7 +341,7 @@ LpReturn HighsLpBackend::configure(const LpSettings& settings) {
   if (settings.presolve != LpToggle::kDefault)
     status = worseStatus(
         status,
-        highs_.setOptionValue("presolve", toggleString(settings.presolve)));
+        highs_.setOptionValue("presolve", lp_iface_highs::toggleString(settings.presolve)));
   switch (settings.method) {
     case LpMethod::kDefault:
       break;
@@ -412,7 +410,7 @@ LpReturn HighsLpBackend::loadModel(const LpModel& model) {
 LpReturn HighsLpBackend::loadModel(LpModel&& model) {
   if (!model.consistent()) return LpReturn::kError;
   HighsLp lp;
-  if (convert_index_ && kSameIndex) {
+  if (convert_index_ && lp_iface_highs::kSameIndex) {
     // forceIndexConversion(): take the converting copy a HIGHSINT64 build
     // takes for the index vectors.
     toHighsLp(static_cast<const LpModel&>(model), lp);
@@ -425,13 +423,13 @@ LpReturn HighsLpBackend::loadModel(LpModel&& model) {
 }
 
 LpReturn HighsLpBackend::loadHighsLp(const HighsLp& lp) {
-  if (hasNonContinuous(lp)) return LpReturn::kError;
+  if (lp_iface_highs::hasNonContinuous(lp)) return LpReturn::kError;
   dropEmulatedIterate();
   return returnFromHighs(highs_.passModel(lp));
 }
 
 LpReturn HighsLpBackend::loadHighsLp(HighsLp&& lp) {
-  if (hasNonContinuous(lp)) return LpReturn::kError;
+  if (lp_iface_highs::hasNonContinuous(lp)) return LpReturn::kError;
   dropEmulatedIterate();
   return returnFromHighs(highs_.passModel(std::move(lp)));
 }
@@ -445,7 +443,7 @@ LpIndex HighsLpBackend::numRows() const {
 }
 
 LpSense HighsLpBackend::objectiveSense() const {
-  return senseFromHighs(highs_.getLp().sense_);
+  return lp_iface_highs::senseFromHighs(highs_.getLp().sense_);
 }
 
 double HighsLpBackend::objectiveOffset() const {
@@ -532,7 +530,7 @@ LpReturn HighsLpBackend::getRow(LpIndex row, std::vector<LpIndex>& index,
 // ---- Edits ----------------------------------------------------------------------
 
 LpReturn HighsLpBackend::changeObjectiveSense(LpSense sense) {
-  return returnFromHighs(highs_.changeObjectiveSense(senseToHighs(sense)));
+  return returnFromHighs(highs_.changeObjectiveSense(lp_iface_highs::senseToHighs(sense)));
 }
 
 LpReturn HighsLpBackend::changeObjectiveOffset(double offset) {
@@ -616,7 +614,7 @@ LpReturn HighsLpBackend::deleteRowsMask(LpIndex* mask) {
     return returnFromHighs(
         highs_.deleteRows(reinterpret_cast<HighsInt*>(mask)));
   const LpIndex num = numRows();
-  convertVector(std::vector<LpIndex>(mask, mask + num), index_scratch_);
+  lp_iface_highs::convertVector(std::vector<LpIndex>(mask, mask + num), index_scratch_);
   const HighsStatus status = highs_.deleteRows(index_scratch_.data());
   for (LpIndex i = 0; i < num; i++)
     mask[i] = static_cast<LpIndex>(index_scratch_[i]);
@@ -634,7 +632,7 @@ LpReturn HighsLpBackend::deleteColsMask(LpIndex* mask) {
     return returnFromHighs(
         highs_.deleteCols(reinterpret_cast<HighsInt*>(mask)));
   const LpIndex num = numCols();
-  convertVector(std::vector<LpIndex>(mask, mask + num), index_scratch_);
+  lp_iface_highs::convertVector(std::vector<LpIndex>(mask, mask + num), index_scratch_);
   const HighsStatus status = highs_.deleteCols(index_scratch_.data());
   for (LpIndex j = 0; j < num; j++)
     mask[j] = static_cast<LpIndex>(index_scratch_[j]);
@@ -690,7 +688,7 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
     saved.simplex_iteration_limit_set = true;
     status = worseStatus(
         status, highs_.setOptionValue("simplex_iteration_limit",
-                                      countToHighs(request.iteration_limit)));
+                                      lp_iface_highs::countToHighs(request.iteration_limit)));
   }
   if (request.ipm_iteration_limit < kLpCountInf) {
     saved.ipm_iteration_limit = options.ipm_iteration_limit;
@@ -698,21 +696,21 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
     status = worseStatus(
         status,
         highs_.setOptionValue("ipm_iteration_limit",
-                              countToHighs(request.ipm_iteration_limit)));
+                              lp_iface_highs::countToHighs(request.ipm_iteration_limit)));
   }
   if (request.presolve != LpToggle::kDefault) {
     saved.presolve = options.presolve;
     saved.presolve_set = true;
     status = worseStatus(
         status,
-        highs_.setOptionValue("presolve", toggleString(request.presolve)));
+        highs_.setOptionValue("presolve", lp_iface_highs::toggleString(request.presolve)));
   }
   if (request.crossover != LpToggle::kDefault) {
     saved.run_crossover = options.run_crossover;
     saved.run_crossover_set = true;
     status = worseStatus(
         status, highs_.setOptionValue("run_crossover",
-                                      toggleString(request.crossover)));
+                                      lp_iface_highs::toggleString(request.crossover)));
   }
   if (request.method != LpMethod::kDefault) {
     saved.solver = options.solver;
@@ -844,8 +842,8 @@ void HighsLpBackend::fillResult(HighsStatus call_status,
       !interrupt_fired_)
     result.status = LpStatus::kWorkLimit;
   result.objective = info.objective_function_value;
-  result.primal_status = solutionStatusFromHighs(info.primal_solution_status);
-  result.dual_status = solutionStatusFromHighs(info.dual_solution_status);
+  result.primal_status = lp_iface_highs::solutionStatusFromHighs(info.primal_solution_status);
+  result.dual_status = lp_iface_highs::solutionStatusFromHighs(info.dual_solution_status);
   result.basis_valid = info.basis_validity == kBasisValidityValid;
   result.max_primal_infeasibility = info.max_primal_infeasibility;
   result.max_dual_infeasibility = info.max_dual_infeasibility;
@@ -951,10 +949,10 @@ LpReturn HighsLpBackend::getFarkasRay(bool& has_ray,
   const HighsStatus status = highs_.getDualRaySparse(has_ray, scratch_);
   if (status == HighsStatus::kError || !has_ray) {
     has_ray = false;
-    prepareDense(num_row, multipliers);
+    lp_iface_highs::prepareDense(num_row, multipliers);
     return returnFromHighs(status);
   }
-  copySparse(scratch_, num_row, -1.0, multipliers);
+  lp_iface_highs::copySparse(scratch_, num_row, -1.0, multipliers);
   return returnFromHighs(status);
 }
 
@@ -975,13 +973,13 @@ LpReturn HighsLpBackend::basisInverseRow(LpIndex position,
                                          LpSparseVector& row) {
   const LpIndex num_row = numRows();
   if (!highs_.hasInvert() || position < 0 || position >= num_row) {
-    prepareDense(num_row, row);
+    lp_iface_highs::prepareDense(num_row, row);
     return LpReturn::kError;
   }
   if (scratch_.size != num_row) scratch_.setup(num_row);
   const HighsStatus status =
       highs_.getBasisInverseRowSparse(position, scratch_);
-  copySparse(scratch_, num_row, 1.0, row);
+  lp_iface_highs::copySparse(scratch_, num_row, 1.0, row);
   return returnFromHighs(status);
 }
 
@@ -991,7 +989,7 @@ LpReturn HighsLpBackend::tableauRow(LpIndex position, LpSparseVector& row,
   // Cleared first, so an error leaves an empty vector.  On success
   // getReducedRow overwrites every entry of the dense row and lists the
   // nonzeros in column order.
-  prepareDense(num_col, row);
+  lp_iface_highs::prepareDense(num_col, row);
   const double* binv = binv_row ? binv_row->array.data() : nullptr;
   if (!convert_index_) {
     HighsInt count = 0;
@@ -1013,7 +1011,7 @@ LpReturn HighsLpBackend::tableauRow(LpIndex position, LpSparseVector& row,
 
 LpReturn HighsLpBackend::tableauColumn(LpIndex col, LpSparseVector& column) {
   const LpIndex num_row = numRows();
-  prepareDense(num_row, column);
+  lp_iface_highs::prepareDense(num_row, column);
   // Dense form only: with an index buffer, Highs::basisSolveInterface's
   // dense-result branch assigns `solution_num_nz = 0` (the pointer) and then
   // dereferences it.  The dense call is safe; the nonzeros are then listed
