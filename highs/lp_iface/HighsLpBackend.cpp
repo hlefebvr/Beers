@@ -851,8 +851,8 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
         break;
     }
   }
-  // Thread policy: applied at solve time, not restored (runAuxiliary
-  // semantics: the next solve sets it again).
+  // Thread policy: applied at solve time, not restored (the next solve sets
+  // it again; mip/HighsAuxiliarySolve.h).
   if (settings_.threads == LpThreads::kSerial) {
     status = worseStatus(
         status, highs_.setOptionValue("threads", auxiliarySolveThreads()));

@@ -21,6 +21,15 @@
 
 namespace {
 
+// The raw recipe LpThreads::kSerial stands for on the HiGHS backend (the
+// former runAuxiliary): `threads` fitted to the calling thread's scheduler,
+// no intra-solve parallelism, then Highs::run().
+HighsStatus rawSerialRun(Highs& h) {
+  h.setOptionValue("threads", auxiliarySolveThreads());
+  h.setOptionValue("parallel", kHighsOffString);
+  return h.run();
+}
+
 // min x + y  s.t.  x + y >= 1,  0 <= x, y <= 10:  optimum 1.
 HighsLp ifaceTinyLp() {
   HighsLp lp;
@@ -2151,9 +2160,9 @@ TEST_CASE("LpIfaceConformanceViews", "[lp_iface]") {
 // once (log off, presolve off, carried densities and DSE weights, a sticky
 // iteration limit), edited and re-solved warm, with a cumulative work
 // deadline on every solve and a cold retry.  Before stage 3 it was a raw
-// Highs solved through runAuxiliary() with a tick-clamp callback installed
-// once; the factory instance with LpThreads::kSerial and work_deadline must
-// match it bitwise.  Run on a thread of a -j 2 scheduler, where a
+// Highs solved through runAuxiliary() (rawSerialRun() here) with a
+// tick-clamp callback installed once; the factory instance with
+// LpThreads::kSerial and work_deadline must match it bitwise.  Run on a thread of a -j 2 scheduler, where a
 // hard-coded threads=1 would be refused.
 TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   const int kThreads = 2;
@@ -2170,7 +2179,7 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   {
     RawHighs h;
     REQUIRE(h.passModel(lp) == HighsStatus::kOk);
-    REQUIRE(runAuxiliary(h) == HighsStatus::kOk);
+    REQUIRE(rawSerialRun(h) == HighsStatus::kOk);
     full_ticks = h.cumulativeSyntheticTick();
   }
   REQUIRE(full_ticks > 0);
@@ -2222,7 +2231,7 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   LpSolveResult result;
   // 1. First solve (cold by construction).
   raw.setOptionValue("time_limit", raw.getRunTime() + 1e3);
-  HighsStatus raw_call = runAuxiliary(raw);
+  HighsStatus raw_call = rawSerialRun(raw);
   LpReturn be_call = be->solve(request(LpStart::kWarm), result);
   requireSameSolve(raw, raw_call, *be, be_call, result);
   REQUIRE(result.status == LpStatus::kOptimal);
@@ -2239,14 +2248,14 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   const double lo = lp.row_lower_[0] - 1, up = lp.row_upper_[0] + 1;
   REQUIRE(raw.changeRowBounds(row, lo, up) == HighsStatus::kOk);
   REQUIRE(be->changeRowBounds(1, &row, &lo, &up) == LpReturn::kOk);
-  raw_call = runAuxiliary(raw);
+  raw_call = rawSerialRun(raw);
   be_call = be->solve(request(LpStart::kWarm), result);
   requireSameSolve(raw, raw_call, *be, be_call, result);
 
   // 3. Cold solve under a deadline that binds.
   stop = raw.cumulativeSyntheticTick() + 0.1 * full_ticks;
   raw.clearSolver();
-  raw_call = runAuxiliary(raw);
+  raw_call = rawSerialRun(raw);
   REQUIRE(raw.getModelStatus() == HighsModelStatus::kInterrupt);
   be_call = be->solve(request(LpStart::kCold), result);
   requireSameSolve(raw, raw_call, *be, be_call, result, true);
@@ -2254,7 +2263,7 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   // 4. Cold retry with the deadline out of reach.
   stop = 1e300;
   raw.clearSolver();
-  raw_call = runAuxiliary(raw);
+  raw_call = rawSerialRun(raw);
   be_call = be->solve(request(LpStart::kCold), result);
   requireSameSolve(raw, raw_call, *be, be_call, result);
   REQUIRE(result.status == LpStatus::kOptimal);
@@ -2314,7 +2323,7 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
     REQUIRE(std::vector<LpIndex>(index, index + num_nz) == held.index_);
     REQUIRE(std::vector<double>(value, value + num_nz) == held.value_);
 
-    const HighsStatus raw_rw_call = runAuxiliary(raw_rw);
+    const HighsStatus raw_rw_call = rawSerialRun(raw_rw);
     LpSolveRequest plain;
     const LpReturn be_rw_call = be_rw->solve(plain, result);
     requireSameSolve(raw_rw, raw_rw_call, *be_rw, be_rw_call, result);

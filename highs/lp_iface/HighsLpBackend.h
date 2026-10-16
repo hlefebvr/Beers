@@ -40,8 +40,8 @@
 #include "util/HVector.h"
 
 // Which Highs entry point solve() calls.
-//  kRun         Highs::run(), what the auxiliary LPs use (hgs_optimize,
-//               runAuxiliary)
+//  kRun         Highs::run(), what the auxiliary LPs use (hgs_optimize, the
+//               lambda-cleanup LP, the SD root probe and EF)
 //  kOptimizeLp  Highs::optimizeLp(), the MIP layer's minimal LP solve; with
 //               kLpHintNodeResolve, Highs::optimizeLpNodeResolve()
 enum class HighsLpEntry { kRun = 0, kOptimizeLp };
@@ -107,7 +107,8 @@ class HighsLpBackend : public LpSolverInterface {
   // run_centring (IPX: as barrier) and icrash (ICrash first: neither).
   //
   // Thread policy (applied at each solve, not restored): kSerial sets
-  // threads = auxiliarySolveThreads() and parallel = off (runAuxiliary).
+  // threads = auxiliarySolveThreads() and parallel = off
+  // (mip/HighsAuxiliarySolve.h).
   // kFixed sets threads = num_threads; Highs::run() then refuses the solve
   // (kError before any work) unless num_threads equals the size of the
   // scheduler the calling thread belongs to.  On a thread with no
