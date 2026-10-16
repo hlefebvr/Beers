@@ -813,10 +813,10 @@ the `[lambda-cleanup]` counters (all but its wall times). The default `-t`
 | -j 1, 24 runs | identical (status, bounds, nodes, LP iterations, ticks, cleanup counters). Cleanup fired on 16 of the 17 bilevel runs (interdiction40-7 has none): 18,165 calls on enigma-0.5, 9,856 on 2AP05-1, 8,079 on general30 `mip-lp`; cold retries, infeasibility prunes (180 on enigma) and fallbacks included |
 | Work clamp binds | eil33-2_0_100: 17 of 42 cleanups stop at the CLNS work deadline, xuLarge500-1: 7 of 140 (both counts drop to 0 with `HBS_DETERMINISTIC=0`, which turns the CLNS clamp off). Identical at -j 1 |
 | Repair path | `hbs-test-user-heur child` cases `det` (60 repairs), `flooddet` (64), `flood` (32), `nodebudget` (13), `bogus`, `nodeaccept`: identical repair counters and reports |
-| -j 2, two runs per arm | Cleanup runs in both arms on every run where it ran at -j 1 except plusBCPIns (closes at the root at -j 2 in both arms); `error` = 0 throughout. Statuses and objectives agree, except general30 `mip-lp`, a node-limited run whose incumbent varies in the baseline too (below) |
+| -j 2, two runs per arm | Cleanup runs in both arms on every run where it ran at -j 1 except plusBCPIns (closes at the root at -j 2 in both arms); `error` = 0 throughout. Statuses and objectives agree, except general30 `mip-lp`, a node-limited run whose incumbent varies the same way in the baseline (below) |
 | -j 2, self-reproducible baseline | bmilplib_410_10, eil33-2_0_100, general20-4, interKP-100-1-1, interdiction40-7, nexp, plusBCPIns, xuLarge500-1 and the 7 plain MIPs: identical to the candidate, both runs |
 | -j 2, bmilplib_410_10 `mip-lp`, 6 runs per arm | both arms vary (the baseline 5 + 1, the candidate 4 + 1 + 1); the modal report is bitwise the same in both |
-| -j 2, general30 `mip-lp`, 6 runs per arm | node-limited, varies in both arms; primal 300039.914 in 4 of 6 in each, other values 299807 / 300076 (baseline), 299840 / 399808 (candidate) |
+| -j 2, general30 `mip-lp`, 16 runs per arm (6 here plus the reviewer's 10 + 10, interleaved) | node-limited (30,000 nodes), varies in both arms: the baseline's own -j 2 variation. Primal 300039.914 is the most common value in both arms, and 399808.914 occurs in both (baseline 3 of 16, candidate 4 of 16); cleanup error fallbacks 0 in every run |
 
 Tests: full `ctest` (280), `ctest -R hbs` (112), each `[lp_iface]` case
 on its own (32). The new `LpIfaceAuxiliaryPattern` pins the cleanup's
