@@ -178,6 +178,9 @@ struct LpBasis {
   // Opaque backend payload.  kNone = none.
   LpBackendKind payload_backend = LpBackendKind::kNone;
   std::vector<double> payload_values;
+  // Fixed size on purpose: bases are copied per search node, and a vector
+  // here would add a heap allocation to every copy.  A backend that needs
+  // more integers stores them in payload_values.
   int64_t payload_tags[2] = {-1, -1};
 
   void clear();
