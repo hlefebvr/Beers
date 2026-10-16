@@ -14,21 +14,45 @@
 #include <cstring>
 #include <iostream>
 
-#include "Highs.h"
-#include "mip/HighsAuxiliarySolve.h"
+#include "lp_iface/HighsLpBackend.h"
+#include "lp_iface/LpSolverInterface.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 
+// Simplex iterations of the solve that just returned: a failed solve reports
+// -1, which must not be summed into the counters.
+static int64_t lastRunIters(const LpSolveResult& result) {
+  return std::max<int64_t>(0, result.simplex_iterations);
+}
+
+// One cleanup solve: the remaining wall time and, under the worker's clamp,
+// its work deadline.  Both are per solve; the backend converts them for its
+// own clocks and restores its configuration afterwards.
+//
+// Wall time: worker.lp is a separate persistent LP with no deadline of its
+// own; a node whose branch() runs after -t would otherwise grind a full
+// (often large) LP -- and run() fires several (warm, cold retry, mixed-row
+// probe) -- for 100+ s past the limit, the tree driver only re-checking the
+// clock at the next node (the cause of the -j>=2 wall-limit overruns on the
+// pair models).  Once the wall is spent the solve returns at once with
+// kTimeLimit, which every caller treats as a sound fallback -- never a prune
+// or a repair.  An infinite outer limit leaves the limit alone.
+static LpSolveRequest cleanupRequest(const HighsMipSolverData& mipdata,
+                                     const HighsLambdaCleanupWorker& worker,
+                                     LpStart start) {
+  LpSolveRequest request;
+  request.start = start;
+  request.time_limit =
+      std::max(0.0, mipdata.mipsolver.options_mip_->time_limit -
+                        mipdata.mipsolver.timer_.read());
+  if (worker.clamp) request.work_deadline = worker.stop_tick;
+  return request;
+}
+
 // DEFAULT ON.  HBS_LAMBDA_CLEANUP=0 restores the un-cleaned pair scoring.
 // Flipped after a 434-instance measurement: +8 solved, zero lost, search
 // tree cut by 63%.  (full numbers: docs/lambda_cleanup.md)
-// Simplex iterations of the run that just returned: an errored run leaves
-// HighsInfo invalidated at -1, which must not be summed into the counters.
-static int64_t lastRunIters(const Highs& lp) {
-  return std::max<int64_t>(0, lp.getInfo().simplex_iteration_count);
-}
-
 bool lambdaCleanupEnabled() {
   static const bool on = [] {
     const char* e = std::getenv("HBS_LAMBDA_CLEANUP");
@@ -249,61 +273,70 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   }
 }
 
+double HighsLambdaCleanupWorker::lpEffort() const {
+  return lp ? lp->effort() : 0.0;
+}
+
+double HighsLambdaCleanupWorker::ticks() const {
+  return ticks_retired + lpEffort();
+}
+
+// (Re)build the worker's LP: a fresh instance from the default backend,
+// configured for warm re-solves under cost/bound changes, holding the
+// closure system.  `iteration_limit` is the simplex iteration limit of every
+// solve (kLpCountInf: none).  False when no LP could be set up (the worker
+// is then left without one, and its caller falls back).
+//
 // `elastic` builds the min-violation variant repairAtFixedPrimal needs:
 // closure rows keep their EXACT bounds and each finite side gets a
 // unit-priced slack column, so the LP measures the smallest achievable row
 // violation instead of being handed feastol of it for free.  run() passes
 // false and gets the feastol-widened pure-feasibility LP it has always had.
-double HighsLambdaCleanupWorker::ticks() const {
-  return ticks_retired + (lp ? lp->cumulativeSyntheticTick() : 0.0);
-}
-
-static void buildWorkerLp(const HighsLambdaCleanup& lc,
+static bool buildWorkerLp(const HighsLambdaCleanup& lc,
                           const HighsMipSolverData& mipdata,
-                          HighsLambdaCleanupWorker& worker,
-                          bool elastic = false) {
-  if (worker.lp) worker.ticks_retired += worker.lp->cumulativeSyntheticTick();
-  worker.lp.reset(new Highs());
+                          HighsLambdaCleanupWorker& worker, bool elastic,
+                          LpCount iteration_limit) {
+  if (worker.lp) worker.ticks_retired += worker.lp->effort();
+  worker.lp = createLpSolver(defaultLpBackend());
+  worker.generation = -1;
+  if (!worker.lp) return false;
   // the fresh LP's counter starts at 0, so the clamp's stop is the budget
   if (worker.clamp && worker.tick_budget > 0.0)
     worker.stop_tick = worker.tick_budget;
-  if (worker.clamp) {
-    Highs* hp = worker.lp.get();
-    const double* stop = &worker.stop_tick;
-    hp->setCallback(
-        [hp, stop](int, const std::string&, const HighsCallbackOutput*,
-                   HighsCallbackInput* data_in, void*) {
-          data_in->user_interrupt = hp->cumulativeSyntheticTick() > *stop;
-        },
-        nullptr);
-    hp->startCallback(kCallbackSimplexInterrupt);
-  }
-  worker.generation = lc.generation;
   worker.elastic = elastic;
   worker.cost_cols.clear();
   worker.elastic_lo.clear();
   worker.elastic_hi.clear();
-  Highs& lp = *worker.lp;
-  // Fresh Highs instances need the profiling pointer re-attached (solveLp
-  // dereferences it unconditionally; see complementarityProbeSeedLp).
-  lp.setProfiling(mipdata.mipsolver.profiling_);
-  lp.setOptionValue("output_flag", false);
+  LpSolverInterface& lp = *worker.lp;
+  LpSettings settings;
+  settings.output = LpToggle::kOff;
   // Presolve off keeps the warm basis meaningful across cost/bound changes.
-  lp.setOptionValue("presolve", kHighsOffString);
-  // Repeated warm re-solves of ONE Highs object with only cost/bound changes:
-  // the same pattern as the node LP, so carry the density estimates rather
-  // than re-learning them from zero on each call (see HEkk::initialiseControl).
-  lp.setOptionValue("simplex_carry_densities", true);
-  lp.setOptionValue("simplex_carry_dse_weights", true);
-  // No `threads` here: every run goes through runAuxiliary(), which sets
-  // it to fit the calling thread (mip/HighsAuxiliarySolve.h).
-  lp.setOptionValue("simplex_iteration_limit", (HighsInt)10000);
+  settings.presolve = LpToggle::kOff;
+  // Serial, on whichever thread solves: an instance may be built on one
+  // thread and solved on another, so the backend fits it at solve time.
+  settings.threads = LpThreads::kSerial;
+  settings.iteration_limit = iteration_limit;
+  if (lp.configure(settings) == LpReturn::kError) {
+    worker.lp.reset();
+    return false;
+  }
+  if (HighsLpBackend* highs_lp = HighsLpBackend::from(&lp)) {
+    // Fresh Highs instances need the profiling pointer re-attached (solveLp
+    // dereferences it unconditionally; see complementarityProbeSeedLp).
+    highs_lp->setProfiling(mipdata.mipsolver.profiling_);
+    // Repeated warm re-solves of ONE LP with only cost/bound changes: the
+    // same pattern as the node LP, so carry the density estimates rather
+    // than re-learning them from zero on each call (see
+    // HEkk::initialiseControl).  Performance only.
+    highs_lp->setHighsOptionValue("simplex_carry_densities", true);
+    highs_lp->setHighsOptionValue("simplex_carry_dse_weights", true);
+  }
 
   const HighsLp& full = *mipdata.mipsolver.model_;
-  HighsLp model;
+  LpModel model;
   const HighsInt n = (HighsInt)lc.float_cols.size();
   const HighsInt m = (HighsInt)lc.rows.size();
-  model.num_row_ = m;
+  model.num_row = m;
   // Constant rows (no fixed support, not row pairs) keep these bounds for the
   // whole solve; the others are overwritten per call.  In the NON-elastic
   // (branching) build every row is relaxed by feastol on both sides: the node
@@ -316,11 +349,12 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   // straight to the certification gate as a row violation, which is exactly
   // the defect the elastic columns exist to measure instead.
   const double feastol = elastic ? 0.0 : mipdata.feastol;
-  model.row_lower_.resize(m);
-  model.row_upper_.resize(m);
-  model.a_matrix_.format_ = MatrixFormat::kRowwise;
-  model.a_matrix_.num_row_ = m;
-  model.a_matrix_.start_.assign(1, 0);
+  model.row_lower.resize(m);
+  model.row_upper.resize(m);
+  // The closure is row-wise; it is assembled row-wise here and transposed
+  // below into the model's column-wise matrix.
+  std::vector<LpIndex> row_start(1, 0), row_index;
+  std::vector<double> row_value;
   if (elastic) {
     worker.elastic_lo.assign(m, -1);
     worker.elastic_hi.assign(m, -1);
@@ -328,13 +362,13 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   HighsInt num_col = n;
   for (HighsInt r = 0; r < m; ++r) {
     const auto& row = lc.rows[r];
-    model.row_lower_[r] =
+    model.row_lower[r] =
         row.lower == -kHighsInf ? row.lower : row.lower - feastol;
-    model.row_upper_[r] =
+    model.row_upper[r] =
         row.upper == kHighsInf ? row.upper : row.upper + feastol;
     for (const auto& e : row.float_entries) {
-      model.a_matrix_.index_.push_back(e.first);
-      model.a_matrix_.value_.push_back(e.second);
+      row_index.push_back(e.first);
+      row_value.push_back(e.second);
     }
     if (elastic) {
       // +1 on the lower side, -1 on the upper: activity + s_lo - s_hi in
@@ -344,32 +378,53 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
       // finite bound has nothing to relax and gets no column.
       if (row.lower != -kHighsInf) {
         worker.elastic_lo[r] = num_col++;
-        model.a_matrix_.index_.push_back(worker.elastic_lo[r]);
-        model.a_matrix_.value_.push_back(1.0);
+        row_index.push_back(worker.elastic_lo[r]);
+        row_value.push_back(1.0);
       }
       if (row.upper != kHighsInf) {
         worker.elastic_hi[r] = num_col++;
-        model.a_matrix_.index_.push_back(worker.elastic_hi[r]);
-        model.a_matrix_.value_.push_back(-1.0);
+        row_index.push_back(worker.elastic_hi[r]);
+        row_value.push_back(-1.0);
       }
     }
-    model.a_matrix_.start_.push_back((HighsInt)model.a_matrix_.index_.size());
+    row_start.push_back((LpIndex)row_index.size());
   }
-  model.num_col_ = num_col;
-  model.a_matrix_.num_col_ = num_col;
+  model.num_col = num_col;
+  // Transpose: each column lists its rows in increasing order.
+  const LpIndex num_nz = (LpIndex)row_index.size();
+  model.a_start.assign(num_col + 1, 0);
+  for (LpIndex k = 0; k < num_nz; ++k) ++model.a_start[row_index[k] + 1];
+  for (HighsInt c = 0; c < num_col; ++c)
+    model.a_start[c + 1] += model.a_start[c];
+  model.a_index.resize(num_nz);
+  model.a_value.resize(num_nz);
+  {
+    std::vector<LpIndex> fill(model.a_start.begin(), model.a_start.end() - 1);
+    for (HighsInt r = 0; r < m; ++r)
+      for (LpIndex k = row_start[r]; k < row_start[r + 1]; ++k) {
+        const LpIndex pos = fill[row_index[k]]++;
+        model.a_index[pos] = r;
+        model.a_value[pos] = row_value[k];
+      }
+  }
   // Float columns: zero cost (their values are not what is being minimised)
   // and the MODEL's own bounds.  Elastic columns: [0, inf) at cost 1, so the
   // optimal objective is the minimum total row violation.  Unit weights, not
   // row-scaled ones, because the gate's row test is absolute too.
-  model.col_cost_.assign(n, 0.0);
-  model.col_cost_.resize(num_col, 1.0);
-  model.col_lower_.assign(num_col, 0.0);
-  model.col_upper_.assign(num_col, kHighsInf);
+  model.col_cost.assign(n, 0.0);
+  model.col_cost.resize(num_col, 1.0);
+  model.col_lower.assign(num_col, 0.0);
+  model.col_upper.assign(num_col, kHighsInf);
   for (HighsInt c = 0; c < n; ++c) {
-    model.col_lower_[c] = full.col_lower_[lc.float_cols[c]];
-    model.col_upper_[c] = full.col_upper_[lc.float_cols[c]];
+    model.col_lower[c] = full.col_lower_[lc.float_cols[c]];
+    model.col_upper[c] = full.col_upper_[lc.float_cols[c]];
   }
-  lp.passModel(std::move(model));
+  if (lp.loadModel(std::move(model)) == LpReturn::kError) {
+    worker.lp.reset();
+    return false;
+  }
+  worker.generation = lc.generation;
+  return true;
 }
 
 HighsLambdaCleanup::Result HighsLambdaCleanup::run(
@@ -398,26 +453,17 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
 
   // `worker.elastic` in the test because an elastic LP is a different program
   // (extra columns, exact row bounds); run() must never inherit one.
-  if (!worker.lp || worker.generation != generation || worker.elastic)
-    buildWorkerLp(*this, mipdata, worker, /*elastic=*/false);
-  Highs& lp = *worker.lp;
-  // Bound every cleanup solve by the remaining wall time.  worker.lp is a
-  // separate persistent Highs with no deadline of its own; a node whose
-  // branch() runs after -t would otherwise grind a full (often large) LP --
-  // and run() fires several (warm, cold retry, mixed-row probe) -- for
-  // 100+ s past the limit, the tree driver only re-checking the clock at the
-  // next node (the cause of the -j>=2 wall-limit overruns on the pair
-  // models).  getRunTime() + remaining mirrors the node LP
-  // (HighsLpRelaxation::run); once the wall is spent the solves return at
-  // iteration 0 with kTimeLimit, which the !ok path below already treats as
-  // a sound fallback -- never a prune.
-  {
-    const double outer_tl = mipdata.mipsolver.options_mip_->time_limit;
-    if (outer_tl < kHighsInf) {
-      const double remaining = outer_tl - mipdata.mipsolver.timer_.read();
-      lp.setOptionValue("time_limit", lp.getRunTime() + std::max(0.0, remaining));
+  // Every solve below is bounded by the remaining wall time
+  // (cleanupRequest).  The 10000-iteration limit is the LP's configured one.
+  if (!worker.lp || worker.generation != generation || worker.elastic) {
+    if (!buildWorkerLp(*this, mipdata, worker, /*elastic=*/false, 10000)) {
+      ++fallbacks_;
+      ++fallback_error_;
+      time_ += mipdata.mipsolver.timer_.read() - t0;
+      return Result::kFallback;
     }
   }
+  LpSolverInterface& lp = *worker.lp;
   const HighsInt n = (HighsInt)float_cols.size();
 
   // Float column bounds = the node's local domain (branching fixings + FBBT
@@ -435,8 +481,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       lb[c] = localdom.col_lower_[float_cols[c]];
       ub[c] = localdom.col_upper_[float_cols[c]];
     }
-    lp_desc_ok &=
-        lp.changeColsBounds(0, n - 1, lb.data(), ub.data()) != HighsStatus::kError;
+    lp_desc_ok &= lp.changeColBoundsRange(0, n - 1, lb.data(), ub.data()) !=
+                  LpReturn::kError;
   }
 
   // Sparse objective swap: zero last call's support, then install this node's
@@ -451,7 +497,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   if (!worker.cost_cols.empty()) {
     std::vector<double>& zeros = worker.scratch->zeros;
     zeros.assign(worker.cost_cols.size(), 0.0);
-    lp.changeColsCost((HighsInt)worker.cost_cols.size(),
+    lp.changeColCosts((LpIndex)worker.cost_cols.size(),
                       worker.cost_cols.data(), zeros.data());
     worker.cost_cols.clear();
   }
@@ -478,7 +524,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       vals.push_back(w[c]);
     }
     if (!worker.cost_cols.empty())
-      lp.changeColsCost((HighsInt)worker.cost_cols.size(),
+      lp.changeColCosts((LpIndex)worker.cost_cols.size(),
                         worker.cost_cols.data(), vals.data());
   }
 
@@ -506,8 +552,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     double ru = row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
     if (rl != -kHighsInf) rl -= shift + feastol;
     if (ru != kHighsInf) ru -= shift - feastol;
-    lp_desc_ok &=
-        lp.changeRowBounds((HighsInt)r, rl, ru) != HighsStatus::kError;
+    const LpIndex ri = (LpIndex)r;
+    lp_desc_ok &= lp.changeRowBounds(1, &ri, &rl, &ru) != LpReturn::kError;
   }
   if (!lp_desc_ok) {
     // The LP no longer matches the node; rebuild next call and fall back.
@@ -519,31 +565,32 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
 
   // Warm start from the retained basis is automatic (persistent instance,
   // presolve off, only costs and bounds changed).
-  runAuxiliary(lp);
-  lp_iters_ += lastRunIters(lp);
-  HighsStatus run_status = HighsStatus::kOk;
-  if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
+  LpSolveResult result;
+  lp.solve(cleanupRequest(mipdata, worker, LpStart::kWarm), result);
+  lp_iters_ += lastRunIters(result);
+  LpReturn run_status = LpReturn::kOk;
+  if (result.status != LpStatus::kOptimal) {
     // The persistent warm basis degrades under the stream of exact ub=0
     // fixings (observed as kUnknown verdicts on a 106-column LP that is
     // plainly feasible).  These LPs are tiny; a cold re-solve costs
     // microseconds and converts nearly all of them.
     ++retries_cold_;
-    lp.clearSolver();
-    run_status = runAuxiliary(lp);
-    lp_iters_ += lastRunIters(lp);
+    run_status = lp.solve(cleanupRequest(mipdata, worker, LpStart::kCold),
+                          result);
+    lp_iters_ += lastRunIters(result);
   }
-  // A kError run must not feed the prune below: its model status is not a
+  // A failed solve must not feed the prune below: its status is not a
   // proof of anything.
-  if (run_status == HighsStatus::kError) {
+  if (run_status == LpReturn::kError) {
     ++fallbacks_;
     ++fallback_error_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
     return Result::kFallback;
   }
-  const bool ok = lp.getModelStatus() == HighsModelStatus::kOptimal;
+  const bool ok = result.status == LpStatus::kOptimal;
   // Status of the REAL system, before the mixed-row probe below can overwrite
   // it; the fallback counters classify against this.
-  const HighsModelStatus st_real = lp.getModelStatus();
+  const LpStatus st_real = result.status;
   // The mixed-row probe below errored: this fallback is a failed solve, not
   // an infeasible system, and is counted as one.
   bool probe_errored = false;
@@ -556,14 +603,12 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // after the node LP solved -- the node LP never saw these bounds, FBBT
     // cannot refute the row system, and only this LP notices.  kUnknown or
     // an iteration-limit out prove nothing and fall back to raw values.
-    if (rows_self_contained &&
-        lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+    if (rows_self_contained && st_real == LpStatus::kInfeasible) {
       ++infeas_prunes_;
       time_ += mipdata.mipsolver.timer_.read() - t0;
       return Result::kInfeasiblePrune;
     }
-    if (!rows_self_contained &&
-        lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+    if (!rows_self_contained && st_real == LpStatus::kInfeasible) {
       // Mixed rows (e.g. the now-default -R lin_sd row) carry node-valued
       // fixed entries, so infeasibility of the FULL system proves nothing
       // about the subtree.  But the pure-dual row subset alone still does:
@@ -576,18 +621,20 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       for (size_t r = 0; r < rows.size(); ++r) {
         const Row& row = rows[r];
         if (row.is_row_pair || !row.fixed_entries.empty()) {
-          lp.changeRowBounds((HighsInt)r, -kHighsInf, kHighsInf);
+          const LpIndex ri = (LpIndex)r;
+          const double free_lo = -kLpInf, free_up = kLpInf;
+          lp.changeRowBounds(1, &ri, &free_lo, &free_up);
         } else {
           has_pure_dual_row = true;
         }
       }
       if (has_pure_dual_row) {
-        lp.clearSolver();
-        const HighsStatus probe_status = runAuxiliary(lp);
-        probe_errored = probe_status == HighsStatus::kError;
-        lp_iters_ += lastRunIters(lp);
-        if (probe_status != HighsStatus::kError &&
-            lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+        const LpReturn probe_status = lp.solve(
+            cleanupRequest(mipdata, worker, LpStart::kCold), result);
+        probe_errored = probe_status == LpReturn::kError;
+        lp_iters_ += lastRunIters(result);
+        if (probe_status != LpReturn::kError &&
+            result.status == LpStatus::kInfeasible) {
           ++infeas_prunes_;
           time_ += mipdata.mipsolver.timer_.read() - t0;
           return Result::kInfeasiblePrune;
@@ -596,20 +643,19 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     }
     ++fallbacks_;
     // Classify against the status of the REAL solve, captured before the
-    // mixed-row probe above ran: lp.getModelStatus() here would be the
-    // PROBE's status, which misattributes exactly the cases these counters
-    // exist to explain.
+    // mixed-row probe above ran: `result` here would be the PROBE's status,
+    // which misattributes exactly the cases these counters exist to explain.
     if (probe_errored)
       ++fallback_error_;
-    else if (st_real == HighsModelStatus::kInfeasible)
+    else if (st_real == LpStatus::kInfeasible)
       ++fallback_infeasible_;
-    else if (st_real == HighsModelStatus::kIterationLimit)
+    else if (st_real == LpStatus::kIterationLimit)
       ++fallback_iterlimit_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
     return Result::kFallback;
   }
 
-  cleaned_float = lp.getSolution().col_value;
+  cleaned_float = lp.colValues();
   cleaned_dual.resize(numpairs);
   for (HighsInt i = 0; i < numpairs; ++i) {
     cleaned_dual[i] = pair_dual_col[i] >= 0 ? cleaned_float[pair_dual_col[i]]
@@ -654,40 +700,38 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   // An LP built by run() is a different program (feastol-widened rows, no
   // slack columns), so it is rebuilt rather than reused.  In practice this
   // worker is only ever used from here, so the rebuild fires once.
-  if (!worker.lp || worker.generation != generation || !worker.elastic)
-    buildWorkerLp(*this, mipdata, worker, /*elastic=*/true);
-  Highs& lp = *worker.lp;
-  ++repair_attempts_;
-
-  // buildWorkerLp's 10000-iteration cap is sized for run(): per-NODE cleanup
-  // where the LP is WARM-STARTED and only costs and bounds move between calls.
-  // This caller's FIRST solve is COLD, on an LP whose float set is seeded from
+  // run()'s 10000-iteration cap is sized for per-NODE cleanup where the LP
+  // is WARM-STARTED and only costs and bounds move between calls.  This
+  // caller's FIRST solve is COLD, on an LP whose float set is seeded from
   // every complementarity pair -- ~90k columns on the larger KKT models, plus
   // the elastic slacks -- where 10000 iterations returns kUnknown ("no
   // verdict") instead of a verdict we can act on.  That is what made the
   // repair unavailable on sing44_0_100 (89373 pairs) while succeeding on
   // atlanta-ip_0_100 (60439).  Scale the cap with the LP, floored at the
   // original value.  HBS_USERSOL_REPAIR_ITERS overrides; 0 = unlimited.
-  {
+  // n is fixed per structure generation, so the cap is set when the LP is
+  // built for it.
+  if (!worker.lp || worker.generation != generation || !worker.elastic) {
     static const HighsInt cap_env = [] {
       const char* e = std::getenv("HBS_USERSOL_REPAIR_ITERS");
       return e ? (HighsInt)std::atoi(e) : (HighsInt)-1;
     }();
     HighsInt cap = cap_env;
     if (cap < 0) cap = std::max((HighsInt)10000, (HighsInt)(20 * n));
-    lp.setOptionValue("simplex_iteration_limit", cap == 0 ? kHighsIInf : cap);
-  }
-  // Same wall-time bound as run(): this caller's cold solves can be very large
-  // (float set seeded from every pair), so an uncapped or high iteration cap
-  // must not let one solve run past -t.  A time-limited LP returns non-optimal,
-  // which the status handling below maps to kNoVerdict (never a prune/repair).
-  {
-    const double outer_tl = mipdata.mipsolver.options_mip_->time_limit;
-    if (outer_tl < kHighsInf) {
-      const double remaining = outer_tl - mipdata.mipsolver.timer_.read();
-      lp.setOptionValue("time_limit", lp.getRunTime() + std::max(0.0, remaining));
+    if (!buildWorkerLp(*this, mipdata, worker, /*elastic=*/true,
+                       cap == 0 ? kLpCountInf : LpCount(cap))) {
+      ++repair_lp_failed_;
+      repair_time_ += mipdata.mipsolver.timer_.read() - t0;
+      return false;
     }
   }
+  LpSolverInterface& lp = *worker.lp;
+  ++repair_attempts_;
+  // Same wall-time bound as run() (cleanupRequest): this caller's cold
+  // solves can be very large (float set seeded from every pair), so an
+  // uncapped or high iteration cap must not let one solve run past -t.  A
+  // time-limited LP returns non-optimal, which the status handling below
+  // maps to kNoVerdict (never a prune/repair).
 
   // Float bounds come from the MODEL, which already carries every dual-side
   // presolve pin (a pinned column arrives as [0, 0]).  Deliberately NOT from
@@ -736,7 +780,8 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     }
   }
   bool ok_desc =
-      lp.changeColsBounds(0, n - 1, lb.data(), ub.data()) != HighsStatus::kError;
+      lp.changeColBoundsRange(0, n - 1, lb.data(), ub.data()) !=
+      LpReturn::kError;
 
   // The objective is the elastic columns' unit costs, installed at build time
   // and never changed.  Only float columns a previous call gave a cost need
@@ -745,9 +790,9 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   if (!worker.cost_cols.empty()) {
     std::vector<double>& vals = worker.scratch->vals;
     vals.assign(worker.cost_cols.size(), 0.0);
-    ok_desc &= lp.changeColsCost((HighsInt)worker.cost_cols.size(),
+    ok_desc &= lp.changeColCosts((LpIndex)worker.cost_cols.size(),
                                  worker.cost_cols.data(),
-                                 vals.data()) != HighsStatus::kError;
+                                 vals.data()) != LpReturn::kError;
     worker.cost_cols.clear();
   }
 
@@ -768,7 +813,8 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     double ru = row.upper;
     if (rl != -kHighsInf) rl -= shift;
     if (ru != kHighsInf) ru -= shift;
-    ok_desc &= lp.changeRowBounds((HighsInt)r, rl, ru) != HighsStatus::kError;
+    const LpIndex ri = (LpIndex)r;
+    ok_desc &= lp.changeRowBounds(1, &ri, &rl, &ru) != LpReturn::kError;
   }
   if (!ok_desc) {
     worker.generation = -1;  // LP no longer describes the system; rebuild
@@ -778,22 +824,23 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     return false;
   }
 
-  runAuxiliary(lp);
-  repair_lp_iters_ += lastRunIters(lp);
-  if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
+  LpSolveResult result;
+  lp.solve(cleanupRequest(mipdata, worker, LpStart::kWarm), result);
+  repair_lp_iters_ += lastRunIters(result);
+  if (result.status != LpStatus::kOptimal) {
     // Same warm-basis degradation run() documents under streams of exact
     // ub=0 fixings; these LPs are tiny, so a cold re-solve is cheap.
     ++repair_retries_cold_;
-    lp.clearSolver();
-    if (runAuxiliary(lp) == HighsStatus::kError) {
+    if (lp.solve(cleanupRequest(mipdata, worker, LpStart::kCold), result) ==
+        LpReturn::kError) {
       last_repair_verdict = RepairVerdict::kNoVerdict;
       ++repair_lp_failed_;
       repair_time_ += mipdata.mipsolver.timer_.read() - t0;
       return false;
     }
-    repair_lp_iters_ += lastRunIters(lp);
+    repair_lp_iters_ += lastRunIters(result);
   }
-  if (lp.getModelStatus() != HighsModelStatus::kOptimal) {
+  if (result.status != LpStatus::kOptimal) {
     // With the elastic columns the row system alone can no longer be
     // infeasible, so this is an LP failure (iteration limit, kUnknown), not
     // a verdict about the candidate.  Infeasible is still reachable through
@@ -804,17 +851,16 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     // the point an LP failure or vice versa.  Neither is a subtree prune,
     // because the rows carry this candidate's fixed primal entries (the same
     // reason run() refuses to prune on mixed rows).
-    last_repair_verdict =
-        lp.getModelStatus() == HighsModelStatus::kInfeasible
-            ? RepairVerdict::kNoCompletion
-            : RepairVerdict::kNoVerdict;
+    last_repair_verdict = result.status == LpStatus::kInfeasible
+                              ? RepairVerdict::kNoCompletion
+                              : RepairVerdict::kNoVerdict;
     ++repair_lp_failed_;
     repair_time_ += mipdata.mipsolver.timer_.read() - t0;
     return false;
   }
 
-  const std::vector<double>& v = lp.getSolution().col_value;
-  if ((HighsInt)v.size() < lp.getLp().num_col_) {
+  const std::vector<double>& v = lp.colValues();
+  if ((LpIndex)v.size() < lp.numCols()) {
     last_repair_verdict = RepairVerdict::kNoVerdict;
     ++repair_lp_failed_;
     repair_time_ += mipdata.mipsolver.timer_.read() - t0;

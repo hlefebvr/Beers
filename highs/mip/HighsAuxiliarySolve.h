@@ -21,6 +21,11 @@
  * the call, and parallel=off keeps the solve itself serial -- what the
  * threads=1 was for.  On a thread with no scheduler (a fresh std::thread)
  * threads=1 creates a private one-thread executor, exactly as before.
+ *
+ * An LP on the solver-neutral interface (lp_iface/) gets the same policy
+ * from LpSettings::threads = LpThreads::kSerial: the HiGHS backend applies
+ * auxiliarySolveThreads() and parallel=off at each solve (the lambda-cleanup
+ * LP since stage 3, highs/bilevel/docs/lp_solver_interface.md).
  */
 #ifndef MIP_HIGHS_AUXILIARY_SOLVE_H_
 #define MIP_HIGHS_AUXILIARY_SOLVE_H_

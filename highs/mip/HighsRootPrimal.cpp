@@ -175,10 +175,9 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
   const double ticks0 = w.ticks();
   const double rticks0 = repair_ticks_;
   if (clamp_factor > 0.0) {
-    w.clamp = true;  // installed when the worker LP is (re)built
+    w.clamp = true;  // every cleanup solve carries stop_tick as its deadline
     w.tick_budget = std::max(2e6, clamp_factor * firstlp_ticks_);
-    w.stop_tick =
-        (w.lp ? w.lp->cumulativeSyntheticTick() : 0.0) + w.tick_budget;
+    w.stop_tick = w.lpEffort() + w.tick_budget;
   }
   if (complementarityFeasible(overlay)) {
     res = "lp-point";

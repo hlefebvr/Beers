@@ -14,9 +14,10 @@
 #include <utility>
 #include <vector>
 
+#include "lp_iface/LpSolverTypes.h"
 #include "util/HighsInt.h"
 
-class Highs;
+class LpSolverInterface;
 class HighsDomain;
 struct HighsMipSolverData;
 
@@ -88,29 +89,34 @@ bool lambdaCleanupEnabled();
 // See HighsLambdaCleanup::repairAtFixedPrimal.
 bool userSolutionDualRepairEnabled();
 
-// Per-HighsSearch solver state: a persistent Highs instance so the warm basis
-// survives across nodes (per call only costs and bounds change).  Owned by
-// the search, not the shared mipdata, so concurrent workers never share an LP.
+// Per-HighsSearch solver state: a persistent LP (lp_iface, design note
+// highs/bilevel/docs/lp_solver_interface.md) so the warm basis survives
+// across nodes (per call only costs and bounds change).  Owned by the search,
+// not the shared mipdata, so concurrent workers never share an LP.
 struct HighsLambdaCleanupWorker {
-  std::unique_ptr<Highs> lp;
-  // Effort clamp for a heuristic search that owns this worker
-  // (complementarityLns under HBS_DETERMINISTIC): when `clamp` is set before
-  // the LP is built, every solve is interrupted once the LP's cumulative
-  // simplex ticks pass `stop_tick` (a failed solve falls back to the raw
-  // values, as an iteration-limit out does).  The tree search never sets it.
+  std::unique_ptr<LpSolverInterface> lp;
+  // Effort clamp for a search that owns this worker (the root overlay;
+  // complementarityLns under HBS_DETERMINISTIC): while `clamp` is set, every
+  // solve carries `stop_tick` as its work deadline and stops once the LP's
+  // cumulative work (LpSolverInterface::effort(), simplex ticks on HiGHS)
+  // passes it (a stopped solve falls back to the raw values, as an
+  // iteration-limit out does).  The tree search never sets it.
   bool clamp = false;
   double stop_tick = 1e300;
-  // The clamp's BUDGET, in ticks of whichever LP is current.  stop_tick is
-  // expressed in the running LP's own counter, and buildWorkerLp replaces
+  // The clamp's BUDGET, in work units of whichever LP is current.  stop_tick
+  // is expressed in the running LP's own counter, and buildWorkerLp replaces
   // that LP with one whose counter restarts at 0 (the old count rolls into
   // ticks_retired) -- so a stop_tick set before a rebuild would allow the
   // retired count on top of the budget, exactly in the huge-cold-solve case
   // the clamp exists for.  Kept so the rebuild can re-derive stop_tick.
   double tick_budget = 0.0;
-  // Simplex ticks of LPs this worker has already discarded (rebuilds).
+  // Work of LPs this worker has already discarded (rebuilds).
   double ticks_retired = 0.0;
-  // Simplex ticks of every cleanup LP this worker has solved.
+  // Work of every cleanup LP this worker has solved.
   double ticks() const;
+  // Work of the current LP alone (0 without one): the counter stop_tick is
+  // expressed in.
+  double lpEffort() const;
   // Structure generation the LP was built from; a mismatch (MIP restart
   // rebuilt the structure for a re-presolved model) forces a rebuild.
   int64_t generation = -1;
@@ -125,10 +131,10 @@ struct HighsLambdaCleanupWorker {
   // LOWER bound; elastic_hi carries -1 and relaxes the UPPER bound.  Both are
   // >= 0 with cost 1, so the LP's optimal objective is the minimum achievable
   // total row violation and each column's value is that row's own violation.
-  std::vector<HighsInt> elastic_lo, elastic_hi;
+  std::vector<LpIndex> elastic_lo, elastic_hi;
   // Columns given a nonzero cost by the previous call, so the objective swap
   // stays sparse (mirrors the deleted optimize_over in the bilevel wrapper).
-  std::vector<HighsInt> cost_cols;
+  std::vector<LpIndex> cost_cols;
   // Per-call scratch buffers of HighsLambdaCleanup::run, persisted here so
   // their heap capacity is reused across nodes.  Opaque: the pair-value
   // element type lives in HighsMipSolverData.h, which includes this header.
@@ -216,8 +222,8 @@ struct HighsLambdaCleanup {
   HighsRelaxedStat<int64_t> fallbacks_ = 0;
   HighsRelaxedStat<int64_t> fallback_infeasible_ = 0;
   HighsRelaxedStat<int64_t> fallback_iterlimit_ = 0;
-  // run() refused or failed outright (kError), e.g. a thread count the
-  // calling thread's scheduler does not have -- never expected.
+  // run() refused or failed outright (kError): the LP could not be set up,
+  // or a solve failed -- never expected.
   HighsRelaxedStat<int64_t> fallback_error_ = 0;
   HighsRelaxedStat<int64_t> retries_cold_ = 0;
   HighsRelaxedStat<int64_t> infeas_prunes_ = 0;
