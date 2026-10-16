@@ -1564,7 +1564,7 @@ bool HighsLpRelaxation::computeDualInfProof(const HighsDomain& globaldomain,
 
 void HighsLpRelaxation::recoverBasis() {
   if (basischeckpoint) {
-    setBasis(*basischeckpoint);
+    lpsolver->setBasis(*basischeckpoint);
     currentbasisstored = true;
   }
 }

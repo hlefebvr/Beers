@@ -625,13 +625,14 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
             HighsLpRelaxation::Status::kNotSet)
       worker.getLpRelaxation().storeBasis();
 
-    std::shared_ptr<const HighsBasis> basis =
+    std::shared_ptr<const LpBasis> basis =
         worker.getLpRelaxation().getStoredBasis();
     if (!basis || !worker.getLpRelaxation().basisConsistent(*basis)) {
-      HighsBasis b = mipdata_->firstrootbasis;
-      b.row_status.resize(worker.getLpRelaxation().numRows(),
-                          HighsBasisStatus::kBasic);
-      basis = std::make_shared<const HighsBasis>(std::move(b));
+      std::shared_ptr<LpBasis> b = std::make_shared<LpBasis>();
+      HighsLpRelaxation::toLpBasis(mipdata_->firstrootbasis, *b);
+      b->row_status.resize(worker.getLpRelaxation().numRows(),
+                           LpBasisStatus::kBasic);
+      basis = std::move(b);
       worker.getLpRelaxation().setStoredBasis(basis);
     }
 

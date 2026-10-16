@@ -105,7 +105,7 @@ class HighsLpRelaxation {
   double dualproofrhs;
   bool hasdualproof;
   double objective;
-  std::shared_ptr<const HighsBasis> basischeckpoint;
+  std::shared_ptr<const LpBasis> basischeckpoint;
   bool currentbasisstored;
   int64_t numlpiters;
   int64_t lastAgeCall;
@@ -495,18 +495,18 @@ class HighsLpRelaxation {
   // ---- Basis -----------------------------------------------------------------
   void storeBasis() {
     if (!currentbasisstored && lpsolver->basisValid()) {
-      std::shared_ptr<HighsBasis> basis = std::make_shared<HighsBasis>();
-      getBasis(*basis);
+      std::shared_ptr<LpBasis> basis = std::make_shared<LpBasis>();
+      lpsolver->getBasis(*basis);
       basischeckpoint = std::move(basis);
       currentbasisstored = true;
     }
   }
 
-  std::shared_ptr<const HighsBasis> getStoredBasis() const {
+  std::shared_ptr<const LpBasis> getStoredBasis() const {
     return basischeckpoint;
   }
 
-  void setStoredBasis(std::shared_ptr<const HighsBasis> basis) {
+  void setStoredBasis(std::shared_ptr<const LpBasis> basis) {
     basischeckpoint = std::move(basis);
     currentbasisstored = false;
   }
@@ -534,11 +534,6 @@ class HighsLpRelaxation {
   static void toLpBasis(const HighsBasis& from, LpBasis& to);
   // The HiGHS isBasisConsistent test: right dimensions, num_row basics.
   bool basisConsistent(const LpBasis& basis) const;
-  bool basisConsistent(const HighsBasis& basis) const {
-    LpBasis lp_basis;
-    toLpBasis(basis, lp_basis);
-    return basisConsistent(lp_basis);
-  }
   // Drop basis, factorization and solution: the next solve is cold.
   void clearSolverState() { lpsolver->clearSolverState(); }
 

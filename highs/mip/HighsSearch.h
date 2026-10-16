@@ -96,7 +96,7 @@ class HighsSearch {
     // selection
     double lp_objective;
     double other_child_lb;
-    std::shared_ptr<const HighsBasis> nodeBasis;
+    std::shared_ptr<const LpBasis> nodeBasis;
     std::shared_ptr<const StabilizerOrbits> stabilizerOrbits;
     HighsDomainChange branchingdecision;
     HighsInt domgchgStackPos;
@@ -111,7 +111,7 @@ class HighsSearch {
     uint8_t opensubtrees;
 
     NodeData(double parentlb = -kHighsInf, double parentestimate = -kHighsInf,
-             std::shared_ptr<const HighsBasis> parentBasis = nullptr,
+             std::shared_ptr<const LpBasis> parentBasis = nullptr,
              std::shared_ptr<const StabilizerOrbits> stabilizerOrbits = nullptr)
         : lower_bound(parentlb),
           estimate(parentestimate),

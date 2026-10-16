@@ -779,7 +779,7 @@ double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
   if (nodestack.empty()) return kHighsInf;
 
   // get the basis of the node highest up in the tree
-  std::shared_ptr<const HighsBasis> basis;
+  std::shared_ptr<const LpBasis> basis;
   for (NodeData& nodeData : nodestack) {
     if (nodeData.nodeBasis) {
       basis = std::move(nodeData.nodeBasis);
