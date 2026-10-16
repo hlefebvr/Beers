@@ -3,7 +3,9 @@
 #
 # IBM ILOG CPLEX is proprietary.  A library or executable built with
 # LP_IFACE_CPLEX=ON links CPLEX statically and is for local use only: it
-# must not be distributed.  The default (OFF) builds no CPLEX code at all.
+# must not be distributed.  The shared libhighs of such a build also
+# exports CPLEX's own C symbols (CPX*), so a program linking it must not
+# link another CPLEX copy.  The default (OFF) builds no CPLEX code at all.
 # Only the CMake FAST_BUILD route supports it; Meson and Bazel never build
 # it (CplexLpBackend.cpp compiles to nothing without LP_IFACE_HAVE_CPLEX).
 #
@@ -36,6 +38,15 @@ if(LP_IFACE_CPLEX)
     message(FATAL_ERROR "LP_IFACE_CPLEX: unsupported platform "
       "${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR} "
       "(supported: arm64_osx, x86-64_osx, x86-64_linux)")
+  endif()
+  # find_path/find_library cache their results: a new CPLEX_ROOT (or
+  # platform) must look again rather than keep the old paths.
+  set(_lp_iface_cplex_key "${CPLEX_ROOT}|${_lp_iface_cplex_platform}")
+  if(NOT "${_lp_iface_cplex_key}" STREQUAL "${_LP_IFACE_CPLEX_KEY}")
+    unset(CPLEX_INCLUDE_DIR CACHE)
+    unset(CPLEX_LIBRARY CACHE)
+    set(_LP_IFACE_CPLEX_KEY "${_lp_iface_cplex_key}" CACHE INTERNAL
+      "CPLEX_ROOT and platform the cached CPLEX paths were found for")
   endif()
   find_path(CPLEX_INCLUDE_DIR ilcplex/cplex.h
     PATHS "${CPLEX_ROOT}/include" "${CPLEX_ROOT}/cplex/include"
