@@ -314,6 +314,7 @@ _srcs = [
     'bilevel/core/strategy_cuts.cpp',
     'bilevel/core/ul_presolve.cpp',
     'bilevel/data/aux_file_parser.cpp',
+    'bilevel/data/aux_lp.cpp',
     'bilevel/data/highs_model_ops.cpp',
     'bilevel/data/instance_data.cpp',
     'bilevel/data/instance_loader.cpp',

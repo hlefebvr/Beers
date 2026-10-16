@@ -1,0 +1,247 @@
+// -----------------------------------------------------------------------------
+/// @file
+/// @brief  Out-of-line bodies for aux_lp.h: the auxiliary-LP preset and the
+///         shared edits and reads on the solver-neutral LP interface.  The
+///         only HiGHS-specific code is the backend tuning in make_aux_lp and
+///         the HighsLp load, both through HighsLpBackend.
+///
+/// @author  Thomas Kleinert
+// -----------------------------------------------------------------------------
+
+#include <bilevel/data/aux_lp.h>
+
+#include <algorithm>
+#include <string>
+#include <utility>
+
+#include "lp_iface/HighsLpBackend.h"
+
+#include <bilevel/data/default_exception.hpp>
+
+namespace highs::bilevel
+{
+  namespace util
+  {
+void
+aux_lp_threads(LpSettings& settings, int threads)
+    {
+      if (threads == 1)
+        {
+          settings.threads = LpThreads::kSerial;
+          settings.num_threads = 0;
+        }
+      else
+        {
+          settings.threads = LpThreads::kFixed;
+          settings.num_threads = threads;
+        }
+    }
+
+LpSettings
+aux_lp_settings(int threads, bool presolve_off, bool output)
+    {
+      LpSettings settings;
+      settings.output = output ? LpToggle::kOn : LpToggle::kOff;
+      if (presolve_off) settings.presolve = LpToggle::kOff;
+      aux_lp_threads(settings, threads);
+      return settings;
+    }
+
+std::unique_ptr<LpSolverInterface>
+make_aux_lp(const LpSettings& settings)
+    {
+      std::unique_ptr<LpSolverInterface> lp = createLpSolver(defaultLpBackend());
+      if (!lp) return lp;
+      if (HighsLpBackend* backend = HighsLpBackend::from(lp.get()))
+        {
+          // hgs_init's opt-ins, written on every Highs the bilevel layer
+          // builds: console logging follows output_flag, and the three
+          // cross-solve carries (densities, DSE weights in the basis, frozen
+          // tie-break vectors) suit one object re-solved many times.
+          backend->setHighsOptionValue("log_to_console",
+                                       settings.output == LpToggle::kOn);
+          backend->setHighsOptionValue("simplex_carry_densities", true);
+          backend->setHighsOptionValue("simplex_carry_dse_weights", true);
+          backend->setHighsOptionValue("simplex_freeze_random_vectors", true);
+        }
+      if (lp->configure(settings) == LpReturn::kError) lp.reset();
+      return lp;
+    }
+
+LpReturn
+aux_lp_load(LpSolverInterface& lp, const HighsLp& model)
+    {
+      return HighsLpBackend::loadHighsLpInto(lp, model);
+    }
+
+LpReturn
+aux_lp_load(LpSolverInterface& lp, HighsLp&& model)
+    {
+      return HighsLpBackend::loadHighsLpInto(lp, std::move(model));
+    }
+
+// Named, not anonymous: the library is a unity build.
+namespace aux_lp_detail
+{
+inline void
+aux_lp_check(LpReturn status, const char* where)
+    {
+      if (status == LpReturn::kError)
+        throw DefaultException(std::string("AUX_LP::") + where,
+                               "the LP backend returned an error status");
+    }
+
+inline void
+aux_lp_sense_to_bounds(char sense, double rhs, double& lb, double& ub)
+    {
+      if      (sense == '<') { lb = -kLpInf; ub = rhs;    }
+      else if (sense == '>') { lb = rhs;     ub = kLpInf; }
+      else                   { lb = rhs;     ub = rhs;    }
+    }
+} // namespace aux_lp_detail
+
+using aux_lp_detail::aux_lp_check;
+using aux_lp_detail::aux_lp_sense_to_bounds;
+
+void
+aux_lp_add_var(LpSolverInterface& lp, double lb, double ub, double obj)
+    {
+      const LpIndex start = 0;
+      aux_lp_check(lp.addCols(1, &obj, &lb, &ub, 0, &start, nullptr, nullptr),
+                   "addVar");
+    }
+
+void
+aux_lp_add_vars(LpSolverInterface& lp, int num, const std::vector<double>& lbs,
+                const std::vector<double>& ubs)
+    {
+      const std::vector<double> costs(num, 0.0);
+      const std::vector<LpIndex> starts(num, 0);
+      aux_lp_check(lp.addCols(num, costs.data(), lbs.data(), ubs.data(), 0,
+                              starts.data(), nullptr, nullptr),
+                   "addVars");
+    }
+
+void
+aux_lp_add_constr(LpSolverInterface& lp, int numnz, const int* idx,
+                  const double* val, char sense, double rhs)
+    {
+      double lb, ub;
+      aux_lp_sense_to_bounds(sense, rhs, lb, ub);
+      const LpIndex start = 0;
+      aux_lp_check(lp.addRows(1, &lb, &ub, numnz, &start, idx, val),
+                   "addConstr");
+    }
+
+void
+aux_lp_add_constrs(LpSolverInterface& lp, int num, int numnz,
+                   const std::vector<int>& starts, const std::vector<int>& idx,
+                   const std::vector<double>& val,
+                   const std::vector<char>& senses,
+                   const std::vector<double>& rhs)
+    {
+      std::vector<double> lbs(num), ubs(num);
+      for (int i = 0; i < num; ++i)
+        aux_lp_sense_to_bounds(senses[i], rhs[i], lbs[i], ubs[i]);
+      aux_lp_check(lp.addRows(num, lbs.data(), ubs.data(), numnz,
+                              starts.data(), idx.data(), val.data()),
+                   "addConstrs");
+    }
+
+void
+aux_lp_set_lb(LpSolverInterface& lp, int col, double value)
+    {
+      const double upper = lp.colUpperData()[col];
+      aux_lp_check(lp.changeColBounds(1, &col, &value, &upper), "LB set");
+    }
+
+void
+aux_lp_set_ub(LpSolverInterface& lp, int col, double value)
+    {
+      const double lower = lp.colLowerData()[col];
+      aux_lp_check(lp.changeColBounds(1, &col, &lower, &value), "UB set");
+    }
+
+char
+aux_lp_constr_sense(const LpSolverInterface& lp, int row)
+    {
+      const double lo = lp.rowLowerData()[row];
+      const double hi = lp.rowUpperData()[row];
+      const bool lo_inf = lo <= -kLpInf / 2;
+      const bool hi_inf = hi >=  kLpInf / 2;
+      // A free row has no (sense, rhs) representation (hgs_constr_sense).
+      if (lo_inf && hi_inf)
+        throw DefaultException("AUX_LP::constr_sense",
+                               "free row " + std::to_string(row) +
+                                 " has no sense/rhs representation");
+      if (lo_inf)   return '<';
+      if (hi_inf)   return '>';
+      if (lo == hi) return '=';
+      return '<';
+    }
+
+void
+aux_lp_set_rhs(LpSolverInterface& lp, int row, double rhs)
+    {
+      const char sense = aux_lp_constr_sense(lp, row);
+      double lb, ub;
+      aux_lp_sense_to_bounds(sense, rhs, lb, ub);
+      aux_lp_check(lp.changeRowBounds(1, &row, &lb, &ub), "RHS set");
+    }
+
+void
+aux_lp_set_costs(LpSolverInterface& lp, const std::vector<double>& cost)
+    {
+      LpIndex num_col = lp.numCols();
+      if (LpIndex(cost.size()) < num_col) num_col = LpIndex(cost.size());
+      if (num_col == 0) return;
+      aux_lp_check(lp.changeColCostsRange(0, num_col - 1, cost.data()),
+                   "ObjCoeffs set");
+    }
+
+void
+aux_lp_set_cost(LpSolverInterface& lp, int col, double cost)
+    {
+      aux_lp_check(lp.changeColCosts(1, &col, &cost), "ObjCoeff set");
+    }
+
+double
+aux_lp_x(const LpSolverInterface& lp, int col)
+    {
+      const std::vector<double>& x = lp.colValues();
+      if (col >= int(x.size()))
+        throw DefaultException("AUX_LP", "X: index out of range");
+      return x[col];
+    }
+
+MIPSolverExitCode
+aux_lp_exit_code(const LpSolveResult& result)
+    {
+      switch (result.status)
+        {
+        case LpStatus::kNotSolved:              return MIPSolverExitCode::LOADED;
+        case LpStatus::kOptimal:                return MIPSolverExitCode::OPTIMAL;
+        case LpStatus::kInfeasible:             return MIPSolverExitCode::INFEASIBLE;
+        case LpStatus::kUnboundedOrInfeasible:  return MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED;
+        case LpStatus::kUnbounded:              return MIPSolverExitCode::UNBOUNDED;
+        case LpStatus::kObjectiveCutoff:        return MIPSolverExitCode::USER_OBJ_LIMIT;
+        case LpStatus::kIterationLimit:         return MIPSolverExitCode::ITERATION_LIMIT;
+        case LpStatus::kTimeLimit:              return MIPSolverExitCode::TIME_LIMIT;
+        // the old tick clamp's kInterrupt mapped to TIME_LIMIT too: a budget
+        // stop in work units instead of wall seconds
+        case LpStatus::kWorkLimit:              return MIPSolverExitCode::TIME_LIMIT;
+        case LpStatus::kInterrupted:            return MIPSolverExitCode::TIME_LIMIT;
+        case LpStatus::kUnknown:                return MIPSolverExitCode::SUBOPTIMAL;
+        case LpStatus::kError:                  return MIPSolverExitCode::NUMERIC;
+        }
+      return MIPSolverExitCode::NUMERIC;
+    }
+
+double
+AuxLpLifetimeBudget::limit() const
+    {
+      if (!(budget_ < kLpInf)) return kLpInf;
+      return std::max(0.0, budget_ - used_);
+    }
+  } // namespace util
+} // namespace highs::bilevel
