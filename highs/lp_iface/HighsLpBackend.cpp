@@ -283,9 +283,9 @@ HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
     : config_(config), convert_index_(!lp_iface_highs::kSameIndex) {
   // Both are +infinity (numeric_limits); not a constant expression in C++11.
   assert(kLpInf == kHighsInf);
-  assert(highs_.getOptions().infinite_bound == kLpInfiniteBound);
   if (config_.silent) highs_.setOptionValue("output_flag", false);
   if (config_.options) highs_.passOptions(*config_.options);
+  construction_status_ = enforceInfiniteBound();
   if (config_.profiling) highs_.setProfiling(config_.profiling);
   // Used at construction only; do not keep a pointer the owner may free.
   config_.options = nullptr;
@@ -1073,7 +1073,15 @@ void HighsLpBackend::notifyExternalChange(uint32_t changes) {
 // ---- HiGHS-only set-up ---------------------------------------------------------
 
 HighsStatus HighsLpBackend::passHighsOptions(const HighsOptions& options) {
-  return highs_.passOptions(options);
+  const HighsStatus status = highs_.passOptions(options);
+  return worseStatus(status, enforceInfiniteBound());
+}
+
+HighsStatus HighsLpBackend::enforceInfiniteBound() {
+  if (highs_.getOptions().infinite_bound == kLpInfiniteBound)
+    return HighsStatus::kOk;
+  highs_.setOptionValue("infinite_bound", kLpInfiniteBound);
+  return HighsStatus::kWarning;
 }
 
 void HighsLpBackend::setProfiling(HighsProfiling* profiling) {

@@ -182,11 +182,15 @@ class HighsLpBackend : public LpSolverInterface {
   // ---- HiGHS-only set-up (reached through from()) ------------------------
   // kLpInfiniteBound holds as long as the HiGHS option infinite_bound keeps
   // its default (1e20): HiGHS then stores every bound with |v| >= 1e20 as
-  // +-kHighsInf.  Options passed here must not change it.
+  // +-kHighsInf.  The constructor and passHighsOptions() reset any other
+  // value to 1e20 and report it as kWarning (constructionStatus() for the
+  // constructor).  Setting it through highs() breaks the contract.
+  HighsStatus constructionStatus() const { return construction_status_; }
   void setEntry(HighsLpEntry entry) { config_.entry = entry; }
   HighsLpEntry entry() const { return config_.entry; }
   // Highs::passOptions; for owners that derive the LP's options from a MIP's
   // (HighsLpRelaxation::applyRelaxationSolverOptions stays with its owner).
+  // kWarning if the options' infinite_bound had to be reset (see above).
   HighsStatus passHighsOptions(const HighsOptions& options);
   void setProfiling(HighsProfiling* profiling);
   // The backend owns the Highs callback slot: it installs one callback for
@@ -266,6 +270,8 @@ class HighsLpBackend : public LpSolverInterface {
   void fillResult(HighsStatus call_status, LpSolveResult& result) const;
   // The method a request runs: request.method, or the one `solver` selects.
   LpMethod effectiveMethod(LpMethod method) const;
+  // Reset infinite_bound to kLpInfiniteBound; kWarning if it differed.
+  HighsStatus enforceInfiniteBound();
   // LpIndex array as HighsInt array: the array itself when the types
   // coincide, otherwise a converted copy in `buffer`.
   const HighsInt* highsIndex(const LpIndex* data, LpIndex num,
@@ -274,6 +280,7 @@ class HighsLpBackend : public LpSolverInterface {
   Highs highs_;
   HighsLpBackendConfig config_;
   LpSettings settings_;
+  HighsStatus construction_status_ = HighsStatus::kOk;
 
   // Callback state (read by the installed callback during a solve).
   HighsCallbackFunctionType chain_;

@@ -1685,3 +1685,26 @@ TEST_CASE("LpIfaceInfiniteBound", "[lp_iface]") {
   REQUIRE(be.getColBounds(1, 1, nullptr, upper) == LpReturn::kOk);
   REQUIRE(upper[0] == kLpInf);
 }
+
+TEST_CASE("LpIfaceInfiniteBoundOption", "[lp_iface]") {
+  // Options that change infinite_bound are corrected back to
+  // kLpInfiniteBound, with a warning, at construction and on a later pass.
+  HighsOptions options;
+  options.infinite_bound = 1e15;
+  options.output_flag = false;
+  {
+    HighsLpBackendConfig config;
+    config.options = &options;
+    HighsLpBackend be(config);
+    REQUIRE(be.constructionStatus() == HighsStatus::kWarning);
+    REQUIRE(be.highs().getOptions().infinite_bound == kLpInfiniteBound);
+  }
+  {
+    HighsLpBackend be;
+    REQUIRE(be.constructionStatus() == HighsStatus::kOk);
+    REQUIRE(be.passHighsOptions(options) == HighsStatus::kWarning);
+    REQUIRE(be.highs().getOptions().infinite_bound == kLpInfiniteBound);
+    options.infinite_bound = kLpInfiniteBound;
+    REQUIRE(be.passHighsOptions(options) == HighsStatus::kOk);
+  }
+}

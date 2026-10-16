@@ -82,7 +82,7 @@ document that covers a shared layer lives in this directory.
 | `LpIndex` (`int`) | Row/column index and count | `HighsInt`. Same type in a default build: index arrays are passed through, no copy. In a `HIGHSINT64` build the adapter converts through scratch buffers (one copy per indexed edit, `basicHeader`, `tableauRow` index list, masks). `sizeof(LpIndex) <= sizeof(HighsInt)` is asserted |
 | `LpCount` (`int64_t`), `kLpCountInf` | Iteration limits and counts | Limits clamp to `kHighsIInf`; counts widen exactly |
 | `kLpInf` | Infinite bound, "no limit"; the value backends report | Both are `numeric_limits<double>::infinity()`; equality is asserted at construction (not a constant expression in C++11) |
-| `kLpInfiniteBound` (`1e20`) | Input threshold: every bound with \|v\| ≥ 1e20 is infinite | HiGHS's `infinite_bound` default (asserted at construction; options passed in must keep it) and CPLEX's `CPX_INFBOUND` are both 1e20 |
+| `kLpInfiniteBound` (`1e20`) | Input threshold: every bound with \|v\| ≥ 1e20 is infinite | HiGHS's `infinite_bound` default and CPLEX's `CPX_INFBOUND` are both 1e20. The HiGHS adapter resets any other `infinite_bound` to 1e20 after passing options (constructor, `passHighsOptions`) and reports `kWarning` (`constructionStatus()` for the constructor) |
 | `LpReturn` (`kOk`, `kWarning`, `kError`) | Call outcome | `returnFromHighs(HighsStatus)` |
 | `LpSense` | Objective sense | `ObjSense` (`kMinimize = 1`, `kMaximize = -1` there), mapped explicitly |
 | `LpBasisStatus` | Basis status | `HighsBasisStatus`: same numbering and size, `static_assert`ed in `HighsLpBackend.cpp`; converted by cast |
