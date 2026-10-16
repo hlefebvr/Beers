@@ -196,10 +196,10 @@ class LpSolverInterface {
   // that post-processes the last solution in place (a repaired point,
   // corrected degenerate duals).  The edit is what the accessors return
   // until the next mutating call.  It may also be seen by the backend until
-  // its next solve: the storage can be the backend's own solution (HiGHS:
-  // Highs::solution_, from which a solve without a valid basis may build a
-  // starting basis).  Edit only values the caller would hand the backend
-  // anyway.
+  // its next solve: the storage can be the backend's own solution, from
+  // which a solve without a valid basis may build its starting basis (the
+  // HiGHS backend does).  Edit only values the caller would hand the
+  // backend anyway.
   virtual std::vector<double>& mutableColValues() = 0;
   virtual std::vector<double>& mutableColDuals() = 0;
 
