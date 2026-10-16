@@ -36,8 +36,11 @@ typedef int LpIndex;
 // Iteration counts and limits.
 typedef int64_t LpCount;
 
-// Infinite bound / no limit.  Every value with |v| >= kLpInf is infinite.
+// Infinite bound / no limit.  kLpInf is the canonical value and the one
+// backends report.  On input, every bound with |v| >= kLpInfiniteBound is
+// treated as infinite (the common solver convention; design note).
 const double kLpInf = std::numeric_limits<double>::infinity();
+const double kLpInfiniteBound = 1e20;
 // No iteration limit.
 const LpCount kLpCountInf = std::numeric_limits<LpCount>::max();
 

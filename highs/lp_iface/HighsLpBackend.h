@@ -172,6 +172,9 @@ class HighsLpBackend : public LpSolverInterface {
   void notifyExternalChange(uint32_t changes) override;
 
   // ---- HiGHS-only set-up (reached through from()) ------------------------
+  // kLpInfiniteBound holds as long as the HiGHS option infinite_bound keeps
+  // its default (1e20): HiGHS then stores every bound with |v| >= 1e20 as
+  // +-kHighsInf.  Options passed here must not change it.
   void setEntry(HighsLpEntry entry) { config_.entry = entry; }
   HighsLpEntry entry() const { return config_.entry; }
   // Highs::passOptions; for owners that derive the LP's options from a MIP's

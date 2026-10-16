@@ -1383,3 +1383,33 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     REQUIRE(result.work == 0.0);
   }
 }
+
+TEST_CASE("LpIfaceInfiniteBound", "[lp_iface]") {
+  // |v| >= kLpInfiniteBound is infinite on input; reported as +-kLpInf.
+  HighsLpBackend be;
+  REQUIRE(be.highs().getOptions().infinite_bound == kLpInfiniteBound);
+  LpModel model = toModel(ifaceTinyLp());
+  model.col_upper = {kLpInfiniteBound, 5e20};
+  model.col_lower = {-kLpInfiniteBound, 0.0};
+  model.row_upper = {2e30};
+  REQUIRE(be.loadModel(model) == LpReturn::kOk);
+  double lower[2], upper[2], row_upper = 0;
+  REQUIRE(be.getColBounds(0, 1, lower, upper) == LpReturn::kOk);
+  REQUIRE(lower[0] == -kLpInf);
+  REQUIRE(lower[1] == 0.0);
+  REQUIRE(upper[0] == kLpInf);
+  REQUIRE(upper[1] == kLpInf);
+  REQUIRE(be.getRowBounds(0, 0, nullptr, &row_upper) == LpReturn::kOk);
+  REQUIRE(row_upper == kLpInf);
+  // Just below the threshold is finite.
+  const LpIndex col = 1;
+  const double lo = 0.0, up = 0.99e20;
+  REQUIRE(be.changeColBounds(1, &col, &lo, &up) == LpReturn::kOk);
+  REQUIRE(be.getColBounds(1, 1, nullptr, upper) == LpReturn::kOk);
+  REQUIRE(upper[0] == up);
+  // Edits apply the same threshold.
+  const double huge = 1e21;
+  REQUIRE(be.changeColBounds(1, &col, &lo, &huge) == LpReturn::kOk);
+  REQUIRE(be.getColBounds(1, 1, nullptr, upper) == LpReturn::kOk);
+  REQUIRE(upper[0] == kLpInf);
+}

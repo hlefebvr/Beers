@@ -285,6 +285,7 @@ HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
     : config_(config), convert_index_(!kSameIndex) {
   // Both are +infinity (numeric_limits); not a constant expression in C++11.
   assert(kLpInf == kHighsInf);
+  assert(highs_.getOptions().infinite_bound == kLpInfiniteBound);
   if (config_.silent) highs_.setOptionValue("output_flag", false);
   if (config_.options) highs_.passOptions(*config_.options);
   if (config_.profiling) highs_.setProfiling(config_.profiling);
