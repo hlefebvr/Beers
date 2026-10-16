@@ -1287,24 +1287,24 @@ defaults change strength or the chance of a find, never soundness.
 
 ### Known issues (pre-existing, kept)
 
-Both exist on `origin/bilevel`; fixing either changes behaviour, so this
-stage preserves them.
+All three exist on `origin/bilevel` and are tracked in
+[issue #27](https://github.com/thkleinert/highs-bilevel/issues/27); fixing
+the first two changes behaviour, so this stage keeps them.
 
-1. **The polish time limit is a lifetime budget.** `polish_solve` wrote each
-   fire's remaining `time_cap` as an absolute HiGHS `time_limit` on the
-   persistent `polish_`, whose run clock accumulates over every solve since
-   it was built. Once `polish_` has solved for longer than a fire's
-   `time_cap` in total, every later polish solve stops at iteration 0
-   (`kTimeLimit`) until a failed restore rebuilds the LP. The port keeps
-   this reading (`time_cap - polish_secs_`, decision 2). The fix is a
-   per-solve `time_cap`.
-2. **`build_polish` appends to `int_cols_`, `col_orig_` and `row_orig_`
-   without clearing them.** A rebuild after a failed `restore_bounds()`
-   (`polish_stale_`) therefore doubles every entry: each integer column is
-   fixed and restored twice (harmless), but `decode`'s canonical key repeats
-   the `#<values>` section, so keys from after the rebuild never match the
-   earlier ones and cross-fire dedup misses once per face. The fix is to
-   clear the three lists at the top of `build_polish`.
+1. **Polish lifetime budget:** each fire's `time_cap` was an absolute
+   `time_limit` on the persistent `polish_`, read against its accumulated
+   run clock, so once `polish_` has solved for longer than a fire's cap in
+   total every later polish solve stops at once (kept as
+   `time_cap - polish_secs_`, decision 2). #27
+2. **Polish vector growth:** `build_polish` appends to `int_cols_`,
+   `col_orig_` and `row_orig_` without clearing, so a rebuild after a failed
+   `restore_bounds()` doubles every entry and `decode`'s key (its repeated
+   `#<values>` section) stops matching earlier fires. #27
+3. **mine-90-10_50_50 does not reproduce at `-j 1`, in either arm:** its
+   `dvs-nopoint` fallback ends on its budget (`result=time-nofeas`) with the
+   same LPs, moves and FTRANs, but the last elastic LP is stopped by the
+   wall-clock safety net rather than the work limit, so its iteration count
+   (82,068-82,082 over three runs per arm) depends on machine load. #27
 
 ### Hatch census
 
@@ -1351,8 +1351,8 @@ Where each site fires (`-j 1`, both arms; the counts are identical):
 | B9 dual LP | momentum1_0_100: 1 candidate violates the effective dual box, 1 selected |
 | B10 polish | the Polish rows of the same runs (1-2 per run) |
 | B11/B12 walk (seeded, root-LP lanes) | 2AP05-2: 1,217 pinned LPs, 316 pivots, 13,575 tableau columns; 2AP05-15: 974 / 150 / 6,201; 2AP05-1: 764 / 330 / 14,438; enigma-0.5: 282 / 249 / 16,486; plusBCPIns_10_7_1: 138 / 134 / 14,969; lseu-0.9: 130 / 112 / 13,152; interKP-100-1-1: 368 / 111 / 10,894; general20-30-20-20-20-8: 1,553 / 85 / 3,725 |
-| B12 presolved IPM dual start (`dvs-nopoint`) | satellites2-40_50_50; mine-90-10_50_50 |
-| B13 elastic gap LP | mine-90-10_50_50: 1,992 gap LPs, 67 pivots (feasibility phase) |
+| B12 presolved IPM dual start (`dvs-nopoint`) | satellites2-40_50_50 (reproducible); mine-90-10_50_50 (not: known issue 3) |
+| B13 elastic gap LP | mine-90-10_50_50: its `dvs-rootlp` lane runs 490 gap LPs (17 pivots) and is identical in every run of both arms; its `dvs-nopoint` fallback (1,503 more) is not reproducible (known issue 3). No other instance found reaches the feasibility phase (espresso at `-t 15`, the site and control sets), so B13's bitwise claim rests on that lane plus the code argument: `elp_` is `plp_`'s model through `getModel` with the same bound, cost and offset edits, names and annotation residue dropped, and neither reaches an LP solve |
 | B14 dual completion | `hbs-test-user-heur` `primal` (completed, certified, injected) and `primaldeadline` on tree-25_1-3-3_001; `user_greedy_` (B7-B9) in `response`, `respopt` (general20-20-10-20-20-4, hp1.dat-100) and `accept` |
 | recession check | the direction LP runs ("no improving direction found") on 8 of the 17 control-set bilevel runs (bmilplib_410_10 both modes, general20-4, general30 both modes, interKP-100-1-1, interKP-400-3-1, xuLarge500-1) and on T1-6-3, general20-30-8, xuLarge1000-3; the improving-direction path is `hbs_unit_follower_unboundedness` and `hbs_follower_unboundedness_*` |
 
@@ -1360,7 +1360,7 @@ Where each site fires (`-j 1`, both arms; the counts are identical):
 |---|---|
 | -j 1, stage 4a's control set (24 runs, enigma-0.1 as a plain MIP for the pump, two `mip-lp` runs) | identical |
 | -j 1, the 17 control-set bilevel runs again with `-V` | identical, every site line included |
-| -j 1, 17 site-firing runs (`-V`, `HBS_FC_DEBUG=1`, the knobs above) | identical: Kelley rounds and bounds, Slater counts and bounds, greedy selection and seed lines, every DVS line (LPs, LP iterations, FTRANs, moves, ticks, effort), heuristics table rows, reports |
+| -j 1, 17 site-firing runs (`-V`, `HBS_FC_DEBUG=1`, the knobs above) | identical except mine-90-10_50_50, which varies in both arms (known issue 3; its `dvs-rootlp` line is identical): Kelley rounds and bounds, Slater counts and bounds, greedy selection and seed lines, every DVS line (LPs, LP iterations, FTRANs, moves, ticks, effort), heuristics table rows, reports |
 | Slater tolerance pin (separate commit) | the two Slater runs identical again |
 | User-heuristic child cases `det`, `flooddet`, `flood`, `nodebudget`, `bogus`, `nodeaccept`, `primal`, `primaldeadline`, `response`, `respopt` (2), `accept` | same verdicts in both arms (wall-time lines aside), all exit 0 |
 | `LpIfaceDualVertexPattern` (new) | the walk's sequence on adlittle and 25fv47 -- statuses, header, every nonbasic column's tableau column (values and order, some not in position order), alien pivot basis, re-solve -- bitwise the raw recipe over 6 moves each |
