@@ -12,11 +12,15 @@
 #include <bilevel/core/slater_dual_bounds.h>
 
 #include <map>
+#include <memory>
+
+#include <bilevel/data/aux_lp.h>
 
 namespace highs::bilevel::core::slater
 {
 void
-add_slater_scaffold_rows(const Inputs& in, Highs& m, const std::string& tag,
+add_slater_scaffold_rows(const Inputs& in, LpSolverInterface& m,
+                               const std::string& tag,
                                Index aux_base, bool homogeneous,
                                const std::vector<SparseVector>& D_rows,
                                const RealVector& b_dense,
@@ -31,10 +35,9 @@ add_slater_scaffold_rows(const Inputs& in, Highs& m, const std::string& tag,
             if (::highs::bilevel::util::hgs_constr_sense(in.model, cstr) == ::highs::bilevel::util::hgs_equal())
               {
                 if (homogeneous) row.add_entry(aux_base, -b_dense[pos]);
-                ::highs::bilevel::util::hgs_add_constr(m, row.num_nonzeros(), row.indices(), row.values(),
+                ::highs::bilevel::util::aux_lp_add_constr(m, row.num_nonzeros(), row.indices().data(), row.values().data(),
                              ::highs::bilevel::util::hgs_equal(),
-                             homogeneous ? Real(0.0) : b_dense[pos],
-                             tag + "_eq_" + std::to_string(pos));
+                             homogeneous ? Real(0.0) : b_dense[pos]);
               }
             else
               {
@@ -42,10 +45,9 @@ add_slater_scaffold_rows(const Inputs& in, Highs& m, const std::string& tag,
                   row.add_entry(aux_base, -(b_dense[pos] - alpha[pos]));
                 else
                   row.add_entry(aux_base + pos, Real(1.0));
-                ::highs::bilevel::util::hgs_add_constr(m, row.num_nonzeros(), row.indices(), row.values(),
+                ::highs::bilevel::util::aux_lp_add_constr(m, row.num_nonzeros(), row.indices().data(), row.values().data(),
                              ::highs::bilevel::util::hgs_less_equal(),
-                             homogeneous ? Real(0.0) : b_dense[pos] - alpha[pos],
-                             tag + "_le_" + std::to_string(pos));
+                             homogeneous ? Real(0.0) : b_dense[pos] - alpha[pos]);
                 if (target_rhs) (*target_rhs)[pos] = Real(-1.0);
               }
             ++dual_off;
@@ -58,11 +60,10 @@ add_slater_scaffold_rows(const Inputs& in, Highs& m, const std::string& tag,
               row.add_entry(aux_base, -::highs::bilevel::util::hgs_lb(in.model, var_idx));
             else
               row.add_entry(aux_base + dual_off, Real(-1.0));
-            ::highs::bilevel::util::hgs_add_constr(m, row.num_nonzeros(), row.indices(), row.values(),
+            ::highs::bilevel::util::aux_lp_add_constr(m, row.num_nonzeros(), row.indices().data(), row.values().data(),
                          ::highs::bilevel::util::hgs_greater_equal(),
                          homogeneous ? Real(0.0)
-                                     : ::highs::bilevel::util::hgs_lb(in.model, var_idx),
-                         tag + "_lb_" + std::to_string(var_idx));
+                                     : ::highs::bilevel::util::hgs_lb(in.model, var_idx));
             if (target_rhs) (*target_rhs)[dual_off] = Real(1.0);
             ++dual_off;
           }
@@ -74,128 +75,104 @@ add_slater_scaffold_rows(const Inputs& in, Highs& m, const std::string& tag,
               row.add_entry(aux_base, -::highs::bilevel::util::hgs_ub(in.model, var_idx));
             else
               row.add_entry(aux_base + dual_off, Real(1.0));
-            ::highs::bilevel::util::hgs_add_constr(m, row.num_nonzeros(), row.indices(), row.values(),
+            ::highs::bilevel::util::aux_lp_add_constr(m, row.num_nonzeros(), row.indices().data(), row.values().data(),
                          ::highs::bilevel::util::hgs_less_equal(),
                          homogeneous ? Real(0.0)
-                                     : ::highs::bilevel::util::hgs_ub(in.model, var_idx),
-                         tag + "_ub_" + std::to_string(var_idx));
+                                     : ::highs::bilevel::util::hgs_ub(in.model, var_idx));
             if (target_rhs) (*target_rhs)[dual_off] = Real(-1.0);
             ++dual_off;
           }
       }
 
-void
-build_slater_hpr_lp(const Inputs& in, Highs& hpr, Count threads)
+bool
+build_slater_hpr_lp(const Inputs& in, LpSolverInterface& hpr)
       {
-        // Deadline + threads + silence via the shared aux-LP preamble; the
-        // deadline is what keeps this pipeline safe (slater-apply-300 lost
-        // 29 of 434 instances to setup SIGKILLs when it had none), and the
-        // thread match is required by the one global scheduler (configure()).
-        // Presolve off: objective flips warm-start from the previous basis.
-        ::highs::bilevel::util::hgs_aux_lp(hpr, IntValue(threads),
-                                           /*presolve_off=*/true,
-                                           std::max(Real(0), in.time_budget));
-        // objective flips keep the previous basis primal-feasible: primal
-        // simplex hot-starts, dual simplex would restart cold every flip
-        ::highs::bilevel::util::hgs_set_int_option(hpr, "simplex_strategy", 4);
-        ModelBuilder::hpr(hpr, in.data);
+        // A model only: ModelBuilder writes a Highs, which is never solved.
+        Highs model;
+        ::highs::bilevel::util::hgs_init(model);
+        ModelBuilder::hpr(model, in.data);
         // batched: the per-column setter is O(num_col) inside HiGHS
         ::highs::bilevel::util::hgs_vtype_range(
-            hpr, Index(0), in.data.num_primal_vars - 1,
+            model, Index(0), in.data.num_primal_vars - 1,
             ::highs::bilevel::util::hgs_continuous());
-        ::highs::bilevel::util::hgs_update(hpr);
+        ::highs::bilevel::util::hgs_update(model);
+        if (::highs::bilevel::util::hgs_num_qnzs(model) > 0) return false;
+        return ::highs::bilevel::util::aux_lp_load(hpr, model.getLp())
+               == LpReturn::kOk;
       }
 
 void
-build_slater_cc_lp(const Inputs& in, Highs& cc,
+build_slater_cc_lp(const Inputs& in, LpSolverInterface& cc,
                        const std::vector<SparseVector>& D_rows,
                          const RealVector& b_dense, const RealVector& alpha,
-                         Real phi_max, Count threads,
+                         Real phi_max,
                          std::vector<Real>& target_rhs)
       {
         const Real inf = ::highs::bilevel::util::hgs_infinity();
-        // Shared aux-LP preamble: deadline (the SIGKILL lesson), thread
-        // match, silent; presolve off so each rhs flip warm-starts from the
-        // previous basis instead of re-running presolve.
-        ::highs::bilevel::util::hgs_aux_lp(cc, IntValue(threads),
-                                           /*presolve_off=*/true,
-                                           std::max(Real(0), in.time_budget));
         for (Index v = 0; v < in.data.num_primal_vars; ++v)
-          ::highs::bilevel::util::hgs_add_var(cc, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
-                    "z_" + std::to_string(v));
+          ::highs::bilevel::util::aux_lp_add_var(cc, 0.0, 0.0, 0.0);
         for (Index v = in.data.ul_num_primal_vars;
              v < in.data.ul_num_primal_vars + in.data.ll_num_primal_vars; ++v)
           {
-            ::highs::bilevel::util::hgs_lb(cc, v, -inf);
-            ::highs::bilevel::util::hgs_ub(cc, v, inf);
+            ::highs::bilevel::util::aux_lp_set_lb(cc, v, -inf);
+            ::highs::bilevel::util::aux_lp_set_ub(cc, v, inf);
           }
         const Index t_idx = in.data.num_primal_vars;
-        ::highs::bilevel::util::hgs_add_var(cc, 0.0, Real(1e10), 0.0, ::highs::bilevel::util::hgs_continuous(), "t");
+        ::highs::bilevel::util::aux_lp_add_var(cc, 0.0, Real(1e10), 0.0);
         add_slater_scaffold_rows(in, cc, "cc", t_idx, /*homogeneous=*/true,
                                  D_rows, b_dense, alpha, &target_rhs);
-        ::highs::bilevel::util::hgs_update(cc);
-        RealVector c(::highs::bilevel::util::hgs_num_vars(cc), Real(0.0));
+        RealVector c(cc.numCols(), Real(0.0));
         for (Count p = 0; p < in.data.dl.num_nonzeros(); ++p)
           c[in.data.dl.index(p)] = -in.data.dl.value(p);
         c[t_idx] = phi_max;
-        ::highs::bilevel::util::hgs_obj_coeffs(cc, c);
-        ::highs::bilevel::util::hgs_model_sense(cc, ::highs::bilevel::util::hgs_minimize());
+        ::highs::bilevel::util::aux_lp_set_costs(cc, c);
+        cc.changeObjectiveSense(LpSense::kMinimize);
       }
 
 void
-build_slater_screen_lp(const Inputs& in, Highs& screen, Index n_duals,
+build_slater_screen_lp(const Inputs& in, LpSolverInterface& screen,
+                             Index n_duals,
                              const std::vector<SparseVector>& D_rows,
                              const RealVector& b_dense,
                              const RealVector& alpha,
-                             const std::vector<Real>& target_rhs,
-                             Count threads)
+                             const std::vector<Real>& target_rhs)
       {
         const Real inf = ::highs::bilevel::util::hgs_infinity();
-        // Shared aux-LP preamble (deadline, thread match, silent); presolve
-        // stays ON for this one-shot screen LP.
-        ::highs::bilevel::util::hgs_aux_lp(screen, IntValue(threads),
-                                           /*presolve_off=*/false,
-                                           std::max(Real(0), in.time_budget));
         for (Index v = 0; v < in.data.num_primal_vars; ++v)
-          ::highs::bilevel::util::hgs_add_var(screen, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
-                        "yh_" + std::to_string(v));
+          ::highs::bilevel::util::aux_lp_add_var(screen, 0.0, 0.0, 0.0);
         for (Index v = in.data.ul_num_primal_vars;
              v < in.data.ul_num_primal_vars + in.data.ll_num_primal_vars; ++v)
           {
-            ::highs::bilevel::util::hgs_lb(screen, v, -inf);
-            ::highs::bilevel::util::hgs_ub(screen, v, inf);
+            ::highs::bilevel::util::aux_lp_set_lb(screen, v, -inf);
+            ::highs::bilevel::util::aux_lp_set_ub(screen, v, inf);
           }
         // one capped margin variable per (non-equality) dual, at the slot
         // num_primal_vars + i
         const Index sig_base = in.data.num_primal_vars;
         for (Index i = 0; i < n_duals; ++i)
-          ::highs::bilevel::util::hgs_add_var(screen, 0.0, target_rhs[i] == Real(0.0) ? 0.0 : 1.0, 0.0,
-                        ::highs::bilevel::util::hgs_continuous(), "sig_" + std::to_string(i));
+          ::highs::bilevel::util::aux_lp_add_var(screen, 0.0, target_rhs[i] == Real(0.0) ? 0.0 : 1.0, 0.0);
         add_slater_scaffold_rows(in, screen, "sc", sig_base, /*homogeneous=*/false,
                                  D_rows, b_dense, alpha, nullptr);
-        ::highs::bilevel::util::hgs_update(screen);
-        ::highs::bilevel::util::hgs_model_sense(screen, ::highs::bilevel::util::hgs_maximize());
+        screen.changeObjectiveSense(LpSense::kMaximize);
       }
 
 void
-build_slater_cert_lp(const Inputs& in, Highs& cert, Index n_duals,
+build_slater_cert_lp(const Inputs& in, LpSolverInterface& cert,
+                           Index n_duals,
                            const std::vector<SparseVector>& D_rows,
                            const RealVector& b_dense, const RealVector& alpha,
                            const RealVector& cc_bound, Real n_max,
-                           Real phi_max, Count threads)
+                           Real phi_max)
       {
         const Real inf = ::highs::bilevel::util::hgs_infinity();
-        ::highs::bilevel::util::hgs_aux_lp(cert, IntValue(threads),
-                                           /*presolve_off=*/false);
         for (Index v = 0; v < in.data.num_primal_vars; ++v)
-          ::highs::bilevel::util::hgs_add_var(cert, 0.0, 0.0, 0.0, ::highs::bilevel::util::hgs_continuous(),
-                      "yc_" + std::to_string(v));
+          ::highs::bilevel::util::aux_lp_add_var(cert, 0.0, 0.0, 0.0);
         for (Index v = in.data.ul_num_primal_vars;
              v < in.data.ul_num_primal_vars + in.data.ll_num_primal_vars;
              ++v)
           {
-            ::highs::bilevel::util::hgs_lb(cert, v, -inf);
-            ::highs::bilevel::util::hgs_ub(cert, v, inf);
+            ::highs::bilevel::util::aux_lp_set_lb(cert, v, -inf);
+            ::highs::bilevel::util::aux_lp_set_ub(cert, v, inf);
           }
         const Index csig_base = in.data.num_primal_vars;
         for (Index i = 0; i < n_duals; ++i)
@@ -203,9 +180,8 @@ build_slater_cert_lp(const Inputs& in, Highs& cert, Index n_duals,
             Real cap = Real(0.0);
             if (cc_bound[i] < inf && cc_bound[i] > Real(0.0))
               cap = n_max / cc_bound[i];
-            ::highs::bilevel::util::hgs_add_var(cert, 0.0, cap,
-                        cap > Real(0.0) ? Real(1.0) / cap : Real(0.0),
-                        ::highs::bilevel::util::hgs_continuous(), "cs_" + std::to_string(i));
+            ::highs::bilevel::util::aux_lp_add_var(cert, 0.0, cap,
+                        cap > Real(0.0) ? Real(1.0) / cap : Real(0.0));
           }
         add_slater_scaffold_rows(in, cert, "ct", csig_base, /*homogeneous=*/false,
                                  D_rows, b_dense, alpha, nullptr);
@@ -214,12 +190,10 @@ build_slater_cert_lp(const Inputs& in, Highs& cert, Index n_duals,
           SparseVector row;
           for (Count q = 0; q < in.data.dl.num_nonzeros(); ++q)
             row.add_entry(in.data.dl.index(q), in.data.dl.value(q));
-          ::highs::bilevel::util::hgs_add_constr(cert, row.num_nonzeros(), row.indices(), row.values(),
-                         ::highs::bilevel::util::hgs_greater_equal(), phi_max - n_max,
-                         "ct_numer");
+          ::highs::bilevel::util::aux_lp_add_constr(cert, row.num_nonzeros(), row.indices().data(), row.values().data(),
+                         ::highs::bilevel::util::hgs_greater_equal(), phi_max - n_max);
         }
-        ::highs::bilevel::util::hgs_update(cert);
-        ::highs::bilevel::util::hgs_model_sense(cert, ::highs::bilevel::util::hgs_maximize());
+        cert.changeObjectiveSense(LpSense::kMaximize);
       }
 
 Real
@@ -243,10 +217,41 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
               }
           }
 
+        // The aux LPs.  Each is an auxiliary LP on the LP interface at the
+        // configured thread count; every solve carries what is left of the
+        // LP's own wall budget (time_budget over all of its solves -- the
+        // deadline is what keeps this pipeline safe: slater-apply-300 lost
+        // 29 of 434 instances to setup SIGKILLs when it had none).
+        const Real lp_budget = in.time_budget > Real(0) ? in.time_budget
+                                                        : kLpInf;
+        auto solve_aux = [&](LpSolverInterface& lp,
+                             ::highs::bilevel::util::AuxLpLifetimeBudget& budget)
+          -> MIPSolverExitCode {
+          LpSolveRequest request;
+          request.time_limit = budget.limit();
+          LpSolveResult result;
+          lp.solve(request, result);
+          budget.charge(result);
+          return ::highs::bilevel::util::aux_lp_exit_code(result);
+        };
+
         // Fresh HPR relaxation for the aux LPs (alpha_i and phi_max):
-        // build_slater_hpr_lp.
-        Highs hpr;
-        build_slater_hpr_lp(in, hpr, threads);
+        // build_slater_hpr_lp.  Presolve off: objective flips warm-start
+        // from the previous basis; and they keep that basis primal
+        // feasible, so primal simplex hot-starts where dual simplex would
+        // restart cold every flip.
+        LpSettings hpr_settings = ::highs::bilevel::util::aux_lp_settings(
+          IntValue(threads), /*presolve_off=*/true);
+        hpr_settings.method = LpMethod::kPrimalSimplex;
+        std::unique_ptr<LpSolverInterface> hpr =
+          ::highs::bilevel::util::make_aux_lp(hpr_settings);
+        if (!hpr || !build_slater_hpr_lp(in, *hpr))
+          {
+            std::cout << "[slater] no bound: HPR LP not built (quadratic "
+                         "objective or load failure)\n";
+            return inf;
+          }
+        ::highs::bilevel::util::AuxLpLifetimeBudget hpr_budget(lp_budget);
 
         // Per-row worst case of the x part over the HPR.
         const std::vector<SparseVector>& C_rows = in.C_rows;
@@ -255,21 +260,20 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
         // Sparse objective flips: zero the previous objective's few entries
         // and set the new ones instead of paying num_col changeColCost calls
         // per solve (dense flips dominated the alpha phase; docs/misc.md).
-        ::highs::bilevel::util::hgs_model_sense(hpr, ::highs::bilevel::util::hgs_maximize());
+        hpr->changeObjectiveSense(LpSense::kMaximize);
         // ModelBuilder::hpr loads the UL objective; clear it once so the
         // sparse flips below start from an all-zero objective.
-        ::highs::bilevel::util::hgs_obj_coeffs(hpr, RealVector(::highs::bilevel::util::hgs_num_vars(hpr), Real(0.0)));
+        ::highs::bilevel::util::aux_lp_set_costs(*hpr, RealVector(hpr->numCols(), Real(0.0)));
         SparseVector hpr_prev_obj;
         auto hprMaxSparse = [&](const SparseVector& obj) -> Real {
           for (Count q = 0; q < hpr_prev_obj.num_nonzeros(); ++q)
-            ::highs::bilevel::util::hgs_obj_coeff(hpr, hpr_prev_obj.index(q), Real(0.0));
+            ::highs::bilevel::util::aux_lp_set_cost(*hpr, hpr_prev_obj.index(q), Real(0.0));
           for (Count q = 0; q < obj.num_nonzeros(); ++q)
-            ::highs::bilevel::util::hgs_obj_coeff(hpr, obj.index(q), obj.value(q));
+            ::highs::bilevel::util::aux_lp_set_cost(*hpr, obj.index(q), obj.value(q));
           hpr_prev_obj = obj;
           ++slater_lps;
-          ::highs::bilevel::util::hgs_optimize(hpr);
-          MIPSolverExitCode st = ::highs::bilevel::util::hgs_status(hpr);
-          if (st == MIPSolverExitCode::OPTIMAL) return ::highs::bilevel::util::hgs_obj_val(hpr);
+          MIPSolverExitCode st = solve_aux(*hpr, hpr_budget);
+          if (st == MIPSolverExitCode::OPTIMAL) return hpr->objectiveValue();
           return inf;  // unbounded or numerical trouble: no certificate
         };
 
@@ -356,9 +360,20 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
         const Index n_duals = in.data.num_ll_duals();
         std::vector<Real> target_rhs(n_duals, Real(0.0));
         const Index t_idx = in.data.num_primal_vars;
-        Highs cc;
-        build_slater_cc_lp(in, cc, D_rows, b_dense, alpha, phi_max, threads,
+        // presolve off so each rhs flip warm-starts from the previous basis
+        // instead of re-running presolve
+        std::unique_ptr<LpSolverInterface> cc =
+          ::highs::bilevel::util::make_aux_lp(
+            ::highs::bilevel::util::aux_lp_settings(IntValue(threads),
+                                                    /*presolve_off=*/true));
+        if (!cc)
+          {
+            std::cout << "[slater] no bound: CC LP not built\n";
+            return inf;
+          }
+        build_slater_cc_lp(in, *cc, D_rows, b_dense, alpha, phi_max,
                            target_rhs);
+        ::highs::bilevel::util::AuxLpLifetimeBudget cc_budget(lp_budget);
 
         // Coverability screen: an UNCOVERABLE dual costs a full phase-1
         // infeasibility proof in the CC loop (dominant on instances with
@@ -371,29 +386,38 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
         Count screen_lps = 0;
         const auto t_screen0 = std::chrono::steady_clock::now();
         {
-          Highs screen;
-          build_slater_screen_lp(in, screen, n_duals, D_rows, b_dense, alpha,
-                                 target_rhs, threads);
+          // presolve stays at the backend's default for this screen LP
+          std::unique_ptr<LpSolverInterface> screen =
+            ::highs::bilevel::util::make_aux_lp(
+              ::highs::bilevel::util::aux_lp_settings(IntValue(threads),
+                                                      /*presolve_off=*/false));
+          if (!screen)
+            {
+              std::cout << "[slater] no bound: screen LP not built\n";
+              return inf;
+            }
+          build_slater_screen_lp(in, *screen, n_duals, D_rows, b_dense, alpha,
+                                 target_rhs);
+          ::highs::bilevel::util::AuxLpLifetimeBudget screen_budget(lp_budget);
           const Index sig_base = in.data.num_primal_vars;
 
           std::vector<char> open_(n_duals, 0);
           Count n_open = 0;
           for (Index i = 0; i < n_duals; ++i)
             if (target_rhs[i] != Real(0.0)) { open_[i] = 1; ++n_open; }
-          RealVector sc(::highs::bilevel::util::hgs_num_vars(screen), Real(0.0));
+          RealVector sc(screen->numCols(), Real(0.0));
           while (n_open > 0)
             {
               for (Index i = 0; i < n_duals; ++i)
                 sc[sig_base + i] = open_[i] ? Real(1.0) : Real(0.0);
-              ::highs::bilevel::util::hgs_obj_coeffs(screen, sc);
+              ::highs::bilevel::util::aux_lp_set_costs(*screen, sc);
               ++screen_lps;
               ++slater_lps;
-              ::highs::bilevel::util::hgs_optimize(screen);
-              if (::highs::bilevel::util::hgs_status(screen) != MIPSolverExitCode::OPTIMAL) break;
-              if (::highs::bilevel::util::hgs_obj_val(screen) <= Real(1e-9)) break;  // rest uncoverable
+              if (solve_aux(*screen, screen_budget) != MIPSolverExitCode::OPTIMAL) break;
+              if (screen->objectiveValue() <= Real(1e-9)) break;  // rest uncoverable
               Count newly = 0;
               for (Index i = 0; i < n_duals; ++i)
-                if (open_[i] && ::highs::bilevel::util::hgs_x(screen, sig_base + i) > Real(1e-9))
+                if (open_[i] && ::highs::bilevel::util::aux_lp_x(*screen, sig_base + i) > Real(1e-9))
                   {
                     coverable[i] = 1;
                     open_[i] = 0;
@@ -415,15 +439,14 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
           {
             if (target_rhs[i] == Real(0.0)) continue;  // equality-row dual
             if (!coverable[i]) continue;  // screened: CC would be infeasible
-            ::highs::bilevel::util::hgs_rhs(cc, i, target_rhs[i]);
+            ::highs::bilevel::util::aux_lp_set_rhs(*cc, i, target_rhs[i]);
             ++slater_lps;
-            ::highs::bilevel::util::hgs_optimize(cc);
-            const bool ok = ::highs::bilevel::util::hgs_status(cc) == MIPSolverExitCode::OPTIMAL;
-            Real bound_i = ok ? std::max(::highs::bilevel::util::hgs_obj_val(cc), Real(1e-3)) : inf;
-            ::highs::bilevel::util::hgs_rhs(cc, i, Real(0.0));
+            const bool ok = solve_aux(*cc, cc_budget) == MIPSolverExitCode::OPTIMAL;
+            Real bound_i = ok ? std::max(cc->objectiveValue(), Real(1e-3)) : inf;
+            ::highs::bilevel::util::aux_lp_set_rhs(*cc, i, Real(0.0));
             if (!ok) continue;  // no robust margin for this dual
             cc_bound[i] = bound_i;
-            const Real t_i = ::highs::bilevel::util::hgs_x(cc, t_idx);
+            const Real t_i = ::highs::bilevel::util::aux_lp_x(*cc, t_idx);
             if (t_i > Real(1e-12)) cc_numer[i] = bound_i / t_i;
             ++covered;
             best_bound = std::min(best_bound, bound_i);
@@ -474,22 +497,27 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
               if (cc_numer[i] < inf) n_max = std::max(n_max, cc_numer[i]);
             n_max *= Real(2.0);
 
-            Highs cert;
-            build_slater_cert_lp(in, cert, n_duals, D_rows, b_dense, alpha,
-                                 cc_bound, n_max, phi_max, threads);
+            // presolve at the backend's default; no wall budget (one solve)
+            std::unique_ptr<LpSolverInterface> cert =
+              ::highs::bilevel::util::make_aux_lp(
+                ::highs::bilevel::util::aux_lp_settings(IntValue(threads),
+                                                        /*presolve_off=*/false));
+            if (cert)
+              build_slater_cert_lp(in, *cert, n_duals, D_rows, b_dense, alpha,
+                                   cc_bound, n_max, phi_max);
+            ::highs::bilevel::util::AuxLpLifetimeBudget cert_budget;
             const Index csig_base = in.data.num_primal_vars;
             ++slater_lps;
-            ::highs::bilevel::util::hgs_optimize(cert);
-            if (::highs::bilevel::util::hgs_status(cert) == MIPSolverExitCode::OPTIMAL)
+            if (cert && solve_aux(*cert, cert_budget) == MIPSolverExitCode::OPTIMAL)
               {
                 Real dl_yhat = Real(0.0);
                 for (Count q = 0; q < in.data.dl.num_nonzeros(); ++q)
-                  dl_yhat += in.data.dl.value(q) * ::highs::bilevel::util::hgs_x(cert, in.data.dl.index(q));
+                  dl_yhat += in.data.dl.value(q) * ::highs::bilevel::util::aux_lp_x(*cert, in.data.dl.index(q));
                 const Real numer = phi_max - dl_yhat;
                 SparseVector cert_row;
                 for (Index i = 0; i < n_duals; ++i)
                   {
-                    const Real sig = ::highs::bilevel::util::hgs_x(cert, csig_base + i);
+                    const Real sig = ::highs::bilevel::util::aux_lp_x(*cert, csig_base + i);
                     if (sig > Real(1e-9))
                       cert_row.add_entry(in.first_dual_var_idx + i, sig);
                   }
