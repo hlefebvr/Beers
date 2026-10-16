@@ -103,6 +103,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `instance_data.h` | The bilevel instance struct. Note `dl` (follower objective) is stored in **maximize** convention. |
 | `model_builder.h` | Builds the HPR and the lower-level dual/KKT blocks. |
 | `highs_model_ops.h` | Free functions over a fork-native `Highs`/`HighsLp` — the layer that replaced the old wrapper facade. |
+| `aux_lp.h` | The auxiliary LPs on the solver-neutral LP interface (`highs/lp_iface/`): the preset (`aux_lp_settings`, `make_aux_lp`), the `hgs_*` edit mirrors and the LP outcome mapping; see [lp_solver_interface.md](docs/lp_solver_interface.md), stage 4b. |
 | `ll_row_view.hpp` | Shared per-follower-row view of the `C` (leader) and `D` (follower) blocks. |
 | `solution_handler.h` | Solution extraction, reporting, and writing. |
 | `model_sanity_checker.hpp` | Structural checks on the built model. |
