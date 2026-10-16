@@ -629,28 +629,34 @@ TEST_CASE("LpIfaceLimits", "[lp_iface]") {
     REQUIRE(result.native_status ==
             static_cast<HighsInt>(HighsModelStatus::kIterationLimit));
   }
-  // Cutoff below the optimum (the node-LP entry, as the MIP uses it).
+  // Cutoff below the optimum, cold.  The cutoff is advisory: HiGHS applies
+  // it in dual simplex phase 2 of the LP it solves, and clears it while
+  // solving a presolved LP (Highs.cpp, "Don't try dual cut-off when solving
+  // the presolved LP"), so with presolve on the solve runs to Optimal.
   {
-    std::unique_ptr<HighsLpBackend> be =
-        makeBackend(HighsLpEntry::kOptimizeLp);
-    REQUIRE(be->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
-    LpSolveResult result;
-    be->solve(LpSolveRequest(), result);
-    REQUIRE(result.status == LpStatus::kOptimal);
-    const double optimum = result.objective;
-    // A warm, dual-feasible re-solve after a bound change: dual simplex
-    // phase 2 starts above the cutoff (HEkkDual::bailoutOnDualObjective).
-    const LpIndex col = basicColumnAboveLower(*be);
-    REQUIRE(col >= 0);
-    double lower = 0;
-    REQUIRE(be->getColBounds(col, col, &lower, nullptr) == LpReturn::kOk);
-    const double upper = 0.5 * (lower + be->colValues()[col]);
-    REQUIRE(be->changeColBounds(1, &col, &lower, &upper) == LpReturn::kOk);
-    LpSolveRequest request;
-    request.objective_cutoff = optimum - 0.5 * std::fabs(optimum);
-    be->solve(request, result);
-    REQUIRE(result.status == LpStatus::kObjectiveCutoff);
-    REQUIRE(be->highs().getOptions().objective_bound == kHighsInf);
+    double optimum = 0;
+    {
+      HighsLpBackend be;
+      REQUIRE(be.loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+      LpSolveResult result;
+      be.solve(LpSolveRequest(), result);
+      REQUIRE(result.status == LpStatus::kOptimal);
+      optimum = result.objective;
+    }
+    const LpToggle presolves[] = {LpToggle::kOff, LpToggle::kOn};
+    for (LpToggle presolve : presolves) {
+      HighsLpBackend be;
+      REQUIRE(be.loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+      LpSolveRequest request;
+      request.presolve = presolve;
+      request.objective_cutoff = optimum - 0.5 * std::fabs(optimum);
+      LpSolveResult result;
+      be.solve(request, result);
+      REQUIRE(result.status == (presolve == LpToggle::kOff
+                                    ? LpStatus::kObjectiveCutoff
+                                    : LpStatus::kOptimal));
+      REQUIRE(be.highs().getOptions().objective_bound == kHighsInf);
+    }
   }
   // A finite cutoff on a maximisation model is refused before any work.
   {
@@ -799,71 +805,73 @@ TEST_CASE("LpIfaceEffort", "[lp_iface]") {
 }
 
 TEST_CASE("LpIfaceFarkas", "[lp_iface]") {
-  // The node-LP pattern: solve a feasible LP, tighten bounds until it is
-  // infeasible, warm re-solve; dual simplex phase 2 then records a dual ray.
-  // (x + y >= 1 and x - y <= 5 over [0, 10]^2, then x, y <= 0.2.)
-  HighsLp lp = ifaceInfeasibleLp();
-  lp.row_lower_ = {1.0, -kHighsInf};
-  lp.row_upper_ = {kHighsInf, 5.0};
-  lp.a_matrix_.value_ = {1.0, 1.0, 1.0, -1.0};
-  const HighsInt raw_cols[] = {0, 1};
-  const LpIndex cols[] = {0, 1};
-  const double lower[] = {0.0, 0.0};
-  const double upper[] = {0.2, 0.2};
+  // x + y >= 3 and x + y <= 1 over [0, 10]^2, solved cold.
+  const HighsLp lp = ifaceInfeasibleLp();
+  const LpToggle presolves[] = {LpToggle::kOff, LpToggle::kOn};
+  for (LpToggle presolve : presolves) {
+    INFO("presolve " << static_cast<int>(presolve));
+    const bool on = presolve == LpToggle::kOn;
+    RawHighs raw;
+    REQUIRE(raw.setOptionValue("presolve", on ? kHighsOnString
+                                              : kHighsOffString) ==
+            HighsStatus::kOk);
+    REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+    raw.run();
+    REQUIRE(raw.getModelStatus() == HighsModelStatus::kInfeasible);
+    bool raw_has = false;
+    HVector raw_ray;
+    raw_ray.setup(lp.num_row_);
+    REQUIRE(raw.getDualRaySparse(raw_has, raw_ray) == HighsStatus::kOk);
 
-  RawHighs raw(HighsLpEntry::kOptimizeLp);
-  REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
-  raw.optimizeLp();
-  REQUIRE(raw.getModelStatus() == HighsModelStatus::kOptimal);
-  REQUIRE(raw.changeColsBounds(2, raw_cols, lower, upper) == HighsStatus::kOk);
-  raw.optimizeLp();
-  REQUIRE(raw.getModelStatus() == HighsModelStatus::kInfeasible);
-  bool raw_has = false;
-  HVector raw_ray;
-  raw_ray.setup(lp.num_row_);
-  REQUIRE(raw.getDualRaySparse(raw_has, raw_ray) == HighsStatus::kOk);
-  REQUIRE(raw_has);
-
-  std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
-  REQUIRE(be->hasCapability(kLpCapabilityFarkasRay));
-  REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
-  LpSolveResult result;
-  be->solve(LpSolveRequest(), result);
-  REQUIRE(result.status == LpStatus::kOptimal);
-  REQUIRE(be->changeColBounds(2, cols, lower, upper) == LpReturn::kOk);
-  be->solve(LpSolveRequest(), result);
-  REQUIRE(result.status == LpStatus::kInfeasible);
-  lp.col_upper_ = {0.2, 0.2};
-  bool has_ray = false;
-  LpSparseVector w;
-  REQUIRE(be->getFarkasRay(has_ray, w) == LpReturn::kOk);
-  REQUIRE(has_ray);
-  REQUIRE(w.dim == lp.num_row_);
-  REQUIRE(w.count == raw_ray.count);
-  for (HighsInt k = 0; k < w.count; k++) {
-    REQUIRE(w.index[k] == raw_ray.index[k]);
-    REQUIRE(w.array[w.index[k]] == -raw_ray.array[raw_ray.index[k]]);
+    HighsLpBackend be;
+    REQUIRE(be.hasCapability(kLpCapabilityFarkasRay));
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.presolve = presolve;
+    LpSolveResult result;
+    be.solve(request, result);
+    REQUIRE(result.status == LpStatus::kInfeasible);
+    bool has_ray = !raw_has;
+    LpSparseVector w;
+    REQUIRE(be.getFarkasRay(has_ray, w) == LpReturn::kOk);
+    REQUIRE(has_ray == raw_has);
+    REQUIRE(w.dim == lp.num_row_);
+    if (on) {
+      // Presolve proves infeasibility without a simplex solve: no ray,
+      // which the contract allows after kInfeasible.
+      REQUIRE(result.simplex_iterations == 0);
+      REQUIRE(!has_ray);
+      REQUIRE(w.count == 0);
+      continue;
+    }
+    REQUIRE(has_ray);
+    REQUIRE(w.count == raw_ray.count);
+    for (HighsInt k = 0; k < w.count; k++) {
+      REQUIRE(w.index[k] == raw_ray.index[k]);
+      REQUIRE(w.array[w.index[k]] == -raw_ray.array[raw_ray.index[k]]);
+    }
+    // (w^T A) x <= sum_i w_i (w_i > 0 ? upper_i : lower_i) has no solution
+    // in the column box.
+    double rhs = 0.0;
+    for (LpIndex k = 0; k < w.count; k++) {
+      const LpIndex i = w.index[k];
+      const double wi = w.array[i];
+      if (wi == 0.0) continue;
+      const double side = wi > 0 ? lp.row_upper_[i] : lp.row_lower_[i];
+      REQUIRE(std::fabs(side) < kHighsInf);
+      rhs += wi * side;
+    }
+    std::vector<double> agg(lp.num_col_, 0.0);
+    for (HighsInt j = 0; j < lp.num_col_; j++)
+      for (HighsInt el = lp.a_matrix_.start_[j];
+           el < lp.a_matrix_.start_[j + 1]; el++)
+        agg[j] += w.array[lp.a_matrix_.index_[el]] * lp.a_matrix_.value_[el];
+    double min_lhs = 0.0;
+    for (HighsInt j = 0; j < lp.num_col_; j++)
+      min_lhs +=
+          std::min(agg[j] * lp.col_lower_[j], agg[j] * lp.col_upper_[j]);
+    REQUIRE(min_lhs > rhs + 1e-9);
   }
-  // (w^T A) x <= sum_i w_i (w_i > 0 ? upper_i : lower_i) has no solution
-  // in the column box.
-  std::vector<double> agg(lp.num_col_, 0.0);
-  double rhs = 0.0;
-  for (HighsInt k = 0; k < w.count; k++) {
-    const HighsInt i = w.index[k];
-    const double wi = w.array[i];
-    const double side = wi > 0 ? lp.row_upper_[i] : lp.row_lower_[i];
-    if (wi == 0.0) continue;
-    REQUIRE(std::fabs(side) < kHighsInf);
-    rhs += wi * side;
-  }
-  for (HighsInt j = 0; j < lp.num_col_; j++)
-    for (HighsInt el = lp.a_matrix_.start_[j]; el < lp.a_matrix_.start_[j + 1];
-         el++)
-      agg[j] += w.array[lp.a_matrix_.index_[el]] * lp.a_matrix_.value_[el];
-  double min_lhs = 0.0;
-  for (HighsInt j = 0; j < lp.num_col_; j++)
-    min_lhs += std::min(agg[j] * lp.col_lower_[j], agg[j] * lp.col_upper_[j]);
-  REQUIRE(min_lhs > rhs + 1e-9);
 }
 
 TEST_CASE("LpIfaceTableau", "[lp_iface]") {

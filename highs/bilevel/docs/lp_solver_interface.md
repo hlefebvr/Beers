@@ -408,17 +408,25 @@ What the implementation does differently from the brief above, and why.
 | Neutral API uses `HighsLp`, `HighsInt`, `HighsStatus`, `ObjSense`, `kHighsInf`; `model()` returns `const HighsLp&`; hatches `highsBackendOrNull()` / `highsOrNull()` on the base; `lpStatusFromHighs` in `LpSolverTypes` | Neutral types only (`LpModel`, `LpIndex`, `LpCount`, `LpReturn`, `LpSense`, `kLpInf`, `kLpCountInf`); model query methods; no hatch on the base (cast through `HighsLpBackend::from`); the status map is `HighsLpBackend::statusFromHighs`; selection moved to `LpSolverFactory.cpp` | Owner decision during stage 1: the neutral layer is the fork's own code and must not point at HiGHS. Supersedes the stage 0 "Vocabulary" rule |
 | `HighsLpBackend.cpp` helpers in an anonymous namespace | A named namespace (`lp_iface_highs_backend`) | The library is a unity build, where an anonymous namespace is shared with neighbouring files |
 
-Test fixtures that differ from the brief's wording:
+Contract points the implementation made explicit:
 
-- `LpIfaceFarkas` builds the infeasibility the way the node LP meets it:
-  solve a feasible LP, tighten column bounds, re-solve warm. A cold
-  `optimizeLp` on an LP that starts infeasible records no dual ray in raw
-  HiGHS either (`getDualRaySparse` gives `has_dual_ray = false`).
-- `LpIfaceLimits` reaches `kObjectiveCutoff` on a warm re-solve after a
-  bound change, the way the MIP uses the cutoff. A cold re-solve of
-  `adlittle` with the same cutoff finished `kOptimal`; the check in
-  `HEkkDual::bailoutOnDualObjective` runs only in dual phase 2, and why the
-  cold solve never triggered it was not investigated.
+- **The cutoff is advisory.** A backend MAY stop with `kObjectiveCutoff`
+  once its dual bound passes `objective_cutoff`; it may also finish with
+  another status. HiGHS applies `objective_bound` in dual simplex phase 2
+  of the LP it solves, and sets it to infinity while it solves a presolved
+  LP (`Highs.cpp`, "Don't try dual cut-off when solving the presolved
+  LP"). Cold `adlittle` with a cutoff below the optimum: presolve off stops
+  with `kObjectiveCutoff`, presolve on runs to `kOptimal`. `LpIfaceLimits`
+  asserts both.
+- **A ray may be absent after `kInfeasible`.** When presolve proves
+  infeasibility no simplex solve runs and no dual ray is recorded:
+  `getFarkasRay` gives `has_ray = false` with `kOk`. `LpIfaceFarkas` solves
+  the infeasible fixture cold both ways: presolve off gives a ray (checked
+  against the raw ray and as a proof), presolve on gives none, in raw
+  HiGHS too.
+
+Test notes:
+
 - The base-class defaults in `LpIfaceRefusals` are called by qualified name
   (`be.LpSolverInterface::getFarkasRay(...)`). One test-only subclass
   (`ProfiledBackend`) masks capabilities for the emulated iterate and for

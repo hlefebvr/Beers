@@ -163,6 +163,8 @@ class LpSolverInterface {
   // After kInfeasible: multipliers w over rows such that the aggregated row
   // (w^T A) x <= sum_i w_i * (w_i > 0 ? row_upper_i : row_lower_i) has no
   // solution in the column box.
+  // A ray may be absent even after kInfeasible (infeasibility proved
+  // without one, e.g. by presolve): has_ray = false, returns kOk.
   // Without the capability: has_ray = false, returns kWarning (refusal).
   virtual LpReturn getFarkasRay(bool& has_ray, LpSparseVector& multipliers);
 

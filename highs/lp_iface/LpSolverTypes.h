@@ -267,9 +267,11 @@ struct LpSolveRequest {
   LpCount iteration_limit = kLpCountInf;
   // Barrier iterations for this solve.  kLpCountInf = none.
   LpCount ipm_iteration_limit = kLpCountInf;
-  // Objective cutoff in the model's sense: for minimisation, stop with
-  // kObjectiveCutoff once the dual bound exceeds it.  kLpInf = none.
-  // Stage 1 refuses a finite cutoff on a maximisation model.
+  // Objective cutoff in the model's sense, ADVISORY: for minimisation the
+  // backend MAY stop with kObjectiveCutoff once its dual bound exceeds it;
+  // it may also ignore it (for example while solving a presolved model) and
+  // finish with another status.  kLpInf = none.  Stage 1 refuses a finite
+  // cutoff on a maximisation model.
   double objective_cutoff = kLpInf;
 
   // Polled by the backend during the solve; true -> stop with kInterrupted.
