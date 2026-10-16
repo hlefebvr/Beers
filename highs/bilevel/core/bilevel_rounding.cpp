@@ -421,7 +421,7 @@ BilevelRounding::polish_solve(Real time_cap, bool record)
                       << lpStatusToString(result.status)
                       << " obj = "
                       << polish_->objectiveValue() << "\n";
-          if (::highs::bilevel::util::aux_lp_exit_code(result)
+          if (::highs::bilevel::util::aux_lp_exit_code(*polish_, result, "round polish")
               != MIPSolverExitCode::OPTIMAL)
             return false;
           if (record)

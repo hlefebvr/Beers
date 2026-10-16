@@ -98,10 +98,15 @@ namespace highs::bilevel
     // ---- results ----------------------------------------------------------
     // hgs_x: column value of the last solve; out of range throws.
     double aux_lp_x(const LpSolverInterface& lp, int col);
-    // hgs_status for an LP outcome.  A work stop or interrupt is TIME_LIMIT
-    // (the old tick clamp's kInterrupt); a failed solve is NUMERIC (the old
-    // kSolveError; the other error statuses used to throw).
-    MIPSolverExitCode aux_lp_exit_code(const LpSolveResult& result);
+    // hgs_status for an LP outcome of `lp`.  A work stop or interrupt is
+    // TIME_LIMIT (the old tick clamp's kInterrupt).  A failed solve is
+    // NUMERIC, which the sites handle as "not optimal" (the old kSolveError;
+    // the other error statuses used to throw out of hgs_optimize /
+    // hgs_status) -- but not silently: the first failed solve of each
+    // instance prints the backend's native status on stderr, tagged `site`.
+    MIPSolverExitCode aux_lp_exit_code(const LpSolverInterface& lp,
+                                       const LpSolveResult& result,
+                                       const char* site);
 
     // A wall budget over the life of one persistent LP: what an absolute
     // HiGHS time_limit written on such an instance meant, since its run

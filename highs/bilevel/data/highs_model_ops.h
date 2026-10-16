@@ -819,8 +819,11 @@ namespace highs::bilevel
     // correct at its other library call site, the KKT MIP (KktReformulation::run_mip),
     // where a non-throwing default would silently convert
     // kModelError/kLoadError from a surfaced error into an ordinary "not
-    // optimal" branch.  (The auxiliary LPs map their outcome with
-    // aux_lp_exit_code.)  Do NOT "simplify" this by making hgs_status total.
+    // optimal" branch.  Do NOT "simplify" this by making hgs_status total.
+    // The auxiliary LPs (aux_lp.h) keep the same invariant differently:
+    // aux_lp_exit_code maps a failed LP solve to NUMERIC, a "not optimal"
+    // outcome the sites handle, and reports it on stderr with the backend's
+    // native status, so an error never turns silently into "not optimal".
     //
     // On the PADM path the throw is wrong for a different reason: it unwinds
     // out of solve_1st/solve_2nd, out of resume(), and is caught by

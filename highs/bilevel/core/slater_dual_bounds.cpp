@@ -244,7 +244,7 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
           LpSolveResult result;
           lp.solve(request, result);
           budget.charge(result);
-          return ::highs::bilevel::util::aux_lp_exit_code(result);
+          return ::highs::bilevel::util::aux_lp_exit_code(lp, result, "slater");
         };
 
         // Fresh HPR relaxation for the aux LPs (alpha_i and phi_max):

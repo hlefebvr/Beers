@@ -11,6 +11,9 @@
 #include <bilevel/data/aux_lp.h>
 
 #include <algorithm>
+#include <iostream>
+#include <mutex>
+#include <unordered_set>
 #include <string>
 #include <utility>
 
@@ -215,8 +218,26 @@ aux_lp_x(const LpSolverInterface& lp, int col)
     }
 
 MIPSolverExitCode
-aux_lp_exit_code(const LpSolveResult& result)
+aux_lp_exit_code(const LpSolverInterface& lp, const LpSolveResult& result,
+                 const char* site)
     {
+      if (result.status == LpStatus::kError)
+        {
+          // Once per instance (by address; the reports are diagnostics, and
+          // an instance freed and replaced at the same address would only
+          // lose a repeat).
+          static std::mutex mutex;
+          static std::unordered_set<const LpSolverInterface*> reported;
+          bool first;
+          {
+            std::lock_guard<std::mutex> lock(mutex);
+            first = reported.insert(&lp).second;
+          }
+          if (first)
+            std::cerr << "[aux-lp] " << site << ": LP solve failed (backend "
+                      << lpBackendName(lp.kind()) << ", native status "
+                      << result.native_status << "); treated as not optimal\n";
+        }
       switch (result.status)
         {
         case LpStatus::kNotSolved:              return MIPSolverExitCode::LOADED;

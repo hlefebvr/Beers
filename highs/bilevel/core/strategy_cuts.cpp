@@ -304,7 +304,7 @@ add_root_cuts(Highs& target, Highs& hpr,
           {
             LpSolveResult kel_result;
             kel->solve(LpSolveRequest(), kel_result);
-            if (::highs::bilevel::util::aux_lp_exit_code(kel_result)
+            if (::highs::bilevel::util::aux_lp_exit_code(*kel, kel_result, "strat-cuts kelley")
                   != MIPSolverExitCode::OPTIMAL)
               {
                 if (::highs::bilevel::util::hbs_verbose())

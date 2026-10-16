@@ -1235,7 +1235,14 @@ defaults change strength or the chance of a find, never soundness.
    interface reports a failed solve as `kError`, which `aux_lp_exit_code`
    maps to `NUMERIC` -- what `kSolveError`, the only error status an LP
    solve produces in practice, mapped to. So nothing throws now; the sites'
-   "not optimal" branches handle it. `kModelEmpty` cannot occur (every aux
+   "not optimal" branches handle it. It is not silent, though (review
+   follow-up, restoring the intent of `highs_model_ops.h`'s note that a
+   non-throwing mapping must not turn an error into an ordinary "not
+   optimal"): the first failed solve of each instance prints
+   `[aux-lp] <site>: LP solve failed (backend ..., native status N)` on
+   stderr. Before, the exception was fatal at setup (Kelley, Slater) and
+   swallowed by the heuristics' `std::async` catch (greedy) or printed under
+   `HBS_ROUND_DEBUG` only (polish). `kModelEmpty` cannot occur (every aux
    LP has columns) and is decided from the row bounds anyway.
 7. **One new optional capability.** Maximize sense
    (`changeObjectiveSense`), objective replacement (`changeColCosts`,
@@ -1272,7 +1279,7 @@ defaults change strength or the chance of a find, never soundness.
 | Before | Now | Reason / reach |
 |---|---|---|
 | A quadratic HPR (leader objective with `Hu`/`Gu`) made the Kelley and Slater "LPs" QPs | Kelley adds no cuts; Slater reports "no bound: HPR LP not built" | The interface is LP-only. Slater zeroes the objective, so its QP was a latent bug (the Hessian stayed); Kelley's minorants are linear. Reached only on a QUADOBJ instance whose structure matches (none in the control set) |
-| Exceptions from `hgs_optimize` / `hgs_status` (load/model errors, unlisted statuses) | `kError` -> `NUMERIC`, handled as "not optimal" | decision 6; never reached in the runs below |
+| Exceptions from `hgs_optimize` / `hgs_status` (load/model errors, unlisted statuses) | `kError` -> `NUMERIC`, handled as "not optimal", reported once per instance on stderr | decision 6; never reached in the runs below |
 | `parallel` left at `choose` on single-thread aux LPs | `kSerial` writes `parallel = off` | HiPO builds only (the DVS IPM dual start's `solver = ipm` can pick HiPO, which reads `parallel`); simplex and IPX ignore it |
 | DVS `basicHeader()` needs a factorization; `getBasicVariables` would have built one | `read_dual_state` fails (`dual-start-fail` / `pivot-fail`) without one | HiGHS keeps the factorization after every optimal simplex solve, including the presolved and IPM dual starts (postsolve ends in a simplex clean-up); not reached |
 | Work charged for a failed DVS solve read HiGHS's iteration counts | `LpSolveResult` reports -1 on `kError`, charged as 0 | never reached |
