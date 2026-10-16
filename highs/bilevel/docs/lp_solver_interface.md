@@ -467,10 +467,10 @@ default changed, so `solver_options.md` is untouched.
 
 | Before (raw `Highs`) | Now |
 |---|---|
-| `Highs lpsolver` + `applyRelaxationSolverOptions` | factory instance; at construction `HighsLpBackend::from()` sets the `kOptimizeLp` entry, the barrier solver `mip_lp_solver` names (HiPO or IPX) and the same option block, written by `setHighsOptionValue` in the same order |
+| `Highs lpsolver` + `applyRelaxationSolverOptions` | factory instance. The neutral part of the block -- log output off, `random_seed`, the primal and dual feasibility tolerances (`mip_feasibility_tolerance` and a tenth of it) -- is `relaxationSettings()`, applied with `configure()` on every backend. The HiGHS tuning (scaling, pricing, edge weights, cost perturbation, carries, frozen tie-break vectors) goes through `HighsLpBackend::from()` at construction (`applyRelaxationTuning`, `setHighsOptionValue`), with the `kOptimizeLp` entry and the barrier solver `mip_lp_solver` names. HiGHS ends up with the same option values |
 | copy constructor recipe | `clone()` (the same recipe, unconditional); the relaxation copies its sticky request state, not the callback (a copied `Highs` had none either) |
 | `passModel(HighsLp)` in `loadModel` | `HighsLpBackend::loadHighsLp` (no copy); `fromHighsLp` + `loadModel` on other backends |
-| `setTimeLimitFast(getRunTime() + left)` per `run()` | `LpSolveRequest::time_limit = left` per solve |
+| `setTimeLimitFast(max(getRunTime() + left, 0))` per `run()` | `LpSolveRequest::time_limit = max(left, 0)` per solve; the backend sets `max(getRunTime() + limit, 0)` |
 | `setObjectiveBoundFast` (sticky) | `objective_cutoff` of every request (relaxation member) |
 | `simplex_iteration_limit` (sticky) | `LpSettings::iteration_limit` via `configure()` |
 | `presolve`, `output_flag` (sticky) | `LpSettings::presolve` / `output` via `configure()` |
@@ -478,8 +478,8 @@ default changed, so `solver_options.md` is untouched.
 | `setSolverFast(simplex/ipx/hipo)` per solve | the request's method (`kDualSimplex` / `kPrimalSimplex` / `kBarrier`) |
 | `optimizeLp` / `optimizeLpNodeResolve` | `solve()`; `kLpHintNodeResolve` on fast-lane node re-solves |
 | CLNS tick clamp (`setCallback` + `stop_tick`) | `setWorkDeadline()`: `work_deadline` of every simplex request (`kWorkLimit`) |
-| `parallel = off` after the root | `setSerialNodeLps()`: `setHighsOptionValue` (HiGHS-only tuning) |
-| pump's `primal_simplex_bound_perturbation_multiplier = 0` | `disablePrimalBoundPerturbation()`: same, HiGHS-only |
+| `parallel = off` after the root | `setSerialNodeLps()`: `LpSettings::parallel = kOff` via `configure()` |
+| pump's `primal_simplex_bound_perturbation_multiplier = 0` | `disablePrimalBoundPerturbation()`: HiGHS-only, path and performance only |
 | `cumulativeSyntheticTick()` | `effort()` (one unit is one tick, exactly) |
 | `getInfo()`, `getModelStatus()` read later | `currentSolveState()` (live; edits invalidate it as before) |
 | `getLp()` arrays | `getModelView()` / `getMatrixView()` (zero-copy views) |
@@ -577,18 +577,30 @@ default changed, so `solver_options.md` is untouched.
 
 No other `highs()` call remains in the MIP layer. M9 (analytic centre)
 builds its own `Highs` from the MIP model and never touches the relaxation's
-LP, so it needs no cast. `HighsLpBackend::from()` also appears in the
-relaxation for set-up and latches, which are not hatches: construction
-set-up, `setProfiling`, `setSingleThreadedProfiling`, `loadModel`
-(`loadHighsLp`), `setSerialNodeLps`, `disablePrimalBoundPerturbation`, the
-guard sample, M7's set-up, and `rootRaceEligible`.
+LP, so it needs no cast.
+
+Other `HighsLpBackend` uses in the MIP layer, none of which carries a
+setting with a neutral meaning (tolerances, seed, limits, threads,
+parallelism, output, presolve and method all go through `LpSettings` or
+the request):
+
+| Use | Kind |
+|---|---|
+| construction: `setEntry(kOptimizeLp)`, `setBarrierSolver` (HiPO or IPX), `applyRelaxationTuning` | HiGHS set-up (solve entry, which barrier code, simplex tuning) |
+| `setProfiling`, `setSingleThreadedProfiling` | HiGHS set-up (profiling target `optimizeLp` dereferences) |
+| `loadModel`: `loadHighsLp` | load path (no copy); `fromHighsLp` + `loadModel` elsewhere |
+| `disablePrimalBoundPerturbation` | HiGHS tuning, path and performance only |
+| run(): `sampleNodeResolveIterations` | performance-only latch |
+| M7: `setProfiling`, `setEntry`, `setBarrierSolver` | HiGHS set-up of the recovery instance |
+| `rootRaceEligible`: `from() != nullptr` | refuses the HiGHS-only race on other backends |
+| `exportLp`, `getBasis`/`setBasis` (HighsBasis forms), `toLpBasis`, `loadModel` fallback | static conversions `toHighsLp`, `toHighsBasis`, `fromHighsBasis`, `fromHighsLp` (no instance) |
 
 ### Deviations
 
 | Plan | Implementation | Reason |
 |---|---|---|
 | Callers switch to the query methods | Zero-copy views for bounds, costs and A (decision 1); `getModel` for full copies | Hot paths |
-| Interface as stage 1 left it | Added: `numNonzeros`, the five `*Data` views, `colwiseMatrixData`, `getModel`, `colBasisStatus` / `rowBasisStatus`, `currentSolveState`, `mutableColValues` / `mutableColDuals`, `basisInverseRowDense`, `tableauRowDense`, `dualFeasibilityTolerance`, `LpSettings::iteration_limit`; backend set-up `setHighsOptionValue`, `initializeSingleThreadedProfiling`, `setBarrierSolver`, `sampleNodeResolveIterations` | Each replaces a raw read or write the MIP layer made; all are neutral concepts (the dense rows exist because HiGHS's dense and sparse B^{-1} kernels differ in the last bits, and the cuts used the dense ones) |
+| Interface as stage 1 left it | Added: `numNonzeros`, the five `*Data` views, `colwiseMatrixData`, `getModel`, `colBasisStatus` / `rowBasisStatus`, `currentSolveState`, `mutableColValues` / `mutableColDuals`, `basisInverseRowDense`, `tableauRowDense`, `dualFeasibilityTolerance`, `LpSettings::iteration_limit` and `LpSettings::parallel`; changed: an unknown infeasibility is always `+kLpInf`, `kModelEmpty` is decided from the row bounds, a time limit <= 0 stops at once; backend set-up `setHighsOptionValue`, `initializeSingleThreadedProfiling`, `setBarrierSolver`, `sampleNodeResolveIterations` | Each replaces a raw read or write the MIP layer made; all are neutral concepts (the dense rows exist because HiGHS's dense and sparse B^{-1} kernels differ in the last bits, and the cuts used the dense ones) |
 | `run()` switches on `HighsModelStatus` | Switches on `LpStatus`. An LP without columns (HiGHS `kModelEmpty`, which the backend now reports as optimal or infeasible from the row bounds; the static map gives `kUnknown`) is recognised by its column count and keeps its unexpected-status branch; `kObjectiveTarget` (merged into `kUnknown`) needs `objective_target`, which no relaxation sets; `kHighsInterrupt` is a MIP status, never an LP one | Status table rule |
 | Cumulative sticky time limit | Per-solve `time_limit` | Same value at each solve, up to the microseconds between two `getRunTime()` calls; a solve outside `run()` (`removeCuts`) and a copy now see a fresh limit rather than the last `run()`'s absolute one. Matters only when the limit binds |
 | Warnings printed `modelStatusToString` | `lpStatusToString` (M8's own lines keep HiGHS's) | Neutral status names |
@@ -598,8 +610,9 @@ guard sample, M7's set-up, and `rootRaceEligible`.
 
 Upstream quirk found on the way: `HighsInfoStruct::valid` has no
 initialiser, so `Highs::getInfo().valid` is indeterminate until the first
-model load (`currentSolveState` documents it; the relaxation always loads
-before it asks).
+model load. `currentSolveState` does not read it while the model status is
+`kNotset` (nothing loaded, never solved, or invalidated): it reports
+`kWarning` with `kNotSolved`.
 
 ### Validation
 
