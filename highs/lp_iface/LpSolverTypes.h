@@ -223,6 +223,8 @@ enum LpCapability : uint32_t {
   kLpCapabilityBarrier = 1u << 6,
   kLpCapabilityCrossover = 1u << 7,
   kLpCapabilityFirstOrder = 1u << 8,
+  // setPrimalStart(): column values the next solve starts from.
+  kLpCapabilityPrimalStart = 1u << 9,
 };
 
 // Performance hints on a request.  A hint never changes the result

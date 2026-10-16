@@ -223,6 +223,9 @@ class HighsLpBackend : public LpSolverInterface {
   LpReturn tableauRowDense(LpIndex position, double* row,
                            const double* binv_row = nullptr) override;
   LpReturn tableauColumn(LpIndex col, LpSparseVector& column) override;
+  // Highs::setSolution with the column values only (basisForSolution then
+  // crashes a basis from them at the next solve).
+  LpReturn setPrimalStart(LpIndex num, const double* col_values) override;
   const double* dualEdgeWeights() const override;
   LpReturn saveIterate() override;
   LpReturn restoreIterate() override;

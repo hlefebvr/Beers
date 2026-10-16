@@ -13,7 +13,6 @@
 
 #include <bilevel/data/aux_lp.h>
 
-#include "lp_iface/HighsLpBackend.h"
 
 namespace highs::bilevel
 {
@@ -964,23 +963,17 @@ BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& 
           if (first_solve && warm_enabled_
               && Index(warm_xy_.size()) >= data_.num_primal_vars)
             {
-              HighsSolution start;
-              start.col_value.assign(warm_xy_.begin(),
-                                     warm_xy_.begin() + data_.num_primal_vars);
+              std::vector<double> start(warm_xy_.begin(),
+                                        warm_xy_.begin() + data_.num_primal_vars);
               // the leader columns are PINNED to `leader` here, so hand over
               // the pinned values rather than the published ones -- a
               // col_value outside its own bounds is not a starting point
               for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
-                start.col_value[v] = leader[v];
-              // LPIFACE-HATCH(B7): a primal start for HiGHS's crash basis
-              // (setSolution + basisForSolution) has no neutral form; off by
-              // default (HBS_GREEDY_FOLL_WARMSTART, measured negative).  On
-              // another backend the solve starts without it.
-              if (HighsLpBackend* backend = HighsLpBackend::from(&m))
-                {
-                  backend->highs().setSolution(start);
-                  backend->notifyExternalChange(kLpExternalChangeBasis);
-                }
+                start[v] = leader[v];
+              // a crash hint (HiGHS: setSolution + basisForSolution); a
+              // backend without the capability starts as it would
+              if (m.hasCapability(kLpCapabilityPrimalStart))
+                m.setPrimalStart(LpIndex(start.size()), start.data());
             }
           const auto t_solve = std::chrono::steady_clock::now();
           const MIPSolverExitCode st = optimize(m, solve_limit, presolve);

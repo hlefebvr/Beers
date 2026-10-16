@@ -146,6 +146,10 @@ LpReturn LpSolverInterface::tableauColumn(LpIndex, LpSparseVector& column) {
   return LpReturn::kWarning;
 }
 
+LpReturn LpSolverInterface::setPrimalStart(LpIndex, const double*) {
+  return LpReturn::kWarning;
+}
+
 const double* LpSolverInterface::dualEdgeWeights() const { return nullptr; }
 
 LpReturn LpSolverInterface::saveIterate() {

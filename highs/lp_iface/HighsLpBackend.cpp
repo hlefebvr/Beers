@@ -306,7 +306,7 @@ uint32_t HighsLpBackend::capabilities() const {
          kLpCapabilityIterateSnapshot | kLpCapabilityDualEdgeWeights |
          kLpCapabilityBasisEdgeWeights | kLpCapabilityPrimalSimplex |
          kLpCapabilityBarrier | kLpCapabilityCrossover |
-         kLpCapabilityFirstOrder;
+         kLpCapabilityFirstOrder | kLpCapabilityPrimalStart;
 }
 
 std::unique_ptr<LpSolverInterface> HighsLpBackend::clone() const {
@@ -1241,6 +1241,15 @@ LpReturn HighsLpBackend::tableauColumn(LpIndex col, LpSparseVector& column) {
   }
   column.count = static_cast<LpIndex>(count);
   return returnFromHighs(status);
+}
+
+LpReturn HighsLpBackend::setPrimalStart(LpIndex num,
+                                        const double* col_values) {
+  if (col_values == nullptr || num != numCols() || num <= 0)
+    return LpReturn::kError;
+  HighsSolution start;
+  start.col_value.assign(col_values, col_values + num);
+  return returnFromHighs(highs_.setSolution(start));
 }
 
 const double* HighsLpBackend::dualEdgeWeights() const {

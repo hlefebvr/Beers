@@ -1581,6 +1581,11 @@ TEST_CASE("LpIfaceRefusals", "[lp_iface]") {
   REQUIRE(be.LpSolverInterface::basisInverseRow(0, v) == LpReturn::kWarning);
   REQUIRE(be.LpSolverInterface::tableauRow(0, v) == LpReturn::kWarning);
   REQUIRE(be.LpSolverInterface::tableauColumn(0, v) == LpReturn::kWarning);
+  {
+    const std::vector<double> point(be.numCols(), 0.0);
+    REQUIRE(be.LpSolverInterface::setPrimalStart(be.numCols(), point.data()) ==
+            LpReturn::kWarning);
+  }
   REQUIRE(be.LpSolverInterface::dualEdgeWeights() == nullptr);
   // The HiGHS overrides do answer.
   REQUIRE(be.hasFactorization());
@@ -2819,4 +2824,103 @@ TEST_CASE("LpIfaceDualVertexPattern", "[lp_iface]") {
   }
   // The order is exercised: some column's nonzeros are not in position order.
   REQUIRE(unsorted_columns > 0);
+}
+
+// Stage 4b review: the primal start (kLpCapabilityPrimalStart), greedy's
+// opt-in follower warm start.  On HiGHS it is exactly Highs::setSolution
+// with the column values: a cold solve from the point is bitwise the raw
+// recipe, for a point off the optimum and at it, with presolve off (the
+// warm start's case) and on.  A wrong size or null pointer is refused with
+// the instance untouched.
+TEST_CASE("LpIfacePrimalStart", "[lp_iface]") {
+  ensureScheduler();
+  for (const char* name : {"adlittle", "avgas"}) {
+    INFO("fixture " << name);
+    const HighsLp lp =
+        std::string(name) == "avgas" ? ifaceAvgasLp() : ifaceMpsLp(name);
+    // The optimum, for a start at it and a perturbed one.
+    std::vector<double> opt;
+    {
+      RawHighs h;
+      REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+      REQUIRE(h.run() == HighsStatus::kOk);
+      opt = h.getSolution().col_value;
+    }
+    for (int variant = 0; variant < 4; variant++) {
+      const bool at_opt = variant < 2;
+      const bool presolve = variant % 2 == 1;
+      INFO("at_opt " << at_opt << " presolve " << presolve);
+      std::vector<double> point(opt);
+      if (!at_opt)
+        for (size_t j = 0; j < point.size(); j++)
+          point[j] = 0.5 * point[j] + 0.25 * (j % 3);
+      RawHighs raw;
+      if (!presolve) raw.setOptionValue("presolve", kHighsOffString);
+      REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+      HighsSolution start;
+      start.col_value = point;
+      const HighsStatus raw_set = raw.setSolution(start);
+      const HighsStatus raw_call = raw.run();
+
+      HighsLpBackend be;
+      REQUIRE(be.hasCapability(kLpCapabilityPrimalStart));
+      LpSettings settings;
+      if (!presolve) settings.presolve = LpToggle::kOff;
+      REQUIRE(be.configure(settings) == LpReturn::kOk);
+      REQUIRE(HighsLpBackend::loadHighsLpInto(be, lp) == LpReturn::kOk);
+      REQUIRE(be.setPrimalStart(be.numCols(), point.data()) == R(raw_set));
+      LpSolveResult result;
+      const LpReturn be_call = be.solve(LpSolveRequest(), result);
+      requireSameSolve(raw, raw_call, be, be_call, result);
+      REQUIRE(result.status == LpStatus::kOptimal);
+    }
+    // Refusals leave the instance untouched: its next solve is a warm 0.
+    HighsLpBackend be;
+    REQUIRE(HighsLpBackend::loadHighsLpInto(be, lp) == LpReturn::kOk);
+    LpSolveResult result;
+    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(be.setPrimalStart(be.numCols() - 1, opt.data()) ==
+            LpReturn::kError);
+    REQUIRE(be.setPrimalStart(be.numCols(), nullptr) == LpReturn::kError);
+    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.simplex_iterations == 0);
+  }
+}
+
+// Conformance (any available backend): a primal start never changes the
+// result, only the path -- from the optimum or a perturbed point the solve
+// reaches the same optimal objective; without the capability the call is a
+// kWarning no-op.
+TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
+  ensureScheduler();
+  const LpBackendKind kinds[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex};
+  for (LpBackendKind kind : kinds) {
+    if (!lpBackendAvailable(kind)) continue;
+    INFO("backend " << lpBackendName(kind));
+    const LpModel model = toModel(ifaceAdlittle());
+    std::unique_ptr<LpSolverInterface> ref = createLpSolver(kind);
+    REQUIRE(ref->loadModel(model) == LpReturn::kOk);
+    LpSolveResult ref_result;
+    REQUIRE(ref->solve(LpSolveRequest(), ref_result) == LpReturn::kOk);
+    REQUIRE(ref_result.status == LpStatus::kOptimal);
+    const std::vector<double> opt = ref->colValues();
+    for (int perturb = 0; perturb < 2; perturb++) {
+      std::vector<double> point(opt);
+      if (perturb)
+        for (size_t j = 0; j < point.size(); j++) point[j] *= 0.5;
+      std::unique_ptr<LpSolverInterface> be = createLpSolver(kind);
+      REQUIRE(be->loadModel(model) == LpReturn::kOk);
+      const LpReturn set = be->setPrimalStart(be->numCols(), point.data());
+      if (!be->hasCapability(kLpCapabilityPrimalStart)) {
+        REQUIRE(set == LpReturn::kWarning);
+      } else {
+        REQUIRE(set != LpReturn::kError);
+      }
+      LpSolveResult result;
+      REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
+      REQUIRE(result.status == LpStatus::kOptimal);
+      REQUIRE(std::fabs(result.objective - ref_result.objective) <=
+              1e-9 * std::max(1.0, std::fabs(ref_result.objective)));
+    }
+  }
 }

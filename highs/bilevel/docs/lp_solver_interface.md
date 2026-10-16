@@ -170,6 +170,7 @@ the request limits; results; effort. Everything else is a bit in
 | `kLpCapabilityIterateSnapshot` | **Emulate** in the base class: save an `LpBasis`, restore with `setBasis` (same vertex, refactorised) | Correct; only performance and the trajectory change |
 | `kLpCapabilityDualEdgeWeights` | `dualEdgeWeights()` returns `nullptr`; callers already handle that (`HighsTableauSeparator` falls back to fractionality order) | Scoring aid only |
 | `kLpCapabilityBasisEdgeWeights` | Payload ignored; weights recomputed after `setBasis` | Performance only |
+| `kLpCapabilityPrimalStart` (stage 4b) | `setPrimalStart` returns `kWarning` and does nothing; the solve starts as it would | A start hint changes the path, never the result contract |
 | Methods (`kLpCapabilityPrimalSimplex`, `Barrier`, `Crossover`, `FirstOrder`) | **Refuse** before any work: `kError`, `native_status = -1`; the caller retries with `kDefault` | Never substitute silently, or a measurement would be confounded |
 
 General rule: fall back to HiGHS only for queries that are pure functions of
@@ -242,7 +243,7 @@ adapter or `nullptr` for any other backend.
 |---|---|---|
 | Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
 | HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, or for performance-only latches. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
-| Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M8, M9, `setSolution` warm starts) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall |
+| Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M8, M9) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count is 1 (M8) |
 
 ## Ownership and lifetime
 
@@ -293,6 +294,7 @@ adapter or `nullptr` for any other backend.
 | `basisInverseRow` | `getBasisInverseRowSparse` | `CPXbinvrow` |
 | `tableauRow` / `tableauColumn` | `getReducedRow` / `getReducedColumn` | `CPXbinvarow` / `CPXbinvacol` |
 | `dualEdgeWeights` | `getDualEdgeWeights` | `CPXgetdnorms` |
+| `setPrimalStart` | `setSolution` (column values only; `basisForSolution` crashes the next solve's basis) | `CPXcopystart` (primal values, no basis) |
 | `saveIterate` / `restoreIterate` | `putIterate` / `getIterate` | not declared; base emulation, or basis + `CPXgetdnorms` / `CPXcopydnorms` |
 | concrete-class access | `HighsLpBackend::from()`, `highs()` | the CPLEX backend's own class |
 
@@ -1085,7 +1087,7 @@ rounding polish LP (B10), the dual-vertex search's three LPs (B11-B13), the
 user-solution dual completion LP (B14) and the follower recession check's
 direction LP (new since the inventory; `follower_unboundedness.cpp`). The
 site code names no HiGHS option, status or call, except the documented
-HiGHS-only set-up below and one tagged hatch; a CPLEX backend would serve
+HiGHS-only set-up below; a CPLEX backend would serve
 every one of them unchanged. B17-B19 (packing price search) and
 `kkt_packing_price.cpp` exist only on the packing branches, not here. No flag,
 environment knob or default changed; `solver_options.md` changed only where
@@ -1128,7 +1130,7 @@ where the tolerance verdict below pins them.
 | B4 Slater CC | `hgs_aux_lp(threads, presolve off, time_budget)`; built by `hgs_add_var` / `hgs_lb` / `hgs_ub` / `hgs_add_constr`; `hgs_rhs` flips | the same edits through `aux_lp_*`; lifetime budget; tolerances pinned |
 | B5 Slater screen | `hgs_aux_lp(threads, presolve choose, time_budget)`; objective replaced per round (`hgs_obj_coeffs`) | the same; `aux_lp_set_costs` (range form, as before); lifetime budget |
 | B6 Slater certificate | `hgs_aux_lp(threads, presolve choose)`, no time limit | the same; tolerances pinned |
-| B7 greedy follower `foll_`, own async thread | `hgs_aux_lp(1, presolve choose)` then `presolve` on/off per the first-solve mode (sticky); `give_budget`: `time_limit = getRunTime() + budget` (or `budget` with `HBS_GREEDY_CUMULATIVE_CLOCK=0`); optional tick clamp; `setSolution` warm start (opt-in) | `presolve = kOff` configured, the mode's choice as `LpSolveRequest::presolve` per solve; `solve_time_limit()` returns the per-solve limit (`=0`: lifetime reading); `work_limit`; the warm start through `LPIFACE-HATCH(B7)` |
+| B7 greedy follower `foll_`, own async thread | `hgs_aux_lp(1, presolve choose)` then `presolve` on/off per the first-solve mode (sticky); `give_budget`: `time_limit = getRunTime() + budget` (or `budget` with `HBS_GREEDY_CUMULATIVE_CLOCK=0`); optional tick clamp; `setSolution` warm start (opt-in) | `presolve = kOff` configured, the mode's choice as `LpSolveRequest::presolve` per solve; `solve_time_limit()` returns the per-solve limit (`=0`: lifetime reading); `work_limit`; the warm start through `setPrimalStart` when the backend has `kLpCapabilityPrimalStart` (review follow-up; it was a tagged hatch) |
 | B8 greedy HPR seed `fc_hpr_` | `hgs_init` + output off + `threads = 1` (no `hgs_aux_lp`, presolve `choose`); `hgs_add_vars` / `hgs_add_constrs` | `aux_lp_settings(1, presolve default)`; `aux_lp_add_vars` / `aux_lp_add_constrs` |
 | B9 greedy dual LP `dual_lp_` | `hgs_aux_lp(1, presolve choose)` + `passModel(HighsLp)`; `changeColsBounds(0, n-1)` | loaded; `changeColBoundsRange` |
 | B10 rounding polish `polish_`, async | `hgs_aux_lp(1, presolve off, output = HBS_ROUND_DEBUG)` + `passModel`; `time_limit = time_cap` (absolute) per solve | loaded; per-solve `time_cap - polish_secs_` (lifetime reading); `effort()` for `polish_ticks_used()` |
@@ -1235,10 +1237,19 @@ defaults change strength or the chance of a find, never soundness.
    solve produces in practice, mapped to. So nothing throws now; the sites'
    "not optimal" branches handle it. `kModelEmpty` cannot occur (every aux
    LP has columns) and is decided from the row bounds anyway.
-7. **No new neutral API.** Maximize sense (`changeObjectiveSense`),
-   objective replacement (`changeColCosts`, `changeColCostsRange`), the
-   tableau and the basis calls were all there. The neutral layer changed in
-   two comments (tableau column order; `num_threads = 0`).
+7. **One new optional capability.** Maximize sense
+   (`changeObjectiveSense`), objective replacement (`changeColCosts`,
+   `changeColCostsRange`), the tableau and the basis calls were all there.
+   The greedy follower's opt-in warm start needed a primal start, which has
+   a neutral meaning (a crash hint; CPLEX `CPXcopystart`), so it became
+   `kLpCapabilityPrimalStart` + `setPrimalStart(num, values)` rather than a
+   hatch (review follow-up): without the capability the call is a
+   `kWarning` no-op. `LpIfacePrimalStart` pins it bitwise against
+   `setSolution` + `run` (adlittle, avgas; at and off the optimum; presolve
+   on and off) and `LpIfaceConformancePrimalStart` checks, over every
+   available backend, that a start changes no optimum. Otherwise the
+   neutral layer changed in comments only (tableau column order;
+   `num_threads = 0`) and in the work-limit contract (decision 8).
 8. **Partly counted methods (review follow-up).** The DVS IPM dual start
    ran with the tick clamp started, so under `det` the simplex clean-up
    after crossover stopped deterministically at the walk's budget. The
@@ -1271,14 +1282,12 @@ defaults change strength or the chance of a find, never soundness.
 
 ### Hatch census
 
-One new tagged hatch: `LPIFACE-HATCH(B7)` in
-`BilevelGreedy::solve_follower_on`, `Highs::setSolution` for the opt-in
-follower warm start (`HBS_GREEDY_FOLL_WARMSTART`, off by default, measured
-negative): a primal start for HiGHS's crash basis has no neutral form; on
-another backend the solve starts without it. The access rule lists
-`setSolution` warm starts among the out-of-scope uses the hatch is for (the
-count that must fall is that of migration hatches, of which none is left).
-With M8 that makes two tagged casts. Other `HighsLpBackend` uses in `highs/bilevel`, none with a neutral
+No new escape hatch: the tagged-cast count stays at one (`LPIFACE-HATCH(M8)`).
+The opt-in follower warm start (`HBS_GREEDY_FOLL_WARMSTART`, off by default,
+measured negative), which first went through a tagged `Highs::setSolution`
+cast, now uses the optional capability `kLpCapabilityPrimalStart` /
+`setPrimalStart` (decision 7; on HiGHS exactly that `setSolution`, on CPLEX
+`CPXcopystart`). Other `HighsLpBackend` uses in `highs/bilevel`, none with a neutral
 meaning: `make_aux_lp`'s tuning (`log_to_console`, two carries, frozen
 random vectors), DVS's `simplex_scale_strategy`, and the static
 `loadHighsLpInto`.
