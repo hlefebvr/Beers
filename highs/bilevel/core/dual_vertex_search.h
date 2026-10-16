@@ -40,6 +40,8 @@
 
 #include <Highs.h>
 
+#include "lp_iface/LpSolverInterface.h"
+
 namespace highs::bilevel
 {
   namespace core
@@ -156,17 +158,18 @@ namespace highs::bilevel
                  const std::vector<double>* col_ub);
       // Effort accounting.  wall(): since run start; effort(): budget
       // units spent (det: work_/tps_, else wall()).  run_lp() sets the
-      // limits of one solve of `m` from what is left of the budget (tick
-      // clamp + -t safety under det, remaining wall cap otherwise), runs
-      // it, adds its wall to *t_acc and charges its work.
+      // limits of one solve of `m` from what is left of the budget (work
+      // limit + -t safety under det, remaining wall cap otherwise) on top
+      // of `request`, runs it, adds its wall to *t_acc and charges its
+      // work.  Returns the solve's result (status kError if it threw).
       double wall() const;
       double effort() const;
-      void run_lp(Highs& m, double* t_acc, bool presolved = false);
-      void install_clamp(Highs& m);
+      LpSolveResult run_lp(LpSolverInterface& m, double* t_acc,
+                           bool presolved = false,
+                           LpSolveRequest request = LpSolveRequest());
       bool det_ = false;
       double tps_ = 2.1e8, cap_ = 1.0, wall_cap_ = 1e300;
       double work_ = 0.0;        // tick-equivalents charged this run
-      double stop_tick_ = 1e300; // tick clamp of the running solve
       double d_size_ = 0.0;      // size of D (nnz + rows + cols)
       std::chrono::steady_clock::time_point t0_;
       bool run_impl(const std::vector<double>& z, double z_obj,
@@ -192,18 +195,21 @@ namespace highs::bilevel
       std::vector<double> col_lo_, col_hi_, row_lo_, row_hi_;  // plp_ orig
       std::vector<double> dlo_, dhi_;       // dual col orig bounds (local)
       std::vector<char> applied_;           // current membership in plp_
-      std::unique_ptr<Highs> plp_;          // full KKT LP (pairs cleared)
-      std::unique_ptr<Highs> elp_;          // elastic gap LP (lazy)
+      // The walk's LPs, auxiliary LPs on the LP interface (aux_lp).
+      std::unique_ptr<LpSolverInterface> plp_;  // full KKT LP (pairs cleared)
+      std::unique_ptr<LpSolverInterface> elp_;  // elastic gap LP (lazy)
       bool dstart_presolve_ = false;
       bool dstart_ipm_ = false;
       std::vector<char> e_applied_;
       std::vector<std::vector<std::pair<int, double>>> side_row_;  // kind 2
-      std::unique_ptr<Highs> dlp_;          // D: dual cols x dual-only rows
+      std::unique_ptr<LpSolverInterface> dlp_;  // D: dual cols x dual-only rows
       std::vector<int> drow_src_;           // D row -> src row
       // dual state (local indices)
       std::vector<double> lam_;
-      std::vector<HighsBasisStatus> cstat_, rstat_;
-      std::vector<HighsInt> basic_;
+      std::vector<LpBasisStatus> cstat_, rstat_;
+      // basic variable per basis position: j for column j, -(i+1) for the
+      // logical of row i
+      std::vector<int> basic_;
       std::vector<double> drow_act_;
       std::vector<double> best_full_;
       double best_obj_ = 1e300;
