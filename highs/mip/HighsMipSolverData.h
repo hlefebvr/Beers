@@ -429,9 +429,9 @@ struct HighsMipSolverData {
   // (set once in init(), restarts re-presolve model_ only), so the LP never
   // goes stale; each repair sets its bounds and re-solves warm from the
   // held basis.
-  std::unique_ptr<Highs> repair_lp_;
-  // the running repair's stop tick on its LP's cumulative tick counter
-  double repair_stop_tick_ = kHighsInf;
+  // On the solver-neutral LP interface (lp_iface/; design note
+  // highs/bilevel/docs/lp_solver_interface.md, stage 4a).
+  std::unique_ptr<LpSolverInterface> repair_lp_;
   // ticks of repair_lp_'s last optimal cold solve, the yardstick of its warm
   // solves
   double repair_cold_ticks_ = 0.0;

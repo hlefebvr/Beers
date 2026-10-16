@@ -23,6 +23,8 @@
 #include "bilevel/data/env_flag.hpp"
 #include "bilevel/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
+#include "lp_iface/HighsLpBackend.h"
+#include "lp_iface/LpSolverInterface.h"
 #include "mip/HighsComplementarityBranching.h"
 #include "mip/HighsCutSafety.h"
 #include "mip/HighsMipHeuristicHook.h"
@@ -3963,16 +3965,12 @@ static bool repairPersist() {
   return on;
 }
 
-// The repair LP's options, all but time_limit (set per solve).
-static void setupRepairLp(Highs& lp, const HighsMipSolver& mipsolver) {
-  lp.setProfiling(mipsolver.profiling_);
-  const bool debug_report = false;
-  if (debug_report) {
-    lp.setOptionValue("log_dev_level", 2);
-    lp.setOptionValue("highs_analysis_level", 4);
-  } else {
-    lp.setOptionValue("output_flag", false);
-  }
+// The repair LP's settings.  Every setting has a neutral meaning; the
+// limits (wall time, work cap) are per solve (transformNewIntegerFeasible-
+// Solution).
+static LpSettings repairLpSettings(const HighsMipSolver& mipsolver) {
+  LpSettings settings;
+  settings.output = LpToggle::kOff;
   // Set primal feasibility tolerance for LP solves according to
   // mip_feasibility_tolerance. Interestingly, dual feasibility
   // tolerance not set to smaller tolerance as in
@@ -3988,31 +3986,37 @@ static void setupRepairLp(Highs& lp, const HighsMipSolver& mipsolver) {
     // residual lands well clear of the edge instead of right on it.
     mip_primal_feasibility_tolerance =
         std::min(mip_primal_feasibility_tolerance, 1e-7);
-  lp.setOptionValue("primal_feasibility_tolerance",
-                    mip_primal_feasibility_tolerance);
-  // check if only root presolve is allowed
-  const bool use_presolve = !mipsolver.options_mip_->mip_root_presolve_only;
-  lp.setOptionValue("presolve",
-                    use_presolve ? kHighsChooseString : kHighsOffString);
+  settings.primal_feasibility_tolerance = mip_primal_feasibility_tolerance;
+  // Presolve is the backend's choice (HiGHS: "choose") unless only root
+  // presolve is allowed.
+  if (mipsolver.options_mip_->mip_root_presolve_only)
+    settings.presolve = LpToggle::kOff;
   // Until a good decision can be made on whether to use simplex,
   // HiPO or IPX to solve an LP without a basis, use simplex
-  lp.setOptionValue("solver", kSimplexString);
+  settings.method = LpMethod::kDualSimplex;
+  // Serial, on whichever thread publishes the solution.
+  settings.threads = LpThreads::kSerial;
+  return settings;
 }
 
 // A new repair LP: orig_model_ with integrality and the complementarity
 // pairs cleared (the repair enforces complementarity through its pinned
 // bounds, and solutionFeasible re-checks it on the result) and the given
-// bounds.  Its interrupt callback stops the simplex once the LP's cumulative
-// tick counter passes *stop_tick; each solve starts it only under a finite
-// tick cap.
-static Highs* newRepairLp(const HighsMipSolver& mipsolver,
-                          const std::vector<double>& col_lower,
-                          const std::vector<double>& col_upper,
-                          const std::vector<double>& row_lower,
-                          const std::vector<double>& row_upper,
-                          const double* stop_tick) {
-  Highs* lp = new Highs();
-  setupRepairLp(*lp, mipsolver);
+// bounds.  nullptr when no LP could be set up (the repair then fails).
+static std::unique_ptr<LpSolverInterface> newRepairLp(
+    const HighsMipSolver& mipsolver, const std::vector<double>& col_lower,
+    const std::vector<double>& col_upper, const std::vector<double>& row_lower,
+    const std::vector<double>& row_upper) {
+  std::unique_ptr<LpSolverInterface> lp = createLpSolver(defaultLpBackend());
+  if (!lp) return lp;
+  // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp) and the
+  // profiling target it dereferences.
+  if (HighsLpBackend* backend = HighsLpBackend::from(lp.get())) {
+    backend->setEntry(HighsLpEntry::kOptimizeLp);
+    backend->setProfiling(mipsolver.profiling_);
+  }
+  if (lp->configure(repairLpSettings(mipsolver)) == LpReturn::kError)
+    return nullptr;
   HighsLp model = *mipsolver.orig_model_;
   model.integrality_.clear();
   model.bilevel_.pairs.clear();
@@ -4021,13 +4025,9 @@ static Highs* newRepairLp(const HighsMipSolver& mipsolver,
   model.col_upper_ = col_upper;
   model.row_lower_ = row_lower;
   model.row_upper_ = row_upper;
-  lp->passModel(std::move(model));
-  lp->setCallback(
-      [lp, stop_tick](int, const std::string&, const HighsCallbackOutput*,
-                      HighsCallbackInput* data_in, void*) {
-        data_in->user_interrupt = lp->cumulativeSyntheticTick() > *stop_tick;
-      },
-      nullptr);
+  if (HighsLpBackend::loadHighsLpInto(*lp, std::move(model)) ==
+      LpReturn::kError)
+    return nullptr;
   return lp;
 }
 
@@ -4161,56 +4161,51 @@ try_again:
     const double repair_t0 = mipsolver.timer_.read();
     double repair_ticks = 0.0;
     HighsInt repair_iters = 0;
-    // One solve of `lp` under a tick cap on its cumulative tick counter
-    // (the LP's callback reads repair_stop_tick_); returns its ticks.
-    auto solve_repair = [&](Highs& lp, const double tick_cap) {
-      // time_limit is checked against the instance's cumulative run clock
-      lp.setOptionValue(
-          "time_limit",
-          lp.getRunTime() +
-              std::max(mipsolver.options_mip_->time_limit -
-                           mipsolver.timer_.read(),
-                       0.1));
-      const double ticks0 = lp.cumulativeSyntheticTick();
-      repair_stop_tick_ = ticks0 + tick_cap;
-      if (tick_cap < kHighsInf) lp.startCallback(kCallbackSimplexInterrupt);
-      lp.optimizeLp();
-      if (tick_cap < kHighsInf) lp.stopCallback(kCallbackSimplexInterrupt);
-      const double ticks = lp.cumulativeSyntheticTick() - ticks0;
-      repair_ticks += ticks;
-      repair_iters += lp.getInfo().simplex_iteration_count;
-      return ticks;
+    // One solve of `lp` under a work cap (kHighsInf = none) and the MIP's
+    // remaining wall time (at least 0.1 s); returns its result.
+    auto solve_repair = [&](LpSolverInterface& lp, const double tick_cap) {
+      LpSolveRequest request;
+      request.time_limit = std::max(
+          mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.1);
+      request.work_limit = tick_cap;
+      LpSolveResult result;
+      lp.solve(request, result);
+      repair_ticks += result.work;
+      // a failed solve reports -1 iterations
+      repair_iters += (HighsInt)std::max<LpCount>(0, result.simplex_iterations);
+      return result;
     };
     // HBS_REPAIR_PERSIST=0: a fresh LP per repair, solved cold
-    std::unique_ptr<Highs> tmp_lp;
-    Highs* repair;
+    std::unique_ptr<LpSolverInterface> tmp_lp;
+    LpSolverInterface* repair = nullptr;
     bool warm_lost = false;
     if (!repairPersist()) {
-      tmp_lp.reset(newRepairLp(mipsolver, col_lower, col_upper, row_lower,
-                               row_upper, &repair_stop_tick_));
+      tmp_lp = newRepairLp(mipsolver, col_lower, col_upper, row_lower,
+                           row_upper);
       repair = tmp_lp.get();
-      solve_repair(*repair, repair_tick_cap);
+      if (repair) solve_repair(*repair, repair_tick_cap);
     } else {
       double cold_tick_cap = repair_tick_cap;
       // A held LP without a basis (a presolved solve that ends infeasible,
       // interrupted or at the time limit clears it) would only presolve
       // again under the warm cap: rebuild it for a cold solve.
-      if (repair_lp_ && !repair_lp_->getBasis().valid) {
+      if (repair_lp_ && !repair_lp_->basisValid()) {
         repair_lp_.reset();
         ++repair_no_basis_;
       }
       if (repair_lp_) {
-        assert(repair_lp_->getNumCol() == orig_lp.num_col_ &&
-               repair_lp_->getNumRow() == orig_lp.num_row_);
+        assert(repair_lp_->numCols() == orig_lp.num_col_ &&
+               repair_lp_->numRows() == orig_lp.num_row_);
         const bool bounds_ok =
-            repair_lp_->changeColsBounds(0, orig_lp.num_col_ - 1,
-                                         col_lower.data(), col_upper.data()) ==
-                HighsStatus::kOk &&
+            repair_lp_->changeColBoundsRange(0, orig_lp.num_col_ - 1,
+                                             col_lower.data(),
+                                             col_upper.data()) ==
+                LpReturn::kOk &&
             (orig_lp.num_row_ == 0 ||
-             repair_lp_->changeRowsBounds(0, orig_lp.num_row_ - 1,
-                                          row_lower.data(),
-                                          row_upper.data()) ==
-                 HighsStatus::kOk);
+             repair_lp_->changeRowBoundsRange(0, orig_lp.num_row_ - 1,
+                                              row_lower.data(),
+                                              row_upper.data()) ==
+                 LpReturn::kOk);
         if (!bounds_ok) repair_lp_.reset();
       }
       if (repair_lp_) {
@@ -4230,26 +4225,29 @@ try_again:
             std::min(repair_tick_cap,
                      std::max(kRepairWarmTickFloor,
                               kRepairWarmTickFactor * repair_cold_ticks_));
-        const double ticks = solve_repair(*repair_lp_, warm_tick_cap);
-        const HighsModelStatus st = repair_lp_->getModelStatus();
-        warm_lost = st == HighsModelStatus::kInterrupt
+        const LpSolveResult result = solve_repair(*repair_lp_, warm_tick_cap);
+        const LpStatus st = result.status;
+        // Stopped by the work cap (nothing else can interrupt this LP):
+        // lost only when the warm cap, not the caller's, was the binding one.
+        warm_lost = st == LpStatus::kWorkLimit || st == LpStatus::kInterrupted
                         ? warm_tick_cap < repair_tick_cap
-                        : st != HighsModelStatus::kOptimal &&
-                              st != HighsModelStatus::kInfeasible &&
-                              st != HighsModelStatus::kTimeLimit;
-        if (warm_lost && repair_tick_cap - ticks > 0.0) {
+                        : st != LpStatus::kOptimal &&
+                              st != LpStatus::kInfeasible &&
+                              st != LpStatus::kTimeLimit;
+        if (warm_lost && repair_tick_cap - result.work > 0.0) {
           repair_lp_.reset();
           ++repair_cold_redo_;
-          cold_tick_cap = repair_tick_cap - ticks;
+          cold_tick_cap = repair_tick_cap - result.work;
         }
       }
       if (!repair_lp_) {
-        repair_lp_.reset(newRepairLp(mipsolver, col_lower, col_upper,
-                                     row_lower, row_upper,
-                                     &repair_stop_tick_));
-        const double ticks = solve_repair(*repair_lp_, cold_tick_cap);
-        if (repair_lp_->getModelStatus() == HighsModelStatus::kOptimal)
-          repair_cold_ticks_ = ticks;
+        repair_lp_ = newRepairLp(mipsolver, col_lower, col_upper, row_lower,
+                                 row_upper);
+        if (repair_lp_) {
+          const LpSolveResult result = solve_repair(*repair_lp_, cold_tick_cap);
+          if (result.status == LpStatus::kOptimal)
+            repair_cold_ticks_ = result.work;
+        }
       }
       repair = repair_lp_.get();
     }
@@ -4261,12 +4259,19 @@ try_again:
                "cold_redo=%lld status=%s iters=%d ticks=%.4g time=%.3f",
                int(total_repair_lp), int(repairPersist()), int(warm_lost),
                (long long)repair_no_basis_, (long long)repair_cold_redo_,
-               repair->modelStatusToString(repair->getModelStatus()).c_str(),
+               repair ? lpStatusToString(repair->lastResult().status)
+                      : "no-lp",
                int(repair_iters), repair_ticks,
                mipsolver.timer_.read() - repair_t0);
-    if (repair->getInfo().primal_solution_status == kSolutionStatusFeasible) {
+    if (repair && repair->lastResult().primal_status ==
+                      LpSolutionStatus::kFeasible) {
       this->total_repair_lp_feasible++;
-      solution = repair->getSolution();
+      solution.value_valid = repair->primalValuesValid();
+      solution.dual_valid = repair->dualValuesValid();
+      solution.col_value = repair->colValues();
+      solution.col_dual = repair->colDuals();
+      solution.row_value = repair->rowValues();
+      solution.row_dual = repair->rowDuals();
       // Snapping a forced-zero column is exact: we hard-fixed its bounds to
       // [0,0], so its true value is 0 and any nonzero the LP reports is pure
       // solve-tolerance noise. A forced-active row is different -- the row
