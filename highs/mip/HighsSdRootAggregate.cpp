@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <map>
 #include <set>
+#include <type_traits>
 #include <vector>
 
 #include "Highs.h"
@@ -23,6 +24,11 @@
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsCutSense.h"
 #include "mip/HighsMipSolverData.h"
+
+// The EF's block rows (BlockRow::index, HighsInt) go to the LP interface's
+// addRows unconverted.
+static_assert(std::is_same<LpIndex, HighsInt>::value,
+              "HighsSdRootAggregate passes HighsInt index arrays as LpIndex");
 
 namespace {
 
