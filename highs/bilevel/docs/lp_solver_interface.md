@@ -1,17 +1,19 @@
 # Solver-neutral LP interface
 
-Status: **stage 4a (2026-10-16).** Headers, `.cpp` bodies of the HiGHS
+Status: **stage 4b (2026-10-16).** Headers, `.cpp` bodies of the HiGHS
 backend and `[lp_iface]` unit tests in
 [`highs/lp_iface/`](../../lp_iface/). The MIP layer's node LP
 (`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it), the
 λ-cleanup LP (M11), the certification repair LP (M10) and the SD root
 aggregate's probe and EF LPs (M12, M13) run on the interface; every MIP-layer
-LP solve does except the out-of-scope M8 and M9. The bilevel auxiliary LPs
-do not yet (stage 4). Where the implementation departs from the briefs
-below, see [Stage 1 deviations](#stage-1-deviations),
+LP solve does except the out-of-scope M8 and M9. So do the bilevel
+auxiliary LPs (B2-B14 and the follower recession check); the KKT MIP (B1) and
+PADM (B15/B16) stay on `Highs`. Where the implementation departs from the
+briefs below, see [Stage 1 deviations](#stage-1-deviations),
 [Stage 2](#stage-2-node-lp-on-the-interface),
-[Stage 3](#stage-3-λ-cleanup-lp-on-the-interface) and
-[Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface). This note
+[Stage 3](#stage-3-λ-cleanup-lp-on-the-interface),
+[Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface) and
+[Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface). This note
 replaces the earlier draft "Node-LP engine seam and a bilevel-owned dual
 simplex". That draft was a node-LP-only seam whose contract was HiGHS-coupled
 (`accepts(const Highs&)`, `solve(Highs&)`, ticks in HEkk units). From it this
@@ -222,7 +224,12 @@ built on one thread and solved on another.
 
 `hgs_optimize`'s conditional swap-and-restore has the same effect as
 `kSerial` for every serial auxiliary model: the solve is serial on the
-calling thread.
+calling thread. Since stage 4b the bilevel auxiliary LPs choose with
+`aux_lp_threads` (`kSerial` for one thread, `kFixed` otherwise: a setup LP on
+the main thread may create that thread's scheduler and must create it at the
+run's size; [Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface),
+decision 1). `kFixed` with `num_threads = 0` is the backend's automatic
+count.
 
 ## Backend-specific set-up and raw access
 
@@ -309,7 +316,7 @@ out-of-scope rule above.
 | 2 (done: [Stage 2](#stage-2-node-lp-on-the-interface)) | `HighsLpRelaxation` holds `std::unique_ptr<LpSolverInterface>` (M1, M2, M5, M6). Close the 105 `getLpSolver()` leaks with neutral accessors on the relaxation (bounds, costs, basis, solution reads, effort, tableau). Move the frozen-randvec guard into the backend. M8/M9 use the raw solver through a tagged cast. Sites keep their `HighsLp`: they load it with `HighsLpBackend::loadHighsLp` (no copy) or convert with `fromHighsLp`; any `HighsLp`-building helper lives in the adapter or a separate adapter file, never in the neutral layer. Code that reads `getLp()` today switches to the query methods | **Bitwise neutral.** Full CI suite. Node-LP replay digests identical, where the trace tooling (#14) has landed. Default-behaviour control (the eight-instance set used for PR #23, including a `mip-lp` case): identical status, primal/dual bounds, nodes, LP iterations and ticks, at `-j 1` and `-j 2`. Plain-HiGHS `unit_tests` (shared layer). Any difference is a routing bug, not noise |
 | 3 (done: [Stage 3](#stage-3-λ-cleanup-lp-on-the-interface)) | λ-cleanup LP (M11) | Bitwise neutral on cleanup-active instances at `-j 1` and `-j 2` (the threads policy replaces `runAuxiliary`); `hbs_*` suite; a gate-fired check that the cleanup ran |
 | 4a (done: [Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface)) | The remaining MIP-layer auxiliary LPs: repair LP (M10), SD root probe (M12) and EF (M13); `runAuxiliary` deleted | Bitwise neutral where they fire at `-j 1`; at `-j 2` where the baseline reproduces itself; `[lp_iface]` pattern tests |
-| 4 | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `hbs_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
+| 4b (done: [Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface); B17-B19 exist only on the packing branches) | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `hbs_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
 | 5 | CPLEX backend as an optional CMake target (`-DLP_IFACE_CPLEX=ON`, `CPLEX_ROOT`); default builds stay CPLEX-free. `lp_backend` option. `LpHighsShadow` | Conformance: the stage 1 tests run over every available backend, in a runtime loop. Fixture tests for row-sense, ranged-row, free-row and basis-status round trips, Farkas validity, `B^{-1}B = I`. Calibration of `nativeEffortPerUnit`. Matched-run sweep (`highs` vs `cplex`) under the evaluation repo's methodology |
 
 ## Stage 1 implementation brief
@@ -423,7 +430,7 @@ What the implementation does differently from the brief above, and why.
 | `solveNative`: 1. `kCold` clear, 2. refusals, 3. apply | Refuse, apply, then the `kCold` clear | A refused request, or one whose options fail to apply, then leaves the basis alone |
 | Callback started for a work stop, flag or chain; stopped "when none is" at the next solve | Started as specified, plus `kCallbackIpmInterrupt` when a flag or a chain is set (as the termination-hook table says); both stopped after every solve | No stale callback stays active for a raw `run()` between interface solves; a chain also sees barrier solves |
 | `kInterrupt` → `kWorkLimit` "if the work stop fired" | `kWorkLimit` only if the work stop fired and neither the flag nor the chain interrupted | A preset flag with an exhausted work limit reports `kInterrupted` (tested) |
-| `tableauColumn` via `getReducedColumn(..., &count, index)` | `getReducedColumn(col, array, nullptr, nullptr)`, then the nonzeros listed in position order | Upstream bug: `Highs::basisSolveInterface`'s dense-result branch with an index buffer assigns `solution_num_nz = 0` (the pointer) and then dereferences it. The array is bitwise the raw dense result; the index order is position order, not HVector order |
+| `tableauColumn` via `getReducedColumn(..., &count, index)` | `getReducedColumn(col, array, nullptr, nullptr)`, then the nonzeros listed in position order | Upstream bug: `Highs::basisSolveInterface`'s dense-result branch with an index buffer assigns `solution_num_nz = 0` (the pointer) and then dereferences it. The array is bitwise the raw dense result; the index order is position order, not HVector order. **Superseded in stage 4b** (decision 4): the indexed call, HVector order; the branch is unreachable after `HFactor::ftranCall`'s `reIndex()` |
 | `kOptimizeLp` entry needs nothing extra | Requires a profiling target (`HighsLpBackendConfig::profiling`, `setProfiling`, or `initializeSingleThreadedProfiling` on `highs()`) and a task scheduler on the calling thread | `Highs::optimizeLp` sets up neither (`run()` does both): `returnFromSolveLpSimplex` dereferences the profiling target and `HEkk::chooseSimplexStrategyThreads` the scheduler, so a raw `Highs` segfaults the same way. MIP-owned LPs have both. The tests give each instance its own target and call `highs::parallel::initialize_scheduler()` |
 | HIGHSINT64 build of the tests | The library cannot be built with `HIGHSINT64`: `highs/bilevel/data/highs_model_ops.h` static_asserts `HighsInt == int` (pre-existing, outside stage 1). `HighsLpBackend::forceIndexConversionForTesting()` runs the conversion branches in a default build instead; the forwarding and tableau tests run both ways. The backend and test sources also pass `-DHIGHSINT64` syntax checks | The conversion code must not stay unexecuted |
 | `tableauRow` reset `count` only | Clears the output first | A failed call left stale nonzeros behind a zero count |
@@ -1066,6 +1073,269 @@ Performance: the sites are cold. The repair LP runs once per published
 point that fails `solutionFeasible` (in the -j 1 control: 83 on enigma-0.5,
 1-4 on seven runs, none on the rest); the probe and the EF run at most once
 per solve. No timing comparison was made.
+
+## Stage 4b: bilevel auxiliary LPs on the interface
+
+Every LP the bilevel layer solves outside the KKT MIP and PADM now runs on a
+`createLpSolver(defaultLpBackend())` instance: the strategy-cut Kelley LP
+(B2), the four Slater LPs (B3-B6), greedy's follower, HPR-seed and dual LPs
+(B7-B9, both `BilevelGreedy` instances: `greedy_` and `user_greedy_`), the
+rounding polish LP (B10), the dual-vertex search's three LPs (B11-B13), the
+user-solution dual completion LP (B14) and the follower recession check's
+direction LP (new since the inventory; `follower_unboundedness.cpp`). The
+site code names no HiGHS option, status or call, except the documented
+HiGHS-only set-up below and one tagged hatch; a CPLEX backend would serve
+every one of them unchanged. B17-B19 (packing price search) and
+`kkt_packing_price.cpp` exist only on the packing branches, not here. No flag,
+environment knob or default changed; `solver_options.md` changed only where
+it named a deleted function (`HBS_GREEDY_CUMULATIVE_CLOCK`'s row).
+
+### The shared preset (`bilevel/data/aux_lp.{h,cpp}`)
+
+`hgs_aux_lp` (deleted) was hgs_init plus `threads`, output, optional
+presolve off and an optional absolute `time_limit`; `hgs_optimize` added a
+thread swap and `hgs_status` the status mapping. They become:
+
+| Before | Now | Why |
+|---|---|---|
+| `output_flag`, `log_to_console` = output | `LpSettings::output`; `log_to_console` through `HighsLpBackend::from()` | neutral meaning; console logging is HiGHS's own sink |
+| `presolve = off` (or left at `choose`) | `LpSettings::presolve = kOff` (or `kDefault`) | neutral meaning |
+| `threads = T`, then `hgs_optimize`'s swap (attached > 1 and `threads == 1`: `threads = attached`, `parallel = off` for the call) | `aux_lp_threads(T)`: `T == 1` -> `LpThreads::kSerial`; otherwise `kFixed` with `num_threads = T` (decision 1) | neutral meaning |
+| hgs_init's `simplex_carry_densities`, `simplex_carry_dse_weights`, `simplex_freeze_random_vectors` | `make_aux_lp`, through `from()->setHighsOptionValue` | HiGHS tuning, performance only |
+| `time_limit = getRunTime() + remaining` | `LpSolveRequest::time_limit = remaining` | the backend adds `getRunTime()` itself: same value |
+| absolute `time_limit = budget` on a persistent instance | `AuxLpLifetimeBudget`: `time_limit = max(0, budget - seconds solved so far)` (decision 2) | keeps what HiGHS's accumulating run clock made of it |
+| tick clamp: `setCallback` + `startCallback(kCallbackSimplexInterrupt)`, `stop = cumulativeSyntheticTick() + x` | `LpSolveRequest::work_limit = x` | the backend's stop is `effort() + x * 1.0`, bitwise the old sum; same predicate |
+| `cumulativeSyntheticTick()` deltas | `effort()` deltas | one unit is one tick |
+| `hgs_status` | `aux_lp_exit_code(LpSolveResult)` | `kWorkLimit` and `kInterrupted` -> `TIME_LIMIT` (the clamp's `kInterrupt` did); `kError` -> `NUMERIC` (decision 6) |
+| `hgs_add_var`, `hgs_add_vars`, `hgs_add_constr(s)`, `hgs_lb/ub` setters, `hgs_rhs`, `hgs_obj_coeff(s)`, `hgs_x` | `aux_lp_*` mirrors over `LpSolverInterface` | on HiGHS the same `Highs` calls in the same order (`addCol` is `addCols(1, ...)`, `changeColCost` is `changeColsCost(1, ...)`, the bound setters stay two separate edits); row names are not passed (no numeric effect) |
+| `passModel(HighsLp)` | `aux_lp_load` = `HighsLpBackend::loadHighsLpInto` | load path (stage 4a decision 1) |
+
+`hgs_optimize` and `hgs_status` stay, unchanged, for the KKT MIP (B1) and
+the PADM blocks (B15/B16), which are out of scope.
+
+### Per-site option and call audit
+
+Everything not listed is the preset row above. "Inherited" means options a
+site never wrote: all aux LPs were fresh `Highs` without `passOptions`, so
+they ran at HiGHS's defaults, and still run at the backend's defaults except
+where the tolerance verdict below pins them.
+
+| Site | Before | Now |
+|---|---|---|
+| B2 Kelley (`strategy_cuts.cpp`), main thread, setup | `Highs kel` + `hgs_aux_lp(threads = configured)`; `ModelBuilder::hpr` into it; `detect(kel)`; `addRow` per cut; `hgs_optimize` per round, no time limit | `ModelBuilder::hpr` into a `Highs` used as a model only; `detect` on it; once the structure matches, an aux LP (presolve off, configured threads) loads it, takes the cut rows via `aux_lp_add_constr` and re-solves. A quadratic HPR (`hgs_num_qnzs > 0`) gets no closure (deviation 1) |
+| B3 Slater HPR, main thread, setup | `hgs_aux_lp(threads, presolve off, time_budget)`; `simplex_strategy = 4`; sense max; `hgs_obj_coeffs` / `hgs_obj_coeff` flips | built as B2's model, loaded; `LpSettings::method = kPrimalSimplex` (HiGHS: `solver = simplex`, `simplex_strategy = 4`; `solver` was `choose`, which HiGHS's LP path runs as simplex); `changeObjectiveSense`, `changeColCostsRange`, `changeColCosts`; lifetime budget; tolerances pinned |
+| B4 Slater CC | `hgs_aux_lp(threads, presolve off, time_budget)`; built by `hgs_add_var` / `hgs_lb` / `hgs_ub` / `hgs_add_constr`; `hgs_rhs` flips | the same edits through `aux_lp_*`; lifetime budget; tolerances pinned |
+| B5 Slater screen | `hgs_aux_lp(threads, presolve choose, time_budget)`; objective replaced per round (`hgs_obj_coeffs`) | the same; `aux_lp_set_costs` (range form, as before); lifetime budget |
+| B6 Slater certificate | `hgs_aux_lp(threads, presolve choose)`, no time limit | the same; tolerances pinned |
+| B7 greedy follower `foll_`, own async thread | `hgs_aux_lp(1, presolve choose)` then `presolve` on/off per the first-solve mode (sticky); `give_budget`: `time_limit = getRunTime() + budget` (or `budget` with `HBS_GREEDY_CUMULATIVE_CLOCK=0`); optional tick clamp; `setSolution` warm start (opt-in) | `presolve = kOff` configured, the mode's choice as `LpSolveRequest::presolve` per solve; `solve_time_limit()` returns the per-solve limit (`=0`: lifetime reading); `work_limit`; the warm start through `LPIFACE-HATCH(B7)` |
+| B8 greedy HPR seed `fc_hpr_` | `hgs_init` + output off + `threads = 1` (no `hgs_aux_lp`, presolve `choose`); `hgs_add_vars` / `hgs_add_constrs` | `aux_lp_settings(1, presolve default)`; `aux_lp_add_vars` / `aux_lp_add_constrs` |
+| B9 greedy dual LP `dual_lp_` | `hgs_aux_lp(1, presolve choose)` + `passModel(HighsLp)`; `changeColsBounds(0, n-1)` | loaded; `changeColBoundsRange` |
+| B10 rounding polish `polish_`, async | `hgs_aux_lp(1, presolve off, output = HBS_ROUND_DEBUG)` + `passModel`; `time_limit = time_cap` (absolute) per solve | loaded; per-solve `time_cap - polish_secs_` (lifetime reading); `effort()` for `polish_ticks_used()` |
+| B11 DVS `plp_`, async | `hgs_aux_lp(1, presolve off)`; `presolve = on` around the first pinned LP of a call; `run_lp`: `time_limit = getRunTime() + ...`, clamp `stop_tick_` (callbacks started under det) | `LpSolveRequest::presolve = kOn` on that solve; `time_limit`, `work_limit` per solve |
+| B12 DVS `dlp_` (hand pivot) | `simplex_scale_strategy = 0` at build; `getBasis` statuses, `getBasicVariables`, `getReducedColumn(j, w, &nnz, idx)`; fresh `HighsBasis` (alien) + `setBasis` + `run`; dual start: `presolve = on`, `simplex_scale_strategy = 1`, `solver = ipm`, `ipm_iteration_limit`, restored afterwards | scale strategy through `from()` at build and around the presolved dual start (decision 5); `colBasisStatus` / `rowBasisStatus`, `basicHeader` translated to the walk's `j` / `-(i+1)` encoding, `tableauColumn` (decision 4), an `LpBasis` with `exact = false` + `setBasis`; dual start as request fields `presolve = kOn`, `method = kBarrier`, `ipm_iteration_limit` (restored by the backend) |
+| B13 DVS `elp_` | `HighsLp` copy of `plp_->getLp()` with original boxes, zero cost, offset 0, `passModel` | `plp_->getModel(LpModel)`, the same edits, `loadModel` (names and annotation residue dropped: neither reaches an LP solve; `from_bilevel_driver` only selects a log line) |
+| B14 `user_dual_lp_`, std::async | `hgs_aux_lp(1, presolve off)` + `passModel`; `changeColsBounds`; `time_limit = getRunTime() + wall`; tick clamp; raw `run()` on the async thread | loaded; `changeColBoundsRange`; `time_limit`, `work_limit`; `solve()` on the async thread |
+| recession check, main thread, bilevel presolve | raw `Highs`: `output_flag` off, `threads = T` (the resolved option, possibly 0), `presolve = on`, `solver = simplex`; `passModel` (row-wise `HighsLp`); `time_limit = remaining` on a fresh instance; `run()` | not the preset (it never had hgs_init's tuning): `LpSettings` output off, presolve on, `method = kDualSimplex` (`simplex_strategy = 1` is HiGHS's default), `kFixed` with `num_threads = T`; `aux_lp_load`; `time_limit = remaining` |
+
+Thread context, for decision 1: B2-B6 and the recession check run on the
+main thread during setup (the first may be the thread's first solve);
+B7-B14 run on fresh `std::async` threads (no scheduler) -- greedy, rounding,
+DVS and the dual completion are always launched that way.
+
+### Tolerance verdicts
+
+| Site | Depends on the backend's default tolerances? | Verdict |
+|---|---|---|
+| B2 Kelley | No. Each cut is a value-function minorant valid at every bilevel-feasible point by construction; the LP only chooses which valid cuts to add and reports a diagnostic bound | defaults |
+| B3 Slater HPR | Yes: `alpha_i` and `phi_max` are LP optima that enter the committed dual bounds and the certificate row | **pinned** (primal and dual feasibility 1e-7, HiGHS's defaults: bitwise neutral) |
+| B4 Slater CC | Yes: a CC bound is valid at any FEASIBLE CC point (primal feasibility) and is applied to the model's dual column ubs | **pinned** |
+| B5 Slater screen | No: it only decides which CC LPs run; a wrong verdict costs a bound or a CC solve, never validity | defaults |
+| B6 Slater certificate | Yes: the row added to the model is valid at a feasible certificate point | **pinned** |
+| B7-B9 greedy | No: every candidate (primal and duals) is re-certified by the user-solution gate (`solutionFeasible`); the dual selection also has its exact value check. `user_greedy_`'s follower response is handed to user code, but nothing the solver concludes rests on it; a point the user submits is certified | defaults |
+| B10 polish | No: a candidate, gate-certified | defaults |
+| B11-B13 DVS | No: every walk point is a candidate the gate certifies | defaults |
+| B14 dual completion | No: the completed vector is offered to the gate and certified | defaults |
+| recession check | No: only `kImprovingDirection` is consumed (`ll_presolve.cpp`), and it rests on `certificate()` / `rational_direction()`, an exact check of the direction; "no direction found" concludes nothing | defaults |
+
+Open question 8's argument covers the "defaults" rows: a second backend's
+defaults change strength or the chance of a find, never soundness.
+
+### Decisions
+
+1. **Thread policy = what `hgs_optimize` did, per thread context.**
+   `aux_lp_threads(T)`: `T == 1` is `kSerial` (HiGHS: `threads` = the
+   calling thread's scheduler size or 1, `parallel = off`), anything else
+   `kFixed(T)`.
+   - Async heuristic threads (B7-B14, `T = 1`): a fresh thread has no
+     scheduler, so before `threads = 1` created a one-thread one; `kSerial`
+     writes `threads = 1` too. Should one ever run on a scheduler worker,
+     `kSerial` is the old swap (`threads = attached`, `parallel = off`).
+     The only difference is `parallel = off` where the old code left
+     `choose` with one thread: HiGHS's simplex never reads `parallel` and
+     neither does IPX; only HiPO does (deviation 4).
+   - Main thread at setup (B2-B6, `T` = the configured `threads`; recession,
+     `T` = the resolved option): this may be the thread's FIRST solve, which
+     creates its scheduler. `kSerial` would create a one-thread scheduler
+     there, and the KKT MIP at `-j 2` would then be refused ("global
+     scheduler has already been initialized"). `kFixed(T)` writes exactly
+     the old `threads = T` (including `T = 0`, HiGHS's automatic count,
+     which a raw `--highs-option threads=0` can produce; the neutral header
+     now documents `num_threads = 0` as the backend's automatic count, which
+     CPLEX's `CPX_PARAM_THREADS = 0` also means). With `T == 1` the old swap
+     applied, so `kSerial`. The recession check used raw `run()` without
+     the swap; `kFixed` for every `T` is that.
+2. **Lifetime budgets.** Slater (`time_budget` per LP), the rounding polish
+   (`time_cap` per solve) and greedy under `HBS_GREEDY_CUMULATIVE_CLOCK=0`
+   wrote an ABSOLUTE `time_limit` on a persistent instance. HiGHS reads it
+   against the instance's accumulated run clock, so it was a budget over
+   every solve of that instance (the pathology greedy's knob documents).
+   The per-solve limit that keeps that reading is the budget less the
+   seconds the instance has solved for (`LpSolveResult::seconds`, steady
+   clock around the backend call, which measures the same span as HiGHS's
+   run clock up to microseconds). Only matters when the budget binds:
+   `-t 6` on xuLarge500-1 with `HBS_SLATER=row HBS_SLATER_ALPHA_LP=1` stops
+   the HPR LP in both arms (at LL row 95 / 89, wall-dependent either way).
+   For the polish this preserves what looks like a latent bug (once polish_
+   has solved for longer than a fire's `time_cap` in total, its solves stop
+   at once); fixing it is a behaviour change, out of scope here.
+3. **Model builders stay on `Highs`.** `ModelBuilder::hpr` writes a `Highs&`
+   (B2, B3). Rather than duplicate it, the HPR is built on a `Highs` used as
+   a model only and loaded with `aux_lp_load`; a CPLEX backend takes it
+   through `fromHighsLp`. The simple models (CC, screen, certificate,
+   `foll_`, `fc_hpr_`) are built directly on the interface with the same
+   edit sequence as before, so HiGHS holds the identical model.
+4. **B12: the tableau column keeps HiGHS's order.** The walk's ratio test
+   breaks near-ties (`ratio <= tbest + 1e-12` and `|w_i| > lw`) in the
+   order the nonzeros are listed, so the position-ordered list stage 1 gave
+   would change pivots. `HighsLpBackend::tableauColumn` now makes the
+   indexed `getReducedColumn` call, as the walk did: same FTRAN, same dense
+   values, the HVector order (kernel order below 10% density, position order
+   above). Stage 1 avoided that call for `basisSolveInterface`'s
+   null-pointer branch (`count > num_row`), which is unreachable after
+   `HFactor::ftranCall`'s `reIndex()`. The header comment now says the
+   nonzeros come in the backend's order, as for `basisInverseRow`. The basis
+   statuses, the basic header (`getBasicVariables`' `-(i+1)` encoding is
+   computed from the header's `num_col + i`) and the pivoted basis (an
+   `LpBasis` with `exact = false`: HiGHS gets a fresh alien `HighsBasis`,
+   as before, payload none) are all core or `kLpCapabilityTableau`; a
+   backend without the tableau would answer from the stage 5 shadow
+   (`LpHighsShadow`), as the capability table says. Nothing B12 needs is
+   HiGHS-specific except the scale strategy (decision 5).
+5. **The walk's scale strategy stays HiGHS tuning.** `dlp_` runs with
+   `simplex_scale_strategy = 0`, and 1 around the presolved dual start. It
+   has no neutral meaning (numerics, not the result contract), so it goes
+   through `from()->setHighsOptionValue`; another backend ignores it. Unlike
+   the other set-up it is toggled around one solve, not only at build.
+6. **Statuses and errors.** `hgs_optimize` threw on a `kError` return
+   unless the model status was `kSolveError`, and `hgs_status` threw on
+   statuses it did not list (`kModelEmpty`, `kLoadError`, ...). The
+   interface reports a failed solve as `kError`, which `aux_lp_exit_code`
+   maps to `NUMERIC` -- what `kSolveError`, the only error status an LP
+   solve produces in practice, mapped to. So nothing throws now; the sites'
+   "not optimal" branches handle it. `kModelEmpty` cannot occur (every aux
+   LP has columns) and is decided from the row bounds anyway.
+7. **No new neutral API.** Maximize sense (`changeObjectiveSense`),
+   objective replacement (`changeColCosts`, `changeColCostsRange`), the
+   tableau and the basis calls were all there. The neutral layer changed in
+   two comments (tableau column order; `num_threads = 0`).
+
+### Deviations
+
+| Before | Now | Reason / reach |
+|---|---|---|
+| A quadratic HPR (leader objective with `Hu`/`Gu`) made the Kelley and Slater "LPs" QPs | Kelley adds no cuts; Slater reports "no bound: HPR LP not built" | The interface is LP-only. Slater zeroes the objective, so its QP was a latent bug (the Hessian stayed); Kelley's minorants are linear. Reached only on a QUADOBJ instance whose structure matches (none in the control set) |
+| Exceptions from `hgs_optimize` / `hgs_status` (load/model errors, unlisted statuses) | `kError` -> `NUMERIC`, handled as "not optimal" | decision 6; never reached in the runs below |
+| DVS IPM dual start under `det`: the tick-clamp callback stayed started, so a post-crossover simplex clean-up was clamped | The barrier request carries no work limit (the interface refuses one a method cannot honour); the `ipm_iteration_limit` bounds the IPM as before, the wall `time_limit` stays | Differs only if that clean-up runs past the remaining tick budget. `dvs-nopoint` on satellites2-40_50_50 (presolve + IPM dual start) is bitwise identical |
+| `parallel` left at `choose` on single-thread aux LPs | `kSerial` writes `parallel = off` | HiPO builds only (the DVS IPM dual start's `solver = ipm` can pick HiPO, which reads `parallel`); simplex and IPX ignore it |
+| DVS `basicHeader()` needs a factorization; `getBasicVariables` would have built one | `read_dual_state` fails (`dual-start-fail` / `pivot-fail`) without one | HiGHS keeps the factorization after every optimal simplex solve, including the presolved and IPM dual starts (postsolve ends in a simplex clean-up); not reached |
+| Work charged for a failed DVS solve read HiGHS's iteration counts | `LpSolveResult` reports -1 on `kError`, charged as 0 | never reached |
+| A failed polish `passModel` was ignored (the restore originals then read an empty model) | no polish LP; `run()` returns false | not reached |
+| The recession check's "auxiliary deadline rejected" branch | removed: the limit is a request field, and `remaining > 0` is finite | `setOptionValue` never rejected it |
+| Slater/strategy-cut row and column names | not passed | no numeric effect |
+
+### Hatch census
+
+One new tagged hatch: `LPIFACE-HATCH(B7)` in
+`BilevelGreedy::solve_follower_on`, `Highs::setSolution` for the opt-in
+follower warm start (`HBS_GREEDY_FOLL_WARMSTART`, off by default, measured
+negative): a primal start for HiGHS's crash basis has no neutral form; on
+another backend the solve starts without it. The access rule lists
+`setSolution` warm starts among the out-of-scope uses the hatch is for (the
+count that must fall is that of migration hatches, of which none is left).
+With M8 that makes two tagged casts. Other `HighsLpBackend` uses in `highs/bilevel`, none with a neutral
+meaning: `make_aux_lp`'s tuning (`log_to_console`, two carries, frozen
+random vectors), DVS's `simplex_scale_strategy`, and the static
+`loadHighsLpInto`.
+
+Raw `Highs` left in `highs/bilevel`, none of which solves an LP:
+
+| Where | Why it stays |
+|---|---|
+| `KktReformulation::model_` (B1) | The KKT MIP: out of scope |
+| `PadmReformulation::model_1st_` / `model_2nd_` (B15/B16) | PADM's LP/QP/MIP blocks: out of scope (`hgs_optimize`, `hgs_status_or` unchanged) |
+| `KktReformulation::add_strategy_value_root_cuts` `Highs hpr`, `slater::build_slater_hpr_lp` `Highs model` | `ModelBuilder::hpr` output, loaded into the aux LP; never solved |
+| `InstanceLoader::mps_model_` | MPS read (`hgs_read` = `readModel`); no solve |
+| `solver.cpp` `option_probe` | Resolves `-j` / `--highs-option` thread settings; no model |
+| `const Highs&` readers: `gated_network::detect`, `sd_exact::leader_binarization_certified`, `strategy_cuts::family_cut_violation`, the greedy / rounding / DVS constructors, `ModelBuilder` | Read (or build) the KKT model; no solve |
+
+### Validation
+
+Baseline: the stage 4a head (68bb542474) exported and built with the same
+flags (Release, `BUILD_BILEVEL`, `ALL_TESTS`). Candidate: the stage 4b head.
+Deterministic fields: stage 4a's plus, in `-V` runs, every DVS line
+(`[dvs-seeded]`, `[dvs-rootlp]`, `[dvs-nopoint]`: LPs, LP iterations, FTRANs,
+moves, ticks, effort; wall fields stripped), `[greedy-sel]`, `[greedy-root]`
+(`HBS_FC_DEBUG=1`: seed and whether the HPR LP ran), `[strat-cuts]`,
+`[slater]` (counts, bounds and LP counts; times stripped), the `Unboundedness`
+row, and the root heuristics table rows without their time column.
+
+Where each site fires (`-j 1`, both arms; the counts are identical):
+
+| Site | Runs and activity |
+|---|---|
+| B2 Kelley | tree-25_1-3-3_001 (19 cuts), tree-50_3-3-1_003 (12), tree-80_3-3-1_004 (14), rndgraph-50_1-3-3_002 (120) |
+| B3-B6 Slater (`HBS_SLATER=row HBS_SLATER_ALPHA_LP=1`) | bmilplib_410_10: 2 screen + 278 aux LPs, 112 of 574 duals covered and tightened, certificate row 112 nonzeros; xuLarge500-1: 2 + 353, 151 of 700, 151 |
+| B7 follower LP | every greedy completion row: 2AP05-1/-2/-15, lseu-0.9, T1-6-3, air04-0.1, rndgraph, tree-*, momentum1_0_100, enigma-0.5, interKP-*, ... |
+| B8 HPR seed | neos-933966_50_50 with `HBS_GREEDY_COUPLING_GATES_COMPLETION=0` (documented knob; the default gates this coupling-0.3 instance out), `mip_max_nodes=1`: the HPR LP runs twice and wins (`seed=hpr`) |
+| B9 dual LP | momentum1_0_100: 1 candidate violates the effective dual box, 1 selected |
+| B10 polish | the Polish rows of the same runs (1-2 per run) |
+| B11/B12 walk (seeded, root-LP lanes) | 2AP05-2: 1,217 pinned LPs, 316 pivots, 13,575 tableau columns; 2AP05-15: 974 / 150 / 6,201; 2AP05-1: 764 / 330 / 14,438; enigma-0.5: 282 / 249 / 16,486; plusBCPIns_10_7_1: 138 / 134 / 14,969; lseu-0.9: 130 / 112 / 13,152; interKP-100-1-1: 368 / 111 / 10,894; general20-30-20-20-20-8: 1,553 / 85 / 3,725 |
+| B12 presolved IPM dual start (`dvs-nopoint`) | satellites2-40_50_50; mine-90-10_50_50 |
+| B13 elastic gap LP | mine-90-10_50_50: 1,992 gap LPs, 67 pivots (feasibility phase) |
+| B14 dual completion | `hbs-test-user-heur` `primal` (completed, certified, injected) and `primaldeadline` on tree-25_1-3-3_001; `user_greedy_` (B7-B9) in `response`, `respopt` (general20-20-10-20-20-4, hp1.dat-100) and `accept` |
+| recession check | the direction LP runs ("no improving direction found") on 8 of the 17 control-set bilevel runs (bmilplib_410_10 both modes, general20-4, general30 both modes, interKP-100-1-1, interKP-400-3-1, xuLarge500-1) and on T1-6-3, general20-30-8, xuLarge1000-3; the improving-direction path is `hbs_unit_follower_unboundedness` and `hbs_follower_unboundedness_*` |
+
+| Check | Result |
+|---|---|
+| -j 1, stage 4a's control set (24 runs, enigma-0.1 as a plain MIP for the pump, two `mip-lp` runs) | identical |
+| -j 1, the 17 control-set bilevel runs again with `-V` | identical, every site line included |
+| -j 1, 17 site-firing runs (`-V`, `HBS_FC_DEBUG=1`, the knobs above) | identical: Kelley rounds and bounds, Slater counts and bounds, greedy selection and seed lines, every DVS line (LPs, LP iterations, FTRANs, moves, ticks, effort), heuristics table rows, reports |
+| Slater tolerance pin (separate commit) | the two Slater runs identical again |
+| User-heuristic child cases `det`, `flooddet`, `flood`, `nodebudget`, `bogus`, `nodeaccept`, `primal`, `primaldeadline`, `response`, `respopt` (2), `accept` | same verdicts in both arms (wall-time lines aside), all exit 0 |
+| `LpIfaceDualVertexPattern` (new) | the walk's sequence on adlittle and 25fv47 -- statuses, header, every nonbasic column's tableau column (values and order, some not in position order), alien pivot basis, re-solve -- bitwise the raw recipe over 6 moves each |
+| -j 2, site and control sets, two runs per arm | every site fires in every run with the same counts as at -j 1 where the run reproduces (Kelley cuts, Slater LP counts, selection, HPR seed, DVS LPs and pivots, polish rows, recession verdicts); no failed or refused solve. Statuses and objectives agree on every run except general30 `mip-lp` (node-limited, varies in both arms as in stages 3/4a) and air04-0.1 (Optimal in all four, primal bounds within the gap tolerance, varies in both arms) |
+| -j 2, self-reproducible baseline | 9 of 17 site runs (T1-6-3, momentum1, rndgraph, both Slater runs, tree-*, xuLarge1000-3) and 15 of 24 control runs (stage 4a's eight bilevel runs plus the 7 plain MIPs): identical to the candidate. The other runs differ between the baseline's own two runs, and between the candidate's |
+
+Tests: full `ctest` (280), `ctest -R hbs --no-tests=error` (112), each
+`[lp_iface]` case on its own (36; `LpIfaceTableau` now also compares the
+tableau column with the raw indexed call). The neutrality grep prints only
+the allowed hits.
+
+Performance (Mac, sequential, alternating order, 7 runs; 5 for
+general20-30-8 and momentum1; rough): median wall, candidate over baseline,
+and the median DVS wall (the `[dvs-*]` lines' `time=`), deterministic fields
+(nodes, LP iterations, DVS LPs and LP iterations) identical in every run:
+
+| Instance | What is hot | Wall | DVS wall |
+|---|---|---|---|
+| 2AP05-2 | DVS 1,217 LPs, 13,575 tableau columns | 0.998 | 0.97 |
+| 2AP05-15 | DVS 974 LPs, 6,201 tableau columns | 0.976 | 1.04 |
+| general20-30-20-20-20-8 | DVS 1,553 LPs | 0.935 | 1.01 |
+| lseu-0.900000 | DVS 130 LPs / 13,152 tableau columns; greedy, polish | 1.004 | 1.00 |
+| momentum1_0_100 | greedy follower + dual selection LP | 0.985 | -- |
+
+No per-solve overhead is visible: a DVS pinned LP is about 0.1 ms here, and
+the interface adds a request apply/restore and a virtual call per solve.
 
 ## Open questions
 
