@@ -284,6 +284,7 @@ HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
     : config_(config), convert_index_(!lp_iface_highs::kSameIndex) {
   // Both are +infinity (numeric_limits); not a constant expression in C++11.
   assert(kLpInf == kHighsInf);
+  assert(kHighsIllegalInfeasibilityMeasure == kLpInf);
   if (config_.silent) highs_.setOptionValue("output_flag", false);
   if (config_.options) highs_.passOptions(*config_.options);
   construction_status_ = enforceInfiniteBound();
@@ -924,6 +925,8 @@ void HighsLpBackend::fillResult(HighsStatus call_status,
   result.primal_status = lp_iface_highs::solutionStatusFromHighs(info.primal_solution_status);
   result.dual_status = lp_iface_highs::solutionStatusFromHighs(info.dual_solution_status);
   result.basis_valid = info.basis_validity == kBasisValidityValid;
+  // HiGHS reports an unknown measure as kHighsIllegalInfeasibilityMeasure,
+  // which is +infinity: the neutral kLpInf (asserted at construction).
   result.max_primal_infeasibility = info.max_primal_infeasibility;
   result.max_dual_infeasibility = info.max_dual_infeasibility;
   result.simplex_iterations = info.simplex_iteration_count;
@@ -937,8 +940,8 @@ void HighsLpBackend::fillResult(HighsStatus call_status,
     result.objective = kLpInf;
     result.primal_status = LpSolutionStatus::kNone;
     result.dual_status = LpSolutionStatus::kNone;
-    result.max_primal_infeasibility = -1.0;
-    result.max_dual_infeasibility = -1.0;
+    result.max_primal_infeasibility = kLpInf;
+    result.max_dual_infeasibility = kLpInf;
     result.simplex_iterations = -1;
     result.ipm_iterations = -1;
     result.crossover_iterations = -1;

@@ -307,15 +307,14 @@ struct LpSolveResult {
   LpSolutionStatus primal_status = LpSolutionStatus::kNone;
   LpSolutionStatus dual_status = LpSolutionStatus::kNone;
   bool basis_valid = false;
-  // Unscaled maximum infeasibilities.  Unknown is reported as a negative
-  // value or as +kLpInf (the backend's choice); only a finite value >= 0 is
-  // a measurement.
-  double max_primal_infeasibility = -1.0;
-  double max_dual_infeasibility = -1.0;
+  // Unscaled maximum infeasibilities, >= 0.  Unknown is +kLpInf, so "is it
+  // within tolerance" is a single comparison.
+  double max_primal_infeasibility = kLpInf;
+  double max_dual_infeasibility = kLpInf;
   // Iterations of THIS solve: 0 for a method that did not run in it, -1
   // when the call failed (status kError: refused, or the backend call
   // returned an error).  On kError the other scalars are "unknown" too
-  // (objective kLpInf, solution status kNone, infeasibilities -1);
+  // (objective kLpInf, solution status kNone, infeasibilities kLpInf);
   // native_status may still carry the backend's raw code.
   LpCount simplex_iterations = -1;
   LpCount ipm_iterations = -1;
