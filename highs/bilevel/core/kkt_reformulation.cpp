@@ -885,18 +885,20 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
         // DEFAULT ON; HBS_STRATEGY_CUTS=0 disables (literature-only arms).
         if (!::highs::bilevel::util::hbs_env_on("HBS_STRATEGY_CUTS", true))
           return 0;
-        Highs kel;
-        // rows are appended between solves: keep the basis warm (presolve off)
-        ::highs::bilevel::util::hgs_aux_lp(kel, IntValue(threads));
-        ModelBuilder::hpr(kel, data_);
+        // The HPR, integrality relaxed: a model only (no solve here); the
+        // Kelley closure loads it into its LP once the structure matches.
+        Highs hpr;
+        ::highs::bilevel::util::hgs_init(hpr);
+        ModelBuilder::hpr(hpr, data_);
         // batched: the per-column setter is O(num_col) inside HiGHS
         ::highs::bilevel::util::hgs_vtype_range(
-            kel, Index(0), data_.num_primal_vars - 1,
+            hpr, Index(0), data_.num_primal_vars - 1,
             ::highs::bilevel::util::hgs_continuous());
-        ::highs::bilevel::util::hgs_update(kel);
+        ::highs::bilevel::util::hgs_update(hpr);
         const Real time_cap =
           std::min(Real(30), std::max(Real(5), Real(0.1) * bnb_time_limit));
-        return strategy_cuts::add_root_cuts(model_, kel, data_, time_cap);
+        return strategy_cuts::add_root_cuts(model_, hpr, data_, time_cap,
+                                            IntValue(threads));
       }
 
 
