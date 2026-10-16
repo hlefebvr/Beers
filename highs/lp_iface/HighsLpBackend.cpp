@@ -288,6 +288,9 @@ HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
   if (config_.profiling) highs_.setProfiling(config_.profiling);
   // Used at construction only; do not keep a pointer the owner may free.
   config_.options = nullptr;
+  // HVector's default constructor leaves `size` uninitialised, and the
+  // queries below compare it with num_row before calling setup().
+  scratch_.setup(0);
 }
 
 HighsLpBackend::~HighsLpBackend() {}
