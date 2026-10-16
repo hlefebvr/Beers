@@ -3213,8 +3213,8 @@ TEST_CASE("LpIfaceConformanceDualSigns", "[lp_iface]") {
 }
 
 // Statuses agree, where kLower and kUpper of an equality row or a fixed
-// column are the same thing (HiGHS may report either; CPLEX's 'E' row and
-// a fixed column read back as kLower).
+// column are the same thing (contract, LpBasisStatus: HiGHS may report
+// either; CPLEX's 'E' row and a fixed column read back as kLower).
 void requireSameStatuses(const LpModel& model, const LpBasis& a,
                          const LpBasis& b) {
   REQUIRE(a.col_status.size() == b.col_status.size());
@@ -3293,6 +3293,42 @@ TEST_CASE("LpIfaceConformanceBasisRoundTrip", "[lp_iface]") {
         LpBasis installed;
         REQUIRE(other->getBasis(installed) == LpReturn::kOk);
         requireSameStatuses(model, installed, basis);
+      }
+      // kLower and kUpper swapped on every nonbasic equality row and fixed
+      // column: the same basis, accepted by every backend.
+      {
+        LpBasis swapped = basis;
+        swapped.exact = true;
+        int num_swapped = 0;
+        auto swap = [&num_swapped](LpBasisStatus& st) {
+          if (st == LpBasisStatus::kLower) {
+            st = LpBasisStatus::kUpper;
+            num_swapped++;
+          } else if (st == LpBasisStatus::kUpper) {
+            st = LpBasisStatus::kLower;
+            num_swapped++;
+          }
+        };
+        for (LpIndex j = 0; j < model.num_col; j++)
+          if (model.col_lower[j] == model.col_upper[j])
+            swap(swapped.col_status[j]);
+        for (LpIndex i = 0; i < model.num_row; i++)
+          if (model.row_lower[i] == model.row_upper[i])
+            swap(swapped.row_status[i]);
+        for (LpBackendKind target : kinds) {
+          INFO("swapped into " << lpBackendName(target) << ", "
+                               << num_swapped << " swapped");
+          std::unique_ptr<LpSolverInterface> other =
+              conformanceSolver(target);
+          REQUIRE(other->loadModel(model) == LpReturn::kOk);
+          REQUIRE(other->setBasis(swapped) == LpReturn::kOk);
+          LpSolveRequest request;
+          request.presolve = LpToggle::kOff;
+          REQUIRE(other->solve(request, result) == LpReturn::kOk);
+          REQUIRE(result.status == LpStatus::kOptimal);
+          REQUIRE(result.simplex_iterations == 0);
+          REQUIRE(closeRel(result.objective, objective, 1e-7));
+        }
       }
       // clearSolverState drops the basis: the next solve is cold.
       REQUIRE(be->clearSolverState() == LpReturn::kOk);

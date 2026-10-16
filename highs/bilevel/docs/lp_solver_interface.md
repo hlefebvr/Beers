@@ -1607,10 +1607,13 @@ None needed a contract change. To decide in stage 5b or later:
    itself (`CPX_PARAM_EPRHS` as the tolerance); uncrossing writes the real
    row back. `notifyExternalChange` re-reads the placeholders, not the
    crossed bounds.
-2. **Equality rows' status.** The header says equality rows use `kLower`;
-   HiGHS reports `kUpper` for the row-kinds LP's equality row. CPLEX reads
-   `kLower`. The conformance test treats the two as equal on equality rows
-   and fixed columns; the header comment should say so.
+2. **Equality rows' status** (decided in the review). The header said
+   equality rows use `kLower`, but HiGHS reports `kUpper` for the
+   row-kinds LP's equality row, and CPLEX reads `kLower`. Contract now
+   (`LpBasisStatus`): on an equality row or a fixed column a nonbasic
+   `kLower` and `kUpper` are equivalent, a backend may report either and
+   `setBasis` accepts either. `LpIfaceConformanceBasisRoundTrip` installs
+   the swapped statuses into every backend (0-iteration re-solve).
 3. **A column-less LP's objective.** HiGHS reports 0 for its `kModelEmpty`,
    CPLEX the offset. The contract is silent; the test compares statuses only.
 4. **Work units.** The provisional `nativeEffortPerUnit` of 1.0 is about six

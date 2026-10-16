@@ -125,7 +125,9 @@ enum class LpSolutionStatus { kNone = 0, kInfeasible, kFeasible };
 //   kLower  activity at row_lower      kUpper  activity at row_upper
 //   kBasic  logical basic              kZero   free row/col, nonbasic at 0
 //   kNonbasic  nonbasic, bound left to the backend (input only)
-// Equality rows (lower == upper) use kLower.
+// On an equality row or a fixed column (lower == upper) a nonbasic kLower
+// and kUpper are equivalent: a backend may report either, and setBasis
+// accepts either.
 enum class LpBasisStatus : uint8_t {
   kLower = 0,
   kBasic,
