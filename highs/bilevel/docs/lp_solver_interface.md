@@ -630,17 +630,40 @@ are identical.
 | 6 plain MIPs through `highs`: bell5, lseu, dcmulti, gesa2, flugpl, infeasible-mip0 | identical at the same points |
 | M7 forced (node iteration limit 5, both arms patched alike): 7 runs, 2-82 recoveries each | identical |
 
-The instrumented build counted what the set reaches: CLNS deadline stops
-(eil33 7, interKP 57), frozen-randvec guard trips (7 runs), M4 (enigma 7),
-M3 and sub-MIP `exportLp` (plain MIPs), restart exports (lseu, bell5,
-general30 `mip-lp`), Farkas proofs, degenerate-dual corrections, the
-tableau separator (plain MIP) and the complementarity cuts' dense tableau.
-It also compared every `exportLp()` with the raw `getLp()` field by field
-(structure, names, model name, `bilevel_` residue, flags): 0 mismatches
-over the control set and 20 `check/instances` MIPs. At -j 2 (and -j 3 with a zero race
-grace) the race path runs, lanes win and their basis installs with a
-0-iteration warm re-solve as on the baseline; statuses and objectives
-agree with the baseline within its own -j 2 variation.
+Coverage, counted by an instrumented build of the head (counters at each
+path's entry; 35 runs: the control set plus 18 more `check/instances`
+MIPs at `--threads 1`; total count / runs where it fired):
+
+| Path | Count | Runs |
+|---|---|---|
+| node LP solves (`resolveLp` / all relaxation solves) | 119,748 / 122,027 | 25 |
+| dives (`HighsSearch::dive`) | 39,716 | 19 |
+| strong-branching solves (`Playground::solveLp`) | 1,662 | 7 |
+| node basis stores / installs | 50,830 / 44,698 | 20 |
+| Farkas proofs / degenerate-dual corrections | 15,839 / 6,029 | 13 / 14 |
+| tableau separator / complementarity cuts' dense tableau | 596 / 2,629 | 13 / 10 |
+| CLNS work-deadline stops (eil33, interKP) | 64 | 2 |
+| frozen-randvec guard trips | 17 | 7 |
+| sub-MIPs / `exportLp` (sub-MIPs and restarts) / restart exports | 73 / 50 / 9 | 12 / 9 / 7 |
+| M3 rounding LPs / M4 (enigma) / M7, unforced (flugpl, infeasible-mip0) | 237 / 7 / 6 | 8 / 1 / 2 |
+| feasibility pump: entered / ran (flugpl, infeasible-mip0) | 4 / 2 | 4 / 2 |
+
+The pump returns at once on the two `mip-lp` runs (complementarity
+present) and is not entered at all on bell5, lseu, dcmulti, gesa2, egout or
+p0548: the root runs it only while no incumbent exists, and a breakpoint
+on `HighsPrimalHeuristics::feasibilityPump` never fires there. Every
+`exportLp()` was compared with the raw `getLp()` field by field
+(structure, names, model name, `bilevel_` residue, flags): 0 mismatches.
+
+Time limit binding (status and no crash only; not bitwise): interKP at
+`-t 1/2/3` and air05 at `-j 2 -t 1/2/3` end with "Time limit reached"
+(exit 3), dcmulti at `--time_limit 0.05/0.3` likewise (exit 1, as on the
+baseline); up to 3 node LP solves per run stop with `kTimeLimit` (the MIP clock catches the rest between solves).
+
+At -j 2 (and -j 3 with a zero race grace) the race path runs, lanes win
+and their basis installs with a 0-iteration warm re-solve as on the
+baseline; statuses and objectives agree with the baseline within its own
+-j 2 variation.
 
 Tests: full `ctest` (280, including `unit_tests_all`), `ctest -R hbs`
 (112), and each `[lp_iface]` case on its own (28).
