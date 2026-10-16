@@ -186,6 +186,12 @@ class HighsLpBackend : public LpSolverInterface {
   LpReturn loadHighsLp(const HighsLp& lp);
   LpReturn loadHighsLp(HighsLp&& lp);
 
+  // Route every index array through the conversion buffers even when
+  // LpIndex and HighsInt coincide, so the HIGHSINT64 code paths run in a
+  // default build.  For tests; one way only (a build whose types differ
+  // always converts).
+  void forceIndexConversion();
+
   // ---- Raw solver (migration and out-of-scope features only) -------------
   // Every use is tagged LPIFACE-HATCH(<site id>) and reports mutations with
   // notifyExternalChange().  Nobody may call setCallback on it.
@@ -238,8 +244,8 @@ class HighsLpBackend : public LpSolverInterface {
   void fillResult(HighsStatus call_status, LpSolveResult& result) const;
   // LpIndex array as HighsInt array: the array itself when the types
   // coincide, otherwise a converted copy in `buffer`.
-  static const HighsInt* highsIndex(const LpIndex* data, LpIndex num,
-                                     std::vector<HighsInt>& buffer);
+  const HighsInt* highsIndex(const LpIndex* data, LpIndex num,
+                             std::vector<HighsInt>& buffer) const;
 
   Highs highs_;
   HighsLpBackendConfig config_;
@@ -257,7 +263,9 @@ class HighsLpBackend : public LpSolverInterface {
 
   // Scratch for sparse tableau/ray queries (HiGHS fills HVector).
   HVector scratch_;
-  // Index conversion scratch (used only when LpIndex != HighsInt).
+  // Convert index arrays (LpIndex != HighsInt, or forceIndexConversion()).
+  bool convert_index_;
+  // Index conversion scratch (used only when convert_index_).
   std::vector<HighsInt> index_scratch_;
   std::vector<HighsInt> index_scratch2_;
   mutable std::vector<LpIndex> header_scratch_;

@@ -165,8 +165,8 @@ LpReturn HighsLpBackend::returnFromHighs(HighsStatus status) {
 }
 
 const HighsInt* HighsLpBackend::highsIndex(const LpIndex* data, LpIndex num,
-                                           std::vector<HighsInt>& buffer) {
-  if (kSameIndex || data == nullptr)
+                                           std::vector<HighsInt>& buffer) const {
+  if (!convert_index_ || data == nullptr)
     return reinterpret_cast<const HighsInt*>(data);
   buffer.resize(num > 0 ? num : 0);
   for (LpIndex k = 0; k < num; k++) buffer[k] = data[k];
@@ -280,7 +280,7 @@ void HighsLpBackend::toHighsBasis(const LpBasis& from, HighsBasis& to) {
 // ---- Lifecycle ------------------------------------------------------------------
 
 HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
-    : config_(config) {
+    : config_(config), convert_index_(!kSameIndex) {
   // Both are +infinity (numeric_limits); not a constant expression in C++11.
   assert(kLpInf == kHighsInf);
   if (config_.silent) highs_.setOptionValue("output_flag", false);
@@ -314,6 +314,7 @@ std::unique_ptr<LpSolverInterface> HighsLpBackend::clone() const {
   copy->highs_.passModel(highs_.getLp());
   copy->highs_.setBasis(highs_.getBasis());
   copy->settings_ = settings_;
+  copy->convert_index_ = convert_index_;
   return std::unique_ptr<LpSolverInterface>(copy);
 }
 
@@ -382,7 +383,14 @@ LpReturn HighsLpBackend::loadModel(const LpModel& model) {
 LpReturn HighsLpBackend::loadModel(LpModel&& model) {
   if (!model.consistent()) return LpReturn::kError;
   HighsLp lp;
-  toHighsLp(std::move(model), lp);
+  if (convert_index_ && kSameIndex) {
+    // forceIndexConversion(): take the converting copy a HIGHSINT64 build
+    // takes for the index vectors.
+    toHighsLp(static_cast<const LpModel&>(model), lp);
+    model.clear();
+  } else {
+    toHighsLp(std::move(model), lp);
+  }
   dropEmulatedIterate();
   return returnFromHighs(highs_.passModel(std::move(lp)));
 }
@@ -575,7 +583,7 @@ LpReturn HighsLpBackend::deleteRowsRange(LpIndex from, LpIndex to) {
 
 LpReturn HighsLpBackend::deleteRowsMask(LpIndex* mask) {
   dropEmulatedIterate();
-  if (kSameIndex)
+  if (!convert_index_)
     return returnFromHighs(
         highs_.deleteRows(reinterpret_cast<HighsInt*>(mask)));
   const LpIndex num = numRows();
@@ -593,7 +601,7 @@ LpReturn HighsLpBackend::deleteColsRange(LpIndex from, LpIndex to) {
 
 LpReturn HighsLpBackend::deleteColsMask(LpIndex* mask) {
   dropEmulatedIterate();
-  if (kSameIndex)
+  if (!convert_index_)
     return returnFromHighs(
         highs_.deleteCols(reinterpret_cast<HighsInt*>(mask)));
   const LpIndex num = numCols();
@@ -924,7 +932,7 @@ bool HighsLpBackend::hasFactorization() const { return highs_.hasInvert(); }
 const LpIndex* HighsLpBackend::basicHeader() const {
   if (!highs_.hasInvert()) return nullptr;
   const HighsInt* header = highs_.getBasicVariablesArray();
-  if (kSameIndex) return reinterpret_cast<const LpIndex*>(header);
+  if (!convert_index_) return reinterpret_cast<const LpIndex*>(header);
   const LpIndex num_row = numRows();
   header_scratch_.resize(num_row);
   for (LpIndex i = 0; i < num_row; i++)
@@ -955,7 +963,7 @@ LpReturn HighsLpBackend::tableauRow(LpIndex position, LpSparseVector& row,
     row.setup(num_col);
   row.count = 0;
   const double* binv = binv_row ? binv_row->array.data() : nullptr;
-  if (kSameIndex) {
+  if (!convert_index_) {
     HighsInt count = 0;
     const HighsStatus status = highs_.getReducedRow(
         position, row.array.data(), &count,
@@ -1019,3 +1027,5 @@ void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,
   chain_ = chain;
   chain_data_ = chain_data;
 }
+
+void HighsLpBackend::forceIndexConversion() { convert_index_ = true; }

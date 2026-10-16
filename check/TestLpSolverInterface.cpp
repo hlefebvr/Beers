@@ -279,8 +279,13 @@ HighsStatus solveRaw(Highs& h, HighsLpEntry entry, bool node_resolve = false) {
   return node_resolve ? h.optimizeLpNodeResolve() : h.optimizeLp();
 }
 
-std::unique_ptr<HighsLpBackend> makeBackend(HighsLpEntry entry) {
-  return std::unique_ptr<HighsLpBackend>(new ProfiledBackend(entry));
+// convert_indices: run the HIGHSINT64 index-conversion paths
+// (HighsLpBackend::forceIndexConversion) in this build too.
+std::unique_ptr<HighsLpBackend> makeBackend(HighsLpEntry entry,
+                                            bool convert_indices = false) {
+  std::unique_ptr<HighsLpBackend> be(new ProfiledBackend(entry));
+  if (convert_indices) be->forceIndexConversion();
+  return be;
 }
 
 // Bitwise comparison of one solve on a raw Highs and on the backend.
@@ -334,9 +339,9 @@ void requireSameSolve(Highs& raw, HighsStatus raw_call, LpSolverInterface& be,
 // load_mode: 0 = LpModel rvalue (vectors moved), 1 = LpModel lvalue
 // (copied), 2 = HighsLp directly.
 void runForwardingScript(const HighsLp& lp, HighsLpEntry entry,
-                         int load_mode) {
+                         int load_mode, bool convert_indices) {
   RawHighs raw(entry);
-  std::unique_ptr<HighsLpBackend> be = makeBackend(entry);
+  std::unique_ptr<HighsLpBackend> be = makeBackend(entry, convert_indices);
   LpSolveResult result;
   HighsStatus raw_call;
   LpReturn be_call;
@@ -374,7 +379,7 @@ void runForwardingScript(const HighsLp& lp, HighsLpEntry entry,
     const double row_upper = lp.row_upper_[0];
     REQUIRE(R(raw.changeRowsBounds(1, &row, &row_lower, &row_upper)) ==
             be->changeRowBounds(1, &be_row, &row_lower, &row_upper));
-    REQUIRE(R(raw.changeRowsBounds(0, 0, &row_lower, &row_upper)) ==
+    REQUIRE(R(raw.changeRowsBounds(HighsInt{0}, HighsInt{0}, &row_lower, &row_upper)) ==
             be->changeRowBoundsRange(0, 0, &row_lower, &row_upper));
   }
   // Cost edits.
@@ -553,7 +558,8 @@ TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
     for (HighsLpEntry entry : entries) {
       INFO("fixture " << f << " entry " << static_cast<int>(entry));
       for (int load_mode = 0; load_mode < 3; load_mode++)
-        runForwardingScript(fixtures[f], entry, load_mode);
+        for (int convert = 0; convert < 2; convert++)
+          runForwardingScript(fixtures[f], entry, load_mode, convert != 0);
     }
   }
 }
@@ -797,7 +803,8 @@ TEST_CASE("LpIfaceFarkas", "[lp_iface]") {
   lp.row_lower_ = {1.0, -kHighsInf};
   lp.row_upper_ = {kHighsInf, 5.0};
   lp.a_matrix_.value_ = {1.0, 1.0, 1.0, -1.0};
-  const HighsInt cols[] = {0, 1};
+  const HighsInt raw_cols[] = {0, 1};
+  const LpIndex cols[] = {0, 1};
   const double lower[] = {0.0, 0.0};
   const double upper[] = {0.2, 0.2};
 
@@ -805,7 +812,7 @@ TEST_CASE("LpIfaceFarkas", "[lp_iface]") {
   REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
   raw.optimizeLp();
   REQUIRE(raw.getModelStatus() == HighsModelStatus::kOptimal);
-  REQUIRE(raw.changeColsBounds(2, cols, lower, upper) == HighsStatus::kOk);
+  REQUIRE(raw.changeColsBounds(2, raw_cols, lower, upper) == HighsStatus::kOk);
   raw.optimizeLp();
   REQUIRE(raw.getModelStatus() == HighsModelStatus::kInfeasible);
   bool raw_has = false;
@@ -857,16 +864,19 @@ TEST_CASE("LpIfaceFarkas", "[lp_iface]") {
 }
 
 TEST_CASE("LpIfaceTableau", "[lp_iface]") {
-  std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
+  for (int convert = 0; convert < 2; convert++) {
+  INFO("convert_indices " << convert);
+  std::unique_ptr<HighsLpBackend> be =
+      makeBackend(HighsLpEntry::kOptimizeLp, convert != 0);
   REQUIRE(be->loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
   LpSolveResult result;
   be->solve(LpSolveRequest(), result);
   REQUIRE(result.status == LpStatus::kOptimal);
   REQUIRE(be->hasFactorization());
   Highs& h = be->highs();
-  const HighsInt num_col = be->numCols();
-  const HighsInt num_row = be->numRows();
-  const HighsInt* header = be->basicHeader();
+  const LpIndex num_col = be->numCols();
+  const LpIndex num_row = be->numRows();
+  const LpIndex* header = be->basicHeader();
   REQUIRE(header != nullptr);
   std::vector<HighsInt> raw_header(num_row);
   REQUIRE(h.getBasicVariables(raw_header.data()) == HighsStatus::kOk);
@@ -884,7 +894,7 @@ TEST_CASE("LpIfaceTableau", "[lp_iface]") {
   std::vector<HighsInt> raw_row_index(num_col);
   HighsInt num_structural = 0;
   for (HighsInt p = 0; p < num_row; p++) {
-    const HighsInt var = header[p];
+    const LpIndex var = header[p];
     if (var < num_col) {
       num_structural++;
       REQUIRE(be->tableauColumn(var, column) == LpReturn::kOk);
@@ -919,6 +929,7 @@ TEST_CASE("LpIfaceTableau", "[lp_iface]") {
   }
   REQUIRE(num_structural > 0);
   REQUIRE(be->dualEdgeWeights() == h.getDualEdgeWeights());
+  }
 }
 
 TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
@@ -1032,7 +1043,7 @@ TEST_CASE("LpIfaceIterate", "[lp_iface]") {
     LpBasis saved;
     be.getBasis(saved);
 
-    const HighsInt col = basicColumnAboveLower(be);
+    const LpIndex col = basicColumnAboveLower(be);
     REQUIRE(col >= 0);
     const double lower = lp.col_lower_[col];
     const double upper = 0.5 * (lower + be.colValues()[col]);
@@ -1079,7 +1090,7 @@ TEST_CASE("LpIfaceClone", "[lp_iface]") {
     be->solve(LpSolveRequest(), result);
     REQUIRE(result.status == LpStatus::kOptimal);
     // Perturb so the clone has a nontrivial warm start.
-    const HighsInt col = 0;
+    const LpIndex col = 0;
     const double lower = 0.0;
     const double upper = 0.5 * be->colValues()[0] + 1.0;
     REQUIRE(be->changeColBounds(1, &col, &lower, &upper) == LpReturn::kOk);
