@@ -637,15 +637,12 @@ class HighsLpRelaxation {
 
   Status resolveLp(HighsDomain* domain = nullptr);
 
-  // The simplex option block every relaxation instance gets (scaling, DSE
-  // carry, price / update settings, seed, tolerances).  Shared with the SD
-  // root aggregate's plain-LP probe so that LP is solved the way the root
-  // LP is (docs/root_lp_racing.md: opm2-z10-s4 probe 62 s vs root LP 19 s
-  // on the same LP under a default Highs).
-  static void applyRelaxationSolverOptions(Highs& h,
-                                           const HighsOptions& mip_options);
-  // The neutral part of that block (output off, seed, feasibility
-  // tolerances), for any backend.
+  // The option block every relaxation instance gets, in two parts.  Shared
+  // with the SD root aggregate's plain-LP probe so that LP is solved the way
+  // the root LP is (docs/root_lp_racing.md: opm2-z10-s4 probe 62 s vs root
+  // LP 19 s on the same LP under a default Highs).
+  // The neutral part (output off, seed, feasibility tolerances), for any
+  // backend.
   static LpSettings relaxationSettings(const HighsOptions& mip_options);
   // The HiGHS-only part (scaling, pricing, edge weights, perturbation,
   // carries, frozen tie-break vectors), through the backend's set-up.

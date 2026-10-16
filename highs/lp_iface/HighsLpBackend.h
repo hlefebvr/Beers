@@ -230,7 +230,7 @@ class HighsLpBackend : public LpSolverInterface {
   void setEntry(HighsLpEntry entry) { config_.entry = entry; }
   HighsLpEntry entry() const { return config_.entry; }
   // Highs::passOptions; for owners that derive the LP's options from a MIP's
-  // (HighsLpRelaxation::applyRelaxationSolverOptions stays with its owner).
+  // (HighsLpRelaxation::applyRelaxationTuning stays with its owner).
   // kWarning if the options' infinite_bound had to be reset (see above).
   HighsStatus passHighsOptions(const HighsOptions& options);
   void setProfiling(HighsProfiling* profiling);

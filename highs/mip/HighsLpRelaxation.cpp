@@ -370,47 +370,17 @@ double HighsLpRelaxation::slackUpper(HighsInt row,
   return kHighsInf;
 }
 
-namespace {
-// Where applyRelaxationSolverOptions writes: a plain Highs (the SD root
-// aggregate's probe) or the relaxation's HiGHS backend (set-up methods).
-// Every write is the same Highs::setOptionValue either way.
-struct RelaxationOptionSink {
-  Highs* highs;
-  HighsLpBackend* backend;
-  void set(const char* name, bool value) {
-    if (backend)
-      backend->setHighsOptionValue(name, value);
-    else
-      highs->setOptionValue(name, value);
-  }
-  void set(const char* name, HighsInt value) {
-    if (backend)
-      backend->setHighsOptionValue(name, value);
-    else
-      highs->setOptionValue(name, value);
-  }
-  void set(const char* name, double value) {
-    if (backend)
-      backend->setHighsOptionValue(name, value);
-    else
-      highs->setOptionValue(name, value);
-  }
-};
-
-// The simplex option block every relaxation instance gets; see the header.
-// With `neutral` false the settings that have a neutral meaning (log output,
-// seed, feasibility tolerances) are left out: the relaxation passes those
-// through LpSettings (relaxationSettings), and only the HiGHS tuning is
-// written here.
-void applyRelaxationOptions(RelaxationOptionSink lpsolver,
-                            const HighsOptions& mo, bool neutral) {
-  if (neutral) lpsolver.set("output_flag", false);
+// The HiGHS simplex tuning every relaxation instance gets (and the SD root
+// aggregate's plain probe); see the header.  The settings that have a
+// neutral meaning (log output, seed, feasibility tolerances) are not written
+// here: they reach every backend through LpSettings (relaxationSettings).
+void HighsLpRelaxation::applyRelaxationTuning(HighsLpBackend& lpsolver,
+                                              const HighsOptions& mo) {
   // (temporary A/B experiment) node LPs pay an O(nnz) scale/unscale
   // round-trip on every solve; presolved MIP matrices are usually
   // well-scaled already.
   if (std::getenv("HIGHS_MIP_LP_NO_SCALING"))
-    lpsolver.set("simplex_scale_strategy", HighsInt{0});
-  if (neutral) lpsolver.set("random_seed", mo.random_seed);
+    lpsolver.setHighsOptionValue("simplex_scale_strategy", HighsInt{0});
   // Forward the simplex tuning options to the node LP solver: they are
   // set on the MIP-level Highs instance, which otherwise only passes
   // logging, seed and tolerances through.
@@ -418,7 +388,7 @@ void applyRelaxationOptions(RelaxationOptionSink lpsolver,
   // (-1 Choose / 0 Dantzig / 1 Devex / 2 Steepest).  Steepest-edge weight
   // maintenance is costly on tiny warm re-solves; Devex/Dantzig may be cheaper.
   {
-    lpsolver.set(
+    lpsolver.setHighsOptionValue(
         "simplex_dual_edge_weight_strategy",
         (HighsInt)highs::bilevel::util::hbs_env_int(
             "HBS_NODE_EDGEWT",
@@ -429,7 +399,7 @@ void applyRelaxationOptions(RelaxationOptionSink lpsolver,
   // disables it for the node LP to measure the iterations/node effect.
   {
     const char* np = std::getenv("HBS_NODE_NO_PERTURB");
-    lpsolver.set(
+    lpsolver.setHighsOptionValue(
         "dual_simplex_cost_perturbation_multiplier",
         (np && std::atoi(np) != 0)
             ? 0.0
@@ -439,32 +409,25 @@ void applyRelaxationOptions(RelaxationOptionSink lpsolver,
   // random-vector reuse was measured on, so enable it HERE rather than
   // globally: on a plain Highs object the option stays off and the simplex
   // reproduces upstream exactly (see HEkk::initialiseSimplexLpRandomVectors).
-  lpsolver.set("simplex_freeze_random_vectors", true);
+  lpsolver.setHighsOptionValue("simplex_freeze_random_vectors", true);
   // Same argument for carrying the FTRAN/BTRAN/PRICE density estimates across
   // re-solves: the node LP is the ~20-iteration warm re-solve where a
   // zero-start running average never converges, so it never reaches the dense
   // kernels on a dense LP.  Enabled HERE, not globally, so a plain Highs
   // object re-initialises per solve exactly as upstream does
   // (see HEkk::initialiseControl).
-  lpsolver.set("simplex_carry_densities", true);
+  lpsolver.setHighsOptionValue("simplex_carry_densities", true);
   // The node LP is the only re-installer of a stored basis (backtracks,
   // firstrootbasis), so it is the only place the carried DSE weights are ever
   // read back -- and the only place worth paying the scatter for.
-  lpsolver.set("simplex_carry_dse_weights", true);
-  lpsolver.set("simplex_price_strategy", mo.simplex_price_strategy);
-  lpsolver.set("simplex_update_limit", mo.simplex_update_limit);
+  lpsolver.setHighsOptionValue("simplex_carry_dse_weights", true);
+  lpsolver.setHighsOptionValue("simplex_price_strategy", mo.simplex_price_strategy);
+  lpsolver.setHighsOptionValue("simplex_update_limit", mo.simplex_update_limit);
   // Do NOT let the MIP-level scale strategy clobber the HIGHS_MIP_LP_NO_SCALING
   // override applied above; only forward it when no-scaling wasn't requested.
   if (!std::getenv("HIGHS_MIP_LP_NO_SCALING"))
-    lpsolver.set("simplex_scale_strategy", mo.simplex_scale_strategy);
-  if (!neutral) return;
-  const LpSettings settings = HighsLpRelaxation::relaxationSettings(mo);
-  lpsolver.set("primal_feasibility_tolerance",
-               settings.primal_feasibility_tolerance);
-  lpsolver.set("dual_feasibility_tolerance",
-               settings.dual_feasibility_tolerance);
+    lpsolver.setHighsOptionValue("simplex_scale_strategy", mo.simplex_scale_strategy);
 }
-}  // namespace
 
 LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {
   LpSettings settings;
@@ -476,18 +439,6 @@ LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {
   settings.primal_feasibility_tolerance = mo.mip_feasibility_tolerance;
   settings.dual_feasibility_tolerance = mo.mip_feasibility_tolerance * 0.1;
   return settings;
-}
-
-void HighsLpRelaxation::applyRelaxationSolverOptions(Highs& lpsolver,
-                                                     const HighsOptions& mo) {
-  applyRelaxationOptions(RelaxationOptionSink{&lpsolver, nullptr}, mo,
-                         /*neutral=*/true);
-}
-
-void HighsLpRelaxation::applyRelaxationTuning(HighsLpBackend& backend,
-                                              const HighsOptions& mo) {
-  applyRelaxationOptions(RelaxationOptionSink{nullptr, &backend}, mo,
-                         /*neutral=*/false);
 }
 
 HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
