@@ -242,7 +242,7 @@ adapter or `nullptr` for any other backend.
 | Mechanism | Purpose | Rule |
 |---|---|---|
 | Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
-| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, or for performance-only latches. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
+| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, for performance-only latches, or as performance-only tuning toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
 | Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M8, M9) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count is 1 (M8) |
 
 ## Ownership and lifetime
@@ -1226,7 +1226,12 @@ defaults change strength or the chance of a find, never soundness.
    `simplex_scale_strategy = 0`, and 1 around the presolved dual start. It
    has no neutral meaning (numerics, not the result contract), so it goes
    through `from()->setHighsOptionValue`; another backend ignores it. Unlike
-   the other set-up it is toggled around one solve, not only at build.
+   the other set-up it is toggled around one solve, not only at build,
+   which the access rule allows for performance-only tuning (it was
+   amended for this). Scaling does have neutral analogues -- CPLEX
+   `CPX_PARAM_SCAIND`, Gurobi `ScaleFlag` -- so a coarse `LpSettings` (or
+   request) scaling toggle is a candidate for stage 5, once a second
+   backend shows what the common ground is.
 6. **Statuses and errors.** `hgs_optimize` threw on a `kError` return
    unless the model status was `kSolveError`, and `hgs_status` threw on
    statuses it did not list (`kModelEmpty`, `kLoadError`, ...). The
