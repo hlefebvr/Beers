@@ -16,9 +16,9 @@
  * thread-safe and shares no mutable state with any other instance; it may be
  * created on one thread and solved on another, never used by two at once.
  *
- * Validity of returned references and pointers (solution vectors,
- * basicHeader(), dualEdgeWeights()): until the next mutating call on the
- * same instance (any edit, setBasis, clearSolverState, solve,
+ * Validity of returned references and pointers (solution vectors, the
+ * model views *Data() and colwiseMatrixData(), basicHeader(),
+ * dualEdgeWeights()): until the next mutating call on the same instance (any edit, setBasis, clearSolverState, solve,
  * restoreIterate, loadModel, configure).
  */
 #ifndef LP_IFACE_LP_SOLVER_INTERFACE_H_

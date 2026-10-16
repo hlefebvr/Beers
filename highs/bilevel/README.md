@@ -146,7 +146,7 @@ are looking for the complementarity machinery itself, it is here:
 | **Dual degeneracy** | `highs/mip/HighsLambdaCleanup.{h,cpp}` |
 | **Pair remapping across presolve** | `highs/mip/HighsMipSolverData.cpp` — `remap*` |
 | **LP / simplex groundwork** | see [`docs/lp_groundwork.md`](docs/lp_groundwork.md) |
-| **Solver-neutral LP interface** (draft, no call sites yet) | `highs/lp_iface/` — see [`docs/lp_solver_interface.md`](docs/lp_solver_interface.md) |
+| **Solver-neutral LP interface** (stage 2: the MIP node LP uses it) | `highs/lp_iface/` — see [`docs/lp_solver_interface.md`](docs/lp_solver_interface.md) |
 
 ---
 

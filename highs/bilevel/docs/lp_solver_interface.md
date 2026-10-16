@@ -1,10 +1,12 @@
 # Solver-neutral LP interface
 
-Status: **stage 1 (2026-10-16).** Headers, `.cpp` bodies of the HiGHS
+Status: **stage 2 (2026-10-16).** Headers, `.cpp` bodies of the HiGHS
 backend and `[lp_iface]` unit tests in
-[`highs/lp_iface/`](../../lp_iface/). No call site uses them yet. Where the
-implementation departs from the brief below, see
-[Stage 1 deviations](#stage-1-deviations). This note
+[`highs/lp_iface/`](../../lp_iface/). The MIP layer's node LP
+(`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it) runs on the interface; the
+bilevel auxiliary LPs do not yet (stages 3-4). Where the implementation
+departs from the briefs below, see [Stage 1 deviations](#stage-1-deviations)
+and [Stage 2](#stage-2-node-lp-on-the-interface). This note
 replaces the earlier draft "Node-LP engine seam and a bilevel-owned dual
 simplex". That draft was a node-LP-only seam whose contract was HiGHS-coupled
 (`accepts(const Highs&)`, `solve(Highs&)`, ticks in HEkk units). From it this
@@ -66,7 +68,7 @@ document that covers a shared layer lives in this directory.
 |---|---|
 | Object | One resident LP, edited incrementally and re-solved warm. |
 | Vocabulary | Only neutral types: models are `LpModel`, the index type is `LpIndex`, the sentinels are `kLpInf` / `kLpCountInf` and `LpReturn` is the call outcome. Nothing in the neutral API names a solver, a solver type or a solver option. |
-| Model access | No model reference is returned. Callers query `numCols`, `numRows`, `objectiveSense`, `objectiveOffset`, `getColCosts`, `getColBounds`, `getRowBounds`, `getColumn`, `getRow`, so a backend needs no mirror of the model (CPLEX answers from `CPXget*`). |
+| Model access | No model *object* is returned. Callers query `numCols`, `numRows`, `numNonzeros`, `objectiveSense`, `objectiveOffset`, `getColCosts`, `getColBounds`, `getRowBounds`, `getColumn`, `getRow`, `getModel`, or read the zero-copy views `colCostData`, `colLowerData`, `colUpperData`, `rowLowerData`, `rowUpperData` and `colwiseMatrixData` (stage 2: the node LP's hot reads). A backend without native arrays keeps a cache for the views (CPLEX: `CPXget*` into it, refreshed after its own edits). |
 | LP only | `LpModel` has continuous variables only, so there is nothing to refuse; `loadModel` refuses an inconsistent `LpModel` (`kError`, instance untouched). The HiGHS adapter's `loadHighsLp` and `fromHighsLp` refuse a non-continuous `integrality_`. Annotation channels (`bilevel_`, ...) are outside the contract: `loadHighsLp` forwards them unchanged, `fromHighsLp` drops them. |
 | Settings vs request | `configure(LpSettings)` is sticky. `LpSolveRequest` is one solve: its limits and method/presolve/crossover overrides are applied, then **restored** after the solve. |
 | "Leave alone" defaults | Every settings or request field has a default that changes nothing (negative tolerance, `kDefault`, `kLpInf`, `kLpCountInf`, `kInherit`). A HiGHS backend wrapped around an already-configured LP therefore behaves bit for bit like that LP. This is the migration lever. |
@@ -226,7 +228,7 @@ adapter or `nullptr` for any other backend.
 | Mechanism | Purpose | Rule |
 |---|---|---|
 | Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
-| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `passHighsOptions`, `setProfiling`, `setCallbackChain`, frozen-randvec guard, `loadHighsLp` | May stay permanently. Used at set-up time, or for performance-only latches. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
+| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), `loadHighsLp`; the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, or for performance-only latches. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
 | Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M8, M9, `setSolution` warm starts) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall |
 
 ## Ownership and lifetime
@@ -299,7 +301,7 @@ out-of-scope rule above.
 |---|---|---|
 | 0 | This note and the headers | Headers compile at `-std=c++11` and `-std=c++17` with `-fsyntax-only`; links checked |
 | 1 | `.cpp` bodies, HiGHS backend, unit tests, build registration. **No call site changes** | Unit tests (brief below); full `ctest`. A diff check proves nothing outside the new files and build lists changed, so behaviour is bitwise neutral by construction |
-| 2 | `HighsLpRelaxation` holds `std::unique_ptr<LpSolverInterface>` (M1, M2, M5, M6). Close the 105 `getLpSolver()` leaks with neutral accessors on the relaxation (bounds, costs, basis, solution reads, effort, tableau). Move the frozen-randvec guard into the backend. M8/M9 use the raw solver through a tagged cast. Sites keep their `HighsLp`: they load it with `HighsLpBackend::loadHighsLp` (no copy) or convert with `fromHighsLp`; any `HighsLp`-building helper lives in the adapter or a separate adapter file, never in the neutral layer. Code that reads `getLp()` today switches to the query methods | **Bitwise neutral.** Full CI suite. Node-LP replay digests identical, where the trace tooling (#14) has landed. Default-behaviour control (the eight-instance set used for PR #23, including a `mip-lp` case): identical status, primal/dual bounds, nodes, LP iterations and ticks, at `-j 1` and `-j 2`. Plain-HiGHS `unit_tests` (shared layer). Any difference is a routing bug, not noise |
+| 2 (done: [Stage 2](#stage-2-node-lp-on-the-interface)) | `HighsLpRelaxation` holds `std::unique_ptr<LpSolverInterface>` (M1, M2, M5, M6). Close the 105 `getLpSolver()` leaks with neutral accessors on the relaxation (bounds, costs, basis, solution reads, effort, tableau). Move the frozen-randvec guard into the backend. M8/M9 use the raw solver through a tagged cast. Sites keep their `HighsLp`: they load it with `HighsLpBackend::loadHighsLp` (no copy) or convert with `fromHighsLp`; any `HighsLp`-building helper lives in the adapter or a separate adapter file, never in the neutral layer. Code that reads `getLp()` today switches to the query methods | **Bitwise neutral.** Full CI suite. Node-LP replay digests identical, where the trace tooling (#14) has landed. Default-behaviour control (the eight-instance set used for PR #23, including a `mip-lp` case): identical status, primal/dual bounds, nodes, LP iterations and ticks, at `-j 1` and `-j 2`. Plain-HiGHS `unit_tests` (shared layer). Any difference is a routing bug, not noise |
 | 3 | λ-cleanup LP (M11) | Bitwise neutral on cleanup-active instances at `-j 1` and `-j 2` (the threads policy replaces `runAuxiliary`); `hbs_*` suite; a gate-fired check that the cleanup ran |
 | 4 | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `hbs_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
 | 5 | CPLEX backend as an optional CMake target (`-DLP_IFACE_CPLEX=ON`, `CPLEX_ROOT`); default builds stay CPLEX-free. `lp_backend` option. `LpHighsShadow` | Conformance: the stage 1 tests run over every available backend, in a runtime loop. Fixture tests for row-sense, ranged-row, free-row and basis-status round trips, Farkas validity, `B^{-1}B = I`. Calibration of `nativeEffortPerUnit`. Matched-run sweep (`highs` vs `cplex`) under the evaluation repo's methodology |
@@ -448,6 +450,188 @@ Test notes:
   (`ProfiledBackend`) masks capabilities for the emulated iterate and for
   the method refusal.
 
+## Stage 2: node LP on the interface
+
+`HighsLpRelaxation` owns its LP as `std::unique_ptr<LpSolverInterface>`,
+made by `createLpSolver(defaultLpBackend())`. Every MIP-layer caller reaches
+that LP through relaxation accessors; `getLpSolver()` is gone. The copies
+built from a relaxation (M2 dive LPs, M5 CLNS, M6 probe LPs and their
+parallel workers, the per-worker tree LPs) are `clone()`s. The fresh LPs of
+M3 (rounding heuristics) and M4 (HighsSearch's last-resort re-evaluation)
+are new relaxations. Swapping in another backend needs no MIP-layer change
+except the root race (M8), which refuses itself when `from()` returns
+`nullptr`. The stage is a pure refactor: no flag, environment knob or
+default changed, so `solver_options.md` is untouched.
+
+### Mapping
+
+| Before (raw `Highs`) | Now |
+|---|---|
+| `Highs lpsolver` + `applyRelaxationSolverOptions` | factory instance; at construction `HighsLpBackend::from()` sets the `kOptimizeLp` entry, the barrier solver `mip_lp_solver` names (HiPO or IPX) and the same option block, written by `setHighsOptionValue` in the same order |
+| copy constructor recipe | `clone()` (the same recipe, unconditional); the relaxation copies its sticky request state, not the callback (a copied `Highs` had none either) |
+| `passModel(HighsLp)` in `loadModel` | `HighsLpBackend::loadHighsLp` (no copy); `fromHighsLp` + `loadModel` on other backends |
+| `setTimeLimitFast(getRunTime() + left)` per `run()` | `LpSolveRequest::time_limit = left` per solve |
+| `setObjectiveBoundFast` (sticky) | `objective_cutoff` of every request (relaxation member) |
+| `simplex_iteration_limit` (sticky) | `LpSettings::iteration_limit` via `configure()` |
+| `presolve`, `output_flag` (sticky) | `LpSettings::presolve` / `output` via `configure()` |
+| `simplex_strategy` (pump, M4, recovery) | `LpSettings::method` (sticky) and the variant in every simplex request; the cold zero-cost root primal is per request |
+| `setSolverFast(simplex/ipx/hipo)` per solve | the request's method (`kDualSimplex` / `kPrimalSimplex` / `kBarrier`) |
+| `optimizeLp` / `optimizeLpNodeResolve` | `solve()`; `kLpHintNodeResolve` on fast-lane node re-solves |
+| CLNS tick clamp (`setCallback` + `stop_tick`) | `setWorkDeadline()`: `work_deadline` of every simplex request (`kWorkLimit`) |
+| `parallel = off` after the root | `setSerialNodeLps()`: `setHighsOptionValue` (HiGHS-only tuning) |
+| pump's `primal_simplex_bound_perturbation_multiplier = 0` | `disablePrimalBoundPerturbation()`: same, HiGHS-only |
+| `cumulativeSyntheticTick()` | `effort()` (one unit is one tick, exactly) |
+| `getInfo()`, `getModelStatus()` read later | `currentSolveState()` (live; edits invalidate it as before) |
+| `getLp()` arrays | `getModelView()` / `getMatrixView()` (zero-copy views) |
+| `getLp()` copies (sub-MIP, restart) | `exportLp()`: `getModel()` + `toHighsLp`, plus the names, model name and `bilevel_` residue loadModel passed |
+| `getSolution()` | a `Solution` view of the backend's vectors; in-place edits through `mutableColValues` / `mutableColDuals` |
+| `getBasis().col_status[j]` | `colBasisStatus(j)` / `rowBasisStatus(i)` |
+| `getBasicVariablesArray`, `getBasisInverseRowSparse`, `getDualRaySparse`, `getDualEdgeWeights` | `basicHeader`, `basisInverseRow`, `getFarkasRay` (negated: the proof uses the multipliers directly), `dualEdgeWeights` |
+| `getBasisInverseRow` + `getReducedRow` (dense, compl cuts) | `basisInverseRowDense` + `tableauRowDense` |
+| `putIterate` / `getIterate` (strong branching) | `saveIterate` / `restoreIterate` |
+| frozen-randvec guard in the relaxation | `HighsLpBackend::sampleNodeResolveIterations` (decision 5) |
+
+### Decisions
+
+1. **Model reads: zero-copy views, not query copies, not a mirror.** The
+   node LP reads its bounds per integral column in every `resolveLp`, every
+   row's bounds and every column of A in each dual proof, and A again in
+   the separators and the complementarity cuts. The stage 1 query methods
+   copy: a range `getColBounds` per re-solve is O(n) per node, and `getRow`
+   on HiGHS's column-wise matrix is O(nnz) per row. A relaxation-maintained
+   mirror, updated from the relaxation's own edits, cannot stay exact:
+   HiGHS normalises |v| >= 1e20 on input and rewrites bounds inside a solve
+   (`calledOptimizeModel` -> `infeasibleBoundsOk` fixes bounds that cross by
+   less than the primal feasibility tolerance). So the interface gained
+   read-only views of the backend's own arrays (`*Data`,
+   `colwiseMatrixData`), valid until the next mutating call. Per node LP
+   re-solve the relaxation now takes one `ModelView` (7 virtual calls),
+   one `MatrixView` (1) and one `Solution` view (6), and copies nothing;
+   before, the same reads were direct references into `Highs`. Basis
+   statuses are read one at a time (one virtual call each; no basis
+   copy). `getModel()` (one O(nnz) copy) serves only the cold full copies:
+   the sub-MIP models, the restart model and M7's IPM LP, which copied the
+   `HighsLp` before as well. A CPLEX backend keeps caches behind the views.
+2. **Live state next to the snapshot.** Code outside `run()` read
+   `getInfo()` / `getModelStatus()` after edits, when HiGHS had already
+   invalidated them (an aged-out cut then skips aging, a probe re-solves).
+   `currentSolveState()` reports the backend's live state, so those reads
+   keep their meaning; `lastResult()` stays the snapshot.
+3. **Node bases are `LpBasis` (open question 5).** Measured on the control
+   set (instrumented build): 0.45-1.3 stores and 0.4-0.7 installs per node
+   on the bilevel instances (2AP05-1: 8,938 and 9,694 over 19,446 nodes;
+   enigma: 17,559 and 17,982 over 35,866). Conversions per operation:
+
+   | Storage | Store | Install |
+   |---|---|---|
+   | `HighsBasis` before stage 2 | 1 copy | `Highs::setBasis` copy only |
+   | `HighsBasis` across the interface (commit 49a63d8005) | 2 conversions, 2 allocations | 2 conversions + `Highs::setBasis` copy, 2 allocations |
+   | `LpBasis` (now) | 1 conversion (the old copy) | 1 conversion into the backend's reused scratch + `Highs::setBasis` copy, no allocation |
+
+   Micro-measurement (Mac, one run each, for scale only; these LPs carried
+   no DSE payload): store 0.16-0.37 us as `LpBasis` against 0.16-0.29 us
+   for the `HighsBasis` copy, install 0.26-1.22 us against 0.23-1.07 us,
+   while the warm re-solve that follows an install took 0.56-1.08 ms
+   (25fv47, 80bau3b, greenbea). The extra install copy is O(n + m) bytes
+   (plus 8 bytes per variable when DSE weights ride along). That is no
+   measurable cost, and the `LpBasis` form leaves no HiGHS type at the LP
+   boundary. `firstrootbasis`, the SD probe basis and the sub-MIP root
+   basis stay `HighsBasis`: the restart and presolve code edit them in
+   HiGHS's index space. The relaxation converts them where they meet the
+   LP, through the adapter's static conversions, which also work for any
+   other backend (a `kHiGHS` payload is ignored there).
+4. **M7 runs through the interface (open question 6).** The
+   iteration-limit recovery is an ordinary barrier solve of the same LP:
+   a second instance from the same factory, `LpSettings::method =
+   kBarrier`, root-only presolve as `kOff` (else the backend default,
+   HiGHS's "choose"), the node LP's iteration count as the sticky simplex
+   limit, `ipm_iteration_limit = 200` per request, the model by
+   `getModel()`, and the basis back as an `LpBasis`. Only the choice
+   between HiPO and IPX (and the HiPO-to-IPX retry) is HiGHS set-up
+   (`setBarrierSolver`). Keeping it on the hatch would have left raw `Highs`
+   use in the node LP's main path for a feature that has a neutral
+   meaning. Validated bitwise (below) on a temporary build that forces the
+   node iteration limit to 5 in both arms: 2-82 recoveries per run.
+5. **The frozen-randvec guard lives in the HiGHS backend.** Window,
+   threshold and latch moved unchanged into `HighsLpBackend`; the
+   relaxation reports each warm node re-solve's iteration count through
+   `sampleNodeResolveIterations` (a performance-only latch reached by
+   `from()`). The sample is the relaxation's, not the backend's own count:
+   at the root it includes credited work (a race's discarded dual, the SD
+   probe's cold solve) that only the relaxation knows, and dropping it
+   changes when the guard trips.
+6. **Solve-affecting options follow the solve.** Every relaxation solve,
+   including `removeCuts`'s re-solve outside `run()`, now names its method
+   and carries the time limit, cutoff and deadline. The options a HiGHS
+   solve sees are the ones it saw before; between solves the backend holds
+   its configured values instead of the last solve's. A HiGHS simplex
+   request writes `simplex_strategy` only when it differs (setOptionValue
+   scans option names). `HighsLpBackend::setBasis` reuses one scratch
+   `HighsBasis`.
+
+### Hatch list
+
+| Site | Tag | Why |
+|---|---|---|
+| M8 root race (`HighsLpRelaxation::runRootRace`) | `LPIFACE-HATCH(M8)` | Out of scope (a CPLEX backend would use its concurrent optimizer). The lanes are private `Highs` copies of the LP's whole option state and `HighsLp`; the race reads the dual's HiGHS status and info for its verdict and log. The dual solve itself goes through the interface (its stop chains via `setCallbackChain`), and so does the winner's basis. `rootRaceEligible` refuses the race when `from()` is `nullptr`. The lanes inherit the dual's per-solve cutoff, time limit and simplex variant explicitly, since the backend applies those only inside its solve. |
+
+No other `highs()` call remains in the MIP layer. M9 (analytic centre)
+builds its own `Highs` from the MIP model and never touches the relaxation's
+LP, so it needs no cast. `HighsLpBackend::from()` also appears in the
+relaxation for set-up and latches, which are not hatches: construction
+set-up, `setProfiling`, `setSingleThreadedProfiling`, `loadModel`
+(`loadHighsLp`), `setSerialNodeLps`, `disablePrimalBoundPerturbation`, the
+guard sample, M7's set-up, and `rootRaceEligible`.
+
+### Deviations
+
+| Plan | Implementation | Reason |
+|---|---|---|
+| Callers switch to the query methods | Zero-copy views for bounds, costs and A (decision 1); `getModel` for full copies | Hot paths |
+| Interface as stage 1 left it | Added: `numNonzeros`, the five `*Data` views, `colwiseMatrixData`, `getModel`, `colBasisStatus` / `rowBasisStatus`, `currentSolveState`, `mutableColValues` / `mutableColDuals`, `basisInverseRowDense`, `tableauRowDense`, `dualFeasibilityTolerance`, `LpSettings::iteration_limit`; backend set-up `setHighsOptionValue`, `initializeSingleThreadedProfiling`, `setBarrierSolver`, `sampleNodeResolveIterations` | Each replaces a raw read or write the MIP layer made; all are neutral concepts (the dense rows exist because HiGHS's dense and sparse B^{-1} kernels differ in the last bits, and the cuts used the dense ones) |
+| `run()` switches on `HighsModelStatus` | Switches on `LpStatus`. `kModelEmpty` (merged into `kOptimal`) is recognised as `kOptimal` with no columns and keeps its unexpected-status branch; `kObjectiveTarget` (merged into `kUnknown`) needs `objective_target`, which no relaxation sets; `kHighsInterrupt` is a MIP status, never an LP one | Status table rule |
+| Cumulative sticky time limit | Per-solve `time_limit` | Same value at each solve, up to the microseconds between two `getRunTime()` calls; a solve outside `run()` (`removeCuts`) and a copy now see a fresh limit rather than the last `run()`'s absolute one. Matters only when the limit binds |
+| Warnings printed `modelStatusToString` | `lpStatusToString` (M8's own lines keep HiGHS's) | Neutral status names |
+| Dead `ipm_logging` / `dump_ipm_lp` blocks and commented-out code in `run()` | Removed | Raw `Highs` calls in compiled-out branches |
+| HighsSearch's last-resort re-evaluation set `solver = "ipm"` | `setDefaultMethod(kBarrier)` | `run()` names every solve's method, so neither ever decided anything |
+| -j 2 control comparison | -j 1 only | Not reproducible on the baseline: two identical -j 2 runs differ on 8 of 11 bilevel runs, and still on 5 with `--serial-tree` (root race grace and parallel probe are wall-clock based). The 6 plain-MIP runs are reproducible at -j 2 and identical between arms |
+
+Upstream quirk found on the way: `HighsInfoStruct::valid` has no
+initialiser, so `Highs::getInfo().valid` is indeterminate until the first
+model load (`currentSolveState` documents it; the relaxation always loads
+before it asks).
+
+### Validation
+
+Baseline: the stage 1 head (477347df0a) built from a clean export with the
+same flags. Candidate: each commit group and the final head. Deterministic
+fields: the full solving report minus wall-clock lines (status, primal and
+dual bound, gap, solution checks, nodes, repair LPs, LP iterations,
+synthetic ticks with their strong-branching, separation and heuristic
+split, cuts per separator, heuristic successes). Two baseline runs at -j 1
+are identical.
+
+| Control set (-j 1) | Result |
+|---|---|
+| 11 BOBILib runs: interdiction40-7, 2AP05-1, general30-30-10-20-20-2, interKP-400-100-3-1, OR5x500-0.25_7.dat-100, bmilplib_410_10, eil33-2_0_100, enigma-0.500000, air05-0.100000; `mip-lp`: bmilplib_410_10 (600 nodes), general30-30-10-20-20-2 (30,000 nodes) | identical after commits 49a63d8005, b5b435bf3b, be63d84175, 1c451d31b2 and at the head |
+| 6 plain MIPs through `highs`: bell5, lseu, dcmulti, gesa2, flugpl, infeasible-mip0 | identical at the same points |
+| M7 forced (node iteration limit 5, both arms patched alike): 7 runs, 2-82 recoveries each | identical |
+
+The instrumented build counted what the set reaches: CLNS deadline stops
+(eil33 7, interKP 57), frozen-randvec guard trips (7 runs), M4 (enigma 7),
+M3 and sub-MIP `exportLp` (plain MIPs), restart exports (lseu, bell5,
+general30 `mip-lp`), Farkas proofs, degenerate-dual corrections, the
+tableau separator (plain MIP) and the complementarity cuts' dense tableau.
+It also compared every `exportLp()` with the raw `getLp()` field by field
+(structure, names, model name, `bilevel_` residue, flags): 0 mismatches
+over the control set and 20 `check/instances` MIPs. At -j 2 (and -j 3 with a zero race
+grace) the race path runs, lanes win and their basis installs with a
+0-iteration warm re-solve as on the baseline; statuses and objectives
+agree with the baseline within its own -j 2 variation.
+
+Tests: full `ctest` (280, including `unit_tests_all`), `ctest -R hbs`
+(112), and each `[lp_iface]` case on its own (28).
+
 ## Open questions
 
 1. **CPLEX ranged rows and slack sign.** The `CPX_AT_UPPER` direction for
@@ -465,13 +649,11 @@ Test notes:
    across families: ticks are about 13× better than iterations as a time
    proxy (`determinism.md`), and how CPLEX dettime compares is unknown.
    Stage 5 measures this before any budget is re-tuned.
-5. **`LpBasis` conversion cost.** The node LP stores bases per node.
-   Stage 2 must measure the extra copy and decide whether node storage moves
-   to `LpBasis` (preferred) or the relaxation keeps `HighsBasis` behind the
-   configuration hatch.
-6. **M7 IPM recovery.** It runs inside `HighsLpRelaxation::run`. Either
-   migrate it in stage 2 as a second instance (`kBarrier`,
-   `ipm_iteration_limit`), or keep it on the raw hatch with M8.
+5. **`LpBasis` conversion cost.** Resolved in stage 2: node bases are
+   stored as `LpBasis` ([Stage 2](#stage-2-node-lp-on-the-interface),
+   decision 3).
+6. **M7 IPM recovery.** Resolved in stage 2: migrated as a second
+   instance ([Stage 2](#stage-2-node-lp-on-the-interface), decision 4).
 7. **Interaction with PR #23 and the copied-HEkk engine.** A bilevel-owned
    dual simplex becomes a third backend (`kHighsEngine`) behind the same
    interface, with the old draft's epoch and handoff rules. It is not
