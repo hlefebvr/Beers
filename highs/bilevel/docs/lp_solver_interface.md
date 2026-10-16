@@ -96,9 +96,9 @@ document that covers a shared layer lives in this directory.
 The only solver names in the neutral layer are the `LpBackendKind`
 enumerators (`kHiGHS`, `kCplex`) and their strings (`"highs"`,
 `"cplex"`): they identify the backends. A check that runs with the stage
-validation: `grep -nE 'Highs|HEkk|Ekk|kHighs|HighsInt'
+validation, case-insensitive since stage 2: `grep -niE 'highs|ekk|synthetic'
 highs/lp_iface/LpSolverTypes.* highs/lp_iface/LpSolverInterface.*` prints
-nothing.
+only the allowed exceptions listed under [Stage 2 validation](#validation).
 
 The HiGHS adapter class may use HiGHS names and types in its own public
 methods (`passHighsOptions`, `toHighsBasis`, `loadHighsLp`, `highs()`).
@@ -683,6 +683,23 @@ baseline; statuses and objectives agree with the baseline within its own
 
 Tests: full `ctest` (280, including `unit_tests_all`), `ctest -R hbs`
 (112), and each `[lp_iface]` case on its own (28).
+
+Neutrality check (case-insensitive since stage 2):
+
+```bash
+grep -niE 'highs|ekk|synthetic' highs/lp_iface/LpSolverTypes.* \
+  highs/lp_iface/LpSolverInterface.*
+```
+
+The only allowed hits are:
+
+| Hit | Where |
+|---|---|
+| the design-note path `highs/bilevel/docs/lp_solver_interface.md` | file headers of `LpSolverTypes.h` and `LpSolverInterface.h` |
+| the enumerator `LpBackendKind::kHiGHS` | `LpSolverTypes.h` (declaration), `LpSolverTypes.cpp` (`lpBackendName`, `lpBackendFromString`) |
+| its name string `"highs"` | `LpSolverTypes.cpp` (`lpBackendName`, `lpBackendFromString`) |
+
+Anything else is a defect: backend examples belong in `HighsLpBackend.h`.
 
 ## Open questions
 

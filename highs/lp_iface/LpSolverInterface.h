@@ -94,7 +94,7 @@ class LpSolverInterface {
   // Read-only view of A column-wise, no copy: column j holds row indices
   // index[start[j] .. start[j + 1]) with values value[...], in the
   // backend's entry order (the order getColumn() reports).  That order is
-  // unspecified (HiGHS: load order, added rows appended); callers must not
+  // unspecified (each backend documents its own); callers must not
   // infer a row's identity from its position in the column.  Valid until the
   // next mutating call.  false (pointers untouched) when the backend cannot
   // provide it; getColumn() always works.
@@ -197,9 +197,8 @@ class LpSolverInterface {
   // corrected degenerate duals).  The edit is what the accessors return
   // until the next mutating call.  It may also be seen by the backend until
   // its next solve: the storage can be the backend's own solution, from
-  // which a solve without a valid basis may build its starting basis (the
-  // HiGHS backend does).  Edit only values the caller would hand the
-  // backend anyway.
+  // which a solve without a valid basis may build its starting basis.
+  // Edit only values the caller would hand the backend anyway.
   virtual std::vector<double>& mutableColValues() = 0;
   virtual std::vector<double>& mutableColDuals() = 0;
 

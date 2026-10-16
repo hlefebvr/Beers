@@ -142,7 +142,9 @@ class HighsLpBackend : public LpSolverInterface {
   const double* rowUpperData() const override;
   // The incumbent HighsLp's a_matrix_ arrays when it is column-wise (HiGHS
   // keeps it so: passModel and the edits preserve the format); false
-  // otherwise.  Converted copies when LpIndex and HighsInt differ.
+  // otherwise.  Converted copies when LpIndex and HighsInt differ.  Entry
+  // order within a column: the load order, with rows added later appended
+  // (deleteRows keeps the relative order).
   bool colwiseMatrixData(const LpIndex*& start, const LpIndex*& index,
                          const double*& value) const override;
   // fromHighsLp of the incumbent HighsLp (a row-wise matrix is converted).
