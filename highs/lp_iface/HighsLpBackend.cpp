@@ -850,6 +850,20 @@ void HighsLpBackend::fillResult(HighsStatus call_status,
   result.simplex_iterations = info.simplex_iteration_count;
   result.ipm_iterations = info.ipm_iteration_count;
   result.crossover_iterations = info.crossover_iteration_count;
+  if (call_status == HighsStatus::kError) {
+    // run() can fail before solving (a kFixed thread mismatch), leaving the
+    // previous solve's model status and info in place: report none of it.
+    // native_status keeps the raw model status for diagnostics.
+    result.status = LpStatus::kError;
+    result.objective = kLpInf;
+    result.primal_status = LpSolutionStatus::kNone;
+    result.dual_status = LpSolutionStatus::kNone;
+    result.max_primal_infeasibility = -1.0;
+    result.max_dual_infeasibility = -1.0;
+    result.simplex_iterations = -1;
+    result.ipm_iterations = -1;
+    result.crossover_iterations = -1;
+  }
 }
 
 LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,

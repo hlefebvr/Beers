@@ -296,6 +296,13 @@ void requireSameSolve(Highs& raw, HighsStatus raw_call, LpSolverInterface& be,
   REQUIRE(result.call_status == R(raw_call));
   const HighsModelStatus raw_status = raw.getModelStatus();
   REQUIRE(result.native_status == static_cast<int>(raw_status));
+  if (raw_call == HighsStatus::kError) {
+    // The backend reports nothing from a failed call.
+    REQUIRE(result.status == LpStatus::kError);
+    REQUIRE(result.simplex_iterations == -1);
+    REQUIRE(be.effort() == raw.cumulativeSyntheticTick());
+    return;
+  }
   if (work_stop) {
     REQUIRE(raw_status == HighsModelStatus::kInterrupt);
     REQUIRE(result.status == LpStatus::kWorkLimit);
@@ -1404,10 +1411,21 @@ TEST_CASE("LpIfaceThreads", "[lp_iface]") {
     REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
     REQUIRE(result.status == LpStatus::kOptimal);
     REQUIRE(be.highs().getOptions().threads == kThreads);
+    REQUIRE(result.simplex_iterations >= 0);
     fixed.num_threads = 1;
     REQUIRE(be.configure(fixed) == LpReturn::kOk);
     REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kError);
     REQUIRE(be.highs().getOptions().threads == 1);
+    // run() refused before solving; the previous solve's status and
+    // iteration counts are not reported as this one's.
+    REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(result.status == LpStatus::kError);
+    REQUIRE(result.native_status ==
+            static_cast<int>(HighsModelStatus::kOptimal));
+    REQUIRE(result.simplex_iterations == -1);
+    REQUIRE(result.ipm_iterations == -1);
+    REQUIRE(result.crossover_iterations == -1);
+    REQUIRE(result.objective == kLpInf);
   }
   // kFixed on a fresh thread creates a scheduler of that size.
   {

@@ -300,7 +300,10 @@ struct LpSolveResult {
   double max_primal_infeasibility = -1.0;
   double max_dual_infeasibility = -1.0;
   // Iterations of THIS solve: 0 for a method that did not run in it, -1
-  // only when no solve ran at all (refused request).
+  // when the call failed (status kError: refused, or the backend call
+  // returned an error).  On kError the other scalars are "unknown" too
+  // (objective kLpInf, solution status kNone, infeasibilities -1);
+  // native_status may still carry the backend's raw code.
   LpCount simplex_iterations = -1;
   LpCount ipm_iterations = -1;
   LpCount crossover_iterations = -1;
