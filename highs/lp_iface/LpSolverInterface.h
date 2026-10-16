@@ -173,7 +173,16 @@ class LpSolverInterface {
   // whether it polls the request's interrupt flag.  kDefault asks about the
   // method the configuration selects; a configuration that lets the backend
   // choose counts only if every method it may pick honours the limit.
-  virtual bool honoursWorkLimit(LpMethod method) const = 0;
+  //
+  // A backend may count only part of a method's work (each backend
+  // documents which part).  A method honours the work limit when it stops
+  // within its counted part once that passes the limit; the uncounted part
+  // runs to its own limits (iterations, time).  `crossover` is the
+  // request's crossover toggle (kDefault: the configured one), which can
+  // decide whether a counted part runs at all.  A backend that counts all
+  // of a method's work is stricter, and conforms.
+  virtual bool honoursWorkLimit(
+      LpMethod method, LpToggle crossover = LpToggle::kDefault) const = 0;
   virtual bool honoursInterrupt(LpMethod method) const = 0;
   const LpSolveResult& lastResult() const { return last_result_; }
   // The most recent solve's outcome as the backend reports it NOW.  An edit,
@@ -207,8 +216,8 @@ class LpSolverInterface {
   // ---- Effort --------------------------------------------------------------
   // Cumulative work this instance has done, in LP work units: native effort
   // divided by nativeEffortPerUnit().  Monotone; never reset by edits.  The
-  // unit's calibration is in the design note.  Work done by a method for
-  // which honoursWorkLimit() is false may not be counted (it may add 0).
+  // unit's calibration is in the design note.  Work outside the counted
+  // part of a method (honoursWorkLimit) may not be counted (it may add 0).
   double effort() const { return nativeEffort() / nativeEffortPerUnit(); }
 
   // ---- Optional: Farkas ray (kLpCapabilityFarkasRay) ---------------------

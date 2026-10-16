@@ -89,11 +89,11 @@ namespace highs::bilevel
           // the budget is enforced in work units (deterministic); the wall
           // limit is only the -t safety net
           request.time_limit = std::max(0.05, wall_cap_ - wall());
-          // A barrier solve counts no work, and the interface refuses a
-          // work limit it cannot honour: the IPM dual start is bounded by
-          // its iteration limit (dual_start) instead.
-          if (request.method != LpMethod::kBarrier)
-            request.work_limit = std::max(1.0, left * tps_ / kTick);
+          // For the IPM dual start this bounds the counted part, the
+          // simplex clean-up after crossover (honoursWorkLimit); the
+          // interior point itself is bounded by its iteration limit
+          // (dual_start).
+          request.work_limit = std::max(1.0, left * tps_ / kTick);
         }
       else
         request.time_limit = std::max(0.05, left);

@@ -99,12 +99,18 @@ class HighsLpBackend : public LpSolverInterface {
   }
   // Simplex (dual or primal) honours both; it is also what kDefault means
   // when `solver` is "simplex" or "choose" (HiGHS's LP path takes simplex
-  // for "choose": solveLp's useIpm).  Barrier (IPX, HiPO; also run_centring)
-  // polls kCallbackIpmInterrupt but counts no ticks, so it honours the
-  // interrupt flag and not the work limit.  First order (PDLP) polls no
-  // callback and counts no ticks: neither.  Any other `solver` value:
-  // neither.  Two options override every method, explicit ones included:
-  // run_centring (IPX: as barrier) and icrash (ICrash first: neither).
+  // for "choose": solveLp's useIpm).  Barrier (IPX, HiPO) polls
+  // kCallbackIpmInterrupt, so it honours the interrupt flag.  Its counted
+  // work is the simplex clean-up after crossover (HEkk ticks; the interior
+  // point and IPX's own crossover count none), which polls
+  // kCallbackSimplexInterrupt: barrier honours the work limit, stopping
+  // within that clean-up, whenever crossover can run (`crossover` kOn, or
+  // kDefault with run_crossover "on" or "choose"); without crossover it
+  // counts nothing and refuses.  First order (PDLP) polls no callback and
+  // counts no ticks: neither.  Any other `solver` value: neither.  Two
+  // options override every method, explicit ones included: run_centring
+  // (IPX for the analytic centre: the interrupt only) and icrash (ICrash
+  // first: neither).
   //
   // Thread policy (applied at each solve, not restored): kSerial sets
   // threads = auxiliarySolveThreads() and parallel = off
@@ -113,7 +119,8 @@ class HighsLpBackend : public LpSolverInterface {
   // (kError before any work) unless num_threads equals the size of the
   // scheduler the calling thread belongs to.  On a thread with no
   // scheduler, run() creates one of num_threads.
-  bool honoursWorkLimit(LpMethod method) const override;
+  bool honoursWorkLimit(LpMethod method,
+                        LpToggle crossover = LpToggle::kDefault) const override;
   bool honoursInterrupt(LpMethod method) const override;
 
   LpReturn loadModel(const LpModel& model) override;

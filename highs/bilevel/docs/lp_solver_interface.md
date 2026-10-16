@@ -80,7 +80,7 @@ document that covers a shared layer lives in this directory.
 | Settings vs request | `configure(LpSettings)` is sticky. `LpSolveRequest` is one solve: its limits and method/presolve/crossover overrides are applied, then **restored** after the solve. |
 | "Leave alone" defaults | Every settings or request field has a default that changes nothing (negative tolerance, `kDefault`, `kLpInf`, `kLpCountInf`, `kInherit`). A HiGHS backend wrapped around an already-configured LP therefore behaves bit for bit like that LP. This is the migration lever. |
 | Per-solve limits | `time_limit` is wall seconds for this solve; the HiGHS backend adds `getRunTime()`. `work_limit` is relative and `work_deadline` absolute, both in work units, and the tighter one applies. `iteration_limit` and `ipm_iteration_limit` follow the same pattern. `objective_cutoff` is in the model's sense and **advisory**: the backend may stop with `kObjectiveCutoff`, or may not (see [Stage 1 deviations](#stage-1-deviations)); stage 1 refuses a finite cutoff on a maximisation model. |
-| Method limits | `honoursWorkLimit(method)` and `honoursInterrupt(method)` say whether a method stops at the work limit and polls the interrupt flag. `solve()` refuses (`kError`, `native_status = -1`, no side effect) a finite `work_limit` / `work_deadline` or an `interrupt` flag the method cannot honour. `kDefault` asks about the configured method; a configuration that lets the backend choose counts only if every method it may pick honours the limit. HiGHS: simplex honours both; barrier (IPX, HiPO) honours the flag (`kCallbackIpmInterrupt`) but counts no ticks; PDLP honours neither; `solver = "choose"` is simplex on HiGHS's LP path (`useIpm` in `HighsSolve.cpp`), so it honours both. |
+| Method limits | `honoursWorkLimit(method)` and `honoursInterrupt(method)` say whether a method stops at the work limit and polls the interrupt flag. `solve()` refuses (`kError`, `native_status = -1`, no side effect) a finite `work_limit` / `work_deadline` or an `interrupt` flag the method cannot honour. `kDefault` asks about the configured method; a configuration that lets the backend choose counts only if every method it may pick honours the limit. A backend may count only part of a method's work, documented per backend; a method honours the work limit when it stops within its counted part once that passes the limit (since stage 4b; `honoursWorkLimit(method, crossover)` takes the request's crossover toggle, which can decide whether a counted part runs). HiGHS: simplex honours both; barrier (IPX, HiPO) honours the flag (`kCallbackIpmInterrupt`), and the work limit whenever crossover can run (its counted part is the simplex clean-up after crossover, which polls `kCallbackSimplexInterrupt`; the interior point and IPX's own crossover count no ticks), not without crossover; PDLP honours neither; `solver = "choose"` is simplex on HiGHS's LP path (`useIpm` in `HighsSolve.cpp`), so it honours both. |
 | Results | `LpSolveResult` holds scalars: status, raw status, objective, primal/dual solution status, basis validity, unscaled maximum infeasibilities, iterations, work, seconds. Iteration counts are per solve: 0 for a method that did not run in it, -1 only when no solve ran (refusal). Vectors come from accessors (`colValues()` and similar): zero-copy for HiGHS, fetched once per solve elsewhere. A Farkas ray may be absent after `kInfeasible` (`has_ray = false` with `kOk`). |
 | Validity | References and pointers returned by accessors are valid until the next mutating call on the same instance. |
 
@@ -187,10 +187,11 @@ General rule: fall back to HiGHS only for queries that are pure functions of
   `nativeEffortPerUnit()` is exactly 1.0. Multiplying or dividing by 1.0 is
   exact, so every existing budget keeps its meaning bit for bit: `det_ticks_per_sec`, `firstlp_ticks_`,
   repair ratios, the DVS work model. Ticks still count simplex work only.
-- **Unhonoured methods.** Work done by a method for which
-  `honoursWorkLimit()` is false may not be counted: a HiGHS barrier solve
-  without crossover adds 0 (tested); a crossover's simplex clean-up adds its
-  ticks.
+- **Partly counted methods.** A backend may count only part of a
+  method's work: a HiGHS barrier solve without crossover adds 0 (tested);
+  a crossover's simplex clean-up adds its ticks, and a work limit stops it
+  (tested bitwise against the raw tick clamp on gas11, stage 4b). CPLEX's
+  dettime counts everything, which is stricter.
 - **CPLEX.** Native effort is the accumulated `CPXgetdettime` delta around
   each call. The per-solve limit is `CPX_PARAM_DETTILIM = stop - now`.
   `nativeEffortPerUnit()` is a calibration constant: CPLEX deterministic
@@ -1132,7 +1133,7 @@ where the tolerance verdict below pins them.
 | B9 greedy dual LP `dual_lp_` | `hgs_aux_lp(1, presolve choose)` + `passModel(HighsLp)`; `changeColsBounds(0, n-1)` | loaded; `changeColBoundsRange` |
 | B10 rounding polish `polish_`, async | `hgs_aux_lp(1, presolve off, output = HBS_ROUND_DEBUG)` + `passModel`; `time_limit = time_cap` (absolute) per solve | loaded; per-solve `time_cap - polish_secs_` (lifetime reading); `effort()` for `polish_ticks_used()` |
 | B11 DVS `plp_`, async | `hgs_aux_lp(1, presolve off)`; `presolve = on` around the first pinned LP of a call; `run_lp`: `time_limit = getRunTime() + ...`, clamp `stop_tick_` (callbacks started under det) | `LpSolveRequest::presolve = kOn` on that solve; `time_limit`, `work_limit` per solve |
-| B12 DVS `dlp_` (hand pivot) | `simplex_scale_strategy = 0` at build; `getBasis` statuses, `getBasicVariables`, `getReducedColumn(j, w, &nnz, idx)`; fresh `HighsBasis` (alien) + `setBasis` + `run`; dual start: `presolve = on`, `simplex_scale_strategy = 1`, `solver = ipm`, `ipm_iteration_limit`, restored afterwards | scale strategy through `from()` at build and around the presolved dual start (decision 5); `colBasisStatus` / `rowBasisStatus`, `basicHeader` translated to the walk's `j` / `-(i+1)` encoding, `tableauColumn` (decision 4), an `LpBasis` with `exact = false` + `setBasis`; dual start as request fields `presolve = kOn`, `method = kBarrier`, `ipm_iteration_limit` (restored by the backend) |
+| B12 DVS `dlp_` (hand pivot) | `simplex_scale_strategy = 0` at build; `getBasis` statuses, `getBasicVariables`, `getReducedColumn(j, w, &nnz, idx)`; fresh `HighsBasis` (alien) + `setBasis` + `run`; dual start: `presolve = on`, `simplex_scale_strategy = 1`, `solver = ipm`, `ipm_iteration_limit`, restored afterwards | scale strategy through `from()` at build and around the presolved dual start (decision 5); `colBasisStatus` / `rowBasisStatus`, `basicHeader` translated to the walk's `j` / `-(i+1)` encoding, `tableauColumn` (decision 4), an `LpBasis` with `exact = false` + `setBasis`; dual start as request fields `presolve = kOn`, `method = kBarrier`, `ipm_iteration_limit` (restored by the backend), and under det the same `work_limit` as every walk LP, which on HiGHS bounds the clean-up after crossover exactly as the started clamp callback did |
 | B13 DVS `elp_` | `HighsLp` copy of `plp_->getLp()` with original boxes, zero cost, offset 0, `passModel` | `plp_->getModel(LpModel)`, the same edits, `loadModel` (names and annotation residue dropped: neither reaches an LP solve; `from_bilevel_driver` only selects a log line) |
 | B14 `user_dual_lp_`, std::async | `hgs_aux_lp(1, presolve off)` + `passModel`; `changeColsBounds`; `time_limit = getRunTime() + wall`; tick clamp; raw `run()` on the async thread | loaded; `changeColBoundsRange`; `time_limit`, `work_limit`; `solve()` on the async thread |
 | recession check, main thread, bilevel presolve | raw `Highs`: `output_flag` off, `threads = T` (the resolved option, possibly 0), `presolve = on`, `solver = simplex`; `passModel` (row-wise `HighsLp`); `time_limit = remaining` on a fresh instance; `run()` | not the preset (it never had hgs_init's tuning): `LpSettings` output off, presolve on, `method = kDualSimplex` (`simplex_strategy = 1` is HiGHS's default), `kFixed` with `num_threads = T`; `aux_lp_load`; `time_limit = remaining` |
@@ -1238,6 +1239,22 @@ defaults change strength or the chance of a find, never soundness.
    objective replacement (`changeColCosts`, `changeColCostsRange`), the
    tableau and the basis calls were all there. The neutral layer changed in
    two comments (tableau column order; `num_threads = 0`).
+8. **Partly counted methods (review follow-up).** The DVS IPM dual start
+   ran with the tick clamp started, so under `det` the simplex clean-up
+   after crossover stopped deterministically at the walk's budget. The
+   interface used to refuse any work limit on barrier, which left that
+   clean-up bounded only by the wall net (and the outcome machine-load
+   dependent). The contract now says a backend may count only part of a
+   method's work (documented per backend) and that a method honours the
+   limit when it stops within its counted part; `honoursWorkLimit` takes
+   the request's crossover toggle. HiGHS barrier honours it whenever
+   crossover can run; the backend's callback already stopped the clean-up
+   (`kCallbackSimplexInterrupt` is started for any work stop), so the IPM
+   dual start carries the walk's `work_limit` again, exactly the old
+   clamp. Without crossover barrier counts nothing and is still refused,
+   so a caller cannot mistake an unbounded interior point for a bounded
+   one. `LpIfaceMethodLimits` pins a binding clean-up stop (gas11) against
+   the raw clamp bitwise.
 
 ### Deviations
 
@@ -1245,7 +1262,6 @@ defaults change strength or the chance of a find, never soundness.
 |---|---|---|
 | A quadratic HPR (leader objective with `Hu`/`Gu`) made the Kelley and Slater "LPs" QPs | Kelley adds no cuts; Slater reports "no bound: HPR LP not built" | The interface is LP-only. Slater zeroes the objective, so its QP was a latent bug (the Hessian stayed); Kelley's minorants are linear. Reached only on a QUADOBJ instance whose structure matches (none in the control set) |
 | Exceptions from `hgs_optimize` / `hgs_status` (load/model errors, unlisted statuses) | `kError` -> `NUMERIC`, handled as "not optimal" | decision 6; never reached in the runs below |
-| DVS IPM dual start under `det`: the tick-clamp callback stayed started, so a post-crossover simplex clean-up was clamped | The barrier request carries no work limit (the interface refuses one a method cannot honour); the `ipm_iteration_limit` bounds the IPM as before, the wall `time_limit` stays | Differs only if that clean-up runs past the remaining tick budget. `dvs-nopoint` on satellites2-40_50_50 (presolve + IPM dual start) is bitwise identical |
 | `parallel` left at `choose` on single-thread aux LPs | `kSerial` writes `parallel = off` | HiPO builds only (the DVS IPM dual start's `solver = ipm` can pick HiPO, which reads `parallel`); simplex and IPX ignore it |
 | DVS `basicHeader()` needs a factorization; `getBasicVariables` would have built one | `read_dual_state` fails (`dual-start-fail` / `pivot-fail`) without one | HiGHS keeps the factorization after every optimal simplex solve, including the presolved and IPM dual starts (postsolve ends in a simplex clean-up); not reached |
 | Work charged for a failed DVS solve read HiGHS's iteration counts | `LpSolveResult` reports -1 on `kError`, charged as 0 | never reached |

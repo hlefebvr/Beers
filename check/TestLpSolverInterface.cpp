@@ -1608,8 +1608,14 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     HighsLpBackend be;
     REQUIRE(be.honoursWorkLimit(LpMethod::kDualSimplex));
     REQUIRE(be.honoursWorkLimit(LpMethod::kPrimalSimplex));
-    REQUIRE(!be.honoursWorkLimit(LpMethod::kBarrier));
+    // Barrier counts (and stops within) the simplex clean-up after
+    // crossover only: it honours the limit whenever crossover can run.
+    REQUIRE(be.highs().getOptions().run_crossover == kHighsOnString);
+    REQUIRE(be.honoursWorkLimit(LpMethod::kBarrier));
+    REQUIRE(be.honoursWorkLimit(LpMethod::kBarrier, LpToggle::kOn));
+    REQUIRE(!be.honoursWorkLimit(LpMethod::kBarrier, LpToggle::kOff));
     REQUIRE(!be.honoursWorkLimit(LpMethod::kFirstOrder));
+    REQUIRE(!be.honoursWorkLimit(LpMethod::kFirstOrder, LpToggle::kOn));
     REQUIRE(be.honoursInterrupt(LpMethod::kDualSimplex));
     REQUIRE(be.honoursInterrupt(LpMethod::kBarrier));
     REQUIRE(!be.honoursInterrupt(LpMethod::kFirstOrder));
@@ -1619,7 +1625,14 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     LpSettings settings;
     settings.method = LpMethod::kBarrier;
     REQUIRE(be.configure(settings) == LpReturn::kOk);
+    REQUIRE(be.honoursWorkLimit(LpMethod::kDefault));
+    REQUIRE(be.highs().setOptionValue("run_crossover", kHighsOffString) ==
+            HighsStatus::kOk);
     REQUIRE(!be.honoursWorkLimit(LpMethod::kDefault));
+    REQUIRE(be.honoursWorkLimit(LpMethod::kDefault, LpToggle::kOn));
+    REQUIRE(be.highs().setOptionValue("run_crossover", kHighsChooseString) ==
+            HighsStatus::kOk);
+    REQUIRE(be.honoursWorkLimit(LpMethod::kDefault));
     REQUIRE(be.honoursInterrupt(LpMethod::kDefault));
     settings.method = LpMethod::kFirstOrder;
     REQUIRE(be.configure(settings) == LpReturn::kOk);
@@ -1633,10 +1646,12 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     LpMethod method;
     bool work;
     bool interrupt;
+    LpToggle crossover;
   };
-  const Case refused[] = {{LpMethod::kBarrier, true, false},
-                          {LpMethod::kFirstOrder, true, false},
-                          {LpMethod::kFirstOrder, false, true}};
+  const Case refused[] = {
+      {LpMethod::kBarrier, true, false, LpToggle::kOff},
+      {LpMethod::kFirstOrder, true, false, LpToggle::kDefault},
+      {LpMethod::kFirstOrder, false, true, LpToggle::kDefault}};
   for (const Case& c : refused) {
     INFO("method " << static_cast<int>(c.method));
     HighsLpBackend be;
@@ -1644,6 +1659,7 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     std::atomic<bool> flag(false);
     LpSolveRequest request;
     request.method = c.method;
+    request.crossover = c.crossover;
     if (c.work) request.work_limit = 1.0;
     if (c.interrupt) request.interrupt = &flag;
     LpSolveResult result;
@@ -1663,6 +1679,8 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     LpSettings settings;
     settings.method = LpMethod::kBarrier;
     REQUIRE(be.configure(settings) == LpReturn::kOk);
+    REQUIRE(be.highs().setOptionValue("run_crossover", kHighsOffString) ==
+            HighsStatus::kOk);
     REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
     LpSolveRequest request;
     request.work_deadline = 1e9;
@@ -1703,6 +1721,60 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     be.solve(request, result);
     REQUIRE(result.status == LpStatus::kInterrupted);
   }
+  // Barrier with crossover under a work limit: not refused, and bitwise the
+  // raw recipe -- IPX with a tick clamp callback that only the simplex
+  // clean-up after crossover polls (the dual-vertex search's IPM dual start,
+  // stage 4b).  A clamp of one tick stops a clean-up that does any work:
+  // adlittle needs none, gas11's takes hundreds of simplex iterations.
+  int clamped = 0;
+  for (int pass = 0; pass < 4; pass++) {
+    const int presolve = pass % 2;
+    HighsLp ipm_lp = lp;
+    if (pass >= 2) {
+      // gas11 reads with a warning (ifaceMpsLp requires kOk)
+      Highs reader;
+      reader.setOptionValue("output_flag", false);
+      REQUIRE(reader.readModel(std::string(HIGHS_DIR) +
+                               "/check/instances/gas11.mps") !=
+              HighsStatus::kError);
+      ipm_lp = reader.getLp();
+      ipm_lp.integrality_.clear();
+    }
+    INFO("presolve " << presolve << " fixture " << (pass < 2 ? "adlittle" : "gas11"));
+    RawHighs raw;
+    raw.setOptionValue("solver", kIpmString);
+    if (!presolve) raw.setOptionValue("presolve", kHighsOffString);
+    double stop = 0;
+    {
+      Highs* rp = &raw;
+      const double* sp = &stop;
+      raw.setCallback(
+          [rp, sp](int, const std::string&, const HighsCallbackOutput*,
+                   HighsCallbackInput* data_in, void*) {
+            data_in->user_interrupt = rp->cumulativeSyntheticTick() > *sp;
+          },
+          nullptr);
+      raw.startCallback(kCallbackSimplexInterrupt);
+    }
+    REQUIRE(raw.passModel(ipm_lp) == HighsStatus::kOk);
+    stop = raw.cumulativeSyntheticTick() + 1.0;
+    const HighsStatus raw_call = raw.run();
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(ipm_lp)) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.method = LpMethod::kBarrier;
+    if (!presolve) request.presolve = LpToggle::kOff;
+    request.work_limit = 1.0;
+    LpSolveResult result;
+    const LpReturn be_call = be.solve(request, result);
+    REQUIRE(result.native_status != -1);  // not refused
+    const bool stopped = raw.getModelStatus() == HighsModelStatus::kInterrupt;
+    requireSameSolve(raw, raw_call, be, be_call, result, stopped);
+    // (presolve may solve gas11 without the interior point)
+    if (!presolve) REQUIRE(result.ipm_iterations > 0);
+    if (stopped) clamped++;
+  }
+  REQUIRE(clamped > 0);  // the work limit did stop a clean-up
   // Barrier without crossover counts no work (the effort contract's "may
   // be 0").
   {

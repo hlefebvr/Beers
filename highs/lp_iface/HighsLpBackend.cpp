@@ -407,9 +407,19 @@ LpMethod HighsLpBackend::effectiveMethod(LpMethod method) const {
   return LpMethod::kDefault;  // unknown: honours nothing
 }
 
-bool HighsLpBackend::honoursWorkLimit(LpMethod method) const {
+bool HighsLpBackend::honoursWorkLimit(LpMethod method,
+                                      LpToggle crossover) const {
+  const HighsOptions& options = highs_.getOptions();
+  // The analytic centre runs no crossover clean-up worth a limit.
+  if (options.run_centring) return false;
   const LpMethod m = effectiveMethod(method);
-  return m == LpMethod::kDualSimplex || m == LpMethod::kPrimalSimplex;
+  if (m == LpMethod::kDualSimplex || m == LpMethod::kPrimalSimplex)
+    return true;
+  if (m != LpMethod::kBarrier) return false;
+  // Barrier counts only the simplex clean-up after crossover.
+  if (crossover == LpToggle::kOn) return true;
+  if (crossover == LpToggle::kOff) return false;
+  return options.run_crossover != kHighsOffString;
 }
 
 bool HighsLpBackend::honoursInterrupt(LpMethod method) const {

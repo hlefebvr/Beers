@@ -33,7 +33,8 @@ LpReturn LpSolverInterface::solve(const LpSolveRequest& request,
   result = LpSolveResult();
   const bool work_limited =
       request.work_limit < kLpInf || request.work_deadline < kLpInf;
-  if ((work_limited && !honoursWorkLimit(request.method)) ||
+  if ((work_limited &&
+       !honoursWorkLimit(request.method, request.crossover)) ||
       (request.interrupt != nullptr && !honoursInterrupt(request.method))) {
     result.status = LpStatus::kError;
     result.call_status = LpReturn::kError;
