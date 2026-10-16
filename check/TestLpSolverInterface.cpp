@@ -1804,10 +1804,12 @@ TEST_CASE("LpIfaceModelViews", "[lp_iface]") {
 TEST_CASE("LpIfaceLiveSolveState", "[lp_iface]") {
   std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
   LpSolveResult state;
-  // Nothing solved: no current information.
+  // Loaded, nothing solved: no current information.  (Before the first
+  // load HiGHS's HighsInfo::valid is uninitialised -- HighsInfoStruct gives
+  // it no default -- so the state of a fresh instance is not asserted.)
+  REQUIRE(be->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
   REQUIRE(be->currentSolveState(state) == LpReturn::kWarning);
   REQUIRE(state.status == LpStatus::kNotSolved);
-  REQUIRE(be->loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
   LpSolveResult result;
   be->solve(LpSolveRequest(), result);
   REQUIRE(result.status == LpStatus::kOptimal);
