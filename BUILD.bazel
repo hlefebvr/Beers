@@ -64,6 +64,7 @@ cc_library(
         "highs/ipm/hipo/factorhighs/*.cpp",
         "highs/ipm/hipo/auxiliary/*.cpp",
         "highs/lp_data/*.cpp",
+        "highs/lp_iface/*.cpp",
         "highs/mip/*.cpp",
         # bilevel/ layer bodies (headers stay header-only; matched by the
         # **/*.h and highs/bilevel/**/*.hpp hdrs globs below).

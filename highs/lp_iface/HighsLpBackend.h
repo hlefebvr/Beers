@@ -1,27 +1,39 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                       */
-/*    This file is part of the HiGHS linear optimization suite           */
+/*    Solver-neutral LP interface of the bilevel solver                  */
 /*                                                                       */
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file lp_iface/HighsLpBackend.h
- * @brief The HiGHS implementation of LpSolverInterface: forwards to Highs.
+ * @brief The HiGHS adapter behind LpSolverInterface: forwards to Highs.
  *
- * Stage 1 contract: every neutral call is a direct forward to the Highs
- * method the call sites use today, with no extra arithmetic, so migrating a
- * site through this class is bitwise neutral.  The per-method forwarding
- * table is in highs/bilevel/docs/lp_solver_interface.md (stage 1 brief).
+ * This class and its .cpp are the only code of the interface that touches
+ * Highs.  Stage 1 contract: every neutral call is a direct forward to the
+ * Highs method the call sites use today, with no extra arithmetic, so
+ * migrating a site through this class is bitwise neutral.  The per-method
+ * forwarding table is in highs/bilevel/docs/lp_solver_interface.md.
  *
- * HiGHS-only tuning lives on this class, reached through
- * LpSolverInterface::highsBackendOrNull() at set-up time.  None of it is
- * visible through the neutral interface.
+ * Neutral -> native conversions done here: LpReturn <-> HighsStatus,
+ * LpSense <-> ObjSense, LpBasisStatus <-> HighsBasisStatus (same
+ * numbering, asserted), LpModel <-> HighsLp (copied, or moved for the
+ * rvalue load), and LpIndex <-> HighsInt.  LpIndex is 32-bit; in a
+ * HIGHSINT64 build HighsInt is 64-bit and index arrays are converted
+ * through scratch buffers, otherwise the types coincide and nothing is
+ * copied.
+ *
+ * HiGHS-only set-up and the raw solver live on this class (its public
+ * methods use HiGHS names and types freely).  Callers reach them by
+ * checking LpSolverInterface::kind() and casting, through
+ * HighsLpBackend::from().  Every such use outside set-up is tagged
+ * `LPIFACE-HATCH(<site id>): <reason>` (design note, access rule).
  */
 #ifndef LP_IFACE_HIGHS_LP_BACKEND_H_
 #define LP_IFACE_HIGHS_LP_BACKEND_H_
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "Highs.h"
 #include "lp_iface/LpSolverInterface.h"
@@ -37,9 +49,13 @@ enum class HighsLpEntry { kRun = 0, kOptimizeLp };
 struct HighsLpBackendConfig {
   HighsLpEntry entry = HighsLpEntry::kRun;
   // Passed with Highs::passOptions before anything else, if non-null.
+  // Used by the constructor only; not kept.
   const HighsOptions* options = nullptr;
-  // Highs::setProfiling target, if non-null (solveLp dereferences it on
-  // some paths; see HighsLambdaCleanup).
+  // Highs::setProfiling target, if non-null.  Required for kOptimizeLp:
+  // Highs::optimizeLp does not set one up itself (run() does), and
+  // returnFromSolveLpSimplex dereferences it.  Give it here, through
+  // setProfiling, or with Highs::initializeSingleThreadedProfiling on
+  // highs(), exactly as a raw Highs needs it today.
   HighsProfiling* profiling = nullptr;
   // output_flag = false at construction (every internal LP today).
   bool silent = true;
@@ -54,51 +70,71 @@ class HighsLpBackend : public LpSolverInterface {
       const HighsLpBackendConfig& config = HighsLpBackendConfig());
   ~HighsLpBackend() override;
 
+  // The concrete adapter behind `solver`, or nullptr if it is another
+  // backend (checks kind()).
+  static HighsLpBackend* from(LpSolverInterface* solver) {
+    return solver != nullptr && solver->kind() == LpBackendKind::kHiGHS
+               ? static_cast<HighsLpBackend*>(solver)
+               : nullptr;
+  }
+  static const HighsLpBackend* from(const LpSolverInterface* solver) {
+    return solver != nullptr && solver->kind() == LpBackendKind::kHiGHS
+               ? static_cast<const HighsLpBackend*>(solver)
+               : nullptr;
+  }
+
   // ---- LpSolverInterface ---------------------------------------------------
-  LpBackendKind kind() const override { return LpBackendKind::kHighs; }
+  LpBackendKind kind() const override { return LpBackendKind::kHiGHS; }
   uint32_t capabilities() const override;
   std::unique_ptr<LpSolverInterface> clone() const override;
-  HighsStatus configure(const LpSettings& settings) override;
+  LpReturn configure(const LpSettings& settings) override;
 
-  HighsStatus loadModel(const HighsLp& lp) override;
-  HighsStatus loadModel(HighsLp&& lp) override;
-  const HighsLp& model() const override;
-  HighsStatus changeObjectiveSense(ObjSense sense) override;
-  HighsStatus changeObjectiveOffset(double offset) override;
-  HighsStatus changeColCosts(HighsInt num, const HighsInt* cols,
-                             const double* cost) override;
-  HighsStatus changeColCostsRange(HighsInt from, HighsInt to,
-                                  const double* cost) override;
-  HighsStatus changeColBounds(HighsInt num, const HighsInt* cols,
-                              const double* lower,
-                              const double* upper) override;
-  HighsStatus changeColBoundsRange(HighsInt from, HighsInt to,
-                                   const double* lower,
-                                   const double* upper) override;
-  HighsStatus changeRowBounds(HighsInt num, const HighsInt* rows,
-                              const double* lower,
-                              const double* upper) override;
-  HighsStatus changeRowBoundsRange(HighsInt from, HighsInt to,
-                                   const double* lower,
-                                   const double* upper) override;
-  HighsStatus changeCoefficient(HighsInt row, HighsInt col,
-                                double value) override;
-  HighsStatus addRows(HighsInt num, const double* lower, const double* upper,
-                      HighsInt num_nz, const HighsInt* start,
-                      const HighsInt* index, const double* value) override;
-  HighsStatus addCols(HighsInt num, const double* cost, const double* lower,
-                      const double* upper, HighsInt num_nz,
-                      const HighsInt* start, const HighsInt* index,
-                      const double* value) override;
-  HighsStatus deleteRowsRange(HighsInt from, HighsInt to) override;
-  HighsStatus deleteRowsMask(HighsInt* mask) override;
-  HighsStatus deleteColsRange(HighsInt from, HighsInt to) override;
-  HighsStatus deleteColsMask(HighsInt* mask) override;
+  LpReturn loadModel(const LpModel& model) override;
+  LpReturn loadModel(LpModel&& model) override;
+  LpIndex numCols() const override;
+  LpIndex numRows() const override;
+  LpSense objectiveSense() const override;
+  double objectiveOffset() const override;
+  LpReturn getColCosts(LpIndex from, LpIndex to, double* cost) const override;
+  LpReturn getColBounds(LpIndex from, LpIndex to, double* lower,
+                        double* upper) const override;
+  LpReturn getRowBounds(LpIndex from, LpIndex to, double* lower,
+                        double* upper) const override;
+  LpReturn getColumn(LpIndex col, std::vector<LpIndex>& index,
+                     std::vector<double>& value) const override;
+  LpReturn getRow(LpIndex row, std::vector<LpIndex>& index,
+                  std::vector<double>& value) const override;
 
-  HighsStatus getBasis(LpBasis& basis) const override;
-  HighsStatus setBasis(const LpBasis& basis) override;
+  LpReturn changeObjectiveSense(LpSense sense) override;
+  LpReturn changeObjectiveOffset(double offset) override;
+  LpReturn changeColCosts(LpIndex num, const LpIndex* cols,
+                          const double* cost) override;
+  LpReturn changeColCostsRange(LpIndex from, LpIndex to,
+                               const double* cost) override;
+  LpReturn changeColBounds(LpIndex num, const LpIndex* cols,
+                           const double* lower, const double* upper) override;
+  LpReturn changeColBoundsRange(LpIndex from, LpIndex to, const double* lower,
+                                const double* upper) override;
+  LpReturn changeRowBounds(LpIndex num, const LpIndex* rows,
+                           const double* lower, const double* upper) override;
+  LpReturn changeRowBoundsRange(LpIndex from, LpIndex to, const double* lower,
+                                const double* upper) override;
+  LpReturn changeCoefficient(LpIndex row, LpIndex col, double value) override;
+  LpReturn addRows(LpIndex num, const double* lower, const double* upper,
+                   LpIndex num_nz, const LpIndex* start, const LpIndex* index,
+                   const double* value) override;
+  LpReturn addCols(LpIndex num, const double* cost, const double* lower,
+                   const double* upper, LpIndex num_nz, const LpIndex* start,
+                   const LpIndex* index, const double* value) override;
+  LpReturn deleteRowsRange(LpIndex from, LpIndex to) override;
+  LpReturn deleteRowsMask(LpIndex* mask) override;
+  LpReturn deleteColsRange(LpIndex from, LpIndex to) override;
+  LpReturn deleteColsMask(LpIndex* mask) override;
+
+  LpReturn getBasis(LpBasis& basis) const override;
+  LpReturn setBasis(const LpBasis& basis) override;
   bool basisValid() const override;
-  HighsStatus clearSolverState() override;
+  LpReturn clearSolverState() override;
 
   bool primalValuesValid() const override;
   bool dualValuesValid() const override;
@@ -108,24 +144,19 @@ class HighsLpBackend : public LpSolverInterface {
   const std::vector<double>& rowDuals() const override;
   double objectiveValue() const override;
 
-  HighsStatus getFarkasRay(bool& has_ray,
-                           LpSparseVector& multipliers) override;
+  LpReturn getFarkasRay(bool& has_ray, LpSparseVector& multipliers) override;
   bool hasFactorization() const override;
-  const HighsInt* basicHeader() const override;
-  HighsStatus basisInverseRow(HighsInt position,
-                              LpSparseVector& row) override;
-  HighsStatus tableauRow(HighsInt position, LpSparseVector& row,
-                         const LpSparseVector* binv_row = nullptr) override;
-  HighsStatus tableauColumn(HighsInt col, LpSparseVector& column) override;
+  const LpIndex* basicHeader() const override;
+  LpReturn basisInverseRow(LpIndex position, LpSparseVector& row) override;
+  LpReturn tableauRow(LpIndex position, LpSparseVector& row,
+                      const LpSparseVector* binv_row = nullptr) override;
+  LpReturn tableauColumn(LpIndex col, LpSparseVector& column) override;
   const double* dualEdgeWeights() const override;
-  HighsStatus saveIterate() override;
-  HighsStatus restoreIterate() override;
-
-  HighsLpBackend* highsBackendOrNull() override { return this; }
-  Highs* highsOrNull() override { return &highs_; }
+  LpReturn saveIterate() override;
+  LpReturn restoreIterate() override;
   void notifyExternalChange(uint32_t changes) override;
 
-  // ---- HiGHS-only tuning (configuration hatch) ---------------------------
+  // ---- HiGHS-only set-up (reached through from()) ------------------------
   void setEntry(HighsLpEntry entry) { config_.entry = entry; }
   HighsLpEntry entry() const { return config_.entry; }
   // Highs::passOptions; for owners that derive the LP's options from a MIP's
@@ -143,15 +174,36 @@ class HighsLpBackend : public LpSolverInterface {
   bool frozenRandvecLatchedOff() const {
     return highs_.frozenRandvecLatchedOff();
   }
-  // Basis conversions, exposed for the stage-1 unit tests and for callers
-  // that still hold HighsBasis values during migration.
+  // Load a HighsLp directly (no LpModel copy), for owners that already hold
+  // one.  Refuses a non-continuous integrality_ (kError, model untouched).
+  // Annotation channels (bilevel_, ...) are forwarded unchanged.
+  LpReturn loadHighsLp(const HighsLp& lp);
+  LpReturn loadHighsLp(HighsLp&& lp);
+
+  // ---- Raw solver (migration and out-of-scope features only) -------------
+  // Every use is tagged LPIFACE-HATCH(<site id>) and reports mutations with
+  // notifyExternalChange().  Nobody may call setCallback on it.
+  Highs& highs() { return highs_; }
+  const Highs& highs() const { return highs_; }
+
+  // ---- Conversions ---------------------------------------------------------
+  // HighsLp -> LpModel (column-wise copy).  kError for a non-continuous
+  // integrality_; names and annotation channels are not carried.
+  static LpReturn fromHighsLp(const HighsLp& from, LpModel& to);
+  static void toHighsLp(const LpModel& from, HighsLp& to);
+  static void toHighsLp(LpModel&& from, HighsLp& to);
   static void toHighsBasis(const LpBasis& from, HighsBasis& to);
   static void fromHighsBasis(const HighsBasis& from, LpBasis& to);
+  // Status table of the design note; kInterrupt maps to kInterrupted (the
+  // backend itself tells kWorkLimit apart).
+  static LpStatus statusFromHighs(HighsModelStatus status);
+  static LpReturn returnFromHighs(HighsStatus status);
 
  protected:
-  HighsStatus solveNative(const LpSolveRequest& request,
-                          double native_work_stop,
-                          LpSolveResult& result) override;
+  LpReturn solveNative(const LpSolveRequest& request, double native_work_stop,
+                       LpSolveResult& result) override;
+  // Native effort: HEkk's cumulative synthetic tick count; one LP work unit
+  // is one tick exactly.
   double nativeEffort() const override {
     return highs_.cumulativeSyntheticTick();
   }
@@ -169,17 +221,19 @@ class HighsLpBackend : public LpSolverInterface {
     std::string solver;
     std::string presolve;
     std::string run_crossover;
-    HighsInt threads;
-    std::string parallel;
     bool time_limit_set, objective_bound_set, simplex_iteration_limit_set,
         ipm_iteration_limit_set, simplex_strategy_set, solver_set,
-        presolve_set, run_crossover_set, threads_set;
+        presolve_set, run_crossover_set;
   };
-  HighsStatus applyRequest(const LpSolveRequest& request, SavedOptions& saved);
+  LpReturn applyRequest(const LpSolveRequest& request, SavedOptions& saved);
   void restoreRequest(const SavedOptions& saved);
   void armCallback(const LpSolveRequest& request, double native_work_stop);
   void disarmCallback();
   void fillResult(HighsStatus call_status, LpSolveResult& result) const;
+  // LpIndex array as HighsInt array: the array itself when the types
+  // coincide, otherwise a converted copy in `buffer`.
+  static const HighsInt* highsIndex(const LpIndex* data, LpIndex num,
+                                     std::vector<HighsInt>& buffer);
 
   Highs highs_;
   HighsLpBackendConfig config_;
@@ -190,13 +244,17 @@ class HighsLpBackend : public LpSolverInterface {
   void* chain_data_ = nullptr;
   bool callback_installed_ = false;
   bool callback_started_ = false;
-  double work_stop_ = kHighsInf;
+  double work_stop_ = kLpInf;
   const std::atomic<bool>* interrupt_ = nullptr;
   bool work_stop_fired_ = false;
   bool interrupt_fired_ = false;
 
   // Scratch for sparse tableau/ray queries (HiGHS fills HVector).
   HVector scratch_;
+  // Index conversion scratch (used only when LpIndex != HighsInt).
+  std::vector<HighsInt> index_scratch_;
+  std::vector<HighsInt> index_scratch2_;
+  mutable std::vector<LpIndex> header_scratch_;
 };
 
 #endif  // LP_IFACE_HIGHS_LP_BACKEND_H_

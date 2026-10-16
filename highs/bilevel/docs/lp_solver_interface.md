@@ -1,7 +1,10 @@
 # Solver-neutral LP interface
 
-Status: **design, stage 0 (2026-10-16).** Headers only:
-[`highs/lp_iface/`](../../lp_iface/). No call site uses them yet. This note
+Status: **stage 1 (2026-10-16).** Headers, `.cpp` bodies of the HiGHS
+backend and `[lp_iface]` unit tests in
+[`highs/lp_iface/`](../../lp_iface/). No call site uses them yet. Where the
+implementation departs from the brief below, see
+[Stage 1 deviations](#stage-1-deviations). This note
 replaces the earlier draft "Node-LP engine seam and a bilevel-owned dual
 simplex". That draft was a node-LP-only seam whose contract was HiGHS-coupled
 (`accepts(const Highs&)`, `solve(Highs&)`, ticks in HEkk units). From it this
@@ -37,34 +40,66 @@ the packing branches.
   directory keeps the upstream diff legible.
 - **Not `highs/mip/`.** The bilevel auxiliary LPs are not MIP code.
 
-The headers are C++11 with no templates. HiGHS style applies: `HighsInt`,
-`HighsStatus`, and `k`-prefixed enumerators. CMake, Meson and Bazel
-registration is a stage 1 task. Bazel already globs `**/*.h` but needs
-`highs/lp_iface/*.cpp`.
+The headers are C++11 with no templates and `k`-prefixed enumerators. The
+neutral layer (`LpSolverTypes`, `LpSolverInterface`) includes only the
+standard library and names no HiGHS type, function or option (see
+[Neutral types](#neutral-types-and-the-backend-boundary)). CMake, Meson and
+Bazel registration is a stage 1 task. Bazel already globs `**/*.h` but
+needs `highs/lp_iface/*.cpp`.
 
 The design note sits here, beside [`lp_groundwork.md`](lp_groundwork.md), because every fork
 document that covers a shared layer lives in this directory.
 
 | File | Content |
 |---|---|
-| `LpSolverTypes.h` | Status, method, toggle, start, threads, basis-status enums; `LpBasis`, `LpSparseVector`, `LpSettings`, `LpSolveRequest`, `LpSolveResult`; capability and hint bits; status/name helpers |
-| `LpSolverInterface.h` | Abstract `LpSolverInterface`; selection functions `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` |
-| `HighsLpBackend.h` | `HighsLpBackend` (forwarding implementation, bodies in stage 1), `HighsLpBackendConfig`, `HighsLpEntry` |
+| `LpSolverTypes.h` | `LpIndex`, `LpCount`, `kLpInf`, `kLpCountInf`; `LpReturn`, `LpSense`, `LpBackendKind`, status, method, toggle, start, threads, basis-status enums; `LpModel`, `LpBasis`, `LpSparseVector`, `LpSettings`, `LpSolveRequest`, `LpSolveResult`; capability and hint bits; name helpers |
+| `LpSolverInterface.h` | Abstract `LpSolverInterface`; declarations of `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` |
+| `LpSolverFactory.cpp` | The selection functions. The only neutral-API translation unit that knows the concrete backends |
+| `HighsLpBackend.h` | `HighsLpBackend` (the HiGHS adapter: forwarding, conversions, status mapping, HiGHS-only set-up), `HighsLpBackendConfig`, `HighsLpEntry` |
 
 ## Contract
 
 | Rule | Detail |
 |---|---|
 | Object | One resident LP, edited incrementally and re-solved warm. |
-| Vocabulary | Models are passed as `HighsLp`. `kHighsInf` / `kHighsIInf` are the sentinels and `HighsStatus` is the call outcome. These are plain lp_data containers every site already builds. No solver object appears in the neutral API. Basis, sparse vectors, statuses, requests and results are neutral types. |
-| LP only | `loadModel` refuses a model with a non-continuous `integrality_`. Annotation channels (`bilevel_`, ...) are outside the contract: the HiGHS backend forwards them unchanged, so sites keep clearing them as they do today. |
+| Vocabulary | Only neutral types: models are `LpModel`, the index type is `LpIndex`, the sentinels are `kLpInf` / `kLpCountInf` and `LpReturn` is the call outcome. Nothing in the neutral API names a solver, a solver type or a solver option. |
+| Model access | No model reference is returned. Callers query `numCols`, `numRows`, `objectiveSense`, `objectiveOffset`, `getColCosts`, `getColBounds`, `getRowBounds`, `getColumn`, `getRow`, so a backend needs no mirror of the model (CPLEX answers from `CPXget*`). |
+| LP only | `LpModel` has continuous variables only, so there is nothing to refuse; `loadModel` refuses an inconsistent `LpModel` (`kError`, instance untouched). The HiGHS adapter's `loadHighsLp` and `fromHighsLp` refuse a non-continuous `integrality_`. Annotation channels (`bilevel_`, ...) are outside the contract: `loadHighsLp` forwards them unchanged, `fromHighsLp` drops them. |
 | Settings vs request | `configure(LpSettings)` is sticky. `LpSolveRequest` is one solve: its limits and method/presolve/crossover overrides are applied, then **restored** after the solve. |
-| "Leave alone" defaults | Every settings or request field has a default that changes nothing (negative tolerance, `kDefault`, `kHighsInf`, `kInherit`). A HiGHS backend wrapped around an already-configured LP therefore behaves bit for bit like that LP. This is the migration lever. |
+| "Leave alone" defaults | Every settings or request field has a default that changes nothing (negative tolerance, `kDefault`, `kLpInf`, `kLpCountInf`, `kInherit`). A HiGHS backend wrapped around an already-configured LP therefore behaves bit for bit like that LP. This is the migration lever. |
 | Per-solve limits | `time_limit` is wall seconds for this solve; the HiGHS backend adds `getRunTime()`. `work_limit` is relative and `work_deadline` absolute, both in work units, and the tighter one applies. `iteration_limit` and `ipm_iteration_limit` follow the same pattern. `objective_cutoff` is in the model's sense; stage 1 refuses a finite cutoff on a maximisation model. |
 | Results | `LpSolveResult` holds scalars: status, raw status, objective, primal/dual solution status, basis validity, unscaled maximum infeasibilities, iterations, work, seconds. Vectors come from accessors (`colValues()` and similar): zero-copy for HiGHS, fetched once per solve elsewhere. |
 | Validity | References and pointers returned by accessors are valid until the next mutating call on the same instance. |
 
+### Neutral types and the backend boundary
+
+| Neutral | Purpose | HiGHS adapter conversion |
+|---|---|---|
+| `LpIndex` (`int`) | Row/column index and count | `HighsInt`. Same type in a default build: index arrays are passed through, no copy. In a `HIGHSINT64` build the adapter converts through scratch buffers (one copy per indexed edit, `basicHeader`, `tableauRow` index list, masks). `sizeof(LpIndex) <= sizeof(HighsInt)` is asserted |
+| `LpCount` (`int64_t`), `kLpCountInf` | Iteration limits and counts | Limits clamp to `kHighsIInf`; counts widen exactly |
+| `kLpInf` | Infinite bound, "no limit" | Both are `numeric_limits<double>::infinity()`; equality is asserted at construction (not a constant expression in C++11) |
+| `LpReturn` (`kOk`, `kWarning`, `kError`) | Call outcome | `returnFromHighs(HighsStatus)` |
+| `LpSense` | Objective sense | `ObjSense` (`kMinimize = 1`, `kMaximize = -1` there), mapped explicitly |
+| `LpBasisStatus` | Basis status | `HighsBasisStatus`: same numbering and size, `static_assert`ed in `HighsLpBackend.cpp`; converted by cast |
+| `LpModel` | Column-wise LP: costs, bounds, CSC matrix, sense, offset | `toHighsLp` / `fromHighsLp`. `loadModel(const LpModel&)` copies into a `HighsLp`; `loadModel(LpModel&&)` moves the vectors (index vectors too, when `LpIndex == HighsInt`). Values round-trip exactly (tested) |
+| `LpSparseVector` | Dense array plus index list | Filled element-wise from `HVector` (ray, `B^{-1}` rows), or directly by `getReducedRow` |
+| `LpBasis` | Statuses plus payload | `toHighsBasis` / `fromHighsBasis` |
+| `LpStatus` | Solve outcome | `statusFromHighs(HighsModelStatus)`, the table below |
+
+The only solver names in the neutral layer are the `LpBackendKind`
+enumerators (`kHiGHS`, `kCplex`) and their strings (`"highs"`,
+`"cplex"`): they identify the backends. A check that runs with the stage
+validation: `grep -nE 'Highs|HEkk|Ekk|kHighs|HighsInt'
+highs/lp_iface/LpSolverTypes.* highs/lp_iface/LpSolverInterface.*` prints
+nothing.
+
+The HiGHS adapter class may use HiGHS names and types in its own public
+methods (`passHighsOptions`, `toHighsBasis`, `loadHighsLp`, `highs()`).
+
 ### Status mapping
+
+The mapping lives in each backend (`HighsLpBackend::statusFromHighs`; the
+CPLEX backend's own function in stage 5), not in the neutral layer.
 
 | `LpStatus` | `HighsModelStatus` | CPLEX `CPXgetstat` |
 |---|---|---|
@@ -92,7 +127,7 @@ unreachable or switch on `native_status`.
 
 | Topic | Neutral (= HiGHS public) | CPLEX, and what its backend does |
 |---|---|---|
-| Infinity | `kHighsInf` | `CPX_INFBOUND = 1e20`; values with \|v\| ≥ 1e20 map to ±inf both ways |
+| Infinity | `kLpInf` (= `kHighsInf`) | `CPX_INFBOUND = 1e20`; values with \|v\| ≥ 1e20 map to ±inf both ways |
 | Row value | activity `a_i x` | `CPXgetslack` gives `rhs - a_i x`; the backend converts (ranged rows follow the `'R'` definition) |
 | Duals | `c - A^T y = d` in the model's sense | same (`CPXgetpi`, `CPXgetdj`) |
 | Row bounds | `[row_lower, row_upper]` | sense, rhs and rngval. The backend always writes `'R'` with `rhs = lower` and `rngval = upper - lower ≥ 0`; one-sided rows use `'L'`/`'G'`, equalities `'E'`, free rows `'L'` with `rhs = CPX_INFBOUND`. A bound edit can change the sense (`CPXchgsense` + `CPXchgrhs` + `CPXchgrngval`) |
@@ -117,7 +152,7 @@ the request limits; results; effort. Everything else is a bit in
 | Capability | When absent | Why this fallback |
 |---|---|---|
 | `kLpCapabilityFarkasRay` | **Refuse.** `getFarkasRay` gives `has_ray = false` and `kWarning`; the caller skips the proof (the node is still pruned) | A ray depends on the last pivot sequence, not on (model, basis); it cannot be rebuilt soundly |
-| `kLpCapabilityTableau` | **HiGHS shadow** (stage 5 helper `LpHighsShadow`): load `model()` + `getBasis()` into a private `HighsLpBackend`, `setBasis` (factorises, no iterations), answer from it. The shadow lives for one epoch and is dropped on any edit, solve or basis change | Tableau rows are a pure function of (A, basis). Header and rows must come from the same object |
+| `kLpCapabilityTableau` | **HiGHS shadow** (stage 5 helper `LpHighsShadow`): load the model (read through the query methods into an `LpModel`) + `getBasis()` into a private `HighsLpBackend`, `setBasis` (factorises, no iterations), answer from it. The shadow lives for one epoch and is dropped on any edit, solve or basis change | Tableau rows are a pure function of (A, basis). Header and rows must come from the same object |
 | `kLpCapabilityIterateSnapshot` | **Emulate** in the base class: save an `LpBasis`, restore with `setBasis` (same vertex, refactorised) | Correct; only performance and the trajectory change |
 | `kLpCapabilityDualEdgeWeights` | `dualEdgeWeights()` returns `nullptr`; callers already handle that (`HighsTableauSeparator` falls back to fractionality order) | Scoring aid only |
 | `kLpCapabilityBasisEdgeWeights` | Payload ignored; weights recomputed after `setBasis` | Performance only |
@@ -173,13 +208,17 @@ built on one thread and solved on another.
 `kSerial` for every serial auxiliary model: the solve is serial on the
 calling thread.
 
-## Backend-private tuning and escape hatches
+## Backend-specific set-up and raw access
+
+The base class has no escape hatch. Backend-specific code checks `kind()`
+and casts to the concrete class: `HighsLpBackend::from(solver)` returns the
+adapter or `nullptr` for any other backend.
 
 | Mechanism | Purpose | Rule |
 |---|---|---|
 | Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
-| Configuration hatch `highsBackendOrNull()` | HiGHS-only set-up: `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, `passOptions`, profiling, barrier solver string), callback chain, frozen-randvec guard | May stay permanently. Used at set-up time, or for performance-only latches. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
-| Raw hatch `highsOrNull()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M8, M9, `setSolution` warm starts) and (b) not-yet-migrated code during stages 2-4. Each use carries `LPIFACE-HATCH(<site id>): <reason>`, handles `nullptr`, and reports mutations with `notifyExternalChange()`. The hatch count is tracked per stage and must fall |
+| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `passHighsOptions`, `setProfiling`, `setCallbackChain`, frozen-randvec guard, `loadHighsLp` | May stay permanently. Used at set-up time, or for performance-only latches. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
+| Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M8, M9, `setSolution` warm starts) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall |
 
 ## Ownership and lifetime
 
@@ -195,8 +234,8 @@ calling thread.
   threads; that is why the thread policy is applied at solve time.
 - Epochs, from the old draft: a backend may keep private resident state
   (a copied HEkk engine, a CPLEX shadow). It drops that state at
-  structure, basis or option changes. `notifyExternalChange` is how a hatch
-  user reports those changes.
+  structure, basis or option changes. `notifyExternalChange` is how code
+  that used the raw solver reports those changes.
 
 ## Call mapping
 
@@ -204,7 +243,8 @@ calling thread.
 |---|---|---|
 | construct / `clone` | `Highs`; `output_flag=false`, `passOptions`, `passModel`, `setBasis` | `CPXopenCPLEX` + `CPXcreateprob` / `CPXcloneprob` |
 | `configure` | `setOptionValue` (tolerances, `random_seed`, `output_flag`, `presolve`, `solver`/`simplex_strategy`) | `CPXsetdblparam`/`CPXsetintparam`: `EPRHS`, `EPOPT`, `RANDOMSEED`, `SCRIND`, `PREIND`, `LPMETHOD` |
-| `loadModel` | `passModel(HighsLp)` | `CPXcopylp` (+ `CPXchgobjoffset`) |
+| `loadModel` | `toHighsLp` + `passModel(HighsLp)` | `CPXcopylp` (+ `CPXchgobjoffset`) |
+| model queries | `getLp()` fields; `getColumn` / `getRow` from the stored matrix in either orientation | `CPXgetnumcols`, `CPXgetnumrows`, `CPXgetobjsen`, `CPXgetobjoffset`, `CPXgetobj`, `CPXgetlb` / `CPXgetub`, `CPXgetrhs` + `CPXgetsense` + `CPXgetrngval`, `CPXgetcols` / `CPXgetrows` |
 | `changeObjectiveSense` / `Offset` | `changeObjectiveSense` / `changeObjectiveOffset` | `CPXchgobjsen` / `CPXchgobjoffset` |
 | `changeColCosts[Range]` | `changeColsCost(set)` / `(from,to)` | `CPXchgobj` |
 | `changeColBounds[Range]` | `changeColsBounds(set)` / `(from,to)` | `CPXchgbds` (`'L'`,`'U'`) |
@@ -230,13 +270,13 @@ calling thread.
 | `tableauRow` / `tableauColumn` | `getReducedRow` / `getReducedColumn` | `CPXbinvarow` / `CPXbinvacol` |
 | `dualEdgeWeights` | `getDualEdgeWeights` | `CPXgetdnorms` |
 | `saveIterate` / `restoreIterate` | `putIterate` / `getIterate` | not declared; base emulation, or basis + `CPXgetdnorms` / `CPXcopydnorms` |
-| `highsBackendOrNull` / `highsOrNull` | `this` / `&highs_` | `nullptr` / `nullptr` |
+| concrete-class access | `HighsLpBackend::from()`, `highs()` | the CPLEX backend's own class |
 
 ## Selection
 
 `createLpSolver(kind)` returns a fresh, empty instance, or `nullptr` when
 the backend is not compiled in. `lpBackendAvailable(kCplex)` is true only
-with the optional target. `defaultLpBackend()` returns `kHighs`.
+with the optional target. `defaultLpBackend()` returns `kHiGHS`.
 **No user-facing option yet.** The proposal for stage 5 is a HiGHS option
 `lp_backend` (`highs` | `cplex`, default `highs`), read by the MIP layer from
 `options_mip_` and exposed as a `highs-bilevel` flag. Its
@@ -250,7 +290,7 @@ out-of-scope rule above.
 |---|---|---|
 | 0 | This note and the headers | Headers compile at `-std=c++11` and `-std=c++17` with `-fsyntax-only`; links checked |
 | 1 | `.cpp` bodies, HiGHS backend, unit tests, build registration. **No call site changes** | Unit tests (brief below); full `ctest`. A diff check proves nothing outside the new files and build lists changed, so behaviour is bitwise neutral by construction |
-| 2 | `HighsLpRelaxation` holds `std::unique_ptr<LpSolverInterface>` (M1, M2, M5, M6). Close the 105 `getLpSolver()` leaks with neutral accessors on the relaxation (bounds, costs, basis, solution reads, effort, tableau). Move the frozen-randvec guard into the backend. M8/M9 use the raw hatch | **Bitwise neutral.** Full CI suite. Node-LP replay digests identical, where the trace tooling (#14) has landed. Default-behaviour control (the eight-instance set used for PR #23, including a `mip-lp` case): identical status, primal/dual bounds, nodes, LP iterations and ticks, at `-j 1` and `-j 2`. Plain-HiGHS `unit_tests` (shared layer). Any difference is a routing bug, not noise |
+| 2 | `HighsLpRelaxation` holds `std::unique_ptr<LpSolverInterface>` (M1, M2, M5, M6). Close the 105 `getLpSolver()` leaks with neutral accessors on the relaxation (bounds, costs, basis, solution reads, effort, tableau). Move the frozen-randvec guard into the backend. M8/M9 use the raw solver through a tagged cast. Sites keep their `HighsLp`: they load it with `HighsLpBackend::loadHighsLp` (no copy) or convert with `fromHighsLp`; any `HighsLp`-building helper lives in the adapter or a separate adapter file, never in the neutral layer. Code that reads `getLp()` today switches to the query methods | **Bitwise neutral.** Full CI suite. Node-LP replay digests identical, where the trace tooling (#14) has landed. Default-behaviour control (the eight-instance set used for PR #23, including a `mip-lp` case): identical status, primal/dual bounds, nodes, LP iterations and ticks, at `-j 1` and `-j 2`. Plain-HiGHS `unit_tests` (shared layer). Any difference is a routing bug, not noise |
 | 3 | λ-cleanup LP (M11) | Bitwise neutral on cleanup-active instances at `-j 1` and `-j 2` (the threads policy replaces `runAuxiliary`); `hbs_*` suite; a gate-fired check that the cleanup ran |
 | 4 | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `hbs_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
 | 5 | CPLEX backend as an optional CMake target (`-DLP_IFACE_CPLEX=ON`, `CPLEX_ROOT`); default builds stay CPLEX-free. `lp_backend` option. `LpHighsShadow` | Conformance: the stage 1 tests run over every available backend, in a runtime loop. Fixture tests for row-sense, ranged-row, free-row and basis-status round trips, Farkas validity, `B^{-1}B = I`. Calibration of `nativeEffortPerUnit`. Matched-run sweep (`highs` vs `cplex`) under the evaluation repo's methodology |
@@ -261,9 +301,9 @@ out-of-scope rule above.
 
 | File | Content |
 |---|---|
-| `highs/lp_iface/LpSolverTypes.cpp` | `LpBasis::clear`; `LpSparseVector::setup` (resize `array` to `dim`, zero-filled; `index` to `dim`; `count = 0`) and `clear` (zero `array[index[k]]` for `k < count`, `count = 0`); `lpStatusFromHighs` per the table, `kInterrupt` → `kInterrupted`; `lpStatusToString`; `lpBackendName` / `lpBackendFromString` (`"highs"`, `"cplex"`) |
-| `highs/lp_iface/LpSolverInterface.cpp` | Constructor and destructor. `solve()`: `stop = min(work_limit < inf ? effort_native_now + work_limit * perUnit : inf, work_deadline < inf ? work_deadline * perUnit : inf)`; `before = nativeEffort()`; `solveNative`; `result.work = (nativeEffort() - before) / perUnit`; store `last_result_`. Default optional methods refuse (`kWarning`, `has_ray = false`, `nullptr`, `false`). Emulated `saveIterate` / `restoreIterate` via `getBasis` / `setBasis`; `dropEmulatedIterate`. Default `notifyExternalChange` drops the emulated iterate on `kLpExternalChangeStructure`. Hatches return `nullptr`. `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` (`kHighs`: `new HighsLpBackend()`; `kCplex`: `nullptr` plus an error string) |
-| `highs/lp_iface/HighsLpBackend.cpp` | See the forwarding table |
+| `highs/lp_iface/LpSolverTypes.cpp` | `LpBasis::clear`; `LpSparseVector::setup` (resize `array` to `dim`, zero-filled; `index` to `dim`; `count = 0`) and `clear` (zero `array[index[k]]` for `k < count`, `count = 0`); `lpStatusToString`; `lpBackendName` / `lpBackendFromString` (`"highs"`, `"cplex"`) |
+| `highs/lp_iface/LpSolverInterface.cpp` | Constructor and destructor. `solve()`: `stop = min(work_limit < inf ? effort_native_now + work_limit * perUnit : inf, work_deadline < inf ? work_deadline * perUnit : inf)`; `before = nativeEffort()`; `solveNative`; `result.work = (nativeEffort() - before) / perUnit`; store `last_result_`. Default optional methods refuse (`kWarning`, `has_ray = false`, `nullptr`, `false`). Emulated `saveIterate` / `restoreIterate` via `getBasis` / `setBasis`; `dropEmulatedIterate`. Default `notifyExternalChange` drops the emulated iterate on `kLpExternalChangeStructure`. `lpBackendAvailable`, `defaultLpBackend`, `createLpSolver` (`kHiGHS`: `new HighsLpBackend()`; `kCplex`: `nullptr` plus an error string) live in `LpSolverFactory.cpp` |
+| `highs/lp_iface/HighsLpBackend.cpp` | See the forwarding table; also `statusFromHighs` per the status table (`kInterrupt` → `kInterrupted`), the type conversions and the layout `static_assert`s |
 | `check/TestLpSolverInterface.cpp` | Catch tests tagged `[lp_iface]` |
 
 `effort_native_now` must be read inside `solve()` immediately before
@@ -289,14 +329,14 @@ translation units compile at C++11.
 | `capabilities` | every bit |
 | `clone` | new backend with the same `config_` (`options = nullptr`), then exactly `setOptionValue("output_flag", false)`, `passOptions(highs_.getOptions())`, `passModel(highs_.getLp())`, `setBasis(highs_.getBasis())`, unconditionally and in this order. Copy `settings_`; do **not** copy the callback chain |
 | `configure` | store `settings_`; for each field that is not "leave alone", `setOptionValue`. `kDualSimplex` sets `solver = simplex` and `simplex_strategy = kSimplexStrategyDual`; `kPrimalSimplex` the same with `kSimplexStrategyPrimal`; `kBarrier` sets `solver = config_.barrier_solver`; `kFirstOrder` sets `solver = pdlp` |
-| `loadModel` | refuse a non-continuous integrality (`kError`, model untouched); otherwise `passModel(lp)` / `passModel(std::move(lp))`; `dropEmulatedIterate()` |
+| `loadModel` | refuse an inconsistent `LpModel` (`kError`, model untouched); otherwise `toHighsLp` (copy, or move for the rvalue) and `passModel`; `dropEmulatedIterate()`. `loadHighsLp` refuses a non-continuous integrality, otherwise `passModel(lp)` / `passModel(std::move(lp))` |
 | edits | one-to-one per the call-mapping table, return status passed through. Structural edits (`add*`, `delete*`, `changeCoefficient`) call `dropEmulatedIterate()` |
-| `getBasis` | `fromHighsBasis(highs_.getBasis(), basis)`: `valid`; `exact = !alien`; statuses by cast; `payload_backend = kHighs`; weights, `payload_stamp = dse_generation`, `payload_stamp_cols = dse_num_col` |
-| `setBasis` | `toHighsBasis` into a `HighsBasis` (`alien = !exact`; payload only if `payload_backend == kHighs`), then `highs_.setBasis(hb)` |
+| `getBasis` | `fromHighsBasis(highs_.getBasis(), basis)`: `valid`; `exact = !alien`; statuses by cast; `payload_backend = kHiGHS`; weights, `payload_stamp = dse_generation`, `payload_stamp_cols = dse_num_col` |
+| `setBasis` | `toHighsBasis` into a `HighsBasis` (`alien = !exact`; payload only if `payload_backend == kHiGHS`), then `highs_.setBasis(hb)` |
 | `basisValid` / `clearSolverState` | `getBasis().valid` / `clearSolver()` |
 | `solveNative` | 1. If `kCold`: `clearSolver()`. 2. Refusals (finite cutoff on a maximisation model; method without capability): `kError`, no solve. 3. `applyRequest`: for each non-default field, save the old option value and set the new one (`setTimeLimitFast(getRunTime() + limit)`, `setObjectiveBoundFast`, `setOptionValue` for iteration limits, `presolve`, `run_crossover`, `simplex_strategy`, `setSolverFast`). Thread policy: `kSerial` as `runAuxiliary`, `kFixed` sets `threads`; neither is restored. 4. `armCallback`: install the one callback lazily; `startCallback(kCallbackSimplexInterrupt)` when a work stop, flag or chain is active; stop it when none is. 5. Start the steady clock; call `run()` or `optimizeLp()`, or `optimizeLpNodeResolve()` with `kOptimizeLp` and `kLpHintNodeResolve`. 6. `restoreRequest`. 7. `fillResult` (below) |
 | callback body | `fired = cumulativeSyntheticTick() > work_stop_`; `flag = interrupt_ && interrupt_->load(std::memory_order_relaxed)`; `user_interrupt = fired \|\| flag`; record which one fired; then `chain_` if set. Its `user_interrupt` is OR-ed in and counts as `kInterrupted` |
-| `fillResult` | status = `lpStatusFromHighs(getModelStatus())`, with `kInterrupt` → `kWorkLimit` if the work stop fired; `native_status`; `objective = info.objective_function_value`; primal/dual status from `info.primal/dual_solution_status`; `basis_valid = info.basis_validity == kBasisValidityValid`; infeasibility maxima; the three iteration counts; seconds |
+| `fillResult` | status = `statusFromHighs(getModelStatus())`, with `kInterrupt` → `kWorkLimit` if the work stop fired; `native_status`; `objective = info.objective_function_value`; primal/dual status from `info.primal/dual_solution_status`; `basis_valid = info.basis_validity == kBasisValidityValid`; infeasibility maxima; the three iteration counts; seconds |
 | vectors, objective | `getSolution()` fields; `getInfo().objective_function_value` |
 | `getFarkasRay` | `getDualRaySparse(has, scratch_)` (`scratch_` set up to `num_row`); copy `index[k]` in order, `array[i] = -scratch_.array[i]` |
 | tableau | `hasInvert`; `getBasicVariablesArray`; `getBasisInverseRowSparse` → copy in order; `getReducedRow(position, row.array.data(), &row.count, row.index.data(), binv ? binv->array.data() : nullptr)`; `getReducedColumn` likewise |
@@ -311,9 +351,9 @@ an infeasible LP; an unbounded LP; an LP with ranged, equality and free rows;
 
 | Test | Asserts |
 |---|---|
-| `LpIfaceStatusMap` | every `HighsModelStatus` from `kMin` to `kMax` maps as in the table; names are distinct |
-| `LpIfaceSelection` | name round trip; unknown name rejected; `kHighs` available, `kCplex` not; `createLpSolver(kCplex) == nullptr` with an error; `kind()` |
-| `LpIfaceForwardingBitwise` | the same scripted sequence (load, solve, set and range bound edits, cost edits, `addRows`, `deleteRowsMask`, warm re-solve, cold solve, basis round trip) on a raw `Highs` and on `HighsLpBackend`, for each fixture and for both entries: `==` on statuses, objective, all four vectors, iteration counts, basis statuses, and `effort() == cumulativeSyntheticTick()` |
+| `LpIfaceStatusMap` | every `HighsModelStatus` from `kMin` to `kMax` maps through `HighsLpBackend::statusFromHighs` as in the table; names are distinct |
+| `LpIfaceSelection` | name round trip; unknown name rejected; `kHiGHS` available, `kCplex` not; `createLpSolver(kCplex) == nullptr` with an error; `kind()`; `HighsLpBackend::from()` finds the adapter and maps `nullptr` to `nullptr` |
+| `LpIfaceForwardingBitwise` | the same scripted sequence (load, solve, set and range bound edits, cost edits, `addRows`, `deleteRowsMask`, warm re-solve, cold solve, basis round trip) on a raw `Highs` and on `HighsLpBackend`, for each fixture, both entries and three load paths (`LpModel` rvalue, `LpModel` lvalue, `loadHighsLp`): the model queries equal the raw `getLp()`, and `==` on statuses, objective, all four vectors, iteration counts, basis statuses, and `effort() == cumulativeSyntheticTick()` |
 | `LpIfaceRequestRestores` | after a solve with every override set, every touched option equals its pre-solve value |
 | `LpIfaceLimits` | `iteration_limit = 1` → `kIterationLimit`. A cutoff below the optimum → `kObjectiveCutoff`. A finite cutoff on a maximisation model → `kError` with effort unchanged |
 | `LpIfaceWorkClamp` | `work_limit` tiny → `kWorkLimit`; the iterations and ticks equal a raw `Highs` with today's clamp lambda at `stop = ticks_before + limit`; `work_deadline` gives the same result |
@@ -325,14 +365,14 @@ an infeasible LP; an unbounded LP; an LP with ranged, equality and free rows;
 | `LpIfaceIterate` | save, edit, solve, restore, solve matches the raw `putIterate` / `getIterate` sequence bitwise. A test-only subclass that masks the capability exercises the base emulation (optimum regained) |
 | `LpIfaceClone` | the clone solves bitwise like the raw copy recipe; its effort starts at 0 |
 | `LpIfaceThreads` | `kSerial` solves on a fresh `std::thread` and on a `-j 2` scheduler worker (pattern from `TestAuxiliarySolve.cpp`) |
-| `LpIfaceRefusals` | integer column → `kError`; the base default optional methods refuse as specified (test-only subclass calling `LpSolverInterface::` versions) |
+| `LpIfaceRefusals` | integer column → `kError` from `loadHighsLp` and `fromHighsLp`; inconsistent `LpModel` → `kError`, model untouched; the base default optional methods refuse as specified (test-only subclass calling `LpSolverInterface::` versions) |
 
 ### Validation commands
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BILEVEL=ON -DBUILD_TESTING=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BILEVEL=ON -DBUILD_TESTING=ON -DALL_TESTS=ON
 cmake --build build -j 3
-./build/bin/unit_tests "[lp_iface]"
+./build/bin/unit_tests "[lp_iface]"   # unit_tests exists only with ALL_TESTS=ON (FAST_BUILD is the default)
 ctest --test-dir build --output-on-failure
 ctest --test-dir build -R hbs --output-on-failure --no-tests=error
 git diff --stat origin/bilevel -- . ':!highs/lp_iface' ':!check/TestLpSolverInterface.cpp' \
@@ -351,6 +391,38 @@ No existing `.h` or `.cpp` outside `highs/lp_iface/`; no call site; no
 `solver_options.md` row (there is no knob); no change to the bilevel tree
 beyond docs. The commit subject is `lp: implement HiGHS LP backend` (one
 commit, or two if the tests are split off).
+
+### Stage 1 deviations
+
+What the implementation does differently from the brief above, and why.
+
+| Brief | Implementation | Reason |
+|---|---|---|
+| `solveNative`: 1. `kCold` clear, 2. refusals | Refusals first, then the `kCold` clear | A refused request then has no side effect at all (not even a dropped basis) |
+| Callback started for a work stop, flag or chain; stopped "when none is" at the next solve | Started as specified, plus `kCallbackIpmInterrupt` when a flag is given (as the termination-hook table says); both stopped after every solve | No stale callback stays active for a raw-hatch `run()` between interface solves |
+| `kInterrupt` → `kWorkLimit` "if the work stop fired" | `kWorkLimit` only if the work stop fired and neither the flag nor the chain interrupted | A preset flag with an exhausted work limit reports `kInterrupted` (tested) |
+| `tableauColumn` via `getReducedColumn(..., &count, index)` | `getReducedColumn(col, array, nullptr, nullptr)`, then the nonzeros listed in position order | Upstream bug: `Highs::basisSolveInterface`'s dense-result branch with an index buffer assigns `solution_num_nz = 0` (the pointer) and then dereferences it. The array is bitwise the raw dense result; the index order is position order, not HVector order |
+| `kOptimizeLp` entry needs nothing extra | Requires a profiling target (`HighsLpBackendConfig::profiling`, `setProfiling`, or `initializeSingleThreadedProfiling` on the raw hatch) | `Highs::optimizeLp` does not set one up (`run()` does) and `returnFromSolveLpSimplex` dereferences it: a raw `Highs` segfaults the same way. Every MIP-owned LP already passes one. The tests give each instance its own |
+| `toHighsBasis`: `alien = !exact` | Also `was_alien = !exact`; debug fields keep their defaults | `was_alien` only feeds a debug assertion in `HEkk::setBasis`; an exact basis read after a solve has `was_alien = false` |
+| `HighsLpBackendConfig::options` kept | Used in the constructor, then reset to `nullptr` | The backend must not hold a pointer its owner may free; `clone()` passes `nullptr` anyway |
+| Neutral API uses `HighsLp`, `HighsInt`, `HighsStatus`, `ObjSense`, `kHighsInf`; `model()` returns `const HighsLp&`; hatches `highsBackendOrNull()` / `highsOrNull()` on the base; `lpStatusFromHighs` in `LpSolverTypes` | Neutral types only (`LpModel`, `LpIndex`, `LpCount`, `LpReturn`, `LpSense`, `kLpInf`, `kLpCountInf`); model query methods; no hatch on the base (cast through `HighsLpBackend::from`); the status map is `HighsLpBackend::statusFromHighs`; selection moved to `LpSolverFactory.cpp` | Owner decision during stage 1: the neutral layer is the fork's own code and must not point at HiGHS. Supersedes the stage 0 "Vocabulary" rule |
+| `HighsLpBackend.cpp` helpers in an anonymous namespace | A named namespace (`lp_iface_highs_backend`) | The library is a unity build, where an anonymous namespace is shared with neighbouring files |
+
+Test fixtures that differ from the brief's wording:
+
+- `LpIfaceFarkas` builds the infeasibility the way the node LP meets it:
+  solve a feasible LP, tighten column bounds, re-solve warm. A cold
+  `optimizeLp` on an LP that starts infeasible records no dual ray in raw
+  HiGHS either (`getDualRaySparse` gives `has_dual_ray = false`).
+- `LpIfaceLimits` reaches `kObjectiveCutoff` on a warm re-solve after a
+  bound change, the way the MIP uses the cutoff. A cold re-solve of
+  `adlittle` with the same cutoff finished `kOptimal`; the check in
+  `HEkkDual::bailoutOnDualObjective` runs only in dual phase 2, and why the
+  cold solve never triggered it was not investigated.
+- The base-class defaults in `LpIfaceRefusals` are called by qualified name
+  (`be.LpSolverInterface::getFarkasRay(...)`). One test-only subclass
+  (`ProfiledBackend`) masks capabilities for the emulated iterate and for
+  the method refusal.
 
 ## Open questions
 

@@ -1,0 +1,1018 @@
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/*                                                                       */
+/*    Solver-neutral LP interface of the bilevel solver                  */
+/*                                                                       */
+/*    Available as open-source under the MIT License                     */
+/*                                                                       */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/**@file lp_iface/HighsLpBackend.cpp
+ * @brief HiGHS adapter: every neutral call forwards to the Highs method the
+ * call sites use today (forwarding table: lp_solver_interface.md), plus the
+ * neutral <-> HiGHS conversions and the status mapping.
+ */
+#include "lp_iface/HighsLpBackend.h"
+
+#include <cassert>
+#include <chrono>
+#include <type_traits>
+#include <utility>
+
+#include "mip/HighsAuxiliarySolve.h"
+#include "simplex/SimplexConst.h"
+
+// ---- Layout compatibility of the neutral types ------------------------------
+static_assert(sizeof(LpBasisStatus) == sizeof(HighsBasisStatus),
+              "LpBasisStatus must have HighsBasisStatus's size");
+static_assert(static_cast<int>(LpBasisStatus::kLower) ==
+                      static_cast<int>(HighsBasisStatus::kLower) &&
+                  static_cast<int>(LpBasisStatus::kBasic) ==
+                      static_cast<int>(HighsBasisStatus::kBasic) &&
+                  static_cast<int>(LpBasisStatus::kUpper) ==
+                      static_cast<int>(HighsBasisStatus::kUpper) &&
+                  static_cast<int>(LpBasisStatus::kZero) ==
+                      static_cast<int>(HighsBasisStatus::kZero) &&
+                  static_cast<int>(LpBasisStatus::kNonbasic) ==
+                      static_cast<int>(HighsBasisStatus::kNonbasic),
+              "LpBasisStatus must mirror HighsBasisStatus");
+// LpIndex is never wider than HighsInt: LpIndex -> HighsInt is exact, and
+// HighsInt -> LpIndex is exact for every value a model of LpIndex size has.
+static_assert(sizeof(LpIndex) <= sizeof(HighsInt),
+              "LpIndex must not be wider than HighsInt");
+
+// Named, not anonymous: the library is built as a unity build, where an
+// anonymous namespace is shared with neighbouring files.
+namespace lp_iface_highs_backend {
+
+const bool kSameIndex = std::is_same<LpIndex, HighsInt>::value;
+
+const std::string& toggleString(LpToggle toggle) {
+  return toggle == LpToggle::kOn ? kHighsOnString : kHighsOffString;
+}
+
+LpSolutionStatus solutionStatusFromHighs(HighsInt status) {
+  if (status == kSolutionStatusFeasible) return LpSolutionStatus::kFeasible;
+  if (status == kSolutionStatusInfeasible)
+    return LpSolutionStatus::kInfeasible;
+  return LpSolutionStatus::kNone;
+}
+
+ObjSense senseToHighs(LpSense sense) {
+  return sense == LpSense::kMaximize ? ObjSense::kMaximize
+                                     : ObjSense::kMinimize;
+}
+
+LpSense senseFromHighs(ObjSense sense) {
+  return sense == ObjSense::kMaximize ? LpSense::kMaximize
+                                      : LpSense::kMinimize;
+}
+
+HighsInt countToHighs(LpCount count) {
+  return count >= static_cast<LpCount>(kHighsIInf)
+             ? kHighsIInf
+             : static_cast<HighsInt>(count);
+}
+
+bool hasNonContinuous(const HighsLp& lp) {
+  for (size_t j = 0; j < lp.integrality_.size(); j++)
+    if (lp.integrality_[j] != HighsVarType::kContinuous) return true;
+  return false;
+}
+
+void prepareDense(LpIndex dim, LpSparseVector& v) {
+  if (v.dim != dim || static_cast<LpIndex>(v.array.size()) != dim)
+    v.setup(dim);
+  else
+    v.clear();
+}
+
+// Copy an HVector's listed nonzeros into `to`, preserving their order.
+void copySparse(const HVector& from, LpIndex dim, double sign,
+                LpSparseVector& to) {
+  prepareDense(dim, to);
+  for (HighsInt k = 0; k < from.count; k++) {
+    const HighsInt i = from.index[k];
+    to.index[k] = static_cast<LpIndex>(i);
+    to.array[i] = sign * from.array[i];
+  }
+  to.count = static_cast<LpIndex>(from.count);
+}
+
+template <typename To, typename From>
+void convertVector(const std::vector<From>& from, std::vector<To>& to) {
+  to.resize(from.size());
+  for (size_t k = 0; k < from.size(); k++) to[k] = static_cast<To>(from[k]);
+}
+
+// Move when the element types coincide, convert otherwise.
+void takeIndices(std::vector<LpIndex>&& from, std::vector<HighsInt>& to,
+                 std::true_type) {
+  to.swap(reinterpret_cast<std::vector<HighsInt>&>(from));
+}
+void takeIndices(std::vector<LpIndex>&& from, std::vector<HighsInt>& to,
+                 std::false_type) {
+  convertVector(from, to);
+}
+
+}  // namespace lp_iface_highs_backend
+
+using namespace lp_iface_highs_backend;
+
+// ---- Mappings -----------------------------------------------------------------
+
+LpStatus HighsLpBackend::statusFromHighs(HighsModelStatus model_status) {
+  switch (model_status) {
+    case HighsModelStatus::kNotset:
+      return LpStatus::kNotSolved;
+    case HighsModelStatus::kOptimal:
+    case HighsModelStatus::kModelEmpty:
+      return LpStatus::kOptimal;
+    case HighsModelStatus::kInfeasible:
+      return LpStatus::kInfeasible;
+    case HighsModelStatus::kUnbounded:
+      return LpStatus::kUnbounded;
+    case HighsModelStatus::kUnboundedOrInfeasible:
+      return LpStatus::kUnboundedOrInfeasible;
+    case HighsModelStatus::kObjectiveBound:
+      return LpStatus::kObjectiveCutoff;
+    case HighsModelStatus::kIterationLimit:
+      return LpStatus::kIterationLimit;
+    case HighsModelStatus::kTimeLimit:
+      return LpStatus::kTimeLimit;
+    // kWorkLimit is told apart by the backend, which knows whether its own
+    // work stop fired.
+    case HighsModelStatus::kInterrupt:
+    case HighsModelStatus::kHighsInterrupt:
+      return LpStatus::kInterrupted;
+    case HighsModelStatus::kUnknown:
+    case HighsModelStatus::kObjectiveTarget:
+      return LpStatus::kUnknown;
+    case HighsModelStatus::kLoadError:
+    case HighsModelStatus::kModelError:
+    case HighsModelStatus::kPresolveError:
+    case HighsModelStatus::kSolveError:
+    case HighsModelStatus::kPostsolveError:
+    case HighsModelStatus::kMemoryLimit:
+    case HighsModelStatus::kSolutionLimit:
+      return LpStatus::kError;
+  }
+  return LpStatus::kError;
+}
+
+LpReturn HighsLpBackend::returnFromHighs(HighsStatus status) {
+  if (status == HighsStatus::kOk) return LpReturn::kOk;
+  if (status == HighsStatus::kWarning) return LpReturn::kWarning;
+  return LpReturn::kError;
+}
+
+const HighsInt* HighsLpBackend::highsIndex(const LpIndex* data, LpIndex num,
+                                           std::vector<HighsInt>& buffer) {
+  if (kSameIndex || data == nullptr)
+    return reinterpret_cast<const HighsInt*>(data);
+  buffer.resize(num > 0 ? num : 0);
+  for (LpIndex k = 0; k < num; k++) buffer[k] = data[k];
+  return buffer.data();
+}
+
+LpReturn HighsLpBackend::fromHighsLp(const HighsLp& from, LpModel& to) {
+  if (hasNonContinuous(from)) return LpReturn::kError;
+  const HighsSparseMatrix* matrix = &from.a_matrix_;
+  HighsSparseMatrix colwise;
+  if (!from.a_matrix_.isColwise()) {
+    colwise = from.a_matrix_;
+    colwise.ensureColwise();
+    matrix = &colwise;
+  }
+  to.num_col = static_cast<LpIndex>(from.num_col_);
+  to.num_row = static_cast<LpIndex>(from.num_row_);
+  to.sense = senseFromHighs(from.sense_);
+  to.offset = from.offset_;
+  to.col_cost = from.col_cost_;
+  to.col_lower = from.col_lower_;
+  to.col_upper = from.col_upper_;
+  to.row_lower = from.row_lower_;
+  to.row_upper = from.row_upper_;
+  convertVector(matrix->start_, to.a_start);
+  if (to.a_start.empty()) to.a_start.assign(1, 0);
+  convertVector(matrix->index_, to.a_index);
+  to.a_value = matrix->value_;
+  return LpReturn::kOk;
+}
+
+void HighsLpBackend::toHighsLp(const LpModel& from, HighsLp& to) {
+  to.clear();
+  to.num_col_ = from.num_col;
+  to.num_row_ = from.num_row;
+  to.sense_ = senseToHighs(from.sense);
+  to.offset_ = from.offset;
+  to.col_cost_ = from.col_cost;
+  to.col_lower_ = from.col_lower;
+  to.col_upper_ = from.col_upper;
+  to.row_lower_ = from.row_lower;
+  to.row_upper_ = from.row_upper;
+  to.a_matrix_.format_ = MatrixFormat::kColwise;
+  to.a_matrix_.num_col_ = from.num_col;
+  to.a_matrix_.num_row_ = from.num_row;
+  convertVector(from.a_start, to.a_matrix_.start_);
+  convertVector(from.a_index, to.a_matrix_.index_);
+  to.a_matrix_.value_ = from.a_value;
+}
+
+void HighsLpBackend::toHighsLp(LpModel&& from, HighsLp& to) {
+  to.clear();
+  to.num_col_ = from.num_col;
+  to.num_row_ = from.num_row;
+  to.sense_ = senseToHighs(from.sense);
+  to.offset_ = from.offset;
+  to.col_cost_.swap(from.col_cost);
+  to.col_lower_.swap(from.col_lower);
+  to.col_upper_.swap(from.col_upper);
+  to.row_lower_.swap(from.row_lower);
+  to.row_upper_.swap(from.row_upper);
+  to.a_matrix_.format_ = MatrixFormat::kColwise;
+  to.a_matrix_.num_col_ = from.num_col;
+  to.a_matrix_.num_row_ = from.num_row;
+  const std::integral_constant<bool, std::is_same<LpIndex, HighsInt>::value>
+      same;
+  takeIndices(std::move(from.a_start), to.a_matrix_.start_, same);
+  takeIndices(std::move(from.a_index), to.a_matrix_.index_, same);
+  to.a_matrix_.value_.swap(from.a_value);
+  from.clear();
+}
+
+void HighsLpBackend::fromHighsBasis(const HighsBasis& from, LpBasis& to) {
+  to.valid = from.valid;
+  to.exact = !from.alien;
+  to.col_status.resize(from.col_status.size());
+  for (size_t j = 0; j < from.col_status.size(); j++)
+    to.col_status[j] = static_cast<LpBasisStatus>(from.col_status[j]);
+  to.row_status.resize(from.row_status.size());
+  for (size_t i = 0; i < from.row_status.size(); i++)
+    to.row_status[i] = static_cast<LpBasisStatus>(from.row_status[i]);
+  to.payload_backend = LpBackendKind::kHiGHS;
+  to.scattered_dual_edge_weight = from.scattered_dual_edge_weight;
+  to.payload_stamp = from.dse_generation;
+  to.payload_stamp_cols = static_cast<LpIndex>(from.dse_num_col);
+}
+
+void HighsLpBackend::toHighsBasis(const LpBasis& from, HighsBasis& to) {
+  to.valid = from.valid;
+  to.alien = !from.exact;
+  // was_alien only feeds a debug assertion in HEkk::setBasis; an exact
+  // basis from getBasis() after a solve has was_alien = false.
+  to.was_alien = !from.exact;
+  to.col_status.resize(from.col_status.size());
+  for (size_t j = 0; j < from.col_status.size(); j++)
+    to.col_status[j] = static_cast<HighsBasisStatus>(from.col_status[j]);
+  to.row_status.resize(from.row_status.size());
+  for (size_t i = 0; i < from.row_status.size(); i++)
+    to.row_status[i] = static_cast<HighsBasisStatus>(from.row_status[i]);
+  if (from.payload_backend == LpBackendKind::kHiGHS) {
+    to.scattered_dual_edge_weight = from.scattered_dual_edge_weight;
+    to.dse_generation = static_cast<HighsInt>(from.payload_stamp);
+    to.dse_num_col = from.payload_stamp_cols;
+  } else {
+    to.scattered_dual_edge_weight.clear();
+    to.dse_generation = -1;
+    to.dse_num_col = -1;
+  }
+}
+
+// ---- Lifecycle ------------------------------------------------------------------
+
+HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
+    : config_(config) {
+  // Both are +infinity (numeric_limits); not a constant expression in C++11.
+  assert(kLpInf == kHighsInf);
+  if (config_.silent) highs_.setOptionValue("output_flag", false);
+  if (config_.options) highs_.passOptions(*config_.options);
+  if (config_.profiling) highs_.setProfiling(config_.profiling);
+  // Used at construction only; do not keep a pointer the owner may free.
+  config_.options = nullptr;
+}
+
+HighsLpBackend::~HighsLpBackend() {}
+
+uint32_t HighsLpBackend::capabilities() const {
+  return kLpCapabilityFarkasRay | kLpCapabilityTableau |
+         kLpCapabilityIterateSnapshot | kLpCapabilityDualEdgeWeights |
+         kLpCapabilityBasisEdgeWeights | kLpCapabilityPrimalSimplex |
+         kLpCapabilityBarrier | kLpCapabilityCrossover |
+         kLpCapabilityFirstOrder;
+}
+
+std::unique_ptr<LpSolverInterface> HighsLpBackend::clone() const {
+  HighsLpBackendConfig config = config_;
+  config.options = nullptr;
+  // The new backend runs its constructor (silent, profiling); the recipe
+  // below is then the HighsLpRelaxation copy constructor's, unconditional.
+  HighsLpBackend* copy = new HighsLpBackend(config);
+  copy->highs_.setOptionValue("output_flag", false);
+  copy->highs_.passOptions(highs_.getOptions());
+  copy->highs_.passModel(highs_.getLp());
+  copy->highs_.setBasis(highs_.getBasis());
+  copy->settings_ = settings_;
+  return std::unique_ptr<LpSolverInterface>(copy);
+}
+
+LpReturn HighsLpBackend::configure(const LpSettings& settings) {
+  settings_ = settings;
+  HighsStatus status = HighsStatus::kOk;
+  if (settings.primal_feasibility_tolerance >= 0)
+    status = worseStatus(
+        status, highs_.setOptionValue("primal_feasibility_tolerance",
+                                      settings.primal_feasibility_tolerance));
+  if (settings.dual_feasibility_tolerance >= 0)
+    status = worseStatus(
+        status, highs_.setOptionValue("dual_feasibility_tolerance",
+                                      settings.dual_feasibility_tolerance));
+  if (settings.random_seed >= 0)
+    status = worseStatus(
+        status, highs_.setOptionValue("random_seed",
+                                      HighsInt{settings.random_seed}));
+  if (settings.output != LpToggle::kDefault)
+    status = worseStatus(
+        status, highs_.setOptionValue("output_flag",
+                                      settings.output == LpToggle::kOn));
+  if (settings.presolve != LpToggle::kDefault)
+    status = worseStatus(
+        status,
+        highs_.setOptionValue("presolve", toggleString(settings.presolve)));
+  switch (settings.method) {
+    case LpMethod::kDefault:
+      break;
+    case LpMethod::kDualSimplex:
+      status = worseStatus(status,
+                           highs_.setOptionValue("solver", kSimplexString));
+      status = worseStatus(
+          status, highs_.setOptionValue("simplex_strategy",
+                                        HighsInt{kSimplexStrategyDual}));
+      break;
+    case LpMethod::kPrimalSimplex:
+      status = worseStatus(status,
+                           highs_.setOptionValue("solver", kSimplexString));
+      status = worseStatus(
+          status, highs_.setOptionValue("simplex_strategy",
+                                        HighsInt{kSimplexStrategyPrimal}));
+      break;
+    case LpMethod::kBarrier:
+      status = worseStatus(
+          status, highs_.setOptionValue("solver", config_.barrier_solver));
+      break;
+    case LpMethod::kFirstOrder:
+      status =
+          worseStatus(status, highs_.setOptionValue("solver", kPdlpString));
+      break;
+  }
+  return returnFromHighs(status);
+}
+
+// ---- Model ----------------------------------------------------------------------
+
+LpReturn HighsLpBackend::loadModel(const LpModel& model) {
+  if (!model.consistent()) return LpReturn::kError;
+  HighsLp lp;
+  toHighsLp(model, lp);
+  dropEmulatedIterate();
+  return returnFromHighs(highs_.passModel(std::move(lp)));
+}
+
+LpReturn HighsLpBackend::loadModel(LpModel&& model) {
+  if (!model.consistent()) return LpReturn::kError;
+  HighsLp lp;
+  toHighsLp(std::move(model), lp);
+  dropEmulatedIterate();
+  return returnFromHighs(highs_.passModel(std::move(lp)));
+}
+
+LpReturn HighsLpBackend::loadHighsLp(const HighsLp& lp) {
+  if (hasNonContinuous(lp)) return LpReturn::kError;
+  dropEmulatedIterate();
+  return returnFromHighs(highs_.passModel(lp));
+}
+
+LpReturn HighsLpBackend::loadHighsLp(HighsLp&& lp) {
+  if (hasNonContinuous(lp)) return LpReturn::kError;
+  dropEmulatedIterate();
+  return returnFromHighs(highs_.passModel(std::move(lp)));
+}
+
+LpIndex HighsLpBackend::numCols() const {
+  return static_cast<LpIndex>(highs_.getLp().num_col_);
+}
+
+LpIndex HighsLpBackend::numRows() const {
+  return static_cast<LpIndex>(highs_.getLp().num_row_);
+}
+
+LpSense HighsLpBackend::objectiveSense() const {
+  return senseFromHighs(highs_.getLp().sense_);
+}
+
+double HighsLpBackend::objectiveOffset() const {
+  return highs_.getLp().offset_;
+}
+
+LpReturn HighsLpBackend::getColCosts(LpIndex from, LpIndex to,
+                                     double* cost) const {
+  const HighsLp& lp = highs_.getLp();
+  if (from < 0 || to >= lp.num_col_ || (from <= to && cost == nullptr))
+    return LpReturn::kError;
+  for (LpIndex j = from; j <= to; j++) cost[j - from] = lp.col_cost_[j];
+  return LpReturn::kOk;
+}
+
+LpReturn HighsLpBackend::getColBounds(LpIndex from, LpIndex to, double* lower,
+                                      double* upper) const {
+  const HighsLp& lp = highs_.getLp();
+  if (from < 0 || to >= lp.num_col_) return LpReturn::kError;
+  for (LpIndex j = from; j <= to; j++) {
+    if (lower) lower[j - from] = lp.col_lower_[j];
+    if (upper) upper[j - from] = lp.col_upper_[j];
+  }
+  return LpReturn::kOk;
+}
+
+LpReturn HighsLpBackend::getRowBounds(LpIndex from, LpIndex to, double* lower,
+                                      double* upper) const {
+  const HighsLp& lp = highs_.getLp();
+  if (from < 0 || to >= lp.num_row_) return LpReturn::kError;
+  for (LpIndex i = from; i <= to; i++) {
+    if (lower) lower[i - from] = lp.row_lower_[i];
+    if (upper) upper[i - from] = lp.row_upper_[i];
+  }
+  return LpReturn::kOk;
+}
+
+LpReturn HighsLpBackend::getColumn(LpIndex col, std::vector<LpIndex>& index,
+                                   std::vector<double>& value) const {
+  const HighsLp& lp = highs_.getLp();
+  index.clear();
+  value.clear();
+  if (col < 0 || col >= lp.num_col_) return LpReturn::kError;
+  const HighsSparseMatrix& a = lp.a_matrix_;
+  if (a.isColwise()) {
+    for (HighsInt el = a.start_[col]; el < a.start_[col + 1]; el++) {
+      index.push_back(static_cast<LpIndex>(a.index_[el]));
+      value.push_back(a.value_[el]);
+    }
+  } else {
+    for (HighsInt i = 0; i < lp.num_row_; i++)
+      for (HighsInt el = a.start_[i]; el < a.start_[i + 1]; el++)
+        if (a.index_[el] == col) {
+          index.push_back(static_cast<LpIndex>(i));
+          value.push_back(a.value_[el]);
+        }
+  }
+  return LpReturn::kOk;
+}
+
+LpReturn HighsLpBackend::getRow(LpIndex row, std::vector<LpIndex>& index,
+                                std::vector<double>& value) const {
+  const HighsLp& lp = highs_.getLp();
+  index.clear();
+  value.clear();
+  if (row < 0 || row >= lp.num_row_) return LpReturn::kError;
+  const HighsSparseMatrix& a = lp.a_matrix_;
+  if (a.isColwise()) {
+    for (HighsInt j = 0; j < lp.num_col_; j++)
+      for (HighsInt el = a.start_[j]; el < a.start_[j + 1]; el++)
+        if (a.index_[el] == row) {
+          index.push_back(static_cast<LpIndex>(j));
+          value.push_back(a.value_[el]);
+        }
+  } else {
+    for (HighsInt el = a.start_[row]; el < a.start_[row + 1]; el++) {
+      index.push_back(static_cast<LpIndex>(a.index_[el]));
+      value.push_back(a.value_[el]);
+    }
+  }
+  return LpReturn::kOk;
+}
+
+// ---- Edits ----------------------------------------------------------------------
+
+LpReturn HighsLpBackend::changeObjectiveSense(LpSense sense) {
+  return returnFromHighs(highs_.changeObjectiveSense(senseToHighs(sense)));
+}
+
+LpReturn HighsLpBackend::changeObjectiveOffset(double offset) {
+  return returnFromHighs(highs_.changeObjectiveOffset(offset));
+}
+
+LpReturn HighsLpBackend::changeColCosts(LpIndex num, const LpIndex* cols,
+                                        const double* cost) {
+  return returnFromHighs(highs_.changeColsCost(
+      num, highsIndex(cols, num, index_scratch_), cost));
+}
+
+LpReturn HighsLpBackend::changeColCostsRange(LpIndex from, LpIndex to,
+                                             const double* cost) {
+  return returnFromHighs(highs_.changeColsCost(HighsInt{from}, HighsInt{to},
+                                               cost));
+}
+
+LpReturn HighsLpBackend::changeColBounds(LpIndex num, const LpIndex* cols,
+                                         const double* lower,
+                                         const double* upper) {
+  return returnFromHighs(highs_.changeColsBounds(
+      num, highsIndex(cols, num, index_scratch_), lower, upper));
+}
+
+LpReturn HighsLpBackend::changeColBoundsRange(LpIndex from, LpIndex to,
+                                              const double* lower,
+                                              const double* upper) {
+  return returnFromHighs(highs_.changeColsBounds(HighsInt{from}, HighsInt{to},
+                                                 lower, upper));
+}
+
+LpReturn HighsLpBackend::changeRowBounds(LpIndex num, const LpIndex* rows,
+                                         const double* lower,
+                                         const double* upper) {
+  return returnFromHighs(highs_.changeRowsBounds(
+      num, highsIndex(rows, num, index_scratch_), lower, upper));
+}
+
+LpReturn HighsLpBackend::changeRowBoundsRange(LpIndex from, LpIndex to,
+                                              const double* lower,
+                                              const double* upper) {
+  return returnFromHighs(highs_.changeRowsBounds(HighsInt{from}, HighsInt{to},
+                                                 lower, upper));
+}
+
+LpReturn HighsLpBackend::changeCoefficient(LpIndex row, LpIndex col,
+                                           double value) {
+  dropEmulatedIterate();
+  return returnFromHighs(highs_.changeCoeff(row, col, value));
+}
+
+LpReturn HighsLpBackend::addRows(LpIndex num, const double* lower,
+                                 const double* upper, LpIndex num_nz,
+                                 const LpIndex* start, const LpIndex* index,
+                                 const double* value) {
+  dropEmulatedIterate();
+  return returnFromHighs(highs_.addRows(
+      num, lower, upper, num_nz, highsIndex(start, num, index_scratch_),
+      highsIndex(index, num_nz, index_scratch2_), value));
+}
+
+LpReturn HighsLpBackend::addCols(LpIndex num, const double* cost,
+                                 const double* lower, const double* upper,
+                                 LpIndex num_nz, const LpIndex* start,
+                                 const LpIndex* index, const double* value) {
+  dropEmulatedIterate();
+  return returnFromHighs(highs_.addCols(
+      num, cost, lower, upper, num_nz, highsIndex(start, num, index_scratch_),
+      highsIndex(index, num_nz, index_scratch2_), value));
+}
+
+LpReturn HighsLpBackend::deleteRowsRange(LpIndex from, LpIndex to) {
+  dropEmulatedIterate();
+  return returnFromHighs(highs_.deleteRows(HighsInt{from}, HighsInt{to}));
+}
+
+LpReturn HighsLpBackend::deleteRowsMask(LpIndex* mask) {
+  dropEmulatedIterate();
+  if (kSameIndex)
+    return returnFromHighs(
+        highs_.deleteRows(reinterpret_cast<HighsInt*>(mask)));
+  const LpIndex num = numRows();
+  convertVector(std::vector<LpIndex>(mask, mask + num), index_scratch_);
+  const HighsStatus status = highs_.deleteRows(index_scratch_.data());
+  for (LpIndex i = 0; i < num; i++)
+    mask[i] = static_cast<LpIndex>(index_scratch_[i]);
+  return returnFromHighs(status);
+}
+
+LpReturn HighsLpBackend::deleteColsRange(LpIndex from, LpIndex to) {
+  dropEmulatedIterate();
+  return returnFromHighs(highs_.deleteCols(HighsInt{from}, HighsInt{to}));
+}
+
+LpReturn HighsLpBackend::deleteColsMask(LpIndex* mask) {
+  dropEmulatedIterate();
+  if (kSameIndex)
+    return returnFromHighs(
+        highs_.deleteCols(reinterpret_cast<HighsInt*>(mask)));
+  const LpIndex num = numCols();
+  convertVector(std::vector<LpIndex>(mask, mask + num), index_scratch_);
+  const HighsStatus status = highs_.deleteCols(index_scratch_.data());
+  for (LpIndex j = 0; j < num; j++)
+    mask[j] = static_cast<LpIndex>(index_scratch_[j]);
+  return returnFromHighs(status);
+}
+
+// ---- Basis --------------------------------------------------------------------
+
+LpReturn HighsLpBackend::getBasis(LpBasis& basis) const {
+  fromHighsBasis(highs_.getBasis(), basis);
+  return LpReturn::kOk;
+}
+
+LpReturn HighsLpBackend::setBasis(const LpBasis& basis) {
+  HighsBasis hb;
+  toHighsBasis(basis, hb);
+  return returnFromHighs(highs_.setBasis(hb));
+}
+
+bool HighsLpBackend::basisValid() const { return highs_.getBasis().valid; }
+
+LpReturn HighsLpBackend::clearSolverState() {
+  return returnFromHighs(highs_.clearSolver());
+}
+
+// ---- Solve ----------------------------------------------------------------------
+
+LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
+                                      SavedOptions& saved) {
+  const HighsOptions& options = highs_.getOptions();
+  HighsStatus status = HighsStatus::kOk;
+  saved.time_limit_set = false;
+  saved.objective_bound_set = false;
+  saved.simplex_iteration_limit_set = false;
+  saved.ipm_iteration_limit_set = false;
+  saved.simplex_strategy_set = false;
+  saved.solver_set = false;
+  saved.presolve_set = false;
+  saved.run_crossover_set = false;
+
+  if (request.time_limit < kLpInf) {
+    saved.time_limit = options.time_limit;
+    saved.time_limit_set = true;
+    highs_.setTimeLimitFast(highs_.getRunTime() + request.time_limit);
+  }
+  if (request.objective_cutoff < kLpInf) {
+    saved.objective_bound = options.objective_bound;
+    saved.objective_bound_set = true;
+    highs_.setObjectiveBoundFast(request.objective_cutoff);
+  }
+  if (request.iteration_limit < kLpCountInf) {
+    saved.simplex_iteration_limit = options.simplex_iteration_limit;
+    saved.simplex_iteration_limit_set = true;
+    status = worseStatus(
+        status, highs_.setOptionValue("simplex_iteration_limit",
+                                      countToHighs(request.iteration_limit)));
+  }
+  if (request.ipm_iteration_limit < kLpCountInf) {
+    saved.ipm_iteration_limit = options.ipm_iteration_limit;
+    saved.ipm_iteration_limit_set = true;
+    status = worseStatus(
+        status,
+        highs_.setOptionValue("ipm_iteration_limit",
+                              countToHighs(request.ipm_iteration_limit)));
+  }
+  if (request.presolve != LpToggle::kDefault) {
+    saved.presolve = options.presolve;
+    saved.presolve_set = true;
+    status = worseStatus(
+        status,
+        highs_.setOptionValue("presolve", toggleString(request.presolve)));
+  }
+  if (request.crossover != LpToggle::kDefault) {
+    saved.run_crossover = options.run_crossover;
+    saved.run_crossover_set = true;
+    status = worseStatus(
+        status, highs_.setOptionValue("run_crossover",
+                                      toggleString(request.crossover)));
+  }
+  if (request.method != LpMethod::kDefault) {
+    saved.solver = options.solver;
+    saved.solver_set = true;
+    switch (request.method) {
+      case LpMethod::kDefault:
+        break;
+      case LpMethod::kDualSimplex:
+      case LpMethod::kPrimalSimplex:
+        saved.simplex_strategy = options.simplex_strategy;
+        saved.simplex_strategy_set = true;
+        highs_.setSolverFast(kSimplexString);
+        status = worseStatus(
+            status,
+            highs_.setOptionValue(
+                "simplex_strategy",
+                HighsInt{request.method == LpMethod::kDualSimplex
+                             ? kSimplexStrategyDual
+                             : kSimplexStrategyPrimal}));
+        break;
+      case LpMethod::kBarrier:
+        highs_.setSolverFast(config_.barrier_solver);
+        break;
+      case LpMethod::kFirstOrder:
+        highs_.setSolverFast(kPdlpString);
+        break;
+    }
+  }
+  // Thread policy: applied at solve time, not restored (runAuxiliary
+  // semantics: the next solve sets it again).
+  if (settings_.threads == LpThreads::kSerial) {
+    status = worseStatus(
+        status, highs_.setOptionValue("threads", auxiliarySolveThreads()));
+    status = worseStatus(status,
+                         highs_.setOptionValue("parallel", kHighsOffString));
+  } else if (settings_.threads == LpThreads::kFixed) {
+    status = worseStatus(
+        status,
+        highs_.setOptionValue("threads", HighsInt{settings_.num_threads}));
+  }
+  return returnFromHighs(status);
+}
+
+void HighsLpBackend::restoreRequest(const SavedOptions& saved) {
+  if (saved.time_limit_set) highs_.setTimeLimitFast(saved.time_limit);
+  if (saved.objective_bound_set)
+    highs_.setObjectiveBoundFast(saved.objective_bound);
+  if (saved.simplex_iteration_limit_set)
+    highs_.setOptionValue("simplex_iteration_limit",
+                          saved.simplex_iteration_limit);
+  if (saved.ipm_iteration_limit_set)
+    highs_.setOptionValue("ipm_iteration_limit", saved.ipm_iteration_limit);
+  if (saved.presolve_set) highs_.setOptionValue("presolve", saved.presolve);
+  if (saved.run_crossover_set)
+    highs_.setOptionValue("run_crossover", saved.run_crossover);
+  if (saved.simplex_strategy_set)
+    highs_.setOptionValue("simplex_strategy", saved.simplex_strategy);
+  if (saved.solver_set) highs_.setSolverFast(saved.solver);
+}
+
+void HighsLpBackend::armCallback(const LpSolveRequest& request,
+                                 double native_work_stop) {
+  work_stop_ = native_work_stop;
+  interrupt_ = request.interrupt;
+  work_stop_fired_ = false;
+  interrupt_fired_ = false;
+  const bool needed =
+      native_work_stop < kLpInf || interrupt_ != nullptr || bool(chain_);
+  if (!needed) {
+    disarmCallback();
+    return;
+  }
+  if (!callback_installed_) {
+    HighsLpBackend* self = this;
+    highs_.setCallback(
+        [self](int callback_type, const std::string& message,
+               const HighsCallbackOutput* data_out,
+               HighsCallbackInput* data_in, void* user_data) {
+          const bool fired =
+              callback_type == kCallbackSimplexInterrupt &&
+              self->highs_.cumulativeSyntheticTick() > self->work_stop_;
+          const bool flag =
+              self->interrupt_ != nullptr &&
+              self->interrupt_->load(std::memory_order_relaxed);
+          const bool ours = fired || flag;
+          if (flag) {
+            self->interrupt_fired_ = true;
+          } else if (fired && !self->interrupt_fired_) {
+            self->work_stop_fired_ = true;
+          }
+          data_in->user_interrupt = ours;
+          if (self->chain_) {
+            self->chain_(callback_type, message, data_out, data_in,
+                         self->chain_data_);
+            if (data_in->user_interrupt && !ours)
+              self->interrupt_fired_ = true;
+            data_in->user_interrupt = data_in->user_interrupt || ours;
+          }
+          (void)user_data;
+        },
+        nullptr);
+    callback_installed_ = true;
+  }
+  highs_.startCallback(kCallbackSimplexInterrupt);
+  if (interrupt_ != nullptr)
+    highs_.startCallback(kCallbackIpmInterrupt);
+  else
+    highs_.stopCallback(kCallbackIpmInterrupt);
+  callback_started_ = true;
+}
+
+void HighsLpBackend::disarmCallback() {
+  if (!callback_started_) return;
+  highs_.stopCallback(kCallbackSimplexInterrupt);
+  highs_.stopCallback(kCallbackIpmInterrupt);
+  callback_started_ = false;
+}
+
+void HighsLpBackend::fillResult(HighsStatus call_status,
+                                LpSolveResult& result) const {
+  const HighsModelStatus model_status = highs_.getModelStatus();
+  const HighsInfo& info = highs_.getInfo();
+  result.call_status = returnFromHighs(call_status);
+  result.native_status = static_cast<int>(model_status);
+  result.status = statusFromHighs(model_status);
+  if (model_status == HighsModelStatus::kInterrupt && work_stop_fired_ &&
+      !interrupt_fired_)
+    result.status = LpStatus::kWorkLimit;
+  result.objective = info.objective_function_value;
+  result.primal_status = solutionStatusFromHighs(info.primal_solution_status);
+  result.dual_status = solutionStatusFromHighs(info.dual_solution_status);
+  result.basis_valid = info.basis_validity == kBasisValidityValid;
+  result.max_primal_infeasibility = info.max_primal_infeasibility;
+  result.max_dual_infeasibility = info.max_dual_infeasibility;
+  result.simplex_iterations = info.simplex_iteration_count;
+  result.ipm_iterations = info.ipm_iteration_count;
+  result.crossover_iterations = info.crossover_iteration_count;
+}
+
+LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
+                                     double native_work_stop,
+                                     LpSolveResult& result) {
+  // Refusals come first, so a refused request has no side effect at all
+  // (not even the kCold clear).
+  bool refuse = request.objective_cutoff < kLpInf &&
+                highs_.getLp().sense_ == ObjSense::kMaximize;
+  uint32_t needed = 0;
+  if (request.method == LpMethod::kPrimalSimplex)
+    needed = kLpCapabilityPrimalSimplex;
+  else if (request.method == LpMethod::kBarrier)
+    needed = kLpCapabilityBarrier;
+  else if (request.method == LpMethod::kFirstOrder)
+    needed = kLpCapabilityFirstOrder;
+  if (request.crossover != LpToggle::kDefault)
+    needed |= kLpCapabilityCrossover;
+  if ((capabilities() & needed) != needed) refuse = true;
+  if (refuse) {
+    result.status = LpStatus::kError;
+    result.call_status = LpReturn::kError;
+    result.native_status = -1;
+    return LpReturn::kError;
+  }
+
+  if (request.start == LpStart::kCold) highs_.clearSolver();
+
+  SavedOptions saved;
+  if (applyRequest(request, saved) == LpReturn::kError) {
+    restoreRequest(saved);
+    result.status = LpStatus::kError;
+    result.call_status = LpReturn::kError;
+    result.native_status = -1;
+    return LpReturn::kError;
+  }
+  armCallback(request, native_work_stop);
+
+  const std::chrono::steady_clock::time_point start =
+      std::chrono::steady_clock::now();
+  HighsStatus call_status;
+  if (config_.entry == HighsLpEntry::kRun) {
+    call_status = highs_.run();
+  } else if (request.hints & kLpHintNodeResolve) {
+    call_status = highs_.optimizeLpNodeResolve();
+  } else {
+    call_status = highs_.optimizeLp();
+  }
+  const double seconds = std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - start)
+                             .count();
+
+  disarmCallback();
+  restoreRequest(saved);
+  fillResult(call_status, result);
+  result.seconds = seconds;
+  return result.call_status;
+}
+
+// ---- Results --------------------------------------------------------------------
+
+bool HighsLpBackend::primalValuesValid() const {
+  return highs_.getSolution().value_valid;
+}
+
+bool HighsLpBackend::dualValuesValid() const {
+  return highs_.getSolution().dual_valid;
+}
+
+const std::vector<double>& HighsLpBackend::colValues() const {
+  return highs_.getSolution().col_value;
+}
+
+const std::vector<double>& HighsLpBackend::colDuals() const {
+  return highs_.getSolution().col_dual;
+}
+
+const std::vector<double>& HighsLpBackend::rowValues() const {
+  return highs_.getSolution().row_value;
+}
+
+const std::vector<double>& HighsLpBackend::rowDuals() const {
+  return highs_.getSolution().row_dual;
+}
+
+double HighsLpBackend::objectiveValue() const {
+  return highs_.getInfo().objective_function_value;
+}
+
+// ---- Optional queries ---------------------------------------------------------
+
+LpReturn HighsLpBackend::getFarkasRay(bool& has_ray,
+                                      LpSparseVector& multipliers) {
+  const LpIndex num_row = numRows();
+  if (scratch_.size != num_row) scratch_.setup(num_row);
+  has_ray = false;
+  const HighsStatus status = highs_.getDualRaySparse(has_ray, scratch_);
+  if (status == HighsStatus::kError || !has_ray) {
+    has_ray = false;
+    prepareDense(num_row, multipliers);
+    return returnFromHighs(status);
+  }
+  copySparse(scratch_, num_row, -1.0, multipliers);
+  return returnFromHighs(status);
+}
+
+bool HighsLpBackend::hasFactorization() const { return highs_.hasInvert(); }
+
+const LpIndex* HighsLpBackend::basicHeader() const {
+  if (!highs_.hasInvert()) return nullptr;
+  const HighsInt* header = highs_.getBasicVariablesArray();
+  if (kSameIndex) return reinterpret_cast<const LpIndex*>(header);
+  const LpIndex num_row = numRows();
+  header_scratch_.resize(num_row);
+  for (LpIndex i = 0; i < num_row; i++)
+    header_scratch_[i] = static_cast<LpIndex>(header[i]);
+  return header_scratch_.data();
+}
+
+LpReturn HighsLpBackend::basisInverseRow(LpIndex position,
+                                         LpSparseVector& row) {
+  const LpIndex num_row = numRows();
+  if (!highs_.hasInvert() || position < 0 || position >= num_row) {
+    prepareDense(num_row, row);
+    return LpReturn::kError;
+  }
+  if (scratch_.size != num_row) scratch_.setup(num_row);
+  const HighsStatus status =
+      highs_.getBasisInverseRowSparse(position, scratch_);
+  copySparse(scratch_, num_row, 1.0, row);
+  return returnFromHighs(status);
+}
+
+LpReturn HighsLpBackend::tableauRow(LpIndex position, LpSparseVector& row,
+                                    const LpSparseVector* binv_row) {
+  const LpIndex num_col = numCols();
+  // getReducedRow overwrites every entry of the dense row and lists the
+  // nonzeros in column order.
+  if (row.dim != num_col || static_cast<LpIndex>(row.array.size()) != num_col)
+    row.setup(num_col);
+  row.count = 0;
+  const double* binv = binv_row ? binv_row->array.data() : nullptr;
+  if (kSameIndex) {
+    HighsInt count = 0;
+    const HighsStatus status = highs_.getReducedRow(
+        position, row.array.data(), &count,
+        reinterpret_cast<HighsInt*>(row.index.data()), binv);
+    row.count = static_cast<LpIndex>(count);
+    return returnFromHighs(status);
+  }
+  index_scratch_.resize(num_col);
+  HighsInt count = 0;
+  const HighsStatus status = highs_.getReducedRow(
+      position, row.array.data(), &count, index_scratch_.data(), binv);
+  for (HighsInt k = 0; k < count; k++)
+    row.index[k] = static_cast<LpIndex>(index_scratch_[k]);
+  row.count = static_cast<LpIndex>(count);
+  return returnFromHighs(status);
+}
+
+LpReturn HighsLpBackend::tableauColumn(LpIndex col, LpSparseVector& column) {
+  const LpIndex num_row = numRows();
+  prepareDense(num_row, column);
+  // Dense form only: with an index buffer, Highs::basisSolveInterface's
+  // dense-result branch assigns `solution_num_nz = 0` (the pointer) and then
+  // dereferences it.  The dense call is safe; the nonzeros are then listed
+  // in position order.
+  const HighsStatus status =
+      highs_.getReducedColumn(col, column.array.data(), nullptr, nullptr);
+  if (status == HighsStatus::kError) return LpReturn::kError;
+  for (LpIndex i = 0; i < num_row; i++)
+    if (column.array[i] != 0.0) column.index[column.count++] = i;
+  return returnFromHighs(status);
+}
+
+const double* HighsLpBackend::dualEdgeWeights() const {
+  return highs_.getDualEdgeWeights();
+}
+
+LpReturn HighsLpBackend::saveIterate() {
+  return returnFromHighs(highs_.putIterate());
+}
+
+LpReturn HighsLpBackend::restoreIterate() {
+  return returnFromHighs(highs_.getIterate());
+}
+
+void HighsLpBackend::notifyExternalChange(uint32_t changes) {
+  LpSolverInterface::notifyExternalChange(changes);
+}
+
+// ---- HiGHS-only set-up ---------------------------------------------------------
+
+HighsStatus HighsLpBackend::passHighsOptions(const HighsOptions& options) {
+  return highs_.passOptions(options);
+}
+
+void HighsLpBackend::setProfiling(HighsProfiling* profiling) {
+  highs_.setProfiling(profiling);
+}
+
+void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,
+                                      void* chain_data) {
+  chain_ = chain;
+  chain_data_ = chain_data;
+}

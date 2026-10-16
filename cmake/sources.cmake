@@ -369,6 +369,10 @@ set(highs_sources
     lp_data/HighsSolutionDebug.cpp
     lp_data/HighsSolve.cpp
     lp_data/HighsStatus.cpp
+    lp_iface/HighsLpBackend.cpp
+    lp_iface/LpSolverFactory.cpp
+    lp_iface/LpSolverInterface.cpp
+    lp_iface/LpSolverTypes.cpp
     mip/HighsCliqueTable.cpp
     mip/HighsConflictPool.cpp
     mip/HighsCutGeneration.cpp
@@ -535,6 +539,9 @@ set(highs_headers
     lp_data/HighsSolve.h
     lp_data/HighsStatus.h
     lp_data/HStruct.h
+    lp_iface/HighsLpBackend.h
+    lp_iface/LpSolverInterface.h
+    lp_iface/LpSolverTypes.h
     mip/feasibilityjump.hh
     mip/HighsCliqueTable.h
     mip/HighsConflictPool.h
