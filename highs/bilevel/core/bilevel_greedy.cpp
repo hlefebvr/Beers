@@ -11,6 +11,10 @@
 
 #include <bilevel/core/bilevel_greedy.h>
 
+#include <bilevel/data/aux_lp.h>
+
+#include "lp_iface/HighsLpBackend.h"
+
 namespace highs::bilevel
 {
   namespace core
@@ -65,13 +69,13 @@ BilevelGreedy::apply_column_bounds(const std::vector<Real>& lb,
           if (foll_)
             for (Index v = 0; v < n_cols; ++v)
               {
-                const Real cl = ::highs::bilevel::util::hgs_lb(*foll_, v);
-                const Real cu = ::highs::bilevel::util::hgs_ub(*foll_, v);
+                const Real cl = foll_->colLowerData()[v];
+                const Real cu = foll_->colUpperData()[v];
                 if (lb[v] == cl && ub[v] == cu) continue;
                 // leader columns are re-pinned per solve; their effective box
                 // is enforced through lb_/ub_ (solve_follower_on)
                 if (v >= n_ul) ++n_follower;
-                foll_->changeColBounds(HighsInt(v), lb[v], ub[v]);
+                foll_->changeColBounds(1, &v, &lb[v], &ub[v]);
               }
           if (Index(src_lb_.size()) == n_prim)
             for (Index v = 0; v < n_cols; ++v)
@@ -79,7 +83,7 @@ BilevelGreedy::apply_column_bounds(const std::vector<Real>& lb,
                 src_lb_[v] = lb[v];
                 src_ub_[v] = ub[v];
                 if (fc_hpr_)
-                  fc_hpr_->changeColBounds(HighsInt(v), lb[v], ub[v]);
+                  fc_hpr_->changeColBounds(1, &v, &lb[v], &ub[v]);
               }
           const Index n_duals = data_.num_ll_duals();
           if (first_dual >= 0 && first_dual + n_duals <= Index(lb.size()) &&
@@ -541,13 +545,17 @@ BilevelGreedy::search_from(const std::vector<Real>& seed, std::vector<Real>& out
 void
 BilevelGreedy::build_follower(const Highs& src)
         {
-          foll_.reset(new Highs());
-          // Shared aux-LP preamble: silent, single-threaded (greedy runs on
+          // Auxiliary LP (aux_lp): silent, single-threaded (greedy runs on
           // its own async thread, so keep its LP off the shared
-          // work-stealing pool).  presolve_off=false: THIS site's
-          // presolve is decided by the mode logic right below.
-          ::highs::bilevel::util::hgs_aux_lp(*foll_, 1,
-                                             /*presolve_off=*/false);
+          // work-stealing pool).  Presolve: off as configured; THIS site
+          // decides it per solve with the mode logic right below.
+          foll_ = ::highs::bilevel::util::make_aux_lp(
+            ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true));
+          if (!foll_)
+            {
+              ok_ = false;
+              return;
+            }
           // PRESOLVE.  The model is PERSISTENT and only the leader column
           // bounds move between solves, so from the second solve on HiGHS has
           // a warm basis and presolve is pure overhead -- that is why it was
@@ -561,8 +569,6 @@ BilevelGreedy::build_follower(const Highs& src)
           if (const char* p = std::getenv("HBS_GREEDY_FOLL_PRESOLVE"))
             foll_presolve_mode_ = IntValue(std::atoi(p));
           foll_presolve_on_ = (foll_presolve_mode_ >= IntValue(1));
-          ::highs::bilevel::util::hgs_param(*foll_, highs::bilevel::util::SolverIntParam::PRESOLVE,
-                        IntValue(foll_presolve_on_ ? 1 : 0), false);
           // WARM START -- MEASURED NEGATIVE, so it ships OFF.  See
           // set_warm_point for what it does and solver_options.md for the
           // numbers: on ex9_0_100 the same completion that costs 22.90s cold
@@ -592,8 +598,7 @@ BilevelGreedy::build_follower(const Highs& src)
           // moves the DUALS onto the representative the model kept.  See the
           // derivation there, and the note on the released variant it replaced.
           for (Index v = 0; v < data_.num_primal_vars; ++v)
-            ::highs::bilevel::util::hgs_add_var(*foll_, ::highs::bilevel::util::hgs_lb(src, v), ::highs::bilevel::util::hgs_ub(src, v), obj[v], ::highs::bilevel::util::hgs_continuous());
-          ::highs::bilevel::util::hgs_update(*foll_);
+            ::highs::bilevel::util::aux_lp_add_var(*foll_, ::highs::bilevel::util::hgs_lb(src, v), ::highs::bilevel::util::hgs_ub(src, v), obj[v]);
 
           const Index ul_rows = data_.ul_num_primal_constraints;
           // per-row D/C entries + dense rhs via the shared LL row view
@@ -613,11 +618,9 @@ BilevelGreedy::build_follower(const Highs& src)
                   idxs.push_back(e.first);
                   vals.push_back(e.second);
                 }
-              ::highs::bilevel::util::hgs_add_constr(*foll_, Count(idxs.size()), idxs, vals,
-                                ::highs::bilevel::util::hgs_constr_sense(src, ul_rows + r), view.rhs[r],
-                                "llr_" + std::to_string(r));
+              ::highs::bilevel::util::aux_lp_add_constr(*foll_, Count(idxs.size()), idxs.data(), vals.data(),
+                                ::highs::bilevel::util::hgs_constr_sense(src, ul_rows + r), view.rhs[r]);
             }
-          ::highs::bilevel::util::hgs_update(*foll_);
 
           // Resolve the C1.d shifts against the same row view the LP was built
           // from, so the coefficient used by extract_duals is the one this LP
@@ -739,27 +742,20 @@ BilevelGreedy::ensure_hpr_model()
             ::highs::bilevel::util::build_ll_row_view(data_);
           const Index n_ll   = data_.ll_num_primal_constraints;
           const Index n_prim = data_.num_primal_vars;
-          std::vector<std::string> names;
           {
-              fc_hpr_.reset(new Highs());
-              ::highs::bilevel::util::hgs_init(*fc_hpr_);
-              ::highs::bilevel::util::hgs_param(*fc_hpr_,
-                highs::bilevel::util::SolverIntParam::OUTPUT_FLAG,
-                IntValue(0), false);
-              ::highs::bilevel::util::hgs_param(*fc_hpr_,
-                highs::bilevel::util::SolverIntParam::NUM_THREADS,
-                IntValue(1), false);
+              // silent, one thread, presolve at the backend's default
+              fc_hpr_ = ::highs::bilevel::util::make_aux_lp(
+                ::highs::bilevel::util::aux_lp_settings(
+                  1, /*presolve_off=*/false));
+              if (!fc_hpr_) return false;
               std::vector<double> lbs(n_prim), ubs(n_prim);
-              std::vector<char> types(n_prim,
-                ::highs::bilevel::util::hgs_continuous());
               for (Index v = 0; v < n_prim; ++v)
                 {
                   lbs[v] = src_lb_[v];
                   ubs[v] = src_ub_[v];
                 }
-              ::highs::bilevel::util::hgs_add_vars(*fc_hpr_, n_prim, lbs, ubs,
-                                                   types);
-              ::highs::bilevel::util::hgs_update(*fc_hpr_);
+              ::highs::bilevel::util::aux_lp_add_vars(*fc_hpr_, n_prim, lbs,
+                                                      ubs);
               // objective stays 0: we want a FEASIBLE point of the HPR, not
               // an optimal one -- optimising is what puts the root LP on the
               // wrong vertex in the first place.
@@ -784,10 +780,9 @@ BilevelGreedy::ensure_hpr_model()
                   hs.push_back(ll_sense_[r]);
                   hr.push_back(view.rhs[r]);
                 }
-              ::highs::bilevel::util::hgs_add_constrs(
+              ::highs::bilevel::util::aux_lp_add_constrs(
                 *fc_hpr_, Index(hs.size()), int(hc.size()), hb, hc, hv, hs,
-                hr, names);
-              ::highs::bilevel::util::hgs_update(*fc_hpr_);
+                hr);
           }
           return true;
         }
@@ -798,10 +793,9 @@ BilevelGreedy::hpr_leader(Real time_limit, std::vector<Real>& out)
           if (fc_hpr_done_) { out = fc_hpr_leader_; return !out.empty(); }
           if (!(time_limit > Real(1e-4))) return false;
           if (!ensure_hpr_model()) return false;
-          give_budget(*fc_hpr_, time_limit);
-          ::highs::bilevel::util::hgs_update(*fc_hpr_);
           const auto t0 = std::chrono::steady_clock::now();
-          optimize(*fc_hpr_);
+          const MIPSolverExitCode hpr_status =
+            optimize(*fc_hpr_, solve_time_limit(*fc_hpr_, time_limit));
           fc_hpr_secs_ = std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - t0).count();
           // LATCH ON A VERDICT, NOT ON AN ATTEMPT.  fc_hpr_done_ used to be
@@ -811,49 +805,46 @@ BilevelGreedy::hpr_leader(Real time_limit, std::vector<Real>& out)
           // sepa fires and the alternate-seed pass, which may have had the
           // budget this call lacked.  Latch only when the LP actually
           // decided something; a timeout is retryable.
-          const MIPSolverExitCode hpr_status =
-            ::highs::bilevel::util::hgs_status(*fc_hpr_);
           if (hpr_status != MIPSolverExitCode::TIME_LIMIT)
             fc_hpr_done_ = true;
           if (hpr_status != MIPSolverExitCode::OPTIMAL)
             return false;
           fc_hpr_leader_.assign(data_.ul_num_primal_vars, Real(0));
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
-            fc_hpr_leader_[v] = ::highs::bilevel::util::hgs_x(*fc_hpr_, v);
+            fc_hpr_leader_[v] = ::highs::bilevel::util::aux_lp_x(*fc_hpr_, v);
           out = fc_hpr_leader_;
           return true;
         }
 
-void
-BilevelGreedy::optimize(Highs& m) const
+MIPSolverExitCode
+BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
+                        LpToggle presolve) const
         {
-          if (!(tick_budget_ > 0.0))
-            {
-              ::highs::bilevel::util::hgs_optimize(m);
-              return;
-            }
-          const double t0 = m.cumulativeSyntheticTick();
-          const double stop_tick =
-            t0 + std::max(1.0, tick_budget_ - ticks_run_);
-          Highs* mp = &m;
-          m.setCallback(
-            [mp, stop_tick](int, const std::string&, const HighsCallbackOutput*,
-                            HighsCallbackInput* data_in, void*)
-            {
-              if (mp->cumulativeSyntheticTick() > stop_tick)
-                data_in->user_interrupt = true;
-            },
-            nullptr);
-          m.startCallback(kCallbackSimplexInterrupt);
-          ::highs::bilevel::util::hgs_optimize(m);
-          m.stopCallback(kCallbackSimplexInterrupt);
-          // leave no callback (and its captured model pointer) installed
-          m.setCallback(HighsCallbackFunctionType(nullptr), nullptr);
-          ticks_run_ += m.cumulativeSyntheticTick() - t0;
+          LpSolveRequest request;
+          request.time_limit = time_limit;
+          request.presolve = presolve;
+          // under a tick budget every solve stops at what is left of it
+          const bool clamped = tick_budget_ > 0.0;
+          if (clamped)
+            request.work_limit = std::max(1.0, tick_budget_ - ticks_run_);
+          const double t0 = m.effort();
+          LpSolveResult result;
+          m.solve(request, result);
+          solve_secs(m) += result.seconds;
+          if (clamped) ticks_run_ += m.effort() - t0;
+          return ::highs::bilevel::util::aux_lp_exit_code(result);
         }
 
-void
-BilevelGreedy::give_budget(Highs& m, Real budget) const
+double&
+BilevelGreedy::solve_secs(const LpSolverInterface& m) const
+        {
+          if (&m == foll_.get()) return foll_secs_;
+          if (&m == fc_hpr_.get()) return fc_hpr_secs_run_;
+          return dual_lp_secs_;
+        }
+
+double
+BilevelGreedy::solve_time_limit(const LpSolverInterface& m, Real budget) const
         {
           // under a tick budget the work is bounded in ticks (optimize); the
           // wall limit is then only the deadline safety net
@@ -866,15 +857,14 @@ BilevelGreedy::give_budget(Highs& m, Real budget) const
               // call is refused there rather than being handed a silly limit.
               eff = std::min(eff, std::max(Real(0), wall_left));
             }
-          const Real limit = cumulative_clock_
-            ? Real(m.getRunTime()) + eff : eff;
-          ::highs::bilevel::util::hgs_param(m,
-            ::highs::bilevel::util::SolverRealParam::TIME_LIMIT, limit,
-            false);
+          // HBS_GREEDY_CUMULATIVE_CLOCK=0: the old absolute reading, a budget
+          // over every solve `m` has made
+          return cumulative_clock_
+            ? double(eff) : std::max(0.0, double(eff) - solve_secs(m));
         }
 
 BilevelGreedy::FollowerStatus
-BilevelGreedy::solve_follower_on(Highs& m, const std::vector<Real>& leader,
+BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& leader,
                          std::vector<Real>& foll_out, Real& F_out, bool& feas,
                          Real time_limit)
         {
@@ -913,8 +903,8 @@ BilevelGreedy::solve_follower_on(Highs& m, const std::vector<Real>& leader,
               }
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
             {
-              ::highs::bilevel::util::hgs_lb(m, v, leader[v]);
-              ::highs::bilevel::util::hgs_ub(m, v, leader[v]);
+              ::highs::bilevel::util::aux_lp_set_lb(m, v, leader[v]);
+              ::highs::bilevel::util::aux_lp_set_ub(m, v, leader[v]);
             }
           // THE TIME LIMIT ON A PERSISTENT MODEL IS CUMULATIVE, NOT PER-SOLVE.
           // HiGHS compares options_.time_limit against timer_.read() -- the
@@ -937,9 +927,10 @@ BilevelGreedy::solve_follower_on(Highs& m, const std::vector<Real>& leader,
           // It also silently truncates the bound-move SWEEP, whose budget
           // shrinks with every candidate while the model's total only grows.
           //
-          // Pass the budget in the units HiGHS actually reads it in.
+          // Pass the budget in the units HiGHS actually reads it in (the LP
+          // interface's per-solve limit, solve_time_limit).
           // HBS_GREEDY_CUMULATIVE_CLOCK=0 restores the old reading.
-          give_budget(m, time_limit);
+          const double solve_limit = solve_time_limit(m, time_limit);
           // ---- the FIRST solve is the cold one; treat it as such ---------
           // Everything about this model is tuned for the warm path: it is
           // persistent, only the leader bounds move, so HiGHS keeps the basis
@@ -951,6 +942,7 @@ BilevelGreedy::solve_follower_on(Highs& m, const std::vector<Real>& leader,
           // that the warm path they do not belong on is untouched.
           const bool first_solve = (&m == foll_.get())
             && (foll_solves_ == Count(0));
+          LpToggle presolve = LpToggle::kDefault;
           if (&m == foll_.get())
             {
               // presolve mode 1 = first solve only: turn it back off once the
@@ -958,13 +950,8 @@ BilevelGreedy::solve_follower_on(Highs& m, const std::vector<Real>& leader,
               const bool want_presolve =
                 (foll_presolve_mode_ >= IntValue(2))
                 || (foll_presolve_mode_ == IntValue(1) && first_solve);
-              if (want_presolve != foll_presolve_on_)
-                {
-                  ::highs::bilevel::util::hgs_param(m,
-                    highs::bilevel::util::SolverIntParam::PRESOLVE,
-                    IntValue(want_presolve ? 1 : 0), false);
-                  foll_presolve_on_ = want_presolve;
-                }
+              foll_presolve_on_ = want_presolve;
+              presolve = want_presolve ? LpToggle::kOn : LpToggle::kOff;
             }
           // WARM START.  The root LP point the hook publishes is a point of
           // the KKT relaxation, so its y-part already satisfies the
@@ -985,19 +972,24 @@ BilevelGreedy::solve_follower_on(Highs& m, const std::vector<Real>& leader,
               // col_value outside its own bounds is not a starting point
               for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
                 start.col_value[v] = leader[v];
-              m.setSolution(start);
+              // LPIFACE-HATCH(B7): a primal start for HiGHS's crash basis
+              // (setSolution + basisForSolution) has no neutral form; off by
+              // default (HBS_GREEDY_FOLL_WARMSTART, measured negative).  On
+              // another backend the solve starts without it.
+              if (HighsLpBackend* backend = HighsLpBackend::from(&m))
+                {
+                  backend->highs().setSolution(start);
+                  backend->notifyExternalChange(kLpExternalChangeBasis);
+                }
             }
-          ::highs::bilevel::util::hgs_update(m);
           const auto t_solve = std::chrono::steady_clock::now();
-          optimize(m);
+          const MIPSolverExitCode st = optimize(m, solve_limit, presolve);
           if (&m == foll_.get()) ++foll_solves_;
           if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
             std::cerr << "[greedy-dbg] follower solve limit=" << time_limit
                       << " took " << std::chrono::duration<Real>(
                            std::chrono::steady_clock::now() - t_solve).count()
                       << "s\n";
-          const MIPSolverExitCode st =
-            ::highs::bilevel::util::hgs_status(m);
           if (st != MIPSolverExitCode::OPTIMAL)
             {
               if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
@@ -1027,7 +1019,7 @@ BilevelGreedy::solve_follower_on(Highs& m, const std::vector<Real>& leader,
 
           foll_out.assign(data_.ll_num_primal_vars, Real(0));
           for (Index j = 0; j < data_.ll_num_primal_vars; ++j)
-            foll_out[j] = ::highs::bilevel::util::hgs_x(m, data_.ul_num_primal_vars + j);
+            foll_out[j] = ::highs::bilevel::util::aux_lp_x(m, data_.ul_num_primal_vars + j);
 
           feas = evaluate_point(leader, foll_out, F_out);
           return FollowerStatus::OK;
@@ -1109,7 +1101,7 @@ BilevelGreedy::finish_duals(const std::vector<Real>& leader, Real time_limit,
                         << mk << ", bound " << mb << "), max rel " << mrel
                         << "\n";
             }
-          const Real lp1_obj = Real(foll_->getInfo().objective_function_value);
+          const Real lp1_obj = Real(foll_->objectiveValue());
           std::vector<Real> sel;
           if (select_duals(leader, lp1_obj, std::max(Real(1), time_limit), sel))
             {
@@ -1236,9 +1228,12 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                   lp.a_matrix_.start_.push_back(
                     HighsInt(lp.a_matrix_.index_.size()));
                 }
-              dual_lp_.reset(new Highs());
-              ::highs::bilevel::util::hgs_aux_lp(*dual_lp_, 1, false);
-              if (dual_lp_->passModel(lp) != HighsStatus::kOk)
+              // silent, one thread, presolve at the backend's default
+              dual_lp_ = ::highs::bilevel::util::make_aux_lp(
+                ::highs::bilevel::util::aux_lp_settings(
+                  1, /*presolve_off=*/false));
+              if (!dual_lp_ || ::highs::bilevel::util::aux_lp_load(
+                                 *dual_lp_, std::move(lp)) != LpReturn::kOk)
                 {
                   dual_lp_.reset();
                   return false;
@@ -1266,9 +1261,8 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
           // / 58).  If 0 lies outside a fixed multiplier's effective
           // box, no optimal dual is in the box at this y: refuse.
           {
-            const HighsSolution& ls = foll_->getSolution();
-            const std::vector<double>& yv = ls.col_value;
-            const std::vector<double>& rv = ls.row_value;
+            const std::vector<double>& yv = foll_->colValues();
+            const std::vector<double>& rv = foll_->rowValues();
             std::vector<double> lo(eff_dlo_.begin(), eff_dlo_.end());
             std::vector<double> hi(eff_dhi_.begin(), eff_dhi_.end());
             auto slack = [](double a, double b) {
@@ -1278,10 +1272,11 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
               lo[k] = std::max(lo[k], 0.0);
               hi[k] = std::min(hi[k], 0.0);
             };
-            const HighsLp& llp = foll_->getLp();
+            const double* row_up = foll_->rowUpperData();
+            const double* row_dn = foll_->rowLowerData();
             for (Index r = 0; r < n_ll && r < Index(rv.size()); ++r)
               {
-                const double up = llp.row_upper_[r], dn = llp.row_lower_[r];
+                const double up = row_up[r], dn = row_dn[r];
                 if (up < kHighsInf && dn > -kHighsInf) continue;  // '='
                 const double b = up < kHighsInf ? up : dn;
                 if (slack(rv[r], b)) fix0(r);
@@ -1308,25 +1303,23 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                                  "box excludes 0; unselected duals ship\n";
                   return false;
                 }
-            dual_lp_->changeColsBounds(0, HighsInt(n_duals) - 1, lo.data(),
-                                       hi.data());
+            dual_lp_->changeColBoundsRange(0, n_duals - 1, lo.data(),
+                                           hi.data());
           }
-          give_budget(*dual_lp_, time_limit);
           const auto t_sel = std::chrono::steady_clock::now();
-          optimize(*dual_lp_);
+          optimize(*dual_lp_, solve_time_limit(*dual_lp_, time_limit));
           const double sel_secs = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - t_sel).count();
-          if (dual_lp_->getModelStatus() != HighsModelStatus::kOptimal)
+          if (dual_lp_->lastResult().status != LpStatus::kOptimal)
             {
               if (dbg)
                 std::cerr << "[greedy-sel] dual LP not optimal ("
-                          << dual_lp_->modelStatusToString(
-                               dual_lp_->getModelStatus())
+                          << lpStatusToString(dual_lp_->lastResult().status)
                           << "); unselected duals ship\n";
               return false;
             }
           // the TRUE dual objective of the found point
-          const std::vector<double>& dv = dual_lp_->getSolution().col_value;
+          const std::vector<double>& dv = dual_lp_->colValues();
           Real dual_obj = Real(0);
           for (Index k = 0; k < n_duals && k < Index(dv.size()); ++k)
             if (dv[k] != 0.0) dual_obj += sel_cost_[k] * Real(dv[k]);
@@ -1340,22 +1333,23 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                           << "; unselected duals ship\n";
               return false;
             }
-          const std::vector<double>& v = dual_lp_->getSolution().col_value;
+          const std::vector<double>& v = dual_lp_->colValues();
           out.assign(v.begin(), v.end());
           apply_dom_shift(out);
           if (dbg)
             std::cerr << "[greedy-sel] selected an optimal dual inside the "
                          "effective box (value " << dual_obj << ", "
                       << sel_secs << "s, "
-                      << dual_lp_->getInfo().simplex_iteration_count
+                      << dual_lp_->lastResult().simplex_iterations
                       << " iterations)\n";
           return true;
         }
 
 void
-BilevelGreedy::package_duals(const Highs& m, std::vector<Real>& out) const
+BilevelGreedy::package_duals(const LpSolverInterface& m, std::vector<Real>& out) const
         {
-          const HighsSolution& sol = m.getSolution();
+          const std::vector<double>& row_dual = m.rowDuals();
+          const std::vector<double>& col_dual = m.colDuals();
           const Index n_duals = data_.num_ll_duals();
           out.assign(n_duals, Real(0));
 
@@ -1364,23 +1358,23 @@ BilevelGreedy::package_duals(const Highs& m, std::vector<Real>& out) const
           // HiGHS KKT  -d_l = D^T y_H + z_H, so lambda = -y_H (row duals
           // negated) and lambda_lb = max(0, z_H), lambda_ub = max(0, -z_H).
           for (Index r = 0; r < data_.ll_num_primal_constraints; ++r)
-            if (r < Index(sol.row_dual.size()))
-              out[r] = -Real(sol.row_dual[r]);
+            if (r < Index(row_dual.size()))
+              out[r] = -Real(row_dual[r]);
 
           Index off = data_.ll_num_primal_constraints;
           for (Index p = 0; p < data_.ll_num_var_with_lb; ++p)
             {
               const Index v = data_.ll_var_with_lb_idxs[p];
-              const Real rc = (v < Index(sol.col_dual.size()))
-                ? Real(sol.col_dual[v]) : Real(0);
+              const Real rc = (v < Index(col_dual.size()))
+                ? Real(col_dual[v]) : Real(0);
               out[off + p] = std::max(Real(0), rc);
             }
           off += data_.ll_num_var_with_lb;
           for (Index p = 0; p < data_.ll_num_var_with_ub; ++p)
             {
               const Index v = data_.ll_var_with_ub_idxs[p];
-              const Real rc = (v < Index(sol.col_dual.size()))
-                ? Real(sol.col_dual[v]) : Real(0);
+              const Real rc = (v < Index(col_dual.size()))
+                ? Real(col_dual[v]) : Real(0);
               out[off + p] = std::max(Real(0), -rc);
             }
 
