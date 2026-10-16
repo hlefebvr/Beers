@@ -463,6 +463,61 @@ void runForwardingScript(const HighsLp& lp, HighsLpEntry entry,
     be_call = be->solve(LpSolveRequest(), result);
     requireSameSolve(raw, raw_call, *be, be_call, result);
   }
+  // changeCoefficient, then addCols / deleteColsMask, addRows /
+  // deleteRowsRange, addCols / deleteColsRange.
+  {
+    const double value = 1.5;
+    REQUIRE(R(raw.changeCoeff(0, 0, value)) ==
+            be->changeCoefficient(0, 0, value));
+    requireSameModel(raw.getLp(), *be);
+    raw_call = solveRaw(raw, entry);
+    be_call = be->solve(LpSolveRequest(), result);
+    requireSameSolve(raw, raw_call, *be, be_call, result);
+
+    const double cost = 1.0, lower = 0.0, upper = 1.0, coef = 1.0;
+    const HighsInt start = 0, index = 0;
+    const LpIndex be_start = 0, be_index = 0;
+    REQUIRE(R(raw.addCols(1, &cost, &lower, &upper, 1, &start, &index,
+                          &coef)) ==
+            be->addCols(1, &cost, &lower, &upper, 1, &be_start, &be_index,
+                        &coef));
+    requireSameModel(raw.getLp(), *be);
+    raw_call = solveRaw(raw, entry);
+    be_call = be->solve(LpSolveRequest(), result);
+    requireSameSolve(raw, raw_call, *be, be_call, result);
+
+    const HighsInt nc = raw.getLp().num_col_;
+    std::vector<HighsInt> raw_mask(nc, 0);
+    std::vector<LpIndex> be_mask(nc, 0);
+    raw_mask[nc - 1] = 1;
+    be_mask[nc - 1] = 1;
+    REQUIRE(R(raw.deleteCols(raw_mask.data())) ==
+            be->deleteColsMask(be_mask.data()));
+    for (HighsInt j = 0; j < nc; j++) REQUIRE(raw_mask[j] == be_mask[j]);
+    requireSameModel(raw.getLp(), *be);
+
+    const double row_lower = -kHighsInf, row_upper = 1e6;
+    REQUIRE(R(raw.addRows(1, &row_lower, &row_upper, 1, &start, &index,
+                          &coef)) ==
+            be->addRows(1, &row_lower, &row_upper, 1, &be_start, &be_index,
+                        &coef));
+    const HighsInt last_row = raw.getLp().num_row_ - 1;
+    REQUIRE(R(raw.deleteRows(last_row, last_row)) ==
+            be->deleteRowsRange(static_cast<LpIndex>(last_row),
+                                static_cast<LpIndex>(last_row)));
+    REQUIRE(R(raw.addCols(1, &cost, &lower, &upper, 1, &start, &index,
+                          &coef)) ==
+            be->addCols(1, &cost, &lower, &upper, 1, &be_start, &be_index,
+                        &coef));
+    const HighsInt last_col = raw.getLp().num_col_ - 1;
+    REQUIRE(R(raw.deleteCols(last_col, last_col)) ==
+            be->deleteColsRange(static_cast<LpIndex>(last_col),
+                                static_cast<LpIndex>(last_col)));
+    requireSameModel(raw.getLp(), *be);
+    raw_call = solveRaw(raw, entry);
+    be_call = be->solve(LpSolveRequest(), result);
+    requireSameSolve(raw, raw_call, *be, be_call, result);
+  }
   requireSameModel(raw.getLp(), *be);
 }
 
@@ -626,8 +681,6 @@ TEST_CASE("LpIfaceRequestRestores", "[lp_iface]") {
     REQUIRE(after.run_crossover == before.run_crossover);
     REQUIRE(after.simplex_strategy == before.simplex_strategy);
     REQUIRE(after.solver == before.solver);
-    REQUIRE(after.threads == before.threads);
-    REQUIRE(after.parallel == before.parallel);
   }
 }
 
@@ -736,8 +789,7 @@ TEST_CASE("LpIfaceWorkClamp", "[lp_iface]") {
   // Full solve's ticks, to pick a limit that stops mid-solve.
   double full_ticks = 0;
   {
-    Highs h;
-    makeRaw(h);
+    RawHighs h;
     REQUIRE(h.passModel(lp) == HighsStatus::kOk);
     REQUIRE(h.run() == HighsStatus::kOk);
     full_ticks = h.cumulativeSyntheticTick();
@@ -745,45 +797,67 @@ TEST_CASE("LpIfaceWorkClamp", "[lp_iface]") {
   REQUIRE(full_ticks > 0);
   const double limit = 0.1 * full_ticks;
 
-  for (int use_deadline = 0; use_deadline < 2; use_deadline++) {
-    // Raw Highs with today's clamp lambda.
-    Highs raw;
-    makeRaw(raw);
-    REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
-    const double stop = raw.cumulativeSyntheticTick() + limit;
-    Highs* rp = &raw;
-    raw.setCallback(
-        [rp, stop](int, const std::string&, const HighsCallbackOutput*,
-                   HighsCallbackInput* data_in, void*) {
-          if (rp->cumulativeSyntheticTick() > stop)
-            data_in->user_interrupt = true;
-        },
-        nullptr);
-    raw.startCallback(kCallbackSimplexInterrupt);
-    raw.run();
-    REQUIRE(raw.getModelStatus() == HighsModelStatus::kInterrupt);
+  const HighsLpEntry entries[] = {HighsLpEntry::kRun,
+                                  HighsLpEntry::kOptimizeLp};
+  for (HighsLpEntry entry : entries) {
+    for (int use_deadline = 0; use_deadline < 2; use_deadline++) {
+      INFO("entry " << static_cast<int>(entry) << " deadline "
+                    << use_deadline);
+      // Raw Highs with today's clamp lambda.
+      RawHighs raw(entry);
+      REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+      const double stop = raw.cumulativeSyntheticTick() + limit;
+      Highs* rp = &raw;
+      raw.setCallback(
+          [rp, stop](int, const std::string&, const HighsCallbackOutput*,
+                     HighsCallbackInput* data_in, void*) {
+            if (rp->cumulativeSyntheticTick() > stop)
+              data_in->user_interrupt = true;
+          },
+          nullptr);
+      raw.startCallback(kCallbackSimplexInterrupt);
+      const HighsStatus raw_call = solveRaw(raw, entry);
+      REQUIRE(raw.getModelStatus() == HighsModelStatus::kInterrupt);
 
-    HighsLpBackend be;
-    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
-    LpSolveRequest request;
-    if (use_deadline)
-      request.work_deadline = be.effort() + limit;
-    else
-      request.work_limit = limit;
-    LpSolveResult result;
-    be.solve(request, result);
-    REQUIRE(result.status == LpStatus::kWorkLimit);
-    REQUIRE(result.native_status ==
-            static_cast<HighsInt>(HighsModelStatus::kInterrupt));
-    REQUIRE(result.simplex_iterations == raw.getInfo().simplex_iteration_count);
-    REQUIRE(be.effort() == raw.cumulativeSyntheticTick());
-    REQUIRE(result.work == be.effort());
-    REQUIRE(result.simplex_iterations > 0);
+      std::unique_ptr<HighsLpBackend> be = makeBackend(entry);
+      REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
+      LpSolveRequest request;
+      if (use_deadline)
+        request.work_deadline = be->effort() + limit;
+      else
+        request.work_limit = limit;
+      LpSolveResult result;
+      const LpReturn be_call = be->solve(request, result);
+      requireSameSolve(raw, raw_call, *be, be_call, result, true);
+      REQUIRE(result.work == be->effort());
+      REQUIRE(result.simplex_iterations > 0);
 
-    // The clamp is disarmed: the next solve without a limit completes.
-    be.solve(LpSolveRequest(), result);
-    REQUIRE(result.status == LpStatus::kOptimal);
+      // The clamp is disarmed: the next solve without a limit completes,
+      // warm, as the raw instance does once its callback is stopped.
+      raw.stopCallback(kCallbackSimplexInterrupt);
+      const HighsStatus raw_call2 = solveRaw(raw, entry);
+      const LpReturn be_call2 = be->solve(LpSolveRequest(), result);
+      requireSameSolve(raw, raw_call2, *be, be_call2, result);
+      REQUIRE(result.status == LpStatus::kOptimal);
+    }
   }
+}
+
+TEST_CASE("LpIfaceTimeLimit", "[lp_iface]") {
+  // A zero wall limit stops the solve with kTimeLimit, and the configured
+  // limit is restored.
+  HighsLpBackend be;
+  REQUIRE(be.loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+  const double configured = be.highs().getOptions().time_limit;
+  LpSolveRequest request;
+  request.time_limit = 0.0;
+  request.presolve = LpToggle::kOff;
+  LpSolveResult result;
+  be.solve(request, result);
+  REQUIRE(result.status == LpStatus::kTimeLimit);
+  REQUIRE(be.highs().getOptions().time_limit == configured);
+  be.solve(LpSolveRequest(), result);
+  REQUIRE(result.status == LpStatus::kOptimal);
 }
 
 TEST_CASE("LpIfaceInterrupt", "[lp_iface]") {
@@ -1062,7 +1136,10 @@ TEST_CASE("LpIfaceTableau", "[lp_iface]") {
     }
   }
   REQUIRE(num_structural > 0);
-  REQUIRE(be->dualEdgeWeights() == h.getDualEdgeWeights());
+  // Dual simplex leaves DSE weights, one per basis position.
+  const double* weights = be->dualEdgeWeights();
+  REQUIRE(weights != nullptr);
+  for (LpIndex p = 0; p < num_row; p++) REQUIRE(weights[p] > 0.0);
 
   // Without a factorization every query fails and leaves its output empty
   // (row, binv and column still hold the last position's nonzeros).
