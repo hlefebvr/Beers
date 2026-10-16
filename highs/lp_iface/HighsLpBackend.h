@@ -253,9 +253,10 @@ class HighsLpBackend : public LpSolverInterface {
     std::string solver;
     std::string presolve;
     std::string run_crossover;
-    bool time_limit_set, objective_bound_set, simplex_iteration_limit_set,
-        ipm_iteration_limit_set, simplex_strategy_set, solver_set,
-        presolve_set, run_crossover_set;
+    bool time_limit_set = false, objective_bound_set = false,
+         simplex_iteration_limit_set = false, ipm_iteration_limit_set = false,
+         simplex_strategy_set = false, solver_set = false,
+         presolve_set = false, run_crossover_set = false;
   };
   LpReturn applyRequest(const LpSolveRequest& request, SavedOptions& saved);
   void restoreRequest(const SavedOptions& saved);

@@ -876,16 +876,28 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
     return LpReturn::kError;
   }
 
-  if (request.start == LpStart::kCold) highs_.clearSolver();
+  // Restores the request's option overrides, stops the callback and drops
+  // the pointer to the caller's flag on every exit, exceptions included.
+  struct RequestScope {
+    HighsLpBackend& self;
+    SavedOptions saved;
+    explicit RequestScope(HighsLpBackend& backend) : self(backend) {}
+    ~RequestScope() {
+      self.disarmCallback();
+      self.restoreRequest(saved);
+      self.interrupt_ = nullptr;
+      self.work_stop_ = kLpInf;
+    }
+  } scope(*this);
 
-  SavedOptions saved;
-  if (applyRequest(request, saved) == LpReturn::kError) {
-    restoreRequest(saved);
+  if (applyRequest(request, scope.saved) == LpReturn::kError) {
     result.status = LpStatus::kError;
     result.call_status = LpReturn::kError;
     result.native_status = -1;
     return LpReturn::kError;
   }
+  // After the options are in, so a refused request leaves the basis alone.
+  if (request.start == LpStart::kCold) highs_.clearSolver();
   armCallback(request, native_work_stop);
 
   const std::chrono::steady_clock::time_point start =
@@ -902,8 +914,6 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
                              std::chrono::steady_clock::now() - start)
                              .count();
 
-  disarmCallback();
-  restoreRequest(saved);
   fillResult(call_status, result);
   result.seconds = seconds;
   return result.call_status;
