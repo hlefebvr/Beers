@@ -2070,6 +2070,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
           ipm_backend->setBarrierSolver(use_hipo ? kHipoString : kIpxString);
         }
         LpSettings ipm_settings;
+        // Silent on every backend, not only by the HiGHS backend's default.
+        ipm_settings.output = LpToggle::kOff;
         // Without root-only presolve the backend's own choice (HiGHS:
         // "choose", its default).
         if (!use_presolve) ipm_settings.presolve = LpToggle::kOff;
