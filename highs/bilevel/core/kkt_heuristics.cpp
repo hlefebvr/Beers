@@ -14,6 +14,7 @@
 
 #include <bilevel/core/kkt_heuristics.h>
 
+#include <bilevel/data/aux_lp.h>
 #include <bilevel/data/log_layout.hpp>
 
 // kSolutionSource* -- the lane letters an injected candidate reports with.
@@ -3961,16 +3962,21 @@ namespace highs::bilevel
             lp.offset_ = 0.0;
             m.user_dual_lb0_ = lp.col_lower_;
             m.user_dual_ub0_ = lp.col_upper_;
-            m.user_dual_lp_.reset(new Highs());
-            ::highs::bilevel::util::hgs_aux_lp(*m.user_dual_lp_, 1,
-                                               /*presolve_off=*/true);
-            if (m.user_dual_lp_->passModel(lp) == HighsStatus::kError)
+            // silent, one thread (it is solved on its own thread below),
+            // presolve off
+            m.user_dual_lp_ = ::highs::bilevel::util::make_aux_lp(
+              ::highs::bilevel::util::aux_lp_settings(1,
+                                                      /*presolve_off=*/true));
+            if (!m.user_dual_lp_ ||
+                ::highs::bilevel::util::aux_lp_load(*m.user_dual_lp_,
+                                                    std::move(lp))
+                  == LpReturn::kError)
               {
                 m.user_dual_lp_.reset();
                 return false;
               }
           }
-        Highs& lp = *m.user_dual_lp_;
+        LpSolverInterface& lp = *m.user_dual_lp_;
         std::vector<double> lb(m.user_dual_lb0_), ub(m.user_dual_ub0_);
         for (Index j = 0; j < n_primal; ++j)
           lb[j] = ub[j] = xy[j];
@@ -4019,51 +4025,35 @@ namespace highs::bilevel
           if (lb[j] > ub[j]) return false;   // fixed primal outside its box
         // A refused update leaves the LP at the PREVIOUS request's bounds:
         // solving it would hand back that earlier point as this one.
-        if (lp.changeColsBounds(0, HighsInt(lb.size()) - 1, lb.data(),
-                                ub.data()) != HighsStatus::kOk)
+        if (lp.changeColBoundsRange(0, LpIndex(lb.size()) - 1, lb.data(),
+                                    ub.data()) != LpReturn::kOk)
           return false;
-        // budget: ticks (det) with the built-ins' wall safety net, or wall
+        // budget: work units (det) with the built-ins' wall safety net, or
+        // wall; both per solve
+        LpSolveRequest request;
         double wall = double(budget);
-        double stop_tick = std::numeric_limits<double>::infinity();
-        const double t0 = lp.cumulativeSyntheticTick();
+        const double t0 = lp.effort();
         if (tick_mode)
           {
-            stop_tick = t0 + std::max(1.0, double(budget) * det_ticks_per_sec());
+            request.work_limit =
+              std::max(1.0, double(budget) * det_ticks_per_sec());
             wall = std::max(1.0, kHeurWallFactor * double(budget)) + 0.05;
           }
-        wall = std::min(wall, double(wall_limit));
-        ::highs::bilevel::util::hgs_param(
-          lp, ::highs::bilevel::util::SolverRealParam::TIME_LIMIT,
-          Real(lp.getRunTime() + wall), false);
-        Highs* lpp = &lp;
-        if (tick_mode)
-          {
-            lp.setCallback(
-              [lpp, stop_tick](int, const std::string&,
-                               const HighsCallbackOutput*,
-                               HighsCallbackInput* in, void*)
-              {
-                if (lpp->cumulativeSyntheticTick() > stop_tick)
-                  in->user_interrupt = true;
-              },
-              nullptr);
-            lp.startCallback(kCallbackSimplexInterrupt);
-          }
+        request.time_limit = std::min(wall, double(wall_limit));
+        LpSolveResult result;
+        result.status = LpStatus::kError;
+        LpSolverInterface* lpp = &lp;
         // own thread: never an aux solve on the engine thread
-        auto fut = std::async(std::launch::async, [lpp] { lpp->run(); });
+        auto fut = std::async(std::launch::async, [lpp, &request, &result] {
+          lpp->solve(request, result);
+        });
         try { fut.get(); }
-        catch (const std::exception&) {}
-        if (tick_mode)
-          {
-            lp.stopCallback(kCallbackSimplexInterrupt);
-            lp.setCallback(HighsCallbackFunctionType(nullptr), nullptr);
-            if (effort_used)
-              *effort_used =
-                Real((lp.cumulativeSyntheticTick() - t0) / det_ticks_per_sec());
-          }
-        if (lp.getModelStatus() != HighsModelStatus::kOptimal)
+        catch (const std::exception&) { result.status = LpStatus::kError; }
+        if (tick_mode && effort_used)
+          *effort_used = Real((lp.effort() - t0) / det_ticks_per_sec());
+        if (result.status != LpStatus::kOptimal)
           return false;
-        full = lp.getSolution().col_value;
+        full = lp.colValues();
         return Index(full.size()) == num_kkt_cols();
       }
 

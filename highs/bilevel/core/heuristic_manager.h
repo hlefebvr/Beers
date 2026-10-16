@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "Highs.h"
+#include "lp_iface/LpSolverInterface.h"
 
 #include <bilevel/core/bilevel_greedy.h>
 #include <bilevel/core/bilevel_heuristic.h>
@@ -541,7 +542,8 @@ namespace highs::bilevel::core
       // submit_primal's dual completion: the KKT LP (integrality and pairs
       // stripped, zero objective) with the primal block fixed per request;
       // built on the first request.  Original column bounds kept for reset.
-      std::unique_ptr<Highs> user_dual_lp_;
+      // An auxiliary LP on the LP interface (aux_lp).
+      std::unique_ptr<LpSolverInterface> user_dual_lp_;
       std::vector<double> user_dual_lb0_, user_dual_ub0_;
 
       // Options::builtin_root_heuristics: false switches the built-in ROOT
