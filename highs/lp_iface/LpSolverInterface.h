@@ -51,6 +51,9 @@ class LpSolverInterface {
   // no solution, effort counter starting at zero.
   virtual std::unique_ptr<LpSolverInterface> clone() const = 0;
   virtual LpReturn configure(const LpSettings& settings) = 0;
+  // The dual feasibility tolerance solves use (whatever set it: configure()
+  // or the backend's own set-up).
+  virtual double dualFeasibilityTolerance() const = 0;
 
   // ---- Model ------------------------------------------------------------
   // Replace the model.  kError (instance untouched) if !model.consistent().
@@ -76,6 +79,28 @@ class LpSolverInterface {
                              std::vector<double>& value) const = 0;
   virtual LpReturn getRow(LpIndex row, std::vector<LpIndex>& index,
                           std::vector<double>& value) const = 0;
+  // Number of nonzeros of A.
+  virtual LpCount numNonzeros() const = 0;
+  // Read-only views of the current column costs and bounds (numCols()
+  // entries) and row bounds (numRows() entries): no copy.  Valid until the
+  // next mutating call.  They show the model as the backend holds it now,
+  // including any change the backend made itself during a solve.  A backend
+  // without native arrays keeps a cache.
+  virtual const double* colCostData() const = 0;
+  virtual const double* colLowerData() const = 0;
+  virtual const double* colUpperData() const = 0;
+  virtual const double* rowLowerData() const = 0;
+  virtual const double* rowUpperData() const = 0;
+  // Read-only view of A column-wise, no copy: column j holds row indices
+  // index[start[j] .. start[j + 1]) with values value[...], in the
+  // backend's entry order (the order getColumn() reports).  Valid until the
+  // next mutating call.  false (pointers untouched) when the backend cannot
+  // provide it; getColumn() always works.
+  virtual bool colwiseMatrixData(const LpIndex*& start, const LpIndex*& index,
+                                 const double*& value) const = 0;
+  // The whole current model.  The default assembles it from the queries
+  // above (getColumn for A, so each column keeps the backend's entry order).
+  virtual LpReturn getModel(LpModel& model) const;
 
   // ---- Edits ------------------------------------------------------------
   virtual LpReturn changeObjectiveSense(LpSense sense) = 0;
@@ -121,6 +146,11 @@ class LpSolverInterface {
   virtual LpReturn getBasis(LpBasis& basis) const = 0;
   virtual LpReturn setBasis(const LpBasis& basis) = 0;
   virtual bool basisValid() const = 0;
+  // Status of one column / row in the current basis, without copying it.
+  // Precondition: a basis of the current dimensions is held (basisValid(),
+  // or statuses the backend kept after an invalidating edit).
+  virtual LpBasisStatus colBasisStatus(LpIndex col) const = 0;
+  virtual LpBasisStatus rowBasisStatus(LpIndex row) const = 0;
   // Drop basis, factorization and solution; the next solve is cold.
   virtual LpReturn clearSolverState() = 0;
 
@@ -142,6 +172,14 @@ class LpSolverInterface {
   virtual bool honoursWorkLimit(LpMethod method) const = 0;
   virtual bool honoursInterrupt(LpMethod method) const = 0;
   const LpSolveResult& lastResult() const { return last_result_; }
+  // The most recent solve's outcome as the backend reports it NOW.  An edit,
+  // a basis change or clearSolverState() may invalidate it (which ones is
+  // backend-defined, as it is for the solution vectors): status kNotSolved
+  // and the scalars "unknown".  Returns kOk while the backend's solve
+  // information is current, kWarning once it has been invalidated.
+  // lastResult() is the snapshot taken when the solve returned and does not
+  // change.  `work` and `seconds` are 0.
+  virtual LpReturn currentSolveState(LpSolveResult& state) const = 0;
 
   // ---- Results of the last solve ----------------------------------------
   virtual bool primalValuesValid() const = 0;
@@ -151,6 +189,12 @@ class LpSolverInterface {
   virtual const std::vector<double>& rowValues() const = 0;  // activities
   virtual const std::vector<double>& rowDuals() const = 0;
   virtual double objectiveValue() const = 0;
+  // The same storage as colValues() / colDuals(), writable, for a caller
+  // that post-processes the last solution in place (a repaired point,
+  // corrected degenerate duals).  The edit is what the accessors return
+  // until the next mutating call; the backend's own state is not changed.
+  virtual std::vector<double>& mutableColValues() = 0;
+  virtual std::vector<double>& mutableColDuals() = 0;
 
   // ---- Effort --------------------------------------------------------------
   // Cumulative work this instance has done, in LP work units: native effort
@@ -177,11 +221,21 @@ class LpSolverInterface {
   // Row `position` of B^{-1} (dimension num_row).  The logical of row i has
   // column +e_i in B.
   virtual LpReturn basisInverseRow(LpIndex position, LpSparseVector& row);
+  // The same row written densely into `row` (num_row entries).  A backend
+  // may compute it with another kernel than basisInverseRow(), so the two
+  // can differ in the last bits; a caller that mixes them must not assume
+  // bitwise equality.  Default: basisInverseRow() scattered.
+  virtual LpReturn basisInverseRowDense(LpIndex position, double* row);
   // Structural part of row `position` of B^{-1}[A I] (dimension num_col);
   // binv_row, when given, is that position's basisInverseRow() result
   // (dimension num_row, else kError with `row` left empty).
   virtual LpReturn tableauRow(LpIndex position, LpSparseVector& row,
                               const LpSparseVector* binv_row = nullptr);
+  // Dense form of tableauRow(): `row` gets all num_col entries; binv_row,
+  // when given, is that position's basisInverseRowDense() result (num_row
+  // entries).  Default: tableauRow() scattered.
+  virtual LpReturn tableauRowDense(LpIndex position, double* row,
+                                   const double* binv_row = nullptr);
   // B^{-1} a_col (dimension num_row, indexed by basis position).
   virtual LpReturn tableauColumn(LpIndex col, LpSparseVector& column);
 

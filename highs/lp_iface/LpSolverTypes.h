@@ -248,6 +248,9 @@ struct LpSettings {
   LpMethod method = LpMethod::kDefault;
   LpThreads threads = LpThreads::kInherit;
   int num_threads = 0;  // used by LpThreads::kFixed only
+  // Simplex iteration limit of every solve that does not set its own.  < 0:
+  // leave alone; kLpCountInf: no limit.
+  LpCount iteration_limit = -1;
 };
 
 // One solve.  Every limit is PER SOLVE: the backend converts it to whatever
@@ -299,7 +302,9 @@ struct LpSolveResult {
   LpSolutionStatus primal_status = LpSolutionStatus::kNone;
   LpSolutionStatus dual_status = LpSolutionStatus::kNone;
   bool basis_valid = false;
-  // Unscaled maximum infeasibilities, < 0 if unknown.
+  // Unscaled maximum infeasibilities.  Unknown is reported as a negative
+  // value or as +kLpInf (the backend's choice); only a finite value >= 0 is
+  // a measurement.
   double max_primal_infeasibility = -1.0;
   double max_dual_infeasibility = -1.0;
   // Iterations of THIS solve: 0 for a method that did not run in it, -1

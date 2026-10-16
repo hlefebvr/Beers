@@ -342,6 +342,12 @@ LpReturn HighsLpBackend::configure(const LpSettings& settings) {
     status = worseStatus(
         status,
         highs_.setOptionValue("presolve", lp_iface_highs::toggleString(settings.presolve)));
+  if (settings.iteration_limit >= 0)
+    status = worseStatus(
+        status,
+        highs_.setOptionValue(
+            "simplex_iteration_limit",
+            lp_iface_highs::countToHighs(settings.iteration_limit)));
   switch (settings.method) {
     case LpMethod::kDefault:
       break;
@@ -533,6 +539,53 @@ LpReturn HighsLpBackend::getRow(LpIndex row, std::vector<LpIndex>& index,
   return LpReturn::kOk;
 }
 
+LpCount HighsLpBackend::numNonzeros() const {
+  return static_cast<LpCount>(highs_.getLp().a_matrix_.numNz());
+}
+
+const double* HighsLpBackend::colCostData() const {
+  return highs_.getLp().col_cost_.data();
+}
+
+const double* HighsLpBackend::colLowerData() const {
+  return highs_.getLp().col_lower_.data();
+}
+
+const double* HighsLpBackend::colUpperData() const {
+  return highs_.getLp().col_upper_.data();
+}
+
+const double* HighsLpBackend::rowLowerData() const {
+  return highs_.getLp().row_lower_.data();
+}
+
+const double* HighsLpBackend::rowUpperData() const {
+  return highs_.getLp().row_upper_.data();
+}
+
+bool HighsLpBackend::colwiseMatrixData(const LpIndex*& start,
+                                       const LpIndex*& index,
+                                       const double*& value) const {
+  const HighsSparseMatrix& a = highs_.getLp().a_matrix_;
+  if (!a.isColwise()) return false;
+  if (!convert_index_) {
+    start = reinterpret_cast<const LpIndex*>(a.start_.data());
+    index = reinterpret_cast<const LpIndex*>(a.index_.data());
+  } else {
+    lp_iface_highs::convertVector(a.start_, matrix_start_scratch_);
+    lp_iface_highs::convertVector(a.index_, matrix_index_scratch_);
+    start = matrix_start_scratch_.data();
+    index = matrix_index_scratch_.data();
+  }
+  value = a.value_.data();
+  return true;
+}
+
+LpReturn HighsLpBackend::getModel(LpModel& model) const {
+  model.clear();
+  return fromHighsLp(highs_.getLp(), model);
+}
+
 // ---- Edits ----------------------------------------------------------------------
 
 LpReturn HighsLpBackend::changeObjectiveSense(LpSense sense) {
@@ -660,6 +713,14 @@ LpReturn HighsLpBackend::setBasis(const LpBasis& basis) {
 
 bool HighsLpBackend::basisValid() const { return highs_.getBasis().valid; }
 
+LpBasisStatus HighsLpBackend::colBasisStatus(LpIndex col) const {
+  return static_cast<LpBasisStatus>(highs_.getBasis().col_status[col]);
+}
+
+LpBasisStatus HighsLpBackend::rowBasisStatus(LpIndex row) const {
+  return static_cast<LpBasisStatus>(highs_.getBasis().row_status[row]);
+}
+
 LpReturn HighsLpBackend::clearSolverState() {
   return returnFromHighs(highs_.clearSolver());
 }
@@ -725,18 +786,22 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
       case LpMethod::kDefault:
         break;
       case LpMethod::kDualSimplex:
-      case LpMethod::kPrimalSimplex:
-        saved.simplex_strategy = options.simplex_strategy;
-        saved.simplex_strategy_set = true;
+      case LpMethod::kPrimalSimplex: {
         highs_.setSolverFast(kSimplexString);
-        status = worseStatus(
-            status,
-            highs_.setOptionValue(
-                "simplex_strategy",
-                HighsInt{request.method == LpMethod::kDualSimplex
-                             ? kSimplexStrategyDual
-                             : kSimplexStrategyPrimal}));
+        const HighsInt strategy = request.method == LpMethod::kDualSimplex
+                                      ? kSimplexStrategyDual
+                                      : kSimplexStrategyPrimal;
+        // Only an actual change is written (and restored): setOptionValue
+        // is a linear option-name scan, and a node LP passes its method on
+        // every re-solve.
+        if (options.simplex_strategy != strategy) {
+          saved.simplex_strategy = options.simplex_strategy;
+          saved.simplex_strategy_set = true;
+          status = worseStatus(
+              status, highs_.setOptionValue("simplex_strategy", strategy));
+        }
         break;
+      }
       case LpMethod::kBarrier:
         highs_.setSolverFast(config_.barrier_solver);
         break;
@@ -939,6 +1004,12 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
   return result.call_status;
 }
 
+LpReturn HighsLpBackend::currentSolveState(LpSolveResult& state) const {
+  state = LpSolveResult();
+  fillResult(HighsStatus::kOk, state);
+  return highs_.getInfo().valid ? LpReturn::kOk : LpReturn::kWarning;
+}
+
 // ---- Results --------------------------------------------------------------------
 
 bool HighsLpBackend::primalValuesValid() const {
@@ -967,6 +1038,14 @@ const std::vector<double>& HighsLpBackend::rowDuals() const {
 
 double HighsLpBackend::objectiveValue() const {
   return highs_.getInfo().objective_function_value;
+}
+
+std::vector<double>& HighsLpBackend::mutableColValues() {
+  return const_cast<std::vector<double>&>(highs_.getSolution().col_value);
+}
+
+std::vector<double>& HighsLpBackend::mutableColDuals() {
+  return const_cast<std::vector<double>&>(highs_.getSolution().col_dual);
 }
 
 // ---- Optional queries ---------------------------------------------------------
@@ -1013,6 +1092,12 @@ LpReturn HighsLpBackend::basisInverseRow(LpIndex position,
   return returnFromHighs(status);
 }
 
+LpReturn HighsLpBackend::basisInverseRowDense(LpIndex position, double* row) {
+  if (row == nullptr) return LpReturn::kError;
+  return returnFromHighs(
+      highs_.getBasisInverseRow(position, row, nullptr, nullptr));
+}
+
 LpReturn HighsLpBackend::tableauRow(LpIndex position, LpSparseVector& row,
                                     const LpSparseVector* binv_row) {
   const LpIndex num_col = numCols();
@@ -1042,6 +1127,13 @@ LpReturn HighsLpBackend::tableauRow(LpIndex position, LpSparseVector& row,
     row.index[k] = static_cast<LpIndex>(index_scratch_[k]);
   row.count = static_cast<LpIndex>(count);
   return returnFromHighs(status);
+}
+
+LpReturn HighsLpBackend::tableauRowDense(LpIndex position, double* row,
+                                        const double* binv_row) {
+  if (row == nullptr) return LpReturn::kError;
+  return returnFromHighs(
+      highs_.getReducedRow(position, row, nullptr, nullptr, binv_row));
 }
 
 LpReturn HighsLpBackend::tableauColumn(LpIndex col, LpSparseVector& column) {
@@ -1091,6 +1183,40 @@ HighsStatus HighsLpBackend::enforceInfiniteBound() {
 
 void HighsLpBackend::setProfiling(HighsProfiling* profiling) {
   highs_.setProfiling(profiling);
+}
+
+void HighsLpBackend::initializeSingleThreadedProfiling(
+    HighsProfiling* profiling) {
+  highs_.initializeSingleThreadedProfiling(profiling);
+}
+
+HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
+                                                bool value) {
+  if (name == "infinite_bound") return HighsStatus::kError;
+  return highs_.setOptionValue(name, value);
+}
+
+HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
+                                                HighsInt value) {
+  if (name == "infinite_bound") return HighsStatus::kError;
+  return highs_.setOptionValue(name, value);
+}
+
+HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
+                                                double value) {
+  if (name == "infinite_bound") return HighsStatus::kError;
+  return highs_.setOptionValue(name, value);
+}
+
+HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
+                                                const std::string& value) {
+  if (name == "infinite_bound") return HighsStatus::kError;
+  return highs_.setOptionValue(name, value);
+}
+
+HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
+                                                const char* value) {
+  return setHighsOptionValue(name, std::string(value));
 }
 
 void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,

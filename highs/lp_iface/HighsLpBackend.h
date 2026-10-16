@@ -94,6 +94,9 @@ class HighsLpBackend : public LpSolverInterface {
   uint32_t capabilities() const override;
   std::unique_ptr<LpSolverInterface> clone() const override;
   LpReturn configure(const LpSettings& settings) override;
+  double dualFeasibilityTolerance() const override {
+    return highs_.getOptions().dual_feasibility_tolerance;
+  }
   // Simplex (dual or primal) honours both; it is also what kDefault means
   // when `solver` is "simplex" or "choose" (HiGHS's LP path takes simplex
   // for "choose": solveLp's useIpm).  Barrier (IPX, HiPO; also run_centring)
@@ -127,6 +130,23 @@ class HighsLpBackend : public LpSolverInterface {
                      std::vector<double>& value) const override;
   LpReturn getRow(LpIndex row, std::vector<LpIndex>& index,
                   std::vector<double>& value) const override;
+  LpCount numNonzeros() const override;
+  // The views are the arrays of Highs's incumbent HighsLp.  HiGHS may
+  // change them itself during a solve (calledOptimizeModel's
+  // infeasibleBoundsOk() fixes bounds that cross by less than the primal
+  // feasibility tolerance); the views show that.
+  const double* colCostData() const override;
+  const double* colLowerData() const override;
+  const double* colUpperData() const override;
+  const double* rowLowerData() const override;
+  const double* rowUpperData() const override;
+  // The incumbent HighsLp's a_matrix_ arrays when it is column-wise (HiGHS
+  // keeps it so: passModel and the edits preserve the format); false
+  // otherwise.  Converted copies when LpIndex and HighsInt differ.
+  bool colwiseMatrixData(const LpIndex*& start, const LpIndex*& index,
+                         const double*& value) const override;
+  // fromHighsLp of the incumbent HighsLp (a row-wise matrix is converted).
+  LpReturn getModel(LpModel& model) const override;
 
   LpReturn changeObjectiveSense(LpSense sense) override;
   LpReturn changeObjectiveOffset(double offset) override;
@@ -157,7 +177,12 @@ class HighsLpBackend : public LpSolverInterface {
   LpReturn getBasis(LpBasis& basis) const override;
   LpReturn setBasis(const LpBasis& basis) override;
   bool basisValid() const override;
+  LpBasisStatus colBasisStatus(LpIndex col) const override;
+  LpBasisStatus rowBasisStatus(LpIndex row) const override;
   LpReturn clearSolverState() override;
+  // fillResult of the live model status and HighsInfo; kWarning when
+  // HighsInfo::valid is false.
+  LpReturn currentSolveState(LpSolveResult& state) const override;
 
   bool primalValuesValid() const override;
   bool dualValuesValid() const override;
@@ -166,13 +191,23 @@ class HighsLpBackend : public LpSolverInterface {
   const std::vector<double>& rowValues() const override;
   const std::vector<double>& rowDuals() const override;
   double objectiveValue() const override;
+  std::vector<double>& mutableColValues() override;
+  std::vector<double>& mutableColDuals() override;
 
   LpReturn getFarkasRay(bool& has_ray, LpSparseVector& multipliers) override;
   bool hasFactorization() const override;
   const LpIndex* basicHeader() const override;
   LpReturn basisInverseRow(LpIndex position, LpSparseVector& row) override;
+  // Highs::getBasisInverseRow (dense right-hand side, expected density 1)
+  // where basisInverseRow() calls getBasisInverseRowSparse (the simplex's
+  // row_ep density): the kernels differ, so the results can differ in the
+  // last bits.
+  LpReturn basisInverseRowDense(LpIndex position, double* row) override;
   LpReturn tableauRow(LpIndex position, LpSparseVector& row,
                       const LpSparseVector* binv_row = nullptr) override;
+  // Highs::getReducedRow without an index list.
+  LpReturn tableauRowDense(LpIndex position, double* row,
+                           const double* binv_row = nullptr) override;
   LpReturn tableauColumn(LpIndex col, LpSparseVector& column) override;
   const double* dualEdgeWeights() const override;
   LpReturn saveIterate() override;
@@ -193,6 +228,24 @@ class HighsLpBackend : public LpSolverInterface {
   // kWarning if the options' infinite_bound had to be reset (see above).
   HighsStatus passHighsOptions(const HighsOptions& options);
   void setProfiling(HighsProfiling* profiling);
+  // Highs::initializeSingleThreadedProfiling: a private profiling target
+  // for an instance solved off the MIP's solve thread.
+  void initializeSingleThreadedProfiling(HighsProfiling* profiling);
+  // HiGHS-only tuning that has no neutral meaning (scaling, pricing, edge
+  // weights, carries, intra-solve parallelism): Highs::setOptionValue,
+  // for set-up.  infinite_bound is refused (kError, nothing set); see
+  // above.  The const char* overload keeps a string literal from binding
+  // to bool.
+  HighsStatus setHighsOptionValue(const std::string& name, bool value);
+  HighsStatus setHighsOptionValue(const std::string& name, HighsInt value);
+  HighsStatus setHighsOptionValue(const std::string& name, double value);
+  HighsStatus setHighsOptionValue(const std::string& name,
+                                  const std::string& value);
+  HighsStatus setHighsOptionValue(const std::string& name, const char* value);
+  // The `solver` value LpMethod::kBarrier selects from now on.
+  void setBarrierSolver(const std::string& solver) {
+    config_.barrier_solver = solver;
+  }
   // The backend owns the Highs callback slot: it installs one callback for
   // kCallbackSimplexInterrupt and kCallbackIpmInterrupt that evaluates the
   // request's work stop (simplex only) and interrupt flag, then calls
@@ -300,6 +353,8 @@ class HighsLpBackend : public LpSolverInterface {
   std::vector<HighsInt> index_scratch_;
   std::vector<HighsInt> index_scratch2_;
   mutable std::vector<LpIndex> header_scratch_;
+  mutable std::vector<LpIndex> matrix_start_scratch_;
+  mutable std::vector<LpIndex> matrix_index_scratch_;
 };
 
 #endif  // LP_IFACE_HIGHS_LP_BACKEND_H_
