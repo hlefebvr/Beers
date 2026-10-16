@@ -1577,15 +1577,18 @@ CPLEX-only (`LP_IFACE_HAVE_CPLEX`): `LpIfaceCplexStatusMap`,
 `LpIfaceCplexRowForm` (row forms, mirror against CPLEX's own arrays,
 the crossed-row placeholder per row of a batch), `LpIfaceCplexBasisConventions` (raw `CPXgetbase`
 against the neutral statuses, a nonbasic free row),
-`LpIfaceCplexEnvironments` and `LpIfaceCplexPresolveUnboundedOrInfeasible`.
+`LpIfaceCplexEnvironments`, `LpIfaceCplexPresolveUnboundedOrInfeasible`
+(also the re-solve's remaining iterations) and `LpIfaceCplexPrimalStartMethod`
+(a start pays under `kDefault`).
 `LpIfaceSelection` checks availability per build.
 
 ### Validation
 
 | Build | Result |
 |---|---|
-| Default (`LP_IFACE_CPLEX=OFF`, `ALL_TESTS=ON`) | full `ctest` 280/280, `ctest -R hbs --no-tests=error` 112/112, every `[lp_iface]` case on its own (50) |
-| `LP_IFACE_CPLEX=ON`, `CPLEX_ROOT` the Studio root | full `ctest` 280/280, `ctest -R hbs` 112/112 (the solver still uses HiGHS), every `[lp_iface]` case on its own (55, the conformance cases running on both backends) |
+| Default (`LP_IFACE_CPLEX=OFF`, `ALL_TESTS=ON`) | full `ctest` 280/280, `ctest -R hbs --no-tests=error` 112/112, every `[lp_iface]` case on its own (51 after the review follow-ups) |
+| `LP_IFACE_CPLEX=ON`, `CPLEX_ROOT` the Studio root | full `ctest` 280/280, `ctest -R hbs` 112/112 (the solver still uses HiGHS), every `[lp_iface]` case on its own (57, the conformance cases running on both backends) |
+| Review follow-ups, `-j 1`, OFF build against the stage 4 head 54564fd52d | interdiction40-7, 2AP05-1, enigma-0.500000: identical except wall-clock fields (the offset change for column-less LPs is unreachable from the solver) |
 | Solver, OFF vs ON binary, `-j 1` | interdiction40-7 and general20-20-10-20-20-4: identical reports except the heuristics table's wall-time column |
 | Configure | `CPLEX_ROOT` as the Studio root and as its `cplex/` directory both resolve; a missing root or a wrong one stops the configure with a message |
 
