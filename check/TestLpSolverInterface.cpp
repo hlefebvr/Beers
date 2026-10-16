@@ -2259,5 +2259,67 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
   requireSameSolve(raw, raw_call, *be, be_call, result);
   REQUIRE(result.status == LpStatus::kOptimal);
 
+  // 5. The load (design note, stage 3 decision 4).  The cleanup assembles
+  // its closure row-wise and used to pass that HighsLp as is; now it
+  // transposes it into the column-wise LpModel, each column listing its
+  // rows in increasing order.  That must be exactly the matrix HiGHS
+  // builds from the row-wise HighsLp, and solve the same.
+  {
+    HighsLp rowwise = lp;
+    rowwise.ensureRowwise();
+    REQUIRE(rowwise.a_matrix_.isRowwise());
+    const HighsInt num_col = rowwise.num_col_, num_row = rowwise.num_row_;
+    const std::vector<HighsInt>& rs = rowwise.a_matrix_.start_;
+    const std::vector<HighsInt>& ri = rowwise.a_matrix_.index_;
+    const std::vector<double>& rv = rowwise.a_matrix_.value_;
+    // The cleanup's transpose (buildWorkerLp).
+    LpModel model;
+    model.num_col = num_col;
+    model.num_row = num_row;
+    model.col_cost = rowwise.col_cost_;
+    model.col_lower = rowwise.col_lower_;
+    model.col_upper = rowwise.col_upper_;
+    model.row_lower = rowwise.row_lower_;
+    model.row_upper = rowwise.row_upper_;
+    const LpIndex num_nz = rs[num_row];
+    model.a_start.assign(num_col + 1, 0);
+    for (LpIndex k = 0; k < num_nz; ++k) ++model.a_start[ri[k] + 1];
+    for (HighsInt c = 0; c < num_col; ++c)
+      model.a_start[c + 1] += model.a_start[c];
+    model.a_index.resize(num_nz);
+    model.a_value.resize(num_nz);
+    std::vector<LpIndex> fill(model.a_start.begin(), model.a_start.end() - 1);
+    for (HighsInt r = 0; r < num_row; ++r)
+      for (LpIndex k = rs[r]; k < rs[r + 1]; ++k) {
+        const LpIndex pos = fill[ri[k]]++;
+        model.a_index[pos] = r;
+        model.a_value[pos] = rv[k];
+      }
+
+    RawHighs raw_rw;
+    raw_rw.setOptionValue("presolve", kHighsOffString);
+    REQUIRE(raw_rw.passModel(rowwise) == HighsStatus::kOk);
+    std::unique_ptr<LpSolverInterface> be_rw =
+        createLpSolver(defaultLpBackend());
+    REQUIRE(be_rw->configure(settings) == LpReturn::kOk);
+    REQUIRE(be_rw->loadModel(std::move(model)) == LpReturn::kOk);
+
+    const HighsSparseMatrix& held = raw_rw.getLp().a_matrix_;
+    REQUIRE(held.isColwise());
+    const LpIndex* start = nullptr;
+    const LpIndex* index = nullptr;
+    const double* value = nullptr;
+    REQUIRE(be_rw->colwiseMatrixData(start, index, value));
+    REQUIRE(std::vector<LpIndex>(start, start + num_col + 1) == held.start_);
+    REQUIRE(std::vector<LpIndex>(index, index + num_nz) == held.index_);
+    REQUIRE(std::vector<double>(value, value + num_nz) == held.value_);
+
+    const HighsStatus raw_rw_call = runAuxiliary(raw_rw);
+    LpSolveRequest plain;
+    const LpReturn be_rw_call = be_rw->solve(plain, result);
+    requireSameSolve(raw_rw, raw_rw_call, *be_rw, be_rw_call, result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+  }
+
   outer.resetGlobalScheduler(true);
 }
