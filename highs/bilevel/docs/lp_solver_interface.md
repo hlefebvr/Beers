@@ -327,7 +327,7 @@ out-of-scope rule above.
 | 4a (done: [Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface)) | The remaining MIP-layer auxiliary LPs: repair LP (M10), SD root probe (M12) and EF (M13); `runAuxiliary` deleted | Bitwise neutral where they fire at `-j 1`; at `-j 2` where the baseline reproduces itself; `[lp_iface]` pattern tests |
 | 4b (done: [Stage 4b](#stage-4b-bilevel-auxiliary-lps-on-the-interface); B17-B19 exist only on the packing branches) | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `hbs_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
 | 5a (done: [Stage 5a](#stage-5a-cplex-backend)) | CPLEX backend as an optional CMake build (`-DLP_IFACE_CPLEX=ON`, `CPLEX_ROOT`); default builds stay CPLEX-free | Conformance: the backend-neutral tests run over every available backend, in a runtime loop. Fixture tests for row-sense, ranged-row, free-row and basis-status round trips, Farkas validity, `B^{-1}B = I` |
-| 5b | `lp_backend` option. `LpHighsShadow` (not needed by CPLEX, which has the tableau). Calibration of `nativeEffortPerUnit` | Matched-run sweep (`highs` vs `cplex`) under the evaluation repo's methodology |
+| 5b | `lp_backend` option. `LpHighsShadow` (not needed by CPLEX, which has the tableau). Calibration of `nativeEffortPerUnit`, including CPLEX's presolve start-up overshoot under a work limit | Matched-run sweep (`highs` vs `cplex`) under the evaluation repo's methodology |
 
 ## Stage 1 implementation brief
 
@@ -1504,10 +1504,18 @@ request's work limit sets `DETTILIM`).
   the constant**. No caller can reach CPLEX before then.
 - **Work limit.** `DETTILIM` covers dual and primal simplex, barrier and
   crossover: a limit between barrier-only and barrier-plus-crossover work
-  stops inside crossover (status 25, no basic solution). It is tight on
-  simplex (25fv47 without presolve: limits 1, 10, 80 stop at 1.29, 10.34,
-  80.62). `honoursWorkLimit` and `countsAllWork` are true for every method
-  the backend offers, `honoursInterrupt` too.
+  stops inside crossover (status 25, no basic solution). With presolve
+  off it is tight on simplex (25fv47: limits 1, 10, 80 stop at 1.29,
+  10.34, 80.62). With presolve on, CPLEX checks `DETTILIM` only after a
+  start-up phase that cannot be interrupted: greenbea and 80bau3b stop at
+  about 96 work for limits of 0, 1 and 3 (presolve alone measures 9.6 and
+  8.6), 25fv47 at the limit (review probe). `honoursWorkLimit` and
+  `countsAllWork` are true for every method the backend offers,
+  `honoursInterrupt` too; for CPLEX "counts all work" means the limit
+  bounds the whole solve up to that non-interruptible start-up phase.
+  **Stage 5b calibration item:** measure the start-up overshoot (in units,
+  after calibration) per family and decide whether presolve-on solves
+  under a tight work limit need a correction.
 - **Interrupt** (open question 2). `CPXsetterminate` registers the
   instance's `volatile int terminate_` once. A solve with a flag copies a
   preset flag into it before the call (CPLEX stops before its first

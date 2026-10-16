@@ -100,6 +100,11 @@ class CplexLpBackend : public LpSolverInterface {
   // Deterministic time covers every CPLEX LP algorithm, barrier and
   // crossover included, and the terminate flag is polled by all of them:
   // every method this backend offers honours both, and counts all its work.
+  // countsAllWork here means the limit bounds the whole solve up to a
+  // non-interruptible start-up phase: with presolve on, CPLEX checks
+  // DETTILIM only after it (greenbea and 80bau3b stop at about 96 work for
+  // limits 0, 1 and 3; 25fv47 stops at the limit).  Without presolve the
+  // limit is tight.
   bool honoursWorkLimit(LpMethod method,
                         LpToggle crossover = LpToggle::kDefault) const override;
   bool countsAllWork(LpMethod method,
