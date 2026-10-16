@@ -281,6 +281,12 @@ class HighsLpBackend : public LpSolverInterface {
   // Annotation channels (bilevel_, ...) are forwarded unchanged.
   LpReturn loadHighsLp(const HighsLp& lp);
   LpReturn loadHighsLp(HighsLp&& lp);
+  // Load a HighsLp into any backend: loadHighsLp on this adapter (no
+  // LpModel copy; annotation channels forwarded), fromHighsLp + loadModel
+  // on any other.  For owners whose model is a HighsLp (the MIP's own
+  // models).  kError (instance untouched) for a non-continuous integrality_.
+  static LpReturn loadHighsLpInto(LpSolverInterface& solver, const HighsLp& lp);
+  static LpReturn loadHighsLpInto(LpSolverInterface& solver, HighsLp&& lp);
 
   // Route every index array through the conversion buffers even when
   // LpIndex and HighsInt coincide, so the HIGHSINT64 code paths run in a

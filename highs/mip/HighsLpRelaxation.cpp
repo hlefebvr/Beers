@@ -582,13 +582,7 @@ void HighsLpRelaxation::loadModel() {
   lpsolver->clearSolverState();
   // HiGHS keeps the HighsLp as it is (names, the bilevel_ residue); passModel
   // clears the incumbent model first, as clearModel did.
-  if (HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get())) {
-    backend->loadHighsLp(std::move(lpmodel));
-  } else {
-    LpModel model;
-    HighsLpBackend::fromHighsLp(lpmodel, model);
-    lpsolver->loadModel(std::move(model));
-  }
+  HighsLpBackend::loadHighsLpInto(*lpsolver, std::move(lpmodel));
   colLbBuffer.resize(num_col);
   colUbBuffer.resize(num_col);
 }

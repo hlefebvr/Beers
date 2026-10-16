@@ -455,6 +455,23 @@ LpReturn HighsLpBackend::loadHighsLp(HighsLp&& lp) {
   return returnFromHighs(highs_.passModel(std::move(lp)));
 }
 
+LpReturn HighsLpBackend::loadHighsLpInto(LpSolverInterface& solver,
+                                         const HighsLp& lp) {
+  if (HighsLpBackend* backend = from(&solver)) return backend->loadHighsLp(lp);
+  LpModel model;
+  if (fromHighsLp(lp, model) == LpReturn::kError) return LpReturn::kError;
+  return solver.loadModel(std::move(model));
+}
+
+LpReturn HighsLpBackend::loadHighsLpInto(LpSolverInterface& solver,
+                                         HighsLp&& lp) {
+  if (HighsLpBackend* backend = from(&solver))
+    return backend->loadHighsLp(std::move(lp));
+  LpModel model;
+  if (fromHighsLp(lp, model) == LpReturn::kError) return LpReturn::kError;
+  return solver.loadModel(std::move(model));
+}
+
 LpIndex HighsLpBackend::numCols() const {
   return static_cast<LpIndex>(highs_.getLp().num_col_);
 }
