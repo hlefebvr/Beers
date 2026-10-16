@@ -798,6 +798,10 @@ TEST_CASE("LpIfaceEffort", "[lp_iface]") {
   double previous = be.effort();
   LpSolveResult result;
   be.solve(LpSolveRequest(), result);
+  // Simplex only: the methods that did not run report 0, not -1.
+  REQUIRE(result.simplex_iterations > 0);
+  REQUIRE(result.ipm_iterations == 0);
+  REQUIRE(result.crossover_iterations == 0);
   REQUIRE(be.effort() > previous);
   REQUIRE(result.work == be.effort() - previous);
   previous = be.effort();
@@ -1340,6 +1344,9 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     REQUIRE(be.solve(request, result) == LpReturn::kError);
     REQUIRE(result.status == LpStatus::kError);
     REQUIRE(result.native_status == -1);
+    REQUIRE(result.simplex_iterations == -1);
+    REQUIRE(result.ipm_iterations == -1);
+    REQUIRE(result.crossover_iterations == -1);
     REQUIRE(be.effort() == 0.0);
     REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kNotset);
     REQUIRE(be.highs().getOptions().solver == kHighsChooseString);
@@ -1380,6 +1387,7 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     LpSolveResult result;
     be.solve(request, result);
     REQUIRE(result.ipm_iterations > 0);
+    REQUIRE(result.crossover_iterations == 0);  // did not run
     REQUIRE(result.work == 0.0);
   }
 }
