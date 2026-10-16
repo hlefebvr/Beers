@@ -100,7 +100,8 @@ class HighsLpBackend : public LpSolverInterface {
   // polls kCallbackIpmInterrupt but counts no ticks, so it honours the
   // interrupt flag and not the work limit.  First order (PDLP) polls no
   // callback and counts no ticks: neither.  Any other `solver` value:
-  // neither.
+  // neither.  Two options override every method, explicit ones included:
+  // run_centring (IPX: as barrier) and icrash (ICrash first: neither).
   //
   // Thread policy (applied at each solve, not restored): kSerial sets
   // threads = auxiliarySolveThreads() and parallel = off (runAuxiliary).

@@ -372,9 +372,15 @@ LpReturn HighsLpBackend::configure(const LpSettings& settings) {
 }
 
 LpMethod HighsLpBackend::effectiveMethod(LpMethod method) const {
-  if (method != LpMethod::kDefault) return method;
   const HighsOptions& options = highs_.getOptions();
+  // Options that override any method choice, explicit ones included (a
+  // request's method only sets `solver`):
+  //  icrash        calledOptimizeModel runs ICrash first, which polls no
+  //                callback and counts no ticks: honours nothing
+  //  run_centring  solveLp runs IPX (HighsSolve.cpp, use_only_ipm)
+  if (options.icrash) return LpMethod::kDefault;
   if (options.run_centring) return LpMethod::kBarrier;
+  if (method != LpMethod::kDefault) return method;
   const std::string& solver = options.solver;
   if (solver == kSimplexString || solver == kHighsChooseString)
     return options.simplex_strategy == kSimplexStrategyPrimal
