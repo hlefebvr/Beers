@@ -278,11 +278,11 @@ HighsStatus solveRaw(Highs& h, HighsLpEntry entry, bool node_resolve = false) {
 }
 
 // convert_indices: run the HIGHSINT64 index-conversion paths
-// (HighsLpBackend::forceIndexConversion) in this build too.
+// (HighsLpBackend::forceIndexConversionForTesting) in this build too.
 std::unique_ptr<HighsLpBackend> makeBackend(HighsLpEntry entry,
                                             bool convert_indices = false) {
   std::unique_ptr<HighsLpBackend> be(new ProfiledBackend(entry));
-  if (convert_indices) be->forceIndexConversion();
+  if (convert_indices) be->forceIndexConversionForTesting();
   return be;
 }
 

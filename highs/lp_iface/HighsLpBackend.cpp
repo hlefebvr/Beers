@@ -417,7 +417,7 @@ LpReturn HighsLpBackend::loadModel(LpModel&& model) {
   if (!model.consistent()) return LpReturn::kError;
   HighsLp lp;
   if (convert_index_ && lp_iface_highs::kSameIndex) {
-    // forceIndexConversion(): take the converting copy a HIGHSINT64 build
+    // forceIndexConversionForTesting(): take the converting copy a HIGHSINT64 build
     // takes for the index vectors.
     toHighsLp(static_cast<const LpModel&>(model), lp);
     model.clear();
@@ -1099,4 +1099,4 @@ void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,
   chain_data_ = chain_data;
 }
 
-void HighsLpBackend::forceIndexConversion() { convert_index_ = true; }
+void HighsLpBackend::forceIndexConversionForTesting() { convert_index_ = true; }
