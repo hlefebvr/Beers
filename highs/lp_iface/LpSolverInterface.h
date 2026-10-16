@@ -255,7 +255,8 @@ class LpSolverInterface {
                                    const double* binv_row = nullptr);
   // B^{-1} a_col (dimension num_row, indexed by basis position).  The
   // nonzeros are listed in the order the backend produced them, as for
-  // basisInverseRow().
+  // basisInverseRow(): deterministic for a given instance and solve
+  // history, so a caller may break ties by it.
   virtual LpReturn tableauColumn(LpIndex col, LpSparseVector& column);
 
   // ---- Optional: primal start (kLpCapabilityPrimalStart) ----------------
