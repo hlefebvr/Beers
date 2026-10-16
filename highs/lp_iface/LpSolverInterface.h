@@ -245,7 +245,9 @@ class LpSolverInterface {
   virtual LpReturn getFarkasRay(bool& has_ray, LpSparseVector& multipliers);
 
   // ---- Optional: tableau (kLpCapabilityTableau) --------------------------
-  // True when a factorization of the current basis is available.
+  // True when the backend holds a factorization; the other tableau queries
+  // need one.  It may be false after setBasis or after any edit (until the
+  // next solve); when true it describes the current basis and matrix.
   virtual bool hasFactorization() const;
   // Variable index of the basic variable at each basis position (size
   // num_row), or nullptr.

@@ -295,7 +295,7 @@ adapter or `nullptr` for any other backend.
 | vectors | `getSolution()` fields | `CPXgetx`, `CPXgetdj`, `CPXgetslack` (activity derived), `CPXgetpi` |
 | `effort` | `cumulativeSyntheticTick()` / 1.0 | Σ `CPXgetdettime` deltas / calibration |
 | `getFarkasRay` | `getDualRaySparse`, negated | `CPXdualfarkas` |
-| `hasFactorization` | `hasInvert` | `CPXgetbhead` succeeds |
+| `hasFactorization` | `hasInvert` | `CPXgetbhead` succeeds (lost on row-bound, basic-coefficient and structural edits and `setBasis`) |
 | `basicHeader` | `getBasicVariablesArray` | `CPXgetbhead`, translated |
 | `basisInverseRow` | `getBasisInverseRowSparse` | `CPXbinvrow` |
 | `tableauRow` / `tableauColumn` | `getReducedRow` / `getReducedColumn` | `CPXbinvarow` / `CPXbinvacol` |
@@ -1631,9 +1631,19 @@ None needed a contract change. To decide in stage 5b or later:
    `HighsLpBackend::from()` and are skipped on CPLEX by construction; M8
    refuses itself. A coarse neutral scaling toggle (stage 4b decision 5)
    would map to `CPX_PARAM_SCAIND`.
-6. **No factorization after `setBasis`** until the next solve (CPLEX
-   factorises in the optimizer). Every current tableau caller solves first;
-   the DVS walk (B12) sets its pivoted basis and re-solves before reading.
+6. **Factorization after edits** (decided in the review). Contract
+   (`hasFactorization`): it may be false after `setBasis` or after any edit
+   until the next solve; when true it describes the current basis and
+   matrix. Measured on the ranged fixture: CPLEX keeps it across column
+   bound, cost, objective sense/offset and nonbasic-coefficient edits and
+   drops it on row-bound edits (the backend rewrites the row's sense), a
+   basic coefficient, `setBasis` and structural edits; HiGHS keeps it
+   across bound (row and column) and cost edits and drops it on any
+   coefficient change, `setBasis` and structural edits.
+   `LpIfaceConformanceTableau` checks `B^{-1}B = I` against the current
+   matrix after each edit whenever a factorization survives. Every current
+   tableau caller solves first; the DVS walk (B12) sets its pivoted basis
+   and re-solves before reading.
 
 ## Open questions
 

@@ -3785,6 +3785,43 @@ void requireSparseConsistent(const LpSparseVector& v, LpIndex dim) {
     if (!listed[i]) REQUIRE(v.array[i] == 0.0);
 }
 
+// When the backend holds a factorization it describes the current basis and
+// matrix: the header lists the basic variables and B^{-1} B = I with B's
+// columns from the current [A I].  Returns whether it held one.
+bool requireFactorizationCurrent(LpSolverInterface& be) {
+  if (!be.hasFactorization()) return false;
+  const LpIndex n = be.numCols(), m = be.numRows();
+  const LpIndex* header = be.basicHeader();
+  REQUIRE(header != nullptr);
+  const std::vector<LpIndex> head(header, header + m);
+  REQUIRE(be.basisValid());
+  for (LpIndex p = 0; p < m; p++) {
+    if (head[p] < n)
+      REQUIRE(be.colBasisStatus(head[p]) == LpBasisStatus::kBasic);
+    else
+      REQUIRE(be.rowBasisStatus(head[p] - n) == LpBasisStatus::kBasic);
+  }
+  LpModel model;
+  REQUIRE(be.getModel(model) == LpReturn::kOk);
+  LpSparseVector binv;
+  for (LpIndex p = 0; p < m; p++) {
+    REQUIRE(be.basisInverseRow(p, binv) == LpReturn::kOk);
+    for (LpIndex q = 0; q < m; q++) {
+      double dot = 0.0;
+      const LpIndex var = head[q];
+      if (var < n) {
+        for (LpIndex k = model.a_start[var]; k < model.a_start[var + 1]; k++)
+          dot += binv.array[model.a_index[k]] * model.a_value[k];
+      } else {
+        dot = binv.array[var - n];
+      }
+      INFO("p " << p << " q " << q << " variable " << var);
+      REQUIRE(std::fabs(dot - (p == q ? 1.0 : 0.0)) < 1e-9);
+    }
+  }
+  return true;
+}
+
 TEST_CASE("LpIfaceConformanceTableau", "[lp_iface]") {
   struct Fixture {
     std::string name;
@@ -3904,6 +3941,40 @@ TEST_CASE("LpIfaceConformanceTableau", "[lp_iface]") {
       // Out-of-range positions are refused.
       REQUIRE(be->basisInverseRow(m, binv) == LpReturn::kError);
       REQUIRE(be->tableauColumn(n, column) == LpReturn::kError);
+      if (f.name != "ranged") continue;
+      // After edits the factorization may be gone; if it is still there,
+      // it describes the current basis and matrix (CPLEX keeps it across
+      // column bound, cost and nonbasic-coefficient edits, HiGHS across
+      // bound and cost edits).  r2 (a '>=' row with a basic logical) then
+      // changes kind twice.
+      INFO("after edits");
+      requireFactorizationCurrent(*be);
+      const LpIndex c1 = 1;
+      const double c1lo = 0.0, c1up = 2.5, cost = -1.5;
+      REQUIRE(be->changeColBounds(1, &c1, &c1lo, &c1up) == LpReturn::kOk);
+      requireFactorizationCurrent(*be);
+      REQUIRE(be->changeColCosts(1, &c1, &cost) == LpReturn::kOk);
+      requireFactorizationCurrent(*be);
+      // A coefficient of a nonbasic column (w, index 3, at its bound).
+      REQUIRE(be->colBasisStatus(3) != LpBasisStatus::kBasic);
+      REQUIRE(be->changeCoefficient(1, 3, 2.0) == LpReturn::kOk);
+      requireFactorizationCurrent(*be);
+      REQUIRE(be->solve(request, result) == LpReturn::kOk);
+      REQUIRE(result.status == LpStatus::kOptimal);
+      requireFactorizationCurrent(*be);
+      const LpIndex r2 = 2;
+      const double ranged_lo = -1.0, ranged_up = 50.0;
+      REQUIRE(be->changeRowBounds(1, &r2, &ranged_lo, &ranged_up) ==
+              LpReturn::kOk);
+      requireFactorizationCurrent(*be);
+      const double less_lo = -kLpInf, less_up = 50.0;
+      REQUIRE(be->changeRowBounds(1, &r2, &less_lo, &less_up) ==
+              LpReturn::kOk);
+      requireFactorizationCurrent(*be);
+      // A re-solve always gives one again.
+      REQUIRE(be->solve(request, result) == LpReturn::kOk);
+      REQUIRE(result.status == LpStatus::kOptimal);
+      REQUIRE(requireFactorizationCurrent(*be));
     }
   }
 }

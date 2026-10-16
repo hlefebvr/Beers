@@ -191,7 +191,10 @@ class CplexLpBackend : public LpSolverInterface {
 
   LpReturn getFarkasRay(bool& has_ray, LpSparseVector& multipliers) override;
   // Tableau queries need the factorization CPLEX keeps after a solve
-  // (CPXgetbhead succeeds); none after an edit, setBasis or a load.
+  // (CPXgetbhead succeeds).  It survives column bound, cost, objective
+  // sense/offset and nonbasic-coefficient edits; a row-bound edit (the
+  // backend rewrites the row's sense), a basic coefficient, setBasis, a
+  // structural edit or a load drops it until the next solve.
   bool hasFactorization() const override;
   const LpIndex* basicHeader() const override;
   // Nonzeros listed in index order (CPLEX returns dense rows/columns).
