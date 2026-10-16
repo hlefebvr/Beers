@@ -569,6 +569,22 @@ default changed, so `solver_options.md` is untouched.
    scans option names). `HighsLpBackend::setBasis` reuses one scratch
    `HighsBasis`.
 
+### Views and caches on other backends
+
+The views (`colCostData`, `colLowerData`, `colUpperData`, `rowLowerData`,
+`rowUpperData`, `colwiseMatrixData`) are zero-copy on HiGHS because they
+are `Highs`'s own arrays. A backend without native arrays (CPLEX) serves
+them from caches it owns. The contract every backend keeps:
+
+| Topic | Rule |
+|---|---|
+| Lifetime | A pointer is valid until the next mutating call on the same instance: any edit, `addRows`/`addCols`/`delete*`, `loadModel`, `setBasis`, `clearSolverState`, `configure`, `restoreIterate`, and `solve()`. A solve counts because HiGHS may rewrite bounds in it (`infeasibleBoundsOk`) and a backend may refresh its caches there. Callers re-read after any of these (the relaxation takes its views per use and never across an edit). |
+| Content | The model as the backend holds it now, including any change the backend made itself during a solve; equal, value for value, to `getColCosts`, `getColBounds`, `getRowBounds` and `getColumn` (`LpIfaceConformanceViews`). |
+| Infinity | An infinite bound reads `+-kLpInf`, never `+-1e20` or the backend's own sentinel (CPLEX's `+-CPX_INFBOUND` maps to `+-kLpInf`). Input bounds with \|v\| >= `kLpInfiniteBound` are infinite. |
+| Entry order in a column | Unspecified, but the same as `getColumn` reports. HiGHS keeps load order with added rows appended; callers must not infer a row from its position (stage 2 removed the one place that did). |
+| Cache maintenance (cost) | Bound and cost caches: updated element-wise by the backend's own bound/cost edits, O(edited) per edit, plus one refresh (O(n + m)) after a solve if the solver may move bounds. Matrix cache: dropped on any structural edit (`addRows`, `addCols`, `delete*`, `changeCoefficient`, `loadModel`) and rebuilt lazily on the next `colwiseMatrixData` call, O(nnz) once per structural change, not per read. A node LP reads A at most a few times per structural change (cuts change between separation rounds, not between node re-solves). |
+| Mutable solution | `mutableColValues` / `mutableColDuals` return the backend's solution storage; an edit lasts until the next mutating call and may be read by the backend's next solve (HiGHS: a basis built from the solution when none is valid). |
+
 ### Hatch list
 
 | Site | Tag | Why |
