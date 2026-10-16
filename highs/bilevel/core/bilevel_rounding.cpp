@@ -39,7 +39,7 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
               polish_stale_ = false;
             }
           polish_ticks0_ = polish_ ? polish_->effort() : 0.0;
-          if (!polish_)
+          if (!polish_ && !polish_failed_)
             build_polish();
           if (!polish_)
             return false;
@@ -108,7 +108,7 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
 const std::string&
 BilevelRounding::decode_key(const std::vector<Real>& point)
         {
-          if (!polish_)
+          if (!polish_ && !polish_failed_)
             build_polish();
           decode(point, Mode::kArgmin, /*apply=*/false);
           return last_key_;
@@ -167,7 +167,11 @@ BilevelRounding::build_polish()
             polish_.reset();
           if (!polish_)
             {
-              std::cerr << "[round] polish LP not built\n";
+              // Latched: the old code kept its (empty) polish model and
+              // never rebuilt it, so neither do later fires.
+              polish_failed_ = true;
+              if (debug_ || ::highs::bilevel::util::hbs_verbose())
+                std::cerr << "[round] polish LP not built\n";
               return;
             }
 

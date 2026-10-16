@@ -1198,9 +1198,7 @@ defaults change strength or the chance of a find, never soundness.
    run clock up to microseconds). Only matters when the budget binds:
    `-t 6` on xuLarge500-1 with `HBS_SLATER=row HBS_SLATER_ALPHA_LP=1` stops
    the HPR LP in both arms (at LL row 95 / 89, wall-dependent either way).
-   For the polish this preserves what looks like a latent bug (once polish_
-   has solved for longer than a fire's `time_cap` in total, its solves stop
-   at once); fixing it is a behaviour change, out of scope here.
+   For the polish this preserves a latent bug (known issue 1 below).
 3. **Model builders stay on `Highs`.** `ModelBuilder::hpr` writes a `Highs&`
    (B2, B3). Rather than duplicate it, the HPR is built on a `Highs` used as
    a model only and loaded with `aux_lp_load`; a CPLEX backend takes it
@@ -1283,9 +1281,30 @@ defaults change strength or the chance of a find, never soundness.
 | `parallel` left at `choose` on single-thread aux LPs | `kSerial` writes `parallel = off` | HiPO builds only (the DVS IPM dual start's `solver = ipm` can pick HiPO, which reads `parallel`); simplex and IPX ignore it |
 | DVS `basicHeader()` needs a factorization; `getBasicVariables` would have built one | `read_dual_state` fails (`dual-start-fail` / `pivot-fail`) without one | HiGHS keeps the factorization after every optimal simplex solve, including the presolved and IPM dual starts (postsolve ends in a simplex clean-up); not reached |
 | Work charged for a failed DVS solve read HiGHS's iteration counts | `LpSolveResult` reports -1 on `kError`, charged as 0 | never reached |
-| A failed polish `passModel` was ignored (the restore originals then read an empty model) | no polish LP; `run()` returns false | not reached |
+| A failed polish `passModel` was ignored (the restore originals then read an empty model) | no polish LP; `run()` returns false, and no later fire retries (as before, the build happens once); the `[round] polish LP not built` line prints under `-V` / `HBS_ROUND_DEBUG` only | not reached |
 | The recession check's "auxiliary deadline rejected" branch | removed: the limit is a request field, and `remaining > 0` is finite | `setOptionValue` never rejected it |
 | Slater/strategy-cut row and column names | not passed | no numeric effect |
+
+### Known issues (pre-existing, kept)
+
+Both exist on `origin/bilevel`; fixing either changes behaviour, so this
+stage preserves them.
+
+1. **The polish time limit is a lifetime budget.** `polish_solve` wrote each
+   fire's remaining `time_cap` as an absolute HiGHS `time_limit` on the
+   persistent `polish_`, whose run clock accumulates over every solve since
+   it was built. Once `polish_` has solved for longer than a fire's
+   `time_cap` in total, every later polish solve stops at iteration 0
+   (`kTimeLimit`) until a failed restore rebuilds the LP. The port keeps
+   this reading (`time_cap - polish_secs_`, decision 2). The fix is a
+   per-solve `time_cap`.
+2. **`build_polish` appends to `int_cols_`, `col_orig_` and `row_orig_`
+   without clearing them.** A rebuild after a failed `restore_bounds()`
+   (`polish_stale_`) therefore doubles every entry: each integer column is
+   fixed and restored twice (harmless), but `decode`'s canonical key repeats
+   the `#<values>` section, so keys from after the rebuild never match the
+   earlier ones and cross-fire dedup misses once per face. The fix is to
+   clear the three lists at the top of `build_polish`.
 
 ### Hatch census
 

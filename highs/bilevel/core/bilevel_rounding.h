@@ -197,6 +197,9 @@ namespace highs::bilevel
         // instance, read against its accumulated run clock; the per-solve
         // limit that keeps that reading is time_cap minus these seconds.
         double polish_secs_ = 0.0;
+        // build_polish() could not build the LP (a failed load): no later
+        // fire retries it (run() returns false).
+        bool polish_failed_ = false;
         Index num_cols_ = 0;
         std::vector<IntCol> int_cols_;
         /// set by a failed restore_bounds(); run() rebuilds polish_ on the
