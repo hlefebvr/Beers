@@ -178,7 +178,8 @@ class LpSolverInterface {
   // column +e_i in B.
   virtual LpReturn basisInverseRow(LpIndex position, LpSparseVector& row);
   // Structural part of row `position` of B^{-1}[A I] (dimension num_col);
-  // binv_row, when given, is that position's basisInverseRow() result.
+  // binv_row, when given, is that position's basisInverseRow() result
+  // (dimension num_row, else kError with `row` left empty).
   virtual LpReturn tableauRow(LpIndex position, LpSparseVector& row,
                               const LpSparseVector* binv_row = nullptr);
   // B^{-1} a_col (dimension num_row, indexed by basis position).

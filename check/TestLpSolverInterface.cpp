@@ -1163,6 +1163,17 @@ TEST_CASE("LpIfaceTableau", "[lp_iface]") {
   REQUIRE(weights != nullptr);
   for (LpIndex p = 0; p < num_row; p++) REQUIRE(weights[p] > 0.0);
 
+  // A B^{-1} row of the wrong dimension is refused, output cleared.
+  {
+    LpSparseVector short_binv;
+    short_binv.setup(num_row - 1);
+    REQUIRE(row.count > 0);
+    REQUIRE(be->tableauRow(0, row, &short_binv) == LpReturn::kError);
+    REQUIRE(row.count == 0);
+    for (double x : row.array) REQUIRE(x == 0.0);
+    REQUIRE(be->tableauRow(0, row) == LpReturn::kOk);  // refill for below
+  }
+
   // Without a factorization every query fails and leaves its output empty
   // (row, binv and column still hold the last position's nonzeros).
   REQUIRE(row.count > 0);

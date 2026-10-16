@@ -1020,6 +1020,11 @@ LpReturn HighsLpBackend::tableauRow(LpIndex position, LpSparseVector& row,
   // getReducedRow overwrites every entry of the dense row and lists the
   // nonzeros in column order.
   lp_iface_highs::prepareDense(num_col, row);
+  // getReducedRow reads binv_row densely over num_row entries.
+  if (binv_row != nullptr &&
+      (binv_row->dim != numRows() ||
+       static_cast<LpIndex>(binv_row->array.size()) != numRows()))
+    return LpReturn::kError;
   const double* binv = binv_row ? binv_row->array.data() : nullptr;
   if (!convert_index_) {
     HighsInt count = 0;
