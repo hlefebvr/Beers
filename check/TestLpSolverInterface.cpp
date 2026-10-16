@@ -588,12 +588,15 @@ TEST_CASE("LpIfaceRequestRestores", "[lp_iface]") {
     request.presolve = LpToggle::kOff;
     request.crossover = LpToggle::kOn;
     request.time_limit = 100.0;
-    request.work_limit = 1e12;
-    request.work_deadline = 1e13;
+    // Only what the method honours; the rest is refused (LpIfaceMethodLimits).
+    if (be.honoursWorkLimit(method)) {
+      request.work_limit = 1e12;
+      request.work_deadline = 1e13;
+    }
     request.iteration_limit = 100000;
     request.ipm_iteration_limit = 1000;
     request.objective_cutoff = 1e9;
-    request.interrupt = &flag;
+    if (be.honoursInterrupt(method)) request.interrupt = &flag;
     LpSolveResult result;
     be.solve(request, result);
     REQUIRE(result.status == LpStatus::kOptimal);
@@ -1244,4 +1247,97 @@ TEST_CASE("LpIfaceRefusals", "[lp_iface]") {
   // ... and kDefault still works.
   REQUIRE(masked.solve(LpSolveRequest(), result) == LpReturn::kOk);
   REQUIRE(result.status == LpStatus::kOptimal);
+}
+
+TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
+  const HighsLp lp = ifaceAdlittle();
+  // What each method honours (HighsLpBackend.h documents the source).
+  {
+    HighsLpBackend be;
+    REQUIRE(be.honoursWorkLimit(LpMethod::kDualSimplex));
+    REQUIRE(be.honoursWorkLimit(LpMethod::kPrimalSimplex));
+    REQUIRE(!be.honoursWorkLimit(LpMethod::kBarrier));
+    REQUIRE(!be.honoursWorkLimit(LpMethod::kFirstOrder));
+    REQUIRE(be.honoursInterrupt(LpMethod::kDualSimplex));
+    REQUIRE(be.honoursInterrupt(LpMethod::kBarrier));
+    REQUIRE(!be.honoursInterrupt(LpMethod::kFirstOrder));
+    // kDefault follows the configured `solver`: "choose" is simplex.
+    REQUIRE(be.highs().getOptions().solver == kHighsChooseString);
+    REQUIRE(be.honoursWorkLimit(LpMethod::kDefault));
+    LpSettings settings;
+    settings.method = LpMethod::kBarrier;
+    REQUIRE(be.configure(settings) == LpReturn::kOk);
+    REQUIRE(!be.honoursWorkLimit(LpMethod::kDefault));
+    REQUIRE(be.honoursInterrupt(LpMethod::kDefault));
+    settings.method = LpMethod::kFirstOrder;
+    REQUIRE(be.configure(settings) == LpReturn::kOk);
+    REQUIRE(!be.honoursInterrupt(LpMethod::kDefault));
+    REQUIRE(be.highs().setOptionValue("solver", "qpasm") == HighsStatus::kOk);
+    REQUIRE(!be.honoursWorkLimit(LpMethod::kDefault));
+    REQUIRE(!be.honoursInterrupt(LpMethod::kDefault));
+  }
+  // Refusals: no work, no side effect.
+  struct Case {
+    LpMethod method;
+    bool work;
+    bool interrupt;
+  };
+  const Case refused[] = {{LpMethod::kBarrier, true, false},
+                          {LpMethod::kFirstOrder, true, false},
+                          {LpMethod::kFirstOrder, false, true}};
+  for (const Case& c : refused) {
+    INFO("method " << static_cast<int>(c.method));
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    std::atomic<bool> flag(false);
+    LpSolveRequest request;
+    request.method = c.method;
+    if (c.work) request.work_limit = 1.0;
+    if (c.interrupt) request.interrupt = &flag;
+    LpSolveResult result;
+    REQUIRE(be.solve(request, result) == LpReturn::kError);
+    REQUIRE(result.status == LpStatus::kError);
+    REQUIRE(result.native_status == -1);
+    REQUIRE(be.effort() == 0.0);
+    REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kNotset);
+    REQUIRE(be.highs().getOptions().solver == kHighsChooseString);
+  }
+  // kDefault resolved through the configuration is refused the same way.
+  {
+    HighsLpBackend be;
+    LpSettings settings;
+    settings.method = LpMethod::kBarrier;
+    REQUIRE(be.configure(settings) == LpReturn::kOk);
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.work_deadline = 1e9;
+    LpSolveResult result;
+    REQUIRE(be.solve(request, result) == LpReturn::kError);
+    REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kNotset);
+  }
+  // Barrier honours a preset interrupt flag.
+  {
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    std::atomic<bool> flag(true);
+    LpSolveRequest request;
+    request.method = LpMethod::kBarrier;
+    request.interrupt = &flag;
+    LpSolveResult result;
+    be.solve(request, result);
+    REQUIRE(result.status == LpStatus::kInterrupted);
+  }
+  // Barrier without crossover counts no work (the effort contract's "may
+  // be 0").
+  {
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.method = LpMethod::kBarrier;
+    request.crossover = LpToggle::kOff;
+    LpSolveResult result;
+    be.solve(request, result);
+    REQUIRE(result.ipm_iterations > 0);
+    REQUIRE(result.work == 0.0);
+  }
 }

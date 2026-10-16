@@ -31,6 +31,16 @@ LpReturn LpSolverInterface::solve(const LpSolveRequest& request,
                                    : kLpInf;
   const double native_work_stop = std::min(stop_relative, stop_absolute);
   result = LpSolveResult();
+  const bool work_limited =
+      request.work_limit < kLpInf || request.work_deadline < kLpInf;
+  if ((work_limited && !honoursWorkLimit(request.method)) ||
+      (request.interrupt != nullptr && !honoursInterrupt(request.method))) {
+    result.status = LpStatus::kError;
+    result.call_status = LpReturn::kError;
+    result.native_status = -1;
+    last_result_ = result;
+    return LpReturn::kError;
+  }
   const LpReturn status = solveNative(request, native_work_stop, result);
   result.work = (nativeEffort() - effort_native_now) / per_unit;
   last_result_ = result;

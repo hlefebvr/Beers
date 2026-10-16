@@ -370,6 +370,32 @@ LpReturn HighsLpBackend::configure(const LpSettings& settings) {
   return returnFromHighs(status);
 }
 
+LpMethod HighsLpBackend::effectiveMethod(LpMethod method) const {
+  if (method != LpMethod::kDefault) return method;
+  const HighsOptions& options = highs_.getOptions();
+  if (options.run_centring) return LpMethod::kBarrier;
+  const std::string& solver = options.solver;
+  if (solver == kSimplexString || solver == kHighsChooseString)
+    return options.simplex_strategy == kSimplexStrategyPrimal
+               ? LpMethod::kPrimalSimplex
+               : LpMethod::kDualSimplex;
+  if (solver == kIpmString || solver == kIpxString || solver == kHipoString)
+    return LpMethod::kBarrier;
+  if (solver == kPdlpString) return LpMethod::kFirstOrder;
+  return LpMethod::kDefault;  // unknown: honours nothing
+}
+
+bool HighsLpBackend::honoursWorkLimit(LpMethod method) const {
+  const LpMethod m = effectiveMethod(method);
+  return m == LpMethod::kDualSimplex || m == LpMethod::kPrimalSimplex;
+}
+
+bool HighsLpBackend::honoursInterrupt(LpMethod method) const {
+  const LpMethod m = effectiveMethod(method);
+  return m == LpMethod::kDualSimplex || m == LpMethod::kPrimalSimplex ||
+         m == LpMethod::kBarrier;
+}
+
 // ---- Model ----------------------------------------------------------------------
 
 LpReturn HighsLpBackend::loadModel(const LpModel& model) {

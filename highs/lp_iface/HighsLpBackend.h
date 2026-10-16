@@ -94,6 +94,15 @@ class HighsLpBackend : public LpSolverInterface {
   uint32_t capabilities() const override;
   std::unique_ptr<LpSolverInterface> clone() const override;
   LpReturn configure(const LpSettings& settings) override;
+  // Simplex (dual or primal) honours both; it is also what kDefault means
+  // when `solver` is "simplex" or "choose" (HiGHS's LP path takes simplex
+  // for "choose": solveLp's useIpm).  Barrier (IPX, HiPO; also run_centring)
+  // polls kCallbackIpmInterrupt but counts no ticks, so it honours the
+  // interrupt flag and not the work limit.  First order (PDLP) polls no
+  // callback and counts no ticks: neither.  Any other `solver` value:
+  // neither.
+  bool honoursWorkLimit(LpMethod method) const override;
+  bool honoursInterrupt(LpMethod method) const override;
 
   LpReturn loadModel(const LpModel& model) override;
   LpReturn loadModel(LpModel&& model) override;
@@ -242,6 +251,8 @@ class HighsLpBackend : public LpSolverInterface {
   void armCallback(const LpSolveRequest& request, double native_work_stop);
   void disarmCallback();
   void fillResult(HighsStatus call_status, LpSolveResult& result) const;
+  // The method a request runs: request.method, or the one `solver` selects.
+  LpMethod effectiveMethod(LpMethod method) const;
   // LpIndex array as HighsInt array: the array itself when the types
   // coincide, otherwise a converted copy in `buffer`.
   const HighsInt* highsIndex(const LpIndex* data, LpIndex num,

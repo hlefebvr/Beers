@@ -128,7 +128,19 @@ class LpSolverInterface {
   // Non-virtual: the one place work units are converted to native effort
   // (request.work_limit / work_deadline) and native effort back to units
   // (result.work).  Calls solveNative().  Also stores lastResult().
+  //
+  // Refused before any work (kError, native_status = -1, no side effect):
+  // a finite work_limit or work_deadline with a method for which
+  // honoursWorkLimit() is false, and an interrupt flag with a method for
+  // which honoursInterrupt() is false.
   LpReturn solve(const LpSolveRequest& request, LpSolveResult& result);
+
+  // Whether a solve with `method` stops at the request's work limit, and
+  // whether it polls the request's interrupt flag.  kDefault asks about the
+  // method the configuration selects; a configuration that lets the backend
+  // choose counts only if every method it may pick honours the limit.
+  virtual bool honoursWorkLimit(LpMethod method) const = 0;
+  virtual bool honoursInterrupt(LpMethod method) const = 0;
   const LpSolveResult& lastResult() const { return last_result_; }
 
   // ---- Results of the last solve ----------------------------------------
@@ -143,7 +155,8 @@ class LpSolverInterface {
   // ---- Effort --------------------------------------------------------------
   // Cumulative work this instance has done, in LP work units: native effort
   // divided by nativeEffortPerUnit().  Monotone; never reset by edits.  The
-  // unit's calibration is in the design note.
+  // unit's calibration is in the design note.  Work done by a method for
+  // which honoursWorkLimit() is false may not be counted (it may add 0).
   double effort() const { return nativeEffort() / nativeEffortPerUnit(); }
 
   // ---- Optional: Farkas ray (kLpCapabilityFarkasRay) ---------------------
