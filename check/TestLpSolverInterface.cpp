@@ -2,12 +2,14 @@
 // backend must forward every call bitwise, convert work units at exactly one
 // point, restore per-solve overrides, and refuse what it cannot do.
 // Design and brief: highs/bilevel/docs/lp_solver_interface.md.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "Avgas.h"
@@ -16,6 +18,11 @@
 #include "catch.hpp"
 #include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/LpSolverInterface.h"
+#ifdef LP_IFACE_HAVE_CPLEX
+#include <ilcplex/cplex.h>
+
+#include "lp_iface/CplexLpBackend.h"
+#endif
 #include "mip/HighsAuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
@@ -615,12 +622,27 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   REQUIRE(empty.payload_backend == LpBackendKind::kNone);
 
   REQUIRE(lpBackendAvailable(LpBackendKind::kHiGHS));
-  REQUIRE(!lpBackendAvailable(LpBackendKind::kCplex));
+  // HiGHS stays the default whether or not CPLEX is compiled in.
   REQUIRE(defaultLpBackend() == LpBackendKind::kHiGHS);
-
+#ifdef LP_IFACE_HAVE_CPLEX
+  REQUIRE(lpBackendAvailable(LpBackendKind::kCplex));
+  {
+    std::string error;
+    std::unique_ptr<LpSolverInterface> cplex =
+        createLpSolver(LpBackendKind::kCplex, &error);
+    REQUIRE(cplex != nullptr);
+    REQUIRE(error.empty());
+    REQUIRE(cplex->kind() == LpBackendKind::kCplex);
+    REQUIRE(CplexLpBackend::from(cplex.get()) != nullptr);
+    REQUIRE(HighsLpBackend::from(cplex.get()) == nullptr);
+    REQUIRE(cplex->numCols() == 0);
+  }
+#else
+  REQUIRE(!lpBackendAvailable(LpBackendKind::kCplex));
   std::string error;
   REQUIRE(createLpSolver(LpBackendKind::kCplex, &error) == nullptr);
   REQUIRE(!error.empty());
+#endif
   std::unique_ptr<LpSolverInterface> highs =
       createLpSolver(LpBackendKind::kHiGHS);
   REQUIRE(highs != nullptr);

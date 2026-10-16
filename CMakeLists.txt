@@ -112,6 +112,10 @@ if (HIPO_PYTHON)
   message(STATUS "Build HIPO in Python: ON, setting HIPO=ON")
 endif()
 
+# Optional CPLEX backend of the LP interface (proprietary, local builds
+# only; default OFF): LP_IFACE_CPLEX, CPLEX_ROOT.
+include(lp-iface-cplex)
+
 include(CMakeDependentOption)
 
 CMAKE_DEPENDENT_OPTION(ALL_TESTS "Build all tests" OFF "BUILD_TESTING;BUILD_CXX" OFF)
