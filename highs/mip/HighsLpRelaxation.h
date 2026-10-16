@@ -646,8 +646,13 @@ class HighsLpRelaxation {
   // on the same LP under a default Highs).
   static void applyRelaxationSolverOptions(Highs& h,
                                            const HighsOptions& mip_options);
-  static void applyRelaxationSolverOptions(HighsLpBackend& backend,
-                                           const HighsOptions& mip_options);
+  // The neutral part of that block (output off, seed, feasibility
+  // tolerances), for any backend.
+  static LpSettings relaxationSettings(const HighsOptions& mip_options);
+  // The HiGHS-only part (scaling, pricing, edge weights, perturbation,
+  // carries, frozen tie-break vectors), through the backend's set-up.
+  static void applyRelaxationTuning(HighsLpBackend& backend,
+                                    const HighsOptions& mip_options);
 
   Status run(bool resolve_on_error = true);
 

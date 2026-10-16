@@ -396,15 +396,19 @@ struct RelaxationOptionSink {
 };
 
 // The simplex option block every relaxation instance gets; see the header.
+// With `neutral` false the settings that have a neutral meaning (log output,
+// seed, feasibility tolerances) are left out: the relaxation passes those
+// through LpSettings (relaxationSettings), and only the HiGHS tuning is
+// written here.
 void applyRelaxationOptions(RelaxationOptionSink lpsolver,
-                            const HighsOptions& mo) {
-  lpsolver.set("output_flag", false);
+                            const HighsOptions& mo, bool neutral) {
+  if (neutral) lpsolver.set("output_flag", false);
   // (temporary A/B experiment) node LPs pay an O(nnz) scale/unscale
   // round-trip on every solve; presolved MIP matrices are usually
   // well-scaled already.
   if (std::getenv("HIGHS_MIP_LP_NO_SCALING"))
     lpsolver.set("simplex_scale_strategy", HighsInt{0});
-  lpsolver.set("random_seed", mo.random_seed);
+  if (neutral) lpsolver.set("random_seed", mo.random_seed);
   // Forward the simplex tuning options to the node LP solver: they are
   // set on the MIP-level Highs instance, which otherwise only passes
   // logging, seed and tolerances through.
@@ -451,27 +455,37 @@ void applyRelaxationOptions(RelaxationOptionSink lpsolver,
   // override applied above; only forward it when no-scaling wasn't requested.
   if (!std::getenv("HIGHS_MIP_LP_NO_SCALING"))
     lpsolver.set("simplex_scale_strategy", mo.simplex_scale_strategy);
-  // Set primal feasibility tolerance for LP solves according to
-  // mip_feasibility_tolerance, and smaller tolerance for dual
-  // feasibility
-  double mip_primal_feasibility_tolerance =
-      mo.mip_feasibility_tolerance;
-  double mip_dual_feasibility_tolerance =
-      mo.mip_feasibility_tolerance * 0.1;
+  if (!neutral) return;
+  const LpSettings settings = HighsLpRelaxation::relaxationSettings(mo);
   lpsolver.set("primal_feasibility_tolerance",
-               mip_primal_feasibility_tolerance);
-  lpsolver.set("dual_feasibility_tolerance", mip_dual_feasibility_tolerance);
+               settings.primal_feasibility_tolerance);
+  lpsolver.set("dual_feasibility_tolerance",
+               settings.dual_feasibility_tolerance);
 }
 }  // namespace
 
-void HighsLpRelaxation::applyRelaxationSolverOptions(Highs& lpsolver,
-                                                     const HighsOptions& mo) {
-  applyRelaxationOptions(RelaxationOptionSink{&lpsolver, nullptr}, mo);
+LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {
+  LpSettings settings;
+  settings.output = LpToggle::kOff;
+  settings.random_seed = mo.random_seed;
+  // Set primal feasibility tolerance for LP solves according to
+  // mip_feasibility_tolerance, and smaller tolerance for dual
+  // feasibility
+  settings.primal_feasibility_tolerance = mo.mip_feasibility_tolerance;
+  settings.dual_feasibility_tolerance = mo.mip_feasibility_tolerance * 0.1;
+  return settings;
 }
 
-void HighsLpRelaxation::applyRelaxationSolverOptions(HighsLpBackend& backend,
+void HighsLpRelaxation::applyRelaxationSolverOptions(Highs& lpsolver,
                                                      const HighsOptions& mo) {
-  applyRelaxationOptions(RelaxationOptionSink{nullptr, &backend}, mo);
+  applyRelaxationOptions(RelaxationOptionSink{&lpsolver, nullptr}, mo,
+                         /*neutral=*/true);
+}
+
+void HighsLpRelaxation::applyRelaxationTuning(HighsLpBackend& backend,
+                                              const HighsOptions& mo) {
+  applyRelaxationOptions(RelaxationOptionSink{nullptr, &backend}, mo,
+                         /*neutral=*/false);
 }
 
 HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
@@ -481,15 +495,19 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   assert(lpsolver);
   // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp), the
   // barrier solver a basis-less root solve asks for (mip_lp_solver), and the
-  // simplex option block.
+  // simplex tuning block.
   if (HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get())) {
     backend->setEntry(HighsLpEntry::kOptimizeLp);
     backend->setBarrierSolver(mipsolver.options_mip_->mip_lp_solver ==
                                       kHipoString
                                   ? kHipoString
                                   : kIpxString);
-    applyRelaxationSolverOptions(*backend, *mipsolver.options_mip_);
+    applyRelaxationTuning(*backend, *mipsolver.options_mip_);
   }
+  // Every backend: log output off, the MIP's seed, and the feasibility
+  // tolerances the MIP derives from mip_feasibility_tolerance.
+  lp_settings_ = relaxationSettings(*mipsolver.options_mip_);
+  applySettings();
   status = Status::kNotSet;
   numlpiters = 0;
   avgSolveIters = 0;
