@@ -232,12 +232,18 @@ struct HighsSimplexStats {
   HighsInt num_invert;
   HighsInt last_invert_num_el;
   HighsInt last_factored_basis_num_el;
+#ifndef HIGHSINT64
+  // Use existing padding without moving the density fields in 32-bit builds.
+  HighsInt num_dse_ftran_index_reuses;
+#endif
   double col_aq_density;
   double row_ep_density;
   double row_ap_density;
   double row_DSE_density;
-  // Full-array output-index scans avoided by serial DSE FTRAN this solve.
+#ifdef HIGHSINT64
+  // Append in 64-bit builds to preserve the existing density-field offsets.
   HighsInt num_dse_ftran_index_reuses;
+#endif
   void report(FILE* file, const std::string message = "") const;
   void initialise(const HighsInt iteration_count_ = 0);
 };
