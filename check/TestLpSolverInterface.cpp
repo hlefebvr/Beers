@@ -690,20 +690,27 @@ TEST_CASE("LpIfaceRequestRestores", "[lp_iface]") {
 }
 
 TEST_CASE("LpIfaceRequestFailureHygiene", "[lp_iface]") {
-  // An option that cannot be applied (threads = -5) fails the request
+  HighsLpBackend be;
+  REQUIRE(be.loadModel(toModel(ifaceAdlittle())) == LpReturn::kOk);
+  // A successful solve that arms the callback with a flag and a work stop.
+  std::atomic<bool> flag(false);
+  LpSolveRequest armed;
+  armed.interrupt = &flag;
+  armed.work_limit = 1e12;
+  LpSolveResult result;
+  REQUIRE(be.solve(armed, result) == LpReturn::kOk);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  REQUIRE(result.simplex_iterations > 0);
+  REQUIRE(be.basisValid());
+
+  // An option that cannot be applied (threads = -5) fails the next request
   // after other overrides went in: they are restored, the kCold clear does
   // not happen, and nothing was solved.
-  HighsLpBackend be;
-  REQUIRE(be.loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
-  LpSolveResult result;
-  REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
-  REQUIRE(be.basisValid());
   const HighsOptions before = be.highs().getOptions();
   LpSettings bad;
   bad.threads = LpThreads::kFixed;
   bad.num_threads = -5;
   REQUIRE(be.configure(bad) == LpReturn::kOk);  // applied at solve time
-  std::atomic<bool> flag(false);
   LpSolveRequest request;
   request.start = LpStart::kCold;
   request.time_limit = 10.0;
@@ -719,13 +726,23 @@ TEST_CASE("LpIfaceRequestFailureHygiene", "[lp_iface]") {
   REQUIRE(after.time_limit == before.time_limit);
   REQUIRE(after.presolve == before.presolve);
   REQUIRE(after.simplex_iteration_limit == before.simplex_iteration_limit);
-  // The callback is stopped: a raw run through the adapter is unaffected
-  // even though the flag the request named is now set.
+
+  // Neither solve left the callback armed: with the flag now set, a cold
+  // raw run through the adapter pivots and finishes Optimal (an armed
+  // callback would interrupt it at its first check).
   flag.store(true);
   REQUIRE(be.highs().setOptionValue("threads", HighsInt{0}) ==
           HighsStatus::kOk);
+  REQUIRE(be.highs().clearSolver() == HighsStatus::kOk);
   REQUIRE(be.highs().run() == HighsStatus::kOk);
   REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(be.highs().getInfo().simplex_iteration_count > 0);
+  // Control: the same flag through the interface does interrupt.
+  REQUIRE(be.configure(LpSettings()) == LpReturn::kOk);
+  LpSolveRequest cold = armed;
+  cold.start = LpStart::kCold;
+  be.solve(cold, result);
+  REQUIRE(result.status == LpStatus::kInterrupted);
 }
 
 TEST_CASE("LpIfaceLimits", "[lp_iface]") {
