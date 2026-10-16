@@ -248,10 +248,12 @@ void HighsLpBackend::fromHighsBasis(const HighsBasis& from, LpBasis& to) {
   to.row_status.resize(from.row_status.size());
   for (size_t i = 0; i < from.row_status.size(); i++)
     to.row_status[i] = static_cast<LpBasisStatus>(from.row_status[i]);
+  // HiGHS payload layout: payload_values = HighsBasis's scattered dual
+  // edge weights, payload_tags = {dse_generation, dse_num_col}.
   to.payload_backend = LpBackendKind::kHiGHS;
-  to.scattered_dual_edge_weight = from.scattered_dual_edge_weight;
-  to.payload_stamp = from.dse_generation;
-  to.payload_stamp_cols = static_cast<LpIndex>(from.dse_num_col);
+  to.payload_values = from.scattered_dual_edge_weight;
+  to.payload_tags[0] = from.dse_generation;
+  to.payload_tags[1] = from.dse_num_col;
 }
 
 void HighsLpBackend::toHighsBasis(const LpBasis& from, HighsBasis& to) {
@@ -267,9 +269,9 @@ void HighsLpBackend::toHighsBasis(const LpBasis& from, HighsBasis& to) {
   for (size_t i = 0; i < from.row_status.size(); i++)
     to.row_status[i] = static_cast<HighsBasisStatus>(from.row_status[i]);
   if (from.payload_backend == LpBackendKind::kHiGHS) {
-    to.scattered_dual_edge_weight = from.scattered_dual_edge_weight;
-    to.dse_generation = static_cast<HighsInt>(from.payload_stamp);
-    to.dse_num_col = from.payload_stamp_cols;
+    to.scattered_dual_edge_weight = from.payload_values;
+    to.dse_generation = static_cast<HighsInt>(from.payload_tags[0]);
+    to.dse_num_col = static_cast<HighsInt>(from.payload_tags[1]);
   } else {
     to.scattered_dual_edge_weight.clear();
     to.dse_generation = -1;

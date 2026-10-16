@@ -52,7 +52,8 @@ enum class LpSense { kMinimize = 0, kMaximize };
 
 // Which implementation sits behind an LpSolverInterface.  The enumerators
 // name the backends; nothing else in the neutral layer does.
-enum class LpBackendKind { kHiGHS = 0, kCplex };
+// kNone names no backend (an LpBasis without payload).
+enum class LpBackendKind { kNone = 0, kHiGHS, kCplex };
 
 // Outcome of one solve.  The mapping from each backend's native statuses is
 // in the design note (status mapping table) and in each backend.
@@ -156,10 +157,11 @@ struct LpModel {
 // A basis in neutral form, plus an optional backend payload.
 //
 // The payload exists so that migrating a resident LP stays bitwise neutral:
-// a backend may carry scattered dual edge weights with the basis, and
-// dropping them on a backtrack would change the trajectory.  A backend uses
-// the payload only when payload_backend names it; any other backend
-// ignores it.
+// a backend may carry solver state with the basis (edge weights, say), and
+// dropping it on a backtrack would change the trajectory.  The payload is
+// opaque: its layout and meaning are defined by the backend that
+// payload_backend names (design note), which alone reads it; every other
+// backend ignores it.  Callers copy it, never interpret it.
 struct LpBasis {
   // The statuses describe a basis at all.
   bool valid = false;
@@ -170,14 +172,10 @@ struct LpBasis {
   std::vector<LpBasisStatus> col_status;
   std::vector<LpBasisStatus> row_status;
 
-  // Backend payload.
-  LpBackendKind payload_backend = LpBackendKind::kHiGHS;
-  // Dual edge weights scattered by variable index (size num_col + num_row,
-  // only basic positions meaningful) or empty.
-  std::vector<double> scattered_dual_edge_weight;
-  // Opaque validity stamp for the weights.  -1 = no stamp.
-  int64_t payload_stamp = -1;
-  LpIndex payload_stamp_cols = -1;
+  // Opaque backend payload.  kNone = none.
+  LpBackendKind payload_backend = LpBackendKind::kNone;
+  std::vector<double> payload_values;
+  int64_t payload_tags[2] = {-1, -1};
 
   void clear();
 };
@@ -210,7 +208,8 @@ enum LpCapability : uint32_t {
   kLpCapabilityIterateSnapshot = 1u << 2,
   // dualEdgeWeights() returns weights in basis-position order.
   kLpCapabilityDualEdgeWeights = 1u << 3,
-  // LpBasis payload round-trips edge weights through getBasis()/setBasis().
+  // The LpBasis payload round-trips edge weights through
+  // getBasis()/setBasis().
   kLpCapabilityBasisEdgeWeights = 1u << 4,
   // Methods beyond dual simplex (which is core).
   kLpCapabilityPrimalSimplex = 1u << 5,
@@ -319,8 +318,8 @@ enum LpExternalChange : uint32_t {
 
 const char* lpStatusToString(LpStatus status);
 const char* lpBackendName(LpBackendKind kind);
-// Accepts the names lpBackendName() returns; false (kind untouched)
-// otherwise.
+// Accepts the names lpBackendName() returns for real backends (not
+// "none"); false (kind untouched) otherwise.
 bool lpBackendFromString(const std::string& name, LpBackendKind& kind);
 
 #endif  // LP_IFACE_LP_SOLVER_TYPES_H_

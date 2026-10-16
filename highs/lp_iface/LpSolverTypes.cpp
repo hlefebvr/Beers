@@ -52,10 +52,10 @@ void LpBasis::clear() {
   exact = false;
   col_status.clear();
   row_status.clear();
-  payload_backend = LpBackendKind::kHiGHS;
-  scattered_dual_edge_weight.clear();
-  payload_stamp = -1;
-  payload_stamp_cols = -1;
+  payload_backend = LpBackendKind::kNone;
+  payload_values.clear();
+  payload_tags[0] = -1;
+  payload_tags[1] = -1;
 }
 
 void LpSparseVector::setup(LpIndex dimension) {
@@ -102,6 +102,8 @@ const char* lpStatusToString(LpStatus status) {
 
 const char* lpBackendName(LpBackendKind kind) {
   switch (kind) {
+    case LpBackendKind::kNone:
+      return "none";
     case LpBackendKind::kHiGHS:
       return "highs";
     case LpBackendKind::kCplex:

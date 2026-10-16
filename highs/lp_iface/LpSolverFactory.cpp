@@ -13,6 +13,7 @@
 #include "lp_iface/LpSolverInterface.h"
 
 bool lpBackendAvailable(LpBackendKind kind) {
+  // kNone and kCplex (stage 5) are not compiled in.
   return kind == LpBackendKind::kHiGHS;
 }
 

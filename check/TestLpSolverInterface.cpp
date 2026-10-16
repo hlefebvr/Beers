@@ -326,10 +326,10 @@ void requireSameSolve(Highs& raw, HighsStatus raw_call, LpSolverInterface& be,
   for (size_t i = 0; i < basis.row_status.size(); i++)
     REQUIRE(static_cast<int>(basis.row_status[i]) ==
             static_cast<int>(raw_basis.row_status[i]));
-  REQUIRE(basis.scattered_dual_edge_weight ==
-          raw_basis.scattered_dual_edge_weight);
-  REQUIRE(basis.payload_stamp == raw_basis.dse_generation);
-  REQUIRE(basis.payload_stamp_cols == raw_basis.dse_num_col);
+  REQUIRE(basis.payload_backend == LpBackendKind::kHiGHS);
+  REQUIRE(basis.payload_values == raw_basis.scattered_dual_edge_weight);
+  REQUIRE(basis.payload_tags[0] == raw_basis.dse_generation);
+  REQUIRE(basis.payload_tags[1] == raw_basis.dse_num_col);
   REQUIRE(be.effort() == raw.cumulativeSyntheticTick());
 }
 
@@ -524,7 +524,15 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   LpBackendKind untouched = LpBackendKind::kCplex;
   REQUIRE(!lpBackendFromString("gurobi", untouched));
   REQUIRE(!lpBackendFromString("HiGHS", untouched));
+  REQUIRE(!lpBackendFromString(lpBackendName(LpBackendKind::kNone), untouched));
   REQUIRE(untouched == LpBackendKind::kCplex);
+  REQUIRE(!lpBackendAvailable(LpBackendKind::kNone));
+  std::string none_error;
+  REQUIRE(createLpSolver(LpBackendKind::kNone, &none_error) == nullptr);
+  REQUIRE(!none_error.empty());
+  // A default basis carries no payload.
+  LpBasis empty;
+  REQUIRE(empty.payload_backend == LpBackendKind::kNone);
 
   REQUIRE(lpBackendAvailable(LpBackendKind::kHiGHS));
   REQUIRE(!lpBackendAvailable(LpBackendKind::kCplex));
@@ -979,10 +987,19 @@ TEST_CASE("LpIfaceBasisRoundTrip", "[lp_iface]") {
   REQUIRE(second.exact == first.exact);
   REQUIRE(second.col_status == first.col_status);
   REQUIRE(second.row_status == first.row_status);
-  REQUIRE(second.scattered_dual_edge_weight ==
-          first.scattered_dual_edge_weight);
-  REQUIRE(second.payload_stamp == first.payload_stamp);
-  REQUIRE(second.payload_stamp_cols == first.payload_stamp_cols);
+  REQUIRE(second.payload_values == first.payload_values);
+  REQUIRE(second.payload_tags[0] == first.payload_tags[0]);
+  REQUIRE(second.payload_tags[1] == first.payload_tags[1]);
+  // Another backend's payload is ignored.
+  {
+    LpBasis foreign = first;
+    foreign.payload_backend = LpBackendKind::kCplex;
+    HighsBasis hb;
+    HighsLpBackend::toHighsBasis(foreign, hb);
+    REQUIRE(hb.scattered_dual_edge_weight.empty());
+    REQUIRE(hb.dse_generation == -1);
+    REQUIRE(hb.dse_num_col == -1);
+  }
   be->solve(LpSolveRequest(), result);
   REQUIRE(result.status == LpStatus::kOptimal);
   REQUIRE(result.simplex_iterations == 0);
