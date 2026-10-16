@@ -228,7 +228,8 @@ static constexpr bool kSkipBadVbds = true;
 static constexpr bool kUseDualsForBreakingTies = true;
 
 std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVub(
-    HighsInt col, const HighsSolution& lpSolution, double& bestUb,
+    HighsInt col, const std::vector<double>& lpColValue,
+    const std::vector<double>& lpColDual, double& bestUb,
     const HighsDomain& globaldom) const {
   std::pair<HighsInt, VarBound> bestVub =
       std::make_pair(-1, VarBound{0.0, kHighsInf});
@@ -244,8 +245,8 @@ std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVub(
     if (minVubVal < minbestUb - mipsolver.mipdata_->feastol) return true;
     if (kUseDualsForBreakingTies) {
       if (minVubVal > minbestUb + mipsolver.mipdata_->feastol) return false;
-      if (lpSolution.col_dual[vubCol] / vub.coef -
-              lpSolution.col_dual[bestVub.first] / bestVub.second.coef >
+      if (lpColDual[vubCol] / vub.coef -
+              lpColDual[bestVub.first] / bestVub.second.coef >
           mipsolver.mipdata_->feastol)
         return true;
     }
@@ -263,12 +264,12 @@ std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVub(
     if (vub.coef == kHighsInf) return;
     if (globaldom.isFixed(vubCol)) return;
     assert(globaldom.isBinary(vubCol));
-    double vubval = lpSolution.col_value[vubCol] * vub.coef + vub.constant;
-    double ubDist = std::max(0.0, vubval - lpSolution.col_value[col]);
+    double vubval = lpColValue[vubCol] * vub.coef + vub.constant;
+    double ubDist = std::max(0.0, vubval - lpColValue[col]);
 
     double yDist = mipsolver.mipdata_->feastol +
-                   (vub.coef > 0 ? 1 - lpSolution.col_value[vubCol]
-                                 : lpSolution.col_value[vubCol]);
+                   (vub.coef > 0 ? 1 - lpColValue[vubCol]
+                                 : lpColValue[vubCol]);
     // skip variable bound if the distance towards the variable bound constraint
     // is larger than the distance to the point where the binary column is
     // relaxed to it's weakest bound, i.e. 1 if its coefficient is positive.
@@ -301,7 +302,8 @@ std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVub(
 }
 
 std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVlb(
-    HighsInt col, const HighsSolution& lpSolution, double& bestLb,
+    HighsInt col, const std::vector<double>& lpColValue,
+    const std::vector<double>& lpColDual, double& bestLb,
     const HighsDomain& globaldom) const {
   std::pair<HighsInt, VarBound> bestVlb =
       std::make_pair(-1, VarBound{0.0, -kHighsInf});
@@ -317,8 +319,8 @@ std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVlb(
     if (maxVlbVal > maxbestlb + mipsolver.mipdata_->feastol) return true;
     if (kUseDualsForBreakingTies) {
       if (maxVlbVal < maxbestlb - mipsolver.mipdata_->feastol) return false;
-      if (lpSolution.col_dual[vlbCol] / vlb.coef -
-              lpSolution.col_dual[bestVlb.first] / bestVlb.second.coef <
+      if (lpColDual[vlbCol] / vlb.coef -
+              lpColDual[bestVlb.first] / bestVlb.second.coef <
           -mipsolver.mipdata_->feastol)
         return true;
     }
@@ -337,12 +339,12 @@ std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVlb(
     if (globaldom.isFixed(vlbCol)) return;
     assert(globaldom.isBinary(vlbCol));
     assert(vlbCol >= 0 && vlbCol < mipsolver.numCol());
-    double vlbval = lpSolution.col_value[vlbCol] * vlb.coef + vlb.constant;
-    double lbDist = std::max(0.0, lpSolution.col_value[col] - vlbval);
+    double vlbval = lpColValue[vlbCol] * vlb.coef + vlb.constant;
+    double lbDist = std::max(0.0, lpColValue[col] - vlbval);
 
     double yDist = mipsolver.mipdata_->feastol +
-                   (vlb.coef > 0 ? lpSolution.col_value[vlbCol]
-                                 : 1 - lpSolution.col_value[vlbCol]);
+                   (vlb.coef > 0 ? lpColValue[vlbCol]
+                                 : 1 - lpColValue[vlbCol]);
 
     double norm2 = 1.0 + vlb.coef * vlb.coef;
     if (kSkipBadVbds && lbDist * lbDist > yDist * yDist * norm2) return;

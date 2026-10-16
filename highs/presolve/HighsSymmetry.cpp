@@ -434,9 +434,9 @@ void HighsOrbitopeMatrix::determineOrbitopeType(HighsCliqueTable& cliquetable) {
   }
 }
 
-HighsInt HighsOrbitopeMatrix::getBranchingColumn(
-    const std::vector<double>& colLower, const std::vector<double>& colUpper,
-    HighsInt col) const {
+HighsInt HighsOrbitopeMatrix::getBranchingColumn(const double* colLower,
+                                                 const double* colUpper,
+                                                 HighsInt col) const {
   const HighsInt* i = columnToRow.find(col);
   if (i && rowIsSetPacking[*i] > kRowNotPacking) {
     for (HighsInt j = 0; j < rowLength; ++j) {

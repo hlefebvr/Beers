@@ -2548,7 +2548,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
 
             if (adjustSymBranchingCol)
               col = mipsolver.mipdata_->symmetries.getBranchingColumn(
-                  getLp().col_lower_, getLp().col_upper_, col);
+                  getLp().col_lower_.data(), getLp().col_upper_.data(), col);
 
             auto& pair = fracints[col];
             pair.first += val;

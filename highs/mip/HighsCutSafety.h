@@ -75,9 +75,17 @@ bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
 void highsSafeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
                                           std::vector<double>& vals,
                                           double& rhs, HighsCutSense sense,
-                                          const std::vector<double>& box_lower,
-                                          const std::vector<double>& box_upper,
+                                          const double* box_lower,
+                                          const double* box_upper,
                                           double tiny_tol, double max_shift);
+inline void highsSafeDropTinyCoefficientsOverBox(
+    std::vector<HighsInt>& inds, std::vector<double>& vals, double& rhs,
+    HighsCutSense sense, const std::vector<double>& box_lower,
+    const std::vector<double>& box_upper, double tiny_tol, double max_shift) {
+  highsSafeDropTinyCoefficientsOverBox(inds, vals, rhs, sense,
+                                       box_lower.data(), box_upper.data(),
+                                       tiny_tol, max_shift);
+}
 
 /// Inf-guarded accumulation of one term a * x, x in [lo, up], into a running
 /// interval [acc_lo, acc_hi] enclosing a'x over a box.  Extracted from the

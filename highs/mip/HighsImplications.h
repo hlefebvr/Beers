@@ -159,15 +159,15 @@ class HighsImplications {
     }
   }
 
-  std::pair<HighsInt, VarBound> getBestVub(HighsInt col,
-                                           const HighsSolution& lpSolution,
-                                           double& bestUb,
-                                           const HighsDomain& globaldom) const;
+  std::pair<HighsInt, VarBound> getBestVub(
+      HighsInt col, const std::vector<double>& lpColValue,
+      const std::vector<double>& lpColDual, double& bestUb,
+      const HighsDomain& globaldom) const;
 
-  std::pair<HighsInt, VarBound> getBestVlb(HighsInt col,
-                                           const HighsSolution& lpSolution,
-                                           double& bestLb,
-                                           const HighsDomain& globaldom) const;
+  std::pair<HighsInt, VarBound> getBestVlb(
+      HighsInt col, const std::vector<double>& lpColValue,
+      const std::vector<double>& lpColDual, double& bestLb,
+      const HighsDomain& globaldom) const;
 
   bool runProbing(HighsInt col, HighsInt& numReductions);
 

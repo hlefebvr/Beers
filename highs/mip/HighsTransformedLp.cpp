@@ -46,13 +46,15 @@ HighsTransformedLp::HighsTransformedLp(const HighsLpRelaxation& lprelaxation,
     simpleUbDist[col] = bestub - lpSolution.col_value[col];
     if (simpleUbDist[col] <= mipsolver.mipdata_->feastol)
       simpleUbDist[col] = 0.0;
-    bestVub[col] = implications.getBestVub(col, lpSolution, bestub, globaldom_);
+    bestVub[col] = implications.getBestVub(col, lpSolution.col_value, lpSolution.col_dual, bestub,
+                                          globaldom_);
 
     double bestlb = globaldom_.col_lower_[col];
     simpleLbDist[col] = lpSolution.col_value[col] - bestlb;
     if (simpleLbDist[col] <= mipsolver.mipdata_->feastol)
       simpleLbDist[col] = 0.0;
-    bestVlb[col] = implications.getBestVlb(col, lpSolution, bestlb, globaldom_);
+    bestVlb[col] = implications.getBestVlb(col, lpSolution.col_value, lpSolution.col_dual, bestlb,
+                                          globaldom_);
 
     lbDist[col] = lpSolution.col_value[col] - bestlb;
     if (lbDist[col] <= mipsolver.mipdata_->feastol) lbDist[col] = 0.0;
@@ -82,9 +84,9 @@ HighsTransformedLp::HighsTransformedLp(const HighsLpRelaxation& lprelaxation,
         std::fabs(HighsIntegers::nearestInteger(lpSolution.col_value[col]) -
                   lpSolution.col_value[col]) < mipsolver.mipdata_->feastol) {
       bestVub[col] = mipsolver.mipdata_->implications.getBestVub(
-          col, lpSolution, bestub, globaldom_);
+          col, lpSolution.col_value, lpSolution.col_dual, bestub, globaldom_);
       bestVlb[col] = mipsolver.mipdata_->implications.getBestVlb(
-          col, lpSolution, bestlb, globaldom_);
+          col, lpSolution.col_value, lpSolution.col_dual, bestlb, globaldom_);
 
       lbDist[col] = lpSolution.col_value[col] - bestlb;
       if (lbDist[col] <= mipsolver.mipdata_->feastol) lbDist[col] = 0.0;

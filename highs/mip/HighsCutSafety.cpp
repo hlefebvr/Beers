@@ -46,8 +46,8 @@ bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
 void highsSafeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
                                           std::vector<double>& vals,
                                           double& rhs, HighsCutSense sense,
-                                          const std::vector<double>& box_lower,
-                                          const std::vector<double>& box_upper,
+                                          const double* box_lower,
+                                          const double* box_upper,
                                           double tiny_tol, double max_shift) {
   // Forward walk with in-place compaction: the rhs compensations happen in
   // the caller's coefficient order (identical floating-point sequence to the
