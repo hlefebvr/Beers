@@ -1220,6 +1220,21 @@ HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
   return setHighsOptionValue(name, std::string(value));
 }
 
+void HighsLpBackend::sampleNodeResolveIterations(HighsInt iterations) {
+  if (freeze_guard_latched_ || highs_.frozenRandvecLatchedOff()) return;
+  freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
+  freeze_guard_iters_[freeze_guard_pos_] = iterations;
+  freeze_guard_sum_ += iterations;
+  freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
+  if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
+  if (freeze_guard_count_ >= kFreezeGuardMinSamples &&
+      freeze_guard_sum_ >
+          static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
+    freeze_guard_latched_ = true;
+    highs_.disableFrozenRandvec();
+  }
+}
+
 void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,
                                       void* chain_data) {
   chain_ = chain;

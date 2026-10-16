@@ -152,25 +152,6 @@ class HighsLpRelaxation {
   bool allow_recovery_resolve_ = true;
   bool node_resolve_active_ = false;  // true only inside resolveLp's run() call
 
-  // Adaptive frozen-randvec guard (see HighsLpRelaxation::run).  Freezing the
-  // simplex tie-break vectors across warm node re-solves saves per-call
-  // regeneration but is not bit-identical; on some instances the frozen sequence
-  // makes warm node re-solves degenerate (iteration count blows up ~100x).  We
-  // watch the per-call node-LP simplex iteration count here -- the layer that
-  // drives the warm-fast resolve lane -- and once a window of warm re-solves
-  // shows a high mean we tell the resident solver to stop freezing (latch off
-  // for the rest of the solve == safe regenerate-every-call baseline).  A false
-  // trip only costs regeneration overhead; a missed blow-up costs ~13x, so the
-  // trip is deliberately biased aggressive.
-  static constexpr HighsInt kFreezeGuardWindow = 32;
-  static constexpr HighsInt kFreezeGuardMinSamples = 16;
-  static constexpr HighsInt kFreezeGuardIterMean = 24;
-  bool freeze_guard_latched_ = false;
-  HighsInt freeze_guard_iters_[kFreezeGuardWindow] = {0};
-  HighsInt freeze_guard_pos_ = 0;
-  HighsInt freeze_guard_count_ = 0;
-  int64_t freeze_guard_sum_ = 0;
-
   // The per-solve request of every solve of this LP: time limit, cutoff and,
   // for a simplex method, the work deadline.
   LpSolveRequest makeRequest(LpMethod method) const;

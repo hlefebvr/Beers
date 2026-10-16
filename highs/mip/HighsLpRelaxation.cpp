@@ -1919,28 +1919,13 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     root_work_credit_iters_ = 0;
     numlpiters += itercount;
 
-    // Adaptive frozen-randvec guard: feed a windowed mean of warm node
-    // re-solve itercounts; once it blows up, latch freezing OFF for the rest
-    // of the solve (regenerate every call == safe baseline).  Skip sampling
-    // when freezing is already off on this solver -- those samples measure
-    // regenerated, not frozen, vectors.  The latch is the HiGHS backend's
-    // (a performance-only latch; other backends have none).
+    // Adaptive frozen-randvec guard (HighsLpBackend): it watches the warm
+    // node re-solve itercounts and latches freezing OFF once they blow up.
+    // A performance-only latch of the HiGHS backend.
     // (rationale + knobs: docs/node_lp_fast_lanes.md)
-    HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get());
-    if (node_resolve_active_ && !freeze_guard_latched_ && backend &&
-        !backend->frozenRandvecLatchedOff()) {
-      freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
-      freeze_guard_iters_[freeze_guard_pos_] = itercount;
-      freeze_guard_sum_ += itercount;
-      freeze_guard_pos_ = (freeze_guard_pos_ + 1) % kFreezeGuardWindow;
-      if (freeze_guard_count_ < kFreezeGuardWindow) ++freeze_guard_count_;
-      if (freeze_guard_count_ >= kFreezeGuardMinSamples &&
-          freeze_guard_sum_ >
-              static_cast<int64_t>(kFreezeGuardIterMean) * freeze_guard_count_) {
-        freeze_guard_latched_ = true;
-        backend->disableFrozenRandvec();
-      }
-    }
+    if (node_resolve_active_)
+      if (HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get()))
+        backend->sampleNodeResolveIterations(itercount);
   }
 
   if (callstatus == LpReturn::kError) {

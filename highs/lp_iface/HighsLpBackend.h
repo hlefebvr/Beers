@@ -254,7 +254,19 @@ class HighsLpBackend : public LpSolverInterface {
   // interrupt points are active during every solve.  Root-LP racing (out of scope, stays HiGHS-specific) chains
   // its wall-deadline callback here instead of calling Highs::setCallback.
   void setCallbackChain(HighsCallbackFunctionType chain, void* chain_data);
-  // Frozen-randvec guard (docs/node_lp_fast_lanes.md).
+  // Adaptive frozen-randvec guard (docs/node_lp_fast_lanes.md).  Freezing
+  // the simplex tie-break vectors across warm node re-solves saves the
+  // per-call regeneration but is not bit-identical; on some instances the
+  // frozen sequence makes warm node re-solves degenerate (iteration count
+  // up ~100x).  The owner reports the simplex iteration count of every warm
+  // node re-solve here (a performance-only latch); once a window of samples
+  // shows a high mean, freezing is latched OFF for the rest of this
+  // instance's life (== the safe regenerate-every-call baseline).  A false
+  // trip only costs regeneration; a missed blow-up costs ~13x, so the trip
+  // is deliberately biased aggressive.  Samples are ignored while freezing
+  // is already off on this solver: they would measure regenerated, not
+  // frozen, vectors.  A clone starts with a fresh guard.
+  void sampleNodeResolveIterations(HighsInt iterations);
   void disableFrozenRandvec() { highs_.disableFrozenRandvec(); }
   bool frozenRandvecLatchedOff() const {
     return highs_.frozenRandvecLatchedOff();
@@ -345,6 +357,16 @@ class HighsLpBackend : public LpSolverInterface {
   const std::atomic<bool>* interrupt_ = nullptr;
   bool work_stop_fired_ = false;
   bool interrupt_fired_ = false;
+
+  // Frozen-randvec guard state (sampleNodeResolveIterations).
+  static const HighsInt kFreezeGuardWindow = 32;
+  static const HighsInt kFreezeGuardMinSamples = 16;
+  static const HighsInt kFreezeGuardIterMean = 24;
+  bool freeze_guard_latched_ = false;
+  HighsInt freeze_guard_iters_[kFreezeGuardWindow] = {0};
+  HighsInt freeze_guard_pos_ = 0;
+  HighsInt freeze_guard_count_ = 0;
+  int64_t freeze_guard_sum_ = 0;
 
   // setBasis's HighsBasis (every field toHighsBasis writes is overwritten).
   HighsBasis basis_scratch_;

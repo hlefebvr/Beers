@@ -1975,3 +1975,24 @@ TEST_CASE("LpIfaceHighsSetup", "[lp_iface]") {
   REQUIRE(lp.solve(LpSolveRequest(), result) == LpReturn::kOk);
   REQUIRE(result.status == LpStatus::kOptimal);
 }
+
+TEST_CASE("LpIfaceFrozenRandvecGuard", "[lp_iface]") {
+  // Low iteration counts never trip the guard.
+  HighsLpBackend calm;
+  for (int k = 0; k < 100; k++) calm.sampleNodeResolveIterations(3);
+  REQUIRE(!calm.frozenRandvecLatchedOff());
+  // A high mean trips it at the 16th sample, not before.
+  HighsLpBackend be;
+  for (int k = 0; k < 15; k++) be.sampleNodeResolveIterations(1000);
+  REQUIRE(!be.frozenRandvecLatchedOff());
+  be.sampleNodeResolveIterations(1000);
+  REQUIRE(be.frozenRandvecLatchedOff());
+  // A clone starts with a fresh guard and a fresh latch.
+  std::unique_ptr<LpSolverInterface> copy = be.clone();
+  REQUIRE(!HighsLpBackend::from(copy.get())->frozenRandvecLatchedOff());
+  // Once freezing is off on a solver, its samples are ignored.
+  HighsLpBackend off;
+  off.disableFrozenRandvec();
+  for (int k = 0; k < 40; k++) off.sampleNodeResolveIterations(1000);
+  REQUIRE(off.frozenRandvecLatchedOff());
+}
