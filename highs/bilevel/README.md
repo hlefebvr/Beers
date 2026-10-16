@@ -146,6 +146,7 @@ are looking for the complementarity machinery itself, it is here:
 | **Dual degeneracy** | `highs/mip/HighsLambdaCleanup.{h,cpp}` |
 | **Pair remapping across presolve** | `highs/mip/HighsMipSolverData.cpp` — `remap*` |
 | **LP / simplex groundwork** | see [`docs/lp_groundwork.md`](docs/lp_groundwork.md) |
+| **Solver-neutral LP interface** (draft, no call sites yet) | `highs/lp_iface/` — see [`docs/lp_solver_interface.md`](docs/lp_solver_interface.md) |
 
 ---
 
@@ -178,6 +179,7 @@ Reference material — read these before changing the corresponding subsystem.
 | [`compl_probe.md`](docs/compl_probe.md) · [`block_structure_probing.md`](docs/block_structure_probing.md) | Complementarity probing |
 | [`propagation_hardening.md`](docs/propagation_hardening.md) | Propagation soundness work (the longest doc here) |
 | [`lp_groundwork.md`](docs/lp_groundwork.md) | LP relaxation, simplex, and node-throughput changes |
+| [`lp_solver_interface.md`](docs/lp_solver_interface.md) | Solver-neutral LP interface (CPLEX as second backend): contract, capabilities, effort units, stage plan |
 | [`node_lp_fast_lanes.md`](docs/node_lp_fast_lanes.md) | The warm node-LP re-solve lane |
 | [`determinism.md`](docs/determinism.md) · [`parallel_tree_search.md`](docs/parallel_tree_search.md) | Reproducibility; parallel search |
 | [`root_lp_racing.md`](docs/root_lp_racing.md) | The root LP's solver choice |
