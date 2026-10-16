@@ -2049,3 +2049,99 @@ TEST_CASE("LpIfaceEmptyModelStatus", "[lp_iface]") {
             (infeasible ? LpStatus::kInfeasible : LpStatus::kOptimal));
   }
 }
+
+// ---- Backend-neutral conformance: views against queries -------------------
+// Uses only the neutral API, so stage 5 can run it over every backend.
+
+void requireViewsMatchQueries(const LpSolverInterface& be) {
+  const LpIndex n = be.numCols(), m = be.numRows();
+  std::vector<double> cost(n), lower(n), upper(n), rlower(m), rupper(m);
+  if (n > 0) {
+    REQUIRE(be.getColCosts(0, n - 1, cost.data()) == LpReturn::kOk);
+    REQUIRE(be.getColBounds(0, n - 1, lower.data(), upper.data()) ==
+            LpReturn::kOk);
+  }
+  if (m > 0)
+    REQUIRE(be.getRowBounds(0, m - 1, rlower.data(), rupper.data()) ==
+            LpReturn::kOk);
+  for (LpIndex j = 0; j < n; j++) {
+    REQUIRE(be.colCostData()[j] == cost[j]);
+    REQUIRE(be.colLowerData()[j] == lower[j]);
+    REQUIRE(be.colUpperData()[j] == upper[j]);
+  }
+  for (LpIndex i = 0; i < m; i++) {
+    REQUIRE(be.rowLowerData()[i] == rlower[i]);
+    REQUIRE(be.rowUpperData()[i] == rupper[i]);
+  }
+  // Infinite bounds are reported as +-kLpInf, never as a large number.
+  for (const std::vector<double>* v : {&lower, &upper, &rlower, &rupper})
+    for (double x : *v)
+      REQUIRE((std::fabs(x) < kLpInfiniteBound || std::fabs(x) == kLpInf));
+  const LpIndex* start = nullptr;
+  const LpIndex* index = nullptr;
+  const double* value = nullptr;
+  REQUIRE(be.colwiseMatrixData(start, index, value));
+  REQUIRE(start[0] == 0);
+  REQUIRE(LpCount(start[n]) == be.numNonzeros());
+  std::vector<LpIndex> col_index;
+  std::vector<double> col_value;
+  for (LpIndex j = 0; j < n; j++) {
+    REQUIRE(be.getColumn(j, col_index, col_value) == LpReturn::kOk);
+    REQUIRE(LpIndex(col_index.size()) == start[j + 1] - start[j]);
+    // Same entries in the same order (the order itself is unspecified).
+    for (LpIndex k = start[j]; k < start[j + 1]; k++) {
+      REQUIRE(index[k] == col_index[k - start[j]]);
+      REQUIRE(value[k] == col_value[k - start[j]]);
+      REQUIRE(index[k] >= 0);
+      REQUIRE(index[k] < m);
+    }
+  }
+}
+
+TEST_CASE("LpIfaceConformanceViews", "[lp_iface]") {
+  const LpBackendKind kinds[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex};
+  for (LpBackendKind kind : kinds) {
+    if (!lpBackendAvailable(kind)) continue;
+    INFO("backend " << lpBackendName(kind));
+    std::unique_ptr<LpSolverInterface> be = createLpSolver(kind);
+    REQUIRE(be != nullptr);
+    LpModel model = toModel(ifaceAvgasLp());
+    // Bounds at or beyond the infinite threshold load as infinite.
+    model.col_upper[0] = 1e25;
+    model.row_lower[0] = -1e30;
+    REQUIRE(be->loadModel(model) == LpReturn::kOk);
+    requireViewsMatchQueries(*be);
+    REQUIRE(be->colUpperData()[0] == kLpInf);
+    REQUIRE(be->rowLowerData()[0] == -kLpInf);
+    // Bound and cost edits, one of them to "infinity".
+    const LpIndex cols[2] = {1, 3};
+    const double lo[2] = {0.25, 0.0}, up[2] = {0.75, 2e20};
+    REQUIRE(be->changeColBounds(2, cols, lo, up) == LpReturn::kOk);
+    const double cost[2] = {-3.0, 1.5};
+    REQUIRE(be->changeColCosts(2, cols, cost) == LpReturn::kOk);
+    const LpIndex rows[1] = {1};
+    const double rlo[1] = {-2.0}, rup[1] = {1e21};
+    REQUIRE(be->changeRowBounds(1, rows, rlo, rup) == LpReturn::kOk);
+    requireViewsMatchQueries(*be);
+    REQUIRE(be->colUpperData()[3] == kLpInf);
+    REQUIRE(be->rowUpperData()[1] == kLpInf);
+    // Structural edits: two rows added, one deleted.
+    const double alower[2] = {-kLpInf, 0.0}, aupper[2] = {3.0, 4.0};
+    const LpIndex astart[2] = {0, 2};
+    const LpIndex aindex[4] = {0, 2, 1, 4};
+    const double avalue[4] = {1.0, 1.0, 2.0, -1.0};
+    const LpIndex m0 = be->numRows();
+    REQUIRE(be->addRows(2, alower, aupper, 4, astart, aindex, avalue) ==
+            LpReturn::kOk);
+    requireViewsMatchQueries(*be);
+    std::vector<LpIndex> mask(be->numRows(), 0);
+    mask[m0] = 1;
+    REQUIRE(be->deleteRowsMask(mask.data()) == LpReturn::kOk);
+    REQUIRE(be->numRows() == m0 + 1);
+    requireViewsMatchQueries(*be);
+    // A solve is a mutating call: views read afresh still match.
+    LpSolveResult result;
+    be->solve(LpSolveRequest(), result);
+    requireViewsMatchQueries(*be);
+  }
+}
