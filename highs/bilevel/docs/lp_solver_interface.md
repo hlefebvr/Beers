@@ -1367,13 +1367,14 @@ Where each site fires (`-j 1`, both arms; the counts are identical):
 | -j 1, the 17 control-set bilevel runs again with `-V` | identical, every site line included |
 | -j 1, 17 site-firing runs (`-V`, `HBS_FC_DEBUG=1`, the knobs above) | identical except mine-90-10_50_50, which varies in both arms (known issue 3; its `dvs-rootlp` line is identical): Kelley rounds and bounds, Slater counts and bounds, greedy selection and seed lines, every DVS line (LPs, LP iterations, FTRANs, moves, ticks, effort), heuristics table rows, reports |
 | Slater tolerance pin (separate commit) | the two Slater runs identical again |
+| Review follow-ups, -j 1 again on the follow-up head: the 17 site runs plus 4 with `HBS_GREEDY_FOLL_WARMSTART=1` (2AP05-2, lseu-0.9, momentum1, T1-6-3; the start changes the run on lseu and momentum1, so it is live), the 24-run control set, the 12 user-heuristic child cases | identical except mine-90-10_50_50 (known issue 3: only the `dvs-nopoint` iteration count, 82,075 vs 82,073) |
 | User-heuristic child cases `det`, `flooddet`, `flood`, `nodebudget`, `bogus`, `nodeaccept`, `primal`, `primaldeadline`, `response`, `respopt` (2), `accept` | same verdicts in both arms (wall-time lines aside), all exit 0 |
 | `LpIfaceDualVertexPattern` (new) | the walk's sequence on adlittle and 25fv47 -- statuses, header, every nonbasic column's tableau column (values and order, some not in position order), alien pivot basis, re-solve -- bitwise the raw recipe over 6 moves each |
 | -j 2, site and control sets, two runs per arm | every site fires in every run with the same counts as at -j 1 where the run reproduces (Kelley cuts, Slater LP counts, selection, HPR seed, DVS LPs and pivots, polish rows, recession verdicts); no failed or refused solve. Statuses and objectives agree on every run except general30 `mip-lp` (node-limited, varies in both arms as in stages 3/4a) and air04-0.1 (Optimal in all four, primal bounds within the gap tolerance, varies in both arms) |
 | -j 2, self-reproducible baseline | 9 of 17 site runs (T1-6-3, momentum1, rndgraph, both Slater runs, tree-*, xuLarge1000-3) and 15 of 24 control runs (stage 4a's eight bilevel runs plus the 7 plain MIPs): identical to the candidate. The other runs differ between the baseline's own two runs, and between the candidate's |
 
 Tests: full `ctest` (280), `ctest -R hbs --no-tests=error` (112), each
-`[lp_iface]` case on its own (36; `LpIfaceTableau` now also compares the
+`[lp_iface]` case on its own (38 after the review follow-ups; `LpIfaceTableau` now also compares the
 tableau column with the raw indexed call). The neutrality grep prints only
 the allowed hits.
 
