@@ -2151,6 +2151,50 @@ TEST_CASE("primal reuse snapshots only computations that used FTRAN",
   REQUIRE(ekk.primal_cache_base_value_[0] == 0);
 }
 
+TEST_CASE("immutable primal snapshots reject nonfinite and changed inputs",
+          "[highs_lp_solver]") {
+  HEkk ekk;
+  ekk.lp_.num_col_ = 2;
+  ekk.lp_.num_row_ = 1;
+  ekk.basis_.basicIndex_ = {2};
+  ekk.basis_.nonbasicFlag_ = {1, 1, 0};
+  ekk.info_.workValue_ = {0.0, -0.0, 0.0};
+  ekk.info_.workLower_.assign(3, 0);
+  ekk.info_.workUpper_.assign(3, 1);
+  ekk.info_.baseValue_ = {-0.0};
+  ekk.info_.baseLower_.resize(1);
+  ekk.info_.baseUpper_.resize(1);
+  ekk.info_.primal_col_density = .1;
+  const double infinity = std::numeric_limits<double>::infinity();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  for (const double invalid : {infinity, -infinity, nan}) {
+    ekk.info_.baseValue_[0] = invalid;
+    ekk.storeComputedPrimal(.1, .5);
+    REQUIRE_FALSE(ekk.has_primal_cache_);
+    ekk.info_.baseValue_[0] = -0.0;
+    ekk.info_.workValue_[0] = invalid;
+    ekk.storeComputedPrimal(.1, .5);
+    REQUIRE_FALSE(ekk.has_primal_cache_);
+    ekk.info_.workValue_[0] = 0;
+  }
+  ekk.storeComputedPrimal(.1, .5);
+  REQUIRE(ekk.has_primal_cache_);
+  REQUIRE(ekk.reuseComputedPrimal());
+  REQUIRE(std::signbit(ekk.info_.baseValue_[0]));
+  for (const double changed : {infinity, -infinity, nan, -0.0, 1.0}) {
+    ekk.info_.primal_col_density = .1;
+    ekk.info_.workValue_[0] = changed;
+    REQUIRE_FALSE(ekk.reuseComputedPrimal());
+    REQUIRE(ekk.has_primal_cache_);  // a refusal does not modify the snapshot
+  }
+  ekk.info_.workValue_[0] = 0.0;
+  // Values of basic variables do not enter the RHS. They may change without
+  // invalidating an identical nonbasic RHS; only cached nonbasics must be finite.
+  ekk.info_.workValue_[2] = nan;
+  REQUIRE(ekk.reuseComputedPrimal());
+  REQUIRE(std::signbit(ekk.info_.baseValue_[0]));
+}
+
 TEST_CASE("dual-objective", "[highs_lp_solver]") {
   testDualObjective("avgas");
   testDualObjective("adlittle");
