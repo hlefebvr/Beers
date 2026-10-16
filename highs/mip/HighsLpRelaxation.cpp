@@ -61,12 +61,11 @@ HighsLpRelaxation::ModelView HighsLpRelaxation::getModelView() const {
 
 HighsLpRelaxation::MatrixView HighsLpRelaxation::getMatrixView() const {
   MatrixView view;
-  if (!lpsolver->colwiseMatrixData(view.start, view.index, view.value)) {
-    lpsolver->getModel(matrix_fallback_);
-    view.start = matrix_fallback_.a_start.data();
-    view.index = matrix_fallback_.a_index.data();
-    view.value = matrix_fallback_.a_value.data();
-  }
+  // Required of every backend (LpSolverInterface::colwiseMatrixData).
+  const bool ok =
+      lpsolver->colwiseMatrixData(view.start, view.index, view.value);
+  assert(ok);
+  (void)ok;
   return view;
 }
 

@@ -141,8 +141,8 @@ class HighsLpBackend : public LpSolverInterface {
   const double* rowLowerData() const override;
   const double* rowUpperData() const override;
   // The incumbent HighsLp's a_matrix_ arrays when it is column-wise (HiGHS
-  // keeps it so: passModel and the edits preserve the format); false
-  // otherwise.  Converted copies when LpIndex and HighsInt differ.  Entry
+  // keeps it so: passModel and the edits preserve the format), else a
+  // column-wise copy.  Converted copies when LpIndex and HighsInt differ.  Entry
   // order within a column: the load order, with rows added later appended
   // (deleteRows keeps the relative order).
   bool colwiseMatrixData(const LpIndex*& start, const LpIndex*& index,
@@ -385,6 +385,7 @@ class HighsLpBackend : public LpSolverInterface {
   mutable std::vector<LpIndex> header_scratch_;
   mutable std::vector<LpIndex> matrix_start_scratch_;
   mutable std::vector<LpIndex> matrix_index_scratch_;
+  mutable std::vector<double> matrix_value_scratch_;
 };
 
 #endif  // LP_IFACE_HIGHS_LP_BACKEND_H_

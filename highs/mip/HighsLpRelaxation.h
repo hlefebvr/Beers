@@ -97,8 +97,6 @@ class HighsLpRelaxation {
   // B^{-1} row / Farkas ray scratch.
   LpSparseVector row_ep;
   HighsSparseVectorSum row_ap;
-  // CSC copy for getMatrixView() when the backend has no column-wise view.
-  mutable LpModel matrix_fallback_;
   double dualproofrhs;
   bool hasdualproof;
   double objective;

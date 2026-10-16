@@ -578,6 +578,7 @@ them from caches it owns. The contract every backend keeps:
 
 | Topic | Rule |
 |---|---|
+| Availability | All six are required core: the node LP reads bounds, costs and A only through them and has no fallback. `colwiseMatrixData` returns false only on a backend failure (HiGHS serves a converted copy should its matrix ever be row-wise). |
 | Lifetime | A pointer is valid until the next mutating call on the same instance: any edit, `addRows`/`addCols`/`delete*`, `loadModel`, `setBasis`, `clearSolverState`, `configure`, `restoreIterate`, and `solve()`. A solve counts because HiGHS may rewrite bounds in it (`infeasibleBoundsOk`) and a backend may refresh its caches there. Callers re-read after any of these (the relaxation takes its views per use and never across an edit). |
 | Content | The model as the backend holds it now, including any change the backend made itself during a solve; equal, value for value, to `getColCosts`, `getColBounds`, `getRowBounds` and `getColumn` (`LpIfaceConformanceViews`). |
 | Infinity | An infinite bound reads `+-kLpInf`, never `+-1e20` or the backend's own sentinel (CPLEX's `+-CPX_INFBOUND` maps to `+-kLpInf`). Input bounds with \|v\| >= `kLpInfiniteBound` are infinite. |

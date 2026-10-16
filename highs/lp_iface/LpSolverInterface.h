@@ -96,8 +96,10 @@ class LpSolverInterface {
   // backend's entry order (the order getColumn() reports).  That order is
   // unspecified (each backend documents its own); callers must not
   // infer a row's identity from its position in the column.  Valid until the
-  // next mutating call.  false (pointers untouched) when the backend cannot
-  // provide it; getColumn() always works.
+  // next mutating call.  Required of every backend (the node LP reads A
+  // only through it): one without native column-wise arrays serves it from
+  // a cache it rebuilds after structural edits.  Returns true; false means
+  // the backend failed (pointers untouched).
   virtual bool colwiseMatrixData(const LpIndex*& start, const LpIndex*& index,
                                  const double*& value) const = 0;
   // The whole current model.  The default assembles it from the queries

@@ -576,7 +576,19 @@ bool HighsLpBackend::colwiseMatrixData(const LpIndex*& start,
                                        const LpIndex*& index,
                                        const double*& value) const {
   const HighsSparseMatrix& a = highs_.getLp().a_matrix_;
-  if (!a.isColwise()) return false;
+  if (!a.isColwise()) {
+    // HiGHS keeps the incumbent column-wise; should it not, serve a
+    // converted copy rather than fail.
+    LpModel copy;
+    if (fromHighsLp(highs_.getLp(), copy) != LpReturn::kOk) return false;
+    matrix_start_scratch_.swap(copy.a_start);
+    matrix_index_scratch_.swap(copy.a_index);
+    matrix_value_scratch_.swap(copy.a_value);
+    start = matrix_start_scratch_.data();
+    index = matrix_index_scratch_.data();
+    value = matrix_value_scratch_.data();
+    return true;
+  }
   if (!convert_index_) {
     start = reinterpret_cast<const LpIndex*>(a.start_.data());
     index = reinterpret_cast<const LpIndex*>(a.index_.data());
