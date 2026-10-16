@@ -193,6 +193,8 @@ class HighsLpBackend : public LpSolverInterface {
   const std::vector<double>& rowValues() const override;
   const std::vector<double>& rowDuals() const override;
   double objectiveValue() const override;
+  // Highs::solution_'s vectors: calledOptimizeModel may build a starting
+  // basis from them (basisForSolution) when the basis is not valid.
   std::vector<double>& mutableColValues() override;
   std::vector<double>& mutableColDuals() override;
 
