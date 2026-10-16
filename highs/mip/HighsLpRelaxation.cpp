@@ -70,15 +70,6 @@ HighsLpRelaxation::MatrixView HighsLpRelaxation::getMatrixView() const {
   return view;
 }
 
-void HighsLpRelaxation::getColumn(HighsInt col, HighsInt& len,
-                                  const HighsInt*& inds,
-                                  const double*& vals) const {
-  lpsolver->getColumn(col, col_index_buf_, col_value_buf_);
-  len = static_cast<HighsInt>(col_index_buf_.size());
-  inds = col_index_buf_.data();
-  vals = col_value_buf_.data();
-}
-
 void HighsLpRelaxation::exportLp(HighsLp& lp) const {
   LpModel model;
   lpsolver->getModel(model);

@@ -97,9 +97,6 @@ class HighsLpRelaxation {
   // B^{-1} row / Farkas ray scratch.
   LpSparseVector row_ep;
   HighsSparseVectorSum row_ap;
-  // Column scratch for getColumn.
-  mutable std::vector<LpIndex> col_index_buf_;
-  mutable std::vector<double> col_value_buf_;
   // CSC copy for getMatrixView() when the backend has no column-wise view.
   mutable LpModel matrix_fallback_;
   double dualproofrhs;
@@ -305,10 +302,6 @@ class HighsLpRelaxation {
     const double* value;
   };
   MatrixView getMatrixView() const;
-  // Nonzeros of LP column `col` (model rows, then cut rows, in the
-  // backend's order) in reused scratch; valid until the next call.
-  void getColumn(HighsInt col, HighsInt& len, const HighsInt*& inds,
-                 const double*& vals) const;
   // The LP as a HighsLp: structure from the interface, the metadata the
   // backend does not carry (names, model name, the bilevel_ residue of
   // loadModel's clear) from the model the LP was loaded from -- the copy
