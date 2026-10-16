@@ -367,9 +367,12 @@ namespace highs::bilevel
       for (int i = 0; i < nr; ++i) rstat_[i] = dlp_->rowBasisStatus(i);
       // basic variable per position (the header's variable index: j for a
       // column, nc + i for the logical of row i) as -(i+1) for rows
+      basic_.resize(drow_src_.size());
+      // No rows, no header (getBasicVariables returned kOk for an empty
+      // basis); build() never makes such a D, but keep the semantics.
+      if (nr == 0) return (int)lam_.size() == n_dual_;
       const LpIndex* header = dlp_->basicHeader();
       if (!header) return false;
-      basic_.resize(drow_src_.size());
       for (size_t p = 0; p < basic_.size(); ++p)
         basic_[p] = header[p] < nc ? header[p] : -(1 + header[p] - nc);
       return (int)lam_.size() == n_dual_;
