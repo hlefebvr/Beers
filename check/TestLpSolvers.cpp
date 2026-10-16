@@ -2122,6 +2122,35 @@ TEST_CASE("dual-objective-max", "[highs_lp_solver]") {
   highs.resetGlobalScheduler(true);
 }
 
+TEST_CASE("primal reuse snapshots only computations that used FTRAN",
+          "[highs_lp_solver]") {
+  HEkk ekk;
+  ekk.lp_.num_col_ = 2;
+  ekk.lp_.num_row_ = 1;
+  ekk.basis_.basicIndex_ = {2};
+  ekk.basis_.nonbasicFlag_ = {1, 1, 0};
+  ekk.info_.workValue_ = {0.0, -0.0, 0.0};
+  ekk.info_.baseValue_ = {-0.0};
+  // A no-FTRAN computation must not pay to create any snapshot storage.
+  ekk.storeComputedPrimal(0.1, -1);
+  REQUIRE_FALSE(ekk.has_primal_cache_);
+  REQUIRE(ekk.primal_cache_basic_index_.empty());
+  REQUIRE(ekk.primal_cache_work_value_.empty());
+  REQUIRE(ekk.primal_cache_base_value_.empty());
+  // A real FTRAN still gets the exact snapshot, including signed zeros.
+  ekk.storeComputedPrimal(0.1, 0.5);
+  REQUIRE(ekk.has_primal_cache_);
+  REQUIRE(std::memcmp(ekk.info_.baseValue_.data(),
+                      ekk.primal_cache_base_value_.data(), sizeof(double)) == 0);
+  REQUIRE(std::memcmp(ekk.info_.workValue_.data(),
+                      ekk.primal_cache_work_value_.data(), 3*sizeof(double)) == 0);
+  // Declining a later zero-RHS snapshot must invalidate the old nonzero one.
+  ekk.info_.baseValue_[0] = 12;
+  ekk.storeComputedPrimal(0.1, -1);
+  REQUIRE_FALSE(ekk.has_primal_cache_);
+  REQUIRE(ekk.primal_cache_base_value_[0] == 0);
+}
+
 TEST_CASE("dual-objective", "[highs_lp_solver]") {
   testDualObjective("avgas");
   testDualObjective("adlittle");
