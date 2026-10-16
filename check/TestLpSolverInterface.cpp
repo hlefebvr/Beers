@@ -2332,3 +2332,209 @@ TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
 
   outer.resetGlobalScheduler(true);
 }
+
+// A backend that is HiGHS underneath but does not identify as such, so
+// HighsLpBackend::from() refuses it: the path any other backend takes.
+class ForeignKindBackend : public HighsLpBackend {
+ public:
+  LpBackendKind kind() const override { return LpBackendKind::kCplex; }
+};
+
+// HighsLpBackend::loadHighsLpInto (stage 4a): the HiGHS adapter takes the
+// HighsLp as is (loadHighsLp); any other backend gets fromHighsLp +
+// loadModel.  Both hold the same model and solve the same; a
+// non-continuous integrality is refused by both, the instance untouched.
+TEST_CASE("LpIfaceLoadHighsLpInto", "[lp_iface]") {
+  const HighsLp lp = ifaceAvgasLp();
+  std::unique_ptr<LpSolverInterface> native = createLpSolver(LpBackendKind::kHiGHS);
+  ForeignKindBackend foreign_backend;
+  LpSolverInterface& foreign = foreign_backend;
+  REQUIRE(HighsLpBackend::from(native.get()) != nullptr);
+  REQUIRE(HighsLpBackend::from(&foreign) == nullptr);
+  REQUIRE(HighsLpBackend::loadHighsLpInto(*native, lp) == LpReturn::kOk);
+  HighsLp moved = lp;
+  REQUIRE(HighsLpBackend::loadHighsLpInto(foreign, std::move(moved)) ==
+          LpReturn::kOk);
+  LpModel a, b;
+  REQUIRE(native->getModel(a) == LpReturn::kOk);
+  REQUIRE(foreign.getModel(b) == LpReturn::kOk);
+  REQUIRE(a.num_col == b.num_col);
+  REQUIRE(a.num_row == b.num_row);
+  REQUIRE(a.col_cost == b.col_cost);
+  REQUIRE(a.col_lower == b.col_lower);
+  REQUIRE(a.col_upper == b.col_upper);
+  REQUIRE(a.row_lower == b.row_lower);
+  REQUIRE(a.row_upper == b.row_upper);
+  REQUIRE(a.a_start == b.a_start);
+  REQUIRE(a.a_index == b.a_index);
+  REQUIRE(a.a_value == b.a_value);
+  LpSolveResult ra, rb;
+  REQUIRE(native->solve(LpSolveRequest(), ra) == LpReturn::kOk);
+  REQUIRE(foreign.solve(LpSolveRequest(), rb) == LpReturn::kOk);
+  REQUIRE(ra.status == LpStatus::kOptimal);
+  REQUIRE(rb.status == LpStatus::kOptimal);
+  REQUIRE(ra.objective == rb.objective);
+  REQUIRE(native->colValues() == foreign.colValues());
+
+  HighsLp integer = ifaceTinyLp();
+  integer.integrality_ = {HighsVarType::kInteger, HighsVarType::kContinuous};
+  REQUIRE(HighsLpBackend::loadHighsLpInto(*native, integer) ==
+          LpReturn::kError);
+  REQUIRE(HighsLpBackend::loadHighsLpInto(foreign, std::move(integer)) ==
+          LpReturn::kError);
+  REQUIRE(native->numCols() == a.num_col);
+  REQUIRE(foreign.numCols() == b.num_col);
+}
+
+// The certification repair LP's pattern (stage 4a, M10): a fresh instance
+// on the optimizeLp entry with the MIP's profiling target; the primal
+// feasibility tolerance, dual simplex, presolve left to the backend and the
+// serial thread policy as settings; every solve with the remaining wall time
+// and, when capped, a work limit relative to its own start.  Before: a raw
+// Highs with the same options but no thread policy, and a tick-clamp
+// callback started only for a capped solve.  On the optimizeLp entry the
+// thread policy's two option writes change nothing (the simplex reads
+// neither), so the two must agree bitwise: cold, then warm after bound
+// edits under a binding cap, then warm again uncapped.
+TEST_CASE("LpIfaceRepairPattern", "[lp_iface]") {
+  const HighsLp lp = ifaceAdlittle();
+  const double primal_tol = 1e-6;
+
+  RawHighs raw(HighsLpEntry::kOptimizeLp);
+  raw.setOptionValue("primal_feasibility_tolerance", primal_tol);
+  raw.setOptionValue("solver", kSimplexString);
+  double stop = kHighsInf;
+  {
+    Highs* rp = &raw;
+    const double* sp = &stop;
+    raw.setCallback(
+        [rp, sp](int, const std::string&, const HighsCallbackOutput*,
+                 HighsCallbackInput* data_in, void*) {
+          data_in->user_interrupt = rp->cumulativeSyntheticTick() > *sp;
+        },
+        nullptr);
+  }
+  REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+  // One raw solve as the site wrote it: time limit on the instance's clock,
+  // the callback started only under a finite cap.
+  auto raw_solve = [&](double cap) {
+    raw.setOptionValue("time_limit", raw.getRunTime() + 1e3);
+    stop = raw.cumulativeSyntheticTick() + cap;
+    if (cap < kHighsInf) raw.startCallback(kCallbackSimplexInterrupt);
+    const HighsStatus call = raw.optimizeLp();
+    if (cap < kHighsInf) raw.stopCallback(kCallbackSimplexInterrupt);
+    return call;
+  };
+
+  ProfiledBackend backend(HighsLpEntry::kOptimizeLp);
+  LpSolverInterface& be = backend;
+  LpSettings settings;
+  settings.output = LpToggle::kOff;
+  settings.primal_feasibility_tolerance = primal_tol;
+  settings.method = LpMethod::kDualSimplex;
+  settings.threads = LpThreads::kSerial;
+  REQUIRE(be.configure(settings) == LpReturn::kOk);
+  REQUIRE(HighsLpBackend::loadHighsLpInto(be, lp) == LpReturn::kOk);
+  auto request = [](double cap) {
+    LpSolveRequest r;
+    r.time_limit = 1e3;
+    r.work_limit = cap;
+    return r;
+  };
+  LpSolveResult result;
+
+  // 1. Cold, presolved, uncapped.
+  HighsStatus raw_call = raw_solve(kHighsInf);
+  LpReturn be_call = be.solve(request(kLpInf), result);
+  requireSameSolve(raw, raw_call, be, be_call, result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  REQUIRE(backend.highs().getOptions().parallel == kHighsOffString);
+  REQUIRE(raw.getOptions().parallel == kHighsChooseString);
+  const double cold_ticks = result.work;
+  REQUIRE(cold_ticks > 0);
+
+  // 2. All bounds reset (the repair writes every column and row bound);
+  // columns above their optimum's half are pulled down to it, so the held
+  // basis is primal infeasible.  Warm, under a cap that binds.
+  std::vector<double> col_lower = lp.col_lower_, col_upper = lp.col_upper_;
+  const std::vector<double> x = raw.getSolution().col_value;
+  for (HighsInt j = 0; j < lp.num_col_; j++)
+    if (x[j] > 0) col_upper[j] = std::max(col_lower[j], 0.5 * x[j]);
+  const HighsInt n = lp.num_col_, m = lp.num_row_;
+  REQUIRE(raw.changeColsBounds(0, n - 1, col_lower.data(), col_upper.data()) ==
+          HighsStatus::kOk);
+  REQUIRE(raw.changeRowsBounds(0, m - 1, lp.row_lower_.data(),
+                               lp.row_upper_.data()) == HighsStatus::kOk);
+  REQUIRE(be.changeColBoundsRange(0, n - 1, col_lower.data(),
+                                  col_upper.data()) == LpReturn::kOk);
+  REQUIRE(be.changeRowBoundsRange(0, m - 1, lp.row_lower_.data(),
+                                  lp.row_upper_.data()) == LpReturn::kOk);
+  REQUIRE(be.basisValid());
+  const double cap = 1e-3 * cold_ticks;
+  raw_call = raw_solve(cap);
+  REQUIRE(raw.getModelStatus() == HighsModelStatus::kInterrupt);
+  be_call = be.solve(request(cap), result);
+  requireSameSolve(raw, raw_call, be, be_call, result, true);
+
+  // 3. Warm again, uncapped.
+  raw_call = raw_solve(kHighsInf);
+  be_call = be.solve(request(kLpInf), result);
+  requireSameSolve(raw, raw_call, be, be_call, result);
+  REQUIRE(result.status != LpStatus::kWorkLimit);
+}
+
+// The SD extended-formulation LP's pattern (stage 4a, M13): a fresh
+// instance with presolve on and the serial thread policy, a loaded base
+// model, zero-cost free columns appended without nonzeros, rows appended one
+// at a time over old and new columns, one cold solve, row duals read.
+// Before: a raw default Highs with presolve on, addCols with null index
+// arrays, addRow per row and runAuxiliary.  Bitwise equal.
+TEST_CASE("LpIfaceExtendedFormulationPattern", "[lp_iface]") {
+  const HighsLp lp = ifaceAvgasLp();
+  const HighsInt n0 = lp.num_col_;
+  const HighsInt nz = 3;
+  // z_k <= x_k (k < nz) and sum_k z_k >= 1
+  struct Row {
+    double lo, up;
+    std::vector<HighsInt> index;
+    std::vector<double> value;
+  };
+  std::vector<Row> rows;
+  for (HighsInt k = 0; k < nz; k++)
+    rows.push_back(Row{-kHighsInf, 0.0, {k, n0 + k}, {-1.0, 1.0}});
+  rows.push_back(Row{1.0, kHighsInf, {n0, n0 + 1, n0 + 2}, {1.0, 1.0, 1.0}});
+  const std::vector<double> zeros(nz, 0.0);
+  const std::vector<double> lbs(nz, -kHighsInf), ubs(nz, kHighsInf);
+
+  RawHighs raw;
+  raw.setOptionValue("presolve", kHighsOnString);
+  REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+  REQUIRE(raw.addCols(nz, zeros.data(), lbs.data(), ubs.data(), 0, nullptr,
+                      nullptr, nullptr) == HighsStatus::kOk);
+  for (const Row& r : rows)
+    REQUIRE(raw.addRow(r.lo, r.up, (HighsInt)r.index.size(), r.index.data(),
+                       r.value.data()) == HighsStatus::kOk);
+  const HighsStatus raw_call = rawSerialRun(raw);
+
+  std::unique_ptr<LpSolverInterface> be = createLpSolver(defaultLpBackend());
+  LpSettings settings;
+  settings.output = LpToggle::kOff;
+  settings.presolve = LpToggle::kOn;
+  settings.threads = LpThreads::kSerial;
+  REQUIRE(be->configure(settings) == LpReturn::kOk);
+  REQUIRE(HighsLpBackend::loadHighsLpInto(*be, lp) == LpReturn::kOk);
+  const std::vector<LpIndex> starts(nz, 0);
+  REQUIRE(be->addCols(nz, zeros.data(), lbs.data(), ubs.data(), 0,
+                      starts.data(), nullptr, nullptr) == LpReturn::kOk);
+  const LpIndex row_start = 0;
+  for (const Row& r : rows)
+    REQUIRE(be->addRows(1, &r.lo, &r.up, (LpIndex)r.index.size(), &row_start,
+                        r.index.data(), r.value.data()) == LpReturn::kOk);
+  REQUIRE(be->numCols() == n0 + nz);
+  REQUIRE(be->numRows() == lp.num_row_ + (HighsInt)rows.size());
+  LpSolveResult result;
+  const LpReturn be_call = be->solve(LpSolveRequest(), result);
+  requireSameSolve(raw, raw_call, *be, be_call, result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  REQUIRE(be->rowDuals().size() == (size_t)be->numRows());
+}
