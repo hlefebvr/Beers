@@ -2384,6 +2384,29 @@ TEST_CASE("LpIfaceLoadHighsLpInto", "[lp_iface]") {
           LpReturn::kError);
   REQUIRE(native->numCols() == a.num_col);
   REQUIRE(foreign.numCols() == b.num_col);
+
+  // The HiGHS path is loadHighsLp: annotation channels are forwarded (the
+  // copy keeps the caller's model, the rvalue overload moves it).
+  HighsLp annotated = lp;
+  annotated.bilevel_.pairs.emplace_back(0, 1);
+  std::unique_ptr<LpSolverInterface> copied =
+      createLpSolver(LpBackendKind::kHiGHS);
+  REQUIRE(HighsLpBackend::loadHighsLpInto(*copied, annotated) ==
+          LpReturn::kOk);
+  REQUIRE(annotated.col_cost_.size() == (size_t)lp.num_col_);
+  const HighsLp& held = HighsLpBackend::from(copied.get())->highs().getLp();
+  REQUIRE(held.bilevel_.pairs.size() == 1);
+  REQUIRE(held.bilevel_.pairs[0].first == 0);
+  REQUIRE(held.bilevel_.pairs[0].second == 1);
+  std::unique_ptr<LpSolverInterface> moved_in =
+      createLpSolver(LpBackendKind::kHiGHS);
+  REQUIRE(HighsLpBackend::loadHighsLpInto(*moved_in, std::move(annotated)) ==
+          LpReturn::kOk);
+  REQUIRE(annotated.col_cost_.empty());
+  REQUIRE(annotated.bilevel_.pairs.empty());
+  const HighsLp& held2 = HighsLpBackend::from(moved_in.get())->highs().getLp();
+  REQUIRE(held2.bilevel_.pairs.size() == 1);
+  REQUIRE(held2.col_cost_ == lp.col_cost_);
 }
 
 // The certification repair LP's pattern (stage 4a, M10): a fresh instance
