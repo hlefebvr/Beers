@@ -289,13 +289,21 @@ std::unique_ptr<HighsLpBackend> makeBackend(HighsLpEntry entry,
 }
 
 // Bitwise comparison of one solve on a raw Highs and on the backend.
+// work_stop: the raw run was stopped by a tick clamp, which the backend
+// reports as kWorkLimit rather than kInterrupted.
 void requireSameSolve(Highs& raw, HighsStatus raw_call, LpSolverInterface& be,
-                      LpReturn be_call, const LpSolveResult& result) {
+                      LpReturn be_call, const LpSolveResult& result,
+                      bool work_stop = false) {
   REQUIRE(be_call == R(raw_call));
   REQUIRE(result.call_status == R(raw_call));
   const HighsModelStatus raw_status = raw.getModelStatus();
   REQUIRE(result.native_status == static_cast<int>(raw_status));
-  REQUIRE(result.status == HighsLpBackend::statusFromHighs(raw_status));
+  if (work_stop) {
+    REQUIRE(raw_status == HighsModelStatus::kInterrupt);
+    REQUIRE(result.status == LpStatus::kWorkLimit);
+  } else {
+    REQUIRE(result.status == HighsLpBackend::statusFromHighs(raw_status));
+  }
   const HighsInfo& info = raw.getInfo();
   REQUIRE(result.objective == info.objective_function_value);
   REQUIRE(be.objectiveValue() == info.objective_function_value);
@@ -788,6 +796,70 @@ TEST_CASE("LpIfaceInterrupt", "[lp_iface]") {
     be.solve(request, result);
     REQUIRE(calls >= 3);
     REQUIRE(result.status == LpStatus::kInterrupted);
+  }
+}
+
+TEST_CASE("LpIfaceChainAndFlagPatterns", "[lp_iface]") {
+  const HighsLp lp = ifaceAdlittle();
+  // The chain also sees the IPM interrupt point, and its interrupt stops a
+  // barrier solve.
+  {
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    int ipm_calls = 0;
+    be.setCallbackChain(
+        [&ipm_calls](int callback_type, const std::string&,
+                     const HighsCallbackOutput*, HighsCallbackInput* data_in,
+                     void*) {
+          if (callback_type == kCallbackIpmInterrupt &&
+              ++ipm_calls >= 2)
+            data_in->user_interrupt = true;
+        },
+        nullptr);
+    LpSolveRequest request;
+    request.method = LpMethod::kBarrier;
+    LpSolveResult result;
+    be.solve(request, result);
+    REQUIRE(ipm_calls >= 2);
+    REQUIRE(result.status == LpStatus::kInterrupted);
+  }
+  // Today's raw flag pattern (padm_reformulation: one simplex-interrupt
+  // callback testing a tick stop and a flag) is reproduced bitwise.
+  {
+    std::atomic<bool> flag(false);
+    double full_ticks = 0;
+    {
+      RawHighs h;
+      REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+      h.run();
+      full_ticks = h.cumulativeSyntheticTick();
+    }
+    const double clamp = 0.3 * full_ticks;
+    RawHighs raw;
+    REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+    const double stop_tick = raw.cumulativeSyntheticTick() + clamp;
+    Highs* mp = &raw;
+    const std::atomic<bool>* fp = &flag;
+    raw.setCallback(
+        [mp, stop_tick, fp](int, const std::string&,
+                            const HighsCallbackOutput*,
+                            HighsCallbackInput* data_in, void*) {
+          if (mp->cumulativeSyntheticTick() > stop_tick ||
+              (fp && fp->load(std::memory_order_relaxed)))
+            data_in->user_interrupt = true;
+        },
+        nullptr);
+    raw.startCallback(kCallbackSimplexInterrupt);
+    const HighsStatus raw_call = raw.run();
+
+    HighsLpBackend be;
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.work_limit = clamp;
+    request.interrupt = &flag;
+    LpSolveResult result;
+    const LpReturn be_call = be.solve(request, result);
+    requireSameSolve(raw, raw_call, be, be_call, result, true);
   }
 }
 

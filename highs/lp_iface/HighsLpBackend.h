@@ -188,10 +188,11 @@ class HighsLpBackend : public LpSolverInterface {
   // (HighsLpRelaxation::applyRelaxationSolverOptions stays with its owner).
   HighsStatus passHighsOptions(const HighsOptions& options);
   void setProfiling(HighsProfiling* profiling);
-  // The backend owns the Highs callback slot: it installs one
-  // kCallbackSimplexInterrupt callback that evaluates the request's work
-  // stop and interrupt flag, then calls `chain` (if set) with the original
-  // arguments.  Root-LP racing (out of scope, stays HiGHS-specific) chains
+  // The backend owns the Highs callback slot: it installs one callback for
+  // kCallbackSimplexInterrupt and kCallbackIpmInterrupt that evaluates the
+  // request's work stop (simplex only) and interrupt flag, then calls
+  // `chain` (if set) with the original arguments.  With a chain both
+  // interrupt points are active during every solve.  Root-LP racing (out of scope, stays HiGHS-specific) chains
   // its wall-deadline callback here instead of calling Highs::setCallback.
   void setCallbackChain(HighsCallbackFunctionType chain, void* chain_data);
   // Frozen-randvec guard (docs/node_lp_fast_lanes.md).

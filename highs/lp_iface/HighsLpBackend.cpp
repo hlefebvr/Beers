@@ -817,7 +817,9 @@ void HighsLpBackend::armCallback(const LpSolveRequest& request,
     callback_installed_ = true;
   }
   highs_.startCallback(kCallbackSimplexInterrupt);
-  if (interrupt_ != nullptr)
+  // The IPM interrupt point serves the flag and the chain; the work stop is
+  // simplex-only (IPM counts no ticks).
+  if (interrupt_ != nullptr || bool(chain_))
     highs_.startCallback(kCallbackIpmInterrupt);
   else
     highs_.stopCallback(kCallbackIpmInterrupt);
