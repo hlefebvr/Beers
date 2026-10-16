@@ -1202,15 +1202,34 @@ LpReturn HighsLpBackend::tableauRowDense(LpIndex position, double* row,
 LpReturn HighsLpBackend::tableauColumn(LpIndex col, LpSparseVector& column) {
   const LpIndex num_row = numRows();
   lp_iface_highs::prepareDense(num_row, column);
-  // Dense form only: with an index buffer, Highs::basisSolveInterface's
-  // dense-result branch assigns `solution_num_nz = 0` (the pointer) and then
-  // dereferences it.  The dense call is safe; the nonzeros are then listed
-  // in position order.
-  const HighsStatus status =
-      highs_.getReducedColumn(col, column.array.data(), nullptr, nullptr);
-  if (status == HighsStatus::kError) return LpReturn::kError;
-  for (LpIndex i = 0; i < num_row; i++)
-    if (column.array[i] != 0.0) column.index[column.count++] = i;
+  // The indexed form, so the nonzeros keep the order the FTRAN produced
+  // them in (what a raw getReducedColumn caller with an index buffer reads;
+  // the dual-vertex search's ratio test breaks ties in that order).  The
+  // dense values are the same either way.  Highs::basisSolveInterface's
+  // branch for a result whose nonzeros are "not known" (count > num_row)
+  // assigns `solution_num_nz = 0` to the pointer and then dereferences it,
+  // but it is unreachable here: basisSolveInterface starts the FTRAN with
+  // a known count, and HFactor::ftranCall then reIndex()es, which leaves
+  // count <= num_row (kept below 10% density, rebuilt otherwise).
+  HighsInt count = 0;
+  HighsStatus status;
+  if (!convert_index_) {
+    status = highs_.getReducedColumn(
+        col, column.array.data(), &count,
+        reinterpret_cast<HighsInt*>(column.index.data()));
+  } else {
+    index_scratch_.resize(num_row);
+    status = highs_.getReducedColumn(col, column.array.data(), &count,
+                                     index_scratch_.data());
+    if (status != HighsStatus::kError)
+      for (HighsInt k = 0; k < count; k++)
+        column.index[k] = static_cast<LpIndex>(index_scratch_[k]);
+  }
+  if (status == HighsStatus::kError) {
+    lp_iface_highs::prepareDense(num_row, column);
+    return LpReturn::kError;
+  }
+  column.count = static_cast<LpIndex>(count);
   return returnFromHighs(status);
 }
 

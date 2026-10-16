@@ -248,7 +248,8 @@ struct LpSettings {
   LpToggle presolve = LpToggle::kDefault;
   LpMethod method = LpMethod::kDefault;
   LpThreads threads = LpThreads::kInherit;
-  int num_threads = 0;  // used by LpThreads::kFixed only
+  // Used by LpThreads::kFixed only; 0 = the backend's automatic count.
+  int num_threads = 0;
   // Parallelism inside one solve.  kDefault: leave alone.  The thread
   // policy takes precedence: kSerial implies no intra-solve parallelism
   // whatever this says; with kInherit or kFixed this toggle decides.

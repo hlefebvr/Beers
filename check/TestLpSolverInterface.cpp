@@ -1158,8 +1158,16 @@ TEST_CASE("LpIfaceTableau", "[lp_iface]") {
       REQUIRE(column.dim == num_row);
       for (HighsInt i = 0; i < num_row; i++)
         REQUIRE(std::fabs(column.array[i] - (i == p ? 1.0 : 0.0)) < 1e-9);
-      for (HighsInt k = 0; k < column.count; k++)
-        REQUIRE(column.array[column.index[k]] != 0.0);
+      // Bitwise the raw indexed getReducedColumn, in its order (stage 4b).
+      std::vector<double> raw_column(num_row);
+      std::vector<HighsInt> raw_column_index(num_row);
+      HighsInt raw_column_nz = -1;
+      REQUIRE(h.getReducedColumn(var, raw_column.data(), &raw_column_nz,
+                                 raw_column_index.data()) == HighsStatus::kOk);
+      REQUIRE(column.count == raw_column_nz);
+      for (HighsInt k = 0; k < raw_column_nz; k++)
+        REQUIRE(column.index[k] == raw_column_index[k]);
+      REQUIRE(column.array == raw_column);
     }
     // basisInverseRow equals the raw sparse B^{-1} row, in order.
     REQUIRE(be->basisInverseRow(p, binv) == LpReturn::kOk);
@@ -2560,4 +2568,183 @@ TEST_CASE("LpIfaceExtendedFormulationPattern", "[lp_iface]") {
   requireSameSolve(raw, raw_call, *be, be_call, result);
   REQUIRE(result.status == LpStatus::kOptimal);
   REQUIRE(be->rowDuals().size() == (size_t)be->numRows());
+}
+
+// Stage 4b, B12: the dual-vertex search's hand pivot on its dual polyhedron
+// LP (bilevel/core/dual_vertex_search.cpp).  The walk reads the basis
+// statuses and the basic header, takes tableau columns for its own ratio
+// test, installs the pivoted basis it builds (an alien basis: a fresh
+// HighsBasis before) and re-solves.  The interface sequence must be bitwise
+// the raw one: same solves, same header, same tableau columns in the same
+// order (the ratio test breaks near-ties in that order), same pivots.
+TEST_CASE("LpIfaceDualVertexPattern", "[lp_iface]") {
+  ensureScheduler();
+  size_t unsorted_columns = 0;
+  for (const char* name : {"adlittle", "25fv47"}) {
+    INFO("fixture " << name);
+    const HighsLp lp = ifaceMpsLp(name);
+    const HighsInt num_col = lp.num_col_, num_row = lp.num_row_;
+
+    // Before: hgs_aux_lp's preamble plus the walk's scale strategy.
+    RawHighs raw;
+    raw.setOptionValue("presolve", kHighsOffString);
+    raw.setOptionValue("simplex_carry_densities", true);
+    raw.setOptionValue("simplex_carry_dse_weights", true);
+    raw.setOptionValue("simplex_freeze_random_vectors", true);
+    raw.setOptionValue("simplex_scale_strategy", HighsInt{0});
+    REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+
+    // After: the factory instance.
+    std::unique_ptr<LpSolverInterface> be = createLpSolver(defaultLpBackend());
+    LpSettings settings;
+    settings.output = LpToggle::kOff;
+    settings.presolve = LpToggle::kOff;
+    settings.threads = LpThreads::kSerial;
+    REQUIRE(be->configure(settings) == LpReturn::kOk);
+    HighsLpBackend* hb = HighsLpBackend::from(be.get());
+    REQUIRE(hb != nullptr);
+    REQUIRE(hb->setHighsOptionValue("simplex_carry_densities", true) ==
+            HighsStatus::kOk);
+    REQUIRE(hb->setHighsOptionValue("simplex_carry_dse_weights", true) ==
+            HighsStatus::kOk);
+    REQUIRE(hb->setHighsOptionValue("simplex_freeze_random_vectors", true) ==
+            HighsStatus::kOk);
+    REQUIRE(hb->setHighsOptionValue("simplex_scale_strategy", HighsInt{0}) ==
+            HighsStatus::kOk);
+    REQUIRE(HighsLpBackend::loadHighsLpInto(*be, lp) == LpReturn::kOk);
+
+    // The start: costs replaced through the set form, then solved.
+    std::vector<double> cost(lp.col_cost_);
+    std::vector<HighsInt> idx(num_col);
+    for (HighsInt j = 0; j < num_col; j++) {
+      idx[j] = j;
+      cost[j] = std::fabs(cost[j]) + 0.25 * (j % 3);
+    }
+    REQUIRE(raw.changeColsCost(num_col, idx.data(), cost.data()) ==
+            HighsStatus::kOk);
+    REQUIRE(be->changeColCosts(num_col, idx.data(), cost.data()) ==
+            LpReturn::kOk);
+    LpSolveResult result;
+    HighsStatus raw_call = rawSerialRun(raw);
+    LpReturn be_call = be->solve(LpSolveRequest(), result);
+    requireSameSolve(raw, raw_call, *be, be_call, result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+
+    std::vector<double> w_raw(num_row), w_raw_again(num_row);
+    std::vector<HighsInt> w_raw_index(num_row);
+    LpSparseVector w;
+    int pivots = 0;
+    for (int move = 0; move < 6; move++) {
+      // State, as read_dual_state reads it.
+      const HighsBasis raw_basis = raw.getBasis();
+      REQUIRE(raw_basis.valid);
+      REQUIRE(be->basisValid());
+      std::vector<HighsInt> raw_basic(num_row);
+      REQUIRE(raw.getBasicVariables(raw_basic.data()) == HighsStatus::kOk);
+      const LpIndex* header = be->basicHeader();
+      REQUIRE(header != nullptr);
+      std::vector<HighsInt> basic(num_row);
+      for (HighsInt p = 0; p < num_row; p++) {
+        basic[p] = header[p] < num_col ? header[p]
+                                       : -(1 + header[p] - num_col);
+        REQUIRE(basic[p] == raw_basic[p]);
+      }
+      std::vector<LpBasisStatus> cstat(num_col);
+      std::vector<LpBasisStatus> rstat(num_row);
+      for (HighsInt j = 0; j < num_col; j++) {
+        cstat[j] = be->colBasisStatus(j);
+        REQUIRE(static_cast<int>(cstat[j]) ==
+                static_cast<int>(raw_basis.col_status[j]));
+      }
+      for (HighsInt i = 0; i < num_row; i++)
+        rstat[i] = be->rowBasisStatus(i);
+      const std::vector<double>& lam = be->colValues();
+      REQUIRE(lam == raw.getSolution().col_value);
+
+      // Every nonbasic column's tableau column, raw (indexed) and through
+      // the interface; the first one with a finite ratio is the move.
+      HighsInt enter = -1, leave_pos = -1;
+      bool leave_up = false;
+      for (HighsInt j = 0; j < num_col; j++) {
+        if (cstat[j] == LpBasisStatus::kBasic) continue;
+        HighsInt nnz = -1;
+        REQUIRE(raw.getReducedColumn(j, w_raw.data(), &nnz,
+                                     w_raw_index.data()) == HighsStatus::kOk);
+        REQUIRE(be->tableauColumn(j, w) == LpReturn::kOk);
+        REQUIRE(w.count == nnz);
+        bool sorted = true;
+        for (HighsInt k = 0; k < nnz; k++) {
+          REQUIRE(w.index[k] == w_raw_index[k]);
+          if (k > 0 && w_raw_index[k] < w_raw_index[k - 1]) sorted = false;
+        }
+        REQUIRE(w.array == w_raw);
+        if (!sorted) unsorted_columns++;
+        if (enter >= 0) continue;
+        // The walk's ratio test (towards the column's other bound).
+        const double dir = cstat[j] == LpBasisStatus::kUpper ? -1.0 : 1.0;
+        double tbest = kHighsInf, lw = 0.0;
+        HighsInt lpos = -1;
+        bool lup = false;
+        for (HighsInt k = 0; k < nnz; k++) {
+          const HighsInt i = w_raw_index[k];
+          const double wi = dir * w_raw[i];
+          if (std::fabs(wi) < 1e-9) continue;
+          const HighsInt v = basic[i];
+          if (v < 0) continue;
+          double ratio;
+          bool to_up = false;
+          if (wi > 0) {
+            if (!std::isfinite(lp.col_lower_[v])) continue;
+            ratio = (lam[v] - lp.col_lower_[v]) / wi;
+          } else {
+            if (!std::isfinite(lp.col_upper_[v])) continue;
+            ratio = (lp.col_upper_[v] - lam[v]) / (-wi);
+            to_up = true;
+          }
+          ratio = std::max(0.0, ratio);
+          if (ratio < tbest - 1e-12 ||
+              (ratio <= tbest + 1e-12 && lpos >= 0 && std::fabs(wi) > lw)) {
+            tbest = ratio;
+            lpos = i;
+            lup = to_up;
+            lw = std::fabs(wi);
+          }
+        }
+        if (lpos >= 0) {
+          enter = j;
+          leave_pos = lpos;
+          leave_up = lup;
+        }
+      }
+      if (enter < 0) break;
+
+      // The pivoted basis: a fresh (alien) HighsBasis before, an inexact
+      // LpBasis now.
+      HighsBasis b;
+      b.valid = true;
+      b.col_status = raw_basis.col_status;
+      b.row_status = raw_basis.row_status;
+      LpBasis lb;
+      lb.valid = true;
+      lb.exact = false;
+      lb.col_status = cstat;
+      lb.row_status = rstat;
+      b.col_status[enter] = HighsBasisStatus::kBasic;
+      lb.col_status[enter] = LpBasisStatus::kBasic;
+      const HighsInt v = basic[leave_pos];
+      b.col_status[v] =
+          leave_up ? HighsBasisStatus::kUpper : HighsBasisStatus::kLower;
+      lb.col_status[v] = leave_up ? LpBasisStatus::kUpper : LpBasisStatus::kLower;
+      const HighsStatus raw_set = raw.setBasis(b);
+      REQUIRE(be->setBasis(lb) == R(raw_set));
+      raw_call = rawSerialRun(raw);
+      be_call = be->solve(LpSolveRequest(), result);
+      requireSameSolve(raw, raw_call, *be, be_call, result);
+      if (result.status != LpStatus::kOptimal) break;
+      pivots++;
+    }
+    REQUIRE(pivots > 0);
+  }
+  // The order is exercised: some column's nonzeros are not in position order.
+  REQUIRE(unsorted_columns > 0);
 }

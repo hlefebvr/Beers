@@ -244,7 +244,9 @@ class LpSolverInterface {
   // entries).  Default: tableauRow() scattered.
   virtual LpReturn tableauRowDense(LpIndex position, double* row,
                                    const double* binv_row = nullptr);
-  // B^{-1} a_col (dimension num_row, indexed by basis position).
+  // B^{-1} a_col (dimension num_row, indexed by basis position).  The
+  // nonzeros are listed in the order the backend produced them, as for
+  // basisInverseRow().
   virtual LpReturn tableauColumn(LpIndex col, LpSparseVector& column);
 
   // ---- Optional: dual edge weights (kLpCapabilityDualEdgeWeights) --------
