@@ -164,9 +164,9 @@ class LpSolverInterface {
   // (result.work).  Calls solveNative().  Also stores lastResult().
   //
   // Refused before any work (kError, native_status = -1, no side effect):
-  // a finite work_limit or work_deadline with a method for which
-  // honoursWorkLimit() is false, and an interrupt flag with a method for
-  // which honoursInterrupt() is false.
+  // a finite work_limit or work_deadline for which
+  // honoursWorkLimit(request.method, request.crossover) is false, and an
+  // interrupt flag with a method for which honoursInterrupt() is false.
   LpReturn solve(const LpSolveRequest& request, LpSolveResult& result);
 
   // Whether a solve with `method` stops at the request's work limit, and
@@ -182,6 +182,11 @@ class LpSolverInterface {
   // decide whether a counted part runs at all.  A backend that counts all
   // of a method's work is stricter, and conforms.
   virtual bool honoursWorkLimit(
+      LpMethod method, LpToggle crossover = LpToggle::kDefault) const = 0;
+  // Whether a solve with `method` (and `crossover`, as above) counts ALL of
+  // its work, so that an honoured work limit bounds the whole solve rather
+  // than only its counted part.  false for a method that counts nothing.
+  virtual bool countsAllWork(
       LpMethod method, LpToggle crossover = LpToggle::kDefault) const = 0;
   virtual bool honoursInterrupt(LpMethod method) const = 0;
   const LpSolveResult& lastResult() const { return last_result_; }

@@ -1621,6 +1621,14 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     REQUIRE(!be.honoursWorkLimit(LpMethod::kBarrier, LpToggle::kOff));
     REQUIRE(!be.honoursWorkLimit(LpMethod::kFirstOrder));
     REQUIRE(!be.honoursWorkLimit(LpMethod::kFirstOrder, LpToggle::kOn));
+    // Whether an honoured limit bounds the whole solve: simplex only.
+    REQUIRE(be.countsAllWork(LpMethod::kDualSimplex));
+    REQUIRE(be.countsAllWork(LpMethod::kPrimalSimplex));
+    REQUIRE(be.countsAllWork(LpMethod::kDefault));  // "choose" is simplex
+    REQUIRE(!be.countsAllWork(LpMethod::kBarrier));
+    REQUIRE(!be.countsAllWork(LpMethod::kBarrier, LpToggle::kOn));
+    REQUIRE(!be.countsAllWork(LpMethod::kBarrier, LpToggle::kOff));
+    REQUIRE(!be.countsAllWork(LpMethod::kFirstOrder));
     REQUIRE(be.honoursInterrupt(LpMethod::kDualSimplex));
     REQUIRE(be.honoursInterrupt(LpMethod::kBarrier));
     REQUIRE(!be.honoursInterrupt(LpMethod::kFirstOrder));
@@ -1631,6 +1639,7 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     settings.method = LpMethod::kBarrier;
     REQUIRE(be.configure(settings) == LpReturn::kOk);
     REQUIRE(be.honoursWorkLimit(LpMethod::kDefault));
+    REQUIRE(!be.countsAllWork(LpMethod::kDefault));
     REQUIRE(be.highs().setOptionValue("run_crossover", kHighsOffString) ==
             HighsStatus::kOk);
     REQUIRE(!be.honoursWorkLimit(LpMethod::kDefault));
@@ -1700,6 +1709,7 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     REQUIRE(be.highs().setOptionValue("run_centring", true) ==
             HighsStatus::kOk);
     REQUIRE(!be.honoursWorkLimit(LpMethod::kDualSimplex));
+    REQUIRE(!be.countsAllWork(LpMethod::kDualSimplex));
     REQUIRE(be.honoursInterrupt(LpMethod::kDualSimplex));
     LpSolveRequest request;
     request.method = LpMethod::kDualSimplex;
@@ -1712,6 +1722,7 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
             HighsStatus::kOk);
     REQUIRE(be.highs().setOptionValue("icrash", true) == HighsStatus::kOk);
     REQUIRE(!be.honoursWorkLimit(LpMethod::kDualSimplex));
+    REQUIRE(!be.countsAllWork(LpMethod::kDualSimplex));
     REQUIRE(!be.honoursInterrupt(LpMethod::kDualSimplex));
   }
   // Barrier honours a preset interrupt flag.

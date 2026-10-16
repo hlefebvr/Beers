@@ -275,7 +275,8 @@ struct LpSolveRequest {
   // read as "none").
   double time_limit = kLpInf;
   // Work for this solve, in LP work units (see LpSolverInterface::effort()).
-  // kLpInf = none.
+  // kLpInf = none.  May bound only the counted part of the method's work;
+  // see LpSolverInterface::honoursWorkLimit() and countsAllWork().
   double work_limit = kLpInf;
   // Absolute stop on LpSolverInterface::effort() of THIS instance; the
   // tighter of work_limit and work_deadline applies.  Lets a migrated work

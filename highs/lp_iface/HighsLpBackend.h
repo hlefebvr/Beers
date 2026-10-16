@@ -121,6 +121,10 @@ class HighsLpBackend : public LpSolverInterface {
   // scheduler, run() creates one of num_threads.
   bool honoursWorkLimit(LpMethod method,
                         LpToggle crossover = LpToggle::kDefault) const override;
+  // Simplex only: barrier's interior point (and IPX's own crossover) count
+  // no ticks, first order counts none at all.
+  bool countsAllWork(LpMethod method,
+                     LpToggle crossover = LpToggle::kDefault) const override;
   bool honoursInterrupt(LpMethod method) const override;
 
   LpReturn loadModel(const LpModel& model) override;

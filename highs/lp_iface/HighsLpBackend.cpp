@@ -422,6 +422,12 @@ bool HighsLpBackend::honoursWorkLimit(LpMethod method,
   return options.run_crossover != kHighsOffString;
 }
 
+bool HighsLpBackend::countsAllWork(LpMethod method, LpToggle) const {
+  if (highs_.getOptions().run_centring) return false;
+  const LpMethod m = effectiveMethod(method);
+  return m == LpMethod::kDualSimplex || m == LpMethod::kPrimalSimplex;
+}
+
 bool HighsLpBackend::honoursInterrupt(LpMethod method) const {
   const LpMethod m = effectiveMethod(method);
   return m == LpMethod::kDualSimplex || m == LpMethod::kPrimalSimplex ||
