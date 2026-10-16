@@ -10,6 +10,8 @@
 
 #include <bilevel/core/bilevel_rounding.h>
 
+#include <bilevel/data/aux_lp.h>
+
 namespace highs::bilevel
 {
   namespace core
@@ -36,9 +38,11 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
               polish_.reset();
               polish_stale_ = false;
             }
-          polish_ticks0_ = polish_ ? polish_->cumulativeSyntheticTick() : 0.0;
+          polish_ticks0_ = polish_ ? polish_->effort() : 0.0;
           if (!polish_)
             build_polish();
+          if (!polish_)
+            return false;
           if (Index(point.size()) != num_cols_)
             {
               if (debug_)
@@ -85,8 +89,7 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
             return found;
           if (partial)
             {
-              const std::vector<Real> refined =
-                polish_->getSolution().col_value;
+              const std::vector<Real> refined = polish_->colValues();
               decode(refined, Mode::kPrimalTrust);
               found = polish_solve(remaining(t0, time_cap), /*record=*/true);
               if (!restore_bounds())
@@ -122,8 +125,7 @@ BilevelRounding::remaining(const std::chrono::steady_clock::time_point& t0,
 double
 BilevelRounding::polish_ticks_used() const
         {
-          return polish_ ? polish_->cumulativeSyntheticTick() - polish_ticks0_
-                         : 0.0;
+          return polish_ ? polish_->effort() - polish_ticks0_ : 0.0;
         }
 
 void
@@ -151,31 +153,43 @@ BilevelRounding::build_polish()
           lp.bilevel_.row_pairs.clear();
           num_cols_ = Index(lp.num_col_);
 
-          polish_.reset(new Highs());
-          // single-threaded: runs on its own async thread, keep it off the
-          // shared work-stealing pool
-          ::highs::bilevel::util::hgs_aux_lp(*polish_, 1,
-                                             /*presolve_off=*/true,
-                                             /*time_limit=*/0.0,
-                                             /*output=*/debug_);
-          polish_->passModel(lp);
+          // An auxiliary LP (aux_lp), single-threaded: runs on its own async
+          // thread, keep it off the shared work-stealing pool.  A failed load
+          // was ignored before (the restore originals below then read past
+          // an empty model); now it leaves no polish LP, and run() fails.
+          polish_ = ::highs::bilevel::util::make_aux_lp(
+            ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true,
+                                                    /*output=*/debug_));
+          polish_secs_ = 0.0;
+          if (polish_ &&
+              ::highs::bilevel::util::aux_lp_load(*polish_, std::move(lp))
+                != LpReturn::kOk)
+            polish_.reset();
+          if (!polish_)
+            {
+              std::cerr << "[round] polish LP not built\n";
+              return;
+            }
 
           // originals for restore_bounds(): only pair columns / pair rows
           // are ever touched
-          const HighsLp& plp = polish_->getLp();
+          const double* col_lo = polish_->colLowerData();
+          const double* col_hi = polish_->colUpperData();
+          const double* row_lo = polish_->rowLowerData();
+          const double* row_hi = polish_->rowUpperData();
           for (const auto& p : col_pairs_)
             {
-              col_orig_.push_back({p.first,  plp.col_lower_[p.first],
-                                              plp.col_upper_[p.first]});
-              col_orig_.push_back({p.second, plp.col_lower_[p.second],
-                                              plp.col_upper_[p.second]});
+              col_orig_.push_back({p.first,  col_lo[p.first],
+                                              col_hi[p.first]});
+              col_orig_.push_back({p.second, col_lo[p.second],
+                                              col_hi[p.second]});
             }
           for (const auto& p : row_pairs_)
             {
-              col_orig_.push_back({p.second, plp.col_lower_[p.second],
-                                              plp.col_upper_[p.second]});
-              row_orig_.push_back({p.first,  plp.row_lower_[p.first],
-                                              plp.row_upper_[p.first]});
+              col_orig_.push_back({p.second, col_lo[p.second],
+                                              col_hi[p.second]});
+              row_orig_.push_back({p.first,  row_lo[p.first],
+                                              row_hi[p.first]});
             }
           // integer columns are fixed at rounded values by every decode
           for (const auto& c : int_cols_)
@@ -187,11 +201,11 @@ BilevelRounding::restore_bounds()
         {
           bool ok = true;
           for (const auto& c : col_orig_)
-            ok = (polish_->changeColBounds(c.idx, c.lo, c.hi)
-                    == HighsStatus::kOk) && ok;
+            ok = (polish_->changeColBounds(1, &c.idx, &c.lo, &c.hi)
+                    == LpReturn::kOk) && ok;
           for (const auto& r : row_orig_)
-            ok = (polish_->changeRowBounds(r.idx, r.lo, r.hi)
-                    == HighsStatus::kOk) && ok;
+            ok = (polish_->changeRowBounds(1, &r.idx, &r.lo, &r.hi)
+                    == LpReturn::kOk) && ok;
           if (!ok)
             {
               polish_stale_ = true;
@@ -250,16 +264,16 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
                       // soundly discarded, instead of a second two-sided
                       // fix certifying a point that violates the
                       // overwritten pair.
-                      const HighsLp& plp = polish_->getLp();
                       if (up)
-                        polish_->changeColBounds(fix, bv,
-                                                 plp.col_upper_[fix]);
+                        ::highs::bilevel::util::aux_lp_set_lb(*polish_, fix, bv);
                       else
-                        polish_->changeColBounds(fix, plp.col_lower_[fix],
-                                                 bv);
+                        ::highs::bilevel::util::aux_lp_set_ub(*polish_, fix, bv);
                     }
                   else
-                    polish_->changeColBounds(fix, Real(0), Real(0));
+                    {
+                      const Real zero = Real(0);
+                      polish_->changeColBounds(1, &fix, &zero, &zero);
+                    }
                 }
               ++n_col_fix;
             }
@@ -325,17 +339,18 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
                 continue;
               if (fix_lam)
                 {
-                  polish_->changeColBounds(p.second, Real(0), Real(0));
+                  const Real zero = Real(0);
+                  polish_->changeColBounds(1, &p.second, &zero, &zero);
                   ++n_lam_fix;
                 }
               else if (hi < kHighsInf)
                 {
-                  polish_->changeRowBounds(p.first, hi, hi);
+                  polish_->changeRowBounds(1, &p.first, &hi, &hi);
                   ++n_row_active;
                 }
               else
                 {
-                  polish_->changeRowBounds(p.first, lo, lo);
+                  polish_->changeRowBounds(1, &p.first, &lo, &lo);
                   ++n_row_active;
                 }
             }
@@ -356,7 +371,7 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
                   last_key_.push_back(',');
                   if (!apply)
                     continue;
-                  polish_->changeColBounds(c.idx, v, v);
+                  polish_->changeColBounds(1, &c.idx, &v, &v);
                   ++n_int_fix;
                 }
             }
@@ -378,16 +393,21 @@ BilevelRounding::polish_solve(Real time_cap, bool record)
           // (larger) budget.  remaining() floors at 0.05s so this is not
           // reachable today; decline to solve rather than overrun if it ever
           // becomes so.
-          if (polish_->setOptionValue("time_limit", double(time_cap))
-                != HighsStatus::kOk)
+          if (!(double(time_cap) >= 0.0))
             {
               std::cerr << "[round] polish time limit " << double(time_cap)
                         << " rejected; skipping this polish solve\n";
               return false;
             }
+          // time_cap was an absolute limit on polish_'s accumulated run
+          // clock (see polish_secs_): this solve gets what that leaves.
+          LpSolveRequest request;
+          request.time_limit =
+            std::max(0.0, double(time_cap) - polish_secs_);
+          LpSolveResult result;
           try
             {
-              ::highs::bilevel::util::hgs_optimize(*polish_);
+              polish_->solve(request, result);
             }
           catch (const std::exception& e)
             {
@@ -395,19 +415,19 @@ BilevelRounding::polish_solve(Real time_cap, bool record)
                 std::cerr << "[round-dbg] polish threw: " << e.what() << "\n";
               return false;
             }
+          polish_secs_ += result.seconds;
           if (debug_)
             std::cerr << "[round-dbg] polish status = "
-                      << polish_->modelStatusToString(
-                           polish_->getModelStatus())
+                      << lpStatusToString(result.status)
                       << " obj = "
-                      << polish_->getInfo().objective_function_value << "\n";
-          if (::highs::bilevel::util::hgs_status(*polish_)
+                      << polish_->objectiveValue() << "\n";
+          if (::highs::bilevel::util::aux_lp_exit_code(result)
               != MIPSolverExitCode::OPTIMAL)
             return false;
           if (record)
             {
-              best_full_ = polish_->getSolution().col_value;
-              best_obj_  = polish_->getInfo().objective_function_value;
+              best_full_ = polish_->colValues();
+              best_obj_  = polish_->objectiveValue();
             }
           return true;
         }

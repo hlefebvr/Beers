@@ -44,6 +44,7 @@
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include "bilevel/core/det_effort.hpp"
+#include "lp_iface/LpSolverInterface.h"
 
 namespace highs::bilevel
 {
@@ -190,7 +191,12 @@ namespace highs::bilevel
         // lockstep with col_pairs_: pair side + reference bound (see ctor)
         const std::vector<char>& col_at_upper_;
         const std::vector<Real>& col_bound_;
-        std::unique_ptr<Highs> polish_;
+        std::unique_ptr<LpSolverInterface> polish_;
+        // Seconds polish_ has solved for.  Each polish solve's time_cap was
+        // written as an absolute HiGHS time_limit on this persistent
+        // instance, read against its accumulated run clock; the per-solve
+        // limit that keeps that reading is time_cap minus these seconds.
+        double polish_secs_ = 0.0;
         Index num_cols_ = 0;
         std::vector<IntCol> int_cols_;
         /// set by a failed restore_bounds(); run() rebuilds polish_ on the
