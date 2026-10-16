@@ -37,6 +37,15 @@ specialization. `HighsSimplexStats::num_dse_ftran_index_reuses` records actual
 avoided full-array scans, resets with the existing per-solve stats, and lets
 integration tests prove that the gate selected useful work. It adds no clocks,
 shadow solve, matrix copy, global summary or diagnostic environment option.
+On the local 64-bit ABI, the counter occupies existing padding with 32-bit
+`HighsInt`; it is appended with 64-bit `HighsInt`. Compile-time layout checks
+verified that existing field offsets are preserved in both configurations.
+
+The feature branch starts from `bilevel` and does not depend on PRs #18--20.
+Replay measurements apply the same kernel to the PR #20 stack, which provides
+the capture/replay tooling. V10 captures do not record this new gate, so the
+control runner explicitly clears or sets `HBS_DSE_FTRAN_UNORDERED` for every
+replay process. This does not change the V10 trace schema or its gate checks.
 
 ## Scoped measurement before implementation
 
@@ -71,6 +80,10 @@ array bits, count, unique index membership, packed snapshots and synthetic
 ticks. They exercise density thresholds, vector clearing/reuse, cancellation,
 tiny values, fallback paths, FT updates and reinversion. Solver tests exercise
 nonuniform scaling, serial DSE and known objectives under bound pins/releases.
-Registered ON/OFF processes must prove nonzero reuse when enabled and zero
-when disabled. Final build, ordinary LP/MIP and bilevel suite results, plus
+Registered ON/OFF processes must prove nonzero reuse when enabled in plain
+dual simplex and zero when disabled or when task/multi strategies are forced.
+The task graphs are exercised with one scheduler thread. The generic oracle
+asserts on all declared non-FT update modes (PF, MPF, APF), so those modes have
+only the direct source guard, not an executable fallback fixture.
+Final build, ordinary LP/MIP and bilevel suite results, plus
 uninstrumented replay/native controls, are recorded after execution.
