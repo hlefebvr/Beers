@@ -16,6 +16,7 @@
 #include "catch.hpp"
 #include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/LpSolverInterface.h"
+#include "mip/HighsAuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
 namespace {
@@ -2144,4 +2145,119 @@ TEST_CASE("LpIfaceConformanceViews", "[lp_iface]") {
     be->solve(LpSolveRequest(), result);
     requireViewsMatchQueries(*be);
   }
+}
+
+// The lambda-cleanup LP's pattern (stage 3): one persistent LP configured
+// once (log off, presolve off, carried densities and DSE weights, a sticky
+// iteration limit), edited and re-solved warm, with a cumulative work
+// deadline on every solve and a cold retry.  Before stage 3 it was a raw
+// Highs solved through runAuxiliary() with a tick-clamp callback installed
+// once; the factory instance with LpThreads::kSerial and work_deadline must
+// match it bitwise.  Run on a thread of a -j 2 scheduler, where a
+// hard-coded threads=1 would be refused.
+TEST_CASE("LpIfaceAuxiliaryPattern", "[lp_iface]") {
+  const int kThreads = 2;
+  Highs outer;
+  outer.resetGlobalScheduler(true);
+  outer.setOptionValue("output_flag", false);
+  outer.setOptionValue("threads", kThreads);
+  REQUIRE(outer.passModel(ifaceTinyLp()) == HighsStatus::kOk);
+  REQUIRE(outer.run() == HighsStatus::kOk);
+  REQUIRE(highs::parallel::attached_num_threads() == kThreads);
+
+  const HighsLp lp = ifaceAdlittle();
+  double full_ticks = 0;
+  {
+    RawHighs h;
+    REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+    REQUIRE(runAuxiliary(h) == HighsStatus::kOk);
+    full_ticks = h.cumulativeSyntheticTick();
+  }
+  REQUIRE(full_ticks > 0);
+
+  // Before: the raw recipe.
+  RawHighs raw;
+  raw.setOptionValue("presolve", kHighsOffString);
+  raw.setOptionValue("simplex_carry_densities", true);
+  raw.setOptionValue("simplex_carry_dse_weights", true);
+  raw.setOptionValue("simplex_iteration_limit", HighsInt{10000});
+  double stop = 1e300;
+  {
+    Highs* rp = &raw;
+    const double* sp = &stop;
+    raw.setCallback(
+        [rp, sp](int, const std::string&, const HighsCallbackOutput*,
+                 HighsCallbackInput* data_in, void*) {
+          data_in->user_interrupt = rp->cumulativeSyntheticTick() > *sp;
+        },
+        nullptr);
+    raw.startCallback(kCallbackSimplexInterrupt);
+  }
+  REQUIRE(raw.passModel(lp) == HighsStatus::kOk);
+
+  // After: the factory instance, neutral settings plus HiGHS-only tuning.
+  std::unique_ptr<LpSolverInterface> be = createLpSolver(defaultLpBackend());
+  REQUIRE(be != nullptr);
+  LpSettings settings;
+  settings.output = LpToggle::kOff;
+  settings.presolve = LpToggle::kOff;
+  settings.threads = LpThreads::kSerial;
+  settings.iteration_limit = 10000;
+  REQUIRE(be->configure(settings) == LpReturn::kOk);
+  HighsLpBackend* hb = HighsLpBackend::from(be.get());
+  REQUIRE(hb != nullptr);
+  REQUIRE(hb->setHighsOptionValue("simplex_carry_densities", true) ==
+          HighsStatus::kOk);
+  REQUIRE(hb->setHighsOptionValue("simplex_carry_dse_weights", true) ==
+          HighsStatus::kOk);
+  REQUIRE(be->loadModel(toModel(lp)) == LpReturn::kOk);
+
+  auto request = [&](LpStart start) {
+    LpSolveRequest r;
+    r.start = start;
+    r.time_limit = 1e3;
+    r.work_deadline = stop;
+    return r;
+  };
+  LpSolveResult result;
+  // 1. First solve (cold by construction).
+  raw.setOptionValue("time_limit", raw.getRunTime() + 1e3);
+  HighsStatus raw_call = runAuxiliary(raw);
+  LpReturn be_call = be->solve(request(LpStart::kWarm), result);
+  requireSameSolve(raw, raw_call, *be, be_call, result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  REQUIRE(raw.getOptions().threads == kThreads);
+  REQUIRE(hb->highs().getOptions().threads == kThreads);
+  REQUIRE(hb->highs().getOptions().parallel == kHighsOffString);
+
+  // 2. Cost and row-bound edits, warm re-solve.
+  std::vector<double> cost(lp.col_cost_.begin(), lp.col_cost_.begin() + 10);
+  for (double& c : cost) c *= 1.5;
+  REQUIRE(raw.changeColsCost(0, 9, cost.data()) == HighsStatus::kOk);
+  REQUIRE(be->changeColCostsRange(0, 9, cost.data()) == LpReturn::kOk);
+  const LpIndex row = 0;
+  const double lo = lp.row_lower_[0] - 1, up = lp.row_upper_[0] + 1;
+  REQUIRE(raw.changeRowBounds(row, lo, up) == HighsStatus::kOk);
+  REQUIRE(be->changeRowBounds(1, &row, &lo, &up) == LpReturn::kOk);
+  raw_call = runAuxiliary(raw);
+  be_call = be->solve(request(LpStart::kWarm), result);
+  requireSameSolve(raw, raw_call, *be, be_call, result);
+
+  // 3. Cold solve under a deadline that binds.
+  stop = raw.cumulativeSyntheticTick() + 0.1 * full_ticks;
+  raw.clearSolver();
+  raw_call = runAuxiliary(raw);
+  REQUIRE(raw.getModelStatus() == HighsModelStatus::kInterrupt);
+  be_call = be->solve(request(LpStart::kCold), result);
+  requireSameSolve(raw, raw_call, *be, be_call, result, true);
+
+  // 4. Cold retry with the deadline out of reach.
+  stop = 1e300;
+  raw.clearSolver();
+  raw_call = runAuxiliary(raw);
+  be_call = be->solve(request(LpStart::kCold), result);
+  requireSameSolve(raw, raw_call, *be, be_call, result);
+  REQUIRE(result.status == LpStatus::kOptimal);
+
+  outer.resetGlobalScheduler(true);
 }
