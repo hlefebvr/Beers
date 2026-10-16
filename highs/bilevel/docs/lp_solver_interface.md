@@ -1,14 +1,17 @@
 # Solver-neutral LP interface
 
-Status: **stage 3 (2026-10-16).** Headers, `.cpp` bodies of the HiGHS
+Status: **stage 4a (2026-10-16).** Headers, `.cpp` bodies of the HiGHS
 backend and `[lp_iface]` unit tests in
 [`highs/lp_iface/`](../../lp_iface/). The MIP layer's node LP
-(`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it) and the
-λ-cleanup LP (M11) run on the interface; the bilevel auxiliary LPs do not
-yet (stage 4). Where the implementation departs from the briefs below, see
-[Stage 1 deviations](#stage-1-deviations),
-[Stage 2](#stage-2-node-lp-on-the-interface) and
-[Stage 3](#stage-3-λ-cleanup-lp-on-the-interface). This note
+(`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it), the
+λ-cleanup LP (M11), the certification repair LP (M10) and the SD root
+aggregate's probe and EF LPs (M12, M13) run on the interface; every MIP-layer
+LP solve does except the out-of-scope M8 and M9. The bilevel auxiliary LPs
+do not yet (stage 4). Where the implementation departs from the briefs
+below, see [Stage 1 deviations](#stage-1-deviations),
+[Stage 2](#stage-2-node-lp-on-the-interface),
+[Stage 3](#stage-3-λ-cleanup-lp-on-the-interface) and
+[Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface). This note
 replaces the earlier draft "Node-LP engine seam and a bilevel-owned dual
 simplex". That draft was a node-LP-only seam whose contract was HiGHS-coupled
 (`accepts(const Highs&)`, `solve(Highs&)`, ticks in HEkk units). From it this
@@ -214,7 +217,7 @@ built on one thread and solved on another.
 | Policy | HiGHS | CPLEX |
 |---|---|---|
 | `kInherit` | touch nothing (the node LP keeps its configured options) | backend default |
-| `kSerial` | exactly `runAuxiliary`: `threads = auxiliarySolveThreads()`, `parallel = off` | `CPX_PARAM_THREADS = 1` |
+| `kSerial` | `threads = auxiliarySolveThreads()` (`mip/HighsAuxiliarySolve.h`), `parallel = off`: the former `runAuxiliary`, deleted in stage 4a | `CPX_PARAM_THREADS = 1` |
 | `kFixed` | `threads = num_threads`. Invalid on a scheduler thread of another size | `CPX_PARAM_THREADS = num_threads` |
 
 `hgs_optimize`'s conditional swap-and-restore has the same effect as
@@ -305,6 +308,7 @@ out-of-scope rule above.
 | 1 | `.cpp` bodies, HiGHS backend, unit tests, build registration. **No call site changes** | Unit tests (brief below); full `ctest`. A diff check proves nothing outside the new files and build lists changed, so behaviour is bitwise neutral by construction |
 | 2 (done: [Stage 2](#stage-2-node-lp-on-the-interface)) | `HighsLpRelaxation` holds `std::unique_ptr<LpSolverInterface>` (M1, M2, M5, M6). Close the 105 `getLpSolver()` leaks with neutral accessors on the relaxation (bounds, costs, basis, solution reads, effort, tableau). Move the frozen-randvec guard into the backend. M8/M9 use the raw solver through a tagged cast. Sites keep their `HighsLp`: they load it with `HighsLpBackend::loadHighsLp` (no copy) or convert with `fromHighsLp`; any `HighsLp`-building helper lives in the adapter or a separate adapter file, never in the neutral layer. Code that reads `getLp()` today switches to the query methods | **Bitwise neutral.** Full CI suite. Node-LP replay digests identical, where the trace tooling (#14) has landed. Default-behaviour control (the eight-instance set used for PR #23, including a `mip-lp` case): identical status, primal/dual bounds, nodes, LP iterations and ticks, at `-j 1` and `-j 2`. Plain-HiGHS `unit_tests` (shared layer). Any difference is a routing bug, not noise |
 | 3 (done: [Stage 3](#stage-3-λ-cleanup-lp-on-the-interface)) | λ-cleanup LP (M11) | Bitwise neutral on cleanup-active instances at `-j 1` and `-j 2` (the threads policy replaces `runAuxiliary`); `hbs_*` suite; a gate-fired check that the cleanup ran |
+| 4a (done: [Stage 4a](#stage-4a-repair-and-sd-root-lps-on-the-interface)) | The remaining MIP-layer auxiliary LPs: repair LP (M10), SD root probe (M12) and EF (M13); `runAuxiliary` deleted | Bitwise neutral where they fire at `-j 1`; at `-j 2` where the baseline reproduces itself; `[lp_iface]` pattern tests |
 | 4 | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `hbs_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
 | 5 | CPLEX backend as an optional CMake target (`-DLP_IFACE_CPLEX=ON`, `CPLEX_ROOT`); default builds stay CPLEX-free. `lp_backend` option. `LpHighsShadow` | Conformance: the stage 1 tests run over every available backend, in a runtime loop. Fixture tests for row-sense, ranged-row, free-row and basis-status round trips, Farkas validity, `B^{-1}B = I`. Calibration of `nativeEffortPerUnit`. Matched-run sweep (`highs` vs `cplex`) under the evaluation repo's methodology |
 
@@ -781,7 +785,7 @@ setting with a neutral meaning.
 5. **`runAuxiliary` stays.** Its remaining callers are the SD root
    aggregation probe and EF solve (`HighsSdRootAggregate.cpp`, stage 4)
    and `TestAuxiliarySolve.cpp`; the backend's `kSerial` calls its
-   `auxiliarySolveThreads()`.
+   `auxiliarySolveThreads()`. (Deleted in stage 4a, once those moved.)
 6. **Effort keeps its arithmetic.** `ticks()` is `ticks_retired +
    lpEffort()`, as before with `cumulativeSyntheticTick()`. The CLNS
    clamp keeps its `ticks() - ticks_retired` expression, which is not
@@ -842,6 +846,226 @@ over baseline, all runs identical in their deterministic fields:
 No per-solve overhead is visible on the tiny LPs (about 50 us per
 cleanup on 2AP05).
 
+## Stage 4a: repair and SD root LPs on the interface
+
+The last three MIP-layer LP solves moved: the certification repair LP of
+`transformNewIntegerFeasibleSolution` (M10: the persistent `repair_lp_` and
+the fresh LP of `HBS_REPAIR_PERSIST=0`, `mip/HighsMipSolverData.cpp`) and
+the SD root aggregate's plain-LP probe (M12) and extended-formulation LP
+(M13, `mip/HighsSdRootAggregate.cpp`). Each is a
+`createLpSolver(defaultLpBackend())` instance; the site code names no HiGHS
+option, status or call, so a CPLEX backend would serve all three unchanged.
+`runAuxiliary` lost its last caller and is gone. No flag, environment knob
+or default changed; `solver_options.md` changed only where it named the
+deleted mechanism (the `-j` row).
+
+Confirmed by reading, not migrated: M9 (`startAnalyticCenterComputation`)
+solves with `run_centring` on IPX or HiPO (out of scope), and the two
+`Highs h` of `HighsSdRootAggregate.cpp` (the degenerate linear row and the
+corner / aggregated rows) only `passModel`, `addRow` and `getLp` to append
+rows to the presolved model: no solve.
+
+### Option and call audit
+
+M10, the repair LP:
+
+| Before (raw `Highs`) | Now | Why |
+|---|---|---|
+| `new Highs()` | `createLpSolver(defaultLpBackend())` | factory |
+| `setProfiling(mipsolver.profiling_)` | `HighsLpBackend::from()->setProfiling` | HiGHS set-up (`optimizeLp` dereferences the target) |
+| `optimizeLp()` | `setEntry(HighsLpEntry::kOptimizeLp)` at set-up, then `solve()` | HiGHS set-up: the MIP's minimal solve entry |
+| `output_flag = false`; dead `debug_report` branch (`log_dev_level`, `highs_analysis_level`) | `LpSettings::output = kOff`; branch removed | neutral meaning |
+| `primal_feasibility_tolerance` = `mip_feasibility_tolerance`, at most 1e-7 with row pairs | `LpSettings::primal_feasibility_tolerance`, same value | neutral meaning |
+| `presolve` = `choose`, or `off` under `mip_root_presolve_only` | `LpSettings::presolve` = `kDefault` or `kOff` (decision 4) | neutral meaning |
+| `solver = simplex` | `LpSettings::method = kDualSimplex` (HiGHS: `solver = simplex` and `simplex_strategy` = dual, its default) | neutral meaning |
+| `threads`, `parallel` not written (HiGHS defaults 0 and `choose`) | `LpSettings::threads = kSerial` (decision 2) | neutral meaning |
+| inherited: no `passOptions`, so every other option (`dual_feasibility_tolerance` 1e-7, `random_seed` 0, ...) at HiGHS's defaults | left at the backend's defaults (decision 3) | nothing came from the MIP |
+| `time_limit = getRunTime() + max(remaining, 0.1)` before each solve | `LpSolveRequest::time_limit = max(remaining, 0.1)` | neutral meaning; the 0.1 s floor kept |
+| `setCallback` at build; `startCallback` / `stopCallback` around a capped solve; `repair_stop_tick_ = ticks0 + cap` | `LpSolveRequest::work_limit = cap` (`kHighsInf`, which is `kLpInf`: none); `repair_stop_tick_` removed | neutral meaning (decision 5) |
+| `cumulativeSyntheticTick()` delta per solve | `LpSolveResult::work` | one unit is one tick exactly |
+| `getInfo().simplex_iteration_count` | `LpSolveResult::simplex_iterations`, a failed solve's -1 not summed | neutral result |
+| `getModelStatus()`: `kInterrupt`, `kOptimal`, `kInfeasible`, `kTimeLimit` | `LpSolveResult::status`: `kWorkLimit` or `kInterrupted`, `kOptimal`, `kInfeasible`, `kTimeLimit` (decision 6) | status table |
+| `getBasis().valid`, `getNumCol()`, `getNumRow()` | `basisValid()`, `numCols()`, `numRows()` | neutral queries |
+| `changeColsBounds(0, n-1, ...)`, `changeRowsBounds(0, m-1, ...)`, required `kOk` | `changeColBoundsRange`, `changeRowBoundsRange`, required `kOk` | one-to-one |
+| `passModel(HighsLp)` | `HighsLpBackend::loadHighsLpInto` (decision 1) | load path |
+| `getInfo().primal_solution_status == kSolutionStatusFeasible`; `getSolution()` | `lastResult().primal_status == kFeasible`; `colValues`, `colDuals`, `rowValues`, `rowDuals`, `primalValuesValid`, `dualValuesValid` into the `HighsSolution` | neutral result and accessors |
+| `modelStatusToString` in the `-V` `[repair]` line | `lpStatusToString` | neutral names |
+
+M12, the SD plain-LP probe:
+
+| Before (raw `Highs`) | Now | Why |
+|---|---|---|
+| `Highs probe` | factory instance | factory |
+| `applyRelaxationSolverOptions`, neutral part: `output_flag` off, `random_seed` = the MIP's, `primal_feasibility_tolerance` = `mip_feasibility_tolerance`, `dual_feasibility_tolerance` = a tenth of it | `HighsLpRelaxation::relaxationSettings` through `configure()` | the inherited MIP settings reach every backend |
+| `applyRelaxationSolverOptions`, HiGHS part: `simplex_scale_strategy` (and `HIGHS_MIP_LP_NO_SCALING`), `simplex_dual_edge_weight_strategy` (`HBS_NODE_EDGEWT`), `dual_simplex_cost_perturbation_multiplier` (`HBS_NODE_NO_PERTURB`), `simplex_freeze_random_vectors`, `simplex_carry_densities`, `simplex_carry_dse_weights`, `simplex_price_strategy`, `simplex_update_limit` | `HighsLpRelaxation::applyRelaxationTuning` through `from()` | HiGHS tuning with no neutral meaning; path and performance only |
+| `output_flag = false` (again) | in `relaxationSettings` | neutral meaning |
+| `solver`, `presolve` not written (HiGHS: `choose`, `choose`) | `kDefault` (unchanged) | the backend's own choice, as before |
+| `runAuxiliary` | `LpSettings::threads = kSerial` | neutral meaning |
+| `time_limit = remaining` (on the fresh instance's clock); `remaining <= 0` returns before the solve | `LpSolveRequest::time_limit = remaining`; the early return kept | neutral meaning (decision 5) |
+| `passModel(plainlp)` (copy) `!= kOk` | `loadHighsLpInto(*probe, plainlp)` `!= kOk` | load path |
+| `run() == kError`; `getModelStatus() == kOptimal` | `solve() == kError`; `LpSolveResult::status == kOptimal` | neutral result |
+| `getSolution().col_value` (gate, `sd_plain_rootlpsol`) | `colValues()` | neutral accessor |
+| `getBasis().valid`; `sd_probe_basis = getBasis()` | `basisValid()`; `getBasis(LpBasis)` + `toHighsBasis` (decision 7) | the MIP keeps a `HighsBasis` |
+| `getInfo().simplex_iteration_count` (`sd_probe_iters`, `-V`) | `LpSolveResult::simplex_iterations` | neutral result |
+| `modelStatusToString` in the "not optimal" verdict | `lpStatusToString` | neutral names |
+
+M13, the SD extended formulation:
+
+| Before (raw `Highs`) | Now | Why |
+|---|---|---|
+| `Highs ef` | factory instance | factory |
+| `output_flag = false`, `presolve = on` | `LpSettings::output = kOff`, `presolve = kOn` | neutral meaning |
+| `runAuxiliary` | `LpSettings::threads = kSerial` | neutral meaning |
+| inherited: a default `Highs` (tolerances, seed, `solver = choose`) | the backend's defaults (decision 3) | nothing came from the MIP |
+| `time_limit = remaining`; `remaining <= 0` returns | `LpSolveRequest::time_limit = remaining`; early return kept | neutral meaning |
+| `passModel(std::move(plainlp))` | `loadHighsLpInto(*ef, std::move(plainlp))` | load path |
+| `addCols(nl, 0, -inf, inf, 0, nullptr, nullptr, nullptr)` | `addCols(nl, ..., 0, starts, nullptr, nullptr)` with `nl` zero starts | the contract's start array; HiGHS reads none with no nonzeros |
+| `addRow(lo, up, ...)` per block row | `addRows(1, &lo, &up, nnz, &zero, ...)` per row | `Highs::addRow` is exactly `addRows(1, ...)` |
+| `run() == kOk` and `kOptimal` | `solve() == kOk` and `kOptimal` | neutral result |
+| `getSolution().row_dual` (aggregation) | `rowDuals()` | neutral accessor (in the interface since stage 1) |
+| `getInfo()` iterations and objective (`-V`) | `LpSolveResult::simplex_iterations`, `objective` | neutral result |
+| `modelStatusToString` in the "not solved" verdict | `lpStatusToString` | neutral names |
+
+The interface needed nothing new for M13: `addCols`, `addRows`, `presolve`
+and `rowDuals` were all core. `HighsLpBackend` uses added: M10 `setEntry`
+and `setProfiling` at set-up, M12 `applyRelaxationTuning` at set-up (both
+HiGHS set-up with no neutral meaning), and the static `loadHighsLpInto`
+(conversion, no instance access). M13 has none.
+
+### Decisions
+
+1. **One load helper.** `HighsLpBackend::loadHighsLpInto(solver, lp)`
+   loads a `HighsLp` into any backend: `loadHighsLp` (no copy, annotation
+   channels forwarded) on the HiGHS adapter, `fromHighsLp` + `loadModel` on
+   any other; both refuse a non-continuous integrality. The relaxation's
+   `loadModel` spelled out the same two branches and now calls it too. It
+   lives on the adapter, not in the neutral layer, because it takes a
+   `HighsLp`.
+2. **The repair LP states its thread policy.** It never wrote `threads` or
+   `parallel`, but it was already a serial solve on the calling thread:
+   `optimizeLp` never reads `threads` (only `run()` does, in
+   `initializeMultiThreading`), and HiGHS's dual simplex never reads
+   `parallel` (`HEkk::chooseSimplexStrategyThreads` keeps the serial dual;
+   only HiPO reads it). `kSerial` is that meaning, and keeps a backend whose
+   default is parallel from using it here. On HiGHS its two option writes
+   are inert: `LpIfaceRepairPattern` matches the raw recipe bitwise while
+   the two instances' `parallel` options differ.
+3. **Backend defaults stay backend defaults.** The repair LP and the EF
+   never inherited MIP options: their dual feasibility tolerance, seed and
+   the rest were HiGHS's defaults. They are left at the backend's defaults
+   rather than pinned to HiGHS's values, which would encode one backend's
+   defaults as if they were the MIP's settings. The probe did inherit the
+   MIP's (through `applyRelaxationSolverOptions`); those now reach every
+   backend through `relaxationSettings`. Whether a second backend needs
+   pinned tolerances here is a stage 5 calibration question
+   ([open question 8](#open-questions)).
+4. **"choose" is the backend's choice.** The repair LP wrote `presolve =
+   choose`, which is HiGHS's default: `kDefault`. `mip_root_presolve_only`
+   still turns it off. The EF's explicit `on` is `kOn`.
+5. **Limits are per solve.** The repair LP already set its time limit
+   before each solve; the request carries the same `max(remaining, 0.1)`.
+   The probe and EF wrote `remaining` as an absolute limit on a fresh
+   instance's run clock (microseconds since construction); the backend now
+   adds `getRunTime()`, which differs by that offset and matters only when
+   the limit binds. The repair's tick cap becomes `work_limit`, relative to
+   the solve's start: the backend's stop is `effort() + cap`, the old
+   `ticks0 + cap` (a unit is a tick, the conversion multiplies by 1.0), and
+   an infinite cap installs nothing, as the old code started no callback.
+   `result.work` is the old tick delta, so `repair_cold_ticks_`, the warm
+   cap and the cold-redo budget keep their values.
+6. **Statuses.** A capped stop is `kWorkLimit` (HiGHS `kInterrupt`);
+   `kInterrupted` is treated the same, though nothing else can interrupt
+   this LP. Merged statuses: HiGHS's `kModelEmpty` is now `kOptimal` or
+   `kInfeasible` from the row bounds (it counted as a lost warm solve), and
+   `kObjectiveTarget` is `kUnknown` (lost either way). An empty repair LP
+   would need an `orig_model_` without columns; whatever its row bounds, it
+   certifies nothing either way.
+7. **The probe basis stays a `HighsBasis`.** `seedRootLpFromVacuousProbe`
+   edits it in HiGHS's index space (as stage 2 decision 3 left
+   `firstrootbasis`). The probe's `LpBasis` is converted with
+   `toHighsBasis` into a fresh `HighsBasis`, with `useful = valid` as
+   `HighsLpRelaxation::getBasis` does; statuses, validity and the HiGHS DSE
+   payload round-trip exactly, and the seed converts it back on install.
+8. **`runAuxiliary` is gone.** `mip/HighsAuxiliarySolve.h` keeps only
+   `auxiliarySolveThreads()`, which the backend's `kSerial` applies.
+   `AuxiliarySolveThreads` (`[parallel]`) now solves a `kSerial` factory
+   instance on the outer solve's thread, a scheduler worker and a fresh
+   thread, and checks the `threads` and `parallel` options the backend set
+   (`2`, `2`, `1`; `off`); it still shows the raw `threads = 1` trap.
+   `LpIfaceAuxiliaryPattern` compares against the old recipe written out
+   in the test (`rawSerialRun`).
+9. **The relaxation's option block lost its plain-`Highs` half.**
+   `applyRelaxationSolverOptions` and the option sink that wrote either to
+   a `Highs` or to the backend existed only for the probe. What remains is
+   `relaxationSettings` (neutral) and `applyRelaxationTuning` (HiGHS),
+   which the node LP and the probe share.
+
+### Deviations
+
+| Before | Now | Reason |
+|---|---|---|
+| A failed repair `passModel` was ignored and the LP solved whatever it held | A failed factory, `configure` or load leaves no repair LP: the repair fails (`-V`: `status=no-lp`) | No LP that may not match the model. Never reached in the control runs |
+| A failed repair solve's iteration count (-1 after an invalidating error) was summed | not summed | `LpSolveResult` contract. Never reached |
+| A failed probe set-up was a failed `passModel` | a `nullptr` factory or failed `configure` also counts as "plain probe solve failed"; for the EF, as "EF not solved to optimality" | Same verdicts. Never reached |
+| HiGHS status names in `-V` lines and in the two non-optimal SD verdicts | `lpStatusToString` (a capped repair solve reads `Work limit`, not `Interrupted by user`; an EF that never ran reads `Not solved`, not `Not Set`) | Neutral names; no deterministic field changes |
+| Stage plan: bitwise at -j 2 | Bitwise only where the baseline reproduces itself | As in stages 2 and 3 |
+
+### Hatch census
+
+No new escape hatch: none of the three sites reaches
+`HighsLpBackend::highs()`. The tagged-cast count stays at one
+(`LPIFACE-HATCH(M8)`). The raw `Highs` objects left in `highs/mip`:
+
+| Site | Why it stays |
+|---|---|
+| `HighsMipSolverData::startAnalyticCenterComputation`, `Highs ipm` (M9) | Out of scope: an IPX / HiPO solve with `run_centring` |
+| `HighsLpRelaxation::runRootRace`, the lane `Highs` copies (M8), behind the one tagged cast | Out of scope: HiGHS-specific racing |
+| `HighsLpRelaxation::rootLpMethods`, `Highs h` | Asks whether this build accepts `solver = hipo` for the race's lane list (M8); no model, no solve |
+| `HighsSdRootAggregate.cpp`, two `Highs h` (the degenerate linear row; the corner and aggregated rows) | Model editing: `passModel`, `addRow`, `getLp` append rows to the presolved model; no solve |
+
+### Validation
+
+Baseline: the stage 3 head (72809d1273) exported and built with the same
+flags (Release, `BUILD_BILEVEL`, `ALL_TESTS`). Candidate: the stage 4a head.
+The deterministic fields are stage 3's plus the default-view `SD root
+block` row and, in the `-V` runs, every `[repair]` line and the
+`[sd-root-agg]` gate, EF and seed lines (wall times stripped). Where each
+site fires in the control set (`-j 1`):
+
+| Site | Runs |
+|---|---|
+| repair LP (M10) | 8 of the 17 bilevel runs: enigma-0.5 (83 repairs, all infeasible), 2AP05-1 (4), bmilplib_410_10 `mip-lp` (3), air05-0.1, eil33-2_0_100, xuLarge500-1 (2 each), general30 `mip-lp`, plusBCPIns_10_7_1 (1 each) |
+| probe (M12) | 14 runs; a vacuous gate (no EF, the probe basis seeds the root LP) on bmilplib_410_10 in both modes and xuLarge500-1 |
+| EF (M13) | the other 11: 2AP05-1/-2, general20-4, general30 (both modes), interKP-100-1-1, interKP-400-3-1, interdiction40-7, OR5x500, plusBCPIns, nexp (14,013 EF iterations) |
+
+| Check | Result |
+|---|---|
+| -j 1, 24 runs (stage 3's control set, enigma-0.1 included for the pump) | identical, `SD root block` rows and `Repair LPs` counters included |
+| -j 1 with `-V`, 11 site-firing runs | identical: 91 `[repair]` lines (status, iterations, ticks, warm/cold counters, certified, objective) and 18 `[sd-root-agg]` gate / EF lines (margin, iterations, EF objective) |
+| `HBS_REPAIR_PERSIST=0` (the `tmp_lp` path), 6 runs with `-V` | identical; 89 fresh-LP repairs |
+| Warm cap forced to bind (both arms patched alike: `kRepairWarmTickFactor` 0.05, floor 0), 4 runs | identical; 4 warm solves stopped at the work cap and redone cold (`cold_redo` up to 3) |
+| User-heuristic child cases `det`, `flooddet`, `flood`, `nodebudget`, `bogus`, `nodeaccept` | same verdicts in both arms (wall-time lines aside) |
+| -j 2, control set, two runs per arm | the sites fire in both arms on the same runs: 16 `SD root block` rows (11 EF, 3 vacuous gates) in every run, 147-218 repair LPs per sweep; no failed probe, EF or repair solve (`plain probe solve failed`, `EF not solved`, `status=Error` / `no-lp`: 0) and λ-cleanup `error` 0. Statuses and objectives agree on every run except general30 `mip-lp` (below) |
+| -j 2, self-reproducible baseline | bmilplib_410_10, eil33-2_0_100, general20-4, interKP-100-1-1, interdiction40-7, nexp, plusBCPIns, xuLarge500-1 and the 7 plain MIPs: identical to the candidate, both runs |
+| -j 2, `-V` site set, two runs per arm | per run 9 probe gates, 7 EF solves, 2 vacuous gates and 135-172 `[repair]` lines in both arms; none failed |
+| -j 2, general30 `mip-lp`, 10 runs per arm | node-limited (30,000 nodes) and not reproducible in either arm: 8 distinct primal values in the baseline's 10 runs, 9 in the candidate's; 300076.914 and 399808.914 occur in both. The baseline's own -j 2 variation, as in stage 3 |
+
+Tests: full `ctest` (280), `ctest -R hbs` (112), each `[lp_iface]` case on
+its own (35), `AuxiliarySolveThreads` retargeted as above. The new
+`LpIfaceLoadHighsLpInto` covers both load paths (a backend that does not
+identify as HiGHS takes `fromHighsLp` + `loadModel`) and their refusal;
+`LpIfaceRepairPattern` pins M10 against its raw recipe on the `optimizeLp`
+entry (cold presolved; warm after full bound resets under a binding relative
+work cap; warm uncapped); `LpIfaceExtendedFormulationPattern` pins M13's
+`addCols` / `addRows` / presolve-on pattern and its row duals against the
+raw recipe. The neutrality check prints only the allowed hits; the neutral
+layer did not change in this stage.
+
+Performance: the sites are cold. The repair LP runs once per published
+point that fails `solutionFeasible` (in the -j 1 control: 83 on enigma-0.5,
+1-4 on seven runs, none on the rest); the probe and the EF run at most once
+per solve. No timing comparison was made.
+
 ## Open questions
 
 1. **CPLEX ranged rows and slack sign.** The `CPX_AT_UPPER` direction for
@@ -869,6 +1093,12 @@ cleanup on 2AP05).
    interface, with the old draft's epoch and handoff rules. It is not
    scheduled; the hunk audit of the existing simplex divergence remains its
    prerequisite.
+8. **Backend defaults on the repair LP and the EF.** Both run with the
+   backend's default dual feasibility tolerance (HiGHS 1e-7; CPLEX's
+   `EPOPT` default is 1e-6) and seed (Stage 4a, decision 3). Another
+   tolerance can change which repairs certify (each is re-checked by
+   `solutionFeasible`) and which aggregated row the EF delivers. Stage 5
+   decides from matched runs whether to pin them.
 
 Related: [lp_groundwork.md](lp_groundwork.md),
 [node_lp_fast_lanes.md](node_lp_fast_lanes.md),
