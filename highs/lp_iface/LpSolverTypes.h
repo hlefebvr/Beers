@@ -62,7 +62,8 @@ enum class LpBackendKind { kNone = 0, kHiGHS, kCplex };
 // in the design note (status mapping table) and in each backend.
 //
 //  kNotSolved              no solve yet
-//  kOptimal                optimal (an empty model counts as optimal)
+//  kOptimal                optimal (an LP without columns is optimal iff
+//                          every row admits 0, else infeasible)
 //  kInfeasible             primal infeasible
 //  kUnbounded              primal unbounded
 //  kUnboundedOrInfeasible  one of the two, not told apart
