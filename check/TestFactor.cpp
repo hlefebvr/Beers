@@ -9,6 +9,8 @@
 const bool dev_run = false;
 
 namespace {
+// The ordinary oracle asserts on every declared non-FT mode (PF, MPF, APF).
+// Do not hide those unsupported paths with a Release-only fallback fixture.
 bool dseFactorReuseSupported() {
 #if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
     (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)

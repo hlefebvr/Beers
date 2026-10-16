@@ -5,13 +5,16 @@
 #include "Highs.h"
 #include "bilevel/data/env_flag.hpp"
 #include "catch.hpp"
+#include "simplex/HEkk.h"
 
 const bool dev_run = false;
 
 TEST_CASE("DSE unordered FTRAN preserves a scaled solve and bound release",
           "[highs_lp_solver][highs_dse_ftran]") {
   const bool scale = GENERATE(false, true);
-  CAPTURE(scale);
+  const HighsInt strategy = GENERATE(kSimplexStrategyDualPlain,
+      kSimplexStrategyDualTasks, kSimplexStrategyDualMulti);
+  CAPTURE(scale, strategy);
   const HighsInt m = 32;
   // In z_j = x_j / C_j coordinates this is
   //   min (m+1) sum z_j,  z_i + sum z_j >= m+1, 0 <= z <= 10.
@@ -49,7 +52,16 @@ TEST_CASE("DSE unordered FTRAN preserves a scaled solve and bound release",
   REQUIRE(highs.setOptionValue("parallel", "off") == HighsStatus::kOk);
   REQUIRE(highs.setOptionValue("presolve", "off") == HighsStatus::kOk);
   REQUIRE(highs.setOptionValue("solver", "simplex") == HighsStatus::kOk);
-  REQUIRE(highs.setOptionValue("simplex_strategy", kSimplexStrategyDualPlain) ==
+  REQUIRE(highs.setOptionValue("simplex_strategy", strategy) ==
+          HighsStatus::kOk);
+  // Explicit task/multi strategies retain their concurrency even with a
+  // single scheduler thread; chooseSimplexStrategyThreads supports serial
+  // execution of their task graphs. Avoid relying on automatic selection.
+  const HighsInt concurrency = strategy == kSimplexStrategyDualTasks ? 3 :
+      strategy == kSimplexStrategyDualMulti ? 2 : 1;
+  REQUIRE(highs.setOptionValue("simplex_min_concurrency", concurrency) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_max_concurrency", concurrency) ==
           HighsStatus::kOk);
   REQUIRE(highs.setOptionValue("simplex_dual_edge_weight_strategy",
                                kSimplexEdgeWeightStrategySteepestEdge) ==
@@ -58,6 +70,13 @@ TEST_CASE("DSE unordered FTRAN preserves a scaled solve and bound release",
       kSimplexScaleStrategyForcedEquilibration : kSimplexScaleStrategyOff) ==
           HighsStatus::kOk);
   REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  REQUIRE(highs.initializeMultiThreading() == HighsStatus::kOk);
+  HEkk configuration;
+  HighsSimplexInfo resolved{};
+  resolved.num_primal_infeasibilities = 1;
+  configuration.chooseSimplexStrategyThreads(highs.getOptions(), resolved);
+  REQUIRE(resolved.simplex_strategy == strategy);
+  REQUIRE(resolved.num_concurrency == concurrency);
   HighsInt reuses = 0;
   const auto check = [&](const double expected, const bool unique) {
     REQUIRE(highs.run() == HighsStatus::kOk);
@@ -79,6 +98,7 @@ TEST_CASE("DSE unordered FTRAN preserves a scaled solve and bound release",
     REQUIRE(sum == Approx(expected / (m + 1)).epsilon(1e-9));
   };
   check(double(m * (m + 1)), true);
+  REQUIRE(highs.getInfo().simplex_iteration_count > 0);
   if (scale) REQUIRE(highs.getLp().scale_.has_scaling);
   REQUIRE(highs.changeColBounds(0, 0, 0) == HighsStatus::kOk);
   check(double((m + 1) * (m + 1)), false);
@@ -92,7 +112,7 @@ TEST_CASE("DSE unordered FTRAN preserves a scaled solve and bound release",
   const bool enabled = ::highs::bilevel::util::hbs_env_on(
       "HBS_DSE_FTRAN_UNORDERED", true);
 #endif
-  if (enabled)
+  if (enabled && strategy == kSimplexStrategyDualPlain)
     REQUIRE(reuses > 0);
   else
     REQUIRE(reuses == 0);
