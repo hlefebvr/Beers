@@ -269,8 +269,9 @@ class LpSolverInterface {
   // instance drops its basis and solution, and the backend builds its
   // starting basis from the point (a crash hint; the point need not be
   // feasible, and the result contract is unchanged).  kError (instance
-  // untouched) for a wrong size or a null pointer.  Without the
-  // capability: kWarning, nothing done (the solve starts as it would).
+  // untouched) for a wrong size, an empty model or a null pointer.
+  // Without the capability: kWarning, nothing done (the solve starts as it
+  // would).
   virtual LpReturn setPrimalStart(LpIndex num, const double* col_values);
 
   // ---- Optional: dual edge weights (kLpCapabilityDualEdgeWeights) --------
