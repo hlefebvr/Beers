@@ -240,7 +240,8 @@ struct HighsLambdaCleanup {
   // iterations, cold retries and wall time to run()'s, and to bump fallbacks_
   // from two of its four failure exits but not the other two.  repair_lp_failed_
   // is the repair's own "no usable verdict" counter and covers all four.
-  int64_t repair_attempts_ = 0;    // LP actually solved
+  int64_t repair_attempts_ = 0;    // repair LP set up (every failure
+                                   // below is one of these)
   int64_t repair_lp_failed_ = 0;   // no usable LP verdict (setup/kError/
                                    // kUnknown/infeasible-columns)
   int64_t repair_lp_iters_ = 0;    // simplex iterations, this path only

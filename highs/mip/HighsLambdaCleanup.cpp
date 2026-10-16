@@ -711,6 +711,10 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   // original value.  HBS_USERSOL_REPAIR_ITERS overrides; 0 = unlimited.
   // n is fixed per structure generation, so the cap is set when the LP is
   // built for it.
+  //
+  // The attempt is counted before the build, so a build failure (counted in
+  // repair_lp_failed_) never shows more failures than attempts.
+  ++repair_attempts_;
   if (!worker.lp || worker.generation != generation || !worker.elastic) {
     static const HighsInt cap_env = [] {
       const char* e = std::getenv("HBS_USERSOL_REPAIR_ITERS");
@@ -726,7 +730,6 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
     }
   }
   LpSolverInterface& lp = *worker.lp;
-  ++repair_attempts_;
   // Same wall-time bound as run() (cleanupRequest): this caller's cold
   // solves can be very large (float set seeded from every pair), so an
   // uncapped or high iteration cap must not let one solve run past -t.  A
