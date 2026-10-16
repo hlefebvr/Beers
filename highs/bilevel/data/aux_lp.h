@@ -26,7 +26,7 @@
 
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 
-struct HighsLp;
+class HighsLp;
 
 namespace highs::bilevel
 {
