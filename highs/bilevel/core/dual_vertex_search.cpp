@@ -402,7 +402,13 @@ namespace highs::bilevel
           request.presolve = LpToggle::kOn;
           set_simplex_scaling(*dlp_, 1);
           if (dstart_ipm_)
-            request.method = LpMethod::kBarrier;
+            {
+              request.method = LpMethod::kBarrier;
+              // crossover as configured before (run_crossover "on", the
+              // default), stated: its simplex clean-up is the part the work
+              // limit bounds (run_lp)
+              request.crossover = LpToggle::kOn;
+            }
         }
       // The dual start LP obeys the budget too: unbounded, a 1 s lane
       // spent 26-70 s here on supportcase6 / sing326.  An IPM solve accrues
