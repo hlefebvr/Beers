@@ -1,12 +1,14 @@
 # Solver-neutral LP interface
 
-Status: **stage 2 (2026-10-16).** Headers, `.cpp` bodies of the HiGHS
+Status: **stage 3 (2026-10-16).** Headers, `.cpp` bodies of the HiGHS
 backend and `[lp_iface]` unit tests in
 [`highs/lp_iface/`](../../lp_iface/). The MIP layer's node LP
-(`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it) runs on the interface; the
-bilevel auxiliary LPs do not yet (stages 3-4). Where the implementation
-departs from the briefs below, see [Stage 1 deviations](#stage-1-deviations)
-and [Stage 2](#stage-2-node-lp-on-the-interface). This note
+(`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it) and the
+λ-cleanup LP (M11) run on the interface; the bilevel auxiliary LPs do not
+yet (stage 4). Where the implementation departs from the briefs below, see
+[Stage 1 deviations](#stage-1-deviations),
+[Stage 2](#stage-2-node-lp-on-the-interface) and
+[Stage 3](#stage-3-λ-cleanup-lp-on-the-interface). This note
 replaces the earlier draft "Node-LP engine seam and a bilevel-owned dual
 simplex". That draft was a node-LP-only seam whose contract was HiGHS-coupled
 (`accepts(const Highs&)`, `solve(Highs&)`, ticks in HEkk units). From it this
@@ -302,7 +304,7 @@ out-of-scope rule above.
 | 0 | This note and the headers | Headers compile at `-std=c++11` and `-std=c++17` with `-fsyntax-only`; links checked |
 | 1 | `.cpp` bodies, HiGHS backend, unit tests, build registration. **No call site changes** | Unit tests (brief below); full `ctest`. A diff check proves nothing outside the new files and build lists changed, so behaviour is bitwise neutral by construction |
 | 2 (done: [Stage 2](#stage-2-node-lp-on-the-interface)) | `HighsLpRelaxation` holds `std::unique_ptr<LpSolverInterface>` (M1, M2, M5, M6). Close the 105 `getLpSolver()` leaks with neutral accessors on the relaxation (bounds, costs, basis, solution reads, effort, tableau). Move the frozen-randvec guard into the backend. M8/M9 use the raw solver through a tagged cast. Sites keep their `HighsLp`: they load it with `HighsLpBackend::loadHighsLp` (no copy) or convert with `fromHighsLp`; any `HighsLp`-building helper lives in the adapter or a separate adapter file, never in the neutral layer. Code that reads `getLp()` today switches to the query methods | **Bitwise neutral.** Full CI suite. Node-LP replay digests identical, where the trace tooling (#14) has landed. Default-behaviour control (the eight-instance set used for PR #23, including a `mip-lp` case): identical status, primal/dual bounds, nodes, LP iterations and ticks, at `-j 1` and `-j 2`. Plain-HiGHS `unit_tests` (shared layer). Any difference is a routing bug, not noise |
-| 3 | λ-cleanup LP (M11) | Bitwise neutral on cleanup-active instances at `-j 1` and `-j 2` (the threads policy replaces `runAuxiliary`); `hbs_*` suite; a gate-fired check that the cleanup ran |
+| 3 (done: [Stage 3](#stage-3-λ-cleanup-lp-on-the-interface)) | λ-cleanup LP (M11) | Bitwise neutral on cleanup-active instances at `-j 1` and `-j 2` (the threads policy replaces `runAuxiliary`); `hbs_*` suite; a gate-fired check that the cleanup ran |
 | 4 | Bilevel auxiliary LPs (B2-B14, B17-B19). Port `hgs_aux_lp` / `hgs_optimize` into an `LpSettings` preset; delete the per-site clamp, time-limit and thread code | Per helper: bitwise neutral on an instance where it fires (`--require` its log line); `hbs_*` suite; `mip-lp` A/B. B12's hand pivot also needs a tableau-column regression |
 | 5 | CPLEX backend as an optional CMake target (`-DLP_IFACE_CPLEX=ON`, `CPLEX_ROOT`); default builds stay CPLEX-free. `lp_backend` option. `LpHighsShadow` | Conformance: the stage 1 tests run over every available backend, in a runtime loop. Fixture tests for row-sense, ranged-row, free-row and basis-status round trips, Farkas validity, `B^{-1}B = I`. Calibration of `nativeEffortPerUnit`. Matched-run sweep (`highs` vs `cplex`) under the evaluation repo's methodology |
 
@@ -705,6 +707,140 @@ The only allowed hits are:
 | its name string `"highs"` | `LpSolverTypes.cpp` (`lpBackendName`, `lpBackendFromString`) |
 
 Anything else is a defect: backend examples belong in `HighsLpBackend.h`.
+
+## Stage 3: λ-cleanup LP on the interface
+
+`HighsLambdaCleanupWorker` (`mip/HighsLambdaCleanup.{h,cpp}`) owns its LP
+as `std::unique_ptr<LpSolverInterface>`, made by
+`createLpSolver(defaultLpBackend())`. Both of its programs go through it:
+`run()` (pair-branching cleanup, on the tree search's, the root overlay's
+and the CLNS search's workers) and `repairAtFixedPrimal()` (the
+user-solution dual repair, on its own worker). The cleanup code names no
+HiGHS option, status or call; a CPLEX backend would serve it unchanged.
+No flag, environment knob or default changed, so `solver_options.md` is
+untouched.
+
+### Option and call audit
+
+Every write the cleanup made on its raw `Highs`, and where it went:
+
+| Before (raw `Highs`) | Now | Why |
+|---|---|---|
+| `new Highs()` | `createLpSolver(defaultLpBackend())` | factory |
+| `output_flag = false` | `LpSettings::output = kOff` (the backend's silent construction already sets it) | neutral meaning |
+| `presolve = off` | `LpSettings::presolve = kOff` | neutral meaning |
+| `simplex_iteration_limit = 10000` (`run()`) | `LpSettings::iteration_limit = 10000`, sticky via `configure()` | neutral meaning; every solve uses it |
+| `simplex_iteration_limit = cap` or `kHighsIInf` (repair, every call) | `LpSettings::iteration_limit = cap` or `kLpCountInf`, at build (decision 3) | neutral meaning |
+| `time_limit = getRunTime() + max(0, remaining)` once per call | `LpSolveRequest::time_limit = max(0, remaining)` on every solve (decision 1) | neutral meaning |
+| clamp: `setCallback` + `startCallback(kCallbackSimplexInterrupt)` comparing `cumulativeSyntheticTick()` with `stop_tick` | `LpSolveRequest::work_deadline = stop_tick` while `worker.clamp` (decision 2) | neutral meaning (work limit) |
+| `runAuxiliary`: `threads = auxiliarySolveThreads()`, `parallel = off` | `LpSettings::threads = LpThreads::kSerial` | neutral meaning; the backend applies exactly `runAuxiliary`'s two writes at each solve |
+| `setProfiling(mipsolver.profiling_)` | `HighsLpBackend::from()->setProfiling` | HiGHS set-up (the profiling target HiGHS's solve dereferences) |
+| `simplex_carry_densities`, `simplex_carry_dse_weights = true` | `HighsLpBackend::from()->setHighsOptionValue` | HiGHS tuning with no neutral meaning; performance only |
+| `passModel(HighsLp)`, row-wise | `loadModel(LpModel&&)`, column-wise (decision 4) | neutral load |
+| `changeColsBounds(0, n-1, ...)`, `changeColsCost(set)`, `changeRowBounds(row, lo, up)` | `changeColBoundsRange`, `changeColCosts`, `changeRowBounds(1, &row, ...)` | one-to-one |
+| `clearSolver()` + `runAuxiliary()` | `solve()` with `LpStart::kCold` | request field |
+| `getModelStatus()`, `getInfo().simplex_iteration_count`, `run()`'s `HighsStatus` | `LpSolveResult::status`, `simplex_iterations`, `solve()`'s `LpReturn` | neutral result |
+| `getSolution().col_value`, `getLp().num_col_` | `colValues()`, `numCols()` | neutral accessors |
+| `cumulativeSyntheticTick()` (worker `ticks()`, the clamps' stops) | `effort()`; `HighsLambdaCleanupWorker::lpEffort()` for the current LP | one unit is one tick exactly |
+
+The only `HighsLpBackend` use is the `from()` set-up block in
+`buildWorkerLp` (profiling target, the two carry options). It writes no
+setting with a neutral meaning.
+
+### Decisions
+
+1. **The time limit is per solve.** Before, one absolute deadline
+   (`getRunTime() + remaining`) was set at the start of each `run()` /
+   repair call and stayed sticky across its two or three solves (warm,
+   cold retry, mixed-row probe). Now each solve carries `remaining`
+   read from the MIP clock just before it. Both put the deadline at the
+   outer limit on the MIP clock, up to the microseconds between two clock
+   reads; it matters only when the limit binds. An infinite outer limit
+   gives `kLpInf`, which leaves the limit alone, so the old
+   `outer_tl < kHighsInf` test is gone.
+2. **The clamp is a work deadline on every solve while `clamp` is set.**
+   `stop_tick` is already in the LP's own counter, which is what
+   `work_deadline` means, so it passes through unconverted (the HiGHS
+   backend's callback predicate is the old lambda's). Before, the callback
+   was installed when the LP was built, if `clamp` was set at that moment.
+   Every owner sets `clamp` before the worker's first build and never
+   clears it (root overlay: always; CLNS: `det_effort()`, a process
+   constant, on a fresh search), so testing `clamp` at solve time is the
+   same set of solves. A clamped stop now reports `kWorkLimit` instead of
+   HiGHS's `kInterrupt`; both fall back unclassified, as before.
+3. **The repair's iteration cap is set at build.** The cap depends on the
+   float-set size, which is fixed per structure generation, and a new
+   generation rebuilds the LP; so the cap the old code wrote on every call
+   was the one already set. As a request field it could not express
+   "unlimited over a sticky 10000" (`kLpCountInf` there means "leave the
+   configured limit"), as a setting it can.
+4. **The model is built column-wise.** The closure is assembled row-wise
+   and transposed with each column's rows in increasing order: the order
+   HiGHS's `ensureColwise` produced from the old row-wise `HighsLp`. The
+   -j 1 control below is bitwise identical, so the LP HiGHS holds is too.
+5. **`runAuxiliary` stays.** Its remaining callers are the SD root
+   aggregation probe and EF solve (`HighsSdRootAggregate.cpp`, stage 4)
+   and `TestAuxiliarySolve.cpp`; the backend's `kSerial` calls its
+   `auxiliarySolveThreads()`.
+6. **Effort keeps its arithmetic.** `ticks()` is `ticks_retired +
+   lpEffort()`, as before with `cumulativeSyntheticTick()`. The CLNS
+   clamp keeps its `ticks() - ticks_retired` expression, which is not
+   bitwise `lpEffort()` in floating point.
+
+### Deviations
+
+| Plan / before | Now | Reason |
+|---|---|---|
+| A failed `passModel` was ignored | A failed `configure` or `loadModel` (or a `nullptr` factory) leaves the worker without an LP; `run()` falls back (counted under `fallbacks` / `error`), the repair reports `lp-failed` | No LP that may not match the closure. Never reached in the control runs |
+| After a failed `run()` the old code read `getModelStatus()`, which a refused run leaves at the previous solve's value | A failed solve reports `kError`, so it is never taken for `kOptimal` | Interface contract. `fallback error` is 0 in every control run at -j 1 and -j 2 |
+| Stage plan: bitwise at -j 2 | Bitwise only where the baseline itself reproduces at -j 2 | As stage 2 found, the -j 2 baseline varies between identical runs |
+
+No new escape hatch: the cleanup never reaches `HighsLpBackend::highs()`.
+The tagged-cast count stays at one (M8).
+
+### Validation
+
+Baseline: the stage 2 head (763f3f6589) exported and built with the same
+flags. Control set: stage 2's 18 runs plus six cleanup-heavy runs
+(2AP05-2, general20-20-10-20-20-4, xuLarge500-1, interKP-100-100-1-1,
+plusBCPIns_10_7_1, nexp-150-20-8-5_0_100 at 1,500 nodes), all with
+`HBS_LAMBDA_CLEANUP_STATS=1`. The deterministic fields are stage 2's plus
+the `[lambda-cleanup]` counters (all but its wall times). The default `-t`
+(3600) is finite, so every cleanup solve carries a time limit.
+
+| Check | Result |
+|---|---|
+| -j 1, 24 runs | identical (status, bounds, nodes, LP iterations, ticks, cleanup counters). Cleanup fired on 16 of the 17 bilevel runs (interdiction40-7 has none): 18,165 calls on enigma-0.5, 9,856 on 2AP05-1, 8,079 on general30 `mip-lp`; cold retries, infeasibility prunes (180 on enigma) and fallbacks included |
+| Work clamp binds | eil33-2_0_100: 17 of 42 cleanups stop at the CLNS work deadline, xuLarge500-1: 7 of 140 (both counts drop to 0 with `HBS_DETERMINISTIC=0`, which turns the CLNS clamp off). Identical at -j 1 |
+| Repair path | `hbs-test-user-heur child` cases `det` (60 repairs), `flooddet` (64), `flood` (32), `nodebudget` (13), `bogus`, `nodeaccept`: identical repair counters and reports |
+| -j 2, two runs per arm | Cleanup runs in both arms on every run where it ran at -j 1 except plusBCPIns (closes at the root at -j 2 in both arms); `error` = 0 throughout. Statuses and objectives agree, except general30 `mip-lp`, a node-limited run whose incumbent varies in the baseline too (below) |
+| -j 2, self-reproducible baseline | bmilplib_410_10, eil33-2_0_100, general20-4, interKP-100-1-1, interdiction40-7, nexp, plusBCPIns, xuLarge500-1 and the 7 plain MIPs: identical to the candidate, both runs |
+| -j 2, bmilplib_410_10 `mip-lp`, 6 runs per arm | both arms vary (the baseline 5 + 1, the candidate 4 + 1 + 1); the modal report is bitwise the same in both |
+| -j 2, general30 `mip-lp`, 6 runs per arm | node-limited, varies in both arms; primal 300039.914 in 4 of 6 in each, other values 299807 / 300076 (baseline), 299840 / 399808 (candidate) |
+
+Tests: full `ctest` (280), `ctest -R hbs` (112), each `[lp_iface]` case
+on its own (32). The new `LpIfaceAuxiliaryPattern` pins the cleanup's
+pattern against the raw recipe on a thread of a -j 2 scheduler: a
+factory instance with `kSerial`, `presolve` and `output` off, a sticky
+iteration limit and the two carries, edited (range costs, one row by the
+set form) and re-solved warm, cold under a binding work deadline and cold
+again, bitwise equal to `runAuxiliary` with a permanently installed clamp
+callback. The neutrality check prints only the allowed hits.
+
+Timing (Mac, sequential, alternating order, 7 runs; 5 for nexp; rough):
+median wall and median cleanup time (the stats line's `time=`), candidate
+over baseline, all runs identical in their deterministic fields:
+
+| Instance | Cleanup calls | Wall | Cleanup time |
+|---|---|---|---|
+| 2AP05-1 | 9,856 | 1.005 | 1.001 |
+| 2AP05-2 | 9,949 | 0.994 | 0.990 |
+| enigma-0.5 | 18,165 | 0.994 | 0.997 |
+| general30 `mip-lp` | 8,079 | 1.002 | 1.005 |
+| nexp-150-20-8-5_0_100, 1,500 nodes | 1,601 | 0.996 | 1.002 |
+
+No per-solve overhead is visible on the tiny LPs (about 50 us per
+cleanup on 2AP05).
 
 ## Open questions
 
