@@ -4592,6 +4592,22 @@ TEST_CASE("LpIfaceCplexPresolveUnboundedOrInfeasible", "[lp_iface]") {
   CPXINT preind = -1;
   REQUIRE(CPXgetintparam(be.env(), CPX_PARAM_PREIND, &preind) == 0);
   REQUIRE(preind == CPX_ON);
+  // The re-solve gets the iterations the first call left, never more than
+  // the request's limit; the configured limit is restored.
+  CPXLONG configured = 0;
+  REQUIRE(CPXgetlongparam(be.env(), CPX_PARAM_ITLIM, &configured) == 0);
+  for (LpCount limit = 0; limit < 3; limit++) {
+    INFO("iteration limit " << limit);
+    CplexLpBackend limited;
+    REQUIRE(limited.loadModel(toModel(ifaceUnboundedLp())) == LpReturn::kOk);
+    request.iteration_limit = limit;
+    limited.solve(request, result);
+    REQUIRE(result.simplex_iterations <= limit);
+    if (limit == 0) REQUIRE(result.status == LpStatus::kIterationLimit);
+    CPXLONG after = -1;
+    REQUIRE(CPXgetlongparam(limited.env(), CPX_PARAM_ITLIM, &after) == 0);
+    REQUIRE(after == configured);
+  }
 }
 
 // A primal start under kDefault: CPLEX runs primal simplex, which uses it

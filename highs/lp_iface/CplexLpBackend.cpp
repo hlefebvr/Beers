@@ -1432,6 +1432,12 @@ LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
       double now = 0.0;
       CPXgetdettime(env_, &now);
       int sub = scope.setInt(CPX_PARAM_PREIND, CPX_OFF);
+      // The iteration limit in force (the request's or the configured
+      // one) covers both calls: the re-solve gets what the first left.
+      CPXLONG itlim = lp_iface_cplex::kCpxMaxIterations;
+      CPXgetlongparam(env_, CPX_PARAM_ITLIM, &itlim);
+      sub |= scope.setLong(CPX_PARAM_ITLIM,
+                           std::max<long long>(0, itlim - extra_simplex));
       if (native_work_stop < kLpInf)
         sub |= scope.setDbl(CPX_PARAM_DETTILIM,
                             lp_iface_cplex::clampLimit(
