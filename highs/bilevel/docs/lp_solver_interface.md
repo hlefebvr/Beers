@@ -645,6 +645,7 @@ are identical.
 |---|---|
 | 11 BOBILib runs: interdiction40-7, 2AP05-1, general30-30-10-20-20-2, interKP-400-100-3-1, OR5x500-0.25_7.dat-100, bmilplib_410_10, eil33-2_0_100, enigma-0.500000, air05-0.100000; `mip-lp`: bmilplib_410_10 (600 nodes), general30-30-10-20-20-2 (30,000 nodes) | identical after commits 49a63d8005, b5b435bf3b, be63d84175, 1c451d31b2 and at the head |
 | 6 plain MIPs through `highs`: bell5, lseu, dcmulti, gesa2, flugpl, infeasible-mip0 | identical at the same points |
+| enigma-0.100000 (BOBILib miplib3) read as a plain MIP: the feasibility pump runs twice (48 cost changes); added in the review round so later stages keep pump coverage | identical |
 | M7 forced (node iteration limit 5, both arms patched alike): 7 runs, 2-82 recoveries each | identical |
 
 Coverage, counted by an instrumented build of the head (counters at each
@@ -668,7 +669,10 @@ MIPs at `--threads 1`; total count / runs where it fired):
 The pump returns at once on the two `mip-lp` runs (complementarity
 present) and is not entered at all on bell5, lseu, dcmulti, gesa2, egout or
 p0548: the root runs it only while no incumbent exists, and a breakpoint
-on `HighsPrimalHeuristics::feasibilityPump` never fires there. Every
+on `HighsPrimalHeuristics::feasibilityPump` never fires there. The control
+set therefore also carries enigma-0.100000 read as a plain MIP, where the
+pump runs twice (48 cost changes) and is identical between base and
+candidate. Every
 `exportLp()` was compared with the raw `getLp()` field by field
 (structure, names, model name, `bilevel_` residue, flags): 0 mismatches.
 
@@ -683,7 +687,7 @@ baseline; statuses and objectives agree with the baseline within its own
 -j 2 variation.
 
 Tests: full `ctest` (280, including `unit_tests_all`), `ctest -R hbs`
-(112), and each `[lp_iface]` case on its own (28).
+(112), and each `[lp_iface]` case on its own (31).
 
 Neutrality check (case-insensitive since stage 2):
 
