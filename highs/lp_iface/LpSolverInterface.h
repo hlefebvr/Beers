@@ -178,7 +178,8 @@ class LpSolverInterface {
   // a basis change or clearSolverState() may invalidate it (which ones is
   // backend-defined, as it is for the solution vectors): status kNotSolved
   // and the scalars "unknown".  Returns kOk while the backend's solve
-  // information is current, kWarning once it has been invalidated.
+  // information is current, kWarning once it has been invalidated, and
+  // kWarning with kNotSolved before any model is loaded or solved.
   // lastResult() is the snapshot taken when the solve returned and does not
   // change.  `work` and `seconds` are 0.
   virtual LpReturn currentSolveState(LpSolveResult& state) const = 0;

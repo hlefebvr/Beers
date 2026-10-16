@@ -180,9 +180,10 @@ class HighsLpBackend : public LpSolverInterface {
   LpBasisStatus colBasisStatus(LpIndex col) const override;
   LpBasisStatus rowBasisStatus(LpIndex row) const override;
   LpReturn clearSolverState() override;
-  // fillResult of the live model status and HighsInfo; kWarning when
-  // HighsInfo::valid is false.  Undefined before the first model load:
-  // HiGHS leaves HighsInfo::valid uninitialised until then.
+  // fillResult of the live model status and HighsInfo; kWarning (and
+  // kNotSolved, scalars unknown) while the model status is kNotset --
+  // nothing loaded, never solved, or invalidated -- and when
+  // HighsInfo::valid is false.
   LpReturn currentSolveState(LpSolveResult& state) const override;
 
   bool primalValuesValid() const override;

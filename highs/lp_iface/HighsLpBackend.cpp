@@ -1017,6 +1017,14 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
 
 LpReturn HighsLpBackend::currentSolveState(LpSolveResult& state) const {
   state = LpSolveResult();
+  // No solve outcome (nothing loaded, never solved, or invalidated by an
+  // edit): report nothing.  This also avoids HighsInfo::valid, which HiGHS
+  // leaves uninitialised until the first model load.
+  if (highs_.getModelStatus() == HighsModelStatus::kNotset) {
+    state.native_status = static_cast<int>(HighsModelStatus::kNotset);
+    state.status = LpStatus::kNotSolved;
+    return LpReturn::kWarning;
+  }
   fillResult(HighsStatus::kOk, state);
   return highs_.getInfo().valid ? LpReturn::kOk : LpReturn::kWarning;
 }
