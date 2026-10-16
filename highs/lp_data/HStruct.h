@@ -236,6 +236,8 @@ struct HighsSimplexStats {
   double row_ep_density;
   double row_ap_density;
   double row_DSE_density;
+  // Full-array output-index scans avoided by serial DSE FTRAN this solve.
+  HighsInt num_dse_ftran_index_reuses;
   void report(FILE* file, const std::string message = "") const;
   void initialise(const HighsInt iteration_count_ = 0);
 };

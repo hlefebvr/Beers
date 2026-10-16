@@ -4738,12 +4738,15 @@ void HighsSimplexStats::report(FILE* file, std::string message) const {
   fprintf(file, "   row_ep_density             = %g\n", this->row_ep_density);
   fprintf(file, "   row_ap_density             = %g\n", this->row_ap_density);
   fprintf(file, "   row_DSE_density            = %g\n", this->row_DSE_density);
+  fprintf(file, "   num_dse_ftran_index_reuses = %d\n",
+          static_cast<int>(this->num_dse_ftran_index_reuses));
 }
 
 void HighsSimplexStats::initialise(const HighsInt iteration_count_) {
   valid = false;
   iteration_count = -iteration_count_;
   num_invert = 0;
+  num_dse_ftran_index_reuses = 0;
   last_invert_num_el = 0;
   last_factored_basis_num_el = 0;
   col_aq_density = 0;
