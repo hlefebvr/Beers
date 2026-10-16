@@ -224,6 +224,18 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
         // 29 of 434 instances to setup SIGKILLs when it had none).
         const Real lp_budget = in.time_budget > Real(0) ? in.time_budget
                                                         : kLpInf;
+        // The bounds this pipeline commits (dual column ubs, the certificate
+        // row) are only as valid as the LP points behind them: alpha and
+        // phi_max are LP optima, a CC bound is valid at any FEASIBLE CC
+        // point, the certificate row at a feasible cert point.  So the HPR,
+        // CC and certificate LPs pin their feasibility tolerances rather than
+        // take a backend's defaults: HiGHS's defaults, which they always ran
+        // with.  (The screen only decides which CC LPs run.)
+        const double kSlaterFeasTol = 1e-7;
+        auto pin_tolerances = [&](LpSettings& settings) {
+          settings.primal_feasibility_tolerance = kSlaterFeasTol;
+          settings.dual_feasibility_tolerance = kSlaterFeasTol;
+        };
         auto solve_aux = [&](LpSolverInterface& lp,
                              ::highs::bilevel::util::AuxLpLifetimeBudget& budget)
           -> MIPSolverExitCode {
@@ -243,6 +255,7 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
         LpSettings hpr_settings = ::highs::bilevel::util::aux_lp_settings(
           IntValue(threads), /*presolve_off=*/true);
         hpr_settings.method = LpMethod::kPrimalSimplex;
+        pin_tolerances(hpr_settings);
         std::unique_ptr<LpSolverInterface> hpr =
           ::highs::bilevel::util::make_aux_lp(hpr_settings);
         if (!hpr || !build_slater_hpr_lp(in, *hpr))
@@ -362,10 +375,11 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
         const Index t_idx = in.data.num_primal_vars;
         // presolve off so each rhs flip warm-starts from the previous basis
         // instead of re-running presolve
+        LpSettings cc_settings = ::highs::bilevel::util::aux_lp_settings(
+          IntValue(threads), /*presolve_off=*/true);
+        pin_tolerances(cc_settings);
         std::unique_ptr<LpSolverInterface> cc =
-          ::highs::bilevel::util::make_aux_lp(
-            ::highs::bilevel::util::aux_lp_settings(IntValue(threads),
-                                                    /*presolve_off=*/true));
+          ::highs::bilevel::util::make_aux_lp(cc_settings);
         if (!cc)
           {
             std::cout << "[slater] no bound: CC LP not built\n";
@@ -498,10 +512,11 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
             n_max *= Real(2.0);
 
             // presolve at the backend's default; no wall budget (one solve)
+            LpSettings cert_settings = ::highs::bilevel::util::aux_lp_settings(
+              IntValue(threads), /*presolve_off=*/false);
+            pin_tolerances(cert_settings);
             std::unique_ptr<LpSolverInterface> cert =
-              ::highs::bilevel::util::make_aux_lp(
-                ::highs::bilevel::util::aux_lp_settings(IntValue(threads),
-                                                        /*presolve_off=*/false));
+              ::highs::bilevel::util::make_aux_lp(cert_settings);
             if (cert)
               build_slater_cert_lp(in, *cert, n_duals, D_rows, b_dense, alpha,
                                    cc_bound, n_max, phi_max);
