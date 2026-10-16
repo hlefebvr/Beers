@@ -181,7 +181,8 @@ class HighsLpBackend : public LpSolverInterface {
   LpBasisStatus rowBasisStatus(LpIndex row) const override;
   LpReturn clearSolverState() override;
   // fillResult of the live model status and HighsInfo; kWarning when
-  // HighsInfo::valid is false.
+  // HighsInfo::valid is false.  Undefined before the first model load:
+  // HiGHS leaves HighsInfo::valid uninitialised until then.
   LpReturn currentSolveState(LpSolveResult& state) const override;
 
   bool primalValuesValid() const override;
@@ -345,6 +346,8 @@ class HighsLpBackend : public LpSolverInterface {
   bool work_stop_fired_ = false;
   bool interrupt_fired_ = false;
 
+  // setBasis's HighsBasis (every field toHighsBasis writes is overwritten).
+  HighsBasis basis_scratch_;
   // Scratch for sparse tableau/ray queries (HiGHS fills HVector).
   HVector scratch_;
   // Convert index arrays (LpIndex != HighsInt, or forceIndexConversionForTesting()).

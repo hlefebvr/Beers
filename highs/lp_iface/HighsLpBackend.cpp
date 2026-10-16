@@ -706,9 +706,10 @@ LpReturn HighsLpBackend::getBasis(LpBasis& basis) const {
 }
 
 LpReturn HighsLpBackend::setBasis(const LpBasis& basis) {
-  HighsBasis hb;
-  toHighsBasis(basis, hb);
-  return returnFromHighs(highs_.setBasis(hb));
+  // A member scratch keeps its capacity, so installing a stored basis (once
+  // per backtrack) allocates nothing; Highs::setBasis copies it in.
+  toHighsBasis(basis, basis_scratch_);
+  return returnFromHighs(highs_.setBasis(basis_scratch_));
 }
 
 bool HighsLpBackend::basisValid() const { return highs_.getBasis().valid; }
