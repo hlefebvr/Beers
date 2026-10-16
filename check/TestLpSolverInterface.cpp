@@ -4594,4 +4594,24 @@ TEST_CASE("LpIfaceCplexPresolveUnboundedOrInfeasible", "[lp_iface]") {
   REQUIRE(preind == CPX_ON);
 }
 
+// A primal start under kDefault: CPLEX runs primal simplex, which uses it
+// (from the optimum, far fewer iterations than a cold dual solve).
+TEST_CASE("LpIfaceCplexPrimalStartMethod", "[lp_iface]") {
+  const LpModel model = toModel(ifaceMpsLp("25fv47"));
+  CplexLpBackend ref;
+  REQUIRE(ref.loadModel(model) == LpReturn::kOk);
+  LpSolveResult cold;
+  REQUIRE(ref.solve(LpSolveRequest(), cold) == LpReturn::kOk);
+  REQUIRE(cold.status == LpStatus::kOptimal);
+  const std::vector<double> optimum = ref.colValues();
+  CplexLpBackend be;
+  REQUIRE(be.loadModel(model) == LpReturn::kOk);
+  REQUIRE(be.setPrimalStart(be.numCols(), optimum.data()) == LpReturn::kOk);
+  LpSolveResult warm;
+  REQUIRE(be.solve(LpSolveRequest(), warm) == LpReturn::kOk);
+  REQUIRE(warm.status == LpStatus::kOptimal);
+  REQUIRE(closeRel(warm.objective, cold.objective, 1e-9));
+  REQUIRE(warm.simplex_iterations * 4 < cold.simplex_iterations);
+}
+
 #endif  // LP_IFACE_HAVE_CPLEX

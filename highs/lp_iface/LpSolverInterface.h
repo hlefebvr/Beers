@@ -283,7 +283,9 @@ class LpSolverInterface {
   // feasible, and the result contract is unchanged).  kError (instance
   // untouched) for a wrong size, an empty model or a null pointer.
   // Without the capability: kWarning, nothing done (the solve starts as it
-  // would).
+  // would).  A backend may use the start only in some methods (CPLEX:
+  // primal simplex and crossover; it then runs primal simplex for
+  // kDefault); an explicit method that ignores it solves as without one.
   virtual LpReturn setPrimalStart(LpIndex num, const double* col_values);
 
   // ---- Optional: dual edge weights (kLpCapabilityDualEdgeWeights) --------

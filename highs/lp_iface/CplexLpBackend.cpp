@@ -1410,7 +1410,17 @@ LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
           return CPXlpopt(env_, lp_);
       }
     };
-    status = run(method);
+    // CPLEX uses a primal start (CPXcopystart) in primal simplex and
+    // crossover only; dual simplex and CPXlpopt's automatic choice ignore
+    // it.  So kDefault with a pending start runs primal simplex, unless
+    // CPX_PARAM_LPMETHOD was set to something other than automatic.
+    LpMethod run_method = method;
+    if (method == LpMethod::kDefault && start_pending_) {
+      CPXINT lpmethod = CPX_ALG_AUTOMATIC;
+      CPXgetintparam(env_, CPX_PARAM_LPMETHOD, &lpmethod);
+      if (lpmethod == CPX_ALG_AUTOMATIC) run_method = LpMethod::kPrimalSimplex;
+    }
+    status = run(run_method);
     LpCount extra_simplex = 0;
     // Presolve could not tell infeasible from unbounded: like HiGHS, solve
     // the original LP with primal simplex (remaining limits only).

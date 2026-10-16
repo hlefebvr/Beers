@@ -1491,7 +1491,7 @@ request's work limit sets `DETTILIM`).
 | `kLpCapabilityIterateSnapshot` | no | CPLEX cannot store a factorization; the base emulation keeps an `LpBasis` (with the norms) |
 | `kLpCapabilityPrimalSimplex`, `Barrier`, `Crossover` | yes | |
 | `kLpCapabilityFirstOrder` | no | CPLEX 22.1 has no first-order LP method; refused before any work |
-| `kLpCapabilityPrimalStart` | yes | `CPXcopystart` with column values only; drops the basis (`basisValid` false until the solve) |
+| `kLpCapabilityPrimalStart` | yes | `CPXcopystart` with column values only; drops the basis (`basisValid` false until the solve). CPLEX uses the start in primal simplex and crossover only: dual simplex and `CPXlpopt`'s automatic choice ignore it (25fv47 from its optimum: 1889 iterations by dual simplex, 68 by primal, review probe). So a `kDefault` solve with a pending start runs `CPXprimopt` while `CPX_PARAM_LPMETHOD` is automatic; an explicit `kDualSimplex` keeps its method and ignores the start. The header says a backend may use the start only in some methods |
 
 ### Effort, limits and the interrupt
 

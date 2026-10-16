@@ -211,7 +211,11 @@ class CplexLpBackend : public LpSolverInterface {
   LpReturn tableauRowDense(LpIndex position, double* row,
                            const double* binv_row = nullptr) override;
   LpReturn tableauColumn(LpIndex col, LpSparseVector& column) override;
-  // CPXcopystart with the column values only.
+  // CPXcopystart with the column values only.  CPLEX uses the start in
+  // primal simplex and crossover only (dual simplex ignores it: 25fv47
+  // took 1889 iterations from the optimum by dual simplex, 68 by primal),
+  // so a kDefault solve with a pending start runs primal simplex unless
+  // CPX_PARAM_LPMETHOD is set; an explicit method is kept.
   LpReturn setPrimalStart(LpIndex num, const double* col_values) override;
   // CPXgetdnorms in basis-position order: CPLEX's dual pricing norms in its
   // own (scaled) space, the same kind of quantity as HiGHS's DSE weights.
