@@ -564,11 +564,11 @@ class HighsLpRelaxation {
   // names one, so this only records a caller's intent (the fresh LP of
   // HighsSearch's last-resort re-evaluation asks for barrier).
   void setDefaultMethod(LpMethod method);
-  // HiGHS-only node-LP tuning after the root LP: intra-solve parallelism
-  // off.  A no-op on other backends.
+  // No intra-solve parallelism for the node LPs after the root LP
+  // (LpSettings::parallel off, sticky).
   void setSerialNodeLps();
-  // HiGHS-only: no bound perturbation in primal simplex (the feasibility
-  // pump's LP).  A no-op on other backends.
+  // HiGHS-only, path and performance only: no bound perturbation in primal
+  // simplex (the feasibility pump's LP).  A no-op on other backends.
   void disablePrimalBoundPerturbation();
   // Absolute stop on effort() for the following simplex solves (sticky);
   // kHighsInf = none.  A stopped solve has status kWorkLimit (run() returns

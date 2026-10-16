@@ -1996,3 +1996,18 @@ TEST_CASE("LpIfaceFrozenRandvecGuard", "[lp_iface]") {
   for (int k = 0; k < 40; k++) off.sampleNodeResolveIterations(1000);
   REQUIRE(off.frozenRandvecLatchedOff());
 }
+
+TEST_CASE("LpIfaceSettingsParallel", "[lp_iface]") {
+  HighsLpBackend be;
+  const HighsOptions& options = be.highs().getOptions();
+  const std::string initial = options.parallel;
+  LpSettings settings;
+  REQUIRE(be.configure(settings) == LpReturn::kOk);  // leave alone
+  REQUIRE(options.parallel == initial);
+  settings.parallel = LpToggle::kOff;
+  REQUIRE(be.configure(settings) == LpReturn::kOk);
+  REQUIRE(options.parallel == kHighsOffString);
+  settings.parallel = LpToggle::kOn;
+  REQUIRE(be.configure(settings) == LpReturn::kOk);
+  REQUIRE(options.parallel == kHighsOnString);
+}

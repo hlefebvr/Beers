@@ -163,6 +163,8 @@ void HighsLpRelaxation::setDefaultMethod(LpMethod method) {
   applySettings();
 }
 
+// Path and performance only: primal simplex bound perturbation changes the
+// iterates, not what an optimal answer means.
 void HighsLpRelaxation::disablePrimalBoundPerturbation() {
   if (HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get()))
     backend->setHighsOptionValue(
@@ -170,8 +172,8 @@ void HighsLpRelaxation::disablePrimalBoundPerturbation() {
 }
 
 void HighsLpRelaxation::setSerialNodeLps() {
-  if (HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get()))
-    backend->setHighsOptionValue("parallel", kHighsOffString);
+  lp_settings_.parallel = LpToggle::kOff;
+  applySettings();
 }
 
 LpSolveRequest HighsLpRelaxation::makeRequest(LpMethod method) const {

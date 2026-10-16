@@ -342,6 +342,10 @@ LpReturn HighsLpBackend::configure(const LpSettings& settings) {
     status = worseStatus(
         status,
         highs_.setOptionValue("presolve", lp_iface_highs::toggleString(settings.presolve)));
+  if (settings.parallel != LpToggle::kDefault)
+    status = worseStatus(
+        status, highs_.setOptionValue("parallel", lp_iface_highs::toggleString(
+                                                      settings.parallel)));
   if (settings.iteration_limit >= 0)
     status = worseStatus(
         status,
