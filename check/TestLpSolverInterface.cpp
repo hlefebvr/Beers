@@ -4170,6 +4170,93 @@ TEST_CASE("LpIfaceConformanceEmptyModel", "[lp_iface]") {
   }
 }
 
+// Crossed bounds: accepted by every edit and load, reported as given; a
+// crossing of at least the primal feasibility tolerance makes the next
+// solve kInfeasible with no ray, no iterations and 0 work; uncrossing
+// restores the LP.  A crossing far below the tolerance still solves.
+TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
+  const LpModel base = toModel(ifaceRangedLp());
+  for (LpBackendKind kind : conformanceBackends()) {
+    INFO("backend " << lpBackendName(kind));
+    auto requireCrossedVerdict = [](LpSolverInterface& be) {
+      const double effort = be.effort();
+      LpSolveResult result;
+      REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+      REQUIRE(result.status == LpStatus::kInfeasible);
+      REQUIRE(result.simplex_iterations == 0);
+      REQUIRE(result.ipm_iterations == 0);
+      REQUIRE(result.work == 0.0);
+      REQUIRE(be.effort() == effort);
+      bool has_ray = true;
+      LpSparseVector w;
+      REQUIRE(be.getFarkasRay(has_ray, w) == LpReturn::kOk);
+      REQUIRE(!has_ray);
+    };
+    std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
+    REQUIRE(be->loadModel(base) == LpReturn::kOk);
+    LpSolveResult result;
+    REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    const double optimum = result.objective;
+    // Rows, in one batch with an ordinary edit: both land.
+    const LpIndex rows[2] = {1, 4};
+    const double lo[2] = {5.0, -9.0}, up[2] = {4.0, 9.0};
+    REQUIRE(be->changeRowBounds(2, rows, lo, up) != LpReturn::kError);
+    REQUIRE(be->rowLowerData()[1] == 5.0);
+    REQUIRE(be->rowUpperData()[1] == 4.0);
+    REQUIRE(be->rowLowerData()[4] == -9.0);
+    requireViewsMatchQueries(*be);
+    requireCrossedVerdict(*be);
+    // The verdict holds while the row stays crossed (another edit).
+    const LpIndex c0 = 0;
+    const double clo = 0.0, cup = 2.5;
+    REQUIRE(be->changeColBounds(1, &c0, &clo, &cup) == LpReturn::kOk);
+    requireCrossedVerdict(*be);
+    // Uncrossed: the LP solves again as from scratch.
+    const double rlo = 2.0, rup = 6.0;
+    REQUIRE(be->changeRowBounds(1, &rows[0], &rlo, &rup) == LpReturn::kOk);
+    LpModel model = base;
+    model.row_lower[4] = -9.0;
+    model.row_upper[4] = 9.0;
+    model.col_upper[0] = 2.5;
+    requireMatchesScratch(*be, kind, model);
+    // Columns.
+    const LpIndex c1 = 1;
+    const double xlo = 2.0, xup = 1.0;
+    REQUIRE(be->changeColBounds(1, &c1, &xlo, &xup) != LpReturn::kError);
+    REQUIRE(be->colLowerData()[1] == 2.0);
+    REQUIRE(be->colUpperData()[1] == 1.0);
+    requireCrossedVerdict(*be);
+    const double ylo = 0.0, yup = 3.0;
+    REQUIRE(be->changeColBounds(1, &c1, &ylo, &yup) == LpReturn::kOk);
+    requireMatchesScratch(*be, kind, model);
+    // Loads and added rows/columns may carry crossed bounds too.
+    LpModel crossed = base;
+    crossed.col_lower[2] = 3.0;
+    crossed.col_upper[2] = 0.0;
+    std::unique_ptr<LpSolverInterface> fresh = conformanceSolver(kind);
+    REQUIRE(fresh->loadModel(crossed) != LpReturn::kError);
+    REQUIRE(fresh->colLowerData()[2] == 3.0);
+    requireCrossedVerdict(*fresh);
+    std::unique_ptr<LpSolverInterface> grown = conformanceSolver(kind);
+    REQUIRE(grown->loadModel(base) == LpReturn::kOk);
+    const LpIndex start = 0, index = 0;
+    const double value = 1.0, alo = 1.0, aup = -1.0;
+    REQUIRE(grown->addRows(1, &alo, &aup, 1, &start, &index, &value) !=
+            LpReturn::kError);
+    requireCrossedVerdict(*grown);
+    // A crossing far below the tolerance is solved.
+    std::unique_ptr<LpSolverInterface> tiny = conformanceSolver(kind);
+    REQUIRE(tiny->loadModel(base) == LpReturn::kOk);
+    const LpIndex r0 = 0;
+    const double tlo = 4.0 + 1e-10, tup = 4.0;
+    REQUIRE(tiny->changeRowBounds(1, &r0, &tlo, &tup) != LpReturn::kError);
+    REQUIRE(tiny->solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    REQUIRE(closeRel(result.objective, optimum, 1e-8));
+  }
+}
+
 // ---- Stage 5a: CPLEX backend fixtures (LP_IFACE_CPLEX=ON only) -------------
 #ifdef LP_IFACE_HAVE_CPLEX
 
@@ -4217,7 +4304,9 @@ TEST_CASE("LpIfaceCplexRowForm", "[lp_iface]") {
   REQUIRE((sense == 'E' && rhs == 1.5));
   REQUIRE(CplexLpBackend::rowForm(-1e25, kLpInf, sense, rhs, range));
   REQUIRE((sense == 'L' && rhs == CPX_INFBOUND));
+  // Crossed: no CPLEX form, the placeholder is an equality at the midpoint.
   REQUIRE(!CplexLpBackend::rowForm(2.0, 1.0, sense, rhs, range));
+  REQUIRE((sense == 'E' && rhs == 1.5));
   // Ranged rows: rhs = lower and rhs + rngval == upper exactly.
   const double ends[][2] = {{0.1, 0.3}, {1.0, 4.0}, {-1e-7, 3e-7},
                             {1e10 + 0.1, 1e10 + 0.7}, {-5.3, -0.7}};
@@ -4252,15 +4341,28 @@ TEST_CASE("LpIfaceCplexRowForm", "[lp_iface]") {
     REQUIRE(be.rowLowerData()[i] == before_lower[i]);
     REQUIRE(be.rowUpperData()[i] == before_upper[i]);
   }
-  // Crossed row bounds have no CPLEX form: refused, nothing changed.
-  const LpIndex row = 0;
-  const double bad_lo = 2.0, bad_up = 1.0;
-  REQUIRE(be.changeRowBounds(1, &row, &bad_lo, &bad_up) == LpReturn::kError);
-  REQUIRE(be.rowLowerData()[0] == 0.1);
-  REQUIRE(be.rowUpperData()[0] == 0.3);
-  REQUIRE(be.addRows(1, &bad_lo, &bad_up, 0, nullptr, nullptr, nullptr) ==
-          LpReturn::kError);
-  REQUIRE(be.numRows() == 5);
+  // Crossed row bounds: the mirror keeps them, CPLEX holds the midpoint
+  // equality; uncrossing restores the real row.  Per row, in one batch.
+  const LpIndex two[2] = {0, 4};
+  const double bad_lo[2] = {2.0, -1.0}, bad_up[2] = {1.0, 1.0};
+  REQUIRE(be.changeRowBounds(2, two, bad_lo, bad_up) == LpReturn::kOk);
+  REQUIRE(be.rowLowerData()[0] == 2.0);
+  REQUIRE(be.rowUpperData()[0] == 1.0);
+  REQUIRE(be.rowLowerData()[4] == -1.0);
+  char s0 = 0, s4 = 0;
+  double r0 = 0;
+  REQUIRE(CPXgetsense(be.env(), be.problem(), &s0, 0, 0) == 0);
+  REQUIRE(CPXgetsense(be.env(), be.problem(), &s4, 4, 4) == 0);
+  REQUIRE(CPXgetrhs(be.env(), be.problem(), &r0, 0, 0) == 0);
+  REQUIRE((s0 == 'E' && r0 == 1.5 && s4 == 'R'));
+  const double good_lo = 0.1, good_up = 0.3;
+  REQUIRE(be.changeRowBounds(1, two, &good_lo, &good_up) == LpReturn::kOk);
+  REQUIRE(CPXgetsense(be.env(), be.problem(), &s0, 0, 0) == 0);
+  REQUIRE(s0 == 'R');
+  REQUIRE(be.addRows(1, bad_lo, bad_up, 0, nullptr, nullptr, nullptr) ==
+          LpReturn::kOk);
+  REQUIRE(be.numRows() == 6);
+  REQUIRE(be.rowLowerData()[5] == 2.0);
 }
 
 // CPLEX's own basis and slack conventions, read raw, against the neutral

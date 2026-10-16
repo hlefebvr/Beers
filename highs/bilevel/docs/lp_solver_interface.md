@@ -151,7 +151,7 @@ unreachable or switch on `native_status`.
 | Infinity | `kLpInf` (= `kHighsInf`) | `CPX_INFBOUND = 1e20`; values with \|v\| ≥ 1e20 map to ±inf both ways |
 | Row value | activity `a_i x` | `CPXgetslack` gives `rhs - a_i x` for `'L'`, `'G'`, `'E'` and `a_i x - rhs` for `'R'` (verified); activity = `rhs - slack` resp. `rhs + slack`; a free row's activity is computed as `a_i x` (its `rhs` is `1e20`) |
 | Duals | `c - A^T y = d` in the model's sense | same (`CPXgetpi`, `CPXgetdj`) |
-| Row bounds | `[row_lower, row_upper]` | sense, rhs and rngval. The backend always writes `'R'` with `rhs = lower` and `rngval = upper - lower > 0` (moved by up to a few ulps so that `rhs + rngval == upper` exactly when a double allows it); one-sided rows use `'L'`/`'G'`, equalities `'E'`, free rows `'L'` with `rhs = CPX_INFBOUND`. A bound edit can change the sense (`CPXchgsense` + `CPXchgrhs` + `CPXchgrngval`). `lower > upper` has no CPLEX form: refused (stage 5a) |
+| Row bounds | `[row_lower, row_upper]` | sense, rhs and rngval. The backend always writes `'R'` with `rhs = lower` and `rngval = upper - lower > 0` (moved by up to a few ulps so that `rhs + rngval == upper` exactly when a double allows it); one-sided rows use `'L'`/`'G'`, equalities `'E'`, free rows `'L'` with `rhs = CPX_INFBOUND`. A bound edit can change the sense (`CPXchgsense` + `CPXchgrhs` + `CPXchgrngval`). `lower > upper` has no CPLEX form: CPLEX holds an `'E'` row at the midpoint, the mirror the true bounds (crossed bounds, below) |
 | Row basis status | describes the activity: `kLower` = at `row_lower` | describes the slack (`CPXgetbase` rstat). Fixed map (verified): `'L'`: `CPX_AT_LOWER` ↔ `kUpper`. `'G'`/`'E'`: `CPX_AT_LOWER` ↔ `kLower`. `'R'`: `CPX_AT_LOWER` ↔ `kLower`, `CPX_AT_UPPER` ↔ `kUpper`. A free row (`'L'`, `rhs = 1e20`) nonbasic ↔ `kZero` |
 | Column basis status | `kLower`/`kBasic`/`kUpper`/`kZero` | `CPX_AT_LOWER`/`CPX_BASIC`/`CPX_AT_UPPER`/`CPX_FREE_SUPER` |
 | Basic header | variable index: `j` for column `j`, `num_col + i` for row `i` (HiGHS `getBasicVariablesArray`) | `CPXgetbhead` returns `-(i+1)` for rows; the backend translates |
@@ -1561,11 +1561,12 @@ compiled backend (`conformanceBackends()`); `LpIfaceConformanceViews` and
 | `LpIfaceConformanceMethods` | primal simplex, barrier with default/on/off crossover reach the optimum; crossover on gives a basis; a missing method is refused before any work |
 | `LpIfaceConformanceClone` | configured tolerance, model, views, basis copied; effort 0; 0-iteration warm solve; independence; destruction order |
 | `LpIfaceConformanceThreads` | `kSerial` and `kFixed(1)` solves on a fresh thread |
+| `LpIfaceConformanceCrossedBounds` | crossed row and column bounds (edits in a batch, loads, added rows) are accepted and reported as given; the next solve is `kInfeasible` with 0 iterations, 0 work and no ray, while any stays crossed; uncrossing matches a from-scratch solve; a 1e-10 crossing solves |
 | `LpIfaceConformanceEmptyModel` | column-less LPs (optimal / infeasible from the row bounds), the empty model |
 
 CPLEX-only (`LP_IFACE_HAVE_CPLEX`): `LpIfaceCplexStatusMap`,
 `LpIfaceCplexRowForm` (row forms, mirror against CPLEX's own arrays,
-crossed bounds refused), `LpIfaceCplexBasisConventions` (raw `CPXgetbase`
+the crossed-row placeholder per row of a batch), `LpIfaceCplexBasisConventions` (raw `CPXgetbase`
 against the neutral statuses, a nonbasic free row),
 `LpIfaceCplexEnvironments` and `LpIfaceCplexPresolveUnboundedOrInfeasible`.
 `LpIfaceSelection` checks availability per build.
@@ -1589,14 +1590,23 @@ the stage 2 exceptions plus the enumerator `LpBackendKind::kCplex`
 
 None needed a contract change. To decide in stage 5b or later:
 
-1. **Crossed row bounds.** A row with `lower > upper` has no CPLEX form
-   (a negative `rngval` means `[rhs + rngval, rhs]`, which is a different
-   nonempty row), so the CPLEX backend refuses the edit, `addRows` or
-   `loadModel` (`kError`, instance untouched). HiGHS accepts it and reports
-   the LP infeasible. The contract is silent; the options are to state
-   that crossed row bounds may be refused, or to have the backend keep such
-   a row elsewhere (an infeasibility flag answered without a solve).
-   Crossed column bounds pass through to CPLEX, which reports infeasible.
+1. **Crossed bounds** (decided in the stage 5a review). Contract: every
+   load and edit accepts `lower > upper` and the views report it; while a
+   row or column crosses by at least the primal feasibility tolerance the
+   next solve returns `kInfeasible` with no ray, no iterations and 0 work,
+   and may drop the basis; a narrower crossing may be solved with
+   consistent bounds. HiGHS already does this (`calledOptimizeModel`'s
+   `infeasibleBoundsOk`; its node-resolve fast lane skips the check, an
+   exception the header states, and its load warns), so the HiGHS backend
+   is unchanged. A row with `lower > upper` has no CPLEX form (a negative
+   `rngval` means `[rhs + rngval, rhs]`, a different nonempty row), so the
+   CPLEX backend writes an `'E'` row at the midpoint per crossed row (a
+   batch no longer fails as a whole, which left the node LP's
+   `flushDomain` with stale rows), crossed columns likewise at the
+   midpoint, keeps the true bounds in the mirror and answers the solve
+   itself (`CPX_PARAM_EPRHS` as the tolerance); uncrossing writes the real
+   row back. `notifyExternalChange` re-reads the placeholders, not the
+   crossed bounds.
 2. **Equality rows' status.** The header says equality rows use `kLower`;
    HiGHS reports `kUpper` for the row-kinds LP's equality row. CPLEX reads
    `kLower`. The conformance test treats the two as equal on equality rows

@@ -22,8 +22,11 @@
  *    upper), 'L' (rhs = upper), 'G' (rhs = lower), 'R' (rhs = lower,
  *    rngval = upper - lower > 0, adjusted by an ulp where needed so that
  *    rhs + rngval == upper exactly), and a free row is 'L' with rhs =
- *    +CPX_INFBOUND.  A row with lower > upper has no CPLEX form: edits and
- *    loads that would write one are refused (kError, instance untouched).
+ *    +CPX_INFBOUND.  A row with lower > upper has no CPLEX form: CPLEX
+ *    holds an equality at the midpoint, the mirror the true bounds, and a
+ *    solve answers kInfeasible itself while any row or column crosses by
+ *    at least the primal feasibility tolerance (CPX_PARAM_EPRHS).  Crossed
+ *    column bounds are handled the same way.
  *  - Row basis status (CPXgetbase rstat): 'L' nonbasic = kUpper; 'G' and
  *    'E' nonbasic = kLower; 'R' CPX_AT_LOWER = kLower, CPX_AT_UPPER =
  *    kUpper; a free row nonbasic = kZero.
@@ -206,7 +209,8 @@ class CplexLpBackend : public LpSolverInterface {
   // own (scaled) space, the same kind of quantity as HiGHS's DSE weights.
   const double* dualEdgeWeights() const override;
   // Bounds/costs/structure: the mirror and the matrix cache are re-read
-  // from CPLEX (a free row read back as 'L' with rhs >= 1e20).
+  // from CPLEX (a free row read back as 'L' with rhs >= 1e20; a crossed
+  // row or column reads back as its midpoint placeholder).
   void notifyExternalChange(uint32_t changes) override;
 
   // ---- CPLEX-only set-up (reached through from()) -------------------------
@@ -222,7 +226,8 @@ class CplexLpBackend : public LpSolverInterface {
   // calibrated against HEkk ticks (design note, stage 5b).
   static double dettimePerWorkUnit() { return 1.0; }
   // The row form this backend writes for [lower, upper] (bounds with |v| >=
-  // kLpInfiniteBound infinite).  false for lower > upper (no CPLEX form).
+  // kLpInfiniteBound infinite).  false for lower > upper, which has no
+  // CPLEX form: the placeholder 'E' at the midpoint is written instead.
   static bool rowForm(double lower, double upper, char& sense, double& rhs,
                       double& range);
 
@@ -259,6 +264,8 @@ class CplexLpBackend : public LpSolverInterface {
   void fillResult(int call_status, LpSolveResult& result,
                   bool fetch_vectors);
   double rowActivity(LpIndex row, const double* x) const;
+  // Some row or column bound pair crosses by >= the primal tolerance.
+  bool widelyCrossed() const;
 
   cpxenv* env_ = nullptr;
   cpxlp* lp_ = nullptr;
@@ -303,6 +310,9 @@ class CplexLpBackend : public LpSolverInterface {
   const std::atomic<bool>* interrupt_ = nullptr;
 
   double effort_ = 0.0;
+  // The last solve answered kInfeasible from crossed bounds (no CPLEX
+  // solve); dropped by the next mutating call.
+  bool crossed_verdict_ = false;
 
   // Scratch.
   mutable std::vector<int> int_scratch_;

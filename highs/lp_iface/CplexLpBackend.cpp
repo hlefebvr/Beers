@@ -52,6 +52,18 @@ double toCpx(double v) {
   return v;
 }
 
+// The CPLEX bounds for a column: crossed bounds become the midpoint (the
+// true ones stay in the mirror; a solve answers a wide crossing itself).
+void colForm(double lower, double upper, double& lb, double& ub) {
+  const double lo = neutral(lower), up = neutral(upper);
+  if (lo > up) {
+    lb = ub = toCpx(0.5 * (lo + up));
+  } else {
+    lb = toCpx(lo);
+    ub = toCpx(up);
+  }
+}
+
 int objsen(LpSense sense) {
   return sense == LpSense::kMaximize ? CPX_MAX : CPX_MIN;
 }
@@ -183,7 +195,14 @@ bool CplexLpBackend::rowForm(double lower, double upper, char& sense,
   const double lo = lp_iface_cplex::neutral(lower);
   const double up = lp_iface_cplex::neutral(upper);
   range = 0.0;
-  if (lo > up) return false;
+  if (lo > up) {
+    // Crossed: no CPLEX row says this.  The placeholder is an equality at
+    // the midpoint (what HiGHS solves with a crossing below the primal
+    // feasibility tolerance); a wider crossing is answered at the solve.
+    sense = 'E';
+    rhs = lp_iface_cplex::toCpx(0.5 * (lo + up));
+    return false;
+  }
   if (lo == -kLpInf && up == kLpInf) {
     sense = 'L';
     rhs = lp_iface_cplex::kCpxInf;
@@ -385,6 +404,7 @@ bool CplexLpBackend::honoursInterrupt(LpMethod method) const {
 // ---- Model ----------------------------------------------------------------------
 
 void CplexLpBackend::touched(bool structural) {
+  crossed_verdict_ = false;
   basis_state_ = 0;
   header_state_ = 0;
   primal_valid_ = false;
@@ -401,17 +421,15 @@ LpReturn CplexLpBackend::loadModelInternal(const LpModel& model) {
   std::vector<char> sense(m);
   std::vector<double> rhs(m), range(m);
   for (LpIndex i = 0; i < m; i++)
-    if (!rowForm(model.row_lower[i], model.row_upper[i], sense[i], rhs[i],
-                 range[i]))
-      return LpReturn::kError;
+    rowForm(model.row_lower[i], model.row_upper[i], sense[i], rhs[i],
+            range[i]);
   std::vector<int> count(n);
   for (LpIndex j = 0; j < n; j++)
     count[j] = model.a_start[j + 1] - model.a_start[j];
   std::vector<double> lb(n), ub(n);
-  for (LpIndex j = 0; j < n; j++) {
-    lb[j] = lp_iface_cplex::toCpx(model.col_lower[j]);
-    ub[j] = lp_iface_cplex::toCpx(model.col_upper[j]);
-  }
+  for (LpIndex j = 0; j < n; j++)
+    lp_iface_cplex::colForm(model.col_lower[j], model.col_upper[j], lb[j],
+                            ub[j]);
   const int zero_int = 0;
   const double zero_dbl = 0.0;
   const char zero_char = 'L';
@@ -726,8 +744,7 @@ LpReturn CplexLpBackend::writeColBounds(LpIndex num, const LpIndex* cols,
     index[2 * k] = index[2 * k + 1] = cols[k];
     lu[2 * k] = 'L';
     lu[2 * k + 1] = 'U';
-    bd[2 * k] = lp_iface_cplex::toCpx(lower[k]);
-    bd[2 * k + 1] = lp_iface_cplex::toCpx(upper[k]);
+    lp_iface_cplex::colForm(lower[k], upper[k], bd[2 * k], bd[2 * k + 1]);
   }
   const int status =
       CPXchgbds(env_, lp_, 2 * num, index.data(), lu.data(), bd.data());
@@ -765,8 +782,7 @@ LpReturn CplexLpBackend::writeRowBounds(LpIndex num, const LpIndex* rows,
   std::vector<double> rhs(num), range(num);
   for (LpIndex k = 0; k < num; k++) {
     if (rows[k] < 0 || rows[k] >= numRows()) return LpReturn::kError;
-    if (!rowForm(lower[k], upper[k], sense[k], rhs[k], range[k]))
-      return LpReturn::kError;
+    rowForm(lower[k], upper[k], sense[k], rhs[k], range[k]);
   }
   if (num == 0) return LpReturn::kOk;
   int status = CPXchgsense(env_, lp_, num, rows, sense.data());
@@ -823,8 +839,7 @@ LpReturn CplexLpBackend::addRows(LpIndex num, const double* lower,
   std::vector<char> sense(num);
   std::vector<double> rhs(num), range(num);
   for (LpIndex k = 0; k < num; k++)
-    if (!rowForm(lower[k], upper[k], sense[k], rhs[k], range[k]))
-      return LpReturn::kError;
+    rowForm(lower[k], upper[k], sense[k], rhs[k], range[k]);
   const std::vector<int> zero_start(start == nullptr ? num : 0, 0);
   const int zero_int = 0;
   const double zero_dbl = 0.0;
@@ -870,10 +885,8 @@ LpReturn CplexLpBackend::addCols(LpIndex num, const double* cost,
       (num_nz > 0 && (start == nullptr || index == nullptr || value == nullptr)))
     return LpReturn::kError;
   std::vector<double> lb(num), ub(num);
-  for (LpIndex k = 0; k < num; k++) {
-    lb[k] = lp_iface_cplex::toCpx(lower[k]);
-    ub[k] = lp_iface_cplex::toCpx(upper[k]);
-  }
+  for (LpIndex k = 0; k < num; k++)
+    lp_iface_cplex::colForm(lower[k], upper[k], lb[k], ub[k]);
   const std::vector<int> zero_start(start == nullptr ? num : 0, 0);
   const int zero_int = 0;
   const double zero_dbl = 0.0;
@@ -1156,6 +1169,16 @@ LpReturn CplexLpBackend::clearSolverState() {
 
 // ---- Solve ----------------------------------------------------------------------
 
+bool CplexLpBackend::widelyCrossed() const {
+  double tol = 1e-6;
+  CPXgetdblparam(env_, CPX_PARAM_EPRHS, &tol);
+  for (size_t j = 0; j < col_lower_.size(); j++)
+    if (col_lower_[j] - col_upper_[j] >= tol) return true;
+  for (size_t i = 0; i < row_lower_.size(); i++)
+    if (row_lower_[i] - row_upper_[i] >= tol) return true;
+  return false;
+}
+
 int CplexLpBackend::pollInterrupt() {
   if (interrupt_ != nullptr && interrupt_->load(std::memory_order_relaxed))
     terminate_ = 1;
@@ -1280,6 +1303,29 @@ LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
     result.call_status = LpReturn::kError;
     result.native_status = -1;
     return LpReturn::kError;
+  }
+
+  // Bounds crossed by at least the primal feasibility tolerance: kInfeasible
+  // without a solve (contract; HiGHS's calledOptimizeModel does the same).
+  // Narrower crossings solve with the midpoint placeholder.
+  if (widelyCrossed()) {
+    touched(false);
+    crossed_verdict_ = true;
+    result.status = LpStatus::kInfeasible;
+    result.call_status = LpReturn::kOk;
+    result.native_status = CPX_STAT_INFEASIBLE;
+    result.objective = kLpInf;
+    result.primal_status = LpSolutionStatus::kNone;
+    result.dual_status = LpSolutionStatus::kNone;
+    result.basis_valid = false;
+    result.max_primal_infeasibility = kLpInf;
+    result.max_dual_infeasibility = kLpInf;
+    result.simplex_iterations = 0;
+    result.ipm_iterations = 0;
+    result.crossover_iterations = 0;
+    result.seconds = 0.0;
+    objective_ = kLpInf;
+    return LpReturn::kOk;
   }
 
   // Thread policy: applied at solve time, not restored (as on HiGHS).
@@ -1424,6 +1470,13 @@ LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
 
 LpReturn CplexLpBackend::currentSolveState(LpSolveResult& state) const {
   state = LpSolveResult();
+  if (crossed_verdict_) {
+    state.status = LpStatus::kInfeasible;
+    state.native_status = CPX_STAT_INFEASIBLE;
+    state.simplex_iterations = state.ipm_iterations =
+        state.crossover_iterations = 0;
+    return LpReturn::kOk;
+  }
   const int stat = ok() ? CPXgetstat(env_, lp_) : 0;
   if (stat == 0) {
     state.native_status = 0;
@@ -1443,7 +1496,8 @@ LpReturn CplexLpBackend::getFarkasRay(bool& has_ray,
   has_ray = false;
   lp_iface_cplex::prepareDense(m, multipliers);
   if (!ok()) return LpReturn::kError;
-  if (m == 0) return LpReturn::kOk;
+  // Infeasible from crossed bounds: no solve, no ray.
+  if (m == 0 || crossed_verdict_) return LpReturn::kOk;
   std::vector<double> y(m);
   double proof = 0.0;
   // No ray unless the last solve was a dual simplex that proved
