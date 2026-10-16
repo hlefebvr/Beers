@@ -28,13 +28,14 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
                                             HighsTransformedLp& transLp,
                                             HighsCutPool& cutpool) {
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
-  const HighsLp& lp = lpRelaxation.getLp();
-  const HighsSolution& lpSolution = lpRelaxation.getSolution();
+  const HighsLpRelaxation::ModelView lp = lpRelaxation.getModelView();
+  const HighsLpRelaxation::MatrixView a = lpRelaxation.getMatrixView();
+  const HighsLpRelaxation::Solution lpSolution = lpRelaxation.getSolution();
 
   std::vector<RowType> rowtype;
-  rowtype.resize(lp.num_row_);
-  for (HighsInt i = 0; i != lp.num_row_; ++i) {
-    if (lp.row_lower_[i] == lp.row_upper_[i]) {
+  rowtype.resize(lp.num_row);
+  for (HighsInt i = 0; i != lp.num_row; ++i) {
+    if (lp.row_lower[i] == lp.row_upper[i]) {
       rowtype[i] = RowType::kEq;
       continue;
     }
@@ -42,11 +43,11 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     double lowerslack = kHighsInf;
     double upperslack = kHighsInf;
 
-    if (lp.row_lower_[i] != -kHighsInf)
-      lowerslack = lpSolution.row_value[i] - lp.row_lower_[i];
+    if (lp.row_lower[i] != -kHighsInf)
+      lowerslack = lpSolution.row_value[i] - lp.row_lower[i];
 
-    if (lp.row_upper_[i] != kHighsInf)
-      upperslack = lp.row_upper_[i] - lpSolution.row_value[i];
+    if (lp.row_upper[i] != kHighsInf)
+      upperslack = lp.row_upper[i] - lpSolution.row_value[i];
 
     if (lowerslack > mip.mipdata_->feastol &&
         upperslack > mip.mipdata_->feastol)
@@ -57,26 +58,26 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
       rowtype[i] = RowType::kLeq;
   }
 
-  std::vector<HighsInt> numContinuous(lp.num_row_);
+  std::vector<HighsInt> numContinuous(lp.num_row);
 
   size_t maxAggrRowSize = 0;
   for (HighsInt col : mip.mipdata_->continuous_cols) {
     if (transLp.boundDistance(col) == 0.0) continue;
 
-    maxAggrRowSize += lp.a_matrix_.start_[col + 1] - lp.a_matrix_.start_[col];
-    for (HighsInt i = lp.a_matrix_.start_[col];
-         i != lp.a_matrix_.start_[col + 1]; ++i)
-      ++numContinuous[lp.a_matrix_.index_[i]];
+    maxAggrRowSize += a.start[col + 1] - a.start[col];
+    for (HighsInt i = a.start[col];
+         i != a.start[col + 1]; ++i)
+      ++numContinuous[a.index[i]];
   }
 
   std::vector<std::pair<HighsInt, double>> colSubstitutions(
-      lp.num_col_, std::make_pair(-1, 0.0));
+      lp.num_col, std::make_pair(-1, 0.0));
 
   // identify equality rows where only a single continuous variable with nonzero
   // transformed solution value is present. Mark those columns and remember the
   // rows so that we can always substitute such columns away using this equation
   // and block the equation from being used as a start row
-  for (HighsInt i = 0; i != lp.num_row_; ++i) {
+  for (HighsInt i = 0; i != lp.num_row; ++i) {
     if (rowtype[i] != RowType::kEq || numContinuous[i] != 1) continue;
 
     HighsInt len;
@@ -119,11 +120,11 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
 
   std::vector<std::pair<HighsInt, double>> inArcRows;
   inArcRows.reserve(maxAggrRowSize);
-  std::vector<std::pair<HighsInt, HighsInt>> colInArcs(lp.num_col_);
+  std::vector<std::pair<HighsInt, HighsInt>> colInArcs(lp.num_col);
 
   std::vector<std::pair<HighsInt, double>> outArcRows;
   outArcRows.reserve(maxAggrRowSize);
-  std::vector<std::pair<HighsInt, HighsInt>> colOutArcs(lp.num_col_);
+  std::vector<std::pair<HighsInt, HighsInt>> colOutArcs(lp.num_col);
 
   for (HighsInt col : mip.mipdata_->continuous_cols) {
     if (transLp.boundDistance(col) == 0.0) continue;
@@ -131,32 +132,32 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
 
     colInArcs[col].first = inArcRows.size();
     colOutArcs[col].first = outArcRows.size();
-    for (HighsInt i = lp.a_matrix_.start_[col];
-         i != lp.a_matrix_.start_[col + 1]; ++i) {
-      switch (rowtype[lp.a_matrix_.index_[i]]) {
+    for (HighsInt i = a.start[col];
+         i != a.start[col + 1]; ++i) {
+      switch (rowtype[a.index[i]]) {
         case RowType::kUnusuable:
           continue;
         case RowType::kLeq:
-          if (lp.a_matrix_.value_[i] < 0)
-            inArcRows.emplace_back(lp.a_matrix_.index_[i],
-                                   lp.a_matrix_.value_[i]);
+          if (a.value[i] < 0)
+            inArcRows.emplace_back(a.index[i],
+                                   a.value[i]);
           else
-            outArcRows.emplace_back(lp.a_matrix_.index_[i],
-                                    lp.a_matrix_.value_[i]);
+            outArcRows.emplace_back(a.index[i],
+                                    a.value[i]);
           break;
         case RowType::kGeq:
-          if (lp.a_matrix_.value_[i] > 0)
-            inArcRows.emplace_back(lp.a_matrix_.index_[i],
-                                   lp.a_matrix_.value_[i]);
+          if (a.value[i] > 0)
+            inArcRows.emplace_back(a.index[i],
+                                   a.value[i]);
           else
-            outArcRows.emplace_back(lp.a_matrix_.index_[i],
-                                    lp.a_matrix_.value_[i]);
+            outArcRows.emplace_back(a.index[i],
+                                    a.value[i]);
           break;
         case RowType::kEq:
-          inArcRows.emplace_back(lp.a_matrix_.index_[i],
-                                 lp.a_matrix_.value_[i]);
-          outArcRows.emplace_back(lp.a_matrix_.index_[i],
-                                  lp.a_matrix_.value_[i]);
+          inArcRows.emplace_back(a.index[i],
+                                 a.value[i]);
+          outArcRows.emplace_back(a.index[i],
+                                  a.value[i]);
       }
     }
 
@@ -172,7 +173,7 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   std::vector<std::pair<std::vector<HighsInt>, std::vector<double>>>
       aggregatedPath;
   std::array<double, 2> scales;
-  for (HighsInt i = 0; i != lp.num_row_; ++i) {
+  for (HighsInt i = 0; i != lp.num_row; ++i) {
     switch (rowtype[i]) {
       case RowType::kUnusuable:
         continue;
@@ -310,7 +311,7 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
 
         for (HighsInt j = 0; j != baseRowLen; ++j) {
           HighsInt col = baseRowInds[j];
-          if (col >= lp.num_col_ || transLp.boundDistance(col) == 0.0 ||
+          if (col >= lp.num_col || transLp.boundDistance(col) == 0.0 ||
               lpRelaxation.isColIntegral(col))
             continue;
 
@@ -401,10 +402,10 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
         std::vector<double> solval;
         std::vector<double> upper;
         std::vector<uint8_t> isIntegral;
-        inds.reserve(lp.num_col_ + lp.num_row_);
-        solval.reserve(lp.num_col_ + lp.num_row_);
-        upper.reserve(lp.num_col_ + lp.num_row_);
-        isIntegral.reserve(lp.num_col_ + lp.num_row_);
+        inds.reserve(lp.num_col + lp.num_row);
+        solval.reserve(lp.num_col + lp.num_row);
+        upper.reserve(lp.num_col + lp.num_row);
+        isIntegral.reserve(lp.num_col + lp.num_row);
 
         std::vector<double> rhs(pathLen);
         std::vector<double> tmpUpper;

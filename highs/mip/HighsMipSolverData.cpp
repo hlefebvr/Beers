@@ -471,7 +471,7 @@ bool HighsMipSolverData::hasViolatedComplementarityPair(
   const auto& pairs = mipsolver.model_->bilevel_.pairs;
   const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) return false;
-  const HighsSolution& sol = lp.getLpSolver().getSolution();
+  const HighsLpRelaxation::Solution sol = lp.getSolution();
   // The column loop indexes col_value unguarded while the row loop below
   // checks row_value's length, and that asymmetry looks like an oversight.
   // It was measured 2026-09-09 and it is not one -- do not "harmonise" them
@@ -496,10 +496,10 @@ bool HighsMipSolverData::hasViolatedComplementarityPair(
                              : sol.col_value[pair.first] - pair.bound_val;
     if (s_res > feastol && sol.col_value[pair.second] > feastol) return true;
   }
-  const HighsLp& lplp = lp.getLpSolver().getLp();
-  if ((HighsInt)sol.row_value.size() == lplp.num_row_) {
+  const HighsInt lp_num_row = lp.numRows();
+  if ((HighsInt)sol.row_value.size() == lp_num_row) {
     for (const auto& pair : row_pairs) {
-      if (pair.first < 0 || pair.first >= lplp.num_row_) continue;
+      if (pair.first < 0 || pair.first >= lp_num_row) continue;
       if (sol.col_value[pair.second] <= feastol) continue;
       // row residual from the pair's stored reference bound (a row pinned
       // active by branching has its activity forced there, so res ~ 0 --
@@ -1174,7 +1174,7 @@ HighsInt HighsMipSolverData::complementarityRedcostTighten(
     HighsLpRelaxation& lprelax, HighsDomain& dom) {
   if (!(complRedcostMode() & 2)) return 0;
   if (!lprelax.unscaledDualFeasible(lprelax.getStatus())) return 0;
-  const HighsSolution& sol = lprelax.getLpSolver().getSolution();
+  const HighsLpRelaxation::Solution sol = lprelax.getSolution();
   if (!sol.dual_valid || !sol.value_valid) return 0;
   HighsInt num_changes = complementarityRedcostTighten(
       sol.col_dual, sol.col_value, dom.col_lower_, lprelax.getObjective(),
@@ -1192,7 +1192,7 @@ void HighsMipSolverData::complementarityAddRootRedcost(
   if (model->bilevel_.pairs.empty() &&
       model->bilevel_.row_pairs.empty())
     return;
-  const HighsSolution& sol = lprelax.getLpSolver().getSolution();
+  const HighsLpRelaxation::Solution sol = lprelax.getSolution();
   if (!sol.dual_valid || !sol.value_valid) return;
   // Latest root LP wins: each successive root LP carries more cuts,
   // hence the tightest objective and the smallest gap at replay time
@@ -1268,7 +1268,7 @@ void HighsMipSolverData::complementarityProbeSeedLp(
     fprintf(stderr,
             "[probe] seed complprobelp: lp_rows=%d model_rows=%d cuts_in_pool=%d "
             "cuts_in_lp=%d cuts_available(not-in-lp)=%d\n",
-            (int)complprobelp->getLpSolver().getNumRow(),
+            (int)complprobelp->numRows(),
             (int)mipsolver.model_->num_row_, (int)getCutPool().getNumCuts(),
             (int)(getCutPool().getNumCuts() - getCutPool().getNumAvailableCuts()),
             (int)getCutPool().getNumAvailableCuts());
@@ -1478,7 +1478,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (probeEnv().trace)
       fprintf(stderr,
               "[probe] warm: rows=%d st=%d dualfeas=%d obj=%.6g cutoff=%.6g\n",
-              (int)lp->getLpSolver().getNumRow(), (int)wst,
+              (int)lp->numRows(), (int)wst,
               (int)lp->unscaledDualFeasible(wst), lp->getObjective(), cutoff);
   }
   bool proved = false;
@@ -1494,11 +1494,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   const bool futility_det = ::highs::bilevel::core::det_effort();
   const double futility_effort0 =
       !use_lp ? 0.0
-      : futility_det ? lp->getLpSolver().cumulativeSyntheticTick()
+      : futility_det ? lp->effort()
                      : mipsolver.timer_.read();
   auto futilityElapsed = [&]() -> double {
     if (!use_lp) return 0.0;
-    return futility_det ? (lp->getLpSolver().cumulativeSyntheticTick() -
+    return futility_det ? (lp->effort() -
                            futility_effort0) /
                               ::highs::bilevel::core::det_ticks_per_sec()
                         : mipsolver.timer_.read() - futility_effort0;
@@ -1564,8 +1564,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   bool last_lp_genuine = false;          // see lpGenuineOptimal
   auto lpGenuineOptimal = [&](HighsLpRelaxation::Status st) -> bool {
     if (st != HighsLpRelaxation::Status::kOptimal) return false;
-    const HighsInfo& info = lp->getLpSolver().getInfo();
-    return info.valid && info.max_primal_infeasibility <= feastol &&
+    LpSolveResult info;
+    return lp->currentSolveState(info) &&
+           info.max_primal_infeasibility <= feastol &&
            info.max_dual_infeasibility <= feastol;
   };
   const bool warm_genuine = use_lp && lpGenuineOptimal(warm_status);
@@ -1672,7 +1673,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       if (capout_k > 0) {
         const bool capped =
             st == HighsLpRelaxation::Status::kError &&
-            lp->getLpSolver().getModelStatus() == HighsModelStatus::kIterationLimit;
+            lp->currentLpStatus() == LpStatus::kIterationLimit;
         if (capped) {
           // A retry that caps again (lp_off still set) doubles the pause.
           const bool retry_failed = lp_off;
@@ -1714,7 +1715,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         if (dbg_drain_pending) { dbg_it_after_drain += dit; ++dbg_n_after_drain; dbg_drain_pending = false; }
         else dbg_it_other += dit;
         if (st == HighsLpRelaxation::Status::kError &&
-            lp->getLpSolver().getModelStatus() == HighsModelStatus::kIterationLimit)
+            lp->currentLpStatus() == LpStatus::kIterationLimit)
           ++dbg_n_capped;
       }
       const double o = lp->getObjective();
@@ -2004,7 +2005,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // optimal solution is stashed only when side B will actually solve the LP
   // (otherwise the LP still holds A's solution when the pair is decided).
   std::vector<double> stashA_col, stashA_row, stashA_cdual, stashA_rdual;
-  std::vector<HighsBasisStatus> stashA_cstat, stashA_rstat;
+  std::vector<LpBasisStatus> stashA_cstat, stashA_rstat;
   double stashA_obj = -kHighsInf;
   bool stashA_genuine = false;
   bool ranA = false, ranB = false, exactA = false, exactB = false;
@@ -2024,8 +2025,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     if (redcost_on) {
       stashA_cdual = lp->getSolution().col_dual;
       stashA_rdual = lp->getSolution().row_dual;
-      stashA_cstat = lp->getLpSolver().getBasis().col_status;
-      stashA_rstat = lp->getLpSolver().getBasis().row_status;
+      lp->getBasisStatuses(stashA_cstat, stashA_rstat);
     }
   };
   auto afterSideB = [&]() {
@@ -2041,10 +2041,10 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // LPs are restrictions of it.
   const bool allow_row_pins_rc =
       do_row_pairs && (mode & 2) && num_nodes == num_nodes_before_run;
-  auto redcostFix = [&](const std::vector<HighsBasisStatus>& cst,
+  auto redcostFix = [&](const std::vector<LpBasisStatus>& cst,
                         const std::vector<double>& cval,
                         const std::vector<double>& cdual,
-                        const std::vector<HighsBasisStatus>& rst,
+                        const std::vector<LpBasisStatus>& rst,
                         const std::vector<double>& rval,
                         const std::vector<double>& rdual, double zstar) {
     if (!redcost_on || proved || dom.infeasible()) return;
@@ -2056,9 +2056,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const double margin = 1e-9 * std::max(1.0, std::fabs(cutoff));
     auto sideCost = [&](HighsInt j, bool move_up, double target) -> double {
       // cost of moving nonbasic column j from its bound to `target`
-      if (move_up && cst[j] == HighsBasisStatus::kLower)
+      if (move_up && cst[j] == LpBasisStatus::kLower)
         return std::fabs(cdual[j]) * std::max(0.0, target - cval[j]);
-      if (!move_up && cst[j] == HighsBasisStatus::kUpper)
+      if (!move_up && cst[j] == LpBasisStatus::kUpper)
         return std::fabs(cdual[j]) * std::max(0.0, cval[j] - target);
       return 0.0;
     };
@@ -2093,9 +2093,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         continue;
       const double cA = sideCost(lam, false, 0.0);
       double cB = 0.0;
-      if (row_pairs[i].at_upper && rst[row] == HighsBasisStatus::kLower)
+      if (row_pairs[i].at_upper && rst[row] == LpBasisStatus::kLower)
         cB = std::fabs(rdual[row]) * std::max(0.0, bv - rval[row]);
-      else if (!row_pairs[i].at_upper && rst[row] == HighsBasisStatus::kUpper)
+      else if (!row_pairs[i].at_upper && rst[row] == LpBasisStatus::kUpper)
         cB = std::fabs(rdual[row]) * std::max(0.0, rval[row] - bv);
       const bool rA = cA >= need + margin, rB = cB >= need + margin;
       if (rA && rB) { proved = true; break; }
@@ -2106,11 +2106,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       else if (rB) { applyDecision({0.0, lam, HighsBoundType::kUpper}); ++redcost_fixes; }
     }
   };
+  std::vector<LpBasisStatus> live_cstat, live_rstat;
   auto redcostFixFromLp = [&]() {
     if (!redcost_on || !last_lp_genuine) return;
-    const auto& sol = lp->getSolution();
-    const auto& bas = lp->getLpSolver().getBasis();
-    redcostFix(bas.col_status, sol.col_value, sol.col_dual, bas.row_status,
+    const auto sol = lp->getSolution();
+    lp->getBasisStatuses(live_cstat, live_rstat);
+    redcostFix(live_cstat, sol.col_value, sol.col_dual, live_rstat,
                sol.row_value, sol.row_dual, lp->getObjective());
   };
   // After the pair's decision was applied: dom ∩ decided-side is the new
@@ -2456,7 +2457,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     // Option 1 at the pass base: the warm solve's duals (the root caps used
     // the root's; after the sweep the base may already be tighter).
     if (redcost_on && !proved && use_lp) {
-      if (sweep_decisions > 0 || !lp->getLpSolver().getInfo().valid) {
+      if (sweep_decisions > 0 || !lp->solveInfoCurrent()) {
         // Re-solve the base so the duals describe the swept domain.
         HighsLpRelaxation::Status st = lp->resolveLp(&dom);
         last_lp_genuine = lpGenuineOptimal(st);
@@ -2499,7 +2500,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         lp = main_lp;
         if (!proved) {
           const HighsInt ncol = (HighsInt)dom.col_lower_.size();
-          lp->getLpSolver().changeColsBounds(0, ncol - 1, dom.col_lower_.data(),
+          lp->changeColBoundsRange(0, ncol - 1, dom.col_lower_.data(),
                                              dom.col_upper_.data());
           dom.clearChangedCols();
         }
@@ -2842,8 +2843,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       workers[w].lp->setSideThreadMode();
       workers[w].lp->setNoRecoveryResolve();
       workers[w].prof.reset(new HighsProfiling());
-      workers[w].lp->getLpSolver().initializeSingleThreadedProfiling(
-          workers[w].prof.get());
+      workers[w].lp->setSingleThreadedProfiling(workers[w].prof.get());
       workers[w].lp->setSideThreadProofContext(&par_proof_baseline,
                                                upper_limit);
     }
@@ -3748,7 +3748,7 @@ void HighsMipSolverData::runSetup() {
     implications.cleanupVarbounds(col);
   getDomain().clearChangedCols();
 
-  getLp().getLpSolver().setOptionValue("presolve", kHighsOffString);
+  getLp().setPresolve(false);
 
   checkObjIntegrality();
   rootlpsol.clear();
@@ -4522,7 +4522,7 @@ void HighsMipSolverData::performRestart() {
   heuristic_lp_iterations_before_run = heuristic_lp_iterations;
   sepa_lp_iterations_before_run = sepa_lp_iterations;
   sb_lp_iterations_before_run = sb_lp_iterations;
-  HighsInt numLpRows = getLp().getLp().num_row_;
+  HighsInt numLpRows = getLp().numRows();
   HighsInt numModelRows = mipsolver.numRow();
   HighsInt numCuts = numLpRows - numModelRows;
   // Signature of the model this restart replaces, compared after the
@@ -4564,7 +4564,12 @@ void HighsMipSolverData::performRestart() {
   // the models that restart most -- the binarized exact-SD ones.
   const bool from_driver = presolvedModel.bilevel_.from_driver;
   double offset = presolvedModel.offset_;
-  presolvedModel = getLp().getLp();
+  {
+    // The LP relaxation with its cuts, as the HighsLp it was loaded from.
+    HighsLp relaxation_lp;
+    getLp().exportLp(relaxation_lp);
+    presolvedModel = std::move(relaxation_lp);
+  }
   presolvedModel.offset_ = offset;
   presolvedModel.integrality_ = std::move(integrality);
   // The B&B LP relaxation clears bilevel_.pairs and
@@ -5227,7 +5232,7 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   std::string compl_val;
   if (has_compl) {
     const std::vector<double>& sol =
-        getLp().getLpSolver().getSolution().col_value;
+        getLp().colValues();
     char buf[64];
     if (sol.empty()) {
       std::snprintf(buf, sizeof(buf), " %6s %9s", "-", "-");
@@ -5378,7 +5383,7 @@ bool HighsMipSolverData::rootSeparationRound(
   if (status == HighsLpRelaxation::Status::kInfeasible) return true;
 
   const std::vector<double>& solvals =
-      getLp().getLpSolver().getSolution().col_value;
+      getLp().colValues();
 
   if (mipsolver.submip || incumbent.empty()) {
     heuristics.randomizedRounding(worker, solvals);
@@ -5441,7 +5446,7 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
     bool lpWasSolved = false;
     HighsLpRelaxation::Status status;
     if (lpBoundsChanged ||
-        getLp().getLpSolver().getModelStatus() == HighsModelStatus::kNotset) {
+        getLp().currentLpStatus() == LpStatus::kNotSolved) {
       int64_t lpIters = -getLp().getNumLpIterations();
       status = getLp().resolveLp(&getDomain());
       lpIters += getLp().getNumLpIterations();
@@ -5463,7 +5468,7 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
 
       if (status == HighsLpRelaxation::Status::kOptimal &&
           getLp().getFractionalIntegers().empty() &&
-          addIncumbent(getLp().getLpSolver().getSolution().col_value,
+          addIncumbent(getLp().colValues(),
                        getLp().getObjective(), kSolutionSourceEvaluateNode)) {
         mipsolver.modelstatus_ = HighsModelStatus::kOptimal;
         updateLowerBound(upper_bound);
@@ -5476,7 +5481,7 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
       if (status == HighsLpRelaxation::Status::kOptimal &&
           mipsolver.options_mip_->mip_heuristic_run_zi_round)
         heuristics.ziRound(worker,
-                           getLp().getLpSolver().getSolution().col_value);
+                           getLp().colValues());
 
     } else
       status = getLp().getStatus();
@@ -5494,7 +5499,7 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
 
       if (lpWasSolved) {
         redcostfixing.addRootRedcost(
-            mipsolver, getLp().getLpSolver().getSolution().col_dual,
+            mipsolver, getLp().colDuals(),
             getLp().getObjective());
         // The root LP vertex is typically degenerate: pair members sit at
         // zero reduced cost, so cutoff-driven tightening finds nothing.
@@ -5927,8 +5932,7 @@ bool HighsMipSolverData::seedRootLpFromVacuousProbe() {
   basis.valid = true;
   basis.alien = true;
   basis.useful = true;
-  getLp().getLpSolver().setBasis(basis,
-                                 "HighsMipSolverData::seedRootLpFromVacuousProbe");
+  getLp().setBasis(basis);
   // The probe did this root's cold solve; count it for the root LP.
   getLp().creditRootWork(sd_probe_iters);
   sd_probe_iters = 0;
@@ -5991,8 +5995,7 @@ restart:
     profiling->stop(kMipClockStartAnalyticCentreComputation);
   }
 
-  // lp.getLpSolver().setOptionValue(
-  //     "dual_simplex_cost_perturbation_multiplier", 10.0);
+  // (experiment) dual_simplex_cost_perturbation_multiplier 10.0 on the LP
   getLp().setIterationLimit();
   getLp().loadModel();
   getDomain().clearChangedCols();
@@ -6010,21 +6013,17 @@ restart:
 
   // check if only root presolve is allowed
   if (firstrootbasis.valid)
-    getLp().getLpSolver().setBasis(firstrootbasis,
-                                   "HighsMipSolverData::evaluateRootNode");
+    getLp().setBasis(firstrootbasis);
   else if (seedRootLpFromVacuousProbe()) {
     // basis installed; the warm solve skips LP presolve as the
     // firstrootbasis path does
   } else if (mipsolver.options_mip_->mip_root_presolve_only)
-    getLp().getLpSolver().setOptionValue("presolve", kHighsOffString);
+    getLp().setPresolve(false);
   else
-    getLp().getLpSolver().setOptionValue("presolve", kHighsOnString);
+    getLp().setPresolve(true);
   if (mipsolver.options_mip_->highs_debug_level)
-    getLp().getLpSolver().setOptionValue("output_flag",
-                                         mipsolver.options_mip_->output_flag);
-  //  lp.getLpSolver().setOptionValue("log_dev_level", kHighsLogDevLevelInfo);
-  //  lp.getLpSolver().setOptionValue("log_file",
-  //  mipsolver.options_mip_->log_file);
+    getLp().setOutput(mipsolver.options_mip_->output_flag);
+  //  (debug) the LP's log_dev_level / log_file
 
   getLp().resetRootLpMethod();
   std::unique_ptr<highs::bilevel::util::LiveRow> root_lp_live;
@@ -6075,9 +6074,9 @@ restart:
   }
   if (numRestarts == 0) firstrootlpiters = total_lp_iterations;
 
-  getLp().getLpSolver().setOptionValue("output_flag", false);
-  getLp().getLpSolver().setOptionValue("presolve", kHighsOffString);
-  getLp().getLpSolver().setOptionValue("parallel", kHighsOffString);
+  getLp().setOutput(false);
+  getLp().setPresolve(false);
+  getLp().setSerialNodeLps();
 
   if (status == HighsLpRelaxation::Status::kInfeasible ||
       status == HighsLpRelaxation::Status::kUnbounded)
@@ -6086,7 +6085,7 @@ restart:
   firstlpsol = getLp().getSolution().col_value;
   // simplex ticks of the root LP up to its first optimum (root-primal-stack
   // budgets are scaled by it: HBS_ROOT_OVERLAY's clamp, the [clns] line)
-  firstlp_ticks_ = getLp().getLpSolver().cumulativeSyntheticTick();
+  firstlp_ticks_ = getLp().effort();
   firstlpsolobj = getLp().getObjective();
   rootlpsolobj = firstlpsolobj;
 
@@ -6116,9 +6115,8 @@ restart:
 
   }
 
-  if (getLp().getLpSolver().getBasis().valid &&
-      getLp().numRows() == mipsolver.numRow())
-    firstrootbasis = getLp().getLpSolver().getBasis();
+  if (getLp().basisValid() && getLp().numRows() == mipsolver.numRow())
+    getLp().getBasis(firstrootbasis);
   else {
     // the root basis is later expected to be consistent for the model without
     // cuts so set it to the slack basis if the current basis already includes
@@ -6297,7 +6295,7 @@ restart:
   if (status == HighsLpRelaxation::Status::kInfeasible)
     return clockOff(profiling);
 
-  rootlpsol = getLp().getLpSolver().getSolution().col_value;
+  rootlpsol = getLp().colValues();
   rootlpsolobj = getLp().getObjective();
   getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
 
@@ -6415,7 +6413,7 @@ restart:
         kExternalMipSolutionQueryOriginEvaluateRootNode4);
 
   removeFixedIndices();
-  if (getLp().getLpSolver().getBasis().valid) getLp().removeObsoleteRows();
+  if (getLp().basisValid()) getLp().removeObsoleteRows();
   rootlpsolobj = getLp().getObjective();
 
   printDisplayLine();
@@ -7436,7 +7434,7 @@ void HighsMipSolverData::setCallbackDataOut(
   limitsToBounds(dual_bound, primal_bound, mip_rel_gap);
   mipsolver.callback_->data_out.running_time = mipsolver.timer_.read();
   mipsolver.callback_->data_out.synthetic_ticks =
-      mipsolver.mipdata_->getLp().getLpSolver().cumulativeSyntheticTick();
+      mipsolver.mipdata_->getLp().effort();
   mipsolver.callback_->data_out.objective_function_value =
       mipsolver_objective_value;
   mipsolver.callback_->data_out.mip_node_count = mipsolver.mipdata_->num_nodes;
@@ -7680,7 +7678,7 @@ void HighsMipSolverData::queryExternalSolution(
       // node cadence already applied by possiblyQueryExternalSolutionAtNode;
       // the root separation round publishes the round's re-solved LP point
       const std::vector<double>& lpsol =
-          getLp().getLpSolver().getSolution().col_value;
+          getLp().colValues();
       if (lpsol.size() == static_cast<size_t>(mipsolver.numCol()))
         publish_src = &lpsol;
     }

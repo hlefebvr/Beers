@@ -643,10 +643,11 @@ struct HighsComplementarityCuts::SepCtx {
   HighsLpRelaxation& lpRelaxation;
   HighsCutPool& cutpool;
   const HighsMipSolver& mip;
-  const HighsSolution& sol;
-  const HighsBasis& basis;
-  const HighsLp& model_lp;
-  const HighsSparseMatrix& A;
+  // Live views of the LP (valid while it is not changed; separation does
+  // not change it).  Basis statuses are read through lpRelaxation.
+  const HighsLpRelaxation::Solution sol;
+  const HighsLpRelaxation::ModelView model_lp;
+  const HighsLpRelaxation::MatrixView A;
   const HighsInt numCol;
   const HighsInt numRow;
   const HighsInt numModelRow;
@@ -723,8 +724,8 @@ double HighsComplementarityCuts::rowResidualUpperBound(const SepCtx& ctx,
     // upper side (s_sign +1): res = bv - a'x, need the activity minimum.
     // lower side (s_sign -1): res = a'x - bv, need the activity maximum.
     if (!highsIntervalAddBoxedTermExact(
-            a, global ? ctx.gdom.col_lower_[j] : ctx.model_lp.col_lower_[j],
-            global ? ctx.gdom.col_upper_[j] : ctx.model_lp.col_upper_[j],
+            a, global ? ctx.gdom.col_lower_[j] : ctx.model_lp.col_lower[j],
+            global ? ctx.gdom.col_upper_[j] : ctx.model_lp.col_upper[j],
             /*want_min=*/s_sign > 0, act))
       return kHighsInf;
   }
@@ -1045,10 +1046,10 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
 // ctx.shifted_rows) of every nonbasic entity whose anchor differs from its
 // LP value.
 void HighsComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
-  const HighsBasis& basis = ctx.basis;
+  const HighsLpRelaxation& lp = ctx.lpRelaxation;
   const HighsDomain& gdom = ctx.gdom;
-  const HighsSolution& sol = ctx.sol;
-  const HighsLp& model_lp = ctx.model_lp;
+  const HighsLpRelaxation::Solution& sol = ctx.sol;
+  const HighsLpRelaxation::ModelView& model_lp = ctx.model_lp;
   const HighsInt numCol = ctx.numCol;
   const HighsInt numRow = ctx.numRow;
   const HighsInt numModelRow = ctx.numModelRow;
@@ -1060,8 +1061,8 @@ void HighsComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
   grow_side_.assign(numRow, kNoRay);
   grow_bound_.assign(numRow, 0.0);
   for (HighsInt j = 0; j < numCol; ++j) {
-    const HighsBasisStatus st = basis.col_status[j];
-    if (st == HighsBasisStatus::kBasic) continue;
+    const LpBasisStatus st = lp.colBasisStatus(j);
+    if (st == LpBasisStatus::kBasic) continue;
     const double gl = gdom.col_lower_[j];
     const double gu = gdom.col_upper_[j];
     const double v = sol.col_value[j];
@@ -1073,10 +1074,10 @@ void HighsComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
       continue;
     }
     int8_t side;
-    if (st == HighsBasisStatus::kLower)
+    if (st == LpBasisStatus::kLower)
       side = gl > -kHighsInf ? kRayLower
                              : (gu < kHighsInf ? kRayUpper : kNeedsZero);
-    else if (st == HighsBasisStatus::kUpper)
+    else if (st == LpBasisStatus::kUpper)
       side = gu < kHighsInf ? kRayUpper
                             : (gl > -kHighsInf ? kRayLower : kNeedsZero);
     else
@@ -1112,16 +1113,16 @@ void HighsComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
     }
   }
   for (HighsInt k = 0; k < numRow; ++k) {
-    const HighsBasisStatus rst = basis.row_status[k];
-    if (rst == HighsBasisStatus::kBasic) continue;
+    const LpBasisStatus rst = lp.rowBasisStatus(k);
+    if (rst == LpBasisStatus::kBasic) continue;
     double grl, gru;
     if (k < numModelRow) {
       grl = ctx.growLower[k];
       gru = ctx.growUpper[k];
     } else {
       // Cut-pool row: its LP bounds are globally valid.
-      grl = model_lp.row_lower_[k];
-      gru = model_lp.row_upper_[k];
+      grl = model_lp.row_lower[k];
+      gru = model_lp.row_upper[k];
     }
     const double act = sol.row_value[k];
     if (gru - grl <= feastol) {
@@ -1131,10 +1132,10 @@ void HighsComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
       continue;
     }
     int8_t side;
-    if (rst == HighsBasisStatus::kLower)
+    if (rst == LpBasisStatus::kLower)
       side = grl > -kHighsInf ? kRayLower
                               : (gru < kHighsInf ? kRayUpper : kNeedsZero);
-    else if (rst == HighsBasisStatus::kUpper)
+    else if (rst == LpBasisStatus::kUpper)
       side = gru < kHighsInf ? kRayUpper
                              : (grl > -kHighsInf ? kRayLower : kNeedsZero);
     else
@@ -1183,11 +1184,11 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   const HighsInt numRow = ctx.numRow;
   const HighsInt numModelRow = ctx.numModelRow;
   const double feastol = ctx.feastol;
-  const HighsBasis& basis = ctx.basis;
-  const HighsLp& model_lp = ctx.model_lp;
+  const HighsLpRelaxation& lp = ctx.lpRelaxation;
+  const HighsLpRelaxation::ModelView& model_lp = ctx.model_lp;
   const HighsDomain& gdom = ctx.gdom;
-  const HighsSparseMatrix& A = ctx.A;
-  const HighsSolution& sol = ctx.sol;
+  const HighsLpRelaxation::MatrixView& A = ctx.A;
+  const HighsLpRelaxation::Solution& sol = ctx.sol;
   const std::vector<char>& is_lambda_col = ctx.is_lambda_col;
 
   const double eps_s = kEpsRel * std::max(1.0, v_s);
@@ -1291,17 +1292,17 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
       if (side == kRayLower || side == kRayUpper)
         range = gdom.col_upper_[j] - gdom.col_lower_[j];
     } else {
-      const HighsBasisStatus st = basis.col_status[j];
-      if (st == HighsBasisStatus::kBasic) continue;
+      const LpBasisStatus st = lp.colBasisStatus(j);
+      if (st == LpBasisStatus::kBasic) continue;
       // Fixed columns cannot move: no ray.
-      if (model_lp.col_upper_[j] - model_lp.col_lower_[j] <= 0.0) continue;
-      if (st == HighsBasisStatus::kLower) {
+      if (model_lp.col_upper[j] - model_lp.col_lower[j] <= 0.0) continue;
+      if (st == LpBasisStatus::kLower) {
         side = kRayLower;
-        bnd = model_lp.col_lower_[j];
-      } else if (st == HighsBasisStatus::kUpper) {
+        bnd = model_lp.col_lower[j];
+      } else if (st == LpBasisStatus::kUpper) {
         side = kRayUpper;
-        bnd = model_lp.col_upper_[j];
-      } else if (st == HighsBasisStatus::kZero) {
+        bnd = model_lp.col_upper[j];
+      } else if (st == LpBasisStatus::kZero) {
         side = kNeedsZero;
       } else {
         continue;
@@ -1311,7 +1312,7 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
       // they are the node's.  Either way a ray drop is certified against
       // the displacement the entity can actually reach there.
       if (side != kNeedsZero)
-        range = model_lp.col_upper_[j] - model_lp.col_lower_[j];
+        range = model_lp.col_upper[j] - model_lp.col_lower[j];
     }
 
     const double ys = s_sign * tableau_row_s_[j];
@@ -1390,30 +1391,30 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
       // the column loop above and the file header).
       if (side == kRayLower || side == kRayUpper) {
         const double grl = k < numModelRow ? ctx.growLower[k]
-                                            : model_lp.row_lower_[k];
+                                            : model_lp.row_lower[k];
         const double gru = k < numModelRow ? ctx.growUpper[k]
-                                            : model_lp.row_upper_[k];
+                                            : model_lp.row_upper[k];
         range = gru - grl;
       }
     } else {
-      const HighsBasisStatus rst = basis.row_status[k];
-      if (rst == HighsBasisStatus::kBasic) continue;
+      const LpBasisStatus rst = lp.rowBasisStatus(k);
+      if (rst == LpBasisStatus::kBasic) continue;
       // Equality rows (including rows pinned by row-active branching)
       // cannot move: no ray.
-      if (model_lp.row_upper_[k] - model_lp.row_lower_[k] <= feastol)
+      if (model_lp.row_upper[k] - model_lp.row_lower[k] <= feastol)
         continue;
-      if (rst == HighsBasisStatus::kLower) {
+      if (rst == LpBasisStatus::kLower) {
         side = kRayLower;
-        bound = model_lp.row_lower_[k];
-      } else if (rst == HighsBasisStatus::kUpper) {
+        bound = model_lp.row_lower[k];
+      } else if (rst == LpBasisStatus::kUpper) {
         side = kRayUpper;
-        bound = model_lp.row_upper_[k];
+        bound = model_lp.row_upper[k];
       } else {
         continue;
       }
       // Certify against the range the row activity can actually reach in
       // the LP this build is derived on (see the column loop).
-      range = model_lp.row_upper_[k] - model_lp.row_lower_[k];
+      range = model_lp.row_upper[k] - model_lp.row_lower[k];
     }
 
     const double bi_s = s_sign * bi_row_s_[k];
@@ -1471,19 +1472,12 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
     if (row_inv_t_[k] != 0.0) { any_row_slack = true; break; }
 
   if (any_row_slack) {
-    if (A.isColwise()) {
-      for (HighsInt j = 0; j < numCol; ++j) {
-        for (HighsInt el = A.start_[j]; el < A.start_[j + 1]; ++el) {
-          const HighsInt k = A.index_[el];
-          if (row_inv_t_[k] != 0.0)
-            cut_coeff_[j] += row_inv_t_[k] * A.value_[el];
-        }
-      }
-    } else {
-      for (HighsInt k = 0; k < numRow; ++k) {
-        if (row_inv_t_[k] == 0.0) continue;
-        for (HighsInt el = A.start_[k]; el < A.start_[k + 1]; ++el)
-          cut_coeff_[A.index_[el]] += row_inv_t_[k] * A.value_[el];
+    // A is column-wise (the LP interface's matrix view).
+    for (HighsInt j = 0; j < numCol; ++j) {
+      for (HighsInt el = A.start[j]; el < A.start[j + 1]; ++el) {
+        const HighsInt k = A.index[el];
+        if (row_inv_t_[k] != 0.0)
+          cut_coeff_[j] += row_inv_t_[k] * A.value[el];
       }
     }
   }
@@ -1519,10 +1513,10 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   // rather than dropping it uncompensated.
   // (All of the above is the shared helper's policy, parameterized here as
   // kGe / max_shift = feastol / this build's box.)
-  const std::vector<double>& box_lo =
-      global ? gdom.col_lower_ : model_lp.col_lower_;
-  const std::vector<double>& box_up =
-      global ? gdom.col_upper_ : model_lp.col_upper_;
+  const double* box_lo =
+      global ? gdom.col_lower_.data() : model_lp.col_lower;
+  const double* box_up =
+      global ? gdom.col_upper_.data() : model_lp.col_upper;
   out.inds.clear();
   out.vals.clear();
   for (HighsInt j = 0; j < numCol; ++j) {
@@ -1579,8 +1573,9 @@ namespace {
 // branching decision on the path) still contain the debug reference point?
 // Only then is a node-derived cut excluding the reference a validity bug.
 bool debugNodeContainsReference(const HighsMipSolver& mip,
-                                const HighsLp& model_lp,
-                                const HighsSparseMatrix& A, HighsInt numCol,
+                                const HighsLpRelaxation::ModelView& model_lp,
+                                const HighsLpRelaxation::MatrixView& A,
+                                HighsInt numCol,
                                 HighsInt numRow) {
   bool dbg_node_contains = false;
   if (mip.mipdata_->debugSolution.debugSolActive) {
@@ -1588,8 +1583,8 @@ bool debugNodeContainsReference(const HighsMipSolver& mip,
     if ((HighsInt)dsol.size() >= numCol) {
       dbg_node_contains = true;
       for (HighsInt j = 0; j < numCol && dbg_node_contains; ++j)
-        dbg_node_contains = dsol[j] >= model_lp.col_lower_[j] - 1e-6 &&
-                            dsol[j] <= model_lp.col_upper_[j] + 1e-6;
+        dbg_node_contains = dsol[j] >= model_lp.col_lower[j] - 1e-6 &&
+                            dsol[j] <= model_lp.col_upper[j] + 1e-6;
       const HighsInt nmr = mip.numRow();
       for (HighsInt k = 0; k < nmr && dbg_node_contains; ++k) {
         const auto& ARstart = mip.mipdata_->ARstart_;
@@ -1597,8 +1592,8 @@ bool debugNodeContainsReference(const HighsMipSolver& mip,
         HighsCDouble a = 0.0;
         for (HighsInt e = ARstart[k]; e < ARstart[k + 1]; ++e)
           a += mip.mipdata_->ARvalue_[e] * dsol[mip.mipdata_->ARindex_[e]];
-        dbg_node_contains = double(a) >= model_lp.row_lower_[k] - 1e-6 &&
-                            double(a) <= model_lp.row_upper_[k] + 1e-6;
+        dbg_node_contains = double(a) >= model_lp.row_lower[k] - 1e-6 &&
+                            double(a) <= model_lp.row_upper[k] + 1e-6;
       }
     }
     // The node still contains the reference point: then EVERY row currently in
@@ -1607,16 +1602,16 @@ bool debugNodeContainsReference(const HighsMipSolver& mip,
     // separator produced it, so report it (once per row, per node).
     static const bool dbg_lpscan =
         highs::bilevel::util::hbs_env_on("HBS_DBGSOL_LPSCAN", false);
-    if (dbg_node_contains && A.isColwise() && dbg_lpscan) {
+    if (dbg_node_contains && dbg_lpscan) {
       std::vector<double> ract(numRow, 0.0);
       for (HighsInt j = 0; j < numCol; ++j) {
         const double v = dsol[j];
         if (v == 0.0) continue;
-        for (HighsInt e = A.start_[j]; e < A.start_[j + 1]; ++e)
-          ract[A.index_[e]] += A.value_[e] * v;
+        for (HighsInt e = A.start[j]; e < A.start[j + 1]; ++e)
+          ract[A.index[e]] += A.value[e] * v;
       }
       for (HighsInt k = mip.numRow(); k < numRow; ++k) {
-        const double lo = model_lp.row_lower_[k], up = model_lp.row_upper_[k];
+        const double lo = model_lp.row_lower[k], up = model_lp.row_upper[k];
         const double vio = std::max(lo - ract[k], ract[k] - up);
         if (vio > 1e-6)
           std::fprintf(stderr,
@@ -1644,7 +1639,7 @@ void HighsComplementarityCuts::reportComplAnalytics(const SepCtx& ctx) const {
   analytics_done = true;
   const auto& pairs = ctx.mip.model_->bilevel_.pairs;
   const auto& row_pairs = ctx.mip.model_->bilevel_.row_pairs;
-  const HighsLp& model_lp = ctx.model_lp;
+  const HighsLpRelaxation::ModelView& model_lp = ctx.model_lp;
   const HighsInt numCol = ctx.numCol;
   const HighsInt numRow = ctx.numRow;
   auto stats = [](std::vector<double>& v) {
@@ -1655,23 +1650,23 @@ void HighsComplementarityCuts::reportComplAnalytics(const SepCtx& ctx) const {
   std::vector<double> lub;
   HighsInt col_l_fin = 0, col_s_fin = 0;
   for (const auto& pair : pairs) {
-    if (model_lp.col_upper_[pair.second] < kHighsInf) {
+    if (model_lp.col_upper[pair.second] < kHighsInf) {
       ++col_l_fin;
-      lub.push_back(model_lp.col_upper_[pair.second]);
+      lub.push_back(model_lp.col_upper[pair.second]);
     }
     // finite s-RESIDUAL bound: the far bound of the column relative to
     // the pair's reference bound
-    const double far = pair.at_upper ? -model_lp.col_lower_[pair.first]
-                                     : model_lp.col_upper_[pair.first];
+    const double far = pair.at_upper ? -model_lp.col_lower[pair.first]
+                                     : model_lp.col_upper[pair.first];
     if (far < kHighsInf) ++col_s_fin;
   }
   HighsInt row_l_fin = 0, row_s_fin = 0;
   for (const auto& rpair : row_pairs) {
     const HighsInt row = rpair.first, col_l = rpair.second;
     if (row < 0 || row >= numRow || col_l < 0 || col_l >= numCol) continue;
-    if (model_lp.col_upper_[col_l] < kHighsInf) {
+    if (model_lp.col_upper[col_l] < kHighsInf) {
       ++row_l_fin;
-      lub.push_back(model_lp.col_upper_[col_l]);
+      lub.push_back(model_lp.col_upper[col_l]);
     }
     const double s_sign = rpair.at_upper ? 1.0 : -1.0;
     if (rowResidualUpperBound(ctx, row, s_sign, rpair.bound_val, false) <
@@ -1704,8 +1699,8 @@ void HighsComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
   const HighsMipSolver& mip = ctx.mip;
   const auto& pairs = mip.model_->bilevel_.pairs;
   const auto& row_pairs = mip.model_->bilevel_.row_pairs;
-  const HighsSolution& sol = ctx.sol;
-  const HighsLp& model_lp = ctx.model_lp;
+  const HighsLpRelaxation::Solution& sol = ctx.sol;
+  const HighsLpRelaxation::ModelView& model_lp = ctx.model_lp;
   const HighsInt numCol = ctx.numCol;
   const HighsInt numRow = ctx.numRow;
   const double feastol = ctx.feastol;
@@ -1734,14 +1729,14 @@ void HighsComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
     const bool l_unit = p_l < 0;
     const double s_res_ub =
         pair.at_upper
-            ? (model_lp.col_lower_[col_s] <= -kHighsInf
+            ? (model_lp.col_lower[col_s] <= -kHighsInf
                    ? kHighsInf
-                   : pair.bound_val - model_lp.col_lower_[col_s])
-            : (model_lp.col_upper_[col_s] >= kHighsInf
+                   : pair.bound_val - model_lp.col_lower[col_s])
+            : (model_lp.col_upper[col_s] >= kHighsInf
                    ? kHighsInf
-                   : model_lp.col_upper_[col_s] - pair.bound_val);
+                   : model_lp.col_upper[col_s] - pair.bound_val);
     violated.push_back({p_s, p_l, s_val, l_val, s_res_ub,
-                        model_lp.col_upper_[col_l],
+                        model_lp.col_upper[col_l],
                         pair.at_upper ? -1.0 : 1.0, s_val * l_val, col_s,
                         false, col_l, pair.bound_val, s_unit, l_unit});
   }
@@ -1770,7 +1765,7 @@ void HighsComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
       violated.push_back({p_s, p_l, res, l_val,
                           rowResidualUpperBound(ctx, row, s_sign,
                                                 rpair.bound_val, false),
-                          model_lp.col_upper_[col_l], s_sign, res * l_val, row,
+                          model_lp.col_upper[col_l], s_sign, res * l_val, row,
                           true, col_l, rpair.bound_val, false, l_unit});
     }
   }
@@ -2090,7 +2085,7 @@ bool HighsComplementarityCuts::buildGlobalApexVariant(SepCtx& ctx, size_t vi,
 void HighsComplementarityCuts::buildCutCandidates(
     SepCtx& ctx, bool globalize, std::vector<Candidate>& candidates,
     HighsInt& cutsAdded) {
-  Highs& lp = ctx.lpRelaxation.getLpSolver();
+  HighsLpRelaxation& lp = ctx.lpRelaxation;
   const HighsMipSolver& mip = ctx.mip;
   const HighsInt numCol = ctx.numCol;
   const HighsInt numRow = ctx.numRow;
@@ -2151,11 +2146,11 @@ void HighsComplementarityCuts::buildCutCandidates(
       // produced invalid cuts: docs/intersection_cuts.md)
       tableau_row_s_[vp.id_s] = -1.0;
     } else {
-      if (lp.getBasisInverseRow(p_s, bi_row_s_.data()) != HighsStatus::kOk)
+      if (lp.basisInverseRowDense(p_s, bi_row_s_.data()) != LpReturn::kOk)
         continue;
       const double* reuse_s = _no_reuse ? nullptr : bi_row_s_.data();
-      if (lp.getReducedRow(p_s, tableau_row_s_.data(), nullptr, nullptr,
-                           reuse_s) != HighsStatus::kOk)
+      if (lp.tableauRowDense(p_s, tableau_row_s_.data(), reuse_s) !=
+          LpReturn::kOk)
         continue;
     }
     if (vp.l_unit_row) {
@@ -2164,11 +2159,11 @@ void HighsComplementarityCuts::buildCutCandidates(
       // -1 for the same value-convention reason as the s side above
       tableau_row_l_[vp.col_l] = -1.0;
     } else {
-      if (lp.getBasisInverseRow(p_l, bi_row_l_.data()) != HighsStatus::kOk)
+      if (lp.basisInverseRowDense(p_l, bi_row_l_.data()) != LpReturn::kOk)
         continue;
       const double* reuse_l = _no_reuse ? nullptr : bi_row_l_.data();
-      if (lp.getReducedRow(p_l, tableau_row_l_.data(), nullptr, nullptr,
-                           reuse_l) != HighsStatus::kOk)
+      if (lp.tableauRowDense(p_l, tableau_row_l_.data(), reuse_l) !=
+          LpReturn::kOk)
         continue;
     }
 
@@ -2335,8 +2330,7 @@ void HighsComplementarityCuts::buildCutCandidates(
 void HighsComplementarityCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
     HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
-  Highs& lp = lpRelaxation.getLpSolver();
-  if (!lp.hasInvert()) return;
+  if (!lpRelaxation.hasFactorization()) return;
 
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
   const auto& pairs = mip.model_->bilevel_.pairs;
@@ -2393,20 +2387,19 @@ void HighsComplementarityCuts::separateLpSolution(
       cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
     return;
 
-  const HighsSolution& sol = lp.getSolution();
-  const HighsBasis& basis = lp.getBasis();
-  const HighsLp& model_lp = lp.getLp();
-  const HighsSparseMatrix& A = model_lp.a_matrix_;
+  const HighsLpRelaxation::Solution sol = lpRelaxation.getSolution();
+  const HighsLpRelaxation::ModelView model_lp = lpRelaxation.getModelView();
+  const HighsLpRelaxation::MatrixView A = lpRelaxation.getMatrixView();
 
-  const HighsInt numCol = lp.getNumCol();
-  const HighsInt numRow = lp.getNumRow();
+  const HighsInt numCol = lpRelaxation.numCols();
+  const HighsInt numRow = lpRelaxation.numRows();
   const double feastol = mip.mipdata_->feastol;
 
   // Map LP column / LP row logical → basis position (-1 if non-basic).
   col_to_basis_row_.assign(numCol, -1);
   row_to_basis_row_.assign(numRow, -1);
   {
-    const HighsInt* basisinds = lp.getBasicVariablesArray();
+    const HighsInt* basisinds = lpRelaxation.basicHeader();
     for (HighsInt r = 0; r < numRow; ++r) {
       HighsInt bv = basisinds[r];
       if (bv >= 0 && bv < numCol)
@@ -2433,8 +2426,8 @@ void HighsComplementarityCuts::separateLpSolution(
                                                       : mip.model_->row_upper_;
 
   // Per-call context shared with the extracted phases (see SepCtx).
-  SepCtx ctx{lpRelaxation, cutpool,   mip,       sol,    basis,
-             model_lp,     A,         numCol,    numRow, numModelRow,
+  SepCtx ctx{lpRelaxation, cutpool,   mip,      sol,       model_lp,
+             A,            numCol,    numRow,   numModelRow,
              feastol,      gdom,      growLower, growUpper,
              atRoot,       false};
 #ifdef HIGHS_DEBUGSOL

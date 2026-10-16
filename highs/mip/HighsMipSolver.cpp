@@ -1285,7 +1285,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   {
     char tk[64];
     std::snprintf(tk, sizeof(tk), "%.0f",
-                  mipdata_->getLp().getLpSolver().cumulativeSyntheticTick());
+                  mipdata_->getLp().effort());
     row("Synthetic ticks", tk);
   }
   if (mipdata_->total_lp_iterations) {

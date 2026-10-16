@@ -16,6 +16,7 @@
 #include "io/FilereaderMps.h"
 #include "lp_data/HighsLpUtils.h"
 #include "mip/HighsDomain.h"
+#include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 
@@ -425,11 +426,13 @@ void HighsDebugSol::checkCut(const HighsInt* Rindex, const double* Rvalue,
   assert(violation <= mipsolver->mipdata_->feastol);
 }
 
-void HighsDebugSol::checkRowAggregation(const HighsLp& lp,
+void HighsDebugSol::checkRowAggregation(const HighsLpRelaxation& lprelax,
                                         const HighsInt* Rindex,
                                         const double* Rvalue, HighsInt Rlen) {
   if (!debugSolActive) return;
   HighsCDouble violation = 0.0;
+  HighsLp lp;
+  lprelax.exportLp(lp);
 
   HighsSolution dbgSol;
   dbgSol.dual_valid = false;

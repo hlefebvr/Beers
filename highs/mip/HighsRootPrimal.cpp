@@ -333,9 +333,8 @@ int HighsPrimalHeuristics::complementarityLns(
   heurlp.setObjectiveLimit(worker.upper_limit);
   heurlp.setAdjustSymmetricBranchingCol(false);
   heur.setLpRelaxation(&heurlp);
-  heurlp.getLpSolver().changeColsBounds(0, num_col - 1,
-                                        localdom.col_lower_.data(),
-                                        localdom.col_upper_.data());
+  heurlp.changeColBoundsRange(0, num_col - 1, localdom.col_lower_.data(),
+                              localdom.col_upper_.data());
   heurlp.flushDomain(localdom);
   localdom.clearChangedCols();
   heur.createNewNode();
@@ -370,9 +369,8 @@ int HighsPrimalHeuristics::complementarityLns(
   const bool det = ::highs::bilevel::core::det_effort();
   const double tps = ::highs::bilevel::core::det_ticks_per_sec();
   const double k_tick = 0.77, k_rtick = 0.38, k_node = 825.0, k_publish = 38.0;
-  const HighsLp& slp = heurlp.getLpSolver().getLp();
-  const double lp_size =
-      double(slp.a_matrix_.numNz() + slp.num_row_ + slp.num_col_);
+  const double lp_size = double(heurlp.numNonzeros() + heurlp.numRows() +
+                                heurlp.numCols());
   // The node lambda-cleanup LPs of this search (its own
   // HighsLambdaCleanupWorker) are clamped like the node LPs; their usual
   // cost is small and inside the per-node charge, so their ticks are not
@@ -380,10 +378,10 @@ int HighsPrimalHeuristics::complementarityLns(
   // (sing326_50_50: 90 s of cleanup LPs inside one 9-node dive).
   HighsLambdaCleanupWorker& lcw = heur.getLambdaCleanupWorker();
   lcw.clamp = det;
-  const double ticks0 = heurlp.getLpSolver().cumulativeSyntheticTick();
+  const double ticks0 = heurlp.effort();
   const double rticks0 = md.repair_ticks_;
   auto search_ticks = [&]() {
-    return heurlp.getLpSolver().cumulativeSyntheticTick() - ticks0;
+    return heurlp.effort() - ticks0;
   };
   auto effort = [&]() {
     if (!det) return mipsolver.timer_.read() - t0;
@@ -410,19 +408,8 @@ int HighsPrimalHeuristics::complementarityLns(
            (det && mipsolver.timer_.read() - wall_t0 >=
                 std::max(1.0, wall_factor * wall_budget) + 0.05);
   };
-  double stop_tick = kHighsInf;
-  if (det) {
-    Highs& hl = heurlp.getLpSolver();
-    Highs* hp = &hl;
-    hl.setCallback(
-        [hp, &stop_tick](int, const std::string&, const HighsCallbackOutput*,
-                         HighsCallbackInput* data_in, void*) {
-          // assign both ways: the callback input persists across runs
-          data_in->user_interrupt = hp->cumulativeSyntheticTick() > stop_tick;
-        },
-        nullptr);
-    hl.startCallback(kCallbackSimplexInterrupt);
-  }
+  // In det mode each dive's LPs get a work deadline (set per dive below):
+  // a simplex solve stops once heurlp.effort() passes it (kWorkLimit).
 
   const char* death = "exhausted";
   bool exhausted = false;
@@ -464,7 +451,7 @@ int HighsPrimalHeuristics::complementarityLns(
     if (det) {  // the dive's LPs may spend what is left, and no more
       const double left_ticks =
           std::max(1.0, (time_budget - effort()) * tps / k_tick);
-      stop_tick = heurlp.getLpSolver().cumulativeSyntheticTick() + left_ticks;
+      heurlp.setWorkDeadline(heurlp.effort() + left_ticks);
       lcw.tick_budget = left_ticks;
       lcw.stop_tick =
           (lcw.lp ? lcw.ticks() - lcw.ticks_retired : 0.0) + left_ticks;

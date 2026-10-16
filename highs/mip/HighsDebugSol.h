@@ -15,6 +15,7 @@
 class HighsDomain;
 class HighsMipSolver;
 class HighsLp;
+class HighsLpRelaxation;
 
 #include <set>
 #include <vector>
@@ -77,7 +78,7 @@ struct HighsDebugSol {
   void checkRow(const HighsInt* Rindex, const double* Rvalue, HighsInt Rlen,
                 double Rlower, double Rupper);
 
-  void checkRowAggregation(const HighsLp& lp, const HighsInt* Rindex,
+  void checkRowAggregation(const HighsLpRelaxation& lp, const HighsInt* Rindex,
                            const double* Rvalue, HighsInt Rlen);
 
   void checkClique(const HighsCliqueTable::CliqueVar* clq, HighsInt clqlen);
@@ -145,8 +146,8 @@ struct HighsDebugSol {
   void checkRow(const HighsInt*, const double*, HighsInt, double,
                 double) const {}
 
-  void checkRowAggregation(const HighsLp&, const HighsInt*, const double*,
-                           HighsInt) const {}
+  void checkRowAggregation(const HighsLpRelaxation&, const HighsInt*,
+                           const double*, HighsInt) const {}
 
   void checkClique(const HighsCliqueTable::CliqueVar*, HighsInt) const {}
 

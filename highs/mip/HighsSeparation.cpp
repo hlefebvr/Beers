@@ -148,7 +148,6 @@ HighsSeparation::~HighsSeparation() { flushCutStats(); }
 
 HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
                                           HighsLpRelaxation::Status& status) {
-  const HighsSolution& sol = lp->getLpSolver().getSolution();
 
   HighsMipSolverData& mipdata = *lp->getMipSolver().mipdata_;
 
@@ -272,7 +271,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     if (!mipdata.parallelLockActive())
       lp->getMipSolver().profiling_->start(cliqueClock);
     mipdata.cliquetable.separateCliques(
-        lp->getMipSolver(), sol.col_value, mipworker_.getCutPool(),
+        lp->getMipSolver(), lp->colValues(), mipworker_.getCutPool(),
         mipdata.feastol,
         mipdata.parallelLockActive() ? mipworker_.randgen
                                      : mipdata.cliquetable.getRandgen(),
@@ -319,11 +318,11 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   } else
     ncuts += numboundchgs;
 
-  mipworker_.getCutPool().separate(sol.col_value, propdomain, cutset,
+  mipworker_.getCutPool().separate(lp->colValues(), propdomain, cutset,
                                    mipdata.feastol, mipdata.cutpools);
   // Also separate the global cut pool
   if (&mipworker_.getCutPool() != &mipdata.getCutPool()) {
-    mipdata.getCutPool().separate(sol.col_value, propdomain, cutset,
+    mipdata.getCutPool().separate(lp->colValues(), propdomain, cutset,
                                   mipdata.feastol, mipdata.cutpools, true);
   }
 

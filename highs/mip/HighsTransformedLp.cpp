@@ -18,7 +18,7 @@ HighsTransformedLp::HighsTransformedLp(const HighsLpRelaxation& lprelaxation,
     : lprelaxation(lprelaxation), globaldom_(globaldom) {
   assert(lprelaxation.scaledOptimal(lprelaxation.getStatus()));
   const HighsMipSolver& mipsolver = implications.mipsolver;
-  const HighsSolution& lpSolution = lprelaxation.getLpSolver().getSolution();
+  const HighsLpRelaxation::Solution lpSolution = lprelaxation.getSolution();
 
   HighsInt numTransformedCol = lprelaxation.numCols() + lprelaxation.numRows();
 

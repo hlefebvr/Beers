@@ -627,8 +627,7 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
 
     std::shared_ptr<const HighsBasis> basis =
         worker.getLpRelaxation().getStoredBasis();
-    if (!basis ||
-        !isBasisConsistent(worker.getLpRelaxation().getLp(), *basis)) {
+    if (!basis || !worker.getLpRelaxation().basisConsistent(*basis)) {
       HighsBasis b = mipdata_->firstrootbasis;
       b.row_status.resize(worker.getLpRelaxation().numRows(),
                           HighsBasisStatus::kBasic);
@@ -686,7 +685,7 @@ bool HighsTreeSearchDriver::runHeuristics(HighsInt i) {
         profiling_->start(kMipClockDiveRandomizedRounding);
       mipdata_->heuristics.randomizedRounding(
           worker,
-          worker.getLpRelaxation().getLpSolver().getSolution().col_value);
+          worker.getLpRelaxation().colValues());
       if (!mipdata_->parallelLockActive())
         profiling_->stop(kMipClockDiveRandomizedRounding);
     }
@@ -696,7 +695,7 @@ bool HighsTreeSearchDriver::runHeuristics(HighsInt i) {
           profiling_->start(kMipClockDiveRens);
         mipdata_->heuristics.RENS(
             worker,
-            worker.getLpRelaxation().getLpSolver().getSolution().col_value);
+            worker.getLpRelaxation().colValues());
         if (!mipdata_->parallelLockActive())
           profiling_->stop(kMipClockDiveRens);
       }
@@ -706,7 +705,7 @@ bool HighsTreeSearchDriver::runHeuristics(HighsInt i) {
           profiling_->start(kMipClockDiveRins);
         mipdata_->heuristics.RINS(
             worker,
-            worker.getLpRelaxation().getLpSolver().getSolution().col_value);
+            worker.getLpRelaxation().colValues());
         if (!mipdata_->parallelLockActive())
           profiling_->stop(kMipClockDiveRins);
       }
@@ -820,7 +819,7 @@ bool HighsTreeSearchDriver::parallelArmed() {
     // spawn timing -- and hence the tree -- machine/load-dependent).
     const bool time_armed =
         highs::bilevel::core::det_effort()
-            ? mipdata_->getLp().getLpSolver().cumulativeSyntheticTick() >=
+            ? mipdata_->getLp().effort() >=
                   par_start_secs * highs::bilevel::core::det_ticks_per_sec()
             : timer_.read() >= par_start_secs;
     if (mipdata_->num_nodes >= par_start_nodes || time_armed)

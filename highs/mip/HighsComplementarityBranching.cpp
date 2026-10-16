@@ -436,7 +436,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   if (mipsolver.model_->bilevel_.pairs.empty() &&
       mipsolver.model_->bilevel_.row_pairs.empty())
     return false;
-  const auto& sol = lp->getLpSolver().getSolution().col_value;
+  const auto& sol = lp->colValues();
   if (sol.empty()) return false;
   HighsMipSolverData& mipdata = *mipsolver.mipdata_;
 
