@@ -2025,22 +2025,15 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       return Status::kError;
     case LpStatus::kIterationLimit: {
       if (!mipsolver.submip && resolve_on_error && allow_recovery_resolve_) {
-        // LPIFACE-HATCH(M7): the iteration-limit recovery solves the LP with
-        // a private HiGHS interior point instance.  It reads this LP's
-        // HighsLp through the HiGHS backend; the basis it hands back goes
-        // through the interface.
-        HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get());
-        assert(backend);
-        // Highs instantiation
-        Highs ipm;
-        ipm.setProfiling(mipsolver.profiling_);
-        ipm.setOptionValue("output_flag", false);
+        // M7: recover from the iteration limit with an interior point solve
+        // of the same LP on a second instance of the same backend, then
+        // re-solve from its basis.
+        std::unique_ptr<LpSolverInterface> ipm =
+            createLpSolver(lpsolver->kind());
+        assert(ipm);
         // check if only root presolve is allowed
         const bool use_presolve =
             !mipsolver.options_mip_->mip_root_presolve_only;
-        const std::string presolve =
-            use_presolve ? kHighsChooseString : kHighsOffString;
-        ipm.setOptionValue("presolve", presolve);
         // Determine the solver
         const std::string mip_ipm_solver =
             mipsolver.options_mip_->mip_ipm_solver;
@@ -2055,29 +2048,48 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       #endif
             */
             mip_ipm_solver == kHipoString;
-        // Later still, pass mip_ipm_solver and take action on failure in
-        // solveLp
-        const std::string ipm_solver = use_hipo ? kHipoString : kIpxString;
-        ipm.setOptionValue("solver", ipm_solver);
-        ipm.setOptionValue("ipm_iteration_limit", 200);
-        ipm.passModel(backend->highs().getLp());
+        // HiGHS-only set-up: profiling target, the MIP's solve entry, and
+        // which barrier solver (Later still, pass mip_ipm_solver and take
+        // action on failure in solveLp).
+        HighsLpBackend* ipm_backend = HighsLpBackend::from(ipm.get());
+        if (ipm_backend) {
+          ipm_backend->setProfiling(mipsolver.profiling_);
+          ipm_backend->setEntry(HighsLpEntry::kOptimizeLp);
+          ipm_backend->setBarrierSolver(use_hipo ? kHipoString : kIpxString);
+        }
+        LpSettings ipm_settings;
+        // Without root-only presolve the backend's own choice (HiGHS:
+        // "choose", its default).
+        if (!use_presolve) ipm_settings.presolve = LpToggle::kOff;
+        ipm_settings.method = LpMethod::kBarrier;
         // todo @ Julian : If you remove this you can see the looping on
         // istanbul-no-cutoff
-        ipm.setOptionValue("simplex_iteration_limit",
-                           (HighsInt)info.simplex_iterations);
+        ipm_settings.iteration_limit = info.simplex_iterations;
+        ipm->configure(ipm_settings);
+        {
+          LpModel model;
+          lpsolver->getModel(model);
+          ipm->loadModel(std::move(model));
+        }
+        LpSolveRequest ipm_request;
+        ipm_request.ipm_iteration_limit = 200;
+        LpSolveResult ipm_result;
         mipsolver.profiling_->solveCall("LP3", mipsolver.submip);
-        ipm.optimizeLp();
-        if (use_hipo && !ipm.getBasis().valid) {
+        ipm->solve(ipm_request, ipm_result);
+        if (use_hipo && !ipm->basisValid()) {
           // HiPO has failed to get a solution, so try IPX
           highsLogDev(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                       "HighsLpRelaxation::run HiPO has failed to get a valid "
                       "basis: status = %s Try IPX\n",
-                      ipm.modelStatusToString(ipm.getModelStatus()).c_str());
-          ipm.setOptionValue("solver", kIpxString);
+                      lpStatusToString(ipm_result.status));
+          if (ipm_backend) ipm_backend->setBarrierSolver(kIpxString);
+          ipm->configure(ipm_settings);
           mipsolver.profiling_->solveCall("LP4", mipsolver.submip);
-          ipm.optimizeLp();
+          ipm->solve(ipm_request, ipm_result);
         }
-        setBasis(ipm.getBasis());
+        LpBasis ipm_basis;
+        ipm->getBasis(ipm_basis);
+        lpsolver->setBasis(ipm_basis);
         return run(false);
       }
 
