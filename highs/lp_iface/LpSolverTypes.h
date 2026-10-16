@@ -265,7 +265,9 @@ struct LpSolveRequest {
   LpToggle presolve = LpToggle::kDefault;   // overrides LpSettings::presolve
   LpToggle crossover = LpToggle::kDefault;  // barrier/first-order only
 
-  // Wall seconds for this solve.  kLpInf = none.
+  // Wall seconds for this solve.  kLpInf = none; <= 0 = stop at once (the
+  // backend never passes its solver a negative limit, which some methods
+  // read as "none").
   double time_limit = kLpInf;
   // Work for this solve, in LP work units (see LpSolverInterface::effort()).
   // kLpInf = none.

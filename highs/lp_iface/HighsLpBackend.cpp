@@ -12,6 +12,7 @@
  */
 #include "lp_iface/HighsLpBackend.h"
 
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <type_traits>
@@ -748,7 +749,9 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
   if (request.time_limit < kLpInf) {
     saved.time_limit = options.time_limit;
     saved.time_limit_set = true;
-    highs_.setTimeLimitFast(highs_.getRunTime() + request.time_limit);
+    // Never negative: IPX and HiPO read a negative limit as "none".
+    highs_.setTimeLimitFast(
+        std::max(highs_.getRunTime() + request.time_limit, 0.0));
   }
   if (request.objective_cutoff < kLpInf) {
     saved.objective_bound = options.objective_bound;

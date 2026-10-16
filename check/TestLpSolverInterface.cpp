@@ -880,6 +880,21 @@ TEST_CASE("LpIfaceTimeLimit", "[lp_iface]") {
   REQUIRE(be.highs().getOptions().time_limit == configured);
   be.solve(LpSolveRequest(), result);
   REQUIRE(result.status == LpStatus::kOptimal);
+  // A negative limit also stops at once; the solver never sees a negative
+  // absolute limit (a chained callback reads it during the solve).
+  double seen = -1.0;
+  be.setCallbackChain(
+      [&](int, const std::string&, const HighsCallbackOutput*,
+          HighsCallbackInput*, void*) {
+        seen = be.highs().getOptions().time_limit;
+      },
+      nullptr);
+  request.time_limit = -5.0;
+  request.start = LpStart::kCold;
+  be.solve(request, result);
+  REQUIRE(result.status == LpStatus::kTimeLimit);
+  if (seen != -1.0) REQUIRE(seen >= 0.0);
+  REQUIRE(be.highs().getOptions().time_limit == configured);
 }
 
 TEST_CASE("LpIfaceInterrupt", "[lp_iface]") {

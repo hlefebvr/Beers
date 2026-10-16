@@ -181,8 +181,9 @@ LpSolveRequest HighsLpRelaxation::makeRequest(LpMethod method) const {
   request.method = method;
   // Per solve: the time the MIP has left (HiGHS adds its run clock, as the
   // cumulative time_limit this replaced did).
-  request.time_limit =
-      mipsolver.options_mip_->time_limit - mipsolver.timer_.read();
+  // Clamped at 0 (stop at once), as the absolute limit it replaced was.
+  request.time_limit = std::max(
+      mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.0);
   request.objective_cutoff = objective_cutoff_;
   // The work deadline bounds simplex work only (an interior point solve
   // counts none).
