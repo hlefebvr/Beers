@@ -36,6 +36,23 @@ void solve(LpSolverInterface& lp, double expected) {
 }
 int main(int argc, char** argv) {
   try {
+    if (argc > 1 && std::string(argv[1]) == "--parallel-policy") {
+      auto lp = createLpSolver(LpBackendKind::kHiGHSUpstream);
+      LpSettings settings;
+      settings.threads = LpThreads::kFixed;
+      settings.num_threads = 2;
+      CHECK(lp->configure(settings) == LpReturn::kOk);
+      CHECK(lp->loadModel(model()) == LpReturn::kOk);
+      solve(*lp, -9);
+      auto serial = lp->clone();
+      settings.threads = LpThreads::kSerial;
+      CHECK(serial->configure(settings) == LpReturn::kOk);
+      solve(*serial, -9);
+      solve(*lp, -9);
+      std::cout
+          << "Serial auxiliary solve preserves upstream two-thread scheduler\n";
+      return 0;
+    }
     if (argc > 1) {
       auto lp = createLpSolver(LpBackendKind::kHiGHSUpstream);
       CHECK(lp);

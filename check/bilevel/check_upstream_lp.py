@@ -2,6 +2,8 @@
 """Functional controls only: no timing comparisons or benchmark campaign."""
 import os
 import pathlib
+import re
+import math
 import subprocess
 import sys
 
@@ -19,14 +21,24 @@ refused = subprocess.run([solver, '-i', str(pathlib.Path(instances)/'synthetic/s
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                         env=dict(os.environ, HBS_DETERMINISTIC='1'), timeout=30)
 assert refused.returncode == 1 and 'no deterministic work API' in refused.stdout, refused.stdout
-# Known hand-derived optima on both LP-LP and MIP-LP construction paths.
+# Hand-derived synthetic references plus matched specialized-backend controls
+# on both model-construction modes and both thread configurations.
 for mode in ('lp-lp', 'mip-lp'):
     for instance in ('synthetic/synth_optimistic', 'synthetic/synth_release',
                      'benchmark-interdiction/hp1.dat-100'):
-        run([sys.executable, str(pathlib.Path(__file__).with_name('check_kkt_bounds.py')),
-             '--kkt-solver', solver, '--instance', str(pathlib.Path(instances)/instance),
-             '--solver-backend', 'highs', '--time-limit', '30', '--relaxation', mode,
-             '--require-optimal', '--solver-arg=--lp-backend', '--solver-arg=highs-upstream',
-             '--require', 'LP backend +highs-upstream'],
-            dict(os.environ, HBS_DETERMINISTIC='0'))
-print('Standalone upstream sequence and six end-to-end mode controls agree')
+        for threads in (1, 2):
+            common = [sys.executable,
+                      str(pathlib.Path(__file__).with_name('check_kkt_bounds.py')),
+                      '--kkt-solver', solver,
+                      '--instance', str(pathlib.Path(instances)/instance),
+                      '--solver-backend', 'highs', '--time-limit', '30',
+                      '--relaxation', mode, '--threads', str(threads),
+                      '--require-optimal', '--solver-arg=--lp-backend']
+            env = dict(os.environ, HBS_DETERMINISTIC='0')
+            native = run(common + ['--solver-arg=highs'], env)
+            upstream = run(common + ['--solver-arg=highs-upstream',
+                                    '--require', 'LP backend +highs-upstream'], env)
+            a = float(re.search(r'Objective:\s+([-+0-9.eE]+)', native).group(1))
+            b = float(re.search(r'Objective:\s+([-+0-9.eE]+)', upstream).group(1))
+            assert math.isclose(a, b, rel_tol=1e-7, abs_tol=1e-7), (native, upstream)
+print('Standalone sequence and twelve matched end-to-end mode/thread controls agree')

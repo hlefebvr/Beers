@@ -76,8 +76,12 @@ rules still apply among upstream instances.
 The conformance executable instantiates both engines in one process,
 interleaves and clones them, changes per-instance tolerances/thread settings,
 and checks cold/warm pin/release, infeasibility, cutoff, inverse/tableau/ray
-signs, refused partial edits, interrupts and refused work limits. It changes
+signs, refused partial edits, interrupts and refused work limits. It configures
 upstream's scheduler thread count independently of the fork's scheduler.
+A serial auxiliary clone also works after an upstream two-thread scheduler
+has been initialized: the adapter preserves that scheduler size while
+setting upstream `parallel=off`; a fresh thread creates a one-thread
+upstream scheduler. A deliberate pre-fix control reproduces the mismatch.
 A separate executable links directly to pristine upstream, with no adapter,
 for matching cold/warm controls. Dynamic symbol exports and pristine source
 integrity are independently inspectable. These functional checks do not
@@ -85,7 +89,7 @@ claim benchmark performance.
 
 Local validation used macOS arm64 and Apple Clang: 284/284 full CTest cases
 passed before the additional automated guard/export/relocation cases; all
-seven focused tests then passed on the formatted implementation. The generic
+eight focused tests then passed on the formatted implementation. The generic
 neutral-interface suite includes upstream and passed 57 cases with 3,168,212
 assertions. The source guard's deliberate modified-copy control fails as
 intended. Linux builds with the backend enabled are covered by the existing

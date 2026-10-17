@@ -13,6 +13,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "parallel/HighsTaskExecutor.h"
 #include "simplex/SimplexConst.h"
 
 static_assert(sizeof(LpBasisStatus) == sizeof(HighsBasisStatus),
@@ -849,7 +850,12 @@ LpReturn UpstreamBackend::applyRequest(const LpSolveRequest& request,
     }
   }
   if (settings_.threads == LpThreads::kSerial) {
-    status = worseStatus(status, highs_.setOptionValue("threads", HighsInt{1}));
+    // Serial LP work must remain compatible with the pristine scheduler
+    // already attached to this thread (possibly created by a two-thread LP).
+    // These are upstream accessors; no fork scheduler state crosses the DSO.
+    const auto* attached = HighsTaskExecutor::getThisWorkerDeque();
+    const HighsInt threads = attached ? attached->getNumWorkers() : 1;
+    status = worseStatus(status, highs_.setOptionValue("threads", threads));
     status =
         worseStatus(status, highs_.setOptionValue("parallel", kHighsOffString));
   } else if (settings_.threads == LpThreads::kFixed) {
