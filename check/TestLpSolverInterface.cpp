@@ -4867,19 +4867,20 @@ TEST_CASE("LpIfaceCplexCrossedRefresh", "[lp_iface]") {
     REQUIRE(result.simplex_iterations == 0);
   };
   requireStillCrossed();
-  be.notifyExternalChange(kLpExternalChangeBounds |
-                          kLpExternalChangeStructure);
-  requireStillCrossed();
-  // Failed CPLEX calls take the backend's refresh path: with CPLEX's data
-  // check on, a NaN bound is refused by CPLEX itself (not the backend), on
-  // another row and on another column.
+  // A failed CPLEX call takes the backend's refresh path: with CPLEX's
+  // data check on, an added column with a NaN cost passes the backend's
+  // own checks (costs are not range-checked) and is refused by CPLEX.
   REQUIRE(be.setCplexIntParam(CPX_PARAM_DATACHECK, CPX_DATACHECK_WARN) ==
           LpReturn::kOk);
-  const LpIndex other = 0;
-  const double nan = std::nan(""), four = 4.0;
-  REQUIRE(be.changeRowBounds(1, &other, &nan, &four) == LpReturn::kError);
+  const double nan = std::nan(""), lo = 0.0, up = 1.0, value = 1.0;
+  const LpIndex start = 0, index = 0;
+  REQUIRE(be.addCols(1, &nan, &lo, &up, 1, &start, &index, &value) ==
+          LpReturn::kError);
+  REQUIRE(be.numCols() == 4);
   requireStillCrossed();
-  REQUIRE(be.changeColBounds(1, &other, &nan, &four) == LpReturn::kError);
+  // And a refresh after an external change.
+  be.notifyExternalChange(kLpExternalChangeBounds |
+                          kLpExternalChangeStructure);
   requireStillCrossed();
   // Uncrossing one keeps the other's verdict; uncrossing both solves.
   const double ok_lo = 0.0, ok_up = 3.0;

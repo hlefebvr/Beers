@@ -1711,8 +1711,13 @@ None needed a contract change. To decide in stage 5b or later:
    whose placeholder CPLEX still holds; before the re-review it re-read
    the placeholders, so a failed call elsewhere turned crossed entries into
    midpoints and the next solve could be optimal for an infeasible LP.
-   `LpIfaceCplexCrossedRefresh` forces CPLEX failures (`DATACHECK` on, a
-   NaN bound) with a crossed row and column and fails without the fix.
+   `LpIfaceCplexCrossedRefresh` forces a CPLEX-side failure with a crossed
+   row and column present: with `DATACHECK` on, an `addCols` whose cost is
+   NaN passes the backend's own checks (bounds and matrix values are
+   checked, costs are not) and CPLEX refuses it, which takes the refresh
+   path; then a refresh after `notifyExternalChange`. With the
+   preservation disabled the case fails right after the failed add. (A NaN
+   bound, used before, is now refused by `lpBoundsValid` before CPLEX.)
 2. **Equality rows' status** (decided in the review). The header said
    equality rows use `kLower`, but HiGHS reports `kUpper` for the
    row-kinds LP's equality row, and CPLEX reads `kLower`. Contract now
