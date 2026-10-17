@@ -1263,6 +1263,19 @@ LpReturn CplexLpBackend::setBasis(const LpBasis& basis) {
                         : (has_up ? CPX_AT_UPPER : CPX_FREE_SUPER);
       num_basic--;
     }
+  // Reinstalling the basis CPLEX already holds: nothing to copy.
+  // CPXcopybase would drop the factorization and the pricing norms, so the
+  // next solve refactors and restarts its norms for an unchanged basis (the
+  // node LP does this on backtracks: 464 of 13,378 setBasis calls on
+  // 2AP05-1, 2,931 of 27,790 on enigma-0.5).  CPLEX's own norms for the
+  // basis it holds come from its last solve, as current as any payload, so
+  // a payload is not copied either.
+  if (ensureBasis() && cstat == cstat_ && rstat == rstat_) {
+    cleared_ = false;
+    start_pending_ = false;
+    touched(false);
+    return LpReturn::kOk;
+  }
   int status = CPXcopybase(env_, lp_, n > 0 ? cstat.data() : nullptr,
                            m > 0 ? rstat.data() : nullptr);
   if (status == 0 && basis.payload_backend == LpBackendKind::kCplex &&

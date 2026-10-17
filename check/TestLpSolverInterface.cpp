@@ -4919,6 +4919,55 @@ TEST_CASE("LpIfaceCplexThreadPolicy", "[lp_iface]") {
   }
 }
 
+// Reinstalling the basis CPLEX already holds keeps its factorization (and
+// pricing norms): the next solve takes 0 iterations and needs no
+// refactorization.  A different basis is installed as before.
+TEST_CASE("LpIfaceCplexSameBasisReinstall", "[lp_iface]") {
+  const HighsLp fixtures[] = {ifaceAdlittle(), ifaceRangedLp(),
+                              ifaceMpsLp("25fv47")};
+  for (const HighsLp& lp : fixtures) {
+    CplexLpBackend be;
+    REQUIRE(be.ok());
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    LpSolveResult result;
+    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    const double objective = result.objective;
+    LpBasis basis;
+    REQUIRE(be.getBasis(basis) == LpReturn::kOk);
+    REQUIRE(basis.valid);
+    REQUIRE(be.hasFactorization());
+    // The held basis, with its payload and without.
+    for (int with_payload = 1; with_payload >= 0; with_payload--) {
+      LpBasis again = basis;
+      if (!with_payload) {
+        again.payload_backend = LpBackendKind::kNone;
+        again.payload_values.clear();
+      }
+      REQUIRE(be.setBasis(again) == LpReturn::kOk);
+      REQUIRE(be.hasFactorization());
+      REQUIRE(be.basisValid());
+      REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+      REQUIRE(result.status == LpStatus::kOptimal);
+      REQUIRE(result.simplex_iterations == 0);
+      REQUIRE(std::fabs(result.objective - objective) <=
+              1e-9 * std::max(1.0, std::fabs(objective)));
+    }
+    // A different basis (all logicals basic) drops the factorization.
+    LpBasis slack = basis;
+    slack.payload_backend = LpBackendKind::kNone;
+    slack.payload_values.clear();
+    for (auto& st : slack.col_status) st = LpBasisStatus::kLower;
+    for (auto& st : slack.row_status) st = LpBasisStatus::kBasic;
+    REQUIRE(be.setBasis(slack) == LpReturn::kOk);
+    REQUIRE(!be.hasFactorization());
+    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    REQUIRE(std::fabs(result.objective - objective) <=
+            1e-7 * std::max(1.0, std::fabs(objective)));
+  }
+}
+
 // currentSolveState after a solve is the solve's own scalars (kept, not
 // re-queried) and equals what CPLEX reports when asked again; an edit
 // invalidates it.
