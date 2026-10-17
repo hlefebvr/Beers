@@ -148,7 +148,10 @@ should not change pivots indeed did not. A time-limited capture's tail records c
 hit the converted wall-clock limit at different points on a loaded machine,
 which makes those replays nondeterministic; `--no-time-limit` removes the
 per-record time limit for such A/B replays (those records then report their
-unlimited outcome as a status mismatch against the capture).
+unlimited outcome as a status mismatch against the capture). With
+`HBS_FREEZE_GUARD_TREE` set, replay cannot reproduce the tree-only guard; it
+keeps the random vectors frozen for every record, ignores the recorded latch and
+prints `randvec_latch_ignored=1`.
 
 `captured_*` measurements time the actual solve call and phases, excluding
 capture serialization. Replay prints every iteration deviation and its total,

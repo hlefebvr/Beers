@@ -9,6 +9,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include "bilevel/data/env_flag.hpp"
+
 HighsNodeLpTiming*& nodeLpTimingSink() {
   static thread_local HighsNodeLpTiming* sink = nullptr;
   return sink;
@@ -559,6 +561,13 @@ bool replayNodeLpTrace(const std::string& filename,
     solver.setOptionValue("output_flag", false);
     solver.setOptionValue("threads", 1);
     solver.setOptionValue("parallel", "off");
+    // HBS_FREEZE_GUARD_TREE moves the frozen-randvec guard to tree node
+    // solves of the MIP relaxation, which replay cannot reproduce: replay
+    // then keeps freezing on for every record (no guard at all) and ignores
+    // the recorded latch.
+    const bool keep_frozen_randvec =
+        ::highs::bilevel::util::hbs_env_on("HBS_FREEZE_GUARD_TREE", false);
+    if (keep_frozen_randvec) solver.setFrozenRandvecGuardExternal(true);
     require(solver.initializeMultiThreading() == HighsStatus::kOk,
             "serial scheduler initialization failed");
     solver.initializeSingleThreadedProfiling(&profiling);
@@ -580,7 +589,8 @@ bool replayNodeLpTrace(const std::string& filename,
     report << "captured_cutoff_row_environment=" << captured_row
            << " replay_cutoff_row_environment=" << replay_row
            << " cutoff_row_change_allowed=" << allow_cutoff_row_price_change
-           << " time_limit_ignored=" << ignore_time_limit << '\n';
+           << " time_limit_ignored=" << ignore_time_limit
+           << " randvec_latch_ignored=" << keep_frozen_randvec << '\n';
     require(timing_version < 4 || captured_row == replay_row || allow_cutoff_row_price_change,
             "cutoff row-pricing environment differs; use --allow-cutoff-row-price-change for an explicit A/B replay");
     uint64_t sequence = 0;
@@ -635,7 +645,7 @@ bool replayNodeLpTrace(const std::string& filename,
       if (ignore_time_limit) options.time_limit = kHighsInf;
       require(solver.passOptions(options) != HighsStatus::kError, "captured options rejected");
       if (getInt(in)) {
-        solver.disableFrozenRandvec();
+        if (!keep_frozen_randvec) solver.disableFrozenRandvec();
         ++result.randvec_latched_records;
         if (result.randvec_latch_first_record < 0) {
           result.randvec_latch_first_record = serial;

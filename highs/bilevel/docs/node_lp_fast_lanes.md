@@ -104,6 +104,15 @@ covers any other HEkk instance whose solves do flow through returnFromSolve
 vectors this solve, its iteration delta is a direct sample of whether the
 frozen sequence is healthy (~0 iters) or pathological (tens/hundreds).
 Latching off means regenerate-every-call, the safe baseline.
+
+Finding (2026-10-15): the backstop also runs on the resident node LP's HEkk,
+whose solves do reach returnFromSolve, and samples its root re-solves. Those
+average more than 24 iterations, so on 4 of 5 captured traces (cap6000-0.9,
+mine-166-5_0_100, mitre-0.1, xuLarge1000-5) it latched freezing off at the
+16th resident solve, before the tree started; the tree then regenerated the
+vectors on every solve. `HBS_FREEZE_GUARD_TREE` (opt-in) samples warm tree
+node solves only (not solves from a reinstalled basis) and switches the
+backstop off for that one solver.
 # Node-LP fast lanes — narratives moved from highs/mip (staging)
 
 ## Adaptive frozen-randvec guard (from HighsLpRelaxation.cpp, run)
