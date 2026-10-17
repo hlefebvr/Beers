@@ -2126,6 +2126,57 @@ densities) decide, and where the trees also grow (1.2-1.5x nodes: a
 different vertex on degenerate faces, the documented seed sensitivity). Not
 a gate.
 
+### Wall-time parity with the default build (metalgearray)
+
+The HiGHS backend was compared with `ccbc00d` on Lungo (264 instances,
+`-j 1`, 300 s, four jobs on separate L3 domains). The search was bitwise
+identical, but the backend was +0.54 % SGM1 slower. `bab2_0_100` and
+`bab6_0_100` were 6-10 % slower, all of it in the root dual simplex
+(18.5 → 21.3 s with the same 52,859 iterations).
+
+- **Cause: code layout, not the interface.** A PC-sampling profile (an
+  `LD_PRELOAD` `SIGPROF` sampler, since `perf` is not permitted on that
+  host) puts all of bab2's extra time in `HighsSparseMatrix::update`:
+  935 → 1634 samples, every other function within noise. Its machine code
+  is byte-identical in both builds. Only its address moved, so the
+  18-byte row-search loop (`while (index_[iFind] != var_in)`, aligned to
+  8 by GCC) now straddles a 64-byte boundary, where Zen 3 runs it about
+  1.85x slower. The default build with `-DHBS_PAD=32` reproduces 21.3 s.
+  The PR build with `-DHBS_PAD=16` gives 18.5 s.
+- **Fix.** `highs/CMakeLists.txt` compiles `util/HighsSparseMatrix.cpp`
+  with `-falign-loops=32` on x86. The loop then starts on a 32-byte
+  boundary and cannot straddle a 64-byte one whatever is linked before
+  it. The arithmetic is unchanged.
+- **Per-solve overhead.** Stack samples on `2AP05-4` (20k nodes) show no
+  dominant interface cost. The largest item was `applyRequest` writing
+  `threads` and `parallel` through `setOptionValue` (a linear name scan)
+  on every λ-cleanup re-solve, about 0.5 % of samples. The backend now
+  writes them only when they change.
+
+Result at `45a9dc0f45`, with the same day's default arm and the same pins,
+runner and affinity:
+
+| | fixed / default | old PR / default | default / previous day's default |
+|---|---|---|---|
+| SGM1 (236 common) | 1.0000 [0.9989, 1.0011] | 1.0054 [1.0039, 1.0070] | 1.0007 [1.0000, 1.0013] |
+| SGM10 | 0.9999 [0.9987, 1.0011] | 1.0053 [1.0036, 1.0075] | 1.0006 [0.9999, 1.0013] |
+| bab2 / bab6 total (s) | 25.68 / 18.22 vs 25.71 / 18.28 | 28.32 / 19.53 | |
+
+Solved counts were equal (236 + 28 time limits) with zero disagreements.
+Nodes, iterations and ticks were identical on all 236 solved instances, and
+primal and dual values were bitwise equal. The bootstrap resamples
+instances, not repeats.
+
+On `bab2`/`bab6`, three alternating repeats each on CPU 0 put the fixed
+build within 0.1 s of default.
+
+The two commits were measured together, so how much each one contributes
+to the uniform part is not known.
+
+Other HiGHS kernels sit on the same layout lottery. Any change that adds
+code to libhighs can move one of them across a boundary, so treat a
+lone, iteration-identical LP slowdown as a layout suspect first.
+
 ### Tests
 
 | Build | Result |
