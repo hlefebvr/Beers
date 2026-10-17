@@ -221,8 +221,9 @@ class CplexLpBackend : public LpSolverInterface {
   // own (scaled) space, the same kind of quantity as HiGHS's DSE weights.
   const double* dualEdgeWeights() const override;
   // Bounds/costs/structure: the mirror and the matrix cache are re-read
-  // from CPLEX (a free row read back as 'L' with rhs >= 1e20; a crossed
-  // row or column reads back as its midpoint placeholder).
+  // from CPLEX (a free row read back as 'L' with rhs >= 1e20); a crossed
+  // row or column whose midpoint placeholder CPLEX still holds keeps its
+  // true bounds.
   void notifyExternalChange(uint32_t changes) override;
 
   // ---- CPLEX-only set-up (reached through from()) -------------------------
@@ -272,7 +273,10 @@ class CplexLpBackend : public LpSolverInterface {
   LpReturn writeColBounds(LpIndex num, const LpIndex* cols,
                           const double* lower, const double* upper);
   LpReturn loadModelInternal(const LpModel& model);
+  // Re-read the mirror from CPLEX, keeping the true bounds of crossed
+  // entries whose midpoint placeholder CPLEX still holds.
   void refreshMirror();
+  void recountCrossed();
   void fillResult(int call_status, LpSolveResult& result,
                   bool fetch_vectors);
   double rowActivity(LpIndex row, const double* x) const;
@@ -325,6 +329,11 @@ class CplexLpBackend : public LpSolverInterface {
   // The last solve answered kInfeasible from crossed bounds (no CPLEX
   // solve); dropped by the next mutating call.
   bool crossed_verdict_ = false;
+  // Mirror entries (columns and rows) with lower > upper: bound edits
+  // update it for the entries they touch, loads, refreshes and deletions
+  // while nonzero recount, added entries are checked.  The solve's crossed
+  // check is O(1) while it is 0.
+  LpIndex num_crossed_ = 0;
 
   // Scratch.
   mutable std::vector<int> int_scratch_;

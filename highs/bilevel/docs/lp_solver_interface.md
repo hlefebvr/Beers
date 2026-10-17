@@ -1636,8 +1636,16 @@ None needed a contract change. To decide in stage 5b or later:
    `flushDomain` with stale rows), crossed columns likewise at the
    midpoint, keeps the true bounds in the mirror and answers the solve
    itself (`CPX_PARAM_EPRHS` as the tolerance); uncrossing writes the real
-   row back. `notifyExternalChange` re-reads the placeholders, not the
-   crossed bounds.
+   row back. A crossed tracker (`num_crossed_`, maintained like HiGHS's:
+   O(k) per bound edit, recounts on loads, refreshes and deletions while
+   nonzero) makes the solve's crossed check O(1) while nothing crosses. A
+   mirror refresh (`notifyExternalChange`, or the backend's own recovery
+   after a failed CPLEX call) keeps the true bounds of every crossed entry
+   whose placeholder CPLEX still holds; before the re-review it re-read
+   the placeholders, so a failed call elsewhere turned crossed entries into
+   midpoints and the next solve could be optimal for an infeasible LP.
+   `LpIfaceCplexCrossedRefresh` forces CPLEX failures (`DATACHECK` on, a
+   NaN bound) with a crossed row and column and fails without the fix.
 2. **Equality rows' status** (decided in the review). The header said
    equality rows use `kLower`, but HiGHS reports `kUpper` for the
    row-kinds LP's equality row, and CPLEX reads `kLower`. Contract now

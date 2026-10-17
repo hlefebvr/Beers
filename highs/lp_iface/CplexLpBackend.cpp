@@ -469,6 +469,7 @@ LpReturn CplexLpBackend::loadModelInternal(const LpModel& model) {
   }
   row_sense_.swap(sense);
   row_rhs_.swap(rhs);
+  recountCrossed();
   cleared_ = false;
   start_pending_ = false;
   touched(true);
@@ -492,6 +493,23 @@ LpReturn CplexLpBackend::loadModel(LpModel&& model) {
 
 void CplexLpBackend::refreshMirror() {
   if (!ok()) return;
+  // CPLEX holds a midpoint placeholder for each crossed row or column; keep
+  // the true bounds of every crossed entry whose placeholder is still there
+  // (a failed call leaves the entries it did not touch as they were).
+  struct Crossed {
+    bool col;
+    LpIndex index;
+    double lower, upper;
+  };
+  std::vector<Crossed> crossed;
+  if (num_crossed_ > 0) {
+    for (size_t j = 0; j < col_lower_.size(); j++)
+      if (col_lower_[j] > col_upper_[j])
+        crossed.push_back({true, LpIndex(j), col_lower_[j], col_upper_[j]});
+    for (size_t i = 0; i < row_lower_.size(); i++)
+      if (row_lower_[i] > row_upper_[i])
+        crossed.push_back({false, LpIndex(i), row_lower_[i], row_upper_[i]});
+  }
   const int n = CPXgetnumcols(env_, lp_), m = CPXgetnumrows(env_, lp_);
   sense_ = CPXgetobjsen(env_, lp_) == CPX_MAX ? LpSense::kMaximize
                                               : LpSense::kMinimize;
@@ -536,6 +554,28 @@ void CplexLpBackend::refreshMirror() {
         break;
     }
   }
+  for (const Crossed& c : crossed) {
+    const double mid = lp_iface_cplex::neutral(
+        lp_iface_cplex::toCpx(0.5 * (c.lower + c.upper)));
+    if (c.col && c.index < n && col_lower_[c.index] == mid &&
+        col_upper_[c.index] == mid) {
+      col_lower_[c.index] = c.lower;
+      col_upper_[c.index] = c.upper;
+    } else if (!c.col && c.index < m && row_sense_[c.index] == 'E' &&
+               row_lower_[c.index] == mid) {
+      row_lower_[c.index] = c.lower;
+      row_upper_[c.index] = c.upper;
+    }
+  }
+  recountCrossed();
+}
+
+void CplexLpBackend::recountCrossed() {
+  num_crossed_ = 0;
+  for (size_t j = 0; j < col_lower_.size(); j++)
+    if (col_lower_[j] > col_upper_[j]) num_crossed_++;
+  for (size_t i = 0; i < row_lower_.size(); i++)
+    if (row_lower_[i] > row_upper_[i]) num_crossed_++;
 }
 
 LpIndex CplexLpBackend::numCols() const {
@@ -748,11 +788,17 @@ LpReturn CplexLpBackend::writeColBounds(LpIndex num, const LpIndex* cols,
   }
   const int status =
       CPXchgbds(env_, lp_, 2 * num, index.data(), lu.data(), bd.data());
-  if (status == 0)
+  if (status == 0) {
     for (LpIndex k = 0; k < num; k++) {
-      col_lower_[cols[k]] = lp_iface_cplex::neutral(lower[k]);
-      col_upper_[cols[k]] = lp_iface_cplex::neutral(upper[k]);
+      const LpIndex j = cols[k];
+      if (col_lower_[j] > col_upper_[j]) num_crossed_--;
+      col_lower_[j] = lp_iface_cplex::neutral(lower[k]);
+      col_upper_[j] = lp_iface_cplex::neutral(upper[k]);
+      if (col_lower_[j] > col_upper_[j]) num_crossed_++;
     }
+  } else {
+    refreshMirror();
+  }
   touched(false);
   return lp_iface_cplex::ret(status);
 }
@@ -791,8 +837,10 @@ LpReturn CplexLpBackend::writeRowBounds(LpIndex num, const LpIndex* rows,
   if (status == 0) {
     for (LpIndex k = 0; k < num; k++) {
       const LpIndex i = rows[k];
+      if (row_lower_[i] > row_upper_[i]) num_crossed_--;
       row_lower_[i] = lp_iface_cplex::neutral(lower[k]);
       row_upper_[i] = lp_iface_cplex::neutral(upper[k]);
+      if (row_lower_[i] > row_upper_[i]) num_crossed_++;
       row_sense_[i] = sense[k];
       row_rhs_[i] = rhs[k];
     }
@@ -867,6 +915,7 @@ LpReturn CplexLpBackend::addRows(LpIndex num, const double* lower,
       row_upper_.push_back(lp_iface_cplex::neutral(upper[k]));
       row_sense_.push_back(sense[k]);
       row_rhs_.push_back(rhs[k]);
+      if (row_lower_.back() > row_upper_.back()) num_crossed_++;
     }
   } else {
     refreshMirror();
@@ -900,6 +949,7 @@ LpReturn CplexLpBackend::addCols(LpIndex num, const double* cost,
       col_cost_.push_back(cost[k]);
       col_lower_.push_back(lp_iface_cplex::neutral(lower[k]));
       col_upper_.push_back(lp_iface_cplex::neutral(upper[k]));
+      if (col_lower_.back() > col_upper_.back()) num_crossed_++;
     }
   } else {
     refreshMirror();
@@ -928,6 +978,7 @@ LpReturn CplexLpBackend::deleteRowsRange(LpIndex from, LpIndex to) {
     row_upper_.erase(row_upper_.begin() + from, row_upper_.begin() + to + 1);
     row_sense_.erase(row_sense_.begin() + from, row_sense_.begin() + to + 1);
     row_rhs_.erase(row_rhs_.begin() + from, row_rhs_.begin() + to + 1);
+    if (num_crossed_ > 0) recountCrossed();
   } else {
     refreshMirror();
   }
@@ -944,6 +995,7 @@ LpReturn CplexLpBackend::deleteRowsMask(LpIndex* mask) {
     lp_iface_cplex::compact(row_upper_, mask);
     lp_iface_cplex::compact(row_sense_, mask);
     lp_iface_cplex::compact(row_rhs_, mask);
+    if (num_crossed_ > 0) recountCrossed();
   } else {
     refreshMirror();
   }
@@ -959,6 +1011,7 @@ LpReturn CplexLpBackend::deleteColsRange(LpIndex from, LpIndex to) {
     col_cost_.erase(col_cost_.begin() + from, col_cost_.begin() + to + 1);
     col_lower_.erase(col_lower_.begin() + from, col_lower_.begin() + to + 1);
     col_upper_.erase(col_upper_.begin() + from, col_upper_.begin() + to + 1);
+    if (num_crossed_ > 0) recountCrossed();
   } else {
     refreshMirror();
   }
@@ -974,6 +1027,7 @@ LpReturn CplexLpBackend::deleteColsMask(LpIndex* mask) {
     lp_iface_cplex::compact(col_cost_, mask);
     lp_iface_cplex::compact(col_lower_, mask);
     lp_iface_cplex::compact(col_upper_, mask);
+    if (num_crossed_ > 0) recountCrossed();
   } else {
     refreshMirror();
   }
@@ -1170,6 +1224,7 @@ LpReturn CplexLpBackend::clearSolverState() {
 // ---- Solve ----------------------------------------------------------------------
 
 bool CplexLpBackend::widelyCrossed() const {
+  if (num_crossed_ == 0) return false;
   double tol = 1e-6;
   CPXgetdblparam(env_, CPX_PARAM_EPRHS, &tol);
   for (size_t j = 0; j < col_lower_.size(); j++)

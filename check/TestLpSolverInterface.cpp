@@ -4696,6 +4696,52 @@ TEST_CASE("LpIfaceCplexPresolveUnboundedOrInfeasible", "[lp_iface]") {
   }
 }
 
+// A mirror refresh (external change, or a failed CPLEX call) keeps the true
+// bounds of crossed entries, so the next solve still answers kInfeasible.
+TEST_CASE("LpIfaceCplexCrossedRefresh", "[lp_iface]") {
+  CplexLpBackend be;
+  REQUIRE(be.loadModel(toModel(ifaceRangedLp())) == LpReturn::kOk);
+  const LpIndex col = 1, row = 2;
+  const double clo = 2.0, cup = 1.0, rlo = 7.0, rup = -3.0;
+  REQUIRE(be.changeColBounds(1, &col, &clo, &cup) == LpReturn::kOk);
+  REQUIRE(be.changeRowBounds(1, &row, &rlo, &rup) == LpReturn::kOk);
+  auto requireStillCrossed = [&]() {
+    REQUIRE(be.colLowerData()[1] == 2.0);
+    REQUIRE(be.colUpperData()[1] == 1.0);
+    REQUIRE(be.rowLowerData()[2] == 7.0);
+    REQUIRE(be.rowUpperData()[2] == -3.0);
+    LpSolveResult result;
+    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kInfeasible);
+    REQUIRE(result.simplex_iterations == 0);
+  };
+  requireStillCrossed();
+  be.notifyExternalChange(kLpExternalChangeBounds |
+                          kLpExternalChangeStructure);
+  requireStillCrossed();
+  // Failed CPLEX calls take the backend's refresh path: with CPLEX's data
+  // check on, a NaN bound is refused by CPLEX itself (not the backend), on
+  // another row and on another column.
+  REQUIRE(be.setCplexIntParam(CPX_PARAM_DATACHECK, CPX_DATACHECK_WARN) ==
+          LpReturn::kOk);
+  const LpIndex other = 0;
+  const double nan = std::nan(""), four = 4.0;
+  REQUIRE(be.changeRowBounds(1, &other, &nan, &four) == LpReturn::kError);
+  requireStillCrossed();
+  REQUIRE(be.changeColBounds(1, &other, &nan, &four) == LpReturn::kError);
+  requireStillCrossed();
+  // Uncrossing one keeps the other's verdict; uncrossing both solves.
+  const double ok_lo = 0.0, ok_up = 3.0;
+  REQUIRE(be.changeColBounds(1, &col, &ok_lo, &ok_up) == LpReturn::kOk);
+  LpSolveResult result;
+  REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+  REQUIRE(result.status == LpStatus::kInfeasible);
+  const double row_lo = -1.0, row_up = kLpInf;
+  REQUIRE(be.changeRowBounds(1, &row, &row_lo, &row_up) == LpReturn::kOk);
+  REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+  REQUIRE(result.status == LpStatus::kOptimal);
+}
+
 // A primal start under kDefault: CPLEX runs primal simplex, which uses it
 // (from the optimum, far fewer iterations than a cold dual solve).
 TEST_CASE("LpIfaceCplexPrimalStartMethod", "[lp_iface]") {
