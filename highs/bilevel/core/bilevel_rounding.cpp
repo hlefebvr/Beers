@@ -381,12 +381,20 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
 bool
 BilevelRounding::polish_solve(Real time_cap, bool record)
         {
+          // Highs reads time_limit against the instance's CUMULATIVE run
+          // clock, and polish_ persists across fires: an absolute time_cap
+          // made it a budget over polish_'s whole lifetime, so once the
+          // polish LP had solved for longer than one fire's cap in total,
+          // every later solve stopped at iteration 0.  Offset by the run
+          // time already spent, so the cap is this solve's own.
+          //
           // a rejected time limit leaves the PREVIOUS one in force, which on a
           // shared, long-lived polish_ means the LP can run to someone else's
           // (larger) budget.  remaining() floors at 0.05s so this is not
           // reachable today; decline to solve rather than overrun if it ever
           // becomes so.
-          if (polish_->setOptionValue("time_limit", double(time_cap))
+          if (polish_->setOptionValue("time_limit",
+                                      polish_->getRunTime() + double(time_cap))
                 != HighsStatus::kOk)
             {
               std::cerr << "[round] polish time limit " << double(time_cap)
@@ -408,7 +416,9 @@ BilevelRounding::polish_solve(Real time_cap, bool record)
                       << polish_->modelStatusToString(
                            polish_->getModelStatus())
                       << " obj = "
-                      << polish_->getInfo().objective_function_value << "\n";
+                      << polish_->getInfo().objective_function_value
+                      << " iters = "
+                      << polish_->getInfo().simplex_iteration_count << "\n";
           if (::highs::bilevel::util::hgs_status(*polish_)
               != MIPSolverExitCode::OPTIMAL)
             return false;
