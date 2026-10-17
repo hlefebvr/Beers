@@ -132,7 +132,7 @@ The mapping lives in each backend (`HighsLpBackend::statusFromHighs`,
 | `kInfeasible` | `kInfeasible`; `kModelEmpty` with a row that excludes 0 | `CPX_STAT_INFEASIBLE` |
 | `kUnbounded` | `kUnbounded` | `CPX_STAT_UNBOUNDED` |
 | `kUnboundedOrInfeasible` | `kUnboundedOrInfeasible` | `CPX_STAT_INForUNBD` (after presolve the backend first re-solves without it, as HiGHS does: stage 5a) |
-| `kObjectiveCutoff` | `kObjectiveBound` | `CPX_STAT_ABORT_OBJ_LIM`, `CPX_STAT_ABORT_DUAL_OBJ_LIM` |
+| `kObjectiveCutoff` | `kObjectiveBound` | `CPX_STAT_ABORT_OBJ_LIM`, `CPX_STAT_ABORT_DUAL_OBJ_LIM`, only when the request set a cutoff and a simplex method stopped (stage 5b); otherwise `kUnknown` |
 | `kIterationLimit` | `kIterationLimit` | `CPX_STAT_ABORT_IT_LIM` |
 | `kTimeLimit` | `kTimeLimit` | `CPX_STAT_ABORT_TIME_LIM` |
 | `kWorkLimit` | `kInterrupt` when the backend's own work stop fired | `CPX_STAT_ABORT_DETTIME_LIM` |
@@ -1486,7 +1486,13 @@ runs in the CPLEX build:
 
 The status table above (CPLEX column) is `CplexLpBackend::statusFromCplex`;
 `LpIfaceCplexStatusMap` pins it, including MIP and feasopt codes as
-`kError`. `CPX_STAT_ABORT_USER` is always `kInterrupted` (only the request's
+`kError`. Since stage 5b `solve` narrows the objective-limit codes: without
+a requested cutoff (the backend then sets `OBJULIM` / `OBJLLIM` to CPLEX's
+"no limit" ±1e75 for the solve) or when barrier stopped, they are
+`kUnknown`, because barrier also ends with `CPX_STAT_ABORT_DUAL_OBJ_LIM` when
+its objective leaves `CPX_PARAM_BAROBJRNG` (1e20), a divergence sign on an
+infeasible LP, not a cutoff (`LpIfaceConformanceBarrierNoSpuriousCutoff`).
+`CPX_STAT_ABORT_USER` is always `kInterrupted` (only the request's
 flag terminates), `CPX_STAT_ABORT_DETTIME_LIM` always `kWorkLimit` (only the
 request's work limit sets `DETTILIM`).
 

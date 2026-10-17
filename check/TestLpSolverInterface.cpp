@@ -5043,3 +5043,104 @@ TEST_CASE("LpIfaceConformanceRowwiseHighsLp", "[lp_iface]") {
     REQUIRE(moved->numNonzeros() == 4);
   }
 }
+
+// An infeasible LP whose barrier iterates diverge: 20 random rows
+// a_i x <= b_i on a box and their sum >= sum b_i + 1.  With no cutoff in
+// the request, no backend may report kObjectiveCutoff.  CPLEX's barrier
+// stops with CPX_STAT_ABORT_DUAL_OBJ_LIM when its objective leaves
+// CPX_PARAM_BAROBJRNG (the stage 5b review saw it on 14 of 56 forced M7
+// recoveries on eil33-2_0_100); that is no certificate and maps to kUnknown.
+static LpModel divergingInfeasibleLp() {
+  const LpIndex n = 20, m = 20;
+  LpModel model;
+  model.num_col = n;
+  model.num_row = m + 1;
+  unsigned state = 7;
+  auto next = [&state]() {
+    state = state * 1103515245u + 12345u;
+    return int((state >> 16) & 0x7fff);
+  };
+  for (LpIndex j = 0; j < n; j++) {
+    model.col_cost.push_back(double(next() % 21) - 10.0);
+    model.col_lower.push_back(-10.0);
+    model.col_upper.push_back(10.0);
+  }
+  std::vector<std::vector<double>> a(m + 1, std::vector<double>(n, 0.0));
+  double sum_b = 0.0;
+  for (LpIndex i = 0; i < m; i++) {
+    for (LpIndex j = 0; j < n; j++) {
+      a[i][j] = double(next() % 11) - 5.0;
+      a[m][j] += a[i][j];
+    }
+    const double b = double(next() % 7) - 3.0;
+    sum_b += b;
+    model.row_lower.push_back(-kLpInf);
+    model.row_upper.push_back(b);
+  }
+  model.row_lower.push_back(sum_b + 1.0);
+  model.row_upper.push_back(kLpInf);
+  model.a_start.assign(1, 0);
+  for (LpIndex j = 0; j < n; j++) {
+    for (LpIndex i = 0; i <= m; i++)
+      if (a[i][j] != 0.0) {
+        model.a_index.push_back(i);
+        model.a_value.push_back(a[i][j]);
+      }
+    model.a_start.push_back(LpIndex(model.a_index.size()));
+  }
+  return model;
+}
+
+TEST_CASE("LpIfaceConformanceBarrierNoSpuriousCutoff", "[lp_iface]") {
+  const LpToggle crossovers[] = {LpToggle::kOff, LpToggle::kOn};
+  const LpToggle presolves[] = {LpToggle::kOff, LpToggle::kOn};
+  for (LpBackendKind kind : conformanceBackends()) {
+    INFO("backend " << lpBackendName(kind));
+    for (LpToggle crossover : crossovers)
+      for (LpToggle presolve : presolves) {
+        INFO("crossover " << int(crossover) << " presolve " << int(presolve));
+        std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
+        REQUIRE(be->loadModel(divergingInfeasibleLp()) == LpReturn::kOk);
+        LpSolveRequest request;
+        request.method = LpMethod::kBarrier;
+        request.crossover = crossover;
+        request.presolve = presolve;
+        LpSolveResult result;
+        be->solve(request, result);
+        REQUIRE(result.status != LpStatus::kObjectiveCutoff);
+        REQUIRE((result.status == LpStatus::kInfeasible ||
+                 result.status == LpStatus::kUnboundedOrInfeasible ||
+                 result.status == LpStatus::kUnknown));
+        // Dual simplex proves it.
+        LpSolveRequest dual;
+        dual.method = LpMethod::kDualSimplex;
+        dual.start = LpStart::kCold;
+        be->solve(dual, result);
+        REQUIRE(result.status == LpStatus::kInfeasible);
+      }
+  }
+#ifdef LP_IFACE_HAVE_CPLEX
+  // Force the divergence stop: a small barrier objective range makes CPLEX
+  // end with CPX_STAT_ABORT_DUAL_OBJ_LIM, which is not a cutoff.
+  for (LpToggle crossover : crossovers) {
+    std::unique_ptr<CplexLpBackend> cplex = CplexLpBackend::create();
+    REQUIRE(cplex != nullptr);
+    REQUIRE(cplex->setCplexDblParam(CPX_PARAM_BAROBJRNG, 1e5) ==
+            LpReturn::kOk);
+    REQUIRE(cplex->loadModel(divergingInfeasibleLp()) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.method = LpMethod::kBarrier;
+    request.crossover = crossover;
+    request.presolve = LpToggle::kOff;
+    LpSolveResult result;
+    cplex->solve(request, result);
+    INFO("native status " << result.native_status);
+    REQUIRE(result.native_status == CPX_STAT_ABORT_DUAL_OBJ_LIM);
+    REQUIRE(result.status == LpStatus::kUnknown);
+    // currentSolveState agrees.
+    LpSolveResult state;
+    cplex->currentSolveState(state);
+    REQUIRE(state.status == LpStatus::kUnknown);
+  }
+#endif
+}

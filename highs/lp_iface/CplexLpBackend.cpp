@@ -37,6 +37,8 @@ const double kCpxInf = CPX_INFBOUND;
 const double kCpxMaxLimit = 1e75;
 // CPLEX's largest iteration limit (CPXinfolongparam on CPX_PARAM_ITLIM).
 const long long kCpxMaxIterations = 9223372036800000000LL;
+// CPLEX's default (no limit) for CPX_PARAM_OBJULIM / -OBJLLIM.
+const double kCpxNoObjLimit = 1e75;
 
 // Input value -> neutral (|v| >= 1e20 is infinite).
 double neutral(double v) {
@@ -1319,6 +1321,16 @@ void CplexLpBackend::fillResult(int call_status, LpSolveResult& result,
     return;
   }
   result.status = statusFromCplex(stat);
+  // An objective-limit stop is a cutoff only when the request set one and a
+  // simplex method stopped on it.  Barrier also ends with
+  // CPX_STAT_ABORT_DUAL_OBJ_LIM / _PRIM_OBJ_LIM when its objective leaves
+  // CPX_PARAM_BAROBJRNG (1e20): a sign of a diverging, typically infeasible
+  // LP, not a proof and not a cutoff (forced-M7 runs: 14 of 56 barrier
+  // recoveries on eil33-2_0_100, all infeasible by simplex).  No
+  // certificate: kUnknown.
+  if (result.status == LpStatus::kObjectiveCutoff &&
+      (!cutoff_in_force_ || CPXgetmethod(env_, lp_) == CPX_ALG_BARRIER))
+    result.status = LpStatus::kUnknown;
   const bool has_soln = type != CPX_NO_SOLN;
   const bool has_dual = has_soln && type != CPX_PRIMAL_SOLN;
   double objective = kLpInf;
@@ -1461,8 +1473,14 @@ LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
           CPX_PARAM_BARITLIM,
           std::min<long long>(std::max<LpCount>(request.ipm_iteration_limit, 0),
                               lp_iface_cplex::kCpxMaxIterations));
-    if (request.objective_cutoff < kLpInf)
-      status |= scope.setDbl(CPX_PARAM_OBJULIM, request.objective_cutoff);
+    // Objective limits: the request's cutoff, else explicitly none (CPLEX's
+    // +-1e75), so no parameter left on the environment can stop a solve that
+    // asked for no cutoff.
+    cutoff_in_force_ = request.objective_cutoff < kLpInf;
+    status |= scope.setDbl(CPX_PARAM_OBJULIM, cutoff_in_force_
+                                                  ? request.objective_cutoff
+                                                  : lp_iface_cplex::kCpxNoObjLimit);
+    status |= scope.setDbl(CPX_PARAM_OBJLLIM, -lp_iface_cplex::kCpxNoObjLimit);
     if (request.presolve != LpToggle::kDefault)
       status |= scope.setInt(CPX_PARAM_PREIND, request.presolve == LpToggle::kOn
                                                    ? CPX_ON

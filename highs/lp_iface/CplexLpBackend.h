@@ -315,6 +315,9 @@ class CplexLpBackend : public LpSolverInterface {
   // Basis state.  cleared_: clearSolverState (cold next solve);
   // start_pending_: setPrimalStart (basis dropped, start kept).
   bool cleared_ = false;
+  // The last solve ran with a requested objective cutoff (fillResult maps
+  // an objective-limit stop to kObjectiveCutoff only then).
+  bool cutoff_in_force_ = false;
   bool start_pending_ = false;
   mutable int basis_state_ = 0;  // 0 unknown, 1 valid, -1 none
   mutable std::vector<int> cstat_, rstat_;
