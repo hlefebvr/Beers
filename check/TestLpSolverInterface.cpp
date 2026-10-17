@@ -4912,6 +4912,56 @@ TEST_CASE("LpIfaceCplexLiveSolveState", "[lp_iface]") {
   }
 }
 
+// An optimal basic solution's maximum infeasibilities are computed from
+// the vectors and the basis; they agree with CPLEX's own quality measures
+// (minimisation and maximisation, ranged, free and equality rows).
+TEST_CASE("LpIfaceCplexOptimalInfeasibilities", "[lp_iface]") {
+  const HighsLp fixtures[] = {ifaceAdlittle(),   ifaceAvgasLp(),
+                              ifaceRangedLp(),   ifaceRangedMaxLp(),
+                              ifaceRowKindsLp(), ifaceMpsLp("25fv47")};
+  for (const HighsLp& lp : fixtures) {
+    CplexLpBackend be;
+    REQUIRE(be.ok());
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    for (LpMethod method : {LpMethod::kDualSimplex, LpMethod::kPrimalSimplex}) {
+      LpSolveRequest request;
+      request.method = method;
+      request.start = LpStart::kCold;
+      LpSolveResult result;
+      REQUIRE(be.solve(request, result) == LpReturn::kOk);
+      REQUIRE(result.status == LpStatus::kOptimal);
+      double primal = -1, dual = -1;
+      REQUIRE(CPXgetdblquality(be.env(), be.problem(), &primal,
+                               CPX_MAX_PRIMAL_INFEAS) == 0);
+      REQUIRE(CPXgetdblquality(be.env(), be.problem(), &dual,
+                               CPX_MAX_DUAL_INFEAS) == 0);
+      REQUIRE(result.max_primal_infeasibility >= 0.0);
+      REQUIRE(result.max_dual_infeasibility >= 0.0);
+      REQUIRE(std::fabs(result.max_primal_infeasibility - primal) <= 1e-8);
+      REQUIRE(std::fabs(result.max_dual_infeasibility - dual) <= 1e-8);
+    }
+    // After a cost change the old basis is dual infeasible: a solve stopped
+    // at once (iteration limit 0) keeps CPLEX's measures.
+    std::vector<double> cost(be.numCols());
+    REQUIRE(be.getColCosts(0, be.numCols() - 1, cost.data()) == LpReturn::kOk);
+    for (double& c : cost) c = -c;
+    REQUIRE(be.changeColCostsRange(0, be.numCols() - 1, cost.data()) ==
+            LpReturn::kOk);
+    LpSolveRequest stop;
+    stop.method = LpMethod::kPrimalSimplex;
+    stop.iteration_limit = 0;
+    LpSolveResult result;
+    be.solve(stop, result);
+    if (result.status == LpStatus::kIterationLimit &&
+        result.dual_status != LpSolutionStatus::kNone) {
+      double dual = -1;
+      REQUIRE(CPXgetdblquality(be.env(), be.problem(), &dual,
+                               CPX_MAX_DUAL_INFEAS) == 0);
+      REQUIRE(result.max_dual_infeasibility == dual);
+    }
+  }
+}
+
 // CPLEX's own basis and slack conventions, read raw, against the neutral
 // statuses: 'L' nonbasic is kUpper, 'G'/'E' kLower, 'R' CPX_AT_LOWER /
 // CPX_AT_UPPER = kLower / kUpper, a free row nonbasic kZero.

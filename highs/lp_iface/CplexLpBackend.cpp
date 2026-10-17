@@ -1383,13 +1383,26 @@ void CplexLpBackend::fillResult(int call_status, LpSolveResult& result,
                         : LpSolutionStatus::kInfeasible)
                : LpSolutionStatus::kNone;
   result.basis_valid = type == CPX_BASIC_SOLN;
+  // An optimal basic solution's infeasibilities are computed below from the
+  // vectors this call fetches anyway; CPXgetdblquality recomputes them over
+  // the model on every call (about 7 % of a pure-pair tree's run).  Other
+  // stops keep CPLEX's measures: there CPLEX's primal measure is not the
+  // plain violation of the returned point (it reported 0 where the point
+  // violated a bound by 0.66 after an objective-limit stop).  On 170,000
+  // optimal node and auxiliary solves of six instances the dual values were
+  // identical and the primal ones within 4e-9 (CPLEX recomputes A x, the
+  // slacks here come from its basic solution).
+  const bool own_quality =
+      fetch_vectors && type == CPX_BASIC_SOLN && stat == CPX_STAT_OPTIMAL;
   double q = 0;
   result.max_primal_infeasibility =
-      has_soln && CPXgetdblquality(env_, lp_, &q, CPX_MAX_PRIMAL_INFEAS) == 0
+      !own_quality && has_soln &&
+              CPXgetdblquality(env_, lp_, &q, CPX_MAX_PRIMAL_INFEAS) == 0
           ? q
           : kLpInf;
   result.max_dual_infeasibility =
-      has_dual && CPXgetdblquality(env_, lp_, &q, CPX_MAX_DUAL_INFEAS) == 0
+      !own_quality && has_dual &&
+              CPXgetdblquality(env_, lp_, &q, CPX_MAX_DUAL_INFEAS) == 0
           ? q
           : kLpInf;
   result.simplex_iterations = std::max(0, CPXgetitcnt(env_, lp_));
@@ -1431,6 +1444,70 @@ void CplexLpBackend::fillResult(int call_status, LpSolveResult& result,
     if (n > 0 && CPXgetdj(env_, lp_, col_dual_.data(), 0, n - 1) != 0)
       dual_valid_ = false;
   }
+  if (own_quality) {
+    double primal = kLpInf, dual = kLpInf;
+    if (!infeasibilitiesFromVectors(primal, dual)) {
+      // Vectors or basis unavailable: CPLEX's measures.
+      if (CPXgetdblquality(env_, lp_, &q, CPX_MAX_PRIMAL_INFEAS) == 0)
+        primal = q;
+      if (CPXgetdblquality(env_, lp_, &q, CPX_MAX_DUAL_INFEAS) == 0)
+        dual = q;
+    }
+    result.max_primal_infeasibility = has_soln ? primal : kLpInf;
+    result.max_dual_infeasibility = has_dual ? dual : kLpInf;
+  }
+}
+
+bool CplexLpBackend::infeasibilitiesFromVectors(double& primal,
+                                                double& dual) const {
+  const LpIndex n = numCols(), m = numRows();
+  if (!primal_valid_ || !dual_valid_ || !ensureBasis()) return false;
+  // Primal: bound and row violations of the solution, in the mirror's
+  // (true) bounds.
+  double p = 0.0;
+  for (LpIndex j = 0; j < n; j++) {
+    const double x = col_value_[j];
+    p = std::max(p, std::max(col_lower_[j] - x, x - col_upper_[j]));
+  }
+  for (LpIndex i = 0; i < m; i++) {
+    const double r = row_value_[i];
+    p = std::max(p, std::max(row_lower_[i] - r, r - row_upper_[i]));
+  }
+  // Dual: the reduced cost of every variable against its basis status, in
+  // minimisation form.  CPLEX's d = c - A^T y; a row's logical is +e_i
+  // ('L', 'E') or -e_i ('G', 'R'), so its reduced cost is -y_i or y_i.
+  const double s = sense_ == LpSense::kMaximize ? -1.0 : 1.0;
+  auto violation = [](int status, double d) {
+    switch (status) {
+      case CPX_AT_LOWER:
+        return std::max(0.0, -d);
+      case CPX_AT_UPPER:
+        return std::max(0.0, d);
+      default:  // basic, free nonbasic
+        return std::fabs(d);
+    }
+  };
+  double d = 0.0;
+  for (LpIndex j = 0; j < n; j++) {
+    int status = cstat_[j];
+    // A fixed column may sit at either bound.
+    if (status != CPX_BASIC && col_lower_[j] == col_upper_[j]) continue;
+    d = std::max(d, violation(status, s * col_dual_[j]));
+  }
+  for (LpIndex i = 0; i < m; i++) {
+    int status = rstat_[i];
+    const char sense = row_sense_[i];
+    if (status != CPX_BASIC && sense == 'E') continue;
+    const double y = s * row_dual_[i];
+    double dj = sense == 'G' || sense == 'R' ? y : -y;
+    if (status != CPX_BASIC && sense == 'L' &&
+        row_upper_[i] == kLpInf && row_lower_[i] == -kLpInf)
+      status = CPX_FREE_SUPER;  // free row
+    d = std::max(d, violation(status, dj));
+  }
+  primal = p;
+  dual = d;
+  return true;
 }
 
 LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
