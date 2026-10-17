@@ -619,6 +619,25 @@ if(BUILD_BILEVEL)
     ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1;HBS_DVS=0;HBS_DVS_ROOTLP=0;HBS_DVS_NOPOINT=0;HBS_CLNS=0;HBS_ROOT_OVERLAY=0"
     FAIL_REGULAR_EXPRESSION "\\[(dvs|clns|root-overlay|root-stack)"
     PASS_REGULAR_EXPRESSION "Status +Optimal")
+  #  * dvs_nopoint_repro: mine-90-10_50_50 is bilevel infeasible (exit 2), so
+  #    no point exists and the no-point DVS fallback runs its feasibility
+  #    phase to its cap (result=time-nofeas), stopping its last elastic LP on
+  #    work.  Three runs must give the same fingerprint (lp_iters, ticks,
+  #    effort): the cap used to be sized from -t minus the WALL preparation
+  #    time, which moved that last LP's stop with machine load (#27).  At
+  #    -t 60 the cap is 6 effort seconds, ~7 s a run; it has to be there:
+  #    at -t 10 and -t 300 the old cap happened to end the fallback between
+  #    LPs, where the load-dependent digits did not show.
+  add_test(
+    NAME hbs_dvs_nopoint_repro
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
+            --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+            --instance "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/mine-90-10_50_50"
+            --time-limit 60 --expect-exit 2 --expect-tag "[dvs-nopoint]"
+            --repeat 3
+  )
+  set_tests_properties(hbs_dvs_nopoint_repro
+    PROPERTIES ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1")
 
   # ---------------------------------------------------------------------------
   # User-defined bilevel heuristics (highs/bilevel/core/bilevel_heuristic.h,
