@@ -167,6 +167,26 @@ BilevelRounding::build_polish()
                                              /*time_limit=*/0.0,
                                              /*output=*/debug_);
           polish_->passModel(lp);
+          // Deterministic mode stops each polish solve on WORK (polish_solve
+          // sets stop_tick_): a wall time limit binding inside the LP made
+          // its iteration count, and the warm basis every later fire starts
+          // from, depend on machine load.
+          if (det_effort())
+            {
+              Highs* mp = polish_.get();
+              polish_->setCallback(
+                [this, mp](int, const std::string&, const HighsCallbackOutput*,
+                           HighsCallbackInput* data_in, void*)
+                {
+                  // assign both ways: HiGHS keeps the callback input across
+                  // runs, so a flag left set by the last clamped solve would
+                  // stop the next one at iteration 0
+                  data_in->user_interrupt =
+                    mp->cumulativeSyntheticTick() > stop_tick_;
+                },
+                nullptr);
+              polish_->startCallback(kCallbackSimplexInterrupt);
+            }
 
           // originals for restore_bounds(): only pair columns / pair rows
           // are ever touched
@@ -388,13 +408,25 @@ BilevelRounding::polish_solve(Real time_cap, bool record)
           // every later solve stopped at iteration 0.  Offset by the run
           // time already spent, so the cap is this solve's own.
           //
+          // Deterministic mode: time_cap is effort seconds (remaining()), so
+          // the solve stops on ticks (the callback installed in
+          // build_polish) and the wall limit is only the safety net the other
+          // det-clamped auxiliary LPs use, max(1, kHeurWallFactor x cap) +
+          // 0.05 s, wide enough not to bind in normal operation.
+          double wall = double(time_cap);
+          if (det_effort())
+            {
+              stop_tick_ = polish_->cumulativeSyntheticTick()
+                + std::max(1.0, double(time_cap) * det_ticks_per_sec());
+              wall = std::max(1.0, kHeurWallFactor * double(time_cap)) + 0.05;
+            }
           // a rejected time limit leaves the PREVIOUS one in force, which on a
           // shared, long-lived polish_ means the LP can run to someone else's
           // (larger) budget.  remaining() floors at 0.05s so this is not
           // reachable today; decline to solve rather than overrun if it ever
           // becomes so.
           if (polish_->setOptionValue("time_limit",
-                                      polish_->getRunTime() + double(time_cap))
+                                      polish_->getRunTime() + wall)
                 != HighsStatus::kOk)
             {
               std::cerr << "[round] polish time limit " << double(time_cap)

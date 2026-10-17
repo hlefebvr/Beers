@@ -44,6 +44,7 @@
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include "bilevel/core/det_effort.hpp"
+#include "bilevel/core/root_primal.hpp"
 
 namespace highs::bilevel
 {
@@ -144,6 +145,9 @@ namespace highs::bilevel
         double
         polish_ticks_used() const;
         double polish_ticks0_ = 0.0;
+        /// Deterministic mode: the tick count at which the current polish
+        /// solve is interrupted (set per solve by polish_solve()).
+        double stop_tick_ = 0.0;
 
         // Plain-LP copy of the KKT model.  The pair vectors MUST be cleared:
         // they would route the polish solve into the complementarity B&B.
