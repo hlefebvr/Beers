@@ -18,9 +18,25 @@ namespace highs::bilevel
     {
 bool
 BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
-            bool kkt_consistent)
+            bool kkt_consistent, Real wall_left)
         {
           const auto t0 = std::chrono::steady_clock::now();
+          // One wall deadline for the whole FIRE (every attempt below shares
+          // it), as DVS's call-level wall cap: the -t wall the caller has
+          // left, and under HBS_DETERMINISTIC at most the safety net
+          // max(1, kHeurWallFactor x cap) + 0.05 s, which a fire stopped on
+          // ticks does not reach in normal operation.  Without det the
+          // per-solve limit is remaining() itself (wall), clamped to this.
+          {
+            double net = det_effort()
+              ? std::max(1.0, kHeurWallFactor * double(time_cap)) + 0.05
+              : double(time_cap);
+            if (wall_left < Real(kHighsInf))
+              net = std::min(net, std::max(0.0, double(wall_left)));
+            deadline_ = t0 + std::chrono::duration_cast<
+              std::chrono::steady_clock::duration>(
+                std::chrono::duration<double>(net));
+          }
           // Baseline for this run's deterministic budget.  polish_ may not
           // exist yet (build_polish() is lazy); 0.0 is still the right
           // baseline in that case, because a freshly constructed Highs starts
@@ -410,15 +426,21 @@ BilevelRounding::polish_solve(Real time_cap, bool record)
           //
           // Deterministic mode: time_cap is effort seconds (remaining()), so
           // the solve stops on ticks (the callback installed in
-          // build_polish) and the wall limit is only the safety net the other
-          // det-clamped auxiliary LPs use, max(1, kHeurWallFactor x cap) +
-          // 0.05 s, wide enough not to bind in normal operation.
-          double wall = double(time_cap);
+          // build_polish).  The wall limit is what is left of the fire's
+          // deadline (run()): the -t wall left, capped by the safety net.
+          double wall = std::chrono::duration<double>(
+            deadline_ - std::chrono::steady_clock::now()).count();
           if (det_effort())
+            stop_tick_ = polish_->cumulativeSyntheticTick()
+              + std::max(1.0, double(time_cap) * det_ticks_per_sec());
+          else
+            wall = std::min(wall, double(time_cap));
+          if (!(wall > 0.0))
             {
-              stop_tick_ = polish_->cumulativeSyntheticTick()
-                + std::max(1.0, double(time_cap) * det_ticks_per_sec());
-              wall = std::max(1.0, kHeurWallFactor * double(time_cap)) + 0.05;
+              if (debug_)
+                std::cerr << "[round-dbg] polish skipped: fire deadline "
+                             "reached\n";
+              return false;
             }
           // a rejected time limit leaves the PREVIOUS one in force, which on a
           // shared, long-lived polish_ means the LP can run to someone else's
@@ -450,7 +472,8 @@ BilevelRounding::polish_solve(Real time_cap, bool record)
                       << " obj = "
                       << polish_->getInfo().objective_function_value
                       << " iters = "
-                      << polish_->getInfo().simplex_iteration_count << "\n";
+                      << polish_->getInfo().simplex_iteration_count
+                      << " wall_limit = " << wall << "\n";
           if (::highs::bilevel::util::hgs_status(*polish_)
               != MIPSolverExitCode::OPTIMAL)
             return false;
