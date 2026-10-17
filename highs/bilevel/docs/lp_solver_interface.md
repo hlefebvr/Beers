@@ -2242,6 +2242,15 @@ case run on its own, and `ctest -R hbs` 113 OFF / 118 ON):
 | 11024cbf23 | `currentSolveState` returns the scalars kept from the solve's `fillResult` until the next mutating call | Removes two thirds of the quality queries; `LpIfaceCplexLiveSolveState` checks kept = re-queried on optimal, infeasible and unbounded LPs |
 | 298ae7c6db | For an **optimal** basic solution the maximum primal and dual infeasibility are computed from the fetched vectors and the basis (reduced cost against basis status; a row's logical is `+e_i` or `-e_i` by sense); other stops keep `CPXgetdblquality` | About 7 % of a pure-pair run. On 170,000 optimal solves of six instances the dual values were identical to CPLEX's and the primal ones within 4e-9 (CPLEX recomputes `A x`, the slacks come from its basic solution). Not used for other stops: after an objective-limit stop CPLEX's primal measure is not the plain violation of the returned point (0 where the point violates a bound by 0.66) |
 
+Review follow-ups (after the measurements below; each checked by the
+CPLEX tests and a before/after run on 2AP05-1 and enigma-0.5):
+
+| Commit | Change |
+|---|---|
+| 2d4cde5937 | `setBasis` of the basis CPLEX already holds (the converted statuses equal `CPXgetbase`'s) copies nothing, so the factorization and CPLEX's own pricing norms survive (464 of 13,378 `setBasis` calls on 2AP05-1, 2,931 of 27,790 on enigma-0.5 were such reinstalls); a payload is not copied over CPLEX's current norms (`LpIfaceCplexSameBasisReinstall`) |
+| 40aedfc85a | The dual infeasibility maximum is computed from the vectors at every stop with a basic solution, not only optimal ones: bit-identical to `CPXgetdblquality` on 166,000 solves of seven instances, 40,000 of them non-optimal; the primal maximum of a non-optimal stop stays CPLEX's |
+| d5b1241f13 | The root race is exception safe: lane work and thread starts are guarded (an error result instead of `std::terminate`), an RAII joiner stops and joins every thread on every exit |
+
 **Tuning gain** (motherbase, i7-11700K, pinned binaries, `-r lp-lp -j 1
 -t 300`, three jobs at a time on separate physical cores, arms alternating
 per instance, three repetitions, median wall; every run optimal with the
