@@ -320,10 +320,20 @@ class LpSolverInterface {
   // edits and loadModel, where a stored basis no longer fits).
   void dropEmulatedIterate();
 
+  // The `num` sparse vectors of an addRows/addCols call (start has num
+  // entries, the last vector ends at num_nz): starts nondecreasing within
+  // [0, num_nz], every index in [0, dim), no index twice in one vector.
+  // O(num + num_nz) amortised.  Backends refuse a call that fails it before
+  // touching their solver, so a refused add changes nothing.
+  bool validAddVectors(LpIndex num, LpIndex num_nz, const LpIndex* start,
+                       const LpIndex* index, LpIndex dim);
+
  private:
   LpSolveResult last_result_;
   LpBasis emulated_iterate_;
   bool has_emulated_iterate_ = false;
+  // validAddVectors' marks (-1 = unmarked), kept between calls.
+  std::vector<LpIndex> add_vector_marks_;
 };
 
 // ---- Selection --------------------------------------------------------------

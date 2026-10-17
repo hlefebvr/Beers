@@ -4367,6 +4367,90 @@ TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
   }
 }
 
+// Out-of-range indices (and a column or row listing an index twice) are
+// refused by every indexed call with kError and nothing changed.
+TEST_CASE("LpIfaceConformanceIndexRange", "[lp_iface]") {
+  const LpModel model = toModel(ifaceRangedLp());
+  const LpIndex n = model.num_col, m = model.num_row;
+  for (LpBackendKind kind : conformanceBackends()) {
+    INFO("backend " << lpBackendName(kind));
+    std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
+    REQUIRE(be->loadModel(model) == LpReturn::kOk);
+    LpSolveResult result;
+    REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
+    const double one = 1.0, zero = 0.0;
+    const std::vector<double> ones(n + m + 2, 1.0), zeros(n + m + 2, 0.0);
+    const LpIndex bad_cols[2] = {-1, n};
+    const LpIndex bad_rows[2] = {-1, m};
+    for (int k = 0; k < 2; k++) {
+      INFO("index " << bad_cols[k] << " / " << bad_rows[k]);
+      REQUIRE(be->changeColCosts(1, &bad_cols[k], &one) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      REQUIRE(be->changeColBounds(1, &bad_cols[k], &zero, &one) ==
+              LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      REQUIRE(be->changeRowBounds(1, &bad_rows[k], &zero, &one) ==
+              LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      REQUIRE(be->changeCoefficient(0, bad_cols[k], 1.0) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      REQUIRE(be->changeCoefficient(bad_rows[k], 0, 1.0) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      // A new row naming a column that does not exist; a new column naming
+      // a row that does not exist.
+      const LpIndex start = 0;
+      REQUIRE(be->addRows(1, &zero, &one, 1, &start, &bad_cols[k], &one) ==
+              LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      REQUIRE(be->addCols(1, &one, &zero, &one, 1, &start, &bad_rows[k],
+                          &one) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      std::vector<LpIndex> index;
+      std::vector<double> value;
+      REQUIRE(be->getColumn(bad_cols[k], index, value) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      REQUIRE(be->getRow(bad_rows[k], index, value) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      LpSparseVector v;
+      REQUIRE(be->basisInverseRow(bad_rows[k], v) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      REQUIRE(be->tableauRow(bad_rows[k], v) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      REQUIRE(be->tableauColumn(bad_cols[k], v) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+    }
+    // Ranges reaching past the end.
+    REQUIRE(be->changeColCostsRange(0, n, ones.data()) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+    REQUIRE(be->changeColBoundsRange(0, n, zeros.data(), ones.data()) ==
+            LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+    REQUIRE(be->changeRowBoundsRange(0, m, zeros.data(), ones.data()) ==
+            LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+    REQUIRE(be->deleteRowsRange(0, m) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+    REQUIRE(be->deleteColsRange(0, n) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+    // An index listed twice in one new row or column.
+    {
+      const LpIndex start = 0, twice[2] = {0, 0};
+      const double values[2] = {1.0, 2.0};
+      REQUIRE(be->addRows(1, &zero, &one, 2, &start, twice, values) ==
+              LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+      REQUIRE(be->addCols(1, &one, &zero, &one, 2, &start, twice, values) ==
+              LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+    }
+    requireHoldsModel(*be, model);
+    // Nothing changed: still the same optimum, warm.
+    REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    REQUIRE(closeRel(result.objective, -5.0, 1e-9));
+  }
+}
+
 // The node-resolve hint never changes the crossed-bound verdict: a warm
 // hinted re-solve after crossing a column or a row is kInfeasible with no
 // iterations, on factory instances of every backend and on the HiGHS

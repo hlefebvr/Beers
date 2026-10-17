@@ -1598,6 +1598,23 @@ the stage 2 exceptions plus the enumerator `LpBackendKind::kCplex`
 (`LpSolverTypes.h`, `LpSolverTypes.cpp`) and its name string `"cplex"`
 (`LpSolverTypes.cpp`).
 
+### Index validation (re-review)
+
+CPLEX checks no index unless its data check is on: `addRows` / `addCols`
+accepted out-of-range indices (column 99 of a 2-column LP was stored as
+column 0) and duplicate entries in one row or column (the solve then
+failed). HiGHS refuses all of them, but a refused `addCols` could leave its
+cost appended to `col_cost_` (so `getModel` returned a 5-cost model with 4
+columns). Both backends now check the add vectors first through the
+base class's `validAddVectors` (starts tiling `[0, num_nz]`, indices in
+range, no index twice in one vector; O(num + num_nz) amortised, marks kept
+between calls) and refuse with `kError` before touching their solver. Every
+other indexed entry point (the `change*` set and range forms,
+`changeCoefficient`, `delete*Range`, `getColumn`, `getRow`, the tableau
+positions and columns) already refused out-of-range indices on both
+backends; `LpIfaceConformanceIndexRange` checks all of them, and that
+nothing changed (counts after each call, the held model, the warm optimum).
+
 ### Limitations and findings against the contract
 
 None needed a contract change. To decide in stage 5b or later:

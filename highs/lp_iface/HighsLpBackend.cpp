@@ -758,6 +758,10 @@ LpReturn HighsLpBackend::addRows(LpIndex num, const double* lower,
                                  const double* upper, LpIndex num_nz,
                                  const LpIndex* start, const LpIndex* index,
                                  const double* value) {
+  // Checked here: HiGHS can refuse a bad call after appending part of it
+  // (the cost of a refused addCols stayed in col_cost_).
+  if (!validAddVectors(num, num_nz, start, index, numCols()))
+    return LpReturn::kError;
   dropEmulatedIterate();
   const LpIndex m0 = numRows();
   const LpReturn status = returnFromHighs(highs_.addRows(
@@ -771,6 +775,8 @@ LpReturn HighsLpBackend::addCols(LpIndex num, const double* cost,
                                  const double* lower, const double* upper,
                                  LpIndex num_nz, const LpIndex* start,
                                  const LpIndex* index, const double* value) {
+  if (!validAddVectors(num, num_nz, start, index, numRows()))
+    return LpReturn::kError;
   dropEmulatedIterate();
   const LpIndex n0 = numCols();
   const LpReturn status = returnFromHighs(highs_.addCols(

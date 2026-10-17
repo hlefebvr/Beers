@@ -884,6 +884,8 @@ LpReturn CplexLpBackend::addRows(LpIndex num, const double* lower,
   if (lower == nullptr || upper == nullptr ||
       (num_nz > 0 && (start == nullptr || index == nullptr || value == nullptr)))
     return LpReturn::kError;
+  if (!validAddVectors(num, num_nz, start, index, numCols()))
+    return LpReturn::kError;
   std::vector<char> sense(num);
   std::vector<double> rhs(num), range(num);
   for (LpIndex k = 0; k < num; k++)
@@ -932,6 +934,8 @@ LpReturn CplexLpBackend::addCols(LpIndex num, const double* cost,
   if (num == 0) return LpReturn::kOk;
   if (cost == nullptr || lower == nullptr || upper == nullptr ||
       (num_nz > 0 && (start == nullptr || index == nullptr || value == nullptr)))
+    return LpReturn::kError;
+  if (!validAddVectors(num, num_nz, start, index, numRows()))
     return LpReturn::kError;
   std::vector<double> lb(num), ub(num);
   for (LpIndex k = 0; k < num; k++)

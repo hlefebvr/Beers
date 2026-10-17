@@ -172,3 +172,38 @@ void LpSolverInterface::dropEmulatedIterate() {
   has_emulated_iterate_ = false;
   emulated_iterate_.clear();
 }
+
+bool LpSolverInterface::validAddVectors(LpIndex num, LpIndex num_nz,
+                                        const LpIndex* start,
+                                        const LpIndex* index, LpIndex dim) {
+  if (num < 0 || num_nz < 0) return false;
+  if (num_nz == 0) return true;
+  if (start == nullptr || index == nullptr || num == 0) return false;
+  if (static_cast<LpIndex>(add_vector_marks_.size()) < dim)
+    add_vector_marks_.resize(dim, -1);
+  bool valid = true;
+  LpIndex checked = 0;  // entries [0, checked) may carry marks
+  for (LpIndex k = 0; k < num && valid; k++) {
+    const LpIndex from = start[k];
+    const LpIndex to = k + 1 < num ? start[k + 1] : num_nz;
+    if (from != checked || from > to || to > num_nz) {
+      // Starts must tile [0, num_nz] in order.
+      valid = false;
+      break;
+    }
+    for (LpIndex el = from; el < to; el++, checked++) {
+      const LpIndex i = index[el];
+      if (i < 0 || i >= dim || add_vector_marks_[i] == k) {
+        valid = false;
+        break;
+      }
+      add_vector_marks_[i] = k;
+    }
+  }
+  // Clear the marks set (indices in range only were marked).
+  for (LpIndex el = 0; el < checked; el++) {
+    const LpIndex i = index[el];
+    if (i >= 0 && i < dim) add_vector_marks_[i] = -1;
+  }
+  return valid;
+}
