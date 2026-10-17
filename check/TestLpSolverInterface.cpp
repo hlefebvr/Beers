@@ -694,6 +694,21 @@ TEST_CASE("LpIfaceBackendOption", "[lp_iface]") {
                       highs_objective) <=
             1e-6 * std::max(1.0, std::fabs(highs_objective)));
   }
+  {
+    // One thread unless a policy or `parallel` asks for more: CPLEX's own
+    // default (0) would let CPXlpopt and barrier take every core.
+    std::unique_ptr<CplexLpBackend> cplex = CplexLpBackend::create();
+    REQUIRE(cplex != nullptr);
+    CPXINT threads = -1;
+    REQUIRE(CPXgetintparam(cplex->env(), CPX_PARAM_THREADS, &threads) == 0);
+    REQUIRE(threads == 1);
+    std::unique_ptr<LpSolverInterface> copy = cplex->clone();
+    REQUIRE(copy != nullptr);
+    threads = -1;
+    REQUIRE(CPXgetintparam(CplexLpBackend::from(copy.get())->env(),
+                           CPX_PARAM_THREADS, &threads) == 0);
+    REQUIRE(threads == 1);
+  }
 #else
   REQUIRE(highs.setOptionValue("lp_backend", "cplex") == HighsStatus::kError);
   REQUIRE(highs.getOptions().lp_backend == "highs");

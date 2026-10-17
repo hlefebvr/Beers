@@ -265,6 +265,13 @@ CplexLpBackend::CplexLpBackend() {
     return;
   }
   CPXsetintparam(env_, CPX_PARAM_SCRIND, CPX_OFF);
+  // One thread unless asked (stage 5b): CPLEX's own default (0) is its
+  // automatic count, which lets CPXlpopt and the barrier take every core
+  // for an instance whose policy is kInherit (the node LP, the M7 barrier
+  // recovery).  HiGHS's LP solves are serial unless `parallel` is on, so
+  // this matches it; LpSettings::parallel = kOn (0) and a kFixed policy
+  // still choose more, and clone() copies the value.
+  CPXsetintparam(env_, CPX_PARAM_THREADS, 1);
   lp_ = CPXcreateprob(env_, &status, "lp_iface");
   if (lp_ == nullptr) {
     construction_error_ = "CPLEX problem not created: " + std::to_string(status);

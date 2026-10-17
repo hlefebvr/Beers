@@ -226,7 +226,7 @@ built on one thread and solved on another.
 
 | Policy | HiGHS | CPLEX |
 |---|---|---|
-| `kInherit` | touch nothing (the node LP keeps its configured options) | backend default |
+| `kInherit` | touch nothing (the node LP keeps its configured options) | the instance's own setting: one thread from construction (stage 5b; CPLEX's default 0 would be its automatic count), `LpSettings::parallel = kOn` -> automatic |
 | `kSerial` | `threads = auxiliarySolveThreads()` (`mip/HighsAuxiliarySolve.h`), `parallel = off`: the former `runAuxiliary`, deleted in stage 4a | `CPX_PARAM_THREADS = 1` |
 | `kFixed` | `threads = num_threads`. Invalid on a scheduler thread of another size | `CPX_PARAM_THREADS = num_threads` |
 
