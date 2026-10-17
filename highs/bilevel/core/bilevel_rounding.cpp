@@ -20,9 +20,13 @@ namespace highs::bilevel
     {
 bool
 BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
-            bool kkt_consistent)
+            bool kkt_consistent, Real wall_cap)
         {
           const auto t0 = std::chrono::steady_clock::now();
+          polish_ticks0_ = polish_ ? polish_->effort() : 0.0;
+          if (!(time_cap > 0) || !std::isfinite(time_cap) ||
+              !(wall_cap > 0) || std::isnan(wall_cap))
+            return false;
           // Baseline for this run's deterministic budget.  polish_ may not
           // exist yet (build_polish() is lazy); 0.0 is still the right
           // baseline in that case, because a freshly constructed Highs starts
@@ -39,6 +43,11 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
               polish_stale_ = false;
             }
           polish_ticks0_ = polish_ ? polish_->effort() : 0.0;
+          const double rate = det_ticks_per_sec();
+          if (det_effort() && (!(rate > 0) || !std::isfinite(rate) ||
+                              !std::isfinite(time_cap * rate)))
+            return false;
+          polish_stop_tick_ = polish_ticks0_ + time_cap * rate;
           if (!polish_ && !polish_failed_)
             build_polish();
           if (!polish_)
@@ -51,11 +60,17 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
               return false;
             }
 
+          const auto solve = [&](bool record) {
+            const Real wall_used = std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - t0).count();
+            return polish_solve(remaining(t0, time_cap), wall_cap - wall_used,
+                                record);
+          };
           if (kkt_consistent)
             {
               decode(point, Mode::kArgmin);
               const bool found =
-                polish_solve(remaining(t0, time_cap), /*record=*/true);
+                solve(/*record=*/true);
               restore_bounds();
               return found;
             }
@@ -69,12 +84,12 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
           // is units-incommensurate (lambda scales are unrelated to slack
           // scales) and over-forces rows active.
           decode(point, Mode::kPrimalTrust);
-          bool found = polish_solve(remaining(t0, time_cap), /*record=*/true);
+          bool found = solve(/*record=*/true);
           // a failed restore invalidates every LATER attempt in this fire:
           // attempt 2/3 would decode on top of attempt 1's leftover fixings
           if (!restore_bounds())
             return found;
-          if (found || tries < 2)
+          if (found || tries < 2 || remaining(t0, time_cap) <= 0)
             return found;
 
           // Attempt 2 (progressive): fix only the clearly decided pairs,
@@ -84,23 +99,24 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
           // only refines the assignment, so it is never recorded.
           decode(point, Mode::kClearOnly);
           const bool partial =
-            polish_solve(remaining(t0, time_cap), /*record=*/false);
+            solve(/*record=*/false);
           if (!restore_bounds())
             return found;
           if (partial)
             {
               const std::vector<Real> refined = polish_->colValues();
               decode(refined, Mode::kPrimalTrust);
-              found = polish_solve(remaining(t0, time_cap), /*record=*/true);
+              found = solve(/*record=*/true);
               if (!restore_bounds())
                 return found;
-              if (found || tries < 3)
+              if (found || tries < 3 || remaining(t0, time_cap) <= 0)
                 return found;
             }
 
           // Attempt 3 (magnitude argmin): the raw min-side assignment.
+          if (remaining(t0, time_cap) <= 0) return found;
           decode(point, Mode::kArgmin);
-          found = polish_solve(remaining(t0, time_cap), /*record=*/true);
+          found = solve(/*record=*/true);
           restore_bounds();
           return found;
         }
@@ -119,7 +135,7 @@ BilevelRounding::remaining(const std::chrono::steady_clock::time_point& t0,
                   Real cap) const
         {
           const Real used = Real(effort_secs(polish_ticks_used(), t0));
-          return std::max(Real(0.05), cap - used);
+          return std::max(Real(0), cap - used);
         }
 
 double
@@ -391,24 +407,13 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
         }
 
 bool
-BilevelRounding::polish_solve(Real time_cap, bool record)
+BilevelRounding::polish_solve(Real effort_left, Real wall_left, bool record)
         {
-          // a rejected time limit leaves the PREVIOUS one in force, which on a
-          // shared, long-lived polish_ means the LP can run to someone else's
-          // (larger) budget.  remaining() floors at 0.05s so this is not
-          // reachable today; decline to solve rather than overrun if it ever
-          // becomes so.
-          if (!(double(time_cap) >= 0.0))
-            {
-              std::cerr << "[round] polish time limit " << double(time_cap)
-                        << " rejected; skipping this polish solve\n";
-              return false;
-            }
-          // time_cap was an absolute limit on polish_'s accumulated run
-          // clock (see polish_secs_): this solve gets what that leaves.
+          if (!(effort_left > 0) || !(wall_left > 0)) return false;
           LpSolveRequest request;
-          request.time_limit =
-            std::max(0.0, double(time_cap) - polish_secs_);
+          request.time_limit = det_effort() ? double(wall_left)
+                                           : double(std::min(wall_left, effort_left));
+          if (det_effort()) request.work_deadline = polish_stop_tick_;
           LpSolveResult result;
           try
             {

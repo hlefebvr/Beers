@@ -88,7 +88,7 @@ namespace highs::bilevel
         {
           // the budget is enforced in work units (deterministic); the wall
           // limit is only the -t safety net
-          request.time_limit = std::max(0.05, wall_cap_ - wall());
+          request.time_limit = std::max(0.0, wall_cap_ - wall());
           // For the IPM dual start this bounds the counted part, the
           // simplex clean-up after crossover (honoursWorkLimit); the
           // interior point itself is bounded by its iteration limit

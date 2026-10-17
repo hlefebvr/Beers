@@ -36,6 +36,130 @@ void solve(LpSolverInterface& lp, double expected) {
 }
 int main(int argc, char** argv) {
   try {
+    if (argc > 1 && std::string(argv[1]) == "--work-proxy") {
+      auto lp = createLpSolver(LpBackendKind::kHiGHSUpstream);
+      CHECK(lp->honoursWorkLimit(LpMethod::kDualSimplex));
+      CHECK(lp->honoursWorkLimit(LpMethod::kBarrier, LpToggle::kOn));
+      CHECK(!lp->countsAllWork(LpMethod::kDualSimplex));
+      CHECK(lp->loadModel(model()) == LpReturn::kOk);
+      solve(*lp, -9);
+      CHECK(lp->effort() >= 1e5);
+      const double stop = lp->effort() + 3e5;
+      int admitted = 0;
+      for (int attempt = 0; attempt < 10; ++attempt) {
+        LpSolveRequest request;
+        request.work_deadline = stop;
+        LpSolveResult result;
+        CHECK(lp->solve(request, result) != LpReturn::kError);
+        if (result.status == LpStatus::kWorkLimit) break;
+        CHECK(result.status == LpStatus::kOptimal);
+        CHECK(result.simplex_iterations == 0);
+        CHECK(result.work >= 1e5 - 1e-6);
+        ++admitted;
+      }
+      CHECK(admitted == 3);
+      LpSolveResult state;
+      CHECK(lp->currentSolveState(state) == LpReturn::kOk);
+      CHECK(state.status == LpStatus::kWorkLimit);
+      CHECK(std::abs(lp->effort() - stop) < 1e-6);
+      auto clone = lp->clone();
+      CHECK(clone->effort() == 0);
+      // An explicit simplex cap must retain iteration-limit status even when
+      // the unused IPM budget would allow zero IPM iterations.
+      auto iteration_limited = createLpSolver(LpBackendKind::kHiGHSUpstream);
+      CHECK(iteration_limited->loadModel(model()) == LpReturn::kOk);
+      LpSolveRequest iteration_request;
+      iteration_request.method = LpMethod::kDualSimplex;
+      iteration_request.presolve = LpToggle::kOff;
+      iteration_request.iteration_limit = 0;
+      iteration_request.work_limit = 1e6;
+      LpSolveResult iteration_result;
+      CHECK(iteration_limited->solve(iteration_request, iteration_result) !=
+            LpReturn::kError);
+      CHECK(iteration_result.status == LpStatus::kIterationLimit);
+      CHECK(iteration_limited->currentSolveState(state) == LpReturn::kOk);
+      CHECK(state.status == LpStatus::kIterationLimit);
+      for (LpMethod method : {LpMethod::kDualSimplex, LpMethod::kPrimalSimplex,
+                              LpMethod::kBarrier}) {
+        auto cold = createLpSolver(LpBackendKind::kHiGHSUpstream);
+        CHECK(cold->loadModel(model()) == LpReturn::kOk);
+        LpSolveRequest request;
+        request.method = method;
+        request.presolve = LpToggle::kOff;
+        request.start = LpStart::kCold;
+        request.work_limit = 1e5;
+        LpSolveResult result;
+        CHECK(cold->solve(request, result) != LpReturn::kError);
+        CHECK(result.status == LpStatus::kWorkLimit);
+        CHECK(result.work >= 1e5);
+        CHECK(cold->currentSolveState(state) == LpReturn::kOk);
+        CHECK(state.status == LpStatus::kWorkLimit);
+        solve(*cold, -9);
+      }
+      // Public IPM inner polls must charge work, including crossover/basis
+      // operations. Compare a full deterministic solve with a binding budget
+      // for each crossover setting; do not infer coverage from simplex alone.
+      LpModel dense;
+      dense.num_col = 50;
+      dense.num_row = 30;
+      dense.col_cost.assign(50, -1);
+      dense.col_lower.assign(50, 0);
+      dense.col_upper.assign(50, 1);
+      dense.row_lower.assign(30, -kLpInf);
+      dense.row_upper.assign(30, 5);
+      dense.a_start.clear();
+      for (int j = 0; j < 50; ++j) {
+        dense.a_start.push_back(dense.a_value.size());
+        for (int i = 0; i < 30; ++i) {
+          dense.a_index.push_back(i);
+          dense.a_value.push_back(
+              .1 + double((i * 37 + j * 17 + i * j * 13) % 100) / 100);
+        }
+      }
+      dense.a_start.push_back(dense.a_value.size());
+      for (auto crossover : {LpToggle::kOn, LpToggle::kOff}) {
+        auto ipm = createLpSolver(LpBackendKind::kHiGHSUpstream);
+        CHECK(ipm->loadModel(dense) == LpReturn::kOk);
+        LpSolveRequest request;
+        request.method = LpMethod::kBarrier;
+        request.start = LpStart::kCold;
+        request.presolve = LpToggle::kOff;
+        request.crossover = crossover;
+        LpSolveResult full, limited;
+        CHECK(ipm->solve(request, full) == LpReturn::kOk);
+        CHECK(full.status == LpStatus::kOptimal && full.ipm_iterations > 0);
+        CHECK(full.work >
+              1e5 * (1 + 20 * full.ipm_iterations + full.simplex_iterations));
+        request.work_limit = full.work / 3;
+        CHECK(ipm->solve(request, limited) == LpReturn::kWarning);
+        CHECK(limited.status == LpStatus::kWorkLimit);
+        CHECK(limited.work >= request.work_limit);
+        CHECK(limited.work <= request.work_limit + 21e5);
+        CHECK(ipm->currentSolveState(state) == LpReturn::kOk);
+        CHECK(state.status == LpStatus::kWorkLimit);
+        request.work_limit = kLpInf;
+        request.ipm_iteration_limit = 0;
+        CHECK(ipm->solve(request, limited) == LpReturn::kWarning);
+        CHECK(limited.status == LpStatus::kIterationLimit);
+        CHECK(limited.work >= 1e5);
+      }
+      LpSolveRequest tiny;
+      tiny.work_limit = 0.25;
+      LpSolveResult result;
+      const double before = lp->effort();
+      CHECK(lp->solve(tiny, result) == LpReturn::kWarning);
+      CHECK(result.status == LpStatus::kWorkLimit);
+      CHECK(std::abs(result.work - 0.25) < 1e-5);
+      CHECK(lp->effort() > before);
+      std::atomic<bool> interrupted{true};
+      tiny = LpSolveRequest();
+      tiny.interrupt = &interrupted;
+      CHECK(lp->solve(tiny, result) == LpReturn::kWarning);
+      CHECK(result.status == LpStatus::kInterrupted && result.work == 0);
+      std::cout << "Upstream work proxy charges zero-pivot solves and stops "
+                   "finite budgets\n";
+      return 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "--parallel-policy") {
       auto lp = createLpSolver(LpBackendKind::kHiGHSUpstream);
       LpSettings settings;
@@ -136,16 +260,16 @@ int main(int argc, char** argv) {
     CHECK(up->saveIterate() == LpReturn::kOk);
     CHECK(up->restoreIterate() == LpReturn::kOk);
     solve(*up, -9);
-    // Finite work requests must refuse without changing a current
-    // solution/basis.
+    // A sub-quantum budget stops before entering the solver, preserving its
+    // warm basis and point while charging the small deterministic remainder.
     LpSolveRequest request;
     request.work_limit = 1;
     request.start = LpStart::kCold;
     LpSolveResult result;
-    CHECK(up->solve(request, result) == LpReturn::kError);
-    CHECK(result.native_status == -1 && up->basisValid() &&
+    CHECK(up->solve(request, result) == LpReturn::kWarning);
+    CHECK(result.status == LpStatus::kWorkLimit && up->basisValid() &&
           up->objectiveValue() == -9);
-    CHECK(!up->honoursWorkLimit(LpMethod::kDualSimplex));
+    CHECK(up->honoursWorkLimit(LpMethod::kDualSimplex));
     CHECK(!up->countsAllWork(LpMethod::kDualSimplex));
     // Invalid partial edits leave all bounds untouched.
     const LpIndex cols[] = {0, 1};
@@ -158,7 +282,7 @@ int main(int argc, char** argv) {
     CHECK(up->changeColBoundsRange(0, 0, &lower, &upper) != LpReturn::kError);
     request = LpSolveRequest();
     CHECK(up->solve(request, result) != LpReturn::kError);
-    CHECK(result.status == LpStatus::kInfeasible && result.work == 0 &&
+    CHECK(result.status == LpStatus::kInfeasible && result.work >= 1e5 &&
           result.simplex_iterations == 0);
     CHECK(up->loadModel(model()) == LpReturn::kOk);
     request.presolve = LpToggle::kOff;

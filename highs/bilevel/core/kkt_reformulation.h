@@ -335,7 +335,8 @@ namespace highs::bilevel
       // indices are unchanged -- and after configure() (thread scheduler).
       // ---------------------------------------------------------------------
       Count
-      add_strategy_value_root_cuts(Real bnb_time_limit, Count threads);
+      add_strategy_value_root_cuts(Real bnb_time_limit, Count threads,
+                                   Real wall_cap = kHighsInf);
 
       // PADM root-heuristic options, the results table and the cout
       // silencer now live on HeuristicManager (core/heuristic_manager.h) -- the

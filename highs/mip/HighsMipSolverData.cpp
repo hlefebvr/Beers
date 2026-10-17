@@ -2672,8 +2672,12 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // re-enters here; that nested pass must be a no-op (see clns_active_).
   if (clns_active_) return 0;
   const int mode = complProbeMode();
-  // Cumulative wall-clock budget (seconds) across all probe passes of a
-  // run: probing re-fires on every incumbent improvement found while the
+  const bool det_budget = ::highs::bilevel::core::det_effort() &&
+                         mipsolver.model_->bilevel_.from_bilevel_driver();
+  const double pass_spent = det_budget ? complprobeeffort_ : complprobetime;
+  const double total_spent = det_budget ? root_probe_effort_ : root_probe_time_;
+  // Cumulative admission budget across probe passes: deterministic LP and
+  // propagation work for bilevel Det1, wall seconds otherwise. Probing re-fires on incumbent improvements while the
   // tree is empty (root processing, post-restart), and a single
   // pass is O(pairs) domain propagations plus warm-started LP re-solves.
   static const double budget = [] {
@@ -2692,10 +2696,10 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       const char* p = std::getenv("HIGHS_COMPL_PROBE_MIN_FOLLOWUP");
       return p ? std::atof(p) : std::max(1.0, budget / 5.0);
     }();
-    const double prior = std::max(0.0, root_probe_time_ - complprobetime);
+    const double prior = std::max(0.0, total_spent - pass_spent);
     pass_budget = std::max(budget - prior, min_followup);
   }
-  if (!(mode & 3) || budget <= 0 || complprobetime >= pass_budget) return 0;
+  if (!(mode & 3) || budget <= 0 || pass_spent >= pass_budget) return 0;
   if (upper_limit == kHighsInf || getDomain().infeasible()) return 0;
   // Probe passes run only while the tree is empty (initial root
   // processing, post-restart).
@@ -2778,6 +2782,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // All probing happens on a private copy of the global domain; only the
   // recorded decisions are applied back to the global domain at the end.
   HighsDomain probedom(getDomain());
+  const auto probe_prop0 = probedom.getPropWork();
+  const double probe_work0 = use_lp ? complprobelp->effort() : 0.0;
   // Value-ordered scan: finds more decisions on some instances, never fewer
   // -- ordering is aggressiveness, not validity.
   const std::vector<size_t> order = complementarityProbeOrder();
@@ -2978,7 +2984,16 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
 
   {
     const double _probe_dt = mipsolver.timer_.read() - probe_t0;
-    complprobetime += _probe_dt;    // budget tracker (reset per runSetup)
+    if (det_budget) {
+      // One propagation work unit is one backend policy work unit here.
+      // This is a deterministic admission proxy, not a wall calibration.
+      const double work = (use_lp ? complprobelp->effort() - probe_work0 : 0.0) +
+                          double(probedom.getPropWork() - probe_prop0);
+      const double spent = work / ::highs::bilevel::core::det_ticks_per_sec();
+      complprobeeffort_ += spent;
+      root_probe_effort_ += spent;
+    }
+    complprobetime += _probe_dt;    // timing tracker (reset per runSetup)
     root_probe_time_ += _probe_dt;  // cumulative timing (never reset)
     if (in_root_lp_eval_ > 0) root_probe_time_in_lp_ += _probe_dt;
     root_probe_decisions_ += (int64_t)decisions.size();
@@ -3588,6 +3603,7 @@ void HighsMipSolverData::runSetup() {
   // them, so re-probing is provably dry. (measurements: docs/restart_policy.md)
   if (compl_probe_rearm_) complprobeupperlimit = kHighsInf;
   complprobetime = 0.0;  // probe budget tracker; reset per setup by design.
+  complprobeeffort_ = 0.0;
   // CONTRACT: do NOT make this budget cumulative (never-reset).  The
   // post-restart probe pass is load-bearing -- it drives the root
   // complementarity separation to a fixpoint; skipping it leaves the LP at a

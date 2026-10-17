@@ -329,6 +329,7 @@ namespace highs::bilevel
         bool found = false;          // a candidate was submitted (any verdict)
         Real best_obj = Real(1e300); // best submitted objective
         Real secs = Real(0);         // wall seconds of the call
+        Real effort = Real(0);       // backend work seconds plus admission
         int  accepted = 0;           // node: points the gate took (armed)
         Real accepted_obj = Real(1e300);  // node: the last (best) of them
         bool threw = false;

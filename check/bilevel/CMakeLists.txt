@@ -21,6 +21,48 @@ if(BUILD_BILEVEL)
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
+  add_executable(hbs-test-heuristic-budget TestHeuristicBudget.cpp)
+  target_link_libraries(hbs-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-heuristic-budget PRIVATE cxx_std_17)
+  add_test(NAME hbs_heuristic_nominal_budget COMMAND hbs-test-heuristic-budget)
+  set_tests_properties(hbs_heuristic_nominal_budget PROPERTIES
+    ENVIRONMENT "HBS_DETERMINISTIC=1")
+
+  add_executable(hbs-test-rounding-budget TestRoundingBudget.cpp)
+  target_link_libraries(hbs-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-rounding-budget PRIVATE cxx_std_17)
+  set(_budget_backends highs)
+  if(LP_IFACE_UPSTREAM)
+    list(APPEND _budget_backends highs-upstream)
+  endif()
+  if(LP_IFACE_CPLEX)
+    list(APPEND _budget_backends cplex)
+  endif()
+  foreach(_backend IN LISTS _budget_backends)
+    add_test(NAME "hbs_user_service_budget_${_backend}"
+      COMMAND "$<TARGET_FILE:hbs-test-user-heur>" detservice
+        "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+        "$<TARGET_FILE:highs-bilevel-bin>")
+    set_tests_properties("hbs_user_service_budget_${_backend}" PROPERTIES
+      ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000;HBS_TEST_LP_BACKEND=${_backend}")
+    add_test(NAME "hbs_deterministic_backend_${_backend}"
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_deterministic_backend.py"
+        "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}" "${_backend}")
+    foreach(_case effort zero deadline integer invalid-rate persistent-wall)
+      set(_test "hbs_rounding_budget_${_backend}_${_case}")
+      add_test(NAME "${_test}" COMMAND hbs-test-rounding-budget "${_case}" "${_backend}")
+      if(_case STREQUAL "persistent-wall")
+        set_tests_properties("${_test}" PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
+      elseif(_case STREQUAL "invalid-rate")
+        set_tests_properties("${_test}" PROPERTIES
+          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=nan")
+      else()
+        set_tests_properties("${_test}" PROPERTIES
+          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=1")
+      endif()
+    endforeach()
+  endforeach()
+
   add_executable(hbs-test-follower-unboundedness TestFollowerUnboundedness.cpp)
   target_link_libraries(hbs-test-follower-unboundedness PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-follower-unboundedness PRIVATE cxx_std_17)
@@ -336,7 +378,7 @@ if(BUILD_BILEVEL)
             --forbid  "error=[1-9]")
   set_tests_properties(
     hbs_general20-20-20-20-20-2_j2_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_LAMBDA_CLEANUP_STATS=1")
+    PROPERTIES ENVIRONMENT "HBS_LAMBDA_CLEANUP_STATS=1;HBS_DETERMINISTIC=0")
 
   # Unit test pinning the duality-fixing SIGN CONVENTION (the spec's #1 trap:
   # the fork stores the follower objective dl in MAXIMIZE convention).  Plain

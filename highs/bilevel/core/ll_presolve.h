@@ -74,6 +74,7 @@ namespace highs::bilevel
       // The solver supplies the public Options default and its deadline.
       // Direct model construction without a solve keeps this LP disabled.
       bool check_follower_unboundedness = false;
+      bool deterministic_recession = false;
       double follower_unboundedness_time_limit = 1.0;
       int threads = 1;
       // The run's LP backend (HiGHS option lp_backend), resolved like

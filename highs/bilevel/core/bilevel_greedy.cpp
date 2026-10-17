@@ -10,6 +10,7 @@
 // -----------------------------------------------------------------------------
 
 #include <bilevel/core/bilevel_greedy.h>
+#include <bilevel/core/det_effort.hpp>
 
 #include <bilevel/data/aux_lp.h>
 
@@ -135,8 +136,7 @@ BilevelGreedy::try_ready_seeds(const std::vector<Real>* const* seeds, int n_seed
               const std::vector<Real>* seed = seeds[si];
               std::vector<Real> l, f;
               Real F;
-              const Real left = time_cap - std::chrono::duration<Real>(
-                std::chrono::steady_clock::now() - t0).count();
+              const Real left = time_cap - Real(effort_secs(ticks_run_, t0));
               if (left <= Real(0)) break;
               // Split what is left evenly over the seeds still to try, rather
               // than letting the first one spend everything.  seed_lb runs
@@ -211,8 +211,7 @@ BilevelGreedy::try_hpr_fallback(Real incumbent, Real time_cap, TimePoint t0,
               && !fc_coupling_.empty()
               && ::highs::bilevel::util::hbs_env_on("HBS_FC_HPR_SEED", true))
             {
-              const Real left = time_cap - std::chrono::duration<Real>(
-                std::chrono::steady_clock::now() - t0).count();
+              const Real left = time_cap - Real(effort_secs(ticks_run_, t0));
               std::vector<Real> hpr;
               bool same = hpr_leader(left, hpr)
                 && hpr.size() == seed_relax.size();
@@ -223,8 +222,7 @@ BilevelGreedy::try_hpr_fallback(Real incumbent, Real time_cap, TimePoint t0,
                 {
                   std::vector<Real> l, f;
                   Real F;
-                  const Real hleft = time_cap - std::chrono::duration<Real>(
-                    std::chrono::steady_clock::now() - t0).count();
+                  const Real hleft = time_cap - Real(effort_secs(ticks_run_, t0));
                   if (search_from(hpr, l, f, F, hleft, dbg)
                       && F < a.best_F)
                     {
@@ -310,8 +308,7 @@ BilevelGreedy::finish(Attempt& a, Real incumbent, Real time_cap,
           // warm re-solve at a leader point already solved during the search,
           // so the bounded overrun is far cheaper than discarding the point.
           const Real dual_secs = std::max(Real(1),
-            time_cap - std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - t0).count());
+            time_cap - Real(effort_secs(ticks_run_, t0)));
           // extract_duals RE-SOLVES the follower at a.best_leader and reads the
           // duals off THAT solve, while a.best_foll came from an earlier one.
           // On a degenerate follower the warm re-solve can land on a
@@ -490,11 +487,11 @@ BilevelGreedy::search_from(const std::vector<Real>& seed, std::vector<Real>& out
                       bool dbg)
         {
           const auto t0 = std::chrono::steady_clock::now();
+          const double ticks0 = ticks_run_;
           have_pending_duals_ = false;
           std::vector<Real> leader = seed;
           const auto budget_left = [&] {
-            return time_cap - std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - t0).count();
+            return time_cap - Real(effort_secs(ticks_run_ - ticks0, t0));
           };
 
           std::vector<Real> foll;
@@ -797,7 +794,8 @@ BilevelGreedy::hpr_leader(Real time_limit, std::vector<Real>& out)
           if (!ensure_hpr_model()) return false;
           const auto t0 = std::chrono::steady_clock::now();
           const MIPSolverExitCode hpr_status =
-            optimize(*fc_hpr_, solve_time_limit(*fc_hpr_, time_limit));
+            optimize(*fc_hpr_, solve_time_limit(*fc_hpr_, time_limit),
+                     LpToggle::kDefault, time_limit);
           fc_hpr_secs_ = std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - t0).count();
           // LATCH ON A VERDICT, NOT ON AN ATTEMPT.  fc_hpr_done_ used to be
@@ -820,7 +818,7 @@ BilevelGreedy::hpr_leader(Real time_limit, std::vector<Real>& out)
 
 MIPSolverExitCode
 BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
-                        LpToggle presolve) const
+                        LpToggle presolve, Real effort_cap) const
         {
           LpSolveRequest request;
           request.time_limit = time_limit;
@@ -828,7 +826,8 @@ BilevelGreedy::optimize(LpSolverInterface& m, double time_limit,
           // under a tick budget every solve stops at what is left of it
           const bool clamped = tick_budget_ > 0.0;
           if (clamped)
-            request.work_limit = std::max(1.0, tick_budget_ - ticks_run_);
+            request.work_limit = std::max(0.0, std::min(tick_budget_ - ticks_run_,
+              double(effort_cap) * det_ticks_per_sec()));
           const double t0 = m.effort();
           LpSolveResult result;
           m.solve(request, result);
@@ -979,7 +978,7 @@ BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& 
                 m.setPrimalStart(LpIndex(start.size()), start.data());
             }
           const auto t_solve = std::chrono::steady_clock::now();
-          const MIPSolverExitCode st = optimize(m, solve_limit, presolve);
+          const MIPSolverExitCode st = optimize(m, solve_limit, presolve, time_limit);
           if (&m == foll_.get()) ++foll_solves_;
           if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false))
             std::cerr << "[greedy-dbg] follower solve limit=" << time_limit
@@ -1304,7 +1303,8 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                                            hi.data());
           }
           const auto t_sel = std::chrono::steady_clock::now();
-          optimize(*dual_lp_, solve_time_limit(*dual_lp_, time_limit));
+          optimize(*dual_lp_, solve_time_limit(*dual_lp_, time_limit),
+                   LpToggle::kDefault, time_limit);
           const double sel_secs = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - t_sel).count();
           if (dual_lp_->lastResult().status != LpStatus::kOptimal)

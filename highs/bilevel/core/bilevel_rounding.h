@@ -95,13 +95,15 @@ namespace highs::bilevel
         // polish infeasible -- which just discards it, never unsounds it.
         bool
         run(const std::vector<Real>& point, Real time_cap,
-            bool kkt_consistent = false);
+            bool kkt_consistent = false,
+            Real wall_cap = std::numeric_limits<Real>::infinity());
 
         // Full original-space solution vector of the accepted polish LP --
         // inject it verbatim (it satisfies every model row, including any
         // lin_sd/z block, to LP tolerance; re-assembling z from exact
         // products could violate the lin_sd row check instead).
         const std::vector<Real>& best_full() const { return best_full_; }
+        double effort_used() const { return polish_ticks_used(); }
         Real best_obj() const { return best_obj_; }
 
         // decode-only (no model mutation, no LP): the argmin sigma key of
@@ -145,6 +147,7 @@ namespace highs::bilevel
         double
         polish_ticks_used() const;
         double polish_ticks0_ = 0.0;
+        double polish_stop_tick_ = 0.0;
 
         // Plain-LP copy of the KKT model.  The pair vectors MUST be cleared:
         // they would route the polish solve into the complementarity B&B.
@@ -179,7 +182,7 @@ namespace highs::bilevel
         decode(const std::vector<Real>& point, Mode mode, bool apply = true);
 
         bool
-        polish_solve(Real time_cap, bool record);
+        polish_solve(Real effort_left, Real wall_left, bool record);
 
         struct ColBounds { Index idx; Real lo, hi; };
         struct RowBounds { Index idx; Real lo, hi; };

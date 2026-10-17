@@ -34,6 +34,8 @@ static_assert(sizeof(LpIndex) <= sizeof(HighsInt),
 
 namespace lp_iface_upstream {
 
+const double kWorkQuantum = 100000.0;
+
 const bool kSameIndex = std::is_same<LpIndex, HighsInt>::value;
 
 const std::string& toggleString(LpToggle toggle) {
@@ -341,7 +343,7 @@ LpReturn UpstreamBackend::configure(const LpSettings& settings) {
           worseStatus(status, highs_.setOptionValue("solver", kPdlpString));
       break;
   }
-  return returnFromHighs(status);
+  return mutationResult(status);
 }
 
 LpMethod UpstreamBackend::effectiveMethod(LpMethod method) const {
@@ -360,8 +362,10 @@ LpMethod UpstreamBackend::effectiveMethod(LpMethod method) const {
   return LpMethod::kDefault;  // unknown: honours nothing
 }
 
-bool UpstreamBackend::honoursWorkLimit(LpMethod, LpToggle) const {
-  return false;
+bool UpstreamBackend::honoursWorkLimit(LpMethod method, LpToggle) const {
+  const LpMethod m = effectiveMethod(method);
+  return m == LpMethod::kDualSimplex || m == LpMethod::kPrimalSimplex ||
+         m == LpMethod::kBarrier;
 }
 
 bool UpstreamBackend::countsAllWork(LpMethod, LpToggle) const { return false; }
@@ -382,7 +386,7 @@ LpReturn UpstreamBackend::loadModel(const LpModel& model) {
   HighsLp lp;
   toHighsLp(model, lp);
   dropEmulatedIterate();
-  const LpReturn status = returnFromHighs(highs_.passModel(std::move(lp)));
+  const LpReturn status = mutationResult(highs_.passModel(std::move(lp)));
   recountCrossed();
   return status;
 }
@@ -402,7 +406,7 @@ LpReturn UpstreamBackend::loadModel(LpModel&& model) {
     toHighsLp(std::move(model), lp);
   }
   dropEmulatedIterate();
-  const LpReturn status = returnFromHighs(highs_.passModel(std::move(lp)));
+  const LpReturn status = mutationResult(highs_.passModel(std::move(lp)));
   recountCrossed();
   return status;
 }
@@ -558,23 +562,23 @@ LpReturn UpstreamBackend::getModel(LpModel& model) const {
 }
 
 LpReturn UpstreamBackend::changeObjectiveSense(LpSense sense) {
-  return returnFromHighs(
+  return mutationResult(
       highs_.changeObjectiveSense(lp_iface_upstream::senseToHighs(sense)));
 }
 
 LpReturn UpstreamBackend::changeObjectiveOffset(double offset) {
-  return returnFromHighs(highs_.changeObjectiveOffset(offset));
+  return mutationResult(highs_.changeObjectiveOffset(offset));
 }
 
 LpReturn UpstreamBackend::changeColCosts(LpIndex num, const LpIndex* cols,
                                          const double* cost) {
-  return returnFromHighs(
+  return mutationResult(
       highs_.changeColsCost(num, highsIndex(cols, num, index_scratch_), cost));
 }
 
 LpReturn UpstreamBackend::changeColCostsRange(LpIndex from, LpIndex to,
                                               const double* cost) {
-  return returnFromHighs(
+  return mutationResult(
       highs_.changeColsCost(HighsInt{from}, HighsInt{to}, cost));
 }
 
@@ -613,7 +617,7 @@ LpReturn UpstreamBackend::changeColBounds(LpIndex num, const LpIndex* cols,
                                           const double* lower,
                                           const double* upper) {
   const HighsInt before = crossedAmong(true, num, cols);
-  const LpReturn status = returnFromHighs(highs_.changeColsBounds(
+  const LpReturn status = mutationResult(highs_.changeColsBounds(
       num, highsIndex(cols, num, index_scratch_), lower, upper));
   num_crossed_ += crossedAmong(true, num, cols) - before;
   return status;
@@ -623,7 +627,7 @@ LpReturn UpstreamBackend::changeColBoundsRange(LpIndex from, LpIndex to,
                                                const double* lower,
                                                const double* upper) {
   const HighsInt before = crossedInRange(true, from, to);
-  const LpReturn status = returnFromHighs(
+  const LpReturn status = mutationResult(
       highs_.changeColsBounds(HighsInt{from}, HighsInt{to}, lower, upper));
   num_crossed_ += crossedInRange(true, from, to) - before;
   return status;
@@ -633,7 +637,7 @@ LpReturn UpstreamBackend::changeRowBounds(LpIndex num, const LpIndex* rows,
                                           const double* lower,
                                           const double* upper) {
   const HighsInt before = crossedAmong(false, num, rows);
-  const LpReturn status = returnFromHighs(highs_.changeRowsBounds(
+  const LpReturn status = mutationResult(highs_.changeRowsBounds(
       num, highsIndex(rows, num, index_scratch_), lower, upper));
   num_crossed_ += crossedAmong(false, num, rows) - before;
   return status;
@@ -643,7 +647,7 @@ LpReturn UpstreamBackend::changeRowBoundsRange(LpIndex from, LpIndex to,
                                                const double* lower,
                                                const double* upper) {
   const HighsInt before = crossedInRange(false, from, to);
-  const LpReturn status = returnFromHighs(
+  const LpReturn status = mutationResult(
       highs_.changeRowsBounds(HighsInt{from}, HighsInt{to}, lower, upper));
   num_crossed_ += crossedInRange(false, from, to) - before;
   return status;
@@ -652,7 +656,7 @@ LpReturn UpstreamBackend::changeRowBoundsRange(LpIndex from, LpIndex to,
 LpReturn UpstreamBackend::changeCoefficient(LpIndex row, LpIndex col,
                                             double value) {
   dropEmulatedIterate();
-  return returnFromHighs(highs_.changeCoeff(row, col, value));
+  return mutationResult(highs_.changeCoeff(row, col, value));
 }
 
 LpReturn UpstreamBackend::addRows(LpIndex num, const double* lower,
@@ -663,7 +667,7 @@ LpReturn UpstreamBackend::addRows(LpIndex num, const double* lower,
     return LpReturn::kError;
   dropEmulatedIterate();
   const LpIndex m0 = numRows();
-  const LpReturn status = returnFromHighs(highs_.addRows(
+  const LpReturn status = mutationResult(highs_.addRows(
       num, lower, upper, num_nz, highsIndex(start, num, index_scratch_),
       highsIndex(index, num_nz, index_scratch2_), value));
   num_crossed_ += crossedInRange(false, m0, numRows() - 1);
@@ -678,7 +682,7 @@ LpReturn UpstreamBackend::addCols(LpIndex num, const double* cost,
     return LpReturn::kError;
   dropEmulatedIterate();
   const LpIndex n0 = numCols();
-  const LpReturn status = returnFromHighs(highs_.addCols(
+  const LpReturn status = mutationResult(highs_.addCols(
       num, cost, lower, upper, num_nz, highsIndex(start, num, index_scratch_),
       highsIndex(index, num_nz, index_scratch2_), value));
   num_crossed_ += crossedInRange(true, n0, numCols() - 1);
@@ -688,7 +692,7 @@ LpReturn UpstreamBackend::addCols(LpIndex num, const double* cost,
 LpReturn UpstreamBackend::deleteRowsRange(LpIndex from, LpIndex to) {
   dropEmulatedIterate();
   const LpReturn status =
-      returnFromHighs(highs_.deleteRows(HighsInt{from}, HighsInt{to}));
+      mutationResult(highs_.deleteRows(HighsInt{from}, HighsInt{to}));
   if (num_crossed_ > 0) recountCrossed();
   return status;
 }
@@ -702,21 +706,20 @@ LpReturn UpstreamBackend::deleteRowsMask(LpIndex* mask) {
     }
   } recount{*this};
   if (!convert_index_)
-    return returnFromHighs(
-        highs_.deleteRows(reinterpret_cast<HighsInt*>(mask)));
+    return mutationResult(highs_.deleteRows(reinterpret_cast<HighsInt*>(mask)));
   const LpIndex num = numRows();
   lp_iface_upstream::convertVector(std::vector<LpIndex>(mask, mask + num),
                                    index_scratch_);
   const HighsStatus status = highs_.deleteRows(index_scratch_.data());
   for (LpIndex i = 0; i < num; i++)
     mask[i] = static_cast<LpIndex>(index_scratch_[i]);
-  return returnFromHighs(status);
+  return mutationResult(status);
 }
 
 LpReturn UpstreamBackend::deleteColsRange(LpIndex from, LpIndex to) {
   dropEmulatedIterate();
   const LpReturn status =
-      returnFromHighs(highs_.deleteCols(HighsInt{from}, HighsInt{to}));
+      mutationResult(highs_.deleteCols(HighsInt{from}, HighsInt{to}));
   if (num_crossed_ > 0) recountCrossed();
   return status;
 }
@@ -730,15 +733,14 @@ LpReturn UpstreamBackend::deleteColsMask(LpIndex* mask) {
     }
   } recount{*this};
   if (!convert_index_)
-    return returnFromHighs(
-        highs_.deleteCols(reinterpret_cast<HighsInt*>(mask)));
+    return mutationResult(highs_.deleteCols(reinterpret_cast<HighsInt*>(mask)));
   const LpIndex num = numCols();
   lp_iface_upstream::convertVector(std::vector<LpIndex>(mask, mask + num),
                                    index_scratch_);
   const HighsStatus status = highs_.deleteCols(index_scratch_.data());
   for (LpIndex j = 0; j < num; j++)
     mask[j] = static_cast<LpIndex>(index_scratch_[j]);
-  return returnFromHighs(status);
+  return mutationResult(status);
 }
 
 LpReturn UpstreamBackend::getBasis(LpBasis& basis) const {
@@ -748,7 +750,7 @@ LpReturn UpstreamBackend::getBasis(LpBasis& basis) const {
 
 LpReturn UpstreamBackend::setBasis(const LpBasis& basis) {
   toHighsBasis(basis, basis_scratch_);
-  return returnFromHighs(highs_.setBasis(basis_scratch_));
+  return mutationResult(highs_.setBasis(basis_scratch_));
 }
 
 bool UpstreamBackend::basisValid() const { return highs_.getBasis().valid; }
@@ -762,7 +764,7 @@ LpBasisStatus UpstreamBackend::rowBasisStatus(LpIndex row) const {
 }
 
 LpReturn UpstreamBackend::clearSolverState() {
-  return returnFromHighs(highs_.clearSolver());
+  return mutationResult(highs_.clearSolver());
 }
 
 LpReturn UpstreamBackend::applyRequest(const LpSolveRequest& request,
@@ -884,23 +886,27 @@ void UpstreamBackend::restoreRequest(const SavedOptions& saved) {
   if (saved.solver_set) highs_.setOptionValue("solver", saved.solver);
 }
 
-// Upstream callbacks can honour an interrupt flag, but expose no calibrated
-// work.
-void UpstreamBackend::armCallback(const LpSolveRequest& request, double) {
+// Public upstream callbacks give deterministic iteration counts and IPM inner
+// polls. No upstream source or HEkk synthetic-tick instrumentation is changed.
+void UpstreamBackend::armCallback(const LpSolveRequest& request, double stop) {
   interrupt_ = request.interrupt;
+  work_stop_ = stop;
+  seen_simplex_ = 0;
+  seen_ipm_ = 0;
   work_stop_fired_ = false;
   interrupt_fired_ = false;
-  if (!interrupt_) {
-    disarmCallback();
-    return;
-  }
   if (!callback_installed_) {
     highs_.setCallback(
-        [this](int, const std::string&, const HighsCallbackOutput*,
+        [this](int kind, const std::string&, const HighsCallbackOutput* output,
                HighsCallbackInput* input, void*) {
-          input->user_interrupt =
+          if (kind == kCallbackSimplexInterrupt)
+            observeSimplex(output->simplex_iteration_count);
+          else if (kind == kCallbackIpmInterrupt)
+            observeIpm(output->ipm_iteration_count);
+          interrupt_fired_ =
               interrupt_ && interrupt_->load(std::memory_order_relaxed);
-          if (input->user_interrupt) interrupt_fired_ = true;
+          work_stop_fired_ = native_effort_ >= work_stop_;
+          input->user_interrupt = interrupt_fired_ || work_stop_fired_;
         },
         nullptr);
     callback_installed_ = true;
@@ -908,6 +914,43 @@ void UpstreamBackend::armCallback(const LpSolveRequest& request, double) {
   highs_.startCallback(kCallbackSimplexInterrupt);
   highs_.startCallback(kCallbackIpmInterrupt);
   callback_started_ = true;
+}
+
+void UpstreamBackend::observeSimplex(HighsInt iterations) {
+  if (iterations > seen_simplex_) {
+    native_effort_ +=
+        lp_iface_upstream::kWorkQuantum * (iterations - seen_simplex_);
+    seen_simplex_ = iterations;
+  }
+}
+
+void UpstreamBackend::observeIpm(HighsInt iterations) {
+  if (iterations < 0) {
+    // IPX passes -1 from crossover, basis updates and inner linear solves.
+    native_effort_ += lp_iface_upstream::kWorkQuantum;
+  } else if (iterations > seen_ipm_) {
+    native_effort_ +=
+        20.0 * lp_iface_upstream::kWorkQuantum * (iterations - seen_ipm_);
+    seen_ipm_ = iterations;
+  }
+}
+
+LpReturn UpstreamBackend::mutationResult(HighsStatus status) {
+  if (status != HighsStatus::kError) stopped_before_solve_ = false;
+  return returnFromHighs(status);
+}
+
+LpReturn UpstreamBackend::stopBeforeSolve(LpStatus status,
+                                          LpSolveResult& result) {
+  result = LpSolveResult();
+  result.status = status;
+  result.call_status = LpReturn::kWarning;
+  result.basis_valid = basisValid();
+  result.simplex_iterations = result.ipm_iterations =
+      result.crossover_iterations = 0;
+  pre_solve_result_ = result;
+  stopped_before_solve_ = true;
+  return result.call_status;
 }
 
 void UpstreamBackend::disarmCallback() {
@@ -934,8 +977,13 @@ void UpstreamBackend::fillResult(HighsStatus call_status,
         break;
       }
   }
-  if (model_status == HighsModelStatus::kInterrupt && work_stop_fired_ &&
-      !interrupt_fired_)
+  if (((model_status == HighsModelStatus::kInterrupt ||
+        model_status == HighsModelStatus::kHighsInterrupt) &&
+       work_stop_fired_ && !interrupt_fired_) ||
+      (model_status == HighsModelStatus::kIterationLimit &&
+       ((proxy_simplex_cap_ &&
+         info.simplex_iteration_count >= proxy_simplex_limit_) ||
+        (proxy_ipm_cap_ && info.ipm_iteration_count >= proxy_ipm_limit_))))
     result.status = LpStatus::kWorkLimit;
   result.objective = info.objective_function_value;
   if (model_status == HighsModelStatus::kModelEmpty)
@@ -984,6 +1032,20 @@ LpReturn UpstreamBackend::solveNative(const LpSolveRequest& request,
     return LpReturn::kError;
   }
 
+  stopped_before_solve_ = false;
+  proxy_simplex_cap_ = proxy_ipm_cap_ = false;
+  if (request.interrupt && request.interrupt->load(std::memory_order_relaxed))
+    return stopBeforeSolve(LpStatus::kInterrupted, result);
+  const double remaining = native_work_stop - native_effort_;
+  if (remaining < lp_iface_upstream::kWorkQuantum) {
+    // Consume a positive sub-quantum remainder without entering the solver.
+    // This closes small outer budgets instead of repeatedly making no progress.
+    if (remaining > 0) native_effort_ += remaining;
+    return stopBeforeSolve(LpStatus::kWorkLimit, result);
+  }
+  // Every admitted solve, including presolved/error/0-pivot.
+  native_effort_ += lp_iface_upstream::kWorkQuantum;
+
   struct RequestScope {
     UpstreamBackend& self;
     SavedOptions saved;
@@ -1002,6 +1064,36 @@ LpReturn UpstreamBackend::solveNative(const LpSolveRequest& request,
     result.native_status = -1;
     return LpReturn::kError;
   }
+  if (native_work_stop < kLpInf) {
+    const double left = std::max(0.0, native_work_stop - native_effort_) /
+                        lp_iface_upstream::kWorkQuantum;
+    const HighsInt max_iter = std::numeric_limits<HighsInt>::max();
+    const HighsInt simplex_cap =
+        left >= max_iter ? max_iter : HighsInt(std::floor(left));
+    const HighsInt ipm_cap =
+        left / 20 >= max_iter ? max_iter : HighsInt(std::floor(left / 20));
+    if (simplex_cap < highs_.getOptions().simplex_iteration_limit) {
+      if (!scope.saved.simplex_iteration_limit_set) {
+        scope.saved.simplex_iteration_limit =
+            highs_.getOptions().simplex_iteration_limit;
+        scope.saved.simplex_iteration_limit_set = true;
+      }
+      highs_.setOptionValue("simplex_iteration_limit", simplex_cap);
+      proxy_simplex_limit_ = simplex_cap;
+      proxy_simplex_cap_ = true;
+    }
+    if (effectiveMethod(request.method) == LpMethod::kBarrier &&
+        ipm_cap < highs_.getOptions().ipm_iteration_limit) {
+      if (!scope.saved.ipm_iteration_limit_set) {
+        scope.saved.ipm_iteration_limit =
+            highs_.getOptions().ipm_iteration_limit;
+        scope.saved.ipm_iteration_limit_set = true;
+      }
+      highs_.setOptionValue("ipm_iteration_limit", ipm_cap);
+      proxy_ipm_limit_ = ipm_cap;
+      proxy_ipm_cap_ = true;
+    }
+  }
   if (request.start == LpStart::kCold) highs_.clearSolver();
   armCallback(request, native_work_stop);
 
@@ -1013,6 +1105,9 @@ LpReturn UpstreamBackend::solveNative(const LpSolveRequest& request,
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
 
+  const HighsInfo& info = highs_.getInfo();
+  observeSimplex(std::max(HighsInt{0}, info.simplex_iteration_count));
+  observeIpm(std::max(HighsInt{0}, info.ipm_iteration_count));
   if (num_crossed_ > 0) recountCrossed();
   fillResult(call_status, result);
   result.seconds = seconds;
@@ -1020,6 +1115,10 @@ LpReturn UpstreamBackend::solveNative(const LpSolveRequest& request,
 }
 
 LpReturn UpstreamBackend::currentSolveState(LpSolveResult& state) const {
+  if (stopped_before_solve_) {
+    state = pre_solve_result_;
+    return LpReturn::kOk;
+  }
   state = LpSolveResult();
   if (highs_.getModelStatus() == HighsModelStatus::kNotset) {
     state.native_status = static_cast<int>(HighsModelStatus::kNotset);
@@ -1181,7 +1280,7 @@ LpReturn UpstreamBackend::setPrimalStart(LpIndex num,
     return LpReturn::kError;
   HighsSolution start;
   start.col_value.assign(col_values, col_values + num);
-  return returnFromHighs(highs_.setSolution(start));
+  return mutationResult(highs_.setSolution(start));
 }
 
 const double* UpstreamBackend::dualEdgeWeights() const { return nullptr; }
@@ -1196,6 +1295,7 @@ LpReturn UpstreamBackend::restoreIterate() {
 
 void UpstreamBackend::notifyExternalChange(uint32_t changes) {
   LpSolverInterface::notifyExternalChange(changes);
+  if (changes) stopped_before_solve_ = false;
   if (changes & (kLpExternalChangeBounds | kLpExternalChangeStructure))
     recountCrossed();
 }

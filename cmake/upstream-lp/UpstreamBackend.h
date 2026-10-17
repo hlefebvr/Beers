@@ -128,10 +128,12 @@ class UpstreamBackend : public LpSolverInterface {
   static LpReturn returnFromHighs(HighsStatus status);
 
  protected:
-  // Upstream has no calibrated deterministic work; finite work requests refuse.
+  // Upstream has no calibrated deterministic work; finite work requests use the
+  // public-API proxy.
   LpReturn solveNative(const LpSolveRequest& request, double native_work_stop,
                        LpSolveResult& result) override;
-  double nativeEffort() const override { return 0.0; }
+  double nativeEffort() const override { return native_effort_; }
+  // One public-API proxy quantum is 100000 policy work units, not HEkk ticks.
   double nativeEffortPerUnit() const override { return 1.0; }
 
  private:
@@ -153,6 +155,10 @@ class UpstreamBackend : public LpSolverInterface {
   void restoreRequest(const SavedOptions& saved);
   void armCallback(const LpSolveRequest& request, double native_work_stop);
   void disarmCallback();
+  void observeSimplex(HighsInt iterations);
+  void observeIpm(HighsInt iterations);
+  LpReturn mutationResult(HighsStatus status);
+  LpReturn stopBeforeSolve(LpStatus status, LpSolveResult& result);
   void fillResult(HighsStatus call_status, LpSolveResult& result) const;
   LpMethod effectiveMethod(LpMethod method) const;
   HighsInt crossedAmong(bool cols, LpIndex num, const LpIndex* set) const;
@@ -170,6 +176,15 @@ class UpstreamBackend : public LpSolverInterface {
   bool callback_installed_ = false;
   bool callback_started_ = false;
   double work_stop_ = kLpInf;
+  double native_effort_ = 0;
+  HighsInt seen_simplex_ = 0;
+  HighsInt seen_ipm_ = 0;
+  HighsInt proxy_simplex_limit_ = 0;
+  HighsInt proxy_ipm_limit_ = 0;
+  bool proxy_simplex_cap_ = false;
+  bool proxy_ipm_cap_ = false;
+  bool stopped_before_solve_ = false;
+  LpSolveResult pre_solve_result_;
   const std::atomic<bool>* interrupt_ = nullptr;
   bool work_stop_fired_ = false;
   bool interrupt_fired_ = false;

@@ -22,6 +22,9 @@ void
 HiGHSBilevelSolver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
+        if (det_effort() && (!(det_ticks_per_sec() > 0) ||
+                             !std::isfinite(det_ticks_per_sec())))
+          throw std::invalid_argument("HBS_TICKS_PER_SEC must be finite and positive");
         const auto preparation = prepare(options);
         if (preparation.outcome == PreparationOutcome::kReady)
           run_native_bnb(options, preparation.total);
@@ -159,10 +162,11 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
                                      kv.first + "=" + kv.second + "'");
         const LpBackendKind lp_backend =
             lpBackendFromOptions(option_probe.getOptions());
-        if (lp_backend == LpBackendKind::kHiGHSUpstream && det_effort())
-          throw std::runtime_error(
-            "highs-upstream has no deterministic work API; explicitly set "
-            "HBS_DETERMINISTIC=0 for wall-clock budgets");
+        if (det_effort())
+          {
+            option_probe.setOptionValue("threads", HighsInt{1});
+            option_probe.setOptionValue("parallel", "off");
+          }
         if (lp_backend != LpBackendKind::kHiGHS)
           {
             std::string error;
@@ -176,6 +180,7 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
             HighsInt effective_threads = 0;
             option_probe.getOptionValue("threads", effective_threads);
             ll_options.check_follower_unboundedness = true;
+            ll_options.deterministic_recession = det_effort();
             ll_options.follower_unboundedness_time_limit =
                 options.follower_unboundedness_time_limit();
             ll_options.threads = int(effective_threads);
@@ -279,6 +284,10 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // (solver_options.md Appendix A).
         if (sl && !highs::bilevel::util::hbs_env_is_off_word(sl))
           {
+            if (det_effort())
+              throw std::invalid_argument(
+                "HBS_SLATER requires HBS_DETERMINISTIC=0 "
+                "(its auxiliary phase currently uses wall budgets)");
             const std::string s(sl);
             // 10% of the solve budget, capped at 30s, as the per-LP wall
             // limit -- the pipeline previously had no deadline at all and
@@ -347,7 +356,9 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
         // and Slater all measured exactly 0).  HBS_STRATEGY_CUTS=0 exists
         // only for literature-only comparison arms.
         problem_.add_strategy_value_root_cuts(options.time_limit(),
-                                              configured_threads());
+          configured_threads(), std::max(Real(0), options.time_limit() -
+            problem_.construction_time() - std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - time_start_).count()));
         // Kelley closure with real LP solves, capped at
         // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
         // block before this timing existed.
@@ -447,15 +458,21 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         if (options.check_follower_unboundedness())
           {
             std::ostringstream cap;
-            cap << options.follower_unboundedness_time_limit() << " s cap";
+            cap << options.follower_unboundedness_time_limit()
+                << (det_effort() ? " work s cap" : " s cap");
             std::cout << lg::log_row("Follower check", "on, " + cap.str());
           }
+        const Count effective_threads = det_effort() ? Count(1) : options.threads();
         std::cout << lg::log_row("Threads",
-                                 std::to_string((long long)options.threads()));
+                                 std::to_string((long long)effective_threads));
+        if (det_effort())
+          std::cout << lg::log_row("Determinism",
+            "backend work budgets, serial scheduling (requested " +
+            std::to_string((long long)options.threads()) + " threads)");
         // Tree parallelism is its own switch (see Options::parallel_tree_);
         // say so whenever there is more than one thread, so a -j run
         // without it cannot be misread as a parallel tree search.
-        if (options.threads() > 1)
+        if (effective_threads > 1)
           std::cout << lg::log_row("Tree search",
                                    options.parallel_tree() ? "parallel"
                                                            : "serial");
@@ -487,7 +504,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             methods = "Dual simplex";
           else
             for (const std::string& m :
-                 HighsLpRelaxation::rootLpMethods(options.threads()))
+                 HighsLpRelaxation::rootLpMethods(effective_threads))
               methods += (methods.empty() ? "" : ", ") + m;
           std::cout << lg::log_row("Root LP", methods);
         }

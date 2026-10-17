@@ -4062,7 +4062,10 @@ TEST_CASE("LpIfaceConformanceLimits", "[lp_iface]") {
     {
       std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
       if (be->honoursWorkLimit(LpMethod::kDualSimplex)) {
-        REQUIRE(be->countsAllWork(LpMethod::kDualSimplex));
+        // The pristine public-API proxy counts deterministic admissions and
+        // iterations, but deliberately does not claim to count presolve.
+        REQUIRE(be->countsAllWork(LpMethod::kDualSimplex) ==
+                (kind != LpBackendKind::kHiGHSUpstream));
         REQUIRE(be->loadModel(big) == LpReturn::kOk);
         LpSolveResult full;
         REQUIRE(be->solve(cold, full) == LpReturn::kOk);
@@ -4270,7 +4273,7 @@ TEST_CASE("LpIfaceConformanceClone", "[lp_iface]") {
     LpSolveResult result;
     REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
     REQUIRE(result.status == LpStatus::kOptimal);
-    if (be->countsAllWork(LpMethod::kDualSimplex))
+    if (be->honoursWorkLimit(LpMethod::kDualSimplex))
       REQUIRE(be->effort() > 0.0);
     else
       REQUIRE(be->effort() == 0.0);
@@ -4380,8 +4383,9 @@ TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
       REQUIRE(result.status == LpStatus::kInfeasible);
       REQUIRE(result.simplex_iterations == 0);
       REQUIRE(result.ipm_iterations == 0);
-      REQUIRE(result.work == 0.0);
-      REQUIRE(be.effort() == effort);
+      REQUIRE(result.work ==
+              (be.kind() == LpBackendKind::kHiGHSUpstream ? 1e5 : 0.0));
+      REQUIRE(be.effort() == effort + result.work);
       bool has_ray = true;
       LpSparseVector w;
       REQUIRE(be.getFarkasRay(has_ray, w) == LpReturn::kOk);
@@ -4645,8 +4649,9 @@ void requireHintedCrossedVerdict(LpSolverInterface& be, int what) {
   REQUIRE(be.solve(request, result) != LpReturn::kError);
   REQUIRE(result.status == LpStatus::kInfeasible);
   REQUIRE(result.simplex_iterations == 0);
-  REQUIRE(result.work == 0.0);
-  REQUIRE(be.effort() == effort);
+  REQUIRE(result.work ==
+          (be.kind() == LpBackendKind::kHiGHSUpstream ? 1e5 : 0.0));
+  REQUIRE(be.effort() == effort + result.work);
   bool has_ray = true;
   LpSparseVector w;
   REQUIRE(be.getFarkasRay(has_ray, w) == LpReturn::kOk);

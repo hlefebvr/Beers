@@ -308,6 +308,8 @@ struct HighsMipSolverData {
   // private LP copy used for LP-backed probes (seeded from the root LP)
   double complprobeupperlimit;
   double complprobetime;
+  double complprobeeffort_ = 0.0;
+  double root_probe_effort_ = 0.0;
   // Whether runSetup may re-arm the probe (reset complprobeupperlimit).
   // performRestart clears it when the rebuilt presolved model came back
   // unchanged (same dims/nonzeros/pair counts): the follow-up probe pass

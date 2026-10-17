@@ -14,7 +14,7 @@ CMake only, native GNU/Clang builds on macOS or Linux, shared libhighs:
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLP_IFACE_UPSTREAM=ON
 cmake --build build -j3
-HBS_DETERMINISTIC=0 build/bin/highs-bilevel -i INSTANCE --lp-backend highs-upstream
+build/bin/highs-bilevel -i INSTANCE --lp-backend highs-upstream
 ```
 
 The opt-in defaults OFF. CMake downloads the official pinned upstream archive,
@@ -58,29 +58,41 @@ Snapshots use the interface's documented basis-only emulation. Dual edge
 weights and first-order methods are not advertised. Hints do not enable a
 fork fast lane. The vanilla engine runs upstream `Highs::run()`.
 
-Pristine upstream has no cumulative synthetic-tick API or calibrated native
-deterministic-work API. `honoursWorkLimit` and `countsAllWork` return false,
-`effort()` and result work are zero. The neutral base refuses finite work
-limits/deadlines *before any mutation*. We deliberately do not substitute
-iteration counts for calibrated HEkk work units. Iteration limits, wall
-limits and simplex/IPM interrupt callbacks remain available.
+Pristine upstream has no cumulative synthetic-tick API. The adapter supplies
+an explicitly **uncalibrated backend-local work proxy** using only unchanged
+public APIs: 100000 policy units per admitted solve (including presolved,
+zero-pivot and failed solves), per simplex iteration and per IPM inner poll;
+20 such quanta per IPM outer iteration. Inner polls are upstream's public
+interrupt events with iteration -1, emitted by crossover, basis updates and
+inner linear solves. Reported crossover iterations are diagnostic and are
+not charged again. This proxy does not claim equivalence to HEkk ticks or
+CPLEX deterministic time. Cross-backend budget calibration is deferred.
 
-Full bilevel runs must explicitly choose `HBS_DETERMINISTIC=0` to use the
-existing wall-clock budget paths. Deterministic mode refuses upstream
-selection before presolve. Direct interface clients may use unlimited work
-with wall/iteration limits. A direct MIP client must likewise avoid finite
-work requests; unsupported requests return an error rather than weakening
-budgets. Comparing this backend with specialized HiGHS requires matching
-wall-budget mode, LP options and toolchain. Scheduler thread configuration
-is independent between the two engines, while upstream's own scheduler
-rules still apply among upstream instances.
+`honoursWorkLimit` is true for dual/primal simplex and IPM, with or without
+crossover. Public iteration caps and interrupt callbacks enforce finite
+relative work limits and absolute deadlines. A callback event may cross the
+limit by its event charge (up to 20 quanta for an IPM iteration). Positive
+sub-quantum remainders are consumed without entering the solver; exhausted
+budgets stop without exposing an old optimal status. Counters are monotone
+across resident solves and start at zero for a clone. Interrupts remain
+distinct from work stops. `countsAllWork` stays false: presolve, factorization
+and other unexposed native work are not comprehensively counted.
+
+`HBS_DETERMINISTIC=1` is supported. The bilevel driver applies serial algorithm
+scheduling after raw option overrides, reports the effective policy, and
+uses work for phase caps and pools. The global hard wall deadline can still
+truncate a run. Repeatability is for a fixed backend/build/seed/settings
+before that deadline binds; it does not require identical searches across
+engines. See [determinism.md](determinism.md). Ordinary non-bilevel HiGHS
+parallel behavior is unchanged. Upstream scheduler configuration remains
+isolated from the fork's scheduler.
 
 ## Validation
 
 The conformance executable instantiates both engines in one process,
 interleaves and clones them, changes per-instance tolerances/thread settings,
 and checks cold/warm pin/release, infeasibility, cutoff, inverse/tableau/ray
-signs, refused partial edits, interrupts and refused work limits. It configures
+signs, refused partial edits, interrupts and finite work limits. It configures
 upstream's scheduler thread count independently of the fork's scheduler.
 A serial auxiliary clone also works after an upstream two-thread scheduler
 has been initialized: the adapter preserves that scheduler size while
@@ -91,10 +103,11 @@ for matching cold/warm controls. Dynamic symbol exports and pristine source
 integrity are independently inspectable. These functional checks do not
 claim benchmark performance.
 
-Local validation used macOS arm64 and Apple Clang: all 288 CTest cases passed
-with the backend enabled, including ordinary LP/MIP, bilevel, source-integrity,
-symbol-isolation and installed-relocation checks. The generic neutral-interface
-suite includes upstream and passed 57 cases with 3,168,212 assertions. The source
+Validation on macOS arm64 with Apple Clang covers ordinary LP/MIP, bilevel,
+source integrity, symbol isolation, installed relocation and the generic
+neutral-interface suite. Dedicated controls exercise work exhaustion and
+zero-pivot progress, persistent rounding budgets, nominal/preparation budget
+separation, and per-backend node/work-limited repeatability. The source
 guard's deliberate modified-copy control fails as intended. Linux builds with
 the backend enabled are covered by the existing CI job; Linux is not claimed as
 locally tested. The first implementation is based on PR25 at

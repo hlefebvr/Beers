@@ -2245,7 +2245,7 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 
 The separate opt-in `highs-upstream` backend is documented in
 [upstream_highs_backend.md](upstream_highs_backend.md). It preserves the
-`highs` specialized default. Unlike that adapter, upstream refuses finite
-work requests and exposes no calibrated work counter; full bilevel runs
-require explicit wall budgeting. Its native symbols are isolated in a
-separate dynamic library.
+`highs` specialized default. Its finite work limits use a deterministic,
+backend-local public-API proxy (solve admissions, simplex/IPM iterations and
+IPM inner polls). This is not calibrated to HEkk ticks or CPLEX units;
+`countsAllWork` is false. Cross-backend budget comparability is deferred.

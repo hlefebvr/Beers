@@ -15,12 +15,6 @@ def run(args, env=None):
         raise RuntimeError(f'{args}: exit {proc.returncode}\n{proc.stdout}')
     return proc.stdout
 assert run([adapter, '--sequence']) == run([standalone])
-# A default deterministic run must refuse, rather than silently drop its budgets.
-refused = subprocess.run([solver, '-i', str(pathlib.Path(instances)/'synthetic/synth_optimistic'),
-                         '--lp-backend', 'highs-upstream'], text=True,
-                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                        env=dict(os.environ, HBS_DETERMINISTIC='1'), timeout=30)
-assert refused.returncode == 1 and 'no deterministic work API' in refused.stdout, refused.stdout
 # Hand-derived synthetic references plus matched specialized-backend controls
 # on both model-construction modes and both thread configurations.
 for mode in ('lp-lp', 'mip-lp'):

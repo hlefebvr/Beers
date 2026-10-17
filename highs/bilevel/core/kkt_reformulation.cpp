@@ -842,7 +842,7 @@ KktReformulation::run_mip(Real time_limit, int branching_rule,
 void
 KktReformulation::set_heuristic_time_budget(Real bnb_budget)
       {
-        heur_.padm_opts_.bnb_time_limit = bnb_budget;
+        heur_.set_budget_after_preparation(bnb_budget);
       }
 
 void
@@ -880,7 +880,8 @@ KktReformulation::publish_follower_objective()
       }
 
 KktReformulation::Count
-KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count threads)
+KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count threads,
+                                                 Real wall_cap)
       {
         // DEFAULT ON; HBS_STRATEGY_CUTS=0 disables (literature-only arms).
         if (!::highs::bilevel::util::hbs_env_on("HBS_STRATEGY_CUTS", true))
@@ -898,7 +899,7 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
         const Real time_cap =
           std::min(Real(30), std::max(Real(5), Real(0.1) * bnb_time_limit));
         return strategy_cuts::add_root_cuts(model_, hpr, data_, time_cap,
-                                            IntValue(threads));
+                                            IntValue(threads), wall_cap);
       }
 
 
@@ -1379,6 +1380,13 @@ KktReformulation::configure(Count threads, bool output,
           if (model_.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
             throw std::runtime_error("--highs-option: HiGHS rejected '"
                                      + kv.first + "=" + kv.second + "'");
+        // Bilevel deterministic mode serializes algorithm scheduling even when
+        // -j or raw options request parallel work. Ordinary HiGHS is untouched.
+        if (det_effort())
+          {
+            model_.setOptionValue("threads", HighsInt{1});
+            model_.setOptionValue("parallel", "off");
+          }
       }
 
 bool

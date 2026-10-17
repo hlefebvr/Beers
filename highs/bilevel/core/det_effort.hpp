@@ -2,14 +2,14 @@
  *  @file   det_effort.hpp
  *  @brief  Deterministic effort accounting (HBS_DETERMINISTIC).
  *
- *  Heuristic budgets are written in wall-clock seconds, which makes the
- *  solve irreproducible (machine speed re-shapes the tree).  Deterministic
- *  mode keeps all budgets and constants but denominates them in WORK
- *  (simplex ticks); the conversion constant below turns a work
- *  count into the seconds each budget is already written in, so no caller
- *  has to be re-tuned.  Ticks (HFactor's count_pivot*20 + count_entry*10)
- *  are the measured unit of choice -- ~13x better than LP iterations as a
- *  time proxy.  (measurements + rationale: docs/determinism.md)
+ *  Deterministic mode denominates bilevel phase and pool allowances in
+ *  backend work, independently of elapsed preparation or phase wall time.
+ *  The policy conversion below retains historical nominal budget constants.
+ *  Specialized HiGHS uses HEkk ticks, CPLEX its existing deterministic-time
+ *  conversion, and pristine upstream an uncalibrated public-API proxy.
+ *  Units are backend-local; cross-backend calibration is deferred. The
+ *  bilevel driver serializes scheduling; only the global wall deadline can
+ *  truncate work. See docs/determinism.md for the precise repeatability scope.
  */
 #ifndef HIGHS_BILEVEL_CORE_DET_EFFORT_HPP_
 #define HIGHS_BILEVEL_CORE_DET_EFFORT_HPP_
@@ -33,7 +33,7 @@ det_effort()
   return v;
 }
 
-/// Simplex ticks per second (measured median on the reference machine).
+/// Policy work units per nominal budget second; historical HEkk calibration.
 inline double
 det_ticks_per_sec()
 {
@@ -50,15 +50,6 @@ det_ticks_per_sec()
 /// DELTA from the same instant `wall_start` marks -- passing a cumulative
 /// counter charges the whole process history to this run.
 ///
-/// This is the one det-vs-wall shape that genuinely recurs (three sites, in
-/// kkt_heuristics.hpp and bilevel_rounding.hpp).  The four OTHER det-vs-wall
-/// spellings in the tree are not this shape and must not be routed here:
-/// charging a nominal cap instead of any measured quantity (the node
-/// rounding lane), a threshold COMPARISON against an
-/// absolute tick count (the parallel-arm gate in HighsMipSolver::run), a
-/// HighsTimer rather than a steady_clock wall source (the futility gate in
-/// HighsMipSolverData), and the callback-driven heur_clock().  Folding those
-/// behind this name would hide four different decisions behind one.
 inline double
 effort_secs(double ticks_since_start,
             const std::chrono::steady_clock::time_point& wall_start)
