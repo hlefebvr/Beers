@@ -4794,6 +4794,83 @@ TEST_CASE("LpIfaceCplexRowForm", "[lp_iface]") {
   REQUIRE(be.rowLowerData()[5] == 2.0);
 }
 
+// A row-bound edit writes only the parts of the CPLEX row that change: an
+// edit that keeps the row's sense keeps CPLEX's factorization; a sense
+// change drops it.  Each re-solve agrees with a fresh instance.
+TEST_CASE("LpIfaceCplexRowEditFactorization", "[lp_iface]") {
+  CplexLpBackend be;
+  REQUIRE(be.ok());
+  REQUIRE(be.loadModel(toModel(ifaceRangedLp())) == LpReturn::kOk);
+  auto solveAndCompare = [&be]() {
+    LpSolveResult result;
+    REQUIRE(be.solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    LpModel model;
+    REQUIRE(be.getModel(model) == LpReturn::kOk);
+    CplexLpBackend fresh;
+    REQUIRE(fresh.loadModel(model) == LpReturn::kOk);
+    LpSolveResult fresh_result;
+    REQUIRE(fresh.solve(LpSolveRequest(), fresh_result) == LpReturn::kOk);
+    REQUIRE(fresh_result.status == LpStatus::kOptimal);
+    REQUIRE(std::fabs(result.objective - fresh_result.objective) <= 1e-9);
+  };
+  solveAndCompare();
+  REQUIRE(be.hasFactorization());
+  auto senseOf = [&be](LpIndex row) {
+    char s = 0;
+    REQUIRE(CPXgetsense(be.env(), be.problem(), &s, row, row) == 0);
+    return s;
+  };
+  auto rangeOf = [&be](LpIndex row) {
+    double r = -1;
+    REQUIRE(CPXgetrngval(be.env(), be.problem(), &r, row, row) == 0);
+    return r;
+  };
+  // 'G' row, new rhs: sense kept, factorization kept.
+  const LpIndex r2 = 2;
+  const double g_lo = -2.0, g_up = kLpInf;
+  REQUIRE(be.changeRowBounds(1, &r2, &g_lo, &g_up) == LpReturn::kOk);
+  REQUIRE(senseOf(2) == 'G');
+  REQUIRE(be.hasFactorization());
+  solveAndCompare();
+  // Ranged row, new upper end: sense kept, range rewritten.
+  const LpIndex r0 = 0;
+  const double r_lo = 1.0, r_up = 5.0;
+  REQUIRE(be.changeRowBounds(1, &r0, &r_lo, &r_up) == LpReturn::kOk);
+  REQUIRE(senseOf(0) == 'R');
+  REQUIRE(rangeOf(0) == 4.0);
+  REQUIRE(be.hasFactorization());
+  solveAndCompare();
+  // The same bounds again: nothing to write.
+  REQUIRE(be.changeRowBounds(1, &r0, &r_lo, &r_up) == LpReturn::kOk);
+  REQUIRE(be.hasFactorization());
+  // Ranged to equality: sense changes, the range is reset to 0.
+  const double e_val = 2.0;
+  REQUIRE(be.changeRowBounds(1, &r0, &e_val, &e_val) == LpReturn::kOk);
+  REQUIRE(senseOf(0) == 'E');
+  REQUIRE(rangeOf(0) == 0.0);
+  REQUIRE(!be.hasFactorization());
+  solveAndCompare();
+  // Equality back to a one-sided row, and a free row to a ranged one.
+  const LpIndex two[2] = {0, 3};
+  const double lo2[2] = {-kLpInf, -3.0}, up2[2] = {4.0, 3.0};
+  REQUIRE(be.changeRowBounds(2, two, lo2, up2) == LpReturn::kOk);
+  REQUIRE(senseOf(0) == 'L');
+  REQUIRE(senseOf(3) == 'R');
+  REQUIRE(rangeOf(3) == 6.0);
+  solveAndCompare();
+  // The mirror still matches CPLEX after a refresh.
+  const std::vector<double> lower(be.rowLowerData(),
+                                  be.rowLowerData() + be.numRows());
+  const std::vector<double> upper(be.rowUpperData(),
+                                  be.rowUpperData() + be.numRows());
+  be.notifyExternalChange(kLpExternalChangeBounds);
+  for (LpIndex i = 0; i < be.numRows(); i++) {
+    REQUIRE(be.rowLowerData()[i] == lower[i]);
+    REQUIRE(be.rowUpperData()[i] == upper[i]);
+  }
+}
+
 // CPLEX's own basis and slack conventions, read raw, against the neutral
 // statuses: 'L' nonbasic is kUpper, 'G'/'E' kLower, 'R' CPX_AT_LOWER /
 // CPX_AT_UPPER = kLower / kUpper, a free row nonbasic kZero.

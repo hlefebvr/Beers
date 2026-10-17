@@ -866,9 +866,39 @@ LpReturn CplexLpBackend::writeRowBounds(LpIndex num, const LpIndex* rows,
     rowForm(lower[k], upper[k], sense[k], rhs[k], range[k]);
   }
   if (num == 0) return LpReturn::kOk;
-  int status = CPXchgsense(env_, lp_, num, rows, sense.data());
-  if (status == 0) status = CPXchgrhs(env_, lp_, num, rows, rhs.data());
-  if (status == 0) status = CPXchgrngval(env_, lp_, num, rows, range.data());
+  // Write only what changed: CPXchgsense drops CPLEX's factorization even
+  // when the sense is the same, a changed rhs or range keeps it.  The
+  // mirror's row_sense_ / row_rhs_ are what CPLEX holds; a range is
+  // rewritten for every row that is or was ranged (CPLEX's rngval of other
+  // rows stays 0, as the full rewrite left it).
+  std::vector<int> sense_rows, rhs_rows, range_rows;
+  std::vector<char> sense_val;
+  std::vector<double> rhs_val, range_val;
+  for (LpIndex k = 0; k < num; k++) {
+    const LpIndex i = rows[k];
+    if (sense[k] != row_sense_[i]) {
+      sense_rows.push_back(i);
+      sense_val.push_back(sense[k]);
+    }
+    if (rhs[k] != row_rhs_[i] || sense[k] != row_sense_[i]) {
+      rhs_rows.push_back(i);
+      rhs_val.push_back(rhs[k]);
+    }
+    if (sense[k] == 'R' || row_sense_[i] == 'R') {
+      range_rows.push_back(i);
+      range_val.push_back(range[k]);
+    }
+  }
+  int status = 0;
+  if (!sense_rows.empty())
+    status = CPXchgsense(env_, lp_, static_cast<int>(sense_rows.size()),
+                         sense_rows.data(), sense_val.data());
+  if (status == 0 && !rhs_rows.empty())
+    status = CPXchgrhs(env_, lp_, static_cast<int>(rhs_rows.size()),
+                       rhs_rows.data(), rhs_val.data());
+  if (status == 0 && !range_rows.empty())
+    status = CPXchgrngval(env_, lp_, static_cast<int>(range_rows.size()),
+                          range_rows.data(), range_val.data());
   if (status == 0) {
     for (LpIndex k = 0; k < num; k++) {
       const LpIndex i = rows[k];
