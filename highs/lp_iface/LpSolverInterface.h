@@ -354,8 +354,9 @@ class LpSolverInterface {
 //
 // Whether `kind` is compiled into this build.
 bool lpBackendAvailable(LpBackendKind kind);
-// The build's default backend.  A user-facing selector arrives with the
-// second backend.
+// The build's default backend.  A solver selects the backend per instance
+// from its own options (design note, stage 5b); this is what an unset
+// selection means.
 LpBackendKind defaultLpBackend();
 // A fresh, empty instance, or nullptr (with *error set if given) when the
 // backend is not available.  Backend-specific configuration is applied by
