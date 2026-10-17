@@ -819,6 +819,23 @@ if(BUILD_BILEVEL)
       "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
   set_tests_properties(hbs_node_lp_trace_integration PROPERTIES TIMEOUT 240)
+  add_executable(hbs-test-lambda-sparse TestLambdaCleanupSparse.cpp)
+  target_link_libraries(hbs-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-lambda-sparse PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-lambda-sparse PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_lambda_sparse COMMAND hbs-test-lambda-sparse)
+  set_tests_properties(hbs_unit_lambda_sparse PROPERTIES TIMEOUT 120
+    ENVIRONMENT "HBS_LAMBDA_CLEANUP_FASTLANE=true;HBS_LAMBDA_CLEANUP_STATS=1")
+  add_test(NAME hbs_lambda_sparse_identity
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
+      "$<TARGET_FILE:highs-bilevel-bin>"
+      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  add_test(NAME hbs_lambda_sparse_parallel
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
+      "$<TARGET_FILE:highs-bilevel-bin>"
+      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" --parallel)
+  set_tests_properties(hbs_lambda_sparse_identity hbs_lambda_sparse_parallel
+    PROPERTIES TIMEOUT 240)
   # HBS_EKK_* warm re-solve persistence gates: exact gates keep the replay
   # digest, the persistence check passes (and fails under corruption), the
   # rounding-changing gates fire, and a gated full solve keeps the optimum.
