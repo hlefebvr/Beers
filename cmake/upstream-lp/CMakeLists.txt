@@ -35,7 +35,17 @@ if(APPLE)
   target_link_options(hbs_upstream_lp PRIVATE
     "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/exports-macos.txt")
 else()
+  # GCC may emit undefined weak TLS-init hooks even for constant-null TLS.
+  # Keep those lookups from resolving against the fork or another DSO.
+  include(CheckCXXSourceCompiles)
+  set(CMAKE_REQUIRED_FLAGS "-Wl,--fatal-warnings -Wl,-z,nodynamic-undefined-weak")
+  check_cxx_source_compiles("int main() { return 0; }" HBS_UPSTREAM_LOCAL_UNDEFINED_WEAK)
+  unset(CMAKE_REQUIRED_FLAGS)
+  if(NOT HBS_UPSTREAM_LOCAL_UNDEFINED_WEAK)
+    message(FATAL_ERROR "The upstream backend needs a linker supporting -z nodynamic-undefined-weak")
+  endif()
   target_link_options(hbs_upstream_lp PRIVATE "LINKER:-Bsymbolic"
+    "LINKER:-z,nodynamic-undefined-weak"
     "LINKER:--exclude-libs,ALL"
     "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports-elf.txt")
 endif()

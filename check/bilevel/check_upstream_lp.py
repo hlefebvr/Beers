@@ -40,5 +40,12 @@ for mode in ('lp-lp', 'mip-lp'):
                                     '--require', 'LP backend +highs-upstream'], env)
             a = float(re.search(r'Objective:\s+([-+0-9.eE]+)', native).group(1))
             b = float(re.search(r'Objective:\s+([-+0-9.eE]+)', upstream).group(1))
+            if not math.isclose(a, b, rel_tol=1e-7, abs_tol=1e-7):
+                for backend in ('highs', 'highs-upstream'):
+                    diagnostic = run([solver, '-i', str(pathlib.Path(instances)/instance),
+                                      '-t', '30', '-r', mode, '-j', str(threads),
+                                      '--lp-backend', backend, '-V'], env)
+                    print(f'\nFULL MISMATCH DIAGNOSTIC {backend} {instance} {mode} j{threads}\n'
+                          f'{diagnostic}', flush=True)
             assert math.isclose(a, b, rel_tol=1e-7, abs_tol=1e-7), (native, upstream)
 print('Standalone sequence and twelve matched end-to-end mode/thread controls agree')

@@ -58,11 +58,16 @@ elif mode == 'install':
         assert re.search(r'LP backend\s+highs-upstream', solved.stdout), solved.stdout
         plugins = list(moved.rglob('libhbs_upstream_lp.*'))
         assert len(plugins) == 1, plugins
-        expected_path = str(plugins[0])
+        expected_path = plugins[0].resolve()
         loader_lines = solved.stdout.splitlines()
         if sys.platform != 'darwin':
             loader_lines = [line for line in loader_lines if 'calling init:' in line]
-        assert any(expected_path in line for line in loader_lines), solved.stdout
+        loaded_paths = []
+        for line in loader_lines:
+            match = re.search(r'(/[^\r\n]*libhbs_upstream_lp\.(?:so(?:\.[0-9]+)*|dylib))', line)
+            if match:
+                loaded_paths.append(Path(match.group(1)).resolve())
+        assert expected_path in loaded_paths, solved.stdout
         assert str(Path(build)/'lib/libhbs_upstream_lp') not in solved.stdout, solved.stdout
     print('Relocated install solves through installed pristine plugin without build-tree resolution')
 else:

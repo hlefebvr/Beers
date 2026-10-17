@@ -29,7 +29,11 @@ Upstream is a separate CMake project. Its private static library and the
 adapter are linked into `libhbs_upstream_lp`, compiled with hidden symbols.
 The dynamic export allowlist contains only the uniquely prefixed factory and
 provenance functions. macOS uses two-level namespace binding; Linux also uses
-symbolic local binding and excludes archive symbols. Consequently upstream's
+symbolic local binding, excludes archive symbols, and resolves undefined
+weak hooks locally rather than importing optional TLS initializers from the
+fork. The ELF linker must support `-z nodynamic-undefined-weak`; configuration
+checks that capability and refuses unsupported linkers. See the
+[GNU linker options](https://sourceware.org/binutils/docs/ld/Options.html). Consequently upstream's
 C++ classes, C API, scheduler globals and inline thread-local state do not
 resolve against our fork. The neutral interface object crosses the boundary
 by virtual calls; native model/options/basis objects never cross it. The
