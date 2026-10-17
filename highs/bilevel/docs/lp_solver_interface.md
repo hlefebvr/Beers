@@ -9,7 +9,8 @@ option / `--lp-backend` and calibrated
 (`HighsLpRelaxation`: M1 and the M2-M7 LPs built from it), the
 λ-cleanup LP (M11), the certification repair LP (M10) and the SD root
 aggregate's probe and EF LPs (M12, M13) run on the interface; every MIP-layer
-LP solve does except the out-of-scope M8 and M9. So do the bilevel
+LP solve does except the out-of-scope M9 (M8, the root race, joined in the
+[CPLEX tuning](#root-race-on-the-interface) follow-up). So do the bilevel
 auxiliary LPs (B2-B14 and the follower recession check); the KKT MIP (B1) and
 PADM (B15/B16) stay on `Highs`. Where the implementation departs from the
 briefs below, see [Stage 1 deviations](#stage-1-deviations),
@@ -41,7 +42,7 @@ the packing branches.
 
 | In scope | Out of scope (stays on `Highs`) |
 |---|---|
-| M1 node LP (`HighsLpRelaxation::lpsolver`), M2 dive LPs, M5 complementarity LNS, M6 root probing; M3, M4, M7, M10, M12, M13 as they are reached; M11 λ-cleanup; B2-B14, B17-B19 auxiliary LPs | B1 KKT MIP, B15/B16 PADM QP/MIP blocks, Q1 QP phase-1, A1 top-level app model, P1 dead `HPresolve::debug`. M8 root race stays HiGHS-specific (a CPLEX backend would use its concurrent optimizer). M9 analytic centre stays HiGHS-specific (`run_centring` has no neutral meaning). |
+| M1 node LP (`HighsLpRelaxation::lpsolver`), M2 dive LPs, M5 complementarity LNS, M6 root probing; M3, M4, M7, M10, M12, M13 as they are reached; M11 λ-cleanup; B2-B14, B17-B19 auxiliary LPs | B1 KKT MIP, B15/B16 PADM QP/MIP blocks, Q1 QP phase-1, A1 top-level app model, P1 dead `HPresolve::debug`. M8 root race was HiGHS-specific until the [neutral race](#root-race-on-the-interface); its lanes are now interface instances of the selected backend. M9 analytic centre stays HiGHS-specific (`run_centring` has no neutral meaning). |
 
 ## Location
 
@@ -255,7 +256,7 @@ adapter or `nullptr` for any other backend.
 |---|---|---|
 | Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
 | HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, for performance-only latches, or as performance-only tuning toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
-| Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M8, M9) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [CPLEX tuning](#cplex-tuning) branch's neutral root race it is 0 |
+| Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M9; M8 until the [neutral race](#root-race-on-the-interface)) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [CPLEX tuning](#cplex-tuning) branch's neutral root race it is 0 |
 
 ## Ownership and lifetime
 
@@ -1040,13 +1041,14 @@ HiGHS set-up with no neutral meaning), and the static `loadHighsLpInto`
 ### Hatch census
 
 No new escape hatch: none of the three sites reaches
-`HighsLpBackend::highs()`. The tagged-cast count stays at one
-(`LPIFACE-HATCH(M8)`). The raw `Highs` objects left in `highs/mip`:
+`HighsLpBackend::highs()`. The tagged-cast count stayed at one
+(`LPIFACE-HATCH(M8)`) until the [neutral race](#root-race-on-the-interface)
+removed it; it is 0 now. The raw `Highs` objects left in `highs/mip`:
 
 | Site | Why it stays |
 |---|---|
 | `HighsMipSolverData::startAnalyticCenterComputation`, `Highs ipm` (M9) | Out of scope: an IPX / HiPO solve with `run_centring` |
-| `HighsLpRelaxation::runRootRace`, the lane `Highs` copies (M8), behind the one tagged cast | Out of scope: HiGHS-specific racing |
+| `HighsLpRelaxation::runRootRace`, the lane `Highs` copies (M8), behind the one tagged cast | Out of scope at the time: HiGHS-specific racing (on the interface since the [neutral race](#root-race-on-the-interface): no raw `Highs` left there) |
 | `HighsLpRelaxation::rootLpMethods`, `Highs h` | Asks whether this build accepts `solver = hipo` for the race's lane list (M8); no model, no solve |
 | `HighsSdRootAggregate.cpp`, two `Highs h` (the degenerate linear row; the corner and aggregated rows) | Model editing: `passModel`, `addRow`, `getLp` append rows to the presolved model; no solve |
 
@@ -1329,7 +1331,8 @@ the first two changes behaviour, so this stage keeps them.
 
 ### Hatch census
 
-No new escape hatch: the tagged-cast count stays at one (`LPIFACE-HATCH(M8)`).
+No new escape hatch: the tagged-cast count stayed at one (`LPIFACE-HATCH(M8)`;
+0 since the [neutral race](#root-race-on-the-interface)).
 The opt-in follower warm start (`HBS_GREEDY_FOLL_WARMSTART`, off by default,
 measured negative), which first went through a tagged `Highs::setSolution`
 cast, now uses the optional capability `kLpCapabilityPrimalStart` /
@@ -2147,7 +2150,11 @@ identical, but the backend was +0.54 % SGM1 slower. `bab2_0_100` and
 - **Fix.** `highs/CMakeLists.txt` compiles `util/HighsSparseMatrix.cpp`
   with `-falign-loops=32` on x86. The loop then starts on a 32-byte
   boundary and cannot straddle a 64-byte one whatever is linked before
-  it. The arithmetic is unchanged.
+  it. The arithmetic is unchanged: the flag affects code layout only.
+  Scope: it is set in the `FAST_BUILD` branch and reaches the `highs`
+  target (the default build, the one the bilevel solver and the benchmarks
+  use); the legacy `NOT FAST_BUILD` `libhighs` target, the meson build and
+  the bazel build do not get it.
 - **Per-solve overhead.** Stack samples on `2AP05-4` (20k nodes) show no
   dominant interface cost. The largest item was `applyRequest` writing
   `threads` and `parallel` through `setOptionValue` (a linear name scan)
@@ -2203,7 +2210,8 @@ Neutrality grep: unchanged from stage 5a.
 ### CPLEX tuning
 
 Branch `perf/cplex-lp-tuning`, four backend-local commits on top of the
-stage 5b head (1241fc4cff); no header outside `CplexLpBackend`, no neutral
+stage 5b head with the HiGHS layout fix (0b47637236; first measured on
+1241fc4cff); no header outside `CplexLpBackend`, no neutral
 type and no HiGHS code changed.
 
 **Profile.** `sample` on the Mac (2AP05-1, enigma-0.5) plus a scratch copy
@@ -2229,15 +2237,15 @@ case run on its own, and `ctest -R hbs` 113 OFF / 118 ON):
 
 | Commit | Change | Effect |
 |---|---|---|
-| ab6c60e544 | `CPX_PARAM_PARAMDISPLAY = 0` in the constructor (clones copy it) | The 46-row loop: 24 us -> 1.7 us per re-solve. Display only: deterministic time and the whole search path are unchanged (same nodes, iterations and ticks on all 8 instances below). 0.87x wall geomean on its own |
-| 6b4cf1b9fa | Row-bound edits write the sense only for rows whose sense changes, the rhs only where it changes, the range only for rows that are or were ranged | An edit that keeps the sense keeps the factorization (`LpIfaceCplexRowEditFactorization`); `hasFactorization` doc updated. Path-changing (different pivots after a kept factorization). The sense changes left are real: on 2AP05-1 and general30 all of them are `'L'` <-> `'E'` (row-active pair branching pins a row to equality), 19,000 on 2AP05-1 |
-| 262deaed37 | `currentSolveState` returns the scalars kept from the solve's `fillResult` until the next mutating call | Removes two thirds of the quality queries; `LpIfaceCplexLiveSolveState` checks kept = re-queried on optimal, infeasible and unbounded LPs |
-| 634255f766 | For an **optimal** basic solution the maximum primal and dual infeasibility are computed from the fetched vectors and the basis (reduced cost against basis status; a row's logical is `+e_i` or `-e_i` by sense); other stops keep `CPXgetdblquality` | About 7 % of a pure-pair run. On 170,000 optimal solves of six instances the dual values were identical to CPLEX's and the primal ones within 4e-9 (CPLEX recomputes `A x`, the slacks come from its basic solution). Not used for other stops: after an objective-limit stop CPLEX's primal measure is not the plain violation of the returned point (0 where the point violates a bound by 0.66) |
+| 0184898906 | `CPX_PARAM_PARAMDISPLAY = 0` in the constructor (clones copy it) | The 46-row loop: 24 us -> 1.7 us per re-solve. Display only: deterministic time and the whole search path are unchanged (same nodes, iterations and ticks on all 8 instances below). 0.87x wall geomean on its own |
+| 9464261851 | Row-bound edits write the sense only for rows whose sense changes, the rhs only where it changes, the range only for rows that are or were ranged | An edit that keeps the sense keeps the factorization (`LpIfaceCplexRowEditFactorization`); `hasFactorization` doc updated. Path-changing (different pivots after a kept factorization). The sense changes left are real: on 2AP05-1 and general30 all of them are `'L'` <-> `'E'` (row-active pair branching pins a row to equality), 19,000 on 2AP05-1 |
+| 11024cbf23 | `currentSolveState` returns the scalars kept from the solve's `fillResult` until the next mutating call | Removes two thirds of the quality queries; `LpIfaceCplexLiveSolveState` checks kept = re-queried on optimal, infeasible and unbounded LPs |
+| 298ae7c6db | For an **optimal** basic solution the maximum primal and dual infeasibility are computed from the fetched vectors and the basis (reduced cost against basis status; a row's logical is `+e_i` or `-e_i` by sense); other stops keep `CPXgetdblquality` | About 7 % of a pure-pair run. On 170,000 optimal solves of six instances the dual values were identical to CPLEX's and the primal ones within 4e-9 (CPLEX recomputes `A x`, the slacks come from its basic solution). Not used for other stops: after an objective-limit stop CPLEX's primal measure is not the plain violation of the returned point (0 where the point violates a bound by 0.66) |
 
 **Tuning gain** (motherbase, i7-11700K, pinned binaries, `-r lp-lp -j 1
 -t 300`, three jobs at a time on separate physical cores, arms alternating
 per instance, three repetitions, median wall; every run optimal with the
-same objective). `pd only` is ab6c60e544 alone (search path identical to
+same objective). `pd only` is 0184898906 alone (search path identical to
 untuned); `highs` is `--lp-backend highs` from the tuned binary:
 
 | Instance | highs | untuned | pd only | tuned | tuned / untuned | tuned / highs | nodes highs / untuned / tuned |
@@ -2308,11 +2316,13 @@ the search gets far deeper in the same 300 s.
 
 The gain comes from the root LP: on most single-node instances it is the
 whole difference. The exceptions are two cold root LPs, ex9_50_50 and
-ex10_50_50 (degenerate KKT models, presolve off as the node LP asks):
-CPLEX's default dual pricing takes 136 s on ex9_50_50 on the Mac against
-HiGHS's 15 s. Full steepest edge (`CPX_PARAM_DPRIIND = 2`) brings it to
-47 s and ex10_50_50 to 199 s; HiGHS's root race (M8) is not available on
-CPLEX.
+ex10_50_50 (dually degenerate KKT models; LP presolve is on for both
+backends, see the follow-up below): CPLEX's default dual pricing takes
+136 s on ex9_50_50 on the Mac against HiGHS's 15 s. Full steepest edge
+(`CPX_PARAM_DPRIIND = 2`) brings it to 47 s and ex10_50_50 to 199 s.
+The root race (M8) runs on CPLEX since the
+[neutral race](#root-race-on-the-interface); its `-j 2` / `-j 4` results
+are in the follow-up.
 
 **Measured and not adopted:**
 
@@ -2485,8 +2495,9 @@ its `-V` line shows the whole wall as IPM.
    unpinned sites; sound by the arguments above, but whether pinning helps
    strength is untested.
 4. **HiGHS-only fast lanes** (node-resolve entry, frozen random vectors,
-   carried densities/DSE weights, the root race) have no CPLEX counterpart;
-   CPLEX's own (its concurrent optimizer for the root LP) is not used.
+   carried densities/DSE weights) have no CPLEX counterpart; CPLEX's own
+   concurrent optimizer is not used. The root race runs on CPLEX since the
+   [neutral race](#root-race-on-the-interface) (barrier and primal lanes).
 5. **M7 and the dual completion (B14)** do not fire on the control set;
    both were exercised on CPLEX only by the review's forced runs (site
    coverage table), not by a registered test.

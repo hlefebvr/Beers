@@ -216,7 +216,10 @@ else()
   # On bab2_0_100 that is +2.8 s of root dual simplex, with identical
   # iterations.  A 32-byte loop alignment keeps every loop under 32 bytes
   # inside one 64-byte block whatever the layout above it.  It changes no
-  # arithmetic.  See highs/bilevel/docs/lp_solver_interface.md.
+  # arithmetic: the flag affects code layout only.  Scope: this FAST_BUILD
+  # `highs` target only; the legacy NOT FAST_BUILD `libhighs` target and the
+  # meson and bazel builds do not set it.
+  # See highs/bilevel/docs/lp_solver_interface.md.
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i[3-6]86)$")
     include(CheckCXXCompilerFlag)
     check_cxx_compiler_flag("-falign-loops=32" HIGHS_CXX_ALIGN_LOOPS_32)

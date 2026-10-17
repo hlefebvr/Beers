@@ -59,7 +59,10 @@ first solve also arrives through `resolveLp` with that flag armed.
 4. **Finish**: first lane at Optimal with a valid basis wins (CAS); dual
    wins if it terminates first.  Losers stop through the request's
    interrupt flag, which the launcher thread also raises when the MIP's own
-   deadline passes.
+   deadline passes.  On CPLEX the flag is seen at the next LP callback
+   (once per simplex, barrier or crossover iteration) or before the first
+   iteration: a stop raised during CPLEX's presolve or the barrier's
+   ordering and symbolic factorization is seen only once they finish.
    A lane stops only where it polls, though: HiGHS LP presolve and HiPO's
    analyse / factorisation steps never do, so the joining thread can wait
    for one such step past a lane win, a dual finish or the deadline.  A
