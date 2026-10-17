@@ -161,10 +161,10 @@ basis/pivot checks when those are required. A time-limited capture's tail record
 hit the converted wall-clock limit at different points on a loaded machine,
 which makes those replays nondeterministic; `--no-time-limit` removes the
 per-record time limit for such A/B replays (those records then report their
-unlimited outcome as a status mismatch against the capture). With
-`HBS_FREEZE_GUARD_TREE` set, replay cannot reproduce the tree-only guard; it
-keeps the random vectors frozen for every record, ignores the recorded latch and
-prints `randvec_latch_ignored=1`.
+unlimited outcome as a status mismatch against the capture). Replay applies
+each recorded frozen-randvec latch at its record. (The removed
+`HBS_FREEZE_GUARD_TREE` made replay ignore the latch and print
+`randvec_latch_ignored=1`; that field is gone.)
 
 `captured_*` measurements time the actual solve call and phases, excluding
 capture serialization. Replay prints every iteration deviation and its total,
@@ -288,13 +288,14 @@ timers overlap existing reconstruction scopes; do not sum them as exclusive
 costs. Older captures have zero for counters they never measured.
 
 The header records the raw values of `HBS_EKK_SOLVE_ERROR_CACHE`,
-`HBS_EKK_PRIMAL_REUSE`, `HBS_EKK_AR_REPARTITION` and `HBS_FREEZE_GUARD_TREE`,
-plus two reserved slots that held the removed `HBS_EKK_PRIMAL_DELTA` and
-`HBS_EKK_DUAL_PERTURBED_REUSE` (captures write `unset`; replay prints
+`HBS_EKK_PRIMAL_REUSE` and `HBS_EKK_AR_REPARTITION`, plus three reserved
+slots that held the removed `HBS_EKK_PRIMAL_DELTA`,
+`HBS_EKK_DUAL_PERTURBED_REUSE` and `HBS_FREEZE_GUARD_TREE` (captures write
+`unset`; replay prints
 `retired_persistence_environment=<name> captured=<value> ignored=1` and never
 refuses them, because no current binary can reproduce them). The layout, and
 so the version, is unchanged. Replay refuses
-changes of the four live gates unless `--allow-persistence-change` is supplied. This override does
+changes of the three live gates unless `--allow-persistence-change` is supplied. This override does
 not authorize changes to the independently guarded cutoff or proof-rowmax
 gates. Checks of recorded status and optimal objectives remain active with
 all overrides and with `--no-time-limit`.

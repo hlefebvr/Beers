@@ -180,6 +180,33 @@ counters and the relative-tolerance checker lane were removed; trace V8-V10
 keep their slots as reserved values. Do not re-propose without a mechanism
 that also removes a real per-node cost on the current stack.
 
+**Tree-only frozen-randvec guard (`HBS_FREEZE_GUARD_TREE`): removed, never
+default.** The default guards latch random-vector freezing off for the
+resident node LP once its windowed mean re-solve iteration count exceeds 24;
+the HEkk backstop also samples the root's cut-loop re-solves and so latched
+during the root on 4 of 5 captured traces. The knob sampled only warm tree
+node solves (excluding solves from a reinstalled basis) and switched the
+backstop off for that solver, which kept the tree frozen on cap6000 and ic97.
+It changes tie-breaking, so trees differ. set50 (2026-10-16, 50
+curated-espresso instances, 120 s, `-j 1`, seeds 1-3, seed-paired against a
+same-binary control; campaign
+`highs-bilevel-evaluation/scratchpad/stack-eval-20261016/REPORT.md`): solved
+time 1.001, pooled time-limit node rate 1.078, but driven by ic97 (+15-23% on
+every seed), while neos-950242 was 5-16% slower on every seed (its warm
+solves take ~100 iterations, so both arms latch; the knob latches after 16
+tree solves instead of 10, and the extra frozen solves shift the trajectory).
+tl43 (2026-10-16, 40 stratified time-limit instances with a tree from
+`fbbt-dualfix2-300` plus the 3 set50 time-limit ones, 120 s, seeds 1-3;
+`scratchpad/followup-20261016/REPORT.md`, PR #26): time-limit node rate 1.019
+(per seed 1.075 / 0.994 / 0.990), 1.009 with an early-trip fix for the late
+latch, and no newly solved instance. Gains appear only where the tree stays
+frozen (ic97 1.18, cap6000 1.10), which is not distinguishable from seed
+noise at set level. Removed on 2026-10-17 with its external-guard hook in
+HEkk/Highs/`HighsLpBackend`; the default frozen-randvec feature and both
+default guards are unchanged, and the node-LP trace keeps the knob's header
+slot as reserved. Do not re-propose without a per-instance mechanism that
+predicts where a frozen tree stays healthy.
+
 ---
 
 ## 2. Unsound reductions — do not re-enable

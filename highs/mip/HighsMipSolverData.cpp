@@ -225,10 +225,6 @@ HighsMipSolverData::HighsMipSolverData(HighsMipSolver& mipsolver)
   getDomain().addCutpool(getCutPool());
   getDomain().addConflictPool(getConflictPool());
   cliquetable.setAllowParallel(!mipsolver.submip);
-  // Only the main MIP's resident relaxation has tree node solves to sample
-  // (the tree marker excludes sub-MIPs); copies keep the HEkk backstop.
-  if (HighsLpRelaxation::freezeGuardTreeOnly() && !mipsolver.submip)
-    lps[0].useTreeOnlyFreezeGuard();
 }
 
 std::string HighsMipSolverData::solutionSourceToString(

@@ -16,8 +16,6 @@
 #include <windows.h>
 #endif
 
-#include "bilevel/data/env_flag.hpp"
-
 HighsNodeLpTiming*& nodeLpTimingSink() {
   static thread_local HighsNodeLpTiming* sink = nullptr;
   return sink;
@@ -42,9 +40,10 @@ const char* const kEnvironment[] = {
     "HBS_NO_FROZEN_RANDVEC"};
 
 // V8 persistence gates. The fourth and fifth slots belonged to the removed
-// HBS_EKK_PRIMAL_DELTA and HBS_EKK_DUAL_PERTURBED_REUSE gates: captures write
-// "unset" there and replay reports but never compares them, so the V10 layout
-// (and every older reader layout) is unchanged.
+// HBS_EKK_PRIMAL_DELTA and HBS_EKK_DUAL_PERTURBED_REUSE gates, the sixth to
+// the removed HBS_FREEZE_GUARD_TREE knob: captures write "unset" there and
+// replay reports but never compares them, so the V10 layout (and every older
+// reader layout) is unchanged.
 struct PersistenceGate {
   const char* name;
   bool retired;
@@ -55,7 +54,7 @@ const PersistenceGate kPersistenceEnvironment[] = {
     {"HBS_EKK_AR_REPARTITION", false},
     {"HBS_EKK_PRIMAL_DELTA", true},
     {"HBS_EKK_DUAL_PERTURBED_REUSE", true},
-    {"HBS_FREEZE_GUARD_TREE", false}};
+    {"HBS_FREEZE_GUARD_TREE", true}};
 
 // V9: computeDual PRICE kernel gate, then its observational shadow.
 const char* const kDualRowPriceEnvironment = "HBS_EKK_DUAL_ROW_PRICE";
@@ -899,13 +898,6 @@ bool replayNodeLpTrace(const std::string& filename,
     solver.setOptionValue("output_flag", false);
     solver.setOptionValue("threads", 1);
     solver.setOptionValue("parallel", "off");
-    // HBS_FREEZE_GUARD_TREE moves the frozen-randvec guard to tree node
-    // solves of the MIP relaxation, which replay cannot reproduce: replay
-    // then keeps freezing on for every record (no guard at all) and ignores
-    // the recorded latch.
-    const bool keep_frozen_randvec =
-        ::highs::bilevel::util::hbs_env_on("HBS_FREEZE_GUARD_TREE", false);
-    if (keep_frozen_randvec) solver.setFrozenRandvecGuardExternal(true);
     require(solver.initializeMultiThreading() == HighsStatus::kOk,
             "serial scheduler initialization failed");
     solver.initializeSingleThreadedProfiling(&profiling);
@@ -927,8 +919,7 @@ bool replayNodeLpTrace(const std::string& filename,
     report << "captured_cutoff_row_environment=" << captured_row
            << " replay_cutoff_row_environment=" << replay_row
            << " cutoff_row_change_allowed=" << allow_cutoff_row_price_change
-           << " time_limit_ignored=" << ignore_time_limit
-           << " randvec_latch_ignored=" << keep_frozen_randvec << '\n';
+           << " time_limit_ignored=" << ignore_time_limit << '\n';
     require(timing_version < 4 || captured_row == replay_row || allow_cutoff_row_price_change,
             "cutoff row-pricing environment differs; use --allow-cutoff-row-price-change for an explicit A/B replay");
     const std::string captured_reuse = timing_version >= 6 ? getString(in) : "unrecorded";
@@ -1037,7 +1028,7 @@ bool replayNodeLpTrace(const std::string& filename,
       if (ignore_time_limit) options.time_limit = kHighsInf;
       require(solver.passOptions(options) != HighsStatus::kError, "captured options rejected");
       if (getInt(in)) {
-        if (!keep_frozen_randvec) solver.disableFrozenRandvec();
+        solver.disableFrozenRandvec();
         ++result.randvec_latched_records;
         if (result.randvec_latch_first_record < 0) {
           result.randvec_latch_first_record = serial;

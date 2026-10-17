@@ -9,8 +9,8 @@ limits (deterministic):
 * every gate together with HBS_EKK_PERSIST_CHECK reports checks and no
   failures, while HBS_EKK_PERSIST_CHECK_CORRUPT makes the same checks fail
   (the instrument is live);
-* every gate together (with HBS_FREEZE_GUARD_TREE) keeps the replay's
-  status/objective agreement with the capture.
+* every gate together keeps the replay's status/objective agreement with
+  the capture.
 
 A full solve with every gate must reproduce the control's optimum.
 """
@@ -27,13 +27,12 @@ from check_kkt_bounds import load_reference_optimum
 solver, replay = sys.argv[1:3]
 instances = sys.argv[3:]
 base_env = {k: v for k, v in os.environ.items()
-            if not k.startswith("HBS_EKK_") and k not in
-            ("HBS_NODE_LP_TRACE", "HBS_FREEZE_GUARD_TREE")}
+            if not k.startswith("HBS_EKK_") and k != "HBS_NODE_LP_TRACE"}
 EXACT = {"HBS_EKK_SOLVE_ERROR_CACHE": "1", "HBS_EKK_PRIMAL_REUSE": "1",
          "HBS_EKK_AR_REPARTITION": "1"}
 # The exact bundle is on by default; the control turns it off explicitly.
 OFF = {k: "0" for k in EXACT}
-ALL = dict(EXACT, HBS_FREEZE_GUARD_TREE="1")
+ALL = dict(EXACT)
 
 
 def run(args, env, allow_fail=False):
@@ -98,7 +97,6 @@ with tempfile.TemporaryDirectory(prefix="hbs-ekk-persist-") as tmp:
         assert corrupt_failures == corrupt_checks == checks, (instance, corrupt)
 
         every = run(replay_args, dict(base_env, **ALL), allow_fail=True)
-        assert "randvec_latch_ignored=1" in every, every
         assert digest(checked) == digest(every), (instance, checked, every)
         assert digest(corrupt) == digest(checked), (instance, corrupt, checked)
         assert mismatches(checked) == mismatches(corrupt) == mismatches(every), instance

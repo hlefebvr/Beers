@@ -68,12 +68,6 @@ class HEkk {
   // warm re-solves shows the frozen tie-break sequence is pathological).
   void disableFrozenRandvec() { freeze_randvec_latched_off_ = true; }
   bool frozenRandvecLatchedOff() const { return freeze_randvec_latched_off_; }
-  // HBS_FREEZE_GUARD_TREE: the owner samples the frozen-randvec guard itself
-  // (on tree node solves only), so the per-instance backstop in
-  // returnFromSolve must not sample this instance's other solves.
-  void setFrozenRandvecGuardExternal(const bool external) {
-    freeze_guard_external_ = external;
-  }
 
   HEkk()
       : callback_(nullptr),
@@ -593,7 +587,6 @@ class HEkk {
   static constexpr HighsInt kFreezeGuardIterMean = 24;
   bool froze_randvec_this_solve_ = false;
   bool freeze_randvec_latched_off_ = false;
-  bool freeze_guard_external_ = false;
   HighsInt freeze_guard_iter_at_entry_ = 0;
   HighsInt freeze_guard_iters_[kFreezeGuardWindow] = {0};
   HighsInt freeze_guard_pos_ = 0;

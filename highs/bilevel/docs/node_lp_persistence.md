@@ -68,7 +68,6 @@ comparison so that every check must fail.
 | `HBS_EKK_SOLVE_ERROR_CACHE` | reuse the last `factorSolveError()` value for an unchanged key, basic index and expected density | identical |
 | `HBS_EKK_PRIMAL_REUSE` | reuse the last `computePrimal()` result for an unchanged key, basic index and nonbasic values | identical in every control |
 | `HBS_EKK_AR_REPARTITION` | keep the row-wise matrix through partition-only invalidations; rewrite only reordered or repartitioned rows from a canonical copy | identical (bitwise equal to a fresh build) |
-| `HBS_FREEZE_GUARD_TREE` | sample the freeze guard on warm tree solves only; no backstop on the resident LP | tie-breaking differs |
 
 Two further gates of the original branch, `HBS_EKK_PRIMAL_DELTA` (update
 `x_B -= B^{-1} sum a_j dx_j` with one FTRAN when only nonbasic values
@@ -78,6 +77,10 @@ final rebuild's perturbed duals), changed rounding and were removed on
 (pooled 0.997 and 1.001; the latter left 40/40 trees identical). The
 measurements below still name them as historical evidence; see
 [measured negatives](measured_negatives.md#node-lp-matrix-bookkeeping).
+The opt-in `HBS_FREEZE_GUARD_TREE` (sample the frozen-randvec guard on warm
+tree solves only, with no HEkk backstop on the resident LP; it changed
+tie-breaking) was removed on 2026-10-17 after the set50 and tl43
+evaluations; the tables below keep its columns as historical evidence.
 
 Rate-limiting `factorSolveError()` was rejected: on enigma-0.9 the check
 triggers 164 refactors in 189k calls, at update counts from 2 upward, so
@@ -203,8 +206,10 @@ The 2026-10-16 seed-paired set50 evaluation (campaign `stack-eval-20261016`
 in the evaluation scratchpad) removed `HBS_EKK_DUAL_PERTURBED_REUSE` (inert:
 1.001, 40/40 identical trees) and `HBS_EKK_PRIMAL_DELTA` (0.997, within
 noise). `HBS_FREEZE_GUARD_TREE` measured a pooled time-limit node-rate gain
-of 7.8% with solved-instance time neutral (1.001) and stays off pending a
-time-limit-heavy throughput check.
+of 7.8% with solved-instance time neutral (1.001), driven by one instance;
+the time-limit-heavy tl43 check found 1.019 (seed spread 0.990-1.075) and no
+newly solved instance, and the knob was removed on 2026-10-17
+([measured negatives](measured_negatives.md#node-lp-matrix-bookkeeping)).
 
 ## Not done
 

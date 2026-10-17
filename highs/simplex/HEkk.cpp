@@ -4937,9 +4937,7 @@ HighsStatus HEkk::returnFromSolve(
   // this instance's life.  The latch is unconditional: it is the safety net
   // that makes freezing acceptable as a default on these objects, so it is
   // not something to switch off.  (rationale: docs/node_lp_fast_lanes.md)
-  if (froze_randvec_this_solve_ && freeze_guard_external_) {
-    froze_randvec_this_solve_ = false;
-  } else if (froze_randvec_this_solve_) {
+  if (froze_randvec_this_solve_) {
     const HighsInt solve_iters = iteration_count_ - freeze_guard_iter_at_entry_;
     freeze_guard_sum_ -= freeze_guard_iters_[freeze_guard_pos_];
     freeze_guard_iters_[freeze_guard_pos_] = solve_iters;

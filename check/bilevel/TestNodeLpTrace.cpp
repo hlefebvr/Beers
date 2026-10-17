@@ -326,11 +326,11 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
 }
 
 TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_lp_trace]") {
-  // Header gate positions: 3-8 are the persistence gates, of which 6 and 7
-  // are the retired slots (never refused, see the retired-slot case below),
+  // Header gate positions: 3-8 are the persistence gates, of which 6, 7 and
+  // 8 are the retired slots (never refused, see the retired-slot case below),
   // 9 is the dual row-price gate, 10 its shadow (diagnostic, never refused)
   // and 11 the row-wise position-update gate.
-  const int gate_number = GENERATE(0, 1, 2, 3, 4, 5, 8, 9, 11);
+  const int gate_number = GENERATE(0, 1, 2, 3, 4, 5, 9, 11);
   const bool reuse_gate = gate_number == 1;
   const bool rowmax_gate = gate_number == 2;
   const bool persistence_gate = gate_number >= 3 && gate_number <= 8;
@@ -502,15 +502,16 @@ TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") 
   const size_t timing_begin = bytes.size() - (119 + 2) * 8;
   REQUIRE(timing_begin > offset);
   // Retired persistence gates (HBS_EKK_PRIMAL_DELTA, HBS_EKK_DUAL_PERTURBED_
-  // REUSE) recorded as set by an older capture, and their retired counters
-  // (words 82-85 and 89-91 of the V8 block) holding values.
+  // REUSE, HBS_FREEZE_GUARD_TREE) recorded as set by an older capture, and
+  // the retired counters (words 82-85 and 89-91 of the V8 block) holding
+  // values.
   {
     size_t at = 3 * sizeof(int64_t);
-    for (int i = 0; i < 15; ++i) {
+    for (int i = 0; i < 16; ++i) {
       int64_t size;
       std::memcpy(&size, bytes.data() + at, sizeof(size));
       at += sizeof(int64_t);
-      if (i == 13 || i == 14) {
+      if (i == 13 || i == 14 || i == 15) {
         REQUIRE(size == 5);
         REQUIRE(std::string(bytes.data() + at, size) == "unset");
         std::memcpy(bytes.data() + at, "set:1", 5);
@@ -543,6 +544,9 @@ TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") 
                             "captured=set:1 ignored=1") != std::string::npos);
   REQUIRE(report.str().find("retired_persistence_environment="
                             "HBS_EKK_DUAL_PERTURBED_REUSE captured=set:1 ignored=1") !=
+          std::string::npos);
+  REQUIRE(report.str().find("retired_persistence_environment="
+                            "HBS_FREEZE_GUARD_TREE captured=set:1 ignored=1") !=
           std::string::npos);
   REQUIRE(report.str().find("perturbed_dual_reuse_hits") == std::string::npos);
   REQUIRE(report.str().find("987654321") == std::string::npos);

@@ -870,7 +870,7 @@ if(BUILD_BILEVEL)
     add_test(NAME hbs_ekk_persist_lp_unit
       COMMAND unit_tests "[highs_lp_solver]")
     set_tests_properties(hbs_ekk_persist_lp_unit PROPERTIES TIMEOUT 600
-      ENVIRONMENT "HBS_EKK_SOLVE_ERROR_CACHE=1;HBS_EKK_PRIMAL_REUSE=1;HBS_EKK_AR_REPARTITION=1;HBS_FREEZE_GUARD_TREE=1")
+      ENVIRONMENT "HBS_EKK_SOLVE_ERROR_CACHE=1;HBS_EKK_PRIMAL_REUSE=1;HBS_EKK_AR_REPARTITION=1")
     # HBS_EKK_AR_POSITION_UPDATE (default on): the LP unit cases with its
     # maps explicitly on and off, each process-wide. Tests compare each
     # update to the original scan and detect a deliberately corrupted map.
