@@ -275,12 +275,15 @@ class HighsLpBackend : public LpSolverInterface {
   void setBarrierSolver(const std::string& solver) {
     config_.barrier_solver = solver;
   }
+  // Whether this build accepts `solver` (kHipoString needs the HiPO extras
+  // library) as a barrier solver.
+  static bool barrierSolverAvailable(const std::string& solver);
   // The backend owns the Highs callback slot: it installs one callback for
   // kCallbackSimplexInterrupt and kCallbackIpmInterrupt that evaluates the
   // request's work stop (simplex only) and interrupt flag, then calls
   // `chain` (if set) with the original arguments.  With a chain both
-  // interrupt points are active during every solve.  Root-LP racing (out of scope, stays HiGHS-specific) chains
-  // its wall-deadline callback here instead of calling Highs::setCallback.
+  // interrupt points are active during every solve.  The root-LP race's
+  // HiGHS lanes chain their IPM-phase clock here.
   void setCallbackChain(HighsCallbackFunctionType chain, void* chain_data);
   // Adaptive frozen-randvec guard (docs/node_lp_fast_lanes.md).  Freezing
   // the simplex tie-break vectors across warm node re-solves saves the

@@ -39,19 +39,27 @@ first solve also arrives through `resolveLp` with that flag armed.
    and a re-entered dual can be crippled -- supportcase19_50_50 ran ~93
    iterations/s after the restart against ~5,400/s uninterrupted, and hit
    the time limit on an LP that plain dual solves in 73 s.
-3. **Lanes**: private copies of the LP, one `Highs` each on its own thread,
-   **inheriting `lpsolver`'s entire option state** (`passOptions`) and
-   overriding only solver, threads/parallel, crossover, output and the
-   remaining wall clock.  Hand-picked lane options silently measure a
-   different solver -- LP presolve above all.  Order ipx, hipo; HiPO takes
-   the spare threads and `parallel=on` (under `choose` it goes serial on
-   these models).  So j = 2 is dual+IPX, j = 3 dual+IPX+HiPO (1 thread),
-   j >= 4 gives HiPO the rest.  The copies and the lane set-up happen before
-   the dual starts: during a simplex solve the incumbent LP is moved into
-   the solver and cannot be copied from another thread.
+3. **Lanes**: one `LpSolverInterface` of the relaxation's backend per lane,
+   from the factory, each on its own thread, configured with the
+   relaxation's own `LpSettings` (LP presolve above all: hand-picked lane
+   options silently measure a different solver) and, on HiGHS, the same
+   `applyRelaxationTuning`; a lane overrides only its method, threads,
+   output and the remaining wall clock.  HiGHS lanes: ipx, hipo (the
+   barrier solver is chosen with `HighsLpBackend::setBarrierSolver`); HiPO
+   takes the spare threads and `parallel=on` (under `choose` it goes serial
+   on these models), so j = 2 is dual+IPX, j = 3 dual+IPX+HiPO (1 thread),
+   j >= 4 gives HiPO the rest.  CPLEX lanes: barrier (with crossover; it
+   takes the spare threads) and primal simplex, so j = 2 is dual+barrier,
+   j = 3 dual+barrier+primal, j >= 4 gives the barrier the rest.  The LP is
+   copied (`getModel`) before the dual starts -- during a simplex solve
+   HiGHS moves the incumbent LP into the solver, so it cannot be copied from
+   another thread -- and each lane loads it on its own thread after the
+   grace.  Until the CPLEX tuning branch the lanes were raw `Highs` copies
+   (`LPIFACE-HATCH(M8)`) and the race refused other backends.
 4. **Finish**: first lane at Optimal with a valid basis wins (CAS); dual
-   wins if it terminates first.  Losers stop through the simplex / IPM
-   interrupt callbacks, which also fire when the MIP's own deadline passes.
+   wins if it terminates first.  Losers stop through the request's
+   interrupt flag, which the launcher thread also raises when the MIP's own
+   deadline passes.
    A lane stops only where it polls, though: HiGHS LP presolve and HiPO's
    analyse / factorisation steps never do, so the joining thread can wait
    for one such step past a lane win, a dual finish or the deadline.  A
@@ -66,8 +74,8 @@ first solve also arrives through `resolveLp` with that flag armed.
    drops out.
 
 Knobs: `HBS_ROOT_RACE` (default on at j >= 2), `HBS_ROOT_RACE_GRACE`
-(1.0 s), `HBS_ROOT_RACE_LANES` (default `ipx,hipo`; the primal-simplex
-lane was removed, see below), `HBS_ROOT_RACE_MAX_NNZ` (50e6, so
+(1.0 s), `HBS_ROOT_RACE_LANES` (default `ipx,hipo` on HiGHS, where the
+primal-simplex lane was removed, see below; `barrier,primal` on CPLEX), `HBS_ROOT_RACE_MAX_NNZ` (50e6, so
 no copies of a 1.4M-row model on a 16 GB box).
 
 ## Log

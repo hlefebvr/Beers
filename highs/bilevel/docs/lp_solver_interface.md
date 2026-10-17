@@ -255,7 +255,7 @@ adapter or `nullptr` for any other backend.
 |---|---|---|
 | Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
 | HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, for performance-only latches, or as performance-only tuning toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
-| Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M8, M9) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count is 1 (M8) |
+| Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M8, M9) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [CPLEX tuning](#cplex-tuning) branch's neutral root race it is 0 |
 
 ## Ownership and lifetime
 
@@ -622,7 +622,7 @@ them from caches it owns. The contract every backend keeps:
 
 | Site | Tag | Why |
 |---|---|---|
-| M8 root race (`HighsLpRelaxation::runRootRace`) | `LPIFACE-HATCH(M8)` | Out of scope (a CPLEX backend would use its concurrent optimizer). The lanes are private `Highs` copies of the LP's whole option state and `HighsLp`; the race reads the dual's HiGHS status and info for its verdict and log. The dual solve itself goes through the interface (its stop chains via `setCallbackChain`), and so does the winner's basis. `rootRaceEligible` refuses the race when `from()` is `nullptr`. The lanes inherit the dual's per-solve cutoff, time limit and simplex variant explicitly, since the backend applies those only inside its solve. |
+| M8 root race (`HighsLpRelaxation::runRootRace`) | none since the [neutral race](#root-race-on-the-interface) | Was `LPIFACE-HATCH(M8)`: lanes were private `Highs` copies. Now every lane is an `LpSolverInterface` of the relaxation's backend from the factory; the dual stops through the request's interrupt flag; verdicts and logs read `LpSolveResult`; the winner's basis goes in through `setBasis`. HiGHS-only lane set-up (IPX / HiPO choice, relaxation tuning, IPM-phase clock) goes through `HighsLpBackend`'s set-up calls |
 
 No other `highs()` call remains in the MIP layer. M9 (analytic centre)
 builds its own `Highs` from the MIP model and never touches the relaxation's
@@ -1810,7 +1810,7 @@ nothing changes: the `-j 1` control is identical to the stage 5a head.
 | Bilevel CLI | `--lp-backend <name>` -> `Options::lp_backend` -> `KktReformulation::configure` writes the option on the KKT model before the `--highs-option` list (which can override it: `--highs-option lp_backend=cplex` is the same switch) | The pattern of `--seed` / `random_seed`. A HiGHS option alone would be reachable through `--highs-option`, but a flag gets the usage-time check and the banner row |
 | CLI check | `--lp-backend` is validated through a probe `Highs` at parse time (exit 1 before the instance loads: `Invalid --lp-backend 'cplex': expected highs (cplex is not compiled into this build)`); `build_reformulation` resolves the effective value once (flag, then the raw options) and opens the backend before presolve | A licence failure is an exception before any work, not a numerical failure later |
 | Bilevel auxiliary LPs | `make_aux_lp(LpBackendKind, LpSettings)`; `aux_lp_backend(const Highs&)` reads the option of the KKT model an engine is built from (greedy, rounding and DVS store it at construction; Slater, strategy cuts and the dual completion read it from the KKT model they receive); the recession check gets it through `LLPresolveOptions::lp_backend` | Per instance again. The kind is a required argument of `make_aux_lp`, so no site can stay on HiGHS by omission |
-| Banner | `LP backend` names the resolved backend (flag, then the raw options, as `configure()` applies them), printed when the flag is given or the result is not HiGHS; the `Root LP` row reads `Dual simplex` on a non-HiGHS backend (no race). Fixed after the stage 5b review: it first showed the raw flag, so `--highs-option lp_backend=cplex` alone printed no row and a racing `Root LP` line | A default banner is unchanged |
+| Banner | `LP backend` names the resolved backend (flag, then the raw options, as `configure()` applies them), printed when the flag is given or the result is not HiGHS; the `Root LP` row lists the selected backend's race lanes (since the [neutral race](#root-race-on-the-interface); before, `Dual simplex` on a non-HiGHS backend). Fixed after the stage 5b review: it first showed the raw flag, so `--highs-option lp_backend=cplex` alone printed no row and a racing `Root LP` line | A default banner is unchanged |
 
 ### Site coverage
 
@@ -1830,7 +1830,7 @@ solves left in a CPLEX run are PADM's (below).
 | B14 dual completion | CPLEX (`aux_lp_backend` of the KKT model) | not reached by the control set (it serves user heuristics). The stage 5b review drove it with a user-heuristic driver (`primal` submissions): completed, certified and injected on tree-50, tree-80 and rndgraph-50, as on HiGHS |
 | B1 KKT MIP (the branch and bound) | HiGHS: it is the MIP solver; only its LPs move | -- |
 | B15/B16 PADM | HiGHS. PADM builds its own `Highs` blocks (`hgs_init`, no `passOptions`), so they never see `lp_backend`; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs stay on HiGHS too | instrument: tree-50's 17 HiGHS-backend node-LP solves all come from `PadmReformulation::solve_1st` |
-| M8 root LP race | skipped: `rootRaceEligible` refuses a non-HiGHS backend (`[root-race] not racing: LP backend is not HiGHS`); the root LP is the node LP's dual simplex on CPLEX | `-j 2` runs (no race lanes), banner |
+| M8 root LP race | CPLEX lanes (barrier with crossover, primal simplex) since the [neutral race](#root-race-on-the-interface); before, `rootRaceEligible` refused a non-HiGHS backend | `-j 2` / `-j 4` runs, `-V` race lines |
 | M9 analytic centre | HiGHS: its own `Highs` IPM with `run_centring`, not an interface site; it reads the MIP's model, not the LP backend | code path |
 | A plain LP through `Highs::run` | HiGHS (not an interface site) | -- |
 
@@ -2334,6 +2334,27 @@ CPLEX.
 - Skipping the per-request parameter scope (`TILIM`, `OBJULIM`, `OBJLLIM`
   get/set/restore): about 0.2 us per solve; not restoring would leak them
   into `clone()`'s copied parameters.
+
+### Root race on the interface
+
+The M8 root race (`HighsLpRelaxation::runRootRace`, design and history in
+[root_lp_racing.md](root_lp_racing.md)) no longer reaches a raw solver.
+
+| Piece | Form |
+|---|---|
+| Lanes | `createLpSolver(lpsolver->kind())`, configured with the relaxation's `lp_settings_` (output off, `kFixed` threads); on HiGHS also `setEntry(kRun)`, `setBarrierSolver(ipx / hipo)`, `applyRelaxationTuning` and an IPM-phase clock through `setCallbackChain` |
+| Lane sets | HiGHS `ipx,hipo`, other backends `barrier,primal` (`HBS_ROOT_RACE_LANES` overrides); availability by capability (`HighsLpBackend::barrierSolverAvailable` for HiPO) |
+| Model | `getModel` before the dual starts; each lane `loadModel`s it on its own thread after the grace |
+| Lane solve | `kCold`, `kBarrier` + `crossover = kOn` or `kPrimalSimplex`, the dual's cutoff, the remaining wall clock, `interrupt` = the lanes' stop flag |
+| Dual | the relaxation's own solve with `interrupt` = the dual's stop flag (raised by a winning lane) |
+| Deadline | the launcher thread raises the lanes' flag when the MIP clock passes its limit |
+| Verdict, log | `LpSolveResult` statuses and counts (`lpStatusToString`) |
+| Winner | `getBasis` from the lane, `setBasis` on the relaxation, warm re-solve |
+| Threads | the dual keeps its thread; the multithreaded lane (HiPO / CPLEX barrier) takes the spare threads left after the single-thread lanes |
+
+`-j 1` never enters the race: the HiGHS `-j 1` path is bitwise unchanged
+(deterministic report fields identical to the previous head on 2AP05-1,
+enigma-0.5, interdiction40-7, eil33-2_0_100 and general30-10-2, OFF build).
 
 ### Limitations and open questions
 

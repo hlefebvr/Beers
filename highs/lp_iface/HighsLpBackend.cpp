@@ -1478,6 +1478,12 @@ void HighsLpBackend::sampleNodeResolveIterations(HighsInt iterations) {
   }
 }
 
+bool HighsLpBackend::barrierSolverAvailable(const std::string& solver) {
+  Highs probe;
+  probe.setOptionValue("output_flag", false);
+  return probe.setOptionValue("solver", solver) == HighsStatus::kOk;
+}
+
 void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,
                                       void* chain_data) {
   chain_ = chain;
