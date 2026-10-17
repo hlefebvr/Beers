@@ -154,7 +154,7 @@ unreachable or switch on `native_status`.
 | Infinity | `kLpInf` (= `kHighsInf`) | `CPX_INFBOUND = 1e20`; values with \|v\| ≥ 1e20 map to ±inf both ways |
 | Row value | activity `a_i x` | `CPXgetslack` gives `rhs - a_i x` for `'L'`, `'G'`, `'E'` and `a_i x - rhs` for `'R'` (verified); activity = `rhs - slack` resp. `rhs + slack`; a free row's activity is computed as `a_i x` (its `rhs` is `1e20`) |
 | Duals | `c - A^T y = d` in the model's sense | same (`CPXgetpi`, `CPXgetdj`) |
-| Row bounds | `[row_lower, row_upper]` | sense, rhs and rngval. The backend always writes `'R'` with `rhs = lower` and `rngval = upper - lower > 0` (moved by up to a few ulps so that `rhs + rngval == upper` exactly when a double allows it); one-sided rows use `'L'`/`'G'`, equalities `'E'`, free rows `'L'` with `rhs = CPX_INFBOUND`. A bound edit can change the sense (`CPXchgsense` + `CPXchgrhs` + `CPXchgrngval`). `lower > upper` has no CPLEX form: CPLEX holds an `'E'` row at the snap value (an integer end, else the midpoint), the mirror the true bounds (crossed bounds, below) |
+| Row bounds | `[row_lower, row_upper]` | sense, rhs and rngval. The backend always writes `'R'` with `rhs = lower` and `rngval = upper - lower > 0` (moved by up to a few ulps so that `rhs + rngval == upper` exactly when a double allows it); one-sided rows use `'L'`/`'G'`, equalities `'E'`, free rows `'L'` with `rhs = CPX_INFBOUND`. A bound edit can change the sense (`CPXchgsense` + `CPXchgrhs` + `CPXchgrngval`, each only for the rows where it changes; [CPLEX tuning](#cplex-tuning)). `lower > upper` has no CPLEX form: CPLEX holds an `'E'` row at the snap value (an integer end, else the midpoint), the mirror the true bounds (crossed bounds, below) |
 | Row basis status | describes the activity: `kLower` = at `row_lower` | describes the slack (`CPXgetbase` rstat). Fixed map (verified): `'L'`: `CPX_AT_LOWER` ↔ `kUpper`. `'G'`/`'E'`: `CPX_AT_LOWER` ↔ `kLower`. `'R'`: `CPX_AT_LOWER` ↔ `kLower`, `CPX_AT_UPPER` ↔ `kUpper`. A free row (`'L'`, `rhs = 1e20`) nonbasic ↔ `kZero` |
 | Column basis status | `kLower`/`kBasic`/`kUpper`/`kZero` | `CPX_AT_LOWER`/`CPX_BASIC`/`CPX_AT_UPPER`/`CPX_FREE_SUPER` |
 | Basic header | variable index: `j` for column `j`, `num_col + i` for row `i` (HiGHS `getBasicVariablesArray`) | `CPXgetbhead` returns `-(i+1)` for rows; the backend translates |
@@ -285,7 +285,7 @@ adapter or `nullptr` for any other backend.
 | `changeObjectiveSense` / `Offset` | `changeObjectiveSense` / `changeObjectiveOffset` | `CPXchgobjsen` / `CPXchgobjoffset` |
 | `changeColCosts[Range]` | `changeColsCost(set)` / `(from,to)` | `CPXchgobj` |
 | `changeColBounds[Range]` | `changeColsBounds(set)` / `(from,to)` | `CPXchgbds` (`'L'`,`'U'`) |
-| `changeRowBounds[Range]` | `changeRowsBounds(set)` / `(from,to)` | `CPXchgsense` + `CPXchgrhs` + `CPXchgrngval` |
+| `changeRowBounds[Range]` | `changeRowsBounds(set)` / `(from,to)` | `CPXchgsense` + `CPXchgrhs` + `CPXchgrngval`, each on the rows where that part changes |
 | `changeCoefficient` | `changeCoeff` | `CPXchgcoef` |
 | `addRows` / `addCols` | `addRows` / `addCols` | `CPXaddrows` / `CPXaddcols` |
 | `deleteRowsRange` / `Mask` | `deleteRows(from,to)` / `deleteRows(mask)` | `CPXdelrows` / `CPXdelsetrows` (same in/out mask contract) |
@@ -296,7 +296,7 @@ adapter or `nullptr` for any other backend.
 | `solve` | `run` or `optimizeLp` / `optimizeLpNodeResolve` per `HighsLpEntry` and hint | `CPXlpopt` (`kDefault`), `CPXdualopt`, `CPXprimopt`, `CPXhybbaropt` (barrier; its argument is the crossover: `CPXbaropt` never crosses over) |
 | limits | `setTimeLimitFast`, `setObjectiveBoundFast`, `simplex_iteration_limit`, `ipm_iteration_limit`, callback | `TILIM`, `DETTILIM`, `ITLIM`, `BARITLIM`, `OBJULIM` (minimisation only, as on HiGHS), `CPXsetterminate` + LP callback |
 | status, objective | `getModelStatus`, `getInfo()` | `CPXgetstat`, `CPXgetobjval`, `CPXsolninfo` |
-| infeasibility maxima | `info.max_primal/dual_infeasibility` | `CPXgetdblquality` (`CPX_MAX_PRIMAL_INFEAS`, `CPX_MAX_DUAL_INFEAS`) |
+| infeasibility maxima | `info.max_primal/dual_infeasibility` | optimal basic solution: computed from the vectors and the basis; otherwise `CPXgetdblquality` (`CPX_MAX_PRIMAL_INFEAS`, `CPX_MAX_DUAL_INFEAS`) |
 | iterations | `info.simplex/ipm/crossover_iteration_count` | `CPXgetitcnt`, `CPXgetbaritcnt`, `CPXgetcrossp*cnt` + `CPXgetcrossd*cnt` |
 | vectors | `getSolution()` fields | `CPXgetx`, `CPXgetdj`, `CPXgetslack` (activity derived), `CPXgetpi` |
 | `effort` | `cumulativeSyntheticTick()` / 1.0 | Σ `CPXgetdettime` deltas / calibration |
@@ -1454,12 +1454,12 @@ implemented. What the backend adds around them:
 | Environment | One `CPXENVptr` and one problem per instance, opened in the constructor (`SCRIND` off) and closed in the destructor. `clone()` opens a new environment, copies every non-default parameter (`CPXgetchgparam` + typed get/set), the model (`getModel` + `loadModel`) and the basis with its norms (`getBasis` + `setBasis`); effort starts at 0 |
 | Model mirror and views | Costs, column and row bounds (neutral form, `±kLpInf`), sense, offset and each row's CPLEX sense and `rhs`, updated by the backend's own edits after CPLEX accepted them; CPLEX never changes them in a solve. The views and the cost/bound queries read the mirror. `colwiseMatrixData` is a cache filled by one `CPXgetcols` over all columns, dropped on every structural edit and rebuilt on the next call; `getColumn` / `getRow` call `CPXgetcols` / `CPXgetrows` directly (CPLEX's entry order in both). A failed CPLEX edit re-reads the mirror from CPLEX; `notifyExternalChange` does the same for changes made through `env()` / `problem()` |
 | Infinity | Input `\|v\| >= 1e20` is infinite and written as `±CPX_INFBOUND`; the mirror holds `±kLpInf` |
-| Edits | `CPXchgobj`, `CPXchgbds` (`'L'` and `'U'` per column), `CPXchgsense` + `CPXchgrhs` + `CPXchgrngval` for rows, `CPXchgcoef`, `CPXaddrows` (+ `CPXchgrngval` for new ranged rows), `CPXaddcols`, `CPXdelrows` / `CPXdelsetrows`, `CPXdelcols` / `CPXdelsetcols` (the mask contract is CPLEX's own), `CPXchgobjsen`, `CPXchgobjoffset`; `loadModel` is `CPXcopylp` + `CPXchgobjoffset` |
+| Edits | `CPXchgobj`, `CPXchgbds` (`'L'` and `'U'` per column), `CPXchgsense` + `CPXchgrhs` + `CPXchgrngval` for rows (only the parts that change), `CPXchgcoef`, `CPXaddrows` (+ `CPXchgrngval` for new ranged rows), `CPXaddcols`, `CPXdelrows` / `CPXdelsetrows`, `CPXdelcols` / `CPXdelsetcols` (the mask contract is CPLEX's own), `CPXchgobjsen`, `CPXchgobjoffset`; `loadModel` is `CPXcopylp` + `CPXchgobjoffset` |
 | Basis | `CPXgetbase` / `CPXcopybase`, statuses per the conventions table; read lazily into a cache that every mutating call drops, so `colBasisStatus` / `rowBasisStatus` cost O(1) after the first. CPLEX keeps its basis across bound, cost and structural edits (`CPXgetbase` succeeds; new rows' logicals basic), as HiGHS does. `setBasis` maps `kNonbasic`/`kZero` to the finite bound (or `CPX_FREE_SUPER` for a free column), an infinite `kLower`/`kUpper` likewise, and repairs the number of basic variables (logicals in, last basic columns out); CPLEX repairs singularity at the solve |
 | `clearSolverState`, `kCold` | CPLEX has no call that drops its basis: the next solve runs with `CPX_PARAM_ADVIND = 0`, and `basisValid()` is false until then |
 | Solve | Refusals first (finite cutoff on a maximisation model, a method or crossover without its capability). Thread policy: `kSerial` sets `CPX_PARAM_THREADS = 1`, `kFixed` sets `num_threads` (0 = CPLEX's automatic count), not restored. Per-request parameters are saved and restored around the call: `TILIM = max(limit, 0)`, `DETTILIM = stop - effort`, `ITLIM`, `BARITLIM`, `OBJULIM` (the cutoff, minimisation), `PREIND`, `ADVIND = 0` for `kCold` or after `clearSolverState`. Method: `kDualSimplex` `CPXdualopt`, `kPrimalSimplex` `CPXprimopt`, `kBarrier` `CPXhybbaropt` with the crossover as its argument (`kOn` automatic, `kOff` none, `kDefault` from `CPX_PARAM_BARCROSSALG`: `-1` none, else that algorithm; CPLEX's default crosses over, like HiGHS's), `kDefault` `CPXlpopt` |
 | Presolve's `INForUNBD` | When presolve was on and the result is `CPX_STAT_INForUNBD`, the original LP is re-solved by primal simplex without presolve under the remaining limits (time, work and iterations: the iteration limit in force less the first call's), as HiGHS does; iterations and effort cover both calls |
-| Results | Fetched once per solve: `CPXgetx`, `CPXgetslack` (activities per the conventions table), `CPXgetpi`, `CPXgetdj`, `CPXgetobjval` (includes the offset), `CPXsolninfo` (solution statuses; `basis_valid` = `CPX_BASIC_SOLN`), `CPXgetdblquality` (`CPX_MAX_PRIMAL_INFEAS`, `CPX_MAX_DUAL_INFEAS`, unscaled), `CPXgetitcnt`, `CPXgetbaritcnt`, the four crossover counts. Edits clear `primalValuesValid` / `dualValuesValid`; the vectors stay |
+| Results | Fetched once per solve: `CPXgetx`, `CPXgetslack` (activities per the conventions table), `CPXgetpi`, `CPXgetdj`, `CPXgetobjval` (includes the offset), `CPXsolninfo` (solution statuses; `basis_valid` = `CPX_BASIC_SOLN`), the infeasibility maxima (computed from the vectors and the basis for an optimal basic solution, else `CPXgetdblquality` `CPX_MAX_PRIMAL_INFEAS` / `CPX_MAX_DUAL_INFEAS`, unscaled), `CPXgetitcnt`, `CPXgetbaritcnt`, the four crossover counts. Edits clear `primalValuesValid` / `dualValuesValid`; the vectors stay |
 | Call outcome | As HiGHS: `kWarning` for a stop short of a verdict (time, iteration or work limit, interrupt, `kUnknown`, `kUnboundedOrInfeasible`), `kOk` for optimal, infeasible, unbounded and cutoff |
 | `currentSolveState` | `CPXgetstat` live; CPLEX discards its solution on any edit, so after one it reports `kNotSolved` with `kWarning` |
 | Tableau | `CPXgetbhead` (cached; `-(i+1)` becomes `num_col + i`), `CPXbinvrow`, `CPXbinvarow`, `CPXbinvacol`, each sign-corrected per position; nonzeros listed in index order. A given `binv_row` is checked for its dimension and not used |
@@ -1783,7 +1783,8 @@ None needed a contract change. To decide in stage 5b or later:
    until the next solve; when true it describes the current basis and
    matrix. Measured on the ranged fixture: CPLEX keeps it across column
    bound, cost, objective sense/offset and nonbasic-coefficient edits and
-   drops it on row-bound edits (the backend rewrites the row's sense), a
+   drops it on row-bound edits that change the row's sense (before the
+   [CPLEX tuning](#cplex-tuning) on every row-bound edit), a
    basic coefficient, `setBasis` and structural edits; HiGHS keeps it
    across bound (row and column) and cost edits and drops it on any
    coefficient change, `setBasis` and structural edits.
@@ -2198,6 +2199,141 @@ agree (and the CPLEX runs are identical to the ones before the cutoff fix:
 no node LP stops on an objective limit there), and the OFF build at `-j 1`
 is still identical to 1a49a15b7f on 2AP05-1.
 Neutrality grep: unchanged from stage 5a.
+
+### CPLEX tuning
+
+Branch `perf/cplex-lp-tuning`, four backend-local commits on top of the
+stage 5b head (1241fc4cff); no header outside `CplexLpBackend`, no neutral
+type and no HiGHS code changed.
+
+**Profile.** `sample` on the Mac (2AP05-1, enigma-0.5) plus a scratch copy
+of the backend that timed every CPLEX call (never committed). Before
+tuning, 2AP05-1 spent 75 % of its run inside `solveNative`; a 0-iteration
+warm dual re-solve cost about 30 us of a node LP with 70 rows. A
+stand-alone loop of `CPXdualopt` on an unchanged 46-row LP took 24 us
+per call, and half of every call was one binary search: CPLEX walks its
+whole parameter table (426 entries, a binary search each) to list the
+changed parameters at the start of every optimization, output channel or
+not. The other measured per-solve costs, in decreasing order:
+`CPXgetdblquality` (263,000 calls on 2AP05-1, about 10 % of the run: four
+per solve, because the node LP asks `currentSolveState` right after the
+solve and that queried CPLEX again), `CPXchgsense` on every row-bound
+edit (it drops the factorization even with the same sense; a rhs or range
+change keeps it), then the per-request parameter scope, `CPXgetdettime`,
+basis get/set and `CPXchgbds` (each well under 1 %). The interrupt callback
+is installed only for solves with a flag, which no node or λ-cleanup solve
+passes; presolve is already off for node LPs; `ADVIND` is untouched.
+
+**Changes** (each kept the `[lp_iface]` cases green in both builds, every
+case run on its own, and `ctest -R hbs` 113 OFF / 118 ON):
+
+| Commit | Change | Effect |
+|---|---|---|
+| ab6c60e544 | `CPX_PARAM_PARAMDISPLAY = 0` in the constructor (clones copy it) | The 46-row loop: 24 us -> 1.7 us per re-solve. Display only: deterministic time and the whole search path are unchanged (same nodes, iterations and ticks on all 8 instances below). 0.87x wall geomean on its own |
+| 6b4cf1b9fa | Row-bound edits write the sense only for rows whose sense changes, the rhs only where it changes, the range only for rows that are or were ranged | An edit that keeps the sense keeps the factorization (`LpIfaceCplexRowEditFactorization`); `hasFactorization` doc updated. Path-changing (different pivots after a kept factorization). The sense changes left are real: on 2AP05-1 and general30 all of them are `'L'` <-> `'E'` (row-active pair branching pins a row to equality), 19,000 on 2AP05-1 |
+| 262deaed37 | `currentSolveState` returns the scalars kept from the solve's `fillResult` until the next mutating call | Removes two thirds of the quality queries; `LpIfaceCplexLiveSolveState` checks kept = re-queried on optimal, infeasible and unbounded LPs |
+| 634255f766 | For an **optimal** basic solution the maximum primal and dual infeasibility are computed from the fetched vectors and the basis (reduced cost against basis status; a row's logical is `+e_i` or `-e_i` by sense); other stops keep `CPXgetdblquality` | About 7 % of a pure-pair run. On 170,000 optimal solves of six instances the dual values were identical to CPLEX's and the primal ones within 4e-9 (CPLEX recomputes `A x`, the slacks come from its basic solution). Not used for other stops: after an objective-limit stop CPLEX's primal measure is not the plain violation of the returned point (0 where the point violates a bound by 0.66) |
+
+**Tuning gain** (motherbase, i7-11700K, pinned binaries, `-r lp-lp -j 1
+-t 300`, three jobs at a time on separate physical cores, arms alternating
+per instance, three repetitions, median wall; every run optimal with the
+same objective). `pd only` is ab6c60e544 alone (search path identical to
+untuned); `highs` is `--lp-backend highs` from the tuned binary:
+
+| Instance | highs | untuned | pd only | tuned | tuned / untuned | tuned / highs | nodes highs / untuned / tuned |
+|---|---|---|---|---|---|---|---|
+| 2AP05-1 | 2.64 | 4.04 | 2.67 | 2.77 | 0.69 | 1.05 | 19853 / 23578 / 28549 |
+| enigma-0.5 | 6.89 | 8.26 | 5.62 | 5.00 | 0.61 | 0.73 | 40141 / 47267 / 47267 |
+| general30-10-2 | 2.52 | 3.22 | 2.68 | 2.30 | 0.71 | 0.91 | 5617 / 6772 / 6665 |
+| OR5x500-25_7 | 2.90 | 2.49 | 2.38 | 2.17 | 0.87 | 0.75 | 477 / 569 / 569 |
+| bmilplib_410_10 | 2.52 | 1.75 | 1.70 | 1.65 | 0.94 | 0.65 | 85 / 87 / 87 |
+| interKP-400-3-1 | 4.78 | 3.00 | 2.88 | 2.70 | 0.90 | 0.56 | 623 / 591 / 635 |
+| xuLarge500-1 | 3.64 | 2.59 | 2.55 | 2.54 | 0.98 | 0.70 | 81 / 75 / 75 |
+| eil33-2_0_100 | 4.43 | 2.30 | 2.29 | 2.22 | 0.97 | 0.50 | 17 / 17 / 17 |
+| geomean | | | 0.87x | 0.82x | | 0.71x | |
+
+Untuned CPLEX was 0.87x HiGHS on these eight (1.53x on 2AP05-1, 1.20x on
+enigma-0.5, 1.28x on general30); tuned it is 0.71x and loses only
+2AP05-1, by 5 %, with 44 % more nodes than HiGHS.
+
+**Larger LPs** (same box and protocol, one repetition, `-t 300`, the
+tuned binary with `--lp-backend highs` and `cplex`). 30 instances picked
+by presolved model size (2e4 to 5e6 nonzeros) and root-LP share from the
+curated 434 plus interKP-400 from the full collection: miplib-based
+general bilevel (n3seq24, bab, ex9/ex10, sing, satellites2,
+supportcase19, air04, eil33/eilA101, s250r10, neos-631710, co-100, nw04),
+xuLarge500-1000, bmilplib_460_1, interKP-400 and OR5/OR30.
+
+| | HiGHS | CPLEX |
+|---|---|---|
+| Solved (optimal + infeasible) | 24 | 23 |
+| Lost / gained | | ex10_50_50 lost (root LP not finished in 300 s) / none |
+| Status or objective disagreements | | none (23 common; satellites2 -29.99949 vs -30 is inside the 0.01 % gap, as in stage 5b) |
+| Shifted geomean, shift 1, 23 common | 13.21 s | 8.99 s (0.68x) |
+| Shifted geomean, shift 10 | 15.82 s | 11.26 s (0.71x) |
+
+| Instance | HiGHS s | CPLEX s | ratio | root s HiGHS / CPLEX | nodes |
+|---|---|---|---|---|---|
+| n3seq24_0_100 | 235.2 | 19.1 | 0.08 | 223.9 / 9.6 | 1 / 1 |
+| ex9_0_100 | 24.1 | 6.3 | 0.26 | 21.4 / 3.7 | 1 / 1 |
+| n3seq24_50_50 | 32.8 | 8.7 | 0.27 | 25.5 / 1.4 | 1 / 1 |
+| ex10_0_100 | 83.9 | 28.9 | 0.34 | 79.6 / 22.5 | 1 / 1 |
+| satellites2-40_50_50 | 9.7 | 4.2 | 0.43 | 8.9 / 3.4 | 1 / 1 |
+| eil33-2_0_100 | 4.5 | 2.2 | 0.50 | 2.4 / 1.3 | 17 / 17 |
+| sing44_0_100 | 10.1 | 5.7 | 0.56 | 7.1 / 2.7 | 1 / 1 |
+| interKP-400-100-3-1 | 4.8 | 2.8 | 0.58 | 1.7 / 1.0 | 623 / 635 |
+| bab6_0_100 | 18.7 | 11.3 | 0.60 | 15.0 / 7.6 | 1 / 1 |
+| interKP-400-100-5-1 | 4.3 | 2.8 | 0.65 | 1.3 / 0.9 | 670 / 555 |
+| sing326_0_100 | 9.0 | 5.8 | 0.65 | 6.2 / 3.1 | 1 / 1 |
+| xuLarge500-1 | 3.9 | 2.7 | 0.69 | 1.7 / 1.5 | 81 / 75 |
+| xuLarge700-9 | 7.5 | 5.6 | 0.74 | 3.0 / 3.1 | 65 / 49 |
+| xuLarge900-9 | 11.8 | 8.9 | 0.75 | 5.4 / 4.9 | 41 / 42 |
+| OR5x500-0.25_7.dat-100 | 2.9 | 2.2 | 0.77 | 1.1 / 0.7 | 477 / 569 |
+| bmilplib_460_1 | 2.4 | 1.9 | 0.78 | 1.4 / 1.2 | 11 / 9 |
+| xuLarge1000-3 | 15.1 | 12.8 | 0.85 | 7.1 / 6.2 | 113 / 118 |
+| satellites2-40_0_100 | 4.9 | 4.5 | 0.91 | 3.8 / 3.4 | 1 / 1 |
+| bab2_0_100 | 26.4 | 24.9 | 0.94 | 20.1 / 18.1 | 1 / 1 |
+| xuLarge1000-1 | 15.0 | 16.1 | 1.08 | 7.5 / 10.4 | 72 / 71 |
+| supportcase19_50_50 (infeasible) | 62.8 | 70.0 | 1.12 | 43.0 / 51.0 | 1 / 1 |
+| air04-0.100000 | 11.1 | 17.2 | 1.55 | 7.1 / 5.0 | 261 / 1073 |
+| ex9_50_50 | 20.1 | 177.3 | 8.84 | 18.4 / 175.6 | 1 / 1 |
+| ex10_50_50 | 85.2 | time limit | | 80.9 / 296.2 | 1 / 0 |
+
+Time limit on both (root s HiGHS / CPLEX; nodes): OR30x500-0.25_2.dat-50
+(2.6 / 1.6; 81,493 / 120,127), co-100_0_100 (85 / 58; 11 / 645),
+eilA101-2_0_100 (59 / 106; 6 / 282), neos-631710_0_100 (221 / 41; 2 /
+849), nw04-0.500000 (21 / 18; 20 / 1,688), s250r10_0_100 (90 / 31; root
+LP done, no node). On CPLEX the root LP finishes sooner on 4 of the 6 and
+the search gets far deeper in the same 300 s.
+
+The gain comes from the root LP: on most single-node instances it is the
+whole difference. The exceptions are two cold root LPs, ex9_50_50 and
+ex10_50_50 (degenerate KKT models, presolve off as the node LP asks):
+CPLEX's default dual pricing takes 136 s on ex9_50_50 on the Mac against
+HiGHS's 15 s. Full steepest edge (`CPX_PARAM_DPRIIND = 2`) brings it to
+47 s and ex10_50_50 to 199 s; HiGHS's root race (M8) is not available on
+CPLEX.
+
+**Measured and not adopted:**
+
+- `kDefault` warm re-solves by `CPXdualopt` instead of `CPXlpopt` (the
+  λ-cleanup and the auxiliary LPs). `CPXlpopt`'s automatic choice is not
+  plain dual simplex on these warm starts (different iteration counts;
+  after cost-only changes primal is the natural choice): λ-cleanup time
+  per call -5 to -17 % on 2AP05-1, enigma, eil33 and xuLarge500, +3 % on
+  general30. Mixed, small and path-changing.
+- Global pricing, scaling and perturbation (`DPRIIND` 1, 2, 3, 5;
+  `SCAIND` -1, 1; `PERIND` 1) over six instances: none consistently
+  better. Devex (5) halved interKP-400's dual simplex time and matched
+  elsewhere except 2AP05-1 (more nodes); no scaling (-1) and aggressive
+  scaling (1) were worse on most. Path-changing on pure-pair trees whose
+  node counts swing tens of percent by seed alone, so eight instances
+  cannot decide them.
+- Steepest edge for cold dual solves only (the ex9/ex10 root LPs above):
+  promising, not validated over a set; it also changes the root vertex.
+- Skipping the per-request parameter scope (`TILIM`, `OBJULIM`, `OBJLLIM`
+  get/set/restore): about 0.2 us per solve; not restoring would leak them
+  into `clone()`'s copied parameters.
 
 ### Limitations and open questions
 
