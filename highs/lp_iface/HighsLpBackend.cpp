@@ -782,8 +782,9 @@ LpReturn HighsLpBackend::addRows(LpIndex num, const double* lower,
                                  const LpIndex* start, const LpIndex* index,
                                  const double* value) {
   // Checked here: HiGHS can refuse a bad call after appending part of it
-  // (the cost of a refused addCols stayed in col_cost_).
-  if (!validAddVectors(num, num_nz, start, index, numCols()))
+  // (the cost and bounds of an addCols refused for a duplicate index or a
+  // value >= large_matrix_value stayed in col_cost_ etc.).
+  if (!validAddVectors(num, num_nz, start, index, value, numCols()))
     return LpReturn::kError;
   dropEmulatedIterate();
   const LpIndex m0 = numRows();
@@ -798,7 +799,7 @@ LpReturn HighsLpBackend::addCols(LpIndex num, const double* cost,
                                  const double* lower, const double* upper,
                                  LpIndex num_nz, const LpIndex* start,
                                  const LpIndex* index, const double* value) {
-  if (!validAddVectors(num, num_nz, start, index, numRows()))
+  if (!validAddVectors(num, num_nz, start, index, value, numRows()))
     return LpReturn::kError;
   dropEmulatedIterate();
   const LpIndex n0 = numCols();

@@ -1654,6 +1654,17 @@ positions and columns) already refused out-of-range indices on both
 backends; `LpIfaceConformanceIndexRange` checks all of them, and that
 nothing changed (counts after each call, the held model, the warm optimum).
 
+Round 3 added the values: HiGHS also appends an `addCols`' cost and
+bounds (an `addRows`' row bounds) before it refuses a coefficient with
+`|a| >=` its `large_matrix_value`, leaving `num_col_` and `col_cost_` out
+of step, while CPLEX accepted such a coefficient. `validAddVectors` now
+also refuses a value that is not finite or has `|a| >= kLpLargeMatrixValue`
+(`LpSolverTypes.h`, 1e15: HiGHS's default `large_matrix_value`), so both
+backends refuse with nothing changed. A HiGHS run with a raised
+`large_matrix_value` still gets the neutral 1e15 limit on adds. Only
+error paths change: the MIP's cut rows never reach 1e15 (HiGHS refused
+them before), and the `-j 1` control is identical.
+
 ### Limitations and findings against the contract
 
 None needed a contract change. To decide in stage 5b or later:

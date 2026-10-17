@@ -4414,7 +4414,8 @@ TEST_CASE("LpIfaceConformanceInvalidBounds", "[lp_iface]") {
   }
 }
 
-// Out-of-range indices (and a column or row listing an index twice) are
+// Out-of-range indices (and a column or row listing an index twice, or a
+// coefficient that is not finite or reaches kLpLargeMatrixValue) are
 // refused by every indexed call with kError and nothing changed.
 TEST_CASE("LpIfaceConformanceIndexRange", "[lp_iface]") {
   const LpModel model = toModel(ifaceRangedLp());
@@ -4489,6 +4490,25 @@ TEST_CASE("LpIfaceConformanceIndexRange", "[lp_iface]") {
       REQUIRE(be->addCols(1, &one, &zero, &one, 2, &start, twice, values) ==
               LpReturn::kError);
       REQUIRE((be->numCols() == n && be->numRows() == m));
+    }
+    // Values that are not finite or reach kLpLargeMatrixValue.
+    {
+      const LpIndex start = 0, index = 0;
+      const double values[3] = {kLpLargeMatrixValue, -2e15, std::nan("")};
+      for (double v : values) {
+        INFO("value " << v);
+        REQUIRE(be->addRows(1, &zero, &one, 1, &start, &index, &v) ==
+                LpReturn::kError);
+        REQUIRE((be->numCols() == n && be->numRows() == m));
+        REQUIRE(be->addCols(1, &one, &zero, &one, 1, &start, &index, &v) ==
+                LpReturn::kError);
+        REQUIRE((be->numCols() == n && be->numRows() == m));
+      }
+      // Just below the threshold is accepted (then removed again).
+      const double fine = 0.5 * kLpLargeMatrixValue;
+      REQUIRE(be->addCols(1, &one, &zero, &one, 1, &start, &index, &fine) ==
+              LpReturn::kOk);
+      REQUIRE(be->deleteColsRange(n, n) == LpReturn::kOk);
     }
     requireHoldsModel(*be, model);
     // Nothing changed: still the same optimum, warm.

@@ -11,6 +11,7 @@
 #include "lp_iface/LpSolverInterface.h"
 
 #include <algorithm>
+#include <cmath>
 
 LpSolverInterface::LpSolverInterface() {}
 
@@ -175,10 +176,14 @@ void LpSolverInterface::dropEmulatedIterate() {
 
 bool LpSolverInterface::validAddVectors(LpIndex num, LpIndex num_nz,
                                         const LpIndex* start,
-                                        const LpIndex* index, LpIndex dim) {
+                                        const LpIndex* index,
+                                        const double* value, LpIndex dim) {
   if (num < 0 || num_nz < 0) return false;
   if (num_nz == 0) return true;
-  if (start == nullptr || index == nullptr || num == 0) return false;
+  if (start == nullptr || index == nullptr || value == nullptr || num == 0)
+    return false;
+  for (LpIndex el = 0; el < num_nz; el++)
+    if (!(std::fabs(value[el]) < kLpLargeMatrixValue)) return false;  // NaN too
   if (static_cast<LpIndex>(add_vector_marks_.size()) < dim)
     add_vector_marks_.resize(dim, -1);
   bool valid = true;

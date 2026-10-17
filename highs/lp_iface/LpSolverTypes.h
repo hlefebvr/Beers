@@ -41,6 +41,9 @@ typedef int64_t LpCount;
 // treated as infinite (the common solver convention; design note).
 const double kLpInf = std::numeric_limits<double>::infinity();
 const double kLpInfiniteBound = 1e20;
+// Matrix coefficients with |a| >= kLpLargeMatrixValue (or not finite) are
+// refused by every add, before the backend's solver sees them.
+const double kLpLargeMatrixValue = 1e15;
 // No iteration limit.
 const LpCount kLpCountInf = std::numeric_limits<LpCount>::max();
 

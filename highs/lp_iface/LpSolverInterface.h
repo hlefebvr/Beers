@@ -327,12 +327,14 @@ class LpSolverInterface {
   void dropEmulatedIterate();
 
   // The `num` sparse vectors of an addRows/addCols call (start has num
-  // entries, the last vector ends at num_nz): starts nondecreasing within
-  // [0, num_nz], every index in [0, dim), no index twice in one vector.
-  // O(num + num_nz) amortised.  Backends refuse a call that fails it before
-  // touching their solver, so a refused add changes nothing.
+  // entries, the last vector ends at num_nz): starts tiling [0, num_nz],
+  // every index in [0, dim), no index twice in one vector, every value
+  // finite with |value| < kLpLargeMatrixValue.  O(num + num_nz) amortised.
+  // Backends refuse a call that fails it before touching their solver, so
+  // a refused add changes nothing.
   bool validAddVectors(LpIndex num, LpIndex num_nz, const LpIndex* start,
-                       const LpIndex* index, LpIndex dim);
+                       const LpIndex* index, const double* value,
+                       LpIndex dim);
 
  private:
   LpSolveResult last_result_;
