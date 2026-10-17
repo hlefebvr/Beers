@@ -2130,14 +2130,22 @@ a gate.
 
 | Build | Result |
 |---|---|
-| Default (`LP_IFACE_CPLEX=OFF`) | full `ctest` 281/281; `ctest -R hbs --no-tests=error` 113/113, including `hbs_lp_backend_cplex_refused`; each `[lp_iface]` case on its own (56) |
-| `LP_IFACE_CPLEX=ON` | full `ctest` 286/286; `ctest -R hbs` 118/118, including the six `hbs_*_lp_backend_cplex*` cases (one at `-j 2`); each `[lp_iface]` case on its own (63, the conformance cases on both backends) |
+| Default (`LP_IFACE_CPLEX=OFF`) | full `ctest` 281/281; `ctest -R hbs --no-tests=error` 113/113, including `hbs_lp_backend_cplex_refused`; each `[lp_iface]` case on its own (56; 57 after the review follow-ups) |
+| `LP_IFACE_CPLEX=ON` | full `ctest` 286/286; `ctest -R hbs` 118/118, including the six `hbs_*_lp_backend_cplex*` cases (one at `-j 2`); each `[lp_iface]` case on its own (63, the conformance cases on both backends; 64 after the review follow-ups) |
 | Every stage 5b commit | builds `highs-bilevel-bin`, `highs-bin` and `unit_tests` in both configurations |
 | Default behaviour | `-j 1`, OFF build against 1a49a15b7f: 2AP05-1, enigma-0.500000, interdiction40-7 identical (deterministic fields and full logs except wall-clock lines) |
 
 New cases: `LpIfaceBackendOption` (default, refusals, lower-casing, a MIP on
 each available backend with the same optimum, per-instance choice, one
-CPLEX thread by default and in a clone), `LpIfaceConformanceRowwiseHighsLp`.
+CPLEX thread by default and in a clone), `LpIfaceConformanceRowwiseHighsLp`,
+and (review follow-up) `LpIfaceConformanceBarrierNoSpuriousCutoff`.
+
+After the review follow-ups (fe0b4e8fae .. 658eacd73f) the suites were
+re-run with the same counts (full `ctest` 281 / 286, `-R hbs` 113 / 118),
+`--lp-backend highs` vs `cplex` at `-j 1` on 2AP05-1 and eil33-2_0_100
+agree (and the CPLEX runs are identical to the ones before the cutoff fix:
+no node LP stops on an objective limit there), and the OFF build at `-j 1`
+is still identical to 1a49a15b7f on 2AP05-1.
 Neutrality grep: unchanged from stage 5a.
 
 ### Limitations and open questions
