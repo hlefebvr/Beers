@@ -95,3 +95,49 @@ In deterministic mode the same budgets are driven by cumulative simplex WORK -- 
     synthetic ticks/s max/min  3.0x   (CV 0.40)
 
 so ticks track wall time about 13x better. The residual 3x is a documented tolerance, not exactness: a budget calibrated to T seconds is T within roughly that factor across model classes.
+
+# Auxiliary-LP stops and budget sizing (issue #27, 2026-10-17)
+
+## Contract
+
+Under `HBS_DETERMINISTIC` an auxiliary LP that can run into its budget stops
+on WORK: a `kCallbackSimplexInterrupt` callback compares the model's
+`cumulativeSyntheticTick()` with a per-solve stop tick.  Its `time_limit` is
+only the safety net, `max(1, kHeurWallFactor x cap) + 0.05` s for a single
+engine (`root_primal.hpp`), further clamped to the `-t` wall left where the
+caller knows it.  Sites: DVS (`DualVertexSearch::run_lp`), the greedy
+follower LP (`BilevelGreedy::optimize`), PADM, the user dual completion, and
+the rounding polish (`BilevelRounding::polish_solve`, since #27; before, the
+polish LP stopped on its wall limit, and neos-933966_0_100's first polish
+ended at 8,282 or 8,368 iterations depending on the run).
+
+`Highs::time_limit` is read against the instance's CUMULATIVE run clock.
+Every model that persists across solves must offset it by `getRunTime()`;
+the polish wrote an absolute cap, which made one fire's cap a budget over
+all fires together (#27).
+
+## Size effort budgets from deterministic quantities only
+
+`padm_opts_.bnb_time_limit` is `-t` minus the WALL preparation time
+(`set_heuristic_time_budget`), so any budget sized from it moves with machine
+load in its last digits.  That is invisible until a heuristic runs to the
+cap: then the stop tick of its last LP moves with it.  mine-90-10_50_50 at
+`-j 1 -t 60` showed exactly that in the no-point DVS fallback (lp_iters
+82,068-82,084, `result=time-nofeas`); the wall safety net never bound.
+`dvs_nopoint_cap()` now reads `padm_opts_.nominal_time_limit`, the `-t` as
+given, and `hbs_dvs_nopoint_repro` repeats that run three times.
+
+Still sized from `bnb_time_limit` (effort budgets that can carry load-dependent
+digits when they bind exactly): `bnb_time_left()` and so every
+`heur_budget()` clamp near the end of the effort budget; the PADM caps'
+`0.1 x bnb_time_limit` fallback (only with `HBS_HEUR_POOL_FRAC=0`); the
+greedy completion's uncapped budget; `user_call_cap()`'s 0.05 default; the
+node-heuristic pools.  The soft root pool (`heur_pool_size`) is WALL by
+design (see `HBS_HEUR_POOL_FRAC` in solver_options.md).
+
+## Known remaining wall stops
+
+A DVS call whose work model underestimates its LPs by more than
+`kHeurWallFactor` still ends on the wall net (archived `-t 300` logs:
+`DVS (no point)` 150.05 s on neos-5049753-cuanza_50_50, i.e. exactly
+5 x 30 + 0.05), and is load-dependent there by construction.
