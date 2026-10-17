@@ -416,7 +416,12 @@ void CplexLpBackend::touched(bool structural) {
 }
 
 LpReturn CplexLpBackend::loadModelInternal(const LpModel& model) {
-  if (!ok() || !model.consistent()) return LpReturn::kError;
+  if (!ok() || !model.consistent() ||
+      !lpBoundsValid(model.num_col, model.col_lower.data(),
+                     model.col_upper.data()) ||
+      !lpBoundsValid(model.num_row, model.row_lower.data(),
+                     model.row_upper.data()))
+    return LpReturn::kError;
   const LpIndex n = model.num_col, m = model.num_row;
   std::vector<char> sense(m);
   std::vector<double> rhs(m), range(m);
@@ -776,6 +781,7 @@ LpReturn CplexLpBackend::writeColBounds(LpIndex num, const LpIndex* cols,
     return LpReturn::kError;
   for (LpIndex k = 0; k < num; k++)
     if (cols[k] < 0 || cols[k] >= numCols()) return LpReturn::kError;
+  if (!lpBoundsValid(num, lower, upper)) return LpReturn::kError;
   if (num == 0) return LpReturn::kOk;
   std::vector<int> index(2 * num);
   std::vector<char> lu(2 * num);
@@ -824,6 +830,7 @@ LpReturn CplexLpBackend::writeRowBounds(LpIndex num, const LpIndex* rows,
   if (!ok() || num < 0 ||
       (num > 0 && (rows == nullptr || lower == nullptr || upper == nullptr)))
     return LpReturn::kError;
+  if (!lpBoundsValid(num, lower, upper)) return LpReturn::kError;
   std::vector<char> sense(num);
   std::vector<double> rhs(num), range(num);
   for (LpIndex k = 0; k < num; k++) {
@@ -884,7 +891,8 @@ LpReturn CplexLpBackend::addRows(LpIndex num, const double* lower,
   if (lower == nullptr || upper == nullptr ||
       (num_nz > 0 && (start == nullptr || index == nullptr || value == nullptr)))
     return LpReturn::kError;
-  if (!validAddVectors(num, num_nz, start, index, numCols()))
+  if (!validAddVectors(num, num_nz, start, index, numCols()) ||
+      !lpBoundsValid(num, lower, upper))
     return LpReturn::kError;
   std::vector<char> sense(num);
   std::vector<double> rhs(num), range(num);
@@ -935,7 +943,8 @@ LpReturn CplexLpBackend::addCols(LpIndex num, const double* cost,
   if (cost == nullptr || lower == nullptr || upper == nullptr ||
       (num_nz > 0 && (start == nullptr || index == nullptr || value == nullptr)))
     return LpReturn::kError;
-  if (!validAddVectors(num, num_nz, start, index, numRows()))
+  if (!validAddVectors(num, num_nz, start, index, numRows()) ||
+      !lpBoundsValid(num, lower, upper))
     return LpReturn::kError;
   std::vector<double> lb(num), ub(num);
   for (LpIndex k = 0; k < num; k++)

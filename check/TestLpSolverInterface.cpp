@@ -4367,6 +4367,53 @@ TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
   }
 }
 
+// A lower bound of +inf or an upper bound of -inf is invalid: loads, bound
+// edits and adds refuse it with kError and the model stays as it was.
+TEST_CASE("LpIfaceConformanceInvalidBounds", "[lp_iface]") {
+  const LpModel model = toModel(ifaceRangedLp());
+  const double pairs[4][2] = {
+      {kLpInf, kLpInf}, {kLpInf, -kLpInf}, {1e25, 5.0}, {5.0, -1e20}};
+  REQUIRE(lpBoundsValid(-kLpInf, kLpInf));
+  REQUIRE(lpBoundsValid(5.0, 4.0));  // crossed but finite: valid input
+  for (LpBackendKind kind : conformanceBackends()) {
+    INFO("backend " << lpBackendName(kind));
+    for (const auto& p : pairs) {
+      INFO("bounds [" << p[0] << ", " << p[1] << "]");
+      REQUIRE(!lpBoundsValid(p[0], p[1]));
+      std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
+      REQUIRE(be->loadModel(model) == LpReturn::kOk);
+      for (int what = 0; what < 2; what++) {
+        LpModel bad = model;
+        (what ? bad.row_lower[1] : bad.col_lower[1]) = p[0];
+        (what ? bad.row_upper[1] : bad.col_upper[1]) = p[1];
+        REQUIRE(be->loadModel(bad) == LpReturn::kError);
+        requireHoldsModel(*be, model);
+      }
+      const LpIndex one = 1;
+      std::vector<double> lo(2, p[0]), up(2, p[1]);
+      REQUIRE(be->changeColBounds(1, &one, &lo[0], &up[0]) ==
+              LpReturn::kError);
+      REQUIRE(be->changeRowBounds(1, &one, &lo[0], &up[0]) ==
+              LpReturn::kError);
+      REQUIRE(be->changeColBoundsRange(1, 2, lo.data(), up.data()) ==
+              LpReturn::kError);
+      REQUIRE(be->changeRowBoundsRange(1, 2, lo.data(), up.data()) ==
+              LpReturn::kError);
+      const LpIndex start = 0, index = 0;
+      const double value = 1.0, cost = 0.0;
+      REQUIRE(be->addRows(1, &lo[0], &up[0], 1, &start, &index, &value) ==
+              LpReturn::kError);
+      REQUIRE(be->addCols(1, &cost, &lo[0], &up[0], 1, &start, &index,
+                          &value) == LpReturn::kError);
+      requireHoldsModel(*be, model);
+      LpSolveResult result;
+      REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
+      REQUIRE(result.status == LpStatus::kOptimal);
+      REQUIRE(closeRel(result.objective, -5.0, 1e-9));
+    }
+  }
+}
+
 // Out-of-range indices (and a column or row listing an index twice) are
 // refused by every indexed call with kError and nothing changed.
 TEST_CASE("LpIfaceConformanceIndexRange", "[lp_iface]") {

@@ -50,6 +50,14 @@ enum class LpReturn { kOk = 0, kWarning, kError };
 // The worse of two call outcomes.
 LpReturn lpWorseReturn(LpReturn a, LpReturn b);
 
+// A bound pair is invalid when lower is +infinity or upper is -infinity
+// (|v| >= kLpInfiniteBound counts as infinite): no point satisfies it, and
+// loads and edits refuse it (kError, model unchanged).  Crossed finite
+// bounds are valid input (LpSolverInterface, "Crossed bounds").
+bool lpBoundsValid(double lower, double upper);
+// Every pair of the two arrays (num entries) is valid.
+bool lpBoundsValid(LpIndex num, const double* lower, const double* upper);
+
 // Objective sense.
 enum class LpSense { kMinimize = 0, kMaximize };
 

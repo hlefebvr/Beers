@@ -10,6 +10,18 @@
  */
 #include "lp_iface/LpSolverTypes.h"
 
+bool lpBoundsValid(double lower, double upper) {
+  return lower < kLpInfiniteBound && upper > -kLpInfiniteBound;
+}
+
+bool lpBoundsValid(LpIndex num, const double* lower, const double* upper) {
+  if (num <= 0) return true;
+  if (lower == nullptr || upper == nullptr) return false;
+  for (LpIndex k = 0; k < num; k++)
+    if (!lpBoundsValid(lower[k], upper[k])) return false;
+  return true;
+}
+
 LpReturn lpWorseReturn(LpReturn a, LpReturn b) {
   return static_cast<int>(a) >= static_cast<int>(b) ? a : b;
 }

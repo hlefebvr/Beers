@@ -107,6 +107,9 @@ class LpSolverInterface {
   virtual LpReturn getModel(LpModel& model) const;
 
   // ---- Edits ------------------------------------------------------------
+  // Invalid bounds: a lower bound of +infinity or an upper bound of
+  // -infinity (lpBoundsValid) makes a load, a bound edit or an add refuse
+  // with kError and leave the model unchanged.
   // Crossed bounds (lower > upper) are accepted by every load and edit
   // (kOk, or kWarning: a backend may warn), and
   // the views and queries report them as given.  While a row or column

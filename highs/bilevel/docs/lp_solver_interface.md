@@ -1598,6 +1598,23 @@ the stage 2 exceptions plus the enumerator `LpBackendKind::kCplex`
 (`LpSolverTypes.h`, `LpSolverTypes.cpp`) and its name string `"cplex"`
 (`LpSolverTypes.cpp`).
 
+### Invalid bounds (re-review)
+
+A lower bound of `+inf` or an upper bound of `-inf` (`[+inf, +inf]`,
+`[+inf, -inf]`, `[+inf, 5]`, `[5, -inf]`; `|v| >= 1e20` counts as
+infinite) has no feasible point, and the backends disagreed: CPLEX
+accepted every such load and edit (solving `[+inf, +inf]` on a column to
+`kOptimal`), HiGHS refused every edit and add but kept the model of a
+refused `passModel`. Contract (`lpBoundsValid` in `LpSolverTypes.h`, the
+edit section of `LpSolverInterface.h`): such a bound is invalid, and a
+load, bound edit or add refuses it with `kError` and the model unchanged,
+on every backend. The HiGHS backend checks loads (`loadModel`,
+`loadHighsLp`; O(n + m), loads only) and relies on HiGHS for edits; the
+CPLEX backend checks loads, bound edits and adds.
+`LpIfaceConformanceInvalidBounds` covers the four pairs on loads (the
+previous model kept), set and range bound edits and adds, on both
+backends.
+
 ### Index validation (re-review)
 
 CPLEX checks no index unless its data check is on: `addRows` / `addCols`

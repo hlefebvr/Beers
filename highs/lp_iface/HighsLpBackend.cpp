@@ -73,6 +73,17 @@ HighsInt countToHighs(LpCount count) {
              : static_cast<HighsInt>(count);
 }
 
+// HiGHS's passModel refuses a lower bound of +inf or an upper bound of
+// -inf with kError but keeps the model; the backend refuses it first.
+bool boundsValid(const HighsLp& lp) {
+  const LpIndex n = static_cast<LpIndex>(lp.col_lower_.size());
+  const LpIndex m = static_cast<LpIndex>(lp.row_lower_.size());
+  return n == static_cast<LpIndex>(lp.col_upper_.size()) &&
+         m == static_cast<LpIndex>(lp.row_upper_.size()) &&
+         lpBoundsValid(n, lp.col_lower_.data(), lp.col_upper_.data()) &&
+         lpBoundsValid(m, lp.row_lower_.data(), lp.row_upper_.data());
+}
+
 bool hasNonContinuous(const HighsLp& lp) {
   for (size_t j = 0; j < lp.integrality_.size(); j++)
     if (lp.integrality_[j] != HighsVarType::kContinuous) return true;
@@ -438,7 +449,12 @@ bool HighsLpBackend::honoursInterrupt(LpMethod method) const {
 // ---- Model ----------------------------------------------------------------------
 
 LpReturn HighsLpBackend::loadModel(const LpModel& model) {
-  if (!model.consistent()) return LpReturn::kError;
+  if (!model.consistent() ||
+      !lpBoundsValid(model.num_col, model.col_lower.data(),
+                     model.col_upper.data()) ||
+      !lpBoundsValid(model.num_row, model.row_lower.data(),
+                     model.row_upper.data()))
+    return LpReturn::kError;
   HighsLp lp;
   toHighsLp(model, lp);
   dropEmulatedIterate();
@@ -448,7 +464,12 @@ LpReturn HighsLpBackend::loadModel(const LpModel& model) {
 }
 
 LpReturn HighsLpBackend::loadModel(LpModel&& model) {
-  if (!model.consistent()) return LpReturn::kError;
+  if (!model.consistent() ||
+      !lpBoundsValid(model.num_col, model.col_lower.data(),
+                     model.col_upper.data()) ||
+      !lpBoundsValid(model.num_row, model.row_lower.data(),
+                     model.row_upper.data()))
+    return LpReturn::kError;
   HighsLp lp;
   if (convert_index_ && lp_iface_highs::kSameIndex) {
     // forceIndexConversionForTesting(): take the converting copy a HIGHSINT64 build
@@ -465,7 +486,8 @@ LpReturn HighsLpBackend::loadModel(LpModel&& model) {
 }
 
 LpReturn HighsLpBackend::loadHighsLp(const HighsLp& lp) {
-  if (lp_iface_highs::hasNonContinuous(lp)) return LpReturn::kError;
+  if (lp_iface_highs::hasNonContinuous(lp) || !lp_iface_highs::boundsValid(lp))
+    return LpReturn::kError;
   dropEmulatedIterate();
   const LpReturn status = returnFromHighs(highs_.passModel(lp));
   recountCrossed();
@@ -473,7 +495,8 @@ LpReturn HighsLpBackend::loadHighsLp(const HighsLp& lp) {
 }
 
 LpReturn HighsLpBackend::loadHighsLp(HighsLp&& lp) {
-  if (lp_iface_highs::hasNonContinuous(lp)) return LpReturn::kError;
+  if (lp_iface_highs::hasNonContinuous(lp) || !lp_iface_highs::boundsValid(lp))
+    return LpReturn::kError;
   dropEmulatedIterate();
   const LpReturn status = returnFromHighs(highs_.passModel(std::move(lp)));
   recountCrossed();
