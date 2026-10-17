@@ -1473,3 +1473,10 @@ void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,
 }
 
 void HighsLpBackend::forceIndexConversionForTesting() { convert_index_ = true; }
+
+LpBackendKind lpBackendFromOptions(const HighsOptions& options) {
+  LpBackendKind kind = defaultLpBackend();
+  if (!lpBackendFromString(options.lp_backend, kind))
+    kind = defaultLpBackend();
+  return kind;
+}

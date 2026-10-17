@@ -15,6 +15,7 @@
 #include <cctype>
 
 #include "HighsExternalApi.h"
+#include "lp_iface/LpSolverInterface.h"
 #include "util/stringutil.h"
 
 void highsOpenLogFile(HighsLogOptions& log_options,
@@ -137,6 +138,26 @@ bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
                  kIpmString.c_str(), kIpxString.c_str());
     return false;
   }
+}
+
+bool optionLpBackendOk(const HighsLogOptions& report_log_options,
+                       const string& value) {
+  LpBackendKind kind = LpBackendKind::kNone;
+  if (!lpBackendFromString(value, kind)) {
+    highsLogUser(report_log_options, HighsLogType::kError,
+                 "Value \"%s\" for LP backend option (\"%s\") is not one of "
+                 "\"highs\" or \"cplex\"\n",
+                 value.c_str(), kLpBackendString.c_str());
+    return false;
+  }
+  if (!lpBackendAvailable(kind)) {
+    highsLogUser(report_log_options, HighsLogType::kError,
+                 "LP backend \"%s\" (option \"%s\") is not compiled into "
+                 "this build\n",
+                 value.c_str(), kLpBackendString.c_str());
+    return false;
+  }
+  return true;
 }
 
 bool optionMipIpmSolverOk(const HighsLogOptions& report_log_options,
@@ -475,6 +496,9 @@ OptionStatus checkOptionValue(const HighsLogOptions& report_log_options,
       return OptionStatus::kIllegalValue;
   } else if (option.name == kMipIpmSolverString) {
     if (!optionMipIpmSolverOk(report_log_options, value))
+      return OptionStatus::kIllegalValue;
+  } else if (option.name == kLpBackendString) {
+    if (!optionLpBackendOk(report_log_options, value))
       return OptionStatus::kIllegalValue;
   } else if (option.name == kParallelString) {
     if (!optionOffChooseOnOk(report_log_options, option.name, value))

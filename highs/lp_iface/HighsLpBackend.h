@@ -427,4 +427,13 @@ class HighsLpBackend : public LpSolverInterface {
   mutable std::vector<double> matrix_value_scratch_;
 };
 
+// ---- Selection from HiGHS options ------------------------------------------
+// The backend the HiGHS option `lp_backend` selects.  The option is
+// validated when set (optionLpBackendOk: a known name, compiled into this
+// build), so this never falls back; an unparsable value (impossible through
+// the option setters) is defaultLpBackend().  Every LP the solver builds on
+// the interface takes its backend from the options of the model it serves,
+// so the choice is per solver instance, not process-wide.
+LpBackendKind lpBackendFromOptions(const HighsOptions& options);
+
 #endif  // LP_IFACE_HIGHS_LP_BACKEND_H_

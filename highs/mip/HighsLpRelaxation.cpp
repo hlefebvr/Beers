@@ -443,7 +443,8 @@ LpSettings HighsLpRelaxation::relaxationSettings(const HighsOptions& mo) {
 
 HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
     : mipsolver(mipsolver),
-      lpsolver(createLpSolver(defaultLpBackend())),
+      lpsolver(
+          createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_))),
       worker_(nullptr) {
   assert(lpsolver);
   // HiGHS-only set-up: the MIP's minimal solve entry (optimizeLp), the

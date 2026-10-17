@@ -654,6 +654,52 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   REQUIRE(highs->numCols() == 0);
 }
 
+// Stage 5b: the HiGHS option lp_backend selects the backend of every LP the
+// MIP builds on the interface; it is validated when set (a known name,
+// compiled into this build) and read per Highs instance.
+TEST_CASE("LpIfaceBackendOption", "[lp_iface]") {
+  Highs highs;
+  highs.setOptionValue("output_flag", false);
+  REQUIRE(highs.getOptions().lp_backend == "highs");
+  REQUIRE(lpBackendFromOptions(highs.getOptions()) == LpBackendKind::kHiGHS);
+  // Unknown names are refused and leave the value alone; HiGHS lower-cases
+  // string option values before checking them.
+  REQUIRE(highs.setOptionValue("lp_backend", "gurobi") == HighsStatus::kError);
+  REQUIRE(highs.setOptionValue("lp_backend", "none") == HighsStatus::kError);
+  REQUIRE(highs.getOptions().lp_backend == "highs");
+  REQUIRE(highs.setOptionValue("lp_backend", "HiGHS") == HighsStatus::kOk);
+  REQUIRE(highs.getOptions().lp_backend == "highs");
+
+  // A small MIP solved on each available backend reaches the same optimum.
+  const std::string model =
+      std::string(HIGHS_DIR) + "/check/instances/flugpl.mps";
+  REQUIRE(highs.readModel(model) == HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  const double highs_objective = highs.getInfo().objective_function_value;
+#ifdef LP_IFACE_HAVE_CPLEX
+  {
+    Highs on_cplex;
+    on_cplex.setOptionValue("output_flag", false);
+    REQUIRE(on_cplex.setOptionValue("lp_backend", "cplex") ==
+            HighsStatus::kOk);
+    REQUIRE(lpBackendFromOptions(on_cplex.getOptions()) ==
+            LpBackendKind::kCplex);
+    // Per instance: the first Highs keeps its own choice.
+    REQUIRE(lpBackendFromOptions(highs.getOptions()) == LpBackendKind::kHiGHS);
+    REQUIRE(on_cplex.readModel(model) == HighsStatus::kOk);
+    REQUIRE(on_cplex.run() == HighsStatus::kOk);
+    REQUIRE(on_cplex.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(std::fabs(on_cplex.getInfo().objective_function_value -
+                      highs_objective) <=
+            1e-6 * std::max(1.0, std::fabs(highs_objective)));
+  }
+#else
+  REQUIRE(highs.setOptionValue("lp_backend", "cplex") == HighsStatus::kError);
+  REQUIRE(highs.getOptions().lp_backend == "highs");
+#endif
+}
+
 TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
   std::vector<HighsLp> fixtures;
   fixtures.push_back(ifaceTinyLp());
