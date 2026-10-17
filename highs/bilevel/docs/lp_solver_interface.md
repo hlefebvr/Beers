@@ -1598,6 +1598,23 @@ the stage 2 exceptions plus the enumerator `LpBackendKind::kCplex`
 (`LpSolverTypes.h`, `LpSolverTypes.cpp`) and its name string `"cplex"`
 (`LpSolverTypes.cpp`).
 
+### Narrow crossings and the tolerance (re-review)
+
+- **What the views show.** A crossing below the primal feasibility
+  tolerance is solved, not answered: HiGHS snaps the bounds in its model
+  (`infeasibleBoundsOk`: to the integer end, else the midpoint), so its
+  views show the snapped bounds after the solve; CPLEX solves the midpoint
+  placeholder and its views keep the bounds as given. The contract allows
+  either ("the views may show").
+- **Which tolerance.** The verdict compares the crossing with the
+  backend's primal feasibility tolerance, and the defaults differ: HiGHS
+  1e-7, CPLEX `EPRHS` 1e-6. A crossing of 5e-7 is therefore `kInfeasible`
+  on HiGHS and solved on CPLEX unless `LpSettings::primal_feasibility_tolerance`
+  is configured. The MIP always configures it (`relaxationSettings`: the
+  MIP feasibility tolerance), so the node LP, the probe and the repair LP
+  get the same verdict on both backends; an auxiliary LP left at the
+  backend default does not (stage 5b's matched runs, open question 8).
+
 ### Invalid bounds (re-review)
 
 A lower bound of `+inf` or an upper bound of `-inf` (`[+inf, +inf]`,

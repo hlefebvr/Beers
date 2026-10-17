@@ -116,8 +116,11 @@ class LpSolverInterface {
   // crosses by at least the primal feasibility tolerance, the next solve
   // returns kInfeasible with no ray, no iterations and 0 work, and may drop
   // the basis.  A narrower crossing may be solved with the bounds made
-  // consistent (the views then show what the backend solved).  This holds
-  // for every request, hints included.
+  // consistent; the views may then show either the bounds as given or what
+  // the backend solved.  The tolerance is the backend's primal feasibility
+  // tolerance, whose default differs between backends: configure it
+  // (LpSettings) where the verdict on a narrow crossing matters.  This
+  // holds for every request, hints included.
   virtual LpReturn changeObjectiveSense(LpSense sense) = 0;
   virtual LpReturn changeObjectiveOffset(double offset) = 0;
   // Set forms: indices in any order, no duplicates.  Range forms: [from, to]
