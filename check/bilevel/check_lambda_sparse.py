@@ -21,7 +21,7 @@ def field(output, pattern):
     return matches[-1]
 
 
-def run(binary, instance, threads, fast, deterministic=None):
+def run(binary, instance, threads, fast, deterministic=None, backend="highs"):
     env = dict(os.environ)
     if deterministic is not None:
         env["HBS_DETERMINISTIC"] = deterministic
@@ -29,7 +29,8 @@ def run(binary, instance, threads, fast, deterministic=None):
     env["HBS_LAMBDA_CLEANUP_STATS"] = "1"
     env["HBS_LAMBDA_CLEANUP_FASTLANE"] = fast
     proc = subprocess.run(
-        [binary, "-i", instance, "-r", "lp-lp", "-j", str(threads), "-t", "60"],
+        [binary, "-i", instance, "-r", "lp-lp", "-j", str(threads), "-t", "60",
+         "--lp-backend", backend],
         env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         timeout=100,
     )
@@ -74,14 +75,18 @@ def main():
     parser.add_argument("solver")
     parser.add_argument("instance")
     parser.add_argument("--parallel", action="store_true")
+    # The sparse route uses neutral LP-interface edits, so it applies to
+    # every compiled backend; the serial ON/OFF identity holds per backend.
+    parser.add_argument("--backend", default="highs")
     args = parser.parse_args()
     if args.parallel:
         # HBS_DETERMINISTIC=1 (the default) schedules -j 2 serially; the
         # parallel worker schedule is its =0 arm.
-        run(args.solver, args.instance, 2, "true", deterministic="0")
+        run(args.solver, args.instance, 2, "true", deterministic="0",
+            backend=args.backend)
     else:
-        control = run(args.solver, args.instance, 1, "0")
-        sparse = run(args.solver, args.instance, 1, "true")
+        control = run(args.solver, args.instance, 1, "0", backend=args.backend)
+        sparse = run(args.solver, args.instance, 1, "true", backend=args.backend)
         assert sparse == control, (control, sparse)
     print("PASS: lambda sparse updates retain validated outcomes")
 

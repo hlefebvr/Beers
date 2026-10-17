@@ -9,7 +9,11 @@ import tempfile
 from pathlib import Path
 from check_kkt_bounds import load_reference_optimum
 
-solver, replay, instance = sys.argv[1:]
+# Optional 4th argument: an LP backend other than the tuned `highs` one.
+# Capture is a feature of that backend only, so the check is then that the
+# request is refused clearly, writes no file and leaves the solve intact.
+solver, replay, instance = sys.argv[1:4]
+backend = sys.argv[4] if len(sys.argv) > 4 else "highs"
 base_env = dict(os.environ)
 base_env.pop("HBS_NODE_LP_TRACE", None)
 
@@ -30,6 +34,23 @@ def outcome(text):
     assert obj, text
     return status[-1], float(obj[-1]), int(nodes[-1]) if nodes else None
 
+
+if backend != "highs":
+    with tempfile.TemporaryDirectory(prefix="hbs-node-lp-trace-") as tmp:
+        trace = Path(tmp) / "refused.trace"
+        args = [solver, "-i", instance, "-t", "60", "-j", "1", "-r", "lp-lp",
+                "--lp-backend", backend]
+        output = run(args, dict(base_env, HBS_NODE_LP_TRACE=str(trace)))
+        assert re.search(rf"LP backend\s+{re.escape(backend)}\b", output), output
+        assert ("[node-lp-trace] disabled: requires the highs LP backend "
+                f"(selected: {backend})") in output, output
+        assert not trace.exists(), "a non-highs backend wrote a trace"
+        status, objective, _ = outcome(output)
+        reference = load_reference_optimum(instance)
+        assert reference is not None and math.isclose(
+            objective, reference, rel_tol=1e-6, abs_tol=1e-6), (objective, reference)
+        print(f"trace refused on {backend}; outcome {status} {objective}")
+    sys.exit(0)
 
 with tempfile.TemporaryDirectory(prefix="hbs-node-lp-trace-") as tmp:
     trace = Path(tmp) / "nodes.trace"

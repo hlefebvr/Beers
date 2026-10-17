@@ -836,6 +836,24 @@ if(BUILD_BILEVEL)
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" --parallel)
   set_tests_properties(hbs_lambda_sparse_identity hbs_lambda_sparse_parallel
     PROPERTIES TIMEOUT 240)
+  # Backend coverage: the trace is a tuned-`highs` feature and must refuse
+  # elsewhere; the sparse cleanup route is neutral and must keep each
+  # backend's own ON/OFF identity.
+  foreach(_backend IN LISTS _budget_backends)
+    if(NOT _backend STREQUAL "highs")
+      add_test(NAME "hbs_node_lp_trace_refusal_${_backend}"
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_lp_trace.py"
+          "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
+          "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" "${_backend}")
+      add_test(NAME "hbs_lambda_sparse_identity_${_backend}"
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
+          "$<TARGET_FILE:highs-bilevel-bin>"
+          "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+          --backend "${_backend}")
+      set_tests_properties("hbs_node_lp_trace_refusal_${_backend}"
+        "hbs_lambda_sparse_identity_${_backend}" PROPERTIES TIMEOUT 240)
+    endif()
+  endforeach()
   # HBS_EKK_* warm re-solve persistence gates: exact gates keep the replay
   # digest, the persistence check passes (and fails under corruption), and a
   # gated full solve keeps the optimum.
