@@ -52,12 +52,22 @@ double toCpx(double v) {
   return v;
 }
 
-// The CPLEX bounds for a column: crossed bounds become the midpoint (the
-// true ones stay in the mirror; a solve answers a wide crossing itself).
+// The single value a crossed pair [lo > up] is held at: HiGHS's rule for
+// a crossing below the tolerance (infeasibleBoundsOk): the lower bound if
+// it is an integer, else the upper bound if it is, else the midpoint.
+double snapCrossed(double lo, double up) {
+  if (lo == std::floor(lo + 0.5)) return lo;
+  if (up == std::floor(up + 0.5)) return up;
+  return 0.5 * (lo + up);
+}
+
+// The CPLEX bounds for a column: crossed bounds become the snap value (the
+// true ones stay in the mirror; a solve answers a wide crossing itself and
+// snaps a narrow one).
 void colForm(double lower, double upper, double& lb, double& ub) {
   const double lo = neutral(lower), up = neutral(upper);
   if (lo > up) {
-    lb = ub = toCpx(0.5 * (lo + up));
+    lb = ub = toCpx(snapCrossed(lo, up));
   } else {
     lb = toCpx(lo);
     ub = toCpx(up);
@@ -197,10 +207,10 @@ bool CplexLpBackend::rowForm(double lower, double upper, char& sense,
   range = 0.0;
   if (lo > up) {
     // Crossed: no CPLEX row says this.  The placeholder is an equality at
-    // the midpoint (what HiGHS solves with a crossing below the primal
+    // the snap value (what HiGHS solves with a crossing below the primal
     // feasibility tolerance); a wider crossing is answered at the solve.
     sense = 'E';
-    rhs = lp_iface_cplex::toCpx(0.5 * (lo + up));
+    rhs = lp_iface_cplex::toCpx(lp_iface_cplex::snapCrossed(lo, up));
     return false;
   }
   if (lo == -kLpInf && up == kLpInf) {
@@ -498,7 +508,7 @@ LpReturn CplexLpBackend::loadModel(LpModel&& model) {
 
 void CplexLpBackend::refreshMirror() {
   if (!ok()) return;
-  // CPLEX holds a midpoint placeholder for each crossed row or column; keep
+  // CPLEX holds a snap-value placeholder for each crossed row or column; keep
   // the true bounds of every crossed entry whose placeholder is still there
   // (a failed call leaves the entries it did not touch as they were).
   struct Crossed {
@@ -561,7 +571,7 @@ void CplexLpBackend::refreshMirror() {
   }
   for (const Crossed& c : crossed) {
     const double mid = lp_iface_cplex::neutral(
-        lp_iface_cplex::toCpx(0.5 * (c.lower + c.upper)));
+        lp_iface_cplex::toCpx(lp_iface_cplex::snapCrossed(c.lower, c.upper)));
     if (c.col && c.index < n && col_lower_[c.index] == mid &&
         col_upper_[c.index] == mid) {
       col_lower_[c.index] = c.lower;
@@ -1247,6 +1257,18 @@ bool CplexLpBackend::widelyCrossed() const {
   return false;
 }
 
+void CplexLpBackend::snapNarrowCrossings() {
+  for (size_t j = 0; j < col_lower_.size(); j++)
+    if (col_lower_[j] > col_upper_[j])
+      col_lower_[j] = col_upper_[j] =
+          lp_iface_cplex::snapCrossed(col_lower_[j], col_upper_[j]);
+  for (size_t i = 0; i < row_lower_.size(); i++)
+    if (row_lower_[i] > row_upper_[i])
+      row_lower_[i] = row_upper_[i] =
+          lp_iface_cplex::snapCrossed(row_lower_[i], row_upper_[i]);
+  num_crossed_ = 0;
+}
+
 int CplexLpBackend::pollInterrupt() {
   if (interrupt_ != nullptr && interrupt_->load(std::memory_order_relaxed))
     terminate_ = 1;
@@ -1375,7 +1397,9 @@ LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
 
   // Bounds crossed by at least the primal feasibility tolerance: kInfeasible
   // without a solve (contract; HiGHS's calledOptimizeModel does the same).
-  // Narrower crossings solve with the midpoint placeholder.
+  // Narrower crossings are snapped (snapCrossed, HiGHS's rule) in the
+  // mirror, which then matches the placeholder CPLEX solves: as on HiGHS,
+  // the views show the bounds solved and the crossing is gone for good.
   if (widelyCrossed()) {
     touched(false);
     crossed_verdict_ = true;
@@ -1395,6 +1419,8 @@ LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
     objective_ = kLpInf;
     return LpReturn::kOk;
   }
+
+  if (num_crossed_ > 0) snapNarrowCrossings();
 
   // Thread policy: applied at solve time, not restored (as on HiGHS).
   if (settings_.threads == LpThreads::kSerial)

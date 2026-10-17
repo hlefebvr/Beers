@@ -23,9 +23,11 @@
  *    rngval = upper - lower > 0, adjusted by an ulp where needed so that
  *    rhs + rngval == upper exactly), and a free row is 'L' with rhs =
  *    +CPX_INFBOUND.  A row with lower > upper has no CPLEX form: CPLEX
- *    holds an equality at the midpoint, the mirror the true bounds, and a
- *    solve answers kInfeasible itself while any row or column crosses by
- *    at least the primal feasibility tolerance (CPX_PARAM_EPRHS).  Crossed
+ *    holds an equality at the snap value (HiGHS's rule: an integer end,
+ *    else the midpoint), the mirror the true bounds; a solve answers
+ *    kInfeasible itself while any row or column crosses by at least the
+ *    primal feasibility tolerance (CPX_PARAM_EPRHS), and otherwise snaps
+ *    the narrow crossings in the mirror too, as HiGHS does.  Crossed
  *    column bounds are handled the same way.
  *  - Row basis status (CPXgetbase rstat): 'L' nonbasic = kUpper; 'G' and
  *    'E' nonbasic = kLower; 'R' CPX_AT_LOWER = kLower, CPX_AT_UPPER =
@@ -222,7 +224,7 @@ class CplexLpBackend : public LpSolverInterface {
   const double* dualEdgeWeights() const override;
   // Bounds/costs/structure: the mirror and the matrix cache are re-read
   // from CPLEX (a free row read back as 'L' with rhs >= 1e20); a crossed
-  // row or column whose midpoint placeholder CPLEX still holds keeps its
+  // row or column whose snap-value placeholder CPLEX still holds keeps its
   // true bounds.
   void notifyExternalChange(uint32_t changes) override;
 
@@ -240,7 +242,7 @@ class CplexLpBackend : public LpSolverInterface {
   static double dettimePerWorkUnit() { return 1.0; }
   // The row form this backend writes for [lower, upper] (bounds with |v| >=
   // kLpInfiniteBound infinite).  false for lower > upper, which has no
-  // CPLEX form: the placeholder 'E' at the midpoint is written instead.
+  // CPLEX form: the placeholder 'E' at the snap value is written instead.
   static bool rowForm(double lower, double upper, char& sense, double& rhs,
                       double& range);
 
@@ -274,7 +276,7 @@ class CplexLpBackend : public LpSolverInterface {
                           const double* lower, const double* upper);
   LpReturn loadModelInternal(const LpModel& model);
   // Re-read the mirror from CPLEX, keeping the true bounds of crossed
-  // entries whose midpoint placeholder CPLEX still holds.
+  // entries whose snap-value placeholder CPLEX still holds.
   void refreshMirror();
   void recountCrossed();
   void fillResult(int call_status, LpSolveResult& result,
@@ -282,6 +284,9 @@ class CplexLpBackend : public LpSolverInterface {
   double rowActivity(LpIndex row, const double* x) const;
   // Some row or column bound pair crosses by >= the primal tolerance.
   bool widelyCrossed() const;
+  // At a solve with only narrow crossings: hold each at its snap value in
+  // the mirror too (CPLEX already does), as HiGHS does; the count drops to 0.
+  void snapNarrowCrossings();
 
   cpxenv* env_ = nullptr;
   cpxlp* lp_ = nullptr;

@@ -4364,6 +4364,15 @@ TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
     REQUIRE(tiny->solve(LpSolveRequest(), result) == LpReturn::kOk);
     REQUIRE(result.status == LpStatus::kOptimal);
     REQUIRE(closeRel(result.objective, optimum, 1e-8));
+    // Both backends snap it (to the integer end, 4) and show that, so a
+    // later, tighter tolerance finds nothing crossed.
+    REQUIRE(tiny->rowLowerData()[0] == 4.0);
+    REQUIRE(tiny->rowUpperData()[0] == 4.0);
+    LpSettings tight;
+    tight.primal_feasibility_tolerance = 1e-9;
+    REQUIRE(tiny->configure(tight) == LpReturn::kOk);
+    REQUIRE(tiny->solve(LpSolveRequest(), result) == LpReturn::kOk);
+    REQUIRE(result.status == LpStatus::kOptimal);
   }
 }
 
@@ -4651,9 +4660,12 @@ TEST_CASE("LpIfaceCplexRowForm", "[lp_iface]") {
   REQUIRE((sense == 'E' && rhs == 1.5));
   REQUIRE(CplexLpBackend::rowForm(-1e25, kLpInf, sense, rhs, range));
   REQUIRE((sense == 'L' && rhs == CPX_INFBOUND));
-  // Crossed: no CPLEX form, the placeholder is an equality at the midpoint.
+  // Crossed: no CPLEX form, the placeholder is an equality at the snap
+  // value (an integer end, else the midpoint).
   REQUIRE(!CplexLpBackend::rowForm(2.0, 1.0, sense, rhs, range));
-  REQUIRE((sense == 'E' && rhs == 1.5));
+  REQUIRE((sense == 'E' && rhs == 2.0));
+  REQUIRE(!CplexLpBackend::rowForm(1.5, 1.2, sense, rhs, range));
+  REQUIRE((sense == 'E' && rhs == 0.5 * (1.5 + 1.2)));
   // Ranged rows: rhs = lower and rhs + rngval == upper exactly.
   const double ends[][2] = {{0.1, 0.3}, {1.0, 4.0}, {-1e-7, 3e-7},
                             {1e10 + 0.1, 1e10 + 0.7}, {-5.3, -0.7}};
@@ -4701,7 +4713,7 @@ TEST_CASE("LpIfaceCplexRowForm", "[lp_iface]") {
   REQUIRE(CPXgetsense(be.env(), be.problem(), &s0, 0, 0) == 0);
   REQUIRE(CPXgetsense(be.env(), be.problem(), &s4, 4, 4) == 0);
   REQUIRE(CPXgetrhs(be.env(), be.problem(), &r0, 0, 0) == 0);
-  REQUIRE((s0 == 'E' && r0 == 1.5 && s4 == 'R'));
+  REQUIRE((s0 == 'E' && r0 == 2.0 && s4 == 'R'));
   const double good_lo = 0.1, good_up = 0.3;
   REQUIRE(be.changeRowBounds(1, two, &good_lo, &good_up) == LpReturn::kOk);
   REQUIRE(CPXgetsense(be.env(), be.problem(), &s0, 0, 0) == 0);

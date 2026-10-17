@@ -151,7 +151,7 @@ unreachable or switch on `native_status`.
 | Infinity | `kLpInf` (= `kHighsInf`) | `CPX_INFBOUND = 1e20`; values with \|v\| ≥ 1e20 map to ±inf both ways |
 | Row value | activity `a_i x` | `CPXgetslack` gives `rhs - a_i x` for `'L'`, `'G'`, `'E'` and `a_i x - rhs` for `'R'` (verified); activity = `rhs - slack` resp. `rhs + slack`; a free row's activity is computed as `a_i x` (its `rhs` is `1e20`) |
 | Duals | `c - A^T y = d` in the model's sense | same (`CPXgetpi`, `CPXgetdj`) |
-| Row bounds | `[row_lower, row_upper]` | sense, rhs and rngval. The backend always writes `'R'` with `rhs = lower` and `rngval = upper - lower > 0` (moved by up to a few ulps so that `rhs + rngval == upper` exactly when a double allows it); one-sided rows use `'L'`/`'G'`, equalities `'E'`, free rows `'L'` with `rhs = CPX_INFBOUND`. A bound edit can change the sense (`CPXchgsense` + `CPXchgrhs` + `CPXchgrngval`). `lower > upper` has no CPLEX form: CPLEX holds an `'E'` row at the midpoint, the mirror the true bounds (crossed bounds, below) |
+| Row bounds | `[row_lower, row_upper]` | sense, rhs and rngval. The backend always writes `'R'` with `rhs = lower` and `rngval = upper - lower > 0` (moved by up to a few ulps so that `rhs + rngval == upper` exactly when a double allows it); one-sided rows use `'L'`/`'G'`, equalities `'E'`, free rows `'L'` with `rhs = CPX_INFBOUND`. A bound edit can change the sense (`CPXchgsense` + `CPXchgrhs` + `CPXchgrngval`). `lower > upper` has no CPLEX form: CPLEX holds an `'E'` row at the snap value (an integer end, else the midpoint), the mirror the true bounds (crossed bounds, below) |
 | Row basis status | describes the activity: `kLower` = at `row_lower` | describes the slack (`CPXgetbase` rstat). Fixed map (verified): `'L'`: `CPX_AT_LOWER` ↔ `kUpper`. `'G'`/`'E'`: `CPX_AT_LOWER` ↔ `kLower`. `'R'`: `CPX_AT_LOWER` ↔ `kLower`, `CPX_AT_UPPER` ↔ `kUpper`. A free row (`'L'`, `rhs = 1e20`) nonbasic ↔ `kZero` |
 | Column basis status | `kLower`/`kBasic`/`kUpper`/`kZero` | `CPX_AT_LOWER`/`CPX_BASIC`/`CPX_AT_UPPER`/`CPX_FREE_SUPER` |
 | Basic header | variable index: `j` for column `j`, `num_col + i` for row `i` (HiGHS `getBasicVariablesArray`) | `CPXgetbhead` returns `-(i+1)` for rows; the backend translates |
@@ -1607,10 +1607,19 @@ the stage 2 exceptions plus the enumerator `LpBackendKind::kCplex`
 
 - **What the views show.** A crossing below the primal feasibility
   tolerance is solved, not answered: HiGHS snaps the bounds in its model
-  (`infeasibleBoundsOk`: to the integer end, else the midpoint), so its
-  views show the snapped bounds after the solve; CPLEX solves the midpoint
-  placeholder and its views keep the bounds as given. The contract allows
-  either ("the views may show").
+  (`infeasibleBoundsOk`: to the lower end if it is an integer, else the
+  upper end if it is, else the midpoint), so its views show the snapped
+  bounds after the solve. Round 3 found that CPLEX re-judged the crossing
+  at every solve instead: it solved a midpoint placeholder, its views kept
+  the bounds as given, a later tighter tolerance could turn the verdict
+  into `kInfeasible` where HiGHS (snapped for good) stays optimal, and the
+  crossing kept the count above 0, so every solve paid an O(n + m) scan.
+  The contract allows "the views may show what the backend solved", so the
+  CPLEX backend now does what HiGHS does: its placeholder is HiGHS's snap
+  value, and a solve with only narrow crossings snaps them in the mirror
+  too (the count returns to 0). Both backends now show `[4, 4]` after
+  solving a row given as `[4 + 1e-10, 4]`, and keep it under a later
+  1e-9 tolerance (`LpIfaceConformanceCrossedBounds`).
 - **Which tolerance.** The verdict compares the crossing with the
   backend's primal feasibility tolerance, and the defaults differ: HiGHS
   1e-7, CPLEX `EPRHS` 1e-6. A crossing of 5e-7 is therefore `kInfeasible`
@@ -1698,10 +1707,10 @@ None needed a contract change. To decide in stage 5b or later:
    `optimizeLp` entry (it fails without the tracker: the fast lane
    iterates). A row with `lower > upper` has no CPLEX form (a negative
    `rngval` means `[rhs + rngval, rhs]`, a different nonempty row), so the
-   CPLEX backend writes an `'E'` row at the midpoint per crossed row (a
+   CPLEX backend writes an `'E'` row at a snap value per crossed row (a
    batch no longer fails as a whole, which left the node LP's
-   `flushDomain` with stale rows), crossed columns likewise at the
-   midpoint, keeps the true bounds in the mirror and answers the solve
+   `flushDomain` with stale rows), crossed columns likewise at the snap
+   value (both HiGHS's rule since round 3), keeps the true bounds in the mirror and answers the solve
    itself (`CPX_PARAM_EPRHS` as the tolerance); uncrossing writes the real
    row back. A crossed tracker (`num_crossed_`, maintained like HiGHS's:
    O(k) per bound edit, recounts on loads, refreshes and deletions while
