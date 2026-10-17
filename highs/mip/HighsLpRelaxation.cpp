@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <thread>
 
@@ -2387,89 +2388,150 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
     bool lanes_started = false;
   } launch;
   std::atomic<int> lanes_running{0};
+  // Every lane result and the launcher's own work are guarded: an
+  // exception on a lane or launcher thread (bad_alloc while loading a large
+  // LP copy, a thread that cannot start) must end that lane with an error
+  // result, never in std::terminate.
+  auto failLane = [](RootRaceLane& lane) {
+    lane.result = LpSolveResult();
+    lane.result.status = LpStatus::kError;
+    lane.result.call_status = LpReturn::kError;
+  };
   std::thread launcher([&]() {
-    {
-      std::unique_lock<std::mutex> lk(launch.m);
-      if (launch.cv.wait_for(lk, std::chrono::duration<double>(grace),
-                             [&] { return launch.dual_done; }))
-        return;
-      launch.lanes_started = true;
-    }
-    const double remaining_wall =
-        std::max(0.0, mo.time_limit - mipsolver.timer_.read());
-    lanes_running.store((int)lanes.size());
-    for (size_t k = 0; k < lanes.size(); ++k) {
-      RootRaceLane& lane = lanes[k];
-      const int id = (int)k + 1;
-      lane.thread = std::thread([&lane, &lp_copy, shared, id, remaining_wall,
-                                 &request, &lanes_running, kind, this]() {
-        struct Done {
-          std::atomic<int>& n;
-          ~Done() { n.fetch_sub(1); }
-        } done{lanes_running};
-        if (kind == LpBackendKind::kHiGHS) {
-          // A HiGHS solve needs the calling thread in a task scheduler of
-          // the lane's size, and a profiling target of its own.
-          highs::parallel::initialize_scheduler(lane.threads);
-          lane.profiling.reset(new HighsProfiling());
-          if (HighsLpBackend* hb = HighsLpBackend::from(lane.lp.get()))
-            hb->initializeSingleThreadedProfiling(lane.profiling.get());
+    try {
+      {
+        std::unique_lock<std::mutex> lk(launch.m);
+        if (launch.cv.wait_for(lk, std::chrono::duration<double>(grace),
+                               [&] { return launch.dual_done; }))
+          return;
+        launch.lanes_started = true;
+      }
+      const double remaining_wall =
+          std::max(0.0, mo.time_limit - mipsolver.timer_.read());
+      lanes_running.store((int)lanes.size());
+      for (size_t k = 0; k < lanes.size(); ++k) {
+        RootRaceLane& lane = lanes[k];
+        const int id = (int)k + 1;
+        try {
+          lane.thread = std::thread([&lane, &lp_copy, &failLane, shared, id,
+                                     remaining_wall, &request, &lanes_running,
+                                     kind, this]() {
+            struct Done {
+              std::atomic<int>& n;
+              ~Done() { n.fetch_sub(1); }
+            } done{lanes_running};
+            try {
+              if (kind == LpBackendKind::kHiGHS) {
+                // A HiGHS solve needs the calling thread in a task scheduler of
+                // the lane's size, and a profiling target of its own.
+                highs::parallel::initialize_scheduler(lane.threads);
+                lane.profiling.reset(new HighsProfiling());
+                if (HighsLpBackend* hb = HighsLpBackend::from(lane.lp.get()))
+                  hb->initializeSingleThreadedProfiling(lane.profiling.get());
+              }
+              // LP presolve and HiPO's analyse/factorise do not poll the
+              // interrupt, so a lane that has entered them keeps the joining
+              // thread waiting until they finish.  Do not enter them at all
+              // once the race is decided (a dual that finishes just after the
+              // grace).
+              auto decided = [&] {
+                return shared->lane_stop.load(std::memory_order_acquire);
+              };
+              if (decided()) return;
+              if (lane.lp->loadModel(lp_copy) != LpReturn::kOk) return;
+              if (decided()) return;
+              LpSolveRequest lane_request;
+              lane_request.start = LpStart::kCold;
+              lane_request.method = lane.method;
+              if (lane.method == LpMethod::kBarrier)
+                lane_request.crossover = LpToggle::kOn;
+              lane_request.objective_cutoff = request.objective_cutoff;
+              if (remaining_wall > 0) lane_request.time_limit = remaining_wall;
+              lane_request.interrupt = &shared->lane_stop;
+              const double t0 = mipsolver.timer_.read();
+              lane.ran = true;
+              lane.lp->solve(lane_request, lane.result);
+              lane.wall = mipsolver.timer_.read() - t0;
+              const double ipm_end = lane.clock->ipm_end.load();
+              lane.ipm_wall = lane.method != LpMethod::kBarrier ? 0.0
+                              : ipm_end >= 0.0                  ? ipm_end - t0
+                                                                : lane.wall;
+              lane.crossover_wall =
+                  lane.method != LpMethod::kBarrier
+                      ? 0.0
+                      : std::max(0.0, lane.wall - lane.ipm_wall);
+              if (lane.result.call_status != LpReturn::kError &&
+                  lane.result.status == LpStatus::kOptimal &&
+                  lane.result.basis_valid && lane.lp->basisValid()) {
+                int expected = -1;
+                if (shared->winner.compare_exchange_strong(expected, id)) {
+                  shared->lane_stop.store(true, std::memory_order_release);
+                  shared->dual_stop.store(true, std::memory_order_release);
+                }
+              }
+            } catch (...) {
+              failLane(lane);
+            }
+          });
+        } catch (...) {
+          // The thread did not start: this lane and the ones after it do not
+          // run.
+          for (size_t r = k; r < lanes.size(); ++r) failLane(lanes[r]);
+          lanes_running.fetch_sub((int)(lanes.size() - k));
+          break;
         }
-        // LP presolve and HiPO's analyse/factorise do not poll the interrupt,
-        // so a lane that has entered them keeps the joining thread waiting
-        // until they finish.  Do not enter them at all once the race is
-        // decided (a dual that finishes just after the grace).
-        auto decided = [&] {
-          return shared->lane_stop.load(std::memory_order_acquire);
-        };
-        if (decided()) return;
-        if (lane.lp->loadModel(lp_copy) != LpReturn::kOk) return;
-        if (decided()) return;
-        LpSolveRequest lane_request;
-        lane_request.start = LpStart::kCold;
-        lane_request.method = lane.method;
-        if (lane.method == LpMethod::kBarrier)
-          lane_request.crossover = LpToggle::kOn;
-        lane_request.objective_cutoff = request.objective_cutoff;
-        if (remaining_wall > 0) lane_request.time_limit = remaining_wall;
-        lane_request.interrupt = &shared->lane_stop;
-        const double t0 = mipsolver.timer_.read();
-        lane.ran = true;
-        lane.lp->solve(lane_request, lane.result);
-        lane.wall = mipsolver.timer_.read() - t0;
-        const double ipm_end = lane.clock->ipm_end.load();
-        lane.ipm_wall = lane.method != LpMethod::kBarrier ? 0.0
-                        : ipm_end >= 0.0                  ? ipm_end - t0
-                                                          : lane.wall;
-        lane.crossover_wall = lane.method != LpMethod::kBarrier
-                                  ? 0.0
-                                  : std::max(0.0, lane.wall - lane.ipm_wall);
-        if (lane.result.call_status != LpReturn::kError &&
-            lane.result.status == LpStatus::kOptimal &&
-            lane.result.basis_valid && lane.lp->basisValid()) {
-          int expected = -1;
-          if (shared->winner.compare_exchange_strong(expected, id)) {
-            shared->lane_stop.store(true, std::memory_order_release);
-            shared->dual_stop.store(true, std::memory_order_release);
-          }
-        }
-      });
-    }
-    // The MIP deadline bounds the lanes whatever their own clocks say.
-    while (lanes_running.load() > 0) {
-      if (race_deadline < kHighsInf &&
-          mipsolver.timer_.read() >= race_deadline)
-        shared->lane_stop.store(true, std::memory_order_release);
-      std::unique_lock<std::mutex> lk(launch.m);
-      launch.cv.wait_for(lk, std::chrono::milliseconds(20));
+      }
+      // The MIP deadline bounds the lanes whatever their own clocks say.
+      while (lanes_running.load() > 0) {
+        if (race_deadline < kHighsInf &&
+            mipsolver.timer_.read() >= race_deadline)
+          shared->lane_stop.store(true, std::memory_order_release);
+        std::unique_lock<std::mutex> lk(launch.m);
+        launch.cv.wait_for(lk, std::chrono::milliseconds(20));
+      }
+    } catch (...) {
+      // The launcher failed (its lanes, if any, are joined by the caller):
+      // stop the lanes, whose deadline it no longer watches.
+      shared->lane_stop.store(true, std::memory_order_release);
     }
   });
   // The dual stops early only when a lane has won; the MIP's deadline is its
   // own time limit, so a root that runs out reports kTimeLimit as usual.
+  // Joins the launcher and every lane on every exit from here, an exception
+  // in the dual solve included (the lanes are stopped first); idempotent.
+  struct RaceJoiner {
+    std::function<void()> join;
+    ~RaceJoiner() {
+      if (join) join();
+    }
+  } joiner;
+  joiner.join = [&]() {
+    if (!launcher.joinable()) return;
+    {
+      std::lock_guard<std::mutex> lk(launch.m);
+      launch.dual_done = true;
+    }
+    launch.cv.notify_all();
+    launcher.join();
+    for (RootRaceLane& lane : lanes)
+      if (lane.thread.joinable()) lane.thread.join();
+    shared->lane_stop.store(true, std::memory_order_release);
+  };
+  // On an exception from the dual solve the lanes are stopped before the
+  // joiner waits for them (destroyed first: declared last).
+  struct StopOnUnwind {
+    explicit StopOnUnwind(RootRaceShared& s) : shared(s) {}
+    RootRaceShared& shared;
+    bool armed = true;
+    ~StopOnUnwind() {
+      if (armed) shared.lane_stop.store(true, std::memory_order_release);
+    }
+  } stop_on_unwind(*shared);
   LpSolveRequest dual_request = request;
   dual_request.interrupt = &shared->dual_stop;
   LpSolveResult dual_result;
   lpsolver->solve(dual_request, dual_result);
+  stop_on_unwind.armed = false;
   const double dual_wall = mipsolver.timer_.read() - race_t0;
   const LpStatus dual_status = dual_result.status;
   const LpCount dual_iters = std::max<LpCount>(0, dual_result.simplex_iterations);
@@ -2491,15 +2553,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
     shared->winner.compare_exchange_strong(expected, 0);
     shared->lane_stop.store(true, std::memory_order_release);
   }
-  {
-    std::lock_guard<std::mutex> lk(launch.m);
-    launch.dual_done = true;
-  }
-  launch.cv.notify_all();
-  launcher.join();
-  for (RootRaceLane& lane : lanes)
-    if (lane.thread.joinable()) lane.thread.join();
-  shared->lane_stop.store(true, std::memory_order_release);
+  joiner.join();
   if (!launch.lanes_started) {
     if (rootRaceLog())
       highsLogUser(mo.log_options, HighsLogType::kInfo,
@@ -2535,8 +2589,9 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
                    "[root-race] lane %s (%d thread%s): %s, %s, %.2fs%s\n",
                    lane.name.c_str(), (int)lane.threads,
                    lane.threads == 1 ? "" : "s",
-                   lane.ran ? lpStatusToString(lane.result.status)
-                            : "not started",
+                   lane.ran || lane.result.status == LpStatus::kError
+                       ? lpStatusToString(lane.result.status)
+                       : "not started",
                    work.c_str(), lane.wall,
                    winner == (int)k + 1 ? "  <- winner" : "");
     }
