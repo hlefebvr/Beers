@@ -289,9 +289,11 @@ class CplexLpBackend : public LpSolverInterface {
   void fillResult(int call_status, LpSolveResult& result,
                   bool fetch_vectors);
   double rowActivity(LpIndex row, const double* x) const;
-  // Maximum primal and dual infeasibility of the fetched basic solution,
-  // from the vectors and the basis; false when either is unavailable.
-  bool infeasibilitiesFromVectors(double& primal, double& dual) const;
+  // Maximum dual (and, with with_primal, primal) infeasibility of the
+  // fetched basic solution, from the vectors and the basis; false when they
+  // are unavailable.
+  bool infeasibilitiesFromVectors(bool with_primal, double& primal,
+                                  double& dual) const;
   // Some row or column bound pair crosses by >= the primal tolerance.
   bool widelyCrossed() const;
   // At a solve with only narrow crossings: hold each at its snap value in
