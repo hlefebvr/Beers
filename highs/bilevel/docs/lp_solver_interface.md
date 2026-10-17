@@ -202,7 +202,10 @@ General rule: fall back to HiGHS only for queries that are pure functions of
 - **CPLEX.** Native effort is the accumulated `CPXgetdettime` delta around
   each call. The per-solve limit is `CPX_PARAM_DETTILIM = stop - now`.
   `nativeEffortPerUnit()` is a calibration constant: CPLEX deterministic
-  ticks per HEkk tick, fitted on matched LP solves (stage 5). Re-tuning
+  ticks per HEkk tick, fitted on matched LP solves. Stage 5b set it to
+  **3.2e-6** (`CplexLpBackend::dettimePerWorkUnit()`), one constant for
+  every method; the data, the spread and CPLEX's uncounted-by-HiGHS
+  start-up work are in [Stage 5b](#calibration-of-the-work-unit). Re-tuning
   budgets is a separate, later task.
 - **Seconds.** The `det_effort.hpp` conversion from units to seconds stays
   with the consumers, on top of units.

@@ -237,9 +237,15 @@ class CplexLpBackend : public LpSolverInterface {
   LpReturn setCplexDblParam(int which, double value);
   // The design note's status table (CPXgetstat -> LpStatus).
   static LpStatus statusFromCplex(int stat);
-  // CPLEX deterministic ticks per LP work unit.  Provisional (1.0) until
-  // calibrated against HEkk ticks (design note, stage 5b).
-  static double dettimePerWorkUnit() { return 1.0; }
+  // CPLEX deterministic ticks per LP work unit (one HEkk synthetic tick).
+  // Calibrated in stage 5b on 1,356 node and auxiliary LPs dumped from 16
+  // bilevel runs and replayed from the same start basis on both backends:
+  // the slope of an affine fit (3.16e-6) and the proportional fit over the
+  // LPs above 1e5 ticks (3.35e-6) agree; per LP the ratio spreads over
+  // 7.4e-7..1.5e-5 (p10..p90) and falls with LP size.  CPLEX also counts
+  // start-up work HEkk ticks do not (a warm 0-iteration re-solve after
+  // setBasis, presolve, the first factorization; design note, stage 5b).
+  static double dettimePerWorkUnit() { return 3.2e-6; }
   // The row form this backend writes for [lower, upper] (bounds with |v| >=
   // kLpInfiniteBound infinite).  false for lower > upper, which has no
   // CPLEX form: the placeholder 'E' at the snap value is written instead.
