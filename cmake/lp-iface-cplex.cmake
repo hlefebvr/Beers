@@ -39,15 +39,19 @@ if(LP_IFACE_CPLEX)
       "${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR} "
       "(supported: arm64_osx, x86-64_osx, x86-64_linux)")
   endif()
-  # find_path/find_library cache their results: a new CPLEX_ROOT (or
-  # platform) must look again rather than keep the old paths.
+  # find_path/find_library cache their results: when CPLEX_ROOT (or the
+  # platform) changes from the value a previous configure used, look again
+  # rather than keep the old paths.  On the first configure there is no
+  # previous value, and paths the user passed (-DCPLEX_INCLUDE_DIR,
+  # -DCPLEX_LIBRARY) are kept.
   set(_lp_iface_cplex_key "${CPLEX_ROOT}|${_lp_iface_cplex_platform}")
-  if(NOT "${_lp_iface_cplex_key}" STREQUAL "${_LP_IFACE_CPLEX_KEY}")
+  if(DEFINED _LP_IFACE_CPLEX_KEY AND NOT "${_LP_IFACE_CPLEX_KEY}" STREQUAL ""
+     AND NOT "${_lp_iface_cplex_key}" STREQUAL "${_LP_IFACE_CPLEX_KEY}")
     unset(CPLEX_INCLUDE_DIR CACHE)
     unset(CPLEX_LIBRARY CACHE)
-    set(_LP_IFACE_CPLEX_KEY "${_lp_iface_cplex_key}" CACHE INTERNAL
-      "CPLEX_ROOT and platform the cached CPLEX paths were found for")
   endif()
+  set(_LP_IFACE_CPLEX_KEY "${_lp_iface_cplex_key}" CACHE INTERNAL
+    "CPLEX_ROOT and platform the cached CPLEX paths were found for")
   find_path(CPLEX_INCLUDE_DIR ilcplex/cplex.h
     PATHS "${CPLEX_ROOT}/include" "${CPLEX_ROOT}/cplex/include"
     NO_DEFAULT_PATH)
