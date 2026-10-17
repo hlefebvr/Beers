@@ -180,6 +180,15 @@ reaches its cap.  Measured on the Mac (loaded; `-t 120`, root polish):
 No status, incumbent or bound changed on these runs; neos-933966's alt
 polish runs at all only because of the per-solve time-limit fix.
 
+One incumbent was lost on motherbase (Linux x86-64, the lungo run of PR #31,
+`-t 300`): nursesched-medium-hint03_0_100.  The old wall-stopped root polish
+(4.7 s in the archived run) found 43609.13 in both default-arm runs and in an
+older studies run; the tick-stopped polish ends earlier on that machine and
+finds nothing, so the time-limit incumbent is 44254.53.  The dual bound is
+43317 in both arms.  Accepted (user decision, 2026-10-17) as the price of a
+deterministic polish: the old result depended on how much LP work fit into
+5 wall seconds on the machine at hand.
+
 ## Known remaining wall stops
 
 A DVS call whose work model underestimates its LPs by more than
