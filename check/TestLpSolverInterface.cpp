@@ -4871,6 +4871,47 @@ TEST_CASE("LpIfaceCplexRowEditFactorization", "[lp_iface]") {
   }
 }
 
+// currentSolveState after a solve is the solve's own scalars (kept, not
+// re-queried) and equals what CPLEX reports when asked again; an edit
+// invalidates it.
+TEST_CASE("LpIfaceCplexLiveSolveState", "[lp_iface]") {
+  const HighsLp fixtures[] = {ifaceAdlittle(), ifaceInfeasibleLp(),
+                              ifaceUnboundedLp()};
+  for (const HighsLp& lp : fixtures) {
+    CplexLpBackend be;
+    REQUIRE(be.ok());
+    REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
+    LpSolveResult result, cached, queried;
+    be.solve(LpSolveRequest(), result);
+    REQUIRE(result.call_status != LpReturn::kError);
+    REQUIRE(be.currentSolveState(cached) == LpReturn::kOk);
+    // An options change drops the kept state, not CPLEX's solution.
+    be.notifyExternalChange(kLpExternalChangeOptions);
+    REQUIRE(be.currentSolveState(queried) == LpReturn::kOk);
+    for (const LpSolveResult* s : {&cached, &queried}) {
+      REQUIRE(s->status == result.status);
+      REQUIRE(s->call_status == LpReturn::kOk);
+      REQUIRE(s->native_status == result.native_status);
+      REQUIRE(s->objective == result.objective);
+      REQUIRE(s->primal_status == result.primal_status);
+      REQUIRE(s->dual_status == result.dual_status);
+      REQUIRE(s->basis_valid == result.basis_valid);
+      REQUIRE(s->max_primal_infeasibility == result.max_primal_infeasibility);
+      REQUIRE(s->max_dual_infeasibility == result.max_dual_infeasibility);
+      REQUIRE(s->simplex_iterations == result.simplex_iterations);
+      REQUIRE(s->ipm_iterations == result.ipm_iterations);
+      REQUIRE(s->crossover_iterations == result.crossover_iterations);
+      REQUIRE(s->work == 0.0);
+      REQUIRE(s->seconds == 0.0);
+    }
+    be.solve(LpSolveRequest(), result);
+    const double lower = 0.0, upper = 1.0;
+    REQUIRE(be.changeColBoundsRange(0, 0, &lower, &upper) == LpReturn::kOk);
+    REQUIRE(be.currentSolveState(cached) == LpReturn::kWarning);
+    REQUIRE(cached.status == LpStatus::kNotSolved);
+  }
+}
+
 // CPLEX's own basis and slack conventions, read raw, against the neutral
 // statuses: 'L' nonbasic is kUpper, 'G'/'E' kLower, 'R' CPX_AT_LOWER /
 // CPX_AT_UPPER = kLower / kUpper, a free row nonbasic kZero.

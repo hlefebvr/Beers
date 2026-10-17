@@ -340,6 +340,12 @@ class CplexLpBackend : public LpSolverInterface {
   volatile int terminate_ = 0;
   const std::atomic<bool>* interrupt_ = nullptr;
 
+  // currentSolveState() of the last solve, kept from its fillResult until
+  // the next mutating call (touched()), so the scalars are not queried from
+  // CPLEX again (CPXgetdblquality recomputes the infeasibilities per call).
+  LpSolveResult solve_state_;
+  bool solve_state_valid_ = false;
+
   double effort_ = 0.0;
   // The last solve answered kInfeasible from crossed bounds (no CPLEX
   // solve); dropped by the next mutating call.

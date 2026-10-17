@@ -431,6 +431,7 @@ bool CplexLpBackend::honoursInterrupt(LpMethod method) const {
 
 void CplexLpBackend::touched(bool structural) {
   crossed_verdict_ = false;
+  solve_state_valid_ = false;
   basis_state_ = 0;
   header_state_ = 0;
   primal_valid_ = false;
@@ -1623,6 +1624,14 @@ LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
     start_pending_ = false;
     touched(false);
     fillResult(status, result, true);
+    // What currentSolveState's fillResult(0, ., false) would read now: the
+    // scalars of a successful call, with no time or work.
+    if (status == 0) {
+      solve_state_ = result;
+      solve_state_.seconds = 0.0;
+      solve_state_.work = 0.0;
+      solve_state_valid_ = true;
+    }
     if (result.simplex_iterations >= 0)
       result.simplex_iterations += extra_simplex;
     // The call outcome follows HiGHS's rule: a stop short of a verdict is
@@ -1649,6 +1658,10 @@ LpReturn CplexLpBackend::currentSolveState(LpSolveResult& state) const {
     state.native_status = CPX_STAT_INFEASIBLE;
     state.simplex_iterations = state.ipm_iterations =
         state.crossover_iterations = 0;
+    return LpReturn::kOk;
+  }
+  if (solve_state_valid_) {
+    state = solve_state_;
     return LpReturn::kOk;
   }
   const int stat = ok() ? CPXgetstat(env_, lp_) : 0;
