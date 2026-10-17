@@ -27,6 +27,8 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
           // max(1, kHeurWallFactor x cap) + 0.05 s, which a fire stopped on
           // ticks does not reach in normal operation.  Without det the
           // per-solve limit is remaining() itself (wall), clamped to this.
+          // The deadline counts from t0, so under det the net also covers a
+          // lazy build_polish() below (the first fire pays the model copy).
           {
             double net = det_effort()
               ? std::max(1.0, kHeurWallFactor * double(time_cap)) + 0.05
@@ -444,7 +446,7 @@ BilevelRounding::polish_solve(Real time_cap, bool record)
             }
           // a rejected time limit leaves the PREVIOUS one in force, which on a
           // shared, long-lived polish_ means the LP can run to someone else's
-          // (larger) budget.  remaining() floors at 0.05s so this is not
+          // (larger) budget.  wall > 0 is checked above, so this is not
           // reachable today; decline to solve rather than overrun if it ever
           // becomes so.
           if (polish_->setOptionValue("time_limit",

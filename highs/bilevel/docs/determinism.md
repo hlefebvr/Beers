@@ -112,6 +112,7 @@ only a wall safety net, and every site clamps that net to the `-t` wall left
 | user dual completion (`user_complete_duals`) | per solve: min(`-t` deadline left, max(1, kHeurWallFactor x budget) + 0.05 s) |
 | user follower response | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
 | PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap |
+| PADM lane (`padm_run_lane`; default on at `-j` >= 2, `HBS_PADM_LANES=1`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
 | greedy follower LP (`BilevelGreedy::give_budget`) | the `-t` deadline only (no factor x cap) |
 | rounding polish (`BilevelRounding::run`, #27) | per FIRE: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s), shared by its solves |
 
@@ -142,12 +143,15 @@ digits when they bind exactly):
 
 - `bnb_time_left()`, and so every `heur_budget()` clamp near the end of the
   effort budget;
-- PADM's root/alt tick cap, `heur_pool_left()` (`padm_run_root`), and the
-  PADM lane cap, `heur_pool_` (the lane launch): both are sized from the soft
-  root pool, which is `0.05 x bnb_time_limit` (`HBS_HEUR_POOL_FRAC`) and
-  drawn down in WALL seconds.  So the pool sizes these two allowances, not
-  only the chain's stop -- the accepted cost of the 2026-09-19 decision
-  recorded at `charge_heur_spent` in `kkt_heuristics.cpp`;
+- PADM's root/alt tick cap, `heur_pool_left()` (`padm_run_root`): what is
+  left of the soft root pool, which is drawn down in WALL seconds by the
+  engines ahead of PADM, so the cap carries their wall time -- the accepted
+  cost of the 2026-09-19 decision recorded at `charge_heur_spent` in
+  `kkt_heuristics.cpp`;
+- the PADM lane cap, `heur_pool_` = max(2, 0.05 x `bnb_time_limit`)
+  (`HBS_HEUR_POOL_FRAC`; the lane launch): the pass-entry pool, never drawn
+  down, whose load-dependent digits come from the wall-reduced
+  `bnb_time_limit` itself;
 - the same two caps' `0.1 x bnb_time_limit` fallback, reached only when
   `heur_pool_` is 0, i.e. `HBS_HEUR_POOL_FRAC <= 0` AND `HBS_HEUR_POOL_K <= 0`
   (`heur_pool_size`; with FRAC <= 0 alone the legacy root-work pool, at least
