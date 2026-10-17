@@ -463,6 +463,9 @@ LpReturn CplexLpBackend::loadModelInternal(const LpModel& model) {
   if (status == 0) status = CPXchgobjoffset(env_, lp_, model.offset);
   if (status != 0) {
     // CPXcopylp may have half-replaced the problem: re-read the mirror.
+    // The old model's crossed entries say nothing about what CPLEX holds
+    // now, so none is carried over; the count is what CPLEX holds.
+    num_crossed_ = 0;
     refreshMirror();
     touched(true);
     return LpReturn::kError;
