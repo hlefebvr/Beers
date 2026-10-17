@@ -208,6 +208,24 @@ else()
     list(REVERSE sources)
   endif()
 
+  # Pin the alignment of the simplex row-matrix update's search loop.
+  # HighsSparseMatrix::update scans each touched row for the entering and
+  # leaving columns in an ~18-byte loop.  GCC aligns it to 8, so where it
+  # lands depends on everything linked before it: when it straddles a
+  # 64-byte boundary the loop runs ~1.85x slower on Zen 3 (AMD EPYC 7413).
+  # On bab2_0_100 that is +2.8 s of root dual simplex, with identical
+  # iterations.  A 32-byte loop alignment keeps every loop under 32 bytes
+  # inside one 64-byte block whatever the layout above it.  It changes no
+  # arithmetic.  See highs/bilevel/docs/lp_solver_interface.md.
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i[3-6]86)$")
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag("-falign-loops=32" HIGHS_CXX_ALIGN_LOOPS_32)
+    if(HIGHS_CXX_ALIGN_LOOPS_32)
+      set_property(SOURCE util/HighsSparseMatrix.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "-falign-loops=32")
+    endif()
+  endif()
+
   target_sources(highs PRIVATE ${sources} ${headers} ${win_version_file})
   lp_iface_cplex_attach(highs)
 
