@@ -2618,8 +2618,10 @@ namespace highs::bilevel
         // just before or just after the soft budget can flip the chain's
         // stop on a wall read, so the chain length is not bit-deterministic
         // at that boundary.  HBS_DETERMINISTIC still governs every per-engine
-        // budget; this is the one place the wall decides, and it decides a
-        // stop, never an allowance.
+        // budget except the two sized FROM the pool: this PADM run's
+        // time_cap (heur_pool_left() above) and the PADM lane cap
+        // (heur_pool_), which therefore carry the pool's wall digits
+        // (docs/determinism.md, issue #27).
         r_.heur_.charge_heur_spent(res.secs);
         r_.heur_.record_heur_result(
           {row, res.found, res.found ? res.obj : Real(0), res.secs});
