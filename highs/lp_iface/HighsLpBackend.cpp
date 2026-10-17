@@ -192,6 +192,12 @@ LpReturn HighsLpBackend::fromHighsLp(const HighsLp& from, LpModel& to) {
   HighsSparseMatrix colwise;
   if (!from.a_matrix_.isColwise()) {
     colwise = from.a_matrix_;
+    // The LP's dimensions, as Highs::passModel takes them: a HighsLp built
+    // by hand may leave the matrix's own num_col_ / num_row_ unset (the
+    // follower recession check's row-wise LP does), and the transpose would
+    // then drop every entry.
+    colwise.num_col_ = from.num_col_;
+    colwise.num_row_ = from.num_row_;
     colwise.ensureColwise();
     matrix = &colwise;
   }

@@ -4997,3 +4997,49 @@ TEST_CASE("LpIfaceCplexPrimalStartMethod", "[lp_iface]") {
 }
 
 #endif  // LP_IFACE_HAVE_CPLEX
+
+// A row-wise HighsLp built by hand, with the matrix's own num_col_ /
+// num_row_ left unset (as the follower recession check builds its direction
+// LP): Highs::passModel takes the dimensions from the LP, so every backend's
+// load must too.  Before stage 5b fromHighsLp transposed with the matrix's
+// zero dimensions, dropped every entry, and CPLEX refused the load.
+TEST_CASE("LpIfaceConformanceRowwiseHighsLp", "[lp_iface]") {
+  // max x0 + x1  s.t.  x0 + 2 x1 <= 4,  3 x0 + x1 <= 6,  x >= 0:
+  // optimum at (8/5, 6/5), objective 14/5.
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 2;
+  lp.sense_ = ObjSense::kMaximize;
+  lp.col_cost_ = {1.0, 1.0};
+  lp.col_lower_ = {0.0, 0.0};
+  lp.col_upper_ = {kHighsInf, kHighsInf};
+  lp.row_lower_ = {-kHighsInf, -kHighsInf};
+  lp.row_upper_ = {4.0, 6.0};
+  lp.a_matrix_.format_ = MatrixFormat::kRowwise;
+  lp.a_matrix_.start_ = {0, 2, 4};
+  lp.a_matrix_.index_ = {0, 1, 0, 1};
+  lp.a_matrix_.value_ = {1.0, 2.0, 3.0, 1.0};
+  REQUIRE(lp.a_matrix_.num_col_ == 0);
+  REQUIRE(lp.a_matrix_.num_row_ == 0);
+
+  LpModel model;
+  REQUIRE(HighsLpBackend::fromHighsLp(lp, model) == LpReturn::kOk);
+  REQUIRE(model.consistent());
+  REQUIRE(model.a_value.size() == 4);
+  for (LpBackendKind kind : conformanceBackends()) {
+    INFO("backend " << lpBackendName(kind));
+    std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
+    REQUIRE(HighsLpBackend::loadHighsLpInto(*be, lp) != LpReturn::kError);
+    REQUIRE(be->numNonzeros() == 4);
+    LpSolveResult result;
+    be->solve(LpSolveRequest(), result);
+    REQUIRE(result.status == LpStatus::kOptimal);
+    REQUIRE(std::fabs(result.objective - 14.0 / 5.0) <= 1e-9);
+    // The rvalue load takes the same path.
+    std::unique_ptr<LpSolverInterface> moved = conformanceSolver(kind);
+    HighsLp copy = lp;
+    REQUIRE(HighsLpBackend::loadHighsLpInto(*moved, std::move(copy)) !=
+            LpReturn::kError);
+    REQUIRE(moved->numNonzeros() == 4);
+  }
+}
