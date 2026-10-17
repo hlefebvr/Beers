@@ -274,6 +274,13 @@ CplexLpBackend::CplexLpBackend() {
   // this matches it; LpSettings::parallel = kOn (0) and a kFixed policy
   // still choose more, and clone() copies the value.
   CPXsetintparam(env_, CPX_PARAM_THREADS, 1);
+  // No list of changed parameters at the start of each optimization.  CPLEX
+  // builds that list (a scan of its whole parameter table, a binary search
+  // per entry) on every optimizer call even with no output channel; on the
+  // node LP's warm re-solves it was most of the per-call cost (a
+  // 0-iteration dual re-solve of a 46-row LP: 24 us with it, 1.7 us
+  // without).  Display only: deterministic time and results are unchanged.
+  CPXsetintparam(env_, CPX_PARAM_PARAMDISPLAY, CPX_OFF);
   lp_ = CPXcreateprob(env_, &status, "lp_iface");
   if (lp_ == nullptr) {
     construction_error_ = "CPLEX problem not created: " + std::to_string(status);

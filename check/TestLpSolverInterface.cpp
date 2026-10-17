@@ -4883,6 +4883,13 @@ TEST_CASE("LpIfaceCplexEnvironments", "[lp_iface]") {
   CPXINT scaind = 0;
   REQUIRE(CPXgetintparam(c->env(), CPX_PARAM_SCAIND, &scaind) == 0);
   REQUIRE(scaind == -1);
+  // No per-optimization parameter display, on a new instance and a clone.
+  CPXINT display = 1;
+  REQUIRE(CPXgetintparam(b.env(), CPX_PARAM_PARAMDISPLAY, &display) == 0);
+  REQUIRE(display == CPX_OFF);
+  display = 1;
+  REQUIRE(CPXgetintparam(c->env(), CPX_PARAM_PARAMDISPLAY, &display) == 0);
+  REQUIRE(display == CPX_OFF);
   // An instance can be created, solved and destroyed on another thread.
   std::thread worker([] {
     CplexLpBackend t;
