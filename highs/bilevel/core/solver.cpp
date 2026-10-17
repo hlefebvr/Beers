@@ -455,13 +455,25 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           std::cout << lg::log_row("Tree search",
                                    options.parallel_tree() ? "parallel"
                                                            : "serial");
-        // The LP backend, printed only when one is chosen explicitly, so a
-        // default banner is unchanged (--highs-option lp_backend=... shows
-        // as its own HiGHS option row below).
-        const bool other_backend =
-            !options.lp_backend().empty() && options.lp_backend() != "highs";
-        if (!options.lp_backend().empty())
-          std::cout << lg::log_row("LP backend", options.lp_backend());
+        // The LP backend the run will use: --lp-backend, then the raw
+        // --highs-option list, resolved as configure() applies them.  The
+        // row is printed when the flag is given or the result is not HiGHS,
+        // so a default banner is unchanged.  A value HiGHS rejects is left
+        // to build_reformulation, which stops the run with its message.
+        LpBackendKind lp_backend = defaultLpBackend();
+        {
+          Highs probe;
+          probe.setOptionValue("output_flag", false);
+          if (!options.lp_backend().empty())
+            probe.setOptionValue("lp_backend", options.lp_backend());
+          for (const auto& kv : options.highs_options())
+            if (kv.first == "lp_backend")
+              probe.setOptionValue(kv.first, kv.second);
+          lp_backend = lpBackendFromOptions(probe.getOptions());
+        }
+        const bool other_backend = lp_backend != LpBackendKind::kHiGHS;
+        if (!options.lp_backend().empty() || other_backend)
+          std::cout << lg::log_row("LP backend", lpBackendName(lp_backend));
         // The root LP methods that race at this thread count (one entry:
         // no race); the Relaxation row in the Root block names the winner.
         // The race is HiGHS-only: another backend solves the root LP alone.
