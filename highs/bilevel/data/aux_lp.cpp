@@ -50,10 +50,16 @@ aux_lp_settings(int threads, bool presolve_off, bool output)
       return settings;
     }
 
-std::unique_ptr<LpSolverInterface>
-make_aux_lp(const LpSettings& settings)
+LpBackendKind
+aux_lp_backend(const Highs& model)
     {
-      std::unique_ptr<LpSolverInterface> lp = createLpSolver(defaultLpBackend());
+      return lpBackendFromOptions(model.getOptions());
+    }
+
+std::unique_ptr<LpSolverInterface>
+make_aux_lp(LpBackendKind backend, const LpSettings& settings)
+    {
+      std::unique_ptr<LpSolverInterface> lp = createLpSolver(backend);
       if (!lp) return lp;
       if (HighsLpBackend* backend = HighsLpBackend::from(lp.get()))
         {

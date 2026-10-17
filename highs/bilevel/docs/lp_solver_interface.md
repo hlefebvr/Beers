@@ -307,14 +307,17 @@ adapter or `nullptr` for any other backend.
 ## Selection
 
 `createLpSolver(kind)` returns a fresh, empty instance, or `nullptr` when
-the backend is not compiled in. `lpBackendAvailable(kCplex)` is true only
-with the optional target. `defaultLpBackend()` returns `kHiGHS`.
-**No user-facing option yet.** The proposal for stage 5 is a HiGHS option
-`lp_backend` (`highs` | `cplex`, default `highs`), read by the MIP layer from
-`options_mip_` and exposed as a `highs-bilevel` flag. Its
-`solver_options.md` row lands in the same commit, and a value not compiled
-in is rejected at option validation. Nothing selects per site except the
-out-of-scope rule above.
+the backend is not compiled in (or, for CPLEX, its environment does not
+open). `lpBackendAvailable(kCplex)` is true only with the optional target.
+`defaultLpBackend()` returns `kHiGHS`. Since stage 5b the HiGHS option
+`lp_backend` (`highs` | `cplex`, default `highs`) selects the backend:
+`lpBackendFromOptions(const HighsOptions&)` (`HighsLpBackend.h`) reads it
+from the options of the model a site serves, so the choice is per solver
+instance, not a process-wide setting. The option is validated when set (an
+unknown name, or a backend not compiled in, is refused), the bilevel CLI
+exposes it as `--lp-backend`, and every site, including the per-site
+exceptions, is listed in
+[Stage 5b](#stage-5b-selecting-the-backend).
 
 ## Stage plan
 

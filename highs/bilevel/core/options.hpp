@@ -48,6 +48,7 @@ namespace highs::bilevel
         , random_seed_(0)
         , preset_()
         , builtin_root_heuristics_(true)
+        , lp_backend_()
       {}
 
       // setters (fluent)
@@ -86,6 +87,10 @@ namespace highs::bilevel
       /// (HiGHSBilevelSolver::add_heuristic) are unaffected.  CLI:
       /// --no-builtin-root-heur.
       Options& builtin_root_heuristics(bool v)    { builtin_root_heuristics_ = v;     return *this; }
+      /// LP backend of every LP on the solver-neutral LP interface: "highs"
+      /// or "cplex" (a CPLEX build only); "" leaves the HiGHS option
+      /// lp_backend at its default ("highs").  CLI: --lp-backend.
+      Options& lp_backend(const std::string& v)   { lp_backend_ = v;                  return *this; }
       Options& add_highs_option(const std::string& name, const std::string& value)
       { highs_options_.emplace_back(name, value);                             return *this; }
 
@@ -112,6 +117,7 @@ namespace highs::bilevel
       int   random_seed()                  const { return random_seed_; }
       const std::string& preset()          const { return preset_; }
       bool  builtin_root_heuristics()      const { return builtin_root_heuristics_; }
+      const std::string& lp_backend()      const { return lp_backend_; }
       const std::vector<std::pair<std::string, std::string>>& highs_options() const
       { return highs_options_; }
 
@@ -167,6 +173,8 @@ namespace highs::bilevel
       std::string preset_;
       /// See builtin_root_heuristics(bool).
       bool  builtin_root_heuristics_;
+      /// See lp_backend(const std::string&).
+      std::string lp_backend_;
       /// Raw HiGHS options for the main KKT model (--highs-option name=value,
       /// repeatable), applied LAST in configure() so they override every
       /// driver-set value.  A measurement/experiment passthrough, not a

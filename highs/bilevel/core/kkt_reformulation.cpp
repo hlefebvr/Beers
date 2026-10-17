@@ -1338,7 +1338,8 @@ KktReformulation::configure(Count threads, bool output,
                 const std::string& presolve, bool parallel_tree,
                 int random_seed,
                 const std::vector<std::pair<std::string, std::string>>&
-                  highs_options)
+                  highs_options,
+                const std::string& lp_backend)
       {
         // The app already printed a header naming this HiGHS version; the
         // library's own one-shot header would otherwise land at the first
@@ -1362,6 +1363,15 @@ KktReformulation::configure(Count threads, bool output,
         if (random_seed != 0)
           ::highs::bilevel::util::hgs_set_int_option(model_, "random_seed",
                                                      HighsInt(random_seed));
+        // The LP backend of every LP the run builds on the LP interface
+        // (node LP, the MIP's and the bilevel layer's auxiliary LPs; each
+        // reads it from this model's options).  "" leaves HiGHS's default.
+        // HiGHS validates it: an unknown name, or "cplex" in a build
+        // without CPLEX, is refused here.
+        if (!lp_backend.empty() &&
+            model_.setOptionValue("lp_backend", lp_backend) != HighsStatus::kOk)
+          throw std::runtime_error("--lp-backend: HiGHS rejected '" +
+                                   lp_backend + "'");
         // Raw passthrough LAST, so it overrides the values set above.  HiGHS
         // parses the string into the option's own type; a bad name or value
         // is a usage error and must not run silently on the defaults.

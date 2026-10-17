@@ -76,6 +76,9 @@ namespace highs::bilevel
       bool check_follower_unboundedness = false;
       double follower_unboundedness_time_limit = 1.0;
       int threads = 1;
+      // The run's LP backend (HiGHS option lp_backend), resolved like
+      // `threads`.
+      LpBackendKind lp_backend = LpBackendKind::kHiGHS;
       std::chrono::steady_clock::time_point deadline =
           std::chrono::steady_clock::time_point::max();
     };

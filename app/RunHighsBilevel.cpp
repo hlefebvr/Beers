@@ -30,6 +30,7 @@
 #include <bilevel/data/file_handling.hpp>
 #include <bilevel/data/default_exception.hpp>
 
+#include "lp_iface/LpSolverInterface.h"
 #include "presets.h"
 
 // Process exit status.  Every non-throwing path used to return 0, so a
@@ -71,7 +72,8 @@ enum HighsBilevelLongOpt : int {
   kOptNoBuiltinRootHeur = 1006, // --no-builtin-root-heur
   kOptCheckFollowerUnboundedness = 1007,
   kOptFollowerUnboundednessTimeLimit = 1008,
-  kOptNoCheckFollowerUnboundedness = 1009
+  kOptNoCheckFollowerUnboundedness = 1009,
+  kOptLpBackend    = 1010   // --lp-backend <highs|cplex>
 };
 
 static int
@@ -127,6 +129,7 @@ main(int argc, char** argv)
     { "serial-tree",          no_argument,       nullptr, kOptSerialTree },
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
+    { "lp-backend",           required_argument, nullptr, kOptLpBackend },
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
     { "check-follower-unboundedness", no_argument, nullptr, kOptCheckFollowerUnboundedness },
@@ -162,6 +165,8 @@ main(int argc, char** argv)
   // or an already-set env knob beats the preset's value.
   std::string preset_name;
   bool        cut_mode_given = false;
+  // --lp-backend <name>: LP backend of the LP interface ("" = default).
+  std::string lp_backend;
   // --highs-option name=value, repeatable; applied to the KKT model last.
   std::vector<std::pair<std::string, std::string>> highs_options;
   bool        verbose = false;
@@ -213,6 +218,8 @@ main(int argc, char** argv)
       "      --parallel-tree       force parallel tree on (default at -j >= 2)\n"
       "      --serial-tree         force the tree SERIAL even at -j >= 2\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
+      "      --lp-backend <name>   highs (default) | cplex (CPLEX builds only):\n"
+      "                            backend of the node LP and auxiliary LPs\n"
       "      --highs-option k=v    raw HiGHS option for the KKT model, applied\n"
       "                            last; repeatable (measurement passthrough)\n"
       "  -C, --cut-mode <mode>     none | root (default) | node | both\n"
@@ -309,6 +316,26 @@ main(int argc, char** argv)
         case kOptParallelTree: parallel_tree_mode = 1; break;
         case kOptSerialTree:   parallel_tree_mode = 0; break;
         case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
+        case kOptLpBackend:
+          {
+            // Validated by HiGHS's own option check (a known name, compiled
+            // into this build): a usage error here, before the instance load.
+            Highs probe;
+            probe.setOptionValue("output_flag", false);
+            if (probe.setOptionValue("lp_backend", std::string(optarg)) !=
+                HighsStatus::kOk)
+              {
+                std::cerr << "Invalid --lp-backend '" << optarg
+                          << "': expected highs"
+                          << (lpBackendAvailable(LpBackendKind::kCplex)
+                                  ? " or cplex" : " (cplex is not compiled "
+                                                  "into this build)")
+                          << "\n" << usage_string << std::endl;
+                return kExitError;
+              }
+            probe.getOptionValue("lp_backend", lp_backend);
+          }
+          break;
         case kOptHighsOption:
           {
             const std::string kv(optarg);
@@ -477,6 +504,7 @@ main(int argc, char** argv)
         .threads(threads)
         .parallel_tree(parallel_tree)
         .random_seed(random_seed)
+        .lp_backend(lp_backend)
         .preset(preset_banner)
         .builtin_root_heuristics(builtin_root_heuristics);
       for (const auto& kv : highs_options)

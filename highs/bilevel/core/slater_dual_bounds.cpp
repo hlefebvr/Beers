@@ -232,6 +232,9 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
         // take a backend's defaults: HiGHS's defaults, which they always ran
         // with.  (The screen only decides which CC LPs run.)
         const double kSlaterFeasTol = 1e-7;
+        // Every LP here runs on the backend the KKT model's options select.
+        const LpBackendKind lp_backend =
+          ::highs::bilevel::util::aux_lp_backend(in.model);
         auto pin_tolerances = [&](LpSettings& settings) {
           settings.primal_feasibility_tolerance = kSlaterFeasTol;
           settings.dual_feasibility_tolerance = kSlaterFeasTol;
@@ -257,7 +260,7 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
         hpr_settings.method = LpMethod::kPrimalSimplex;
         pin_tolerances(hpr_settings);
         std::unique_ptr<LpSolverInterface> hpr =
-          ::highs::bilevel::util::make_aux_lp(hpr_settings);
+          ::highs::bilevel::util::make_aux_lp(lp_backend, hpr_settings);
         if (!hpr || !build_slater_hpr_lp(in, *hpr))
           {
             std::cout << "[slater] no bound: HPR LP not built (quadratic "
@@ -379,7 +382,7 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
           IntValue(threads), /*presolve_off=*/true);
         pin_tolerances(cc_settings);
         std::unique_ptr<LpSolverInterface> cc =
-          ::highs::bilevel::util::make_aux_lp(cc_settings);
+          ::highs::bilevel::util::make_aux_lp(lp_backend, cc_settings);
         if (!cc)
           {
             std::cout << "[slater] no bound: CC LP not built\n";
@@ -403,6 +406,7 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
           // presolve stays at the backend's default for this screen LP
           std::unique_ptr<LpSolverInterface> screen =
             ::highs::bilevel::util::make_aux_lp(
+              lp_backend,
               ::highs::bilevel::util::aux_lp_settings(IntValue(threads),
                                                       /*presolve_off=*/false));
           if (!screen)
@@ -516,7 +520,7 @@ compute(const Inputs& in, bool apply, bool add_row, Count threads)
               IntValue(threads), /*presolve_off=*/false);
             pin_tolerances(cert_settings);
             std::unique_ptr<LpSolverInterface> cert =
-              ::highs::bilevel::util::make_aux_lp(cert_settings);
+              ::highs::bilevel::util::make_aux_lp(lp_backend, cert_settings);
             if (cert)
               build_slater_cert_lp(in, *cert, n_duals, D_rows, b_dense, alpha,
                                    cc_bound, n_max, phi_max);

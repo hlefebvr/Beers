@@ -23,7 +23,8 @@ namespace highs::bilevel
 BilevelGreedy::BilevelGreedy(const Highs& src,
                        const highs::bilevel::util::InstanceData& data,
                        const std::vector<DomShift>& dom_shift)
-          : data_(data)
+          : data_(data),
+            backend_(::highs::bilevel::util::aux_lp_backend(src))
         {
           if (::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DOMBOUND_SHIFT",
                                                  true))
@@ -549,6 +550,7 @@ BilevelGreedy::build_follower(const Highs& src)
           // work-stealing pool).  Presolve: off as configured; THIS site
           // decides it per solve with the mode logic right below.
           foll_ = ::highs::bilevel::util::make_aux_lp(
+            backend_,
             ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true));
           if (!foll_)
             {
@@ -744,6 +746,7 @@ BilevelGreedy::ensure_hpr_model()
           {
               // silent, one thread, presolve at the backend's default
               fc_hpr_ = ::highs::bilevel::util::make_aux_lp(
+                backend_,
                 ::highs::bilevel::util::aux_lp_settings(
                   1, /*presolve_off=*/false));
               if (!fc_hpr_) return false;
@@ -1223,6 +1226,7 @@ BilevelGreedy::select_duals(const std::vector<Real>& leader, Real lp1_obj,
                 }
               // silent, one thread, presolve at the backend's default
               dual_lp_ = ::highs::bilevel::util::make_aux_lp(
+                backend_,
                 ::highs::bilevel::util::aux_lp_settings(
                   1, /*presolve_off=*/false));
               if (!dual_lp_ || ::highs::bilevel::util::aux_lp_load(

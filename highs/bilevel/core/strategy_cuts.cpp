@@ -273,6 +273,7 @@ add_root_cuts(Highs& target, Highs& hpr,
         // off)
         std::unique_ptr<LpSolverInterface> kel =
           ::highs::bilevel::util::make_aux_lp(
+            ::highs::bilevel::util::aux_lp_backend(target),
             ::highs::bilevel::util::aux_lp_settings(threads,
                                                     /*presolve_off=*/true));
         if (!kel || ::highs::bilevel::util::aux_lp_load(*kel, hpr.getLp())

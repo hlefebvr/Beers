@@ -378,6 +378,8 @@ namespace highs::bilevel
         };
 
         const highs::bilevel::util::InstanceData& data_;
+        // LP backend of every LP built here (aux_lp_backend of src).
+        LpBackendKind backend_;
         bool ok_ = false;
         /// HBS_GREEDY_CUMULATIVE_CLOCK: read HiGHS's time_limit as the
         /// cumulative run clock it actually is (see give_budget)

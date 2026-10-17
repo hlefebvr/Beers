@@ -11,6 +11,7 @@
 #include <bilevel/core/solver.h>
 
 #include <bilevel/data/log_layout.hpp>
+#include "lp_iface/HighsLpBackend.h"
 #include "mip/HighsLpRelaxation.h"
 
 namespace highs::bilevel
@@ -139,24 +140,42 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         std::cout << lg::log_title("Bilevel Presolve") << std::flush;
         lg::log_phase_begin();
         LLPresolveOptions ll_options;
+        // Resolve the run's last-wins HiGHS settings exactly as configure()
+        // will apply them (--lp-backend, then the raw --highs-option list):
+        // the thread count and the LP backend.  No optimization starts here.
+        // Done before any LP is built, so a rejected backend or one that
+        // cannot open (CPLEX without a licence) is a clean error up front.
+        Highs option_probe;
+        option_probe.setOptionValue("output_flag", false);
+        if (option_probe.setOptionValue("threads", options.threads()) != HighsStatus::kOk)
+          throw std::invalid_argument("invalid thread count");
+        if (!options.lp_backend().empty() &&
+            option_probe.setOptionValue("lp_backend", options.lp_backend()) != HighsStatus::kOk)
+          throw std::runtime_error("--lp-backend: HiGHS rejected '" +
+                                   options.lp_backend() + "'");
+        for (const auto& kv : options.highs_options())
+          if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+            throw std::runtime_error("--highs-option: HiGHS rejected '" +
+                                     kv.first + "=" + kv.second + "'");
+        const LpBackendKind lp_backend =
+            lpBackendFromOptions(option_probe.getOptions());
+        if (lp_backend != LpBackendKind::kHiGHS)
+          {
+            std::string error;
+            if (!createLpSolver(lp_backend, &error))
+              throw std::runtime_error(std::string("LP backend '") +
+                                       lpBackendName(lp_backend) +
+                                       "' is not available: " + error);
+          }
         if (options.check_follower_unboundedness())
           {
-            // Resolve the same last-wins thread setting as configure(). No
-            // optimization starts here: the follower presolver owns the rule.
-            Highs option_probe;
-            option_probe.setOptionValue("output_flag", false);
-            if (option_probe.setOptionValue("threads", options.threads()) != HighsStatus::kOk)
-              throw std::invalid_argument("invalid thread count");
-            for (const auto& kv : options.highs_options())
-              if (option_probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
-                throw std::runtime_error("--highs-option: HiGHS rejected '" +
-                                         kv.first + "=" + kv.second + "'");
             HighsInt effective_threads = 0;
             option_probe.getOptionValue("threads", effective_threads);
             ll_options.check_follower_unboundedness = true;
             ll_options.follower_unboundedness_time_limit =
                 options.follower_unboundedness_time_limit();
             ll_options.threads = int(effective_threads);
+            ll_options.lp_backend = lp_backend;
             const auto now = std::chrono::steady_clock::now();
             const Real remaining = options.time_limit() -
                 problem_.construction_time() -
@@ -203,7 +222,8 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // separation / probing LP solves -- which stay silent by default.
         problem_.configure(options.threads(), /*main model output=*/true,
                            options.presolve(), options.parallel_tree(),
-                           options.random_seed(), options.highs_options());
+                           options.random_seed(), options.highs_options(),
+                           options.lp_backend());
 
         // KKT build + UL/LL presolve + complementarity registration +
         // thread-scheduler setup.
@@ -435,13 +455,24 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
           std::cout << lg::log_row("Tree search",
                                    options.parallel_tree() ? "parallel"
                                                            : "serial");
+        // The LP backend, printed only when one is chosen explicitly, so a
+        // default banner is unchanged (--highs-option lp_backend=... shows
+        // as its own HiGHS option row below).
+        const bool other_backend =
+            !options.lp_backend().empty() && options.lp_backend() != "highs";
+        if (!options.lp_backend().empty())
+          std::cout << lg::log_row("LP backend", options.lp_backend());
         // The root LP methods that race at this thread count (one entry:
         // no race); the Relaxation row in the Root block names the winner.
+        // The race is HiGHS-only: another backend solves the root LP alone.
         {
           std::string methods;
-          for (const std::string& m :
-               HighsLpRelaxation::rootLpMethods(options.threads()))
-            methods += (methods.empty() ? "" : ", ") + m;
+          if (other_backend)
+            methods = "Dual simplex";
+          else
+            for (const std::string& m :
+                 HighsLpRelaxation::rootLpMethods(options.threads()))
+              methods += (methods.empty() ? "" : ", ") + m;
           std::cout << lg::log_row("Root LP", methods);
         }
         if (options.random_seed() != 0)

@@ -5,6 +5,7 @@
 #include <string>
 
 #include "bilevel/data/instance_data.h"
+#include "lp_iface/LpSolverTypes.h"
 
 namespace highs::bilevel::core {
 
@@ -28,9 +29,11 @@ struct FollowerUnboundednessResult {
 // Must see ORIGINAL follower rows/bounds, before follower transformations.
 // Upper-level presolve may precede it while changing only leader bounds.
 // The absolute deadline covers scans, construction, solve and validation.
+// `backend`: the LP backend of the direction LP (the run's lp_backend).
 FollowerUnboundednessResult check_follower_unboundedness(
     const util::InstanceData& data, int threads,
-    std::chrono::steady_clock::time_point deadline);
+    std::chrono::steady_clock::time_point deadline,
+    LpBackendKind backend = LpBackendKind::kHiGHS);
 
 }  // namespace highs::bilevel::core
 #endif

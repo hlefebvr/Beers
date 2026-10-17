@@ -26,6 +26,7 @@
 
 #include <bilevel/data/mip_solver_exit_codes.hpp>
 
+class Highs;
 class HighsLp;
 
 namespace highs::bilevel
@@ -49,13 +50,19 @@ namespace highs::bilevel
     LpSettings aux_lp_settings(int threads, bool presolve_off,
                                bool output = false);
 
-    // A configured factory instance (createLpSolver(defaultLpBackend())),
-    // or nullptr when the factory or configure() fails.  On the HiGHS
-    // backend it also gets the tuning every bilevel Highs had through
-    // hgs_init: log_to_console = output, the two cross-solve simplex
-    // carries and frozen random vectors (performance only; no neutral
-    // meaning).
-    std::unique_ptr<LpSolverInterface> make_aux_lp(const LpSettings& settings);
+    // The LP backend the run selected: the HiGHS option `lp_backend` of
+    // `model`, the KKT model whose run the auxiliary LP serves (the solver
+    // writes it there in configure(); --lp-backend, --highs-option).  Read
+    // per model, so two solver instances in one process can differ.
+    LpBackendKind aux_lp_backend(const Highs& model);
+
+    // A configured factory instance (createLpSolver(backend)), or nullptr
+    // when the factory or configure() fails.  On the HiGHS backend it also
+    // gets the tuning every bilevel Highs had through hgs_init:
+    // log_to_console = output, the two cross-solve simplex carries and
+    // frozen random vectors (performance only; no neutral meaning).
+    std::unique_ptr<LpSolverInterface> make_aux_lp(LpBackendKind backend,
+                                                   const LpSettings& settings);
 
     // Load a HighsLp into any backend (HighsLpBackend::loadHighsLpInto).
     // kError (instance untouched) for a non-continuous integrality_.

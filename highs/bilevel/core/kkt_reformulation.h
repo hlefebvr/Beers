@@ -466,7 +466,8 @@ namespace highs::bilevel
                 const std::string& presolve = "choose",
                 bool parallel_tree = false, int random_seed = 0,
                 const std::vector<std::pair<std::string, std::string>>&
-                  highs_options = {});
+                  highs_options = {},
+                const std::string& lp_backend = "");
 
       // Accessors
       const InstanceData& instance_data()  const { return data_; }

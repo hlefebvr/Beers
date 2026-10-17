@@ -52,7 +52,8 @@ LLPresolve::run(InstanceData& data, const LLPresolveOptions& options)
                     std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                       std::chrono::duration<double>(check_seconds));
                 stats_.recession = check_follower_unboundedness(
-                    data, options.threads, check_deadline);
+                    data, options.threads, check_deadline,
+                    options.lp_backend);
               }
             const auto now = std::chrono::steady_clock::now();
             stats_.recession_secs = std::chrono::duration<double>(now - check_start).count();

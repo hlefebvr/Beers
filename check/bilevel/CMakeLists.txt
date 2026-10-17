@@ -106,6 +106,39 @@ if(BUILD_BILEVEL)
             --require "^  Compl[.] cuts +off$"
             --require "^ +[*] PADM +-?[0-9]"
             --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
+  # --lp-backend (stage 5b).  In a CPLEX build (LP_IFACE_CPLEX=ON) these
+  # cases run every LP-interface site on CPLEX: node LP, the MIP's and the
+  # bilevel layer's auxiliary LPs.  They check the reference optimum, the
+  # banner row (the selection reached the run) and that no auxiliary LP
+  # failed ([aux-lp] lines); one runs at -j 2.  Other builds must refuse the
+  # value before loading the instance.
+  if(LP_IFACE_CPLEX)
+    macro(add_hbs_test_cplex TEST_NAME INSTANCE_RELPATH TIME_LIMIT SUFFIX)
+      _hbs_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT}
+                "_lp_backend_cplex${SUFFIX}"
+                --solver-arg=--lp-backend --solver-arg=cplex
+                --require "^  LP backend +cplex$"
+                --forbid "^[[]aux-lp[]]"
+                ${ARGN})
+    endmacro()
+    add_hbs_test_cplex(hbs_T1-6-2            "benchmark-pure-integer/T1-6-2"            60 "")
+    add_hbs_test_cplex(hbs_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60 "")
+    add_hbs_test_cplex(hbs_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60 "")
+    add_hbs_test_cplex(hbs_miblp_20_20_50_0110_15_5 "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 30 "")
+    add_hbs_test_cplex(hbs_general20-20-10-20-20-4  "benchmark-interdiction/general20-20-10-20-20-4"  60 "")
+    add_hbs_test_cplex(hbs_general20-20-10-20-20-4  "benchmark-interdiction/general20-20-10-20-20-4"  60 "_j2"
+                       --threads 2)
+  else()
+    add_test(
+      NAME hbs_lp_backend_cplex_refused
+      COMMAND $<TARGET_FILE:highs-bilevel-bin>
+              -i "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/T1-6-2"
+              --lp-backend cplex
+    )
+    set_tests_properties(hbs_lp_backend_cplex_refused PROPERTIES
+      PASS_REGULAR_EXPRESSION "Invalid --lp-backend 'cplex': expected highs [(]cplex is not compiled into this build[)]")
+  endif()
+
   # Every knob a preset sets has a row in solver_options.md, so a renamed or
   # deleted knob fails here instead of silently measuring the defaults.
   add_test(
