@@ -48,4 +48,29 @@ for mode in ('lp-lp', 'mip-lp'):
                     print(f'\nFULL MISMATCH DIAGNOSTIC {backend} {instance} {mode} j{threads}\n'
                           f'{diagnostic}', flush=True)
             assert math.isclose(a, b, rel_tol=1e-7, abs_tol=1e-7), (native, upstream)
-print('Standalone sequence and twelve matched end-to-end mode/thread controls agree')
+            if mode == 'mip-lp' and instance.endswith('hp1.dat-100'):
+                assert math.isclose(a, 1536, abs_tol=1e-7), native
+                assert math.isclose(b, 1536, abs_tol=1e-7), upstream
+
+# These seeds exposed a pre-existing shared presolve defect: protecting a
+# continuous complementarity member reversed a doubleton substitution and
+# eliminated an integer leader column. Compare against the independently
+# certified MIP-LP optimum, not just agreement between the backends.
+for seed in (1, 3):
+    for threads in (1, 2):
+        for backend in ('highs', 'highs-upstream'):
+            output = run([
+                sys.executable,
+                str(pathlib.Path(__file__).with_name('check_kkt_bounds.py')),
+                '--kkt-solver', solver,
+                '--instance', str(pathlib.Path(instances)/
+                                  'benchmark-interdiction/hp1.dat-100'),
+                '--solver-backend', 'highs', '--time-limit', '30',
+                '--relaxation', 'mip-lp', '--threads', str(threads),
+                '--require-optimal', '--solver-arg=--lp-backend',
+                '--solver-arg=' + backend, '--solver-arg=--seed',
+                '--solver-arg=' + str(seed)
+            ], dict(os.environ, HBS_DETERMINISTIC='0'))
+            value = float(re.search(r'Objective:\s+([-+0-9.eE]+)', output).group(1))
+            assert math.isclose(value, 1536, abs_tol=1e-7), output
+print('Standalone sequence, matched mode/thread controls and seeded hp1 optima agree')

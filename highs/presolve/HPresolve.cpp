@@ -3927,6 +3927,14 @@ HPresolve::Result HPresolve::doubletonEq(HighsPostsolveStack& postsolve_stack,
     std::swap(substcoef, staycoef);
   }
 
+  // Protecting a pair member can reverse the choice above to eliminate the
+  // integer column instead of the continuous one. The remaining continuous
+  // variable cannot carry that integer restriction: its LP bounds alone would
+  // admit fractional values when postsolve reconstructs the eliminated column.
+  if (model->integrality_[substcol] == HighsVarType::kInteger &&
+      model->integrality_[staycol] != HighsVarType::kInteger)
+    return Result::kOk;
+
   double rhs = model->row_upper_[row];
   if (model->integrality_[substcol] == HighsVarType::kInteger &&
       model->integrality_[staycol] == HighsVarType::kInteger) {

@@ -91,15 +91,27 @@ for matching cold/warm controls. Dynamic symbol exports and pristine source
 integrity are independently inspectable. These functional checks do not
 claim benchmark performance.
 
-Local validation used macOS arm64 and Apple Clang: 284/284 full CTest cases
-passed before the additional automated guard/export/relocation cases; all
-eight focused tests then passed on the formatted implementation. The generic
-neutral-interface suite includes upstream and passed 57 cases with 3,168,212
-assertions. The source guard's deliberate modified-copy control fails as
-intended. Linux builds with the backend enabled are covered by the existing
-CI job; Linux is not claimed as locally tested. The first implementation
-is based on PR25 at `1241fc4cff684006052e9cc2bd16ca6e813e97db`.
+Local validation used macOS arm64 and Apple Clang: all 288 CTest cases passed
+with the backend enabled, including ordinary LP/MIP, bilevel, source-integrity,
+symbol-isolation and installed-relocation checks. The generic neutral-interface
+suite includes upstream and passed 57 cases with 3,168,212 assertions. The source
+guard's deliberate modified-copy control fails as intended. Linux builds with
+the backend enabled are covered by the existing CI job; Linux is not claimed as
+locally tested. The first implementation is based on PR25 at
+`1241fc4cff684006052e9cc2bd16ca6e813e97db`.
 
 The optional-OFF build was also compiled: upstream selection refuses with
 exit 1, while the unchanged specialized default solves the known synthetic
 control. The registered OFF-selection refusal CTest passes.
+
+## Mixed-integer presolve correctness
+
+Validation with this backend exposed an existing fork presolve defect, shared
+by both LP backends. Protecting a complementarity member in a doubleton equation
+could swap the substitution direction and eliminate an integer variable in
+favor of a continuous one. The shared presolver now declines that reduction;
+otherwise postsolve can reconstruct a fractional original integer from an
+integral reduced solution. This is a correctness repair in the common MIP
+layer, independent of LP engine tuning. A nine-column regression checks the
+known optimum with presolve on/off and both available HiGHS backends; seeded
+`hp1.dat-100` MIP-LP controls cover the restart that exposed the defect.
