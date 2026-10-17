@@ -4871,6 +4871,54 @@ TEST_CASE("LpIfaceCplexRowEditFactorization", "[lp_iface]") {
   }
 }
 
+// CPX_PARAM_THREADS follows the thread policy of every instance: 1 by
+// default (kInherit, parallel untouched) and for kSerial or parallel off,
+// the given count for kFixed; a clone keeps it.  CPLEX's barrier and its
+// automatic (concurrent) method take no more threads than this parameter.
+TEST_CASE("LpIfaceCplexThreadPolicy", "[lp_iface]") {
+  auto threadsOf = [](CplexLpBackend& be) {
+    CPXINT v = -1;
+    REQUIRE(CPXgetintparam(be.env(), CPX_PARAM_THREADS, &v) == 0);
+    return (int)v;
+  };
+  struct Case {
+    LpThreads policy;
+    int num;
+    LpToggle parallel;
+    int expect;
+  };
+  const Case cases[] = {{LpThreads::kInherit, 0, LpToggle::kDefault, 1},
+                        {LpThreads::kInherit, 0, LpToggle::kOff, 1},
+                        {LpThreads::kInherit, 0, LpToggle::kOn, 1},
+                        {LpThreads::kSerial, 0, LpToggle::kDefault, 1},
+                        {LpThreads::kSerial, 0, LpToggle::kOn, 1},
+                        {LpThreads::kFixed, 1, LpToggle::kDefault, 1},
+                        {LpThreads::kFixed, 3, LpToggle::kDefault, 3}};
+  for (const Case& c : cases) {
+    CplexLpBackend be;
+    REQUIRE(be.ok());
+    LpSettings settings;
+    settings.threads = c.policy;
+    settings.num_threads = c.num;
+    settings.parallel = c.parallel;
+    REQUIRE(be.configure(settings) != LpReturn::kError);
+    REQUIRE(be.loadModel(toModel(ifaceAvgasLp())) == LpReturn::kOk);
+    for (LpMethod method :
+         {LpMethod::kDualSimplex, LpMethod::kBarrier, LpMethod::kDefault}) {
+      LpSolveRequest request;
+      request.method = method;
+      request.start = LpStart::kCold;
+      LpSolveResult result;
+      REQUIRE(be.solve(request, result) == LpReturn::kOk);
+      REQUIRE(result.status == LpStatus::kOptimal);
+      REQUIRE(threadsOf(be) == c.expect);
+    }
+    std::unique_ptr<LpSolverInterface> copy = be.clone();
+    REQUIRE(copy != nullptr);
+    REQUIRE(threadsOf(*CplexLpBackend::from(copy.get())) == c.expect);
+  }
+}
+
 // currentSolveState after a solve is the solve's own scalars (kept, not
 // re-queried) and equals what CPLEX reports when asked again; an edit
 // invalidates it.

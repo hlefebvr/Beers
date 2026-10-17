@@ -271,8 +271,10 @@ CplexLpBackend::CplexLpBackend() {
   // automatic count, which lets CPXlpopt and the barrier take every core
   // for an instance whose policy is kInherit (the node LP, the M7 barrier
   // recovery).  HiGHS's LP solves are serial unless `parallel` is on, so
-  // this matches it; LpSettings::parallel = kOn (0) and a kFixed policy
-  // still choose more, and clone() copies the value.
+  // this matches it; only a kFixed policy chooses more (configure()), and
+  // clone() copies the value.  CPLEX's barrier, concurrent (CPXlpopt) and
+  // sifting threads are all bounded by this parameter (barrier and CPXlpopt
+  // at 1: user+sys CPU / wall 1.00 on the ex9_50_50 root LP).
   CPXsetintparam(env_, CPX_PARAM_THREADS, 1);
   // No list of changed parameters at the start of each optimization.  CPLEX
   // builds that list (a scan of its whole parameter table, a binary search
@@ -392,14 +394,16 @@ LpReturn CplexLpBackend::configure(const LpSettings& settings) {
             env_, CPX_PARAM_ITLIM,
             static_cast<CPXLONG>(std::min<long long>(
                 settings.iteration_limit, lp_iface_cplex::kCpxMaxIterations)))));
-  // Intra-solve parallelism: off = one thread; on = CPLEX's automatic
-  // count.  A kSerial or kFixed policy overrides it at each solve.
-  if (settings.parallel != LpToggle::kDefault &&
+  // Intra-solve parallelism under kInherit: off = one thread; on leaves
+  // the count as it is (1 unless a kFixed policy chose more).  CPLEX has no
+  // scheduler to inherit a size from, and its own automatic count (0) is
+  // every core of the machine, which would oversubscribe a -j run; a caller
+  // that wants CPLEX threads names the count with kFixed.  A kSerial or
+  // kFixed policy sets the count at each solve.
+  if (settings.parallel == LpToggle::kOff &&
       settings.threads == LpThreads::kInherit)
-    status = lpWorseReturn(
-        status, lp_iface_cplex::ret(CPXsetintparam(
-                    env_, CPX_PARAM_THREADS,
-                    settings.parallel == LpToggle::kOff ? 1 : 0)));
+    status = lpWorseReturn(status, lp_iface_cplex::ret(CPXsetintparam(
+                                       env_, CPX_PARAM_THREADS, 1)));
   // The method is applied per solve (each maps to its own optimizer call);
   // a first-order method does not exist here.
   if (settings.method == LpMethod::kFirstOrder) status = LpReturn::kError;

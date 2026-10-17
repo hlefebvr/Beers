@@ -1463,7 +1463,7 @@ implemented. What the backend adds around them:
 | Call outcome | As HiGHS: `kWarning` for a stop short of a verdict (time, iteration or work limit, interrupt, `kUnknown`, `kUnboundedOrInfeasible`), `kOk` for optimal, infeasible, unbounded and cutoff |
 | `currentSolveState` | `CPXgetstat` live; CPLEX discards its solution on any edit, so after one it reports `kNotSolved` with `kWarning` |
 | Tableau | `CPXgetbhead` (cached; `-(i+1)` becomes `num_col + i`), `CPXbinvrow`, `CPXbinvarow`, `CPXbinvacol`, each sign-corrected per position; nonzeros listed in index order. A given `binv_row` is checked for its dimension and not used |
-| Configure | Tolerances `EPRHS` / `EPOPT`, clamped to CPLEX's `[1e-9, 1e-1]` (`kWarning` when clamped); `RANDOMSEED`; `SCRIND`; `PREIND`; sticky `ITLIM`; `parallel` sets `THREADS` (1 for off, 0 for on) unless a `kSerial`/`kFixed` policy overrides it at the solve; the method is applied per solve; `kFirstOrder` is `kError` |
+| Configure | Tolerances `EPRHS` / `EPOPT`, clamped to CPLEX's `[1e-9, 1e-1]` (`kWarning` when clamped); `RANDOMSEED`; `SCRIND`; `PREIND`; sticky `ITLIM`; `parallel` off sets `THREADS` to 1, on leaves it (CPLEX's automatic count 0 would be every core: more threads only through `kFixed`); a `kSerial`/`kFixed` policy sets it at every solve. Every instance starts at `THREADS = 1`, and clones copy it (`LpIfaceCplexThreadPolicy`); the method is applied per solve; `kFirstOrder` is `kError` |
 
 ### Verified conventions
 
