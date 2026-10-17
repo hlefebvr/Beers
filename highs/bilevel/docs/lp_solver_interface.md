@@ -2356,6 +2356,122 @@ The M8 root race (`HighsLpRelaxation::runRootRace`, design and history in
 (deterministic report fields identical to the previous head on 2AP05-1,
 enigma-0.5, interdiction40-7, eil33-2_0_100 and general30-10-2, OFF build).
 
+### Threads, the ex9/ex10 root LPs and the race (follow-up)
+
+Measured on motherbase after rebasing onto 0b47637236 (the HiGHS layout
+fix); pins `base2-0b4763723` (untuned) and `head-72b4d6774`.
+
+**Threads at `-j 1`.** Every CPLEX instance starts at `THREADS = 1`;
+`kSerial` / `kFixed` set it per solve; `parallel = on` no longer writes
+CPLEX's automatic 0 (ce49a3f33c -> b3ac640fae, `LpIfaceCplexThreadPolicy`).
+CPLEX's barrier and `CPXlpopt` (concurrent when `THREADS > 1`) at 1 thread:
+user+sys CPU / wall 1.00 on the ex9 root LPs. Without `taskset`, sampling
+`/proc/<pid>/task` every 0.2 s:
+
+| Instance | backend | CPU / wall | threads seen / running at once |
+|---|---|---|---|
+| ex9_50_50 | HiGHS | 1.000 | 1 / 1 |
+| ex9_50_50 | CPLEX | 0.999 | 1 / 1 |
+| 2AP05-1 | HiGHS | 0.996 | 1 / 1 |
+| 2AP05-1 | CPLEX | 0.989 | 1 / 1 |
+| xuLarge1000-1 | HiGHS | 1.000 | 2 / 1 |
+| xuLarge1000-1 | CPLEX | 0.998 | 2 / 1 |
+
+All 330 `-j 1` runs of the campaigns below: CPU / wall 0.97-1.00.
+
+**ex9_50_50 and ex10_50_50: the root cause.** At `-j 1` both backends
+solve the root LP once, cold, by dual simplex, with LP presolve on (the
+relaxation's configured `presolve`; HiGHS `calledOptimizeModel` and CPLEX
+`PREIND = 1` alike) and the same presolved size (ex9: CPLEX 33,679 x
+8,480, HiGHS 33,674 x 8,476). There are no cut-round re-solves in the
+gap: the root bound is attained by the first LP (`(root bound 81
+attained)`), and the trace shows one root solve per backend (the other
+CPLEX solves above 0.02 s are 11-18 s auxiliary LPs on the unpresolved
+model, stopped by their work limits). The difference is the dual simplex
+itself on a dually degenerate LP:
+
+| Root LP (dumped, solved alone, 1 thread) | iterations | s |
+|---|---|---|
+| ex9_50_50 HiGHS dual (presolve on / off) | 12,451 / 15,301 | 17.4 / 23.7 |
+| ex9_50_50 CPLEX dual, automatic pricing (= devex, identical run) | 347,028 | 186 |
+| ex9_50_50 CPLEX dual, presolve off | 136,339 | 369 |
+| ex9_50_50 CPLEX dual, steepest edge (`DPRIIND` 2 / 3 / 4) | 75,265 / 76,049 / 530,099 | 57 / 100 / 276 |
+| ex9_50_50 CPLEX dual, forced perturbation (`PERIND` 1, `EPPER` 1e-4) | 329,945 | 154 |
+| ex9_50_50 CPLEX primal / barrier+crossover | 29,783 / 12 IPM | 22 / 39 |
+| ex10_50_50 HiGHS dual | 26,009 | 55 |
+| ex10_50_50 CPLEX dual automatic / steepest edge | > 600 s / 183,392 | > 600 / 321 |
+| ex10_50_50 CPLEX primal / barrier+crossover | 117,532 / 8 IPM | 458 / 175 |
+
+CPLEX's iteration log shows the mechanism: ex9's dual objective is 77
+(the LP optimum) after 1,571 iterations, ex10's 100 after 984; CPLEX then
+reports "Perturbation started" and spends the remaining 345,000 (ex9) and
+more than 220,000 (ex10) iterations on degenerate pivots, the dual
+objective creeping by about 1e-9 per pivot. HiGHS perturbs costs from
+the start and prices by dual steepest edge, and finishes in 12-26 k
+iterations. No setting mismatch: same presolve, same request, no basis,
+no hints at the cold root. ex10 is the same case at twice the size.
+
+**Cold steepest edge, measured and rejected.** A backend rule "dual
+simplex without a basis prices by steepest edge unless `DPRIIND` was
+set" (`exp2` pin, A/B in one binary): ex9_50_50 167 -> 64 s, but ex9_0_100
+6.8 -> 10.0 s, supportcase19_50_50 68 -> 199 s, ex10_0_100 28 -> 32 s, and
+ex10_50_50 still at the time limit. Large-LP set: 23 / 23 solved,
+shifted geomean 1.03x (worse) at shifts 1 and 10; the 8 tuning instances
+0.99x. Not committed. At `-j 1` CPLEX keeps losing these two instances;
+at `-j >= 2` the race below covers them.
+
+**Tables after the rebase** (`-j 1`, same protocol as above):
+
+| Instance | untuned | tuned | HiGHS | tuned / untuned | tuned / HiGHS |
+|---|---|---|---|---|---|
+| 2AP05-1 | 3.99 | 2.74 | 2.57 | 0.69 | 1.07 |
+| enigma-0.5 | 8.21 | 5.01 | 6.72 | 0.61 | 0.75 |
+| general30-10-2 | 3.23 | 2.30 | 2.48 | 0.71 | 0.93 |
+| OR5x500-25_7 | 2.49 | 2.19 | 2.83 | 0.88 | 0.77 |
+| bmilplib_410_10 | 1.73 | 1.70 | 2.53 | 0.98 | 0.67 |
+| interKP-400-3-1 | 3.04 | 2.69 | 4.73 | 0.88 | 0.57 |
+| xuLarge500-1 | 2.58 | 2.50 | 3.72 | 0.97 | 0.67 |
+| eil33-2_0_100 | 2.29 | 2.18 | 4.50 | 0.95 | 0.48 |
+| geomean | | | | 0.82x | 0.72x |
+
+Large-LP set, HiGHS vs tuned CPLEX: 24 vs 23 solved (ex10_50_50 lost),
+no status or objective disagreement, shifted geomean on the 23 common
+0.68x (shift 1) and 0.72x (shift 10).
+
+**Race at `-j 2` and `-j 4`** (one job at a time, `taskset` on 2 / 4
+physical cores, `-t 300`, `-V`). The neutral HiGHS race against the old
+raw-`Highs` race (`base2` pin) on 12 root-heavy instances: the same
+statuses, objectives, winners (IPX on ex9/ex10/neos-631710/s250r10, dual
+elsewhere) and wall times within 2 % (shifted geomean 1.004x, 9 common
+solved). HiGHS vs CPLEX, both racing:
+
+| Instance | j | HiGHS s | CPLEX s | root LP winner (s) HiGHS / CPLEX | CPU / wall HiGHS / CPLEX |
+|---|---|---|---|---|---|
+| ex9_50_50 | 2 | 24.9 | 38.6 | IPX (8.4) / barrier (37.5) | 1.50 / 1.94 |
+| ex10_50_50 | 2 | 33.9 | time limit | IPX (31.3) / barrier (158.6) | 1.89 / 1.55 |
+| ex9_0_100 | 2 | 11.9 | 5.3 | IPX (8.5) / dual (2.4) | 1.75 / 1.45 |
+| ex10_0_100 | 2 | 33.8 | 20.9 | IPX (30.4) / barrier (10.0) | 1.86 / 1.71 |
+| n3seq24_0_100 | 2 | 68.6 | 20.6 | | 1.85 / 1.29 |
+| n3seq24_50_50 | 2 | 29.3 | 7.7 | | 1.73 / 1.02 |
+| bab2_0_100 | 2 | 23.7 | 14.9 | dual (16.7) / barrier (8.9) | 1.68 / 1.52 |
+| sing326_0_100 | 2 | 7.1 | 4.7 | dual / dual | 1.52 / 1.28 |
+| supportcase19_50_50 (infeasible) | 2 | 55.0 | 21.6 | | 1.37 / 1.09 |
+| s250r10_0_100, neos-631710_0_100, co-100_0_100 | 2 | time limit | time limit | | 1.17-1.63 / 1.16-1.67 |
+| ex9_50_50 | 4 | 24.9 | 22.2 | IPX (8.4) / barrier (21.1) | 1.61 / 3.67 |
+| ex10_50_50 | 4 | 33.9 | 284.2 | IPX (31.1) / barrier (97.4) | 1.88 / 2.05 |
+| ex10_0_100 | 4 | 33.8 | 26.7 | IPX / dual | 1.87 / 2.56 |
+| n3seq24_0_100 / _50_50 | 4 | 68.6 / 29.3 | 18.8 / 7.7 | | 1.85 / 2.05, 1.74 / 1.06 |
+
+`-j 2`: 9 vs 8 solved (ex10_50_50: CPLEX's barrier wins its root at 158 s,
+then the limit), shifted geomean on the 8 common 0.53x (shift 1) and
+0.54x (shift 10). `-j 4`: 5 vs 5 of 6, 0.86x / 0.96x. CPU / wall never
+exceeds the `-j` count (at most 1.94 at `-j 2`, 3.67 at `-j 4`). The race
+turns CPLEX's two `-j 1` losses into a 1.5x loss (ex9_50_50, `-j 2`) and
+a win (`-j 4`), and ex10_50_50 into a solve at `-j 4`; its barrier with
+crossover stays 3-5x slower than IPX on these two roots. A CPLEX lane's
+wall cannot be split into IPM and crossover (no IPM-phase callback), so
+its `-V` line shows the whole wall as IPM.
+
 ### Limitations and open questions
 
 1. **The unit is approximate on CPLEX.** One constant, an order-of-magnitude
