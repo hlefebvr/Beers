@@ -50,16 +50,6 @@ Computations that did run FTRAN keep the existing exact-reuse guards and
 density-update behavior. This is a profitability change, not a new arithmetic
 path or a global disable of persistence.
 
-Snapshots with FTRAN are immutable after publication. `storeComputedPrimal`
-validates every basic result and nonbasic input as finite before setting the
-valid bit. A matching basic-index vector implies the same nonbasic set, so
-bitwise equality to each cached nonbasic value also establishes that the current
-value is finite. Reuse need not rescan the immutable basic results or repeat
-numeric/finiteness comparisons alongside the byte comparison. New NaN/infinite
-inputs and opposite signed zeros still refuse reuse. Unsafe fast/finite-math
-builds retain the former checks because their compiler may elide the store's
-finiteness checks. The independently recomputed persistence oracle is unchanged.
-
 `HEkk::factor_generation_` is bumped by every INVERT, factor update, pivot,
 iterate restore and NLA reset and is never reset. `PersistentWorkKey` adds the
 matrix generation, dimensions, nonzero count and scaling space (the unscaled

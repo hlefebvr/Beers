@@ -3657,30 +3657,16 @@ bool HEkk::reuseComputedPrimal() {
       primal_cache_basic_index_ != basis_.basicIndex_ ||
       primal_cache_work_value_.size() != size_t(num_tot) ||
       primal_cache_base_value_.size() != size_t(num_row) ||
+      !finiteValues(primal_cache_base_value_) ||
       !std::isfinite(info_.primal_col_density))
     return false;
-#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
-    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
-  // Keep the original checks on builds whose compiler may assume finiteness
-  // while storing a snapshot, so the invariant below cannot be relied upon.
-  if (!finiteValues(primal_cache_base_value_)) return false;
-#endif
   const double input_density = info_.primal_col_density;
   for (HighsInt i = 0; i < num_tot; i++) {
     if (!basis_.nonbasicFlag_[i]) continue;
     const double value = info_.workValue_[i];
     const double cached = primal_cache_work_value_[i];
-#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
-    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
-    if (!std::isfinite(value) || !std::isfinite(cached) || value != cached)
-      return false;
-#endif
-    // storeComputedPrimal validates cached basic and nonbasic values before
-    // publishing the snapshot, and nothing mutates those arrays afterwards.
-    // Equal basic indices imply the same nonbasic set. A bitwise match to
-    // a finite cached value therefore also proves the current value finite;
-    // NaNs, infinities, changed finite values and opposite zeros all miss.
-    if (std::memcmp(&value, &cached, sizeof(double)) != 0)
+    if (!std::isfinite(value) || !std::isfinite(cached)) return false;
+    if (value != cached || std::memcmp(&value, &cached, sizeof(double)) != 0)
       return false;
   }
   if (primal_cache_local_density_ >= 0 &&
