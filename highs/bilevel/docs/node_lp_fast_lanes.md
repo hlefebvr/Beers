@@ -112,7 +112,11 @@ mine-166-5_0_100, mitre-0.1, xuLarge1000-5) it latched freezing off at the
 16th resident solve, before the tree started; the tree then regenerated the
 vectors on every solve. `HBS_FREEZE_GUARD_TREE` (opt-in) samples warm tree
 node solves only (not solves from a reinstalled basis) and switches the
-backstop off for that one solver.
+backstop off for that one solver. Both guards belong to the tuned `highs` LP backend:
+the relaxation decides which solves to sample and feeds
+`HighsLpBackend::sampleNodeResolveIterations`, and the backstop is switched
+off through `HighsLpBackend::setFrozenRandvecGuardExternal`. Other backends
+have neither guard and ignore the variable.
 # Node-LP fast lanes — narratives moved from highs/mip (staging)
 
 ## Adaptive frozen-randvec guard (from HighsLpRelaxation.cpp, run)

@@ -3,8 +3,16 @@
 This diagnostic is the first measurement step in the
 [node LP performance plan](node_lp_performance_plan.md). It changes no pivot,
 pricing, cutoff or recovery policy. It is off unless `HBS_NODE_LP_TRACE` names
-an output file. Capture requires `-j 1` and a serial tree; a parallel request
-prints a refusal and creates no trace. The destination's parent directory must
+an output file. Capture requires a serial tree (`threads=1`, `parallel` off,
+which `HBS_DETERMINISTIC=1`, the default, also gives a `-j 2` request); a
+parallel request prints a refusal and creates no trace. Capture is a feature
+of the tuned `highs` LP backend: with `--lp-backend highs-upstream` or `cplex`
+the request is refused with `[node-lp-trace] disabled: requires the highs LP
+backend` and no file is written. On `highs` the relaxation arms
+`HighsLpBackend::setNodeLpTrace` for each recorded solve and the backend
+records its native `optimizeLp`/`optimizeLpNodeResolve` call with the
+request's per-solve options (time limit, objective bound, simplex strategy,
+solver) applied, which is what a replay reproduces. The destination's parent directory must
 exist, and an existing file is refused rather than overwritten.
 
 ```sh

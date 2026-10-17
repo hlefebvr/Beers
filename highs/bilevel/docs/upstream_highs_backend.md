@@ -5,7 +5,11 @@
 continues to select our specialized fork and remains the default. This is
 an architectural reference backend, not a performance claim or a replacement
 of the specialized engine. PR23 and subsequent fork LP enhancements do not
-enter upstream's compilation. Shared MIP and bilevel logic stays in the fork.
+enter upstream's compilation: on this backend the `HBS_EKK_*` and
+`HBS_FREEZE_GUARD_TREE` knobs have no effect and `HBS_NODE_LP_TRACE` is
+refused, while the backend-neutral λ-cleanup sparse updates and propagation
+changes apply ([feature table](lp_solver_interface.md#tuned-backend-node-lp-features)).
+Shared MIP and bilevel logic stays in the fork.
 
 ## Build and provenance
 

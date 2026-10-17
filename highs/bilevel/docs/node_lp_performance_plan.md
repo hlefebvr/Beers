@@ -4,6 +4,10 @@ This plan concerns serial node-LP reoptimization in the complementarity
 branch-and-bound solver. It is an investigation sequence, not evidence of a
 speedup or a commitment to replace HiGHS's simplex implementation.
 
+Everything this plan built sits inside the tuned `highs` LP backend (the
+fork's `HEkk`/`Highs`); other LP backends do not run it. See
+[the feature table](lp_solver_interface.md#tuned-backend-node-lp-features).
+
 ## First milestone: capture, replay, and scoped measurement
 
 The first implementation changes diagnostics only. Capture a sequence of
