@@ -1674,6 +1674,17 @@ backends refuse with nothing changed. A HiGHS run with a raised
 error paths change: the MIP's cut rows never reach 1e15 (HiGHS refused
 them before), and the `-j 1` control is identical.
 
+Also round 3: a set-form edit (`changeColCosts`, `changeColBounds`,
+`changeRowBounds`) listing an index twice breaks the header's "no
+duplicates". HiGHS refuses it with nothing changed; CPLEX let the last
+value win. The CPLEX backend now checks the set with the base class's
+`validIndexSet` (range and duplicates, O(k), no allocation once its marks
+have grown) and refuses it the same way. The HiGHS backend keeps relying
+on HiGHS's own check, so its hot path (the node LP's bound flushes) is
+unchanged; any duplicate from the MIP would already have been an error
+there, and the `-j 1` control is identical. `LpIfaceConformanceIndexRange`
+covers the three edits on both backends.
+
 ### Limitations and findings against the contract
 
 None needed a contract change. To decide in stage 5b or later:

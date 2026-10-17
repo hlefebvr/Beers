@@ -174,6 +174,25 @@ void LpSolverInterface::dropEmulatedIterate() {
   emulated_iterate_.clear();
 }
 
+bool LpSolverInterface::validIndexSet(LpIndex num, const LpIndex* set,
+                                      LpIndex dim) {
+  if (num < 0 || (num > 0 && set == nullptr)) return false;
+  if (static_cast<LpIndex>(add_vector_marks_.size()) < dim)
+    add_vector_marks_.resize(dim, -1);
+  bool valid = true;
+  LpIndex marked = 0;
+  for (; marked < num; marked++) {
+    const LpIndex i = set[marked];
+    if (i < 0 || i >= dim || add_vector_marks_[i] == 0) {
+      valid = false;
+      break;
+    }
+    add_vector_marks_[i] = 0;
+  }
+  for (LpIndex k = 0; k < marked; k++) add_vector_marks_[set[k]] = -1;
+  return valid;
+}
+
 bool LpSolverInterface::validAddVectors(LpIndex num, LpIndex num_nz,
                                         const LpIndex* start,
                                         const LpIndex* index,

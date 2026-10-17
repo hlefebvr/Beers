@@ -335,6 +335,11 @@ class LpSolverInterface {
   bool validAddVectors(LpIndex num, LpIndex num_nz, const LpIndex* start,
                        const LpIndex* index, const double* value,
                        LpIndex dim);
+  // The index set of a set-form edit: every index in [0, dim), none twice
+  // (the contract's "no duplicates").  O(num), no allocation once the
+  // marks have grown to dim.  A backend whose solver does not refuse such
+  // a set itself checks it first.
+  bool validIndexSet(LpIndex num, const LpIndex* set, LpIndex dim);
 
  private:
   LpSolveResult last_result_;

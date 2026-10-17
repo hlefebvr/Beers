@@ -4476,6 +4476,15 @@ TEST_CASE("LpIfaceConformanceIndexRange", "[lp_iface]") {
       REQUIRE(be->tableauColumn(bad_cols[k], v) == LpReturn::kError);
       REQUIRE((be->numCols() == n && be->numRows() == m));
     }
+    // An index twice in one set-form edit ("no duplicates").
+    {
+      const LpIndex twice[2] = {1, 1};
+      const double a[2] = {0.25, 0.5}, b[2] = {0.75, 1.0};
+      REQUIRE(be->changeColCosts(2, twice, a) == LpReturn::kError);
+      REQUIRE(be->changeColBounds(2, twice, a, b) == LpReturn::kError);
+      REQUIRE(be->changeRowBounds(2, twice, a, b) == LpReturn::kError);
+      REQUIRE((be->numCols() == n && be->numRows() == m));
+    }
     // Ranges reaching past the end.
     REQUIRE(be->changeColCostsRange(0, n, ones.data()) == LpReturn::kError);
       REQUIRE((be->numCols() == n && be->numRows() == m));

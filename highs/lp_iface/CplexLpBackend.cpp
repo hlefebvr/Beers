@@ -767,8 +767,8 @@ LpReturn CplexLpBackend::changeColCosts(LpIndex num, const LpIndex* cols,
                                         const double* cost) {
   if (!ok() || num < 0 || (num > 0 && (cols == nullptr || cost == nullptr)))
     return LpReturn::kError;
-  for (LpIndex k = 0; k < num; k++)
-    if (cols[k] < 0 || cols[k] >= numCols()) return LpReturn::kError;
+  // In range and no index twice (CPLEX would let the last value win).
+  if (!validIndexSet(num, cols, numCols())) return LpReturn::kError;
   if (num == 0) return LpReturn::kOk;
   const int status = CPXchgobj(env_, lp_, num, cols, cost);
   if (status == 0)
@@ -792,8 +792,7 @@ LpReturn CplexLpBackend::writeColBounds(LpIndex num, const LpIndex* cols,
   if (!ok() || num < 0 ||
       (num > 0 && (cols == nullptr || lower == nullptr || upper == nullptr)))
     return LpReturn::kError;
-  for (LpIndex k = 0; k < num; k++)
-    if (cols[k] < 0 || cols[k] >= numCols()) return LpReturn::kError;
+  if (!validIndexSet(num, cols, numCols())) return LpReturn::kError;
   if (!lpBoundsValid(num, lower, upper)) return LpReturn::kError;
   if (num == 0) return LpReturn::kOk;
   std::vector<int> index(2 * num);
@@ -844,10 +843,10 @@ LpReturn CplexLpBackend::writeRowBounds(LpIndex num, const LpIndex* rows,
       (num > 0 && (rows == nullptr || lower == nullptr || upper == nullptr)))
     return LpReturn::kError;
   if (!lpBoundsValid(num, lower, upper)) return LpReturn::kError;
+  if (!validIndexSet(num, rows, numRows())) return LpReturn::kError;
   std::vector<char> sense(num);
   std::vector<double> rhs(num), range(num);
   for (LpIndex k = 0; k < num; k++) {
-    if (rows[k] < 0 || rows[k] >= numRows()) return LpReturn::kError;
     rowForm(lower[k], upper[k], sense[k], rhs[k], range[k]);
   }
   if (num == 0) return LpReturn::kOk;
