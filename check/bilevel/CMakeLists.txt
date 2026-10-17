@@ -136,7 +136,7 @@ if(BUILD_BILEVEL)
               --lp-backend cplex
     )
     set_tests_properties(hbs_lp_backend_cplex_refused PROPERTIES
-      PASS_REGULAR_EXPRESSION "Invalid --lp-backend 'cplex': expected highs [(]cplex is not compiled into this build[)]")
+      PASS_REGULAR_EXPRESSION "Invalid --lp-backend 'cplex': expected highs( or highs-upstream)? [(]cplex is not compiled into this build[)]")
   endif()
 
   # Every knob a preset sets has a row in solver_options.md, so a renamed or

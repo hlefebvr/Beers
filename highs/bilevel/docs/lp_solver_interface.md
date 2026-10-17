@@ -2240,3 +2240,12 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 [determinism.md](determinism.md),
 [solver_options.md](solver_options.md),
 [measured_negatives.md](measured_negatives.md).
+
+## Pristine upstream backend
+
+The separate opt-in `highs-upstream` backend is documented in
+[upstream_highs_backend.md](upstream_highs_backend.md). It preserves the
+`highs` specialized default. Unlike that adapter, upstream refuses finite
+work requests and exposes no calibrated work counter; full bilevel runs
+require explicit wall budgeting. Its native symbols are isolated in a
+separate dynamic library.

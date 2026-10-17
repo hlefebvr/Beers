@@ -3028,7 +3028,8 @@ TEST_CASE("LpIfaceConformancePrimalStart", "[lp_iface]") {
 
 std::vector<LpBackendKind> conformanceBackends() {
   std::vector<LpBackendKind> kinds;
-  const LpBackendKind all[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex};
+  const LpBackendKind all[] = {LpBackendKind::kHiGHS, LpBackendKind::kCplex,
+                               LpBackendKind::kHiGHSUpstream};
   for (LpBackendKind kind : all)
     if (lpBackendAvailable(kind)) kinds.push_back(kind);
   return kinds;
@@ -3039,6 +3040,12 @@ std::unique_ptr<LpSolverInterface> conformanceSolver(LpBackendKind kind) {
   std::unique_ptr<LpSolverInterface> be = createLpSolver(kind, &error);
   INFO("createLpSolver: " << error);
   REQUIRE(be != nullptr);
+  if (kind == LpBackendKind::kHiGHSUpstream) {
+    LpSettings settings;
+    settings.threads = LpThreads::kFixed;
+    settings.num_threads = 1;
+    REQUIRE(be->configure(settings) == LpReturn::kOk);
+  }
   return be;
 }
 
@@ -4054,49 +4061,58 @@ TEST_CASE("LpIfaceConformanceLimits", "[lp_iface]") {
     // as an absolute deadline.
     {
       std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
-      REQUIRE(be->honoursWorkLimit(LpMethod::kDualSimplex));
-      REQUIRE(be->countsAllWork(LpMethod::kDualSimplex));
-      REQUIRE(be->loadModel(big) == LpReturn::kOk);
-      LpSolveResult full;
-      REQUIRE(be->solve(cold, full) == LpReturn::kOk);
-      REQUIRE(full.status == LpStatus::kOptimal);
-      REQUIRE(full.work > 0.0);
-      const double quarter = full.work / 4;
-      for (int absolute = 0; absolute < 2; absolute++) {
-        INFO("absolute " << absolute);
-        LpSolveRequest request = cold;
-        const double before = be->effort();
-        if (absolute)
-          request.work_deadline = before + quarter;
-        else
-          request.work_limit = quarter;
+      if (be->honoursWorkLimit(LpMethod::kDualSimplex)) {
+        REQUIRE(be->countsAllWork(LpMethod::kDualSimplex));
+        REQUIRE(be->loadModel(big) == LpReturn::kOk);
+        LpSolveResult full;
+        REQUIRE(be->solve(cold, full) == LpReturn::kOk);
+        REQUIRE(full.status == LpStatus::kOptimal);
+        REQUIRE(full.work > 0.0);
+        const double quarter = full.work / 4;
+        for (int absolute = 0; absolute < 2; absolute++) {
+          INFO("absolute " << absolute);
+          LpSolveRequest request = cold;
+          const double before = be->effort();
+          if (absolute)
+            request.work_deadline = before + quarter;
+          else
+            request.work_limit = quarter;
+          LpSolveResult result;
+          // A stop short of a verdict is a kWarning call outcome.
+          REQUIRE(be->solve(request, result) == LpReturn::kWarning);
+          REQUIRE(result.status == LpStatus::kWorkLimit);
+          REQUIRE(result.work >= quarter * 0.99);
+          REQUIRE(result.work < full.work);
+          REQUIRE(be->effort() - before == result.work);
+        }
+        // The limit is per solve: the next unlimited solve finishes.
         LpSolveResult result;
-        // A stop short of a verdict is a kWarning call outcome.
-        REQUIRE(be->solve(request, result) == LpReturn::kWarning);
-        REQUIRE(result.status == LpStatus::kWorkLimit);
-        REQUIRE(result.work >= quarter * 0.99);
-        REQUIRE(result.work < full.work);
-        REQUIRE(be->effort() - before == result.work);
-      }
-      // The limit is per solve: the next unlimited solve finishes.
-      LpSolveResult result;
-      REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
-      REQUIRE(result.status == LpStatus::kOptimal);
-      // Where barrier counts all its work, a work limit bounds it too.
-      if (be->hasCapability(kLpCapabilityBarrier) &&
-          be->countsAllWork(LpMethod::kBarrier)) {
-        REQUIRE(be->honoursWorkLimit(LpMethod::kBarrier));
-        LpSolveRequest bar;
-        bar.start = LpStart::kCold;
-        bar.method = LpMethod::kBarrier;
-        LpSolveResult bar_full;
-        REQUIRE(be->solve(bar, bar_full) == LpReturn::kOk);
-        REQUIRE(bar_full.status == LpStatus::kOptimal);
-        REQUIRE(bar_full.ipm_iterations > 0);
-        bar.work_limit = bar_full.work / 3;
-        REQUIRE(be->solve(bar, result) != LpReturn::kError);
-        REQUIRE(result.status == LpStatus::kWorkLimit);
-        REQUIRE(result.work >= bar.work_limit * 0.99);
+        REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
+        REQUIRE(result.status == LpStatus::kOptimal);
+        // Where barrier counts all its work, a work limit bounds it too.
+        if (be->hasCapability(kLpCapabilityBarrier) &&
+            be->countsAllWork(LpMethod::kBarrier)) {
+          REQUIRE(be->honoursWorkLimit(LpMethod::kBarrier));
+          LpSolveRequest bar;
+          bar.start = LpStart::kCold;
+          bar.method = LpMethod::kBarrier;
+          LpSolveResult bar_full;
+          REQUIRE(be->solve(bar, bar_full) == LpReturn::kOk);
+          REQUIRE(bar_full.status == LpStatus::kOptimal);
+          REQUIRE(bar_full.ipm_iterations > 0);
+          bar.work_limit = bar_full.work / 3;
+          REQUIRE(be->solve(bar, result) != LpReturn::kError);
+          REQUIRE(result.status == LpStatus::kWorkLimit);
+          REQUIRE(result.work >= bar.work_limit * 0.99);
+        }
+      } else {
+        REQUIRE(be->loadModel(big) == LpReturn::kOk);
+        LpSolveRequest finite = cold;
+        finite.work_limit = 1;
+        LpSolveResult refused;
+        REQUIRE(be->solve(finite, refused) == LpReturn::kError);
+        REQUIRE(refused.native_status == -1);
+        REQUIRE(be->effort() == 0);
       }
     }
     // Interrupt: a preset flag, alone and with an exhausted work limit.
@@ -4110,6 +4126,11 @@ TEST_CASE("LpIfaceConformanceLimits", "[lp_iface]") {
       request.interrupt = &flag;
       if (with_work) request.work_limit = 0.0;
       LpSolveResult result;
+      if (with_work && !be->honoursWorkLimit(request.method)) {
+        REQUIRE(be->solve(request, result) == LpReturn::kError);
+        REQUIRE(result.native_status == -1);
+        continue;
+      }
       REQUIRE(be->solve(request, result) == LpReturn::kWarning);
       REQUIRE(result.status == LpStatus::kInterrupted);
       // The flag is not kept: the next solve finishes.
@@ -4249,7 +4270,10 @@ TEST_CASE("LpIfaceConformanceClone", "[lp_iface]") {
     LpSolveResult result;
     REQUIRE(be->solve(LpSolveRequest(), result) == LpReturn::kOk);
     REQUIRE(result.status == LpStatus::kOptimal);
-    REQUIRE(be->effort() > 0.0);
+    if (be->countsAllWork(LpMethod::kDualSimplex))
+      REQUIRE(be->effort() > 0.0);
+    else
+      REQUIRE(be->effort() == 0.0);
     std::unique_ptr<LpSolverInterface> copy = be->clone();
     REQUIRE(copy != nullptr);
     REQUIRE(copy->kind() == kind);

@@ -67,7 +67,7 @@ enum class LpSense { kMinimize = 0, kMaximize };
 // Which implementation sits behind an LpSolverInterface.  The enumerators
 // name the backends; nothing else in the neutral layer does.
 // kNone names no backend (an LpBasis without payload).
-enum class LpBackendKind { kNone = 0, kHiGHS, kCplex };
+enum class LpBackendKind { kNone = 0, kHiGHS, kCplex, kHiGHSUpstream };
 
 // Outcome of one solve.  The mapping from each backend's native statuses is
 // in the design note (status mapping table) and in each backend.

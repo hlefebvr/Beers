@@ -585,3 +585,39 @@ endif()
 
 # Standalone bilevel solver CTest cases (guarded by BUILD_BILEVEL internally).
 add_subdirectory(bilevel)
+
+if(LP_IFACE_UPSTREAM)
+ add_executable(test_upstream_lp TestUpstreamLpBackend.cpp)
+ target_link_libraries(test_upstream_lp PRIVATE highs)
+ add_test(NAME hbs_upstream_lp_conformance COMMAND test_upstream_lp)
+ add_test(NAME hbs_upstream_lp_standalone COMMAND "${CMAKE_BINARY_DIR}/lib/hbs_upstream_control")
+ find_package(Python3 COMPONENTS Interpreter)
+ if(Python3_Interpreter_FOUND)
+  if(TARGET highs-bilevel-bin)
+  add_test(NAME hbs_upstream_lp_sequence_agreement
+   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/check_upstream_lp.py"
+    "$<TARGET_FILE:test_upstream_lp>" "${CMAKE_BINARY_DIR}/lib/hbs_upstream_control"
+    "$<TARGET_FILE:highs-bilevel-bin>" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/instances")
+   add_test(NAME hbs_upstream_lp_install_relocation
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/check_upstream_build.py"
+     install "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}"
+     "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/instances/synthetic/synth_optimistic")
+  endif()
+  add_test(NAME hbs_upstream_lp_symbol_isolation
+   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/check_upstream_build.py"
+    exports "$<TARGET_FILE:hbs_upstream_lp>")
+  add_test(NAME hbs_upstream_lp_source_guard
+   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/check_upstream_build.py"
+    source "${CMAKE_COMMAND}" "${hbs_pristine_highs_SOURCE_DIR}"
+    "${PROJECT_SOURCE_DIR}/cmake/upstream-lp/pristine-sha256.txt"
+    "${PROJECT_SOURCE_DIR}/cmake/upstream-lp/VerifyPristine.cmake")
+ endif()
+endif()
+
+if(NOT LP_IFACE_UPSTREAM AND TARGET highs-bilevel-bin)
+ add_test(NAME hbs_lp_backend_upstream_refused
+  COMMAND $<TARGET_FILE:highs-bilevel-bin> --lp-backend highs-upstream
+   -i "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/instances/synthetic/synth_optimistic")
+ set_tests_properties(hbs_lp_backend_upstream_refused PROPERTIES
+  PASS_REGULAR_EXPRESSION "Invalid --lp-backend 'highs-upstream'")
+endif()

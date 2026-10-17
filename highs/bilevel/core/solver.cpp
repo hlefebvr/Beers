@@ -159,6 +159,10 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
                                      kv.first + "=" + kv.second + "'");
         const LpBackendKind lp_backend =
             lpBackendFromOptions(option_probe.getOptions());
+        if (lp_backend == LpBackendKind::kHiGHSUpstream && det_effort())
+          throw std::runtime_error(
+            "highs-upstream has no deterministic work API; explicitly set "
+            "HBS_DETERMINISTIC=0 for wall-clock budgets");
         if (lp_backend != LpBackendKind::kHiGHS)
           {
             std::string error;

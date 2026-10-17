@@ -210,6 +210,7 @@ else()
 
   target_sources(highs PRIVATE ${sources} ${headers} ${win_version_file})
   lp_iface_cplex_attach(highs)
+  lp_iface_upstream_attach(highs)
 
   # The bilevel/ layer is C++17 (generic lambdas, std::make_unique, structured
   # bindings, ...), while the rest of libhighs builds at C++11 (see
