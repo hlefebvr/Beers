@@ -4367,6 +4367,92 @@ TEST_CASE("LpIfaceConformanceCrossedBounds", "[lp_iface]") {
   }
 }
 
+// The node-resolve hint never changes the crossed-bound verdict: a warm
+// hinted re-solve after crossing a column or a row is kInfeasible with no
+// iterations, on factory instances of every backend and on the HiGHS
+// optimizeLp entry, whose fast lane the hint selects.
+void requireHintedCrossedVerdict(LpSolverInterface& be, int what) {
+  LpSolveRequest request;
+  request.presolve = LpToggle::kOff;
+  LpSolveResult result;
+  REQUIRE(be.solve(request, result) != LpReturn::kError);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  request.hints = kLpHintNodeResolve;
+  // Every hinted re-solve of the uncrossed LP stays optimal.
+  REQUIRE(be.solve(request, result) != LpReturn::kError);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  const LpIndex index = 0;
+  const double lo = 6.0, up = 5.0;  // crossed by 1
+  if (what == 0)
+    REQUIRE(be.changeColBounds(1, &index, &lo, &up) != LpReturn::kError);
+  else
+    REQUIRE(be.changeRowBounds(1, &index, &lo, &up) != LpReturn::kError);
+  const double effort = be.effort();
+  REQUIRE(be.solve(request, result) != LpReturn::kError);
+  REQUIRE(result.status == LpStatus::kInfeasible);
+  REQUIRE(result.simplex_iterations == 0);
+  REQUIRE(result.work == 0.0);
+  REQUIRE(be.effort() == effort);
+  bool has_ray = true;
+  LpSparseVector w;
+  REQUIRE(be.getFarkasRay(has_ray, w) == LpReturn::kOk);
+  REQUIRE(!has_ray);
+  // Uncrossed again: hinted solves are optimal.
+  const double ok_lo = 0.0, ok_up = 3.0;
+  if (what == 0)
+    REQUIRE(be.changeColBounds(1, &index, &ok_lo, &ok_up) == LpReturn::kOk);
+  else
+    REQUIRE(be.changeRowBounds(1, &index, &ok_lo, &ok_up) == LpReturn::kOk);
+  REQUIRE(be.solve(request, result) != LpReturn::kError);
+  REQUIRE(result.status == LpStatus::kOptimal);
+}
+
+TEST_CASE("LpIfaceConformanceCrossedBoundsHint", "[lp_iface]") {
+  const LpModel model = toModel(ifaceRangedLp());
+  for (LpBackendKind kind : conformanceBackends()) {
+    for (int what = 0; what < 2; what++) {
+      INFO("backend " << lpBackendName(kind) << (what ? " row" : " column"));
+      std::unique_ptr<LpSolverInterface> be = conformanceSolver(kind);
+      REQUIRE(be->loadModel(model) == LpReturn::kOk);
+      requireHintedCrossedVerdict(*be, what);
+    }
+  }
+  // The HiGHS fast lane itself (optimizeLpNodeResolve on the optimizeLp
+  // entry), plus a crossing that a deletion and an addition carry.
+  for (int what = 0; what < 2; what++) {
+    INFO("HiGHS optimizeLp entry" << (what ? " row" : " column"));
+    std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
+    REQUIRE(be->loadModel(model) == LpReturn::kOk);
+    requireHintedCrossedVerdict(*be, what);
+  }
+  {
+    std::unique_ptr<HighsLpBackend> be = makeBackend(HighsLpEntry::kOptimizeLp);
+    REQUIRE(be->loadModel(model) == LpReturn::kOk);
+    LpSolveRequest request;
+    request.presolve = LpToggle::kOff;
+    LpSolveResult result;
+    REQUIRE(be->solve(request, result) == LpReturn::kOk);
+    request.hints = kLpHintNodeResolve;
+    // A crossed added row, then rows deleted around it, then the crossed
+    // row deleted.
+    const double lo = 2.0, up = 1.0;
+    const LpIndex start = 0, index = 0;
+    const double value = 1.0;
+    REQUIRE(be->addRows(1, &lo, &up, 1, &start, &index, &value) !=
+            LpReturn::kError);
+    REQUIRE(be->solve(request, result) != LpReturn::kError);
+    REQUIRE(result.status == LpStatus::kInfeasible);
+    REQUIRE(be->deleteRowsRange(0, 0) == LpReturn::kOk);
+    REQUIRE(be->solve(request, result) != LpReturn::kError);
+    REQUIRE(result.status == LpStatus::kInfeasible);
+    std::vector<LpIndex> mask(be->numRows(), 0);
+    mask.back() = 1;
+    REQUIRE(be->deleteRowsMask(mask.data()) == LpReturn::kOk);
+    REQUIRE(be->solve(request, result) != LpReturn::kError);
+    REQUIRE(result.status == LpStatus::kOptimal);
+  }
+}
+
 // ---- Stage 5a: CPLEX backend fixtures (LP_IFACE_CPLEX=ON only) -------------
 #ifdef LP_IFACE_HAVE_CPLEX
 

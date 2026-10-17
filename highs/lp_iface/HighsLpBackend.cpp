@@ -321,6 +321,7 @@ std::unique_ptr<LpSolverInterface> HighsLpBackend::clone() const {
   copy->highs_.setBasis(highs_.getBasis());
   copy->settings_ = settings_;
   copy->convert_index_ = convert_index_;
+  copy->recountCrossed();
   return std::unique_ptr<LpSolverInterface>(copy);
 }
 
@@ -441,7 +442,9 @@ LpReturn HighsLpBackend::loadModel(const LpModel& model) {
   HighsLp lp;
   toHighsLp(model, lp);
   dropEmulatedIterate();
-  return returnFromHighs(highs_.passModel(std::move(lp)));
+  const LpReturn status = returnFromHighs(highs_.passModel(std::move(lp)));
+  recountCrossed();
+  return status;
 }
 
 LpReturn HighsLpBackend::loadModel(LpModel&& model) {
@@ -456,19 +459,25 @@ LpReturn HighsLpBackend::loadModel(LpModel&& model) {
     toHighsLp(std::move(model), lp);
   }
   dropEmulatedIterate();
-  return returnFromHighs(highs_.passModel(std::move(lp)));
+  const LpReturn status = returnFromHighs(highs_.passModel(std::move(lp)));
+  recountCrossed();
+  return status;
 }
 
 LpReturn HighsLpBackend::loadHighsLp(const HighsLp& lp) {
   if (lp_iface_highs::hasNonContinuous(lp)) return LpReturn::kError;
   dropEmulatedIterate();
-  return returnFromHighs(highs_.passModel(lp));
+  const LpReturn status = returnFromHighs(highs_.passModel(lp));
+  recountCrossed();
+  return status;
 }
 
 LpReturn HighsLpBackend::loadHighsLp(HighsLp&& lp) {
   if (lp_iface_highs::hasNonContinuous(lp)) return LpReturn::kError;
   dropEmulatedIterate();
-  return returnFromHighs(highs_.passModel(std::move(lp)));
+  const LpReturn status = returnFromHighs(highs_.passModel(std::move(lp)));
+  recountCrossed();
+  return status;
 }
 
 LpReturn HighsLpBackend::loadHighsLpInto(LpSolverInterface& solver,
@@ -662,32 +671,81 @@ LpReturn HighsLpBackend::changeColCostsRange(LpIndex from, LpIndex to,
                                                cost));
 }
 
+// ---- Crossed-bound tracker ----------------------------------------------------
+// num_crossed_ counts columns and rows with lower > upper in the incumbent
+// HighsLp.  Bound edits update it for the entries they touch, O(k);
+// loads, structural edits that can add or remove a crossed entry,
+// external changes and a solve while any crossing exists recount, O(n + m).
+
+HighsInt HighsLpBackend::crossedAmong(bool cols, LpIndex num,
+                                      const LpIndex* set) const {
+  const HighsLp& lp = highs_.getLp();
+  const std::vector<double>& lo = cols ? lp.col_lower_ : lp.row_lower_;
+  const std::vector<double>& up = cols ? lp.col_upper_ : lp.row_upper_;
+  const LpIndex size = static_cast<LpIndex>(lo.size());
+  HighsInt count = 0;
+  for (LpIndex k = 0; k < num; k++) {
+    const LpIndex i = set[k];
+    if (i >= 0 && i < size && lo[i] > up[i]) count++;
+  }
+  return count;
+}
+
+HighsInt HighsLpBackend::crossedInRange(bool cols, LpIndex from,
+                                        LpIndex to) const {
+  const HighsLp& lp = highs_.getLp();
+  const std::vector<double>& lo = cols ? lp.col_lower_ : lp.row_lower_;
+  const std::vector<double>& up = cols ? lp.col_upper_ : lp.row_upper_;
+  const LpIndex size = static_cast<LpIndex>(lo.size());
+  HighsInt count = 0;
+  for (LpIndex i = std::max(from, LpIndex{0}); i <= to && i < size; i++)
+    if (lo[i] > up[i]) count++;
+  return count;
+}
+
+void HighsLpBackend::recountCrossed() {
+  num_crossed_ = crossedInRange(true, 0, numCols() - 1) +
+                 crossedInRange(false, 0, numRows() - 1);
+}
+
 LpReturn HighsLpBackend::changeColBounds(LpIndex num, const LpIndex* cols,
                                          const double* lower,
                                          const double* upper) {
-  return returnFromHighs(highs_.changeColsBounds(
+  const HighsInt before = crossedAmong(true, num, cols);
+  const LpReturn status = returnFromHighs(highs_.changeColsBounds(
       num, highsIndex(cols, num, index_scratch_), lower, upper));
+  num_crossed_ += crossedAmong(true, num, cols) - before;
+  return status;
 }
 
 LpReturn HighsLpBackend::changeColBoundsRange(LpIndex from, LpIndex to,
                                               const double* lower,
                                               const double* upper) {
-  return returnFromHighs(highs_.changeColsBounds(HighsInt{from}, HighsInt{to},
-                                                 lower, upper));
+  const HighsInt before = crossedInRange(true, from, to);
+  const LpReturn status = returnFromHighs(highs_.changeColsBounds(
+      HighsInt{from}, HighsInt{to}, lower, upper));
+  num_crossed_ += crossedInRange(true, from, to) - before;
+  return status;
 }
 
 LpReturn HighsLpBackend::changeRowBounds(LpIndex num, const LpIndex* rows,
                                          const double* lower,
                                          const double* upper) {
-  return returnFromHighs(highs_.changeRowsBounds(
+  const HighsInt before = crossedAmong(false, num, rows);
+  const LpReturn status = returnFromHighs(highs_.changeRowsBounds(
       num, highsIndex(rows, num, index_scratch_), lower, upper));
+  num_crossed_ += crossedAmong(false, num, rows) - before;
+  return status;
 }
 
 LpReturn HighsLpBackend::changeRowBoundsRange(LpIndex from, LpIndex to,
                                               const double* lower,
                                               const double* upper) {
-  return returnFromHighs(highs_.changeRowsBounds(HighsInt{from}, HighsInt{to},
-                                                 lower, upper));
+  const HighsInt before = crossedInRange(false, from, to);
+  const LpReturn status = returnFromHighs(highs_.changeRowsBounds(
+      HighsInt{from}, HighsInt{to}, lower, upper));
+  num_crossed_ += crossedInRange(false, from, to) - before;
+  return status;
 }
 
 LpReturn HighsLpBackend::changeCoefficient(LpIndex row, LpIndex col,
@@ -701,9 +759,12 @@ LpReturn HighsLpBackend::addRows(LpIndex num, const double* lower,
                                  const LpIndex* start, const LpIndex* index,
                                  const double* value) {
   dropEmulatedIterate();
-  return returnFromHighs(highs_.addRows(
+  const LpIndex m0 = numRows();
+  const LpReturn status = returnFromHighs(highs_.addRows(
       num, lower, upper, num_nz, highsIndex(start, num, index_scratch_),
       highsIndex(index, num_nz, index_scratch2_), value));
+  num_crossed_ += crossedInRange(false, m0, numRows() - 1);
+  return status;
 }
 
 LpReturn HighsLpBackend::addCols(LpIndex num, const double* cost,
@@ -711,18 +772,30 @@ LpReturn HighsLpBackend::addCols(LpIndex num, const double* cost,
                                  LpIndex num_nz, const LpIndex* start,
                                  const LpIndex* index, const double* value) {
   dropEmulatedIterate();
-  return returnFromHighs(highs_.addCols(
+  const LpIndex n0 = numCols();
+  const LpReturn status = returnFromHighs(highs_.addCols(
       num, cost, lower, upper, num_nz, highsIndex(start, num, index_scratch_),
       highsIndex(index, num_nz, index_scratch2_), value));
+  num_crossed_ += crossedInRange(true, n0, numCols() - 1);
+  return status;
 }
 
 LpReturn HighsLpBackend::deleteRowsRange(LpIndex from, LpIndex to) {
   dropEmulatedIterate();
-  return returnFromHighs(highs_.deleteRows(HighsInt{from}, HighsInt{to}));
+  const LpReturn status =
+      returnFromHighs(highs_.deleteRows(HighsInt{from}, HighsInt{to}));
+  if (num_crossed_ > 0) recountCrossed();
+  return status;
 }
 
 LpReturn HighsLpBackend::deleteRowsMask(LpIndex* mask) {
   dropEmulatedIterate();
+  struct Recount {
+    HighsLpBackend& self;
+    ~Recount() {
+      if (self.num_crossed_ > 0) self.recountCrossed();
+    }
+  } recount{*this};
   if (!convert_index_)
     return returnFromHighs(
         highs_.deleteRows(reinterpret_cast<HighsInt*>(mask)));
@@ -736,11 +809,20 @@ LpReturn HighsLpBackend::deleteRowsMask(LpIndex* mask) {
 
 LpReturn HighsLpBackend::deleteColsRange(LpIndex from, LpIndex to) {
   dropEmulatedIterate();
-  return returnFromHighs(highs_.deleteCols(HighsInt{from}, HighsInt{to}));
+  const LpReturn status =
+      returnFromHighs(highs_.deleteCols(HighsInt{from}, HighsInt{to}));
+  if (num_crossed_ > 0) recountCrossed();
+  return status;
 }
 
 LpReturn HighsLpBackend::deleteColsMask(LpIndex* mask) {
   dropEmulatedIterate();
+  struct Recount {
+    HighsLpBackend& self;
+    ~Recount() {
+      if (self.num_crossed_ > 0) self.recountCrossed();
+    }
+  } recount{*this};
   if (!convert_index_)
     return returnFromHighs(
         highs_.deleteCols(reinterpret_cast<HighsInt*>(mask)));
@@ -1065,7 +1147,9 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
   HighsStatus call_status;
   if (config_.entry == HighsLpEntry::kRun) {
     call_status = highs_.run();
-  } else if (request.hints & kLpHintNodeResolve) {
+  } else if ((request.hints & kLpHintNodeResolve) && num_crossed_ == 0) {
+    // The fast lane skips calledOptimizeModel's crossed-bound check
+    // (infeasibleBoundsOk); with any crossing the full path answers it.
     call_status = highs_.optimizeLpNodeResolve();
   } else {
     call_status = highs_.optimizeLp();
@@ -1074,6 +1158,8 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
                              std::chrono::steady_clock::now() - start)
                              .count();
 
+  // HiGHS fixes crossings below the primal feasibility tolerance in place.
+  if (num_crossed_ > 0) recountCrossed();
   fillResult(call_status, result);
   result.seconds = seconds;
   return result.call_status;
@@ -1279,6 +1365,8 @@ LpReturn HighsLpBackend::restoreIterate() {
 
 void HighsLpBackend::notifyExternalChange(uint32_t changes) {
   LpSolverInterface::notifyExternalChange(changes);
+  if (changes & (kLpExternalChangeBounds | kLpExternalChangeStructure))
+    recountCrossed();
 }
 
 // ---- HiGHS-only set-up ---------------------------------------------------------

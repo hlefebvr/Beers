@@ -370,6 +370,11 @@ class HighsLpBackend : public LpSolverInterface {
   void fillResult(HighsStatus call_status, LpSolveResult& result) const;
   // The method a request runs: request.method, or the one `solver` selects.
   LpMethod effectiveMethod(LpMethod method) const;
+  // Crossed-bound tracker (num_crossed_): crossed entries among a set or a
+  // range of columns (cols) or rows, and a full recount.
+  HighsInt crossedAmong(bool cols, LpIndex num, const LpIndex* set) const;
+  HighsInt crossedInRange(bool cols, LpIndex from, LpIndex to) const;
+  void recountCrossed();
   // Reset infinite_bound to kLpInfiniteBound; kWarning if it differed.
   HighsStatus enforceInfiniteBound();
   // LpIndex array as HighsInt array: the array itself when the types
@@ -391,6 +396,11 @@ class HighsLpBackend : public LpSolverInterface {
   const std::atomic<bool>* interrupt_ = nullptr;
   bool work_stop_fired_ = false;
   bool interrupt_fired_ = false;
+
+  // Columns and rows with lower > upper.  While nonzero, a
+  // kLpHintNodeResolve solve takes optimizeLp instead of the fast lane,
+  // which skips the crossed-bound check (contract: crossed bounds).
+  HighsInt num_crossed_ = 0;
 
   // Frozen-randvec guard state (sampleNodeResolveIterations).
   static const HighsInt kFreezeGuardWindow = 32;

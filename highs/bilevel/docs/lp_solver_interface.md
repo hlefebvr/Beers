@@ -1607,12 +1607,29 @@ None needed a contract change. To decide in stage 5b or later:
    row or column crosses by at least the primal feasibility tolerance the
    next solve returns `kInfeasible` with no ray, no iterations and 0 work,
    and may drop the basis; a narrower crossing may be solved with
-   consistent bounds. HiGHS already does this (`calledOptimizeModel`'s
-   `infeasibleBoundsOk`; its node-resolve fast lane `optimizeLpNodeResolve`
-   skips the check, the exception the header states for
-   `kLpHintNodeResolve`, and its load returns `kWarning`, which the header
-   allows), so the HiGHS backend
-   is unchanged. A row with `lower > upper` has no CPLEX form (a negative
+   consistent bounds, for every request, hints included. HiGHS does this
+   in `calledOptimizeModel` (`infeasibleBoundsOk`; its load returns
+   `kWarning`, which the header allows), but its node-resolve fast lane
+   `optimizeLpNodeResolve` skips the check: with a column crossed by 1.0 a
+   `kLpHintNodeResolve` solve returned `kOptimal` after 4 iterations
+   (re-review probe). The MIP never reaches that (domains snap crossings
+   below the feasibility tolerance, wider ones mark the domain infeasible,
+   and every `resolveLp` caller checks `infeasible()` first), but the
+   interface did not enforce it. The HiGHS backend now keeps a crossed
+   tracker: `num_crossed_` counts entries with `lower > upper`; bound
+   edits update it for the entries they touch (O(k)), loads, clones,
+   external changes, deletions while it is nonzero and solves while it is
+   nonzero recount (HiGHS snaps narrow crossings in place), and added
+   rows/columns are checked on their own. A hinted solve takes the fast
+   lane only while it is 0, else the full `optimizeLp`, so nothing changes
+   when nothing crosses: `-j 1` against the stage 4 head 54564fd52d is
+   identical on interdiction40-7, 2AP05-1 and enigma-0.500000 (wall-clock
+   lines aside), and the median wall over 7 alternating runs is 1.005x on
+   2AP05-1 (19,446 nodes) and 0.993x on enigma-0.5 (35,866 nodes), noise.
+   `LpIfaceConformanceCrossedBoundsHint` checks a hinted solve with a
+   crossed column and a crossed row on both backends and on the HiGHS
+   `optimizeLp` entry (it fails without the tracker: the fast lane
+   iterates). A row with `lower > upper` has no CPLEX form (a negative
    `rngval` means `[rhs + rngval, rhs]`, a different nonempty row), so the
    CPLEX backend writes an `'E'` row at the midpoint per crossed row (a
    batch no longer fails as a whole, which left the node LP's
