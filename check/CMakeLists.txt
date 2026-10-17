@@ -112,6 +112,14 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
   set_target_properties(unit_tests PROPERTIES UNITY_BUILD OFF)
 
+  # TestAuxiliarySolve.cpp and TestLpSolverInterface.cpp construct
+  # std::thread themselves, so unit_tests references pthread_create directly.
+  # highs links Threads::Threads PRIVATE; before glibc 2.34 pthread_create
+  # lives in libpthread, and GNU ld will not resolve it through libhighs's
+  # DT_NEEDED entry ("DSO missing from command line").
+  find_package(Threads REQUIRED)
+  target_link_libraries(unit_tests Threads::Threads)
+
 
   if (UNIX)
       target_compile_options(unit_tests PRIVATE "-Wno-unused-variable")

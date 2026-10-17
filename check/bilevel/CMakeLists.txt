@@ -705,7 +705,10 @@ if(BUILD_BILEVEL)
   add_executable(hbs-test-user-heur TestUserHeuristics.cpp)
   target_compile_features(hbs-test-user-heur PRIVATE cxx_std_17)
   set_target_properties(hbs-test-user-heur PROPERTIES UNITY_BUILD OFF)
-  target_link_libraries(hbs-test-user-heur PRIVATE ${PROJECT_NAMESPACE}::highs)
+  # The test starts std::threads itself; see unit_tests in ../CMakeLists.txt.
+  find_package(Threads REQUIRED)
+  target_link_libraries(hbs-test-user-heur PRIVATE ${PROJECT_NAMESPACE}::highs
+    Threads::Threads)
   set(HBS_UH_GEN "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
   set(HBS_UH_HP1 "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
   # the completion is bilevel feasible at the root LP leader here, and the
