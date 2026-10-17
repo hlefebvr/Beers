@@ -139,6 +139,14 @@ BilevelRounding::build_polish()
               lp.col_lower_ = *col_lb_;
               lp.col_upper_ = *col_ub_;
             }
+          // A rebuild (run() after a failed restore_bounds()) refills the
+          // bookkeeping below from scratch: appending to the previous build's
+          // entries duplicated every integer column, so decode() wrote the
+          // '#<values>' key section twice and no later key matched a face
+          // tried before the rebuild.
+          int_cols_.clear();
+          col_orig_.clear();
+          row_orig_.clear();
           // Integer columns are handled by ROUNDING-AND-FIXING (decode), not
           // by the polish solve: record them with their original bounds (the
           // clamp targets), then strip integrality so the polish stays a
