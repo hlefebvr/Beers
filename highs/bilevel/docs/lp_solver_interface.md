@@ -1571,13 +1571,17 @@ compiled backend (`conformanceBackends()`); `LpIfaceConformanceViews` and
 | `LpIfaceConformanceClone` | configured tolerance, model, views, basis copied; effort 0; 0-iteration warm solve; independence; destruction order |
 | `LpIfaceConformanceThreads` | `kSerial` and `kFixed(1)` solves on a fresh thread |
 | `LpIfaceConformanceCrossedBounds` | crossed row and column bounds (edits in a batch, loads, added rows) are accepted and reported as given; the next solve is `kInfeasible` with 0 iterations, 0 work and no ray, while any stays crossed; uncrossing matches a from-scratch solve; a 1e-10 crossing solves |
+| `LpIfaceConformanceCrossedBoundsHint` | a `kLpHintNodeResolve` solve with a crossed column or row is `kInfeasible` (0 iterations, 0 work, no ray) on both backends and on the HiGHS `optimizeLp` entry; crossings carried by an added row and removed by deletions |
+| `LpIfaceConformanceInvalidBounds` | `[+inf, ...]` / `[..., -inf]` refused by loads (previous model kept), bound edits and adds |
+| `LpIfaceConformanceIndexRange` | out-of-range indices on every indexed call and duplicate entries in added rows/columns refused, nothing changed |
 | `LpIfaceConformanceEmptyModel` | column-less LPs (optimal / infeasible from the row bounds), the empty model |
 
 CPLEX-only (`LP_IFACE_HAVE_CPLEX`): `LpIfaceCplexStatusMap`,
 `LpIfaceCplexRowForm` (row forms, mirror against CPLEX's own arrays,
 the crossed-row placeholder per row of a batch), `LpIfaceCplexBasisConventions` (raw `CPXgetbase`
 against the neutral statuses, a nonbasic free row),
-`LpIfaceCplexEnvironments`, `LpIfaceCplexPresolveUnboundedOrInfeasible`
+`LpIfaceCplexEnvironments`, `LpIfaceCplexCrossedRefresh`,
+`LpIfaceCplexPresolveUnboundedOrInfeasible`
 (also the re-solve's remaining iterations) and `LpIfaceCplexPrimalStartMethod`
 (a start pays under `kDefault`).
 `LpIfaceSelection` checks availability per build.
@@ -1586,9 +1590,10 @@ against the neutral statuses, a nonbasic free row),
 
 | Build | Result |
 |---|---|
-| Default (`LP_IFACE_CPLEX=OFF`, `ALL_TESTS=ON`) | full `ctest` 280/280, `ctest -R hbs --no-tests=error` 112/112, every `[lp_iface]` case on its own (51 after the review follow-ups) |
-| `LP_IFACE_CPLEX=ON`, `CPLEX_ROOT` the Studio root | full `ctest` 280/280, `ctest -R hbs` 112/112 (the solver still uses HiGHS), every `[lp_iface]` case on its own (57, the conformance cases running on both backends) |
+| Default (`LP_IFACE_CPLEX=OFF`, `ALL_TESTS=ON`) | full `ctest` 280/280, `ctest -R hbs --no-tests=error` 112/112, every `[lp_iface]` case on its own (54 after the re-review fixes) |
+| `LP_IFACE_CPLEX=ON`, `CPLEX_ROOT` the Studio root | full `ctest` 280/280, `ctest -R hbs` 112/112 (the solver still uses HiGHS), every `[lp_iface]` case on its own (61, the conformance cases running on both backends) |
 | Review follow-ups, `-j 1`, OFF build against the stage 4 head 54564fd52d | interdiction40-7, 2AP05-1, enigma-0.500000: identical except wall-clock fields (the offset change for column-less LPs is unreachable from the solver) |
+| Re-review fixes, `-j 1`, OFF build against 54564fd52d | the same three: identical except wall-clock fields, heuristic rows included; median wall over 7 alternating runs 1.000x (2AP05-1) and 0.995x (enigma-0.5) with the crossed tracker and the add-vector check |
 | Solver, OFF vs ON binary, `-j 1` | interdiction40-7 and general20-20-10-20-20-4: identical reports except the heuristics table's wall-time column |
 | Configure | `CPLEX_ROOT` as the Studio root and as its `cplex/` directory both resolve; a missing root or a wrong one stops the configure with a message |
 
