@@ -1821,11 +1821,12 @@ solves left in a CPLEX run are PADM's (below).
 | Site | Backend with `cplex` | How it was checked |
 |---|---|---|
 | M1 node LP, M2 dive, M5 complementarity LNS, M6 root probing, sub-MIP node LPs | CPLEX (`HighsLpRelaxation` constructor; copies through `clone()`; sub-MIPs copy the options) | instrument; `Synthetic ticks` in the report now counts CPLEX work |
-| M7 barrier recovery | CPLEX (`createLpSolver(lpsolver->kind())`) | code path; not reached on the control set (no node-LP iteration limit hit) |
+| M7 barrier recovery | CPLEX (`createLpSolver(lpsolver->kind())`) | not reached on the control set (no node-LP iteration limit hit). The stage 5b review forced it in a scratch copy (node-LP iteration limit 5): 56 recoveries on eil33-2_0_100 and 469 on general20-20-10-20-20-4 on CPLEX, both optima correct; it exposed the spurious `kObjectiveCutoff` fixed in fe0b4e8fae |
 | M10 repair LP | CPLEX | instrument (`transformNewIntegerFeasibleSolution`); `[repair]` lines |
 | M11 λ-cleanup LP | CPLEX | instrument; `[lambda-cleanup] ... fallbacks=0 (... error=0)` |
 | M12 SD probe, M13 EF | CPLEX | instrument; `[sd-root-agg]` lines, `SD root block` row |
-| B2 Kelley, B3-B6 Slater, B7-B9 greedy, B10 polish, B11-B13 DVS, B14 dual completion, recession check | CPLEX | instrument; their `-V` lines; no `[aux-lp]` failure line |
+| B2 Kelley, B3-B6 Slater, B7-B9 greedy, B10 polish, B11-B13 DVS, recession check | CPLEX | instrument; their `-V` lines; no `[aux-lp]` failure line |
+| B14 dual completion | CPLEX (`aux_lp_backend` of the KKT model) | not reached by the control set (it serves user heuristics). The stage 5b review drove it with a user-heuristic driver (`primal` submissions): completed, certified and injected on tree-50, tree-80 and rndgraph-50, as on HiGHS |
 | B1 KKT MIP (the branch and bound) | HiGHS: it is the MIP solver; only its LPs move | -- |
 | B15/B16 PADM | HiGHS. PADM builds its own `Highs` blocks (`hgs_init`, no `passOptions`), so they never see `lp_backend`; in `mip-lp` and wherever a block is a MIP, that MIP's node LPs stay on HiGHS too | instrument: tree-50's 17 HiGHS-backend node-LP solves all come from `PadmReformulation::solve_1st` |
 | M8 root LP race | skipped: `rootRaceEligible` refuses a non-HiGHS backend (`[root-race] not racing: LP backend is not HiGHS`); the root LP is the node LP's dual simplex on CPLEX | `-j 2` runs (no race lanes), banner |
@@ -1920,19 +1921,33 @@ full model replace presolve). In practice:
   spend a few hundred thousand units before the first check. In the matched
   runs no CPLEX λ-cleanup solve stopped at its limit (HiGHS: 113 of 49,312),
   because CPLEX's λ-cleanup LPs cost 0.24x HiGHS's units per iteration.
-- **DVS**: per-LP budgets are seconds × 2.1e8 (≥ 2e7 units for 0.1 s), far
-  above its start-up (p50 1e4 units); no DVS solve stopped at a limit on
-  either backend.
-- **A budget already spent**: the node LP's work deadline (three CPLEX
-  solves in the matched runs) overshot by 0.8-1.5e6 units, the start-up of
-  the KKT-sized LP, where HiGHS stops after its first iteration (2.4e4-2.5e5
-  units). A budget below a model's start-up is therefore not a budget on
-  CPLEX: callers that pass small work limits on large models (none today
-  below 1e6 units) should not expect them to bind.
+- **DVS**: a call's budget is seconds × 2.1e8 (2e7 units for 0.1 s), well
+  above its LPs' start-up (p50 1e4 units) while it is fresh; no DVS solve
+  stopped at a limit in the matched runs.
+- **Remaining-budget limits drain to a 1-unit floor.** Several sites pass
+  what is left of a budget as the next solve's limit, floored at 1 unit:
+  the DVS walk (`dual_vertex_search.cpp`, `max(1, left · tps / kTick)`),
+  greedy (`bilevel_greedy.cpp`, `max(1, tick_budget_ - ticks_run_)`), the
+  root-primal dive and CLNS (`HighsRootPrimal.cpp`,
+  `max(1, (time_budget - effort) · tps / k_tick)`), the dual completion B14
+  (`kkt_heuristics.cpp`, `max(1, budget · det_ticks_per_sec)`) and the cold
+  repair re-solve's remainder (`HighsMipSolverData.cpp`,
+  `repair_tick_cap - result.work`). User determinism caps are small too
+  (`TestUserHeuristics`' flood cap 0.002 effort-s ≈ 4.2e5 units). As such a
+  budget drains, its last limits do sit below the start-up of the LP they
+  bound, and on CPLEX each such solve can overshoot by one start-up: up to
+  1e6-1e7 units on the KKT-sized LPs (table above), where HiGHS stops after
+  its first iteration (2.4e4-2.5e5 units). The node LP's work deadline did
+  exactly that in the matched runs (three CPLEX solves, 0.8-1.5e6 units
+  past it).
 
-No correction was added: no current budget sits below the start-up of the
-LPs it bounds, and the start-up is real work that HiGHS's ticks simply do
-not see.
+No correction was added. The overshoot is deterministic (CPLEX's start-up
+is counted in deterministic ticks, so a run reproduces) and bounded per
+solve by one start-up of that LP, so a draining budget overspends by at
+most one start-up per solve it still admits, and sites that loop on a
+remaining budget stop once it is spent. Budgets therefore keep their
+order of magnitude on CPLEX, not their exact value at the tail; the
+start-up is real work that HiGHS's ticks do not see.
 
 ### Tolerances on CPLEX (open question 8)
 
@@ -2140,9 +2155,20 @@ Neutrality grep: unchanged from stage 5a.
 4. **HiGHS-only fast lanes** (node-resolve entry, frozen random vectors,
    carried densities/DSE weights, the root race) have no CPLEX counterpart;
    CPLEX's own (its concurrent optimizer for the root LP) is not used.
-5. **M7 and the dual completion (B14)** did not fire in the validation runs;
-   they share the code path of the sites that did.
-6. **Not measured on the benchmark machine** or under the evaluation repo's
+5. **M7 and the dual completion (B14)** do not fire on the control set;
+   both were exercised on CPLEX only by the review's forced runs (site
+   coverage table), not by a registered test.
+6. **The follower response depends on the optimal vertex chosen.** Where
+   the follower has alternative optima, the two backends can return
+   different optimal vertices. The user-heuristic `follower_response` on
+   tree-25_1-3-3_001 returns a vertex with F = 16 on CPLEX against F = 21
+   on HiGHS; the CPLEX vertex violates an upper-level row, greedy refuses
+   it, and the review driver's `primal` / `primaldeadline` heuristics find
+   nothing on that instance with `cplex`. Both answers are follower
+   optima, so this is a legitimate semantic difference, not a defect: any
+   heuristic or user code built on one follower response inherits the
+   vertex choice of the backend.
+7. **Not measured on the benchmark machine** or under the evaluation repo's
    methodology: the stage plan's matched sweep remains open. CPLEX builds
    are local only (licensing).
 
