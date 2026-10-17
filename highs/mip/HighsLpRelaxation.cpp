@@ -6,6 +6,7 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsLpRelaxation.h"
+#include "util/HighsNodeLpTrace.h"
 
 #include <algorithm>
 #include <atomic>
@@ -192,11 +193,15 @@ LpSolveRequest HighsLpRelaxation::makeRequest(LpMethod method) const {
 }
 
 const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
-                                                    uint32_t hints) {
+                                                    uint32_t hints,
+                                                    bool trace) {
   LpSolveRequest request = makeRequest(method);
   request.hints = hints;
   LpSolveResult result;
-  lpsolver->solve(request, result);
+  if (trace)
+    solveTraced(request, result);
+  else
+    lpsolver->solve(request, result);
   return lpsolver->lastResult();
 }
 
@@ -537,6 +542,29 @@ void HighsLpRelaxation::loadModel() {
   HighsLpBackend::loadHighsLpInto(*lpsolver, std::move(lpmodel));
   colLbBuffer.resize(num_col);
   colUbBuffer.resize(num_col);
+  // Only the resident main relaxation owns the stream. The vector's fill
+  // constructor and heuristic/probe copies must never create trace files.
+  if (!node_lp_trace_attempted_ && !mipsolver.submip && mipsolver.mipdata_ &&
+      &mipsolver.mipdata_->getLp() == this) {
+    node_lp_trace_attempted_ = true;
+    const char* trace_path = std::getenv("HBS_NODE_LP_TRACE");
+    if (trace_path && *trace_path) {
+      // Capture records HEkk state, counters and timing scopes: a feature of
+      // the tuned HiGHS backend only.  Other backends refuse it loudly.
+      if (!HighsLpBackend::from(lpsolver.get())) {
+        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
+                     "[node-lp-trace] disabled: requires the highs LP backend "
+                     "(selected: %s)\n",
+                     lpBackendName(lpsolver->kind()));
+      } else if (mipsolver.options_mip_->threads != 1 ||
+          mipsolver.options_mip_->parallel == kHighsOnString) {
+        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
+                     "[node-lp-trace] disabled: requires threads=1 and parallel off\n");
+      } else {
+        node_lp_trace_.reset(new HighsNodeLpTrace(trace_path, *mipsolver.model_));
+      }
+    }
+  }
 }
 
 void HighsLpRelaxation::resetToGlobalDomain(const HighsDomain& globaldom) {
@@ -1715,6 +1743,25 @@ bool HighsLpRelaxation::hasCouplingCut(
   return false;
 }
 
+HighsLpRelaxation::~HighsLpRelaxation() = default;
+
+LpReturn HighsLpRelaxation::solveTraced(const LpSolveRequest& request,
+                                        LpSolveResult& result) {
+  // The disabled path does no allocation, scans, clocks or environment reads.
+  if (!node_lp_trace_) return lpsolver->solve(request, result);
+  // A trace exists only on the tuned HiGHS backend (loadModel); the backend
+  // records the native call it makes, with its per-solve options in place.
+  HighsLpBackend* backend = HighsLpBackend::from(lpsolver.get());
+  assert(backend);
+  node_lp_trace_->setTreeModel(*mipsolver.model_);
+  struct ArmScope {
+    HighsLpBackend* backend;
+    ~ArmScope() { backend->setNodeLpTrace(nullptr, false); }
+  } arm{backend};
+  backend->setNodeLpTrace(node_lp_trace_.get(), tree_lp_trace_context_);
+  return lpsolver->solve(request, result);
+}
+
 HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   // Every solve below carries makeRequest()'s per-solve fields: the time the
   // MIP has left (HiGHS adds its run clock, as the cumulative time_limit
@@ -1743,7 +1790,9 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     mipsolver.profiling_->solveCall("LP1", mipsolver.submip);
     // The barrier solver (IPX or HiPO, from mip_lp_solver) was chosen at
     // set-up.
-    callstatus = solveLpWith(LpMethod::kBarrier).call_status;
+    callstatus =
+        solveLpWith(LpMethod::kBarrier, kLpHintNone, /*trace=*/true)
+            .call_status;
     if (callstatus == LpReturn::kError) {
       highsLogDev(
           mipsolver.options_mip_->log_options, HighsLogType::kInfo,
@@ -1848,7 +1897,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       callstatus =
           solveLpWith(simplex_method, _fast_lane && node_resolve_active_
                                           ? kLpHintNodeResolve
-                                          : kLpHintNone)
+                                          : kLpHintNone,
+                      /*trace=*/true)
               .call_status;
     // Before any status warning below can print into a live Root row.
     if (root_lp_done_hook_) {
@@ -2373,7 +2423,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   }
   if (lanes.empty()) {  // nothing to race
     LpSolveResult result;
-    lpsolver->solve(request, result);
+    solveTraced(request, result);
     return lpsolver->lastResult();
   }
   // The launcher starts the lanes once the grace period has passed with the
@@ -2454,7 +2504,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
       },
       nullptr);
   LpSolveResult dual_result;
-  lpsolver->solve(request, dual_result);
+  solveTraced(request, dual_result);
   LpReturn callstatus = dual_result.call_status;
   const double dual_wall = mipsolver.timer_.read() - race_t0;
   const HighsModelStatus dual_status = raw.getModelStatus();
@@ -2541,7 +2591,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
                    std::max(HighsInt{0}, lane.crossover_iters));
     setBasis(lane.highs->getBasis());
     LpSolveResult warm_result;
-    lpsolver->solve(request, warm_result);
+    solveTraced(request, warm_result);
     if (rootRaceLog())
       highsLogUser(mo.log_options, HighsLogType::kInfo,
                    "[root-race] winner %s installed: warm re-solve %s, %d "

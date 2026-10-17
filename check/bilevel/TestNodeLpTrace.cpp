@@ -1,0 +1,197 @@
+#define CATCH_CONFIG_MAIN
+#include "catch.hpp"
+#include "util/HighsNodeLpTrace.h"
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace {
+std::string path(const char* suffix) {
+#ifdef _WIN32
+  const int pid = _getpid();
+#else
+  const int pid = getpid();
+#endif
+  return std::string("node-lp-trace-") + std::to_string(pid) + suffix;
+}
+HighsLp model() {
+  HighsLp lp;
+  lp.num_col_ = 2; lp.num_row_ = 1;
+  lp.col_cost_ = {1, 2};
+  lp.col_lower_ = {0, 0}; lp.col_upper_ = {10, 10};
+  lp.row_lower_ = {1}; lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0}; lp.a_matrix_.value_ = {1, 1};
+  lp.a_matrix_.num_col_ = 2; lp.a_matrix_.num_row_ = 1;
+  return lp;
+}
+void configure(Highs& h, HighsProfiling& profiling) {
+  REQUIRE(h.setOptionValue("output_flag", false) == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("presolve", "off") == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("solver", "simplex") == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("threads", 1) == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("parallel", "off") == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("simplex_carry_densities", true) == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("simplex_freeze_random_vectors", true) == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("simplex_carry_dse_weights", true) == HighsStatus::kOk);
+  REQUIRE(h.initializeMultiThreading() == HighsStatus::kOk);
+  h.initializeSingleThreadedProfiling(&profiling);
+}
+HighsStatus solve(HighsNodeLpTrace& trace, Highs& h, bool tree, bool fast) {
+  REQUIRE(trace.begin(h, tree, fast));
+  HighsStatus status;
+  {
+    HighsNodeLpTimingScope scope(&trace.timing());
+    status = fast ? h.optimizeLpNodeResolve() : h.optimizeLp();
+  }
+  trace.end(h, status);
+  return status;
+}
+}  // namespace
+
+TEST_CASE("node LP replay preserves a warm update stream", "[node_lp_trace]") {
+  const std::string file = path(".trace");
+  std::remove(file.c_str());
+  HighsLp lp = model();
+  // Diagnostic metadata must not cause standalone replay to solve a MIP.
+  HighsLp metadata = lp;
+  metadata.integrality_ = {HighsVarType::kInteger, HighsVarType::kContinuous};
+  metadata.bilevel_.row_pairs.emplace_back(0, 1, false, 1);
+  HighsProfiling profiling;
+  Highs h;
+  configure(h, profiling);
+  REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+  {
+    HighsNodeLpTrace trace(file, metadata);
+    REQUIRE(solve(trace, h, false, false) == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getInfo().objective_function_value == Approx(1));
+    REQUIRE(h.hasInvert());
+    REQUIRE(h.changeColBounds(1, 0, 0) == HighsStatus::kOk);
+    REQUIRE(h.hasInvert());
+    REQUIRE(solve(trace, h, true, true) == HighsStatus::kOk);
+    REQUIRE(h.getInfo().simplex_iteration_count == 0);
+    REQUIRE(h.getSimplexStats().num_invert == 0);
+    REQUIRE(h.changeRowBounds(0, 1, 1) == HighsStatus::kOk);
+    REQUIRE(solve(trace, h, true, true) == HighsStatus::kOk);
+    REQUIRE(h.changeRowBounds(0, 1, kHighsInf) == HighsStatus::kOk);
+    REQUIRE(h.changeColBounds(0, 0, 0) == HighsStatus::kOk);
+    REQUIRE(solve(trace, h, true, true) == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kInfeasible);
+    // Releasing fixed lambda can restore feasibility and require pivots.
+    REQUIRE(h.changeColBounds(1, 0, 10) == HighsStatus::kOk);
+    REQUIRE(solve(trace, h, true, true) == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getInfo().objective_function_value == Approx(2));
+    REQUIRE(h.changeColBounds(0, 0, 10) == HighsStatus::kOk);
+    REQUIRE(solve(trace, h, true, true) == HighsStatus::kOk);
+    REQUIRE(h.getInfo().objective_function_value == Approx(1));
+    const auto basis = h.getBasis();
+    REQUIRE(h.setBasis(basis) == HighsStatus::kOk);
+    REQUIRE(solve(trace, h, true, true) == HighsStatus::kOk);
+    // Identical-basis reinstall must be represented explicitly.
+    h.clearSolver();
+    REQUIRE(solve(trace, h, true, true) == HighsStatus::kOk);
+    HighsInt index = 0; double value = 1;
+    REQUIRE(h.addRow(-kHighsInf, 2, 1, &index, &value) == HighsStatus::kOk);
+    REQUIRE(solve(trace, h, true, true) == HighsStatus::kOk);
+  }
+  HighsNodeLpReplayResult result;
+  std::ostringstream report;
+  REQUIRE(replayNodeLpTrace(file, result, report));
+  INFO(report.str());
+  REQUIRE(result.mismatches == 0);
+  REQUIRE(result.epochs == 3);
+  REQUIRE(result.basis_reinstalls == 1);
+  REQUIRE(result.tree_warm.solves == 5);
+  REQUIRE(result.tree_warm.zero_pivot >= 2);
+  REQUIRE(result.tree_restore.solves == 1);
+  REQUIRE(result.captured_tree_warm.solves == result.tree_warm.solves);
+  REQUIRE(result.row_pins == 1);
+  REQUIRE(result.bound_releases >= 3);
+  REQUIRE(result.tree_warm.timing.initialise > 0);
+  REQUIRE(result.tree_warm.timing.choose_column > 0);
+  REQUIRE(result.auxiliary.solves == 1);
+  std::remove(file.c_str());
+}
+
+TEST_CASE("node LP replay detects incorrect expected objective and status", "[node_lp_trace]") {
+  const std::string file = path("-bad.trace");
+  std::remove(file.c_str());
+  HighsLp lp = model();
+  HighsProfiling profiling;
+  Highs h;
+  configure(h, profiling);
+  REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+  {
+    HighsNodeLpTrace trace(file, lp);
+    REQUIRE(trace.begin(h, true, false));
+    REQUIRE(h.optimizeLp() == HighsStatus::kOk);
+    // Capture the wrong expected objective while retaining the solved matrix.
+    REQUIRE(h.changeObjectiveOffset(9) == HighsStatus::kOk);
+    REQUIRE(h.optimizeLp() == HighsStatus::kOk);
+    trace.end(h, HighsStatus::kOk);
+  }
+  HighsNodeLpReplayResult result;
+  std::ostringstream report;
+  REQUIRE_FALSE(replayNodeLpTrace(file, result, report));
+  REQUIRE(result.mismatches == 1);
+  REQUIRE(report.str().find("mismatch record=0") != std::string::npos);
+  std::remove(file.c_str());
+  {
+    HighsNodeLpTrace trace(file, lp);
+    REQUIRE(trace.begin(h, true, false));
+    REQUIRE(h.optimizeLp() == HighsStatus::kOk);
+    trace.end(h, HighsStatus::kError); // injected expected call-status defect
+  }
+  REQUIRE_FALSE(replayNodeLpTrace(file, result, report));
+  REQUIRE(result.mismatches == 1);
+  std::remove(file.c_str());
+}
+
+TEST_CASE("node LP replay refuses a partial capture", "[node_lp_trace]") {
+  const std::string file = path("-partial.trace");
+  std::remove(file.c_str());
+  HighsLp lp = model();
+  HighsProfiling profiling;
+  Highs h; configure(h, profiling); h.passModel(lp);
+  { HighsNodeLpTrace trace(file, lp); REQUIRE(trace.begin(h, true, false)); }
+  HighsNodeLpReplayResult result;
+  std::ostringstream report;
+  REQUIRE_FALSE(replayNodeLpTrace(file, result, report));
+  REQUIRE(report.str().find("truncated") != std::string::npos);
+  std::remove(file.c_str());
+}
+
+TEST_CASE("node LP replay retains objective cutoff exits", "[node_lp_trace]") {
+  const std::string file = path("-cutoff.trace");
+  std::remove(file.c_str());
+  HighsLp lp = model();
+  HighsProfiling profiling;
+  Highs h; configure(h, profiling); h.passModel(lp);
+  {
+    HighsNodeLpTrace trace(file, lp);
+    REQUIRE(solve(trace, h, false, false) == HighsStatus::kOk);
+    h.setObjectiveBoundFast(1.5);
+    REQUIRE(h.changeColBounds(0, 2, 10) == HighsStatus::kOk);
+    REQUIRE(solve(trace, h, true, true) != HighsStatus::kError);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kObjectiveBound);
+    h.setObjectiveBoundFast(kHighsInf);
+    REQUIRE(solve(trace, h, true, true) == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getInfo().objective_function_value == Approx(2));
+  }
+  HighsNodeLpReplayResult result;
+  std::ostringstream report;
+  REQUIRE(replayNodeLpTrace(file, result, report));
+  REQUIRE(result.mismatches == 0);
+  std::remove(file.c_str());
+}

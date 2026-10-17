@@ -23,6 +23,7 @@
 #include "simplex/HSimplexReport.h"
 #include "simplex/SimplexTimer.h"
 #include "util/HighsNodeProfile.h"
+#include "util/HighsNodeLpTiming.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -1092,6 +1093,7 @@ HighsStatus HEkk::unpermute() {
 
 HighsStatus HEkk::solve(const bool force_phase2) {
   EkkSolveTimer _ekk_solve_timer;
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::ekk_solve);
   const double _ekk_reinit_t0 = g_ekk_prof ? ekk_now() : 0.0;
   // Snapshot the cumulative iteration count so the adaptive frozen-randvec guard
   // in returnFromSolve can recover this solve's delta (iteration_count_ is not
@@ -1826,6 +1828,7 @@ bool HEkk::isUnconstrainedLp() const {
 }
 
 void HEkk::initialiseForSolve() {
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::initialise);
   const HighsStatus return_status = initialiseSimplexLpBasisAndFactor();
   assert(return_status == HighsStatus::kOk);
   assert(status_.has_basis);

@@ -1,0 +1,54 @@
+#ifndef UTIL_HIGHSNODELPTIMING_H_
+#define UTIL_HIGHSNODELPTIMING_H_
+
+#include <chrono>
+#include <cstdint>
+
+// Thread-local, call-scoped timing sink. No global LP or auxiliary solve is
+// attributed to a tree record merely because a diagnostic environment is set.
+struct HighsNodeLpTiming {
+  double solve_wall = 0;  // only optimizeLp[NodeResolve], excludes trace I/O
+  double ekk_solve = 0;
+  double initialise = 0;
+  double rebuild = 0;
+  double choose_row = 0;
+  double choose_column = 0;
+  double ftran = 0;
+  double dual_update = 0;
+  double primal_update = 0;
+  double factor_update = 0;
+  uint64_t dual_iterations = 0;
+};
+
+inline HighsNodeLpTiming*& nodeLpTimingSink() {
+  static thread_local HighsNodeLpTiming* sink = nullptr;
+  return sink;
+}
+
+class HighsNodeLpTimingScope {
+ public:
+  explicit HighsNodeLpTimingScope(HighsNodeLpTiming* sink)
+      : previous_(nodeLpTimingSink()) { nodeLpTimingSink() = sink; }
+  ~HighsNodeLpTimingScope() { nodeLpTimingSink() = previous_; }
+ private:
+  HighsNodeLpTiming* previous_;
+};
+
+class HighsNodeLpTimer {
+ public:
+  explicit HighsNodeLpTimer(double HighsNodeLpTiming::*field)
+      : sink_(nodeLpTimingSink()), field_(field) {
+    if (sink_) start_ = std::chrono::steady_clock::now();
+  }
+  ~HighsNodeLpTimer() {
+    if (sink_)
+      sink_->*field_ += std::chrono::duration<double>(
+          std::chrono::steady_clock::now() - start_).count();
+  }
+ private:
+  HighsNodeLpTiming* sink_;
+  double HighsNodeLpTiming::*field_;
+  std::chrono::steady_clock::time_point start_;
+};
+
+#endif

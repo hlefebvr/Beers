@@ -808,6 +808,19 @@ if(BUILD_BILEVEL)
   # rule, a recording rule asserting the engine's candidate contract (row
   # pairs, upper-side pairs, the pin flip), and abstaining / out-of-range
   # rules the engine's safety net must absorb.  Catch2, like check/'s suite.
+  add_executable(hbs-test-node-lp-trace TestNodeLpTrace.cpp)
+  target_link_libraries(hbs-test-node-lp-trace PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_include_directories(hbs-test-node-lp-trace PRIVATE "${PROJECT_SOURCE_DIR}/extern/catch")
+  target_compile_features(hbs-test-node-lp-trace PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-node-lp-trace PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_node_lp_trace COMMAND hbs-test-node-lp-trace)
+  add_test(NAME hbs_node_lp_trace_integration
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_lp_trace.py"
+      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
+      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  set_tests_properties(hbs_node_lp_trace_integration PROPERTIES TIMEOUT 240)
+
+
   add_executable(hbs-test-compl-branching TestComplementarityBranching.cpp)
   target_link_libraries(hbs-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_include_directories(hbs-test-compl-branching PRIVATE

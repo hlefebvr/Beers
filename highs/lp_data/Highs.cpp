@@ -73,6 +73,7 @@ HighsStatus Highs::clearModel() {
 }
 
 HighsStatus Highs::clearSolver() {
+  if (node_lp_trace_tracking_) ++node_lp_trace_reset_revision_;
   HighsStatus return_status = HighsStatus::kOk;
   clearDerivedModelProperties();
   invalidateSolverData();
@@ -868,6 +869,7 @@ HighsStatus Highs::readBasis(const std::string& filename) {
   basis_ = read_basis;
   basis_.valid = true;
   basis_.useful = true;
+  if (node_lp_trace_tracking_) ++node_lp_trace_basis_revision_;
   // Follow implications of a new HiGHS basis
   newHighsBasis();
   // Can't use returnFromHighs since...
@@ -2920,6 +2922,7 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
         (int)basis_.debug_update_count, basis_.debug_origin_name.c_str());
   }
 
+  if (node_lp_trace_tracking_) ++node_lp_trace_basis_revision_;
   // Follow implications of a new HiGHS basis
   newHighsBasis();
   // Can't use returnFromHighs since...
@@ -2932,6 +2935,7 @@ HighsStatus Highs::setBasis() {
   // Don't set to logical basis since that causes presolve to be
   // skipped
   this->invalidateBasis();
+  if (node_lp_trace_tracking_) ++node_lp_trace_basis_revision_;
   // Follow implications of a new HiGHS basis
   newHighsBasis();
   // Can't use returnFromHighs since...
@@ -2958,6 +2962,7 @@ HighsStatus Highs::getIterate() {
   }
   HighsStatus call_status = ekk_instance_.getIterate();
   if (call_status != HighsStatus::kOk) return call_status;
+  if (node_lp_trace_tracking_) ++node_lp_trace_reset_revision_;
   // Get the corresponding HiGHS basis
   basis_ = ekk_instance_.getHighsBasis(model_.lp_);
   // Clear everything else

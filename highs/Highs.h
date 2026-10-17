@@ -1497,6 +1497,12 @@ class Highs {
   bool frozenRandvecLatchedOff() const {
     return ekk_instance_.frozenRandvecLatchedOff();
   }
+  // Opt-in diagnostics only: distinguish external basis installs and solver /
+  // iterate resets from pivots or bound-status normalization.
+  void enableNodeLpTraceTracking() { node_lp_trace_tracking_ = true; }
+  uint64_t nodeLpTraceBasisRevision() const { return node_lp_trace_basis_revision_; }
+  uint64_t nodeLpTraceResetRevision() const { return node_lp_trace_reset_revision_; }
+
   void reportSimplexStats(FILE* file) const {
     ekk_instance_.reportSimplexStats(file);
   }
@@ -1749,6 +1755,9 @@ class Highs {
 
   // End of deprecated methods
  private:
+  bool node_lp_trace_tracking_ = false;
+  uint64_t node_lp_trace_basis_revision_ = 0;
+  uint64_t node_lp_trace_reset_revision_ = 0;
   HighsSolution solution_;
   HighsBasis basis_;
   ICrashInfo icrash_info_;
