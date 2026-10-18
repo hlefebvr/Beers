@@ -20,6 +20,7 @@
 
 #include "mip/HighsAuxiliarySolve.h"
 #include "simplex/SimplexConst.h"
+#include "util/HighsNodeLpTrace.h"
 
 // ---- Layout compatibility of the neutral types ------------------------------
 static_assert(sizeof(LpBasisStatus) == sizeof(HighsBasisStatus),
@@ -1186,15 +1187,31 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
 
   const std::chrono::steady_clock::time_point start =
       std::chrono::steady_clock::now();
+  // The fast lane skips calledOptimizeModel's crossed-bound check
+  // (infeasibleBoundsOk); with any crossing the full path answers it.
+  const bool node_resolve = config_.entry != HighsLpEntry::kRun &&
+                            (request.hints & kLpHintNodeResolve) &&
+                            num_crossed_ == 0;
+  auto native_call = [&]() {
+    if (config_.entry == HighsLpEntry::kRun) return highs_.run();
+    return node_resolve ? highs_.optimizeLpNodeResolve()
+                        : highs_.optimizeLp();
+  };
   HighsStatus call_status;
-  if (config_.entry == HighsLpEntry::kRun) {
-    call_status = highs_.run();
-  } else if ((request.hints & kLpHintNodeResolve) && num_crossed_ == 0) {
-    // The fast lane skips calledOptimizeModel's crossed-bound check
-    // (infeasibleBoundsOk); with any crossing the full path answers it.
-    call_status = highs_.optimizeLpNodeResolve();
+  if (!node_lp_trace_) {
+    call_status = native_call();
   } else {
-    call_status = highs_.optimizeLp();
+    // HBS_NODE_LP_TRACE: record the native call with this request's
+    // options already applied (they are what a replay must reproduce).
+    const bool capture =
+        node_lp_trace_->begin(highs_, node_lp_trace_tree_, node_resolve);
+    {
+      HighsNodeLpTimingScope timing(capture ? &node_lp_trace_->timing()
+                                            : nullptr);
+      HighsNodeLpTimer timer(&HighsNodeLpTiming::solve_wall);
+      call_status = native_call();
+    }
+    if (capture) node_lp_trace_->end(highs_, call_status);
   }
   const double seconds = std::chrono::duration<double>(
                              std::chrono::steady_clock::now() - start)

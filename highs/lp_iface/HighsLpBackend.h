@@ -39,6 +39,8 @@
 #include "lp_iface/LpSolverInterface.h"
 #include "util/HVector.h"
 
+class HighsNodeLpTrace;
+
 // Which Highs entry point solve() calls.
 //  kRun         Highs::run(), what the auxiliary LPs use (hgs_optimize, the
 //               lambda-cleanup LP, the SD root probe and EF)
@@ -298,6 +300,17 @@ class HighsLpBackend : public LpSolverInterface {
   // is already off on this solver: they would measure regenerated, not
   // frozen, vectors.  A clone starts with a fresh guard.
   void sampleNodeResolveIterations(HighsInt iterations);
+  // HBS_NODE_LP_TRACE (docs/node_lp_trace.md): while `trace` is set, every
+  // solve records its native Highs call -- the model, basis and per-solve
+  // options in place just before it, the outcome and the HEkk timing scopes
+  // -- into `trace`, as a tree record if `tree`.  The owner arms it around
+  // the solves it wants recorded and disarms it with nullptr; the backend
+  // does not own the trace.  A tuned-backend diagnostic: no other backend
+  // has it.
+  void setNodeLpTrace(HighsNodeLpTrace* trace, bool tree) {
+    node_lp_trace_ = trace;
+    node_lp_trace_tree_ = tree;
+  }
   void disableFrozenRandvec() { highs_.disableFrozenRandvec(); }
   bool frozenRandvecLatchedOff() const {
     return highs_.frozenRandvecLatchedOff();
@@ -404,6 +417,10 @@ class HighsLpBackend : public LpSolverInterface {
   // kLpHintNodeResolve solve takes optimizeLp instead of the fast lane,
   // which skips the crossed-bound check (contract: crossed bounds).
   HighsInt num_crossed_ = 0;
+
+  // setNodeLpTrace: the armed capture, if any.
+  HighsNodeLpTrace* node_lp_trace_ = nullptr;
+  bool node_lp_trace_tree_ = false;
 
   // Frozen-randvec guard state (sampleNodeResolveIterations).
   static const HighsInt kFreezeGuardWindow = 32;

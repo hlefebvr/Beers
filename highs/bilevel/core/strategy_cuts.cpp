@@ -8,6 +8,7 @@
 // -----------------------------------------------------------------------------
 
 #include <bilevel/core/strategy_cuts.h>
+#include <bilevel/core/det_effort.hpp>
 
 #include <bilevel/data/aux_lp.h>
 #include <bilevel/data/log_layout.hpp>
@@ -249,7 +250,7 @@ build_cyclic_candidates(const Consensus& S)
 int
 add_root_cuts(Highs& target, Highs& hpr,
                     const InstanceData& data,
-                    double time_cap, int threads)
+                    double time_cap, int threads, double wall_cap)
       {
         using Real  = double;
         using Index = int;
@@ -300,11 +301,23 @@ add_root_cuts(Highs& target, Highs& hpr,
 
         Count n_cuts = 0;
         Real bound0 = Real(0), bound = Real(0);
+        const bool det = det_effort();
+        const double stop_work = kel->effort() + time_cap * det_ticks_per_sec();
         const int max_iter = 400;
         for (int it = 0; it < max_iter; ++it)
           {
+            const double elapsed_before = std::chrono::duration<double>(
+              std::chrono::steady_clock::now() - t0).count();
+            const double wall_left = wall_cap - elapsed_before;
+            if (!(wall_left > 0) ||
+                (det ? kel->effort() >= stop_work : elapsed_before >= time_cap))
+              break;
+            LpSolveRequest request;
+            request.time_limit = det ? wall_left
+              : std::min(wall_left, time_cap - elapsed_before);
+            if (det) request.work_deadline = stop_work;
             LpSolveResult kel_result;
-            kel->solve(LpSolveRequest(), kel_result);
+            kel->solve(request, kel_result);
             if (::highs::bilevel::util::aux_lp_exit_code(*kel, kel_result, "strat-cuts kelley")
                   != MIPSolverExitCode::OPTIMAL)
               {
@@ -371,7 +384,7 @@ add_root_cuts(Highs& target, Highs& hpr,
             if (!any) break;
             const Real elapsed = std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - t0).count();
-            if (elapsed > time_cap)
+            if (!det && elapsed > time_cap)
               {
                 if (::highs::bilevel::util::hbs_verbose())
                   std::cout << "[strat-cuts] time cap hit\n";

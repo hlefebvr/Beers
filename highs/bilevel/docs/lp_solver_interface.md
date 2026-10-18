@@ -255,7 +255,7 @@ adapter or `nullptr` for any other backend.
 | Mechanism | Purpose | Rule |
 |---|---|---|
 | Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
-| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, for performance-only latches, or as performance-only tuning toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
+| HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), the node-LP trace hook (`setNodeLpTrace`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, for performance-only latches, or as performance-only tuning toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
 | Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M9; M8 until the [neutral race](#root-race-on-the-interface)) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [CPLEX tuning](#cplex-tuning) branch's neutral root race it is 0 |
 
 ## Ownership and lifetime
@@ -2584,3 +2584,34 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 [determinism.md](determinism.md),
 [solver_options.md](solver_options.md),
 [measured_negatives.md](measured_negatives.md).
+
+## Pristine upstream backend
+
+The separate opt-in `highs-upstream` backend is documented in
+[upstream_highs_backend.md](upstream_highs_backend.md). It preserves the
+`highs` specialized default. Its finite work limits use a deterministic,
+backend-local public-API proxy (solve admissions, simplex/IPM iterations and
+IPM inner polls). This is not calibrated to HEkk ticks or CPLEX units;
+`countsAllWork` is false. Cross-backend budget comparability is deferred.
+
+## Tuned-backend node-LP features
+
+The node-LP reoptimization stack (PR #23: capture/replay, exact cutoff
+pricing, reconstruction, HEkk persistence, dual row PRICE, row-matrix
+position maps) is code inside the fork's `HEkk` and `Highs`, i.e. inside
+the `highs` backend. It reaches the MIP layer through this interface as
+follows; no new hatch was added.
+
+| Feature | MIP-side form | `highs` | `highs-upstream` | `cplex` |
+|---|---|---|---|---|
+| `HBS_EKK_*` simplex gates and `HBS_EKK_PERSIST_CHECK` | none: internal to `HEkk` | active (defaults as in [solver_options.md](solver_options.md)) | no effect: pristine source, the gates do not exist | no effect |
+| `HBS_NODE_LP_TRACE` capture | `HighsLpRelaxation::solveTraced` arms `HighsLpBackend::setNodeLpTrace` around the recorded solves; `solveNative` records the native `Highs` call after the request's per-solve options are applied | records; `highs-node-lp-replay` replays on a raw fork `Highs` | refused at load with a warning, no file | refused at load with a warning, no file |
+| `HBS_LAMBDA_CLEANUP_FASTLANE` | neutral set-form edits of only the changed bounds, costs and row sides | active; solves through `Highs::run` | active | active |
+| `HBS_PROP_*`, `HBS_LAMBDA_PROBE_*` | MIP domain code, no LP call | active | active | active |
+
+The trace records per-solve options as the backend applied them (time
+limit, objective bound, simplex strategy, solver). The relaxation records
+the IPM root solve, the simplex solve of `run()` and the root race's dual,
+fallback and winner solves; the cut-deletion re-solve stays unrecorded, as
+before. The tree marker (`setTreeLpTraceContext`) and the warm-tree
+classification stay in the relaxation, which is backend-neutral.

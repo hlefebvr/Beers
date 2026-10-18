@@ -400,7 +400,8 @@ namespace highs::bilevel
         // tick budget (as work_limit; none without one).  Returns the
         // hgs_status-style outcome; m.lastResult() holds the rest.
         MIPSolverExitCode optimize(LpSolverInterface& m, double time_limit,
-                                   LpToggle presolve = LpToggle::kDefault) const;
+                                   LpToggle presolve = LpToggle::kDefault,
+                                   Real effort_cap = std::numeric_limits<Real>::infinity()) const;
         // Seconds each LP has solved for (HBS_GREEDY_CUMULATIVE_CLOCK=0).
         mutable double foll_secs_ = 0.0, fc_hpr_secs_run_ = 0.0,
                        dual_lp_secs_ = 0.0;

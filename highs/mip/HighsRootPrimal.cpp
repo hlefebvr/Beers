@@ -390,22 +390,10 @@ int HighsPrimalHeuristics::complementarityLns(
         k_publish * lp_size * double(md.addinc_calls_ - addinc_calls0);
     return work / tps;
   };
-  // Hard wall safety clamp relative to the budget (kHeurWallFactor; det
-  // only -- in wall mode the budget IS wall), floored at 1 s like DVS's:
-  // a small budget (heur_budget shrank it, or a tiny HBS_CLNS_TIME) must
-  // not turn the safety net into a load-dependent stop of normal work.
-  const double wall_factor = ::highs::bilevel::core::kHeurWallFactor;
-  // Against the whole ladder when one is running (its budget and start),
-  // else against this call.
-  const double wall_budget =
-      md.clns_ladder_budget_ > 0.0 ? md.clns_ladder_budget_ : time_budget;
-  const double wall_t0 =
-      md.clns_ladder_budget_ > 0.0 ? md.clns_ladder_t0_ : t0;
+  // Only the global wall deadline may truncate deterministic work.
   auto out_of_budget = [&]() {
     return effort() >= time_budget ||
-           mipsolver.timer_.read() >= mipsolver.options_mip_->time_limit ||
-           (det && mipsolver.timer_.read() - wall_t0 >=
-                std::max(1.0, wall_factor * wall_budget) + 0.05);
+           mipsolver.timer_.read() >= mipsolver.options_mip_->time_limit;
   };
   // In det mode each dive's LPs get a work deadline (set per dive below):
   // a simplex solve stops once heurlp.effort() passes it (kWorkLimit).

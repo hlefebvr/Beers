@@ -635,12 +635,14 @@ class HighsDomain {
   HighsInt propagateRowUpper(const HighsInt* Rindex, const double* Rvalue,
                              HighsInt Rlen, double Rupper,
                              const HighsCDouble& minactivity, HighsInt ninfmin,
-                             HighsDomainChange* boundchgs) const;
+                             HighsDomainChange* boundchgs,
+                             double* capacity = nullptr) const;
 
   HighsInt propagateRowLower(const HighsInt* Rindex, const double* Rvalue,
                              HighsInt Rlen, double Rlower,
                              const HighsCDouble& maxactivity, HighsInt ninfmax,
-                             HighsDomainChange* boundchgs) const;
+                             HighsDomainChange* boundchgs,
+                             double* capacity = nullptr) const;
 
   const std::vector<HighsInt>& getChangedCols() const { return changedcols_; }
 

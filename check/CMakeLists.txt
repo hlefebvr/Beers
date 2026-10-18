@@ -112,6 +112,14 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
   set_target_properties(unit_tests PROPERTIES UNITY_BUILD OFF)
 
+  # TestAuxiliarySolve.cpp and TestLpSolverInterface.cpp construct
+  # std::thread themselves, so unit_tests references pthread_create directly.
+  # highs links Threads::Threads PRIVATE; before glibc 2.34 pthread_create
+  # lives in libpthread, and GNU ld will not resolve it through libhighs's
+  # DT_NEEDED entry ("DSO missing from command line").
+  find_package(Threads REQUIRED)
+  target_link_libraries(unit_tests Threads::Threads)
+
 
   if (UNIX)
       target_compile_options(unit_tests PRIVATE "-Wno-unused-variable")
@@ -195,6 +203,14 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
     add_test(NAME unit_tests_all COMMAND unit_tests --success)
     set_tests_properties(unit_tests_all PROPERTIES TIMEOUT 10000) 
   endif()
+
+  # Run in its own process: a MIP on highs-upstream starts the plugin's own
+  # global scheduler at the default thread count, which would make the
+  # conformance tests' threads=1 requests in unit_tests_all fail.
+  add_test(NAME unit_tests_upstream_mip
+           COMMAND unit_tests "[upstream_mip_process]" --success)
+  set_tests_properties(unit_tests_upstream_mip PROPERTIES TIMEOUT 600
+                       DEPENDS unit-test-build)
 
   # An individual test can be added with the command below but the approach
   # above with a single add_test for all the unit tests automatically detects all
@@ -585,3 +601,41 @@ endif()
 
 # Standalone bilevel solver CTest cases (guarded by BUILD_BILEVEL internally).
 add_subdirectory(bilevel)
+
+if(LP_IFACE_UPSTREAM)
+ add_executable(test_upstream_lp TestUpstreamLpBackend.cpp)
+ target_link_libraries(test_upstream_lp PRIVATE highs)
+ add_test(NAME hbs_upstream_lp_conformance COMMAND test_upstream_lp)
+ add_test(NAME hbs_upstream_lp_work_proxy COMMAND test_upstream_lp --work-proxy)
+ add_test(NAME hbs_upstream_lp_parallel_policy COMMAND test_upstream_lp --parallel-policy)
+ add_test(NAME hbs_upstream_lp_standalone COMMAND "${CMAKE_BINARY_DIR}/lib/hbs_upstream_control")
+ find_package(Python3 COMPONENTS Interpreter)
+ if(Python3_Interpreter_FOUND)
+  if(TARGET highs-bilevel-bin)
+  add_test(NAME hbs_upstream_lp_sequence_agreement
+   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/check_upstream_lp.py"
+    "$<TARGET_FILE:test_upstream_lp>" "${CMAKE_BINARY_DIR}/lib/hbs_upstream_control"
+    "$<TARGET_FILE:highs-bilevel-bin>" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/instances")
+   add_test(NAME hbs_upstream_lp_install_relocation
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/check_upstream_build.py"
+     install "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}"
+     "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/instances/synthetic/synth_optimistic")
+  endif()
+  add_test(NAME hbs_upstream_lp_symbol_isolation
+   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/check_upstream_build.py"
+    exports "$<TARGET_FILE:hbs_upstream_lp>")
+  add_test(NAME hbs_upstream_lp_source_guard
+   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/check_upstream_build.py"
+    source "${CMAKE_COMMAND}" "${hbs_pristine_highs_SOURCE_DIR}"
+    "${PROJECT_SOURCE_DIR}/cmake/upstream-lp/pristine-sha256.txt"
+    "${PROJECT_SOURCE_DIR}/cmake/upstream-lp/VerifyPristine.cmake")
+ endif()
+endif()
+
+if(NOT LP_IFACE_UPSTREAM AND TARGET highs-bilevel-bin)
+ add_test(NAME hbs_lp_backend_upstream_refused
+  COMMAND $<TARGET_FILE:highs-bilevel-bin> --lp-backend highs-upstream
+   -i "${CMAKE_CURRENT_SOURCE_DIR}/bilevel/instances/synthetic/synth_optimistic")
+ set_tests_properties(hbs_lp_backend_upstream_refused PROPERTIES
+  PASS_REGULAR_EXPRESSION "Invalid --lp-backend 'highs-upstream'")
+endif()

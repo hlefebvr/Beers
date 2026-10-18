@@ -264,14 +264,17 @@ namespace highs::bilevel
     virtual bool is_integer(int kkt_col) const = 0;
 
     // ---- budget (cooperative: the solver cannot preempt run()) --------------
-    /// Wall seconds left for this call: min(own cap, -t deadline) - elapsed.
+    /// Remaining call allowance: backend work seconds in deterministic mode,
+    /// wall seconds otherwise. The global wall deadline is also checked by
+    /// should_stop(). Services debit this account, including zero-pivot calls.
     virtual double time_left() const = 0;
     /// True once the cap or the wall deadline is reached (poll it).
     virtual bool should_stop() const = 0;
     /// The DETERMINISTIC effort budget of this call, in the solver's budget
     /// seconds (effort seconds when deterministic(), wall otherwise).  For
     /// heuristics that size their own work (iterations) reproducibly; the
-    /// solver itself only enforces the wall cap.
+    /// solver services enforce the work account and global wall deadline.
+    /// Arbitrary callback computation must use deterministic own loop limits.
     virtual double effort_budget() const = 0;
     virtual bool deterministic() const = 0;
 

@@ -21,6 +21,48 @@ if(BUILD_BILEVEL)
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
+  add_executable(hbs-test-heuristic-budget TestHeuristicBudget.cpp)
+  target_link_libraries(hbs-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-heuristic-budget PRIVATE cxx_std_17)
+  add_test(NAME hbs_heuristic_nominal_budget COMMAND hbs-test-heuristic-budget)
+  set_tests_properties(hbs_heuristic_nominal_budget PROPERTIES
+    ENVIRONMENT "HBS_DETERMINISTIC=1")
+
+  add_executable(hbs-test-rounding-budget TestRoundingBudget.cpp)
+  target_link_libraries(hbs-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-rounding-budget PRIVATE cxx_std_17)
+  set(_budget_backends highs)
+  if(LP_IFACE_UPSTREAM)
+    list(APPEND _budget_backends highs-upstream)
+  endif()
+  if(LP_IFACE_CPLEX)
+    list(APPEND _budget_backends cplex)
+  endif()
+  foreach(_backend IN LISTS _budget_backends)
+    add_test(NAME "hbs_user_service_budget_${_backend}"
+      COMMAND "$<TARGET_FILE:hbs-test-user-heur>" detservice
+        "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+        "$<TARGET_FILE:highs-bilevel-bin>")
+    set_tests_properties("hbs_user_service_budget_${_backend}" PROPERTIES
+      ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000;HBS_TEST_LP_BACKEND=${_backend}")
+    add_test(NAME "hbs_deterministic_backend_${_backend}"
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_deterministic_backend.py"
+        "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}" "${_backend}")
+    foreach(_case effort zero deadline integer invalid-rate persistent-wall)
+      set(_test "hbs_rounding_budget_${_backend}_${_case}")
+      add_test(NAME "${_test}" COMMAND hbs-test-rounding-budget "${_case}" "${_backend}")
+      if(_case STREQUAL "persistent-wall")
+        set_tests_properties("${_test}" PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
+      elseif(_case STREQUAL "invalid-rate")
+        set_tests_properties("${_test}" PROPERTIES
+          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=nan")
+      else()
+        set_tests_properties("${_test}" PROPERTIES
+          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=1")
+      endif()
+    endforeach()
+  endforeach()
+
   add_executable(hbs-test-follower-unboundedness TestFollowerUnboundedness.cpp)
   target_link_libraries(hbs-test-follower-unboundedness PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-follower-unboundedness PRIVATE cxx_std_17)
@@ -136,7 +178,7 @@ if(BUILD_BILEVEL)
               --lp-backend cplex
     )
     set_tests_properties(hbs_lp_backend_cplex_refused PROPERTIES
-      PASS_REGULAR_EXPRESSION "Invalid --lp-backend 'cplex': expected highs [(]cplex is not compiled into this build[)]")
+      PASS_REGULAR_EXPRESSION "Invalid --lp-backend 'cplex': expected highs( or highs-upstream)? [(]cplex is not compiled into this build[)]")
   endif()
 
   # Every knob a preset sets has a row in solver_options.md, so a renamed or
@@ -336,7 +378,7 @@ if(BUILD_BILEVEL)
             --forbid  "error=[1-9]")
   set_tests_properties(
     hbs_general20-20-20-20-20-2_j2_highs_bnb
-    PROPERTIES ENVIRONMENT "HBS_LAMBDA_CLEANUP_STATS=1")
+    PROPERTIES ENVIRONMENT "HBS_LAMBDA_CLEANUP_STATS=1;HBS_DETERMINISTIC=0")
 
   # Unit test pinning the duality-fixing SIGN CONVENTION (the spec's #1 trap:
   # the fork stores the follower objective dl in MAXIMIZE convention).  Plain
@@ -663,7 +705,10 @@ if(BUILD_BILEVEL)
   add_executable(hbs-test-user-heur TestUserHeuristics.cpp)
   target_compile_features(hbs-test-user-heur PRIVATE cxx_std_17)
   set_target_properties(hbs-test-user-heur PROPERTIES UNITY_BUILD OFF)
-  target_link_libraries(hbs-test-user-heur PRIVATE ${PROJECT_NAMESPACE}::highs)
+  # The test starts std::threads itself; see unit_tests in ../CMakeLists.txt.
+  find_package(Threads REQUIRED)
+  target_link_libraries(hbs-test-user-heur PRIVATE ${PROJECT_NAMESPACE}::highs
+    Threads::Threads)
   set(HBS_UH_GEN "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
   set(HBS_UH_HP1 "${HBS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
   # the completion is bilevel feasible at the root LP leader here, and the
@@ -763,6 +808,108 @@ if(BUILD_BILEVEL)
   # rule, a recording rule asserting the engine's candidate contract (row
   # pairs, upper-side pairs, the pin flip), and abstaining / out-of-range
   # rules the engine's safety net must absorb.  Catch2, like check/'s suite.
+  add_executable(hbs-test-node-lp-trace TestNodeLpTrace.cpp)
+  target_link_libraries(hbs-test-node-lp-trace PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_include_directories(hbs-test-node-lp-trace PRIVATE "${PROJECT_SOURCE_DIR}/extern/catch")
+  target_compile_features(hbs-test-node-lp-trace PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-node-lp-trace PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_node_lp_trace COMMAND hbs-test-node-lp-trace)
+  add_test(NAME hbs_node_lp_trace_integration
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_lp_trace.py"
+      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
+      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  set_tests_properties(hbs_node_lp_trace_integration PROPERTIES TIMEOUT 240)
+  add_executable(hbs-test-lambda-sparse TestLambdaCleanupSparse.cpp)
+  target_link_libraries(hbs-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-lambda-sparse PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-lambda-sparse PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_lambda_sparse COMMAND hbs-test-lambda-sparse)
+  set_tests_properties(hbs_unit_lambda_sparse PROPERTIES TIMEOUT 120
+    ENVIRONMENT "HBS_LAMBDA_CLEANUP_FASTLANE=true;HBS_LAMBDA_CLEANUP_STATS=1")
+  add_test(NAME hbs_lambda_sparse_identity
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
+      "$<TARGET_FILE:highs-bilevel-bin>"
+      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  add_test(NAME hbs_lambda_sparse_parallel
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
+      "$<TARGET_FILE:highs-bilevel-bin>"
+      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" --parallel)
+  set_tests_properties(hbs_lambda_sparse_identity hbs_lambda_sparse_parallel
+    PROPERTIES TIMEOUT 240)
+  # Backend coverage: the trace is a tuned-`highs` feature and must refuse
+  # elsewhere; the sparse cleanup route is neutral and must keep each
+  # backend's own ON/OFF identity.
+  foreach(_backend IN LISTS _budget_backends)
+    if(NOT _backend STREQUAL "highs")
+      add_test(NAME "hbs_node_lp_trace_refusal_${_backend}"
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_lp_trace.py"
+          "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
+          "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10" "${_backend}")
+      add_test(NAME "hbs_lambda_sparse_identity_${_backend}"
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_sparse.py"
+          "$<TARGET_FILE:highs-bilevel-bin>"
+          "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+          --backend "${_backend}")
+      set_tests_properties("hbs_node_lp_trace_refusal_${_backend}"
+        "hbs_lambda_sparse_identity_${_backend}" PROPERTIES TIMEOUT 240)
+    endif()
+  endforeach()
+  # HBS_EKK_* warm re-solve persistence gates: exact gates keep the replay
+  # digest, the persistence check passes (and fails under corruption), and a
+  # gated full solve keeps the optimum.
+  add_test(NAME hbs_ekk_persist_integration
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ekk_persist.py"
+      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
+      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+      "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
+  set_tests_properties(hbs_ekk_persist_integration PROPERTIES TIMEOUT 600)
+  # The HiGHS LP-solver unit tests (built with ALL_TESTS) with every gate on:
+  # the gates are process-wide environment switches, so the default unit run
+  # cannot exercise them (e.g. the row-wise matrix lifecycle checks).
+  if (TARGET unit_tests)
+    add_test(NAME hbs_ekk_persist_lp_unit
+      COMMAND unit_tests "[highs_lp_solver]")
+    set_tests_properties(hbs_ekk_persist_lp_unit PROPERTIES TIMEOUT 600
+      ENVIRONMENT "HBS_EKK_SOLVE_ERROR_CACHE=1;HBS_EKK_PRIMAL_REUSE=1;HBS_EKK_AR_REPARTITION=1")
+    # HBS_EKK_AR_POSITION_UPDATE (default on): the LP unit cases with its
+    # maps explicitly on and off, each process-wide. Tests compare each
+    # update to the original scan and detect a deliberately corrupted map.
+    # Separate working directories: some cases write model files to the
+    # current directory, and ctest -j runs these beside unit_tests_all.
+    foreach(variant maps off)
+      file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ar_position_${variant}")
+      add_test(NAME hbs_ekk_ar_position_lp_unit_${variant}
+        COMMAND unit_tests "[highs_lp_solver]"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ar_position_${variant}")
+    endforeach()
+    set_tests_properties(hbs_ekk_ar_position_lp_unit_maps PROPERTIES
+      TIMEOUT 600 ENVIRONMENT "HBS_EKK_AR_POSITION_UPDATE=1")
+    set_tests_properties(hbs_ekk_ar_position_lp_unit_off PROPERTIES
+      TIMEOUT 600 ENVIRONMENT "HBS_EKK_AR_POSITION_UPDATE=0")
+  endif()
+  # Full solves with the position update on and off agree exactly
+  # and counting fires; large direct unit cases prove positioned updates.
+  # The trace records the gate and replay guards its value.
+  add_test(NAME hbs_ekk_ar_position_integration
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ar_position.py"
+      "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
+      "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  set_tests_properties(hbs_ekk_ar_position_integration PROPERTIES TIMEOUT 600)
+
+  # The probe-propagation speedups (row range pre-test, fused capacity
+  # threshold, lambda-probe dual-first scan) keep full solves bit-identical,
+  # in lp-lp, mip-lp and a plain MIP, and their shadows find no mismatch.
+  if(TARGET highs-bin)
+    add_test(NAME hbs_lambda_probe_propagation_identity
+      COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_probe_propagation.py"
+        "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-bin>"
+        "${HBS_INSTANCE_ROOT}" "${PROJECT_SOURCE_DIR}/check/instances/bell5.mps")
+    set_tests_properties(hbs_lambda_probe_propagation_identity PROPERTIES
+      TIMEOUT 900)
+  endif()
+
+
   add_executable(hbs-test-compl-branching TestComplementarityBranching.cpp)
   target_link_libraries(hbs-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_include_directories(hbs-test-compl-branching PRIVATE

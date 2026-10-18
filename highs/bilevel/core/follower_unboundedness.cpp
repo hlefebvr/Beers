@@ -164,7 +164,7 @@ bool rational_direction(const std::vector<double>& direction,
 
 FollowerUnboundednessResult check_follower_unboundedness(
     const util::InstanceData& data, int threads, Clock::time_point deadline,
-    LpBackendKind backend) {
+    LpBackendKind backend, double work_limit) {
   FollowerUnboundednessResult result;
 #if defined(__FAST_MATH__) || \
     (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
@@ -180,6 +180,18 @@ FollowerUnboundednessResult check_follower_unboundedness(
     result.reason = "inconclusive: nonlinear follower objective";
     return result;
   }
+  // Deterministic structural admission charge. Scans/certificate recovery
+  // have fixed, size-bounded loops; the remaining allowance bounds the LP.
+  // This is a policy proxy, not a calibration of those non-LP operations.
+  const double structural_work = 1.0 + 8.0 *
+      (double(data.ll_num_primal_vars) + double(data.ll_num_primal_constraints) +
+       double(data.D.num_nonzeros()) + double(data.dl.num_nonzeros()));
+  if (std::isnan(work_limit) || work_limit < structural_work) {
+    result.work = std::max(0.0, work_limit);
+    result.reason = "inconclusive: deterministic structural budget exhausted";
+    return result;
+  }
+  result.work = structural_work;
   HighsLp lp;
   lp.num_col_ = data.ll_num_primal_vars;
   lp.num_row_ = data.ll_num_primal_constraints;
@@ -301,9 +313,11 @@ FollowerUnboundednessResult check_follower_unboundedness(
   if (remaining <= 0) return result;
   LpSolveRequest request;
   request.time_limit = remaining;
+  if (work_limit < kLpInf) request.work_limit = work_limit - structural_work;
   result.lp_solved = true;
   LpSolveResult solved;
   const LpReturn rc = aux->solve(request, solved);
+  result.work += solved.work;
   bool certified = false;
   if (rc != LpReturn::kError && aux->primalValuesValid()) {
     const auto& direction = aux->colValues();

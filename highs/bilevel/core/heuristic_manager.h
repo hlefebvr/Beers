@@ -238,15 +238,20 @@ namespace highs::bilevel::core
       // by the same 2 s floor.
       // HBS_HEUR_POOL_FRAC=0 restores the old root-work formula.
       // Wall-clock anchor for wall_left(); see note_callback_entry.
+      // Hard wall allowance after preparation; distinct from nominal work caps.
+      Real wall_budget_ = Real(-1);
+      void set_budget_after_preparation(Real remaining_wall)
+      {
+        wall_budget_ = remaining_wall;
+        if (!det_effort()) padm_opts_.bnb_time_limit = remaining_wall;
+      }
       Real heur_wall_at_entry_ = Real(0);
       std::chrono::steady_clock::time_point heur_wall_anchor_{};
       bool heur_wall_valid_ = false;
 
-      // Soft chain budget, WALL seconds (0.05 * bnb_time_limit).  A
-      // wall-clock overshoot detector, not an effort budget: every
-      // per-engine cap is tick-denominated, this one is not.  See the
-      // pool draw in kkt_heuristics.hpp, padm_run_root.
-      Real heur_pool_ = Real(0);      // total pool, WALL seconds
+      // Soft chain budget: backend work seconds in deterministic mode,
+      // wall seconds otherwise. Every producer charges the same denomination.
+      Real heur_pool_ = Real(0);
       // Drawn down by each heuristic in turn, by the main thread only.  The
       // greedy completion READS it on its own thread (heur_pool_left, in the
       // capped-completion config), but every such std::async is joined

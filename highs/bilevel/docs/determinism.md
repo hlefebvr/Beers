@@ -3,14 +3,49 @@
 Design rationale, experiment results, and decision records migrated from
 source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
-## Current measurement contract
+## Current contract (2026-10-17)
 
-`HBS_DETERMINISTIC` defaults on. The historical passages below explain the
-budget conversion and its fixes; they do not promise load-independent
-benchmarks. Wall limits, safety caps, residual heuristic wall budgets and
-parallel search can alter outcomes. Match jobs, solver threads, limits and
-instance sets; keep the box free of competing work. Use the evaluation
-repository's benchmark skill for repeats and measurement interpretation.
+`HBS_DETERMINISTIC=1` (default) makes the bilevel driver use a serial algorithm
+schedule, including when `-j`, `--parallel-tree` or raw thread/parallel options
+request parallel work. The banner reports the effective single thread. Wall
+mode (`=0`) retains the existing parallel paths. Ordinary HiGHS outside the
+bilevel driver keeps its existing options and behavior.
+
+For a fixed backend, build, seed and settings, work/node-limited runs are
+repeatable before the **global hard wall deadline** binds. Global truncation
+can occur at different points under different load. No cross-backend tree,
+work-unit or wall-performance equivalence is claimed. External heuristic
+callbacks must themselves be deterministic and cooperate with the supplied
+budget/deadline services; arbitrary wall-dependent user code is outside this
+contract.
+
+The specialized backend keeps its existing HEkk work units; CPLEX keeps its
+existing deterministic-time conversion. Pristine upstream uses the explicitly
+uncalibrated public-API proxy described in [upstream_highs_backend.md](upstream_highs_backend.md).
+`HBS_TICKS_PER_SEC` remains the policy conversion from a nominal budget to work
+units; its historical calibration does not apply to the new upstream proxy.
+
+Nominal budgets are independent of measured preparation time. Preparation
+reduces only the global hard wall allowance. Greedy, rounding, root/node pools,
+PADM rescue, DVS, CLNS, strategy closure and probe-pass admission use work
+rather than phase wall reads. Native work may omit parts of an LP solve; the
+capability contract distinguishes this from counting all work. Follower
+recession checking charges deterministic structural admission (1 + 8 times
+follower columns, rows, matrix/objective entries) and caps the remaining LP
+work; structural exhaustion is inconclusive, never a certificate. Its scans
+and exact verification also retain the global deadline. User service and
+callback admissions charge a fixed 5000 policy work units so zero-pivot calls
+still advance their accounts.
+
+The optional Slater pipeline currently refuses deterministic mode with an
+explicit error; use `HBS_DETERMINISTIC=0` for that experimental wall-budget
+pipeline. The historical wall-pool compromise and relative wall safety caps
+below have been superseded by this user-requested repeatability policy.
+They remain measurement history, not current exceptions to the contract.
+
+Match jobs, threads, limits and membership when measuring performance, using
+the evaluation repository's benchmark skill. This architectural change carries
+no performance claim.
 
 # Staged: determinism / effort accounting (from source comments)
 

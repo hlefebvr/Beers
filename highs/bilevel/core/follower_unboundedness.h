@@ -23,6 +23,7 @@ struct FollowerUnboundednessResult {
   std::string reason;
   bool lp_solved = false;
   double improvement = 0;
+  double work = 0;
 };
 
 // Beck et al., Theorem 4.6, in the loader's MAXIMIZE / <= convention.
@@ -33,7 +34,8 @@ struct FollowerUnboundednessResult {
 FollowerUnboundednessResult check_follower_unboundedness(
     const util::InstanceData& data, int threads,
     std::chrono::steady_clock::time_point deadline,
-    LpBackendKind backend = LpBackendKind::kHiGHS);
+    LpBackendKind backend = LpBackendKind::kHiGHS,
+    double work_limit = kLpInf);
 
 }  // namespace highs::bilevel::core
 #endif

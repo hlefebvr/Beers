@@ -10,6 +10,13 @@ separately. If you are auditing the fork for behavioural divergence from upstrea
 non-bilevel models, **this is the file to read**; nothing else in the fork changes results
 for a model carrying no complementarity pairs.
 
+Since the LP interface (`lp_solver_interface.md`), all of this lives behind
+the default `highs` LP backend. The node-LP reoptimization stack recorded in
+the `node_lp_*.md` notes (exact cutoff pricing, reconstruction, persistence,
+dual row PRICE, position maps, trace capture) is part of that backend too:
+`highs-upstream` executes pristine HiGHS without it and `cplex` has its own
+engine. See [the feature table](lp_solver_interface.md#tuned-backend-node-lp-features).
+
 ---
 
 ## Why the LP layer needed work at all
