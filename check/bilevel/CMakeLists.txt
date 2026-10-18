@@ -838,6 +838,21 @@ if(BUILD_BILEVEL)
       PASS_REGULAR_EXPRESSION "status Optimal, objective -201[.]51")
   endif()
 
+  # The DSE primitive oracle and scaled serial solve exercise actual scan
+  # avoidance; separate processes also verify the runtime rollback gate.
+  if (TARGET unit_tests)
+    foreach(variant on off)
+      file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dse_ftran_${variant}")
+      add_test(NAME hbs_dse_ftran_indices_${variant}
+        COMMAND unit_tests "[highs_dse_ftran]"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dse_ftran_${variant}")
+    endforeach()
+    set_tests_properties(hbs_dse_ftran_indices_on PROPERTIES TIMEOUT 600
+      ENVIRONMENT "HBS_DSE_FTRAN_UNORDERED=1")
+    set_tests_properties(hbs_dse_ftran_indices_off PROPERTIES TIMEOUT 600
+      ENVIRONMENT "HBS_DSE_FTRAN_UNORDERED=0")
+  endif()
+
   # ComplementarityBranchingPolicy (mip/HighsComplementarityBranching.h):
   # registry + option resolution, the built-in rules on controlled candidate
   # lists (tie-breaking, tiny products, pseudocost fallback, lambda-cleanup

@@ -9,6 +9,7 @@
 #include "Highs.h"
 #include "bilevel/data/env_flag.hpp"
 #include "catch.hpp"
+#include "simplex/HEkk.h"
 #include "simplex/HEkkDual.h"
 #include "util/HighsNodeLpTiming.h"
 #include "util/HighsSparseMatrix.h"
@@ -1134,6 +1135,116 @@ TEST_CASE("cutoff pricing reuse refuses stale and nonfinite inputs",
   }
   REQUIRE(cache.matchesState(ekk) == !state_refusal);
   REQUIRE((cache.matchesState(ekk) && cache.matchesPi(expected_pi)) == expect_hit);
+}
+
+TEST_CASE("DSE unordered FTRAN preserves a scaled solve and bound release",
+          "[highs_lp_solver][highs_dse_ftran]") {
+  const bool scale = GENERATE(false, true);
+  const HighsInt strategy = GENERATE(kSimplexStrategyDualPlain,
+      kSimplexStrategyDualTasks, kSimplexStrategyDualMulti);
+  CAPTURE(scale, strategy);
+  const HighsInt m = 32;
+  // In z_j = x_j / C_j coordinates this is
+  //   min (m+1) sum z_j,  z_i + sum z_j >= m+1, 0 <= z <= 10.
+  // The unique optimum is z=1, with value m(m+1). Pinning z_0=0
+  // raises the minimum sum to m+1, giving value (m+1)^2.
+  HighsLp lp;
+  lp.num_col_ = lp.num_row_ = m;
+  lp.col_cost_.resize(m);
+  lp.col_lower_.assign(m, 0);
+  lp.col_upper_.resize(m);
+  lp.row_lower_.resize(m);
+  lp.row_upper_.assign(m, kHighsInf);
+  std::vector<double> row_scale(m), col_scale(m);
+  for (HighsInt j = 0; j < m; ++j) {
+    row_scale[j] = std::ldexp(1.0, int(j % 7) - 3);
+    col_scale[j] = std::ldexp(1.0, int(j % 5) - 2);
+    lp.col_cost_[j] = (m + 1) / col_scale[j];
+    lp.col_upper_[j] = 10 * col_scale[j];
+    lp.row_lower_[j] = (m + 1) / row_scale[j];
+  }
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = lp.a_matrix_.num_row_ = m;
+  lp.a_matrix_.start_ = {0};
+  for (HighsInt col = 0; col < m; ++col) {
+    for (HighsInt row = 0; row < m; ++row) {
+      lp.a_matrix_.index_.push_back(row);
+      lp.a_matrix_.value_.push_back((row == col ? 2.0 : 1.0) /
+                                    (row_scale[row] * col_scale[col]));
+    }
+    lp.a_matrix_.start_.push_back(HighsInt(lp.a_matrix_.index_.size()));
+  }
+  Highs highs;
+  REQUIRE(highs.setOptionValue("output_flag", false) == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("threads", 1) == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("parallel", "off") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("presolve", "off") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("solver", "simplex") == HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_strategy", strategy) ==
+          HighsStatus::kOk);
+  // Explicit task/multi strategies retain their concurrency even with a
+  // single scheduler thread; chooseSimplexStrategyThreads supports serial
+  // execution of their task graphs. Avoid relying on automatic selection.
+  const HighsInt concurrency = strategy == kSimplexStrategyDualTasks ? 3 :
+      strategy == kSimplexStrategyDualMulti ? 2 : 1;
+  REQUIRE(highs.setOptionValue("simplex_min_concurrency", concurrency) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_max_concurrency", concurrency) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_dual_edge_weight_strategy",
+                               kSimplexEdgeWeightStrategySteepestEdge) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.setOptionValue("simplex_scale_strategy", scale ?
+      kSimplexScaleStrategyForcedEquilibration : kSimplexScaleStrategyOff) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  REQUIRE(highs.initializeMultiThreading() == HighsStatus::kOk);
+  HEkk configuration;
+  HighsSimplexInfo resolved{};
+  resolved.num_primal_infeasibilities = 1;
+  configuration.chooseSimplexStrategyThreads(highs.getOptions(), resolved);
+  REQUIRE(resolved.simplex_strategy == strategy);
+  REQUIRE(resolved.num_concurrency == concurrency);
+  HighsInt reuses = 0;
+  const auto check = [&](const double expected, const bool unique) {
+    REQUIRE(highs.run() == HighsStatus::kOk);
+    REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(highs.getInfo().objective_function_value ==
+            Approx(expected).epsilon(1e-9));
+    REQUIRE(highs.getInfo().num_primal_infeasibilities == 0);
+    REQUIRE(highs.getInfo().num_dual_infeasibilities == 0);
+    reuses += highs.getSimplexStats().num_dse_ftran_index_reuses;
+    const HighsSolution& solution = highs.getSolution();
+    double sum = 0;
+    for (HighsInt j = 0; j < m; ++j) {
+      sum += solution.col_value[j] / col_scale[j];
+      if (unique) {
+        REQUIRE(solution.col_value[j] == Approx(col_scale[j]).epsilon(1e-8));
+        REQUIRE(solution.row_dual[j] == Approx(row_scale[j]).epsilon(1e-7));
+      }
+    }
+    REQUIRE(sum == Approx(expected / (m + 1)).epsilon(1e-9));
+  };
+  check(double(m * (m + 1)), true);
+  REQUIRE(highs.getInfo().simplex_iteration_count > 0);
+  if (scale) REQUIRE(highs.getLp().scale_.has_scaling);
+  REQUIRE(highs.changeColBounds(0, 0, 0) == HighsStatus::kOk);
+  check(double((m + 1) * (m + 1)), false);
+  REQUIRE(highs.getSolution().col_value[0] == 0);
+  REQUIRE(highs.changeColBounds(0, 0, lp.col_upper_[0]) == HighsStatus::kOk);
+  check(double(m * (m + 1)), true);
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  const bool enabled = false;
+#else
+  const bool enabled = ::highs::bilevel::util::hbs_env_on(
+      "HBS_DSE_FTRAN_UNORDERED", true);
+#endif
+  if (enabled && strategy == kSimplexStrategyDualPlain)
+    REQUIRE(reuses > 0);
+  else
+    REQUIRE(reuses == 0);
+  highs.resetGlobalScheduler(true);
 }
 
 void testDualObjective(const std::string model) {

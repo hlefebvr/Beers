@@ -211,6 +211,14 @@ class HFactor {
       const double expected_density,  //!< Expected density of the result
       HighsTimerClock* factor_timer_clock_pointer = NULL) const;
 
+  // DSE-only FTRAN: output indices may remain in factor traversal order.
+  // Values, count, index membership, packed data and synthetic ticks match
+  // ftranCall. Returns true only when a full-array reIndex scan was avoided.
+  // Unsupported update/solve paths retain ordinary ftranCall behavior.
+  bool ftranDseCall(
+      HVector& vector, const double expected_density,
+      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+
   void ftranCall(std::vector<double>& vector,
                  HighsTimerClock* factor_timer_clock_pointer = NULL);
 
@@ -484,6 +492,12 @@ class HFactor {
               HighsTimerClock* factor_timer_clock_pointer = NULL) const;
   void ftranU(HVector& vector, const double expected_density,
               HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+  // The ordinary specialization has no DSE index checks in its pivot loop.
+  // The DSE specialization requires FT updates and reports whether the full
+  // U scan produced an exact nonzero index set without a reconstruction.
+  template <bool AllowUnorderedDseIndices>
+  bool ftranUInternal(HVector& vector, const double expected_density,
+                      HighsTimerClock* factor_timer_clock_pointer) const;
   void btranU(HVector& vector, const double expected_density,
               HighsTimerClock* factor_timer_clock_pointer = NULL) const;
 
