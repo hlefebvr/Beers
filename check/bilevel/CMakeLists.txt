@@ -48,14 +48,25 @@ if(BUILD_BILEVEL)
     add_test(NAME "hbs_deterministic_backend_${_backend}"
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_deterministic_backend.py"
         "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}" "${_backend}")
-    foreach(_case effort zero deadline integer invalid-rate persistent-wall)
+    foreach(_case effort retry-budget zero deadline integer invalid-rate
+                  invalid-rate-inf persistent-wall)
       set(_test "hbs_rounding_budget_${_backend}_${_case}")
-      add_test(NAME "${_test}" COMMAND hbs-test-rounding-budget "${_case}" "${_backend}")
+      set(_mode "${_case}")
+      if(_case STREQUAL "invalid-rate-inf")
+        set(_mode "invalid-rate")
+      endif()
+      add_test(NAME "${_test}" COMMAND hbs-test-rounding-budget "${_mode}" "${_backend}")
       if(_case STREQUAL "persistent-wall")
         set_tests_properties("${_test}" PROPERTIES ENVIRONMENT "HBS_DETERMINISTIC=0")
       elseif(_case STREQUAL "invalid-rate")
         set_tests_properties("${_test}" PROPERTIES
           ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=nan")
+      elseif(_case STREQUAL "invalid-rate-inf")
+        set_tests_properties("${_test}" PROPERTIES
+          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=inf")
+      elseif(_case STREQUAL "retry-budget")
+        set_tests_properties("${_test}" PROPERTIES
+          ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=210000000")
       else()
         set_tests_properties("${_test}" PROPERTIES
           ENVIRONMENT "HBS_DETERMINISTIC=1;HBS_TICKS_PER_SEC=1")

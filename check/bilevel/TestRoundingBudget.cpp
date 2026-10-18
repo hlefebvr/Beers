@@ -101,6 +101,33 @@ int main(int argc, char** argv) {
       check(std::fabs(rounding.best_obj() -
                       oracle.getInfo().objective_function_value) < 1e-8,
             "recovered polish disagrees with independent solve");
+    } else if (mode == "retry-budget") {
+      // Default tick rate (2.1e8/s), so a floor or a per-attempt renewal of
+      // the fire's budget would hand the retries enough work to finish.
+      // W = the backend's own work for one cold solve of this LP, measured
+      // on an independent instance; the fire gets half of it.  The
+      // first attempt must stop on work, and none of the up to four
+      // attempts may receive more: the fire then reports no point.  A
+      // renewed 0.05 s floor in remaining() (#28), or a budget re-based per
+      // attempt, solves it on the later attempts.
+      const double rate = 2.1e8;
+      Rounding probe(source, empty_pairs, empty_pairs, at_upper, bound);
+      check(probe.run(point, 1e9, true), "cold control solve failed");
+      const double cold = probe.effort_used();
+      check(cold > 3, "cold solve counted no work");
+      // one renewed 0.05 s allowance must cover a whole cold solve, or the
+      // floor control below proves nothing
+      check(cold < 0.05 * rate,
+            "model too large to detect a renewed 0.05 s floor");
+      const double cap = cold / 2 / rate;
+      check(!rounding.run(point, cap, false),
+            "retries received more than the fire's tick budget");
+      check(rounding.effort_used() < cold,
+            "fire spent a whole cold solve on half of its work");
+      // (no single-polish check here: the retries' partial work leaves a
+      // warm basis, from which half a cold solve may legitimately finish)
+      check(rounding.run(point, 1e9, true),
+            "generous later fire was stopped by an earlier fire");
     } else if (mode == "zero") {
       check(!rounding.run(point, 0, true), "zero budget was renewed");
       check(!rounding.run(point, -1, false), "negative budget was renewed");
@@ -115,7 +142,12 @@ int main(int argc, char** argv) {
             "setup time escaped wall deadline");
       check(rounding.run(point, 1e9, true, 10), "later wall allowance refused");
     } else if (mode == "invalid-rate") {
+      // HBS_TICKS_PER_SEC=nan or inf.  inf is the discriminating one: an
+      // unchecked infinite rate gives an infinite work stop, so the generous
+      // cap would solve.
       check(!rounding.run(point, 1, true), "invalid tick calibration accepted");
+      check(!rounding.run(point, 1e9, true),
+            "invalid tick calibration accepted (generous cap)");
     } else if (mode == "integer") {
       point[0] = .7;
       check(rounding.run(point, 1e9, true), "integer face did not solve");
