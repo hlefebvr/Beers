@@ -78,6 +78,8 @@ def main():
     p.add_argument("--expect-tag", action="append", default=[])
     p.add_argument("--root-opt", type=float, default=None)
     p.add_argument("--repeat", type=int, default=1)
+    p.add_argument("--expect-exit", type=int, default=0,
+                   help="required exit status (2 = infeasible)")
     a = p.parse_args()
 
     cmd = [a.kkt_solver, "-i", a.instance, "-r", "lp-lp", "-j", "1",
@@ -86,9 +88,9 @@ def main():
     for _ in range(max(1, a.repeat)):
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            universal_newlines=True)
-        if r.returncode not in (0,):
+        if r.returncode != a.expect_exit:
             print(r.stdout)
-            print(f"FAIL: exit code {r.returncode}")
+            print(f"FAIL: exit code {r.returncode}, expected {a.expect_exit}")
             return 1
         logs.append(r.stdout)
     log = logs[0]

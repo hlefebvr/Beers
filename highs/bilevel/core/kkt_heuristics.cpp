@@ -408,11 +408,18 @@ namespace highs::bilevel
       {
         // 30 s keeps every measured hit (5.6-26 s at -t 300) and halves the
         // burn where the start LP alone costs 40-55 s (ex9/ex10)
+        //
+        // Sized from the NOMINAL -t, not bnb_time_limit: that one is -t
+        // minus the wall preparation time, so 0.1 of it moved with machine
+        // load, and a fallback that runs to its cap (mine-90-10_50_50:
+        // result=time-nofeas) stopped its last LP at a load-dependent
+        // iteration under HBS_DETERMINISTIC.  heur_budget still clamps the
+        // cap to the effort and wall actually left.
         const double t = root_primal_config().dvs_nopoint_time;
         if (t >= 0.0)
           return t;
         return std::min(30.0,
-          0.1 * double(r_.heur_.padm_opts_.bnb_time_limit));
+          0.1 * double(r_.heur_.padm_opts_.nominal_time_limit));
       }
 
       // HBS_DVS_NOPOINT (default ON, see root_primal.hpp): the root is done (this call point is
@@ -2086,9 +2093,9 @@ namespace highs::bilevel
             // fresh thread: aux solves must not run on the engine thread
             // (thread-local scheduler mismatch; see polish_candidate)
             auto fut = std::async(std::launch::async,
-              [this, data_out, cap]
+              [this, data_out, cap, wall_left = r_.heur_.wall_left(data_out)]
               { return r_.heur_.rounding_->run(data_out->mip_solution, cap,
-                                      /*kkt_consistent=*/true); });
+                                      /*kkt_consistent=*/true, wall_left); });
             bool found = false;
             try { found = fut.get(); }
             catch (const std::exception&) {}
@@ -2315,9 +2322,11 @@ namespace highs::bilevel
             // ("global scheduler has already been initialized").  A fresh
             // thread gets its own thread-local executor (this is also why
             // the greedy/rounding async lanes are safe).
+            const Real wall_left = r_.heur_.wall_left(data_out);
             auto fut = std::async(std::launch::async,
               [&] { return r_.heur_.rounding_->run(vec, cap,
-                                          /*kkt_consistent=*/true); });
+                                          /*kkt_consistent=*/true,
+                                          wall_left); });
             bool ok = false;
             try { ok = fut.get(); }
             catch (const std::exception&) {}
@@ -2609,8 +2618,12 @@ namespace highs::bilevel
         // just before or just after the soft budget can flip the chain's
         // stop on a wall read, so the chain length is not bit-deterministic
         // at that boundary.  HBS_DETERMINISTIC still governs every per-engine
-        // budget; this is the one place the wall decides, and it decides a
-        // stop, never an allowance.
+        // budget except two sized from the pool: this PADM run's time_cap
+        // (heur_pool_left() above), which carries the wall the engines ahead
+        // of it drew from the pool, and the PADM lane cap (heur_pool_, the
+        // undrawn pass-entry pool), whose load-dependent digits come from
+        // the wall-reduced bnb_time_limit it is sized from
+        // (docs/determinism.md, issue #27).
         r_.heur_.charge_heur_spent(res.secs);
         r_.heur_.record_heur_result(
           {row, res.found, res.found ? res.obj : Real(0), res.secs});

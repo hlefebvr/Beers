@@ -18,9 +18,27 @@ namespace highs::bilevel
     {
 bool
 BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
-            bool kkt_consistent)
+            bool kkt_consistent, Real wall_left)
         {
           const auto t0 = std::chrono::steady_clock::now();
+          // One wall deadline for the whole FIRE (every attempt below shares
+          // it), as DVS's call-level wall cap: the -t wall the caller has
+          // left, and under HBS_DETERMINISTIC at most the safety net
+          // max(1, kHeurWallFactor x cap) + 0.05 s, which a fire stopped on
+          // ticks does not reach in normal operation.  Without det the
+          // per-solve limit is remaining() itself (wall), clamped to this.
+          // The deadline counts from t0, so under det the net also covers a
+          // lazy build_polish() below (the first fire pays the model copy).
+          {
+            double net = det_effort()
+              ? std::max(1.0, kHeurWallFactor * double(time_cap)) + 0.05
+              : double(time_cap);
+            if (wall_left < Real(kHighsInf))
+              net = std::min(net, std::max(0.0, double(wall_left)));
+            deadline_ = t0 + std::chrono::duration_cast<
+              std::chrono::steady_clock::duration>(
+                std::chrono::duration<double>(net));
+          }
           // Baseline for this run's deterministic budget.  polish_ may not
           // exist yet (build_polish() is lazy); 0.0 is still the right
           // baseline in that case, because a freshly constructed Highs starts
@@ -139,6 +157,14 @@ BilevelRounding::build_polish()
               lp.col_lower_ = *col_lb_;
               lp.col_upper_ = *col_ub_;
             }
+          // A rebuild (run() after a failed restore_bounds()) refills the
+          // bookkeeping below from scratch: appending to the previous build's
+          // entries duplicated every integer column, so decode() wrote the
+          // '#<values>' key section twice and no later key matched a face
+          // tried before the rebuild.
+          int_cols_.clear();
+          col_orig_.clear();
+          row_orig_.clear();
           // Integer columns are handled by ROUNDING-AND-FIXING (decode), not
           // by the polish solve: record them with their original bounds (the
           // clamp targets), then strip integrality so the polish stays a
@@ -159,6 +185,26 @@ BilevelRounding::build_polish()
                                              /*time_limit=*/0.0,
                                              /*output=*/debug_);
           polish_->passModel(lp);
+          // Deterministic mode stops each polish solve on WORK (polish_solve
+          // sets stop_tick_): a wall time limit binding inside the LP made
+          // its iteration count, and the warm basis every later fire starts
+          // from, depend on machine load.
+          if (det_effort())
+            {
+              Highs* mp = polish_.get();
+              polish_->setCallback(
+                [this, mp](int, const std::string&, const HighsCallbackOutput*,
+                           HighsCallbackInput* data_in, void*)
+                {
+                  // assign both ways: HiGHS keeps the callback input across
+                  // runs, so a flag left set by the last clamped solve would
+                  // stop the next one at iteration 0
+                  data_in->user_interrupt =
+                    mp->cumulativeSyntheticTick() > stop_tick_;
+                },
+                nullptr);
+              polish_->startCallback(kCallbackSimplexInterrupt);
+            }
 
           // originals for restore_bounds(): only pair columns / pair rows
           // are ever touched
@@ -373,12 +419,38 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
 bool
 BilevelRounding::polish_solve(Real time_cap, bool record)
         {
+          // Highs reads time_limit against the instance's CUMULATIVE run
+          // clock, and polish_ persists across fires: an absolute time_cap
+          // made it a budget over polish_'s whole lifetime, so once the
+          // polish LP had solved for longer than one fire's cap in total,
+          // every later solve stopped at iteration 0.  Offset by the run
+          // time already spent, so the cap is this solve's own.
+          //
+          // Deterministic mode: time_cap is effort seconds (remaining()), so
+          // the solve stops on ticks (the callback installed in
+          // build_polish).  The wall limit is what is left of the fire's
+          // deadline (run()): the -t wall left, capped by the safety net.
+          double wall = std::chrono::duration<double>(
+            deadline_ - std::chrono::steady_clock::now()).count();
+          if (det_effort())
+            stop_tick_ = polish_->cumulativeSyntheticTick()
+              + std::max(1.0, double(time_cap) * det_ticks_per_sec());
+          else
+            wall = std::min(wall, double(time_cap));
+          if (!(wall > 0.0))
+            {
+              if (debug_)
+                std::cerr << "[round-dbg] polish skipped: fire deadline "
+                             "reached\n";
+              return false;
+            }
           // a rejected time limit leaves the PREVIOUS one in force, which on a
           // shared, long-lived polish_ means the LP can run to someone else's
-          // (larger) budget.  remaining() floors at 0.05s so this is not
+          // (larger) budget.  wall > 0 is checked above, so this is not
           // reachable today; decline to solve rather than overrun if it ever
           // becomes so.
-          if (polish_->setOptionValue("time_limit", double(time_cap))
+          if (polish_->setOptionValue("time_limit",
+                                      polish_->getRunTime() + wall)
                 != HighsStatus::kOk)
             {
               std::cerr << "[round] polish time limit " << double(time_cap)
@@ -400,7 +472,10 @@ BilevelRounding::polish_solve(Real time_cap, bool record)
                       << polish_->modelStatusToString(
                            polish_->getModelStatus())
                       << " obj = "
-                      << polish_->getInfo().objective_function_value << "\n";
+                      << polish_->getInfo().objective_function_value
+                      << " iters = "
+                      << polish_->getInfo().simplex_iteration_count
+                      << " wall_limit = " << wall << "\n";
           if (::highs::bilevel::util::hgs_status(*polish_)
               != MIPSolverExitCode::OPTIMAL)
             return false;

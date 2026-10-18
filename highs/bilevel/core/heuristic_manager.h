@@ -85,6 +85,10 @@ namespace highs::bilevel::core
         Real  time_limit      = Real(0);  //< seconds; 0 => 10% of the B&B time limit
         Count max_iteration   = Count(200);
         Real  bnb_time_limit  = Real(3600);
+        //< -t as given.  bnb_time_limit is re-based to -t minus the WALL
+        //< preparation time (set_heuristic_time_budget), so a budget sized
+        //< from it varies with machine load; size effort budgets from this.
+        Real  nominal_time_limit = Real(3600);
         Count threads         = Count(1);
         bool  ipm_init        = false;    //< barrier for each model's first solve
         bool  seed_primal     = false;    //< seed root (x,y), open with the 2nd problem

@@ -44,6 +44,7 @@
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include "bilevel/core/det_effort.hpp"
+#include "bilevel/core/root_primal.hpp"
 
 namespace highs::bilevel
 {
@@ -92,9 +93,12 @@ namespace highs::bilevel
         // With integer columns present that guarantee weakens: they are
         // fixed at ROUNDED values, so a fractional-integer candidate may
         // polish infeasible -- which just discards it, never unsounds it.
+        //
+        // wall_left: the -t wall the caller has left (HeuristicManager::
+        // wall_left); the whole fire stops by then.  +inf = no deadline.
         bool
         run(const std::vector<Real>& point, Real time_cap,
-            bool kkt_consistent = false);
+            bool kkt_consistent = false, Real wall_left = Real(kHighsInf));
 
         // Full original-space solution vector of the accepted polish LP --
         // inject it verbatim (it satisfies every model row, including any
@@ -144,6 +148,11 @@ namespace highs::bilevel
         double
         polish_ticks_used() const;
         double polish_ticks0_ = 0.0;
+        /// Deterministic mode: the tick count at which the current polish
+        /// solve is interrupted (set per solve by polish_solve()).
+        double stop_tick_ = 0.0;
+        /// Wall deadline of the current fire (set by run()).
+        std::chrono::steady_clock::time_point deadline_{};
 
         // Plain-LP copy of the KKT model.  The pair vectors MUST be cleared:
         // they would route the polish solve into the complementarity B&B.
