@@ -207,6 +207,29 @@ default guards are unchanged, and the node-LP trace keeps the knob's header
 slot as reserved. Do not re-propose without a per-instance mechanism that
 predicts where a frozen tree stays healthy.
 
+**λ-cleanup per-call simplex choice and path-keyed bases: closed, never
+default.** Two levers on the pair-branching cleanup LP: choosing primal
+instead of dual simplex per warm solve (`CHOOSE_SIMPLEX`, with a structural
+size guard: primal only if n+m < 3000 or nnz >= 1.9(n+m)), and restarting
+from the basis stored for the current path prefix (`PATH_BASIS`, 16 MiB per
+worker, deepest-first eviction). Both change the λ vertex and so the tree.
+set50 (2026-10-16, pre-interface build, 120 s, `-j 1`, seeds 1-3, against a
+same-binary control; `highs-bilevel-evaluation/scratchpad/followup-20261016/`):
+both on gave solved time 0.985, time-limit node rate 1.22, cleanup 0.82x
+ms/call and 0.75x iterations/call; espresso (1 seed) 1.003/1.011 with
+time-limit node rate 1.07, and some trees moved a lot (air04 10.6 -> 20.3 s).
+Lungo on the LP interface (2026-10-18, metalgearray, 264 instances, 300 s,
+1 seed, re-port 422771f547 vs #25 c6e59b4ffd;
+`scratchpad/pr25-pr24-lungo-20261018/reports/RESULTS.md`): 238 vs 239 solved
+(ic97_potential_50_50 lost after its tree grew from 108k to over 519k nodes),
+SGM 0.997/0.999, cleanup 0.88x ms/call and 0.82x iterations/call, time-limit
+node rate 1.003 (1.13 without two outliers). kp/interKP cleanup LPs get
+slower per call (1.12-1.18x), and the guard admits nursesched's 35k x 11k
+cleanup LP, where primal costs 1.79x per call. Closed with PR #24 (commits
+reachable via its PR ref). Do not re-propose without a guard that predicts
+per-iteration primal cost and seed-paired evidence on solved time; cheaper
+cleanup calls alone did not convert into solved-time gains.
+
 ---
 
 ## 2. Unsound reductions — do not re-enable
