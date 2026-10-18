@@ -1055,7 +1055,18 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     // apart from the re-solves after a pin round.
     const double _lpp_tick0 =
         lprobe ? lp->effort() : 0.0;
-    HighsLpRelaxation::Status status = lp->resolveLp(&localdom);
+    HighsLpRelaxation::Status status;
+    {
+      struct TreeTraceScope {
+        HighsLpRelaxation& lp;
+        TreeTraceScope(HighsLpRelaxation& l, bool tree) : lp(l) {
+          lp.setTreeLpTraceContext(tree);
+        }
+        ~TreeTraceScope() { lp.setTreeLpTraceContext(false); }
+      } trace_scope(*lp, !inheuristic && !mipsolver.submip &&
+                          !mipsolver.mipdata_->root_eval_active_);
+      status = lp->resolveLp(&localdom);
+    }
     if (lprobe) {
       const double ticks = lp->effort() - _lpp_tick0;
       lambdaProbeWorker_.lp_ticks_all += ticks;

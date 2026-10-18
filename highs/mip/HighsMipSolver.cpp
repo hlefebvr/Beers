@@ -808,7 +808,14 @@ if (!submip && lambdaCleanupEnabled() &&
   if (lc.calls_ || lc.refused_ || lc.repair_attempts_)
     std::cout << "[lambda-cleanup] calls=" << lc.calls_
               << " lp-iters=" << lc.lp_iters_ << " time=" << lc.time_
-              << "s cold-retries=" << lc.retries_cold_
+              << "s update-time=" << lc.update_time_
+              << "s solve-time=" << lc.solve_time_
+              << "s solve-calls=" << lc.solve_calls_
+              << " sparse-calls=" << lc.sparse_calls_
+              << " bounds-changed/skipped=" << lc.bounds_changed_ << "/" << lc.bounds_skipped_
+              << " costs-changed/skipped=" << lc.costs_changed_ << "/" << lc.costs_skipped_
+              << " rows-changed/skipped=" << lc.rows_changed_ << "/" << lc.rows_skipped_
+              << " cold-retries=" << lc.retries_cold_
               << " fallbacks=" << lc.fallbacks_ << " (infeas="
               << lc.fallback_infeasible_
               << " iterlim=" << lc.fallback_iterlimit_

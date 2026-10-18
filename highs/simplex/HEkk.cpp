@@ -23,13 +23,239 @@
 #include "simplex/HSimplexReport.h"
 #include "simplex/SimplexTimer.h"
 #include "util/HighsNodeProfile.h"
+#include "util/HighsNodeLpTiming.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
+#include <utility>
+
+bool HighsSimplexCutoffPrice::capture(const HEkk& ekk, HVector& column,
+                                     HVector& row) {
+  clear();
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return false;
+#else
+  const HighsLp& lp = ekk.lp_;
+  const HighsInt num_tot = lp.num_col_ + lp.num_row_;
+  if (lp.num_col_ <= 0 || lp.num_row_ <= 0 ||
+      lp.sense_ != ObjSense::kMinimize || ekk.info_.costs_shifted ||
+      ekk.info_.costs_perturbed || column.array.size() != size_t(lp.num_row_) ||
+      row.array.size() != size_t(lp.num_col_) ||
+      ekk.basis_.basicIndex_.size() != size_t(lp.num_row_) ||
+      ekk.basis_.nonbasicFlag_.size() != size_t(num_tot) ||
+      ekk.info_.workCost_.size() != size_t(num_tot) ||
+      ekk.info_.workShift_.size() != size_t(num_tot))
+    return false;
+  // An initially zero RHS already skips both BTRAN and PRICE in computeDual.
+  // Check the actual effective RHS too, since a cost scaling factor may differ
+  // from the original-cost RHS used for the cutoff certificate.
+  bool original_rhs_nonzero = false;
+  bool effective_rhs_nonzero = false;
+  for (HighsInt var : ekk.basis_.basicIndex_) {
+    if (var < 0 || var >= num_tot) return false;
+    original_rhs_nonzero |= var < lp.num_col_ && lp.col_cost_[var] != 0;
+    effective_rhs_nonzero |=
+        ekk.info_.workCost_[var] + ekk.info_.workShift_[var] != 0;
+  }
+  if (!original_rhs_nonzero || !effective_rhs_nonzero) return false;
+  for (double value : column.array)
+    if (!std::isfinite(value)) return false;
+  for (double value : row.array)
+    if (!std::isfinite(value)) return false;
+  effective_cost.resize(num_tot);
+  for (HighsInt var = 0; var < num_tot; ++var) {
+    const double value = ekk.info_.workCost_[var] + ekk.info_.workShift_[var];
+    if (!std::isfinite(value)) return false;
+    effective_cost[var] = value;
+  }
+  num_col = lp.num_col_;
+  num_row = lp.num_row_;
+  iteration = ekk.iteration_count_;
+  lp_is_scaled = lp.is_scaled_;
+  simplex_in_scaled_space = ekk.simplex_in_scaled_space_;
+  sense = lp.sense_;
+  matrix_format = lp.a_matrix_.format_;
+  matrix_values = lp.a_matrix_.value_.data();
+  matrix_indices = lp.a_matrix_.index_.data();
+  matrix_starts = lp.a_matrix_.start_.data();
+  matrix_nnz = lp.a_matrix_.value_.size();
+  basic_index = ekk.basis_.basicIndex_;
+  nonbasic_flag = ekk.basis_.nonbasicFlag_;
+  pi = std::move(column.array);
+  products = std::move(row.array);
+  owner = &ekk;
+  return true;
+#endif
+}
+
+bool HighsSimplexCutoffPrice::matchesState(const HEkk& ekk) const {
+  const HighsLp& lp = ekk.lp_;
+  if (owner != &ekk || num_col != lp.num_col_ || num_row != lp.num_row_ ||
+      iteration != ekk.iteration_count_ || lp_is_scaled != lp.is_scaled_ ||
+      simplex_in_scaled_space != ekk.simplex_in_scaled_space_ ||
+      sense != lp.sense_ || ekk.info_.costs_shifted ||
+      ekk.info_.costs_perturbed || matrix_format != lp.a_matrix_.format_ ||
+      matrix_values != lp.a_matrix_.value_.data() ||
+      matrix_indices != lp.a_matrix_.index_.data() ||
+      matrix_starts != lp.a_matrix_.start_.data() ||
+      matrix_nnz != lp.a_matrix_.value_.size() ||
+      basic_index != ekk.basis_.basicIndex_ ||
+      nonbasic_flag != ekk.basis_.nonbasicFlag_ ||
+      effective_cost.size() != ekk.info_.workCost_.size() ||
+      effective_cost.size() != ekk.info_.workShift_.size() ||
+      pi.size() != size_t(num_row) || products.size() != size_t(num_col))
+    return false;
+  // The token is only offered synchronously before any LP edit; pointer/dim
+  // guards are defensive, not an epoch scheme for in-place matrix changes.
+  for (size_t var = 0; var < effective_cost.size(); ++var) {
+    const double value = ekk.info_.workCost_[var] + ekk.info_.workShift_[var];
+    if (std::memcmp(&effective_cost[var], &value, sizeof(double)) != 0)
+      return false;
+  }
+  return true;
+}
+
+bool HighsSimplexCutoffPrice::matchesPi(
+    const std::vector<double>& column) const {
+  return valid() && pi.size() == column.size() &&
+         (pi.empty() ||
+          std::memcmp(pi.data(), column.data(), pi.size() * sizeof(double)) == 0);
+}
+
+namespace {
+bool finiteValues(const std::vector<double>& values) {
+  for (const double value : values)
+    if (!std::isfinite(value)) return false;
+  return true;
+}
+
+bool sameDensityKernels(const double before, const double now,
+                        const double lower_threshold,
+                        const double upper_threshold) {
+  return std::isfinite(before) && std::isfinite(now) &&
+         (before != now || std::memcmp(&before, &now, sizeof(double)) == 0) &&
+         (before > lower_threshold) == (now > lower_threshold) &&
+         (before > upper_threshold) == (now > upper_threshold);
+}
+
+bool primalReuseEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_PRIMAL_REUSE", true);
+  return enabled;
+}
+
+bool arRepartitionEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", true);
+  return enabled;
+}
+
+bool solveErrorCacheEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_SOLVE_ERROR_CACHE", true);
+  return enabled;
+}
+
+struct PersistCheckSummary {
+  std::atomic<uint64_t> checks{0};
+  std::atomic<uint64_t> failures{0};
+  std::atomic<double> max_error{0};
+  ~PersistCheckSummary() {
+    if (checks.load())
+      fprintf(stderr,
+              "[HBS_EKK_PERSIST_CHECK] %llu checks, %llu failures, max "
+              "error %g\n",
+              (unsigned long long)checks.load(),
+              (unsigned long long)failures.load(), max_error.load());
+  }
+};
+PersistCheckSummary& persistCheckSummary() {
+  static PersistCheckSummary summary;
+  return summary;
+}
+}  // namespace
+
+HighsSimplexPersistComparison HighsSimplexPersistComparison::compare(
+    const std::vector<double>& predicted, const std::vector<double>& reference,
+    const bool corrupt) {
+  HighsSimplexPersistComparison result;
+  if (predicted.size() != reference.size() || !finiteValues(predicted) ||
+      !finiteValues(reference)) {
+    result.failed = true;
+    result.error = kHighsInf;
+    return result;
+  }
+  for (size_t i = 0; i < predicted.size(); ++i) {
+    const double difference = std::fabs(predicted[i] - reference[i]);
+    if (!std::isfinite(difference)) {
+      result.failed = true;
+      result.error = kHighsInf;
+      return result;
+    }
+    result.error = std::max(result.error, difference);
+  }
+  result.failed =
+      !predicted.empty() && std::memcmp(predicted.data(), reference.data(),
+                                        predicted.size() * sizeof(double));
+  // Fault injection must remain detectable for large values and empty arrays,
+  // where adding one may round away. It never touches production state.
+  if (corrupt) {
+    result.failed = true;
+    result.error = std::max(result.error, 1.0);
+  }
+  return result;
+}
+
+double HEkk::persistCheckCorruption() {
+  static const double offset = ::highs::bilevel::util::hbs_env_on(
+                                   "HBS_EKK_PERSIST_CHECK_CORRUPT", false)
+                                   ? 1.0
+                                   : 0.0;
+  return offset;
+}
+
+bool HEkk::persistCheckEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_PERSIST_CHECK", false);
+  return enabled;
+}
+
+void HEkk::recordPersistCheck(const char* what, const double error,
+                              const bool failed) {
+  PersistCheckSummary& summary = persistCheckSummary();
+  summary.checks++;
+  double seen = summary.max_error.load();
+  while (error > seen && !summary.max_error.compare_exchange_weak(seen, error)) {
+  }
+  if (HighsNodeLpTiming* sink = nodeLpTimingSink()) {
+    sink->ekk.persist_checks++;
+    if (error > sink->ekk.persist_check_max_error)
+      sink->ekk.persist_check_max_error = error;
+    if (failed) sink->ekk.persist_check_failures++;
+  }
+  if (failed && summary.failures++ < 20)
+    fprintf(stderr, "[HBS_EKK_PERSIST_CHECK] %s mismatch: error %g\n", what,
+            error);
+}
 
 // Diagnostic accumulators (HBS_NODE_PROFILE) live in the shared
 // HighsNodeProfile instance; see util/HighsNodeProfile.h.
 static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+static bool infeasibilityRowMaxEnabled() {
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return false;
+#else
+  static const bool enabled = [] {
+    const char* value = std::getenv("HBS_EKK_INFEAS_ROWMAX");
+    return !value || std::atoi(value) != 0;
+  }();
+  return enabled;
+#endif
+}
 static inline double ekk_now() {
   return std::chrono::duration<double>(
              std::chrono::steady_clock::now().time_since_epoch())
@@ -70,6 +296,8 @@ void HEkk::clear() {
   this->clearEkkPointers();
   this->basis_.clear();
   this->simplex_nla_.clear();
+  this->bumpFactorGeneration();
+  this->lp_matrix_epoch_++;
   this->clearEkkAllStatus();
   this->clearRayRecords();
 }
@@ -144,6 +372,7 @@ void HEkk::clearEkkDualEdgeWeightData() {
 }
 
 void HEkk::clearEkkData() {
+  lp_matrix_epoch_++;
   // Clears Ekk-specific data scalars and vectors. Doesn't clear
   // status, as this is done elsewhere
   //
@@ -159,6 +388,9 @@ void HEkk::clearEkkData() {
 
   this->simplex_in_scaled_space_ = false;
   this->ar_matrix_.clear();
+  this->ar_matrix_cutoff_eligible_ = false;
+  this->ar_position_eligible_ = false;
+  this->ar_position_valid_ = false;
   this->scaled_a_matrix_.clear();
   this->fresh_dual_basic_index_.clear();
   this->fresh_dual_effective_cost_.clear();
@@ -327,17 +559,28 @@ void HEkk::invalidateBasisMatrix() {
   // values, the simplex NLA becomes invalid, the simplex basis is
   // no longer valid, and
   this->status_.has_nla = false;
+  this->bumpFactorGeneration();
+  this->lp_matrix_epoch_++;
   invalidateBasis();
 }
 
 void HEkk::invalidateBasis() {
   // Invalidate the basis of the simplex LP, and all its other
-  // basis-related properties
+  // basis-related properties. The matrix is unchanged, so a row-wise matrix
+  // retained by HBS_EKK_AR_REPARTITION stays usable after repartitioning.
   this->status_.has_basis = false;
-  this->invalidateBasisArtifacts();
+  this->bumpFactorGeneration();
+  this->invalidateBasisArtifactsKeepingMatrix();
 }
 
 void HEkk::invalidateBasisArtifacts() {
+  // A caller invalidating the artifacts directly may have changed the matrix
+  // as well: never reuse a retained row-wise matrix afterwards.
+  this->lp_matrix_epoch_++;
+  this->invalidateBasisArtifactsKeepingMatrix();
+}
+
+void HEkk::invalidateBasisArtifactsKeepingMatrix() {
   // A basis that is being invalidated cannot own carried weights.
   this->clearCarriedDualEdgeWeights();
   // Invalidate the artifacts of the basis of the simplex LP
@@ -383,6 +626,17 @@ void HEkk::updateStatus(LpAction action) {
       this->matrix_generation_++;
       break;
     default:
+      break;
+  }
+  switch (action) {
+    case LpAction::kNewCosts:
+    case LpAction::kNewBounds:
+    case LpAction::kNewBasis:
+    case LpAction::kBacktracking:
+      break;
+    default:
+      // Every other action can change matrix values or dimensions.
+      this->lp_matrix_epoch_++;
       break;
   }
   switch (action) {
@@ -541,6 +795,7 @@ HighsSparseMatrix* HEkk::getScaledAMatrixPointer() {
 }
 
 HighsStatus HEkk::dualize() {
+  lp_matrix_epoch_++;
   assert(lp_.a_matrix_.isColwise());
   original_num_col_ = lp_.num_col_;
   original_num_row_ = lp_.num_row_;
@@ -847,6 +1102,7 @@ HighsStatus HEkk::dualize() {
 
 HighsStatus HEkk::undualize() {
   if (!this->status_.is_dualized) return HighsStatus::kOk;
+  lp_matrix_epoch_++;
   HighsInt dual_num_col = lp_.num_col_;
   HighsInt primal_num_tot = original_num_col_ + original_num_row_;
   // These two aren't used (yet)
@@ -1092,6 +1348,7 @@ HighsStatus HEkk::unpermute() {
 
 HighsStatus HEkk::solve(const bool force_phase2) {
   EkkSolveTimer _ekk_solve_timer;
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::ekk_solve);
   const double _ekk_reinit_t0 = g_ekk_prof ? ekk_now() : 0.0;
   // Snapshot the cumulative iteration count so the adaptive frozen-randvec guard
   // in returnFromSolve can recover this solve's delta (iteration_count_ is not
@@ -1735,6 +1992,7 @@ HighsStatus HEkk::initialiseSimplexLpBasisAndFactor(
         &(this->analysis_),               //&analysis_,
         local_scaled_a_matrix, this->info_.factor_pivot_threshold);
     status_.has_nla = true;
+    bumpFactorGeneration();
   }
 
   if (!status_.has_invert) {
@@ -1809,6 +2067,7 @@ void HEkk::initialiseEkk() {
   initialiseControl();
   initialiseSimplexLpRandomVectors();
   simplex_nla_.clear();
+  bumpFactorGeneration();
   clearBadBasisChange();
   status_.initialised_for_new_lp = true;
 }
@@ -1826,6 +2085,7 @@ bool HEkk::isUnconstrainedLp() const {
 }
 
 void HEkk::initialiseForSolve() {
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::initialise);
   const HighsStatus return_status = initialiseSimplexLpBasisAndFactor();
   assert(return_status == HighsStatus::kOk);
   assert(status_.has_basis);
@@ -1844,7 +2104,11 @@ void HEkk::initialiseForSolve() {
   // the stored duals are still exact and the O(nnz) full PRICE in
   // computeDual() is skipped.  The comparison is by value, so any
   // unnotified change fails safe to the recompute.
-  if (!freshDualValuesReusable()) computeDual();  // Timed
+  if (!freshDualValuesReusable()) {
+    computeDual();  // Timed
+  } else {
+    nodeLpCount(&HighsEkkWorkCounters::fresh_dual_reuses);
+  }
   computeSimplexInfeasible();             // Timed
   computeDualObjectiveValue();    // Timed
   computePrimalObjectiveValue();  // Timed
@@ -1932,6 +2196,7 @@ void HEkk::initialiseSimplexLpRandomVectors() {
     froze_randvec_this_solve_ = true;
   if (froze_randvec_this_solve_)
     return;
+  nodeLpCount(&HighsEkkWorkCounters::randvec_regenerations);
   // Instantiate and (re-)initialise the random number generator
   //  HighsRandom random;
   HighsRandom& random = random_;
@@ -2265,8 +2530,11 @@ bool HEkk::rebuildRefactor(HighsInt rebuild_reason) {
       const double error_tolerance =
           options_->rebuild_refactor_solution_error_tolerance;
       if (error_tolerance > 0) {
-        solution_error = factorSolveError();
+        solution_error = solveErrorCacheEnabled() ? cachedFactorSolveError()
+                                                  : factorSolveError();
         refactor = solution_error > error_tolerance;
+        if (refactor)
+          nodeLpCount(&HighsEkkWorkCounters::factor_solve_error_refactors);
       }
     }
   }
@@ -2287,6 +2555,9 @@ bool HEkk::rebuildRefactor(HighsInt rebuild_reason) {
 HighsInt HEkk::computeFactor() {
   assert(status_.has_nla);
   if (status_.has_fresh_invert) return 0;
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::factor_rebuild);
+  if (auto* trace = nodeLpTimingSink()) ++trace->factor_rebuild_calls;
+  nodeLpCount(&HighsEkkWorkCounters::invert_calls);
   // Clear any bad basis changes
   clearBadBasisChange();
   highsAssert(lpFactorRowCompatible(),
@@ -2294,6 +2565,7 @@ HighsInt HEkk::computeFactor() {
   // Perform INVERT
   analysis_.simplexTimerStart(InvertClock);
   const HighsInt rank_deficiency = simplex_nla_.invert();
+  bumpFactorGeneration();
   analysis_.simplexTimerStop(InvertClock);
   //
   // Set up hot start information
@@ -2551,15 +2823,190 @@ void HEkk::resetSyntheticClock() {
   this->total_synthetic_tick_ = 0;
 }
 
+bool HEkk::arRetainedMatches() const {
+  return ar_retained_ && ar_retained_epoch_ == lp_matrix_epoch_ &&
+         ar_retained_matrix_generation_ == matrix_generation_ &&
+         ar_retained_scaled_ == lp_.is_scaled_ &&
+         ar_matrix_.num_col_ == lp_.num_col_ &&
+         ar_matrix_.num_row_ == lp_.num_row_ &&
+         ar_retained_num_nz_ == lp_.a_matrix_.value_.size() &&
+         ar_matrix_.value_.size() == ar_retained_num_nz_;
+}
+
+void HEkk::retainRowwiseMatrix() {
+  ar_position_eligible_ = false;
+  ar_position_valid_ = false;
+  ar_position_row_ids_ = false;
+  if (!finiteValues(ar_matrix_.value_)) {
+    ar_retained_ = false;
+    return;
+  }
+  // Called right after createRowwisePartitioned(): each row holds its
+  // nonbasic then its basic entries, each in ascending column order. Merge
+  // them into the canonical full row.
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_col = lp_.num_col_;
+  const size_t num_nz = ar_matrix_.value_.size();
+  ar_position_row_ids_ = num_row > 0 &&
+      double(num_nz) >= kArPositionRowIdMinRowLength * double(num_row);
+  ar_full_index_.resize(num_nz);
+  ar_full_value_.resize(num_nz);
+  for (HighsInt iRow = 0; iRow < num_row; iRow++) {
+    HighsInt nb = ar_matrix_.start_[iRow];
+    const HighsInt nb_end = ar_matrix_.p_end_[iRow];
+    HighsInt b = nb_end;
+    const HighsInt b_end = ar_matrix_.start_[iRow + 1];
+    HighsInt to = ar_matrix_.start_[iRow];
+    while (nb < nb_end || b < b_end) {
+      const bool take_nb =
+          b >= b_end ||
+          (nb < nb_end && ar_matrix_.index_[nb] < ar_matrix_.index_[b]);
+      const HighsInt from = take_nb ? nb++ : b++;
+      ar_full_index_[to] = ar_matrix_.index_[from];
+      ar_full_value_[to] = ar_matrix_.value_[from];
+      to++;
+    }
+  }
+  // Row PRICE needs ascending row indices in the original columns to keep
+  // its summation order. Position lookups only need unique (row, column)
+  // entries. The merged canonical rows are column-ordered in either case.
+  ar_position_eligible_ = ar_matrix_cutoff_eligible_;
+  if (!ar_position_eligible_ && arPositionUpdateEnabled()) {
+    ar_position_eligible_ = true;
+    for (HighsInt row = 0; row < num_row && ar_position_eligible_; ++row) {
+      HighsInt previous = -1;
+      for (HighsInt k = ar_matrix_.start_[row];
+           k < ar_matrix_.start_[row + 1]; ++k) {
+        const HighsInt col = ar_full_index_[k];
+        if (col <= previous || col >= num_col) {
+          ar_position_eligible_ = false;
+          break;
+        }
+        previous = col;
+      }
+    }
+  }
+  ar_partition_flag_.assign(basis_.nonbasicFlag_.begin(),
+                            basis_.nonbasicFlag_.begin() + num_col);
+  ar_row_dirty_.assign(num_row, 0);
+  ar_dirty_rows_.clear();
+  ar_retained_ = true;
+  ar_retained_epoch_ = lp_matrix_epoch_;
+  ar_retained_matrix_generation_ = matrix_generation_;
+  ar_retained_scaled_ = lp_.is_scaled_;
+  ar_retained_num_nz_ = num_nz;
+  // A new retained matrix: the scan history restarts. Maps are built once
+  // the scans have paid for them (updateMatrix).
+  ar_scan_steps_ = 0;
+  ar_scan_entries_ = 0;
+}
+
+void HEkk::markArColumnDirty(const HighsInt iCol) {
+  for (HighsInt iEl = lp_.a_matrix_.start_[iCol];
+       iEl < lp_.a_matrix_.start_[iCol + 1]; iEl++) {
+    const HighsInt iRow = lp_.a_matrix_.index_[iEl];
+    if (!ar_row_dirty_[iRow]) {
+      ar_row_dirty_[iRow] = 1;
+      ar_dirty_rows_.push_back(iRow);
+    }
+  }
+}
+
+bool HEkk::repartitionRetainedRowwiseMatrix() {
+  if (!arRetainedMatches()) return false;
+  const HighsInt num_col = lp_.num_col_;
+  for (HighsInt iCol = 0; iCol < num_col; iCol++) {
+    if (ar_partition_flag_[iCol] == basis_.nonbasicFlag_[iCol]) continue;
+    ar_partition_flag_[iCol] = basis_.nonbasicFlag_[iCol];
+    markArColumnDirty(iCol);
+  }
+  // Rewrite each row a pivot reordered or a partition change touched; any
+  // other row is still exactly as the canonical build left it. Valid
+  // position maps follow the rewritten slots.
+  const bool positions = arPositionsUsable();
+  if (!positions) ar_position_valid_ = false;
+  for (const HighsInt iRow : ar_dirty_rows_) {
+    const HighsInt start = ar_matrix_.start_[iRow];
+    const HighsInt end = ar_matrix_.start_[iRow + 1];
+    HighsInt to = start;
+    for (HighsInt iEl = start; iEl < end; iEl++) {
+      const HighsInt iCol = ar_full_index_[iEl];
+      if (!ar_partition_flag_[iCol]) continue;
+      ar_matrix_.index_[to] = iCol;
+      ar_matrix_.value_[to] = ar_full_value_[iEl];
+      if (positions) {
+        const HighsInt id = ar_position_row_ids_
+                                ? iEl : ar_position_static_map_[iEl];
+        if (ar_id_of_slot_[to] != id) {
+          ar_id_of_slot_[to] = id;
+          ar_slot_of_id_[id] = to;
+        }
+      }
+      to++;
+    }
+    ar_matrix_.p_end_[iRow] = to;
+    for (HighsInt iEl = start; iEl < end; iEl++) {
+      const HighsInt iCol = ar_full_index_[iEl];
+      if (ar_partition_flag_[iCol]) continue;
+      ar_matrix_.index_[to] = iCol;
+      ar_matrix_.value_[to] = ar_full_value_[iEl];
+      if (positions) {
+        const HighsInt id = ar_position_row_ids_
+                                ? iEl : ar_position_static_map_[iEl];
+        if (ar_id_of_slot_[to] != id) {
+          ar_id_of_slot_[to] = id;
+          ar_slot_of_id_[id] = to;
+        }
+      }
+      to++;
+    }
+    ar_row_dirty_[iRow] = 0;
+  }
+  if (HighsNodeLpTiming* sink = nodeLpTimingSink()) {
+    sink->ekk.ar_repartitions++;
+    sink->ekk.ar_repartition_rows += ar_dirty_rows_.size();
+  }
+  ar_dirty_rows_.clear();
+  if (persistCheckEnabled()) {
+    HighsSparseMatrix fresh;
+    fresh.createRowwisePartitioned(lp_.a_matrix_, basis_.nonbasicFlag_.data());
+    const auto check = HighsSimplexPersistComparison::compare(
+        ar_matrix_.value_, fresh.value_, persistCheckCorruption() != 0);
+    const bool same = fresh.start_ == ar_matrix_.start_ &&
+                      fresh.p_end_ == ar_matrix_.p_end_ &&
+                      fresh.index_ == ar_matrix_.index_;
+    recordPersistCheck("row-wise repartition",
+                       same ? check.error : std::max(1.0, check.error),
+                       !same || check.failed);
+  }
+  assert(ar_matrix_.debugPartitionOk(basis_.nonbasicFlag_.data()));
+  status_.has_ar_matrix = true;
+  return true;
+}
+
 void HEkk::initialisePartitionedRowwiseMatrix() {
   if (status_.has_ar_matrix) return;
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::row_partition);
+  // The row maxima and cutoff eligibility are properties of the retained
+  // values, which a repartition leaves unchanged.
+  if (arRepartitionEnabled() && repartitionRetainedRowwiseMatrix()) return;
+  HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::ar_matrix_build);
+  nodeLpCount(&HighsEkkWorkCounters::ar_matrix_builds);
+  if (auto* trace = nodeLpTimingSink()) ++trace->row_partition_calls;
   analysis_.simplexTimerStart(matrixSetupClock);
   // Row maxima cached from a previous row-wise matrix may correspond
   // to different values (e.g. another scale space)
   ar_matrix_max_abs_value_.clear();
+  ar_matrix_cutoff_eligible_ = lp_.a_matrix_.hasOrderedFiniteColumns();
   ar_matrix_.createRowwisePartitioned(lp_.a_matrix_,
                                       basis_.nonbasicFlag_.data());
   assert(ar_matrix_.debugPartitionOk(basis_.nonbasicFlag_.data()));
+  if (arRepartitionEnabled()) {
+    retainRowwiseMatrix();
+  } else {
+    ar_retained_ = false;
+    ar_position_valid_ = false;
+  }
   analysis_.simplexTimerStop(matrixSetupClock);
   status_.has_ar_matrix = true;
 }
@@ -3196,6 +3643,97 @@ void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
 }
 
 void HEkk::computePrimal() {
+  if (primalReuseEnabled() && reuseComputedPrimal()) return;
+  computePrimalFull();
+}
+
+bool HEkk::reuseComputedPrimal() {
+  // An exact reuse retains the full FTRAN's factor, RHS and both density
+  // selection predicates.
+  if (!has_primal_cache_) return false;
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_tot = lp_.num_col_ + num_row;
+  if (!(primal_cache_key_ == persistentWorkKey()) ||
+      primal_cache_basic_index_ != basis_.basicIndex_ ||
+      primal_cache_work_value_.size() != size_t(num_tot) ||
+      primal_cache_base_value_.size() != size_t(num_row) ||
+      !finiteValues(primal_cache_base_value_) ||
+      !std::isfinite(info_.primal_col_density))
+    return false;
+  const double input_density = info_.primal_col_density;
+  for (HighsInt i = 0; i < num_tot; i++) {
+    if (!basis_.nonbasicFlag_[i]) continue;
+    const double value = info_.workValue_[i];
+    const double cached = primal_cache_work_value_[i];
+    if (!std::isfinite(value) || !std::isfinite(cached)) return false;
+    if (value != cached || std::memcmp(&value, &cached, sizeof(double)) != 0)
+      return false;
+  }
+  if (primal_cache_local_density_ >= 0 &&
+      !sameDensityKernels(primal_cache_input_density_, input_density,
+                          kHyperFtranL, kHyperFtranU))
+    return false;
+  if (primal_cache_local_density_ >= 0)
+    updateOperationResultDensity(primal_cache_local_density_,
+                                 info_.primal_col_density);
+  nodeLpCount(&HighsEkkWorkCounters::primal_reuse_hits);
+  for (HighsInt i = 0; i < num_row; i++) {
+    const HighsInt iCol = basis_.basicIndex_[i];
+    info_.baseValue_[i] = primal_cache_base_value_[i];
+    info_.baseLower_[i] = info_.workLower_[iCol];
+    info_.baseUpper_[i] = info_.workUpper_[iCol];
+  }
+  info_.num_primal_infeasibilities = kHighsIllegalInfeasibilityCount;
+  info_.max_primal_infeasibility = kHighsIllegalInfeasibilityMeasure;
+  info_.sum_primal_infeasibilities = kHighsIllegalInfeasibilityMeasure;
+  if (persistCheckEnabled()) {
+    // Scratch RHS/results and no factor-clock pointer: the oracle changes no
+    // live values, density estimates or snapshots.
+    const auto check = HighsSimplexPersistComparison::compare(
+        primal_cache_base_value_, primalValuesForCheck(input_density),
+        persistCheckCorruption() != 0);
+    recordPersistCheck("primal reuse", check.error, check.failed);
+  }
+  return true;
+}
+
+void HEkk::storeComputedPrimal(const double input_density,
+                               const double local_density) {
+  has_primal_cache_ = false;
+  const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
+  if (!std::isfinite(input_density)) return;
+  for (HighsInt i = 0; i < lp_.num_row_; ++i)
+    if (!std::isfinite(info_.baseValue_[i])) return;
+  for (HighsInt i = 0; i < num_tot; ++i)
+    if (basis_.nonbasicFlag_[i] && !std::isfinite(info_.workValue_[i])) return;
+  primal_cache_key_ = persistentWorkKey();
+  primal_cache_basic_index_ = basis_.basicIndex_;
+  primal_cache_work_value_.assign(info_.workValue_.begin(),
+                                  info_.workValue_.begin() + num_tot);
+  primal_cache_base_value_.assign(info_.baseValue_.begin(),
+                                  info_.baseValue_.begin() + lp_.num_row_);
+  primal_cache_input_density_ = input_density;
+  primal_cache_local_density_ = local_density;
+  has_primal_cache_ = true;
+}
+
+std::vector<double> HEkk::primalValuesForCheck(
+    const double expected_density) const {
+  HVector rhs;
+  rhs.setup(lp_.num_row_);
+  for (HighsInt var = 0; var < lp_.num_col_ + lp_.num_row_; ++var)
+    if (basis_.nonbasicFlag_[var] && info_.workValue_[var] != 0)
+      lp_.a_matrix_.collectAj(rhs, var, info_.workValue_[var]);
+  if (rhs.count) simplex_nla_.ftran(rhs, expected_density);
+  for (double& value : rhs.array) value = -value;
+  return std::move(rhs.array);
+}
+
+void HEkk::computePrimalFull() {
+  HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::compute_primal);
+  nodeLpCount(&HighsEkkWorkCounters::compute_primal_calls);
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::compute_primal);
+  if (auto* trace = nodeLpTimingSink()) ++trace->compute_primal_calls;
   analysis_.simplexTimerStart(ComputePrimalClock);
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_col = lp_.num_col_;
@@ -3212,17 +3750,18 @@ void HEkk::computePrimal() {
   if ((HighsInt)primal_col.array.size() != num_row) primal_col.setup(num_row);
   primal_col.clear();
   for (HighsInt i = 0; i < num_col + num_row; i++) {
-    if (basis_.nonbasicFlag_[i] && info_.workValue_[i] != 0) {
+    if (basis_.nonbasicFlag_[i] && info_.workValue_[i] != 0)
       lp_.a_matrix_.collectAj(primal_col, i, info_.workValue_[i]);
-    }
   }
+  const double input_density = info_.primal_col_density;
+  double local_primal_col_density = -1;
   // It's possible that the buffer has no nonzeros, so performing
   // FTRAN is unnecessary. Not much of a saving, but the zero density
   // looks odd in the analysis!
   if (primal_col.count) {
     simplex_nla_.ftran(primal_col, info_.primal_col_density,
                        analysis_.pointer_serial_factor_clocks);
-    const double local_primal_col_density = (double)primal_col.count / num_row;
+    local_primal_col_density = (double)primal_col.count / num_row;
     updateOperationResultDensity(local_primal_col_density,
                                  info_.primal_col_density);
   }
@@ -3237,10 +3776,22 @@ void HEkk::computePrimal() {
   info_.max_primal_infeasibility = kHighsIllegalInfeasibilityMeasure;
   info_.sum_primal_infeasibilities = kHighsIllegalInfeasibilityMeasure;
 
+  if (primalReuseEnabled())
+    storeComputedPrimal(input_density, local_primal_col_density);
   analysis_.simplexTimerStop(ComputePrimalClock);
 }
 
-void HEkk::computeDual() {
+void HEkk::computeDual(const HighsSimplexCutoffPrice* cutoff_price) {
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::compute_dual);
+  HighsNodeLpTiming* trace = nodeLpTimingSink();
+  if (trace) ++trace->compute_dual_calls;
+  const bool reuse_state = cutoff_price && cutoff_price->matchesState(*this);
+  if (trace && cutoff_price) {
+    ++trace->cutoff_price_reuse_attempts;
+    if (!reuse_state) ++trace->cutoff_price_reuse_state_refusals;
+  }
+  HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::compute_dual);
+  nodeLpCount(&HighsEkkWorkCounters::compute_dual_calls);
   analysis_.simplexTimerStart(ComputeDualClock);
   // Buffer for the pi vector, retained across calls for the same reason as
   // compute_primal_col_ (see computePrimal): avoid a per-call setup()
@@ -3270,19 +3821,29 @@ void HEkk::computeDual() {
     info_.workDual_[i] = info_.workCost_[i] + info_.workShift_[i];
 
   if (dual_col.count) {
-    fullBtran(dual_col);
-    // Create a local buffer for the values of reduced costs
+    {
+      HighsNodeLpTimer btran_timer(&HighsNodeLpTiming::compute_dual_btran);
+      fullBtran(dual_col);
+    }
+    // A confirmed cutoff may already have complete original-column products.
+    // Always keep the normal BTRAN above, including its density and analysis
+    // effects. Only exactly matching pi permits reuse of those products.
     HVector dual_row;
-    dual_row.setup(lp_.num_col_);
-    // Only nonbasic reduced costs are consumed (dual infeasibility,
-    // dual objective, pricing); basic duals are zero by definition
-    // and are written as such below, so don't price basic columns.
-    analysis_.simplexTimerStart(PriceFullClock);
-    lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), dual_row,
-                                      dual_col);
-    analysis_.simplexTimerStop(PriceFullClock);
+    const std::vector<double>* products;
+    if (reuse_state && cutoff_price->matchesPi(dual_col.array)) {
+      products = &cutoff_price->products;
+      if (trace) ++trace->cutoff_price_reuse_hits;
+    } else {
+      if (trace && reuse_state) ++trace->cutoff_price_reuse_pi_refusals;
+      dual_row.setup(lp_.num_col_);
+      // Only nonbasic reduced costs are consumed (dual infeasibility,
+      // dual objective, pricing); basic duals are zero by definition
+      // and are written as such below, so don't price basic columns.
+      computeDualPrice(dual_col, dual_row);
+      products = &dual_row.array;
+    }
     for (HighsInt i = 0; i < lp_.num_col_; i++)
-      if (basis_.nonbasicFlag_[i]) info_.workDual_[i] -= dual_row.array[i];
+      if (basis_.nonbasicFlag_[i]) info_.workDual_[i] -= (*products)[i];
     for (HighsInt i = lp_.num_col_; i < num_tot; i++)
       if (basis_.nonbasicFlag_[i])
         info_.workDual_[i] -= dual_col.array[i - lp_.num_col_];
@@ -3293,6 +3854,10 @@ void HEkk::computeDual() {
       debugComputeDual();
       debugSimplexDualInfeasible("(new duals)", true);
     }
+  } else if (trace && reuse_state) {
+    // Defensive: capture refuses a zero effective RHS, so a valid same-solve
+    // token cannot reach this branch without intervening state changes.
+    ++trace->cutoff_price_reuse_state_refusals;
   }
   // Indicate that the dual infeasibility information isn't known
   info_.num_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
@@ -3302,12 +3867,266 @@ void HEkk::computeDual() {
   // Snapshot the inputs these duals were computed from, so that a
   // later re-solve whose basis and effective costs are unchanged can
   // reuse workDual_ (see initialiseForSolve)
+  markDualsFresh();
+
+  analysis_.simplexTimerStop(ComputeDualClock);
+}
+
+namespace {
+// HBS_EKK_DUAL_ROW_PRICE density switch: the weighted row coefficient visits
+// plus the row kernel's pi scan and result packing must not exceed the column
+// scan's nonbasic coefficient visits plus its column loop. Weights measured
+// locally (node_lp_dual_row_price.md). The choice is a pure function of pi, the
+// matrix and the partition, so it is the same in every run reaching the same
+// state, whichever kernel earlier calls used.
+// A column scan accumulates each column through one dependent chain of
+// multiply-adds, so long columns are latency bound, whereas the row scatter's
+// updates within a row are independent. Per coefficient, the row kernel cost
+// about 1.25x the column scan on short columns (OR30x250, drayage, enigma:
+// average nonbasic column length 2-5) and about 0.6x on long ones (xuLarge,
+// bmilplib: hundreds). Matrices whose average column length is below
+// kDualRowPriceLongColumn use the conservative short-column weight. With
+// short columns, a valid BTRAN index count above kDualRowPriceShortDenseCount
+// of the rows cannot pass the switch for evenly filled rows (1.25 d > 1 for
+// d > 0.8), so it refuses without the O(m) scan.
+constexpr double kDualRowPriceShortColumnWeight = 1.25;
+constexpr double kDualRowPriceLongColumnWeight = 0.6;
+constexpr double kDualRowPriceLongColumn = 32;
+constexpr double kDualRowPriceShortDenseCount = 0.8;
+
+struct DualRowPriceShadowSummary {
+  std::atomic<uint64_t> prices{0};
+  std::atomic<uint64_t> rows{0};
+  std::atomic<uint64_t> guards{0};
+  std::atomic<uint64_t> dense{0};
+  std::atomic<uint64_t> checks{0};
+  std::atomic<uint64_t> mismatches{0};
+  ~DualRowPriceShadowSummary() {
+    if (prices.load())
+      fprintf(stderr,
+              "[HBS_EKK_DUAL_ROW_PRICE_SHADOW] %llu prices, %llu row, %llu "
+              "guard refusals, %llu dense refusals, %llu checks, %llu bit "
+              "mismatches\n",
+              (unsigned long long)prices.load(), (unsigned long long)rows.load(),
+              (unsigned long long)guards.load(), (unsigned long long)dense.load(),
+              (unsigned long long)checks.load(),
+              (unsigned long long)mismatches.load());
+  }
+};
+DualRowPriceShadowSummary& dualRowPriceShadowSummary() {
+  static DualRowPriceShadowSummary summary;
+  return summary;
+}
+
+bool samePricedResult(const HVector& a, const HVector& b, const HighsInt n) {
+  if (a.count != b.count ||
+      std::memcmp(a.array.data(), b.array.data(), sizeof(double) * n) != 0)
+    return false;
+  return std::equal(a.index.begin(), a.index.begin() + a.count,
+                    b.index.begin());
+}
+}  // namespace
+
+bool HEkk::arPositionUpdateEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_POSITION_UPDATE", true);
+  return enabled;
+}
+
+bool HEkk::dualRowPriceEnabled() {
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return false;
+#else
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_EKK_DUAL_ROW_PRICE", true);
+  return enabled;
+#endif
+}
+
+bool HEkk::dualRowPriceShadowEnabled() {
+  static const bool enabled = ::highs::bilevel::util::hbs_env_on(
+      "HBS_EKK_DUAL_ROW_PRICE_SHADOW", false);
+  return enabled;
+}
+
+bool HEkk::orderedRowPriceArithmeticAgrees() {
+  static const bool agrees = [] {
+    // Runtime values keep the compiler from folding the probe differently
+    // from production calls into the same out-of-line kernels.
+    volatile int exponent = -27;
+    const double delta = std::ldexp(1.0, exponent);
+    HighsSparseMatrix columns;
+    columns.format_ = MatrixFormat::kColwise;
+    columns.num_row_ = 4;
+    columns.num_col_ = 4;
+    // Column 0: mul+add gives 0 but FMA gives -2^-44. Column 1: a 1.1e-15
+    // cancellation residual that intermediate tiny clipping would drop before
+    // adding 2e-14. Column 2: exactly on the strict final tiny boundary.
+    // Column 3: basic, must stay zero.
+    columns.start_ = {0, 2, 5, 6, 7};
+    columns.index_ = {0, 1, 0, 2, 3, 0, 1};
+    columns.value_ = {-1024, 1 - delta, 1, -1 + 1e-15, 2e-14, kHighsTiny, 3};
+    if (!columns.hasOrderedFiniteColumns()) return false;
+    const int8_t select[] = {1, 1, 1, 0};
+    HighsSparseMatrix rows;
+    rows.createRowwisePartitioned(columns, select);
+    HVector pi, by_column, by_row;
+    pi.setup(4);
+    pi.array = {1, 1024 * (1 + delta), 1, 1};
+    pi.count = 4;
+    pi.index = {0, 1, 2, 3};
+    by_column.setup(4);
+    by_row.setup(4);
+    columns.priceByColumnSelect(select, by_column, pi);
+    rows.priceByRowSelectOrdered(select, by_row, pi);
+    return samePricedResult(by_column, by_row, 4) && by_row.array[3] == 0;
+  }();
+  return agrees;
+}
+
+HEkk::DualRowPriceChoice HEkk::dualRowPriceChoice(const HVector& pi,
+                                                  uint64_t& row_nnz,
+                                                  uint64_t& column_nnz) const {
+  row_nnz = 0;
+  column_nnz = 0;
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return DualRowPriceChoice::kGuard;
+#else
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_col = lp_.num_col_;
+  const HighsSparseMatrix& matrix = ar_matrix_;
+  // The resident row matrix must hold exactly the current matrix values
+  // (retained generation/epoch/scale), its columns must be strictly ordered
+  // and finite, and its nonbasic prefix must be exactly the current
+  // nonbasic structural set. ar_partition_flag_ follows every pivot,
+  // repartition and rebuild of a retained matrix, so comparing it with
+  // nonbasicFlag_ is an O(n) proof of the partition.
+  if (!status_.has_ar_matrix || !ar_matrix_cutoff_eligible_ ||
+      !arRetainedMatches() ||
+      matrix.format_ != MatrixFormat::kRowwisePartitioned ||
+      matrix.num_row_ != num_row || matrix.num_col_ != num_col ||
+      matrix.start_.size() != size_t(num_row) + 1 ||
+      matrix.p_end_.size() != size_t(num_row) ||
+      matrix.index_.size() != matrix.value_.size() ||
+      matrix.value_.size() != lp_.a_matrix_.value_.size() ||
+      simplex_in_scaled_space_ != lp_.is_scaled_ ||
+      pi.array.size() != size_t(num_row) ||
+      basis_.nonbasicFlag_.size() < size_t(num_col) ||
+      ar_partition_flag_.size() != size_t(num_col) ||
+      (num_col > 0 &&
+       std::memcmp(ar_partition_flag_.data(), basis_.nonbasicFlag_.data(),
+                   size_t(num_col)) != 0) ||
+      !orderedRowPriceArithmeticAgrees())
+    return DualRowPriceChoice::kGuard;
+  const bool long_columns =
+      double(lp_.a_matrix_.numNz()) >= kDualRowPriceLongColumn * double(num_col);
+  if (!long_columns && pi.count >= 0 && pi.count <= num_row &&
+      double(pi.count) > kDualRowPriceShortDenseCount * double(num_row))
+    return DualRowPriceChoice::kDense;
+  // The column scan reads pi for every nonbasic entry: a nonfinite pi can
+  // make any product nonfinite, so only finite pi qualifies.
+  for (HighsInt row = 0; row < num_row; ++row) {
+    const double multiplier = pi.array[row];
+    if (!std::isfinite(multiplier)) {
+      row_nnz = 0;
+      column_nnz = 0;
+      return DualRowPriceChoice::kGuard;
+    }
+    const uint64_t length = uint64_t(matrix.p_end_[row] - matrix.start_[row]);
+    column_nnz += length;
+    if (multiplier != 0) row_nnz += length;
+  }
+  const double weight = long_columns ? kDualRowPriceLongColumnWeight
+                                    : kDualRowPriceShortColumnWeight;
+  const double row_work =
+      weight * double(row_nnz) + double(num_row) + double(num_col);
+  const double column_work = double(column_nnz) + double(num_col);
+  return row_work <= column_work
+             ? DualRowPriceChoice::kRow
+             : DualRowPriceChoice::kDense;
+#endif
+}
+
+void HEkk::computeDualPrice(const HVector& dual_col, HVector& dual_row) {
+  HighsNodeLpTiming* trace = nodeLpTimingSink();
+  const bool shadow = dualRowPriceShadowEnabled();
+  uint64_t row_nnz = 0;
+  uint64_t column_nnz = 0;
+  DualRowPriceChoice choice = DualRowPriceChoice::kGate;
+  if (dualRowPriceEnabled() || shadow)
+    choice = dualRowPriceChoice(dual_col, row_nnz, column_nnz);
+  // Shadow mode can examine the guard and density decision without the gate,
+  // but only the gate selects the row kernel.
+  const bool use_row = dualRowPriceEnabled() && choice == DualRowPriceChoice::kRow;
+  if (!dualRowPriceEnabled() && choice != DualRowPriceChoice::kGuard)
+    choice = DualRowPriceChoice::kGate;
+  analysis_.simplexTimerStart(PriceFullClock);
+  {
+    HighsNodeLpTimer price_timer(&HighsNodeLpTiming::compute_dual_price);
+    if (use_row) {
+      HighsNodeLpTimer row_timer(&HighsNodeLpTiming::compute_dual_row_price);
+      ar_matrix_.priceByRowSelectOrdered(basis_.nonbasicFlag_.data(), dual_row,
+                                         dual_col);
+    } else {
+      lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), dual_row,
+                                        dual_col);
+    }
+  }
+  analysis_.simplexTimerStop(PriceFullClock);
+  if (trace) {
+    if (column_nnz == 0) {
+      // Count the column scan's actual visits only for the diagnostic sink.
+      column_nnz = 0;
+      for (HighsInt col = 0; col < lp_.num_col_; ++col)
+        if (basis_.nonbasicFlag_[col])
+          column_nnz += uint64_t(lp_.a_matrix_.start_[col + 1] -
+                                 lp_.a_matrix_.start_[col]);
+    }
+    ++trace->compute_dual_price_calls;
+    trace->compute_dual_column_nnz += column_nnz;
+    trace->compute_dual_visited_nnz += use_row ? row_nnz : column_nnz;
+    trace->compute_dual_row_calls += use_row;
+    trace->compute_dual_row_guard_refusals +=
+        choice == DualRowPriceChoice::kGuard;
+    trace->compute_dual_row_dense_refusals +=
+        choice == DualRowPriceChoice::kDense;
+  }
+  if (!shadow) return;
+  DualRowPriceShadowSummary& summary = dualRowPriceShadowSummary();
+  summary.prices++;
+  summary.rows += use_row;
+  summary.guards += choice == DualRowPriceChoice::kGuard;
+  summary.dense += choice == DualRowPriceChoice::kDense;
+  // Compare every call whose guards pass, including dense refusals and the
+  // gate-off control, so the evidence is not limited to selected calls.
+  if (choice == DualRowPriceChoice::kGuard) return;
+  HighsNodeLpTimer shadow_timer(&HighsNodeLpTiming::compute_dual_shadow_price);
+  HVector other;
+  other.setup(lp_.num_col_);
+  if (use_row)
+    lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), other,
+                                      dual_col);
+  else
+    ar_matrix_.priceByRowSelectOrdered(basis_.nonbasicFlag_.data(), other,
+                                       dual_col);
+  const bool same = samePricedResult(dual_row, other, lp_.num_col_);
+  summary.checks++;
+  if (!same && summary.mismatches++ < 20)
+    fprintf(stderr, "[HBS_EKK_DUAL_ROW_PRICE_SHADOW] bit mismatch\n");
+  if (trace) {
+    ++trace->compute_dual_shadow_checks;
+    trace->compute_dual_shadow_bit_mismatches += !same;
+  }
+}
+
+void HEkk::markDualsFresh() {
+  const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
   fresh_dual_basic_index_ = basis_.basicIndex_;
   fresh_dual_effective_cost_.resize(num_tot);
   for (HighsInt i = 0; i < num_tot; i++)
     fresh_dual_effective_cost_[i] = info_.workCost_[i] + info_.workShift_[i];
-
-  analysis_.simplexTimerStop(ComputeDualClock);
 }
 
 double HEkk::computeDualForTableauColumn(const HighsInt iVar,
@@ -3387,6 +4206,7 @@ void HEkk::updateFactor(HVector* column, HVector* row_ep, HighsInt* iRow,
                         HighsInt* hint) {
   analysis_.simplexTimerStart(UpdateFactorClock);
   simplex_nla_.update(column, row_ep, iRow, hint);
+  bumpFactorGeneration();
   // Now have a representation of B^{-1}, but it is not fresh
   status_.has_invert = true;
   if (info_.update_count >= info_.update_limit)
@@ -3417,6 +4237,7 @@ void HEkk::updatePivots(const HighsInt variable_in, const HighsInt row_out,
                         const HighsInt move_out) {
   analysis_.simplexTimerStart(UpdatePivotsClock);
   HighsInt variable_out = basis_.basicIndex_[row_out];
+  bumpFactorGeneration();
 
   // workDual_ is now maintained incrementally, so the computeDual
   // snapshot no longer certifies it -- even if pivoting returns to
@@ -3521,9 +4342,283 @@ bool HEkk::isBadBasisChange(const SimplexAlgorithm algorithm,
 void HEkk::updateMatrix(const HighsInt variable_in,
                         const HighsInt variable_out) {
   analysis_.simplexTimerStart(UpdateMatrixClock);
-  ar_matrix_.update(variable_in, variable_out, lp_.a_matrix_);
+  HighsNodeLpTimer update_timer(&HighsNodeLpTiming::ar_update);
+  HighsNodeLpTiming* trace = nodeLpTimingSink();
+  if (trace) ++trace->ar_update_calls;
+  const bool structural =
+      variable_in < lp_.num_col_ || variable_out < lp_.num_col_;
+  // Kernels, all performing the same swaps: positioned (maps usable), a
+  // counting copy of the scan while the maps are not worth building yet
+  // (gate on, retained eligible matrix), or HighsSparseMatrix::update.
+  const bool positioned = arPositionsUsable();
+  const bool counting =
+      !positioned && arPositionUpdateEnabled() && arPositionsBuildable();
+  if (positioned) {
+    positionedArUpdate(variable_in, variable_out);
+    if (trace && arPositionUpdateEnabled() && structural)
+      ++trace->ar_position_updates;
+  } else if (counting) {
+    uint64_t steps = 0, entries = 0;
+    countingArUpdate(variable_in, variable_out, steps, entries);
+    ar_scan_steps_ += steps;
+    ar_scan_entries_ += entries;
+    if (trace) {
+      trace->ar_scan_steps += steps;
+      trace->ar_scan_entries += entries;
+    }
+  } else {
+    ar_matrix_.update(variable_in, variable_out, lp_.a_matrix_);
+    if (arPositionUpdateEnabled() && structural) {
+      if (trace) ++trace->ar_position_fallbacks;
+    }
+    // The layout moved without the maps.
+    ar_position_valid_ = false;
+  }
+  // Build the maps once the scans since the retained build have cost about
+  // as much as building them, and only if the rows met are long enough for a
+  // lookup to beat the scan (ski-rental; a function of the layout history
+  // only, and the layout is the same whichever kernel ran).
+  if (counting && ar_position_valid_ == false &&
+      double(ar_scan_steps_) >=
+          kArPositionBuildScanFactor * double(lp_.a_matrix_.value_.size()) &&
+      double(ar_scan_steps_) >=
+          kArPositionMinScanPerEntry * double(ar_scan_entries_))
+    buildArPositions();
+  if (ar_retained_ && arRetainedMatches()) {
+    // The swaps reorder every row of both columns; track them and the new
+    // partition so a later repartition knows exactly which rows to restore.
+    if (variable_in < lp_.num_col_) {
+      ar_partition_flag_[variable_in] = kNonbasicFlagFalse;
+      markArColumnDirty(variable_in);
+    }
+    if (variable_out < lp_.num_col_) {
+      ar_partition_flag_[variable_out] = kNonbasicFlagTrue;
+      markArColumnDirty(variable_out);
+    }
+  }
   //  assert(ar_matrix_.debugPartitionOk(basis_.nonbasicFlag_.data()));
   analysis_.simplexTimerStop(UpdateMatrixClock);
+}
+
+bool HEkk::arPositionsUsable() const {
+  const size_t num_nz = lp_.a_matrix_.value_.size();
+  return ar_position_valid_ && ar_position_eligible_ &&
+         arRetainedMatches() &&
+         ar_matrix_.format_ == MatrixFormat::kRowwisePartitioned &&
+         lp_.a_matrix_.format_ == MatrixFormat::kColwise &&
+         ar_matrix_.index_.size() == num_nz &&
+         ar_slot_of_id_.size() == num_nz &&
+         ar_id_of_slot_.size() == num_nz &&
+         ar_position_static_map_.size() == num_nz &&
+         lp_.a_matrix_.start_.size() == size_t(lp_.num_col_) + 1;
+}
+
+bool HEkk::arPositionsBuildable() const {
+  const size_t num_nz = lp_.a_matrix_.value_.size();
+  return ar_retained_ && ar_position_eligible_ && arRetainedMatches() &&
+         ar_matrix_.format_ == MatrixFormat::kRowwisePartitioned &&
+         lp_.a_matrix_.format_ == MatrixFormat::kColwise &&
+         ar_matrix_.index_.size() == num_nz &&
+         ar_full_index_.size() == num_nz &&
+         lp_.a_matrix_.start_.size() == size_t(lp_.num_col_) + 1;
+}
+
+void HEkk::countingArUpdate(const HighsInt variable_in,
+                            const HighsInt variable_out, uint64_t& steps,
+                            uint64_t& entries) {
+  // HighsSparseMatrix::update, counting the slots each scan visits.
+  const HighsSparseMatrix& a = lp_.a_matrix_;
+  HighsInt* index = ar_matrix_.index_.data();
+  double* value = ar_matrix_.value_.data();
+  const HighsInt* start = ar_matrix_.start_.data();
+  HighsInt* p_end = ar_matrix_.p_end_.data();
+  if (variable_in < lp_.num_col_) {
+    for (HighsInt iEl = a.start_[variable_in]; iEl < a.start_[variable_in + 1];
+         iEl++) {
+      const HighsInt iRow = a.index_[iEl];
+      HighsInt iFind = start[iRow];
+      const HighsInt iSwap = --p_end[iRow];
+      while (index[iFind] != variable_in) iFind++;
+      steps += uint64_t(iFind - start[iRow]) + 1;
+      std::swap(index[iFind], index[iSwap]);
+      std::swap(value[iFind], value[iSwap]);
+    }
+    entries += uint64_t(a.start_[variable_in + 1] - a.start_[variable_in]);
+  }
+  if (variable_out < lp_.num_col_) {
+    for (HighsInt iEl = a.start_[variable_out];
+         iEl < a.start_[variable_out + 1]; iEl++) {
+      const HighsInt iRow = a.index_[iEl];
+      HighsInt iFind = p_end[iRow];
+      const HighsInt iSwap = p_end[iRow]++;
+      while (index[iFind] != variable_out) iFind++;
+      steps += uint64_t(iFind - iSwap) + 1;
+      std::swap(index[iFind], index[iSwap]);
+      std::swap(value[iFind], value[iSwap]);
+    }
+    entries += uint64_t(a.start_[variable_out + 1] - a.start_[variable_out]);
+  }
+}
+
+void HEkk::buildArPositions() {
+  ar_position_valid_ = false;
+  if (!arPositionUpdateEnabled()) return;
+  HighsNodeLpTimer build_timer(&HighsNodeLpTiming::ar_position_build);
+  HighsNodeLpTiming* trace = nodeLpTimingSink();
+  const HighsSparseMatrix& a = lp_.a_matrix_;
+  const HighsInt num_row = lp_.num_row_;
+  const HighsInt num_col = lp_.num_col_;
+  const size_t num_nz = ar_matrix_.value_.size();
+  // The retained canonical rows proved uniqueness independently of the
+  // original columns' row order. Check shapes before traversing either view.
+  const bool shape_ok = arPositionsBuildable() &&
+                        a.start_.size() == size_t(num_col) + 1 &&
+                        size_t(a.start_[num_col]) == num_nz &&
+                        a.index_.size() >= num_nz &&
+                        a.value_.size() >= num_nz &&
+                        ar_full_index_.size() == num_nz &&
+                        ar_full_value_.size() == num_nz &&
+                        ar_matrix_.index_.size() == num_nz &&
+                        ar_matrix_.start_.size() == size_t(num_row) + 1;
+  if (!shape_ok) {
+    if (trace) ++trace->ar_position_build_refusals;
+    return;
+  }
+  // Visit original columns in ascending order, placing each CSC entry in
+  // the next canonical slot of its row. This works for any CSC row order
+  // without sorting or changing coefficients. Each row sees ascending columns.
+  ar_position_static_map_.resize(num_nz);
+  std::vector<HighsInt> row_cursor(ar_matrix_.start_.begin(),
+                                  ar_matrix_.start_.end() - 1);
+  bool ok = true;
+  for (HighsInt col = 0; col < num_col && ok; ++col) {
+    for (HighsInt e = a.start_[col]; e < a.start_[col + 1]; ++e) {
+      const HighsInt row = a.index_[e];
+      if (row < 0 || row >= num_row) { ok = false; break; }
+      const HighsInt k = row_cursor[row]++;
+      if (k >= ar_matrix_.start_[row + 1] || ar_full_index_[k] != col ||
+          std::memcmp(&ar_full_value_[k], &a.value_[e], sizeof(double)) != 0) {
+        ok = false;
+        break;
+      }
+      if (ar_position_row_ids_)
+        ar_position_static_map_[e] = k;
+      else
+        ar_position_static_map_[k] = e;
+    }
+  }
+  for (HighsInt row = 0; row < num_row && ok; ++row)
+    ok = row_cursor[row] == ar_matrix_.start_[row + 1];
+  if (ok) {
+    // The partitioned layout holds each row's entries in another order:
+    // look each column's chosen id up through a per-row scatter.
+    ar_slot_of_id_.assign(num_nz, -1);
+    ar_id_of_slot_.resize(num_nz);
+    std::vector<HighsInt> id_of_col(num_col, -1);
+    for (HighsInt iRow = 0; iRow < num_row && ok; iRow++) {
+      const HighsInt start = ar_matrix_.start_[iRow];
+      const HighsInt end = ar_matrix_.start_[iRow + 1];
+      for (HighsInt k = start; k < end; k++)
+        id_of_col[ar_full_index_[k]] =
+            ar_position_row_ids_ ? k : ar_position_static_map_[k];
+      for (HighsInt k = start; k < end; k++) {
+        const HighsInt iCol = ar_matrix_.index_[k];
+        if (iCol < 0 || iCol >= num_col) {
+          ok = false;
+          break;
+        }
+        const HighsInt id = id_of_col[iCol];
+        // Check the scratch-derived id before indexing either source view.
+        if (id < 0 || size_t(id) >= num_nz ||
+            (ar_position_row_ids_
+                 ? (id < start || id >= end || ar_full_index_[id] != iCol)
+                 : (id < a.start_[iCol] || id >= a.start_[iCol + 1] ||
+                    a.index_[id] != iRow)) ||
+            ar_slot_of_id_[id] != -1) {
+          ok = false;
+          break;
+        }
+        ar_id_of_slot_[k] = id;
+        ar_slot_of_id_[id] = k;
+      }
+    }
+  }
+  if (!ok) {
+    ar_slot_of_id_.clear();
+    ar_id_of_slot_.clear();
+    ar_position_static_map_.clear();
+    if (trace) ++trace->ar_position_build_refusals;
+    return;
+  }
+  ar_position_valid_ = true;
+  if (trace) ++trace->ar_position_builds;
+}
+
+void HEkk::positionedArUpdate(const HighsInt variable_in,
+                              const HighsInt variable_out) {
+  // Same loops and swap order as HighsSparseMatrix::update; only the
+  // position of the entry is looked up instead of scanned for.
+  const HighsSparseMatrix& a = lp_.a_matrix_;
+  HighsInt* index = ar_matrix_.index_.data();
+  double* value = ar_matrix_.value_.data();
+  HighsInt* p_end = ar_matrix_.p_end_.data();
+  const HighsInt* static_map = ar_position_static_map_.data();
+  HighsInt* slot_of_id = ar_slot_of_id_.data();
+  HighsInt* id_of_slot = ar_id_of_slot_.data();
+  const auto swap_slots = [&](const HighsInt find, const HighsInt to) {
+    std::swap(index[find], index[to]);
+    std::swap(value[find], value[to]);
+    const HighsInt c_find = id_of_slot[find];
+    const HighsInt c_to = id_of_slot[to];
+    id_of_slot[find] = c_to;
+    id_of_slot[to] = c_find;
+    slot_of_id[c_to] = find;
+    slot_of_id[c_find] = to;
+  };
+  // Keep the sparse/short-row path's direct lookup free of an extra gather.
+  if (!ar_position_row_ids_) {
+    if (variable_in < lp_.num_col_) {
+      for (HighsInt iEl = a.start_[variable_in]; iEl < a.start_[variable_in + 1];
+           iEl++) {
+        const HighsInt iRow = a.index_[iEl];
+        const HighsInt iSwap = --p_end[iRow];
+        const HighsInt iFind = slot_of_id[iEl];
+        assert(index[iFind] == variable_in);
+        swap_slots(iFind, iSwap);
+      }
+    }
+    if (variable_out < lp_.num_col_) {
+      for (HighsInt iEl = a.start_[variable_out];
+           iEl < a.start_[variable_out + 1]; iEl++) {
+        const HighsInt iRow = a.index_[iEl];
+        const HighsInt iSwap = p_end[iRow]++;
+        const HighsInt iFind = slot_of_id[iEl];
+        assert(index[iFind] == variable_out);
+        swap_slots(iFind, iSwap);
+      }
+    }
+    return;
+  }
+  if (variable_in < lp_.num_col_) {
+    for (HighsInt iEl = a.start_[variable_in]; iEl < a.start_[variable_in + 1];
+         iEl++) {
+      const HighsInt iRow = a.index_[iEl];
+      const HighsInt iSwap = --p_end[iRow];
+      const HighsInt iFind = slot_of_id[static_map[iEl]];
+      assert(index[iFind] == variable_in);
+      swap_slots(iFind, iSwap);
+    }
+  }
+  if (variable_out < lp_.num_col_) {
+    for (HighsInt iEl = a.start_[variable_out];
+         iEl < a.start_[variable_out + 1]; iEl++) {
+      const HighsInt iRow = a.index_[iEl];
+      const HighsInt iSwap = p_end[iRow]++;
+      const HighsInt iFind = slot_of_id[static_map[iEl]];
+      assert(index[iFind] == variable_out);
+      swap_slots(iFind, iSwap);
+    }
+  }
 }
 
 void HEkk::computeInfeasibilitiesForReporting(const SimplexAlgorithm algorithm,
@@ -3813,7 +4908,11 @@ HighsStatus HEkk::returnFromEkkSolve(const HighsStatus return_status) {
   return return_status;
 }
 
-HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
+HighsStatus HEkk::returnFromSolve(
+    const HighsStatus return_status,
+    const HighsSimplexCutoffPrice* cutoff_price) {
+  HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::solve_return);
+  if (auto* trace = nodeLpTimingSink()) ++trace->solve_return_calls;
   // Always called before returning from HEkkPrimal/Dual::solve()
   if (solve_bailout_) {
     // If bailout has already been decided: check that it's for one of
@@ -3897,7 +4996,10 @@ HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
         // Reset the simplex costs and recompute duals after primal
         // phase 1
         initialiseCost(SimplexAlgorithm::kDual, kSolvePhase2);
-        computeDual();
+        {
+          HighsNodeLpTimer dual_timer(&HighsNodeLpTiming::solve_return_dual);
+          computeDual();
+        }
       }
       computeSimplexInfeasible();
       // Primal solution shouldn't be feasible
@@ -3948,7 +5050,12 @@ HighsStatus HEkk::returnFromSolve(const HighsStatus return_status) {
       computePrimal();
       // Reset the simplex costs and recompute duals
       initialiseCost(SimplexAlgorithm::kDual, kSolvePhase2);
-      computeDual();
+      {
+        HighsNodeLpTimer dual_timer(&HighsNodeLpTiming::solve_return_dual);
+        computeDual(model_status_ == HighsModelStatus::kObjectiveBound &&
+                            exit_algorithm_ == SimplexAlgorithm::kDual
+                        ? cutoff_price : nullptr);
+      }
       computeSimplexInfeasible();
       break;
     }
@@ -4164,6 +5271,7 @@ HighsStatus HEkk::getIterate() {
   SimplexIterate& iterate = this->simplex_nla_.simplex_iterate_;
   if (!iterate.valid_) return HighsStatus::kError;
   this->simplex_nla_.getInvert();
+  this->bumpFactorGeneration();
   this->basis_ = iterate.basis_;
   // Wholesale basis install (see setBasis): the preserved partitioned
   // row-wise matrix no longer matches nonbasicFlag_.
@@ -4177,7 +5285,41 @@ HighsStatus HEkk::getIterate() {
   return HighsStatus::kOk;
 }
 
-double HEkk::factorSolveError() {
+double HEkk::cachedFactorSolveError() {
+  // factorSolveError() is a deterministic function (fixed seed) of the
+  // factor, basic index, constraint matrix in the current space, the
+  // nonbasic partition and the expected FTRAN density. When none of these
+  // has changed since the last check -- typically the first rebuild of a warm
+  // bounds-only re-solve, which re-checks the factor that passed at the end
+  // of the previous solve -- the stored value is exactly what a recompute
+  // would return, so reusing it leaves every refactor decision unchanged.
+  const PersistentWorkKey key = persistentWorkKey();
+  const double density = info_.col_aq_density;
+  if (has_solve_error_cache_ && solve_error_key_ == key &&
+      std::isfinite(density) && std::isfinite(solve_error_value_) &&
+      std::memcmp(&solve_error_density_, &density, sizeof(double)) == 0 &&
+      solve_error_basic_index_ == basis_.basicIndex_) {
+    nodeLpCount(&HighsEkkWorkCounters::solve_error_cache_hits);
+    if (persistCheckEnabled()) {
+      const double fresh = factorSolveError(true);
+      const auto check = HighsSimplexPersistComparison::compare(
+          {solve_error_value_}, {fresh}, persistCheckCorruption() != 0);
+      recordPersistCheck("factor solve error", check.error, check.failed);
+    }
+    return solve_error_value_;
+  }
+  const double value = factorSolveError();
+  has_solve_error_cache_ = std::isfinite(value) && std::isfinite(density);
+  solve_error_key_ = key;
+  solve_error_density_ = density;
+  solve_error_basic_index_ = basis_.basicIndex_;
+  solve_error_value_ = value;
+  return value;
+}
+
+double HEkk::factorSolveError(const bool use_scratch) {
+  HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::factor_solve_error);
+  nodeLpCount(&HighsEkkWorkCounters::factor_solve_error_calls);
   // Cheap assessment of factor accuracy.
   //
   // Forms a random solution with at most 50 nonzeros, solves for
@@ -4189,8 +5331,9 @@ double HEkk::factorSolveError() {
   const HighsSparseMatrix& ar_matrix = this->ar_matrix_;
   // Reuse the retained scratch buffers, re-establishing their sizes only
   // when num_row has changed since the last call (see HEkk.h).
-  HVector& btran_rhs = factor_solve_error_btran_rhs_;
-  HVector& ftran_rhs = factor_solve_error_ftran_rhs_;
+  HVector local_btran, local_ftran;
+  HVector& btran_rhs = use_scratch ? local_btran : factor_solve_error_btran_rhs_;
+  HVector& ftran_rhs = use_scratch ? local_ftran : factor_solve_error_ftran_rhs_;
   // See computePrimal: guard on array.size(), not the uninitialised size.
   if ((HighsInt)btran_rhs.array.size() != num_row) btran_rhs.setup(num_row);
   if ((HighsInt)ftran_rhs.array.size() != num_row) ftran_rhs.setup(num_row);
@@ -4202,9 +5345,15 @@ double HEkk::factorSolveError() {
   const HighsInt ideal_solution_num_nz = 50;
   HighsInt solution_num_nz = min(ideal_solution_num_nz, (num_row + 1) / 2);
   assert(solution_num_nz > 0);
-  vector<double>& solution_value = factor_solve_error_solution_value_;
-  vector<HighsInt>& solution_index = factor_solve_error_solution_index_;
-  vector<int8_t>& solution_nonzero = factor_solve_error_solution_nonzero_;
+  vector<double> local_solution_value, local_scattered_rhs;
+  vector<HighsInt> local_solution_index;
+  vector<int8_t> local_solution_nonzero;
+  vector<double>& solution_value = use_scratch ? local_solution_value :
+                                               factor_solve_error_solution_value_;
+  vector<HighsInt>& solution_index = use_scratch ? local_solution_index :
+                                                factor_solve_error_solution_index_;
+  vector<int8_t>& solution_nonzero = use_scratch ? local_solution_nonzero :
+                                                 factor_solve_error_solution_nonzero_;
   solution_value.clear();
   solution_index.clear();
   solution_value.reserve(solution_num_nz);
@@ -4231,7 +5380,8 @@ double HEkk::factorSolveError() {
   // (A btran_solution scatter of solution_value used to be built here; it was
   // never read -- the btran error below is measured against solution_value
   // directly -- so it was an allocation and an O(num_row) fill per call.)
-  vector<double>& btran_scattered_rhs = factor_solve_error_scattered_rhs_;
+  vector<double>& btran_scattered_rhs = use_scratch ? local_scattered_rhs :
+                                                   factor_solve_error_scattered_rhs_;
   btran_scattered_rhs.assign(num_col + num_row, 0);
   for (size_t iX = 0; iX < solution_value.size(); iX++) {
     HighsInt iRow = solution_index[iX];
@@ -4421,6 +5571,7 @@ bool HEkk::proofOfPrimalInfeasibility() {
 
 bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
                                       const HighsInt row_out) {
+  HighsNodeLpTimer proof_timer(&HighsNodeLpTiming::infeasibility_proof);
   // To be called from inside HEkkDual
   HighsLp& lp = this->lp_;
 
@@ -4436,6 +5587,52 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
   }
 
   const bool use_row_wise_matrix = status_.has_ar_matrix;
+  // In unscaled ray verification no row matrix may exist. Only row maxima
+  // are needed here: the proof product below deliberately keeps the column
+  // path chosen on entry. Prepare these once, lazily, without a persistent
+  // cache that would need invalidation across scales or LP edits.
+  std::vector<double> proof_row_max;
+  bool row_max_prepared = false;
+  auto proofRowMax = [&](const HighsInt row) {
+    if (use_row_wise_matrix) return getMaxAbsRowValue(row);
+    if (!row_max_prepared) {
+      HighsNodeLpTimer rowmax_timer(&HighsNodeLpTiming::proof_rowmax);
+      row_max_prepared = true;
+      const HighsSparseMatrix& matrix = lp.a_matrix_;
+      if (infeasibilityRowMaxEnabled() && matrix.isColwise() &&
+          matrix.num_row_ == lp.num_row_ && matrix.num_col_ == lp.num_col_) {
+        proof_row_max.assign(lp.num_row_, -1.0);
+        bool finite = true;
+        for (HighsInt col = 0; col < lp.num_col_ && finite; ++col) {
+          for (HighsInt el = matrix.start_[col]; el < matrix.start_[col + 1];
+               ++el) {
+            const double value = std::abs(matrix.value_[el]);
+            if (!std::isfinite(value)) {
+              finite = false;
+              break;
+            }
+            const HighsInt matrix_row = matrix.index_[el];
+            proof_row_max[matrix_row] =
+                std::max(proof_row_max[matrix_row], value);
+          }
+        }
+        if (finite) {
+          if (auto* trace = nodeLpTimingSink())
+            ++trace->proof_rowmax_column_builds;
+        } else {
+          // Retain the original path for unsupported nonfinite matrix data.
+          proof_row_max.clear();
+        }
+      }
+      if (proof_row_max.empty()) {
+        if (!status_.has_ar_matrix)
+          if (auto* trace = nodeLpTimingSink())
+            ++trace->proof_rowmax_matrix_builds;
+        return getMaxAbsRowValue(row);
+      }
+    }
+    return proof_row_max.empty() ? getMaxAbsRowValue(row) : proof_row_max[row];
+  };
   const bool use_iterative_refinement = false;  // debug_iteration_report_;//
   if (use_iterative_refinement) {
     simplex_nla_.reportArray("Row e_p.0", lp.num_col_, &row_ep, true);
@@ -4463,7 +5660,7 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
     // getDualRayInterface.
     const double row_ep_value = row_ep.array[iRow];
     assert(row_ep_value);
-    if (std::abs(row_ep_value * getMaxAbsRowValue(iRow)) <=
+    if (std::abs(row_ep_value * proofRowMax(iRow)) <=
         options_->small_matrix_value) {
       if (debug_proof_report) {
         const double abs_row_ep_value = std::abs(row_ep_value);

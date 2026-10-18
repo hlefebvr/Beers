@@ -21,6 +21,7 @@
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsMipSolver.h"
 
+class HighsNodeLpTrace;
 class HighsDomain;
 class HighsLpBackend;
 struct HighsCutSet;
@@ -145,6 +146,13 @@ class HighsLpRelaxation {
   // itself and replaces the warm basis wholesale; "no valid bound" is the
   // correct probe semantics for a limit-out.
   bool allow_recovery_resolve_ = true;
+  std::unique_ptr<HighsNodeLpTrace> node_lp_trace_;
+  bool node_lp_trace_attempted_ = false;
+  bool tree_lp_trace_context_ = false;
+  // lpsolver->solve, recorded by HBS_NODE_LP_TRACE when a trace is open
+  // (HighsLpBackend::setNodeLpTrace arms it for this one call).
+  LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
+
   bool node_resolve_active_ = false;  // true only inside resolveLp's run() call
 
   // The per-solve request of every solve of this LP: time limit, cutoff and,
@@ -152,8 +160,10 @@ class HighsLpRelaxation {
   LpSolveRequest makeRequest(LpMethod method) const;
   // configure(lp_settings_).
   void applySettings();
-  // One solve of the LP with makeRequest(method) and `hints`.
-  const LpSolveResult& solveLpWith(LpMethod method, uint32_t hints = 0);
+  // One solve of the LP with makeRequest(method) and `hints`; `trace`
+  // routes it through solveTraced.
+  const LpSolveResult& solveLpWith(LpMethod method, uint32_t hints = 0,
+                                   bool trace = false);
 
   double dualFeasibilityTolerance() const {
     return lpsolver->dualFeasibilityTolerance();
@@ -169,6 +179,11 @@ class HighsLpRelaxation {
   HighsLpRelaxation(const HighsMipSolver& mip);
 
   HighsLpRelaxation(const HighsLpRelaxation& other);
+  ~HighsLpRelaxation();
+
+  // Called only around HighsSearch::evaluateNode's main solve. Root, probing,
+  // and heuristic calls cannot become tree records through resolveLp alone.
+  void setTreeLpTraceContext(bool tree) { tree_lp_trace_context_ = tree; }
 
   void setProfiling(HighsProfiling* profiling);
   // A private profiling target for a copy solved off the MIP's solve thread
@@ -684,7 +699,6 @@ class HighsLpRelaxation {
   void setRootLpDoneHook(std::function<void()> f) {
     root_lp_done_hook_ = std::move(f);
   }
-
 
   const std::vector<std::pair<HighsInt, double>>& getFractionalIntegers()
       const {

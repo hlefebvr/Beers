@@ -81,6 +81,13 @@ class HighsRelaxedStat {
 // True iff HBS_LAMBDA_CLEANUP is set (cached; one value per process).
 bool lambdaCleanupEnabled();
 
+// Apply only changed cleanup LP bounds/costs between calls, through the LP
+// interface's set-form edits (every backend).  DEFAULT ON;
+// HBS_LAMBDA_CLEANUP_FASTLANE=0 restores full updates.  Both routes keep the
+// backend's full solve with its final status validation (Highs::run() on
+// the HiGHS backend).
+bool lambdaCleanupFastLane();
+
 // HBS_USERSOL_DUAL_REPAIR -- re-derive a rejected user solution's duals at its
 // fixed primal point instead of discarding the candidate (DEFAULT ON;
 // HBS_USERSOL_DUAL_REPAIR=0 restores the plain discard).  A separate switch
@@ -135,6 +142,12 @@ struct HighsLambdaCleanupWorker {
   // Columns given a nonzero cost by the previous call, so the objective swap
   // stays sparse (mirrors the deleted optimize_over in the bilevel wrapper).
   std::vector<LpIndex> cost_cols;
+  // Description applied to the branching LP.  Rebuilt with the LP and kept
+  // in step with the mixed-row infeasibility probe, whose freed rows must be
+  // restored by the next call's sparse updates.  Elastic repair LPs do not
+  // use these mirrors.
+  std::vector<double> applied_lb, applied_ub, applied_cost;
+  std::vector<double> applied_rl, applied_ru;
   // Per-call scratch buffers of HighsLambdaCleanup::run, persisted here so
   // their heap capacity is reused across nodes.  Opaque: the pair-value
   // element type lives in HighsMipSolverData.h, which includes this header.
@@ -219,6 +232,22 @@ struct HighsLambdaCleanup {
   HighsRelaxedStat<int64_t> calls_ = 0;
   HighsRelaxedStat<int64_t> lp_iters_ = 0;
   HighsRelaxedStat<double> time_ = 0.0;
+  // Collected only when HBS_LAMBDA_CLEANUP_STATS is set.  Disjoint from
+  // main-node LP timing: update_time_ is description/options
+  // work after worker construction; solve_time_ includes the backend's
+  // full solve and final validation for warm/cold/probe solves.
+  // Their sum excludes construction, scoring, and result extraction.
+  HighsRelaxedStat<double> update_time_ = 0.0;
+  HighsRelaxedStat<double> solve_time_ = 0.0;
+  HighsRelaxedStat<int64_t> solve_calls_ = 0;
+  HighsRelaxedStat<int64_t> sparse_calls_ = 0;
+  // Entries submitted / left unchanged by the sparse main-call updates.
+  HighsRelaxedStat<int64_t> bounds_changed_ = 0;
+  HighsRelaxedStat<int64_t> costs_changed_ = 0;
+  HighsRelaxedStat<int64_t> rows_changed_ = 0;
+  HighsRelaxedStat<int64_t> bounds_skipped_ = 0;
+  HighsRelaxedStat<int64_t> costs_skipped_ = 0;
+  HighsRelaxedStat<int64_t> rows_skipped_ = 0;
   HighsRelaxedStat<int64_t> fallbacks_ = 0;
   HighsRelaxedStat<int64_t> fallback_infeasible_ = 0;
   HighsRelaxedStat<int64_t> fallback_iterlimit_ = 0;

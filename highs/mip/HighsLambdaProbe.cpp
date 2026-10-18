@@ -7,7 +7,11 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsLambdaProbe.h"
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <utility>
 
 #include "bilevel/data/env_flag.hpp"
@@ -20,6 +24,44 @@ bool lambdaProbeEnabled() {
   return on;
 }
 
+// HBS_LAMBDA_PROBE_STATS: process totals of the probe's decisions, printed
+// at exit, with the wall time spent in lambdaProbeNode after the incremental
+// skip (diagnostic only; no decision reads a clock).  Print-only; the
+// fingerprint hashes every probed evaluation's
+// candidate count, refutations and pins in call order (one value per process,
+// so it compares runs only at -j 1, where the tree is deterministic).
+namespace {
+struct LambdaProbeStats {
+  std::atomic<int64_t> evals{0}, probed{0}, cand{0}, tier1{0}, shallow{0},
+      deep{0}, refuted{0}, pins{0}, work{0}, nanos{0}, prefiltered{0};
+  std::atomic<uint64_t> fingerprint{1469598103934665603ull};
+  void mix(uint64_t v) {
+    uint64_t h = fingerprint.load(std::memory_order_relaxed);
+    h = (h ^ v) * 1099511628211ull;
+    fingerprint.store(h, std::memory_order_relaxed);
+  }
+  ~LambdaProbeStats() {
+    fprintf(stderr,
+            "[lambda-probe-stats] evals %lld probed %lld candidates %lld "
+            "tier1 %lld shallow %lld deep %lld refuted %lld pins %lld work "
+            "%lld fingerprint %016llx time %.3f prefiltered %lld\n",
+            (long long)evals.load(), (long long)probed.load(),
+            (long long)cand.load(), (long long)tier1.load(),
+            (long long)shallow.load(), (long long)deep.load(),
+            (long long)refuted.load(), (long long)pins.load(),
+            (long long)work.load(), (unsigned long long)fingerprint.load(),
+            1e-9 * (double)nanos.load(), (long long)prefiltered.load());
+  }
+};
+LambdaProbeStats* lambdaProbeStats() {
+  static const bool on =
+      highs::bilevel::util::hbs_env_on("HBS_LAMBDA_PROBE_STATS", false);
+  if (!on) return nullptr;
+  static LambdaProbeStats stats;
+  return &stats;
+}
+}  // namespace
+
 void HighsLambdaProbe::build(const HighsMipSolverData& mipdata) {
   const HighsLp& model = *mipdata.mipsolver.model_;
   const HighsInt ncol = model.num_col_;
@@ -29,6 +71,54 @@ void HighsLambdaProbe::build(const HighsMipSolverData& mipdata) {
   for (const auto& p : model.bilevel_.row_pairs)
     if (p.second >= 0 && p.second < ncol) is_dual[p.second] = 1;
   ++generation;
+}
+
+// HBS_LAMBDA_PROBE_DUAL_FIRST (default on): the candidate scan tests the
+// conditions that need no row activity first -- the clamped dual value, the
+// dual column's upper bound and whether the pair's primal side is still open
+// in the node -- and evaluates complementarityPairValue (for a row pair a pass
+// over the row) only for pairs that pass them.  Every condition is a skip,
+// so the candidate list, its order and the one work unit per pair scanned are
+// those of the full scan.
+static bool lambdaProbeDualFirst() {
+  static const bool on =
+      highs::bilevel::util::hbs_env_on("HBS_LAMBDA_PROBE_DUAL_FIRST", true);
+  return on;
+}
+
+// True when pair i is certainly not a candidate, judged without its primal
+// residual: the same values complementarityPairValue (clamped to localdom)
+// would report, for indices that function accepts.  False means "evaluate".
+static bool dualSideRulesOut(const HighsLp& model, HighsInt i,
+                             const std::vector<double>& sol,
+                             const HighsDomain& localdom, double feastol) {
+  const auto& pairs = model.bilevel_.pairs;
+  const HighsInt numcol = (HighsInt)sol.size();
+  HighsInt dc;
+  if (i < (HighsInt)pairs.size()) {
+    const auto& p = pairs[i];
+    if (p.first < 0 || p.second < 0 || p.first >= numcol ||
+        p.second >= numcol || p.first >= (HighsInt)localdom.col_lower_.size())
+      return false;
+    if (p.at_upper ? localdom.col_lower_[p.first] >= p.bound_val
+                   : localdom.col_upper_[p.first] <= p.bound_val)
+      return true;
+    dc = p.second;
+  } else {
+    const auto& p = model.bilevel_.row_pairs[i - pairs.size()];
+    if (p.first < 0 || p.second < 0 || p.second >= numcol ||
+        p.first >= (HighsInt)localdom.row_lower_.size())
+      return false;
+    if (p.at_upper ? p.bound_val <= localdom.row_lower_[p.first]
+                   : p.bound_val >= localdom.row_upper_[p.first])
+      return true;
+    dc = p.second;
+  }
+  if (dc >= (HighsInt)localdom.col_lower_.size()) return false;
+  if (localdom.col_upper_[dc] <= feastol) return true;
+  const double dual = std::max(localdom.col_lower_[dc],
+                               std::min(sol[dc], localdom.col_upper_[dc]));
+  return std::fabs(dual) <= feastol;
 }
 
 // The pin of pair i: its primal member at the reference bound (the
@@ -74,6 +164,21 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     }
   }
 
+  LambdaProbeStats* stats = lambdaProbeStats();
+  struct StatsClock {
+    LambdaProbeStats* stats;
+    std::chrono::steady_clock::time_point t0;
+    ~StatsClock() {
+      if (stats)
+        stats->nanos.fetch_add(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - t0)
+                .count(),
+            std::memory_order_relaxed);
+    }
+  } stats_clock{stats, stats ? std::chrono::steady_clock::now()
+                             : std::chrono::steady_clock::time_point()};
+  if (stats) stats->evals.fetch_add(1, std::memory_order_relaxed);
   ++worker.evals;
   const bool exploring = worker.evals % HighsLambdaProbeWorker::kExplore == 0;
   const bool gated = worker.yieldGated();
@@ -83,7 +188,12 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   const HighsLp& model = *md.mipsolver.model_;
   const HighsInt np = md.numComplementarityPairs();
   std::vector<std::pair<HighsInt, HighsInt>> cand;  // (pair, dual column)
+  const bool dual_first = lambdaProbeDualFirst();
   for (HighsInt i = 0; i < np; ++i) {
+    if (dual_first && dualSideRulesOut(model, i, sol, localdom, feastol)) {
+      if (stats) stats->prefiltered.fetch_add(1, std::memory_order_relaxed);
+      continue;
+    }
     const auto pv = md.complementarityPairValue(i, sol, &localdom);
     if (!pv.valid || pv.dual_col < 0) continue;
     if (std::fabs(pv.primal) <= feastol) continue;
@@ -130,6 +240,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
       const double dw = (double)(localdom.getPropWork() - wd);
       explore_work += dw;
       worker.recordDeep(dw, localdom.infeasible());
+      if (stats) stats->deep.fetch_add(1, std::memory_order_relaxed);
     } else {
       localdom.clearPropagationQueues();
     }
@@ -148,9 +259,16 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     // Tier 1 first: lambda_i <= 0 already crosses a row of lambda_i's own
     // column at the current activities -- the infeasibility the bound change
     // itself would flag, read without making it.
-    if (localdom.upperBoundChangeInfeasible(dc, 0.0) ||
-        refuted(HighsDomainChange(0.0, dc, HighsBoundType::kUpper)))
+    if (localdom.upperBoundChangeInfeasible(dc, 0.0)) {
+      if (stats) stats->tier1.fetch_add(1, std::memory_order_relaxed);
       topin.push_back(c.first);
+    } else {
+      if (stats) stats->shallow.fetch_add(1, std::memory_order_relaxed);
+      if (refuted(HighsDomainChange(0.0, dc, HighsBoundType::kUpper))) {
+        if (stats) stats->refuted.fetch_add(1, std::memory_order_relaxed);
+        topin.push_back(c.first);
+      }
+    }
   }
   localdom.setPropagateRoundLimit(-1);
 
@@ -183,5 +301,16 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     worker.last_pos = -1;
   }
   worker.work += (double)(localdom.getPropWork() - w0) + (double)np;
+  if (stats) {
+    stats->probed.fetch_add(1, std::memory_order_relaxed);
+    stats->cand.fetch_add((int64_t)cand.size(), std::memory_order_relaxed);
+    stats->pins.fetch_add(nfix, std::memory_order_relaxed);
+    stats->work.fetch_add(localdom.getPropWork() - w0 + np,
+                          std::memory_order_relaxed);
+    stats->mix((uint64_t)cand.size());
+    stats->mix((uint64_t)(localdom.getPropWork() - w0));
+    for (HighsInt i : topin) stats->mix((uint64_t)i);
+    stats->mix((uint64_t)nfix);
+  }
   return nfix;
 }
