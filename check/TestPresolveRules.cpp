@@ -147,13 +147,13 @@ void presolveOffOn(const std::string& message, const HighsLp& lp, Highs& h,
   }
 }
 
-TEST_CASE("complementarity-doubleton-retains-integer",
-          "[highs_test_presolve_rules]") {
-  // Three binary leader choices, with continuous complements y = 1 - x.
-  // The best feasible choice is x = {1, 0, 1}: weight 6, objective 2.9.
-  // Protecting y from substitution must not instead eliminate its integer x.
-  // Previously presolve lost all three integer restrictions, solved the LP
-  // at 2.625, then repaired to 3.5 and incorrectly declared it optimal.
+namespace {
+// Three binary leader choices, with continuous complements y = 1 - x.
+// The best feasible choice is x = {1, 0, 1}: weight 6, objective 2.9.
+// Protecting y from substitution must not instead eliminate its integer x.
+// Previously presolve lost all three integer restrictions, solved the LP
+// at 2.625, then repaired to 3.5 and incorrectly declared it optimal.
+void checkComplementarityDoubletonRetainsInteger(const std::string& backend) {
   HighsLp lp;
   lp.num_col_ = 9;
   lp.num_row_ = 4;
@@ -169,32 +169,43 @@ TEST_CASE("complementarity-doubleton-retains-integer",
   lp.a_matrix_.index_ = {0, 3, 1, 4, 2, 5, 0, 1, 2};
   lp.a_matrix_.value_ = {1, 1, 1, 1, 1, 1, 2, 3, 4};
 
-  std::vector<std::string> backends = {"highs"};
-  if (lpBackendAvailable(LpBackendKind::kHiGHSUpstream))
-    backends.push_back("highs-upstream");
-  for (const std::string& backend : backends) {
-    for (const std::string& presolve : {"off", "on"}) {
-      INFO("backend=" << backend << ", presolve=" << presolve);
-      Highs h;
-      REQUIRE(h.setOptionValue("output_flag", false) == HighsStatus::kOk);
-      REQUIRE(h.setOptionValue("lp_backend", backend) == HighsStatus::kOk);
-      REQUIRE(h.setOptionValue("presolve", presolve) == HighsStatus::kOk);
-      REQUIRE(h.passModel(lp) == HighsStatus::kOk);
-      for (HighsInt j = 0; j < 3; ++j)
-        REQUIRE(h.addComplementarityPair(j + 3, j + 6) == HighsStatus::kOk);
-      REQUIRE(h.run() == HighsStatus::kOk);
-      REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
-      REQUIRE(h.getObjectiveValue() == Approx(2.9));
-      REQUIRE(h.getInfo().mip_dual_bound == Approx(2.9));
-      const auto& value = h.getSolution().col_value;
-      REQUIRE(2 * value[0] + 3 * value[1] + 4 * value[2] <= 6 + 1e-7);
-      for (HighsInt j = 0; j < 3; ++j) {
-        REQUIRE(std::abs(value[j] - std::round(value[j])) <= 1e-7);
-        REQUIRE(value[j] + value[j + 3] == Approx(1));
-        REQUIRE(std::abs(value[j + 3] * value[j + 6]) <= 1e-7);
-        REQUIRE(h.getLp().integrality_[j] == HighsVarType::kInteger);
-      }
-      h.resetGlobalScheduler(true);
+  for (const std::string& presolve : {"off", "on"}) {
+    INFO("backend=" << backend << ", presolve=" << presolve);
+    Highs h;
+    REQUIRE(h.setOptionValue("output_flag", false) == HighsStatus::kOk);
+    REQUIRE(h.setOptionValue("lp_backend", backend) == HighsStatus::kOk);
+    REQUIRE(h.setOptionValue("presolve", presolve) == HighsStatus::kOk);
+    REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+    for (HighsInt j = 0; j < 3; ++j)
+      REQUIRE(h.addComplementarityPair(j + 3, j + 6) == HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getObjectiveValue() == Approx(2.9));
+    REQUIRE(h.getInfo().mip_dual_bound == Approx(2.9));
+    const auto& value = h.getSolution().col_value;
+    REQUIRE(2 * value[0] + 3 * value[1] + 4 * value[2] <= 6 + 1e-7);
+    for (HighsInt j = 0; j < 3; ++j) {
+      REQUIRE(std::abs(value[j] - std::round(value[j])) <= 1e-7);
+      REQUIRE(value[j] + value[j + 3] == Approx(1));
+      REQUIRE(std::abs(value[j + 3] * value[j + 6]) <= 1e-7);
+      REQUIRE(h.getLp().integrality_[j] == HighsVarType::kInteger);
     }
+    h.resetGlobalScheduler(true);
   }
+}
+}  // namespace
+
+TEST_CASE("complementarity-doubleton-retains-integer",
+          "[highs_test_presolve_rules]") {
+  checkComplementarityDoubletonRetainsInteger("highs");
+}
+
+// Hidden ([.]): run in its own process by ctest unit_tests_upstream_mip. The
+// upstream plugin keeps its own global scheduler, which a MIP run starts at
+// the default thread count and resetGlobalScheduler cannot reach; sharing a
+// process with the conformance tests would make their threads=1 requests fail.
+TEST_CASE("complementarity-doubleton-retains-integer-upstream",
+          "[highs_test_presolve_rules][.][upstream_mip_process]") {
+  if (!lpBackendAvailable(LpBackendKind::kHiGHSUpstream)) return;
+  checkComplementarityDoubletonRetainsInteger("highs-upstream");
 }
