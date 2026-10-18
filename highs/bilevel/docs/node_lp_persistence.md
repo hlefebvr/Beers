@@ -40,6 +40,16 @@ other traces. No mechanism was added for them.
 
 ## Validity tokens
 
+Primal snapshots are retained only when the original computation actually ran
+FTRAN. A zero RHS leaves `local_density = -1`; in that case the cache is
+invalidated without scanning or copying the basis, nonbasic values or result.
+The next call reconstructs the same zero RHS and basic values through the
+original path. There is no FTRAN to save, and the cache validation/snapshot
+passes can cost more than that original computation on sparse node LPs.
+Computations that did run FTRAN keep the existing exact-reuse guards and
+density-update behavior. This is a profitability change, not a new arithmetic
+path or a global disable of persistence.
+
 `HEkk::factor_generation_` is bumped by every INVERT, factor update, pivot,
 iterate restore and NLA reset and is never reset. `PersistentWorkKey` adds the
 matrix generation, dimensions, nonzero count and scaling space (the unscaled

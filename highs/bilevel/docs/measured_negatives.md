@@ -230,6 +230,28 @@ reachable via its PR ref). Do not re-propose without a guard that predicts
 per-iteration primal cost and seed-paired evidence on solved time; cheaper
 cleanup calls alone did not convert into solved-time gains.
 
+**Omitting immutable primal-snapshot validation: mixed, not retained.** On
+2026-10-17, `ad2d8955cd` removed repeated finite/numeric checks of immutable
+primal snapshots on top of the zero-RHS snapshot saving (`c85cad3dc0`, PR #29).
+The finite-publication invariant and bitwise input comparisons preserved the
+reported search work, but the extra optimization did not consistently pay.
+On metalgearray, 264 Lungo instances, 300 s, four single-threaded jobs pinned
+to separate L3 domains, the combined candidate reduced common-solved SGM10
+by only 0.20% versus unchanged PR #23; the simpler candidate reduced it by
+0.44%. Both retained 239 optimal / 25 time-limit results and identical
+nodes, LP iterations and synthetic ticks on all 239 common solves. These
+subpercent single-sweep differences alone do not establish a stable ranking.
+Seven rotating isolated repetitions on two OR5x500 instances, including one
+on two CPUs, found the extra change about 0.67-0.75% slower than the simpler
+candidate in median process CPU, despite earlier selected-case gains on
+2AP and OR30x250. A 10% OR loss in the combined full sweep did not recur
+in those controls; its cause remains unproven. Retain only the four-line
+zero-RHS profitability guard and the original reuse validation. This is a
+measured profitability decision, not a correctness rejection. Raw pins,
+reports and scripts: evaluation `scratchpad/overnight-node-lp-20261017/`
+(`PRIMAL_V2_ISOLATED.md`, `PRIMAL_OR_REPEATS.md`, `PRIMAL_V1_FULL.md` in
+`reports/`). No option or default changed.
+
 ---
 
 ## 2. Unsound reductions — do not re-enable

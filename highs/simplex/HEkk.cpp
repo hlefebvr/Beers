@@ -3700,6 +3700,10 @@ bool HEkk::reuseComputedPrimal() {
 void HEkk::storeComputedPrimal(const double input_density,
                                const double local_density) {
   has_primal_cache_ = false;
+  // No FTRAN was needed for a zero RHS. Rebuilding those zeros is cheaper
+  // than snapshotting and validating the basis, all nonbasic values and the
+  // result. Invalidate the previous snapshot before declining this one.
+  if (local_density < 0) return;
   const HighsInt num_tot = lp_.num_col_ + lp_.num_row_;
   if (!std::isfinite(input_density)) return;
   for (HighsInt i = 0; i < lp_.num_row_; ++i)
