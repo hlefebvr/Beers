@@ -380,6 +380,7 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
           padm_opts.time_limit      = options.padm_time_limit();
           padm_opts.max_iteration   = options.padm_max_iteration();
           padm_opts.bnb_time_limit  = options.time_limit();
+          padm_opts.nominal_time_limit = options.time_limit();
           padm_opts.threads         = configured_threads();
           padm_opts.ipm_init        = options.padm_ipm_init();
           padm_opts.seed_primal     = options.padm_seed_primal();

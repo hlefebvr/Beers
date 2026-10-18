@@ -409,11 +409,21 @@ namespace highs::bilevel
       {
         // 30 s keeps every measured hit (5.6-26 s at -t 300) and halves the
         // burn where the start LP alone costs 40-55 s (ex9/ex10)
+        //
+        // Sized from the NOMINAL -t (#27): bnb_time_limit used to be -t
+        // minus the wall preparation time in every mode, so 0.1 of it moved
+        // with machine load, and a fallback that runs to its cap
+        // (mine-90-10_50_50: result=time-nofeas) stopped its last LP at a
+        // load-dependent iteration under HBS_DETERMINISTIC.  Deterministic
+        // mode now keeps bnb_time_limit nominal anyway
+        // (set_budget_after_preparation); nominal_time_limit makes this cap
+        // the same in wall mode.  heur_budget still clamps the cap to the
+        // effort and wall actually left.
         const double t = root_primal_config().dvs_nopoint_time;
         if (t >= 0.0)
           return t;
         return std::min(30.0,
-          0.1 * double(r_.heur_.padm_opts_.bnb_time_limit));
+          0.1 * double(r_.heur_.padm_opts_.nominal_time_limit));
       }
 
       // HBS_DVS_NOPOINT (default ON, see root_primal.hpp): the root is done (this call point is
@@ -2088,10 +2098,9 @@ namespace highs::bilevel
             // fresh thread: aux solves must not run on the engine thread
             // (thread-local scheduler mismatch; see polish_candidate)
             auto fut = std::async(std::launch::async,
-              [this, data_out, cap]
+              [this, data_out, cap, wall_left = r_.heur_.wall_left(data_out)]
               { return r_.heur_.rounding_->run(data_out->mip_solution, cap,
-                                      /*kkt_consistent=*/true,
-                                          r_.heur_.wall_left(data_out)); });
+                                      /*kkt_consistent=*/true, wall_left); });
             bool found = false;
             try { found = fut.get(); }
             catch (const std::exception&) {}
@@ -2318,10 +2327,11 @@ namespace highs::bilevel
             // ("global scheduler has already been initialized").  A fresh
             // thread gets its own thread-local executor (this is also why
             // the greedy/rounding async lanes are safe).
+            const Real wall_left = r_.heur_.wall_left(data_out);
             auto fut = std::async(std::launch::async,
               [&] { return r_.heur_.rounding_->run(vec, cap,
                                           /*kkt_consistent=*/true,
-                                          r_.heur_.wall_left(data_out)); });
+                                          wall_left); });
             bool ok = false;
             try { ok = fut.get(); }
             catch (const std::exception&) {}

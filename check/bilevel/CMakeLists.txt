@@ -694,6 +694,33 @@ if(BUILD_BILEVEL)
     ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1;HBS_DVS=0;HBS_DVS_ROOTLP=0;HBS_DVS_NOPOINT=0;HBS_CLNS=0;HBS_ROOT_OVERLAY=0"
     FAIL_REGULAR_EXPRESSION "\\[(dvs|clns|root-overlay|root-stack)"
     PASS_REGULAR_EXPRESSION "Status +Optimal")
+  #  * dvs_nopoint_repro: mine-90-10_50_50 is bilevel infeasible (exit 2), so
+  #    no point exists and the no-point DVS fallback runs its feasibility
+  #    phase to its cap (result=time-nofeas), stopping its last elastic LP on
+  #    work.  Four runs must give the same fingerprint (lp_iters, ticks,
+  #    effort): the cap used to be sized from -t minus the WALL preparation
+  #    time, which moved that last LP's stop with machine load (#27).
+  #    HBS_DVS_TIME=0.02 makes the root LP (~0.1 effort s) "too expensive"
+  #    for the root-LP DVS lane (> 4 x its cap), so the lane is skipped and
+  #    the EARLY no-point fallback runs on every platform.  Without it the
+  #    fallback ran only where the lane ended on gap-lp-fail (macOS arm64);
+  #    on Linux x86-64 the lane ends time-nofeas, the root then proves
+  #    infeasibility and no fallback runs at all.  The expect-tag makes a
+  #    missing fallback a FAILURE, never a skip.  -t 12 (cap 1.2 effort s,
+  #    ~2 s a run) is a limit where the old cap stopped the last LP mid-solve
+  #    on both platforms (ccbc00dc6e, repeated runs: lp_iters 11,942-11,972
+  #    on macOS arm64, 11,310-11,312 on Linux x86-64); at other limits it
+  #    can end between LPs and reproduce by luck.
+  add_test(
+    NAME hbs_dvs_nopoint_repro
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
+            --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+            --instance "${HBS_INSTANCE_ROOT}/benchmark-pure-integer/mine-90-10_50_50"
+            --time-limit 12 --expect-exit 2 --expect-tag "[dvs-nopoint]"
+            --repeat 4
+  )
+  set_tests_properties(hbs_dvs_nopoint_repro
+    PROPERTIES ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1;HBS_DVS_TIME=0.02")
 
   # ---------------------------------------------------------------------------
   # User-defined bilevel heuristics (highs/bilevel/core/bilevel_heuristic.h,

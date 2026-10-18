@@ -130,3 +130,136 @@ In deterministic mode the same budgets are driven by cumulative simplex WORK -- 
     synthetic ticks/s max/min  3.0x   (CV 0.40)
 
 so ticks track wall time about 13x better. The residual 3x is a documented tolerance, not exactness: a budget calibrated to T seconds is T within roughly that factor across model classes.
+
+# Auxiliary-LP stops and budget sizing (issue #27, 2026-10-17)
+
+**Merged into the LP-interface tree (#25, 2026-10-18).**  #27's fixes were
+written against the raw `Highs` polish of the bilevel branch (PR #31).  In
+this tree the polish is an auxiliary LP behind the solver-neutral
+`LpSolverInterface`, so they now apply through the interface on every
+backend (`highs`, `highs-upstream`, `cplex`):
+
+- every `LpSolveRequest` limit is relative to that solve (the HiGHS backends
+  offset `time_limit` by the instance's run clock and restore it), so the
+  lifetime-budget bug cannot recur on any persistent auxiliary LP;
+- under `HBS_DETERMINISTIC` each polish solve stops on the backend's work
+  units (`work_deadline` = the polish LP's current `effort()` + max(1, the
+  fire's remaining effort x `HBS_TICKS_PER_SEC`)), not on a callback on a
+  concrete `Highs`;
+- one wall deadline per FIRE (`BilevelRounding::run`'s `wall_left`, from
+  `HeuristicManager::wall_left`) is shared by all its solves; in deterministic
+  mode it is the `-t` wall left only, because the current contract above
+  supersedes the relative `kHeurWallFactor` nets (#30 removed them from DVS,
+  the user services and the PADM lanes in deterministic mode; #31's
+  max(1, 5 x cap) + 0.05 s polish net was therefore not ported);
+- `build_polish()` clears its bookkeeping before a rebuild;
+- the no-point DVS cap reads `nominal_time_limit`; deterministic mode already
+  keeps `bnb_time_limit` nominal (`set_budget_after_preparation`), so the
+  change only matters in wall mode there.
+
+The subsections below are #31's record as written for the raw-`Highs`
+branch.  Where they describe a deterministic-mode wall net or a budget sized
+from the wall-reduced `bnb_time_limit`, they hold in this tree only for wall
+mode (`HBS_DETERMINISTIC=0`).
+
+## Contract (as of #31, raw-`Highs` polish)
+
+Under `HBS_DETERMINISTIC` an auxiliary LP that can run into its budget stops
+on WORK: a `kCallbackSimplexInterrupt` callback compares the model's
+`cumulativeSyntheticTick()` with a per-solve stop tick.  Its `time_limit` is
+only a wall safety net, and every site clamps that net to the `-t` wall left
+(`HeuristicManager::wall_left`).  The nets are NOT uniform (in this tree:
+the relative parts apply in wall mode only, see above):
+
+| Site | Wall net under `HBS_DETERMINISTIC` |
+|---|---|
+| DVS (`dvs_budget_mode`, `DualVertexSearch::run_lp`) | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
+| user dual completion (`user_complete_duals`) | per solve: min(`-t` deadline left, max(1, kHeurWallFactor x budget) + 0.05 s) |
+| user follower response | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
+| PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap |
+| PADM lane (`padm_run_lane`; default on at `-j` >= 2, `HBS_PADM_LANES=1`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
+| greedy follower LP (`BilevelGreedy::give_budget`) | the `-t` deadline only (no factor x cap) |
+| rounding polish (`BilevelRounding::run`, #27) | per FIRE: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s), shared by its solves |
+
+`kHeurWallFactor` is 5 (`root_primal.hpp`).  The polish only joined this
+contract with #27: before, its LP stopped on a wall limit, and
+neos-933966_0_100's first polish ended at 8,282 or 8,368 iterations
+depending on the run; its first version of the net (commit 3e3a5913d3) was
+per solve and ignored the `-t` wall left, which b15881cfed corrected.
+
+`Highs::time_limit` is read against the instance's CUMULATIVE run clock.
+Every model that persists across solves must offset it by `getRunTime()`;
+the polish wrote an absolute cap, which made one fire's cap a budget over
+all fires together (#27).  Behind the LP interface the HiGHS backends do this
+offset for every request.
+
+## Size effort budgets from deterministic quantities only
+
+`padm_opts_.bnb_time_limit` is `-t` minus the WALL preparation time
+(`set_heuristic_time_budget`), so any budget sized from it moves with machine
+load in its last digits.  That is invisible until a heuristic runs to the
+cap: then the stop tick of its last LP moves with it.  mine-90-10_50_50 at
+`-j 1 -t 60` showed exactly that in the no-point DVS fallback (lp_iters
+82,068-82,084, `result=time-nofeas`); the wall safety net never bound.
+`dvs_nopoint_cap()` now reads `padm_opts_.nominal_time_limit`, the `-t` as
+given, and `hbs_dvs_nopoint_repro` repeats that run three times.
+
+Still sized from `bnb_time_limit` (effort budgets that can carry load-dependent
+digits when they bind exactly; in this tree wall mode only, since
+deterministic mode keeps `bnb_time_limit` nominal and charges the pool in
+work):
+
+- `bnb_time_left()`, and so every `heur_budget()` clamp near the end of the
+  effort budget;
+- PADM's root/alt tick cap, `heur_pool_left()` (`padm_run_root`): what is
+  left of the soft root pool, which is drawn down in WALL seconds by the
+  engines ahead of PADM, so the cap carries their wall time -- the accepted
+  cost of the 2026-09-19 decision recorded at `charge_heur_spent` in
+  `kkt_heuristics.cpp`;
+- the PADM lane cap, `heur_pool_` = max(2, 0.05 x `bnb_time_limit`)
+  (`HBS_HEUR_POOL_FRAC`; the lane launch): the pass-entry pool, never drawn
+  down, whose load-dependent digits come from the wall-reduced
+  `bnb_time_limit` itself;
+- the same two caps' `0.1 x bnb_time_limit` fallback, reached only when
+  `heur_pool_` is 0, i.e. `HBS_HEUR_POOL_FRAC <= 0` AND `HBS_HEUR_POOL_K <= 0`
+  (`heur_pool_size`; with FRAC <= 0 alone the legacy root-work pool, at least
+  2 s, applies);
+- the greedy completion's uncapped budget; `user_call_cap()`'s 0.05 default;
+  the node-heuristic pools.
+
+## Expected behaviour change of the det polish clamp (#27)
+
+A polish that runs into its cap now stops after cap x `HBS_TICKS_PER_SEC`
+ticks (5 effort seconds = 1.05e9 ticks at the defaults) instead of 5 wall
+seconds.  Ticks match wall seconds only on the machine that calibrated
+`HBS_TICKS_PER_SEC`, and per model class only within the ~3x tolerance
+above, so the polish's wall time and iteration count change wherever it
+reaches its cap.  Measured on the Mac (loaded; `-t 120`, root polish):
+
+| Instance | Before (wall stop) | After (tick stop) |
+|---|---|---|
+| eilA101-2_0_100 | 5.13 s | 1.79 s, 1,151 iterations |
+| nw04-0.500000 | 5.15 s | 2.0 s, 1,812 iterations |
+| tbfp-network_0_100 | 5.15 s | 3.1 s, 4,682 iterations |
+| s250r10_0_100 | 5.6 s | 3.1 s, 16,944 iterations |
+| square41_0_100 | 6.0-6.7 s | 5.6 s, 405 iterations |
+| neos-933966_0_100 | 5.07 s (8,282-8,368 it.) + alt 0.05 s (0 it.) | 5.97 s (9,030 it.) + alt 4.04 s (9,379 it.) |
+
+No status, incumbent or bound changed on these runs; neos-933966's alt
+polish runs at all only because of the per-solve time-limit fix.
+
+One incumbent was lost on motherbase (Linux x86-64, the lungo run of PR #31,
+`-t 300`): nursesched-medium-hint03_0_100.  The old wall-stopped root polish
+(4.7 s in the archived run) found 43609.13 in both default-arm runs and in an
+older studies run; the tick-stopped polish ends earlier on that machine and
+finds nothing, so the time-limit incumbent is 44254.53.  The dual bound is
+43317 in both arms.  Accepted (user decision, 2026-10-17) as the price of a
+deterministic polish: the old result depended on how much LP work fit into
+5 wall seconds on the machine at hand.
+
+## Known remaining wall stops
+
+A DVS call whose work model underestimates its LPs by more than
+`kHeurWallFactor` still ends on the wall net (archived `-t 300` logs:
+`DVS (no point)` 150.05 s on neos-5049753-cuanza_50_50, i.e. exactly
+5 x 30 + 0.05), and is load-dependent there by construction.

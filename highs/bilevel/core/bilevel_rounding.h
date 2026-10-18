@@ -93,10 +93,15 @@ namespace highs::bilevel
         // With integer columns present that guarantee weakens: they are
         // fixed at ROUNDED values, so a fractional-integer candidate may
         // polish infeasible -- which just discards it, never unsounds it.
+        //
+        // wall_left: the -t wall the caller has left (HeuristicManager::
+        // wall_left); it is the deadline of the whole FIRE, counted from
+        // run()'s entry and shared by every polish solve of the fire.
+        // +inf = no deadline.
         bool
         run(const std::vector<Real>& point, Real time_cap,
             bool kkt_consistent = false,
-            Real wall_cap = std::numeric_limits<Real>::infinity());
+            Real wall_left = std::numeric_limits<Real>::infinity());
 
         // Full original-space solution vector of the accepted polish LP --
         // inject it verbatim (it satisfies every model row, including any
@@ -147,6 +152,9 @@ namespace highs::bilevel
         double
         polish_ticks_used() const;
         double polish_ticks0_ = 0.0;
+        /// Deterministic mode: the absolute polish-LP effort() at which the
+        /// current polish solve stops (LpSolveRequest::work_deadline; set
+        /// per solve by run() from the fire's remaining effort).
         double polish_stop_tick_ = 0.0;
 
         // Plain-LP copy of the KKT model.  The pair vectors MUST be cleared:
