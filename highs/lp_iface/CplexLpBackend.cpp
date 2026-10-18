@@ -271,9 +271,18 @@ CplexLpBackend::CplexLpBackend() {
   // automatic count, which lets CPXlpopt and the barrier take every core
   // for an instance whose policy is kInherit (the node LP, the M7 barrier
   // recovery).  HiGHS's LP solves are serial unless `parallel` is on, so
-  // this matches it; LpSettings::parallel = kOn (0) and a kFixed policy
-  // still choose more, and clone() copies the value.
+  // this matches it; only a kFixed policy chooses more (configure()), and
+  // clone() copies the value.  CPLEX's barrier, concurrent (CPXlpopt) and
+  // sifting threads are all bounded by this parameter (barrier and CPXlpopt
+  // at 1: user+sys CPU / wall 1.00 on the ex9_50_50 root LP).
   CPXsetintparam(env_, CPX_PARAM_THREADS, 1);
+  // No list of changed parameters at the start of each optimization.  CPLEX
+  // builds that list (a scan of its whole parameter table, a binary search
+  // per entry) on every optimizer call even with no output channel; on the
+  // node LP's warm re-solves it was most of the per-call cost (a
+  // 0-iteration dual re-solve of a 46-row LP: 24 us with it, 1.7 us
+  // without).  Display only: deterministic time and results are unchanged.
+  CPXsetintparam(env_, CPX_PARAM_PARAMDISPLAY, CPX_OFF);
   lp_ = CPXcreateprob(env_, &status, "lp_iface");
   if (lp_ == nullptr) {
     construction_error_ = "CPLEX problem not created: " + std::to_string(status);
@@ -385,14 +394,16 @@ LpReturn CplexLpBackend::configure(const LpSettings& settings) {
             env_, CPX_PARAM_ITLIM,
             static_cast<CPXLONG>(std::min<long long>(
                 settings.iteration_limit, lp_iface_cplex::kCpxMaxIterations)))));
-  // Intra-solve parallelism: off = one thread; on = CPLEX's automatic
-  // count.  A kSerial or kFixed policy overrides it at each solve.
-  if (settings.parallel != LpToggle::kDefault &&
+  // Intra-solve parallelism under kInherit: off = one thread; on leaves
+  // the count as it is (1 unless a kFixed policy chose more).  CPLEX has no
+  // scheduler to inherit a size from, and its own automatic count (0) is
+  // every core of the machine, which would oversubscribe a -j run; a caller
+  // that wants CPLEX threads names the count with kFixed.  A kSerial or
+  // kFixed policy sets the count at each solve.
+  if (settings.parallel == LpToggle::kOff &&
       settings.threads == LpThreads::kInherit)
-    status = lpWorseReturn(
-        status, lp_iface_cplex::ret(CPXsetintparam(
-                    env_, CPX_PARAM_THREADS,
-                    settings.parallel == LpToggle::kOff ? 1 : 0)));
+    status = lpWorseReturn(status, lp_iface_cplex::ret(CPXsetintparam(
+                                       env_, CPX_PARAM_THREADS, 1)));
   // The method is applied per solve (each maps to its own optimizer call);
   // a first-order method does not exist here.
   if (settings.method == LpMethod::kFirstOrder) status = LpReturn::kError;
@@ -424,6 +435,7 @@ bool CplexLpBackend::honoursInterrupt(LpMethod method) const {
 
 void CplexLpBackend::touched(bool structural) {
   crossed_verdict_ = false;
+  solve_state_valid_ = false;
   basis_state_ = 0;
   header_state_ = 0;
   primal_valid_ = false;
@@ -859,9 +871,39 @@ LpReturn CplexLpBackend::writeRowBounds(LpIndex num, const LpIndex* rows,
     rowForm(lower[k], upper[k], sense[k], rhs[k], range[k]);
   }
   if (num == 0) return LpReturn::kOk;
-  int status = CPXchgsense(env_, lp_, num, rows, sense.data());
-  if (status == 0) status = CPXchgrhs(env_, lp_, num, rows, rhs.data());
-  if (status == 0) status = CPXchgrngval(env_, lp_, num, rows, range.data());
+  // Write only what changed: CPXchgsense drops CPLEX's factorization even
+  // when the sense is the same, a changed rhs or range keeps it.  The
+  // mirror's row_sense_ / row_rhs_ are what CPLEX holds; a range is
+  // rewritten for every row that is or was ranged (CPLEX's rngval of other
+  // rows stays 0, as the full rewrite left it).
+  std::vector<int> sense_rows, rhs_rows, range_rows;
+  std::vector<char> sense_val;
+  std::vector<double> rhs_val, range_val;
+  for (LpIndex k = 0; k < num; k++) {
+    const LpIndex i = rows[k];
+    if (sense[k] != row_sense_[i]) {
+      sense_rows.push_back(i);
+      sense_val.push_back(sense[k]);
+    }
+    if (rhs[k] != row_rhs_[i] || sense[k] != row_sense_[i]) {
+      rhs_rows.push_back(i);
+      rhs_val.push_back(rhs[k]);
+    }
+    if (sense[k] == 'R' || row_sense_[i] == 'R') {
+      range_rows.push_back(i);
+      range_val.push_back(range[k]);
+    }
+  }
+  int status = 0;
+  if (!sense_rows.empty())
+    status = CPXchgsense(env_, lp_, static_cast<int>(sense_rows.size()),
+                         sense_rows.data(), sense_val.data());
+  if (status == 0 && !rhs_rows.empty())
+    status = CPXchgrhs(env_, lp_, static_cast<int>(rhs_rows.size()),
+                       rhs_rows.data(), rhs_val.data());
+  if (status == 0 && !range_rows.empty())
+    status = CPXchgrngval(env_, lp_, static_cast<int>(range_rows.size()),
+                          range_rows.data(), range_val.data());
   if (status == 0) {
     for (LpIndex k = 0; k < num; k++) {
       const LpIndex i = rows[k];
@@ -1221,6 +1263,19 @@ LpReturn CplexLpBackend::setBasis(const LpBasis& basis) {
                         : (has_up ? CPX_AT_UPPER : CPX_FREE_SUPER);
       num_basic--;
     }
+  // Reinstalling the basis CPLEX already holds: nothing to copy.
+  // CPXcopybase would drop the factorization and the pricing norms, so the
+  // next solve refactors and restarts its norms for an unchanged basis (the
+  // node LP does this on backtracks: 464 of 13,378 setBasis calls on
+  // 2AP05-1, 2,931 of 27,790 on enigma-0.5).  CPLEX's own norms for the
+  // basis it holds come from its last solve, as current as any payload, so
+  // a payload is not copied either.
+  if (ensureBasis() && cstat == cstat_ && rstat == rstat_) {
+    cleared_ = false;
+    start_pending_ = false;
+    touched(false);
+    return LpReturn::kOk;
+  }
   int status = CPXcopybase(env_, lp_, n > 0 ? cstat.data() : nullptr,
                            m > 0 ? rstat.data() : nullptr);
   if (status == 0 && basis.payload_backend == LpBackendKind::kCplex &&
@@ -1345,13 +1400,32 @@ void CplexLpBackend::fillResult(int call_status, LpSolveResult& result,
                         : LpSolutionStatus::kInfeasible)
                : LpSolutionStatus::kNone;
   result.basis_valid = type == CPX_BASIC_SOLN;
+  // An optimal basic solution's infeasibilities are computed below from the
+  // vectors this call fetches anyway; CPXgetdblquality recomputes them over
+  // the model on every call (about 7 % of a pure-pair tree's run).  Other
+  // stops keep CPLEX's measures: there CPLEX's primal measure is not the
+  // plain violation of the returned point (it reported 0 where the point
+  // violated a bound by 0.66 after an objective-limit stop).  On 170,000
+  // optimal node and auxiliary solves of six instances the dual values were
+  // identical and the primal ones within 4e-9 (CPLEX recomputes A x, the
+  // slacks here come from its basic solution).
+  // The dual measure is the same computation at every stop with a basic
+  // solution, so it is computed from the vectors there too and only the
+  // primal one is asked of CPLEX: bit-identical to CPXgetdblquality on
+  // 166,000 solves of seven instances, 40,000 of them non-optimal
+  // (objective-limit, infeasible, iteration-limit stops).
+  const bool own_quality =
+      fetch_vectors && type == CPX_BASIC_SOLN && stat == CPX_STAT_OPTIMAL;
+  const bool own_dual = fetch_vectors && type == CPX_BASIC_SOLN && has_dual;
   double q = 0;
   result.max_primal_infeasibility =
-      has_soln && CPXgetdblquality(env_, lp_, &q, CPX_MAX_PRIMAL_INFEAS) == 0
+      !own_quality && has_soln &&
+              CPXgetdblquality(env_, lp_, &q, CPX_MAX_PRIMAL_INFEAS) == 0
           ? q
           : kLpInf;
   result.max_dual_infeasibility =
-      has_dual && CPXgetdblquality(env_, lp_, &q, CPX_MAX_DUAL_INFEAS) == 0
+      !own_dual && has_dual &&
+              CPXgetdblquality(env_, lp_, &q, CPX_MAX_DUAL_INFEAS) == 0
           ? q
           : kLpInf;
   result.simplex_iterations = std::max(0, CPXgetitcnt(env_, lp_));
@@ -1393,6 +1467,74 @@ void CplexLpBackend::fillResult(int call_status, LpSolveResult& result,
     if (n > 0 && CPXgetdj(env_, lp_, col_dual_.data(), 0, n - 1) != 0)
       dual_valid_ = false;
   }
+  if (own_dual) {
+    double primal = kLpInf, dual = kLpInf;
+    if (!infeasibilitiesFromVectors(own_quality, primal, dual)) {
+      // Vectors or basis unavailable: CPLEX's measures.
+      if (own_quality &&
+          CPXgetdblquality(env_, lp_, &q, CPX_MAX_PRIMAL_INFEAS) == 0)
+        primal = q;
+      if (CPXgetdblquality(env_, lp_, &q, CPX_MAX_DUAL_INFEAS) == 0)
+        dual = q;
+    }
+    if (own_quality)
+      result.max_primal_infeasibility = has_soln ? primal : kLpInf;
+    result.max_dual_infeasibility = dual;
+  }
+}
+
+bool CplexLpBackend::infeasibilitiesFromVectors(bool with_primal,
+                                                double& primal,
+                                                double& dual) const {
+  const LpIndex n = numCols(), m = numRows();
+  if ((with_primal && !primal_valid_) || !dual_valid_ || !ensureBasis())
+    return false;
+  // Primal: bound and row violations of the solution, in the mirror's
+  // (true) bounds.
+  double p = 0.0;
+  for (LpIndex j = 0; j < n && with_primal; j++) {
+    const double x = col_value_[j];
+    p = std::max(p, std::max(col_lower_[j] - x, x - col_upper_[j]));
+  }
+  for (LpIndex i = 0; i < m && with_primal; i++) {
+    const double r = row_value_[i];
+    p = std::max(p, std::max(row_lower_[i] - r, r - row_upper_[i]));
+  }
+  // Dual: the reduced cost of every variable against its basis status, in
+  // minimisation form.  CPLEX's d = c - A^T y; a row's logical is +e_i
+  // ('L', 'E') or -e_i ('G', 'R'), so its reduced cost is -y_i or y_i.
+  const double s = sense_ == LpSense::kMaximize ? -1.0 : 1.0;
+  auto violation = [](int status, double d) {
+    switch (status) {
+      case CPX_AT_LOWER:
+        return std::max(0.0, -d);
+      case CPX_AT_UPPER:
+        return std::max(0.0, d);
+      default:  // basic, free nonbasic
+        return std::fabs(d);
+    }
+  };
+  double d = 0.0;
+  for (LpIndex j = 0; j < n; j++) {
+    int status = cstat_[j];
+    // A fixed column may sit at either bound.
+    if (status != CPX_BASIC && col_lower_[j] == col_upper_[j]) continue;
+    d = std::max(d, violation(status, s * col_dual_[j]));
+  }
+  for (LpIndex i = 0; i < m; i++) {
+    int status = rstat_[i];
+    const char sense = row_sense_[i];
+    if (status != CPX_BASIC && sense == 'E') continue;
+    const double y = s * row_dual_[i];
+    double dj = sense == 'G' || sense == 'R' ? y : -y;
+    if (status != CPX_BASIC && sense == 'L' &&
+        row_upper_[i] == kLpInf && row_lower_[i] == -kLpInf)
+      status = CPX_FREE_SUPER;  // free row
+    d = std::max(d, violation(status, dj));
+  }
+  if (with_primal) primal = p;
+  dual = d;
+  return true;
 }
 
 LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
@@ -1586,6 +1728,14 @@ LpReturn CplexLpBackend::solveNative(const LpSolveRequest& request,
     start_pending_ = false;
     touched(false);
     fillResult(status, result, true);
+    // What currentSolveState's fillResult(0, ., false) would read now: the
+    // scalars of a successful call, with no time or work.
+    if (status == 0) {
+      solve_state_ = result;
+      solve_state_.seconds = 0.0;
+      solve_state_.work = 0.0;
+      solve_state_valid_ = true;
+    }
     if (result.simplex_iterations >= 0)
       result.simplex_iterations += extra_simplex;
     // The call outcome follows HiGHS's rule: a stop short of a verdict is
@@ -1612,6 +1762,10 @@ LpReturn CplexLpBackend::currentSolveState(LpSolveResult& state) const {
     state.native_status = CPX_STAT_INFEASIBLE;
     state.simplex_iterations = state.ipm_iterations =
         state.crossover_iterations = 0;
+    return LpReturn::kOk;
+  }
+  if (solve_state_valid_) {
+    state = solve_state_;
     return LpReturn::kOk;
   }
   const int stat = ok() ? CPXgetstat(env_, lp_) : 0;

@@ -6068,7 +6068,8 @@ restart:
       if (getLp().rootRaceWillArm()) {
         const std::vector<std::string> all = HighsLpRelaxation::rootLpMethods(
             mo.threads > 0 ? mo.threads
-                           : (HighsInt)highs::parallel::num_threads());
+                           : (HighsInt)highs::parallel::num_threads(),
+            lpBackendFromOptions(mo));
         ms.insert(ms.end(), all.begin() + 1, all.end());
       } else if (getLp().rootLpMethod() != "dual simplex") {
         ms[0] = getLp().rootLpMethod();

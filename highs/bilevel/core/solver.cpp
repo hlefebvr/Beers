@@ -496,16 +496,13 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
         if (!options.lp_backend().empty() || other_backend)
           std::cout << lg::log_row("LP backend", lpBackendName(lp_backend));
         // The root LP methods that race at this thread count (one entry:
-        // no race); the Relaxation row in the Root block names the winner.
-        // The race is HiGHS-only: another backend solves the root LP alone.
+        // no race), on the selected backend; the Relaxation row in the Root
+        // block names the winner.
         {
           std::string methods;
-          if (other_backend)
-            methods = "Dual simplex";
-          else
-            for (const std::string& m :
-                 HighsLpRelaxation::rootLpMethods(effective_threads))
-              methods += (methods.empty() ? "" : ", ") + m;
+          for (const std::string& m :
+               HighsLpRelaxation::rootLpMethods(effective_threads, lp_backend))
+            methods += (methods.empty() ? "" : ", ") + m;
           std::cout << lg::log_row("Root LP", methods);
         }
         if (options.random_seed() != 0)

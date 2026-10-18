@@ -199,9 +199,10 @@ class CplexLpBackend : public LpSolverInterface {
   LpReturn getFarkasRay(bool& has_ray, LpSparseVector& multipliers) override;
   // Tableau queries need the factorization CPLEX keeps after a solve
   // (CPXgetbhead succeeds).  It survives column bound, cost, objective
-  // sense/offset and nonbasic-coefficient edits; a row-bound edit (the
-  // backend rewrites the row's sense), a basic coefficient, setBasis, a
-  // structural edit or a load drops it until the next solve.
+  // sense/offset and nonbasic-coefficient edits and row-bound edits that
+  // keep the row's CPLEX sense (only the rhs or range is written); a sense
+  // change, a basic coefficient, setBasis, a structural edit or a load
+  // drops it until the next solve.
   bool hasFactorization() const override;
   const LpIndex* basicHeader() const override;
   // Nonzeros listed in index order (CPLEX returns dense rows/columns).
@@ -288,6 +289,11 @@ class CplexLpBackend : public LpSolverInterface {
   void fillResult(int call_status, LpSolveResult& result,
                   bool fetch_vectors);
   double rowActivity(LpIndex row, const double* x) const;
+  // Maximum dual (and, with with_primal, primal) infeasibility of the
+  // fetched basic solution, from the vectors and the basis; false when they
+  // are unavailable.
+  bool infeasibilitiesFromVectors(bool with_primal, double& primal,
+                                  double& dual) const;
   // Some row or column bound pair crosses by >= the primal tolerance.
   bool widelyCrossed() const;
   // At a solve with only narrow crossings: hold each at its snap value in
@@ -338,6 +344,12 @@ class CplexLpBackend : public LpSolverInterface {
   // lifetime; the LP callback mirrors the request's flag into it.
   volatile int terminate_ = 0;
   const std::atomic<bool>* interrupt_ = nullptr;
+
+  // currentSolveState() of the last solve, kept from its fillResult until
+  // the next mutating call (touched()), so the scalars are not queried from
+  // CPLEX again (CPXgetdblquality recomputes the infeasibilities per call).
+  LpSolveResult solve_state_;
+  bool solve_state_valid_ = false;
 
   double effort_ = 0.0;
   // The last solve answered kInfeasible from crossed bounds (no CPLEX

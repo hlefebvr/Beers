@@ -987,16 +987,22 @@ LpReturn HighsLpBackend::applyRequest(const LpSolveRequest& request,
     }
   }
   // Thread policy: applied at solve time, not restored (the next solve sets
-  // it again; mip/HighsAuxiliarySolve.h).
+  // it again; mip/HighsAuxiliarySolve.h).  Only an actual change is written:
+  // setOptionValue is a linear option-name scan, and the λ-cleanup and DVS
+  // LPs pass this policy on every one of their many tiny re-solves.
   if (settings_.threads == LpThreads::kSerial) {
-    status = worseStatus(
-        status, highs_.setOptionValue("threads", auxiliarySolveThreads()));
-    status = worseStatus(status,
-                         highs_.setOptionValue("parallel", kHighsOffString));
+    const HighsInt threads = auxiliarySolveThreads();
+    if (options.threads != threads)
+      status =
+          worseStatus(status, highs_.setOptionValue("threads", threads));
+    if (options.parallel != kHighsOffString)
+      status = worseStatus(status,
+                           highs_.setOptionValue("parallel", kHighsOffString));
   } else if (settings_.threads == LpThreads::kFixed) {
-    status = worseStatus(
-        status,
-        highs_.setOptionValue("threads", HighsInt{settings_.num_threads}));
+    if (options.threads != HighsInt{settings_.num_threads})
+      status = worseStatus(
+          status,
+          highs_.setOptionValue("threads", HighsInt{settings_.num_threads}));
   }
   return returnFromHighs(status);
 }
@@ -1487,6 +1493,12 @@ void HighsLpBackend::sampleNodeResolveIterations(HighsInt iterations) {
     freeze_guard_latched_ = true;
     highs_.disableFrozenRandvec();
   }
+}
+
+bool HighsLpBackend::barrierSolverAvailable(const std::string& solver) {
+  Highs probe;
+  probe.setOptionValue("output_flag", false);
+  return probe.setOptionValue("solver", solver) == HighsStatus::kOk;
 }
 
 void HighsLpBackend::setCallbackChain(HighsCallbackFunctionType chain,
