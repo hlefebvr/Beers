@@ -106,6 +106,19 @@ if(BUILD_BILEVEL)
             --require "^  Compl[.] cuts +off$"
             --require "^ +[*] PADM +-?[0-9]"
             --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
+  # --memory-limit: a (near-)zero cap on the open-node storage estimate stops
+  # the solve at the first node with the dedicated status, reporting bounds
+  # instead of being killed.  The live available-memory check is not exercised
+  # here: it only fires for a process holding >= 1 GB.
+  add_test(
+    NAME hbs_memory_limit_stop
+    COMMAND $<TARGET_FILE:highs-bilevel-bin>
+            -i "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
+            -t 30 --memory-limit 1e-9
+  )
+  set_tests_properties(hbs_memory_limit_stop PROPERTIES
+    PASS_REGULAR_EXPRESSION "Status +Memory limit reached")
+
   # Every knob a preset sets has a row in solver_options.md, so a renamed or
   # deleted knob fails here instead of silently measuring the defaults.
   add_test(

@@ -56,7 +56,8 @@ enum HighsBilevelExitCode : int {
   kExitTimeLimit  = 3,  // time limit reached; incumbent may or may not exist
   kExitNumeric    = 4,  // numerical trouble / any other MIP exit code
   kExitSuboptimal = 5,  // (not currently produced) unproven incumbent
-  kExitInProgress = 6   // (not currently produced) solve() set no status
+  kExitInProgress = 6,  // (not currently produced) solve() set no status
+  kExitMemoryLimit = 7  // stopped by the memory limit; incumbent may or may not exist
 };
 
 // getopt_long values for the long-only options (no short letter): any
@@ -71,7 +72,8 @@ enum HighsBilevelLongOpt : int {
   kOptNoBuiltinRootHeur = 1006, // --no-builtin-root-heur
   kOptCheckFollowerUnboundedness = 1007,
   kOptFollowerUnboundednessTimeLimit = 1008,
-  kOptNoCheckFollowerUnboundedness = 1009
+  kOptNoCheckFollowerUnboundedness = 1009,
+  kOptMemoryLimit  = 1010   // --memory-limit <GB>
 };
 
 static int
@@ -83,6 +85,7 @@ exit_code_of(highs::bilevel::core::StatusCode status)
     case SC::OPTIMAL:     return kExitOptimal;
     case SC::INFEASIBLE:  return kExitInfeasible;
     case SC::TIME_LIMIT:  return kExitTimeLimit;
+    case SC::MEMORY_LIMIT: return kExitMemoryLimit;
     case SC::NUMERIC:     return kExitNumeric;
     case SC::SUBOPTIMAL:  return kExitSuboptimal;
     case SC::INPROGRESS:  return kExitInProgress;
@@ -132,6 +135,7 @@ main(int argc, char** argv)
     { "check-follower-unboundedness", no_argument, nullptr, kOptCheckFollowerUnboundedness },
     { "no-check-follower-unboundedness", no_argument, nullptr, kOptNoCheckFollowerUnboundedness },
     { "follower-unboundedness-time-limit", required_argument, nullptr, kOptFollowerUnboundednessTimeLimit },
+    { "memory-limit",         required_argument, nullptr, kOptMemoryLimit },
     { "help",                 no_argument,       nullptr, 'h' },
     // Accept and ignore -s (solver backend) for compatibility with test script
     { nullptr, no_argument, nullptr, 0 }
@@ -143,6 +147,7 @@ main(int argc, char** argv)
   int         time_limit    = 3600;
   bool        check_follower_unboundedness = true;
   double      follower_unboundedness_time_limit = 1.0;
+  double      memory_limit_gb = 0.0;  // 0 = no deterministic cap (live check only)
   // The root-aggregated SD block is unconditional (only HBS_SD_EXACT
   // pre-empts it), so there is no option for it.  -R and -X are GONE: they
   // are absent from short_opts_ext above, so both are REJECTED with
@@ -206,6 +211,11 @@ main(int argc, char** argv)
     + " -i <instance> [options]\n"
       "\n  -i, --instance <path>     instance to solve (required)\n"
       "  -t, --time-limit <secs>   wall-clock limit\n"
+      "      --memory-limit <GB>   deterministic cap on the open-node storage\n"
+      "                            estimate (default: none). Independent of this,\n"
+      "                            the solve stops when the memory still available\n"
+      "                            to the process runs low (--highs-option\n"
+      "                            mip_min_free_memory=<MB>; 0 turns it off)\n"
       "  -r, --relaxation <mode>   lp-lp (default) | mip-lp\n"
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
@@ -235,7 +245,8 @@ main(int argc, char** argv)
       "  -h, --help                this message\n"
       "\n  The root-aggregated SD block is ON unconditionally.\n"
       "\nExit status: 0 optimal, 1 error (usage/instance/exception),\n"
-      "  2 infeasible, 3 time limit, 4 numerical trouble, 5 suboptimal.\n";
+      "  2 infeasible, 3 time limit, 4 numerical trouble, 5 suboptimal,\n"
+      "  7 memory limit.\n";
 
   // strict numeric parse: atoi/atof silently return 0 on garbage, which
   // turns "-t abc" into an instant timeout instead of a diagnostic
@@ -308,6 +319,10 @@ main(int argc, char** argv)
         case 'j': threads       = std::max(1, parse_int(optarg, "thread count (-j)")); break;
         case kOptParallelTree: parallel_tree_mode = 1; break;
         case kOptSerialTree:   parallel_tree_mode = 0; break;
+        case kOptMemoryLimit:
+          memory_limit_gb = parse_double(optarg, "memory limit in GB (--memory-limit)");
+          if (memory_limit_gb < 0.0) { std::cerr << "--memory-limit must be >= 0\n" << usage_string << std::endl; return kExitError; }
+          break;
         case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
         case kOptHighsOption:
           {
@@ -462,6 +477,7 @@ main(int argc, char** argv)
         .time_limit(Real(time_limit))
         .check_follower_unboundedness(check_follower_unboundedness)
         .follower_unboundedness_time_limit(follower_unboundedness_time_limit)
+        .memory_limit_gb(Real(memory_limit_gb))
         .branching_rule(branching_rule)
         .verbose(verbose)
         .complementarity_cuts(complementarity_cuts)

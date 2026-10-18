@@ -62,7 +62,8 @@ public enum HighsModelStatus
     kSolutionLimit,
     kInterrupt,
     kMemoryLimit,
-    kHighsInterrupt
+    kHighsInterrupt,
+    kMemoryStop
 }
 
 public enum HighsIntegrality

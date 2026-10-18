@@ -50,6 +50,7 @@ HighsDebugStatus debugInfo(const HighsOptions& options, const HighsLp& lp,
     case HighsModelStatus::kSolutionLimit:
     case HighsModelStatus::kInterrupt:
     case HighsModelStatus::kHighsInterrupt:
+    case HighsModelStatus::kMemoryStop:
     case HighsModelStatus::kUnknown:
       // Should have info
       assert(have_info == true);

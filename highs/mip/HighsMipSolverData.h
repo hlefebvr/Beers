@@ -494,6 +494,11 @@ struct HighsMipSolverData {
   // (root reduced-cost tightenings, queue bounding), waits
   // for the next pause, where the usual serial addIncumbent runs.  Mutable:
   // workers hold a const reference to this object.
+  // Memory stop (checkLimits): sticky once raised; the live reading is
+  // rate-limited to one per memory_check_interval seconds of solve time.
+  mutable std::atomic<bool> memory_stop_{false};
+  mutable std::atomic<double> memory_next_check_{0.0};
+  bool memoryStop() const;
   mutable std::atomic<double> async_upper_limit_{kHighsInf};
   mutable std::atomic<double> async_optimality_limit_{kHighsInf};
   // Whether the atomics above are in use: only the ASYNCHRONOUS tree search
