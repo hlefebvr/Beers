@@ -20,6 +20,7 @@
 #include <iostream>
 #include <set>
 
+#include "bilevel/data/env_flag.hpp"
 #include "lp_data/HighsLpUtils.h"
 #include "parallel/HighsParallel.h"
 #include "simplex/HEkkPrimal.h"
@@ -28,6 +29,12 @@
 #include "util/HighsNodeLpTiming.h"
 
 using std::fabs;
+
+static bool dseFtranUnorderedEnabled() {
+  static const bool enabled =
+      ::highs::bilevel::util::hbs_env_on("HBS_DSE_FTRAN_UNORDERED", true);
+  return enabled;
+}
 
 // A/B gates for the warm-resolve levers (both default ON; set =0 to measure
 // the pre-lever behavior against the same library build -- the app links
@@ -2238,9 +2245,21 @@ void HEkkDual::updateFtranDSE(HVector* DSE_Vector) {
   simplex_nla->unapplyBasisMatrixRowScale(*DSE_Vector);
 
   // Perform FTRAN DSE
-  simplex_nla->ftranInScaledSpace(*DSE_Vector,
-                                  ekk_instance_.info_.row_DSE_density,
-                                  analysis->pointer_serial_factor_clocks);
+  // The serial DSE consumer reads the result array and count, not index
+  // order. Its original packed BTRAN data remain intact for factor updates.
+  // Task/multi strategies keep the ordinary ordered-output path.
+  if (ekk_instance_.info_.simplex_strategy == kSimplexStrategyDualPlain &&
+      dseFtranUnorderedEnabled()) {
+    const bool reused_indices = simplex_nla->ftranDseInScaledSpace(
+        *DSE_Vector, ekk_instance_.info_.row_DSE_density,
+        analysis->pointer_serial_factor_clocks);
+    if (reused_indices)
+      ++ekk_instance_.simplex_stats_.num_dse_ftran_index_reuses;
+  } else {
+    simplex_nla->ftranInScaledSpace(*DSE_Vector,
+                                    ekk_instance_.info_.row_DSE_density,
+                                    analysis->pointer_serial_factor_clocks);
+  }
   if (analysis->analyse_simplex_summary_data)
     analysis->operationRecordAfter(kSimplexNlaFtranDse, *DSE_Vector);
   analysis->simplexTimerStop(FtranDseClock);

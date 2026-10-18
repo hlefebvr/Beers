@@ -119,6 +119,12 @@ void HSimplexNla::ftranInScaledSpace(
   factor_.ftranCall(rhs, expected_density, factor_timer_clock_pointer);
 }
 
+bool HSimplexNla::ftranDseInScaledSpace(
+    HVector& rhs, const double expected_density,
+    HighsTimerClock* factor_timer_clock_pointer) const {
+  return factor_.ftranDseCall(rhs, expected_density, factor_timer_clock_pointer);
+}
+
 void HSimplexNla::update(HVector* aq, HVector* ep, HighsInt* iRow,
                          HighsInt* hint) {
   reportPackValue("  pack: aq Bf ", aq);
