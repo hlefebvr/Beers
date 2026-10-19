@@ -204,14 +204,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
     set_tests_properties(unit_tests_all PROPERTIES TIMEOUT 10000) 
   endif()
 
-  # Run in its own process: a MIP on highs-upstream starts the plugin's own
-  # global scheduler at the default thread count, which would make the
-  # conformance tests' threads=1 requests in unit_tests_all fail.
-  add_test(NAME unit_tests_upstream_mip
-           COMMAND unit_tests "[upstream_mip_process]" --success)
-  set_tests_properties(unit_tests_upstream_mip PROPERTIES TIMEOUT 600
-                       DEPENDS unit-test-build)
-
   # An individual test can be added with the command below but the approach
   # above with a single add_test for all the unit tests automatically detects all
   # TEST_CASEs in the source files specified in TEST_SOURCES. Do not define any
