@@ -101,13 +101,24 @@ namespace highs::bilevel
       /// Tick-clamp EVERY LP block solve to the run's remaining tick budget
       /// (tick_limit() minus the ticks used), not only the probe's first
       /// alternation, so the tick budget -- never the wall -- is what ends
-      /// the run.  For the root PADM lanes.  Off on the serial path: there
-      /// it would cut a block solve mid-run that today finishes and is
-      /// only then judged against the budget, changing its result.  A MIP
+      /// the run.  For the root PADM lanes and, under HBS_DETERMINISTIC,
+      /// node PADM (see clamp_factor() for how hard it bites there).  Off
+      /// on the serial root path: there it would cut a block solve mid-run
+      /// that today finishes and is only then judged against the budget,
+      /// changing its result.  A MIP
       /// 1st block cannot be tick-clamped (PadmReformulation::solve_1st)
       /// and keeps its wall time limit, and a barrier solve (ipm_init,
       /// PADM_IPM_INIT) counts no ticks, so neither is bounded by it.
       bool          clamp_every_solve()            const { return clamp_every_solve_; }
+      /// Multiplier on the remaining budget that clamp_every_solve() grants
+      /// each block solve: a solve is interrupted once it has spent
+      /// clamp_factor() x (tick_limit() minus the ticks used at its start).
+      /// 1 (default) makes the budget bind inside the solve.  A larger
+      /// factor is a SAFETY clamp: a block solve that today finishes a
+      /// little past the budget still finishes (and is judged by the
+      /// terminator afterwards, as on the serial path), while a runaway
+      /// solve is still stopped.  Ignored unless clamp_every_solve().
+      double        clamp_factor()                 const { return clamp_factor_; }
       //@}
 
       /** @name  Setter methods. */
@@ -191,6 +202,10 @@ namespace highs::bilevel
       Options& clamp_every_solve(bool v)
       { clamp_every_solve_ = v; return *this; }
 
+      /// See clamp_factor(); values below 1 are treated as 1.
+      Options& clamp_factor(double v)
+      { clamp_factor_ = v < 1.0 ? 1.0 : v; return *this; }
+
       //@}
 
 
@@ -219,6 +234,7 @@ namespace highs::bilevel
 	ipm_init_                     = false;
 	quiet_                        = false;
 	clamp_every_solve_            = false;
+	clamp_factor_                 = 1.0;
       } // reset_impl
 
       /// Maximum number of iterations.
@@ -284,6 +300,9 @@ namespace highs::bilevel
 
       /// Tick-clamp every block solve (see clamp_every_solve()).
       bool clamp_every_solve_;
+
+      /// Remaining-budget multiplier of that clamp (see clamp_factor()).
+      double clamp_factor_;
 
     }; // class Options
 

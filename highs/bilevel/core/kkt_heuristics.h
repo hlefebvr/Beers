@@ -716,6 +716,16 @@ namespace highs::bilevel
       // ~5x), or on a MIP 1st block or IPM init, which count no ticks.
       static constexpr double kLaneWallFactor = 2.0;
 
+      // Node PADM without an incumbent, deterministic mode: the per-block-
+      // solve tick clamp is only a SAFETY clamp at this multiple of the
+      // run's remaining work budget (Options::clamp_factor).  Normal block
+      // solves finish far below it, so they finish exactly as on the
+      // unclamped serial path; a runaway solve (neos-1337307_0_100: a
+      // primal 1st block refactorizing every ~3.4 iterations) is still
+      // stopped.  With an incumbent the clamp is the budget itself (1x).
+      // (measurements: docs/determinism.md, "Node-PADM work budget")
+      static constexpr double kNodePadmSafetyClampFactor = 5.0;
+
       // A root PADM LANE: a COLD run on its own instance, from the root LP
       // point alone -- no greedy warm start, no objective cut, no warm
       // bases.  `seed_duals` seeds the root duals (warmstart_2nd, the
