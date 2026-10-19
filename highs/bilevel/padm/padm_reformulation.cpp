@@ -158,7 +158,12 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	    // primal-simplex re-solves warm-start from)
 	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
 	  }
-	::highs::bilevel::util::hgs_param(model_1st_, util::SolverRealParam::TIME_LIMIT, Real(time_limit), false);
+	// Highs reads time_limit against the model's CUMULATIVE run clock
+	// (determinism.md, #27), and this model persists across solves and
+	// node-PADM runs: a bare per-solve limit refuses every solve once
+	// the solves so far add up to it.  Offset it to mean this solve.
+	::highs::bilevel::util::hgs_param(model_1st_, util::SolverRealParam::TIME_LIMIT,
+					  Real(model_1st_.getRunTime()) + Real(time_limit), false);
 	// tick clamp: LP solves only -- a MIP 1st block solves its node LPs
 	// on internal Highs instances whose ticks the outer counter never
 	// sees, so the clamp could not fire there anyway
@@ -213,7 +218,9 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	  {
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
 	  }
-	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverRealParam::TIME_LIMIT, Real(time_limit), false);
+	// see solve_1st: the limit is offset by the cumulative run clock
+	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverRealParam::TIME_LIMIT,
+					  Real(model_2nd_.getRunTime()) + Real(time_limit), false);
 	const bool clamp_2nd = tick_clamp > 0.0 || stop_flag_;
 	if (clamp_2nd) arm_tick_clamp(model_2nd_, tick_clamp);
 	try
