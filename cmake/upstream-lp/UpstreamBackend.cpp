@@ -851,15 +851,26 @@ LpReturn UpstreamBackend::applyRequest(const LpSolveRequest& request,
         break;
     }
   }
-  if (settings_.threads == LpThreads::kSerial) {
+  if (settings_.threads == LpThreads::kSerial ||
+      settings_.threads == LpThreads::kInherit) {
     // Serial LP work must remain compatible with the pristine scheduler
     // already attached to this thread (possibly created by a two-thread LP).
     // These are upstream accessors; no fork scheduler state crosses the DSO.
+    //
+    // kInherit means the same scheduler, with the parallel toggle left as
+    // configured.  The fork's scheduler, which the tuned backend inherits,
+    // is out of reach here; upstream's default threads=0 would start an
+    // automatic-width ((hardware_concurrency + 1) / 2) pristine scheduler on
+    // the first solve of each thread, whatever the caller's thread budget,
+    // and refuse every later threads=1 LP on that thread.  As on CPLEX, the
+    // backend's own automatic count is not inherited: one thread unless a
+    // kFixed policy (here or earlier on this thread) chose more.
     const auto* attached = HighsTaskExecutor::getThisWorkerDeque();
     const HighsInt threads = attached ? attached->getNumWorkers() : 1;
     status = worseStatus(status, highs_.setOptionValue("threads", threads));
-    status =
-        worseStatus(status, highs_.setOptionValue("parallel", kHighsOffString));
+    if (settings_.threads == LpThreads::kSerial)
+      status = worseStatus(status,
+                           highs_.setOptionValue("parallel", kHighsOffString));
   } else if (settings_.threads == LpThreads::kFixed) {
     status = worseStatus(
         status,

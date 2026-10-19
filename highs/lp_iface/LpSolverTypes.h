@@ -124,7 +124,11 @@ enum class LpStart { kWarm = 0, kCold };
 
 // Thread policy, applied at solve time (an instance may be built on one
 // thread and solved on another).
-//  kInherit  touch nothing
+//  kInherit  the instance's own setting: the tuned HiGHS backend touches
+//            nothing (it runs on the calling thread's fork scheduler);
+//            backends that cannot reach that scheduler never start their
+//            automatic count: CPLEX runs one thread, highs-upstream the
+//            pristine scheduler already on the thread, else one thread
 //  kSerial   one thread, on the calling thread
 //  kFixed    LpSettings::num_threads threads
 enum class LpThreads { kInherit = 0, kSerial, kFixed };

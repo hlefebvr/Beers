@@ -231,11 +231,17 @@ The backend owns the `Highs` callback slot. Nobody else may call
 `LpSettings::threads` is applied at solve time, because an instance can be
 built on one thread and solved on another.
 
-| Policy | HiGHS | CPLEX |
-|---|---|---|
-| `kInherit` | touch nothing (the node LP keeps its configured options) | the instance's own setting: one thread from construction (stage 5b; CPLEX's default 0 would be its automatic count), `LpSettings::parallel = kOn` -> automatic |
-| `kSerial` | `threads = auxiliarySolveThreads()` (`mip/HighsAuxiliarySolve.h`), `parallel = off`: the former `runAuxiliary`, deleted in stage 4a | `CPX_PARAM_THREADS = 1` |
-| `kFixed` | `threads = num_threads`. Invalid on a scheduler thread of another size | `CPX_PARAM_THREADS = num_threads` |
+| Policy | HiGHS | CPLEX | HiGHS upstream |
+|---|---|---|---|
+| `kInherit` | touch nothing (the node LP keeps its configured options) | the instance's own setting: one thread from construction (stage 5b; CPLEX's default 0 would be its automatic count), whatever `LpSettings::parallel` says (`LpIfaceCplexThreadPolicy`) | `threads` = the size of the pristine scheduler already on the calling thread, else 1; `parallel` as configured. Upstream's default `threads = 0` would start an automatic-width scheduler on each thread's first solve and refuse every later `threads = 1` LP there |
+| `kSerial` | `threads = auxiliarySolveThreads()` (`mip/HighsAuxiliarySolve.h`), `parallel = off`: the former `runAuxiliary`, deleted in stage 4a | `CPX_PARAM_THREADS = 1` | as `kInherit`, plus `parallel = off` |
+| `kFixed` | `threads = num_threads`. Invalid on a scheduler thread of another size | `CPX_PARAM_THREADS = num_threads` | `threads = num_threads`. Invalid on a thread whose pristine scheduler has another size |
+
+Neither CPLEX nor the upstream plugin can see the fork's scheduler, so
+`kInherit` there never means the backend's automatic count: an LP owner
+on a `-j N` worker (the node LP) then runs one thread per worker, as the
+tuned backend's serial node simplex does. An owner that wants more threads
+names them with `kFixed`.
 
 `hgs_optimize`'s conditional swap-and-restore has the same effect as
 `kSerial` for every serial auxiliary model: the solve is serial on the
