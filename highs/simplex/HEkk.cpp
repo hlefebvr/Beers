@@ -2294,6 +2294,7 @@ HighsInt HEkk::computeFactor() {
   // Perform INVERT
   analysis_.simplexTimerStart(InvertClock);
   const HighsInt rank_deficiency = simplex_nla_.invert();
+  cumulative_build_synthetic_tick_ += simplex_nla_.build_synthetic_tick_;
   analysis_.simplexTimerStop(InvertClock);
   //
   // Set up hot start information
