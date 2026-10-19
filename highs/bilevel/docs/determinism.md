@@ -284,19 +284,44 @@ run's remaining budget, so 5 is ~75x above any normal solve.
   lambda-cleanup off, `HBS_PADM_NODE=1 HBS_NODE_HEUR_START=0`) 1.7e7 before
   and 5.02e6 after, inside the 5x safety clamp.
 
+- `-t 120 -j 1 lp-lp` A/B against `bilevel` (Mac; OR10x250-0.50_1.dat-50,
+  pb6.dat-50, air03-0.1, h80x6320d_0_100, ic97_potential_0_100, irp_0_100,
+  l152lav-0.5, mod010-0.5, neos-1337307_0_100, nw04-0.1). Every node-PADM
+  run had an incumbent, so only the 1x clamp applied; it fired on irp (one
+  run, charged 6.0 s instead of 8.2 s) and neos-1337307 (one run charged
+  6.0 s for 5.0 s of wall, instead of eight runs charged 1.2 s for 5.1 s,
+  four of them wall-stopped). Final incumbents and incumbent events are
+  identical on 9 of 10; node counts differ only by deadline truncation.
+  nw04-0.1 is the exception, see the next section.
+
 ## Remaining gaps
 
 - Only PADM counts INVERT work. The other tick-stopped auxiliary LPs (DVS,
   rounding polish, greedy follower LPs, user dual completion,
   lambda-cleanup, root-primal workers, the tree's own work clocks) still
   read `cumulativeSyntheticTick()` alone. They are left unchanged
-  deliberately: adding the term moves every one of their budgets (~1.5% on
-  ordinary LPs), and none of them has shown a refactorization-heavy solve;
-  each has a wall net that would catch one, load-dependently (the DVS case
-  under "Known remaining wall stops"). The counter is there for whichever
-  site needs it next.
-- PRICE/CHUZC work is not counted either (#33: nw04-0.1, 87k columns,
-  ~25 s of node-PADM wall per ~1 s charged).
+  deliberately: adding the term would move every one of their budgets, and
+  none of them has shown a refactorization-heavy solve. Measured with a
+  temporary per-site instrument (build ticks / 64 against update ticks,
+  per solve; 16 instances: the ten of the A/B below plus neos-933966,
+  s250r10, tbfp-network, eilA101-2, mine-90-10_50_50, square41; `-t 60
+  -j 1 lp-lp`, Mac): the INVERT share of DVS, greedy, rounding polish and
+  the lambda-cleanup / SD-aggregation auxiliary LPs is 0.3-3% of their
+  work, and no single solve of theirs reaches 0.13x (a solve "heavy" when
+  build/64 > update: none). The tree LP's share is 1.4-4.3% (ic97_potential
+  11%). Only PADM's 1st block on neos-1337307_0_100 is heavy: 8 of 24
+  solves, up to 327x. Each of those sites has a wall net that would catch
+  one, load-dependently (the DVS case under "Known remaining wall stops");
+  the counter is there for whichever site needs it next.
+- Work outside FTRAN/BTRAN/DSE/INVERT (PRICE/CHUZC, PADM's own model
+  updates) is not counted either. nw04-0.100000 (87k columns) is the case:
+  its node-PADM runs cost up to 13 s of wall for 0.2 s charged. Before the
+  `getRunTime()` offset (above) the cumulative-clock refusals happened to
+  cut those runs short (3.4 s of node heuristics in a `-t 120` run); now
+  they run to completion, 27.6 s, and the run no longer reaches the node
+  where the lambda overlay found 17981.33 (time-limit incumbent 18460,
+  deterministic). #25 has the same behaviour (#33: ~25 s per ~1 s
+  charged).
 - A MIP 1st block (`mip-lp` with certified integrality) cannot be
   tick-clamped; only the wall net bounds it.
 - The node-heuristic pools are still sized from `bnb_time_limit` ("Size
