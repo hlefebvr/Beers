@@ -3,7 +3,9 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 
+#include "Highs.h"
 #include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/LpSolverInterface.h"
 #include "parallel/HighsParallel.h"
@@ -158,6 +160,95 @@ int main(int argc, char** argv) {
       CHECK(result.status == LpStatus::kInterrupted && result.work == 0);
       std::cout << "Upstream work proxy charges zero-pivot solves and stops "
                    "finite budgets\n";
+      return 0;
+    }
+    if (argc > 1 && std::string(argv[1]) == "--inherit-policy") {
+      // kInherit (the MIP relaxation's policy) must not start upstream's
+      // automatic-width scheduler: a MIP on highs-upstream at threads=1 used
+      // to leave the pristine scheduler of this thread at
+      // (hardware_concurrency + 1) / 2 workers, so any later threads=1
+      // upstream LP on the same thread was refused.
+      Highs h;
+      CHECK(h.setOptionValue("output_flag", false) == HighsStatus::kOk);
+      CHECK(h.setOptionValue("threads", HighsInt{1}) == HighsStatus::kOk);
+      CHECK(h.setOptionValue("presolve", "off") == HighsStatus::kOk);
+      CHECK(h.setOptionValue("lp_backend", "highs-upstream") ==
+            HighsStatus::kOk);
+      // max 5a + 4b + 3c + 6d s.t. 2a + 3b + c + 4d <= 5, binary: 9 at
+      // a = c = 1 (the LP optimum is fractional).
+      HighsLp mip;
+      mip.num_col_ = 4;
+      mip.num_row_ = 1;
+      mip.sense_ = ObjSense::kMaximize;
+      mip.col_cost_ = {5, 4, 3, 6};
+      mip.col_lower_ = {0, 0, 0, 0};
+      mip.col_upper_ = {1, 1, 1, 1};
+      mip.row_lower_ = {-kHighsInf};
+      mip.row_upper_ = {5};
+      mip.a_matrix_.format_ = MatrixFormat::kColwise;
+      mip.a_matrix_.start_ = {0, 1, 2, 3, 4};
+      mip.a_matrix_.index_ = {0, 0, 0, 0};
+      mip.a_matrix_.value_ = {2, 3, 1, 4};
+      mip.integrality_.assign(4, HighsVarType::kInteger);
+      CHECK(h.passModel(mip) == HighsStatus::kOk);
+      CHECK(h.run() == HighsStatus::kOk);
+      CHECK(h.getModelStatus() == HighsModelStatus::kOptimal);
+      CHECK(std::abs(h.getObjectiveValue() - 9) < 1e-9);
+      LpSettings one;
+      one.threads = LpThreads::kFixed;
+      one.num_threads = 1;
+      {
+        auto lp = createLpSolver(LpBackendKind::kHiGHSUpstream);
+        CHECK(lp->configure(one) == LpReturn::kOk);
+        CHECK(lp->loadModel(model()) == LpReturn::kOk);
+        solve(*lp, -9);
+      }
+      // The same on a fresh thread: a kInherit LP first, then threads=1.
+      bool fresh_ok = false;
+      // CHECK throws: a failure leaves the flag false instead of
+      // terminating the thread.
+      std::thread fresh([&] {
+        try {
+          auto inherit = createLpSolver(LpBackendKind::kHiGHSUpstream);
+          CHECK(inherit->configure(LpSettings()) == LpReturn::kOk);
+          CHECK(inherit->loadModel(model()) == LpReturn::kOk);
+          solve(*inherit, -9);
+          auto lp = createLpSolver(LpBackendKind::kHiGHSUpstream);
+          CHECK(lp->configure(one) == LpReturn::kOk);
+          CHECK(lp->loadModel(model()) == LpReturn::kOk);
+          solve(*lp, -9);
+          fresh_ok = true;
+        } catch (const std::exception& e) {
+          std::cerr << "fresh thread: " << e.what() << "\n";
+        }
+      });
+      fresh.join();
+      CHECK(fresh_ok);
+      // kInherit after a two-thread upstream scheduler exists on the thread
+      // uses that scheduler rather than being refused.
+      bool wide_ok = false;
+      std::thread wide([&] {
+        try {
+          LpSettings two;
+          two.threads = LpThreads::kFixed;
+          two.num_threads = 2;
+          auto lp = createLpSolver(LpBackendKind::kHiGHSUpstream);
+          CHECK(lp->configure(two) == LpReturn::kOk);
+          CHECK(lp->loadModel(model()) == LpReturn::kOk);
+          solve(*lp, -9);
+          auto inherit = createLpSolver(LpBackendKind::kHiGHSUpstream);
+          CHECK(inherit->configure(LpSettings()) == LpReturn::kOk);
+          CHECK(inherit->loadModel(model()) == LpReturn::kOk);
+          solve(*inherit, -9);
+          wide_ok = true;
+        } catch (const std::exception& e) {
+          std::cerr << "two-thread scheduler: " << e.what() << "\n";
+        }
+      });
+      wide.join();
+      CHECK(wide_ok);
+      std::cout << "kInherit keeps the upstream scheduler at the caller's "
+                   "width\n";
       return 0;
     }
     if (argc > 1 && std::string(argv[1]) == "--parallel-policy") {

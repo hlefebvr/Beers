@@ -90,6 +90,15 @@ engines. See [determinism.md](determinism.md). Ordinary non-bilevel HiGHS
 parallel behavior is unchanged. Upstream scheduler configuration remains
 isolated from the fork's scheduler.
 
+Upstream keeps its own scheduler per calling thread, created by the first
+upstream solve on that thread at that solve's `threads` option. Every
+thread policy therefore names a count: `kSerial` and `kInherit` (the MIP
+relaxation's policy) use the scheduler already on the thread, else one
+thread; `kFixed` its `num_threads`. Upstream's default `threads = 0` is never
+left in force: on each thread it would start an automatic-width scheduler
+and refuse every later `threads = 1` solve there, whatever the caller's
+`threads` option was.
+
 ## Validation
 
 The conformance executable instantiates both engines in one process,
@@ -101,6 +110,9 @@ A serial auxiliary clone also works after an upstream two-thread scheduler
 has been initialized: the adapter preserves that scheduler size while
 setting upstream `parallel=off`; a fresh thread creates a one-thread
 upstream scheduler. A deliberate pre-fix control reproduces the mismatch.
+A MIP on this backend at `threads = 1`, and a `kInherit` LP on a fresh
+thread, leave a later `threads = 1` LP on the same thread solvable
+(`hbs_upstream_lp_inherit_policy`).
 A separate executable links directly to pristine upstream, with no adapter,
 for matching cold/warm controls. Dynamic symbol exports and pristine source
 integrity are independently inspectable. These functional checks do not
