@@ -948,7 +948,8 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
 // itself -- including the complementarity override that must beat any status
 // set earlier in the solve.
 void HighsMipSolver::finalizeModelStatus(bool feasible, bool havesolution,
-                                         bool complementarity_failed) {
+                                         bool complementarity_failed,
+                                         bool search_incumbent) {
 dual_bound_ = mipdata_->lower_bound;
 if (mipdata_->objectiveFunction.isIntegral()) {
   double rounded_lower_bound =
@@ -979,13 +980,22 @@ if (modelstatus_ == HighsModelStatus::kNotset ||
     modelstatus_ = HighsModelStatus::kSolveError;
   else
     modelstatus_ = HighsModelStatus::kInfeasible;
-} else if (complementarity_failed) {
-  // A status set earlier in the solve must not survive when the solution we
+} else if (complementarity_failed && search_incumbent) {
+  // A status set earlier in the solve must not survive when the INCUMBENT we
   // are about to report violates complementarity -- and that holds for the
   // LIMIT statuses too, not just kOptimal.  A caller that legitimately
   // accepts a kTimeLimit incumbent would otherwise be handed a
   // bilevel-INFEASIBLE point with no indication anything was wrong, which is
   // the same defect as reporting it optimal, minus the word "optimal".
+  //
+  // The test is on the search's own incumbent (search_incumbent: the search
+  // accepted the point and set a finite upper bound), because only then does
+  // the original-space refutation expose a defect (a lost pair).  When
+  // nothing was ever accepted, the stored point is only the best REJECTED
+  // candidate (saveReportMipSolution keeps one for diagnostics): a point
+  // that violates complementarity is not feasible, so the limit stop simply
+  // found no feasible point and its status stands.  See cleanupSolve, which
+  // also withholds such a candidate from the caller.
   modelstatus_ = HighsModelStatus::kSolveError;
 }
 }
@@ -1060,7 +1070,10 @@ void HighsMipSolver::cleanupSolve() {
     feasible = false;
   }
 
-  finalizeModelStatus(feasible, havesolution, complementarity_failed);
+  // The search accepted a point as incumbent iff its upper bound is finite.
+  const bool search_incumbent = mipdata_->upper_bound < kHighsInf;
+  finalizeModelStatus(feasible, havesolution, complementarity_failed,
+                      search_incumbent);
 
   profiling_->stop(kPostsolveTime);
   timer_.stop();
@@ -1081,6 +1094,16 @@ void HighsMipSolver::cleanupSolve() {
     const std::string solutionstatus =
         havesolution ? (feasible ? "feasible" : "infeasible") : "-";
     solvingReport(solutionstatus);
+  }
+
+  // A stored point the search never accepted is a rejected candidate, kept
+  // only so the report above can name its violations.  It is not a solution:
+  // withhold it, or Highs::callSolveMip would export its objective and
+  // values as the incumbent of a run that found none (a time-limit stop with
+  // only a 3.5e-6-infeasible candidate, atlanta-ip under --preset literature).
+  if (havesolution && !search_incumbent) {
+    solution_.clear();
+    solution_objective_ = kHighsInf;
   }
 
   assert(modelstatus_ != HighsModelStatus::kNotset);
