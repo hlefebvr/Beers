@@ -1,13 +1,10 @@
-/* This file is part of the HiGHS linear optimization suite              */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                       */
-/*     Written and engineered 2008-2025 at the University of Edinburgh   */
+/*    This file is part of the HiGHS linear optimization suite           */
 /*                                                                       */
-/*     Available as open-source under the MIT License                    */
+/*    Available as open-source under the MIT License                     */
 /*                                                                       */
-/*     Authors: Julian Hall, Ivet Galabova, Leona Gottwald and Michael   */
-/*     Feldmann                                                          */
-/*                                                                       */
-/*     Fork additions (memory stop): see highs/bilevel/docs              */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file util/HighsMemoryProbe.h
  * @brief Live memory readings for the MIP memory stop.
  *
