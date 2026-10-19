@@ -201,9 +201,14 @@ HiGHSBilevelSolver::build_reformulation(const Options& options,
         // that is the primary user-facing output and is independent of -V.
         // Verbosity (-V) instead controls the AUXILIARY logging -- the PADM /
         // separation / probing LP solves -- which stay silent by default.
+        auto highs_options = options.highs_options();
+        if (options.memory_limit_gb() > 0.0)
+          highs_options.emplace_back(
+            "mip_max_tree_memory",
+            std::to_string(options.memory_limit_gb() * 1024.0));
         problem_.configure(options.threads(), /*main model output=*/true,
                            options.presolve(), options.parallel_tree(),
-                           options.random_seed(), options.highs_options());
+                           options.random_seed(), highs_options);
 
         // KKT build + UL/LL presolve + complementarity registration +
         // thread-scheduler setup.
@@ -378,6 +383,7 @@ HiGHSBilevelSolver::exit_msg(StatusCode code)
           case StatusCode::INFEASIBLE:  return "Infeasible";
           case StatusCode::TIME_LIMIT:  return "Time limit reached";
           case StatusCode::NUMERIC:     return "Numerical trouble";
+          case StatusCode::MEMORY_LIMIT: return "Memory limit reached";
           default:                       return "Unknown";
           }
       }
@@ -450,6 +456,15 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             "Random seed", std::to_string((long long)options.random_seed()));
         for (const auto& kv : options.highs_options())
           std::cout << lg::log_row("HiGHS option", kv.first + "=" + kv.second);
+        {
+          char mbuf[96];
+          if (options.memory_limit_gb() > 0.0)
+            std::snprintf(mbuf, sizeof(mbuf), "tree cap %g GB + live check",
+                          double(options.memory_limit_gb()));
+          else
+            std::snprintf(mbuf, sizeof(mbuf), "live check");
+          std::cout << lg::log_row("Memory stop", mbuf);
+        }
         std::cout << lg::log_row("Branching", branching);
         // Restarts are NOT a CLI option: pure-pair models restart only on a
         // large tree improvement of the incumbent (HBS_PAIR_RESTART, logged
@@ -608,6 +623,12 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
             best_bound_ = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
             break;
+          case MIPSolverExitCode::MEMORY_STOP:
+            status_     = StatusCode::MEMORY_LIMIT;
+            incumbent_  = problem_.mip_obj_val();
+            best_bound_ = problem_.mip_dual_bound();
+            nodes_explored_ = Count(problem_.mip_node_count());
+            break;
           default:
             status_ = StatusCode::NUMERIC;
             incumbent_  = inf;
@@ -633,7 +654,8 @@ HiGHSBilevelSolver::run_native_bnb(const Options& options, Real prep_total)
                 nodes_explored_ = 0;
               }
             const bool have_obj = status_ == StatusCode::OPTIMAL ||
-                                  (status_ == StatusCode::TIME_LIMIT &&
+                                  ((status_ == StatusCode::TIME_LIMIT ||
+                                    status_ == StatusCode::MEMORY_LIMIT) &&
                                    incumbent_ < inf);
             char pbuf[64], dbuf[64], tbuf[64], qbuf[64];
             std::snprintf(pbuf, sizeof(pbuf), "%.12g",

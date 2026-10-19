@@ -1471,6 +1471,9 @@ std::string utilModelStatusToString(const HighsModelStatus model_status) {
     case HighsModelStatus::kHighsInterrupt:
       return "Interrupted by HiGHS";
       break;
+    case HighsModelStatus::kMemoryStop:
+      return "Memory limit reached";
+      break;
     case HighsModelStatus::kUnknown:
       return "Unknown";
       break;
@@ -1566,6 +1569,8 @@ HighsStatus highsStatusFromHighsModelStatus(HighsModelStatus model_status) {
     case HighsModelStatus::kInterrupt:
       return HighsStatus::kWarning;
     case HighsModelStatus::kHighsInterrupt:
+      return HighsStatus::kWarning;
+    case HighsModelStatus::kMemoryStop:
       return HighsStatus::kWarning;
     case HighsModelStatus::kUnknown:
       return HighsStatus::kWarning;

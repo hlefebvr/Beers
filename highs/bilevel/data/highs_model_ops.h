@@ -817,6 +817,7 @@ namespace highs::bilevel
         case HighsModelStatus::kInterrupt:             return MIPSolverExitCode::TIME_LIMIT;
         case HighsModelStatus::kIterationLimit:        return MIPSolverExitCode::ITERATION_LIMIT;
         case HighsModelStatus::kSolutionLimit:         return MIPSolverExitCode::SOLUTION_LIMIT;
+        case HighsModelStatus::kMemoryStop:            return MIPSolverExitCode::MEMORY_STOP;
         case HighsModelStatus::kSolveError:            return MIPSolverExitCode::NUMERIC;
         case HighsModelStatus::kUnknown:               return MIPSolverExitCode::SUBOPTIMAL;
         default:

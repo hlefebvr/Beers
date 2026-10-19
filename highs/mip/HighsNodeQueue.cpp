@@ -204,6 +204,7 @@ void HighsNodeQueue::unlink_domchgs(int64_t node) {
 }
 
 double HighsNodeQueue::link(int64_t node) {
+  numDomchgs += int64_t(nodes[node].domchgstack.size());
   if (nodes[node].lower_bound > optimality_limit) {
     assert(nodes[node].estimate != kHighsInf);
     nodes[node].estimate = kHighsInf;
@@ -226,6 +227,7 @@ void HighsNodeQueue::unlink(int64_t node) {
     unlink_lower(node);
   }
   unlink_domchgs(node);
+  numDomchgs -= int64_t(nodes[node].domchgstack.size());
   freeslots.push(node);
 }
 
@@ -454,5 +456,6 @@ void HighsNodeQueue::clear() {
     (*this).numSuboptimal = nodequeue.numSuboptimal;
     (*this).optimality_limit = nodequeue.optimality_limit;
     (*this).numCol = nodequeue.numCol;
+    (*this).numDomchgs = 0;
   }
 }

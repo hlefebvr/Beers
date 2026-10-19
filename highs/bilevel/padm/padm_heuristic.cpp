@@ -428,6 +428,7 @@ PadmHeuristic::padm_1st_exit_code_to_status_code(MIPSolverExitCode exit_code)
 	  case MIPSolverExitCode::INTERRUPTED:
 	  case MIPSolverExitCode::USER_OBJ_LIMIT:
 	  case MIPSolverExitCode::OUT_OF_MEMORY:
+	  case MIPSolverExitCode::MEMORY_STOP:
 	  case MIPSolverExitCode::INPROGRESS:
 	    return StatusCode::TIME_LIMIT_REACHED;
 	  }
@@ -472,6 +473,7 @@ PadmHeuristic::padm_2nd_exit_code_to_status_code(MIPSolverExitCode exit_code)
 	  case MIPSolverExitCode::INTERRUPTED:
 	  case MIPSolverExitCode::USER_OBJ_LIMIT:
 	  case MIPSolverExitCode::OUT_OF_MEMORY:
+	  case MIPSolverExitCode::MEMORY_STOP:
 	  case MIPSolverExitCode::INPROGRESS:
 	    return StatusCode::TIME_LIMIT_REACHED;
 	  }
