@@ -48,8 +48,11 @@ for number, _, factor, _, budget, used in with_inc:
     assert used <= SLACK * budget, ('incumbent run over budget', number, budget, used)
     assert factor == 1.0 and budget > 0, with_inc
 
-# No incumbent: root heuristics, HiGHS heuristics and the lambda overlay off.
-no_inc = node_runs({'HBS_LAMBDA_CLEANUP': '0'},
+# No incumbent: root heuristics, HiGHS heuristics and the lambda overlay off,
+# and node PADM at every published node from the start (no warm-up), so it
+# runs before the tree's first feasible leaf.
+no_inc = node_runs({'HBS_LAMBDA_CLEANUP': '0', 'HBS_PADM_NODE': '1',
+                    'HBS_NODE_HEUR_START': '0'},
                    ['--no-builtin-root-heur',
                     '--highs-option', 'mip_heuristic_effort=0',
                     '--highs-option', 'mip_heuristic_run_feasibility_jump=false'])
