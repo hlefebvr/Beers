@@ -272,9 +272,12 @@ run's remaining budget, so 5 is ~75x above any normal solve.
   of wall (before: `limit=wall`, 0.19 s for 2.0 s), and the charge exhausts
   the 2% node pool, so the six further near-empty runs no longer happen.
 - `hbs_node_padm_load_independent` runs that case twice, once with every
-  core busy: identical node-PADM runs, work and tree. Before, the runs
-  ended on the wall cap and differed in their work, iteration counts and
-  the number of runs (6 idle vs 8 busy).
+  core busy: identical node-PADM runs, work and tree. Before (macOS arm64),
+  the runs ended on the wall cap and differed in their work, iteration
+  counts and the number of runs (6 idle vs 8 busy). Linux x86-64 (CI) does
+  not reach the INVERT-heavy solve in those 100 nodes (its runs end on
+  their own, deterministic before and after), so there the case only checks
+  reproducibility.
 - `hbs_node_padm_work_budget` (`HBS_TICKS_PER_SEC=1e6`): with an incumbent
   the first run used 4.0e7 ticks of a 1e6 budget before and 1.0006e6 after;
   without one (`--no-builtin-root-heur`, HiGHS heuristics and
