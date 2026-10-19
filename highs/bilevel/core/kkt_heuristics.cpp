@@ -3187,6 +3187,7 @@ namespace highs::bilevel
                 ub - Real(1e-4) * std::max(Real(1), std::fabs(ub)));
 
             const auto padm_t0 = std::chrono::steady_clock::now();
+            const long long clamp_hits0 = r_.heur_.padm_problem_->clamp_hits();
             PadmNodeSolver padm(*r_.heur_.padm_problem_);
             typename PadmNodeSolver::Options padm_options;
             // The wall-clock budget this run would have got.  The time limit
@@ -3196,11 +3197,11 @@ namespace highs::bilevel
             // (measurement: docs/determinism.md)
             const Real padm_budget_secs =
               r_.heur_.heur_budget(pool - r_.heur_.padm_node_secs_, Real(1), data_out);
+            const double padm_budget_ticks = det_effort()
+              ? double(padm_budget_secs) * det_ticks_per_sec() : 0.0;
             padm_options
               .time_limit(IntValue(padm_budget_secs))
-              .tick_limit(det_effort()
-                ? padm_budget_secs * det_ticks_per_sec()
-                : Real(0))
+              .tick_limit(Real(padm_budget_ticks))
               .max_iteration(IntValue(20))
               .initial_penalty_param(r_.heur_.padm_penalty0_)
               .terminate_first_feasible(false)
@@ -3242,6 +3243,21 @@ namespace highs::bilevel
                                                     padm_t0));
             r_.heur_.padm_node_secs_ += padm_secs;
             ++r_.heur_.padm_node_runs_;
+            if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+              std::cout << "[padm-node-dbg] run=" << r_.heur_.padm_node_runs_
+                        << " incumbent=" << (have_ub ? 1 : 0)
+                        << " clamp=" << 0.0
+                        << "x clamp_hits="
+                        << (r_.heur_.padm_problem_->clamp_hits() - clamp_hits0)
+                        << " budget_ticks=" << padm_budget_ticks
+                        << " ticks_used=" << padm.ticks_used()
+                        << " iters=" << padm.iteration()
+                        << " limit="
+                        << PadmNodeSolver::stop_limit_name(padm.stop_limit())
+                        << " charged=" << padm_secs << "s wall="
+                        << std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - padm_t0).count()
+                        << "s\n";
 
             const RealVector xy = padm.primal_solution();
             const RealVector& duals = padm.incumbent_solution_2nd();

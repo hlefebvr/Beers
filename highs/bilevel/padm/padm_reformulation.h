@@ -408,6 +408,10 @@ namespace highs::bilevel
        */
       void set_stop_flag(const std::atomic<bool>* flag) { stop_flag_ = flag; }
 
+      /// Block solves interrupted by a positive tick clamp (arm_tick_clamp)
+      /// so far on this instance; cumulative, callers take deltas.
+      long long clamp_hits() const { return clamp_hits_; }
+
       /**
        *  @brief  Nothing from this instance reaches std::cout.
        *
@@ -495,6 +499,7 @@ namespace highs::bilevel
       bool ipm_pending_1st_ = false; //< Solve the 1st model's first solve by barrier
       bool ipm_pending_2nd_ = false; //< Solve the 2nd model's first solve by barrier
       const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
+      long long clamp_hits_ = 0;                     //< see clamp_hits
       bool quiet_ = false;           //< see set_quiet
       //@}
 
