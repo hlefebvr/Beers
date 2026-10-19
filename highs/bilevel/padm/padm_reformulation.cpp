@@ -17,6 +17,28 @@ namespace highs::bilevel
 {
   namespace padm_heuristic
   {
+namespace
+{
+// HFactor build ticks per policy tick.  HEkk's synthetic ticks count only
+// FTRAN/BTRAN/DSE updates, so a solve that refactorizes every few
+// iterations does its work unseen: neos-1337307_0_100's node-PADM 1st
+// block (primal simplex, PossiblySingularBasis reinversions every ~3.4
+// iterations) ran 86 s for 4e8 ticks, 2 s of policy work, and its run
+// reached the global deadline.  One second of INVERT measured 0.7-2.0e10
+// build ticks over eight node-PADM instances (Apple M-series), against the
+// 2.1e8 policy ticks per second of det_ticks_per_sec(); 64 charges that
+// solve 57 s and adds ~1.5% to ordinary runs, whose build and update ticks
+// are about equal.  (measurement: docs/determinism.md)
+constexpr double kBuildTicksPerPolicyTick = 64.0;
+
+double
+padm_work(const Highs& m)
+{
+  return m.cumulativeSyntheticTick()
+    + m.cumulativeBuildSyntheticTick() / kBuildTicksPerPolicyTick;
+}
+} // namespace
+
 PadmReformulation::PadmReformulation(const InstanceData& instance_data,
 		      RelaxationMode relaxation_mode)
 	:	  data_(),
@@ -114,7 +136,7 @@ PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
       {
 	// tick_clamp <= 0: no tick cap, only the stop flag (set_stop_flag)
 	const double stop_tick = tick_clamp > 0.0
-	  ? m.cumulativeSyntheticTick() + tick_clamp
+	  ? padm_work(m) + tick_clamp
 	  : std::numeric_limits<double>::infinity();
 	Highs* mp = &m;
 	const std::atomic<bool>* flag = stop_flag_;
@@ -123,7 +145,7 @@ PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
 				const HighsCallbackOutput*,
 				HighsCallbackInput* data_in, void*)
 	  {
-	    if (mp->cumulativeSyntheticTick() > stop_tick
+	    if (padm_work(*mp) > stop_tick
 		|| (flag && flag->load(std::memory_order_relaxed)))
 	      data_in->user_interrupt = true;
 	  },
@@ -180,6 +202,9 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	    throw;
 	  }
 	if (clamp_1st) disarm_tick_clamp(model_1st_);
+	if (clamp_1st && tick_clamp > 0.0 && !stop_requested()
+	    && model_1st_.getModelStatus() == HighsModelStatus::kInterrupt)
+	  ++clamp_hits_;
 	if (mip_1st_
 	    && ::highs::bilevel::util::hgs_status_or(model_1st_, MIPSolverExitCode::NUMERIC)
 		 == MIPSolverExitCode::OPTIMAL)
@@ -223,6 +248,9 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	    throw;
 	  }
 	if (clamp_2nd) disarm_tick_clamp(model_2nd_);
+	if (tick_clamp > 0.0 && !stop_requested()
+	    && model_2nd_.getModelStatus() == HighsModelStatus::kInterrupt)
+	  ++clamp_hits_;
 	if (ipm_pending_2nd_)
 	  {
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
@@ -691,8 +719,7 @@ PadmReformulation::impose_integrality(const std::vector<Index>& cols)
 double
 PadmReformulation::synthetic_ticks() const
       {
-        return model_1st_.cumulativeSyntheticTick()
-             + model_2nd_.cumulativeSyntheticTick();
+        return padm_work(model_1st_) + padm_work(model_2nd_);
       }
 
 void

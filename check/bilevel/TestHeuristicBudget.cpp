@@ -3,6 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 
+#include "Highs.h"
 #include "bilevel/core/heuristic_manager.h"
 using highs::bilevel::core::HeuristicManager;
 int main() {
@@ -28,6 +29,35 @@ int main() {
     if (a.heur_pool_left() != 0)
       throw std::runtime_error("pool did not exhaust");
     std::cout << "nominal work allowance and hard deadline are independent\n";
+
+    // INVERT work is counted apart from the update ticks (PADM adds it to
+    // its work measure; docs/determinism.md, node-PADM work budget).
+    Highs h;
+    h.setOptionValue("output_flag", false);
+    h.setOptionValue("presolve", "off");
+    HighsLp lp;
+    lp.num_col_ = 2;
+    lp.num_row_ = 2;
+    lp.col_cost_ = {-1, -1};
+    lp.col_lower_ = {0, 0};
+    lp.col_upper_ = {kHighsInf, kHighsInf};
+    lp.row_lower_ = {-kHighsInf, -kHighsInf};
+    lp.row_upper_ = {4, 6};
+    lp.a_matrix_.format_ = MatrixFormat::kColwise;
+    lp.a_matrix_.start_ = {0, 2, 4};
+    lp.a_matrix_.index_ = {0, 1, 0, 1};
+    lp.a_matrix_.value_ = {1, 3, 2, 1};
+    if (h.passModel(lp) != HighsStatus::kOk || h.run() != HighsStatus::kOk ||
+        h.getModelStatus() != HighsModelStatus::kOptimal)
+      throw std::runtime_error("invert-work LP did not solve");
+    const double build = h.cumulativeBuildSyntheticTick();
+    if (!(build > 0))
+      throw std::runtime_error("factorization work not counted");
+    h.changeColBounds(0, 0, 1);
+    if (h.run() != HighsStatus::kOk ||
+        h.cumulativeBuildSyntheticTick() < build)
+      throw std::runtime_error("factorization work not cumulative");
+    std::cout << "factorization work counted: " << build << " build ticks\n";
   } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;

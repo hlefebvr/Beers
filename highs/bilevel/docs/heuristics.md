@@ -245,8 +245,11 @@ Mechanism:
   on at least one effort-second of it (never on wall).  Every LP block
   solve of a lane is tick-clamped to the run's remaining budget (`Options::clamp_every_solve`; the serial
   padm-root leaves it off, where it would cut a block solve that today
-  finishes and is only then judged against the budget), so the tick budget
-  ends the run.  The wall cap, `kLaneWallFactor` = 2 x the budget from lane
+  finishes and is only then judged against the budget; node PADM in
+  deterministic mode clamps at 1x with an incumbent and only at the safety
+  factor `kNodePadmSafetyClampFactor` = 5x without one, see
+  `Options::clamp_factor` and determinism.md, "Node-PADM work budget"),
+  so the tick budget ends the run.  The wall cap, `kLaneWallFactor` = 2 x the budget from lane
   start (build and stall rescue included; the rescue gets what is left of
   it), within the -t wall, fires only when the tick calibration mis-rates
   the lane's work by more than 2x.  PADM records which limit ended the run

@@ -1488,6 +1488,11 @@ class Highs {
   double cumulativeSyntheticTick() const {
     return ekk_instance_.cumulativeSyntheticTick();
   }
+  // Cumulative INVERT work in HFactor build ticks (see
+  // HEkk::cumulative_build_synthetic_tick_); not part of the value above.
+  double cumulativeBuildSyntheticTick() const {
+    return ekk_instance_.cumulativeBuildSyntheticTick();
+  }
   const HighsSimplexStats& getSimplexStats() const {
     return ekk_instance_.getSimplexStats();
   }
