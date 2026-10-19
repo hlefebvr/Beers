@@ -3153,13 +3153,20 @@ namespace highs::bilevel
             // (measurement: docs/determinism.md)
             const Real padm_budget_secs =
               r_.heur_.heur_budget(pool - r_.heur_.padm_node_secs_, Real(1), data_out);
+            // Deterministic mode has no relative wall cap: the global
+            // deadline is the only wall stop, so the work budget must bind
+            // INSIDE a block solve too.  Without the per-solve clamp it was
+            // judged only between solves, and one unclamped block solve ran
+            // to the deadline (neos-1337307_0_100: 288 s of node heuristics
+            // in 2 runs).  (docs/determinism.md)
+            const double padm_budget_ticks = det_effort()
+              ? double(padm_budget_secs) * det_ticks_per_sec() : 0.0;
             padm_options
               .time_limit(det_effort()
                 ? std::max(Real(0), r_.heur_.wall_left(data_out))
                 : padm_budget_secs)
-              .tick_limit(det_effort()
-                ? padm_budget_secs * det_ticks_per_sec()
-                : Real(0))
+              .tick_limit(padm_budget_ticks)
+              .clamp_every_solve(det_effort())
               .max_iteration(IntValue(20))
               .initial_penalty_param(r_.heur_.padm_penalty0_)
               .terminate_first_feasible(false)
@@ -3201,6 +3208,15 @@ namespace highs::bilevel
                                                     padm_t0));
             r_.heur_.padm_node_secs_ += padm_secs;
             ++r_.heur_.padm_node_runs_;
+            if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
+              std::cout << "[padm-node-dbg] run=" << r_.heur_.padm_node_runs_
+                        << " budget_ticks=" << padm_budget_ticks
+                        << " ticks_used=" << padm.ticks_used()
+                        << " iters=" << padm.iteration()
+                        << " charged=" << padm_secs << "s wall="
+                        << std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - padm_t0).count()
+                        << "s\n";
 
             const RealVector xy = padm.primal_solution();
             const RealVector& duals = padm.incumbent_solution_2nd();

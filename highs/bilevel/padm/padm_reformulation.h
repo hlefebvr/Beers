@@ -114,8 +114,9 @@ namespace highs::bilevel
        *  machine speed: on a machine slower than the reference rate the
        *  clamp under-allocates and the whole PADM run lives or dies on
        *  scheduler noise (measured: xuLarge1000-1 flips 119 <-> 557 B&B
-       *  nodes under load / MALLOC_PERTURB_ / binary relink).  Ticks are
-       *  accumulated per simplex iteration and the interrupt is evaluated
+       *  nodes under load / MALLOC_PERTURB_ / binary relink).  Ticks (update
+       *  plus INVERT work, as synthetic_ticks()) are accumulated per simplex
+       *  iteration and refactorization, and the interrupt is evaluated
        *  in HEkk::bailout() once per iteration, so this stop is exactly
        *  reproducible.  The resulting kInterrupt maps to TIME_LIMIT in
        *  hgs_status.
@@ -361,7 +362,9 @@ namespace highs::bilevel
 
       /**
        *  @brief  Cumulative deterministic simplex work across both ADM
-       *          subproblem solvers.
+       *          subproblem solvers: update ticks plus INVERT work (build
+       *          ticks, converted -- see padm_work in the .cpp).  The tick
+       *          clamp (arm_tick_clamp) measures the same quantity.
        *
        *  Used instead of the wall clock to bound a PADM run when
        *  HBS_DETERMINISTIC is set: stopping on elapsed time makes the number

@@ -101,9 +101,11 @@ namespace highs::bilevel
       /// Tick-clamp EVERY LP block solve to the run's remaining tick budget
       /// (tick_limit() minus the ticks used), not only the probe's first
       /// alternation, so the tick budget -- never the wall -- is what ends
-      /// the run.  For the root PADM lanes.  Off on the serial path: there
-      /// it would cut a block solve mid-run that today finishes and is
-      /// only then judged against the budget, changing its result.  A MIP
+      /// the run.  For the root PADM lanes and, under HBS_DETERMINISTIC,
+      /// node PADM (whose only wall stop there is the global deadline).
+      /// Off on the serial root path: there it would cut a block solve
+      /// mid-run that today finishes and is only then judged against the
+      /// budget, changing its result.  A MIP
       /// 1st block cannot be tick-clamped (PadmReformulation::solve_1st)
       /// and keeps its wall time limit, and a barrier solve (ipm_init,
       /// PADM_IPM_INIT) counts no ticks, so neither is bounded by it.

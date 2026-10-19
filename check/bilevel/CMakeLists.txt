@@ -28,6 +28,10 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_heuristic_nominal_budget PROPERTIES
     ENVIRONMENT "HBS_DETERMINISTIC=1")
 
+  add_test(NAME hbs_node_padm_work_budget
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+
   add_executable(hbs-test-rounding-budget TestRoundingBudget.cpp)
   target_link_libraries(hbs-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-rounding-budget PRIVATE cxx_std_17)
