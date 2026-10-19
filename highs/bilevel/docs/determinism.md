@@ -294,41 +294,73 @@ Three things together:
 
 ## Fix
 
-- Node PADM sets `clamp_every_solve(det_effort())`, so the remaining tick
-  budget interrupts the in-flight LP block solve at its next simplex
-  iteration.
 - HEkk keeps a separate `cumulative_build_synthetic_tick_` (the sum of
   `HFactor::build_synthetic_tick` over factorizations). PADM's work measure
   (`PadmReformulation::synthetic_ticks()`, and the clamp in
   `arm_tick_clamp`) adds it divided by `kBuildTicksPerPolicyTick = 64`. The
   existing HEkk tick counter and every other budget are unchanged.
+- In deterministic mode node PADM tick-clamps every LP block solve
+  (`clamp_every_solve`) at `Options::clamp_factor()` x the run's remaining
+  budget. The factor depends on whether the search holds an incumbent: the
+  MIP's primal bound at the node callback, which is deterministic in serial
+  deterministic mode.
+  - With an incumbent: factor 1. PADM's point is only an improvement
+    candidate, so the budget binds inside the solve.
+  - Without one: `kNodePadmSafetyClampFactor = 5`. PADM's point is worth
+    finishing, and normal block solves finish exactly as on the unclamped
+    serial root path (`options.hpp`: a clamp there "would cut a block solve
+    mid-run that today finishes and is only then judged against the
+    budget"). A PADM block LP is a penalty subproblem, not the node
+    relaxation, so a hard PADM LP does not mean the tree's LPs are hard.
+    On neos-1337307 the node LPs were normal while the PADM 1st block spent
+    42 s of 86 s refactorizing in a possibly-singular-basis loop. The
+    safety clamp only stops such runaways.
+- Wall mode (`HBS_DETERMINISTIC=0`) is unchanged: wall time limit = the run
+  budget, no tick clamp. The root lanes keep factor 1. The serial root path
+  keeps no per-solve clamp.
 
-The conversion is measured. The eight node-PADM instances with measurable
+The conversion 64 is measured. The eight node-PADM instances with measurable
 INVERT time (OR10x250-0.50_1, air03-0.1, h80x6320d, l152lav-0.5,
 mod010-0.5, nw04-0.1, pb6, neos-1337307; Apple M-series) gave 0.7-2.0e10
-build ticks per second of INVERT time. `det_ticks_per_sec()`
-is 2.1e8 policy ticks per second. So a factor of 64 charges the neos solve 57
-policy-seconds for 86 s of wall. Ordinary runs have about equal build and
-update ticks (HiGHS reinverts when the two balance), so the factor adds
-~1.5% to their measured work.
+build ticks per second of INVERT time. `det_ticks_per_sec()` is 2.1e8
+policy ticks per second. So 64 charges the neos solve 57 policy-seconds for
+86 s of wall. Ordinary runs have about equal build and update ticks (HiGHS
+reinverts when the two balance), so the factor adds ~1.5% to their
+measured work.
+
+The safety factor 5 is measured too. Over every node-PADM block solve in
+the ten-instance A/B below (`-t 120`), no single solve used more than 0.066
+of the run's remaining budget (h80x6320d; most stay below 0.007). So 5 is
+about 75x above any normal solve. On the lever reproducer with the node
+pool raised so the pathological run happens (`HBS_NODE_HEUR_POOL_FRAC=0.05`,
+`-t 300`), the 1x clamp stopped that solve after 13.8 s of wall. Forcing
+the 5x safety clamp stopped it after 76.5 s (charged 43 s, 4.97x its
+budget). Before the fix it ran to the deadline.
 
 ## Effect
 
-With the levers and the fix (Mac, `-t 300`), node PADM ran once: charged
-6.3 s, 8.2 s wall. The node-heuristic pool was then exhausted. B&B reached
-19015 nodes (202 before). `check_node_padm_budget.py` (ctest
-`hbs_node_padm_work_budget`) runs neos-1337307_0_100 with
-`HBS_TICKS_PER_SEC=1e6`. Before the fix the first node-PADM run used 4.0e7
-ticks of a 1e6 budget. After it, it used 1.0006e6.
-
-`-t 120` A/B against the pre-fix #25 tip on the ten instances. Incumbents
-were identical on all ten. OR10x250-0.50_1 and pb6 matched node for node.
-The time-limited runs differed by at most 2% in nodes, within deadline
-truncation. irp_0_100: the one node-PADM run was clamped at its budget
-(charged 6.0 s; it was 8.2 s). neos-1337307_0_100 without the levers: root
-PADM now ends at its tick limit with no `PADM (alt)` run, and node PADM
-runs once at its full 6 s budget instead of 8 short runs. Trees that reach
-INVERT-heavy PADM LPs change by design.
+- **Lever reproducer** (Mac, `-t 300`, default pool). Node PADM ran once,
+  charged 6.3 s of work in 8.9 s of wall, with no clamp hit. The counted
+  INVERT work exhausted the 2% node-heuristic pool, so the pathological
+  second run never started. B&B reached 18354 nodes (202 before).
+- **ctest `hbs_node_padm_work_budget`** (`check_node_padm_budget.py`) runs
+  neos-1337307_0_100 with `HBS_TICKS_PER_SEC=1e6` in two configurations:
+  - Default, with an incumbent. Before the fix the first run used 4.0e7
+    ticks of a 1e6 budget; after it, 1.0006e6.
+  - No incumbent: root heuristics, HiGHS heuristics and λ-cleanup off.
+    Before the fix the first run used 2.14e7; after it, 5.0035e6, inside
+    the 5x safety clamp.
+- **`-t 120` A/B against the pre-fix #25 tip** (9c4c290ec4) on ten
+  instances. Every node-PADM run had an incumbent, so only the 1x clamp
+  applied. It fired on irp_0_100 (one run) and neos-1337307_0_100 (one run
+  at its full 6 s budget instead of 8 short runs).
+  - Incumbent events agree at identical node numbers on all ten instances.
+  - Final incumbents match except l152lav-0.5. There the fixed run, slowed
+    by trace output, missed the prefix's node-21317 improvement before the
+    deadline.
+  - Node counts differ only by deadline truncation.
+  - Root PADM on neos-1337307 now ends at its tick limit. Trees that reach
+    INVERT-heavy PADM LPs change by design.
 
 ## Remaining gaps
 

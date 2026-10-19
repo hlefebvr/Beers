@@ -3144,6 +3144,7 @@ namespace highs::bilevel
                 ub - Real(1e-4) * std::max(Real(1), std::fabs(ub)));
 
             const auto padm_t0 = std::chrono::steady_clock::now();
+            const long long clamp_hits0 = r_.heur_.padm_problem_->clamp_hits();
             PadmNodeSolver padm(*r_.heur_.padm_problem_);
             typename PadmNodeSolver::Options padm_options;
             // The wall-clock budget this run would have got.  The time limit
@@ -3155,18 +3156,31 @@ namespace highs::bilevel
               r_.heur_.heur_budget(pool - r_.heur_.padm_node_secs_, Real(1), data_out);
             // Deterministic mode has no relative wall cap: the global
             // deadline is the only wall stop, so the work budget must bind
-            // INSIDE a block solve too.  Without the per-solve clamp it was
-            // judged only between solves, and one unclamped block solve ran
-            // to the deadline (neos-1337307_0_100: 288 s of node heuristics
-            // in 2 runs).  (docs/determinism.md)
+            // inside a block solve too.  Judged only between solves, one
+            // block solve ran to the deadline (neos-1337307_0_100: 288 s of
+            // node heuristics in 2 runs).  How hard it binds depends on
+            // whether the search already holds an incumbent (the MIP's
+            // primal bound at this callback, deterministic in serial det
+            // mode):
+            //  - with one, PADM's point is only an improvement candidate:
+            //    clamp at the remaining budget (factor 1);
+            //  - without one, the point is worth finishing, and a PADM block
+            //    LP is a penalty subproblem, not the node relaxation, so its
+            //    being hard says nothing about the tree: only the safety
+            //    clamp kNodePadmSafetyClampFactor x the remaining budget,
+            //    which normal block solves never reach.
+            // (docs/determinism.md, "Node-PADM work budget")
             const double padm_budget_ticks = det_effort()
               ? double(padm_budget_secs) * det_ticks_per_sec() : 0.0;
+            const double padm_clamp_factor =
+              have_ub ? 1.0 : kNodePadmSafetyClampFactor;
             padm_options
               .time_limit(det_effort()
                 ? std::max(Real(0), r_.heur_.wall_left(data_out))
                 : padm_budget_secs)
               .tick_limit(padm_budget_ticks)
               .clamp_every_solve(det_effort())
+              .clamp_factor(padm_clamp_factor)
               .max_iteration(IntValue(20))
               .initial_penalty_param(r_.heur_.padm_penalty0_)
               .terminate_first_feasible(false)
@@ -3210,6 +3224,10 @@ namespace highs::bilevel
             ++r_.heur_.padm_node_runs_;
             if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG", false))
               std::cout << "[padm-node-dbg] run=" << r_.heur_.padm_node_runs_
+                        << " incumbent=" << (have_ub ? 1 : 0)
+                        << " clamp=" << (det_effort() ? padm_clamp_factor : 0.0)
+                        << "x clamp_hits="
+                        << (r_.heur_.padm_problem_->clamp_hits() - clamp_hits0)
                         << " budget_ticks=" << padm_budget_ticks
                         << " ticks_used=" << padm.ticks_used()
                         << " iters=" << padm.iteration()

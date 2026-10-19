@@ -202,6 +202,9 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	    throw;
 	  }
 	if (clamp_1st) disarm_tick_clamp(model_1st_);
+	if (clamp_1st && tick_clamp > 0.0 && !stop_requested()
+	    && model_1st_.getModelStatus() == HighsModelStatus::kInterrupt)
+	  ++clamp_hits_;
 	if (mip_1st_
 	    && ::highs::bilevel::util::hgs_status_or(model_1st_, MIPSolverExitCode::NUMERIC)
 		 == MIPSolverExitCode::OPTIMAL)
@@ -245,6 +248,9 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	    throw;
 	  }
 	if (clamp_2nd) disarm_tick_clamp(model_2nd_);
+	if (tick_clamp > 0.0 && !stop_requested()
+	    && model_2nd_.getModelStatus() == HighsModelStatus::kInterrupt)
+	  ++clamp_hits_;
 	if (ipm_pending_2nd_)
 	  {
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
