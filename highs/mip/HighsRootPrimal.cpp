@@ -134,12 +134,17 @@ void HighsMipSolverData::rootLambdaOverlayAtHook(
   // repeats it anyway).
   const double min_root = 20.0;
   const size_t n = static_cast<size_t>(mipsolver.numCol());
+  // Only a primal-feasible LP point: a root LP stopped by the time limit
+  // leaves an interrupted dual simplex iterate in firstlpsol / rootlpsol,
+  // which violates the presolved rows and bounds outright (s100_0_100,
+  // supportcase19_0_100: row violations up to 1.4e5 after postsolve).
   if (origin == kExternalMipSolutionQueryOriginRootFirstLp &&
-      firstlpsol.size() == n &&
+      firstlpsol.size() == n && firstlp_primal_feasible_ &&
       firstlp_ticks_ >= min_root * highs::bilevel::core::det_ticks_per_sec())
     rootLambdaOverlay(firstlpsol, "first");
   else if (origin == kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
-           upper_bound == kHighsInf && rootlpsol.size() == n)
+           upper_bound == kHighsInf && rootlpsol.size() == n &&
+           rootlp_primal_feasible_)
     rootLambdaOverlay(rootlpsol, "done");
 }
 

@@ -417,6 +417,12 @@ struct HighsMipSolverData {
   // LP, warm across the two calls).
   HighsLambdaCleanupWorker root_overlay_worker_;
   double firstlp_ticks_ = 0.0;  // main-LP simplex ticks at the first root LP
+  // The root LP points rootLambdaOverlay may publish (firstlpsol,
+  // rootlpsol) are primal feasible: false when the LP stopped early (time
+  // limit, iteration limit, error) and its column values are an interrupted
+  // simplex iterate rather than a relaxation point.
+  bool firstlp_primal_feasible_ = false;
+  bool rootlp_primal_feasible_ = false;
   // tick cap of the next certification repair LP (kHighsInf = none); set
   // around rootLambdaOverlay's addIncumbent only, consumed (reset) at the
   // top of the next transformNewIntegerFeasibleSolution

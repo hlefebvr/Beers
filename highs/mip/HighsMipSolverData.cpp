@@ -3826,6 +3826,8 @@ void HighsMipSolverData::runSetup() {
   checkObjIntegrality();
   rootlpsol.clear();
   firstlpsol.clear();
+  firstlp_primal_feasible_ = false;
+  rootlp_primal_feasible_ = false;
   HighsInt num_binary = 0;
   HighsInt num_domain_fixed = 0;
   maxTreeSizeLog2 = 0;
@@ -6167,6 +6169,8 @@ restart:
     return clockOff(profiling);
 
   firstlpsol = getLp().getSolution().col_value;
+  firstlp_primal_feasible_ =
+      HighsLpRelaxation::unscaledPrimalFeasible(status);
   // simplex ticks of the root LP up to its first optimum (root-primal-stack
   // budgets are scaled by it: HBS_ROOT_OVERLAY's clamp, the [clns] line)
   firstlp_ticks_ = getLp().getLpSolver().cumulativeSyntheticTick();
@@ -6381,6 +6385,8 @@ restart:
     return clockOff(profiling);
 
   rootlpsol = getLp().getLpSolver().getSolution().col_value;
+  rootlp_primal_feasible_ =
+      HighsLpRelaxation::unscaledPrimalFeasible(status);
   rootlpsolobj = getLp().getObjective();
   getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
 
