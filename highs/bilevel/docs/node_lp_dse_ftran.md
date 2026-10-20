@@ -43,9 +43,10 @@ verified that existing field offsets are preserved in both configurations.
 
 The feature branch starts from `bilevel` and does not depend on PRs #18--20.
 Replay measurements apply the same kernel to the PR #20 stack, which provides
-the capture/replay tooling. V10 captures do not record this new gate, so the
-control runner explicitly clears or sets `HBS_DSE_FTRAN_UNORDERED` for every
-replay process. This does not change the V10 trace schema or its gate checks.
+the capture/replay tooling. V10 captures do not record this gate, so the
+control runner explicitly cleared or set `HBS_DSE_FTRAN_UNORDERED` (removed on
+2026-10-20) for every replay process. This did not change the V10 trace
+schema.
 
 ## Scoped measurement before implementation
 

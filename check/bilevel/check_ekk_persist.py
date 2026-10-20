@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Prove the HBS_EKK_* warm re-solve persistence gates fire and stay exact.
+"""Prove the warm re-solve persistence reuses fire and stay exact.
 
 For each instance a node-LP trace is captured once and replayed without time
 limits (deterministic):
 
-* the gates that must not change pivots (solve-error cache, primal reuse,
-  row-wise repartition) reproduce the control's outcome digest and fire;
-* every gate together with HBS_EKK_PERSIST_CHECK reports checks and no
-  failures, while HBS_EKK_PERSIST_CHECK_CORRUPT makes the same checks fail
-  (the instrument is live);
-* every gate together keeps the replay's status/objective agreement with
-  the capture.
+* the solve-error cache, primal reuse and row-wise repartition fire;
+* HBS_EKK_PERSIST_CHECK recomputes every reused value and reports checks and
+  no failures (bitwise equality), while HBS_EKK_PERSIST_CHECK_CORRUPT makes
+  the same checks fail (the instrument is live);
+* the check arms keep the replay's outcome digest and its status/objective
+  agreement with the capture.
 
-A full solve with every gate must reproduce the control's optimum.
+A full solve must reproduce the reference optimum.
 """
 import math
 import os
@@ -28,11 +27,6 @@ solver, replay = sys.argv[1:3]
 instances = sys.argv[3:]
 base_env = {k: v for k, v in os.environ.items()
             if not k.startswith("HBS_EKK_") and k != "HBS_NODE_LP_TRACE"}
-EXACT = {"HBS_EKK_SOLVE_ERROR_CACHE": "1", "HBS_EKK_PRIMAL_REUSE": "1",
-         "HBS_EKK_AR_REPARTITION": "1"}
-# The exact bundle is on by default; the control turns it off explicitly.
-OFF = {k: "0" for k in EXACT}
-ALL = dict(EXACT)
 
 
 def run(args, env, allow_fail=False):
@@ -78,39 +72,32 @@ with tempfile.TemporaryDirectory(prefix="hbs-ekk-persist-") as tmp:
         run([solver, "-i", instance, "-t", "60", "-j", "1", "-r", "lp-lp"],
             dict(base_env, HBS_NODE_LP_TRACE=str(trace)))
         assert trace.exists(), "trace gate never fired"
-        replay_args = [replay, "--no-time-limit", "--allow-persistence-change", str(trace)]
-        control = run(replay_args, dict(base_env, **OFF), allow_fail=True)
-        exact = run(replay_args, dict(base_env, **EXACT), allow_fail=True)
-        assert digest(exact) == digest(control), (instance, control, exact)
-        assert mismatches(exact) == mismatches(control), (instance, exact)
+        replay_args = [replay, "--no-time-limit", str(trace)]
+        every = run(replay_args, base_env, allow_fail=True)
         for name in ("solve_error_cache_hits", "primal_reuse_hits", "ar_repartitions"):
-            assert counter(exact, name) > 0, (instance, name, exact)
+            assert counter(every, name) > 0, (instance, name, every)
 
-        checked = run(replay_args, dict(base_env, **ALL, HBS_EKK_PERSIST_CHECK="1"),
+        checked = run(replay_args, dict(base_env, HBS_EKK_PERSIST_CHECK="1"),
                       allow_fail=True)
         checks, failures = check_summary(checked)
         assert checks > 0 and failures == 0, (instance, checks, failures, checked)
-        corrupt = run(replay_args, dict(base_env, **ALL, HBS_EKK_PERSIST_CHECK="1",
+        corrupt = run(replay_args, dict(base_env, HBS_EKK_PERSIST_CHECK="1",
                                         HBS_EKK_PERSIST_CHECK_CORRUPT="1"),
                       allow_fail=True)
         corrupt_checks, corrupt_failures = check_summary(corrupt)
         assert corrupt_failures == corrupt_checks == checks, (instance, corrupt)
 
-        every = run(replay_args, dict(base_env, **ALL), allow_fail=True)
         assert digest(checked) == digest(every), (instance, checked, every)
         assert digest(corrupt) == digest(checked), (instance, corrupt, checked)
         assert mismatches(checked) == mismatches(corrupt) == mismatches(every), instance
-        assert mismatches(every) == mismatches(control), (instance, every)
-        print(f"{Path(instance).name}: digest {digest(control)}, {checks} checks, "
-              f"{mismatches(control)} replay mismatches in every arm")
+        print(f"{Path(instance).name}: digest {digest(every)}, {checks} checks, "
+              f"{mismatches(every)} replay mismatches in every arm")
 
     first = instances[0]
     args = [solver, "-i", first, "-t", "60", "-j", "1", "-r", "lp-lp"]
-    control_solve = outcome(run(args, dict(base_env, **OFF)))
-    gated_solve = outcome(run(args, dict(base_env, **ALL)))
+    solve = outcome(run(args, base_env))
     reference = load_reference_optimum(first)
-    assert control_solve[0] == gated_solve[0] == "Optimal", (control_solve, gated_solve)
-    assert reference is not None and math.isclose(gated_solve[1], reference,
+    assert solve[0] == "Optimal", solve
+    assert reference is not None and math.isclose(solve[1], reference,
                                                   rel_tol=1e-6, abs_tol=1e-6)
-    assert math.isclose(control_solve[1], gated_solve[1], rel_tol=1e-9, abs_tol=1e-9)
-    print(f"full solve {gated_solve} matches control")
+    print(f"full solve {solve} matches the reference optimum")

@@ -112,7 +112,7 @@ struct HighsNodeLpTiming {
   double proof_rowmax = 0;
   uint64_t proof_rowmax_column_builds = 0;
   uint64_t proof_rowmax_matrix_builds = 0;
-  // V9: computeDual PRICE kernel selection (HBS_EKK_DUAL_ROW_PRICE).
+  // V9: computeDual PRICE kernel selection (row-wise or column scan).
   // compute_dual_price above still times whichever kernel ran; row time is
   // its subset.
   double compute_dual_row_price = 0;
@@ -124,8 +124,8 @@ struct HighsNodeLpTiming {
   uint64_t compute_dual_column_nnz = 0;
   uint64_t compute_dual_row_guard_refusals = 0;
   uint64_t compute_dual_row_dense_refusals = 0;
-  // V10: per-pivot partition update of the row-wise matrix
-  // (HBS_EKK_AR_POSITION_UPDATE). ar_update times every HEkk::updateMatrix
+  // V10: per-pivot partition update of the row-wise matrix (positioned or
+  // scanning). ar_update times every HEkk::updateMatrix
   // call, whichever kernel ran, and is nested in factor_update for dual
   // pivots. Map construction can be nested in ar_update; these are
   // inclusive times. V10 retains reserved slots for retired diagnostics.
@@ -137,7 +137,7 @@ struct HighsNodeLpTiming {
   uint64_t ar_position_builds = 0;
   uint64_t ar_position_build_refusals = 0;
   // Slots visited and entries moved by the counting scan before the maps
-  // are built (gate on).
+  // are built.
   uint64_t ar_scan_steps = 0;
   uint64_t ar_scan_entries = 0;
   HighsEkkWorkCounters ekk;

@@ -11,7 +11,8 @@ entries per row and 500 per column, one pivot visits on the order of 10^5 row
 slots. A profile of the xuLarge1000-1 tree attributed 8.4% of the whole MIP
 solve and 10.2% of tree time to it (see "Why this lever" below).
 
-`HBS_EKK_AR_POSITION_UPDATE` (default on) finds the same slot through a map
+The positioned update (unconditional since 2026-10-20; formerly the
+default-on `HBS_EKK_AR_POSITION_UPDATE`) finds the same slot through a map
 from column-wise entry to row-wise slot, and performs exactly the original
 swaps. It changes neither the matrix layout nor any pivot.
 
@@ -43,7 +44,7 @@ Three `HighsInt` arrays of length `nnz`:
 
 The identity mode is fixed when a matrix is retained. At an average row
 length of at least 128 (`kArPositionRowIdMinRowLength`), identities are slots
-in the ascending-column full row copy kept by `HBS_EKK_AR_REPARTITION`.
+in the ascending-column full row copy kept for repartitioning.
 The static map translates CSC entries to those identities; dynamic maps stay
 within each row's contiguous range through pivots and restores. Shorter-row
 matrices keep CSC identities, giving pivots a direct lookup; their static map
@@ -66,8 +67,8 @@ The maps are used only while `arPositionsUsable()` holds: built and not
 invalidated, finite duplicate-free matrix, `arRetainedMatches()` (matrix epoch,
 generation, scaling space and dimensions unchanged since the retained build)
 and consistent array sizes. Any other pivot runs the scanning update and
-drops the maps until the next retained build. `clear()`, a build without
-retention (`HBS_EKK_AR_REPARTITION=0`) and a nonfinite matrix also drop them.
+drops the maps until the next retained build. `clear()` and a nonfinite
+matrix also drop them.
 Nonfinite matrices and duplicate (row, column) entries never build maps;
 their pivots are counted as fallbacks. Position-map eligibility is separate
 from ordered row PRICE: an unordered matrix still refuses row PRICE, whose
@@ -100,8 +101,7 @@ three bitwise-equivalent kernels runs.
 
 ## Diagnostics
 
-`HBS_EKK_AR_POSITION_UPDATE=0` restores `HighsSparseMatrix::update` (no maps
-and no counting). Test-only scanning oracles compare every generated update
+Test-only scanning oracles compare every generated update
 and restore layout with the original kernel, and deliberately corrupted maps
 prove those comparisons detect disagreement. There is no production shadow
 mode, row-matrix copy or process-wide comparison summary.
@@ -110,8 +110,8 @@ Trace version 10 records per-record `updateMatrix` calls and time
 (`ar_update_s`, nested in `factor_update_s` for dual pivots), positioned
 updates, fallbacks, counting-scan steps and entries, map builds, refusals and
 build time. Map construction may be inside `ar_update_s`; do not sum inclusive
-timers. The header records the position gate; replay refuses a changed gate
-unless `--allow-ar-position-change` is given. Versions 1–9 remain readable.
+timers. The header slot of the removed position gate is reported and ignored
+on replay. Versions 1–9 remain readable.
 Three retired development-diagnostic scalar slots and one header string stay
 reserved/zero in version 10, and are read/discarded for old traces, preserving
 its existing binary layout without runtime shadow code or a shadow option.

@@ -7,7 +7,6 @@
 
 #include "HCheckConfig.h"
 #include "Highs.h"
-#include "bilevel/data/env_flag.hpp"
 #include "catch.hpp"
 #include "simplex/HEkk.h"
 #include "simplex/HEkkDual.h"
@@ -27,23 +26,6 @@ constexpr bool kFiniteMathBuild =
 #else
     false;
 #endif
-
-bool dualRowPriceTestEnabled() {
-#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
-    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
-  return false;
-#else
-  return ::highs::bilevel::util::hbs_env_on("HBS_EKK_DUAL_ROW_PRICE", true);
-#endif
-}
-
-bool repartitionTestEnabled() {
-  return ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", true);
-}
-
-bool arPositionTestEnabled() {
-  return ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_POSITION_UPDATE", true);
-}
 
 // Bitwise equality of two partitioned row-wise layouts.
 bool sameRowwiseLayout(const HighsSparseMatrix& a, const HighsSparseMatrix& b) {
@@ -1220,14 +1202,6 @@ TEST_CASE("dual row price matches the column scan bitwise",
   HEkk ekk;
   setupDualRowPriceEkk(ekk, dualRowPriceTestLp(m, std::vector<HighsInt>(30, m)),
                        {5, 9});
-  if (!repartitionTestEnabled()) {
-    HVector pi;
-    pi.setup(m);
-    pi.array[0] = 1;
-    REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
-            HEkk::DualRowPriceChoice::kGuard);
-    return;
-  }
   HighsNodeLpTiming timing;
   HighsNodeLpTimingScope scope(&timing);
   HVector pi;
@@ -1265,7 +1239,7 @@ TEST_CASE("dual row price matches the column scan bitwise",
     pi.array[row] = (row % 2 ? -1.0 : 1.0) / double(row + 1);
   REQUIRE(requireDualPriceMatchesColumns(ekk, pi) ==
           HEkk::DualRowPriceChoice::kRow);
-  if (dualRowPriceTestEnabled()) {
+  if (!kFiniteMathBuild) {
     REQUIRE(timing.compute_dual_row_calls == 3);
     REQUIRE(timing.compute_dual_visited_nnz < timing.compute_dual_column_nnz);
   } else {
@@ -1277,7 +1251,6 @@ TEST_CASE("dual row price matches the column scan bitwise",
 
 TEST_CASE("dual row price density switch selects both kernels",
           "[highs_lp_solver]") {
-  if (!repartitionTestEnabled()) return;
   // Short columns: a sparse pi selects rows, a dense pi the column scan.
   const HighsInt m = 60;
   std::vector<HighsInt> lengths(200);
@@ -1366,9 +1339,7 @@ TEST_CASE("dual row price refuses unordered nonfinite and stale inputs",
   HEkk ekk;
   setupDualRowPriceEkk(ekk, denseCutoffTestLp());
   uint64_t row_nnz = 0, column_nnz = 0;
-  const HEkk::DualRowPriceChoice usable =
-      repartitionTestEnabled() ? HEkk::DualRowPriceChoice::kRow
-                               : HEkk::DualRowPriceChoice::kGuard;
+  const HEkk::DualRowPriceChoice usable = HEkk::DualRowPriceChoice::kRow;
   REQUIRE(ekk.dualRowPriceChoice(pi, row_nnz, column_nnz) == usable);
   // Nonfinite multipliers.
   pi.array[3] = kHighsInf;
@@ -1460,7 +1431,7 @@ TEST_CASE("dual row price keeps fixed column pins and releases identical",
   const Result control = run(false);
   REQUIRE(control.timing.compute_dual_row_calls == 0);
   REQUIRE(control.timing.compute_dual_price_calls > 0);
-  if (dualRowPriceTestEnabled() && repartitionTestEnabled())
+  if (!kFiniteMathBuild)
     REQUIRE(candidate.timing.compute_dual_row_calls > 0);
   else
     REQUIRE(candidate.timing.compute_dual_row_calls == 0);
@@ -1483,8 +1454,6 @@ TEST_CASE("row-wise position update reproduces the scanned partition update",
   HighsNodeLpTiming timing;
   HighsNodeLpTimingScope scope(&timing);
   setupDualRowPriceEkk(ekk, dualRowPriceTestLp(m, lengths), {3, 7, 11});
-  const bool gate = arPositionTestEnabled();
-  const bool retained = repartitionTestEnabled();
   // Maps are built only after the scans have paid for them.
   REQUIRE_FALSE(ekk.ar_position_valid_);
   HighsSparseMatrix reference;
@@ -1493,18 +1462,13 @@ TEST_CASE("row-wise position update reproduces the scanned partition update",
   REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
   HighsInt structural = pivotAndCompare(ekk, reference, 150, 17);
   // Long rows: the scans pay for the maps within the first pivots.
-  const bool maps = retained && gate;
-  REQUIRE(ekk.ar_position_valid_ == maps);
-  REQUIRE(timing.ar_position_builds == (maps ? 1 : 0));
-  if (gate && retained) {
-    REQUIRE(timing.ar_scan_steps >=
-            HEkk::kArPositionBuildScanFactor * ekk.lp_.a_matrix_.numNz());
-    REQUIRE(timing.ar_scan_steps >=
-            HEkk::kArPositionMinScanPerEntry * timing.ar_scan_entries);
-    REQUIRE(timing.ar_position_updates > 0);
-  } else {
-    REQUIRE(timing.ar_scan_steps == 0);
-  }
+  REQUIRE(ekk.ar_position_valid_);
+  REQUIRE(timing.ar_position_builds == 1);
+  REQUIRE(timing.ar_scan_steps >=
+          HEkk::kArPositionBuildScanFactor * ekk.lp_.a_matrix_.numNz());
+  REQUIRE(timing.ar_scan_steps >=
+          HEkk::kArPositionMinScanPerEntry * timing.ar_scan_entries);
+  REQUIRE(timing.ar_position_updates > 0);
   // A basis reinstall: the retained matrix is repartitioned and the maps
   // follow the rewritten rows, then pivots continue on them.
   const HighsInt n = ekk.lp_.num_col_;
@@ -1518,21 +1482,17 @@ TEST_CASE("row-wise position update reproduces the scanned partition update",
   reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
                                      ekk.basis_.nonbasicFlag_.data());
   REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
-  REQUIRE(ekk.ar_position_valid_ == maps);
-  if (maps) requireArPositionBijection(ekk);
+  REQUIRE(ekk.ar_position_valid_);
+  requireArPositionBijection(ekk);
   const uint64_t positioned_before = timing.ar_position_updates;
   structural += pivotAndCompare(ekk, reference, 150, 29);
-  REQUIRE(timing.ar_position_builds == (maps ? 1 : 0));
+  REQUIRE(timing.ar_position_builds == 1);
   REQUIRE(timing.ar_update_calls == 300);
   // After the build every structural pivot is positioned.
-  if (gate && retained)
-    REQUIRE(timing.ar_position_updates > positioned_before);
-  else
-    REQUIRE(timing.ar_position_updates == 0);
-  REQUIRE(timing.ar_position_fallbacks ==
-          uint64_t(gate && !retained ? structural : 0));
-  // A matrix change drops the maps with the retained matrix; the gate
-  // rebuilds them only after new scans.
+  REQUIRE(timing.ar_position_updates > positioned_before);
+  REQUIRE(timing.ar_position_fallbacks == 0);
+  // A matrix change drops the maps with the retained matrix; they are
+  // rebuilt only after new scans.
   ekk.invalidateBasisMatrix();
   REQUIRE_FALSE(ekk.arPositionsUsable());
   ekk.initialisePartitionedRowwiseMatrix();
@@ -1566,21 +1526,17 @@ TEST_CASE("row-wise position update keeps the scan on short rows",
   reference.createRowwisePartitioned(ekk.lp_.a_matrix_,
                                      ekk.basis_.nonbasicFlag_.data());
   pivotAndCompare(ekk, reference, 400, 11);
-  if (arPositionTestEnabled() && repartitionTestEnabled()) {
-    REQUIRE(timing.ar_scan_steps >
-            HEkk::kArPositionBuildScanFactor * ekk.lp_.a_matrix_.numNz());
-    REQUIRE(timing.ar_scan_steps <
-            HEkk::kArPositionMinScanPerEntry * timing.ar_scan_entries);
-    REQUIRE(timing.ar_position_builds == 0);
-    REQUIRE(timing.ar_position_updates == 0);
-    REQUIRE_FALSE(ekk.ar_position_valid_);
-  }
+  REQUIRE(timing.ar_scan_steps >
+          HEkk::kArPositionBuildScanFactor * ekk.lp_.a_matrix_.numNz());
+  REQUIRE(timing.ar_scan_steps <
+          HEkk::kArPositionMinScanPerEntry * timing.ar_scan_entries);
+  REQUIRE(timing.ar_position_builds == 0);
+  REQUIRE(timing.ar_position_updates == 0);
+  REQUIRE_FALSE(ekk.ar_position_valid_);
 }
 
 TEST_CASE("row-wise position maps invalidate after coefficient and scale changes",
           "[highs_lp_solver]") {
-  if (!repartitionTestEnabled() || !arPositionTestEnabled())
-    return;
   HEkk ekk;
   HighsNodeLpTiming timing;
   HighsNodeLpTimingScope scope(&timing);
@@ -1663,8 +1619,6 @@ TEST_CASE("row-wise position maps invalidate after coefficient and scale changes
 
 TEST_CASE("row-wise position build refuses a malformed partition scatter",
           "[highs_lp_solver]") {
-  if (!repartitionTestEnabled() || !arPositionTestEnabled())
-    return;
   HEkk ekk;
   HighsNodeLpTiming timing;
   HighsNodeLpTimingScope scope(&timing);
@@ -1720,18 +1674,15 @@ TEST_CASE("row-wise position maps accept unordered unique columns without pricin
   setupDualRowPriceEkk(ekk, lp, {3, 7, 11});
   REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
   ekk.buildArPositions();
-  const bool maps = repartitionTestEnabled() && arPositionTestEnabled();
-  REQUIRE(ekk.ar_position_valid_ == maps);
-  if (maps) {
-    REQUIRE(ekk.ar_position_row_ids_ == row_ids);
-    requireArPositionBijection(ekk);
-    REQUIRE(timing.ar_position_builds == 1);
-  }
+  REQUIRE(ekk.ar_position_valid_);
+  REQUIRE(ekk.ar_position_row_ids_ == row_ids);
+  requireArPositionBijection(ekk);
+  REQUIRE(timing.ar_position_builds == 1);
   HighsSparseMatrix reference;
   reference.createRowwisePartitioned(original, ekk.basis_.nonbasicFlag_.data());
   REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
   HighsInt structural = pivotAndCompare(ekk, reference, 150, 41);
-  if (maps) requireArPositionBijection(ekk);
+  requireArPositionBijection(ekk);
 
   HVector pi;
   pi.setup(m);
@@ -1753,18 +1704,15 @@ TEST_CASE("row-wise position maps accept unordered unique columns without pricin
   ekk.status_.has_ar_matrix = false;
   ekk.initialisePartitionedRowwiseMatrix();
   REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
-  REQUIRE(ekk.ar_position_valid_ == maps);
-  if (maps) {
-    REQUIRE(ekk.ar_position_row_ids_ == row_ids);
-    requireArPositionBijection(ekk);
-    REQUIRE(timing.ar_position_builds == 1);
-  }
+  REQUIRE(ekk.ar_position_valid_);
+  REQUIRE(ekk.ar_position_row_ids_ == row_ids);
+  requireArPositionBijection(ekk);
+  REQUIRE(timing.ar_position_builds == 1);
   reference.createRowwisePartitioned(original, ekk.basis_.nonbasicFlag_.data());
   REQUIRE(sameRowwiseLayout(ekk.ar_matrix_, reference));
   structural += pivotAndCompare(ekk, reference, 150, 53);
-  if (maps) requireArPositionBijection(ekk);
-  REQUIRE(timing.ar_position_updates ==
-          uint64_t(maps && arPositionTestEnabled() ? structural : 0));
+  requireArPositionBijection(ekk);
+  REQUIRE(timing.ar_position_updates == uint64_t(structural));
   REQUIRE_FALSE(ekk.ar_matrix_cutoff_eligible_);
   REQUIRE_FALSE(dual.useCutoffRowPricing(pi, uint64_t(original.numNz()), visited));
   REQUIRE(ekk.dualRowPriceChoice(pi, visited, column_nnz) ==
@@ -1801,8 +1749,6 @@ TEST_CASE("row-wise position maps refuse duplicate and nonfinite columns",
 
 TEST_CASE("row-wise position update exposes corrupted maps",
           "[highs_lp_solver]") {
-  if (!repartitionTestEnabled() || !arPositionTestEnabled())
-    return;
 #ifdef NDEBUG
   // A deliberately corrupted map (the release build has no slot assertion)
   // produces a different layout. The test-local scanning comparison must

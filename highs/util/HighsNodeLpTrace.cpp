@@ -35,40 +35,36 @@ const uint64_t kMagicV8 = UINT64_C(0x4842534e4c505438);
 const uint64_t kMagicV9 = UINT64_C(0x4842534e4c505439);
 const uint64_t kMagic = UINT64_C(0x4842534e4c50543a);
 const uint64_t kLimit = UINT64_C(100000000);
-// A recorded LP gate. A retired gate no longer exists: captures write
-// "unset" in its slot and replay reports but never compares it, so the V10
-// layout (and every older reader layout) is unchanged.
-struct PersistenceGate {
+// Header strings after the capture version and git hash, in file order,
+// with the trace version that introduced each. They recorded LP gates and
+// diagnostics that no longer exist (the features they switched are
+// unconditional or gone): captures write "unset" in every slot and replay
+// reports each captured value but never compares it, so the V10 layout
+// (and every older reader layout) is unchanged. A null name is a reserved
+// slot that is not reported.
+struct RetiredHeaderSlot {
   const char* name;
-  bool retired;
+  int version;
 };
-// V1 LP gates, all removed: the warm-resolve levers are unconditional and
-// HBS_DSE_CARRY is gone.
-const PersistenceGate kEnvironment[] = {
-    {"HBS_EKK_DUAL_REUSE", true},
-    {"HBS_EKK_OBJBOUND_FIRSTCHECK", true},
-    {"HBS_DSE_CARRY", true},
-    {"HBS_NO_FROZEN_RANDVEC", true}};
-
-// V8 persistence gates. The fourth and fifth slots belonged to the removed
-// HBS_EKK_PRIMAL_DELTA and HBS_EKK_DUAL_PERTURBED_REUSE gates, the sixth to
-// the removed HBS_FREEZE_GUARD_TREE knob.
-const PersistenceGate kPersistenceEnvironment[] = {
-    {"HBS_EKK_SOLVE_ERROR_CACHE", false},
-    {"HBS_EKK_PRIMAL_REUSE", false},
-    {"HBS_EKK_AR_REPARTITION", false},
-    {"HBS_EKK_PRIMAL_DELTA", true},
-    {"HBS_EKK_DUAL_PERTURBED_REUSE", true},
-    {"HBS_FREEZE_GUARD_TREE", true}};
-
-// V9: computeDual PRICE kernel gate, then a slot of its removed shadow.
-const char* const kDualRowPriceEnvironment = "HBS_EKK_DUAL_ROW_PRICE";
-// V10: row-wise partition update gate, then a reserved legacy string.
-const char* const kArPositionEnvironment = "HBS_EKK_AR_POSITION_UPDATE";
-std::string environmentValue(const char* name) {
-  const char* value = std::getenv(name);
-  return value ? std::string("set:") + value : "unset";
-}
+const RetiredHeaderSlot kRetiredHeaderSlots[] = {
+    {"HBS_EKK_DUAL_REUSE", 1},
+    {"HBS_EKK_OBJBOUND_FIRSTCHECK", 1},
+    {"HBS_DSE_CARRY", 1},
+    {"HBS_NO_FROZEN_RANDVEC", 1},
+    {"HBS_EKK_CUTOFF_PRICE_SHADOW", 3},
+    {"HBS_EKK_CUTOFF_ROW_PRICE", 4},
+    {"HBS_EKK_CUTOFF_PRICE_REUSE", 6},
+    {"HBS_EKK_INFEAS_ROWMAX", 7},
+    {"HBS_EKK_SOLVE_ERROR_CACHE", 8},
+    {"HBS_EKK_PRIMAL_REUSE", 8},
+    {"HBS_EKK_AR_REPARTITION", 8},
+    {"HBS_EKK_PRIMAL_DELTA", 8},
+    {"HBS_EKK_DUAL_PERTURBED_REUSE", 8},
+    {"HBS_FREEZE_GUARD_TREE", 8},
+    {"HBS_EKK_DUAL_ROW_PRICE", 9},
+    {"HBS_EKK_DUAL_ROW_PRICE_SHADOW", 9},
+    {"HBS_EKK_AR_POSITION_UPDATE", 10},
+    {nullptr, 10}};  // reserved V10 development diagnostic
 
 void require(bool ok, const char* message) {
   if (!ok) throw std::runtime_error(message);
@@ -750,18 +746,10 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
   putDouble(out_, 1.2345678901234567);
   Highs h;
   putString(out_, h.version()); putString(out_, h.githash());
-  for (const PersistenceGate& gate : kEnvironment)
-    putString(out_, gate.retired ? "unset" : environmentValue(gate.name));
-  putString(out_, "unset");  // slot of the removed cutoff pricing shadow
-  // Slots of the removed V4/V6/V7 gates: HBS_EKK_CUTOFF_ROW_PRICE,
-  // HBS_EKK_CUTOFF_PRICE_REUSE and HBS_EKK_INFEAS_ROWMAX.
-  for (int i = 0; i < 3; ++i) putString(out_, "unset");
-  for (const PersistenceGate& gate : kPersistenceEnvironment)
-    putString(out_, gate.retired ? "unset" : environmentValue(gate.name));
-  putString(out_, environmentValue(kDualRowPriceEnvironment));
-  putString(out_, "unset");  // slot of the removed computeDual PRICE shadow
-  putString(out_, environmentValue(kArPositionEnvironment));
-  putString(out_, "unset");  // reserved V10 development diagnostic
+  for (const RetiredHeaderSlot& slot : kRetiredHeaderSlots) {
+    static_cast<void>(slot);
+    putString(out_, "unset");
+  }
 }
 HighsNodeLpTrace::~HighsNodeLpTrace() {
   if (out_.is_open()) {
@@ -829,10 +817,7 @@ void HighsNodeLpTrace::end(Highs& solver, HighsStatus call_status) {
 
 bool replayNodeLpTrace(const std::string& filename,
                        HighsNodeLpReplayResult& result, std::ostream& report,
-                       const bool ignore_time_limit,
-                       const bool allow_persistence_change,
-                       const bool allow_dual_row_price_change,
-                       const bool allow_ar_position_change) {
+                       const bool ignore_time_limit) {
   result = HighsNodeLpReplayResult();
   try {
     std::ifstream in(filename, std::ios::binary);
@@ -862,61 +847,14 @@ bool replayNodeLpTrace(const std::string& filename,
     solver.initializeSingleThreadedProfiling(&profiling);
     const std::string version = getString(in), git = getString(in);
     report << "capture_version=" << version << " capture_git=" << git << '\n';
-    for (const PersistenceGate& gate : kEnvironment) {
-      const std::string expected = getString(in);
-      if (gate.retired) {
-        report << "retired_environment=" << gate.name
-               << " captured=" << expected << " ignored=1\n";
-        continue;
-      }
-      require(expected == environmentValue(gate.name),
-              "LP environment differs from capture; reproduce recorded LP gates");
-    }
-    if (timing_version >= 3) getString(in);  // removed cutoff pricing shadow
-    report << "time_limit_ignored=" << ignore_time_limit << '\n';
-    const struct { const char* name; int version; } retired_gates[] = {
-        {"HBS_EKK_CUTOFF_ROW_PRICE", 4},
-        {"HBS_EKK_CUTOFF_PRICE_REUSE", 6},
-        {"HBS_EKK_INFEAS_ROWMAX", 7}};
-    for (const auto& gate : retired_gates) {
-      if (timing_version < gate.version) continue;
-      report << "retired_environment=" << gate.name
-             << " captured=" << getString(in) << " ignored=1\n";
-    }
-    for (const PersistenceGate& gate : kPersistenceEnvironment) {
-      const std::string captured = timing_version >= 8 ? getString(in) : "unrecorded";
-      if (gate.retired) {
-        // The gate no longer exists: replay always runs without it.
-        report << "retired_persistence_environment=" << gate.name
+    for (const RetiredHeaderSlot& slot : kRetiredHeaderSlots) {
+      if (timing_version < slot.version) continue;
+      const std::string captured = getString(in);
+      if (slot.name)
+        report << "retired_environment=" << slot.name
                << " captured=" << captured << " ignored=1\n";
-        continue;
-      }
-      const std::string current = environmentValue(gate.name);
-      report << "persistence_environment=" << gate.name << " captured=" << captured
-             << " replay=" << current << " change_allowed=" << allow_persistence_change << '\n';
-      require(timing_version < 8 || captured == current || allow_persistence_change,
-              "persistence environment differs; use --allow-persistence-change for an explicit A/B replay");
     }
-    const std::string captured_dual_row =
-        timing_version >= 9 ? getString(in) : "unrecorded";
-    if (timing_version >= 9) getString(in);  // removed computeDual PRICE shadow
-    const std::string replay_dual_row = environmentValue(kDualRowPriceEnvironment);
-    report << "captured_dual_row_price_environment=" << captured_dual_row
-           << " replay_dual_row_price_environment=" << replay_dual_row
-           << " dual_row_price_change_allowed=" << allow_dual_row_price_change << '\n';
-    require(timing_version < 9 || captured_dual_row == replay_dual_row ||
-                allow_dual_row_price_change,
-            "dual row-pricing environment differs; use --allow-dual-row-price-change for an explicit A/B replay");
-    const std::string captured_ar_position =
-        timing_version >= 10 ? getString(in) : "unrecorded";
-    if (timing_version >= 10) getString(in);  // reserved legacy diagnostic
-    const std::string replay_ar_position = environmentValue(kArPositionEnvironment);
-    report << "captured_ar_position_environment=" << captured_ar_position
-           << " replay_ar_position_environment=" << replay_ar_position
-           << " ar_position_change_allowed=" << allow_ar_position_change << '\n';
-    require(timing_version < 10 || captured_ar_position == replay_ar_position ||
-                allow_ar_position_change,
-            "row-wise position-update environment differs; use --allow-ar-position-change for an explicit A/B replay");
+    report << "time_limit_ignored=" << ignore_time_limit << '\n';
     uint64_t sequence = 0;
     bool complete = false;
     for (;;) {

@@ -28,7 +28,7 @@ replay still has iteration deviations and is kept separate from native time.
 The last three call-site buckets explain 0.159327 seconds of the 0.167119
 seconds outside the older top-level phase timers (95.3%). Rebuild dual work
 is already inside the rebuild phase and must not be subtracted again.
-Column pricing is about 98% of `computeDual` time. [`HBS_EKK_DUAL_ROW_PRICE`](node_lp_dual_row_price.md)
+Column pricing is about 98% of `computeDual` time. [Row-wise dual PRICE](node_lp_dual_row_price.md)
 now computes that PRICE through ordered rows when pi is sparse. The cutoff-return case
 alone represents about 6% of warm solve time on this capture; optimizing it
 does not eliminate the other reconstruction work.

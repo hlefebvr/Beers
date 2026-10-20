@@ -141,24 +141,6 @@ bool sameDensityKernels(const double before, const double now,
          (before > upper_threshold) == (now > upper_threshold);
 }
 
-bool primalReuseEnabled() {
-  static const bool enabled =
-      ::highs::bilevel::util::hbs_env_on("HBS_EKK_PRIMAL_REUSE", true);
-  return enabled;
-}
-
-bool arRepartitionEnabled() {
-  static const bool enabled =
-      ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", true);
-  return enabled;
-}
-
-bool solveErrorCacheEnabled() {
-  static const bool enabled =
-      ::highs::bilevel::util::hbs_env_on("HBS_EKK_SOLVE_ERROR_CACHE", true);
-  return enabled;
-}
-
 struct PersistCheckSummary {
   std::atomic<uint64_t> checks{0};
   std::atomic<uint64_t> failures{0};
@@ -565,7 +547,7 @@ void HEkk::invalidateBasisMatrix() {
 void HEkk::invalidateBasis() {
   // Invalidate the basis of the simplex LP, and all its other
   // basis-related properties. The matrix is unchanged, so a row-wise matrix
-  // retained by HBS_EKK_AR_REPARTITION stays usable after repartitioning.
+  // retained for repartitioning stays usable.
   this->status_.has_basis = false;
   this->bumpFactorGeneration();
   this->invalidateBasisArtifactsKeepingMatrix();
@@ -2524,8 +2506,7 @@ bool HEkk::rebuildRefactor(HighsInt rebuild_reason) {
       const double error_tolerance =
           options_->rebuild_refactor_solution_error_tolerance;
       if (error_tolerance > 0) {
-        solution_error = solveErrorCacheEnabled() ? cachedFactorSolveError()
-                                                  : factorSolveError();
+        solution_error = cachedFactorSolveError();
         refactor = solution_error > error_tolerance;
         if (refactor)
           nodeLpCount(&HighsEkkWorkCounters::factor_solve_error_refactors);
@@ -2866,7 +2847,7 @@ void HEkk::retainRowwiseMatrix() {
   // its summation order. Position lookups only need unique (row, column)
   // entries. The merged canonical rows are column-ordered in either case.
   ar_position_eligible_ = ar_matrix_cutoff_eligible_;
-  if (!ar_position_eligible_ && arPositionUpdateEnabled()) {
+  if (!ar_position_eligible_) {
     ar_position_eligible_ = true;
     for (HighsInt row = 0; row < num_row && ar_position_eligible_; ++row) {
       HighsInt previous = -1;
@@ -2984,7 +2965,7 @@ void HEkk::initialisePartitionedRowwiseMatrix() {
   HighsNodeLpTimer trace_timer(&HighsNodeLpTiming::row_partition);
   // The row maxima and cutoff eligibility are properties of the retained
   // values, which a repartition leaves unchanged.
-  if (arRepartitionEnabled() && repartitionRetainedRowwiseMatrix()) return;
+  if (repartitionRetainedRowwiseMatrix()) return;
   HighsEkkWorkTimer work_timer(&HighsEkkWorkCounters::ar_matrix_build);
   nodeLpCount(&HighsEkkWorkCounters::ar_matrix_builds);
   if (auto* trace = nodeLpTimingSink()) ++trace->row_partition_calls;
@@ -2996,12 +2977,7 @@ void HEkk::initialisePartitionedRowwiseMatrix() {
   ar_matrix_.createRowwisePartitioned(lp_.a_matrix_,
                                       basis_.nonbasicFlag_.data());
   assert(ar_matrix_.debugPartitionOk(basis_.nonbasicFlag_.data()));
-  if (arRepartitionEnabled()) {
-    retainRowwiseMatrix();
-  } else {
-    ar_retained_ = false;
-    ar_position_valid_ = false;
-  }
+  retainRowwiseMatrix();
   analysis_.simplexTimerStop(matrixSetupClock);
   status_.has_ar_matrix = true;
 }
@@ -3638,7 +3614,7 @@ void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
 }
 
 void HEkk::computePrimal() {
-  if (primalReuseEnabled() && reuseComputedPrimal()) return;
+  if (reuseComputedPrimal()) return;
   computePrimalFull();
 }
 
@@ -3775,8 +3751,7 @@ void HEkk::computePrimalFull() {
   info_.max_primal_infeasibility = kHighsIllegalInfeasibilityMeasure;
   info_.sum_primal_infeasibilities = kHighsIllegalInfeasibilityMeasure;
 
-  if (primalReuseEnabled())
-    storeComputedPrimal(input_density, local_primal_col_density);
+  storeComputedPrimal(input_density, local_primal_col_density);
   analysis_.simplexTimerStop(ComputePrimalClock);
 }
 
@@ -3872,7 +3847,7 @@ void HEkk::computeDual(const HighsSimplexCutoffPrice* cutoff_price) {
 }
 
 namespace {
-// HBS_EKK_DUAL_ROW_PRICE density switch: the weighted row coefficient visits
+// Row-wise dual PRICE density switch: the weighted row coefficient visits
 // plus the row kernel's pi scan and result packing must not exceed the column
 // scan's nonbasic coefficient visits plus its column loop. Weights measured
 // locally (node_lp_dual_row_price.md). The choice is a pure function of pi, the
@@ -3902,20 +3877,12 @@ bool samePricedResult(const HVector& a, const HVector& b, const HighsInt n) {
 }
 }  // namespace
 
-bool HEkk::arPositionUpdateEnabled() {
-  static const bool enabled =
-      ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_POSITION_UPDATE", true);
-  return enabled;
-}
-
 bool HEkk::dualRowPriceEnabled() {
 #if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
     (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
   return false;
 #else
-  static const bool enabled =
-      ::highs::bilevel::util::hbs_env_on("HBS_EKK_DUAL_ROW_PRICE", true);
-  return enabled;
+  return true;
 #endif
 }
 
@@ -4289,12 +4256,10 @@ void HEkk::updateMatrix(const HighsInt variable_in,
   // counting copy of the scan while the maps are not worth building yet
   // (gate on, retained eligible matrix), or HighsSparseMatrix::update.
   const bool positioned = arPositionsUsable();
-  const bool counting =
-      !positioned && arPositionUpdateEnabled() && arPositionsBuildable();
+  const bool counting = !positioned && arPositionsBuildable();
   if (positioned) {
     positionedArUpdate(variable_in, variable_out);
-    if (trace && arPositionUpdateEnabled() && structural)
-      ++trace->ar_position_updates;
+    if (trace && structural) ++trace->ar_position_updates;
   } else if (counting) {
     uint64_t steps = 0, entries = 0;
     countingArUpdate(variable_in, variable_out, steps, entries);
@@ -4306,9 +4271,7 @@ void HEkk::updateMatrix(const HighsInt variable_in,
     }
   } else {
     ar_matrix_.update(variable_in, variable_out, lp_.a_matrix_);
-    if (arPositionUpdateEnabled() && structural) {
-      if (trace) ++trace->ar_position_fallbacks;
-    }
+    if (trace && structural) ++trace->ar_position_fallbacks;
     // The layout moved without the maps.
     ar_position_valid_ = false;
   }
@@ -4400,7 +4363,6 @@ void HEkk::countingArUpdate(const HighsInt variable_in,
 
 void HEkk::buildArPositions() {
   ar_position_valid_ = false;
-  if (!arPositionUpdateEnabled()) return;
   HighsNodeLpTimer build_timer(&HighsNodeLpTiming::ar_position_build);
   HighsNodeLpTiming* trace = nodeLpTimingSink();
   const HighsSparseMatrix& a = lp_.a_matrix_;

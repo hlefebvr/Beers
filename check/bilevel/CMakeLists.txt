@@ -930,42 +930,18 @@ if(BUILD_BILEVEL)
         "hbs_lambda_sparse_identity_${_backend}" PROPERTIES TIMEOUT 240)
     endif()
   endforeach()
-  # HBS_EKK_* warm re-solve persistence gates: exact gates keep the replay
-  # digest, the persistence check passes (and fails under corruption), and a
-  # gated full solve keeps the optimum.
+  # Warm re-solve persistence reuses: they fire, the persistence check passes
+  # (and fails under corruption) with a stable replay digest, and a full
+  # solve keeps the optimum.
   add_test(NAME hbs_ekk_persist_integration
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ekk_persist.py"
       "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
       "${HBS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
   set_tests_properties(hbs_ekk_persist_integration PROPERTIES TIMEOUT 600)
-  # The HiGHS LP-solver unit tests (built with ALL_TESTS) with every gate on:
-  # the gates are process-wide environment switches, so the default unit run
-  # cannot exercise them (e.g. the row-wise matrix lifecycle checks).
-  if (TARGET unit_tests)
-    add_test(NAME hbs_ekk_persist_lp_unit
-      COMMAND unit_tests "[highs_lp_solver]")
-    set_tests_properties(hbs_ekk_persist_lp_unit PROPERTIES TIMEOUT 600
-      ENVIRONMENT "HBS_EKK_SOLVE_ERROR_CACHE=1;HBS_EKK_PRIMAL_REUSE=1;HBS_EKK_AR_REPARTITION=1")
-    # HBS_EKK_AR_POSITION_UPDATE (default on): the LP unit cases with its
-    # maps explicitly on and off, each process-wide. Tests compare each
-    # update to the original scan and detect a deliberately corrupted map.
-    # Separate working directories: some cases write model files to the
-    # current directory, and ctest -j runs these beside unit_tests_all.
-    foreach(variant maps off)
-      file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ar_position_${variant}")
-      add_test(NAME hbs_ekk_ar_position_lp_unit_${variant}
-        COMMAND unit_tests "[highs_lp_solver]"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ar_position_${variant}")
-    endforeach()
-    set_tests_properties(hbs_ekk_ar_position_lp_unit_maps PROPERTIES
-      TIMEOUT 600 ENVIRONMENT "HBS_EKK_AR_POSITION_UPDATE=1")
-    set_tests_properties(hbs_ekk_ar_position_lp_unit_off PROPERTIES
-      TIMEOUT 600 ENVIRONMENT "HBS_EKK_AR_POSITION_UPDATE=0")
-  endif()
-  # Full solves with the position update on and off agree exactly
-  # and counting fires; large direct unit cases prove positioned updates.
-  # The trace records the gate and replay guards its value.
+  # A captured solve replays with zero mismatches and the row-wise position
+  # update counts or positions; the [highs_lp_solver] unit cases (run by
+  # unit_tests_all) compare positioned updates with a scanning oracle.
   add_test(NAME hbs_ekk_ar_position_integration
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_ar_position.py"
       "$<TARGET_FILE:highs-bilevel-bin>" "$<TARGET_FILE:highs-node-lp-replay>"

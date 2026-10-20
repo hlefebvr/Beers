@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Check HBS_EKK_AR_POSITION_UPDATE controls and strict replay outcomes.
+"""Check the row-wise position update in a captured and replayed solve.
 
-Completed native solves with the gate on (default), off and captured must agree
+A completed native solve and the same solve with a node-LP capture must agree
 on status, bounds, node count, LP iterations and synthetic ticks. The small
 registered fixture exercises counting updates; larger fixtures may build and
-use position maps. Both replay controls require successful exits, zero
-mismatches and the same outcome digest. Replaying with the gate off is refused
-without --allow-ar-position-change. Direct large LP unit cases compare every
-positioned update with a test-local scanning oracle, including a corrupted-map
-negative control. Use --require-positioned only for a fixture known to build
-and use maps inside the captured/replayed resident LP stream.
+use position maps. The replay requires a successful exit and zero mismatches.
+Direct large LP unit cases compare every positioned update with a test-local
+scanning oracle, including a corrupted-map negative control. Use
+--require-positioned only for a fixture known to build and use maps inside the
+captured/replayed resident LP stream.
 """
 import argparse
 import os
@@ -68,8 +67,6 @@ def require_no_mismatches(report):
 
 args = [solver, "-i", instance, "-t", "60", "-j", "1", "-r", "lp-lp"]
 on = run(args, base_env)
-off = run(args, dict(base_env, HBS_EKK_AR_POSITION_UPDATE="0"))
-assert outcome(on) == outcome(off), (outcome(on), outcome(off))
 assert outcome(on)["Status"] == "Optimal", outcome(on)
 
 with tempfile.TemporaryDirectory(prefix="hbs-ar-position-") as tmp:
@@ -79,7 +76,6 @@ with tempfile.TemporaryDirectory(prefix="hbs-ar-position-") as tmp:
     assert trace.exists(), "trace gate never fired"
     replay_on = run([replay, "--no-time-limit", str(trace)], base_env)
     require_no_mismatches(replay_on)
-    assert "captured_ar_position_environment=unset" in replay_on, replay_on
     # A small fixture can stay in the counting phase throughout. The direct
     # large LP unit case separately proves positioned builds and updates fire.
     for captured_counters in (True, False):
@@ -89,15 +85,6 @@ with tempfile.TemporaryDirectory(prefix="hbs-ar-position-") as tmp:
             assert total(replay_on, "ar_position_builds", captured_counters) > 0, replay_on
             assert total(replay_on, "ar_position_updates", captured_counters) > 0, replay_on
     assert total(replay_on, "ar_position_fallbacks") == 0, replay_on
-    off_env = dict(base_env, HBS_EKK_AR_POSITION_UPDATE="0")
-    refused = run([replay, "--no-time-limit", str(trace)], off_env, allow_fail=True)
-    assert "row-wise position-update environment differs" in refused, refused
-    replay_off = run([replay, "--no-time-limit", "--allow-ar-position-change", str(trace)],
-                     off_env)
-    require_no_mismatches(replay_off)
-    assert total(replay_off, "ar_position_updates") == 0, replay_off
-    assert total(replay_off, "ar_scan_entries") == 0, replay_off
-    assert digest(replay_off) == digest(replay_on), (replay_on, replay_off)
 print(f"{Path(instance).name}: {outcome(on)}; replay "
       f"{total(replay_on, 'ar_position_builds')} map builds, "
       f"{total(replay_on, 'ar_position_updates')} positioned updates, "

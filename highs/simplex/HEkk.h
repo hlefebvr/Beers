@@ -250,7 +250,7 @@ class HEkk {
   // values. It is usable only while status_.has_ar_matrix remains true.
   bool ar_matrix_cutoff_eligible_ = false;
 
-  // HBS_EKK_DUAL_ROW_PRICE (see bilevel/docs/node_lp_dual_row_price.md):
+  // Row-wise dual PRICE (see bilevel/docs/node_lp_dual_row_price.md):
   // computeDual's nonbasic PRICE through the ordered nonbasic prefix of the
   // partitioned row-wise matrix when pi is sparse. The products are bitwise
   // those of priceByColumnSelect(nonbasicFlag_); every guard failure keeps
@@ -264,6 +264,7 @@ class HEkk {
   // The nonbasic products of computeDual: dual_row is set up by the caller
   // for num_col_ entries and zero; dual_col is the BTRAN result pi.
   void computeDualPrice(const HVector& dual_col, HVector& dual_row);
+  // False only in finite-math builds, which keep the column scan.
   static bool dualRowPriceEnabled();
   // One-time check that this build's row and column kernels give bitwise
   // equal products on inputs where FMA contraction or tiny clipping differs.
@@ -375,7 +376,7 @@ class HEkk {
     return key;
   }
 
-  // HBS_EKK_SOLVE_ERROR_CACHE: the last factorSolveError() result and the
+  // Solve-error cache: the last factorSolveError() result and the
   // state it was computed from. The check is deterministic (fixed seed), so
   // an identical state reproduces the identical value.
   bool has_solve_error_cache_ = false;
@@ -385,7 +386,7 @@ class HEkk {
   double solve_error_value_ = 0;
   double cachedFactorSolveError();
 
-  // HBS_EKK_PRIMAL_REUSE: the inputs and result of the last computePrimal().
+  // Primal reuse: the inputs and result of the last computePrimal().
   // baseValue_ = -B^{-1} sum_{j nonbasic} a_j x_j depends only on the factor
   // (key), the basic index and the nonbasic values, so an unchanged state
   // reproduces the stored result.
@@ -411,7 +412,7 @@ class HEkk {
   // any matrix-changing LpAction. Never reset.
   uint64_t lp_matrix_epoch_ = 0;
 
-  // HBS_EKK_AR_REPARTITION: the row-wise matrix data are retained when only
+  // Row-wise repartition: the row-wise matrix data are retained when only
   // the partition (nonbasicFlag_) is invalidated -- by a basis install, an
   // iterate restore or a move of the LP into the other scaling space -- and
   // its rows are restored to exactly what createRowwisePartitioned() would
@@ -433,7 +434,7 @@ class HEkk {
   void markArColumnDirty(HighsInt iCol);
   bool repartitionRetainedRowwiseMatrix();
 
-  // HBS_EKK_AR_POSITION_UPDATE (see bilevel/docs/node_lp_ar_position_update.md):
+  // Positioned partition update (see bilevel/docs/node_lp_ar_position_update.md):
   // the per-pivot partition update of ar_matrix_ finds each entry of the
   // entering and leaving columns by a linear scan of its row. With unique
   // (row, column) entries each has one slot, even if CSC row order is arbitrary, so
@@ -470,7 +471,6 @@ class HEkk {
   // policy only chooses between kernels that produce the same layout.
   static constexpr double kArPositionBuildScanFactor = 12;
   static constexpr double kArPositionMinScanPerEntry = 32;
-  static bool arPositionUpdateEnabled();
   bool arPositionsUsable() const;
   // The retained matrix can carry maps (eligible, matching, sized).
   bool arPositionsBuildable() const;

@@ -2,7 +2,6 @@
 #include "catch.hpp"
 #include "util/HighsNodeLpTrace.h"
 
-#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
@@ -310,71 +309,6 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
   std::remove(file.c_str());
 }
 
-TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_lp_trace]") {
-  // Header gate positions: 0-2 are the slots of the removed cutoff and proof
-  // gates, 3-8 the persistence gates, of which 6, 7 and 8 are retired slots
-  // (never refused, see the retired-slot case below), 9 is the dual
-  // row-price gate, 10 the slot of its removed shadow and 11 the row-wise
-  // position-update gate.
-  const int gate_number = GENERATE(3, 4, 5, 9, 11);
-  const bool persistence_gate = gate_number >= 3 && gate_number <= 8;
-  const bool dual_row_gate = gate_number == 9;
-  const bool ar_position_gate = gate_number == 11;
-  const std::string file = path(ar_position_gate ? "-ar-position-gate.trace" :
-                               dual_row_gate ? "-dual-row-gate.trace" :
-                                               "-persistence-gate.trace");
-  std::remove(file.c_str());
-  HighsLp lp = model();
-  HighsProfiling profiling;
-  Highs h; configure(h, profiling); h.passModel(lp);
-  {
-    HighsNodeLpTrace trace(file, lp);
-    REQUIRE(solve(trace, h, true, false) == HighsStatus::kOk);
-  }
-  // Change only the serialized environment. No process-global solver gate is
-  // changed by this test. Header fields before the row gate: 3 scalar words,
-  // version/git, four legacy environments and one diagnostic environment.
-  {
-    std::fstream stream(file, std::ios::in | std::ios::out | std::ios::binary);
-    REQUIRE(bool(stream));
-    stream.seekg(3 * sizeof(int64_t));
-    for (int i = 0; i < (7 + gate_number); ++i) {
-      int64_t size;
-      stream.read(reinterpret_cast<char*>(&size), sizeof(size));
-      REQUIRE(size >= 0);
-      stream.seekg(size, std::ios::cur);
-    }
-    const auto offset = stream.tellg();
-    int64_t size;
-    stream.read(reinterpret_cast<char*>(&size), sizeof(size));
-    REQUIRE(size > 0);
-    std::string gate(size, ' ');
-    stream.read(&gate[0], size);
-    REQUIRE(bool(stream));
-    // Invalid raw value of the same length makes the header a different gate
-    // without shifting subsequent records or changing the workload itself.
-    gate[0] = gate[0] == 'X' ? 'Y' : 'X';
-    stream.seekp(offset + std::streamoff(sizeof(int64_t)));
-    stream.write(gate.data(), size);
-  }
-  HighsNodeLpReplayResult result;
-  std::ostringstream report;
-  REQUIRE_FALSE(replayNodeLpTrace(file, result, report));
-  REQUIRE(report.str().find(ar_position_gate ? "row-wise position-update environment differs" :
-                           dual_row_gate ? "dual row-pricing environment differs" :
-                                           "persistence environment differs") != std::string::npos);
-  report.str(""); report.clear();
-  REQUIRE_FALSE(replayNodeLpTrace(file, result, report, false, !persistence_gate,
-                                  !dual_row_gate, !ar_position_gate));
-  report.str(""); report.clear();
-  REQUIRE(replayNodeLpTrace(file, result, report, false, persistence_gate,
-                            dual_row_gate, ar_position_gate));
-  REQUIRE(report.str().find(ar_position_gate ? "ar_position_change_allowed=1" :
-                           dual_row_gate ? "dual_row_price_change_allowed=1" :
-                                           "change_allowed=1") != std::string::npos);
-  std::remove(file.c_str());
-}
-
 // A one-record current fixture lets us remove the append-only header and timing
 // additions independently, exercising every historical reader layout.
 TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
@@ -392,10 +326,10 @@ TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
   std::ifstream input(current, std::ios::binary);
   std::vector<char> bytes((std::istreambuf_iterator<char>(input)),
                           std::istreambuf_iterator<char>());
-  // Three fixed header words, then version/hash, four legacy gates,
-  // shadow, row-price, cutoff-reuse, rowmax, six persistence gates, the
-  // dual row-price gate and its shadow, and the row-wise position-update gate
-  // and its reserved legacy diagnostic string.
+  // Three fixed header words, then version/hash and the retired header slots:
+  // four V1 gates, shadow, row-price, cutoff-reuse, rowmax, six persistence
+  // gates, the dual row-price gate and its shadow, and the row-wise
+  // position-update gate and its reserved legacy diagnostic string.
   size_t offset = 3 * sizeof(int64_t);
   std::vector<size_t> end;
   for (int i = 0; i < 20; ++i) {
@@ -435,11 +369,16 @@ TEST_CASE("node LP replay reads historical trace versions", "[node_lp_trace]") {
   REQUIRE((result.captured_tree_anchor.timing.ekk.compute_dual_calls > 0) == (version >= 8));
   REQUIRE((result.captured_tree_anchor.timing.compute_dual_price_calls > 0) == (version >= 9));
   REQUIRE((result.captured_tree_anchor.timing.compute_dual_calls > 0) == (version >= 5));
-  REQUIRE((report.str().find("captured=unrecorded") != std::string::npos) == (version < 8));
-  REQUIRE((report.str().find("captured_dual_row_price_environment=unrecorded") !=
-           std::string::npos) == (version < 9));
-  REQUIRE(report.str().find("captured_ar_position_environment=unrecorded") !=
-          std::string::npos);
+  // Replay reports exactly the retired header slots this version carried
+  // (every header string after version/hash; V10's position-update gate and
+  // reserved string are absent).
+  const std::string text = report.str();
+  int retired_lines = 0;
+  for (size_t at = text.find("retired_environment="); at != std::string::npos;
+       at = text.find("retired_environment=", at + 1))
+    ++retired_lines;
+  REQUIRE(retired_lines == fields - 2);
+  REQUIRE(text.find("HBS_EKK_AR_POSITION_UPDATE") == std::string::npos);
   REQUIRE(result.captured_tree_anchor.timing.ar_update_calls == 0);
   std::remove(current.c_str()); std::remove(old.c_str());
 }
@@ -477,20 +416,16 @@ TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") 
   }
   const size_t timing_begin = bytes.size() - (119 + 2) * 8;
   REQUIRE(timing_begin > offset);
-  // Retired gates recorded as set by an older capture (header strings: 2-5
-  // the V1 LP gates, 6 the cutoff pricing shadow, 7-9 the cutoff row-price,
-  // price-reuse and proof row-max gates, 13-15 HBS_EKK_PRIMAL_DELTA,
-  // HBS_EKK_DUAL_PERTURBED_REUSE, HBS_FREEZE_GUARD_TREE, 17 the computeDual
-  // PRICE shadow), and the retired counters (words 82-85 and 89-91 of the V8
-  // block) holding values.
+  // Every gate slot recorded as set by an older capture (header strings 2-18;
+  // 19 is the reserved diagnostic set above), and the retired counters (words
+  // 82-85 and 89-91 of the V8 block) holding values.
   {
-    const std::vector<int> retired = {2, 3, 4, 5, 6, 7, 8, 9, 13, 14, 15, 17};
     size_t at = 3 * sizeof(int64_t);
-    for (int i = 0; i < 18; ++i) {
+    for (int i = 0; i < 19; ++i) {
       int64_t size;
       std::memcpy(&size, bytes.data() + at, sizeof(size));
       at += sizeof(int64_t);
-      if (std::find(retired.begin(), retired.end(), i) != retired.end()) {
+      if (i >= 2) {
         REQUIRE(size == 5);
         REQUIRE(std::string(bytes.data() + at, size) == "unset");
         std::memcpy(bytes.data() + at, "set:1", 5);
@@ -519,18 +454,15 @@ TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") 
   REQUIRE(result.mismatches == 0);
   REQUIRE(result.tree_anchor.solves == 1);
   REQUIRE(result.captured_tree_anchor.solves == 1);
-  REQUIRE(report.str().find("retired_persistence_environment=HBS_EKK_PRIMAL_DELTA "
-                            "captured=set:1 ignored=1") != std::string::npos);
-  REQUIRE(report.str().find("retired_persistence_environment="
-                            "HBS_EKK_DUAL_PERTURBED_REUSE captured=set:1 ignored=1") !=
-          std::string::npos);
-  REQUIRE(report.str().find("retired_persistence_environment="
-                            "HBS_FREEZE_GUARD_TREE captured=set:1 ignored=1") !=
-          std::string::npos);
-  for (const char* name : {"HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK",
-                           "HBS_DSE_CARRY", "HBS_NO_FROZEN_RANDVEC",
-                           "HBS_EKK_CUTOFF_ROW_PRICE", "HBS_EKK_CUTOFF_PRICE_REUSE",
-                           "HBS_EKK_INFEAS_ROWMAX"})
+  for (const char* name :
+       {"HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
+        "HBS_NO_FROZEN_RANDVEC", "HBS_EKK_CUTOFF_PRICE_SHADOW",
+        "HBS_EKK_CUTOFF_ROW_PRICE", "HBS_EKK_CUTOFF_PRICE_REUSE",
+        "HBS_EKK_INFEAS_ROWMAX", "HBS_EKK_SOLVE_ERROR_CACHE",
+        "HBS_EKK_PRIMAL_REUSE", "HBS_EKK_AR_REPARTITION", "HBS_EKK_PRIMAL_DELTA",
+        "HBS_EKK_DUAL_PERTURBED_REUSE", "HBS_FREEZE_GUARD_TREE",
+        "HBS_EKK_DUAL_ROW_PRICE", "HBS_EKK_DUAL_ROW_PRICE_SHADOW",
+        "HBS_EKK_AR_POSITION_UPDATE"})
     REQUIRE(report.str().find(std::string("retired_environment=") + name +
                               " captured=set:1 ignored=1") != std::string::npos);
   REQUIRE(report.str().find("perturbed_dual_reuse_hits") == std::string::npos);

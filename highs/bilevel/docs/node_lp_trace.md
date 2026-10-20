@@ -260,18 +260,14 @@ captures write zero and replay discards whatever an older capture recorded. Thes
 timers overlap existing reconstruction scopes; do not sum them as exclusive
 costs. Older captures have zero for counters they never measured.
 
-The header records the raw values of `HBS_EKK_SOLVE_ERROR_CACHE`,
-`HBS_EKK_PRIMAL_REUSE` and `HBS_EKK_AR_REPARTITION`, plus three reserved
-slots that held the removed `HBS_EKK_PRIMAL_DELTA`,
-`HBS_EKK_DUAL_PERTURBED_REUSE` and `HBS_FREEZE_GUARD_TREE` (captures write
-`unset`; replay prints
-`retired_persistence_environment=<name> captured=<value> ignored=1` and never
-refuses them, because no current binary can reproduce them). The layout, and
-so the version, is unchanged. Replay refuses
-changes of the three live gates unless `--allow-persistence-change` is supplied. This override does
-not authorize changes to the independently guarded cutoff or proof-rowmax
-gates. Checks of recorded status and optimal objectives remain active with
-all overrides and with `--no-time-limit`.
+The header has six V8 slots: `HBS_EKK_SOLVE_ERROR_CACHE`,
+`HBS_EKK_PRIMAL_REUSE`, `HBS_EKK_AR_REPARTITION`, `HBS_EKK_PRIMAL_DELTA`,
+`HBS_EKK_DUAL_PERTURBED_REUSE` and `HBS_FREEZE_GUARD_TREE`. All six gates are
+gone (the first three are unconditional since 2026-10-20, the others were
+removed): captures write `unset`, and replay prints
+`retired_environment=<name> captured=<value> ignored=1` and never refuses
+them. The layout, and so the version, is unchanged. Checks of recorded status
+and optimal objectives remain active with `--no-time-limit`.
 
 ## Dual row PRICE (version 9)
 
@@ -279,9 +275,8 @@ Version 9 appends `computeDual` PRICE counters to each record: PRICE calls,
 calls using the ordered row kernel, guard and density refusals, coefficients
 visited by the selected kernels and by an equivalent column scan, row-kernel
 time (a subset of `compute_dual_price`), followed by the reserved slots of the
-removed shadow. The header records `HBS_EKK_DUAL_ROW_PRICE` and the reserved
-shadow string; replay refuses a changed gate unless
-`--allow-dual-row-price-change` is supplied. Other overrides do not authorize this gate. See
+removed shadow. The header slots of `HBS_EKK_DUAL_ROW_PRICE` and its shadow
+are retired (reported, never compared). See
 [the PRICE contract](node_lp_dual_row_price.md).
 
 ## Row-wise position update (version 10)
@@ -290,10 +285,9 @@ Version 10 appends `HEkk::updateMatrix` counters to each record: calls and
 inclusive time (`ar_update_s`, nested in `factor_update_s` for dual pivots),
 positioned updates and fallback pivots, counting-scan steps and entries, map
 builds, refusals and build time. Three retired diagnostic scalar slots stay
-reserved/zero to preserve V10's binary layout. The header records
-`HBS_EKK_AR_POSITION_UPDATE` and a reserved legacy string; replay refuses a
-changed gate unless `--allow-ar-position-change` is supplied. Other overrides
-do not authorize this gate.
+reserved/zero to preserve V10's binary layout. The header slot of
+`HBS_EKK_AR_POSITION_UPDATE` is retired (reported, never compared) and a
+reserved legacy string follows it.
 See [the update contract](node_lp_ar_position_update.md).
 
 Replay reports thread CPU seconds on Windows and platforms exposing
