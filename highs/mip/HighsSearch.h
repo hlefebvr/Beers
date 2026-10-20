@@ -151,6 +151,9 @@ class HighsSearch {
   // complementarityBranch branches on them when the presolved test finds no
   // candidate, so the leaf is not pruned with its point (issue #36).
   std::vector<HighsInt> rejectedLeafPairs_;
+  // Set by evaluateNode on a rejected leaf: the next evaluation of the same
+  // node re-solves its LP once at a tighter primal feasibility tolerance.
+  bool tightLeafRetry_ = false;
 
   // Engine side of complementarity pair branching, defined in
   // HighsComplementarityBranching.cpp.  complementarityBranch returns true

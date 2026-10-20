@@ -949,6 +949,10 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
   const auto& domchgstack = localdom.getDomainChangeStack();
 
   rejectedLeafPairs_.clear();
+  // A re-evaluation requested by a rejected leaf (see below); consumed here
+  // so that any further recursion solves at the ordinary tolerance.
+  const bool tight_retry = tightLeafRetry_;
+  tightLeafRetry_ = false;
   if (!inheuristic && currnode.lower_bound > getOptimalityLimit())
     return NodeResult::kSubOptimal;
 
@@ -1059,7 +1063,22 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     // apart from the re-solves after a pin round.
     const double _lpp_tick0 =
         lprobe ? lp->getLpSolver().cumulativeSyntheticTick() : 0.0;
+    // Rejected-leaf retry: the node LP's primal feasibility tolerance is the
+    // absolute mip_feasibility_tolerance in presolved (scaleMIP) units,
+    // which can be far looser in original units (issue #36).  Re-solve once
+    // at a 1000x tighter tolerance, restored straight after the solve.
+    double saved_primal_tol = 0.0;
+    if (tight_retry) {
+      lp->getLpSolver().getOptionValue("primal_feasibility_tolerance",
+                                       saved_primal_tol);
+      lp->getLpSolver().setOptionValue(
+          "primal_feasibility_tolerance",
+          std::max(1e-10, 1e-3 * mipsolver.options_mip_->mip_feasibility_tolerance));
+    }
     HighsLpRelaxation::Status status = lp->resolveLp(&localdom);
+    if (tight_retry)
+      lp->getLpSolver().setOptionValue("primal_feasibility_tolerance",
+                                       saved_primal_tol);
     if (lprobe) {
       const double ticks =
           lp->getLpSolver().cumulativeSyntheticTick() - _lpp_tick0;
@@ -1142,7 +1161,10 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             mipsolver.timer_.read() - _sb_t2;
       }
 
-      if (parent != nullptr && parent->lp_objective != -kHighsInf &&
+      // A tight retry re-evaluates the same node: its branching was already
+      // observed by the first evaluation.
+      if (!tight_retry && parent != nullptr &&
+          parent->lp_objective != -kHighsInf &&
           !parent->branchingdecision.isRow &&
           parent->branching_point != parent->branchingdecision.boundval) {
         double delta =
@@ -1182,6 +1204,17 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             // pins a member exactly, which no tolerance can undo.  With no
             // such pair (the violation is elsewhere) nothing can be branched
             // on, and the node is closed as before.
+            if (tight_retry && !rejected)
+              ++mipsolver.mipdata_->rejected_leaves_rescued_;
+            if (rejected && !tight_retry) {
+              // First rejection at this node: re-solve its LP once at a
+              // tighter tolerance.  It either yields a point the
+              // original-space check accepts, proves the node infeasible, or
+              // is rejected again and branched on below.
+              ++mipsolver.mipdata_->rejected_leaves_retried_;
+              tightLeafRetry_ = true;
+              return evaluateNode();
+            }
             if (rejected) {
               mipsolver.mipdata_->originalSpaceViolatedPairs(sol,
                                                              rejectedLeafPairs_);

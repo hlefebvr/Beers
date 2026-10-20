@@ -3163,6 +3163,8 @@ void HighsMipSolverData::init() {
   total_repair_lp_iterations = 0;
   num_rejected_points_ = 0;
   max_rejected_violation_ = 0.0;
+  rejected_leaves_retried_ = 0;
+  rejected_leaves_rescued_ = 0;
   rejected_leaves_branched_ = 0;
   rejected_leaves_pruned_ = 0;
   total_lp_iterations = 0;

@@ -684,8 +684,12 @@ struct HighsMipSolverData {
   int64_t num_rejected_points_ = 0;
   double max_rejected_violation_ = 0.0;
   // Leaves whose LP point passed the presolved test but was rejected after
-  // postsolve: re-branched on the pairs violated in the original space, or
-  // pruned as before because no such pair was branchable.
+  // postsolve: re-solved once at a tighter LP tolerance (retried), accepted
+  // after that re-solve (rescued), re-branched on the pairs violated in the
+  // original space, or pruned as before because no such pair was
+  // branchable.
+  std::atomic<int64_t> rejected_leaves_retried_{0};
+  std::atomic<int64_t> rejected_leaves_rescued_{0};
   std::atomic<int64_t> rejected_leaves_branched_{0};
   std::atomic<int64_t> rejected_leaves_pruned_{0};
   int64_t total_lp_iterations;

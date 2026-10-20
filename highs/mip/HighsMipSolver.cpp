@@ -1282,18 +1282,21 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   // this row a run that rejected every point it found looks as if it found
   // none.  Printed only on pair models and only when something was
   // rejected, so ordinary logs keep their shape.
+  const int64_t leaves_retried = mipdata_->rejected_leaves_retried_;
+  const int64_t leaves_rescued = mipdata_->rejected_leaves_rescued_;
   const int64_t leaves_branched = mipdata_->rejected_leaves_branched_;
   const int64_t leaves_pruned = mipdata_->rejected_leaves_pruned_;
   const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
                           !orig_model_->bilevel_.row_pairs.empty();
   if (pair_model &&
-      (mipdata_->num_rejected_points_ || leaves_branched || leaves_pruned)) {
-    char rj[160];
+      (mipdata_->num_rejected_points_ || leaves_retried)) {
+    char rj[200];
     std::snprintf(rj, sizeof(rj),
-                  "%lld (max violation %.3g; leaves %lld re-branched, "
-                  "%lld pruned)",
+                  "%lld (max violation %.3g; leaves %lld re-solved tight, "
+                  "%lld accepted, %lld re-branched, %lld pruned)",
                   (long long)mipdata_->num_rejected_points_,
                   mipdata_->max_rejected_violation_,
+                  (long long)leaves_retried, (long long)leaves_rescued,
                   (long long)leaves_branched, (long long)leaves_pruned);
     row("Rejected points", rj);
     if (mipdata_->incumbent.empty() && mipdata_->num_rejected_points_)
