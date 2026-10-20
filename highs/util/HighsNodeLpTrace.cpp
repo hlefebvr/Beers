@@ -35,19 +35,23 @@ const uint64_t kMagicV8 = UINT64_C(0x4842534e4c505438);
 const uint64_t kMagicV9 = UINT64_C(0x4842534e4c505439);
 const uint64_t kMagic = UINT64_C(0x4842534e4c50543a);
 const uint64_t kLimit = UINT64_C(100000000);
-const char* const kEnvironment[] = {
-    "HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK", "HBS_DSE_CARRY",
-    "HBS_NO_FROZEN_RANDVEC"};
-
-// V8 persistence gates. The fourth and fifth slots belonged to the removed
-// HBS_EKK_PRIMAL_DELTA and HBS_EKK_DUAL_PERTURBED_REUSE gates, the sixth to
-// the removed HBS_FREEZE_GUARD_TREE knob: captures write "unset" there and
-// replay reports but never compares them, so the V10 layout (and every older
-// reader layout) is unchanged.
+// A recorded LP gate. A retired gate no longer exists: captures write
+// "unset" in its slot and replay reports but never compares it, so the V10
+// layout (and every older reader layout) is unchanged.
 struct PersistenceGate {
   const char* name;
   bool retired;
 };
+// V1 LP gates; the third slot belonged to the removed HBS_DSE_CARRY.
+const PersistenceGate kEnvironment[] = {
+    {"HBS_EKK_DUAL_REUSE", false},
+    {"HBS_EKK_OBJBOUND_FIRSTCHECK", false},
+    {"HBS_DSE_CARRY", true},
+    {"HBS_NO_FROZEN_RANDVEC", false}};
+
+// V8 persistence gates. The fourth and fifth slots belonged to the removed
+// HBS_EKK_PRIMAL_DELTA and HBS_EKK_DUAL_PERTURBED_REUSE gates, the sixth to
+// the removed HBS_FREEZE_GUARD_TREE knob.
 const PersistenceGate kPersistenceEnvironment[] = {
     {"HBS_EKK_SOLVE_ERROR_CACHE", false},
     {"HBS_EKK_PRIMAL_REUSE", false},
@@ -745,10 +749,8 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
   putDouble(out_, 1.2345678901234567);
   Highs h;
   putString(out_, h.version()); putString(out_, h.githash());
-  for (const char* name : kEnvironment) {
-    const char* value = std::getenv(name);
-    putString(out_, value ? std::string("set:") + value : "unset");
-  }
+  for (const PersistenceGate& gate : kEnvironment)
+    putString(out_, gate.retired ? "unset" : environmentValue(gate.name));
   putString(out_, "unset");  // slot of the removed cutoff pricing shadow
   const char* row = std::getenv("HBS_EKK_CUTOFF_ROW_PRICE");
   putString(out_, row ? std::string("set:") + row : "unset");
@@ -865,10 +867,14 @@ bool replayNodeLpTrace(const std::string& filename,
     solver.initializeSingleThreadedProfiling(&profiling);
     const std::string version = getString(in), git = getString(in);
     report << "capture_version=" << version << " capture_git=" << git << '\n';
-    for (const char* name : kEnvironment) {
+    for (const PersistenceGate& gate : kEnvironment) {
       const std::string expected = getString(in);
-      const char* value = std::getenv(name);
-      require(expected == (value ? std::string("set:") + value : "unset"),
+      if (gate.retired) {
+        report << "retired_environment=" << gate.name
+               << " captured=" << expected << " ignored=1\n";
+        continue;
+      }
+      require(expected == environmentValue(gate.name),
               "LP environment differs from capture; reproduce recorded LP gates");
     }
     if (timing_version >= 3) getString(in);  // removed cutoff pricing shadow

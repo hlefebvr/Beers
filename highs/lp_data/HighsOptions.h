@@ -1840,7 +1840,7 @@ class HighsOptions : public HighsOptionsStruct {
         "O(num_col+num_row) allocate-and-scatter on every basis copy-out and "
         "grows every HighsBasis a caller holds by ~8(num_col+num_row) bytes, "
         "for a benefit only a re-installer sees. Off by default; the MIP node "
-        "LP turns it on. HBS_DSE_CARRY=0 still forces it off everywhere.",
+        "LP turns it on.",
         advanced, &simplex_carry_dse_weights, false);
     records.push_back(record_bool);
 

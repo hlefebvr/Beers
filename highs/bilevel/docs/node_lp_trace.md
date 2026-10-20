@@ -217,9 +217,10 @@ version 6 adds cutoff-return pricing reuse counters and records
 `HBS_EKK_INFEAS_ROWMAX`. The reader accepts versions 1 through 7 too. Missing
 captured metrics are zero because they were not measured, and missing behavior
 gates are explicitly reported as `unrecorded`; those historical traces may
-exercise the new candidate. Replay refuses different values of the four
-original LP gates `HBS_EKK_DUAL_REUSE`, `HBS_EKK_OBJBOUND_FIRSTCHECK`,
-`HBS_DSE_CARRY`, and `HBS_NO_FROZEN_RANDVEC`. Version 4 also requires the captured
+exercise the new candidate. Replay refuses different values of the original
+LP gates `HBS_EKK_DUAL_REUSE`, `HBS_EKK_OBJBOUND_FIRSTCHECK` and
+`HBS_NO_FROZEN_RANDVEC`; the slot of the removed `HBS_DSE_CARRY` is reported
+and ignored. Version 4 also requires the captured
 row-pricing gate unless `--allow-cutoff-row-price-change` explicitly requests
 an A/B experiment. Version 6 similarly requires the pricing-reuse gate unless
 `--allow-cutoff-price-reuse-change` is supplied. Each override applies only to

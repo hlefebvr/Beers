@@ -94,7 +94,7 @@ The interesting case is what does *not* bump it:
   of magnitude rarer here than additions.
 
 Entry points: `restoreDualEdgeWeights()`, `consumeCarriedDualEdgeWeights()`,
-`clearCarriedDualEdgeWeights()`. Diagnostic gate: `HBS_DSE_CARRY`.
+`clearCarriedDualEdgeWeights()`. Gate: the `simplex_carry_dse_weights` option.
 Derivation and measurement: [`node_lp_fast_lanes.md`](node_lp_fast_lanes.md) §"Carried DSE weights".
 
 ### 2.3 The partitioned row-wise matrix — `HEkk.cpp`

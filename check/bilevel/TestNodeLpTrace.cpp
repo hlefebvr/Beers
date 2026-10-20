@@ -2,6 +2,7 @@
 #include "catch.hpp"
 #include "util/HighsNodeLpTrace.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
@@ -485,17 +486,19 @@ TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") 
   }
   const size_t timing_begin = bytes.size() - (119 + 2) * 8;
   REQUIRE(timing_begin > offset);
-  // Retired persistence gates (HBS_EKK_PRIMAL_DELTA, HBS_EKK_DUAL_PERTURBED_
-  // REUSE, HBS_FREEZE_GUARD_TREE) recorded as set by an older capture, and
-  // the retired counters (words 82-85 and 89-91 of the V8 block) holding
-  // values.
+  // Retired gates recorded as set by an older capture (header strings: 4
+  // HBS_DSE_CARRY, 6 the cutoff pricing shadow, 13-15 HBS_EKK_PRIMAL_DELTA,
+  // HBS_EKK_DUAL_PERTURBED_REUSE, HBS_FREEZE_GUARD_TREE, 17 the computeDual
+  // PRICE shadow), and the retired counters (words 82-85 and 89-91 of the V8
+  // block) holding values.
   {
+    const std::vector<int> retired = {4, 6, 13, 14, 15, 17};
     size_t at = 3 * sizeof(int64_t);
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 18; ++i) {
       int64_t size;
       std::memcpy(&size, bytes.data() + at, sizeof(size));
       at += sizeof(int64_t);
-      if (i == 13 || i == 14 || i == 15) {
+      if (std::find(retired.begin(), retired.end(), i) != retired.end()) {
         REQUIRE(size == 5);
         REQUIRE(std::string(bytes.data() + at, size) == "unset");
         std::memcpy(bytes.data() + at, "set:1", 5);
@@ -532,6 +535,8 @@ TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") 
   REQUIRE(report.str().find("retired_persistence_environment="
                             "HBS_FREEZE_GUARD_TREE captured=set:1 ignored=1") !=
           std::string::npos);
+  REQUIRE(report.str().find("retired_environment=HBS_DSE_CARRY "
+                            "captured=set:1 ignored=1") != std::string::npos);
   REQUIRE(report.str().find("perturbed_dual_reuse_hits") == std::string::npos);
   REQUIRE(report.str().find("987654321") == std::string::npos);
   std::remove(file.c_str());
