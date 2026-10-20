@@ -107,15 +107,10 @@ listed dual-simplex phases, including primal cleanup, remains in the residual
 HEkk/solve time. General factor and pivot PRICE internals are not independently
 split yet; exact-cutoff BTRAN and PRICE have dedicated nested timers.
 
-`HBS_EKK_CUTOFF_PRICE_SHADOW=1` adds an opt-in diagnostic to an active timing
-scope. When the ordered-row cutoff candidate is selected, it compares its
-products against original column pricing for every check, including misses.
-The `row_*` fields report selected checks, rejected eligibility/work estimates,
-visited entries, production confirmation counts and time, nonfinite estimates,
-bitwise product disagreement counts, worst finite product/bound errors and
-cutoff-decision disagreements. `row_price_s` is the ordered scatter time;
+The `row_*` fields report selected ordered-row cutoff checks, rejected
+eligibility/work estimates, visited entries, production confirmation counts
+and time, and nonfinite estimates. `row_price_s` is the ordered scatter time;
 `row_confirmation_price_s` is the mandatory production oracle pricing time.
-The extra oracle used only for shadow comparison belongs to `shadow_price_s`.
 `exact_eligible_nnz` is potential column work on selected row checks, not
 visited column entries. `row_visited_nnz` counts resident row-prefix visits,
 including entries rejected by the fixed-zero selection mask. Production
@@ -124,21 +119,11 @@ The original column oracle confirms every predicted successful cutoff before
 pruning or publishing duals. Finite row misses can delay cutoff if arithmetic
 rounding differs. See [the acceptance contract](node_lp_ordered_pricing.md).
 
-When the row candidate is not selected, the existing row kernel can still be
-compared with column pricing in separate buffers; those comparisons use the
-`shadow_*` fields. Its summation order and tiny-value handling differ from the
-column kernel. Error maxima are recorded only for finite comparisons; zero
-error alongside nonfinite counts does not establish finite agreement. The
-shadow never initializes a row matrix or updates pricing-density history.
-
-Shadow work is additional work inside the solve timer. Its LP wall/HEkk time
-must not be compared with an unshadowed solve as a throughput result. Compare
-the isolated matrix-product times, errors and workload counts; then disable
-the shadow for performance controls. For example:
-
-```sh
-HBS_EKK_CUTOFF_PRICE_SHADOW=1 build/bin/highs-node-lp-replay /tmp/bmilplib.nodes.trace
-```
+The cutoff and computeDual PRICE shadow diagnostics
+(`HBS_EKK_CUTOFF_PRICE_SHADOW`, `HBS_EKK_DUAL_ROW_PRICE_SHADOW`) were removed on
+2026-10-20. Their header strings and timing slots stay in the format: captures
+write `unset` and zeros there, and replay reads and ignores them, so older
+captures still load.
 
 Replay groups also report `solve_cpu_s`, the thread CPU time of the solve
 calls; on a loaded machine it is a much steadier comparison than `solve_s`.
@@ -305,11 +290,10 @@ all overrides and with `--no-time-limit`.
 Version 9 appends `computeDual` PRICE counters to each record: PRICE calls,
 calls using the ordered row kernel, guard and density refusals, coefficients
 visited by the selected kernels and by an equivalent column scan, row-kernel
-time (a subset of `compute_dual_price`) and shadow comparisons, bit mismatches
-and time. The header records `HBS_EKK_DUAL_ROW_PRICE` and
-`HBS_EKK_DUAL_ROW_PRICE_SHADOW`; replay refuses a changed gate unless
-`--allow-dual-row-price-change` is supplied, and only reports the shadow
-value. Other overrides do not authorize this gate. See
+time (a subset of `compute_dual_price`), followed by the reserved slots of the
+removed shadow. The header records `HBS_EKK_DUAL_ROW_PRICE` and the reserved
+shadow string; replay refuses a changed gate unless
+`--allow-dual-row-price-change` is supplied. Other overrides do not authorize this gate. See
 [the PRICE contract](node_lp_dual_row_price.md).
 
 ## Row-wise position update (version 10)

@@ -265,7 +265,6 @@ class HEkk {
   // for num_col_ entries and zero; dual_col is the BTRAN result pi.
   void computeDualPrice(const HVector& dual_col, HVector& dual_row);
   static bool dualRowPriceEnabled();
-  static bool dualRowPriceShadowEnabled();
   // One-time check that this build's row and column kernels give bitwise
   // equal products on inputs where FMA contraction or tiny clipping differs.
   static bool orderedRowPriceArithmeticAgrees();

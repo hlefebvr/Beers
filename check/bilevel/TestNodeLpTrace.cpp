@@ -229,12 +229,7 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
       // limit; errors aggregate by maximum, not by sum or average.
       auto& t = trace.timing();
       t.exact_price_eligible_nnz = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
-      t.exact_shadow_max_product_error = i == 0 ? 0.25 : 0.1;
-      t.exact_shadow_max_bound_error = i == 0 ? 0.5 : 0.2;
       t.exact_row_visited_nnz = i == 0 ? UINT64_C(700000000) : UINT64_C(800000000);
-      t.exact_row_product_bit_mismatches = i == 0 ? 3 : 4;
-      t.exact_row_max_product_error = i == 0 ? 0.4 : 0.2;
-      t.exact_row_max_bound_error = i == 0 ? 0.6 : 0.3;
       t.compute_dual = i == 0 ? 0.3 : 0.2;
       t.compute_dual_price = i == 0 ? 0.2 : 0.1;
       t.solve_return_dual = i == 0 ? 0.1 : 0.05;
@@ -252,15 +247,12 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
       t.ekk.ar_matrix_build = i == 0 ? 0.1 : 0.2;
       t.ekk.persist_check_max_error = i == 0 ? 0.2 : 0.1;
       t.compute_dual_row_price = i == 0 ? 0.04 : 0.03;
-      t.compute_dual_shadow_price = i == 0 ? 0.02 : 0.01;
       t.compute_dual_price_calls = i == 0 ? 6 : 7;
       t.compute_dual_row_calls = i == 0 ? 3 : 4;
       t.compute_dual_visited_nnz = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
       t.compute_dual_column_nnz = i == 0 ? UINT64_C(700000000) : UINT64_C(800000000);
       t.compute_dual_row_guard_refusals = i == 0 ? 1 : 2;
       t.compute_dual_row_dense_refusals = i == 0 ? 2 : 3;
-      t.compute_dual_shadow_checks = i == 0 ? 5 : 6;
-      t.compute_dual_shadow_bit_mismatches = i == 0 ? 0 : 1;
       t.ar_update = i == 0 ? 0.05 : 0.06;
       t.ar_position_build = i == 0 ? 0.03 : 0.04;
       t.ar_update_calls = i == 0 ? UINT64_C(500000000) : UINT64_C(600000000);
@@ -279,12 +271,7 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
   REQUIRE(result.captured_tree_warm.solves == 2);
   const auto& t = result.captured_tree_warm.timing;
   REQUIRE(t.exact_price_eligible_nnz == UINT64_C(1100000000));
-  REQUIRE(t.exact_shadow_max_product_error == Approx(0.25));
-  REQUIRE(t.exact_shadow_max_bound_error == Approx(0.5));
   REQUIRE(t.exact_row_visited_nnz == UINT64_C(1500000000));
-  REQUIRE(t.exact_row_product_bit_mismatches == 7);
-  REQUIRE(t.exact_row_max_product_error == Approx(0.4));
-  REQUIRE(t.exact_row_max_bound_error == Approx(0.6));
   REQUIRE(t.compute_dual == Approx(0.5));
   REQUIRE(t.compute_dual_price == Approx(0.3));
   REQUIRE(t.solve_return_dual == Approx(0.15));
@@ -302,15 +289,12 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
   REQUIRE(t.ekk.ar_matrix_build == Approx(0.3));
   REQUIRE(t.ekk.persist_check_max_error == Approx(0.2));
   REQUIRE(t.compute_dual_row_price == Approx(0.07));
-  REQUIRE(t.compute_dual_shadow_price == Approx(0.03));
   REQUIRE(t.compute_dual_price_calls == 13);
   REQUIRE(t.compute_dual_row_calls == 7);
   REQUIRE(t.compute_dual_visited_nnz == UINT64_C(1100000000));
   REQUIRE(t.compute_dual_column_nnz == UINT64_C(1500000000));
   REQUIRE(t.compute_dual_row_guard_refusals == 3);
   REQUIRE(t.compute_dual_row_dense_refusals == 5);
-  REQUIRE(t.compute_dual_shadow_checks == 11);
-  REQUIRE(t.compute_dual_shadow_bit_mismatches == 1);
   REQUIRE(report.str().find("compute_dual_row_calls=7") != std::string::npos);
   REQUIRE(t.ar_update == Approx(0.11));
   REQUIRE(t.ar_position_build == Approx(0.07));
@@ -328,7 +312,7 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
 TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_lp_trace]") {
   // Header gate positions: 3-8 are the persistence gates, of which 6, 7 and
   // 8 are the retired slots (never refused, see the retired-slot case below),
-  // 9 is the dual row-price gate, 10 its shadow (diagnostic, never refused)
+  // 9 is the dual row-price gate, 10 the slot of its removed shadow
   // and 11 the row-wise position-update gate.
   const int gate_number = GENERATE(0, 1, 2, 3, 4, 5, 9, 11);
   const bool reuse_gate = gate_number == 1;

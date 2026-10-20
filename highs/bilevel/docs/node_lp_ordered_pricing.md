@@ -39,9 +39,9 @@ if arithmetic differs; shadow and trajectory controls expose this possibility.
 `HBS_EKK_CUTOFF_ROW_PRICE=0` disables the candidate. The process gate is cached;
 use separate processes for controls. Rebuilding the resident row matrix still
 computes eligibility with this switch off, so compare with the pre-change
-binary as well when measuring setup costs. `HBS_EKK_CUTOFF_PRICE_SHADOW=1` with an
-active trace/replay timing sink compares every selected row check against the
-oracle, including missed cutoffs. Shadow overhead is not throughput.
+binary as well when measuring setup costs. (The development shadow
+`HBS_EKK_CUTOFF_PRICE_SHADOW`, which compared every selected row check against
+the oracle, was removed on 2026-10-20; the unit cases keep that comparison.)
 
 ## Local evidence (2026-10-15)
 

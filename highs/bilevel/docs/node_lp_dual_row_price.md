@@ -83,18 +83,16 @@ only speed, not results.
 
 ## Diagnostics
 
-`HBS_EKK_DUAL_ROW_PRICE=0` disables the row path. `HBS_EKK_DUAL_ROW_PRICE_SHADOW=1`
-runs the other kernel on every call whose guards pass (including dense
-refusals and the gate-off control) and compares the full result (`memcmp` of
-all products including signed zeros, plus count and index list). It prints a
-process summary to stderr and, with an active trace/replay sink, records
-`compute_dual_shadow_checks` and `compute_dual_shadow_bit_mismatches`. Shadow
-time is excluded from `compute_dual_price` but is not throughput evidence.
+`HBS_EKK_DUAL_ROW_PRICE=0` disables the row path. Bitwise agreement with the
+column scan is checked directly by the `[highs_lp_solver]` unit cases, which
+compare both kernels on every selected input. (An observational shadow mode,
+`HBS_EKK_DUAL_ROW_PRICE_SHADOW`, ran the other kernel on every call during
+development; it was removed on 2026-10-20 and its trace slots are reserved.)
 
 Trace version 9 records per-record PRICE calls, row calls, guard and density
-refusals, coefficients visited and the column-scan equivalent, and row/shadow
-time. The header records both environment values; replay refuses a changed
-gate unless `--allow-dual-row-price-change` is given.
+refusals, coefficients visited and the column-scan equivalent, and row time.
+The header records the environment value; replay refuses a changed gate
+unless `--allow-dual-row-price-change` is given.
 
 ## Local evidence (2026-10-15, Mac arm64)
 

@@ -280,19 +280,10 @@ class HEkkDual {
   double computeExactDualObjectiveValue(HVector& dual_col, HVector& dual_row);
   bool useCutoffRowPricing(const HVector& dual_col, const uint64_t column_nnz,
                            uint64_t& row_nnz) const;
-  // Product-based bound estimate and observational comparisons: no changes to
-  // factors, basis, live duals or pricing-density history.
+  // Product-based bound estimate: no changes to factors, basis, live duals or
+  // pricing-density history.
   double cutoffObjectiveFromProducts(const HVector& dual_col,
                                      const HVector& dual_row) const;
-  void compareOrderedCutoffPricing(const std::vector<double>& row_products,
-                                   const HVector& column_products,
-                                   const double row_value,
-                                   const double column_value,
-                                   HighsNodeLpTiming& timing) const;
-  void compareCutoffPricingShadow(const HVector& dual_col,
-                                  const HVector& dual_row,
-                                  const double column_value,
-                                  HighsNodeLpTiming& timing) const;
 
 
   /**

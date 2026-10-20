@@ -52,11 +52,6 @@ bool dualRowPriceTestEnabled() {
 #endif
 }
 
-bool dualRowPriceShadowTestEnabled() {
-  return ::highs::bilevel::util::hbs_env_on("HBS_EKK_DUAL_ROW_PRICE_SHADOW",
-                                           false);
-}
-
 bool repartitionTestEnabled() {
   return ::highs::bilevel::util::hbs_env_on("HBS_EKK_AR_REPARTITION", true);
 }
@@ -530,12 +525,9 @@ TEST_CASE("dual cutoff retains a usable warm basis", "[highs_lp_solver]") {
   highs.resetGlobalScheduler(true);
 }
 
-TEST_CASE("dual cutoff shadow is observational", "[.cutoff_price_shadow]") {
-  // Explicitly selected with HBS_EKK_CUTOFF_PRICE_SHADOW=1. The no-sink arm
-  // controls for the enabled environment; the diagnostic cannot fire there.
-  const char* enabled = std::getenv("HBS_EKK_CUTOFF_PRICE_SHADOW");
-  REQUIRE(enabled != nullptr);
-  REQUIRE(std::atoi(enabled) != 0);
+TEST_CASE("dual cutoff timing sink is observational", "[highs_lp_solver]") {
+  // The no-sink arm is the control: the cutoff counters must not change the
+  // solve they observe.
   struct Result {
     HighsModelStatus cutoff_status;
     HighsInfo cutoff_info;
@@ -602,22 +594,14 @@ TEST_CASE("dual cutoff shadow is observational", "[.cutoff_price_shadow]") {
   };
   const Result control = run(false);
   const Result observed = run(true);
-  REQUIRE(control.timing.exact_shadow_checks == 0);
+  REQUIRE(control.timing.exact_objective_checks == 0);
   REQUIRE(observed.timing.exact_objective_checks > 0);
-  REQUIRE(observed.timing.exact_shadow_checks ==
-          observed.timing.exact_objective_checks);
-  REQUIRE(observed.timing.exact_shadow_unavailable == 0);
-  REQUIRE(observed.timing.exact_shadow_decision_mismatches == 0);
-  REQUIRE(observed.timing.exact_shadow_nonfinite == 0);
-  REQUIRE(observed.timing.exact_shadow_max_product_error == 0);
-  REQUIRE(observed.timing.exact_shadow_max_bound_error == 0);
   REQUIRE(observed.timing.exact_pi_samples ==
           observed.timing.exact_objective_checks);
   REQUIRE(observed.timing.exact_pi_density_sum > 0);
   REQUIRE(observed.timing.exact_price_eligible_nnz > 0);
   REQUIRE(observed.timing.exact_price_deferred_nnz > 0);
   REQUIRE(observed.timing.exact_price_completion_nnz > 0);
-  REQUIRE(observed.timing.exact_shadow_visited_nnz > 0);
   REQUIRE(observed.cutoff_status == control.cutoff_status);
   REQUIRE(observed.cutoff_info.objective_function_value ==
           control.cutoff_info.objective_function_value);
@@ -645,10 +629,7 @@ TEST_CASE("dual cutoff shadow is observational", "[.cutoff_price_shadow]") {
   REQUIRE(observed.released_solution.row_dual == control.released_solution.row_dual);
 }
 
-TEST_CASE("dual cutoff shadow records zero pi", "[.cutoff_price_shadow]") {
-  const char* enabled = std::getenv("HBS_EKK_CUTOFF_PRICE_SHADOW");
-  REQUIRE(enabled != nullptr);
-  REQUIRE(std::atoi(enabled) != 0);
+TEST_CASE("dual cutoff timing records zero pi", "[highs_lp_solver]") {
   // Every feasible solution has objective zero, so a cutoff at -1 can be
   // established from the logical basis before a pivot, with pi exactly zero.
   HighsLp lp;
@@ -686,10 +667,6 @@ TEST_CASE("dual cutoff shadow records zero pi", "[.cutoff_price_shadow]") {
   REQUIRE(timing.exact_price_eligible_nnz == 0);
   REQUIRE(timing.exact_price_deferred_nnz == 0);
   REQUIRE(timing.exact_price_completion_nnz == 0);
-  REQUIRE(timing.exact_shadow_checks == timing.exact_objective_checks);
-  REQUIRE(timing.exact_shadow_visited_nnz == 0);
-  REQUIRE(timing.exact_shadow_decision_mismatches == 0);
-  REQUIRE(timing.exact_shadow_nonfinite == 0);
   highs.resetGlobalScheduler(true);
 }
 
@@ -1034,12 +1011,6 @@ TEST_CASE("ordered cutoff column confirmation corrects differing row estimates",
     REQUIRE(timing.exact_row_checks == 1);
     REQUIRE(timing.exact_row_confirmations == 1);
     if (expected == 0) REQUIRE(timing.exact_row_nonfinite == 1);
-    const char* shadow = std::getenv("HBS_EKK_CUTOFF_PRICE_SHADOW");
-    if (shadow && std::atoi(shadow) != 0) {
-      REQUIRE(timing.exact_row_product_bit_mismatches > 0);
-      if (options.objective_bound == 0)
-        REQUIRE(timing.exact_row_decision_mismatches == 1);
-    }
   }
   settings.resetGlobalScheduler(true);
 }
@@ -1330,10 +1301,6 @@ TEST_CASE("dual row price matches the column scan bitwise",
     REQUIRE(timing.compute_dual_visited_nnz == timing.compute_dual_column_nnz);
   }
   REQUIRE(timing.compute_dual_price_calls == 3);
-  if (dualRowPriceShadowTestEnabled()) {
-    REQUIRE(timing.compute_dual_shadow_checks == 3);
-    REQUIRE(timing.compute_dual_shadow_bit_mismatches == 0);
-  }
 }
 
 TEST_CASE("dual row price density switch selects both kernels",
@@ -1525,10 +1492,6 @@ TEST_CASE("dual row price keeps fixed column pins and releases identical",
     REQUIRE(candidate.timing.compute_dual_row_calls > 0);
   else
     REQUIRE(candidate.timing.compute_dual_row_calls == 0);
-  if (dualRowPriceShadowTestEnabled() && repartitionTestEnabled()) {
-    REQUIRE(candidate.timing.compute_dual_shadow_checks > 0);
-    REQUIRE(candidate.timing.compute_dual_shadow_bit_mismatches == 0);
-  }
   REQUIRE(candidate.fixed.col_dual == control.fixed.col_dual);
   REQUIRE(candidate.fixed.row_dual == control.fixed.row_dual);
   REQUIRE(candidate.fixed_iterations == control.fixed_iterations);

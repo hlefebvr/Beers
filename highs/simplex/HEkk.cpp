@@ -3899,30 +3899,6 @@ constexpr double kDualRowPriceLongColumnWeight = 0.6;
 constexpr double kDualRowPriceLongColumn = 32;
 constexpr double kDualRowPriceShortDenseCount = 0.8;
 
-struct DualRowPriceShadowSummary {
-  std::atomic<uint64_t> prices{0};
-  std::atomic<uint64_t> rows{0};
-  std::atomic<uint64_t> guards{0};
-  std::atomic<uint64_t> dense{0};
-  std::atomic<uint64_t> checks{0};
-  std::atomic<uint64_t> mismatches{0};
-  ~DualRowPriceShadowSummary() {
-    if (prices.load())
-      fprintf(stderr,
-              "[HBS_EKK_DUAL_ROW_PRICE_SHADOW] %llu prices, %llu row, %llu "
-              "guard refusals, %llu dense refusals, %llu checks, %llu bit "
-              "mismatches\n",
-              (unsigned long long)prices.load(), (unsigned long long)rows.load(),
-              (unsigned long long)guards.load(), (unsigned long long)dense.load(),
-              (unsigned long long)checks.load(),
-              (unsigned long long)mismatches.load());
-  }
-};
-DualRowPriceShadowSummary& dualRowPriceShadowSummary() {
-  static DualRowPriceShadowSummary summary;
-  return summary;
-}
-
 bool samePricedResult(const HVector& a, const HVector& b, const HighsInt n) {
   if (a.count != b.count ||
       std::memcmp(a.array.data(), b.array.data(), sizeof(double) * n) != 0)
@@ -3947,12 +3923,6 @@ bool HEkk::dualRowPriceEnabled() {
       ::highs::bilevel::util::hbs_env_on("HBS_EKK_DUAL_ROW_PRICE", true);
   return enabled;
 #endif
-}
-
-bool HEkk::dualRowPriceShadowEnabled() {
-  static const bool enabled = ::highs::bilevel::util::hbs_env_on(
-      "HBS_EKK_DUAL_ROW_PRICE_SHADOW", false);
-  return enabled;
 }
 
 bool HEkk::orderedRowPriceArithmeticAgrees() {
@@ -4056,17 +4026,12 @@ HEkk::DualRowPriceChoice HEkk::dualRowPriceChoice(const HVector& pi,
 
 void HEkk::computeDualPrice(const HVector& dual_col, HVector& dual_row) {
   HighsNodeLpTiming* trace = nodeLpTimingSink();
-  const bool shadow = dualRowPriceShadowEnabled();
   uint64_t row_nnz = 0;
   uint64_t column_nnz = 0;
   DualRowPriceChoice choice = DualRowPriceChoice::kGate;
-  if (dualRowPriceEnabled() || shadow)
+  if (dualRowPriceEnabled())
     choice = dualRowPriceChoice(dual_col, row_nnz, column_nnz);
-  // Shadow mode can examine the guard and density decision without the gate,
-  // but only the gate selects the row kernel.
-  const bool use_row = dualRowPriceEnabled() && choice == DualRowPriceChoice::kRow;
-  if (!dualRowPriceEnabled() && choice != DualRowPriceChoice::kGuard)
-    choice = DualRowPriceChoice::kGate;
+  const bool use_row = choice == DualRowPriceChoice::kRow;
   analysis_.simplexTimerStart(PriceFullClock);
   {
     HighsNodeLpTimer price_timer(&HighsNodeLpTiming::compute_dual_price);
@@ -4097,32 +4062,6 @@ void HEkk::computeDualPrice(const HVector& dual_col, HVector& dual_row) {
         choice == DualRowPriceChoice::kGuard;
     trace->compute_dual_row_dense_refusals +=
         choice == DualRowPriceChoice::kDense;
-  }
-  if (!shadow) return;
-  DualRowPriceShadowSummary& summary = dualRowPriceShadowSummary();
-  summary.prices++;
-  summary.rows += use_row;
-  summary.guards += choice == DualRowPriceChoice::kGuard;
-  summary.dense += choice == DualRowPriceChoice::kDense;
-  // Compare every call whose guards pass, including dense refusals and the
-  // gate-off control, so the evidence is not limited to selected calls.
-  if (choice == DualRowPriceChoice::kGuard) return;
-  HighsNodeLpTimer shadow_timer(&HighsNodeLpTiming::compute_dual_shadow_price);
-  HVector other;
-  other.setup(lp_.num_col_);
-  if (use_row)
-    lp_.a_matrix_.priceByColumnSelect(basis_.nonbasicFlag_.data(), other,
-                                      dual_col);
-  else
-    ar_matrix_.priceByRowSelectOrdered(basis_.nonbasicFlag_.data(), other,
-                                       dual_col);
-  const bool same = samePricedResult(dual_row, other, lp_.num_col_);
-  summary.checks++;
-  if (!same && summary.mismatches++ < 20)
-    fprintf(stderr, "[HBS_EKK_DUAL_ROW_PRICE_SHADOW] bit mismatch\n");
-  if (trace) {
-    ++trace->compute_dual_shadow_checks;
-    trace->compute_dual_shadow_bit_mismatches += !same;
   }
 }
 
