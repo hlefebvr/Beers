@@ -417,6 +417,12 @@ struct HighsMipSolverData {
   // LP, warm across the two calls).
   HighsLambdaCleanupWorker root_overlay_worker_;
   double firstlp_ticks_ = 0.0;  // main-LP simplex ticks at the first root LP
+  // The LP that produced firstlpsol / rootlpsol finished (scaledOptimal):
+  // false when it stopped early (time limit, iteration limit, error) and
+  // its column values are an interrupted simplex iterate, not a relaxation
+  // point.  Gates the root lambda overlay and the root heuristic seeds.
+  bool firstlp_solved_ = false;
+  bool rootlp_solved_ = false;
   // tick cap of the next certification repair LP (kHighsInf = none); set
   // around rootLambdaOverlay's addIncumbent only, consumed (reset) at the
   // top of the next transformNewIntegerFeasibleSolution
