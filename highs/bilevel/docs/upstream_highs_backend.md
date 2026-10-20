@@ -10,6 +10,10 @@ no effect and `HBS_NODE_LP_TRACE` is refused, while the backend-neutral λ-clean
 changes apply ([feature table](lp_solver_interface.md#tuned-backend-node-lp-features)).
 Shared MIP and bilevel logic stays in the fork.
 
+`--preset literature` selects this backend by default (2026-10-20), so the
+literature-only arm runs on pristine HiGHS LPs; a build without it refuses
+that preset unless `--lp-backend highs` is given ([solver_options.md](solver_options.md)).
+
 ## Build and provenance
 
 CMake only, native GNU/Clang builds on macOS or Linux, shared libhighs:
