@@ -4895,7 +4895,10 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
   const double transformed_solobj =
       get_transformed_solution
           ? transformNewIntegerFeasibleSolution(
-                sol, possibly_store_as_new_incumbent, rejected)
+                sol, possibly_store_as_new_incumbent,
+                // A transform run only for the solution callback (point not
+                // improving) is not a rejected candidate.
+                possibly_store_as_new_incumbent ? rejected : nullptr)
           : 0;
   transform_time_ += mipsolver.timer_.read() - t_transform0;
   const bool highs_solution_report = false;

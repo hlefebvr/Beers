@@ -1008,7 +1008,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                       mipsolver.mipdata_->numComplementarityPairs() > 0;
   const bool lprobe_reeval = lprobe && lambdaProbeWorker_.reeval_pending;
   lambdaProbeWorker_.reeval_pending = false;
-  if (parent != nullptr && !parent->branchingdecision.isRow && !lprobe_reeval) {
+  if (parent != nullptr && !parent->branchingdecision.isRow && !lprobe_reeval &&
+      !tight_retry) {
     int64_t inferences = domchgstack.size() - (currnode.domgchgStackPos + 1);
 
     pseudocost.addInferenceObservation(
@@ -1204,6 +1205,10 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             // pins a member exactly, which no tolerance can undo.  With no
             // such pair (the violation is elsewhere) nothing can be branched
             // on, and the node is closed as before.
+            // Pair models only: without pairs a rejected leaf is closed as in
+            // stock HiGHS, with no retry and no extra work.
+            if (mipsolver.mipdata_->numComplementarityPairs() == 0)
+              rejected = false;
             if (tight_retry && !rejected)
               ++mipsolver.mipdata_->rejected_leaves_rescued_;
             if (rejected && !tight_retry) {
@@ -1218,8 +1223,10 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             if (rejected) {
               mipsolver.mipdata_->originalSpaceViolatedPairs(sol,
                                                              rejectedLeafPairs_);
-              // Counted here only when the node is closed below; a kept
-              // node is counted where its branch is (or is not) built.
+              // Decide branchability HERE, so that a leaf with nothing to
+              // branch on is closed by this function's own prune (treeweight
+              // credit, debug-solution check) as before, not by branch().
+              filterBranchableRejectedPairs();
               if (rejectedLeafPairs_.empty() &&
                   lp->unscaledDualFeasible(status))
                 ++mipsolver.mipdata_->rejected_leaves_pruned_;

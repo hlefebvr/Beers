@@ -164,6 +164,9 @@ class HighsSearch {
   // Turn a complementarity node's remaining child into the sibling child
   // (dual column fixed to 0).  Returns false for any other node.
   bool openComplementaritySibling(NodeData& currnode);
+  // Rejected-leaf branching (issue #36): filters rejectedLeafPairs_ in place
+  // to pairs whose two children both strictly tighten the local domain.
+  void filterBranchableRejectedPairs();
 
  public:
   HighsLambdaCleanupWorker& getLambdaCleanupWorker() {
