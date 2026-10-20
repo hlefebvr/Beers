@@ -49,12 +49,16 @@ namespace highs::bilevel
         , preset_()
         , builtin_root_heuristics_(true)
         , lp_backend_()
+        , memory_limit_gb_(0.0)
       {}
 
       // setters (fluent)
       Options& check_follower_unboundedness(bool v) { check_follower_unboundedness_ = v; return *this; }
       Options& follower_unboundedness_time_limit(Real v) { follower_unboundedness_time_limit_ = v; return *this; }
       Options& time_limit(Real v)            { time_limit_ = v;              return *this; }
+      // Deterministic cap, in GB, on the estimated open-node storage (0 = none;
+      // the live available-memory check stays on either way).
+      Options& memory_limit_gb(Real v)       { memory_limit_gb_ = v;         return *this; }
       Options& threads(Count v)              { threads_ = v;                 return *this; }
       Options& branching_rule(int v)              { branching_rule_ = v;              return *this; }
       Options& verbose(bool v)                          { verbose_ = v;                          return *this; }
@@ -98,6 +102,7 @@ namespace highs::bilevel
       bool check_follower_unboundedness() const { return check_follower_unboundedness_; }
       Real follower_unboundedness_time_limit() const { return follower_unboundedness_time_limit_; }
       Real  time_limit()            const { return time_limit_; }
+      Real  memory_limit_gb()       const { return memory_limit_gb_; }
       Count threads()               const { return threads_; }
       int   branching_rule()               const { return branching_rule_; }
       bool  verbose()                            const { return verbose_; }
@@ -175,6 +180,7 @@ namespace highs::bilevel
       bool  builtin_root_heuristics_;
       /// See lp_backend(const std::string&).
       std::string lp_backend_;
+      Real  memory_limit_gb_;     //< GB cap on open-node storage estimate (0 = none)
       /// Raw HiGHS options for the main KKT model (--highs-option name=value,
       /// repeatable), applied LAST in configure() so they override every
       /// driver-set value.  A measurement/experiment passthrough, not a

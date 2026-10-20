@@ -707,6 +707,7 @@ set(highs_headers
     util/HighsSparseMatrix.h
     util/HighsSparseVectorSum.h
     util/HighsSplay.h
+    util/HighsMemoryProbe.h
     util/HighsTimer.h
     util/HighsUtils.h
     util/HSet.h

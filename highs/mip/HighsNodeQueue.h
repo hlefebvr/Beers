@@ -187,6 +187,8 @@ class HighsNodeQueue {
 
   std::unique_ptr<AllocatorState> allocatorState;
   std::vector<OpenNode> nodes;
+  // Total length of the domchgstacks of the linked nodes (see estimatedBytes).
+  int64_t numDomchgs = 0;
   std::priority_queue<int64_t, std::vector<int64_t>, std::greater<int64_t>>
       freeslots;
 
@@ -289,6 +291,19 @@ class HighsNodeQueue {
   void clear();
 
   int64_t numNodes() const { return nodes.size() - freeslots.size(); }
+
+  // Estimated heap bytes held by the open nodes: per stored domain change a
+  // HighsDomainChange (16), its NodeSet iterator (8) and the red-black-tree
+  // entry that link_domchgs() allocates (48), plus one
+  // OpenNode slot and its vector headers per node.  Measured with massif on a
+  // 112k-node tree (tree-25_3-3-3_002); the estimate depends only on queue
+  // contents, so a limit on it is deterministic.
+  double estimatedBytes() const {
+    constexpr double kBytesPerDomchg = 72.0;
+    constexpr double kBytesPerNode = double(sizeof(OpenNode)) + 48.0;
+    return kBytesPerDomchg * double(numDomchgs) +
+           kBytesPerNode * double(numNodes());
+  }
 
   int64_t numActiveNodes() const {
     return nodes.size() - freeslots.size() - numSuboptimal;

@@ -5208,6 +5208,7 @@ HighsStatus Highs::returnFromOptimizeModel(const HighsStatus run_return_status,
     case HighsModelStatus::kSolutionLimit:
     case HighsModelStatus::kInterrupt:
     case HighsModelStatus::kHighsInterrupt:
+    case HighsModelStatus::kMemoryStop:
     case HighsModelStatus::kUnknown:
       assert(return_status == HighsStatus::kWarning);
       break;
@@ -5249,6 +5250,7 @@ HighsStatus Highs::returnFromOptimizeModel(const HighsStatus run_return_status,
     case HighsModelStatus::kSolutionLimit:
     case HighsModelStatus::kInterrupt:
     case HighsModelStatus::kHighsInterrupt:
+    case HighsModelStatus::kMemoryStop:
     case HighsModelStatus::kUnknown:
       // Have info and primal solution (unless infeasible). No primal solution
       // in some other case, too!

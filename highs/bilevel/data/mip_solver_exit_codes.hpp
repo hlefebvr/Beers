@@ -35,7 +35,8 @@ namespace highs::bilevel
     SUBOPTIMAL,
     INPROGRESS,
     USER_OBJ_LIMIT,
-    OUT_OF_MEMORY
+    OUT_OF_MEMORY,
+    MEMORY_STOP     // stopped by the memory limit (kMemoryStop): incumbent and bounds valid
 
   }; // MIPSolverExitCode
 

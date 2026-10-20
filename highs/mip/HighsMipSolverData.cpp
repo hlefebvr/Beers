@@ -7,6 +7,8 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsMipSolverData.h"
 
+#include "util/HighsMemoryProbe.h"
+
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -6485,6 +6487,55 @@ restart:
   clockOff(profiling);
 }
 
+bool HighsMipSolverData::memoryStop() const {
+  const HighsOptions& options = *mipsolver.options_mip_;
+  if (memory_stop_.load(std::memory_order_relaxed)) return true;
+
+  // (1) Explicit cap on the open-node storage estimate.  Depends only on the
+  // queue contents, so it is deterministic.
+  if (options.mip_max_tree_memory < kHighsInf) {
+    const double est_mb = nodequeue.estimatedBytes() / 1048576.0;
+    if (est_mb >= options.mip_max_tree_memory) {
+      if (!memory_stop_.exchange(true) &&
+          mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+        highsLogUser(options.log_options, HighsLogType::kWarning,
+                     "Open-node storage estimate %g MB reached "
+                     "mip_max_tree_memory = %g MB: stopping\n",
+                     est_mb, options.mip_max_tree_memory);
+        mipsolver.modelstatus_ = HighsModelStatus::kMemoryStop;
+      }
+      return true;
+    }
+  }
+
+  // (2) Live check: stop before the system runs out, but only when this
+  // process holds a sizeable share, so the process that grew is the one that
+  // stops and not a small neighbour that happened to poll first.  The stop
+  // depends on what else runs on the machine (not deterministic).
+  if (options.mip_min_free_memory == 0.0) return false;
+  constexpr double kCheckIntervalSeconds = 0.25;
+  constexpr double kMinOwnRssMb = 1024.0;
+  const double now = mipsolver.timer_.read();
+  if (now < memory_next_check_.load(std::memory_order_relaxed)) return false;
+  memory_next_check_.store(now + kCheckIntervalSeconds,
+                           std::memory_order_relaxed);
+  const highs_memory_probe::Reading r = highs_memory_probe::read();
+  if (!r.valid) return false;
+  const double floor_mb = options.mip_min_free_memory >= 0.0
+                              ? options.mip_min_free_memory
+                              : std::max(2048.0, 0.03 * r.total_mb);
+  if (r.available_mb >= floor_mb || r.rss_mb < kMinOwnRssMb) return false;
+  if (!memory_stop_.exchange(true) &&
+      mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+    highsLogUser(options.log_options, HighsLogType::kWarning,
+                 "Available memory %.0f MB is below the floor of %.0f MB "
+                 "(this process holds %.0f MB): stopping\n",
+                 r.available_mb, floor_mb, r.rss_mb);
+    mipsolver.modelstatus_ = HighsModelStatus::kMemoryStop;
+  }
+  return true;
+}
+
 bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
   const HighsOptions& options = *mipsolver.options_mip_;
 
@@ -6567,6 +6618,9 @@ bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
     }
     return true;
   }
+
+  // Memory stop.  Sub-MIPs keep their own small queues and are exempt.
+  if (!mipsolver.submip && memoryStop()) return true;
 
   //  const double time = mipsolver.timer_.read();
   //  printf("checkLimits: time = %g\n", time);
