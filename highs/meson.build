@@ -381,6 +381,7 @@ _srcs = [
     'util/HighsLinearSumBounds.cpp',
     'util/HighsMatrixPic.cpp',
     'util/HighsMatrixUtils.cpp',
+    'util/HighsNodeLpTrace.cpp',
     'util/HighsSort.cpp',
     'util/HighsSparseMatrix.cpp',
     'util/HighsUtils.cpp',
