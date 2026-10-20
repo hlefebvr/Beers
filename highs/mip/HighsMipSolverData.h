@@ -679,6 +679,15 @@ struct HighsMipSolverData {
   int64_t total_repair_lp;
   int64_t total_repair_lp_feasible;
   int64_t total_repair_lp_iterations;
+  // Candidate points rejected by the original-space check (after any repair
+  // LP), and the largest violation among them, for the end-of-solve report.
+  int64_t num_rejected_points_ = 0;
+  double max_rejected_violation_ = 0.0;
+  // Leaves whose LP point passed the presolved test but was rejected after
+  // postsolve: re-branched on the pairs violated in the original space, or
+  // pruned as before because no such pair was branchable.
+  std::atomic<int64_t> rejected_leaves_branched_{0};
+  std::atomic<int64_t> rejected_leaves_pruned_{0};
   int64_t total_lp_iterations;
   int64_t heuristic_lp_iterations;
   int64_t sepa_lp_iterations;
@@ -912,9 +921,22 @@ struct HighsMipSolverData {
   void setupDomainPropagation();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
   void runSetup();
+  // `rejected`, when given, is set to true iff the point was transformed and
+  // failed the original-space check AS IS (before any repair LP).
   double transformNewIntegerFeasibleSolution(
       const std::vector<double>& sol,
-      const bool possibly_store_as_new_incumbent = true);
+      const bool possibly_store_as_new_incumbent = true,
+      bool* rejected = nullptr);
+  // Postsolves a presolved point and returns the indices (in the
+  // numComplementarityPairs() space) of the presolved pairs it violates in
+  // the ORIGINAL space: min(|residual|, |lambda|) > feastol or lambda <
+  // -feastol, measured on the original pair's reference bound.  Used to
+  // branch on a leaf whose LP point passed the presolved test but was
+  // rejected after postsolve (scaleMIP amplifies the tolerance, issue #36).
+  // Thread-safe postsolve; rejection is rare, so the O(nnz) cost is
+  // acceptable.
+  void originalSpaceViolatedPairs(const std::vector<double>& sol,
+                                  std::vector<HighsInt>& violated);
   double percentageInactiveIntegers() const;
   // No integer columns, complementarity pairs present: the regime where
   // percentageInactiveIntegers counts pairs and restart policy diverges
@@ -1103,10 +1125,12 @@ struct HighsMipSolverData {
                                         double fixingRate,
                                         bool check_terminate);
 
+  // `rejected`: see transformNewIntegerFeasibleSolution.
   bool addIncumbent(const std::vector<double>& sol, double solobj,
                     const int solution_source,
                     const bool print_display_line = true,
-                    const bool is_user_solution = false);
+                    const bool is_user_solution = false,
+                    bool* rejected = nullptr);
 
   const std::vector<double>& getSolution() const;
 

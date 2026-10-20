@@ -948,6 +948,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
   const auto& domchgstack = localdom.getDomainChangeStack();
 
+  rejectedLeafPairs_.clear();
   if (!inheuristic && currnode.lower_bound > getOptimalityLimit())
     return NodeResult::kSubOptimal;
 
@@ -1163,14 +1164,35 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
               mipsolver.mipdata_->complementarityFeasible(sol);
           if (compl_feasible) {
             double cutoffbnd = getCutoffBound();
+            bool rejected = false;
             addIncumbent(lp->getLpSolver().getSolution().col_value,
                          lp->getObjective(),
                          inheuristic ? heuristic_source
-                                     : kSolutionSourceEvaluateNode);
+                                     : kSolutionSourceEvaluateNode,
+                         true, &rejected);
             if (getUpperLimit() < cutoffbnd)
               lp->setObjectiveLimit(getUpperLimit());
 
-            if (lp->unscaledDualFeasible(status)) {
+            // A point rejected by the original-space check does not bound
+            // this subtree: closing the node would discard it together with
+            // every feasible point below it.  The presolved test passed only
+            // because presolve scaling amplifies the tolerance (issue #36),
+            // so keep the node open and let complementarityBranch branch on
+            // the pairs the point violates in the original space; a branch
+            // pins a member exactly, which no tolerance can undo.  With no
+            // such pair (the violation is elsewhere) nothing can be branched
+            // on, and the node is closed as before.
+            if (rejected) {
+              mipsolver.mipdata_->originalSpaceViolatedPairs(sol,
+                                                             rejectedLeafPairs_);
+              // Counted here only when the node is closed below; a kept
+              // node is counted where its branch is (or is not) built.
+              if (rejectedLeafPairs_.empty() &&
+                  lp->unscaledDualFeasible(status))
+                ++mipsolver.mipdata_->rejected_leaves_pruned_;
+            }
+            if (rejectedLeafPairs_.empty() &&
+                lp->unscaledDualFeasible(status)) {
               addBoundExceedingConflict();
               result = NodeResult::kBoundExceeding;
             }
@@ -2325,11 +2347,12 @@ HighsSymmetries& HighsSearch::getSymmetries() const {
 
 bool HighsSearch::addIncumbent(const std::vector<double>& sol, double solobj,
                                const int solution_source,
-                               const bool print_display_line) {
+                               const bool print_display_line, bool* rejected) {
   if (mipsolver.mipdata_->parallelLockActive()) {
-    return mipworker.addIncumbent(sol, solobj, solution_source);
+    return mipworker.addIncumbent(sol, solobj, solution_source, rejected);
   } else {
     return mipsolver.mipdata_->addIncumbent(sol, solobj, solution_source,
-                                            print_display_line);
+                                            print_display_line, false,
+                                            rejected);
   }
 }

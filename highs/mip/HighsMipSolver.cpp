@@ -1278,6 +1278,33 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
             " iterations)");
   else
     row("Repair LPs", "0");
+  // Candidate points the original-space check rejected (issue #36): without
+  // this row a run that rejected every point it found looks as if it found
+  // none.  Printed only on pair models and only when something was
+  // rejected, so ordinary logs keep their shape.
+  const int64_t leaves_branched = mipdata_->rejected_leaves_branched_;
+  const int64_t leaves_pruned = mipdata_->rejected_leaves_pruned_;
+  const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
+                          !orig_model_->bilevel_.row_pairs.empty();
+  if (pair_model &&
+      (mipdata_->num_rejected_points_ || leaves_branched || leaves_pruned)) {
+    char rj[160];
+    std::snprintf(rj, sizeof(rj),
+                  "%lld (max violation %.3g; leaves %lld re-branched, "
+                  "%lld pruned)",
+                  (long long)mipdata_->num_rejected_points_,
+                  mipdata_->max_rejected_violation_,
+                  (long long)leaves_branched, (long long)leaves_pruned);
+    row("Rejected points", rj);
+    if (mipdata_->incumbent.empty() && mipdata_->num_rejected_points_)
+      highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                   "No feasible solution accepted, but %lld candidate "
+                   "solution(s) were rejected for violating the original "
+                   "model by up to %.3g (numerical trouble; see "
+                   "'untransformed violations' above)\n",
+                   (long long)mipdata_->num_rejected_points_,
+                   mipdata_->max_rejected_violation_);
+  }
   row("LP iterations",
       std::to_string((long long unsigned)mipdata_->total_lp_iterations));
   // Deterministic work measure (see HEkk::cumulative_synthetic_tick_), printed

@@ -598,6 +598,31 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     candidates.push_back(makeCandidate(localdom, i, pairval, pin_flipped));
   }
 
+  // ---- Rejected leaf: pairs violated in the original space --------------
+  // evaluateNode kept this node open because its LP point passed the
+  // presolved test but failed the original-space check (issue #36).  The
+  // presolved test therefore finds no candidate; branch on the pairs the
+  // point violates in the original space instead.  Both children must
+  // strictly tighten, as for the violated loop above: the primal-tight child
+  // (no side flip here -- a pair whose pin side is already at the reference
+  // is skipped) and the dual-zero child.  If none qualifies, the node falls
+  // through to the all-fixed prune in branch(), as it did before.
+  if (candidates.empty() && !rejectedLeafPairs_.empty()) {
+    for (HighsInt i : rejectedLeafPairs_) {
+      if (i < 0 || i >= numpairs) continue;
+      const auto pairval = mipdata.complementarityPairValue(i, sol, &localdom);
+      if (!pairval.valid || pairval.dual_col < 0) continue;
+      if (!(localdom.col_upper_[pairval.dual_col] > 0.0)) continue;
+      if (!primalChildTightens(localdom, pairval)) continue;
+      candidates.push_back(makeCandidate(localdom, i, pairval, false));
+    }
+    if (candidates.empty())
+      ++mipdata.rejected_leaves_pruned_;
+    else
+      ++mipdata.rejected_leaves_branched_;
+    rejectedLeafPairs_.clear();
+  }
+
   // ---- Probe-promoted open pairs ----------------------------------------
   // Offered only when there is a violated candidate (a promotion reorders a
   // branching decision, it never creates one).  Both children must still
