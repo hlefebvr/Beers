@@ -297,6 +297,7 @@ _srcs = [
     'bilevel/core/bilevel_heuristic.cpp',
     'bilevel/core/bilevel_rounding.cpp',
     'bilevel/core/dual_vertex_search.cpp',
+    'bilevel/core/follower_unboundedness.cpp',
     'bilevel/core/dual_bound_provider.cpp',
     'bilevel/core/gated_network_structure.cpp',
     'bilevel/core/heuristic_manager.cpp',
