@@ -3826,8 +3826,8 @@ void HighsMipSolverData::runSetup() {
   checkObjIntegrality();
   rootlpsol.clear();
   firstlpsol.clear();
-  firstlp_primal_feasible_ = false;
-  rootlp_primal_feasible_ = false;
+  firstlp_solved_ = false;
+  rootlp_solved_ = false;
   HighsInt num_binary = 0;
   HighsInt num_domain_fixed = 0;
   maxTreeSizeLog2 = 0;
@@ -6169,8 +6169,8 @@ restart:
     return clockOff(profiling);
 
   firstlpsol = getLp().getSolution().col_value;
-  firstlp_primal_feasible_ =
-      HighsLpRelaxation::unscaledPrimalFeasible(status);
+  firstlp_solved_ =
+      HighsLpRelaxation::scaledOptimal(status);
   // simplex ticks of the root LP up to its first optimum (root-primal-stack
   // budgets are scaled by it: HBS_ROOT_OVERLAY's clamp, the [clns] line)
   firstlp_ticks_ = getLp().getLpSolver().cumulativeSyntheticTick();
@@ -6385,8 +6385,8 @@ restart:
     return clockOff(profiling);
 
   rootlpsol = getLp().getLpSolver().getSolution().col_value;
-  rootlp_primal_feasible_ =
-      HighsLpRelaxation::unscaledPrimalFeasible(status);
+  rootlp_solved_ =
+      HighsLpRelaxation::scaledOptimal(status);
   rootlpsolobj = getLp().getObjective();
   getLp().setIterationLimit(std::max(10000, int(10 * avgrootlpiters)));
 
@@ -7809,11 +7809,14 @@ void HighsMipSolverData::queryExternalSolution(
     if (external_solution_query_origin ==
             kExternalMipSolutionQueryOriginRootFirstLp &&
         firstlpsol.size() == static_cast<size_t>(mipsolver.numCol())) {
-      publish_src = &firstlpsol;
+      // A seed from an LP that did not finish is an interrupted simplex
+      // iterate, not a relaxation point (see firstlp_solved_): run the
+      // heuristics without a seed instead.
+      if (firstlp_solved_) publish_src = &firstlpsol;
     } else if (external_solution_query_origin ==
                    kExternalMipSolutionQueryOriginEvaluateRootNode4 &&
                rootlpsol.size() == static_cast<size_t>(mipsolver.numCol())) {
-      publish_src = &rootlpsol;
+      if (rootlp_solved_) publish_src = &rootlpsol;
     } else if (external_solution_query_origin ==
                    kExternalMipSolutionQueryOriginDive ||
                external_solution_query_origin ==
