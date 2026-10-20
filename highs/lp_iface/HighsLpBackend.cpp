@@ -167,6 +167,8 @@ LpStatus HighsLpBackend::statusFromHighs(HighsModelStatus model_status) {
     case HighsModelStatus::kPostsolveError:
     case HighsModelStatus::kMemoryLimit:
     case HighsModelStatus::kSolutionLimit:
+    // A MIP-only stop (the open-node memory check); no LP solve reports it.
+    case HighsModelStatus::kMemoryStop:
       return LpStatus::kError;
   }
   return LpStatus::kError;
