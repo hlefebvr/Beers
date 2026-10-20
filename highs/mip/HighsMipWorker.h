@@ -118,7 +118,7 @@ class HighsMipWorker {
   void setLpRelaxation(HighsLpRelaxation* lp) { lp_ = lp; }
 
   bool addIncumbent(const std::vector<double>& sol, double solobj,
-                    int solution_source);
+                    int solution_source, bool* rejected = nullptr);
 
   std::pair<bool, double> transformNewIntegerFeasibleSolution(
       const std::vector<double>& sol) const;

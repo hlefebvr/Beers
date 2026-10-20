@@ -10,6 +10,7 @@
 #include "util/HighsMemoryProbe.h"
 
 #include <atomic>
+#include <unordered_map>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -461,6 +462,70 @@ bool HighsMipSolverData::complementarityFeasible(
     }
   }
   return feasible;
+}
+
+void HighsMipSolverData::originalSpaceViolatedPairs(
+    const std::vector<double>& sol, std::vector<HighsInt>& violated) {
+  violated.clear();
+  const auto& pairs = mipsolver.model_->bilevel_.pairs;
+  const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
+  if (sol.empty() || (pairs.empty() && row_pairs.empty())) return;
+  const HighsLp& orig = *mipsolver.orig_model_;
+  HighsSolution solution;
+  solution.col_value = sol;
+  solution.value_valid = true;
+  postSolveStack.undoPrimal(*mipsolver.options_mip_, solution, -1, true);
+  if (calculateRowValuesQuad(orig, solution) != HighsStatus::kOk) return;
+  const std::vector<double>& x = solution.col_value;
+  const std::vector<double>& ax = solution.row_value;
+  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
+  const HighsInt* orig_row = postSolveStack.getOrigRowsIndex();
+  const HighsInt num_col = mipsolver.model_->num_col_;
+  const HighsInt num_row = mipsolver.model_->num_row_;
+  auto origCol = [&](HighsInt col) -> HighsInt {
+    if (col < 0 || col >= num_col) return -1;
+    const HighsInt oc = orig_col[col];
+    return oc >= 0 && oc < orig.num_col_ && oc < (HighsInt)x.size() ? oc : -1;
+  };
+  auto isViolated = [&](double resid, double lam) {
+    return std::min(std::fabs(resid), std::fabs(lam)) > feastol ||
+           lam < -feastol;
+  };
+  // Column pairs: a surviving pair's (at_upper, bound_val) is the original
+  // pair's, and a bound-aware member is never transformed (see
+  // remapComplementarityPairs), so the residual can be measured directly on
+  // the postsolved columns.
+  for (size_t i = 0; i < pairs.size(); ++i) {
+    const HighsInt os = origCol(pairs[i].first);
+    const HighsInt ol = origCol(pairs[i].second);
+    if (os < 0 || ol < 0) continue;
+    const double resid = pairs[i].at_upper ? pairs[i].bound_val - x[os]
+                                           : x[os] - pairs[i].bound_val;
+    if (isViolated(resid, x[ol])) violated.push_back((HighsInt)i);
+  }
+  // Row pairs: the presolved pair's side metadata describes the PRESOLVED
+  // row, so look up the original pair of the original row.
+  if (row_pairs.empty()) return;
+  const auto& orig_row_pairs = orig.bilevel_.row_pairs;
+  std::unordered_map<HighsInt, size_t> orig_pair_of_row;
+  orig_pair_of_row.reserve(orig_row_pairs.size());
+  for (size_t k = 0; k < orig_row_pairs.size(); ++k)
+    orig_pair_of_row.emplace(orig_row_pairs[k].first, k);
+  for (size_t k = 0; k < row_pairs.size(); ++k) {
+    const HighsInt row = row_pairs[k].first;
+    if (row < 0 || row >= num_row) continue;
+    const HighsInt orow = orig_row[row];
+    if (orow < 0 || orow >= orig.num_row_ || orow >= (HighsInt)ax.size())
+      continue;
+    const auto it = orig_pair_of_row.find(orow);
+    if (it == orig_pair_of_row.end()) continue;
+    const auto& opair = orig_row_pairs[it->second];
+    if (opair.second < 0 || opair.second >= (HighsInt)x.size()) continue;
+    const double resid = opair.at_upper ? opair.bound_val - ax[orow]
+                                        : ax[orow] - opair.bound_val;
+    if (isViolated(resid, x[opair.second]))
+      violated.push_back((HighsInt)(pairs.size() + k));
+  }
 }
 
 /// Check whether the given LP's current solution has any violated
@@ -3096,6 +3161,12 @@ void HighsMipSolverData::init() {
   total_repair_lp = 0;
   total_repair_lp_feasible = 0;
   total_repair_lp_iterations = 0;
+  num_rejected_points_ = 0;
+  max_rejected_violation_ = 0.0;
+  rejected_leaves_retried_ = 0;
+  rejected_leaves_rescued_ = 0;
+  rejected_leaves_branched_ = 0;
+  rejected_leaves_pruned_ = 0;
   total_lp_iterations = 0;
   heuristic_lp_iterations = 0;
   sepa_lp_iterations = 0;
@@ -4034,8 +4105,8 @@ static Highs* newRepairLp(const HighsMipSolver& mipsolver,
 }
 
 double HighsMipSolverData::transformNewIntegerFeasibleSolution(
-    const std::vector<double>& sol,
-    const bool possibly_store_as_new_incumbent) {
+    const std::vector<double>& sol, const bool possibly_store_as_new_incumbent,
+    bool* rejected) {
   // A caller's repair tick cap (rootLambdaOverlay) applies to THIS
   // transform only: consume it here, before anything below can recurse.
   // The improving addIncumbent that follows fires complementarityRootProbe,
@@ -4070,6 +4141,7 @@ try_again:
       bound_violation_, row_violation_, integrality_violation_,
       complementarity_violation_, mipsolver_quad_objective_value);
   double mipsolver_objective_value = double(mipsolver_quad_objective_value);
+  if (!feasible && allow_try_again && rejected) *rejected = true;
   if (!feasible && allow_try_again) {
     const HighsLp& orig_lp = *mipsolver.orig_model_;
     // The repair LP is orig_model_ as a pure LP (see newRepairLp) with
@@ -4348,6 +4420,10 @@ try_again:
               mipsolver.options_mip_->mip_feasibility_tolerance &&
           mipsolver.complementarity_violation_ <=
               mipsolver.options_mip_->mip_feasibility_tolerance;
+      ++num_rejected_points_;
+      max_rejected_violation_ = std::max(
+          {max_rejected_violation_, bound_violation_, integrality_violation_,
+           row_violation_, complementarity_violation_});
       highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
                    "Solution with objective %g has untransformed violations: "
                    "bound = %.4g; integrality = %.4g; row = %.4g; "
@@ -4787,7 +4863,8 @@ const std::vector<double>& HighsMipSolverData::getSolution() const {
 bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                                       double solobj, const int solution_source,
                                       const bool print_display_line,
-                                      const bool is_user_solution) {
+                                      const bool is_user_solution,
+                                      bool* rejected) {
   assert(!parallelLockActive());
   // profile for the [clns] cost line (cheap; no behaviour depends on it)
   ++addinc_calls_;
@@ -4816,9 +4893,13 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
   // Get the transformed objective and solution if required
   const double t_transform0 = mipsolver.timer_.read();
   const double transformed_solobj =
-      get_transformed_solution ? transformNewIntegerFeasibleSolution(
-                                     sol, possibly_store_as_new_incumbent)
-                               : 0;
+      get_transformed_solution
+          ? transformNewIntegerFeasibleSolution(
+                sol, possibly_store_as_new_incumbent,
+                // A transform run only for the solution callback (point not
+                // improving) is not a rejected candidate.
+                possibly_store_as_new_incumbent ? rejected : nullptr)
+          : 0;
   transform_time_ += mipsolver.timer_.read() - t_transform0;
   const bool highs_solution_report = false;
   if (solution_source == kSolutionSourceHighsSolution && highs_solution_report

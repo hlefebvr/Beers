@@ -139,6 +139,11 @@ struct HighsComplBranchCandidate {
   // The standard primal-tight pin was a no-op, so the engine pins the OTHER
   // side of the primal column at the reference bound (see the .cpp).
   bool pin_flipped = false;
+  // A pair branched on because the leaf's point was rejected in the original
+  // space (HighsSearch::rejectedLeafPairs_).  Its presolved violation is at
+  // most feastol, so a branching delta measured on it would be ~0 and blow
+  // up the pseudocost ratio; the engine records no observation for it.
+  bool no_pseudocost = false;
   // Local bounds at selection time.  Column pairs: the primal column's
   // bounds; row pairs: the row's bounds.  dual_*: the dual column's bounds.
   double primal_lower = -kHighsInf;
