@@ -14,7 +14,7 @@ Profiles of the serial tree attributed large shares to `computeDual`,
 The replay counters (`<group>_ekk` lines, see [node_lp_trace.md](node_lp_trace.md))
 separate the causes:
 
-- The fresh-dual reuse (`HBS_EKK_DUAL_REUSE`, default on) already removes
+- The fresh-dual reuse (unconditional; formerly `HBS_EKK_DUAL_REUSE`) already removes
   the duplicate unperturbed `computeDual()` calls. The largest remaining
   avoidable call is the perturbed-cost one: a warm re-solve with a basic
   variable infeasible by more than 1e-3 perturbs its costs and recomputes the
@@ -102,8 +102,8 @@ keeps every decision.
 The integration into `perf/node-lp-integration` also contains PR #17. Its
 proof-local row-max scan remains the sole owner of proof-only column maxima;
 `HBS_EKK_AR_REPARTITION` only retains and repartitions row coefficient storage.
-Turning `HBS_EKK_INFEAS_ROWMAX=0` independently restores the original proof
-accessor. A canonical row copy costs `nnz * (sizeof(HighsInt) + sizeof(double))`
+Finite-math builds keep the original proof accessor (the
+`HBS_EKK_INFEAS_ROWMAX=0` switch was removed on 2026-10-20). A canonical row copy costs `nnz * (sizeof(HighsInt) + sizeof(double))`
 for column indices and coefficients, plus one byte per column and row and
 a dirty-row index list (up to `num_row * sizeof(HighsInt)`, excluding allocator
 capacity). It shares the resident row starts. With 32-bit indices, the

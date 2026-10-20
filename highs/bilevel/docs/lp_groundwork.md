@@ -119,7 +119,7 @@ to the snapshot taken when the duals were computed. Both conditions are necessar
 installed basis decouples `workDual_` from the `computeDual` snapshot, and the values could
 coincide on a different LP.
 
-Gate: `HBS_EKK_DUAL_REUSE`.
+Unconditional since 2026-10-20 (the `HBS_EKK_DUAL_REUSE=0` A/B switch was removed).
 
 ## 3. Probing without disturbing the anchor basis — REMOVED
 
@@ -137,7 +137,8 @@ describes what the probe does now.
   **adaptive backstop guard** in `returnFromSolve` watches a window of per-solve iteration
   counts and latches the freeze off if it degrades. Because `iteration_count_` is cumulative
   across a bounds-only warm re-solve, the guard snapshots it on entry to recover this solve's
-  delta. Gate: `HBS_NO_FROZEN_RANDVEC` (the only one; the guard latch itself is deliberately
+  delta. Gate: the `simplex_freeze_random_vectors` option (the `HBS_NO_FROZEN_RANDVEC`
+  force-off was removed on 2026-10-20; the guard latch itself is deliberately
   unconditional -- it is the safety net, so there is no opt-out knob).
   Measurement: [`node_lp_fast_lanes.md`](node_lp_fast_lanes.md).
 - **`cumulativeSyntheticTick()`** — exposes cumulative simplex work (HFactor's

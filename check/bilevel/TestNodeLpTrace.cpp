@@ -311,20 +311,18 @@ TEST_CASE("node LP trace preserves large work counters and worst errors", "[node
 }
 
 TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_lp_trace]") {
-  // Header gate positions: 3-8 are the persistence gates, of which 6, 7 and
-  // 8 are the retired slots (never refused, see the retired-slot case below),
-  // 9 is the dual row-price gate, 10 the slot of its removed shadow
-  // and 11 the row-wise position-update gate.
-  const int gate_number = GENERATE(0, 1, 2, 3, 4, 5, 9, 11);
-  const bool reuse_gate = gate_number == 1;
-  const bool rowmax_gate = gate_number == 2;
+  // Header gate positions: 0-2 are the slots of the removed cutoff and proof
+  // gates, 3-8 the persistence gates, of which 6, 7 and 8 are retired slots
+  // (never refused, see the retired-slot case below), 9 is the dual
+  // row-price gate, 10 the slot of its removed shadow and 11 the row-wise
+  // position-update gate.
+  const int gate_number = GENERATE(3, 4, 5, 9, 11);
   const bool persistence_gate = gate_number >= 3 && gate_number <= 8;
   const bool dual_row_gate = gate_number == 9;
   const bool ar_position_gate = gate_number == 11;
   const std::string file = path(ar_position_gate ? "-ar-position-gate.trace" :
                                dual_row_gate ? "-dual-row-gate.trace" :
-                               rowmax_gate ? "-rowmax-gate.trace" :
-                               reuse_gate ? "-reuse-gate.trace" : "-row-gate.trace");
+                                               "-persistence-gate.trace");
   std::remove(file.c_str());
   HighsLp lp = model();
   HighsProfiling profiling;
@@ -364,23 +362,16 @@ TEST_CASE("node LP replay requires independent behavior gate overrides", "[node_
   REQUIRE_FALSE(replayNodeLpTrace(file, result, report));
   REQUIRE(report.str().find(ar_position_gate ? "row-wise position-update environment differs" :
                            dual_row_gate ? "dual row-pricing environment differs" :
-                           persistence_gate ? "persistence environment differs" :
-                           rowmax_gate ? "infeasibility row-max environment differs" :
-                           reuse_gate ? "cutoff price-reuse environment differs" :
-                                        "cutoff row-pricing environment differs") != std::string::npos);
+                                           "persistence environment differs") != std::string::npos);
   report.str(""); report.clear();
-  REQUIRE_FALSE(replayNodeLpTrace(file, result, report, gate_number != 0,
-                                  !reuse_gate, !rowmax_gate, false, !persistence_gate,
+  REQUIRE_FALSE(replayNodeLpTrace(file, result, report, false, !persistence_gate,
                                   !dual_row_gate, !ar_position_gate));
   report.str(""); report.clear();
-  REQUIRE(replayNodeLpTrace(file, result, report, gate_number == 0, reuse_gate, rowmax_gate,
-                            false, persistence_gate, dual_row_gate, ar_position_gate));
+  REQUIRE(replayNodeLpTrace(file, result, report, false, persistence_gate,
+                            dual_row_gate, ar_position_gate));
   REQUIRE(report.str().find(ar_position_gate ? "ar_position_change_allowed=1" :
                            dual_row_gate ? "dual_row_price_change_allowed=1" :
-                           persistence_gate ? "change_allowed=1" :
-                           rowmax_gate ? "infeas_rowmax_change_allowed=1" :
-                           reuse_gate ? "cutoff_price_reuse_change_allowed=1" :
-                                        "cutoff_row_change_allowed=1") != std::string::npos);
+                                           "change_allowed=1") != std::string::npos);
   std::remove(file.c_str());
 }
 
@@ -486,13 +477,14 @@ TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") 
   }
   const size_t timing_begin = bytes.size() - (119 + 2) * 8;
   REQUIRE(timing_begin > offset);
-  // Retired gates recorded as set by an older capture (header strings: 4
-  // HBS_DSE_CARRY, 6 the cutoff pricing shadow, 13-15 HBS_EKK_PRIMAL_DELTA,
+  // Retired gates recorded as set by an older capture (header strings: 2-5
+  // the V1 LP gates, 6 the cutoff pricing shadow, 7-9 the cutoff row-price,
+  // price-reuse and proof row-max gates, 13-15 HBS_EKK_PRIMAL_DELTA,
   // HBS_EKK_DUAL_PERTURBED_REUSE, HBS_FREEZE_GUARD_TREE, 17 the computeDual
   // PRICE shadow), and the retired counters (words 82-85 and 89-91 of the V8
   // block) holding values.
   {
-    const std::vector<int> retired = {4, 6, 13, 14, 15, 17};
+    const std::vector<int> retired = {2, 3, 4, 5, 6, 7, 8, 9, 13, 14, 15, 17};
     size_t at = 3 * sizeof(int64_t);
     for (int i = 0; i < 18; ++i) {
       int64_t size;
@@ -535,8 +527,12 @@ TEST_CASE("node LP replay discards retired V10 diagnostics", "[node_lp_trace]") 
   REQUIRE(report.str().find("retired_persistence_environment="
                             "HBS_FREEZE_GUARD_TREE captured=set:1 ignored=1") !=
           std::string::npos);
-  REQUIRE(report.str().find("retired_environment=HBS_DSE_CARRY "
-                            "captured=set:1 ignored=1") != std::string::npos);
+  for (const char* name : {"HBS_EKK_DUAL_REUSE", "HBS_EKK_OBJBOUND_FIRSTCHECK",
+                           "HBS_DSE_CARRY", "HBS_NO_FROZEN_RANDVEC",
+                           "HBS_EKK_CUTOFF_ROW_PRICE", "HBS_EKK_CUTOFF_PRICE_REUSE",
+                           "HBS_EKK_INFEAS_ROWMAX"})
+    REQUIRE(report.str().find(std::string("retired_environment=") + name +
+                              " captured=set:1 ignored=1") != std::string::npos);
   REQUIRE(report.str().find("perturbed_dual_reuse_hits") == std::string::npos);
   REQUIRE(report.str().find("987654321") == std::string::npos);
   std::remove(file.c_str());

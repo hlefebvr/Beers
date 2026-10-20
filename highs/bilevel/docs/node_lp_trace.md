@@ -193,9 +193,8 @@ proof-triggered column-max scans versus full row-matrix constructions. The
 proof timer covers the validation overload used by internal and external
 checks; the external wrapper's preliminary BTRAN remains outside it. Row-max
 preparation may also include an existing `row_partition_s` scope. These are
-inclusive timers and must not be summed. The independent
-`HBS_EKK_INFEAS_ROWMAX` gate is recorded; deliberate changes require
-`--allow-infeas-rowmax-change`.
+inclusive timers and must not be summed. The header slot of the removed
+`HBS_EKK_INFEAS_ROWMAX` gate is reported and ignored on replay.
 
 ## Limits of the first version
 
@@ -215,28 +214,16 @@ shadow metrics; version 4 adds ordered-row measurements and records
 version 6 adds cutoff-return pricing reuse counters and records
 `HBS_EKK_CUTOFF_PRICE_REUSE`. Version 7 adds proof row-max preparation metrics and records
 `HBS_EKK_INFEAS_ROWMAX`. The reader accepts versions 1 through 7 too. Missing
-captured metrics are zero because they were not measured, and missing behavior
-gates are explicitly reported as `unrecorded`; those historical traces may
-exercise the new candidate. Replay refuses different values of the original
-LP gates `HBS_EKK_DUAL_REUSE`, `HBS_EKK_OBJBOUND_FIRSTCHECK` and
-`HBS_NO_FROZEN_RANDVEC`; the slot of the removed `HBS_DSE_CARRY` is reported
-and ignored. Version 4 also requires the captured
-row-pricing gate unless `--allow-cutoff-row-price-change` explicitly requests
-an A/B experiment. Version 6 similarly requires the pricing-reuse gate unless
-`--allow-cutoff-price-reuse-change` is supplied. Each override applies only to
-its named gate. Raw statuses,
-objective validation and iteration-deviation reporting remain active.
-
-For a version-4 trace captured with the default row gate, an explicit control
-is:
-
-```sh
-HBS_EKK_CUTOFF_ROW_PRICE=0 build/bin/highs-node-lp-replay --allow-cutoff-row-price-change /tmp/bmilplib.nodes.trace
-```
-
-The diagnostic shadow environment is recorded separately since version 3 and
-may differ on replay; its overhead can affect a tight time limit. Callback
-behavior is not serialized.
+captured metrics are zero because they were not measured. The gates named
+here (and the four original LP gates `HBS_EKK_DUAL_REUSE`,
+`HBS_EKK_OBJBOUND_FIRSTCHECK`, `HBS_DSE_CARRY` and `HBS_NO_FROZEN_RANDVEC`)
+were removed on 2026-10-20: their features are unconditional (`HBS_DSE_CARRY`
+is gone). Captures write `unset` in their header slots; replay reports each
+captured value as `retired_environment=<name> captured=<value> ignored=1` and
+never compares it, so the replay of an old capture that set one of them runs
+today's unconditional path. Raw statuses, objective validation and
+iteration-deviation reporting remain active. Callback behavior is not
+serialized.
 
 Tests exercise the live capture gate against an uncaptured control, actual tree
 records, serial replay, parallel refusal, resident factor retention, row pins,

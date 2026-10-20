@@ -130,9 +130,9 @@ sample of whether the frozen tie-break sequence is healthy (warm re-solves
 terminate in ~0 iters) or pathological (blown up to tens/hundreds). The
 guard feeds a windowed mean; once it crosses the threshold, the solver stops
 freezing for the rest of the solve (regenerate every call == safe baseline).
-HBS_NO_FROZEN_RANDVEC (freezing disabled outright; HBS_FREEZE_NOGUARD
+Turning `simplex_freeze_random_vectors` off and HBS_FREEZE_NOGUARD
 (freezing on, guard off) both make the guard a no-op via the solver-side
-gate. Sampling stops once freezing is already off on the solver (e.g.
+gate (the HBS_NO_FROZEN_RANDVEC force-off was removed on 2026-10-20). Sampling stops once freezing is already off on the solver (e.g.
 latched by the HEkk-level backstop from a lower-level LP solve): those
 samples measure regenerated, not frozen, vectors and would only pollute the
 window.

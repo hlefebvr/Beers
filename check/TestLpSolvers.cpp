@@ -18,30 +18,15 @@
 const bool dev_run = false;
 
 namespace {
-bool cutoffRowTestEnabled() {
-  const char* value = std::getenv("HBS_EKK_CUTOFF_ROW_PRICE");
-  return !value || std::atoi(value) != 0;
-}
-
-bool cutoffPriceReuseTestEnabled() {
+// Finite-math builds keep the original paths of the guarded node-LP
+// features (cutoff price reuse, proof row maxima, row-wise PRICE).
+constexpr bool kFiniteMathBuild =
 #if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
     (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
-  return false;
+    true;
 #else
-  const char* value = std::getenv("HBS_EKK_CUTOFF_PRICE_REUSE");
-  return !value || std::atoi(value) != 0;
+    false;
 #endif
-}
-
-bool infeasibilityRowMaxTestEnabled() {
-#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
-    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
-  return false;
-#else
-  const char* value = std::getenv("HBS_EKK_INFEAS_ROWMAX");
-  return !value || std::atoi(value) != 0;
-#endif
-}
 
 bool dualRowPriceTestEnabled() {
 #if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
@@ -302,7 +287,7 @@ TEST_CASE("dual cutoff retains fixed column contributions and releases",
   }
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kObjectiveBound);
   REQUIRE(timing.exact_objective_checks > 0);
-  if (cutoffPriceReuseTestEnabled()) {
+  if (!kFiniteMathBuild) {
     REQUIRE(timing.cutoff_price_reuse_attempts == 1);
     REQUIRE(timing.cutoff_price_reuse_hits == 1);
     REQUIRE(timing.cutoff_price_reuse_state_refusals == 0);
@@ -362,7 +347,7 @@ TEST_CASE("scaled infeasibility proof avoids row matrix reconstruction",
   }
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kInfeasible);
   REQUIRE(highs.getLp().scale_.has_scaling);
-  if (infeasibilityRowMaxTestEnabled()) {
+  if (!kFiniteMathBuild) {
     REQUIRE(timing.proof_rowmax_column_builds == 1);
     REQUIRE(timing.proof_rowmax_matrix_builds == 0);
   } else {
@@ -470,7 +455,7 @@ TEST_CASE("infeasibility row maxima preserve filtering and failed proof recovery
     REQUIRE(timing.proof_rowmax_column_builds == 0);
     REQUIRE(timing.proof_rowmax_matrix_builds == 0);
     REQUIRE(ekk.status_.has_ar_matrix == resident);
-  } else if (infeasibilityRowMaxTestEnabled()) {
+  } else if (!kFiniteMathBuild) {
     REQUIRE(timing.proof_rowmax_column_builds == 1);
     REQUIRE(timing.proof_rowmax_matrix_builds == 0);
     REQUIRE_FALSE(ekk.status_.has_ar_matrix);
@@ -915,14 +900,10 @@ TEST_CASE("ordered cutoff row pricing confirms native pins and releases",
   };
   const Result candidate = run(true);
   const Result control = run(false);
-  if (cutoffRowTestEnabled()) {
-    REQUIRE(candidate.timing.exact_row_checks > 0);
-    REQUIRE(candidate.timing.exact_row_confirmations > 0);
-    REQUIRE(candidate.timing.exact_row_visited_nnz > 0);
-    REQUIRE(control.timing.exact_row_unavailable > 0);
-  } else {
-    REQUIRE(candidate.timing.exact_row_checks == 0);
-  }
+  REQUIRE(candidate.timing.exact_row_checks > 0);
+  REQUIRE(candidate.timing.exact_row_confirmations > 0);
+  REQUIRE(candidate.timing.exact_row_visited_nnz > 0);
+  REQUIRE(control.timing.exact_row_unavailable > 0);
   REQUIRE(control.timing.exact_row_checks == 0);
   REQUIRE(candidate.cutoff.col_dual == control.cutoff.col_dual);
   REQUIRE(candidate.cutoff.row_dual == control.cutoff.row_dual);
@@ -1007,11 +988,9 @@ TEST_CASE("ordered cutoff column confirmation corrects differing row estimates",
     REQUIRE(products.array[2] == pi.array[0]);  // zero-fixed completion
   else
     REQUIRE(products.array[2] == 0);
-  if (cutoffRowTestEnabled()) {
-    REQUIRE(timing.exact_row_checks == 1);
-    REQUIRE(timing.exact_row_confirmations == 1);
-    if (expected == 0) REQUIRE(timing.exact_row_nonfinite == 1);
-  }
+  REQUIRE(timing.exact_row_checks == 1);
+  REQUIRE(timing.exact_row_confirmations == 1);
+  if (expected == 0) REQUIRE(timing.exact_row_nonfinite == 1);
   settings.resetGlobalScheduler(true);
 }
 
@@ -1204,14 +1183,7 @@ TEST_CASE("DSE unordered FTRAN preserves a scaled solve and bound release",
   REQUIRE(highs.getSolution().col_value[0] == 0);
   REQUIRE(highs.changeColBounds(0, 0, lp.col_upper_[0]) == HighsStatus::kOk);
   check(double(m * (m + 1)), true);
-#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
-    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
-  const bool enabled = false;
-#else
-  const bool enabled = ::highs::bilevel::util::hbs_env_on(
-      "HBS_DSE_FTRAN_UNORDERED", true);
-#endif
-  if (enabled && strategy == kSimplexStrategyDualPlain)
+  if (!kFiniteMathBuild && strategy == kSimplexStrategyDualPlain)
     REQUIRE(reuses > 0);
   else
     REQUIRE(reuses == 0);

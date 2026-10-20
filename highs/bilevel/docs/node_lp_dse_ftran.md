@@ -6,8 +6,8 @@ indices with `HVector::reIndex()` after the upper solve whenever indexed input
 leads to an output count above 10% of the vector length. That scans every row
 even when the full U solve just produced an exact output index set.
 
-`HBS_DSE_FTRAN_UNORDERED` (standard boolean parser, default on) enables a
-DSE-only entry point in plain serial dual simplex. It reuses that set in
+A DSE-only entry point in plain serial dual simplex (unconditional since
+2026-10-20; the `HBS_DSE_FTRAN_UNORDERED=0` A/B switch was removed). It reuses that set in
 factor traversal order. This specializes existing HiGHS factor bookkeeping;
 it introduces no new simplex algorithm or factorization method.
 

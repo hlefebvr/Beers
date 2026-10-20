@@ -42,12 +42,13 @@ struct PersistenceGate {
   const char* name;
   bool retired;
 };
-// V1 LP gates; the third slot belonged to the removed HBS_DSE_CARRY.
+// V1 LP gates, all removed: the warm-resolve levers are unconditional and
+// HBS_DSE_CARRY is gone.
 const PersistenceGate kEnvironment[] = {
-    {"HBS_EKK_DUAL_REUSE", false},
-    {"HBS_EKK_OBJBOUND_FIRSTCHECK", false},
+    {"HBS_EKK_DUAL_REUSE", true},
+    {"HBS_EKK_OBJBOUND_FIRSTCHECK", true},
     {"HBS_DSE_CARRY", true},
-    {"HBS_NO_FROZEN_RANDVEC", false}};
+    {"HBS_NO_FROZEN_RANDVEC", true}};
 
 // V8 persistence gates. The fourth and fifth slots belonged to the removed
 // HBS_EKK_PRIMAL_DELTA and HBS_EKK_DUAL_PERTURBED_REUSE gates, the sixth to
@@ -752,12 +753,9 @@ HighsNodeLpTrace::HighsNodeLpTrace(const std::string& filename,
   for (const PersistenceGate& gate : kEnvironment)
     putString(out_, gate.retired ? "unset" : environmentValue(gate.name));
   putString(out_, "unset");  // slot of the removed cutoff pricing shadow
-  const char* row = std::getenv("HBS_EKK_CUTOFF_ROW_PRICE");
-  putString(out_, row ? std::string("set:") + row : "unset");
-  const char* reuse = std::getenv("HBS_EKK_CUTOFF_PRICE_REUSE");
-  putString(out_, reuse ? std::string("set:") + reuse : "unset");
-  const char* rowmax = std::getenv("HBS_EKK_INFEAS_ROWMAX");
-  putString(out_, rowmax ? std::string("set:") + rowmax : "unset");
+  // Slots of the removed V4/V6/V7 gates: HBS_EKK_CUTOFF_ROW_PRICE,
+  // HBS_EKK_CUTOFF_PRICE_REUSE and HBS_EKK_INFEAS_ROWMAX.
+  for (int i = 0; i < 3; ++i) putString(out_, "unset");
   for (const PersistenceGate& gate : kPersistenceEnvironment)
     putString(out_, gate.retired ? "unset" : environmentValue(gate.name));
   putString(out_, environmentValue(kDualRowPriceEnvironment));
@@ -831,9 +829,6 @@ void HighsNodeLpTrace::end(Highs& solver, HighsStatus call_status) {
 
 bool replayNodeLpTrace(const std::string& filename,
                        HighsNodeLpReplayResult& result, std::ostream& report,
-                       const bool allow_cutoff_row_price_change,
-                       const bool allow_cutoff_price_reuse_change,
-                       const bool allow_infeas_rowmax_change,
                        const bool ignore_time_limit,
                        const bool allow_persistence_change,
                        const bool allow_dual_row_price_change,
@@ -878,31 +873,16 @@ bool replayNodeLpTrace(const std::string& filename,
               "LP environment differs from capture; reproduce recorded LP gates");
     }
     if (timing_version >= 3) getString(in);  // removed cutoff pricing shadow
-    const std::string captured_row = timing_version >= 4 ? getString(in) : "unrecorded";
-    const char* row = std::getenv("HBS_EKK_CUTOFF_ROW_PRICE");
-    const std::string replay_row = row ? std::string("set:") + row : "unset";
-    report << "captured_cutoff_row_environment=" << captured_row
-           << " replay_cutoff_row_environment=" << replay_row
-           << " cutoff_row_change_allowed=" << allow_cutoff_row_price_change
-           << " time_limit_ignored=" << ignore_time_limit << '\n';
-    require(timing_version < 4 || captured_row == replay_row || allow_cutoff_row_price_change,
-            "cutoff row-pricing environment differs; use --allow-cutoff-row-price-change for an explicit A/B replay");
-    const std::string captured_reuse = timing_version >= 6 ? getString(in) : "unrecorded";
-    const char* reuse = std::getenv("HBS_EKK_CUTOFF_PRICE_REUSE");
-    const std::string replay_reuse = reuse ? std::string("set:") + reuse : "unset";
-    report << "captured_cutoff_price_reuse_environment=" << captured_reuse
-           << " replay_cutoff_price_reuse_environment=" << replay_reuse
-           << " cutoff_price_reuse_change_allowed=" << allow_cutoff_price_reuse_change << '\n';
-    require(timing_version < 6 || captured_reuse == replay_reuse || allow_cutoff_price_reuse_change,
-            "cutoff price-reuse environment differs; use --allow-cutoff-price-reuse-change for an explicit A/B replay");
-    const std::string captured_rowmax = timing_version >= 7 ? getString(in) : "unrecorded";
-    const char* rowmax = std::getenv("HBS_EKK_INFEAS_ROWMAX");
-    const std::string replay_rowmax = rowmax ? std::string("set:") + rowmax : "unset";
-    report << "captured_infeas_rowmax_environment=" << captured_rowmax
-           << " replay_infeas_rowmax_environment=" << replay_rowmax
-           << " infeas_rowmax_change_allowed=" << allow_infeas_rowmax_change << '\n';
-    require(timing_version < 7 || captured_rowmax == replay_rowmax || allow_infeas_rowmax_change,
-            "infeasibility row-max environment differs; use --allow-infeas-rowmax-change for an explicit A/B replay");
+    report << "time_limit_ignored=" << ignore_time_limit << '\n';
+    const struct { const char* name; int version; } retired_gates[] = {
+        {"HBS_EKK_CUTOFF_ROW_PRICE", 4},
+        {"HBS_EKK_CUTOFF_PRICE_REUSE", 6},
+        {"HBS_EKK_INFEAS_ROWMAX", 7}};
+    for (const auto& gate : retired_gates) {
+      if (timing_version < gate.version) continue;
+      report << "retired_environment=" << gate.name
+             << " captured=" << getString(in) << " ignored=1\n";
+    }
     for (const PersistenceGate& gate : kPersistenceEnvironment) {
       const std::string captured = timing_version >= 8 ? getString(in) : "unrecorded";
       if (gate.retired) {

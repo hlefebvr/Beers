@@ -244,18 +244,16 @@ void HEkk::recordPersistCheck(const char* what, const double error,
 // Diagnostic accumulators (HBS_NODE_PROFILE) live in the shared
 // HighsNodeProfile instance; see util/HighsNodeProfile.h.
 static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
-static bool infeasibilityRowMaxEnabled() {
+// The infeasibility proof's column-wise row maxima detect nonfinite entries
+// with std::isfinite, which finite-math builds may fold away; those builds
+// keep the original row-wise path.
+static constexpr bool kInfeasibilityRowMax =
 #if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
     (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
-  return false;
+    false;
 #else
-  static const bool enabled = [] {
-    const char* value = std::getenv("HBS_EKK_INFEAS_ROWMAX");
-    return !value || std::atoi(value) != 0;
-  }();
-  return enabled;
+    true;
 #endif
-}
 static inline double ekk_now() {
   return std::chrono::duration<double>(
              std::chrono::steady_clock::now().time_since_epoch())
@@ -2182,12 +2180,8 @@ void HEkk::initialiseSimplexLpRandomVectors() {
   // On some instances the frozen sequence induces degenerate warm re-solves;
   // the guard (returnFromSolve) latches freezing off for the rest of this
   // HEkk's life once the windowed iteration mean crosses the threshold.
-  // HBS_NO_FROZEN_RANDVEC=1 disables freezing even where the option enables
-  // it -- one global override, for A/B, and it only ever forces OFF.
   // (measurements: docs/node_lp_fast_lanes.md)
-  const bool _freeze_enabled =
-      options_->simplex_freeze_random_vectors &&
-      !::highs::bilevel::util::hbs_env_on("HBS_NO_FROZEN_RANDVEC", false);
+  const bool _freeze_enabled = options_->simplex_freeze_random_vectors;
   froze_randvec_this_solve_ = false;
   if (_freeze_enabled && !freeze_randvec_latched_off_ &&
       info_.numColPermutation_.size() == static_cast<size_t>(num_col) &&
@@ -5543,7 +5537,7 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
       HighsNodeLpTimer rowmax_timer(&HighsNodeLpTiming::proof_rowmax);
       row_max_prepared = true;
       const HighsSparseMatrix& matrix = lp.a_matrix_;
-      if (infeasibilityRowMaxEnabled() && matrix.isColwise() &&
+      if (kInfeasibilityRowMax && matrix.isColwise() &&
           matrix.num_row_ == lp.num_row_ && matrix.num_col_ == lp.num_col_) {
         proof_row_max.assign(lp.num_row_, -1.0);
         bool finite = true;

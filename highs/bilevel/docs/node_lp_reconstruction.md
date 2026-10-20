@@ -47,8 +47,8 @@ repository. Builds and measurements are local; motherbase is untouched.
 
 ## Reuse contract
 
-`HBS_EKK_CUTOFF_PRICE_REUSE=0` disables reuse; the default is on. Use separate
-processes for controls because the gate is cached. The cache belongs to one
+Reuse is unconditional since 2026-10-20 (the `HBS_EKK_CUTOFF_PRICE_REUSE=0`
+A/B switch was removed). The cache belongs to one
 `HEkkDual` solve and can be offered only at its immediate objective-bound
 return. It retains complete original-column products after a confirmed exact
 cutoff, including the deferred fixed-zero completion. It refuses shifted or
@@ -65,8 +65,8 @@ No approximate result or new cutoff decision is introduced.
 
 Version-6 trace/replay counters report attempts, hits, state refusals and
 multiplier refusals. Original pricing time remains visible in
-`compute_dual_price_s`. The reuse gate is recorded and a deliberate replay
-control requires `--allow-cutoff-price-reuse-change`.
+`compute_dual_price_s`. The removed gate's header slot is reported and
+ignored on replay.
 
 ## Validation and measurements
 
@@ -129,7 +129,8 @@ The narrower candidate targets proofs entered without a resident row matrix,
 such as checks after moving a scaled infeasible LP back to unscaled space.
 The proof captures its column-pricing choice before requesting row maxima;
 the original maxima accessor then constructs a full row matrix anyway.
-`HBS_EKK_INFEAS_ROWMAX=0` retains that behavior; the default is on. A proof-local
+Finite-math builds retain that behavior (the `HBS_EKK_INFEAS_ROWMAX=0` switch
+was removed on 2026-10-20). A proof-local
 row-max vector can replace the construction without a persistent cache or
 row-order change. Nonfinite or unsupported matrix data and unsafe arithmetic
 builds retain the original path. It is computed lazily, once, from current original columns.
