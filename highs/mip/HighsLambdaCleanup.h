@@ -160,6 +160,8 @@ struct HighsLambdaCleanup {
   };
 
   bool built = false;
+  // Some row is widened by less than feastol in presolved units (Row::widen).
+  bool has_narrowed_rows = false;
   // Why `built` is false, so a caller can report the ACTUAL cause instead of
   // guessing.  Three of these are reachable on a healthy solve and only one of
   // them is the closure guard: HBS_LAMBDA_CLEANUP=0 never calls build() at
@@ -199,10 +201,6 @@ struct HighsLambdaCleanup {
   // It is a prune the FBBT propagators cannot see (row-system reasoning,
   // not interval arithmetic).  With fixed entries the restriction is to one
   // (x, y) and no such conclusion holds.
-  // Some row is widened by less than feastol in presolved units (Row::widen).
-  bool has_narrowed_rows = false;
-  // Prune verdicts re-checked at the full (pre-#36) widening.
-  int64_t prune_rechecks_ = 0;
   bool rows_self_contained = false;
   // Bumped on every build (i.e. every runSetup with the flag on), so worker
   // LPs built against a pre-restart model invalidate themselves.
@@ -230,6 +228,8 @@ struct HighsLambdaCleanup {
   HighsRelaxedStat<int64_t> fallback_error_ = 0;
   HighsRelaxedStat<int64_t> retries_cold_ = 0;
   HighsRelaxedStat<int64_t> infeas_prunes_ = 0;
+  // Prune verdicts re-checked at the full (pre-#36) widening.
+  HighsRelaxedStat<int64_t> prune_rechecks_ = 0;
   HighsRelaxedStat<int64_t> refused_ = 0;
   HighsRelaxedStat<int64_t> gapzero_nodes_ = 0;
   HighsRelaxedStat<int64_t> incumbent_attempts_ = 0;

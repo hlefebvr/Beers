@@ -572,14 +572,19 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // that is infeasible too.  The constant rows are restored afterwards.
   auto infeasibleAtFullWidening = [&]() {
     if (!has_narrowed_rows) return true;
-    setRowBounds(true, true);
+    ++prune_rechecks_;
+    if (!setRowBounds(true, true)) {
+      // Rows partly rewritten: no confirmation, and the LP no longer
+      // matches the node -- rebuild on the next call.
+      worker.generation = -1;
+      return false;
+    }
     lp.clearSolver();
     const HighsStatus st = runAuxiliary(lp);
     lp_iters_ += lastRunIters(lp);
     const bool infeasible = st != HighsStatus::kError &&
                             lp.getModelStatus() == HighsModelStatus::kInfeasible;
-    setRowBounds(false, true);
-    ++prune_rechecks_;
+    if (!setRowBounds(false, true)) worker.generation = -1;
     return infeasible;
   };
   if (!ok) {
@@ -628,18 +633,22 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
           // mixed rows again after setRowBounds rewrites them.
           bool recheck_infeasible = true;
           if (has_narrowed_rows) {
-            setRowBounds(true, true);
+            ++prune_rechecks_;
+            bool desc_ok = setRowBounds(true, true);
             for (size_t r = 0; r < rows.size(); ++r)
               if (rows[r].is_row_pair || !rows[r].fixed_entries.empty())
-                lp.changeRowBounds((HighsInt)r, -kHighsInf, kHighsInf);
-            lp.clearSolver();
-            const HighsStatus st = runAuxiliary(lp);
-            lp_iters_ += lastRunIters(lp);
-            recheck_infeasible =
-                st != HighsStatus::kError &&
-                lp.getModelStatus() == HighsModelStatus::kInfeasible;
-            setRowBounds(false, true);
-            ++prune_rechecks_;
+                desc_ok &= lp.changeRowBounds((HighsInt)r, -kHighsInf,
+                                              kHighsInf) != HighsStatus::kError;
+            recheck_infeasible = false;
+            if (desc_ok) {
+              lp.clearSolver();
+              const HighsStatus st = runAuxiliary(lp);
+              lp_iters_ += lastRunIters(lp);
+              recheck_infeasible =
+                  st != HighsStatus::kError &&
+                  lp.getModelStatus() == HighsModelStatus::kInfeasible;
+            }
+            if (!desc_ok || !setRowBounds(false, true)) worker.generation = -1;
           }
           if (!recheck_infeasible) {
             ++fallbacks_;
