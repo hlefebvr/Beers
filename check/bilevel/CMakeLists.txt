@@ -785,4 +785,15 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_unit_compl_branching_promotion PROPERTIES
     ENVIRONMENT "HBS_BRANCH_LEVERAGE_FRAC=0" TIMEOUT 120)
 
+  # Original-space check consistency (issue #38): solutionFeasible and
+  # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,
+  # activity 0, 1 and 2 ulps from b) on the same activities, and the row-bound
+  # and row-/column-pair tests round alike (TestComplCheckConsistency.cpp).
+  add_executable(hbs-test-compl-check-consistency TestComplCheckConsistency.cpp)
+  target_link_libraries(hbs-test-compl-check-consistency PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-compl-check-consistency PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-compl-check-consistency PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_compl_check_consistency
+           COMMAND hbs-test-compl-check-consistency)
+
 endif()
