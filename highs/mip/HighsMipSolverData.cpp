@@ -6034,6 +6034,8 @@ bool HighsMipSolverData::seedRootLpFromVacuousProbe() {
   if ((HighsInt)sd_probe_basis.col_status.size() != num_col ||
       (HighsInt)sd_probe_basis.row_status.size() > num_row) {
     sd_probe_basis = HighsBasis();
+    sd_probe_iters = 0;
+    sd_probe_ticks = 0.0;
     return false;
   }
   const HighsInt probe_rows = (HighsInt)sd_probe_basis.row_status.size();

@@ -423,8 +423,9 @@ struct HighsMipSolverData {
   // root portfolio / fallback spend anything.  Own cleanup worker
   // (persistent LP, warm across the two calls).
   HighsLambdaCleanupWorker root_overlay_worker_;
-  // cumulative main-LP simplex ticks at the end of the first round's root
-  // LP (kept across restarts)
+  // cost of the instance's root LP: the main LP's cumulative simplex ticks
+  // at the end of the first round's root LP plus root_seed_ticks_ (a cold
+  // solve done elsewhere for a seeded root); kept across restarts
   double firstlp_ticks_ = 0.0;
   // The LP that produced firstlpsol / rootlpsol finished (scaledOptimal):
   // false when it stopped early (time limit, iteration limit, error) and
