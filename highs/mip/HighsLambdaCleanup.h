@@ -150,6 +150,11 @@ struct HighsLambdaCleanup {
     double lower = 0.0;
     double upper = 0.0;
     bool is_row_pair = false;
+    // Fraction of feastol this row is widened by: min(1, |presolve row
+    // scale|), so the widening is at most feastol in ORIGINAL units too
+    // (issue #36: enigma's stationarity rows are scaled by up to 2^-20, and a
+    // flat feastol widening came back as a 1.05 row violation).
+    double widen = 1.0;
     std::vector<std::pair<HighsInt, double>> float_entries;  // cleanup col idx
     std::vector<std::pair<HighsInt, double>> fixed_entries;  // model col idx
   };

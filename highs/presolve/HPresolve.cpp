@@ -3647,6 +3647,12 @@ void HPresolve::scaleRow(HighsInt row, double scale, bool integral) {
 }
 
 void HPresolve::scaleStoredRow(HighsInt row, double scale, bool integral) {
+  // A row residual in presolved units is `scale` times the original one;
+  // the MIP keeps the product per original row (issue #36: tolerances the
+  // MIP applies in presolved units mean |1/scale| times more originally).
+  if (mipsolver != nullptr && runPostsolveStack != nullptr)
+    mipsolver->mipdata_->notePresolveRowScale(
+        runPostsolveStack->getOrigRowIndex(row), scale);
   complC5TouchRow(row);
   model->row_upper_[row] *= scale;
   model->row_lower_[row] *= scale;
@@ -9858,6 +9864,7 @@ bool HPresolve::silentLog() const {
 }
 
 HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
+  runPostsolveStack = &postsolve_stack;
   presolve_status_ = HighsPresolveStatus::kNotSet;
   shrinkProblemEnabled = true;
   postsolve_stack.debug_prev_numreductions = 0;

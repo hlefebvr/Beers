@@ -188,6 +188,7 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
     r.lower = model.row_lower_[row];
     r.upper = model.row_upper_[row];
     r.is_row_pair = is_rowpair_row[row] != 0;
+    r.widen = std::min(1.0, mipdata.presolvedRowScale(row));
     // Unreachable today: every column in a row_pairs row's support is
     // excluded from the float set, so no float column has a nonzero in such
     // a row and R can only acquire it through a float support.  Kept as a
@@ -329,9 +330,9 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   for (HighsInt r = 0; r < m; ++r) {
     const auto& row = lc.rows[r];
     model.row_lower_[r] =
-        row.lower == -kHighsInf ? row.lower : row.lower - feastol;
+        row.lower == -kHighsInf ? row.lower : row.lower - feastol * row.widen;
     model.row_upper_[r] =
-        row.upper == kHighsInf ? row.upper : row.upper + feastol;
+        row.upper == kHighsInf ? row.upper : row.upper + feastol * row.widen;
     for (const auto& e : row.float_entries) {
       model.a_matrix_.index_.push_back(e.first);
       model.a_matrix_.value_.push_back(e.second);
@@ -504,8 +505,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         shift += e.second * sol[e.first];
     double rl = row.is_row_pair ? localdom.row_lower_[row.model_row] : row.lower;
     double ru = row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
-    if (rl != -kHighsInf) rl -= shift + feastol;
-    if (ru != kHighsInf) ru -= shift - feastol;
+    if (rl != -kHighsInf) rl -= shift + feastol * row.widen;
+    if (ru != kHighsInf) ru -= shift - feastol * row.widen;
     lp_desc_ok &=
         lp.changeRowBounds((HighsInt)r, rl, ru) != HighsStatus::kError;
   }

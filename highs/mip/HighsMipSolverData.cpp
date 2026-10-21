@@ -464,6 +464,21 @@ bool HighsMipSolverData::complementarityFeasible(
   return feasible;
 }
 
+void HighsMipSolverData::notePresolveRowScale(HighsInt orig_row,
+                                              double scale) {
+  const HighsInt num_orig_row = mipsolver.orig_model_->num_row_;
+  if (orig_row < 0 || orig_row >= num_orig_row) return;  // appended cut row
+  if (orig_row_scale_.empty()) orig_row_scale_.assign(num_orig_row, 1.0);
+  orig_row_scale_[orig_row] *= scale;
+}
+
+double HighsMipSolverData::presolvedRowScale(HighsInt row) const {
+  if (orig_row_scale_.empty() || row < 0) return 1.0;
+  const HighsInt orow = postSolveStack.getOrigRowIndex(row);
+  if (orow < 0 || orow >= (HighsInt)orig_row_scale_.size()) return 1.0;
+  return std::fabs(orig_row_scale_[orow]);
+}
+
 void HighsMipSolverData::originalSpaceViolatedPairs(
     const std::vector<double>& sol, std::vector<HighsInt>& violated) {
   violated.clear();

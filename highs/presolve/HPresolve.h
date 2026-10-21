@@ -57,6 +57,10 @@ class HPresolve {
   const HighsOptions* options;
   HighsTimer* timer;
   HighsMipSolver* mipsolver = nullptr;
+  // The postsolve stack of the running presolve (set in run()), used to map
+  // a row to its ORIGINAL index when its scaling is recorded for the MIP
+  // (HighsMipSolverData::notePresolveRowScale).
+  const HighsPostsolveStack* runPostsolveStack = nullptr;
   double primal_feastol;
 
   // triplet storage
