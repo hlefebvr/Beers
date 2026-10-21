@@ -948,7 +948,8 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
 // itself -- including the complementarity override that must beat any status
 // set earlier in the solve.
 void HighsMipSolver::finalizeModelStatus(bool feasible, bool havesolution,
-                                         bool complementarity_failed) {
+                                         bool complementarity_failed,
+                                         bool search_incumbent) {
 dual_bound_ = mipdata_->lower_bound;
 if (mipdata_->objectiveFunction.isIntegral()) {
   double rounded_lower_bound =
@@ -971,6 +972,16 @@ if (orig_model_->sense_ == ObjSense::kMaximize) {
   primal_bound_ = -primal_bound_;
 }
 
+// Bilevel models: a kOptimal set from a stored point the search never
+// accepted (restart presolve, objective_bound cutoff) and that fails the
+// original-space check claims a solution there is none of; decide it as if
+// no status had been set (kInfeasible, or kSolveError on a failed pair).
+const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
+                        !orig_model_->bilevel_.row_pairs.empty();
+if (pair_model && modelstatus_ == HighsModelStatus::kOptimal &&
+    !search_incumbent && !feasible)
+  modelstatus_ = HighsModelStatus::kNotset;
+
 if (modelstatus_ == HighsModelStatus::kNotset ||
     modelstatus_ == HighsModelStatus::kInfeasible) {
   if (feasible && havesolution)
@@ -979,15 +990,37 @@ if (modelstatus_ == HighsModelStatus::kNotset ||
     modelstatus_ = HighsModelStatus::kSolveError;
   else
     modelstatus_ = HighsModelStatus::kInfeasible;
-} else if (complementarity_failed) {
-  // A status set earlier in the solve must not survive when the solution we
+} else if (complementarity_failed &&
+           (search_incumbent || modelstatus_ == HighsModelStatus::kOptimal)) {
+  // A status set earlier in the solve must not survive when the INCUMBENT we
   // are about to report violates complementarity -- and that holds for the
   // LIMIT statuses too, not just kOptimal.  A caller that legitimately
   // accepts a kTimeLimit incumbent would otherwise be handed a
   // bilevel-INFEASIBLE point with no indication anything was wrong, which is
   // the same defect as reporting it optimal, minus the word "optimal".
+  //
+  // The test is on the search's own incumbent (search_incumbent: the search
+  // accepted the point and set a finite upper bound), because only then does
+  // the original-space refutation expose a defect (a lost pair).  When
+  // nothing was ever accepted, the stored point is only the best REJECTED
+  // candidate (saveReportMipSolution keeps one for diagnostics): a point
+  // that violates complementarity is not feasible, so the limit stop simply
+  // found no feasible point and its status stands.  See cleanupSolve, which
+  // also withholds such a candidate from the caller.  kOptimal is the
+  // exception: a status that claims a solution must not survive one that
+  // fails (stock paths set it from a stored point without an incumbent,
+  // e.g. the restart presolve and the objective_bound cutoff).
   modelstatus_ = HighsModelStatus::kSolveError;
 }
+}
+
+// The search accepted a point as incumbent iff its upper bound is finite:
+// upper_bound and the stored solution change together only in
+// HighsMipSolverData::addIncumbent and the start-solution check.
+// mipdata_->incumbent is NOT equivalent (runSetup seeds it from any stored
+// point, feasible or not).
+bool HighsMipSolver::hasAcceptedIncumbent() const {
+  return mipdata_ && mipdata_->upper_bound < kHighsInf;
 }
 
 void HighsMipSolver::cleanupSolve() {
@@ -1060,7 +1093,9 @@ void HighsMipSolver::cleanupSolve() {
     feasible = false;
   }
 
-  finalizeModelStatus(feasible, havesolution, complementarity_failed);
+  const bool search_incumbent = hasAcceptedIncumbent();
+  finalizeModelStatus(feasible, havesolution, complementarity_failed,
+                      search_incumbent);
 
   profiling_->stop(kPostsolveTime);
   timer_.stop();
@@ -1081,6 +1116,24 @@ void HighsMipSolver::cleanupSolve() {
     const std::string solutionstatus =
         havesolution ? (feasible ? "feasible" : "infeasible") : "-";
     solvingReport(solutionstatus);
+  }
+
+  // A stored point the search never accepted is a rejected candidate, kept
+  // only so the report above can name its violations.  It is not a solution:
+  // withhold it, or Highs::callSolveMip would export its objective and
+  // values as the incumbent of a run that found none (a time-limit stop with
+  // only a 3.5e-6-infeasible candidate, atlanta-ip under --preset literature).
+  // Bilevel (pair) models only, and never in a sub-MIP: stock HiGHS keeps
+  // and exports its best infeasible point (an infeasible start included),
+  // and a parent heuristic reads a sub-MIP's stored point.
+  const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
+                          !orig_model_->bilevel_.row_pairs.empty();
+  // A FEASIBLE stored point is kept: a start presolve stopped before runSetup
+  // could accept it is not a rejected candidate.
+  if (pair_model && !submip && havesolution && !search_incumbent &&
+      !feasible) {
+    solution_.clear();
+    solution_objective_ = kHighsInf;
   }
 
   assert(modelstatus_ != HighsModelStatus::kNotset);
@@ -1325,7 +1378,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                   (long long)leaves_retried, (long long)leaves_rescued,
                   (long long)leaves_branched, (long long)leaves_pruned);
     row("Rejected points", rj);
-    if (mipdata_->incumbent.empty() && mipdata_->num_rejected_points_)
+    if (!hasAcceptedIncumbent() && mipdata_->num_rejected_points_)
       highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
                    "No feasible solution accepted, but %lld candidate "
                    "solution(s) were rejected for violating the original "

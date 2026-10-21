@@ -3378,9 +3378,17 @@ void HighsMipSolverData::remapComplementarityPairs() {
     // skips scaling such members (colBoundPairPrimal), so this is the
     // last-line defence the zero-set check is for the historic pairs.
     // Dropping the pair relaxes the model; the final solve re-checks all
-    // pairs in the original space.
+    // pairs in the original space.  Only a pair whose dual column SURVIVES
+    // can be relaxed: a member's pair vanishes from the presolve only
+    // through dropResolvedComplementarityPairs, i.e. once one side is
+    // resolved (the dual pinned at zero, or the primal side resolved), and
+    // then it is satisfied whatever happened to the primal's units (the
+    // pl < 0 branch below counts it).  Without this test the
+    // sibling bound pair of a column that shares both a lower- and an
+    // upper-side pair (atlanta-ip: 301 of them) was reported as relaxed
+    // after the column's other pair let scaleMIP scale it.
     if ((orig_pair.at_upper || orig_pair.bound_val != 0.0) && ps >= 0 &&
-        postSolveStack.origColTransformed(s)) {
+        pl >= 0 && postSolveStack.origColTransformed(s)) {
       ++zero_set_changed;
       continue;
     }

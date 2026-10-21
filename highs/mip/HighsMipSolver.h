@@ -146,8 +146,10 @@ class HighsMipSolver {
   // reported bounds and the final model status.
   void reportSolveDiagnostics();
   bool verifyComplementarityInOriginalSpace(bool havesolution);
+  bool hasAcceptedIncumbent() const;
   void finalizeModelStatus(bool feasible, bool havesolution,
-                           bool complementarity_failed);
+                           bool complementarity_failed,
+                           bool search_incumbent);
   void solvingReport(const std::string& solutionstatus) const;
 
   void runMipPresolve(const HighsInt presolve_reduction_limit);

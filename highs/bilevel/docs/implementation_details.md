@@ -60,8 +60,10 @@ branch eligibility (`HighsSearch`, so a pair rejected at a leaf is always a
 branching candidate), domain-level "pair resolved" tests (`col_upper[λ] <=
 feastol`, primal side pinned within `feastol` of its reference bound), and the
 final original-space check (`verifyComplementarityInOriginalSpace`, which
-decides `kSolveError`).  The product `r·λ` is only a branching **score**; it
-never decides feasibility.  The separation gate (`hasViolatedComplementarityPair`)
+decides `kSolveError` for an accepted incumbent, or for a stored point under a
+status that claims a solution; a limit stop that never accepted a point keeps
+its status and its rejected candidate is withheld from the caller).  The
+product `r·λ` is only a branching **score**; it never decides feasibility.  The separation gate (`hasViolatedComplementarityPair`)
 is the one variant: it asks whether *both* signed parts exceed `feastol`, which
 is a cut-trigger heuristic, not an acceptance test.
 
