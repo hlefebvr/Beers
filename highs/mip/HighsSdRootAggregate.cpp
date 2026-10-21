@@ -885,6 +885,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     plainlp.bilevel_ = decltype(plainlp.bilevel_)();
     bool gate_violated = false;
     double margin = 0.0;
+    const double probe_ticks0 = probe.cumulativeSyntheticTick();
     const bool probe_errored =
         probe.passModel(plainlp) != HighsStatus::kOk ||
         runAuxiliary(probe) == HighsStatus::kError;
@@ -913,6 +914,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       if (mipdata.sd_gate_vacuous) {
         mipdata.sd_probe_basis = probe.getBasis();
         mipdata.sd_probe_iters = probe.getInfo().simplex_iteration_count;
+        mipdata.sd_probe_ticks =
+            probe.cumulativeSyntheticTick() - probe_ticks0;
       } else {
         mipdata.sd_probe_basis = HighsBasis();
       }

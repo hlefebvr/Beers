@@ -292,6 +292,13 @@ struct HighsMipSolverData {
   // The probe's simplex iterations behind sd_probe_basis: credited to the
   // seeded root solve (HighsLpRelaxation::creditRootWork).
   HighsInt sd_probe_iters = 0;
+  // ... and its simplex ticks (the probe solves on its own Highs, so the
+  // main LP's tick counter never sees them); moved into
+  // root_seed_ticks_ by seedRootLpFromVacuousProbe.
+  double sd_probe_ticks = 0.0;
+  // Ticks of a cold root solve done elsewhere for the seeded first root LP
+  // (the vacuous SD probe), added to firstlp_ticks_ (issue #46).
+  double root_seed_ticks_ = 0.0;
   bool sd_gate_vacuous = false;
   // Wall seconds of the latest remapSdTemplate, for the SD root block's
   // verdict row only (reporting; no decision reads it).
