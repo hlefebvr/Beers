@@ -225,16 +225,24 @@ class HighsPostsolveStack {
   // already carries the contribution.  It exists for
   // getReducedPrimalSolution: an ORIGINAL point with fixedCol != fixValue
   // maps to col += scale * (fixedCol - fixValue), which keeps every row
-  // activity; without it the image loses that contribution and is
-  // infeasible in the presolved model.
+  // activity up to rounding; without it the image loses that contribution
+  // and is infeasible in the presolved model.  The absorbing column always
+  // moves in the direction of a bound presolve proved implied, so the
+  // image respects col's bounds whenever the original point respects the
+  // other columns' presolve bounds.  When both columns are integer the
+  // shift is rounded, so integrality noise in fixedCol is not amplified by
+  // |scale| (an integer here).
   struct ParallelColAbsorb {
     double scale;
     double fixValue;
     HighsInt col;
     HighsInt fixedCol;
+    bool integral;
 
     void transformToPresolvedSpace(std::vector<double>& primalSol) const {
-      primalSol[col] += scale * (primalSol[fixedCol] - fixValue);
+      double delta = primalSol[fixedCol] - fixValue;
+      if (integral) delta = std::round(delta);
+      primalSol[col] += scale * delta;
       primalSol[fixedCol] = fixValue;
     }
   };
@@ -593,9 +601,9 @@ class HighsPostsolveStack {
   }
 
   void parallelColAbsorb(HighsInt col, HighsInt fixedCol, double scale,
-                         double fixValue) {
+                         double fixValue, bool integral) {
     reductionValues.push(ParallelColAbsorb{scale, fixValue, origColIndex[col],
-                                           origColIndex[fixedCol]});
+                                           origColIndex[fixedCol], integral});
     reductionAdded(ReductionType::kParallelColAbsorb);
   }
 
