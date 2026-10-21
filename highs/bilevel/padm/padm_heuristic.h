@@ -307,8 +307,8 @@ namespace highs::bilevel
        *          synthetic-tick allowance for the NEXT sub-solve while the
        *          progress probe is armed, and under
        *          Options::clamp_every_solve() on every solve the run's
-       *          remaining tick budget (the smaller of the two); 0 =
-       *          unclamped.
+       *          remaining tick budget times Options::clamp_factor() (the
+       *          smaller of the two); 0 = unclamped.
        *
        *  Floored at one tick so an already-exhausted allowance still
        *  translates into an (immediate, deterministic) interrupt rather

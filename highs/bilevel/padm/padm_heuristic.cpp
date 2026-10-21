@@ -766,12 +766,14 @@ PadmHeuristic::solve_tick_clamp(const Options& options) const
 	double clamp = 0.0;
 	if (options.probe_tick_limit() > 0.0 && iteration_ == Count(0))
 	  clamp = std::max(1.0, options.probe_tick_limit() - ticks_used());
-	// Every block solve, the run's remaining tick budget: a solve already
-	// over it is interrupted at once (floor 1 tick) and the terminator's
-	// tick check then ends the run, exactly as on tick_limit today.
+	// Every block solve, the run's remaining tick budget (times
+	// clamp_factor): a solve already over it is interrupted at once (floor
+	// 1 tick) and the terminator's tick check then ends the run, exactly as
+	// on tick_limit today.
 	if (options.clamp_every_solve() && options.tick_limit() > 0.0)
 	  {
-	    const double left = std::max(1.0, options.tick_limit() - ticks_used());
+	    const double left = std::max(1.0, options.clamp_factor()
+					 * (options.tick_limit() - ticks_used()));
 	    clamp = clamp > 0.0 ? std::min(clamp, left) : left;
 	  }
 	return clamp;

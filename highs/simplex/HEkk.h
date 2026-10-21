@@ -162,6 +162,9 @@ class HEkk {
 
   const HighsSimplexStats& getSimplexStats() const { return simplex_stats_; }
   double cumulativeSyntheticTick() const { return cumulative_synthetic_tick_; }
+  double cumulativeBuildSyntheticTick() const {
+    return cumulative_build_synthetic_tick_;
+  }
   void initialiseSimplexStats() { simplex_stats_.initialise(iteration_count_); }
   void reportSimplexStats(FILE* file, const std::string message = "") const {
     simplex_stats_.report(file, message);
@@ -423,6 +426,11 @@ class HEkk {
   // what a raw simplex-iteration count could NOT provide (a small model burns
   // iterations far faster in wall-clock than a large one).
   double cumulative_synthetic_tick_ = 0.0;
+  // INVERT work: the sum of HFactor::build_synthetic_tick over every
+  // factorization.  Kept apart from cumulative_synthetic_tick_, which counts
+  // only FTRAN/BTRAN/DSE updates, so adding it changes no existing budget;
+  // callers that must bound refactorization-heavy solves add it themselves.
+  double cumulative_build_synthetic_tick_ = 0.0;
   HighsInt debug_solve_call_num_;
   HighsInt debug_basis_id_;
   bool time_report_;
