@@ -79,7 +79,14 @@ HighsMipSolver::HighsMipSolver(HighsCallback& callback,
     // Initial solution can be infeasible, but need to set values for violation
     // and objective
     HighsCDouble quad_solution_objective_;
-    solutionFeasible(orig_model_, solution.col_value, &solution.row_value,
+    // A pair model's point is judged on calculateRowValuesQuad activities
+    // (nullptr makes solutionFeasible compute them), the ones
+    // verifyComplementarityInOriginalSpace re-judges it on at the end if no
+    // better point replaces it; plain MIP keeps the passed row values.
+    const bool has_pairs = !orig_model_->bilevel_.pairs.empty() ||
+                           !orig_model_->bilevel_.row_pairs.empty();
+    solutionFeasible(orig_model_, solution.col_value,
+                     has_pairs ? nullptr : &solution.row_value,
                      bound_violation_, row_violation_, integrality_violation_,
                      complementarity_violation_, quad_solution_objective_);
     solution_objective_ = double(quad_solution_objective_);
@@ -822,6 +829,7 @@ if (!submip && lambdaCleanupEnabled() &&
               << " error=" << lc.fallback_error_ << ")"
               << " refused=" << lc.refused_
               << " infeas-prunes=" << lc.infeas_prunes_
+              << " prune-rechecks=" << lc.prune_rechecks_
               << " gap-zero-nodes=" << lc.gapzero_nodes_
               << " incumbent-attempts=" << lc.incumbent_attempts_
               << " accepted=" << lc.incumbents_
@@ -889,12 +897,14 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
         pair.second >= (HighsInt)solution_.size())
       continue;
     // a = s-side RESIDUAL from the pair's reference bound (== value for
-    // the historic lower-side-at-zero pairs)
+    // the historic lower-side-at-zero pairs); the verdict is
+    // solutionFeasible's (complPairViolation)
     const double a = pair.at_upper
                          ? pair.bound_val - solution_[pair.first]
                          : solution_[pair.first] - pair.bound_val;
     const double b = solution_[pair.second];
-    const double viol = std::min(std::fabs(a), std::fabs(b));
+    const double viol = complPairViolation(
+        solution_[pair.first], pair.bound_val, pair.at_upper, b, ctol);
     if (viol > ctol) {
       ++num_viol;
       if (viol > max_viol) {
@@ -906,9 +916,24 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
       }
     }
   }
-  if (!orig_model_->bilevel_.row_pairs.empty()) {
-    std::vector<double> activity(orig_model_->num_row_, 0.0);
-    orig_model_->a_matrix_.product(activity, solution_);
+  // Row activities from calculateRowValuesQuad: the activities
+  // solutionFeasible judged this point on when it was accepted (every
+  // original-space caller passes calculateRowValuesQuad values, or none).  A
+  // plain-double product drifts by several ulps on a long row with large
+  // terms, and at |b| ~ 1e10 one ulp exceeds the 1e-6 tolerance, so the
+  // final check could otherwise overturn a point the incumbent gate
+  // accepted, or pass one it rejected (issue #38).
+  std::vector<double> activity;
+  if (!orig_model_->bilevel_.row_pairs.empty() &&
+      calculateRowValuesQuad(*orig_model_, solution_, activity) !=
+          HighsStatus::kOk) {
+    // Not checked at all (release builds, a row-wise matrix -- sizes are
+    // guarded above): fail closed, as for a size mismatch.
+    complementarity_unverified = true;
+    highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                 "cannot verify row complementarity: row activities of the "
+                 "original model could not be computed\n");
+  } else if (!orig_model_->bilevel_.row_pairs.empty()) {
     for (const auto& pair : orig_model_->bilevel_.row_pairs) {
       HighsInt row = pair.first;
       if (row < 0 || row >= orig_model_->num_row_ ||
@@ -921,7 +946,8 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
       const double resid = pair.at_upper ? pair.bound_val - a
                                          : a - pair.bound_val;
       const double dual = solution_[pair.second];
-      const double viol = std::min(std::fabs(resid), std::fabs(dual));
+      const double viol =
+          complPairViolation(a, pair.bound_val, pair.at_upper, dual, ctol);
       if (viol > ctol) {
         ++num_viol;
         if (viol > max_viol) {
@@ -956,7 +982,8 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
 // itself -- including the complementarity override that must beat any status
 // set earlier in the solve.
 void HighsMipSolver::finalizeModelStatus(bool feasible, bool havesolution,
-                                         bool complementarity_failed) {
+                                         bool complementarity_failed,
+                                         bool search_incumbent) {
 dual_bound_ = mipdata_->lower_bound;
 if (mipdata_->objectiveFunction.isIntegral()) {
   double rounded_lower_bound =
@@ -979,6 +1006,16 @@ if (orig_model_->sense_ == ObjSense::kMaximize) {
   primal_bound_ = -primal_bound_;
 }
 
+// Bilevel models: a kOptimal set from a stored point the search never
+// accepted (restart presolve, objective_bound cutoff) and that fails the
+// original-space check claims a solution there is none of; decide it as if
+// no status had been set (kInfeasible, or kSolveError on a failed pair).
+const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
+                        !orig_model_->bilevel_.row_pairs.empty();
+if (pair_model && modelstatus_ == HighsModelStatus::kOptimal &&
+    !search_incumbent && !feasible)
+  modelstatus_ = HighsModelStatus::kNotset;
+
 if (modelstatus_ == HighsModelStatus::kNotset ||
     modelstatus_ == HighsModelStatus::kInfeasible) {
   if (feasible && havesolution)
@@ -987,15 +1024,37 @@ if (modelstatus_ == HighsModelStatus::kNotset ||
     modelstatus_ = HighsModelStatus::kSolveError;
   else
     modelstatus_ = HighsModelStatus::kInfeasible;
-} else if (complementarity_failed) {
-  // A status set earlier in the solve must not survive when the solution we
+} else if (complementarity_failed &&
+           (search_incumbent || modelstatus_ == HighsModelStatus::kOptimal)) {
+  // A status set earlier in the solve must not survive when the INCUMBENT we
   // are about to report violates complementarity -- and that holds for the
   // LIMIT statuses too, not just kOptimal.  A caller that legitimately
   // accepts a kTimeLimit incumbent would otherwise be handed a
   // bilevel-INFEASIBLE point with no indication anything was wrong, which is
   // the same defect as reporting it optimal, minus the word "optimal".
+  //
+  // The test is on the search's own incumbent (search_incumbent: the search
+  // accepted the point and set a finite upper bound), because only then does
+  // the original-space refutation expose a defect (a lost pair).  When
+  // nothing was ever accepted, the stored point is only the best REJECTED
+  // candidate (saveReportMipSolution keeps one for diagnostics): a point
+  // that violates complementarity is not feasible, so the limit stop simply
+  // found no feasible point and its status stands.  See cleanupSolve, which
+  // also withholds such a candidate from the caller.  kOptimal is the
+  // exception: a status that claims a solution must not survive one that
+  // fails (stock paths set it from a stored point without an incumbent,
+  // e.g. the restart presolve and the objective_bound cutoff).
   modelstatus_ = HighsModelStatus::kSolveError;
 }
+}
+
+// The search accepted a point as incumbent iff its upper bound is finite:
+// upper_bound and the stored solution change together only in
+// HighsMipSolverData::addIncumbent and the start-solution check.
+// mipdata_->incumbent is NOT equivalent (runSetup seeds it from any stored
+// point, feasible or not).
+bool HighsMipSolver::hasAcceptedIncumbent() const {
+  return mipdata_ && mipdata_->upper_bound < kHighsInf;
 }
 
 void HighsMipSolver::cleanupSolve() {
@@ -1068,7 +1127,9 @@ void HighsMipSolver::cleanupSolve() {
     feasible = false;
   }
 
-  finalizeModelStatus(feasible, havesolution, complementarity_failed);
+  const bool search_incumbent = hasAcceptedIncumbent();
+  finalizeModelStatus(feasible, havesolution, complementarity_failed,
+                      search_incumbent);
 
   profiling_->stop(kPostsolveTime);
   timer_.stop();
@@ -1089,6 +1150,24 @@ void HighsMipSolver::cleanupSolve() {
     const std::string solutionstatus =
         havesolution ? (feasible ? "feasible" : "infeasible") : "-";
     solvingReport(solutionstatus);
+  }
+
+  // A stored point the search never accepted is a rejected candidate, kept
+  // only so the report above can name its violations.  It is not a solution:
+  // withhold it, or Highs::callSolveMip would export its objective and
+  // values as the incumbent of a run that found none (a time-limit stop with
+  // only a 3.5e-6-infeasible candidate, atlanta-ip under --preset literature).
+  // Bilevel (pair) models only, and never in a sub-MIP: stock HiGHS keeps
+  // and exports its best infeasible point (an infeasible start included),
+  // and a parent heuristic reads a sub-MIP's stored point.
+  const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
+                          !orig_model_->bilevel_.row_pairs.empty();
+  // A FEASIBLE stored point is kept: a start presolve stopped before runSetup
+  // could accept it is not a rejected candidate.
+  if (pair_model && !submip && havesolution && !search_incumbent &&
+      !feasible) {
+    solution_.clear();
+    solution_objective_ = kHighsInf;
   }
 
   assert(modelstatus_ != HighsModelStatus::kNotset);
@@ -1312,6 +1391,36 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
             " iterations)");
   else
     row("Repair LPs", "0");
+  // Candidate points the original-space check rejected (issue #36): without
+  // this row a run that rejected every point it found looks as if it found
+  // none.  Printed only on pair models and only when something was
+  // rejected, so ordinary logs keep their shape.
+  const int64_t leaves_retried = mipdata_->rejected_leaves_retried_;
+  const int64_t leaves_rescued = mipdata_->rejected_leaves_rescued_;
+  const int64_t leaves_branched = mipdata_->rejected_leaves_branched_;
+  const int64_t leaves_pruned = mipdata_->rejected_leaves_pruned_;
+  const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
+                          !orig_model_->bilevel_.row_pairs.empty();
+  if (pair_model &&
+      (mipdata_->num_rejected_points_ || leaves_retried)) {
+    char rj[200];
+    std::snprintf(rj, sizeof(rj),
+                  "%lld (max violation %.3g; leaves %lld re-solved tight, "
+                  "%lld accepted, %lld re-branched, %lld pruned)",
+                  (long long)mipdata_->num_rejected_points_,
+                  mipdata_->max_rejected_violation_,
+                  (long long)leaves_retried, (long long)leaves_rescued,
+                  (long long)leaves_branched, (long long)leaves_pruned);
+    row("Rejected points", rj);
+    if (!hasAcceptedIncumbent() && mipdata_->num_rejected_points_)
+      highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                   "No feasible solution accepted, but %lld candidate "
+                   "solution(s) were rejected for violating the original "
+                   "model by up to %.3g (numerical trouble; see "
+                   "'untransformed violations' above)\n",
+                   (long long)mipdata_->num_rejected_points_,
+                   mipdata_->max_rejected_violation_);
+  }
   row("LP iterations",
       std::to_string((long long unsigned)mipdata_->total_lp_iterations));
   // Deterministic work measure (see HEkk::cumulative_synthetic_tick_), printed
@@ -1544,12 +1653,12 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
           continue;
         // residual from the pair's stored reference bound (`lp` is always a
         // model at rest -- orig_model_ or the presolved model -- so the
-        // stored bound is its row bound on the pair's side)
-        const double a = row_value_p[row];
-        const double resid = pair.at_upper ? pair.bound_val - a
-                                           : a - pair.bound_val;
-        const double viol = std::min(std::fabs(resid),
-                                     std::fabs(col_value[pair.second]));
+        // stored bound is its row bound on the pair's side), judged in the
+        // rounded form of the row-bound test above (complPairViolation), so
+        // the two tests agree on every activity
+        const double viol = complPairViolation(
+            row_value_p[row], pair.bound_val, pair.at_upper,
+            col_value[pair.second], mip_feasibility_tolerance);
         complementarity_violation = std::max(complementarity_violation, viol);
       }
     }
@@ -1565,12 +1674,11 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
         pair.second >= (HighsInt)col_value.size())
       continue;
     // s side measured as its residual from the pair's reference bound
-    // (== value for the historic lower-side-at-zero pairs)
-    const double s_res = pair.at_upper
-                             ? pair.bound_val - col_value[pair.first]
-                             : col_value[pair.first] - pair.bound_val;
-    const double viol =
-        std::min(std::fabs(s_res), std::fabs(col_value[pair.second]));
+    // (== value for the historic lower-side-at-zero pairs), judged in the
+    // rounded form of the column-bound test above
+    const double viol = complPairViolation(
+        col_value[pair.first], pair.bound_val, pair.at_upper,
+        col_value[pair.second], mip_feasibility_tolerance);
     complementarity_violation = std::max(complementarity_violation, viol);
   }
 

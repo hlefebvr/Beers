@@ -947,6 +947,11 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
   const auto& domchgstack = localdom.getDomainChangeStack();
 
+  rejectedLeafPairs_.clear();
+  // A re-evaluation requested by a rejected leaf (see below); consumed here
+  // so that any further recursion solves at the ordinary tolerance.
+  const bool tight_retry = tightLeafRetry_;
+  tightLeafRetry_ = false;
   if (!inheuristic && currnode.lower_bound > getOptimalityLimit())
     return NodeResult::kSubOptimal;
 
@@ -1002,7 +1007,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                       mipsolver.mipdata_->numComplementarityPairs() > 0;
   const bool lprobe_reeval = lprobe && lambdaProbeWorker_.reeval_pending;
   lambdaProbeWorker_.reeval_pending = false;
-  if (parent != nullptr && !parent->branchingdecision.isRow && !lprobe_reeval) {
+  if (parent != nullptr && !parent->branchingdecision.isRow && !lprobe_reeval &&
+      !tight_retry) {
     int64_t inferences = domchgstack.size() - (currnode.domgchgStackPos + 1);
 
     pseudocost.addInferenceObservation(
@@ -1055,6 +1061,16 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     // apart from the re-solves after a pin round.
     const double _lpp_tick0 =
         lprobe ? lp->effort() : 0.0;
+    // Rejected-leaf retry: the node LP's primal feasibility tolerance is the
+    // absolute mip_feasibility_tolerance in presolved (scaleMIP) units,
+    // which can be far looser in original units (issue #36).  Re-solve once
+    // at a 1000x tighter tolerance, restored straight after the solve.
+    double saved_primal_tol = 0.0;
+    if (tight_retry) {
+      saved_primal_tol = lp->primalFeasibilityTolerance();
+      lp->setPrimalFeasibilityTolerance(std::max(
+          1e-10, 1e-3 * mipsolver.options_mip_->mip_feasibility_tolerance));
+    }
     HighsLpRelaxation::Status status;
     {
       struct TreeTraceScope {
@@ -1067,6 +1083,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                           !mipsolver.mipdata_->root_eval_active_);
       status = lp->resolveLp(&localdom);
     }
+    if (tight_retry) lp->setPrimalFeasibilityTolerance(saved_primal_tol);
     if (lprobe) {
       const double ticks = lp->effort() - _lpp_tick0;
       lambdaProbeWorker_.lp_ticks_all += ticks;
@@ -1148,7 +1165,10 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             mipsolver.timer_.read() - _sb_t2;
       }
 
-      if (parent != nullptr && parent->lp_objective != -kHighsInf &&
+      // A tight retry re-evaluates the same node: its branching was already
+      // observed by the first evaluation.
+      if (!tight_retry && parent != nullptr &&
+          parent->lp_objective != -kHighsInf &&
           !parent->branchingdecision.isRow &&
           parent->branching_point != parent->branchingdecision.boundval) {
         double delta =
@@ -1170,14 +1190,52 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
               mipsolver.mipdata_->complementarityFeasible(sol);
           if (compl_feasible) {
             double cutoffbnd = getCutoffBound();
+            bool rejected = false;
             addIncumbent(lp->colValues(),
                          lp->getObjective(),
                          inheuristic ? heuristic_source
-                                     : kSolutionSourceEvaluateNode);
+                                     : kSolutionSourceEvaluateNode,
+                         true, &rejected);
             if (getUpperLimit() < cutoffbnd)
               lp->setObjectiveLimit(getUpperLimit());
 
-            if (lp->unscaledDualFeasible(status)) {
+            // A point rejected by the original-space check does not bound
+            // this subtree: closing the node would discard it together with
+            // every feasible point below it.  The presolved test passed only
+            // because presolve scaling amplifies the tolerance (issue #36),
+            // so keep the node open and let complementarityBranch branch on
+            // the pairs the point violates in the original space; a branch
+            // pins a member exactly, which no tolerance can undo.  With no
+            // such pair (the violation is elsewhere) nothing can be branched
+            // on, and the node is closed as before.
+            // Pair models only: without pairs a rejected leaf is closed as in
+            // stock HiGHS, with no retry and no extra work.
+            if (mipsolver.mipdata_->numComplementarityPairs() == 0)
+              rejected = false;
+            if (tight_retry && !rejected)
+              ++mipsolver.mipdata_->rejected_leaves_rescued_;
+            if (rejected && !tight_retry) {
+              // First rejection at this node: re-solve its LP once at a
+              // tighter tolerance.  It either yields a point the
+              // original-space check accepts, proves the node infeasible, or
+              // is rejected again and branched on below.
+              ++mipsolver.mipdata_->rejected_leaves_retried_;
+              tightLeafRetry_ = true;
+              return evaluateNode();
+            }
+            if (rejected) {
+              mipsolver.mipdata_->originalSpaceViolatedPairs(sol,
+                                                             rejectedLeafPairs_);
+              // Decide branchability HERE, so that a leaf with nothing to
+              // branch on is closed by this function's own prune (treeweight
+              // credit, debug-solution check) as before, not by branch().
+              filterBranchableRejectedPairs();
+              if (rejectedLeafPairs_.empty() &&
+                  lp->unscaledDualFeasible(status))
+                ++mipsolver.mipdata_->rejected_leaves_pruned_;
+            }
+            if (rejectedLeafPairs_.empty() &&
+                lp->unscaledDualFeasible(status)) {
               addBoundExceedingConflict();
               result = NodeResult::kBoundExceeding;
             }
@@ -2332,11 +2390,12 @@ HighsSymmetries& HighsSearch::getSymmetries() const {
 
 bool HighsSearch::addIncumbent(const std::vector<double>& sol, double solobj,
                                const int solution_source,
-                               const bool print_display_line) {
+                               const bool print_display_line, bool* rejected) {
   if (mipsolver.mipdata_->parallelLockActive()) {
-    return mipworker.addIncumbent(sol, solobj, solution_source);
+    return mipworker.addIncumbent(sol, solobj, solution_source, rejected);
   } else {
     return mipsolver.mipdata_->addIncumbent(sol, solobj, solution_source,
-                                            print_display_line);
+                                            print_display_line, false,
+                                            rejected);
   }
 }

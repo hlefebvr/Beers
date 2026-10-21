@@ -4726,8 +4726,13 @@ HighsStatus Highs::callSolveMip() {
     }
     solution_.value_valid = true;
   } else {
-    // There is no primal solution: should be so by default
-    assert(!solution_.value_valid);
+    // There is no primal solution.  A user start restored above is not one
+    // either when the MIP solver withheld its stored point (a bilevel model's
+    // rejected candidate, HighsMipSolver::cleanupSolve); without a start this
+    // is the default state.
+    solution_.value_valid = false;
+    solution_.col_value.clear();
+    solution_.row_value.clear();
   }
   // Check that no modified upper bounds for semi-variables are active
   if (solution_.value_valid &&

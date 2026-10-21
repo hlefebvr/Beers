@@ -169,11 +169,18 @@ struct HighsLambdaCleanup {
     double lower = 0.0;
     double upper = 0.0;
     bool is_row_pair = false;
+    // Fraction of feastol this row is widened by: min(1, |presolve row
+    // scale|), so the widening is at most feastol in ORIGINAL units too
+    // (issue #36: enigma's stationarity rows are scaled by up to 2^-20, and a
+    // flat feastol widening came back as a 1.05 row violation).
+    double widen = 1.0;
     std::vector<std::pair<HighsInt, double>> float_entries;  // cleanup col idx
     std::vector<std::pair<HighsInt, double>> fixed_entries;  // model col idx
   };
 
   bool built = false;
+  // Some row is widened by less than feastol in presolved units (Row::widen).
+  bool has_narrowed_rows = false;
   // Why `built` is false, so a caller can report the ACTUAL cause instead of
   // guessing.  Three of these are reachable on a healthy solve and only one of
   // them is the closure guard: HBS_LAMBDA_CLEANUP=0 never calls build() at
@@ -256,6 +263,8 @@ struct HighsLambdaCleanup {
   HighsRelaxedStat<int64_t> fallback_error_ = 0;
   HighsRelaxedStat<int64_t> retries_cold_ = 0;
   HighsRelaxedStat<int64_t> infeas_prunes_ = 0;
+  // Prune verdicts re-checked at the full (pre-#36) widening.
+  HighsRelaxedStat<int64_t> prune_rechecks_ = 0;
   HighsRelaxedStat<int64_t> refused_ = 0;
   HighsRelaxedStat<int64_t> gapzero_nodes_ = 0;
   HighsRelaxedStat<int64_t> incumbent_attempts_ = 0;

@@ -846,9 +846,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // vpphard) -> corners only, the EF is NEVER solved.  Violated -> the
   // monolithic cold EF (its own presolve; measured strictly better than
   // any warm/split variant on the heavy instances), uncapped except -t,
-  // and the aggregated row is delivered as a PERMANENT row.  The probe
-  // basis seeds nothing: every firstrootbasis seed measured 4-10x tree
-  // inflation family-wide on degenerate LPs.
+  // and the aggregated row is delivered as a PERMANENT row.  In the EF case
+  // the probe basis seeds nothing: every firstrootbasis seed measured 4-10x
+  // tree inflation family-wide on degenerate LPs.  Only a VACUOUS gate seeds
+  // the first root LP with it (seedRootLpFromVacuousProbe).
   bool have_agg_row = false;
   // HBS_SD_AGGREGATE_EF=0: corners only.  Neither the plain probe nor the
   // EF is solved, so there is no aggregated row, no vacuity verdict, no
@@ -936,8 +937,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         // such flag (as HighsLpRelaxation::getBasis).
         mipdata.sd_probe_basis.useful = mipdata.sd_probe_basis.valid;
         mipdata.sd_probe_iters = (HighsInt)probe_result.simplex_iterations;
+        // The probe's work in LP work units: the same unit as the main
+        // LP's effort(), which firstlp_ticks_ reads.
+        mipdata.sd_probe_ticks = probe_result.work;
       } else {
         mipdata.sd_probe_basis = HighsBasis();
+        mipdata.sd_probe_iters = 0;
+        mipdata.sd_probe_ticks = 0.0;
       }
       verdict = gate_violated ? "" : "vacuous at the plain optimum, no EF";
       if (sdVerbose())

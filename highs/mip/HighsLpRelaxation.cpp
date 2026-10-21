@@ -151,6 +151,11 @@ void HighsLpRelaxation::setOutput(bool on) {
   applySettings();
 }
 
+void HighsLpRelaxation::setPrimalFeasibilityTolerance(double tol) {
+  lp_settings_.primal_feasibility_tolerance = tol;
+  applySettings();
+}
+
 void HighsLpRelaxation::setSimplexMethod(LpMethod method) {
   assert(method == LpMethod::kDualSimplex ||
          method == LpMethod::kPrimalSimplex);

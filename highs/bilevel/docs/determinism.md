@@ -177,6 +177,7 @@ the relative parts apply in wall mode only, see above):
 | user dual completion (`user_complete_duals`) | per solve: min(`-t` deadline left, max(1, kHeurWallFactor x budget) + 0.05 s) |
 | user follower response | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
 | PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap |
+| node PADM (`padm_run_node`) | per run: min(`-t` left, max(1, kHeurWallFactor x F x budget) + 0.05 s), F = the block-solve clamp factor (1 with an incumbent, 5 without); see "Node-PADM work budget" |
 | PADM lane (`padm_run_lane`; default on at `-j` >= 2, `HBS_PADM_LANES=1`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
 | greedy follower LP (`BilevelGreedy::give_budget`) | the `-t` deadline only (no factor x cap) |
 | rounding polish (`BilevelRounding::run`, #27) | per FIRE: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s), shared by its solves |
@@ -315,6 +316,13 @@ Three things together:
     On neos-1337307 the node LPs were normal while the PADM 1st block spent
     42 s of 86 s refactorizing in a possibly-singular-basis loop. The
     safety clamp only stops such runaways.
+- PADM's two block models are raw `Highs` instances (not behind the LP
+  interface) that persist across solves and node-PADM runs, so their
+  per-solve `time_limit` is offset by `getRunTime()` ("Auxiliary-LP stops"
+  above; ported from #34). Without it, once a model's block solves added up
+  to the per-call budget, every later solve was refused near iteration 0
+  (#34 measured node-PADM runs ending `limit=wall` after 0.03-0.08 s on
+  `bilevel`).
 - Wall mode (`HBS_DETERMINISTIC=0`) is unchanged: wall time limit = the run
   budget, no tick clamp. The root lanes keep factor 1. The serial root path
   keeps no per-solve clamp.
@@ -362,8 +370,27 @@ budget). Before the fix it ran to the deadline.
   - Root PADM on neos-1337307 now ends at its tick limit. Trees that reach
     INVERT-heavy PADM LPs change by design.
 
+- **ctest `hbs_node_padm_load_independent`** (from #34) runs
+  neos-1337307_0_100 with forced node PADM (`HBS_LAMBDA_CLEANUP=0
+  HBS_PADM_NODE=1 HBS_NODE_HEUR_START=0`, root and HiGHS heuristics off) at
+  the default rate twice, once with every core busy: the node-PADM runs, their
+  work and the tree must agree. Linux x86-64 does not reach the INVERT-heavy
+  solve in those 100 nodes, so there it is a plain reproducibility check.
+
 ## Remaining gaps
 
+- Only PADM counts INVERT work. The other tick-stopped auxiliary LPs (DVS,
+  rounding polish, greedy follower LPs, user dual completion,
+  lambda-cleanup, root-primal workers, the tree's own work clocks) still
+  read `cumulativeSyntheticTick()` alone, deliberately: adding the term
+  would move every one of their budgets, and none has shown a
+  refactorization-heavy solve. #34 measured it with a temporary per-site
+  instrument (build ticks / 64 against update ticks, per solve; 16
+  instances, `-t 60 -j 1 lp-lp`, Mac, on `bilevel`): the INVERT share of
+  DVS, greedy, rounding polish and the lambda-cleanup / SD-aggregation
+  auxiliary LPs is 0.3-3% of their work, and no single solve reaches 0.13x.
+  The tree LP's share is 1.4-4.3% (ic97_potential 11%). Only PADM's 1st
+  block on neos-1337307_0_100 is heavy: 8 of 24 solves, up to 327x.
 - PRICE/CHUZC work is not counted either. nw04-0.100000 (87k columns) spent
   24 s of wall in node PADM for 1 s charged at `-t 120`, before and after
   this fix.

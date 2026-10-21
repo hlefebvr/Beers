@@ -39,14 +39,31 @@ test of the disjunction `r = 0 ∨ λ = 0`, in the same units as every other
 constraint.  A separate knob would only matter for loosening complementarity
 while keeping rows strict, which no instance has needed.
 
-The one measure is used at every gate: incumbent acceptance
+The tolerance is absolute (issue #38, owner's decision: no scale-aware
+`tau_eff`).  In the ORIGINAL space the residual part is therefore judged in
+the rounded form of the stock bound test, `!(v < b - tol) && !(v > b + tol)`
+(`complResidualWithinTol` / `complPairViolation` in `mip/HighsMipSolver.h`),
+not as `fabs(b - v) <= tol`: where `ulp(b) > tol` (`|b| ~ 1e10`), `b - tol`
+rounds to `b - 1 ulp`, so the residual form would reject a 1-ulp miss that
+the row-bound test on the same row accepts.  `solutionFeasible` (row and
+column pairs), `verifyComplementarityInOriginalSpace` and
+`originalSpaceViolatedPairs` all use that form, and all three read row
+activities from `calculateRowValuesQuad`, so the incumbent gate and the final
+check cannot disagree on a point.  The presolved-space measures
+(`complementarityPairValue`, the separation gates) keep the residual form:
+they steer the search and never decide the reported status.
+
+The one measure (up to the original-space rounding form above) is used at
+every gate: incumbent acceptance
 (`complementarityFeasible`, `HighsMipSolver::solutionFeasible`), leaf test and
 branch eligibility (`HighsSearch`, so a pair rejected at a leaf is always a
 branching candidate), domain-level "pair resolved" tests (`col_upper[λ] <=
 feastol`, primal side pinned within `feastol` of its reference bound), and the
 final original-space check (`verifyComplementarityInOriginalSpace`, which
-decides `kSolveError`).  The product `r·λ` is only a branching **score**; it
-never decides feasibility.  The separation gate (`hasViolatedComplementarityPair`)
+decides `kSolveError` for an accepted incumbent, or for a stored point under a
+status that claims a solution; a limit stop that never accepted a point keeps
+its status and its rejected candidate is withheld from the caller).  The
+product `r·λ` is only a branching **score**; it never decides feasibility.  The separation gate (`hasViolatedComplementarityPair`)
 is the one variant: it asks whether *both* signed parts exceed `feastol`, which
 is a cut-trigger heuristic, not an acceptance test.
 

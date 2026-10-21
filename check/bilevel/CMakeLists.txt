@@ -28,10 +28,6 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_heuristic_nominal_budget PROPERTIES
     ENVIRONMENT "HBS_DETERMINISTIC=1")
 
-  add_test(NAME hbs_node_padm_work_budget
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
-      "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
-
   add_executable(hbs-test-rounding-budget TestRoundingBudget.cpp)
   target_link_libraries(hbs-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-rounding-budget PRIVATE cxx_std_17)
@@ -770,6 +766,25 @@ if(BUILD_BILEVEL)
   )
   set_tests_properties(hbs_dvs_nopoint_repro
     PROPERTIES ENVIRONMENT "HBS_ROOT_PRIMAL_LOG=1;HBS_DVS_TIME=0.02")
+  # Node PADM stops on its WORK budget under HBS_DETERMINISTIC
+  # (check_node_padm_budget.py; docs/determinism.md, "Node-PADM work
+  # budget").  neos-1337307_0_100's node-PADM 1st block refactorizes every
+  # few iterations, so update ticks alone miss most of its work.
+  #  * work_budget: with HBS_TICKS_PER_SEC=1e6 the clamp binds inside the
+  #    first block solve, at 1x the budget with an incumbent and at the 5x
+  #    safety clamp without one (both overshot 17-40x before).
+  #  * load: at the default rate, two runs, one with every core busy, give
+  #    the same node-PADM runs, work and tree, and no run ends on its wall
+  #    cap (before, on macOS arm64: the per-call wall cap ended the
+  #    INVERT-heavy run, and its work and the run count moved with load).
+  #    Linux x86-64 does not reach that solve in these 100 nodes, so there
+  #    it is a plain reproducibility check.
+  add_test(NAME hbs_node_padm_work_budget
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      budget "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  add_test(NAME hbs_node_padm_load_independent
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      load "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
 
   # ---------------------------------------------------------------------------
   # User-defined bilevel heuristics (highs/bilevel/core/bilevel_heuristic.h,
@@ -827,11 +842,13 @@ if(BUILD_BILEVEL)
   add_hbs_user_heur(accept  "${HBS_UH_MIBLP}") # injected point, Src letter
   add_hbs_user_heur(reject  "${HBS_UH_GEN}")   # not follower-optimal -> refused
   add_hbs_user_heur(invalid "${HBS_UH_GEN}")   # sizes / NaN -> kInvalid
-  # The det case loads every core with busy threads; the cases that assert
-  # wall-clock budgets must not run beside it.
+  # The det case and hbs_node_padm_load_independent load every core with
+  # busy threads; the cases that assert wall-clock budgets must not run
+  # beside them.
   set_tests_properties(hbs_user_heur_det hbs_user_heur_cap hbs_user_heur_flood
     hbs_user_heur_flooddet hbs_user_heur_nodepub hbs_user_heur_sepa
-    hbs_user_heur_throw PROPERTIES RESOURCE_LOCK hbs_user_heur_cpu)
+    hbs_user_heur_throw hbs_node_padm_load_independent
+    PROPERTIES RESOURCE_LOCK hbs_user_heur_cpu)
   # Default portfolio unchanged: no-op registrations leave the built-in log
   # (everything but timings and the user rows) identical to highs-bilevel's.
   add_test(NAME hbs_user_heur_portfolio_general20
@@ -976,5 +993,16 @@ if(BUILD_BILEVEL)
     COMMAND hbs-test-compl-branching "[.compl_branching_promotion]")
   set_tests_properties(hbs_unit_compl_branching_promotion PROPERTIES
     ENVIRONMENT "HBS_BRANCH_LEVERAGE_FRAC=0" TIMEOUT 120)
+
+  # Original-space check consistency (issue #38): solutionFeasible and
+  # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,
+  # activity 0, 1 and 2 ulps from b) on the same activities, and the row-bound
+  # and row-/column-pair tests round alike (TestComplCheckConsistency.cpp).
+  add_executable(hbs-test-compl-check-consistency TestComplCheckConsistency.cpp)
+  target_link_libraries(hbs-test-compl-check-consistency PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-compl-check-consistency PRIVATE cxx_std_17)
+  set_target_properties(hbs-test-compl-check-consistency PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_compl_check_consistency
+           COMMAND hbs-test-compl-check-consistency)
 
 endif()

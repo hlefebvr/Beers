@@ -570,6 +570,12 @@ class HighsLpRelaxation {
   void setPresolve(bool on);
   // Solver log output of the following solves (sticky).
   void setOutput(bool on);
+  // Primal feasibility tolerance of the following solves (sticky), and the
+  // configured value (relaxationSettings: mip_feasibility_tolerance).
+  void setPrimalFeasibilityTolerance(double tol);
+  double primalFeasibilityTolerance() const {
+    return lp_settings_.primal_feasibility_tolerance;
+  }
   // The simplex variant of the following simplex solves (sticky):
   // kDualSimplex or kPrimalSimplex.
   void setSimplexMethod(LpMethod method);

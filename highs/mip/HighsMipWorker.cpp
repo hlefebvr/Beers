@@ -52,7 +52,7 @@ void HighsMipWorker::resetSepa() {
 }
 
 bool HighsMipWorker::addIncumbent(const std::vector<double>& sol, double solobj,
-                                  int solution_source) {
+                                  int solution_source, bool* rejected) {
   // A point the serial acceptance (HighsMipSolverData::addIncumbent at the
   // next sync) will reject must not move ANY limit, this worker's own copies
   // included: until the next pause they drive this worker's pruning, its
@@ -69,6 +69,7 @@ bool HighsMipWorker::addIncumbent(const std::vector<double>& sol, double solobj,
     // Get the transformed objective and solution if required
     const std::pair<bool, double> transformed_solobj =
         transformNewIntegerFeasibleSolution(sol);
+    if (!transformed_solobj.first && rejected) *rejected = true;
     if (transformed_solobj.first && transformed_solobj.second < upper_bound) {
       upper_bound = transformed_solobj.second;
       double new_upper_limit =

@@ -3231,6 +3231,8 @@ namespace highs::bilevel
                         << " budget_ticks=" << padm_budget_ticks
                         << " ticks_used=" << padm.ticks_used()
                         << " iters=" << padm.iteration()
+                        << " limit="
+                        << PadmNodeSolver::stop_limit_name(padm.stop_limit())
                         << " charged=" << padm_secs << "s wall="
                         << std::chrono::duration<double>(
                              std::chrono::steady_clock::now() - padm_t0).count()

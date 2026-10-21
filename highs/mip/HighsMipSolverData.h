@@ -292,6 +292,13 @@ struct HighsMipSolverData {
   // The probe's simplex iterations behind sd_probe_basis: credited to the
   // seeded root solve (HighsLpRelaxation::creditRootWork).
   HighsInt sd_probe_iters = 0;
+  // ... and its simplex ticks (the probe solves on its own Highs, so the
+  // main LP's tick counter never sees them); moved into
+  // root_seed_ticks_ by seedRootLpFromVacuousProbe.
+  double sd_probe_ticks = 0.0;
+  // Ticks of a cold root solve done elsewhere for the seeded first root LP
+  // (the vacuous SD probe), added to firstlp_ticks_ (issue #46).
+  double root_seed_ticks_ = 0.0;
   bool sd_gate_vacuous = false;
   // Wall seconds of the latest remapSdTemplate, for the SD root block's
   // verdict row only (reporting; no decision reads it).
@@ -411,14 +418,23 @@ struct HighsMipSolverData {
   // lambda-side node probing (HBS_LAMBDA_PROBE): the pair dual-column map,
   // rebuilt by runSetup after every (re)presolve.
   HighsLambdaProbe lambda_probe_;
-  // HBS_ROOT_OVERLAY (default off): the lambda overlay of HighsSearch's
-  // node evaluation, run on the ROOT LP point (global domain) right before
-  // the first-root-LP and end-of-root heuristic call points, so an overlay
-  // incumbent -- the tree's node-0 "D" -- is in hand before the root
-  // portfolio / fallback spend anything.  Own cleanup worker (persistent
-  // LP, warm across the two calls).
+  // HBS_ROOT_OVERLAY (default on, root primal stack): the lambda overlay of
+  // HighsSearch's node evaluation, run on the ROOT LP point (global domain)
+  // right before the first-root-LP and end-of-root heuristic call points, so
+  // an overlay incumbent -- the tree's node-0 "D" -- is in hand before the
+  // root portfolio / fallback spend anything.  Own cleanup worker
+  // (persistent LP, warm across the two calls).
   HighsLambdaCleanupWorker root_overlay_worker_;
-  double firstlp_ticks_ = 0.0;  // main-LP simplex ticks at the first root LP
+  // cost of the instance's root LP: the main LP's cumulative simplex ticks
+  // at the end of the first round's root LP plus root_seed_ticks_ (a cold
+  // solve done elsewhere for a seeded root); kept across restarts
+  double firstlp_ticks_ = 0.0;
+  // The LP that produced firstlpsol / rootlpsol finished (scaledOptimal):
+  // false when it stopped early (time limit, iteration limit, error) and
+  // its column values are an interrupted simplex iterate, not a relaxation
+  // point.  Gates the root lambda overlay and the root heuristic seeds.
+  bool firstlp_solved_ = false;
+  bool rootlp_solved_ = false;
   // tick cap of the next certification repair LP (kHighsInf = none); set
   // around rootLambdaOverlay's addIncumbent only, consumed (reset) at the
   // top of the next transformNewIntegerFeasibleSolution
@@ -681,6 +697,19 @@ struct HighsMipSolverData {
   int64_t total_repair_lp;
   int64_t total_repair_lp_feasible;
   int64_t total_repair_lp_iterations;
+  // Candidate points rejected by the original-space check (after any repair
+  // LP), and the largest violation among them, for the end-of-solve report.
+  int64_t num_rejected_points_ = 0;
+  double max_rejected_violation_ = 0.0;
+  // Leaves whose LP point passed the presolved test but was rejected after
+  // postsolve: re-solved once at a tighter LP tolerance (retried), accepted
+  // after that re-solve (rescued), re-branched on the pairs violated in the
+  // original space, or pruned as before because no such pair was
+  // branchable.
+  std::atomic<int64_t> rejected_leaves_retried_{0};
+  std::atomic<int64_t> rejected_leaves_rescued_{0};
+  std::atomic<int64_t> rejected_leaves_branched_{0};
+  std::atomic<int64_t> rejected_leaves_pruned_{0};
   int64_t total_lp_iterations;
   int64_t heuristic_lp_iterations;
   int64_t sepa_lp_iterations;
@@ -914,10 +943,33 @@ struct HighsMipSolverData {
   void setupDomainPropagation();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
   void runSetup();
+  // `rejected`, when given, is set to true iff the point was transformed and
+  // failed the original-space check AS IS (before any repair LP).
   double transformNewIntegerFeasibleSolution(
       const std::vector<double>& sol,
-      const bool possibly_store_as_new_incumbent = true);
+      const bool possibly_store_as_new_incumbent = true,
+      bool* rejected = nullptr);
+  // Postsolves a presolved point and returns the indices (in the
+  // numComplementarityPairs() space) of the presolved pairs it violates in
+  // the ORIGINAL space: complPairViolation (the residual judged in the
+  // bound-test form, as solutionFeasible does) > feastol or lambda <
+  // -feastol, measured on the original pair's reference bound.  Used to
+  // branch on a leaf whose LP point passed the presolved test but was
+  // rejected after postsolve (scaleMIP amplifies the tolerance, issue #36).
+  // Thread-safe postsolve; rejection is rare, so the O(nnz) cost is
+  // acceptable.
+  void originalSpaceViolatedPairs(const std::vector<double>& sol,
+                                  std::vector<HighsInt>& violated);
   double percentageInactiveIntegers() const;
+  // Cumulative presolve scaling of each ORIGINAL row (HPresolve::
+  // scaleStoredRow, all rounds; pair models only): for a row presolve only
+  // scaled, a row residual in presolved units is |orig_row_scale_| times the
+  // original one.  Aggregation and parallel-row merges make it an
+  // approximation.  Empty until a row is scaled.
+  std::vector<double> orig_row_scale_;
+  void notePresolveRowScale(HighsInt orig_row, double scale);
+  // |scale| of presolved row `row` (1 when unscaled or not an original row).
+  double presolvedRowScale(HighsInt row) const;
   // No integer columns, complementarity pairs present: the regime where
   // percentageInactiveIntegers counts pairs and restart policy diverges
   // from stock MIP. One definition, so the restart gates and the log
@@ -1105,10 +1157,12 @@ struct HighsMipSolverData {
                                         double fixingRate,
                                         bool check_terminate);
 
+  // `rejected`: see transformNewIntegerFeasibleSolution.
   bool addIncumbent(const std::vector<double>& sol, double solobj,
                     const int solution_source,
                     const bool print_display_line = true,
-                    const bool is_user_solution = false);
+                    const bool is_user_solution = false,
+                    bool* rejected = nullptr);
 
   const std::vector<double>& getSolution() const;
 
