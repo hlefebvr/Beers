@@ -1523,6 +1523,12 @@ bool HighsPostsolveStack::buildAffinePrimalMap(
         rec.deps = rvals;  // includes col itself with its row coefficient
         break;
       }
+      case ReductionType::kParallelColAbsorb: {
+        // forward-map only: defines no column in postsolve
+        ParallelColAbsorb r;
+        reductionValues.pop(r);
+        break;
+      }
       default:
         return false;  // unknown reduction: cannot certify the stream
     }

@@ -3647,6 +3647,13 @@ void HPresolve::scaleRow(HighsInt row, double scale, bool integral) {
 }
 
 void HPresolve::scaleStoredRow(HighsInt row, double scale, bool integral) {
+  // A row residual in presolved units is `scale` times the original one;
+  // the MIP keeps the product per original row (issue #36: tolerances the
+  // MIP applies in presolved units mean |1/scale| times more originally).
+  if (mipsolver != nullptr && runPostsolveStack != nullptr &&
+      (!model->bilevel_.pairs.empty() || !model->bilevel_.row_pairs.empty()))
+    mipsolver->mipdata_->notePresolveRowScale(
+        runPostsolveStack->getOrigRowIndex(row), scale);
   complC5TouchRow(row);
   model->row_upper_[row] *= scale;
   model->row_lower_[row] *= scale;
@@ -9858,6 +9865,7 @@ bool HPresolve::silentLog() const {
 }
 
 HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
+  runPostsolveStack = &postsolve_stack;
   presolve_status_ = HighsPresolveStatus::kNotSet;
   shrinkProblemEnabled = true;
   postsolve_stack.debug_prev_numreductions = 0;
@@ -11445,6 +11453,10 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
 
       if (!parallel) continue;
 
+      // ParallelColAbsorb rounds its shift when both columns are integer.
+      const bool bothIntegral =
+          model->integrality_[col] == HighsVarType::kInteger &&
+          model->integrality_[duplicateCol] == HighsVarType::kInteger;
       switch (reductionCase) {
         case kDominanceDuplicateColToLower:
           delCol = duplicateCol;
@@ -11452,6 +11464,12 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
             HighsInt row = Arow[colhead[duplicateCol]];
             numRowSingletons[row] -= 1;
           }
+          // Forward map for original-space points (see ParallelColAbsorb):
+          // a user solution with the dominated column off its fixed bound
+          // otherwise maps to an infeasible presolved point.
+          postsolve_stack.parallelColAbsorb(col, duplicateCol, colScale,
+                                            model->col_lower_[duplicateCol],
+                                            bothIntegral);
           HPRESOLVE_CHECKED_CALL(fixColToLower(postsolve_stack, duplicateCol));
           break;
         case kDominanceDuplicateColToUpper:
@@ -11460,6 +11478,9 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
             HighsInt row = Arow[colhead[duplicateCol]];
             numRowSingletons[row] -= 1;
           }
+          postsolve_stack.parallelColAbsorb(col, duplicateCol, colScale,
+                                            model->col_upper_[duplicateCol],
+                                            bothIntegral);
           HPRESOLVE_CHECKED_CALL(fixColToUpper(postsolve_stack, duplicateCol));
           break;
         case kDominanceColToLower:
@@ -11468,6 +11489,9 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
             HighsInt row = Arow[colhead[col]];
             numRowSingletons[row] -= 1;
           }
+          postsolve_stack.parallelColAbsorb(duplicateCol, col, 1.0 / colScale,
+                                            model->col_lower_[col],
+                                            bothIntegral);
           HPRESOLVE_CHECKED_CALL(fixColToLower(postsolve_stack, col));
           break;
         case kDominanceColToUpper:
@@ -11476,6 +11500,9 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
             HighsInt row = Arow[colhead[col]];
             numRowSingletons[row] -= 1;
           }
+          postsolve_stack.parallelColAbsorb(duplicateCol, col, 1.0 / colScale,
+                                            model->col_upper_[col],
+                                            bothIntegral);
           HPRESOLVE_CHECKED_CALL(fixColToUpper(postsolve_stack, col));
           break;
         case kMergeParallelCols:

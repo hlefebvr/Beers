@@ -417,6 +417,12 @@ struct HighsMipSolverData {
   // LP, warm across the two calls).
   HighsLambdaCleanupWorker root_overlay_worker_;
   double firstlp_ticks_ = 0.0;  // main-LP simplex ticks at the first root LP
+  // The LP that produced firstlpsol / rootlpsol finished (scaledOptimal):
+  // false when it stopped early (time limit, iteration limit, error) and
+  // its column values are an interrupted simplex iterate, not a relaxation
+  // point.  Gates the root lambda overlay and the root heuristic seeds.
+  bool firstlp_solved_ = false;
+  bool rootlp_solved_ = false;
   // tick cap of the next certification repair LP (kHighsInf = none); set
   // around rootLambdaOverlay's addIncumbent only, consumed (reset) at the
   // top of the next transformNewIntegerFeasibleSolution
@@ -942,6 +948,15 @@ struct HighsMipSolverData {
   void originalSpaceViolatedPairs(const std::vector<double>& sol,
                                   std::vector<HighsInt>& violated);
   double percentageInactiveIntegers() const;
+  // Cumulative presolve scaling of each ORIGINAL row (HPresolve::
+  // scaleStoredRow, all rounds; pair models only): for a row presolve only
+  // scaled, a row residual in presolved units is |orig_row_scale_| times the
+  // original one.  Aggregation and parallel-row merges make it an
+  // approximation.  Empty until a row is scaled.
+  std::vector<double> orig_row_scale_;
+  void notePresolveRowScale(HighsInt orig_row, double scale);
+  // |scale| of presolved row `row` (1 when unscaled or not an original row).
+  double presolvedRowScale(HighsInt row) const;
   // No integer columns, complementarity pairs present: the regime where
   // percentageInactiveIntegers counts pairs and restart policy diverges
   // from stock MIP. One definition, so the restart gates and the log

@@ -218,6 +218,35 @@ class HighsPostsolveStack {
     void transformToPresolvedSpace(std::vector<double>& primalSol) const;
   };
 
+  // Forward map of a parallel-column dominance fix (detectParallelRowsAndCols
+  // fixes `fixedCol` at fixValue because the parallel column `col` can take
+  // over its contribution: a_fixed = scale * a_col).  Postsolve has nothing to
+  // undo -- the FixedCol record restores fixedCol, and col's presolved value
+  // already carries the contribution.  It exists for
+  // getReducedPrimalSolution: an ORIGINAL point with fixedCol != fixValue
+  // maps to col += scale * (fixedCol - fixValue), which keeps every row
+  // activity up to rounding; without it the image loses that contribution
+  // and is infeasible in the presolved model.  The absorbing column always
+  // moves in the direction of a bound presolve proved implied, so the
+  // image respects col's bounds whenever the original point respects the
+  // other columns' presolve bounds.  When both columns are integer the
+  // shift is rounded, so integrality noise in fixedCol is not amplified by
+  // |scale| (an integer here).
+  struct ParallelColAbsorb {
+    double scale;
+    double fixValue;
+    HighsInt col;
+    HighsInt fixedCol;
+    bool integral;
+
+    void transformToPresolvedSpace(std::vector<double>& primalSol) const {
+      double delta = primalSol[fixedCol] - fixValue;
+      if (integral) delta = std::round(delta);
+      primalSol[col] += scale * delta;
+      primalSol[fixedCol] = fixValue;
+    }
+  };
+
   struct SlackColSubstitution {
     double rhs;
     HighsInt row;
@@ -244,6 +273,7 @@ class HighsPostsolveStack {
     kDuplicateRow,
     kDuplicateColumn,
     kSlackColSubstitution,
+    kParallelColAbsorb,
   };
 
   HighsDataStack reductionValues;
@@ -284,6 +314,8 @@ class HighsPostsolveStack {
   const HighsInt* getOrigRowsIndex() const { return origRowIndex.data(); }
 
   const HighsInt* getOrigColsIndex() const { return origColIndex.data(); }
+
+  HighsInt getNumRowIndex() const { return (HighsInt)origRowIndex.size(); }
 
   HighsInt getOrigRowIndex(HighsInt row) const {
     assert(static_cast<size_t>(row) < origRowIndex.size());
@@ -570,6 +602,13 @@ class HighsPostsolveStack {
     reductionAdded(ReductionType::kDuplicateRow);
   }
 
+  void parallelColAbsorb(HighsInt col, HighsInt fixedCol, double scale,
+                         double fixValue, bool integral) {
+    reductionValues.push(ParallelColAbsorb{scale, fixValue, origColIndex[col],
+                                           origColIndex[fixedCol], integral});
+    reductionAdded(ReductionType::kParallelColAbsorb);
+  }
+
   bool duplicateColumn(double colScale, double colLower, double colUpper,
                        double duplicateColLower, double duplicateColUpper,
                        HighsInt col, HighsInt duplicateCol, bool colIntegral,
@@ -631,6 +670,13 @@ class HighsPostsolveStack {
           LinearTransform linearTransform;
           reductionValues.pop(linearTransform);
           linearTransform.transformToPresolvedSpace(reducedSolution);
+          break;
+        }
+        case ReductionType::kParallelColAbsorb: {
+          reductionValues.setPosition(primalColTransformation.second);
+          ParallelColAbsorb absorb;
+          reductionValues.pop(absorb);
+          absorb.transformToPresolvedSpace(reducedSolution);
           break;
         }
         default:
@@ -828,6 +874,11 @@ class HighsPostsolveStack {
           reductionValues_.pop(rowValues_);
           reductionValues_.pop(reduction);
           reduction.undo(options, rowValues_, solution, basis);
+          break;
+        }
+        case ReductionType::kParallelColAbsorb: {
+          ParallelColAbsorb reduction;
+          reductionValues_.pop(reduction);
           break;
         }
         default:
@@ -1106,6 +1157,11 @@ class HighsPostsolveStack {
           reductionValues.pop(rowValues);
           reductionValues.pop(reduction);
           reduction.undo(options, rowValues, solution, basis);
+          break;
+        }
+        case ReductionType::kParallelColAbsorb: {
+          ParallelColAbsorb reduction;
+          reductionValues.pop(reduction);
           break;
         }
       }
