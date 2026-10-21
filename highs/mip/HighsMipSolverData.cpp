@@ -3380,9 +3380,10 @@ void HighsMipSolverData::remapComplementarityPairs() {
     // Dropping the pair relaxes the model; the final solve re-checks all
     // pairs in the original space.  Only a pair whose dual column SURVIVES
     // can be relaxed: a member's pair vanishes from the presolve only
-    // through dropResolvedComplementarityPairs, i.e. with the dual pinned at
-    // zero, and then it is satisfied whatever happened to the primal's
-    // units (the pl < 0 branch below counts it).  Without this test the
+    // through dropResolvedComplementarityPairs, i.e. once one side is
+    // resolved (the dual pinned at zero, or the primal side resolved), and
+    // then it is satisfied whatever happened to the primal's units (the
+    // pl < 0 branch below counts it).  Without this test the
     // sibling bound pair of a column that shares both a lower- and an
     // upper-side pair (atlanta-ip: 301 of them) was reported as relaxed
     // after the column's other pair let scaleMIP scale it.

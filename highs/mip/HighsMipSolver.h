@@ -146,6 +146,7 @@ class HighsMipSolver {
   // reported bounds and the final model status.
   void reportSolveDiagnostics();
   bool verifyComplementarityInOriginalSpace(bool havesolution);
+  bool hasAcceptedIncumbent() const;
   void finalizeModelStatus(bool feasible, bool havesolution,
                            bool complementarity_failed,
                            bool search_incumbent);
