@@ -315,6 +315,8 @@ class HighsPostsolveStack {
 
   const HighsInt* getOrigColsIndex() const { return origColIndex.data(); }
 
+  HighsInt getNumRowIndex() const { return (HighsInt)origRowIndex.size(); }
+
   HighsInt getOrigRowIndex(HighsInt row) const {
     assert(static_cast<size_t>(row) < origRowIndex.size());
     return origRowIndex[row];

@@ -788,6 +788,7 @@ if (!submip && lambdaCleanupEnabled() &&
               << " error=" << lc.fallback_error_ << ")"
               << " refused=" << lc.refused_
               << " infeas-prunes=" << lc.infeas_prunes_
+              << " prune-rechecks=" << lc.prune_rechecks_
               << " gap-zero-nodes=" << lc.gapzero_nodes_
               << " incumbent-attempts=" << lc.incumbent_attempts_
               << " accepted=" << lc.incumbents_

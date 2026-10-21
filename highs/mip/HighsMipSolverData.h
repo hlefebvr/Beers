@@ -948,6 +948,15 @@ struct HighsMipSolverData {
   void originalSpaceViolatedPairs(const std::vector<double>& sol,
                                   std::vector<HighsInt>& violated);
   double percentageInactiveIntegers() const;
+  // Cumulative presolve scaling of each ORIGINAL row (HPresolve::
+  // scaleStoredRow, all rounds; pair models only): for a row presolve only
+  // scaled, a row residual in presolved units is |orig_row_scale_| times the
+  // original one.  Aggregation and parallel-row merges make it an
+  // approximation.  Empty until a row is scaled.
+  std::vector<double> orig_row_scale_;
+  void notePresolveRowScale(HighsInt orig_row, double scale);
+  // |scale| of presolved row `row` (1 when unscaled or not an original row).
+  double presolvedRowScale(HighsInt row) const;
   // No integer columns, complementarity pairs present: the regime where
   // percentageInactiveIntegers counts pairs and restart policy diverges
   // from stock MIP. One definition, so the restart gates and the log

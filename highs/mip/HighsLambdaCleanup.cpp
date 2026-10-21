@@ -181,6 +181,7 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   }
 
   rows_self_contained = true;
+  has_narrowed_rows = false;
   rows.reserve(R.size());
   for (HighsInt row : R) {
     Row r;
@@ -188,6 +189,8 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
     r.lower = model.row_lower_[row];
     r.upper = model.row_upper_[row];
     r.is_row_pair = is_rowpair_row[row] != 0;
+    r.widen = std::min(1.0, mipdata.presolvedRowScale(row));
+    if (r.widen < 1.0) has_narrowed_rows = true;
     // Unreachable today: every column in a row_pairs row's support is
     // excluded from the float set, so no float column has a nonzero in such
     // a row and R can only acquire it through a float support.  Kept as a
@@ -329,9 +332,9 @@ static void buildWorkerLp(const HighsLambdaCleanup& lc,
   for (HighsInt r = 0; r < m; ++r) {
     const auto& row = lc.rows[r];
     model.row_lower_[r] =
-        row.lower == -kHighsInf ? row.lower : row.lower - feastol;
+        row.lower == -kHighsInf ? row.lower : row.lower - feastol * row.widen;
     model.row_upper_[r] =
-        row.upper == kHighsInf ? row.upper : row.upper + feastol;
+        row.upper == kHighsInf ? row.upper : row.upper + feastol * row.widen;
     for (const auto& e : row.float_entries) {
       model.a_matrix_.index_.push_back(e.first);
       model.a_matrix_.value_.push_back(e.second);
@@ -491,24 +494,38 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // rows manufactures infeasible-by-epsilon systems.  Relax shifted rows by
   // feastol -- the raw dual vertex also satisfies stationarity only to
   // tolerance, so a feastol-relaxed cleaned point is no worse a witness.
-  for (size_t r = 0; r < rows.size(); ++r) {
-    const Row& row = rows[r];
-    if (!row.is_row_pair && row.fixed_entries.empty()) continue;
-    double shift = 0.0;
-    // Guarded for the same reason complementarityPairValue guards: the
-    // codebase treats a short node solution as reachable, and this indexes it
-    // by MODEL column.  Practically unreachable (the relaxation carries
-    // numCol columns), but it is a read off the end if it ever is.
-    for (const auto& e : row.fixed_entries)
-      if (e.first >= 0 && e.first < (HighsInt)sol.size())
-        shift += e.second * sol[e.first];
-    double rl = row.is_row_pair ? localdom.row_lower_[row.model_row] : row.lower;
-    double ru = row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
-    if (rl != -kHighsInf) rl -= shift + feastol;
-    if (ru != kHighsInf) ru -= shift - feastol;
-    lp_desc_ok &=
-        lp.changeRowBounds((HighsInt)r, rl, ru) != HighsStatus::kError;
-  }
+  // Row widening is feastol * row.widen (feastol in ORIGINAL units, see
+  // Row::widen).  `full_widen` instead widens every row by feastol in
+  // presolved units, as before issue #36, and also rewrites the constant
+  // rows; `all_rows` rewrites the constant rows at their own widening (to
+  // restore them after a full-widen solve).
+  auto setRowBounds = [&](bool full_widen, bool all_rows) {
+    bool desc_ok = true;
+    for (size_t r = 0; r < rows.size(); ++r) {
+      const Row& row = rows[r];
+      const bool constant_row = !row.is_row_pair && row.fixed_entries.empty();
+      if (constant_row && !full_widen && !all_rows) continue;
+      double shift = 0.0;
+      // Guarded for the same reason complementarityPairValue guards: the
+      // codebase treats a short node solution as reachable, and this indexes
+      // it by MODEL column.  Practically unreachable (the relaxation carries
+      // numCol columns), but it is a read off the end if it ever is.
+      for (const auto& e : row.fixed_entries)
+        if (e.first >= 0 && e.first < (HighsInt)sol.size())
+          shift += e.second * sol[e.first];
+      const double tol = feastol * (full_widen ? 1.0 : row.widen);
+      double rl =
+          row.is_row_pair ? localdom.row_lower_[row.model_row] : row.lower;
+      double ru =
+          row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
+      if (rl != -kHighsInf) rl -= shift + tol;
+      if (ru != kHighsInf) ru -= shift - tol;
+      desc_ok &=
+          lp.changeRowBounds((HighsInt)r, rl, ru) != HighsStatus::kError;
+    }
+    return desc_ok;
+  };
+  lp_desc_ok &= setRowBounds(false, false);
   if (!lp_desc_ok) {
     // The LP no longer matches the node; rebuild next call and fall back.
     worker.generation = -1;
@@ -547,6 +564,29 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // The mixed-row probe below errored: this fallback is a failed solve, not
   // an infeasible system, and is counted as one.
   bool probe_errored = false;
+  // A prune must not rest on the narrowed widening (issue #36): rows scaled
+  // by presolve are widened by far less than feastol in presolved units, so
+  // an LP that is infeasible only for lack of that slack proves nothing the
+  // pre-#36 system would not have refuted.  Before declaring a prune,
+  // re-solve with every row widened by feastol as before, and prune only if
+  // that is infeasible too.  The constant rows are restored afterwards.
+  auto infeasibleAtFullWidening = [&]() {
+    if (!has_narrowed_rows) return true;
+    ++prune_rechecks_;
+    if (!setRowBounds(true, true)) {
+      // Rows partly rewritten: no confirmation, and the LP no longer
+      // matches the node -- rebuild on the next call.
+      worker.generation = -1;
+      return false;
+    }
+    lp.clearSolver();
+    const HighsStatus st = runAuxiliary(lp);
+    lp_iters_ += lastRunIters(lp);
+    const bool infeasible = st != HighsStatus::kError &&
+                            lp.getModelStatus() == HighsModelStatus::kInfeasible;
+    if (!setRowBounds(false, true)) worker.generation = -1;
+    return infeasible;
+  };
   if (!ok) {
     // A proven-infeasible COLD solve of the self-contained system is a
     // subtree prune: stationarity has no primal columns, so "no dual point
@@ -557,7 +597,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // cannot refute the row system, and only this LP notices.  kUnknown or
     // an iteration-limit out prove nothing and fall back to raw values.
     if (rows_self_contained &&
-        lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+        lp.getModelStatus() == HighsModelStatus::kInfeasible &&
+        infeasibleAtFullWidening()) {
       ++infeas_prunes_;
       time_ += mipdata.mipsolver.timer_.read() - t0;
       return Result::kInfeasiblePrune;
@@ -588,6 +629,33 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         lp_iters_ += lastRunIters(lp);
         if (probe_status != HighsStatus::kError &&
             lp.getModelStatus() == HighsModelStatus::kInfeasible) {
+          // Re-check the pure-dual subsystem at the full widening: free the
+          // mixed rows again after setRowBounds rewrites them.
+          bool recheck_infeasible = true;
+          if (has_narrowed_rows) {
+            ++prune_rechecks_;
+            bool desc_ok = setRowBounds(true, true);
+            for (size_t r = 0; r < rows.size(); ++r)
+              if (rows[r].is_row_pair || !rows[r].fixed_entries.empty())
+                desc_ok &= lp.changeRowBounds((HighsInt)r, -kHighsInf,
+                                              kHighsInf) != HighsStatus::kError;
+            recheck_infeasible = false;
+            if (desc_ok) {
+              lp.clearSolver();
+              const HighsStatus st = runAuxiliary(lp);
+              lp_iters_ += lastRunIters(lp);
+              recheck_infeasible =
+                  st != HighsStatus::kError &&
+                  lp.getModelStatus() == HighsModelStatus::kInfeasible;
+            }
+            if (!desc_ok || !setRowBounds(false, true)) worker.generation = -1;
+          }
+          if (!recheck_infeasible) {
+            ++fallbacks_;
+            ++fallback_infeasible_;
+            time_ += mipdata.mipsolver.timer_.read() - t0;
+            return Result::kFallback;
+          }
           ++infeas_prunes_;
           time_ += mipdata.mipsolver.timer_.read() - t0;
           return Result::kInfeasiblePrune;
