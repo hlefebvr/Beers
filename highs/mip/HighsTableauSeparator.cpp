@@ -40,15 +40,13 @@ void HighsTableauSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
                                                HighsLpAggregator& lpAggregator,
                                                HighsTransformedLp& transLp,
                                                HighsCutPool& cutpool) {
-  Highs& lpSolver = lpRelaxation.getLpSolver();
-  if (!lpSolver.hasInvert()) return;
+  if (!lpRelaxation.hasFactorization()) return;
 
   const HighsMipSolver& mip = lpRelaxation.getMipSolver();
   if (cutpool.getNumAvailableCuts() > mip.options_mip_->mip_pool_soft_limit)
     return;
 
-  const HighsInt* basisinds =
-      lpRelaxation.getLpSolver().getBasicVariablesArray();
+  const HighsInt* basisinds = lpRelaxation.basicHeader();
   HighsInt numRow = lpRelaxation.numRows();
   HighsInt numCol = lpRelaxation.numCols();
 
@@ -57,7 +55,7 @@ void HighsTableauSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   std::vector<HighsInt> baseRowInds;
   std::vector<double> baseRowVals;
 
-  const HighsSolution& lpSolution = lpRelaxation.getSolution();
+  const HighsLpRelaxation::Solution lpSolution = lpRelaxation.getSolution();
 
   std::vector<FractionalInteger> fractionalBasisvars;
   fractionalBasisvars.reserve(numRow);
@@ -97,7 +95,7 @@ void HighsTableauSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
                               (HighsInt)mip.mipdata_->integral_cols.size()))});
 
   if ((HighsInt)fractionalBasisvars.size() > maxTries) {
-    const double* edgeWt = lpRelaxation.getLpSolver().getDualEdgeWeights();
+    const double* edgeWt = lpRelaxation.dualEdgeWeights();
     if (edgeWt) {
       // printf("choosing %ld/%zu with DSE weights\n", maxTries,
       // fractionalBasisvars.size());
@@ -135,14 +133,14 @@ void HighsTableauSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     fractionalBasisvars.resize(maxTries);
   }
 
-  HVector rowEpBuffer;
+  LpSparseVector rowEpBuffer;
   rowEpBuffer.setup(numRow);
 
   numTries += fractionalBasisvars.size();
 
   for (auto& fracvar : fractionalBasisvars) {
-    if (lpSolver.getBasisInverseRowSparse(fracvar.basisIndex, rowEpBuffer) !=
-        HighsStatus::kOk)
+    if (lpRelaxation.basisInverseRow(fracvar.basisIndex, rowEpBuffer) !=
+        LpReturn::kOk)
       continue;
 
     // handled by other separator
@@ -225,7 +223,7 @@ void HighsTableauSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     }
 
     mip.mipdata_->debugSolution.checkRowAggregation(
-        lpSolver.getLp(), baseRowInds.data(), baseRowVals.data(),
+        lpRelaxation, baseRowInds.data(), baseRowVals.data(),
         baseRowInds.size());
 
     double rhs = 0;

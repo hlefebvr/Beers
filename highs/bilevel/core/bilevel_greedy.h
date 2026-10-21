@@ -44,6 +44,8 @@
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/ll_row_view.hpp>
 
+#include "lp_iface/LpSolverInterface.h"
+
 namespace highs::bilevel
 {
   namespace core
@@ -300,11 +302,15 @@ namespace highs::bilevel
         bool
         hpr_leader(Real time_limit, std::vector<Real>& out);
 
-        /// Give `m` `budget` seconds OF ITS OWN, on a model that is solved
-        /// repeatedly.  See the long note in solve_follower_on: HiGHS reads
-        /// options_.time_limit against the object's CUMULATIVE run clock, so
-        /// a bare per-solve budget is a countdown that has already expired.
-        void give_budget(Highs& m, Real budget) const;
+        /// The time limit of `m`'s next solve when it is given `budget`
+        /// seconds OF ITS OWN, on a model that is solved repeatedly.  See
+        /// the long note in solve_follower_on: HiGHS read options_.time_limit
+        /// against the object's CUMULATIVE run clock, so a bare per-solve
+        /// budget was a countdown that had already expired.  The LP
+        /// interface's limit is per solve, which is that reading;
+        /// HBS_GREEDY_CUMULATIVE_CLOCK=0 restores the old one (the budget
+        /// less the seconds `m` has already solved for).
+        double solve_time_limit(const LpSolverInterface& m, Real budget) const;
 
         // The duals shipped with the follower solve foll_ is holding right
         // now, at leader `leader`: package_duals, then -- when they leave
@@ -334,7 +340,7 @@ namespace highs::bilevel
         // the duals and the primal can be traced to a NAMED solve, which is
         // what the optimal-follower completion's pairing argument rests on.
         FollowerStatus
-        solve_follower_on(Highs& m, const std::vector<Real>& leader,
+        solve_follower_on(LpSolverInterface& m, const std::vector<Real>& leader,
                          std::vector<Real>& foll_out, Real& F_out, bool& feas,
                          Real time_limit);
 
@@ -362,7 +368,7 @@ namespace highs::bilevel
         // soundness note on run_follower_completion.  The caller owns the
         // contract that foll_ currently holds the solve whose duals it wants.
         void
-        package_duals(const Highs& m, std::vector<Real>& out) const;
+        package_duals(const LpSolverInterface& m, std::vector<Real>& out) const;
 
         struct ULRow
         {
@@ -372,6 +378,8 @@ namespace highs::bilevel
         };
 
         const highs::bilevel::util::InstanceData& data_;
+        // LP backend of every LP built here (aux_lp_backend of src).
+        LpBackendKind backend_;
         bool ok_ = false;
         /// HBS_GREEDY_CUMULATIVE_CLOCK: read HiGHS's time_limit as the
         /// cumulative run clock it actually is (see give_budget)
@@ -381,18 +389,26 @@ namespace highs::bilevel
         bool               eff_bounds_ = false; // apply_column_bounds ran
         // effective DUAL box (KKT dual-block order), empty = none adopted
         std::vector<Real>  eff_dlo_, eff_dhi_;
-        std::unique_ptr<Highs> dual_lp_;        // select_duals, persistent
+        std::unique_ptr<LpSolverInterface> dual_lp_;  // select_duals, persistent
         std::vector<Real>  sel_cost_;           // its TRUE objective (see there)
         Real               gate_tol_ = Real(1e-6);
         bool               hpr_fallback_ = true;
         bool               single_seed_ = false;
         double             tick_budget_ = 0.0;
         mutable double     ticks_run_ = 0.0;
-        // hgs_optimize under the tick budget (plain hgs_optimize without one)
-        void optimize(Highs& m) const;
+        // One solve of `m` with `time_limit` (seconds, this solve) under the
+        // tick budget (as work_limit; none without one).  Returns the
+        // hgs_status-style outcome; m.lastResult() holds the rest.
+        MIPSolverExitCode optimize(LpSolverInterface& m, double time_limit,
+                                   LpToggle presolve = LpToggle::kDefault,
+                                   Real effort_cap = std::numeric_limits<Real>::infinity()) const;
+        // Seconds each LP has solved for (HBS_GREEDY_CUMULATIVE_CLOCK=0).
+        mutable double foll_secs_ = 0.0, fc_hpr_secs_run_ = 0.0,
+                       dual_lp_secs_ = 0.0;
+        double& solve_secs(const LpSolverInterface& m) const;
         Count sel_checked_ = 0, sel_violated_ = 0, sel_ok_ = 0,
               sel_fallback_ = 0;
-        std::unique_ptr<Highs> foll_;
+        std::unique_ptr<LpSolverInterface> foll_;
         /// follower-LP solves done so far on foll_ -- the FIRST one is the
         /// cold one, and both first-solve levers below key off it
         Count foll_solves_ = Count(0);
@@ -443,7 +459,7 @@ namespace highs::bilevel
         std::vector<char> ll_sense_;
         /// zero-objective LP over the full high-point relaxation; supplies
         /// the fallback leader seed.  Built and solved at most once, lazily.
-        std::unique_ptr<Highs> fc_hpr_;
+        std::unique_ptr<LpSolverInterface> fc_hpr_;
         bool fc_hpr_done_ = false;
         std::vector<Real> fc_hpr_leader_;
         Real fc_hpr_secs_ = Real(0);

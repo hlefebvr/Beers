@@ -136,7 +136,7 @@ namespace highs::bilevel
       //
       // Still defended per-object: HEkk's adaptive guard latches freezing off
       // for the rest of an HEkk's life if the windowed iteration mean
-      // degrades, and HBS_NO_FROZEN_RANDVEC=1 disables it outright.
+      // degrades.
       m.setOptionValue("simplex_freeze_random_vectors", true);
     }
 
@@ -687,25 +687,9 @@ namespace highs::bilevel
         std::cout << "Set parameter " << param << " to " << val << "." << std::endl;
     }
 
-    /// Standard preamble for a silent single-purpose auxiliary Highs (the
-    /// Slater bound LPs, greedy's follower LP, rounding's polish LP, the
-    /// Kelley loop, ...): hgs_init plus no output, an explicit thread count
-    /// (HiGHS has ONE global scheduler -- an aux solve with a mismatching
-    /// thread count breaks later solves, see KktReformulation::configure),
-    /// optionally presolve off (the warm re-solve pattern: repeated
-    /// objective/rhs flips on one object), and optionally a deadline
-    /// (time_limit > 0; the Slater pipeline once had none and lost 29 of
-    /// 434 runs to setup SIGKILLs before the B&B started).
-    inline void hgs_aux_lp(Highs& m, int threads, bool presolve_off = true,
-                           double time_limit = 0.0, bool output = false)
-    {
-      hgs_init(m, output);
-      hgs_param(m, SolverIntParam::NUM_THREADS, threads, false);
-      hgs_param(m, SolverIntParam::OUTPUT_FLAG, output ? 1 : 0, false);
-      if (presolve_off) hgs_param(m, SolverIntParam::PRESOLVE, 0, false);
-      if (time_limit > 0.0)
-        m.setOptionValue("time_limit", time_limit);
-    }
+    // The auxiliary LPs' preamble (formerly hgs_aux_lp) is aux_lp.h's
+    // aux_lp_settings / make_aux_lp: they run on the solver-neutral LP
+    // interface.
 
     inline void hgs_param(Highs& m, SolverRealParam name, double val, bool output = true)
     {
@@ -753,12 +737,13 @@ namespace highs::bilevel
           start.value_valid = true;
           m.setSolution(start);
         }
-      // A serial aux model (threads=1) solved on a thread whose scheduler
-      // has more threads would make run() refuse the solve -- silently for
-      // the silent aux models (see mip/HighsAuxiliarySolve.h).  They are
-      // built with threads=1 and solved on fresh std::threads for exactly
-      // this reason; should one ever be solved on a scheduler thread
-      // instead, run it serially rather than not at all, for this call only.
+      // A serial model (threads=1) solved on a thread whose scheduler has
+      // more threads would make run() refuse the solve -- silently for a
+      // silent model (see mip/HighsAuxiliarySolve.h).  The callers left are
+      // the KKT MIP and the PADM blocks (the auxiliary LPs run on the LP
+      // interface, whose LpThreads::kSerial does the same per solve);
+      // should a serial one be solved on a scheduler thread, run it
+      // serially rather than not at all, for this call only.
       // Any other mismatch (a main or PADM model given a thread count its
       // thread does not have) is a configuration error and still surfaces as
       // one.
@@ -832,11 +817,14 @@ namespace highs::bilevel
     // `fallback` for anything hgs_status does not map.
     //
     // FOR THE PADM SUB-SOLVE PATH ONLY.  hgs_status's throwing `default:` is
-    // correct at its other twelve call sites -- strategy_cuts, bilevel_greedy,
-    // bilevel_rounding and five in kkt_reformulation all compare the result
-    // against OPTIMAL, so a non-throwing default there would silently convert
+    // correct at its other library call site, the KKT MIP (KktReformulation::run_mip),
+    // where a non-throwing default would silently convert
     // kModelError/kLoadError from a surfaced error into an ordinary "not
     // optimal" branch.  Do NOT "simplify" this by making hgs_status total.
+    // The auxiliary LPs (aux_lp.h) keep the same invariant differently:
+    // aux_lp_exit_code maps a failed LP solve to NUMERIC, a "not optimal"
+    // outcome the sites handle, and reports it on stderr with the backend's
+    // native status, so an error never turns silently into "not optimal".
     //
     // On the PADM path the throw is wrong for a different reason: it unwinds
     // out of solve_1st/solve_2nd, out of resume(), and is caught by

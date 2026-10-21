@@ -225,8 +225,7 @@ void HighsSearch::addBoundExceedingConflict() {
 
 void HighsSearch::addInfeasibleConflict() {
   double rhs;
-  if (lp->getLpSolver().getModelStatus() == HighsModelStatus::kObjectiveBound)
-    lp->performAging();
+  if (lp->currentLpStatus() == LpStatus::kObjectiveCutoff) lp->performAging();
 
   if (lp->computeDualInfProof(getDomain(), inds, vals, rhs)) {
     if (getDomain().infeasible()) return;
@@ -633,7 +632,7 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
 
         if (lp->unscaledPrimalFeasible(status) && integerfeasible) {
           double cutoffbnd = getCutoffBound();
-          addIncumbent(lp->getLpSolver().getSolution().col_value, solobj,
+          addIncumbent(lp->colValues(), solobj,
                        inheuristic ? heuristic_source
                                    : kSolutionSourceBranching);
 
@@ -780,7 +779,7 @@ double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
   if (nodestack.empty()) return kHighsInf;
 
   // get the basis of the node highest up in the tree
-  std::shared_ptr<const HighsBasis> basis;
+  std::shared_ptr<const LpBasis> basis;
   for (NodeData& nodeData : nodestack) {
     if (nodeData.nodeBasis) {
       basis = std::move(nodeData.nodeBasis);
@@ -904,9 +903,9 @@ void HighsSearch::resetLocalDomain() {
 
 #ifndef NDEBUG
   for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-    assert(lp->getLpSolver().getLp().col_lower_[i] == localdom.col_lower_[i] ||
+    assert(lp->getModelView().col_lower[i] == localdom.col_lower_[i] ||
            mipsolver.isColContinuous(i));
-    assert(lp->getLpSolver().getLp().col_upper_[i] == localdom.col_upper_[i] ||
+    assert(lp->getModelView().col_upper[i] == localdom.col_upper_[i] ||
            mipsolver.isColContinuous(i));
   }
 #endif
@@ -1048,11 +1047,9 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
 #ifndef NDEBUG
     for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-      assert(lp->getLpSolver().getLp().col_lower_[i] ==
-                 localdom.col_lower_[i] ||
+      assert(lp->getModelView().col_lower[i] == localdom.col_lower_[i] ||
              mipsolver.isColContinuous(i));
-      assert(lp->getLpSolver().getLp().col_upper_[i] ==
-                 localdom.col_upper_[i] ||
+      assert(lp->getModelView().col_upper[i] == localdom.col_upper_[i] ||
              mipsolver.isColContinuous(i));
     }
 #endif
@@ -1063,26 +1060,32 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     // probe gates' yardstick; the first solve of each evaluation is kept
     // apart from the re-solves after a pin round.
     const double _lpp_tick0 =
-        lprobe ? lp->getLpSolver().cumulativeSyntheticTick() : 0.0;
+        lprobe ? lp->effort() : 0.0;
     // Rejected-leaf retry: the node LP's primal feasibility tolerance is the
     // absolute mip_feasibility_tolerance in presolved (scaleMIP) units,
     // which can be far looser in original units (issue #36).  Re-solve once
     // at a 1000x tighter tolerance, restored straight after the solve.
     double saved_primal_tol = 0.0;
     if (tight_retry) {
-      lp->getLpSolver().getOptionValue("primal_feasibility_tolerance",
-                                       saved_primal_tol);
-      lp->getLpSolver().setOptionValue(
-          "primal_feasibility_tolerance",
-          std::max(1e-10, 1e-3 * mipsolver.options_mip_->mip_feasibility_tolerance));
+      saved_primal_tol = lp->primalFeasibilityTolerance();
+      lp->setPrimalFeasibilityTolerance(std::max(
+          1e-10, 1e-3 * mipsolver.options_mip_->mip_feasibility_tolerance));
     }
-    HighsLpRelaxation::Status status = lp->resolveLp(&localdom);
-    if (tight_retry)
-      lp->getLpSolver().setOptionValue("primal_feasibility_tolerance",
-                                       saved_primal_tol);
+    HighsLpRelaxation::Status status;
+    {
+      struct TreeTraceScope {
+        HighsLpRelaxation& lp;
+        TreeTraceScope(HighsLpRelaxation& l, bool tree) : lp(l) {
+          lp.setTreeLpTraceContext(tree);
+        }
+        ~TreeTraceScope() { lp.setTreeLpTraceContext(false); }
+      } trace_scope(*lp, !inheuristic && !mipsolver.submip &&
+                          !mipsolver.mipdata_->root_eval_active_);
+      status = lp->resolveLp(&localdom);
+    }
+    if (tight_retry) lp->setPrimalFeasibilityTolerance(saved_primal_tol);
     if (lprobe) {
-      const double ticks =
-          lp->getLpSolver().cumulativeSyntheticTick() - _lpp_tick0;
+      const double ticks = lp->effort() - _lpp_tick0;
       lambdaProbeWorker_.lp_ticks_all += ticks;
       if (!lprobe_reeval) {
         lambdaProbeWorker_.lp_ticks += ticks;
@@ -1112,7 +1115,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       const bool clean_before = localdom.getChangedCols().empty();
       const HighsInt npin = lambdaProbeNode(
           *mipsolver.mipdata_, lambdaProbeWorker_, localdom,
-          lp->getLpSolver().getSolution().col_value, currnode.domgchgStackPos);
+          lp->colValues(), currnode.domgchgStackPos);
       // The probes' bound changes are undone, but their columns stay on the
       // changed list, which the redcost section below reads as "re-evaluate"
       // -- an endless loop.  Nothing is pending unless a pin was applied.
@@ -1182,13 +1185,13 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
           // For complementarity branching: verify all pairs (column and
           // row-based) before accepting the point as an incumbent.  Same test
           // as the branching candidate selection in branch() below.
-          const auto& sol = lp->getLpSolver().getSolution().col_value;
+          const auto& sol = lp->colValues();
           const bool compl_feasible =
               mipsolver.mipdata_->complementarityFeasible(sol);
           if (compl_feasible) {
             double cutoffbnd = getCutoffBound();
             bool rejected = false;
-            addIncumbent(lp->getLpSolver().getSolution().col_value,
+            addIncumbent(lp->colValues(),
                          lp->getObjective(),
                          inheuristic ? heuristic_source
                                      : kSolutionSourceEvaluateNode,
@@ -1331,8 +1334,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
         }
       }
     } else if (status == HighsLpRelaxation::Status::kInfeasible) {
-      if (lp->getLpSolver().getModelStatus() ==
-          HighsModelStatus::kObjectiveBound)
+      if (lp->currentLpStatus() == LpStatus::kObjectiveCutoff)
         result = NodeResult::kBoundExceeding;
       else
         result = NodeResult::kLpInfeasible;
@@ -1718,7 +1720,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
     // behind.  Closing a node as infeasible on a stale interrupt would
     // discard a subtree, so the tree search must never take this path.
     if (inheuristic &&
-        lp->getLpSolver().getModelStatus() == HighsModelStatus::kInterrupt) {
+        lp->lastSolveInterrupted()) {
       // The node LP was stopped on purpose by a heuristic search's effort
       // clamp (complementarityLns): its budget is spent, so close this node
       // cheaply instead of re-solving it from scratch below (fresh LP with
@@ -1756,9 +1758,9 @@ HighsSearch::NodeResult HighsSearch::branch() {
     HighsLpRelaxation lpCopy(mipsolver);
     lpCopy.setProfiling(mipsolver.profiling_);
     lpCopy.loadModel();
-    lpCopy.getLpSolver().changeColsBounds(0, mipsolver.numCol() - 1,
-                                          localdom.col_lower_.data(),
-                                          localdom.col_upper_.data());
+    lpCopy.changeColBoundsRange(0, mipsolver.numCol() - 1,
+                                localdom.col_lower_.data(),
+                                localdom.col_upper_.data());
     // ... and the node's ROW bounds.  A row-active complementarity branching
     // pins a model row, and loadModel() copies the model's bounds, so without
     // this the fresh LP is a RELAXATION of the node being re-evaluated:
@@ -1770,29 +1772,30 @@ HighsSearch::NodeResult HighsSearch::branch() {
     // zero times on 45 curated instances.
     if (mipsolver.numRow() > 0 &&
         (HighsInt)localdom.row_lower_.size() >= mipsolver.numRow())
-      lpCopy.getLpSolver().changeRowsBounds(0, mipsolver.numRow() - 1,
-                                            localdom.row_lower_.data(),
-                                            localdom.row_upper_.data());
+      lpCopy.changeRowBoundsRange(0, mipsolver.numRow() - 1,
+                                  localdom.row_lower_.data(),
+                                  localdom.row_upper_.data());
     // temporarily use the fresh LP for the HighsSearch class
     HighsLpRelaxation* tmpLp = &lpCopy;
     std::swap(tmpLp, lp);
 
     // reevaluate the node with LP presolve enabled
-    lp->getLpSolver().setOptionValue("presolve", kHighsOnString);
+    lp->setPresolve(true);
     result = evaluateNode();
 
     if (result == NodeResult::kOpen) {
       // LP still not solved, reevaluate with primal simplex
-      lp->getLpSolver().clearSolver();
-      lp->getLpSolver().setOptionValue("simplex_strategy",
-                                       kSimplexStrategyPrimal);
+      lp->clearSolverState();
+      lp->setSimplexMethod(LpMethod::kPrimalSimplex);
       result = evaluateNode();
-      lp->getLpSolver().setOptionValue("simplex_strategy",
-                                       kSimplexStrategyDual);
+      lp->setSimplexMethod(LpMethod::kDualSimplex);
       if (result == NodeResult::kOpen) {
-        // LP still not solved, reevaluate with IPM instead of simplex
-        lp->getLpSolver().clearSolver();
-        lp->getLpSolver().setOptionValue("solver", "ipm");
+        // LP still not solved, reevaluate with IPM instead of simplex.
+        // (run() picks the method of every solve itself -- simplex, or
+        // IPM for a basis-less root when mip_lp_solver asks for it -- so
+        // this request has never decided anything.)
+        lp->clearSolverState();
+        lp->setDefaultMethod(LpMethod::kBarrier);
         result = evaluateNode();
 
         if (result == NodeResult::kOpen) {
@@ -2237,7 +2240,7 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
   nodestack.back().domgchgStackPos = domchgPos;
   if (nodestack.back().nodeBasis &&
       (HighsInt)nodestack.back().nodeBasis->row_status.size() ==
-          lp->getLp().num_row_)
+          lp->numRows())
     lp->setStoredBasis(nodestack.back().nodeBasis);
   lp->recoverBasis();
 

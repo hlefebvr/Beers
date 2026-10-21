@@ -842,7 +842,7 @@ KktReformulation::run_mip(Real time_limit, int branching_rule,
 void
 KktReformulation::set_heuristic_time_budget(Real bnb_budget)
       {
-        heur_.padm_opts_.bnb_time_limit = bnb_budget;
+        heur_.set_budget_after_preparation(bnb_budget);
       }
 
 void
@@ -880,23 +880,26 @@ KktReformulation::publish_follower_objective()
       }
 
 KktReformulation::Count
-KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count threads)
+KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count threads,
+                                                 Real wall_cap)
       {
         // DEFAULT ON; HBS_STRATEGY_CUTS=0 disables (literature-only arms).
         if (!::highs::bilevel::util::hbs_env_on("HBS_STRATEGY_CUTS", true))
           return 0;
-        Highs kel;
-        // rows are appended between solves: keep the basis warm (presolve off)
-        ::highs::bilevel::util::hgs_aux_lp(kel, IntValue(threads));
-        ModelBuilder::hpr(kel, data_);
+        // The HPR, integrality relaxed: a model only (no solve here); the
+        // Kelley closure loads it into its LP once the structure matches.
+        Highs hpr;
+        ::highs::bilevel::util::hgs_init(hpr);
+        ModelBuilder::hpr(hpr, data_);
         // batched: the per-column setter is O(num_col) inside HiGHS
         ::highs::bilevel::util::hgs_vtype_range(
-            kel, Index(0), data_.num_primal_vars - 1,
+            hpr, Index(0), data_.num_primal_vars - 1,
             ::highs::bilevel::util::hgs_continuous());
-        ::highs::bilevel::util::hgs_update(kel);
+        ::highs::bilevel::util::hgs_update(hpr);
         const Real time_cap =
           std::min(Real(30), std::max(Real(5), Real(0.1) * bnb_time_limit));
-        return strategy_cuts::add_root_cuts(model_, kel, data_, time_cap);
+        return strategy_cuts::add_root_cuts(model_, hpr, data_, time_cap,
+                                            IntValue(threads), wall_cap);
       }
 
 
@@ -1336,7 +1339,8 @@ KktReformulation::configure(Count threads, bool output,
                 const std::string& presolve, bool parallel_tree,
                 int random_seed,
                 const std::vector<std::pair<std::string, std::string>>&
-                  highs_options)
+                  highs_options,
+                const std::string& lp_backend)
       {
         // The app already printed a header naming this HiGHS version; the
         // library's own one-shot header would otherwise land at the first
@@ -1360,6 +1364,15 @@ KktReformulation::configure(Count threads, bool output,
         if (random_seed != 0)
           ::highs::bilevel::util::hgs_set_int_option(model_, "random_seed",
                                                      HighsInt(random_seed));
+        // The LP backend of every LP the run builds on the LP interface
+        // (node LP, the MIP's and the bilevel layer's auxiliary LPs; each
+        // reads it from this model's options).  "" leaves HiGHS's default.
+        // HiGHS validates it: an unknown name, or "cplex" in a build
+        // without CPLEX, is refused here.
+        if (!lp_backend.empty() &&
+            model_.setOptionValue("lp_backend", lp_backend) != HighsStatus::kOk)
+          throw std::runtime_error("--lp-backend: HiGHS rejected '" +
+                                   lp_backend + "'");
         // Raw passthrough LAST, so it overrides the values set above.  HiGHS
         // parses the string into the option's own type; a bad name or value
         // is a usage error and must not run silently on the defaults.
@@ -1367,6 +1380,13 @@ KktReformulation::configure(Count threads, bool output,
           if (model_.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
             throw std::runtime_error("--highs-option: HiGHS rejected '"
                                      + kv.first + "=" + kv.second + "'");
+        // Bilevel deterministic mode serializes algorithm scheduling even when
+        // -j or raw options request parallel work. Ordinary HiGHS is untouched.
+        if (det_effort())
+          {
+            model_.setOptionValue("threads", HighsInt{1});
+            model_.setOptionValue("parallel", "off");
+          }
       }
 
 bool

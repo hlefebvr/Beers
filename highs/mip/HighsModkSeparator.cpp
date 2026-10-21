@@ -45,20 +45,21 @@ void HighsModkSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
                                             HighsTransformedLp& transLp,
                                             HighsCutPool& cutpool) {
   const HighsMipSolver& mipsolver = lpRelaxation.getMipSolver();
-  const HighsLp& lp = lpRelaxation.getLp();
+  const HighsLpRelaxation::ModelView lp = lpRelaxation.getModelView();
+  const HighsLpRelaxation::MatrixView a = lpRelaxation.getMatrixView();
 
-  std::vector<uint8_t> skipRow(lp.num_row_);
+  std::vector<uint8_t> skipRow(lp.num_row);
 
   // mark all rows that have continuous variables with a nonzero solution value
   // in the transformed LP to be skipped
   for (HighsInt col : mipsolver.mipdata_->continuous_cols) {
     if (transLp.boundDistance(col) == 0) continue;
 
-    const HighsInt start = lp.a_matrix_.start_[col];
-    const HighsInt end = lp.a_matrix_.start_[col + 1];
+    const HighsInt start = a.start[col];
+    const HighsInt end = a.start[col + 1];
 
     for (HighsInt i = start; i != end; ++i)
-      skipRow[lp.a_matrix_.index_[i]] = true;
+      skipRow[a.index[i]] = true;
   }
 
   HighsCutGeneration cutGen(lpRelaxation, cutpool);
@@ -68,36 +69,36 @@ void HighsModkSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   std::vector<HighsInt> intSystemIndex;
   std::vector<HighsInt> intSystemStart;
 
-  intSystemValue.reserve(lp.a_matrix_.value_.size() + lp.num_row_);
+  intSystemValue.reserve((size_t)lpRelaxation.numNonzeros() + lp.num_row);
   intSystemIndex.reserve(intSystemValue.size());
-  intSystemStart.reserve(lp.num_row_ + 1);
+  intSystemStart.reserve(lp.num_row + 1);
   intSystemStart.push_back(0);
 
   std::vector<HighsInt> inds;
   std::vector<double> vals;
   std::vector<double> scaleVals;
 
-  inds.reserve(lp.num_col_);
-  vals.reserve(lp.num_col_);
-  scaleVals.reserve(lp.num_col_);
+  inds.reserve(lp.num_col);
+  vals.reserve(lp.num_col);
+  scaleVals.reserve(lp.num_col);
 
   std::vector<double> upper;
   std::vector<double> solval;
   double rhs;
 
-  const HighsSolution& lpSolution = lpRelaxation.getSolution();
+  const HighsLpRelaxation::Solution lpSolution = lpRelaxation.getSolution();
   HighsInt numNonzeroRhs = 0;
-  HighsInt maxIntRowLen = 1000 + 0.1 * lp.num_col_;
+  HighsInt maxIntRowLen = 1000 + 0.1 * lp.num_col;
 
-  for (HighsInt row = 0; row != lp.num_row_; ++row) {
+  for (HighsInt row = 0; row != lp.num_row; ++row) {
     if (skipRow[row]) continue;
 
     bool leqRow;
 
-    if (lp.row_upper_[row] - lpSolution.row_value[row] <=
+    if (lp.row_upper[row] - lpSolution.row_value[row] <=
         mipsolver.mipdata_->feastol)
       leqRow = true;
-    else if (lpSolution.row_value[row] - lp.row_lower_[row] <=
+    else if (lpSolution.row_value[row] - lp.row_lower[row] <=
              mipsolver.mipdata_->feastol)
       leqRow = false;
     else
@@ -110,14 +111,14 @@ void HighsModkSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     lpRelaxation.getRow(row, rowlen, rowinds, rowvals);
 
     if (leqRow) {
-      rhs = lp.row_upper_[row];
+      rhs = lp.row_upper[row];
       inds.assign(rowinds, rowinds + rowlen);
       vals.assign(rowvals, rowvals + rowlen);
     } else {
-      assert(lpSolution.row_value[row] - lp.row_lower_[row] <=
+      assert(lpSolution.row_value[row] - lp.row_lower[row] <=
              mipsolver.mipdata_->feastol);
 
-      rhs = -lp.row_lower_[row];
+      rhs = -lp.row_lower[row];
       inds.assign(rowinds, rowinds + rowlen);
       vals.resize(rowlen);
       std::transform(rowvals, rowvals + rowlen, vals.begin(),
@@ -187,7 +188,7 @@ void HighsModkSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
 
     numNonzeroRhs += (intrhs != 0);
 
-    intSystemIndex.push_back(lp.num_col_);
+    intSystemIndex.push_back(lp.num_col);
     intSystemValue.push_back(intrhs);
     intSystemStart.push_back(intSystemValue.size());
     integralScales.emplace_back(row, intscale);
@@ -244,24 +245,24 @@ void HighsModkSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
 
   k = 2;
   if (separateModKCuts<2>(intSystemValue, intSystemIndex, intSystemStart,
-                          cutpool, lp.num_col_, foundCut))
+                          cutpool, lp.num_col, foundCut))
     return;
 
   usedWeights.clear();
   k = 3;
   if (separateModKCuts<3>(intSystemValue, intSystemIndex, intSystemStart,
-                          cutpool, lp.num_col_, foundCut))
+                          cutpool, lp.num_col, foundCut))
     return;
 
   usedWeights.clear();
   k = 5;
   if (separateModKCuts<5>(intSystemValue, intSystemIndex, intSystemStart,
-                          cutpool, lp.num_col_, foundCut))
+                          cutpool, lp.num_col, foundCut))
     return;
 
   usedWeights.clear();
   k = 7;
   if (separateModKCuts<7>(intSystemValue, intSystemIndex, intSystemStart,
-                          cutpool, lp.num_col_, foundCut))
+                          cutpool, lp.num_col, foundCut))
     return;
 }

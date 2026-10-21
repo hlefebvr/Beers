@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "Highs.h"
+#include "lp_iface/LpSolverInterface.h"
 
 #include <bilevel/core/bilevel_greedy.h>
 #include <bilevel/core/bilevel_heuristic.h>
@@ -85,9 +86,10 @@ namespace highs::bilevel::core
         Real  time_limit      = Real(0);  //< seconds; 0 => 10% of the B&B time limit
         Count max_iteration   = Count(200);
         Real  bnb_time_limit  = Real(3600);
-        //< -t as given.  bnb_time_limit is re-based to -t minus the WALL
-        //< preparation time (set_heuristic_time_budget), so a budget sized
-        //< from it varies with machine load; size effort budgets from this.
+        //< -t as given, in every mode.  In wall mode (HBS_DETERMINISTIC=0)
+        //< bnb_time_limit is re-based to -t minus the WALL preparation time
+        //< (set_budget_after_preparation), so a budget sized from it varies
+        //< with machine load; in deterministic mode the two are equal.
         Real  nominal_time_limit = Real(3600);
         Count threads         = Count(1);
         bool  ipm_init        = false;    //< barrier for each model's first solve
@@ -241,15 +243,20 @@ namespace highs::bilevel::core
       // by the same 2 s floor.
       // HBS_HEUR_POOL_FRAC=0 restores the old root-work formula.
       // Wall-clock anchor for wall_left(); see note_callback_entry.
+      // Hard wall allowance after preparation; distinct from nominal work caps.
+      Real wall_budget_ = Real(-1);
+      void set_budget_after_preparation(Real remaining_wall)
+      {
+        wall_budget_ = remaining_wall;
+        if (!det_effort()) padm_opts_.bnb_time_limit = remaining_wall;
+      }
       Real heur_wall_at_entry_ = Real(0);
       std::chrono::steady_clock::time_point heur_wall_anchor_{};
       bool heur_wall_valid_ = false;
 
-      // Soft chain budget, WALL seconds (0.05 * bnb_time_limit).  A
-      // wall-clock overshoot detector, not an effort budget: every
-      // per-engine cap is tick-denominated, this one is not.  See the
-      // pool draw in kkt_heuristics.hpp, padm_run_root.
-      Real heur_pool_ = Real(0);      // total pool, WALL seconds
+      // Soft chain budget: backend work seconds in deterministic mode,
+      // wall seconds otherwise. Every producer charges the same denomination.
+      Real heur_pool_ = Real(0);
       // Drawn down by each heuristic in turn, by the main thread only.  The
       // greedy completion READS it on its own thread (heur_pool_left, in the
       // capped-completion config), but every such std::async is joined
@@ -545,7 +552,8 @@ namespace highs::bilevel::core
       // submit_primal's dual completion: the KKT LP (integrality and pairs
       // stripped, zero objective) with the primal block fixed per request;
       // built on the first request.  Original column bounds kept for reset.
-      std::unique_ptr<Highs> user_dual_lp_;
+      // An auxiliary LP on the LP interface (aux_lp).
+      std::unique_ptr<LpSolverInterface> user_dual_lp_;
       std::vector<double> user_dual_lb0_, user_dual_ub0_;
 
       // Options::builtin_root_heuristics: false switches the built-in ROOT

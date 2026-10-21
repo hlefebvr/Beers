@@ -38,6 +38,7 @@
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/instance_data.h>
 #include <bilevel/data/model_builder.h>
+#include "lp_iface/LpSolverInterface.h"
 #include <bilevel/data/sparse_vector.hpp>
 
 namespace highs::bilevel::core::slater
@@ -83,7 +84,8 @@ namespace highs::bilevel::core::slater
       // three inline copies produced them.
       // ---------------------------------------------------------------------
       void
-      add_slater_scaffold_rows(const Inputs& in, Highs& m, const std::string& tag,
+      add_slater_scaffold_rows(const Inputs& in, LpSolverInterface& m,
+                               const std::string& tag,
                                Index aux_base, bool homogeneous,
                                const std::vector<SparseVector>& D_rows,
                                const RealVector& b_dense,
@@ -94,10 +96,14 @@ namespace highs::bilevel::core::slater
       // The stationarity/dual constraints involve only dual variables, so
       // the (x, y)-projection of HPR + duals equals the plain HPR -- adding
       // the dual block would not change alpha_i or phi_max, only slow the
-      // ~#rows objective flips.  Presolve off so the objective flips
-      // warm-start from the previous basis.  (profile: docs/misc.md)
-      void
-      build_slater_hpr_lp(const Inputs& in, Highs& hpr, Count threads);
+      // ~#rows objective flips.  Assembled by ModelBuilder on a Highs used
+      // as a model only, then loaded into `hpr` (the caller's auxiliary
+      // LP: presolve off so the objective flips warm-start from the
+      // previous basis, primal simplex).  false when the HPR has a
+      // quadratic objective (a QP, which the LP interface does not take)
+      // or the load fails.  (profile: docs/misc.md)
+      bool
+      build_slater_hpr_lp(const Inputs& in, LpSolverInterface& hpr);
 
       // The Charnes-Cooper model for the per-dual Slater bound LPs (the
       // derivation lives at the call site): variables z (free on the LL
@@ -105,10 +111,10 @@ namespace highs::bilevel::core::slater
       // min phi_max t - dl' z.  target_rhs receives the per-dual rhs-flip
       // pattern the solve loop then applies one dual at a time.
       void
-      build_slater_cc_lp(const Inputs& in, Highs& cc,
+      build_slater_cc_lp(const Inputs& in, LpSolverInterface& cc,
                        const std::vector<SparseVector>& D_rows,
                          const RealVector& b_dense, const RealVector& alpha,
-                         Real phi_max, Count threads,
+                         Real phi_max,
                          std::vector<Real>& target_rhs);
 
       // The unscaled margin model for the coverability screen: all margins
@@ -116,23 +122,24 @@ namespace highs::bilevel::core::slater
       // never-targeted equality-row duals, 1 otherwise), maximized by the
       // caller's iterative loop.
       void
-      build_slater_screen_lp(const Inputs& in, Highs& screen, Index n_duals,
+      build_slater_screen_lp(const Inputs& in, LpSolverInterface& screen,
+                             Index n_duals,
                              const std::vector<SparseVector>& D_rows,
                              const RealVector& b_dense,
                              const RealVector& alpha,
-                             const std::vector<Real>& target_rhs,
-                             Count threads);
+                             const std::vector<Real>& target_rhs);
 
       // The certificate-row model: margin variables cs_i capped at
       // n_max / bound_i (0 where no CC bound exists), objective maximizing
       // normalized margins, plus the numerator budget row
       // dl' y_hat >= phi_max - n_max that keeps the row's rhs in scale.
       void
-      build_slater_cert_lp(const Inputs& in, Highs& cert, Index n_duals,
+      build_slater_cert_lp(const Inputs& in, LpSolverInterface& cert,
+                           Index n_duals,
                            const std::vector<SparseVector>& D_rows,
                            const RealVector& b_dense, const RealVector& alpha,
                            const RealVector& cc_bound, Real n_max,
-                           Real phi_max, Count threads);
+                           Real phi_max);
 
       // ---------------------------------------------------------------------
       // Slater-type aggregate dual bound.

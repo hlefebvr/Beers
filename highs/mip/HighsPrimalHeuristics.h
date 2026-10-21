@@ -34,7 +34,7 @@ class HighsPrimalHeuristics {
 
   void setupIntCols();
 
-  bool solveSubMip(HighsMipWorker& worker, const HighsLp& lp,
+  bool solveSubMip(HighsMipWorker& worker, HighsLp lp,
                    const HighsBasis& basis, double fixingRate,
                    std::vector<double> colLower, std::vector<double> colUpper,
                    HighsInt maxleaves, HighsInt maxnodes, HighsInt stallnodes);

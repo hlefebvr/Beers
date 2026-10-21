@@ -8,7 +8,9 @@
 // -----------------------------------------------------------------------------
 
 #include <bilevel/core/strategy_cuts.h>
+#include <bilevel/core/det_effort.hpp>
 
+#include <bilevel/data/aux_lp.h>
 #include <bilevel/data/log_layout.hpp>
 
 namespace highs::bilevel
@@ -246,9 +248,9 @@ build_cyclic_candidates(const Consensus& S)
       }
 
 int
-add_root_cuts(Highs& target, Highs& kel,
+add_root_cuts(Highs& target, Highs& hpr,
                     const InstanceData& data,
-                    double time_cap)
+                    double time_cap, int threads, double wall_cap)
       {
         using Real  = double;
         using Index = int;
@@ -256,8 +258,32 @@ add_root_cuts(Highs& target, Highs& kel,
         using SparseVector = highs::bilevel::util::SparseVector;
 
         const auto t0 = std::chrono::steady_clock::now();
-        auto S = detect(kel, data);
+        auto S = detect(hpr, data);
         if (!S.ok) return Count(0);
+        // The closure is an LP.  A quadratic leader objective would make
+        // the HPR a QP, which the LP interface does not take (the family's
+        // minorants are linear anyway): no closure then.
+        if (::highs::bilevel::util::hgs_num_qnzs(hpr) > 0)
+          {
+            if (::highs::bilevel::util::hbs_verbose())
+              std::cout << "[strat-cuts] quadratic leader objective: "
+                           "no LP closure\n";
+            return Count(0);
+          }
+        // rows are appended between solves: keep the basis warm (presolve
+        // off)
+        std::unique_ptr<LpSolverInterface> kel =
+          ::highs::bilevel::util::make_aux_lp(
+            ::highs::bilevel::util::aux_lp_backend(target),
+            ::highs::bilevel::util::aux_lp_settings(threads,
+                                                    /*presolve_off=*/true));
+        if (!kel || ::highs::bilevel::util::aux_lp_load(*kel, hpr.getLp())
+                      != LpReturn::kOk)
+          {
+            if (::highs::bilevel::util::hbs_verbose())
+              std::cout << "[strat-cuts] kelley LP not built; stop\n";
+            return Count(0);
+          }
         const int n = int(S.node_col.size());
         int n_tree = 0;
         for (int c = 0; c < S.num_comps; ++c)
@@ -275,25 +301,39 @@ add_root_cuts(Highs& target, Highs& kel,
 
         Count n_cuts = 0;
         Real bound0 = Real(0), bound = Real(0);
+        const bool det = det_effort();
+        const double stop_work = kel->effort() + time_cap * det_ticks_per_sec();
         const int max_iter = 400;
         for (int it = 0; it < max_iter; ++it)
           {
-            ::highs::bilevel::util::hgs_optimize(kel);
-            if (::highs::bilevel::util::hgs_status(kel) != MIPSolverExitCode::OPTIMAL)
+            const double elapsed_before = std::chrono::duration<double>(
+              std::chrono::steady_clock::now() - t0).count();
+            const double wall_left = wall_cap - elapsed_before;
+            if (!(wall_left > 0) ||
+                (det ? kel->effort() >= stop_work : elapsed_before >= time_cap))
+              break;
+            LpSolveRequest request;
+            request.time_limit = det ? wall_left
+              : std::min(wall_left, time_cap - elapsed_before);
+            if (det) request.work_deadline = stop_work;
+            LpSolveResult kel_result;
+            kel->solve(request, kel_result);
+            if (::highs::bilevel::util::aux_lp_exit_code(*kel, kel_result, "strat-cuts kelley")
+                  != MIPSolverExitCode::OPTIMAL)
               {
                 if (::highs::bilevel::util::hbs_verbose())
                   std::cout << "[strat-cuts] kelley LP not optimal; stop\n";
                 break;
               }
-            bound = ::highs::bilevel::util::hgs_obj_val(kel);
+            bound = kel->objectiveValue();
             if (it == 0) bound0 = bound;
             std::vector<Real> yhat(n, Real(0));
             Real cur = Real(0);
             for (int v = 0; v < n; ++v)
               {
                 if (S.node_y[v] != Index(-1))
-                  yhat[v] = ::highs::bilevel::util::hgs_x(kel, S.node_y[v]);
-                cur += S.node_w[v] * ::highs::bilevel::util::hgs_x(kel, S.node_col[v]);
+                  yhat[v] = ::highs::bilevel::util::aux_lp_x(*kel, S.node_y[v]);
+                cur += S.node_w[v] * ::highs::bilevel::util::aux_lp_x(*kel, S.node_col[v]);
               }
             const auto sep = separate(S, yhat);
 
@@ -318,8 +358,8 @@ add_root_cuts(Highs& target, Highs& kel,
               for (const auto& kv : coef)
                 row.add_entry(kv.first, kv.second);
               const std::string cname = "strat_cut_" + std::to_string(n_cuts);
-              ::highs::bilevel::util::hgs_add_constr(kel, row.num_nonzeros(), row.indices(), row.values(),
-                            ::highs::bilevel::util::hgs_greater_equal(), cut_rhs, cname);
+              ::highs::bilevel::util::aux_lp_add_constr(*kel, row.num_nonzeros(), row.indices().data(), row.values().data(),
+                            ::highs::bilevel::util::hgs_greater_equal(), cut_rhs);
               ::highs::bilevel::util::hgs_add_constr(target, row.num_nonzeros(), row.indices(), row.values(),
                                ::highs::bilevel::util::hgs_greater_equal(), cut_rhs, cname);
               ++n_cuts;
@@ -344,7 +384,7 @@ add_root_cuts(Highs& target, Highs& kel,
             if (!any) break;
             const Real elapsed = std::chrono::duration<Real>(
               std::chrono::steady_clock::now() - t0).count();
-            if (elapsed > time_cap)
+            if (!det && elapsed > time_cap)
               {
                 if (::highs::bilevel::util::hbs_verbose())
                   std::cout << "[strat-cuts] time cap hit\n";

@@ -10,6 +10,13 @@ separately. If you are auditing the fork for behavioural divergence from upstrea
 non-bilevel models, **this is the file to read**; nothing else in the fork changes results
 for a model carrying no complementarity pairs.
 
+Since the LP interface (`lp_solver_interface.md`), all of this lives behind
+the default `highs` LP backend. The node-LP reoptimization stack recorded in
+the `node_lp_*.md` notes (exact cutoff pricing, reconstruction, persistence,
+dual row PRICE, position maps, trace capture) is part of that backend too:
+`highs-upstream` executes pristine HiGHS without it and `cplex` has its own
+engine. See [the feature table](lp_solver_interface.md#tuned-backend-node-lp-features).
+
 ---
 
 ## Why the LP layer needed work at all
@@ -87,7 +94,7 @@ The interesting case is what does *not* bump it:
   of magnitude rarer here than additions.
 
 Entry points: `restoreDualEdgeWeights()`, `consumeCarriedDualEdgeWeights()`,
-`clearCarriedDualEdgeWeights()`. Diagnostic gate: `HBS_DSE_CARRY`.
+`clearCarriedDualEdgeWeights()`. Gate: the `simplex_carry_dse_weights` option.
 Derivation and measurement: [`node_lp_fast_lanes.md`](node_lp_fast_lanes.md) §"Carried DSE weights".
 
 ### 2.3 The partitioned row-wise matrix — `HEkk.cpp`
@@ -112,7 +119,7 @@ to the snapshot taken when the duals were computed. Both conditions are necessar
 installed basis decouples `workDual_` from the `computeDual` snapshot, and the values could
 coincide on a different LP.
 
-Gate: `HBS_EKK_DUAL_REUSE`.
+Unconditional since 2026-10-20 (the `HBS_EKK_DUAL_REUSE=0` A/B switch was removed).
 
 ## 3. Probing without disturbing the anchor basis — REMOVED
 
@@ -130,7 +137,8 @@ describes what the probe does now.
   **adaptive backstop guard** in `returnFromSolve` watches a window of per-solve iteration
   counts and latches the freeze off if it degrades. Because `iteration_count_` is cumulative
   across a bounds-only warm re-solve, the guard snapshots it on entry to recover this solve's
-  delta. Gate: `HBS_NO_FROZEN_RANDVEC` (the only one; the guard latch itself is deliberately
+  delta. Gate: the `simplex_freeze_random_vectors` option (the `HBS_NO_FROZEN_RANDVEC`
+  force-off was removed on 2026-10-20; the guard latch itself is deliberately
   unconditional -- it is the safety net, so there is no opt-out knob).
   Measurement: [`node_lp_fast_lanes.md`](node_lp_fast_lanes.md).
 - **`cumulativeSyntheticTick()`** — exposes cumulative simplex work (HFactor's

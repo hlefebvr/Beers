@@ -4,6 +4,7 @@
 #include "bilevel/core/solver.h"
 #include "Highs.h"
 #include "TestUtil.hpp"
+#include "lp_iface/LpSolverInterface.h"
 
 #include <cfenv>
 #include <chrono>
@@ -239,6 +240,24 @@ int main() {
     std::fesetround(FE_TONEAREST);
     check(rounded.outcome != Outcome::kImprovingDirection,
           "unsupported rounding modes cannot certify a direction");
+  }
+  // Deterministic structural admission and LP allowance, independent of wall
+  // phase caps. Exhaustion stays inconclusive; a generous cap keeps the exact
+  // known recession certificate. Exercise each compiled engine explicitly.
+  std::vector<LpBackendKind> backends{LpBackendKind::kHiGHS};
+  for (const auto kind : {LpBackendKind::kHiGHSUpstream, LpBackendKind::kCplex})
+    if (lpBackendAvailable(kind)) backends.push_back(kind);
+  const auto ray_data = instance({0}, {inf}, {1});
+  for (const auto backend : backends) {
+    const auto deadline = Clock::now() + std::chrono::seconds(10);
+    const auto tiny = highs::bilevel::core::check_follower_unboundedness(
+        ray_data, 1, deadline, backend, .5);
+    check(tiny.outcome == Outcome::kInconclusive && !tiny.lp_solved && tiny.work == .5,
+          "tiny deterministic structural budget cannot certify a ray");
+    const auto generous = highs::bilevel::core::check_follower_unboundedness(
+        ray_data, 1, deadline, backend, 1e10);
+    check(generous.outcome == Outcome::kImprovingDirection && generous.lp_solved,
+          "generous deterministic budget preserves exact recession certificate");
   }
   unlimited_api_budget();
   return hbs_test::failures ? 1 : 0;

@@ -7,7 +7,8 @@
 
 #include "bilevel/data/env_flag.hpp"
 #include "bilevel/data/log_layout.hpp"
-#include "mip/HighsAuxiliarySolve.h"
+#include "lp_iface/HighsLpBackend.h"
+#include "lp_iface/LpSolverInterface.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <map>
 #include <set>
+#include <type_traits>
 #include <vector>
 
 #include "Highs.h"
@@ -22,6 +24,11 @@
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsCutSense.h"
 #include "mip/HighsMipSolverData.h"
+
+// The EF's block rows (BlockRow::index, HighsInt) go to the LP interface's
+// addRows unconverted.
+static_assert(std::is_same<LpIndex, HighsInt>::value,
+              "HighsSdRootAggregate passes HighsInt index arrays as LpIndex");
 
 namespace {
 
@@ -861,41 +868,48 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   if (!closed_form_projection && ef_enabled) {
     const double t0 = mipsolver.timer_.read();
     const double tl = mipsolver.options_mip_->time_limit;
-    Highs probe;
     // Solved the way the root LP is solved (the relaxation's simplex
-    // settings), not as a default Highs: on opm2-z10-s4 the default probe
-    // took 62 s for an LP the root then solved in 19 s.
-    HighsLpRelaxation::applyRelaxationSolverOptions(probe,
-                                                    *mipsolver.options_mip_);
-    probe.setOptionValue("output_flag", false);
-    // No `threads` here: the solve goes through runAuxiliary(), which sets
-    // it to fit the calling thread (mip/HighsAuxiliarySolve.h).  A pinned
-    // threads=1 made this probe fail on every -j >= 2 run -- no EF row, a
-    // weaker root bound (interKP-500-100-4-3: 2415 vs 4212) and a 5x
-    // larger tree.
+    // settings), not with a solver's defaults: on opm2-z10-s4 the default
+    // probe took 62 s for an LP the root then solved in 19 s.  The neutral
+    // part (log off, the MIP's seed and feasibility tolerances) goes to
+    // every backend; the simplex tuning is HiGHS set-up.  Serial on the
+    // calling thread: a pinned threads=1 made this probe fail on every
+    // -j >= 2 run -- no EF row, a weaker root bound (interKP-500-100-4-3:
+    // 2415 vs 4212) and a 5x larger tree.
+    std::unique_ptr<LpSolverInterface> probe =
+        createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_));
+    LpSettings probe_settings =
+        HighsLpRelaxation::relaxationSettings(*mipsolver.options_mip_);
+    probe_settings.threads = LpThreads::kSerial;
+    if (probe) {
+      if (HighsLpBackend* backend = HighsLpBackend::from(probe.get()))
+        HighsLpRelaxation::applyRelaxationTuning(*backend,
+                                                 *mipsolver.options_mip_);
+      if (probe->configure(probe_settings) == LpReturn::kError) probe.reset();
+    }
+    LpSolveRequest probe_request;
     if (tl < kHighsInf) {
       const double remaining = tl - t0;
       if (remaining <= 0) {
         reportRoot("time limit reached before the plain probe");
         return 0;
       }
-      probe.setOptionValue("time_limit", remaining);
+      probe_request.time_limit = remaining;
     }
     HighsLp plainlp = mipdata.presolvedModel;
     plainlp.integrality_.clear();
     plainlp.bilevel_ = decltype(plainlp.bilevel_)();
     bool gate_violated = false;
     double margin = 0.0;
-    const double probe_ticks0 = probe.cumulativeSyntheticTick();
+    LpSolveResult probe_result;
     const bool probe_errored =
-        probe.passModel(plainlp) != HighsStatus::kOk ||
-        runAuxiliary(probe) == HighsStatus::kError;
+        !probe ||
+        HighsLpBackend::loadHighsLpInto(*probe, plainlp) != LpReturn::kOk ||
+        probe->solve(probe_request, probe_result) == LpReturn::kError;
     probe_secs = mipsolver.timer_.read() - t0;
-    if (!probe_errored &&
-        probe.getModelStatus() == HighsModelStatus::kOptimal) {
+    if (!probe_errored && probe_result.status == LpStatus::kOptimal) {
       double scale = 1.0;
-      margin = sdGateMargin(d.block, d.ncol0, d.nl,
-                            probe.getSolution().col_value, scale);
+      margin = sdGateMargin(d.block, d.ncol0, d.nl, probe->colValues(), scale);
       gate_violated = margin < -1e-6 * scale;
       // Keep the plain optimum as a SECOND root-heuristic seed
       // (HBS_SD_DUAL_SEED, default on; =0 opts out).  The rows appended
@@ -908,15 +922,24 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // ever an ADDITIONAL candidate seed -- delivery of the rows, the
       // root bound and the tree are untouched.
       if (envFrac("HBS_SD_DUAL_SEED", 1.0) != 0.0)
-        mipdata.sd_plain_rootlpsol = probe.getSolution().col_value;
+        mipdata.sd_plain_rootlpsol = probe->colValues();
       // Vacuous gate: keep the probe's basis to seed the first root LP
-      // (HighsMipSolverData::seedRootLpFromVacuousProbe).
-      mipdata.sd_gate_vacuous = !gate_violated && probe.getBasis().valid;
+      // (HighsMipSolverData::seedRootLpFromVacuousProbe).  The MIP keeps it
+      // as a HighsBasis (the restart code edits it in HiGHS's index space);
+      // the conversion works for any backend.
+      mipdata.sd_gate_vacuous = !gate_violated && probe->basisValid();
       if (mipdata.sd_gate_vacuous) {
-        mipdata.sd_probe_basis = probe.getBasis();
-        mipdata.sd_probe_iters = probe.getInfo().simplex_iteration_count;
-        mipdata.sd_probe_ticks =
-            probe.cumulativeSyntheticTick() - probe_ticks0;
+        LpBasis basis;
+        probe->getBasis(basis);
+        mipdata.sd_probe_basis = HighsBasis();
+        HighsLpBackend::toHighsBasis(basis, mipdata.sd_probe_basis);
+        // A valid HiGHS basis is always "useful"; the neutral basis has no
+        // such flag (as HighsLpRelaxation::getBasis).
+        mipdata.sd_probe_basis.useful = mipdata.sd_probe_basis.valid;
+        mipdata.sd_probe_iters = (HighsInt)probe_result.simplex_iterations;
+        // The probe's work in LP work units: the same unit as the main
+        // LP's effort(), which firstlp_ticks_ reads.
+        mipdata.sd_probe_ticks = probe_result.work;
       } else {
         mipdata.sd_probe_basis = HighsBasis();
         mipdata.sd_probe_iters = 0;
@@ -929,62 +952,69 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                    "(probe %.2fs/%lld iters)\n",
                    margin, gate_violated ? "EF" : "VACUOUS, no EF",
                    mipsolver.timer_.read() - t0,
-                   (long long)probe.getInfo().simplex_iteration_count);
+                   (long long)probe_result.simplex_iterations);
     } else if (probe_errored) {
       // Never expected, and it silently costs the EF row and the dual seed
       // (it did, at every -j >= 2, while the probe ran with threads=1), so
       // it is part of the default-view verdict.
       verdict = "plain probe solve failed, corners only";
     } else {
-      verdict = "plain probe not optimal (" +
-                probe.modelStatusToString(probe.getModelStatus()) +
-                "), corners only";
+      verdict = std::string("plain probe not optimal (") +
+                lpStatusToString(probe_result.status) + "), corners only";
       if (sdVerbose())
         highsLogUser(log_options, HighsLogType::kInfo,
                    "[sd-root-agg] plain probe not optimal (%s); corners "
                    "only\n",
-                   probe.modelStatusToString(probe.getModelStatus()).c_str());
+                   lpStatusToString(probe_result.status));
     }
     if (gate_violated) {
       const double ta = mipsolver.timer_.read();
-      Highs ef;
-      ef.setOptionValue("output_flag", false);
-      ef.setOptionValue("presolve", kHighsOnString);
-      // no `threads` (runAuxiliary, as for the probe above)
+      // The extended formulation: solved cold with its own presolve, serial
+      // on the calling thread; every other setting is the backend's default.
+      std::unique_ptr<LpSolverInterface> ef =
+          createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_));
+      LpSettings ef_settings;
+      ef_settings.output = LpToggle::kOff;
+      ef_settings.presolve = LpToggle::kOn;
+      ef_settings.threads = LpThreads::kSerial;
+      bool ef_ok = ef && ef->configure(ef_settings) != LpReturn::kError;
+      LpSolveRequest ef_request;
       if (tl < kHighsInf) {
         const double remaining = tl - ta;
         if (remaining <= 0) {
           reportRoot("time limit reached before the EF");
           return 0;
         }
-        ef.setOptionValue("time_limit", remaining);
+        ef_request.time_limit = remaining;
       }
       // The plain probe model is reused as the EF base; z columns + block
-      // rows on top, solved cold with its own presolve.
-      bool ef_ok = true;
-      {
-        HighsLp eflp = std::move(plainlp);
-        if (ef.passModel(std::move(eflp)) != HighsStatus::kOk)
-          ef_ok = false;
-      }
+      // rows on top.
+      if (ef_ok)
+        ef_ok = HighsLpBackend::loadHighsLpInto(*ef, std::move(plainlp)) ==
+                LpReturn::kOk;
       if (ef_ok) {
         const std::vector<double> zeros(d.nl, 0.0);
-        std::vector<double> lbs(d.nl, -kHighsInf), ubs(d.nl, kHighsInf);
-        ef_ok = ef.addCols(d.nl, zeros.data(), lbs.data(), ubs.data(), 0,
-                           nullptr, nullptr, nullptr) == HighsStatus::kOk;
+        const std::vector<double> lbs(d.nl, -kHighsInf), ubs(d.nl, kHighsInf);
+        // no nonzeros: the z columns enter A through the block rows
+        const std::vector<LpIndex> starts(d.nl, 0);
+        ef_ok = ef->addCols((LpIndex)d.nl, zeros.data(), lbs.data(),
+                            ubs.data(), 0, starts.data(), nullptr,
+                            nullptr) == LpReturn::kOk;
       }
-      if (ef_ok)
+      if (ef_ok) {
+        const LpIndex row_start = 0;
         for (const BlockRow& r : d.block)
-          if (ef.addRow(r.lo, r.up, (HighsInt)r.index.size(),
-                        r.index.data(), r.value.data()) != HighsStatus::kOk) {
+          if (ef->addRows(1, &r.lo, &r.up, (LpIndex)r.index.size(), &row_start,
+                          r.index.data(), r.value.data()) != LpReturn::kOk) {
             ef_ok = false;
             break;
           }
-      if (ef_ok && runAuxiliary(ef) == HighsStatus::kOk &&
-          ef.getModelStatus() == HighsModelStatus::kOptimal) {
+      }
+      LpSolveResult ef_result;
+      if (ef_ok && ef->solve(ef_request, ef_result) == LpReturn::kOk &&
+          ef_result.status == LpStatus::kOptimal) {
         have_agg_row = sdAggregateBlock(
-            log_options, d.block, d.ncol0, d.nl, d.nrow0,
-            ef.getSolution().row_dual,
+            log_options, d.block, d.ncol0, d.nl, d.nrow0, ef->rowDuals(),
             mipdata.presolvedModel.col_lower_,
             mipdata.presolvedModel.col_upper_, drop_shift_cap, agg_inds,
             agg_vals, agg_rhs);
@@ -994,13 +1024,12 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
           highsLogUser(log_options, HighsLogType::kInfo,
                        "[sd-root-agg] EF cold solve: %lld simplex iterations, "
                        "EF LP %.6g\n",
-                       (long long)ef.getInfo().simplex_iteration_count,
-                       ef.getInfo().objective_function_value);
+                       (long long)ef_result.simplex_iterations,
+                       ef_result.objective);
       } else {
         ef_secs = mipsolver.timer_.read() - ta;
-        verdict = "EF not solved to optimality (" +
-                  ef.modelStatusToString(ef.getModelStatus()) +
-                  "), no aggregated row";
+        verdict = std::string("EF not solved to optimality (") +
+                  lpStatusToString(ef_result.status) + "), no aggregated row";
       }
     }
   }

@@ -80,31 +80,23 @@ pool latch never suppresses it -- a `kFirst` heuristic cannot starve the built-i
 spent pool cannot silence a user heuristic. A root user heuristic is skipped only when the
 round is already at the root bound or the wall deadline has passed.
 
-The cap is cooperative: the solver cannot preempt user code, so poll `ctx.should_stop()` /
-`ctx.time_left()`. At `-j >= 2` the root pass starts its cold PADM lanes on their own threads
-*before* the `kFirst` slot, so they run concurrently with every root user heuristic: the
-user's wall time competes with the lane threads for cores. `ctx.effort_budget()` publishes the deterministic budget of the call (effort
-seconds under `HBS_DETERMINISTIC`, see `determinism.md`) for heuristics that want to size
-their own work reproducibly -- the solver itself only enforces the wall cap, so a user
-heuristic's determinism is the user's responsibility.
+The cap is cooperative: the solver cannot preempt user code, so poll
+`ctx.should_stop()`. In deterministic mode, `ctx.time_left()` returns remaining
+backend work seconds, not elapsed wall seconds. Solver LP/certification services
+debit this allowance, with a fixed admission charge for zero-pivot calls; the
+remaining separation/node pool is respected. `should_stop()` also checks the
+global hard wall deadline. Callbacks must use deterministic own iteration limits
+for computation outside those services. Fixed-backend reproducibility assumes
+the callback itself is deterministic and the global deadline does not bind.
 
-**Determinism.** In deterministic mode (`HBS_DETERMINISTIC`, the default) the solver's own
-work for your heuristic -- `follower_response` and the certification of your submissions -- is
-tick-budgeted: both draw on an account of the call's cap in effort seconds, the follower LPs
-are interrupted in simplex ticks, and the slot-end certification stops on the repair LPs'
-ticks (`HighsCallbackInput::user_solution_cert_ticks`) plus, for the non-simplex part of each
-certification (postsolve, feasibility check, call overhead), 5000 + (nnz + cols + rows) of the
-KKT model -- about 22 us on hp1.dat-100 at the reference rate -- with the `-t` deadline as the
-only wall stop. The account is always the full call cap, also at the separation rounds and
-nodes: their wall pools only decide whether the heuristic fires. Your `run()` is measured in wall time: a run is reproducible as long as no wall cap
-(per-call cap, node / sepa pool, `-t`) binds. For reproducible runs, bound your own work by
-iteration counts and treat the cap as a safety net. (`ctest hbs_user_heur_det` runs such a
-heuristic with the machine loaded and requires identical verdicts, objective and nodes.)
+`HBS_DETERMINISTIC=1` serializes the bilevel algorithm even if multiple threads
+are requested. `=0` retains the parallel tree/root probe/root race/PADM lanes and
+wall budgets. See [determinism.md](determinism.md) for backend-local work units,
+limits and the superseded historical wall-pool compromise.
 
-The context and the sink are **not thread-safe**: call them (including
-`follower_response` and every `submit_*`) only from the thread `run()` runs on.
-Outside deterministic mode `follower_response` runs on the wall time actually left and
-returns `kFailed` at once when less than 1 ms remains.
+The context and sink are **not thread-safe**: call services and submissions
+only from the thread running `run()`. In wall mode, `follower_response` uses
+the actual remaining allowance and fails immediately below 1 ms.
 
 ## Candidates
 

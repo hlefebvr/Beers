@@ -14,6 +14,7 @@
 
 #include <bilevel/core/kkt_heuristics.h>
 
+#include <bilevel/data/aux_lp.h>
 #include <bilevel/data/log_layout.hpp>
 
 // kSolutionSource* -- the lane letters an injected candidate reports with.
@@ -409,12 +410,15 @@ namespace highs::bilevel
         // 30 s keeps every measured hit (5.6-26 s at -t 300) and halves the
         // burn where the start LP alone costs 40-55 s (ex9/ex10)
         //
-        // Sized from the NOMINAL -t, not bnb_time_limit: that one is -t
-        // minus the wall preparation time, so 0.1 of it moved with machine
-        // load, and a fallback that runs to its cap (mine-90-10_50_50:
-        // result=time-nofeas) stopped its last LP at a load-dependent
-        // iteration under HBS_DETERMINISTIC.  heur_budget still clamps the
-        // cap to the effort and wall actually left.
+        // Sized from the NOMINAL -t (#27): bnb_time_limit used to be -t
+        // minus the wall preparation time in every mode, so 0.1 of it moved
+        // with machine load, and a fallback that runs to its cap
+        // (mine-90-10_50_50: result=time-nofeas) stopped its last LP at a
+        // load-dependent iteration under HBS_DETERMINISTIC.  Deterministic
+        // mode now keeps bnb_time_limit nominal anyway
+        // (set_budget_after_preparation); nominal_time_limit makes this cap
+        // the same in wall mode.  heur_budget still clamps the cap to the
+        // effort and wall actually left.
         const double t = root_primal_config().dvs_nopoint_time;
         if (t >= 0.0)
           return t;
@@ -1209,7 +1213,7 @@ namespace highs::bilevel
         // its cap and returns nothing is precisely the spend worth
         // charging.
         if (round_budgeted_)
-          m_.charge_heur_spent(pol.secs);
+          m_.charge_heur_spent(det_effort() ? pol.effort : pol.secs);
         if (pol.found)
           {
             cands_.push_back(std::move(pol));
@@ -1674,15 +1678,16 @@ namespace highs::bilevel
       {
         P.det = det_effort();
         P.ticks_per_sec = det_ticks_per_sec();
-        P.wall_cap = double(std::max(Real(0.05), r_.heur_.wall_left(data_out)));
+        P.wall_cap = double(std::max(Real(0), r_.heur_.wall_left(data_out)));
         // Hard wall safety clamp relative to the cap (kHeurWallFactor): the
         // work model underestimates huge cold LP solves / presolve / IPM
         // starts (ex9_50_50: a 1 s lane took 4.9 s), so a call may not
         // exceed max(1, factor x cap) + 0.05 s of wall (the floor keeps a
         // cap that heur_budget shrank from turning the clamp into a
         // load-dependent stop).
-        P.wall_cap = std::min(P.wall_cap,
-                              std::max(1.0, kHeurWallFactor * P.time_cap) + 0.05);
+        if (!P.det)
+          P.wall_cap = std::min(P.wall_cap,
+                                std::max(1.0, kHeurWallFactor * P.time_cap) + 0.05);
         // DVS applies the same rule on its own copy of the two constants --
         // it must not reach into the model -- so they come from the one
         // place that reads them.
@@ -2100,7 +2105,7 @@ namespace highs::bilevel
             try { found = fut.get(); }
             catch (const std::exception&) {}
             const Real secs = det_effort()
-              ? cap  // deterministic: charge the cap, not the measured wall
+              ? Real(r_.heur_.rounding_->effort_used() / det_ticks_per_sec())
               : std::chrono::duration<Real>(
                   std::chrono::steady_clock::now() - t0).count();
             r_.heur_.round_node_secs_ += secs;
@@ -2349,6 +2354,7 @@ namespace highs::bilevel
                 // vanished from both channels.  Measured on co-100_0_100: a
                 // greedy candidate produced, the polish run, and no
                 // round-cand line in the table or the attribution.
+                pc.effort = Real(r_.heur_.rounding_->effort_used() / det_ticks_per_sec());
                 pc.secs = std::chrono::duration<Real>(
                   std::chrono::steady_clock::now() - t0).count();
                 r_.heur_.record_heur_result(
@@ -2371,6 +2377,7 @@ namespace highs::bilevel
                 split_kkt_solution(pc.full, pc.xy, pc.duals);
               }
           }
+        pc.effort = Real(r_.heur_.rounding_->effort_used() / det_ticks_per_sec());
         pc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
         r_.heur_.record_heur_result(
@@ -2546,7 +2553,7 @@ namespace highs::bilevel
         // clock that stopped before the engines ahead of it ran.
         spec.wall_anchor = std::chrono::steady_clock::now();
         spec.wall_left = r_.heur_.wall_left(data_out);
-        spec.wall_cap = det_effort() ? std::max(Real(1), spec.wall_left)
+        spec.wall_cap = det_effort() ? std::max(Real(0), spec.wall_left)
                                      : time_cap;
         spec.effort_left = r_.heur_.bnb_time_left(data_out);
         spec.penalty0 = penalty0;
@@ -2583,48 +2590,13 @@ namespace highs::bilevel
           padm_run_core(r_.heur_.padm_problem_, spec, pass_best, padm_t0);
         cand.secs = res.secs;   // also without a point: the no-point cap charges it
         cand.effort = res.effort;
+        r_.heur_.charge_heur_spent(det_effort() ? res.effort : res.secs);
         if (res.gave_up)
           {
             r_.heur_.record_heur_result({row, false, Real(0), res.secs});
             return cand;
           }
 
-        // Pool draw: WALL seconds, matching the pool itself.
-        //
-        // This used to charge deterministic pseudo-seconds under det mode,
-        // to keep heur_pool_left() machine-independent.  That made
-        // heur_spent_ a sum of two different units -- greedy and the polish
-        // charge steady_clock, PADM charged ticks -- compared against a pool
-        // that is itself 0.05 * bnb_time_limit, i.e. WALL.  A wall-sized
-        // pool cannot be drawn down by tick-denominated spending without a
-        // conversion, and that conversion is the ~3x calibration tolerance
-        // documented in determinism.md; the budget's MEANING then drifted
-        // with machine speed on the engine that owns most of the survivals.
-        //
-        // The soft pool is a WALL-CLOCK OVERSHOOT DETECTOR: its whole job is
-        // to notice that one heuristic ran long and stop the chain.  So it
-        // is sized in wall, charged in wall, and compared in wall.
-        //
-        // Per-ENGINE caps stay TICK-denominated -- PADM's budget_ticks,
-        // greedy's follower-LP budget, BilevelRounding::remaining() -- so
-        // what an individual heuristic is allowed to do remains
-        // deterministic.  The handoff at heur_pool_left() -> padm_run_root's
-        // time_cap is therefore a deliberate wall->tick conversion: the pool
-        // says how much wall is left, the engine spends it as ticks, and the
-        // charge-back above records what it actually cost in wall so the
-        // pool keeps tracking reality.
-        //
-        // ACCEPTED COST (user decision, 2026-09-19): an engine finishing
-        // just before or just after the soft budget can flip the chain's
-        // stop on a wall read, so the chain length is not bit-deterministic
-        // at that boundary.  HBS_DETERMINISTIC still governs every per-engine
-        // budget except two sized from the pool: this PADM run's time_cap
-        // (heur_pool_left() above), which carries the wall the engines ahead
-        // of it drew from the pool, and the PADM lane cap (heur_pool_, the
-        // undrawn pass-entry pool), whose load-dependent digits come from
-        // the wall-reduced bnb_time_limit it is sized from
-        // (docs/determinism.md, issue #27).
-        r_.heur_.charge_heur_spent(res.secs);
         r_.heur_.record_heur_result(
           {row, res.found, res.found ? res.obj : Real(0), res.secs});
         if (!res.found)
@@ -2711,7 +2683,7 @@ namespace highs::bilevel
                 // A lane (clamp_every) has ONE tick budget: the rescue gets
                 // what the first attempt left of it, in ticks, so whether
                 // and how long it runs never depends on the wall.
-                const Real rescue_cap = spec.clamp_every
+                const Real rescue_cap = (spec.clamp_every || det_effort())
                   ? spec.time_cap - padm_effort(elapsed)
                   : std::min(spec.time_cap, spec.effort_left - elapsed);
                 if (::highs::bilevel::util::hbs_env_on("HBS_PADM_DEBUG",
@@ -2737,7 +2709,7 @@ namespace highs::bilevel
                     // what is left AFTER it, so the rescue cannot overrun
                     // the cap by the build time.
                     const Real run_wall_left =
-                      std::max(Real(0.05), spec.run_wall_cap - since(t0));
+                      std::max(Real(0), spec.run_wall_cap - since(t0));
                     // same denomination as the first attempt: budget in
                     // ticks (det mode), wall stays the outer deadline
                     const Real wall_left_now =
@@ -2745,7 +2717,7 @@ namespace highs::bilevel
                     padm_options
                       .initial_penalty_param(spec.penalty_auto)
                       .time_limit(std::min(run_wall_left, det_effort()
-                        ? std::max(Real(1), wall_left_now - elapsed)
+                        ? std::max(Real(0), wall_left_now)
                         : rescue_cap))
                       .tick_limit(det_effort()
                         ? double(rescue_cap) * det_ticks_per_sec()
@@ -2872,44 +2844,25 @@ namespace highs::bilevel
                 spec.penalty0 = user_penalty
                   ? r_.heur_.padm_opts_.initial_penalty
                   : (scale_aware ? spec.penalty_auto : Real(1));
-                // The rescue re-runs at the scale-aware value, which a
-                // scale-aware open has already run.  For the low open it
-                // is padm_run_root's rescue with a second full TICK budget
-                // (the MIP thread may wait for it at the join), but bounded
-                // by what is left of the lane's wall cap (run_wall_cap
-                // below); its -t clamp `wall_left_now - elapsed`
-                // subtracts the elapsed time once more although wall_left_now
-                // is already measured from the anchor (inherited from the
-                // serial path, where changing it would break -j 1 identity;
-                // it only makes the clamp stricter).
+                // A rescue shares this run's work account and global
+                // deadline, including replacement model construction.
                 spec.rescue = !user_penalty && !scale_aware;
                 spec.time_cap = L.time_cap;
                 spec.wall_anchor = L.wall_anchor;
                 spec.wall_left = L.wall_left;
-                // TICKS stop a lane: every LP block solve is tick-clamped to
-                // the run's remaining budget (clamp_every_solve below), so
-                // its result is a function of its tick budget only.  The
-                // wall cap is a SAFETY NET at kLaneWallFactor x the budget,
-                // counted from t0 (build and stall rescue included), within
-                // the -t wall; it fires only when the tick calibration
-                // mis-rates the lane's work by more than that factor --
-                // OR30x250-0.25_9.dat-0 runs one 1st-block LP at ~5x (1.3e9
-                // ticks in 30 s against a 6 s pool at -t 120).  MIP 1st
-                // blocks (imposed integrality) and IPM init count no ticks:
-                // such a lane is bounded by this net only -- if it completes
-                // on its own its point is kept (deterministic), if the net
-                // cuts it the point is dropped.  A lane the wall cuts holds
-                // a timing-dependent point and contributes nothing (its
-                // candidate is dropped at the join).
-                const Real lane_cap =
-                  std::max(Real(1), kLaneWallFactor * L.time_cap);
+                // The opt-in sequential lane remains reachable in Det1 at
+                // effective j1. Only the global deadline can truncate it;
+                // the historical relative wall guard remains in wall mode.
+                const Real lane_cap = det_effort()
+                  ? std::numeric_limits<Real>::infinity()
+                  : std::max(Real(1), kLaneWallFactor * L.time_cap);
                 spec.run_wall_cap = lane_cap;
                 const Real wall_left_now = L.wall_left
                   - std::chrono::duration<Real>(
                       std::chrono::steady_clock::now()
                       - L.wall_anchor).count();
                 spec.wall_cap = std::max(Real(0),
-                  std::min(det_effort() ? std::max(Real(1), wall_left_now)
+                  std::min(det_effort() ? wall_left_now
                                         : L.time_cap,
                            lane_cap - since_t0()));
                 spec.effort_left = L.effort_left;
@@ -3043,6 +2996,8 @@ namespace highs::bilevel
         // clock, so without this the LPs are never bounded by the real
         // remaining time (see BilevelGreedy::set_wall_deadline).
         r_.heur_.greedy_->set_wall_deadline(r_.heur_.wall_left(data_out));
+        r_.heur_.greedy_->set_tick_budget(det_effort()
+          ? double(cap) * det_ticks_per_sec() : 0.0);
         bool found = false;
         try
           {
@@ -3072,7 +3027,9 @@ namespace highs::bilevel
         // once per run, after the future's synchronization, and it cannot
         // race the seed-pass rewind (greedy_compute_root resets greedy_secs_
         // on entry, so a bailed-out lane charges 0).
-        r_.heur_.charge_heur_spent(r_.heur_.greedy_secs_);
+        c.effort = r_.heur_.greedy_ && r_.heur_.greedy_secs_ > Real(0)
+          ? Real(r_.heur_.greedy_->ticks_used() / det_ticks_per_sec()) : Real(0);
+        r_.heur_.charge_heur_spent(det_effort() ? c.effort : c.secs);
         if (!r_.heur_.greedy_)
           return c;
         const Real obj = found ? r_.heur_.greedy_->best_obj() : Real(0);
@@ -3197,14 +3154,14 @@ namespace highs::bilevel
             // (measurement: docs/determinism.md)
             const Real padm_budget_secs =
               r_.heur_.heur_budget(pool - r_.heur_.padm_node_secs_, Real(1), data_out);
-            const double padm_budget_ticks = det_effort()
-              ? double(padm_budget_secs) * det_ticks_per_sec() : 0.0;
-            // Deterministic mode: the work budget must bind INSIDE a block
-            // solve, not only between solves, or one expensive solve runs
-            // into the wall cap and the run's result depends on machine
-            // speed and load.  How hard it binds depends on whether the
-            // search already holds an incumbent (the MIP's primal bound at
-            // this callback, deterministic in serial det mode):
+            // Deterministic mode has no relative wall cap: the global
+            // deadline is the only wall stop, so the work budget must bind
+            // inside a block solve too.  Judged only between solves, one
+            // block solve ran to the deadline (neos-1337307_0_100: 288 s of
+            // node heuristics in 2 runs).  How hard it binds depends on
+            // whether the search already holds an incumbent (the MIP's
+            // primal bound at this callback, deterministic in serial det
+            // mode):
             //  - with one, PADM's point is only an improvement candidate:
             //    clamp at the remaining budget (factor 1);
             //  - without one, the point is worth finishing, and a PADM block
@@ -3212,22 +3169,16 @@ namespace highs::bilevel
             //    being hard says nothing about the tree: only the safety
             //    clamp kNodePadmSafetyClampFactor x the remaining budget,
             //    which normal block solves never reach.
-            // The wall cap stays, as a safety net past the most work the
-            // clamp allows (kHeurWallFactor x factor x the budget, as the
-            // DVS and rounding nets), within the -t wall left.  Wall mode
-            // keeps the budget itself as its wall limit and no clamp.
             // (docs/determinism.md, "Node-PADM work budget")
+            const double padm_budget_ticks = det_effort()
+              ? double(padm_budget_secs) * det_ticks_per_sec() : 0.0;
             const double padm_clamp_factor =
               have_ub ? 1.0 : kNodePadmSafetyClampFactor;
-            if (det_effort())
-              padm_options.time_limit(std::min(
-                std::max(Real(0), r_.heur_.wall_left(data_out)),
-                std::max(Real(1), Real(kHeurWallFactor * padm_clamp_factor)
-                                    * padm_budget_secs) + Real(0.05)));
-            else
-              padm_options.time_limit(IntValue(padm_budget_secs));
             padm_options
-              .tick_limit(Real(padm_budget_ticks))
+              .time_limit(det_effort()
+                ? std::max(Real(0), r_.heur_.wall_left(data_out))
+                : padm_budget_secs)
+              .tick_limit(padm_budget_ticks)
               .clamp_every_solve(det_effort())
               .clamp_factor(padm_clamp_factor)
               .max_iteration(IntValue(20))
@@ -3712,10 +3663,11 @@ namespace highs::bilevel
           }
           double time_left() const override
           {
-            const double e = elapsed();
-            return std::max(0.0, std::min(cap, wall_left) - e);
+            if (det) return std::max(0.0, effort_left);
+            return std::max(0.0, std::min(cap, wall_left) - elapsed());
           }
-          bool should_stop() const override { return time_left() <= 0.0; }
+          bool should_stop() const override
+          { return time_left() <= 0.0 || deadline_left() <= 0.0; }
           // Wall seconds left before the -t deadline, whatever the cap.
           double deadline_left() const
           {
@@ -3997,7 +3949,8 @@ namespace highs::bilevel
                                          Real budget, bool tick_mode,
                                          Real* effort_used, Real wall_limit)
       {
-        if (effort_used) *effort_used = Real(0);
+        if (effort_used) *effort_used = tick_mode
+          ? Real(kUserCertFixedTicks / det_ticks_per_sec()) : Real(0);
         // never start at or past the -t deadline
         if (!(wall_limit > Real(0)))
           return false;
@@ -4018,16 +3971,22 @@ namespace highs::bilevel
             lp.offset_ = 0.0;
             m.user_dual_lb0_ = lp.col_lower_;
             m.user_dual_ub0_ = lp.col_upper_;
-            m.user_dual_lp_.reset(new Highs());
-            ::highs::bilevel::util::hgs_aux_lp(*m.user_dual_lp_, 1,
-                                               /*presolve_off=*/true);
-            if (m.user_dual_lp_->passModel(lp) == HighsStatus::kError)
+            // silent, one thread (it is solved on its own thread below),
+            // presolve off
+            m.user_dual_lp_ = ::highs::bilevel::util::make_aux_lp(
+              ::highs::bilevel::util::aux_lp_backend(r_.model_),
+              ::highs::bilevel::util::aux_lp_settings(1,
+                                                      /*presolve_off=*/true));
+            if (!m.user_dual_lp_ ||
+                ::highs::bilevel::util::aux_lp_load(*m.user_dual_lp_,
+                                                    std::move(lp))
+                  == LpReturn::kError)
               {
                 m.user_dual_lp_.reset();
                 return false;
               }
           }
-        Highs& lp = *m.user_dual_lp_;
+        LpSolverInterface& lp = *m.user_dual_lp_;
         std::vector<double> lb(m.user_dual_lb0_), ub(m.user_dual_ub0_);
         for (Index j = 0; j < n_primal; ++j)
           lb[j] = ub[j] = xy[j];
@@ -4076,51 +4035,36 @@ namespace highs::bilevel
           if (lb[j] > ub[j]) return false;   // fixed primal outside its box
         // A refused update leaves the LP at the PREVIOUS request's bounds:
         // solving it would hand back that earlier point as this one.
-        if (lp.changeColsBounds(0, HighsInt(lb.size()) - 1, lb.data(),
-                                ub.data()) != HighsStatus::kOk)
+        if (lp.changeColBoundsRange(0, LpIndex(lb.size()) - 1, lb.data(),
+                                    ub.data()) != LpReturn::kOk)
           return false;
-        // budget: ticks (det) with the built-ins' wall safety net, or wall
+        // budget: work units (det) with the built-ins' wall safety net, or
+        // wall; both per solve
+        LpSolveRequest request;
         double wall = double(budget);
-        double stop_tick = std::numeric_limits<double>::infinity();
-        const double t0 = lp.cumulativeSyntheticTick();
+        const double t0 = lp.effort();
         if (tick_mode)
           {
-            stop_tick = t0 + std::max(1.0, double(budget) * det_ticks_per_sec());
-            wall = std::max(1.0, kHeurWallFactor * double(budget)) + 0.05;
+            request.work_limit =
+              std::max(1.0, double(budget) * det_ticks_per_sec());
+            wall = double(wall_limit);
           }
-        wall = std::min(wall, double(wall_limit));
-        ::highs::bilevel::util::hgs_param(
-          lp, ::highs::bilevel::util::SolverRealParam::TIME_LIMIT,
-          Real(lp.getRunTime() + wall), false);
-        Highs* lpp = &lp;
-        if (tick_mode)
-          {
-            lp.setCallback(
-              [lpp, stop_tick](int, const std::string&,
-                               const HighsCallbackOutput*,
-                               HighsCallbackInput* in, void*)
-              {
-                if (lpp->cumulativeSyntheticTick() > stop_tick)
-                  in->user_interrupt = true;
-              },
-              nullptr);
-            lp.startCallback(kCallbackSimplexInterrupt);
-          }
+        request.time_limit = std::min(wall, double(wall_limit));
+        LpSolveResult result;
+        result.status = LpStatus::kError;
+        LpSolverInterface* lpp = &lp;
         // own thread: never an aux solve on the engine thread
-        auto fut = std::async(std::launch::async, [lpp] { lpp->run(); });
+        auto fut = std::async(std::launch::async, [lpp, &request, &result] {
+          lpp->solve(request, result);
+        });
         try { fut.get(); }
-        catch (const std::exception&) {}
-        if (tick_mode)
-          {
-            lp.stopCallback(kCallbackSimplexInterrupt);
-            lp.setCallback(HighsCallbackFunctionType(nullptr), nullptr);
-            if (effort_used)
-              *effort_used =
-                Real((lp.cumulativeSyntheticTick() - t0) / det_ticks_per_sec());
-          }
-        if (lp.getModelStatus() != HighsModelStatus::kOptimal)
+        catch (const std::exception&) { result.status = LpStatus::kError; }
+        if (tick_mode && effort_used)
+          *effort_used = Real((lp.effort() - t0 + kUserCertFixedTicks)
+                             / det_ticks_per_sec());
+        if (result.status != LpStatus::kOptimal)
           return false;
-        full = lp.getSolution().col_value;
+        full = lp.colValues();
         return Index(full.size()) == num_kkt_cols();
       }
 
@@ -4147,7 +4091,8 @@ namespace highs::bilevel
                                             Real wall_cap, bool tick_mode,
                                             Real* effort_used)
       {
-        if (effort_used) *effort_used = Real(0);
+        if (effort_used) *effort_used = tick_mode
+          ? Real(kUserCertFixedTicks / det_ticks_per_sec()) : Real(0);
         FollowerResponse fr;
         if (Index(x.size()) != r_.data_.ul_num_primal_vars)
           return fr;
@@ -4200,8 +4145,7 @@ namespace highs::bilevel
                 fr.status = FollowerResponse::Status::kFailed;
                 return fr;
               }
-            cap = std::max(Real(1), Real(kHeurWallFactor) * wall_cap)
-                  + Real(0.05);
+            cap = std::numeric_limits<Real>::infinity();
           }
         if (data_out)
           cap = std::min(cap, m.wall_left(data_out));
@@ -4215,14 +4159,18 @@ namespace highs::bilevel
         // own thread: an aux solve on the engine thread hits the
         // thread-local scheduler mismatch (see polish_candidate)
         GreedyHeuristic* g = m.user_greedy_.get();
-        auto fut = std::async(std::launch::async, [g, &x, cap] {
-          return g->run(x, Real(1e300), cap);
+        const Real nominal_cap = tick_mode ? wall_cap : cap;
+        auto fut = std::async(std::launch::async, [g, &x, nominal_cap] {
+          return g->run(x, Real(1e300), nominal_cap);
         });
         bool ok = false;
         try { ok = fut.get(); }
         catch (const std::exception&) { ok = false; }
         if (tick_mode && effort_used)
-          *effort_used = Real(g->ticks_used() / det_ticks_per_sec());
+          // A policy admission charge also bounds repeated zero-pivot services.
+          // It is not a calibration of wall time or a cross-backend unit.
+          *effort_used = Real((g->ticks_used() + kUserCertFixedTicks)
+                             / det_ticks_per_sec());
         m.user_greedy_->set_tick_budget(0.0);
         fr.status = FollowerResponse::Status::kFailed;
         if (!ok)
@@ -4331,16 +4279,11 @@ namespace highs::bilevel
         ctx.cap = double(std::max(Real(0), cap));
         ctx.wall_left = double(wall);
         ctx.det = det_effort();
-        // HBS_DETERMINISTIC: the effort account is ALWAYS the full call cap
-        // -- never the wall-charged leftovers of a node / sepa pool, which
-        // depend on machine load; those pools only decide whether the
-        // heuristic fires.
-        const Real det_cap = user_call_cap(u);
+        // The remaining per-heuristic pool is already in the active
+        // denomination; do not renew it or clamp work by measured wall time.
         ctx.effort = data_out
-          ? double(std::max(Real(0),
-                            std::min(ctx.det ? det_cap : Real(ctx.cap),
-                                     m.bnb_time_left(data_out))))
-          : 0.0;
+          ? double(std::max(Real(0), std::min(cap, m.bnb_time_left(data_out))))
+          : double(cap);
         ctx.fr = [this, data_out](const std::vector<double>& x, double left,
                                   bool tick_mode, double* used) {
           Real u = Real(0);
@@ -4349,7 +4292,7 @@ namespace highs::bilevel
           if (used) *used = double(u);
           return r;
         };
-        ctx.effort_left = ctx.det ? double(det_cap) : ctx.cap;
+        ctx.effort_left = ctx.det ? ctx.effort : ctx.cap;
         ctx.t0 = std::chrono::steady_clock::now();
         UserHeurSink sink(*this, u, ctx, data_in, buffer);
 
@@ -4476,6 +4419,9 @@ namespace highs::bilevel
                            "deadline passed)\n";
             ++u.root_runs;
           }
+        res.effort = Real(std::max(0.0, ctx.effort - ctx.effort_left));
+        // Account for a callback admission even if it invokes no LP service.
+        if (ctx.det) res.effort += Real(kUserCertFixedTicks / det_ticks_per_sec());
         res.secs = Real(ctx.elapsed());
         if (buffer)
           // the row reports the best ACCEPTED point (certification included
@@ -4524,7 +4470,7 @@ namespace highs::bilevel
                 run_user_heuristic(u, HeuristicCallPoint::kRootSepaRound,
                                    data_out, data_in, &cands,
                                    pool - u.sepa_secs);
-              u.sepa_secs += res.secs;
+              u.sepa_secs += det_effort() ? res.effort : res.secs;
               ran = true;
             }
         }
@@ -4581,7 +4527,7 @@ namespace highs::bilevel
             const UserRunResult res = run_user_heuristic(
               u, HeuristicCallPoint::kNode, data_out, data_in, nullptr,
               std::max(Real(0.05), pool - u.node_secs));
-            u.node_secs += res.secs;
+            u.node_secs += det_effort() ? res.effort : res.secs;
             ++u.node_runs;
             if (res.accepted > 0)
               {

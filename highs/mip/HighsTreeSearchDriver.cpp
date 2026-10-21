@@ -625,14 +625,14 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
             HighsLpRelaxation::Status::kNotSet)
       worker.getLpRelaxation().storeBasis();
 
-    std::shared_ptr<const HighsBasis> basis =
+    std::shared_ptr<const LpBasis> basis =
         worker.getLpRelaxation().getStoredBasis();
-    if (!basis ||
-        !isBasisConsistent(worker.getLpRelaxation().getLp(), *basis)) {
-      HighsBasis b = mipdata_->firstrootbasis;
-      b.row_status.resize(worker.getLpRelaxation().numRows(),
-                          HighsBasisStatus::kBasic);
-      basis = std::make_shared<const HighsBasis>(std::move(b));
+    if (!basis || !worker.getLpRelaxation().basisConsistent(*basis)) {
+      std::shared_ptr<LpBasis> b = std::make_shared<LpBasis>();
+      HighsLpRelaxation::toLpBasis(mipdata_->firstrootbasis, *b);
+      b->row_status.resize(worker.getLpRelaxation().numRows(),
+                           LpBasisStatus::kBasic);
+      basis = std::move(b);
       worker.getLpRelaxation().setStoredBasis(basis);
     }
 
@@ -686,7 +686,7 @@ bool HighsTreeSearchDriver::runHeuristics(HighsInt i) {
         profiling_->start(kMipClockDiveRandomizedRounding);
       mipdata_->heuristics.randomizedRounding(
           worker,
-          worker.getLpRelaxation().getLpSolver().getSolution().col_value);
+          worker.getLpRelaxation().colValues());
       if (!mipdata_->parallelLockActive())
         profiling_->stop(kMipClockDiveRandomizedRounding);
     }
@@ -696,7 +696,7 @@ bool HighsTreeSearchDriver::runHeuristics(HighsInt i) {
           profiling_->start(kMipClockDiveRens);
         mipdata_->heuristics.RENS(
             worker,
-            worker.getLpRelaxation().getLpSolver().getSolution().col_value);
+            worker.getLpRelaxation().colValues());
         if (!mipdata_->parallelLockActive())
           profiling_->stop(kMipClockDiveRens);
       }
@@ -706,7 +706,7 @@ bool HighsTreeSearchDriver::runHeuristics(HighsInt i) {
           profiling_->start(kMipClockDiveRins);
         mipdata_->heuristics.RINS(
             worker,
-            worker.getLpRelaxation().getLpSolver().getSolution().col_value);
+            worker.getLpRelaxation().colValues());
         if (!mipdata_->parallelLockActive())
           profiling_->stop(kMipClockDiveRins);
       }
@@ -820,7 +820,7 @@ bool HighsTreeSearchDriver::parallelArmed() {
     // spawn timing -- and hence the tree -- machine/load-dependent).
     const bool time_armed =
         highs::bilevel::core::det_effort()
-            ? mipdata_->getLp().getLpSolver().cumulativeSyntheticTick() >=
+            ? mipdata_->getLp().effort() >=
                   par_start_secs * highs::bilevel::core::det_ticks_per_sec()
             : timer_.read() >= par_start_secs;
     if (mipdata_->num_nodes >= par_start_nodes || time_armed)

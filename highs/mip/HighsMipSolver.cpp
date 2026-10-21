@@ -23,6 +23,7 @@
 #include "bilevel/data/log_layout.hpp"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
+#include "lp_iface/HighsLpBackend.h"
 #include "mip/HighsCliqueTable.h"
 #include "mip/HighsComplementarityBranching.h"
 #include "mip/HighsCutPool.h"
@@ -346,6 +347,32 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
 
 void HighsMipSolver::run() {
   modelstatus_ = HighsModelStatus::kNotset;
+  // The LP backend (option lp_backend) must open before the first LP is
+  // built (HighsMipSolverData's relaxation): a compiled-in backend can still
+  // fail at run time (CPLEX without a licence).  A clean error here, not a
+  // null LP later and not a silent fallback to HiGHS.
+  if (!submip) {
+    const LpBackendKind lp_backend = lpBackendFromOptions(*options_mip_);
+    if (lp_backend != LpBackendKind::kHiGHS) {
+      std::string error;
+      if (!createLpSolver(lp_backend, &error)) {
+        highsLogUser(options_mip_->log_options, HighsLogType::kError,
+                     "LP backend \"%s\" is not available: %s\n",
+                     lpBackendName(lp_backend), error.c_str());
+        modelstatus_ = HighsModelStatus::kSolveError;
+        dual_bound_ = -kHighsInf;
+        primal_bound_ = kHighsInf;
+        gap_ = kHighsInf;
+        node_count_ = 0;
+        total_lp_iterations_ = 0;
+        primal_dual_integral_ = 0;
+        bound_violation_ = 0;
+        integrality_violation_ = 0;
+        row_violation_ = 0;
+        return;
+      }
+    }
+  }
   max_submip_level = std::max(submip_level, max_submip_level);
   // Start the timer local to HighsMipSolver - independent of the
   // timer passed from Highs as a pointer that's used in
@@ -788,7 +815,14 @@ if (!submip && lambdaCleanupEnabled() &&
   if (lc.calls_ || lc.refused_ || lc.repair_attempts_)
     std::cout << "[lambda-cleanup] calls=" << lc.calls_
               << " lp-iters=" << lc.lp_iters_ << " time=" << lc.time_
-              << "s cold-retries=" << lc.retries_cold_
+              << "s update-time=" << lc.update_time_
+              << "s solve-time=" << lc.solve_time_
+              << "s solve-calls=" << lc.solve_calls_
+              << " sparse-calls=" << lc.sparse_calls_
+              << " bounds-changed/skipped=" << lc.bounds_changed_ << "/" << lc.bounds_skipped_
+              << " costs-changed/skipped=" << lc.costs_changed_ << "/" << lc.costs_skipped_
+              << " rows-changed/skipped=" << lc.rows_changed_ << "/" << lc.rows_skipped_
+              << " cold-retries=" << lc.retries_cold_
               << " fallbacks=" << lc.fallbacks_ << " (infeas="
               << lc.fallback_infeasible_
               << " iterlim=" << lc.fallback_iterlimit_
@@ -1394,7 +1428,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   {
     char tk[64];
     std::snprintf(tk, sizeof(tk), "%.0f",
-                  mipdata_->getLp().getLpSolver().cumulativeSyntheticTick());
+                  mipdata_->getLp().effort());
     row("Synthetic ticks", tk);
   }
   if (mipdata_->total_lp_iterations) {

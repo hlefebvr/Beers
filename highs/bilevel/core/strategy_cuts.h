@@ -89,15 +89,17 @@ namespace highs::bilevel
       build_cyclic_candidates(const Consensus& S);
 
       // -----------------------------------------------------------------
-      // Kelley root closure.  `kel` is a fresh HPR LP (integrality
-      // relaxed, presolve off) used to equilibrate the cut family;
-      // every separated cut is also added to `target` (the B&B model).
-      // Returns the number of cuts added.
+      // Kelley root closure.  `hpr` is a fresh HPR model (integrality
+      // relaxed), used for the structure detection and loaded into the
+      // closure's LP (an auxiliary LP on the LP interface, presolve off,
+      // `threads` as configured) once the structure matches; that LP
+      // equilibrates the cut family, and every separated cut is also added
+      // to `target` (the B&B model).  Returns the number of cuts added.
       // -----------------------------------------------------------------
       int
-      add_root_cuts(Highs& target, Highs& kel,
+      add_root_cuts(Highs& target, Highs& hpr,
                     const InstanceData& data,
-                    double time_cap);
+                    double time_cap, int threads, double wall_cap = kHighsInf);
 
     } // namespace strategy_cuts
   } // namespace core

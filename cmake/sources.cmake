@@ -369,6 +369,10 @@ set(highs_sources
     lp_data/HighsSolutionDebug.cpp
     lp_data/HighsSolve.cpp
     lp_data/HighsStatus.cpp
+    lp_iface/HighsLpBackend.cpp
+    lp_iface/LpSolverFactory.cpp
+    lp_iface/LpSolverInterface.cpp
+    lp_iface/LpSolverTypes.cpp
     mip/HighsCliqueTable.cpp
     mip/HighsConflictPool.cpp
     mip/HighsCutGeneration.cpp
@@ -381,6 +385,7 @@ set(highs_sources
     mip/HighsGFkSolve.cpp
     mip/HighsImplications.cpp
     mip/HighsLpAggregator.cpp
+    util/HighsNodeLpTrace.cpp
     mip/HighsLpRelaxation.cpp
     mip/HighsMipSolver.cpp
     mip/HighsMipSolverData.cpp
@@ -423,6 +428,7 @@ set(highs_sources
     bilevel/core/strategy_cuts.cpp
     bilevel/core/ul_presolve.cpp
     bilevel/data/aux_file_parser.cpp
+    bilevel/data/aux_lp.cpp
     bilevel/data/highs_model_ops.cpp
     bilevel/data/instance_data.cpp
     bilevel/data/instance_loader.cpp
@@ -535,6 +541,9 @@ set(highs_headers
     lp_data/HighsSolve.h
     lp_data/HighsStatus.h
     lp_data/HStruct.h
+    lp_iface/HighsLpBackend.h
+    lp_iface/LpSolverInterface.h
+    lp_iface/LpSolverTypes.h
     mip/feasibilityjump.hh
     mip/HighsCliqueTable.h
     mip/HighsConflictPool.h
@@ -591,6 +600,7 @@ set(highs_headers
     bilevel/core/strategy_cuts.h
     bilevel/core/ul_presolve.h
     bilevel/data/aux_file_parser.h
+    bilevel/data/aux_lp.h
     bilevel/data/highs_model_ops.h
     bilevel/data/instance_data.h
     bilevel/data/instance_loader.h
@@ -688,6 +698,8 @@ set(highs_headers
     util/HighsMatrixSlice.h
     util/HighsMatrixUtils.h
     util/HighsMemoryAllocation.h
+    util/HighsNodeLpTrace.h
+    util/HighsNodeLpTiming.h
     util/HighsNodeProfile.h
     util/HighsRandom.h
     util/HighsRbTree.h

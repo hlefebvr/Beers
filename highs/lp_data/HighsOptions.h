@@ -138,6 +138,8 @@ bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
                          const string& value);
 bool optionMipIpmSolverOk(const HighsLogOptions& report_log_options,
                           const string& value);
+bool optionLpBackendOk(const HighsLogOptions& report_log_options,
+                       const string& value);
 bool optionHipoParallelTypeOk(const HighsLogOptions& report_log_options,
                               const string& value);
 bool optionHipoSystemOk(const HighsLogOptions& report_log_options,
@@ -320,6 +322,8 @@ const string kHipoNormalEqString = "normaleq";
 // Strings for MIP LP/IPM options
 const string kMipLpSolverString = "mip_lp_solver";
 const string kMipIpmSolverString = "mip_ipm_solver";
+// String for the LP backend option (fork: highs/lp_iface)
+const string kLpBackendString = "lp_backend";
 // Strings for HiPO parallel method
 const string kHipoParallelString = "hipo_parallel_type";
 const string kHipoTreeString = "tree";
@@ -516,6 +520,7 @@ struct HighsOptionsStruct {
   double mip_min_logging_interval;
   std::string mip_lp_solver;
   std::string mip_ipm_solver;
+  std::string lp_backend;
 #ifdef HIGHS_DEBUGSOL
   std::string mip_debug_solution_file;
 #endif
@@ -697,6 +702,7 @@ struct HighsOptionsStruct {
         mip_min_logging_interval(0.0),
         mip_lp_solver(""),
         mip_ipm_solver(""),
+        lp_backend(""),
 #ifdef HIGHS_DEBUGSOL
         mip_debug_solution_file(""),
 #endif
@@ -1427,6 +1433,19 @@ class HighsOptions : public HighsOptionsStruct {
         advanced, &mip_ipm_solver, kHighsChooseString);
     records.push_back(record_string);
 
+    // Fork (highs/lp_iface): the backend of every LP solve on the
+    // solver-neutral LP interface -- the MIP's node LP and its auxiliary LPs
+    // and the bilevel layer's auxiliary LPs.  "cplex" needs a build with
+    // LP_IFACE_CPLEX=ON; other builds refuse it here.  Not advanced: it is
+    // a user-facing choice of solver, like `solver`.
+    record_string = new OptionRecordString(
+        kLpBackendString,
+        "LP backend of the solver-neutral LP interface: \"highs\" or "
+        "\"cplex\" (CPLEX builds only), or \"highs-upstream\" "
+        "(LP_IFACE_UPSTREAM builds only)",
+        /*advanced=*/false, &lp_backend, "highs");
+    records.push_back(record_string);
+
     record_double = new OptionRecordDouble(
         "ipm_optimality_tolerance", "IPM optimality tolerance", advanced,
         &ipm_optimality_tolerance, kMinimumIpmTolerance, kDefaultIpmTolerance,
@@ -1821,7 +1840,7 @@ class HighsOptions : public HighsOptionsStruct {
         "O(num_col+num_row) allocate-and-scatter on every basis copy-out and "
         "grows every HighsBasis a caller holds by ~8(num_col+num_row) bytes, "
         "for a benefit only a re-installer sees. Off by default; the MIP node "
-        "LP turns it on. HBS_DSE_CARRY=0 still forces it off everywhere.",
+        "LP turns it on.",
         advanced, &simplex_carry_dse_weights, false);
     records.push_back(record_bool);
 

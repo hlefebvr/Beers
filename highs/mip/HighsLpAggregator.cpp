@@ -12,8 +12,8 @@
 
 HighsLpAggregator::HighsLpAggregator(const HighsLpRelaxation& lprelaxation)
     : lprelaxation(lprelaxation) {
-  vectorsum.setDimension(lprelaxation.getLp().num_row_ +
-                         lprelaxation.getLp().num_col_);
+  vectorsum.setDimension(lprelaxation.numRows() +
+                         lprelaxation.numCols());
 }
 
 void HighsLpAggregator::addRow(HighsInt row, double weight) {
@@ -24,7 +24,7 @@ void HighsLpAggregator::addRow(HighsInt row, double weight) {
 
   for (HighsInt i = 0; i != len; ++i) vectorsum.add(inds[i], weight * vals[i]);
 
-  vectorsum.add(lprelaxation.getLp().num_col_ + row, -weight);
+  vectorsum.add(lprelaxation.numCols() + row, -weight);
 }
 
 void HighsLpAggregator::getCurrentAggregation(std::vector<HighsInt>& inds,

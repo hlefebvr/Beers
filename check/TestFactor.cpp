@@ -1,9 +1,281 @@
+#include <cstring>
+#include <limits>
+
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
 #include "util/HFactor.h"
 
 const bool dev_run = false;
+
+namespace {
+// The ordinary oracle asserts on every declared non-FT mode (PF, MPF, APF).
+// Do not hide those unsupported paths with a Release-only fallback fixture.
+bool dseFactorReuseSupported() {
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return false;
+#else
+  return true;
+#endif
+}
+
+// Independent 2x2 blocks with nontrivial, binary-exact elimination, permuted
+// in both rows and columns. Extra columns permit real FT basis updates.
+HighsSparseMatrix dseFactorTestMatrix(const bool coupled = true) {
+  const HighsInt m = 100, n = 2 * m;
+  std::vector<std::vector<double>> a(m, std::vector<double>(n, 0));
+  for (HighsInt j = 0; j < m; ++j) {
+    const HighsInt row = (37 * j + 11) % m;
+    const HighsInt col = (13 * j + 7) % m;
+    a[row][col] = 4;
+    if (coupled) {
+      const HighsInt other_row = (37 * (j ^ 1) + 11) % m;
+      a[other_row][col] = j % 2 ? 1 : 2;
+    }
+  }
+  for (HighsInt j = 0; j < m; ++j)
+    for (HighsInt row = 0; row < m; ++row)
+      a[row][m + j] = 1.25 * a[row][j] + 0.25 * a[row][(j + 3) % m];
+  HighsSparseMatrix matrix;
+  matrix.format_ = MatrixFormat::kColwise;
+  matrix.num_row_ = m;
+  matrix.num_col_ = n;
+  matrix.start_ = {0};
+  for (HighsInt col = 0; col < n; ++col) {
+    for (HighsInt row = 0; row < m; ++row) {
+      if (a[row][col] == 0) continue;
+      matrix.index_.push_back(row);
+      matrix.value_.push_back(a[row][col]);
+    }
+    matrix.start_.push_back(HighsInt(matrix.index_.size()));
+  }
+  return matrix;
+}
+
+void fillDseFactorRhs(HVector& vector, const HighsSparseMatrix& matrix,
+                       const std::vector<HighsInt>& basis,
+                       const std::vector<double>& x, const bool pack) {
+  vector.clear();
+  REQUIRE(std::all_of(vector.array.begin(), vector.array.end(),
+                      [](double v) { return v == 0; }));
+  for (HighsInt j = 0; j < matrix.num_row_; ++j)
+    for (HighsInt e = matrix.start_[basis[j]];
+         e < matrix.start_[basis[j] + 1]; ++e)
+      vector.array[matrix.index_[e]] += matrix.value_[e] * x[j];
+  // Index order is deliberately unrelated to pivot or numerical row order.
+  for (HighsInt row = matrix.num_row_ - 1; row >= 0; --row)
+    if (vector.array[row]) vector.index[vector.count++] = row;
+  vector.synthetic_tick = 123.5;
+  // With packFlag=false this can be a BTRAN snapshot still needed by UPDATE.
+  vector.packCount = 3;
+  vector.packIndex[0] = 91;
+  vector.packIndex[1] = 53;
+  vector.packIndex[2] = 17;
+  vector.packValue[0] = 7;
+  vector.packValue[1] = -0.0;
+  vector.packValue[2] = -3;
+  vector.packFlag = pack;
+}
+
+bool requireDseFactorMatches(const HFactor& test_factor, HVector& oracle,
+                              HVector& candidate, const double density) {
+  test_factor.ftranCall(oracle, density);
+  const bool reused = test_factor.ftranDseCall(candidate, density);
+  REQUIRE(candidate.count == oracle.count);
+  REQUIRE(candidate.count >= 0);
+  REQUIRE(std::memcmp(candidate.array.data(), oracle.array.data(),
+                      sizeof(double) * oracle.array.size()) == 0);
+  std::vector<HighsInt> expected(oracle.index.begin(),
+                                oracle.index.begin() + oracle.count);
+  std::vector<HighsInt> actual(candidate.index.begin(),
+                              candidate.index.begin() + candidate.count);
+  if (!reused) REQUIRE(actual == expected);
+  std::sort(expected.begin(), expected.end());
+  std::sort(actual.begin(), actual.end());
+  REQUIRE(actual == expected);
+  REQUIRE(std::adjacent_find(actual.begin(), actual.end()) == actual.end());
+  for (HighsInt row : actual) {
+    REQUIRE(row >= 0);
+    REQUIRE(row < candidate.size);
+  }
+  REQUIRE(candidate.packFlag == oracle.packFlag);
+  REQUIRE(candidate.packCount == oracle.packCount);
+  REQUIRE(std::equal(candidate.packIndex.begin(),
+                     candidate.packIndex.begin() + candidate.packCount,
+                     oracle.packIndex.begin()));
+  REQUIRE(std::memcmp(candidate.packValue.data(), oracle.packValue.data(),
+                      sizeof(double) * oracle.packCount) == 0);
+  REQUIRE(std::memcmp(&candidate.synthetic_tick, &oracle.synthetic_tick,
+                      sizeof(double)) == 0);
+  return reused;
+}
+}  // namespace
+
+TEST_CASE("DSE FTRAN unordered indices preserve values and reusable vectors",
+          "[highs_test_factor][highs_dse_ftran]") {
+  const bool pack = GENERATE(false, true);
+  const double density = GENERATE(0.0, kHyperFtranU,
+      std::nextafter(kHyperFtranU, 1.0), kHyperFtranL,
+      std::nextafter(kHyperFtranL, 1.0), 1.0);
+  const HighsSparseMatrix matrix = dseFactorTestMatrix();
+  const HighsInt m = matrix.num_row_;
+  std::vector<HighsInt> basis(m);
+  for (HighsInt row = 0; row < m; ++row) basis[row] = row;
+  HFactor test_factor;
+  test_factor.setup(matrix, basis);
+  REQUIRE(test_factor.build() == 0);
+  const auto invert = test_factor.getInvert();
+  REQUIRE_FALSE(invert.u_value.empty());
+  bool permuted = false;
+  for (HighsInt row = 0; row < m; ++row)
+    permuted |= invert.u_pivot_index[row] != row;
+  REQUIRE(permuted);
+  HVector oracle, candidate;
+  oracle.setup(m);
+  candidate.setup(m);
+  // Cross reIndex's 10% and clear's 30% thresholds in both directions using
+  // the same vector storage, with sparse/empty solves between dense ones.
+  for (HighsInt k : {11, 10, 31, 30, 9, 0, 100, 1, 4, 5, 6}) {
+    CAPTURE(pack, density, k);
+    std::vector<double> x(m, 0);
+    for (HighsInt j = 0; j < k; ++j) x[j] = j % 2 ? -1 : 1;
+    fillDseFactorRhs(oracle, matrix, basis, x, pack);
+    fillDseFactorRhs(candidate, matrix, basis, x, pack);
+    const bool reused = requireDseFactorMatches(test_factor, oracle, candidate,
+                                                density);
+    REQUIRE(oracle.array == x);
+    REQUIRE(oracle.count == k);
+    REQUIRE(reused == (dseFactorReuseSupported() && k > m * 0.1));
+    // Generic callers retain their original ascending reIndex output.
+    if (k > m * 0.1)
+      REQUIRE(std::is_sorted(oracle.index.begin(), oracle.index.begin() + k));
+  }
+  oracle.clear();
+  candidate.clear();
+  REQUIRE(oracle.array == candidate.array);
+  REQUIRE(std::all_of(candidate.array.begin(), candidate.array.end(),
+                      [](double v) { return v == 0; }));
+}
+
+TEST_CASE("DSE FTRAN retains tiny divided results and nonfinite fallback",
+          "[highs_test_factor][highs_dse_ftran]") {
+  const HighsSparseMatrix matrix = dseFactorTestMatrix(false);
+  const HighsInt m = matrix.num_row_;
+  std::vector<HighsInt> basis(m);
+  for (HighsInt row = 0; row < m; ++row) basis[row] = row;
+  HFactor test_factor;
+  test_factor.setup(matrix, basis);
+  REQUIRE(test_factor.build() == 0);
+  HVector oracle;
+  oracle.setup(m);
+  std::vector<double> x(m, 0);
+  for (HighsInt j = 0; j < 11; ++j) x[j] = 1;
+  fillDseFactorRhs(oracle, matrix, basis, x, false);
+  // buildFinish permutes basis into factor-row order. RHS rows must be
+  // obtained through that current basis, not the original column numbers.
+  const HighsInt tiny_row = matrix.index_[matrix.start_[basis[0]]];
+  oracle.array[tiny_row] = 2 * kHighsTiny;
+  const HighsInt zero_row = matrix.index_[matrix.start_[basis[20]]];
+  oracle.array[zero_row] = -0.0;
+  oracle.index[oracle.count++] = zero_row;
+  HVector candidate = oracle;
+  REQUIRE(requireDseFactorMatches(test_factor, oracle, candidate, 1.0) ==
+          dseFactorReuseSupported());
+  // The strict tiny test happens before division, not after it.
+  REQUIRE(oracle.array[0] == kHighsTiny / 2);
+  REQUIRE(oracle.count == 11);
+
+  SECTION("dense input has no index-order contract to relax") {
+    fillDseFactorRhs(oracle, matrix, basis, x, false);
+    oracle.count = -m;
+    candidate = oracle;
+    REQUIRE_FALSE(requireDseFactorMatches(test_factor, oracle, candidate, 1.0));
+  }
+  SECTION("unsupported infinite U pivot gives a zero after division") {
+    // With finite IEEE pivots an input exceeding 1e-14 cannot underflow to
+    // zero on division. Explicitly test an unsupported representation instead
+    // of claiming this is a normally reachable finite LP factorization.
+    const auto valid_invert = test_factor.getInvert();
+    auto unsupported = valid_invert;
+    unsupported.u_pivot_value[0] = kHighsInf;
+    test_factor.setInvert(unsupported);
+    x.assign(m, 1);
+    fillDseFactorRhs(oracle, matrix, basis, x, false);
+    candidate = oracle;
+    REQUIRE_FALSE(requireDseFactorMatches(test_factor, oracle, candidate, 1.0));
+    REQUIRE(oracle.count == m - 1);
+    test_factor.setInvert(valid_invert);
+    fillDseFactorRhs(oracle, matrix, basis, x, false);
+    candidate = oracle;
+    REQUIRE(requireDseFactorMatches(test_factor, oracle, candidate, 1.0) ==
+            dseFactorReuseSupported());
+  }
+}
+
+TEST_CASE("DSE FTRAN matches ordinary solves across FT updates and reinversion",
+          "[highs_test_factor][highs_dse_ftran]") {
+  const HighsSparseMatrix matrix = dseFactorTestMatrix();
+  const HighsInt m = matrix.num_row_;
+  std::vector<HighsInt> basis(m);
+  for (HighsInt row = 0; row < m; ++row) basis[row] = row;
+  HFactor test_factor;
+  test_factor.setup(matrix, basis);
+  REQUIRE(test_factor.build() == 0);
+  const auto compare = [&]() {
+    HVector oracle, candidate;
+    oracle.setup(m);
+    candidate.setup(m);
+    for (HighsInt k : {1, 11, 100}) {
+      std::vector<double> x(m, 0);
+      for (HighsInt j = 0; j < k; ++j) x[j] = 1;
+      fillDseFactorRhs(oracle, matrix, basis, x, true);
+      fillDseFactorRhs(candidate, matrix, basis, x, true);
+      const bool reused = requireDseFactorMatches(test_factor, oracle, candidate,
+                                                  1.0);
+      if (k == m) REQUIRE(reused == dseFactorReuseSupported());
+      for (HighsInt row = 0; row < m; ++row)
+        REQUIRE(std::fabs(oracle.array[row] - x[row]) < 1e-12);
+    }
+  };
+  compare();
+  // Distinct columns over a long FT chain, in an order unrelated to either
+  // the original columns or buildFinish's permutation of the basis. Replacing
+  // B_j by 1.25*B_j + 0.25*B_(j+3) keeps every intermediate basis nonsingular.
+  const HighsInt update_count = 64;
+  for (HighsInt step = 0; step < update_count; ++step) {
+    const HighsInt original = (37 * step + 7) % m;
+    const auto leaving = std::find(basis.begin(), basis.end(), original);
+    REQUIRE(leaving != basis.end());
+    const HighsInt row_out = HighsInt(leaving - basis.begin());
+    CAPTURE(step, original, row_out);
+    HVector aq, ep;
+    aq.setup(m);
+    ep.setup(m);
+    aq.packFlag = ep.packFlag = true;
+    const HighsInt entering = m + original;
+    matrix.collectAj(aq, entering, 1);
+    ep.count = 1;
+    ep.index[0] = row_out;
+    ep.array[row_out] = 1;
+    test_factor.ftranCall(aq, 1.0);
+    test_factor.btranCall(ep, 1.0);
+    REQUIRE(aq.array[row_out] == Approx(1.25).epsilon(1e-10));
+    basis[row_out] = entering;
+    HighsInt hint = 0, pivot_row = row_out;
+    test_factor.update(&aq, &ep, &pivot_row, &hint);
+    REQUIRE(hint == 0);
+    const auto updated = test_factor.getInvert();
+    REQUIRE(updated.u_pivot_index.size() == size_t(m + step + 1));
+    REQUIRE(updated.pf_pivot_index.size() == size_t(step + 1));
+    REQUIRE(std::count(updated.u_pivot_index.begin(), updated.u_pivot_index.end(),
+                       -1) == step + 1);
+    compare();
+  }
+  REQUIRE(test_factor.build() == 0);
+  REQUIRE(test_factor.getInvert().u_pivot_index.size() == size_t(m));
+  compare();
+}
 
 HVector rhs;
 HVector col_aq;

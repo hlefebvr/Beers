@@ -272,6 +272,10 @@ namespace
   int
   child(const std::string& which, const std::string& path)
   {
+    // These two controls intentionally test wall-cap polling. Deterministic
+    // service/pool exhaustion has separate work-based controls.
+    if (which == "cap" || which == "sepa")
+      setenv("HBS_DETERMINISTIC", "0", 1);
     using Problem = hb::core::KktReformulation;
     using Solver = hb::core::HiGHSBilevelSolver;
     Solver::Options options;
@@ -314,7 +318,34 @@ namespace
     std::string notes;
     auto note = [&notes](const std::string& kv) { notes += "RESULT " + kv + "\n"; };
 
-    if (which == "node")
+    if (which == "detservice")
+      {
+        if (const char* backend = std::getenv("HBS_TEST_LP_BACKEND"))
+          options.lp_backend(backend);
+        options.builtin_root_heuristics(false);
+        hs.push_back(std::make_shared<Lambda>(
+          "uh-service", sched(kRootBit, RootSlot::kFirst, 0.02),
+          [&](const BilevelHeuristicContext& ctx, BilevelCandidateSink&) {
+            int calls = 0, found = 0;
+            bool decreasing = ctx.deterministic();
+            double before = ctx.time_left();
+            while (!ctx.should_stop() && calls < 4096)
+              {
+                const auto response = ctx.follower_response(ctx.lp_leader());
+                if (response.status == FollowerResponse::Status::kOk) ++found;
+                const double after = ctx.time_left();
+                decreasing = decreasing && after < before;
+                before = after;
+                ++calls;
+              }
+            note("service_calls=" + std::to_string(calls));
+            note("service_found=" + std::to_string(found));
+            note(std::string("service_progress=") + (decreasing ? "1" : "0"));
+            note(std::string("service_stopped=") +
+                 (ctx.should_stop() && ctx.time_left() <= 0 ? "1" : "0"));
+          }));
+      }
+    else if (which == "node")
       {
         options.padm_node_freq(5);
         HeuristicSchedule s = sched(kRootBit | kNodeBit);
@@ -1209,7 +1240,23 @@ namespace
     else if (which != "portfolio")
       check(status == "Optimal", which + ": solve status Optimal (" + status + ")");
 
-    if (which == "order")
+    if (which == "detservice")
+      {
+        check(num(result(out, "service_calls")) > 0 &&
+              num(result(out, "service_calls")) < 4096,
+              "service: deterministic account stops before fixed loop guard");
+        check(num(result(out, "service_found")) > 0,
+              "service: follower LP actually completed before exhaustion");
+        check(result(out, "service_progress") == "1" &&
+              result(out, "service_stopped") == "1",
+              "service: time_left decreases and should_stop sees spent work");
+        const std::string again = hbs_test::run_capture(
+          "\"" + self + "\" child detservice \"" + inst + "\" 2>&1");
+        check(result(out, "service_calls") == result(again, "service_calls") &&
+              result(out, "service_found") == result(again, "service_found"),
+              "service: same backend repeats admission/verdict counts");
+      }
+    else if (which == "order")
       {
         check(result(out, "order") == "uh-A,uh-C,uh-B,uh-D",
               "order: kFirst entries in registration order, then kLast ("

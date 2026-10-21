@@ -9,6 +9,7 @@
 // -----------------------------------------------------------------------------
 
 #include <bilevel/core/ll_presolve.h>
+#include <bilevel/core/det_effort.hpp>
 
 #include <bilevel/data/log_layout.hpp>
 
@@ -47,12 +48,15 @@ LLPresolve::run(InstanceData& data, const LLPresolveOptions& options)
                     options.follower_unboundedness_time_limit, remaining);
                 // Reuse the absolute horizon instead of reconstructing it
                 // through a rounded double near time_point::max().
-                const auto check_deadline = check_seconds >= remaining
+                const auto check_deadline = options.deterministic_recession || check_seconds >= remaining
                     ? options.deadline : check_start +
                     std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                       std::chrono::duration<double>(check_seconds));
                 stats_.recession = check_follower_unboundedness(
-                    data, options.threads, check_deadline);
+                    data, options.threads, check_deadline,
+                    options.lp_backend, options.deterministic_recession
+                      ? options.follower_unboundedness_time_limit * det_ticks_per_sec()
+                      : kLpInf);
               }
             const auto now = std::chrono::steady_clock::now();
             stats_.recession_secs = std::chrono::duration<double>(now - check_start).count();

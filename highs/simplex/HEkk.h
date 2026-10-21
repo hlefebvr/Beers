@@ -19,6 +19,47 @@
 #include "util/HighsRandom.h"
 
 class HighsLpSolverObject;
+class HEkk;
+
+// Complete original-column products from a confirmed cutoff, owned by the
+// current HEkkDual::solve. Only its immediate ObjectiveBound return may offer
+// them to computeDual: this is not a resident cache across solves or LP edits.
+// Normal BTRAN still runs and its full pi array must match bit for bit.
+struct HighsSimplexCutoffPrice {
+  bool capture(const HEkk& ekk, HVector& pi, HVector& products);
+  bool matchesState(const HEkk& ekk) const;
+  bool matchesPi(const std::vector<double>& pi) const;
+  bool valid() const { return owner != nullptr; }
+  void clear() { owner = nullptr; }
+
+  const HEkk* owner = nullptr;
+  HighsInt num_col = 0;
+  HighsInt num_row = 0;
+  HighsInt iteration = 0;
+  bool lp_is_scaled = false;
+  bool simplex_in_scaled_space = false;
+  ObjSense sense = ObjSense::kMinimize;
+  MatrixFormat matrix_format = MatrixFormat::kColwise;
+  const double* matrix_values = nullptr;
+  const HighsInt* matrix_indices = nullptr;
+  const HighsInt* matrix_starts = nullptr;
+  size_t matrix_nnz = 0;
+  std::vector<HighsInt> basic_index;
+  std::vector<int8_t> nonbasic_flag;
+  std::vector<double> effective_cost;
+  std::vector<double> pi;
+  std::vector<double> products;
+};
+
+// Finite-aware persistence oracle result. Reuse is exact, so it compares
+// representation, including signed zero.
+struct HighsSimplexPersistComparison {
+  bool failed = false;
+  double error = 0;
+  static HighsSimplexPersistComparison compare(
+      const std::vector<double>& predicted,
+      const std::vector<double>& reference, bool corrupt = false);
+};
 
 class HEkk {
  public:
@@ -85,6 +126,7 @@ class HEkk {
   void invalidateBasisMatrix();
   void invalidateBasis();
   void invalidateBasisArtifacts();
+  void invalidateBasisArtifactsKeepingMatrix();
 
   void updateStatus(LpAction action);
   void setNlaPointersForLpAndScale(const HighsLp& lp);
@@ -118,7 +160,7 @@ class HEkk {
   void deleteCols(const HighsIndexCollection& index_collection);
   void deleteRows(const HighsIndexCollection& index_collection);
   void unscaleSimplex(const HighsLp& incumbent_lp);
-  double factorSolveError();
+  double factorSolveError(bool use_scratch = false);
 
   bool proofOfPrimalInfeasibility();
   bool proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
@@ -204,6 +246,29 @@ class HEkk {
 
   bool simplex_in_scaled_space_;
   HighsSparseMatrix ar_matrix_;
+  // Computed only with ar_matrix_, from original column order and finite
+  // values. It is usable only while status_.has_ar_matrix remains true.
+  bool ar_matrix_cutoff_eligible_ = false;
+
+  // Row-wise dual PRICE (see bilevel/docs/node_lp_dual_row_price.md):
+  // computeDual's nonbasic PRICE through the ordered nonbasic prefix of the
+  // partitioned row-wise matrix when pi is sparse. The products are bitwise
+  // those of priceByColumnSelect(nonbasicFlag_); every guard failure keeps
+  // the column scan.
+  enum class DualRowPriceChoice { kRow, kGate, kGuard, kDense };
+  // Guards and density switch. row_nnz is the row kernel's coefficient
+  // visits; column_nnz the column scan's (the nonbasic columns' entries).
+  // Both are zero when the choice is made without the pi scan.
+  DualRowPriceChoice dualRowPriceChoice(const HVector& pi, uint64_t& row_nnz,
+                                        uint64_t& column_nnz) const;
+  // The nonbasic products of computeDual: dual_row is set up by the caller
+  // for num_col_ entries and zero; dual_col is the BTRAN result pi.
+  void computeDualPrice(const HVector& dual_col, HVector& dual_row);
+  // False only in finite-math builds, which keep the column scan.
+  static bool dualRowPriceEnabled();
+  // One-time check that this build's row and column kernels give bitwise
+  // equal products on inputs where FMA contraction or tiny clipping differs.
+  static bool orderedRowPriceArithmeticAgrees();
   HighsSparseMatrix scaled_a_matrix_;
   HSimplexNla simplex_nla_;
 
@@ -273,6 +338,163 @@ class HEkk {
   // Deliberately NOT reset by clear(): it must never repeat a value.
   HighsInt matrix_generation_ = 0;
 
+  // Identity of the basis-matrix factorization and the basic index set it
+  // represents. Bumped by every INVERT, factor update, pivot, iterate restore
+  // and NLA (re)setup; never reset, so a stored value names exactly one
+  // factor state. Per-solve work that is a deterministic function of the
+  // factor (see PersistentWorkKey) can be reused only while it is unchanged.
+  uint64_t factor_generation_ = 0;
+  void bumpFactorGeneration() { ++factor_generation_; }
+
+  // Everything other than explicit inputs that a factor-based computation
+  // depends on: the factor, the constraint-matrix values and the space
+  // (scaled or unscaled) the LP currently occupies. The unscaled cleanup
+  // solve keeps the scaled factor but moves the unscaled LP in, so the
+  // space is part of the key.
+  struct PersistentWorkKey {
+    uint64_t factor_generation = ~uint64_t(0);
+    HighsInt matrix_generation = -1;
+    HighsInt num_col = -1;
+    HighsInt num_row = -1;
+    size_t num_nz = 0;
+    bool scaled = false;
+    bool operator==(const PersistentWorkKey& o) const {
+      return factor_generation == o.factor_generation &&
+             matrix_generation == o.matrix_generation &&
+             num_col == o.num_col && num_row == o.num_row &&
+             num_nz == o.num_nz && scaled == o.scaled;
+    }
+  };
+  PersistentWorkKey persistentWorkKey() const {
+    PersistentWorkKey key;
+    key.factor_generation = factor_generation_;
+    key.matrix_generation = matrix_generation_;
+    key.num_col = lp_.num_col_;
+    key.num_row = lp_.num_row_;
+    key.num_nz = lp_.a_matrix_.value_.size();
+    key.scaled = lp_.is_scaled_;
+    return key;
+  }
+
+  // Solve-error cache: the last factorSolveError() result and the
+  // state it was computed from. The check is deterministic (fixed seed), so
+  // an identical state reproduces the identical value.
+  bool has_solve_error_cache_ = false;
+  PersistentWorkKey solve_error_key_;
+  std::vector<HighsInt> solve_error_basic_index_;
+  double solve_error_density_ = 0;
+  double solve_error_value_ = 0;
+  double cachedFactorSolveError();
+
+  // Primal reuse: the inputs and result of the last computePrimal().
+  // baseValue_ = -B^{-1} sum_{j nonbasic} a_j x_j depends only on the factor
+  // (key), the basic index and the nonbasic values, so an unchanged state
+  // reproduces the stored result.
+  bool has_primal_cache_ = false;
+  PersistentWorkKey primal_cache_key_;
+  std::vector<HighsInt> primal_cache_basic_index_;
+  std::vector<double> primal_cache_work_value_;
+  std::vector<double> primal_cache_base_value_;
+  // Result density fed to the primal_col_density estimate (< 0: no FTRAN).
+  double primal_cache_local_density_ = -1;
+  // Input expected density of the full FTRAN. Reuse must retain both the
+  // lower (>0.15) and upper (>0.10) hyper/sparse selection predicates.
+  double primal_cache_input_density_ = 0;
+  bool reuseComputedPrimal();
+  void storeComputedPrimal(double input_density, double local_density);
+  void computePrimalFull();
+  std::vector<double> primalValuesForCheck(double expected_density) const;
+
+  void markDualsFresh();
+
+  // Bumped by every event that can replace constraint-matrix values without
+  // a matrix_generation_ bump: clear(), clearEkkData(), (un)dualization and
+  // any matrix-changing LpAction. Never reset.
+  uint64_t lp_matrix_epoch_ = 0;
+
+  // Row-wise repartition: the row-wise matrix data are retained when only
+  // the partition (nonbasicFlag_) is invalidated -- by a basis install, an
+  // iterate restore or a move of the LP into the other scaling space -- and
+  // its rows are restored to exactly what createRowwisePartitioned() would
+  // build. ar_full_index_/ar_full_value_ hold each row in ascending column
+  // order (the canonical build order); a row needs rewriting only if a
+  // pivot reordered it or a column in it changed partition.
+  bool ar_retained_ = false;
+  uint64_t ar_retained_epoch_ = 0;
+  HighsInt ar_retained_matrix_generation_ = -1;
+  bool ar_retained_scaled_ = false;
+  size_t ar_retained_num_nz_ = 0;
+  std::vector<HighsInt> ar_full_index_;
+  std::vector<double> ar_full_value_;
+  std::vector<int8_t> ar_partition_flag_;
+  std::vector<int8_t> ar_row_dirty_;
+  std::vector<HighsInt> ar_dirty_rows_;
+  bool arRetainedMatches() const;
+  void retainRowwiseMatrix();
+  void markArColumnDirty(HighsInt iCol);
+  bool repartitionRetainedRowwiseMatrix();
+
+  // Positioned partition update (see bilevel/docs/node_lp_ar_position_update.md):
+  // the per-pivot partition update of ar_matrix_ finds each entry of the
+  // entering and leaving columns by a linear scan of its row. With unique
+  // (row, column) entries each has one slot, even if CSC row order is arbitrary, so
+  // a map from column-wise entry to row-wise slot locates the same slot and
+  // the update performs exactly the original swaps. The maps belong to the
+  // retained matrix (built in retainRowwiseMatrix, maintained by every pivot
+  // and repartition) and are trusted only while arPositionsUsable().
+  // Ids are CSC entries for short rows, canonical full-row slots for long
+  // rows. The mode is fixed when the matrix is retained. Canonical ids keep
+  // restore writes row-local, at the cost of one extra lookup per pivot entry.
+  //   ar_slot_of_id_[id]: current row-wise slot of id
+  //   ar_id_of_slot_[k]: id held by current row-wise slot k
+  //   ar_position_static_map_: CSC -> canonical in row-id mode; the reverse
+  //                            in CSC-id mode (for repartition).
+  // Independent of PRICE eligibility: maps require uniqueness, not row order.
+  bool ar_position_eligible_ = false;
+  bool ar_position_valid_ = false;
+  bool ar_position_row_ids_ = false;
+  std::vector<HighsInt> ar_slot_of_id_;
+  std::vector<HighsInt> ar_id_of_slot_;
+  std::vector<HighsInt> ar_position_static_map_;
+  // Local replay heuristic; it only selects equivalent map representations.
+  static constexpr double kArPositionRowIdMinRowLength = 128;
+  // Scan history of the retained matrix while the maps are not built.
+  uint64_t ar_scan_steps_ = 0;
+  uint64_t ar_scan_entries_ = 0;
+  // Build policy (ski-rental): building the maps costs about as much as
+  // kArPositionBuildScanFactor scan steps per nonzero (locally ~5 ns per
+  // nonzero against ~0.5 ns per scan step on xuLarge1000). A positioned
+  // entry costs a few random accesses: locally it lost to the sequential
+  // scan at 11-16 slots per entry (drayage) and won at 50-74 (OR30x250) and
+  // 100-400 (xuLarge1000), so the maps are built only where the scan visits
+  // at least kArPositionMinScanPerEntry slots per entry on average. The
+  // policy only chooses between kernels that produce the same layout.
+  static constexpr double kArPositionBuildScanFactor = 12;
+  static constexpr double kArPositionMinScanPerEntry = 32;
+  bool arPositionsUsable() const;
+  // The retained matrix can carry maps (eligible, matching, sized).
+  bool arPositionsBuildable() const;
+  // HighsSparseMatrix::update on ar_matrix_, counting the scanned slots
+  // (steps) and the entries moved.
+  void countingArUpdate(HighsInt variable_in, HighsInt variable_out,
+                        uint64_t& steps, uint64_t& entries);
+  // Builds the three maps from the freshly retained canonical rows and the
+  // partitioned layout; leaves ar_position_valid_ false on any inconsistency.
+  void buildArPositions();
+  // HighsSparseMatrix::update with map lookups instead of row scans.
+  void positionedArUpdate(HighsInt variable_in, HighsInt variable_out);
+  // The per-pivot partition update of ar_matrix_ (public for the unit tests
+  // that drive it against the scanning update).
+  void updateMatrix(const HighsInt variable_in, const HighsInt variable_out);
+  // HBS_EKK_PERSIST_CHECK: recompute every reused value and compare. A
+  // diagnostic: failures are counted, reported on stderr and summarised at
+  // exit, never acted upon.
+  static bool persistCheckEnabled();
+  // HBS_EKK_PERSIST_CHECK_CORRUPT (tests only): offset added to each reused
+  // value before the check compares it, proving the comparison is live.
+  static double persistCheckCorruption();
+  static void recordPersistCheck(const char* what, double error, bool failed);
+
   // Dual steepest-edge weights salvaged from a re-installed basis, held
   // SCATTERED by variable index until HEkkDual asks for them.
   //
@@ -304,15 +526,8 @@ class HEkk {
   // accessor.  Driven by the `simplex_carry_dse_weights` option, default OFF
   // so a plain Highs pays neither the O(num_col+num_row) scatter nor the
   // matching growth of every HighsBasis it hands out; the MIP node LP (the
-  // only re-installer) turns it on.  HBS_DSE_CARRY=0 remains a process-wide
-  // force-off for A/B runs -- it used to be the whole gate, defaulting ON.
-  bool dseCarryEnabled() const {
-    static const bool env_forced_off = [] {
-      const char* e = std::getenv("HBS_DSE_CARRY");
-      return e && std::atoi(e) == 0;
-    }();
-    return options_->simplex_carry_dse_weights && !env_forced_off;
-  }
+  // only re-installer) turns it on.
+  bool dseCarryEnabled() const { return options_->simplex_carry_dse_weights; }
 
   // Drop any carried weights.  Called from every path that installs a
   // different basis or tears down edge-weight state, so a stash can never
@@ -494,7 +709,7 @@ class HEkk {
                        const HighsInt debug_report = kDebugReportOff);
   void fullPrice(const HVector& full_col, HVector& full_row);
   void computePrimal();
-  void computeDual();
+  void computeDual(const HighsSimplexCutoffPrice* cutoff_price = nullptr);
   double computeDualForTableauColumn(const HighsInt iVar,
                                      const HVector& tableau_column) const;
   bool reinvertOnNumericalTrouble(const std::string method_name,
@@ -515,7 +730,6 @@ class HEkk {
   bool isBadBasisChange(const SimplexAlgorithm algorithm,
                         const HighsInt variable_in, const HighsInt row_out,
                         const HighsInt rebuild_reason);
-  void updateMatrix(const HighsInt variable_in, const HighsInt variable_out);
 
   void computeInfeasibilitiesForReporting(
       const SimplexAlgorithm algorithm,
@@ -531,7 +745,9 @@ class HEkk {
   void invalidateDualMaxSumInfeasibilityRecord();
   bool bailout();
   HighsStatus returnFromEkkSolve(const HighsStatus return_status);
-  HighsStatus returnFromSolve(const HighsStatus return_status);
+  HighsStatus returnFromSolve(
+      const HighsStatus return_status,
+      const HighsSimplexCutoffPrice* cutoff_price = nullptr);
 
   void initialiseAnalysis();
   std::string rebuildReason(const HighsInt rebuild_reason) const;

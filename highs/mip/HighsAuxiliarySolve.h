@@ -6,7 +6,7 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /**@file mip/HighsAuxiliarySolve.h
- * @brief Run a private, serial Highs instance from inside a solve.
+ * @brief The `threads` value of a serial auxiliary Highs solve.
  *
  * The task scheduler is per thread: the thread that ran the outer solve and
  * every worker of its executor belong to one scheduler of -j threads.
@@ -16,33 +16,27 @@
  * fails on every call at -j >= 2: the lambda-cleanup LP and the SD root
  * aggregation probe ran dead this way in every multi-threaded run.
  *
- * Every auxiliary solve goes through runAuxiliary() instead: `threads`
+ * Every auxiliary LP of the MIP layer runs on the solver-neutral LP
+ * interface (lp_iface/) with LpSettings::threads = LpThreads::kSerial; the
+ * HiGHS backend applies it at each solve as `threads` =
+ * auxiliarySolveThreads() and parallel=off (the former runAuxiliary(), gone
+ * since stage 4a of highs/bilevel/docs/lp_solver_interface.md).  `threads`
  * matches whatever scheduler the calling thread belongs to at the moment of
- * the call, and parallel=off keeps the solve itself serial -- what the
+ * the solve, and parallel=off keeps the solve itself serial -- what the
  * threads=1 was for.  On a thread with no scheduler (a fresh std::thread)
  * threads=1 creates a private one-thread executor, exactly as before.
  */
 #ifndef MIP_HIGHS_AUXILIARY_SOLVE_H_
 #define MIP_HIGHS_AUXILIARY_SOLVE_H_
 
-#include "Highs.h"
 #include "parallel/HighsParallel.h"
+#include "util/HighsInt.h"
 
 // The `threads` value a serial auxiliary Highs must carry to run on the
 // calling thread.
 inline HighsInt auxiliarySolveThreads() {
   const int attached = highs::parallel::attached_num_threads();
   return attached > 0 ? (HighsInt)attached : 1;
-}
-
-// Highs::run() for an auxiliary instance: serial, and never refused for a
-// thread count the calling thread's scheduler does not have.  Set just
-// before the run, not at construction, because an instance may be built on
-// one thread and solved on another.
-inline HighsStatus runAuxiliary(Highs& h) {
-  h.setOptionValue("threads", auxiliarySolveThreads());
-  h.setOptionValue("parallel", kHighsOffString);
-  return h.run();
 }
 
 #endif

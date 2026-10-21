@@ -103,6 +103,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `instance_data.h` | The bilevel instance struct. Note `dl` (follower objective) is stored in **maximize** convention. |
 | `model_builder.h` | Builds the HPR and the lower-level dual/KKT blocks. |
 | `highs_model_ops.h` | Free functions over a fork-native `Highs`/`HighsLp` — the layer that replaced the old wrapper facade. |
+| `aux_lp.h` | The auxiliary LPs on the solver-neutral LP interface (`highs/lp_iface/`): the preset (`aux_lp_settings`, `make_aux_lp`), the `hgs_*` edit mirrors and the LP outcome mapping; see [lp_solver_interface.md](docs/lp_solver_interface.md), stage 4b. |
 | `ll_row_view.hpp` | Shared per-follower-row view of the `C` (leader) and `D` (follower) blocks. |
 | `solution_handler.h` | Solution extraction, reporting, and writing. |
 | `model_sanity_checker.hpp` | Structural checks on the built model. |
@@ -146,6 +147,7 @@ are looking for the complementarity machinery itself, it is here:
 | **Dual degeneracy** | `highs/mip/HighsLambdaCleanup.{h,cpp}` |
 | **Pair remapping across presolve** | `highs/mip/HighsMipSolverData.cpp` — `remap*` |
 | **LP / simplex groundwork** | see [`docs/lp_groundwork.md`](docs/lp_groundwork.md) |
+| **Solver-neutral LP interface** (stage 2: the MIP node LP uses it) | `highs/lp_iface/` — see [`docs/lp_solver_interface.md`](docs/lp_solver_interface.md) |
 
 ---
 
@@ -178,6 +180,15 @@ Reference material — read these before changing the corresponding subsystem.
 | [`compl_probe.md`](docs/compl_probe.md) · [`block_structure_probing.md`](docs/block_structure_probing.md) | Complementarity probing |
 | [`propagation_hardening.md`](docs/propagation_hardening.md) | Propagation soundness work (the longest doc here) |
 | [`lp_groundwork.md`](docs/lp_groundwork.md) | LP relaxation, simplex, and node-throughput changes |
+| [`lp_solver_interface.md`](docs/lp_solver_interface.md) | Solver-neutral LP interface (CPLEX as second backend): contract, capabilities, effort units, stage plan |
+| [`node_lp_performance_plan.md`](docs/node_lp_performance_plan.md) | Capture/replay measurements, incremental node-LP specialization, and the decision about a separate backend |
+| [`node_lp_trace.md`](docs/node_lp_trace.md) | Serial resident-LP capture/replay, timing scopes, validation, and format limits |
+| [`node_lp_reconstruction.md`](docs/node_lp_reconstruction.md) | Native reconstruction attribution and guarded cutoff/proof shortcuts |
+| [`node_lp_dual_row_price.md`](docs/node_lp_dual_row_price.md) | Bitwise-identical ordered row PRICE in `computeDual` and its density switch |
+| [`node_lp_ar_position_update.md`](docs/node_lp_ar_position_update.md) | Bitwise-identical per-pivot row-matrix partition update through entry-to-slot maps |
+| [`lambda_probe_propagation.md`](docs/lambda_probe_propagation.md) | Where the lambda-side probe spends its propagation time; trajectory-identical row pre-test, fused capacity threshold and dual-first candidate scan |
+| [`node_lp_persistence.md`](docs/node_lp_persistence.md) | Persistent factor/basic-value/row storage, guarded experiments and integration validation |
+| [`node_lp_dse_ftran.md`](docs/node_lp_dse_ftran.md) | DSE-only FTRAN output-index reuse, its exactness contract and local measurements |
 | [`node_lp_fast_lanes.md`](docs/node_lp_fast_lanes.md) | The warm node-LP re-solve lane |
 | [`determinism.md`](docs/determinism.md) · [`parallel_tree_search.md`](docs/parallel_tree_search.md) | Reproducibility; parallel search |
 | [`root_lp_racing.md`](docs/root_lp_racing.md) | The root LP's solver choice |

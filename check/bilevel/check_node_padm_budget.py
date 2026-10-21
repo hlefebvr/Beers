@@ -54,6 +54,7 @@ def solve(extra_env, extra_args, nodes, time_limit=120):
                          stderr=subprocess.STDOUT, timeout=600)
     # 0 optimal, 3 time limit, 4 other limit (the node limit).
     assert run.returncode in (0, 3, 4), run.stdout
+    assert 'backend work budgets, serial scheduling' in run.stdout, run.stdout
     runs = [dict(run=int(n), inc=inc == '1', factor=float(c), hits=int(h),
                  budget=float(b), used=float(u), iters=int(it), limit=lim)
             for n, inc, c, h, b, u, it, lim in RUN_RE.findall(run.stdout)]

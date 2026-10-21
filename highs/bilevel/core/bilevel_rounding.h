@@ -44,7 +44,7 @@
 #include <bilevel/data/pbc.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include "bilevel/core/det_effort.hpp"
-#include "bilevel/core/root_primal.hpp"
+#include "lp_iface/LpSolverInterface.h"
 
 namespace highs::bilevel
 {
@@ -95,16 +95,20 @@ namespace highs::bilevel
         // polish infeasible -- which just discards it, never unsounds it.
         //
         // wall_left: the -t wall the caller has left (HeuristicManager::
-        // wall_left); the whole fire stops by then.  +inf = no deadline.
+        // wall_left); it is the deadline of the whole FIRE, counted from
+        // run()'s entry and shared by every polish solve of the fire.
+        // +inf = no deadline.
         bool
         run(const std::vector<Real>& point, Real time_cap,
-            bool kkt_consistent = false, Real wall_left = Real(kHighsInf));
+            bool kkt_consistent = false,
+            Real wall_left = std::numeric_limits<Real>::infinity());
 
         // Full original-space solution vector of the accepted polish LP --
         // inject it verbatim (it satisfies every model row, including any
         // lin_sd/z block, to LP tolerance; re-assembling z from exact
         // products could violate the lin_sd row check instead).
         const std::vector<Real>& best_full() const { return best_full_; }
+        double effort_used() const { return polish_ticks_used(); }
         Real best_obj() const { return best_obj_; }
 
         // decode-only (no model mutation, no LP): the argmin sigma key of
@@ -148,11 +152,10 @@ namespace highs::bilevel
         double
         polish_ticks_used() const;
         double polish_ticks0_ = 0.0;
-        /// Deterministic mode: the tick count at which the current polish
-        /// solve is interrupted (set per solve by polish_solve()).
-        double stop_tick_ = 0.0;
-        /// Wall deadline of the current fire (set by run()).
-        std::chrono::steady_clock::time_point deadline_{};
+        /// Deterministic mode: the absolute polish-LP effort() at which the
+        /// current polish solve stops (LpSolveRequest::work_deadline; set
+        /// per solve by run() from the fire's remaining effort).
+        double polish_stop_tick_ = 0.0;
 
         // Plain-LP copy of the KKT model.  The pair vectors MUST be cleared:
         // they would route the polish solve into the complementarity B&B.
@@ -187,7 +190,7 @@ namespace highs::bilevel
         decode(const std::vector<Real>& point, Mode mode, bool apply = true);
 
         bool
-        polish_solve(Real time_cap, bool record);
+        polish_solve(Real effort_left, Real wall_left, bool record);
 
         struct ColBounds { Index idx; Real lo, hi; };
         struct RowBounds { Index idx; Real lo, hi; };
@@ -199,7 +202,15 @@ namespace highs::bilevel
         // lockstep with col_pairs_: pair side + reference bound (see ctor)
         const std::vector<char>& col_at_upper_;
         const std::vector<Real>& col_bound_;
-        std::unique_ptr<Highs> polish_;
+        std::unique_ptr<LpSolverInterface> polish_;
+        // Seconds polish_ has solved for.  Each polish solve's time_cap was
+        // written as an absolute HiGHS time_limit on this persistent
+        // instance, read against its accumulated run clock; the per-solve
+        // limit that keeps that reading is time_cap minus these seconds.
+        double polish_secs_ = 0.0;
+        // build_polish() could not build the LP (a failed load): no later
+        // fire retries it (run() returns false).
+        bool polish_failed_ = false;
         Index num_cols_ = 0;
         std::vector<IntCol> int_cols_;
         /// set by a failed restore_bounds(); run() rebuilds polish_ on the

@@ -23,12 +23,12 @@ namespace
 // FTRAN/BTRAN/DSE updates, so a solve that refactorizes every few
 // iterations does its work unseen: neos-1337307_0_100's node-PADM 1st
 // block (primal simplex, PossiblySingularBasis reinversions every ~3.4
-// iterations) ran 86 s for 4e8 ticks, 2 s of policy work.  One second of
-// INVERT measured 0.7-2.0e10 build ticks over eight node-PADM instances
-// (Apple M-series, PR #33), against the 2.1e8 policy ticks per second of
-// det_ticks_per_sec(); 64 charges that solve 57 s and adds ~1.5% to
-// ordinary runs, whose build and update ticks are about equal.
-// (measurement: docs/determinism.md, "Node-PADM work budget")
+// iterations) ran 86 s for 4e8 ticks, 2 s of policy work, and its run
+// reached the global deadline.  One second of INVERT measured 0.7-2.0e10
+// build ticks over eight node-PADM instances (Apple M-series), against the
+// 2.1e8 policy ticks per second of det_ticks_per_sec(); 64 charges that
+// solve 57 s and adds ~1.5% to ordinary runs, whose build and update ticks
+// are about equal.  (measurement: docs/determinism.md)
 constexpr double kBuildTicksPerPolicyTick = 64.0;
 
 double

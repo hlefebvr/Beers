@@ -11,6 +11,8 @@
 #ifndef SIMPLEX_HEKKDUAL_H_
 #define SIMPLEX_HEKKDUAL_H_
 
+#include <cstdint>
+
 #include <set>
 #include <string>
 #include <vector>
@@ -31,6 +33,8 @@ const HighsInt kHighsSlicedLimit = kSimplexConcurrencyLimit;
 /**
  * @brief Dual simplex solver for HiGHS
  */
+struct HighsNodeLpTiming;
+
 class HEkkDual {
  public:
   HEkkDual(HEkk& simplex)
@@ -270,7 +274,17 @@ class HEkkDual {
       const HighsInt simplex_dual_edge_weight_strategy);
 
   bool reachedExactObjectiveBound();
+  // Finite row estimates may refute a cutoff. Every proposed cutoff and every
+  // nonfinite estimate is confirmed by original column pricing; fixed-zero
+  // nonbasic products are completed before publishing a successful cutoff.
   double computeExactDualObjectiveValue(HVector& dual_col, HVector& dual_row);
+  bool useCutoffRowPricing(const HVector& dual_col, const uint64_t column_nnz,
+                           uint64_t& row_nnz) const;
+  // Product-based bound estimate: no changes to factors, basis, live duals or
+  // pricing-density history.
+  double cutoffObjectiveFromProducts(const HVector& dual_col,
+                                     const HVector& dual_row) const;
+
 
   /**
    * @brief PAMI: Choose the indices of a good set of rows to leave the
@@ -438,6 +452,9 @@ class HEkkDual {
   // density-based throttle let them overshoot by up to ~1/row_ap_density
   // wasted pivots before the exact check ran.
   HighsInt exact_obj_bound_misses_ = 0;
+  // Lifetime is this dual solve only; passed solely to its immediate confirmed
+  // ObjectiveBound return, before any further pivots, restores or LP changes.
+  HighsSimplexCutoffPrice exact_cutoff_price_;
 
   // Bound to buffers owned by HEkk so that constructing an HEkkDual per
   // HEkk::solve() no longer re-allocates them; see HEkk.h.

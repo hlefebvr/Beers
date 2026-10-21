@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "Highs.h"
+#include "bilevel/data/aux_lp.h"
+#include "lp_iface/LpSolverInterface.h"
 
 namespace highs::bilevel::core {
 namespace {
@@ -161,7 +163,8 @@ bool rational_direction(const std::vector<double>& direction,
 }  // namespace
 
 FollowerUnboundednessResult check_follower_unboundedness(
-    const util::InstanceData& data, int threads, Clock::time_point deadline) {
+    const util::InstanceData& data, int threads, Clock::time_point deadline,
+    LpBackendKind backend, double work_limit) {
   FollowerUnboundednessResult result;
 #if defined(__FAST_MATH__) || \
     (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
@@ -177,6 +180,18 @@ FollowerUnboundednessResult check_follower_unboundedness(
     result.reason = "inconclusive: nonlinear follower objective";
     return result;
   }
+  // Deterministic structural admission charge. Scans/certificate recovery
+  // have fixed, size-bounded loops; the remaining allowance bounds the LP.
+  // This is a policy proxy, not a calibration of those non-LP operations.
+  const double structural_work = 1.0 + 8.0 *
+      (double(data.ll_num_primal_vars) + double(data.ll_num_primal_constraints) +
+       double(data.D.num_nonzeros()) + double(data.dl.num_nonzeros()));
+  if (std::isnan(work_limit) || work_limit < structural_work) {
+    result.work = std::max(0.0, work_limit);
+    result.reason = "inconclusive: deterministic structural budget exhausted";
+    return result;
+  }
+  result.work = structural_work;
   HighsLp lp;
   lp.num_col_ = data.ll_num_primal_vars;
   lp.num_row_ = data.ll_num_primal_constraints;
@@ -275,31 +290,39 @@ FollowerUnboundednessResult check_follower_unboundedness(
     lp.a_matrix_.value_[p] = data.D.value(k);
   }
   if (expired()) return result;
-  Highs aux;
-  if (aux.setOptionValue("output_flag", false) != HighsStatus::kOk ||
-      aux.setOptionValue("threads", threads) != HighsStatus::kOk ||
-      aux.setOptionValue("presolve", "on") != HighsStatus::kOk ||
-      aux.setOptionValue("solver", "simplex") != HighsStatus::kOk) {
+  // The direction LP, on the LP interface.  Not an aux_lp preset: no
+  // HiGHS tuning, presolve on, dual simplex, `threads` exactly as given (it
+  // runs on the main thread in the bilevel presolve, possibly its first
+  // solve, so it must not create that thread's scheduler at another size).
+  LpSettings settings;
+  settings.output = LpToggle::kOff;
+  settings.presolve = LpToggle::kOn;
+  settings.method = LpMethod::kDualSimplex;
+  settings.threads = LpThreads::kFixed;
+  settings.num_threads = threads;
+  std::unique_ptr<LpSolverInterface> aux = createLpSolver(backend);
+  if (!aux || threads < 0 || aux->configure(settings) == LpReturn::kError) {
     result.reason = "inconclusive: auxiliary options rejected";
     return result;
   }
-  if (aux.passModel(lp) == HighsStatus::kError) {
+  if (util::aux_lp_load(*aux, lp) == LpReturn::kError) {
     result.reason = "inconclusive: auxiliary model rejected";
     return result;
   }
   const double remaining = std::chrono::duration<double>(deadline - Clock::now()).count();
   if (remaining <= 0) return result;
-  if (aux.setOptionValue("time_limit", remaining) != HighsStatus::kOk) {
-    result.reason = "inconclusive: auxiliary deadline rejected";
-    return result;
-  }
+  LpSolveRequest request;
+  request.time_limit = remaining;
+  if (work_limit < kLpInf) request.work_limit = work_limit - structural_work;
   result.lp_solved = true;
-  const auto rc = aux.run();
+  LpSolveResult solved;
+  const LpReturn rc = aux->solve(request, solved);
+  result.work += solved.work;
   bool certified = false;
-  if (rc != HighsStatus::kError && aux.getSolution().value_valid) {
-    const auto& direction = aux.getSolution().col_value;
+  if (rc != LpReturn::kError && aux->primalValuesValid()) {
+    const auto& direction = aux->colValues();
     certified = certificate(lp, direction, deadline, result.improvement);
-    if (!certified && !expired() && aux.getObjectiveValue() > 0) {
+    if (!certified && !expired() && aux->objectiveValue() > 0) {
       std::vector<double> candidate;
       certified = rational_direction(direction, deadline, candidate) &&
                   certificate(lp, candidate, deadline, result.improvement);
@@ -308,9 +331,9 @@ FollowerUnboundednessResult check_follower_unboundedness(
   if (certified) {
     result.outcome = FollowerUnboundednessOutcome::kImprovingDirection;
     result.reason = "follower unbounded: validated improving recession direction";
-  } else if (!expired() && rc != HighsStatus::kError &&
-             aux.getModelStatus() == HighsModelStatus::kOptimal &&
-             aux.getObjectiveValue() == 0) {
+  } else if (!expired() && rc != LpReturn::kError &&
+             solved.status == LpStatus::kOptimal &&
+             aux->objectiveValue() == 0) {
     result.outcome = FollowerUnboundednessOutcome::kNoImprovingDirection;
     result.reason = "no improving direction found (auxiliary optimum zero)";
   } else if (!expired()) {

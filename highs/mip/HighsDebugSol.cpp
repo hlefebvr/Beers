@@ -16,6 +16,7 @@
 #include "io/FilereaderMps.h"
 #include "lp_data/HighsLpUtils.h"
 #include "mip/HighsDomain.h"
+#include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 
@@ -425,22 +426,25 @@ void HighsDebugSol::checkCut(const HighsInt* Rindex, const double* Rvalue,
   assert(violation <= mipsolver->mipdata_->feastol);
 }
 
-void HighsDebugSol::checkRowAggregation(const HighsLp& lp,
+void HighsDebugSol::checkRowAggregation(const HighsLpRelaxation& lprelax,
                                         const HighsInt* Rindex,
                                         const double* Rvalue, HighsInt Rlen) {
   if (!debugSolActive) return;
   HighsCDouble violation = 0.0;
-
-  HighsSolution dbgSol;
-  dbgSol.dual_valid = false;
-  dbgSol.value_valid = true;
-  dbgSol.col_value = debugSolution;
-  calculateRowValuesQuad(lp, dbgSol);
+  // Row activities of the debug solution over the LP's rows (cuts
+  // included), from the zero-copy matrix view, column by column as
+  // calculateRowValuesQuad accumulates them.
+  const HighsInt num_col = lprelax.numCols();
+  const HighsLpRelaxation::MatrixView a = lprelax.getMatrixView();
+  std::vector<HighsCDouble> row_value(lprelax.numRows(), 0.0);
+  for (HighsInt col = 0; col < num_col; ++col)
+    for (HighsInt k = a.start[col]; k < a.start[col + 1]; ++k)
+      row_value[a.index[k]] += debugSolution[col] * a.value[k];
   for (HighsInt i = 0; i < Rlen; ++i) {
-    if (Rindex[i] < lp.num_col_)
-      violation += dbgSol.col_value[Rindex[i]] * Rvalue[i];
+    if (Rindex[i] < num_col)
+      violation += debugSolution[Rindex[i]] * Rvalue[i];
     else
-      violation += dbgSol.row_value[Rindex[i] - lp.num_col_] * Rvalue[i];
+      violation += double(row_value[Rindex[i] - num_col]) * Rvalue[i];
   }
 
   double viol = fabs(double(violation));

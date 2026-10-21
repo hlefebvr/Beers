@@ -10,6 +10,8 @@
 
 #include <bilevel/core/bilevel_rounding.h>
 
+#include <bilevel/data/aux_lp.h>
+
 namespace highs::bilevel
 {
   namespace core
@@ -20,25 +22,22 @@ bool
 BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
             bool kkt_consistent, Real wall_left)
         {
+          // One wall deadline for the whole FIRE, shared by every attempt
+          // below and counted from t0, so it also covers a lazy
+          // build_polish() (the first fire pays the model copy): the -t wall
+          // the caller has left.  Under HBS_DETERMINISTIC that is the only
+          // wall stop -- no relative kHeurWallFactor x cap net, as for DVS
+          // and the other auxiliary LPs (determinism.md, "Current
+          // contract") -- and each solve stops on work at the fire's
+          // remaining effort.  Without it the per-solve limit is remaining()
+          // itself (wall), clamped to this deadline.  Each solve's limits
+          // are relative to that solve (LpSolveRequest), never to the
+          // persistent polish LP's lifetime clock (#27).
           const auto t0 = std::chrono::steady_clock::now();
-          // One wall deadline for the whole FIRE (every attempt below shares
-          // it), as DVS's call-level wall cap: the -t wall the caller has
-          // left, and under HBS_DETERMINISTIC at most the safety net
-          // max(1, kHeurWallFactor x cap) + 0.05 s, which a fire stopped on
-          // ticks does not reach in normal operation.  Without det the
-          // per-solve limit is remaining() itself (wall), clamped to this.
-          // The deadline counts from t0, so under det the net also covers a
-          // lazy build_polish() below (the first fire pays the model copy).
-          {
-            double net = det_effort()
-              ? std::max(1.0, kHeurWallFactor * double(time_cap)) + 0.05
-              : double(time_cap);
-            if (wall_left < Real(kHighsInf))
-              net = std::min(net, std::max(0.0, double(wall_left)));
-            deadline_ = t0 + std::chrono::duration_cast<
-              std::chrono::steady_clock::duration>(
-                std::chrono::duration<double>(net));
-          }
+          polish_ticks0_ = polish_ ? polish_->effort() : 0.0;
+          if (!(time_cap > 0) || !std::isfinite(time_cap) ||
+              !(wall_left > 0) || std::isnan(wall_left))
+            return false;
           // Baseline for this run's deterministic budget.  polish_ may not
           // exist yet (build_polish() is lazy); 0.0 is still the right
           // baseline in that case, because a freshly constructed Highs starts
@@ -54,9 +53,15 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
               polish_.reset();
               polish_stale_ = false;
             }
-          polish_ticks0_ = polish_ ? polish_->cumulativeSyntheticTick() : 0.0;
-          if (!polish_)
+          polish_ticks0_ = polish_ ? polish_->effort() : 0.0;
+          const double rate = det_ticks_per_sec();
+          if (det_effort() && (!(rate > 0) || !std::isfinite(rate) ||
+                              !std::isfinite(time_cap * rate)))
+            return false;
+          if (!polish_ && !polish_failed_)
             build_polish();
+          if (!polish_)
+            return false;
           if (Index(point.size()) != num_cols_)
             {
               if (debug_)
@@ -65,11 +70,25 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
               return false;
             }
 
+          const auto solve = [&](bool record) {
+            const Real wall_used = std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - t0).count();
+            const Real effort_left = remaining(t0, time_cap);
+            // Deterministic work stop of THIS solve: what the fire has left,
+            // relative to the polish LP's current effort (at least one work
+            // unit), as #27 set it.  Equivalent to one fire-level stop at
+            // ticks0 + cap x rate while only the solves count work, and still
+            // per solve if something else (a lazy build) ever does.
+            if (polish_)
+              polish_stop_tick_ = polish_->effort()
+                + std::max(1.0, double(effort_left) * rate);
+            return polish_solve(effort_left, wall_left - wall_used, record);
+          };
           if (kkt_consistent)
             {
               decode(point, Mode::kArgmin);
               const bool found =
-                polish_solve(remaining(t0, time_cap), /*record=*/true);
+                solve(/*record=*/true);
               restore_bounds();
               return found;
             }
@@ -83,12 +102,12 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
           // is units-incommensurate (lambda scales are unrelated to slack
           // scales) and over-forces rows active.
           decode(point, Mode::kPrimalTrust);
-          bool found = polish_solve(remaining(t0, time_cap), /*record=*/true);
+          bool found = solve(/*record=*/true);
           // a failed restore invalidates every LATER attempt in this fire:
           // attempt 2/3 would decode on top of attempt 1's leftover fixings
           if (!restore_bounds())
             return found;
-          if (found || tries < 2)
+          if (found || tries < 2 || remaining(t0, time_cap) <= 0)
             return found;
 
           // Attempt 2 (progressive): fix only the clearly decided pairs,
@@ -98,24 +117,24 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
           // only refines the assignment, so it is never recorded.
           decode(point, Mode::kClearOnly);
           const bool partial =
-            polish_solve(remaining(t0, time_cap), /*record=*/false);
+            solve(/*record=*/false);
           if (!restore_bounds())
             return found;
           if (partial)
             {
-              const std::vector<Real> refined =
-                polish_->getSolution().col_value;
+              const std::vector<Real> refined = polish_->colValues();
               decode(refined, Mode::kPrimalTrust);
-              found = polish_solve(remaining(t0, time_cap), /*record=*/true);
+              found = solve(/*record=*/true);
               if (!restore_bounds())
                 return found;
-              if (found || tries < 3)
+              if (found || tries < 3 || remaining(t0, time_cap) <= 0)
                 return found;
             }
 
           // Attempt 3 (magnitude argmin): the raw min-side assignment.
+          if (remaining(t0, time_cap) <= 0) return found;
           decode(point, Mode::kArgmin);
-          found = polish_solve(remaining(t0, time_cap), /*record=*/true);
+          found = solve(/*record=*/true);
           restore_bounds();
           return found;
         }
@@ -123,7 +142,7 @@ BilevelRounding::run(const std::vector<Real>& point, Real time_cap,
 const std::string&
 BilevelRounding::decode_key(const std::vector<Real>& point)
         {
-          if (!polish_)
+          if (!polish_ && !polish_failed_)
             build_polish();
           decode(point, Mode::kArgmin, /*apply=*/false);
           return last_key_;
@@ -134,14 +153,13 @@ BilevelRounding::remaining(const std::chrono::steady_clock::time_point& t0,
                   Real cap) const
         {
           const Real used = Real(effort_secs(polish_ticks_used(), t0));
-          return std::max(Real(0.05), cap - used);
+          return std::max(Real(0), cap - used);
         }
 
 double
 BilevelRounding::polish_ticks_used() const
         {
-          return polish_ ? polish_->cumulativeSyntheticTick() - polish_ticks0_
-                         : 0.0;
+          return polish_ ? polish_->effort() - polish_ticks0_ : 0.0;
         }
 
 void
@@ -161,7 +179,7 @@ BilevelRounding::build_polish()
           // bookkeeping below from scratch: appending to the previous build's
           // entries duplicated every integer column, so decode() wrote the
           // '#<values>' key section twice and no later key matched a face
-          // tried before the rebuild.
+          // tried before the rebuild.  (#27)
           int_cols_.clear();
           col_orig_.clear();
           row_orig_.clear();
@@ -177,51 +195,48 @@ BilevelRounding::build_polish()
           lp.bilevel_.row_pairs.clear();
           num_cols_ = Index(lp.num_col_);
 
-          polish_.reset(new Highs());
-          // single-threaded: runs on its own async thread, keep it off the
-          // shared work-stealing pool
-          ::highs::bilevel::util::hgs_aux_lp(*polish_, 1,
-                                             /*presolve_off=*/true,
-                                             /*time_limit=*/0.0,
-                                             /*output=*/debug_);
-          polish_->passModel(lp);
-          // Deterministic mode stops each polish solve on WORK (polish_solve
-          // sets stop_tick_): a wall time limit binding inside the LP made
-          // its iteration count, and the warm basis every later fire starts
-          // from, depend on machine load.
-          if (det_effort())
+          // An auxiliary LP (aux_lp), single-threaded: runs on its own async
+          // thread, keep it off the shared work-stealing pool.  A failed load
+          // was ignored before (the restore originals below then read past
+          // an empty model); now it leaves no polish LP, and run() fails.
+          polish_ = ::highs::bilevel::util::make_aux_lp(
+            ::highs::bilevel::util::aux_lp_backend(src_),
+            ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true,
+                                                    /*output=*/debug_));
+          polish_secs_ = 0.0;
+          if (polish_ &&
+              ::highs::bilevel::util::aux_lp_load(*polish_, std::move(lp))
+                != LpReturn::kOk)
+            polish_.reset();
+          if (!polish_)
             {
-              Highs* mp = polish_.get();
-              polish_->setCallback(
-                [this, mp](int, const std::string&, const HighsCallbackOutput*,
-                           HighsCallbackInput* data_in, void*)
-                {
-                  // assign both ways: HiGHS keeps the callback input across
-                  // runs, so a flag left set by the last clamped solve would
-                  // stop the next one at iteration 0
-                  data_in->user_interrupt =
-                    mp->cumulativeSyntheticTick() > stop_tick_;
-                },
-                nullptr);
-              polish_->startCallback(kCallbackSimplexInterrupt);
+              // Latched: the old code kept its (empty) polish model and
+              // never rebuilt it, so neither do later fires.
+              polish_failed_ = true;
+              if (debug_ || ::highs::bilevel::util::hbs_verbose())
+                std::cerr << "[round] polish LP not built\n";
+              return;
             }
 
           // originals for restore_bounds(): only pair columns / pair rows
           // are ever touched
-          const HighsLp& plp = polish_->getLp();
+          const double* col_lo = polish_->colLowerData();
+          const double* col_hi = polish_->colUpperData();
+          const double* row_lo = polish_->rowLowerData();
+          const double* row_hi = polish_->rowUpperData();
           for (const auto& p : col_pairs_)
             {
-              col_orig_.push_back({p.first,  plp.col_lower_[p.first],
-                                              plp.col_upper_[p.first]});
-              col_orig_.push_back({p.second, plp.col_lower_[p.second],
-                                              plp.col_upper_[p.second]});
+              col_orig_.push_back({p.first,  col_lo[p.first],
+                                              col_hi[p.first]});
+              col_orig_.push_back({p.second, col_lo[p.second],
+                                              col_hi[p.second]});
             }
           for (const auto& p : row_pairs_)
             {
-              col_orig_.push_back({p.second, plp.col_lower_[p.second],
-                                              plp.col_upper_[p.second]});
-              row_orig_.push_back({p.first,  plp.row_lower_[p.first],
-                                              plp.row_upper_[p.first]});
+              col_orig_.push_back({p.second, col_lo[p.second],
+                                              col_hi[p.second]});
+              row_orig_.push_back({p.first,  row_lo[p.first],
+                                              row_hi[p.first]});
             }
           // integer columns are fixed at rounded values by every decode
           for (const auto& c : int_cols_)
@@ -233,11 +248,11 @@ BilevelRounding::restore_bounds()
         {
           bool ok = true;
           for (const auto& c : col_orig_)
-            ok = (polish_->changeColBounds(c.idx, c.lo, c.hi)
-                    == HighsStatus::kOk) && ok;
+            ok = (polish_->changeColBounds(1, &c.idx, &c.lo, &c.hi)
+                    == LpReturn::kOk) && ok;
           for (const auto& r : row_orig_)
-            ok = (polish_->changeRowBounds(r.idx, r.lo, r.hi)
-                    == HighsStatus::kOk) && ok;
+            ok = (polish_->changeRowBounds(1, &r.idx, &r.lo, &r.hi)
+                    == LpReturn::kOk) && ok;
           if (!ok)
             {
               polish_stale_ = true;
@@ -296,16 +311,16 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
                       // soundly discarded, instead of a second two-sided
                       // fix certifying a point that violates the
                       // overwritten pair.
-                      const HighsLp& plp = polish_->getLp();
                       if (up)
-                        polish_->changeColBounds(fix, bv,
-                                                 plp.col_upper_[fix]);
+                        ::highs::bilevel::util::aux_lp_set_lb(*polish_, fix, bv);
                       else
-                        polish_->changeColBounds(fix, plp.col_lower_[fix],
-                                                 bv);
+                        ::highs::bilevel::util::aux_lp_set_ub(*polish_, fix, bv);
                     }
                   else
-                    polish_->changeColBounds(fix, Real(0), Real(0));
+                    {
+                      const Real zero = Real(0);
+                      polish_->changeColBounds(1, &fix, &zero, &zero);
+                    }
                 }
               ++n_col_fix;
             }
@@ -371,17 +386,18 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
                 continue;
               if (fix_lam)
                 {
-                  polish_->changeColBounds(p.second, Real(0), Real(0));
+                  const Real zero = Real(0);
+                  polish_->changeColBounds(1, &p.second, &zero, &zero);
                   ++n_lam_fix;
                 }
               else if (hi < kHighsInf)
                 {
-                  polish_->changeRowBounds(p.first, hi, hi);
+                  polish_->changeRowBounds(1, &p.first, &hi, &hi);
                   ++n_row_active;
                 }
               else
                 {
-                  polish_->changeRowBounds(p.first, lo, lo);
+                  polish_->changeRowBounds(1, &p.first, &lo, &lo);
                   ++n_row_active;
                 }
             }
@@ -402,7 +418,7 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
                   last_key_.push_back(',');
                   if (!apply)
                     continue;
-                  polish_->changeColBounds(c.idx, v, v);
+                  polish_->changeColBounds(1, &c.idx, &v, &v);
                   ++n_int_fix;
                 }
             }
@@ -417,49 +433,24 @@ BilevelRounding::decode(const std::vector<Real>& point, Mode mode, bool apply)
         }
 
 bool
-BilevelRounding::polish_solve(Real time_cap, bool record)
+BilevelRounding::polish_solve(Real effort_left, Real wall_left, bool record)
         {
-          // Highs reads time_limit against the instance's CUMULATIVE run
-          // clock, and polish_ persists across fires: an absolute time_cap
-          // made it a budget over polish_'s whole lifetime, so once the
-          // polish LP had solved for longer than one fire's cap in total,
-          // every later solve stopped at iteration 0.  Offset by the run
-          // time already spent, so the cap is this solve's own.
-          //
-          // Deterministic mode: time_cap is effort seconds (remaining()), so
-          // the solve stops on ticks (the callback installed in
-          // build_polish).  The wall limit is what is left of the fire's
-          // deadline (run()): the -t wall left, capped by the safety net.
-          double wall = std::chrono::duration<double>(
-            deadline_ - std::chrono::steady_clock::now()).count();
-          if (det_effort())
-            stop_tick_ = polish_->cumulativeSyntheticTick()
-              + std::max(1.0, double(time_cap) * det_ticks_per_sec());
-          else
-            wall = std::min(wall, double(time_cap));
-          if (!(wall > 0.0))
+          if (!(effort_left > 0)) return false;
+          if (!(wall_left > 0))
             {
               if (debug_)
                 std::cerr << "[round-dbg] polish skipped: fire deadline "
                              "reached\n";
               return false;
             }
-          // a rejected time limit leaves the PREVIOUS one in force, which on a
-          // shared, long-lived polish_ means the LP can run to someone else's
-          // (larger) budget.  wall > 0 is checked above, so this is not
-          // reachable today; decline to solve rather than overrun if it ever
-          // becomes so.
-          if (polish_->setOptionValue("time_limit",
-                                      polish_->getRunTime() + wall)
-                != HighsStatus::kOk)
-            {
-              std::cerr << "[round] polish time limit " << double(time_cap)
-                        << " rejected; skipping this polish solve\n";
-              return false;
-            }
+          LpSolveRequest request;
+          request.time_limit = det_effort() ? double(wall_left)
+                                           : double(std::min(wall_left, effort_left));
+          if (det_effort()) request.work_deadline = polish_stop_tick_;
+          LpSolveResult result;
           try
             {
-              ::highs::bilevel::util::hgs_optimize(*polish_);
+              polish_->solve(request, result);
             }
           catch (const std::exception& e)
             {
@@ -467,22 +458,22 @@ BilevelRounding::polish_solve(Real time_cap, bool record)
                 std::cerr << "[round-dbg] polish threw: " << e.what() << "\n";
               return false;
             }
+          polish_secs_ += result.seconds;
           if (debug_)
             std::cerr << "[round-dbg] polish status = "
-                      << polish_->modelStatusToString(
-                           polish_->getModelStatus())
+                      << lpStatusToString(result.status)
                       << " obj = "
-                      << polish_->getInfo().objective_function_value
-                      << " iters = "
-                      << polish_->getInfo().simplex_iteration_count
-                      << " wall_limit = " << wall << "\n";
-          if (::highs::bilevel::util::hgs_status(*polish_)
+                      << polish_->objectiveValue()
+                      << " iters = " << result.simplex_iterations
+                      << " work = " << result.work
+                      << " wall_limit = " << request.time_limit << "\n";
+          if (::highs::bilevel::util::aux_lp_exit_code(*polish_, result, "round polish")
               != MIPSolverExitCode::OPTIMAL)
             return false;
           if (record)
             {
-              best_full_ = polish_->getSolution().col_value;
-              best_obj_  = polish_->getInfo().objective_function_value;
+              best_full_ = polish_->colValues();
+              best_obj_  = polish_->objectiveValue();
             }
           return true;
         }

@@ -448,7 +448,7 @@ bool rejectedPairBranchable(
 }  // namespace
 
 void HighsSearch::filterBranchableRejectedPairs() {
-  const auto& sol = lp->getLpSolver().getSolution().col_value;
+  const auto& sol = lp->colValues();
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
   size_t keep = 0;
@@ -466,7 +466,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   if (mipsolver.model_->bilevel_.pairs.empty() &&
       mipsolver.model_->bilevel_.row_pairs.empty())
     return false;
-  const auto& sol = lp->getLpSolver().getSolution().col_value;
+  const auto& sol = lp->colValues();
   if (sol.empty()) return false;
   HighsMipSolverData& mipdata = *mipsolver.mipdata_;
 

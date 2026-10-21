@@ -17,10 +17,13 @@
 #include <vector>
 
 #include "Highs.h"
+#include "lp_iface/LpSolverInterface.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsMipSolver.h"
 
+class HighsNodeLpTrace;
 class HighsDomain;
+class HighsLpBackend;
 struct HighsCutSet;
 class HighsPseudocost;
 class HighsMipWorker;
@@ -66,7 +69,23 @@ class HighsLpRelaxation {
   };
 
   const HighsMipSolver& mipsolver;
-  Highs lpsolver;
+  // The LP, reached only through the solver-neutral interface
+  // (docs/lp_solver_interface.md).  Built by the factory; HiGHS-only set-up
+  // goes through HighsLpBackend::from() at construction.
+  std::unique_ptr<LpSolverInterface> lpsolver;
+  // Sticky LP configuration the relaxation owns.  The backend holds what
+  // configure() applied; these members are the per-solve request fields
+  // run() passes to every solve (see makeRequest()).
+  LpSettings lp_settings_;
+  // The simplex variant of every simplex solve (setSimplexMethod).
+  LpMethod simplex_method_ = LpMethod::kDualSimplex;
+  // Objective cutoff of every solve (setObjectiveLimit), in the LP's
+  // (minimisation) sense.
+  double objective_cutoff_ = kHighsInf;
+  // Absolute stop on effort() for simplex solves (setWorkDeadline).  Not
+  // copied: a copy starts without one, as a copied Highs started without
+  // the owner's interrupt callback.
+  double work_deadline_ = kHighsInf;
 
   std::vector<LpRow> lprows;
 
@@ -76,12 +95,13 @@ class HighsLpRelaxation {
   std::vector<double> dualproofbuffer;
   std::vector<double> colLbBuffer;
   std::vector<double> colUbBuffer;
-  HVector row_ep;
+  // B^{-1} row / Farkas ray scratch.
+  LpSparseVector row_ep;
   HighsSparseVectorSum row_ap;
   double dualproofrhs;
   bool hasdualproof;
   double objective;
-  std::shared_ptr<const HighsBasis> basischeckpoint;
+  std::shared_ptr<const LpBasis> basischeckpoint;
   bool currentbasisstored;
   int64_t numlpiters;
   int64_t lastAgeCall;
@@ -126,26 +146,28 @@ class HighsLpRelaxation {
   // itself and replaces the warm basis wholesale; "no valid bound" is the
   // correct probe semantics for a limit-out.
   bool allow_recovery_resolve_ = true;
+  std::unique_ptr<HighsNodeLpTrace> node_lp_trace_;
+  bool node_lp_trace_attempted_ = false;
+  bool tree_lp_trace_context_ = false;
+  // lpsolver->solve, recorded by HBS_NODE_LP_TRACE when a trace is open
+  // (HighsLpBackend::setNodeLpTrace arms it for this one call).
+  LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
+
   bool node_resolve_active_ = false;  // true only inside resolveLp's run() call
 
-  // Adaptive frozen-randvec guard (see HighsLpRelaxation::run).  Freezing the
-  // simplex tie-break vectors across warm node re-solves saves per-call
-  // regeneration but is not bit-identical; on some instances the frozen sequence
-  // makes warm node re-solves degenerate (iteration count blows up ~100x).  We
-  // watch the per-call node-LP simplex iteration count here -- the layer that
-  // drives the warm-fast resolve lane -- and once a window of warm re-solves
-  // shows a high mean we tell the resident solver to stop freezing (latch off
-  // for the rest of the solve == safe regenerate-every-call baseline).  A false
-  // trip only costs regeneration overhead; a missed blow-up costs ~13x, so the
-  // trip is deliberately biased aggressive.
-  static constexpr HighsInt kFreezeGuardWindow = 32;
-  static constexpr HighsInt kFreezeGuardMinSamples = 16;
-  static constexpr HighsInt kFreezeGuardIterMean = 24;
-  bool freeze_guard_latched_ = false;
-  HighsInt freeze_guard_iters_[kFreezeGuardWindow] = {0};
-  HighsInt freeze_guard_pos_ = 0;
-  HighsInt freeze_guard_count_ = 0;
-  int64_t freeze_guard_sum_ = 0;
+  // The per-solve request of every solve of this LP: time limit, cutoff and,
+  // for a simplex method, the work deadline.
+  LpSolveRequest makeRequest(LpMethod method) const;
+  // configure(lp_settings_).
+  void applySettings();
+  // One solve of the LP with makeRequest(method) and `hints`; `trace`
+  // routes it through solveTraced.
+  const LpSolveResult& solveLpWith(LpMethod method, uint32_t hints = 0,
+                                   bool trace = false);
+
+  double dualFeasibilityTolerance() const {
+    return lpsolver->dualFeasibilityTolerance();
+  }
 
   void storeDualInfProof();
 
@@ -157,8 +179,16 @@ class HighsLpRelaxation {
   HighsLpRelaxation(const HighsMipSolver& mip);
 
   HighsLpRelaxation(const HighsLpRelaxation& other);
+  ~HighsLpRelaxation();
+
+  // Called only around HighsSearch::evaluateNode's main solve. Root, probing,
+  // and heuristic calls cannot become tree records through resolveLp alone.
+  void setTreeLpTraceContext(bool tree) { tree_lp_trace_context_ = tree; }
 
   void setProfiling(HighsProfiling* profiling);
+  // A private profiling target for a copy solved off the MIP's solve thread
+  // (parallel root-probe workers).
+  void setSingleThreadedProfiling(HighsProfiling* profiling);
 
   void getCutPool(HighsInt& num_col, HighsInt& num_cut,
                   std::vector<double>& cut_lower,
@@ -187,10 +217,10 @@ class HighsLpRelaxation {
     HighsLpRelaxation::Status solveLp(HighsDomain& localdom) {
       if (iterateStored) {
         lp->flushDomain(localdom);
-        lp->getLpSolver().getIterate();
+        lp->lpsolver->restoreIterate();
       } else {
-        assert(lp->getLpSolver().getInfo().valid);
-        lp->getLpSolver().putIterate();
+        assert(lp->solveInfoCurrent());
+        lp->lpsolver->saveIterate();
         lp->flushDomain(localdom);
         iterateStored = true;
       }
@@ -203,7 +233,7 @@ class HighsLpRelaxation {
 
     ~Playground() {
       if (iterateStored) {
-        lp->getLpSolver().getIterate();
+        lp->lpsolver->restoreIterate();
         lp->run();
         // If desired, here is the place to clear the stored iterate
       }
@@ -263,49 +293,118 @@ class HighsLpRelaxation {
 
   double getAvgSolveIters() { return avgSolveIters; }
 
-  const HighsLp& getLp() const { return lpsolver.getLp(); }
+  // ---- Model reads ---------------------------------------------------------
+  // Zero-copy views of the LP's current costs and bounds (the interface's
+  // *Data() views).  Valid until the next change to the LP; re-read after
+  // any edit, solve or basis change.
+  struct ModelView {
+    HighsInt num_col;
+    HighsInt num_row;
+    const double* col_cost;
+    const double* col_lower;
+    const double* col_upper;
+    const double* row_lower;
+    const double* row_upper;
+  };
+  ModelView getModelView() const;
+  // Zero-copy view of A, column-wise (model rows, then cut rows, in each
+  // column), with the same validity as ModelView.
+  struct MatrixView {
+    const HighsInt* start;  // num_col + 1 entries
+    const HighsInt* index;
+    const double* value;
+  };
+  MatrixView getMatrixView() const;
+  // The LP as a HighsLp: structure from the interface, the metadata the
+  // backend does not carry (names, model name, the bilevel_ residue of
+  // loadModel's clear) from the model the LP was loaded from -- the copy
+  // getLp() used to return.
+  void exportLp(HighsLp& lp) const;
 
-  const HighsSolution& getSolution() const { return lpsolver.getSolution(); }
+  // ---- Solution reads ------------------------------------------------------
+  // References to the last solve's vectors (live: valid until the next
+  // change to the LP); the flags are read when the view is made.
+  struct Solution {
+    const std::vector<double>& col_value;
+    const std::vector<double>& col_dual;
+    const std::vector<double>& row_value;
+    const std::vector<double>& row_dual;
+    bool value_valid;
+    bool dual_valid;
+  };
+  Solution getSolution() const {
+    return Solution{lpsolver->colValues(),         lpsolver->colDuals(),
+                    lpsolver->rowValues(),         lpsolver->rowDuals(),
+                    lpsolver->primalValuesValid(), lpsolver->dualValuesValid()};
+  }
+  const std::vector<double>& colValues() const { return lpsolver->colValues(); }
+  const std::vector<double>& colDuals() const { return lpsolver->colDuals(); }
+  const std::vector<double>& rowValues() const { return lpsolver->rowValues(); }
+  const std::vector<double>& rowDuals() const { return lpsolver->rowDuals(); }
+
+  // ---- Solve state ---------------------------------------------------------
+  // The last solve's outcome as the LP reports it now (an edit or basis
+  // change may have invalidated it: status kNotSolved).  False once
+  // invalidated (LpSolverInterface::currentSolveState).
+  bool currentSolveState(LpSolveResult& state) const {
+    return lpsolver->currentSolveState(state) == LpReturn::kOk;
+  }
+  LpStatus currentLpStatus() const {
+    LpSolveResult state;
+    lpsolver->currentSolveState(state);
+    return state.status;
+  }
+  // The solve information is still current (no invalidating change since).
+  bool solveInfoCurrent() const {
+    LpSolveResult state;
+    return currentSolveState(state);
+  }
+  // The last solve was stopped by its work deadline or an interrupt.
+  bool lastSolveInterrupted() const {
+    const LpStatus status = currentLpStatus();
+    return status == LpStatus::kWorkLimit || status == LpStatus::kInterrupted;
+  }
+  // Cumulative work of this LP in LP work units (one HEkk synthetic tick on
+  // the HiGHS backend); never reset.
+  double effort() const { return lpsolver->effort(); }
 
   double slackUpper(HighsInt row, const HighsDomain& globaldom) const;
 
   double slackLower(HighsInt row, const HighsDomain& globaldom) const;
 
   double rowLower(HighsInt row) const {
-    return lpsolver.getLp().row_lower_[row];
+    return lpsolver->rowLowerData()[row];
   }
 
   double rowUpper(HighsInt row) const {
-    return lpsolver.getLp().row_upper_[row];
+    return lpsolver->rowUpperData()[row];
   }
 
   double colLower(HighsInt col, const HighsDomain& globaldom) const {
-    return col < lpsolver.getLp().num_col_
-               ? lpsolver.getLp().col_lower_[col]
-               : slackLower(col - lpsolver.getLp().num_col_, globaldom);
+    const HighsInt num_col = lpsolver->numCols();
+    return col < num_col ? lpsolver->colLowerData()[col]
+                         : slackLower(col - num_col, globaldom);
   }
 
   double colUpper(HighsInt col, const HighsDomain& globaldom) const {
-    return col < lpsolver.getLp().num_col_
-               ? lpsolver.getLp().col_upper_[col]
-               : slackUpper(col - lpsolver.getLp().num_col_, globaldom);
+    const HighsInt num_col = lpsolver->numCols();
+    return col < num_col ? lpsolver->colUpperData()[col]
+                         : slackUpper(col - num_col, globaldom);
   }
 
   bool isColIntegral(HighsInt col) const {
-    return col < lpsolver.getLp().num_col_
-               ? mipsolver.isColIntegral(col)
-               : isRowIntegral(col - lpsolver.getLp().num_col_);
+    const HighsInt num_col = lpsolver->numCols();
+    return col < num_col ? mipsolver.isColIntegral(col)
+                         : isRowIntegral(col - num_col);
   }
 
   double solutionValue(HighsInt col) const {
-    return col < lpsolver.getLp().num_col_
-               ? getSolution().col_value[col]
-               : getSolution().row_value[col - lpsolver.getLp().num_col_];
+    const HighsInt num_col = lpsolver->numCols();
+    return col < num_col ? lpsolver->colValues()[col]
+                         : lpsolver->rowValues()[col - num_col];
   }
 
   Status getStatus() const { return status; }
-
-  const HighsInfo& getSolverInfo() const { return lpsolver.getInfo(); }
 
   int64_t getNumLpIterations() const { return numlpiters; }
   // See root_work_credit_iters_.
@@ -380,31 +479,132 @@ class HighsLpRelaxation {
 
   void setObjectiveLimit(double objlim = kHighsInf);
 
+  // ---- Basis -----------------------------------------------------------------
   void storeBasis() {
-    if (!currentbasisstored && lpsolver.getBasis().valid) {
-      basischeckpoint = std::make_shared<HighsBasis>(lpsolver.getBasis());
+    if (!currentbasisstored && lpsolver->basisValid()) {
+      std::shared_ptr<LpBasis> basis = std::make_shared<LpBasis>();
+      lpsolver->getBasis(*basis);
+      basischeckpoint = std::move(basis);
       currentbasisstored = true;
     }
   }
 
-  std::shared_ptr<const HighsBasis> getStoredBasis() const {
+  std::shared_ptr<const LpBasis> getStoredBasis() const {
     return basischeckpoint;
   }
 
-  void setStoredBasis(std::shared_ptr<const HighsBasis> basis) {
+  void setStoredBasis(std::shared_ptr<const LpBasis> basis) {
     basischeckpoint = std::move(basis);
     currentbasisstored = false;
   }
+
+  bool basisValid() const { return lpsolver->basisValid(); }
+  // Statuses of the current basis, without copying it (precondition: a
+  // basis of the LP's dimensions is held).
+  LpBasisStatus colBasisStatus(HighsInt col) const {
+    return lpsolver->colBasisStatus(col);
+  }
+  LpBasisStatus rowBasisStatus(HighsInt row) const {
+    return lpsolver->rowBasisStatus(row);
+  }
+  // Just the statuses of the current basis (no payload), into reused
+  // vectors.
+  void getBasisStatuses(std::vector<LpBasisStatus>& col_status,
+                        std::vector<LpBasisStatus>& row_status) const;
+  // The current basis in either form.  The HighsBasis forms convert through
+  // the HiGHS adapter's (static, backend-independent) conversion, for the
+  // MIP data that keeps HighsBasis (firstrootbasis, the SD probe basis).
+  void getBasis(LpBasis& basis) const { lpsolver->getBasis(basis); }
+  void getBasis(HighsBasis& basis) const;
+  LpReturn setBasis(const LpBasis& basis) { return lpsolver->setBasis(basis); }
+  LpReturn setBasis(const HighsBasis& basis);
+  static void toLpBasis(const HighsBasis& from, LpBasis& to);
+  // The HiGHS isBasisConsistent test: right dimensions, num_row basics.
+  bool basisConsistent(const LpBasis& basis) const;
+  // Drop basis, factorization and solution: the next solve is cold.
+  void clearSolverState() { lpsolver->clearSolverState(); }
+
+  // ---- Tableau (LpSolverInterface optional capability) ---------------------
+  bool hasFactorization() const { return lpsolver->hasFactorization(); }
+  const HighsInt* basicHeader() const { return lpsolver->basicHeader(); }
+  LpReturn basisInverseRow(HighsInt position, LpSparseVector& row) {
+    return lpsolver->basisInverseRow(position, row);
+  }
+  LpReturn basisInverseRowDense(HighsInt position, double* row) {
+    return lpsolver->basisInverseRowDense(position, row);
+  }
+  LpReturn tableauRow(HighsInt position, LpSparseVector& row,
+                      const LpSparseVector* binv_row = nullptr) {
+    return lpsolver->tableauRow(position, row, binv_row);
+  }
+  LpReturn tableauRowDense(HighsInt position, double* row,
+                           const double* binv_row = nullptr) {
+    return lpsolver->tableauRowDense(position, row, binv_row);
+  }
+  const double* dualEdgeWeights() const { return lpsolver->dualEdgeWeights(); }
+
+  // ---- Edits -------------------------------------------------------------------
+  void changeColBounds(HighsInt num, const HighsInt* cols, const double* lower,
+                       const double* upper) {
+    lpsolver->changeColBounds(num, cols, lower, upper);
+  }
+  void changeColBoundsRange(HighsInt from, HighsInt to, const double* lower,
+                            const double* upper) {
+    lpsolver->changeColBoundsRange(from, to, lower, upper);
+  }
+  void changeRowBoundsRange(HighsInt from, HighsInt to, const double* lower,
+                            const double* upper) {
+    lpsolver->changeRowBoundsRange(from, to, lower, upper);
+  }
+  void changeColCostsRange(HighsInt from, HighsInt to, const double* cost) {
+    lpsolver->changeColCostsRange(from, to, cost);
+  }
+  // Writable views of the last solution (LpSolverInterface::mutable*).
+  std::vector<double>& mutableColValues() {
+    return lpsolver->mutableColValues();
+  }
+  std::vector<double>& mutableColDuals() { return lpsolver->mutableColDuals(); }
+
+  // ---- Configuration -------------------------------------------------------
+  // LP presolve of the following solves (sticky).
+  void setPresolve(bool on);
+  // Solver log output of the following solves (sticky).
+  void setOutput(bool on);
+  // Primal feasibility tolerance of the following solves (sticky), and the
+  // configured value (relaxationSettings: mip_feasibility_tolerance).
+  void setPrimalFeasibilityTolerance(double tol);
+  double primalFeasibilityTolerance() const {
+    return lp_settings_.primal_feasibility_tolerance;
+  }
+  // The simplex variant of the following simplex solves (sticky):
+  // kDualSimplex or kPrimalSimplex.
+  void setSimplexMethod(LpMethod method);
+  // The method the LP falls back on when a solve names none.  run() always
+  // names one, so this only records a caller's intent (the fresh LP of
+  // HighsSearch's last-resort re-evaluation asks for barrier).
+  void setDefaultMethod(LpMethod method);
+  // No intra-solve parallelism for the node LPs after the root LP
+  // (LpSettings::parallel off, sticky).
+  void setSerialNodeLps();
+  // HiGHS-only, path and performance only: no bound perturbation in primal
+  // simplex (the feasibility pump's LP).  A no-op on other backends.
+  void disablePrimalBoundPerturbation();
+  // Absolute stop on effort() for the following simplex solves (sticky);
+  // kHighsInf = none.  A stopped solve has status kWorkLimit (run() returns
+  // kError).
+  void setWorkDeadline(double deadline) { work_deadline_ = deadline; }
 
   const HighsMipSolver& getMipSolver() const { return mipsolver; }
 
   HighsInt getNumModelRows() const { return mipsolver.numRow(); }
 
-  HighsInt numRows() const { return lpsolver.getNumRow(); }
+  HighsInt numRows() const { return lpsolver->numRows(); }
 
-  HighsInt numCols() const { return lpsolver.getNumCol(); }
+  HighsInt numCols() const { return lpsolver->numCols(); }
 
-  HighsInt numNonzeros() const { return lpsolver.getNumNz(); }
+  HighsInt numNonzeros() const {
+    return static_cast<HighsInt>(lpsolver->numNonzeros());
+  }
 
   void addCuts(HighsCutSet& cutset);
 
@@ -458,13 +658,17 @@ class HighsLpRelaxation {
 
   Status resolveLp(HighsDomain* domain = nullptr);
 
-  // The simplex option block every relaxation instance gets (scaling, DSE
-  // carry, price / update settings, seed, tolerances).  Shared with the SD
-  // root aggregate's plain-LP probe so that LP is solved the way the root
-  // LP is (docs/root_lp_racing.md: opm2-z10-s4 probe 62 s vs root LP 19 s
-  // on the same LP under a default Highs).
-  static void applyRelaxationSolverOptions(Highs& h,
-                                           const HighsOptions& mip_options);
+  // The option block every relaxation instance gets, in two parts.  Shared
+  // with the SD root aggregate's plain-LP probe so that LP is solved the way
+  // the root LP is (docs/root_lp_racing.md: opm2-z10-s4 probe 62 s vs root
+  // LP 19 s on the same LP under a default Highs).
+  // The neutral part (output off, seed, feasibility tolerances), for any
+  // backend.
+  static LpSettings relaxationSettings(const HighsOptions& mip_options);
+  // The HiGHS-only part (scaling, pricing, edge weights, perturbation,
+  // carries, frozen tie-break vectors), through the backend's set-up.
+  static void applyRelaxationTuning(HighsLpBackend& backend,
+                                    const HighsOptions& mip_options);
 
   Status run(bool resolve_on_error = true);
 
@@ -477,13 +681,14 @@ class HighsLpRelaxation {
   // and re-solved warm).
   bool rootRaceEligible(bool valid_basis, bool use_simplex,
                         bool log_reason = true) const;
-  HighsStatus runRootRace(double this_time_limit);
+  const LpSolveResult& runRootRace(const LpSolveRequest& request);
   // Whether the next run() would race: the same gate, evaluated on the
   // current basis and mip_lp_solver, without the -V "not racing" line.
   bool rootRaceWillArm() const;
   // Root LP methods at `threads`, in display order, "Dual simplex" first;
   // one entry means no race.  HiPO is listed only when it is available.
-  static std::vector<std::string> rootLpMethods(HighsInt threads);
+  static std::vector<std::string> rootLpMethods(
+      HighsInt threads, LpBackendKind kind = LpBackendKind::kHiGHS);
   // What solved the root LP, for the Root block's Relaxation row: the race
   // winner, else dual simplex (or the IPM mip_lp_solver asks for).
   // rootLpMethodIters() < 0 means the caller's own LP-iteration count is
@@ -502,9 +707,6 @@ class HighsLpRelaxation {
     root_lp_done_hook_ = std::move(f);
   }
 
-  Highs& getLpSolver() { return lpsolver; }
-  const Highs& getLpSolver() const { return lpsolver; }
-
   const std::vector<std::pair<HighsInt, double>>& getFractionalIntegers()
       const {
     return fractionalints;
@@ -517,7 +719,9 @@ class HighsLpRelaxation {
   double getObjective() const { return objective; }
 
   void setIterationLimit(HighsInt limit = kHighsIInf) {
-    lpsolver.setOptionValue("simplex_iteration_limit", limit);
+    lp_settings_.iteration_limit =
+        limit >= kHighsIInf ? kLpCountInf : static_cast<LpCount>(limit);
+    applySettings();
   }
   void setSolvedFirstLp(const bool solved_first_lp_) {
     this->solved_first_lp = solved_first_lp_;

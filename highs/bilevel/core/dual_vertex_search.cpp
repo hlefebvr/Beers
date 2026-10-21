@@ -8,7 +8,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <bilevel/data/aux_lp.h>
 #include <bilevel/data/highs_model_ops.h>
+
+#include "lp_iface/HighsLpBackend.h"
 
 namespace highs::bilevel
 {
@@ -21,10 +24,18 @@ namespace highs::bilevel
         h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
         return h * 1099511628211ULL;
       }
-      double lp_size(const Highs& m)
+      double lp_size(const LpSolverInterface& m)
       {
-        const HighsLp& lp = m.getLp();
-        return double(lp.a_matrix_.numNz() + lp.num_row_ + lp.num_col_);
+        return double(m.numNonzeros() + m.numRows() + m.numCols());
+      }
+      // HiGHS-only scaling for the walk's dual LP (performance only): off
+      // for the walk, the default (1) for a presolved dual start.  No
+      // effect on another backend.
+      void set_simplex_scaling(LpSolverInterface& m, int strategy)
+      {
+        if (HighsLpBackend* backend = HighsLpBackend::from(&m))
+          backend->setHighsOptionValue("simplex_scale_strategy",
+                                       HighsInt(strategy));
       }
       // DETERMINISTIC WORK MODEL of a DVS call, in tick-equivalents (one
       // effort second = det_ticks_per_sec() of them).  Simplex ticks alone
@@ -66,56 +77,44 @@ namespace highs::bilevel
       return det_ ? work_ / tps_ : wall();
     }
 
-    void DualVertexSearch::install_clamp(Highs& m)
-    {
-      Highs* mp = &m;
-      m.setCallback(
-        [this, mp](int, const std::string&, const HighsCallbackOutput*,
-                   HighsCallbackInput* data_in, void*)
-        {
-          // assign both ways: HiGHS keeps the callback input across runs,
-          // so a flag left set by the last clamped solve would stop the
-          // next one at iteration 0
-          data_in->user_interrupt = mp->cumulativeSyntheticTick() > stop_tick_;
-        },
-        nullptr);
-    }
-
-    void DualVertexSearch::run_lp(Highs& m, double* t_acc, bool presolved)
+    LpSolveResult DualVertexSearch::run_lp(LpSolverInterface& m,
+                                           double* t_acc, bool presolved,
+                                           LpSolveRequest request)
     {
       const double left = cap_ - effort();
-      // Highs' time_limit is checked against the instance's CUMULATIVE run
-      // time, and plp_/dlp_/elp_ persist across solves AND across DVS calls
-      // (lane, seeded walk, fallback): offset by the run time already spent,
-      // or the limit fires early -- at iteration 0 once a later call's
-      // budget is below what earlier calls spent.
-      const double run0 = m.getRunTime();
+      // Every limit is per solve (plp_/dlp_/elp_ persist across solves AND
+      // across DVS calls -- lane, seeded walk, fallback).
       if (det_)
         {
-          // the budget is enforced in TICKS (deterministic); the wall
+          // the budget is enforced in work units (deterministic); the wall
           // limit is only the -t safety net
-          m.setOptionValue("time_limit",
-                           run0 + std::max(0.05, wall_cap_ - wall()));
-          stop_tick_ = m.cumulativeSyntheticTick()
-                       + std::max(1.0, left * tps_ / kTick);
+          request.time_limit = std::max(0.0, wall_cap_ - wall());
+          // For the IPM dual start this bounds the counted part, the
+          // simplex clean-up after crossover (honoursWorkLimit); the
+          // interior point itself is bounded by its iteration limit
+          // (dual_start).
+          request.work_limit = std::max(1.0, left * tps_ / kTick);
         }
       else
-        m.setOptionValue("time_limit", run0 + std::max(0.05, left));
-      const double tk0 = m.cumulativeSyntheticTick();
+        request.time_limit = std::max(0.05, left);
+      const double tk0 = m.effort();
       const auto tl0 = std::chrono::steady_clock::now();
+      LpSolveResult result;
       bool threw = false;
       try
         {
-          m.run();
+          m.solve(request, result);
         }
       catch (...)
         {
           threw = true;
+          result = LpSolveResult();
+          result.status = LpStatus::kError;
         }
       if (t_acc)
         *t_acc += std::chrono::duration<double>(
           std::chrono::steady_clock::now() - tl0).count();
-      const double ticks = m.cumulativeSyntheticTick() - tk0;
+      const double ticks = m.effort() - tk0;
       const double sz = lp_size(m);
       stats_.ticks += ticks;
       work_ += kTick * ticks + kSolve * sz;
@@ -123,20 +122,21 @@ namespace highs::bilevel
       if (&m == elp_.get()) work_ += kGapSolve * sz;
       if (!threw)
         {
-          const HighsInfo& info = m.getInfo();
           work_ += kIterRow
-                     * double(std::max<HighsInt>(0, info.simplex_iteration_count))
-                     * double(m.getLp().num_row_)
+                     * double(std::max<LpCount>(0, result.simplex_iterations))
+                     * double(m.numRows())
                    + kIpm * sz
-                     * double(std::max<HighsInt>(0, info.ipm_iteration_count));
+                     * double(std::max<LpCount>(0, result.ipm_iterations));
         }
+      return result;
     }
 
     DualVertexSearch::DualVertexSearch(const Highs& src, int first_dual,
                                        int n_dual,
                                        const std::vector<double>* col_lb,
                                        const std::vector<double>* col_ub)
-      : first_dual_(first_dual), n_dual_(n_dual)
+      : first_dual_(first_dual), n_dual_(n_dual),
+        backend_(::highs::bilevel::util::aux_lp_backend(src))
     {
       ok_ = build(src, col_lb, col_ub);
     }
@@ -258,20 +258,25 @@ namespace highs::bilevel
           dl.a_matrix_.start_.push_back(
             (HighsInt)dl.a_matrix_.index_.size());
         }
-      dlp_.reset(new Highs());
-      ::highs::bilevel::util::hgs_aux_lp(*dlp_, 1, true, 0.0, false);
-      dlp_->setOptionValue("simplex_scale_strategy", 0);
-      if (dlp_->passModel(dl) != HighsStatus::kOk) return false;
-      install_clamp(*dlp_);
+      // Auxiliary LPs (aux_lp): silent, one thread, presolve off.
+      const LpSettings aux =
+        ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true);
+      dlp_ = ::highs::bilevel::util::make_aux_lp(backend_, aux);
+      if (!dlp_) return false;
+      set_simplex_scaling(*dlp_, 0);
+      if (::highs::bilevel::util::aux_lp_load(*dlp_, std::move(dl))
+            != LpReturn::kOk)
+        return false;
       d_size_ = lp_size(*dlp_);
 
       lp.integrality_.clear();
       lp.bilevel_.pairs.clear();
       lp.bilevel_.row_pairs.clear();
-      plp_.reset(new Highs());
-      ::highs::bilevel::util::hgs_aux_lp(*plp_, 1, true, 0.0, false);
-      if (plp_->passModel(lp) != HighsStatus::kOk) return false;
-      install_clamp(*plp_);
+      plp_ = ::highs::bilevel::util::make_aux_lp(backend_, aux);
+      if (!plp_ ||
+          ::highs::bilevel::util::aux_lp_load(*plp_, std::move(lp))
+            != LpReturn::kOk)
+        return false;
       applied_.assign(n_dual_, 2);
       return true;
     }
@@ -297,7 +302,7 @@ namespace highs::bilevel
             if (side_[k].at_upper) lo = std::max(lo, side_[k].bound);
             else hi = std::min(hi, side_[k].bound);
           }
-      plp_->changeColBounds(col, lo, hi);
+      plp_->changeColBounds(1, &col, &lo, &hi);
     }
 
     void DualVertexSearch::apply(const std::vector<char>& in)
@@ -309,7 +314,7 @@ namespace highs::bilevel
           if (s.kind == 0 || applied_[k] == in[k]) continue;
           applied_[k] = in[k];
           const int dc = first_dual_ + k;
-          if (in[k]) plp_->changeColBounds(dc, dlo_[k], dhi_[k]);
+          if (in[k]) plp_->changeColBounds(1, &dc, &dlo_[k], &dhi_[k]);
           else {
             // Out of support the dual is ZERO by complementarity, so pin it
             // there -- projected onto the column's own range so a dual that
@@ -320,7 +325,7 @@ namespace highs::bilevel
             // at all, so V(S) could return a non-complementary point that
             // only addIncumbent's certification rejects later.
             const double z = std::max(dlo_[k], std::min(dhi_[k], 0.0));
-            plp_->changeColBounds(dc, z, z);
+            plp_->changeColBounds(1, &dc, &z, &z);
           }
           if (s.kind == 1)
             dirty.push_back(s.idx);
@@ -332,7 +337,7 @@ namespace highs::bilevel
                   if (s.at_upper) lo = s.bound;
                   else hi = s.bound;
                 }
-              plp_->changeRowBounds(s.idx, lo, hi);
+              plp_->changeRowBounds(1, &s.idx, &lo, &hi);
             }
         }
       for (int c : dirty) set_col_bounds(c);
@@ -341,79 +346,90 @@ namespace highs::bilevel
     double DualVertexSearch::solve_primal(bool presolved)
     {
       ++stats_.lps;
-      run_lp(*plp_, &stats_.t_lp, presolved);
-      stats_.lp_iters += plp_->getInfo().simplex_iteration_count;
-      if (plp_->getModelStatus() != HighsModelStatus::kOptimal)
+      // the first pinned LP of a call may be presolved (run_impl)
+      LpSolveRequest request;
+      if (presolved) request.presolve = LpToggle::kOn;
+      const LpSolveResult r = run_lp(*plp_, &stats_.t_lp, presolved, request);
+      stats_.lp_iters += std::max<LpCount>(0, r.simplex_iterations);
+      if (r.status != LpStatus::kOptimal)
         return kHighsInf;
-      return plp_->getInfo().objective_function_value;
+      return r.objective;
     }
 
     bool DualVertexSearch::read_dual_state()
     {
-      const HighsSolution& sol = dlp_->getSolution();
-      lam_ = sol.col_value;
-      drow_act_ = sol.row_value;
-      const HighsBasis& b = dlp_->getBasis();
-      if (!b.valid) return false;
-      cstat_ = b.col_status;
-      rstat_ = b.row_status;
-      basic_.assign(drow_src_.size(), 0);
-      if (dlp_->getBasicVariables(basic_.data()) != HighsStatus::kOk)
-        return false;
+      lam_ = dlp_->colValues();
+      drow_act_ = dlp_->rowValues();
+      if (!dlp_->basisValid()) return false;
+      const int nc = dlp_->numCols(), nr = dlp_->numRows();
+      cstat_.resize(nc);
+      for (int j = 0; j < nc; ++j) cstat_[j] = dlp_->colBasisStatus(j);
+      rstat_.resize(nr);
+      for (int i = 0; i < nr; ++i) rstat_[i] = dlp_->rowBasisStatus(i);
+      // basic variable per position (the header's variable index: j for a
+      // column, nc + i for the logical of row i) as -(i+1) for rows
+      basic_.resize(drow_src_.size());
+      // No rows, no header (getBasicVariables returned kOk for an empty
+      // basis); build() never makes such a D, but keep the semantics.
+      if (nr == 0) return (int)lam_.size() == n_dual_;
+      const LpIndex* header = dlp_->basicHeader();
+      if (!header) return false;
+      for (size_t p = 0; p < basic_.size(); ++p)
+        basic_[p] = header[p] < nc ? header[p] : -(1 + header[p] - nc);
       return (int)lam_.size() == n_dual_;
     }
 
     bool DualVertexSearch::dual_start(const std::vector<double>& z)
     {
       std::vector<double> row_act(n_row_, 0.0);
-      const HighsLp& lp = plp_->getLp();
-      const auto& st = lp.a_matrix_.start_;
-      const auto& ix = lp.a_matrix_.index_;
-      const auto& vl = lp.a_matrix_.value_;
+      const LpIndex* st = nullptr;
+      const LpIndex* ix = nullptr;
+      const double* vl = nullptr;
+      if (!plp_->colwiseMatrixData(st, ix, vl)) return false;
       for (int j = 0; j < n_col_; ++j)
-        for (HighsInt p = st[j]; p < st[j + 1]; ++p)
+        for (LpIndex p = st[j]; p < st[j + 1]; ++p)
           row_act[ix[p]] += vl[p] * z[j];
       std::vector<double> cost(n_dual_, 0.0);
-      std::vector<HighsInt> idx(n_dual_);
+      std::vector<LpIndex> idx(n_dual_);
       for (int k = 0; k < n_dual_; ++k)
         {
           idx[k] = k;
           cost[k] = residual(k, z, row_act);
         }
-      dlp_->changeColsCost(n_dual_, idx.data(), cost.data());
+      dlp_->changeColCosts(n_dual_, idx.data(), cost.data());
+      LpSolveRequest request;
       if (dstart_presolve_)
         {
-          dlp_->setOptionValue("presolve", "on");
-          dlp_->setOptionValue("simplex_scale_strategy", 1);
+          request.presolve = LpToggle::kOn;
+          set_simplex_scaling(*dlp_, 1);
           if (dstart_ipm_)
-            dlp_->setOptionValue("solver", "ipm");
+            {
+              request.method = LpMethod::kBarrier;
+              // crossover as configured before (run_crossover "on", the
+              // default), stated: its simplex clean-up is the part the work
+              // limit bounds (run_lp)
+              request.crossover = LpToggle::kOn;
+            }
         }
       // The dual start LP obeys the budget too: unbounded, a 1 s lane
       // spent 26-70 s here on supportcase6 / sing326.  An IPM solve accrues
-      // no simplex ticks, so under det its budget is an iteration limit
+      // no simplex work, so under det its budget is an iteration limit
       // derived from the per-iteration charge.
       const bool ipm = dstart_presolve_ && dstart_ipm_;
       if (ipm && det_)
-        dlp_->setOptionValue(
-          "ipm_iteration_limit",
-          (HighsInt)std::max(1.0, std::min(1e9, (cap_ - effort()) * tps_
-                                                  / (kIpm * d_size_))));
-      run_lp(*dlp_, nullptr, dstart_presolve_);
-      if (ipm && det_)
-        dlp_->setOptionValue("ipm_iteration_limit", kHighsIInf);
+        request.ipm_iteration_limit = LpCount(
+          int(std::max(1.0, std::min(1e9, (cap_ - effort()) * tps_
+                                              / (kIpm * d_size_)))));
+      LpSolveResult r = run_lp(*dlp_, nullptr, dstart_presolve_, request);
       if (dstart_presolve_)
-        {
-          dlp_->setOptionValue("presolve", "off");
-          dlp_->setOptionValue("simplex_scale_strategy", 0);
-          dlp_->setOptionValue("solver", "choose");
-        }
-      if (dlp_->getModelStatus() != HighsModelStatus::kOptimal) return false;
+        set_simplex_scaling(*dlp_, 0);
+      if (r.status != LpStatus::kOptimal) return false;
       std::fill(cost.begin(), cost.end(), 0.0);
-      dlp_->changeColsCost(n_dual_, idx.data(), cost.data());
+      dlp_->changeColCosts(n_dual_, idx.data(), cost.data());
       // the zero-cost re-solve shares the budget instead of getting a
       // second full one
-      run_lp(*dlp_, nullptr);
-      if (dlp_->getModelStatus() != HighsModelStatus::kOptimal) return false;
+      r = run_lp(*dlp_, nullptr);
+      if (r.status != LpStatus::kOptimal) return false;
       return read_dual_state();
     }
 
@@ -430,22 +446,23 @@ namespace highs::bilevel
     {
       if (!elp_)
         {
-          HighsLp lp = plp_->getLp();
-          lp.col_lower_ = col_lo_;
-          lp.col_upper_ = col_hi_;
-          lp.row_lower_ = row_lo_;
-          lp.row_upper_ = row_hi_;
-          lp.col_cost_.assign(n_col_, 0.0);
-          lp.offset_ = 0.0;
-          elp_.reset(new Highs());
-          ::highs::bilevel::util::hgs_aux_lp(*elp_, 1, true, 0.0, false);
-          if (elp_->passModel(lp) != HighsStatus::kOk)
+          // plp_'s model, original boxes, zero objective
+          LpModel lp;
+          if (plp_->getModel(lp) == LpReturn::kError) return kHighsInf;
+          lp.col_lower = col_lo_;
+          lp.col_upper = col_hi_;
+          lp.row_lower = row_lo_;
+          lp.row_upper = row_hi_;
+          lp.col_cost.assign(n_col_, 0.0);
+          lp.offset = 0.0;
+          elp_ = ::highs::bilevel::util::make_aux_lp(
+            backend_,
+            ::highs::bilevel::util::aux_lp_settings(1, /*presolve_off=*/true));
+          if (!elp_ || elp_->loadModel(std::move(lp)) != LpReturn::kOk)
             {
               elp_.reset();
               return kHighsInf;
             }
-          install_clamp(*elp_);
-          if (det_) elp_->startCallback(kCallbackSimplexInterrupt);
           e_applied_.assign(n_dual_, 1);
         }
       // dual pins as in apply(); primal sides stay SOFT (in the objective)
@@ -454,11 +471,11 @@ namespace highs::bilevel
           if (side_[k].kind == 0 || e_applied_[k] == in[k]) continue;
           e_applied_[k] = in[k];
           const int dc = first_dual_ + k;
-          if (in[k]) elp_->changeColBounds(dc, dlo_[k], dhi_[k]);
+          if (in[k]) elp_->changeColBounds(1, &dc, &dlo_[k], &dhi_[k]);
           else {
             // mirror of the pinned-LP branch above
             const double z = std::max(dlo_[k], std::min(dhi_[k], 0.0));
-            elp_->changeColBounds(dc, z, z);
+            elp_->changeColBounds(1, &dc, &z, &z);
           }
         }
       std::vector<double> cost(n_col_, 0.0);
@@ -473,16 +490,16 @@ namespace highs::bilevel
           else
             for (const auto& e : side_row_[k]) cost[e.first] += sg * e.second;
         }
-      std::vector<HighsInt> idx(n_col_);
+      std::vector<LpIndex> idx(n_col_);
       for (int j = 0; j < n_col_; ++j) idx[j] = j;
-      elp_->changeColsCost(n_col_, idx.data(), cost.data());
+      elp_->changeColCosts(n_col_, idx.data(), cost.data());
       ++stats_.lps;
       ++stats_.feas_lps;
-      run_lp(*elp_, &stats_.t_lp);
-      stats_.lp_iters += elp_->getInfo().simplex_iteration_count;
-      if (elp_->getModelStatus() != HighsModelStatus::kOptimal)
+      const LpSolveResult r = run_lp(*elp_, &stats_.t_lp);
+      stats_.lp_iters += std::max<LpCount>(0, r.simplex_iterations);
+      if (r.status != LpStatus::kOptimal)
         return kHighsInf;
-      return std::max(0.0, elp_->getInfo().objective_function_value + off);
+      return std::max(0.0, r.objective + off);
     }
 
     bool DualVertexSearch::run(const std::vector<double>& z, double z_obj,
@@ -509,12 +526,6 @@ namespace highs::bilevel
       cap_ = P.time_cap;
       wall_cap_ = P.wall_cap;
       work_ = 0.0;
-      for (Highs* m : {plp_.get(), dlp_.get(), elp_.get()})
-        if (m)
-          {
-            if (det_) m->startCallback(kCallbackSimplexInterrupt);
-            else m->stopCallback(kCallbackSimplexInterrupt);
-          }
       // budget spent: the cap in budget units, or (det) the -t safety net
       auto out_of_time = [&]() {
         return effort() >= P.time_cap || (det_ && wall() >= wall_cap_);
@@ -562,8 +573,8 @@ namespace highs::bilevel
             e.v = g;
             if (g < kHighsInf)
               {
-                ez = elp_->getSolution().col_value;
-                erow = elp_->getSolution().row_value;
+                ez = elp_->colValues();
+                erow = elp_->rowValues();
               }
             if (!(g <= gtol)) return e;
           }
@@ -573,8 +584,8 @@ namespace highs::bilevel
           {
             e.feas = true;
             e.v = v;
-            ez = plp_->getSolution().col_value;
-            erow = plp_->getSolution().row_value;
+            ez = plp_->colValues();
+            erow = plp_->rowValues();
           }
         return e;
       };
@@ -585,9 +596,7 @@ namespace highs::bilevel
       };
 
       start_presolve = P.start_presolve;
-      if (start_presolve) plp_->setOptionValue("presolve", "on");
       Eval cur = evaluate(in);
-      if (start_presolve) plp_->setOptionValue("presolve", "off");
       start_presolve = false;
       stats_.t_start_lp = elapsed() - stats_.t_dual_start;
       stats_.start_obj = cur.feas ? cur.v : kHighsInf;
@@ -631,11 +640,11 @@ namespace highs::bilevel
         }
 
       const int nb = (int)drow_src_.size();
-      auto basis_hash = [&](const std::vector<HighsInt>& b) {
-        std::vector<HighsInt> s(b);
+      auto basis_hash = [&](const std::vector<int>& b) {
+        std::vector<int> s(b);
         std::sort(s.begin(), s.end());
         uint64_t h = 1469598103934665603ULL;
-        for (HighsInt v : s) h = fnv(h, (uint64_t)(v + 2));
+        for (int v : s) h = fnv(h, (uint64_t)(v + 2));
         return h;
       };
       auto supp_hash = [&](const std::vector<char>& s) {
@@ -649,8 +658,7 @@ namespace highs::bilevel
       std::unordered_map<uint64_t, Eval> vcache;
       vcache[supp_hash(in)] = cur;
 
-      std::vector<double> w(nb);
-      std::vector<HighsInt> widx(nb);
+      LpSparseVector w;
       int stall = 0, deg_run = 0;
       const char* res = "iter-limit";
       while (stats_.iters < P.max_iter)
@@ -671,12 +679,12 @@ namespace highs::bilevel
           std::vector<std::pair<double, int>> cand;
           for (int j = 0; j < n_dual_; ++j)
             {
-              const HighsBasisStatus s = cstat_[j];
-              if (s == HighsBasisStatus::kBasic) continue;
+              const LpBasisStatus s = cstat_[j];
+              if (s == LpBasisStatus::kBasic) continue;
               if (!(dhi_[j] > dlo_[j])) continue;
-              if (s != HighsBasisStatus::kLower &&
-                  s != HighsBasisStatus::kUpper &&
-                  s != HighsBasisStatus::kZero)
+              if (s != LpBasisStatus::kLower &&
+                  s != LpBasisStatus::kUpper &&
+                  s != LpBasisStatus::kZero)
                 continue;
               cand.push_back({residual(j, cur_z, cur_row), j});
             }
@@ -703,15 +711,17 @@ namespace highs::bilevel
                 break;
               const int j = c.second;
               const double dir =
-                cstat_[j] == HighsBasisStatus::kUpper ? -1.0 : 1.0;
-              HighsInt nnz = 0;
+                cstat_[j] == LpBasisStatus::kUpper ? -1.0 : 1.0;
               const auto tf0 = std::chrono::steady_clock::now();
-              const HighsStatus fst =
-                dlp_->getReducedColumn(j, w.data(), &nnz, widx.data());
+              // the tableau column B^{-1} a_j, nonzeros in the backend's
+              // order (the ties below break in that order)
+              const LpReturn fst = dlp_->tableauColumn(j, w);
               stats_.t_ftran += std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - tf0).count();
               work_ += kFtran * d_size_;
-              if (fst != HighsStatus::kOk) continue;
+              if (fst != LpReturn::kOk) continue;
+              const int nnz = w.count;
+              const std::vector<LpIndex>& widx = w.index;
               ++stats_.ftran;
               double tbest = (std::isfinite(dhi_[j]) && std::isfinite(dlo_[j]))
                                ? dhi_[j] - dlo_[j]
@@ -719,12 +729,12 @@ namespace highs::bilevel
               int lpos = -1;
               bool lup = false;
               double lw = 0.0;
-              for (HighsInt q = 0; q < nnz; ++q)
+              for (int q = 0; q < nnz; ++q)
                 {
                   const int i = widx[q];
-                  const double wi = dir * w[i];
+                  const double wi = dir * w.array[i];
                   if (std::fabs(wi) < 1e-9) continue;
-                  const HighsInt v = basic_[i];
+                  const int v = basic_[i];
                   double ratio;
                   bool to_up = false;
                   if (v >= 0)
@@ -761,18 +771,18 @@ namespace highs::bilevel
                 }
               if (!(tbest < kHighsInf)) continue;  // ray
               // neighbour basis (for the tabu set)
-              std::vector<HighsInt> nbas = basic_;
+              std::vector<int> nbas = basic_;
               if (lpos >= 0) nbas[lpos] = j;
               const uint64_t bh = basis_hash(nbas);
               if (lpos >= 0 && visited.count(bh)) continue;
               // neighbour support
               std::vector<char> nin = in;
-              for (HighsInt q = 0; q < nnz; ++q)
+              for (int q = 0; q < nnz; ++q)
                 {
                   const int i = widx[q];
-                  const HighsInt v = basic_[i];
+                  const int v = basic_[i];
                   if (v < 0 || side_[v].kind == 0) continue;
-                  const double nv = lam_[v] - dir * tbest * w[i];
+                  const double nv = lam_[v] - dir * tbest * w.array[i];
                   nin[v] = std::fabs(nv) > 1e-9;
                 }
               if (lpos >= 0 && basic_[lpos] >= 0 &&
@@ -864,34 +874,36 @@ namespace highs::bilevel
             }
           ++stall;
           // take the move on D
-          HighsBasis b;
+          // the pivoted basis, inexact: the backend repairs it if needed
+          // (an alien HighsBasis on HiGHS, as the fresh one built here was)
+          LpBasis b;
           b.valid = true;
+          b.exact = false;
           b.col_status = cstat_;
           b.row_status = rstat_;
           if (best.flip)
-            b.col_status[best.j] = cstat_[best.j] == HighsBasisStatus::kUpper
-                                     ? HighsBasisStatus::kLower
-                                     : HighsBasisStatus::kUpper;
+            b.col_status[best.j] = cstat_[best.j] == LpBasisStatus::kUpper
+                                     ? LpBasisStatus::kLower
+                                     : LpBasisStatus::kUpper;
           else
             {
-              b.col_status[best.j] = HighsBasisStatus::kBasic;
-              const HighsInt v = basic_[best.leave_pos];
+              b.col_status[best.j] = LpBasisStatus::kBasic;
+              const int v = basic_[best.leave_pos];
               if (v >= 0)
                 b.col_status[v] = best.leave_to_upper
-                                    ? HighsBasisStatus::kUpper
-                                    : HighsBasisStatus::kLower;
+                                    ? LpBasisStatus::kUpper
+                                    : LpBasisStatus::kLower;
               else
-                b.row_status[-1 - v] = HighsBasisStatus::kLower;
+                b.row_status[-1 - v] = LpBasisStatus::kLower;
             }
-          if (dlp_->setBasis(b) != HighsStatus::kOk)
+          if (dlp_->setBasis(b) != LpReturn::kOk)
             {
               res = "setbasis-fail";
               break;
             }
           // the pivot re-solve obeys the budget like every other LP
-          run_lp(*dlp_, &stats_.t_move);
-          if (dlp_->getModelStatus() != HighsModelStatus::kOptimal ||
-              !read_dual_state())
+          const LpSolveResult pr = run_lp(*dlp_, &stats_.t_move);
+          if (pr.status != LpStatus::kOptimal || !read_dual_state())
             {
               res = "pivot-fail";
               break;

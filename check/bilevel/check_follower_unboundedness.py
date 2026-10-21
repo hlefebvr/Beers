@@ -12,6 +12,9 @@ def main():
     solver = sys.argv[1]
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(('HBS_', 'HIGHS_COMPL_'))}
+    # These controls assert phase-wall caps and raw scheduler overrides.
+    # Deterministic admission/certificates have separate focused controls.
+    env['HBS_DETERMINISTIC'] = '0'
     with tempfile.TemporaryDirectory(prefix='hbs-recession-') as tmp:
         root = Path(tmp)
 
