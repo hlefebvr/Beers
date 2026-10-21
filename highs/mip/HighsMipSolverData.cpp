@@ -473,7 +473,8 @@ void HighsMipSolverData::notePresolveRowScale(HighsInt orig_row,
 }
 
 double HighsMipSolverData::presolvedRowScale(HighsInt row) const {
-  if (orig_row_scale_.empty() || row < 0) return 1.0;
+  if (orig_row_scale_.empty() || row < 0 || row >= mipsolver.model_->num_row_)
+    return 1.0;
   const HighsInt orow = postSolveStack.getOrigRowIndex(row);
   if (orow < 0 || orow >= (HighsInt)orig_row_scale_.size()) return 1.0;
   return std::fabs(orig_row_scale_[orow]);

@@ -949,8 +949,10 @@ struct HighsMipSolverData {
                                   std::vector<HighsInt>& violated);
   double percentageInactiveIntegers() const;
   // Cumulative presolve scaling of each ORIGINAL row (HPresolve::
-  // scaleStoredRow, all rounds): a row residual in presolved units is
-  // |orig_row_scale_| times the original one.  Empty until a row is scaled.
+  // scaleStoredRow, all rounds; pair models only): for a row presolve only
+  // scaled, a row residual in presolved units is |orig_row_scale_| times the
+  // original one.  Aggregation and parallel-row merges make it an
+  // approximation.  Empty until a row is scaled.
   std::vector<double> orig_row_scale_;
   void notePresolveRowScale(HighsInt orig_row, double scale);
   // |scale| of presolved row `row` (1 when unscaled or not an original row).
