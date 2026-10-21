@@ -6189,8 +6189,13 @@ restart:
   firstlp_solved_ =
       HighsLpRelaxation::scaledOptimal(status);
   // simplex ticks of the root LP up to its first optimum (root-primal-stack
-  // budgets are scaled by it: HBS_ROOT_OVERLAY's clamp, the [clns] line)
-  firstlp_ticks_ = getLp().getLpSolver().cumulativeSyntheticTick();
+  // budgets are scaled by it: HBS_ROOT_OVERLAY's clamp, the [clns] line).
+  // First round only, like firstrootlpiters: the HEkk tick counter is never
+  // reset, so after a restart it would add the whole pre-restart run, and
+  // the restarted root LP starts from firstrootbasis (no cold solve), so
+  // its own ticks would not measure the instance's root LP cost either.
+  if (numRestarts == 0)
+    firstlp_ticks_ = getLp().getLpSolver().cumulativeSyntheticTick();
   firstlpsolobj = getLp().getObjective();
   rootlpsolobj = firstlpsolobj;
 
