@@ -409,14 +409,16 @@ struct HighsMipSolverData {
   // lambda-side node probing (HBS_LAMBDA_PROBE): the pair dual-column map,
   // rebuilt by runSetup after every (re)presolve.
   HighsLambdaProbe lambda_probe_;
-  // HBS_ROOT_OVERLAY (default off): the lambda overlay of HighsSearch's
-  // node evaluation, run on the ROOT LP point (global domain) right before
-  // the first-root-LP and end-of-root heuristic call points, so an overlay
-  // incumbent -- the tree's node-0 "D" -- is in hand before the root
-  // portfolio / fallback spend anything.  Own cleanup worker (persistent
-  // LP, warm across the two calls).
+  // HBS_ROOT_OVERLAY (default on, root primal stack): the lambda overlay of
+  // HighsSearch's node evaluation, run on the ROOT LP point (global domain)
+  // right before the first-root-LP and end-of-root heuristic call points, so
+  // an overlay incumbent -- the tree's node-0 "D" -- is in hand before the
+  // root portfolio / fallback spend anything.  Own cleanup worker
+  // (persistent LP, warm across the two calls).
   HighsLambdaCleanupWorker root_overlay_worker_;
-  double firstlp_ticks_ = 0.0;  // main-LP simplex ticks at the first root LP
+  // cumulative main-LP simplex ticks at the end of the first round's root
+  // LP (kept across restarts)
+  double firstlp_ticks_ = 0.0;
   // The LP that produced firstlpsol / rootlpsol finished (scaledOptimal):
   // false when it stopped early (time limit, iteration limit, error) and
   // its column values are an interrupted simplex iterate, not a relaxation
