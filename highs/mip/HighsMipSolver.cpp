@@ -972,6 +972,16 @@ if (orig_model_->sense_ == ObjSense::kMaximize) {
   primal_bound_ = -primal_bound_;
 }
 
+// Bilevel models: a kOptimal set from a stored point the search never
+// accepted (restart presolve, objective_bound cutoff) and that fails the
+// original-space check claims a solution there is none of; decide it as if
+// no status had been set (kInfeasible, or kSolveError on a failed pair).
+const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
+                        !orig_model_->bilevel_.row_pairs.empty();
+if (pair_model && modelstatus_ == HighsModelStatus::kOptimal &&
+    !search_incumbent && !feasible)
+  modelstatus_ = HighsModelStatus::kNotset;
+
 if (modelstatus_ == HighsModelStatus::kNotset ||
     modelstatus_ == HighsModelStatus::kInfeasible) {
   if (feasible && havesolution)
@@ -1118,7 +1128,10 @@ void HighsMipSolver::cleanupSolve() {
   // and a parent heuristic reads a sub-MIP's stored point.
   const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
                           !orig_model_->bilevel_.row_pairs.empty();
-  if (pair_model && !submip && havesolution && !search_incumbent) {
+  // A FEASIBLE stored point is kept: a start presolve stopped before runSetup
+  // could accept it is not a rejected candidate.
+  if (pair_model && !submip && havesolution && !search_incumbent &&
+      !feasible) {
     solution_.clear();
     solution_objective_ = kHighsInf;
   }
