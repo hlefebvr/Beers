@@ -78,7 +78,14 @@ HighsMipSolver::HighsMipSolver(HighsCallback& callback,
     // Initial solution can be infeasible, but need to set values for violation
     // and objective
     HighsCDouble quad_solution_objective_;
-    solutionFeasible(orig_model_, solution.col_value, &solution.row_value,
+    // A pair model's point is judged on calculateRowValuesQuad activities
+    // (nullptr makes solutionFeasible compute them), the ones
+    // verifyComplementarityInOriginalSpace re-judges it on at the end if no
+    // better point replaces it; plain MIP keeps the passed row values.
+    const bool has_pairs = !orig_model_->bilevel_.pairs.empty() ||
+                           !orig_model_->bilevel_.row_pairs.empty();
+    solutionFeasible(orig_model_, solution.col_value,
+                     has_pairs ? nullptr : &solution.row_value,
                      bound_violation_, row_violation_, integrality_violation_,
                      complementarity_violation_, quad_solution_objective_);
     solution_objective_ = double(quad_solution_objective_);
@@ -856,12 +863,14 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
         pair.second >= (HighsInt)solution_.size())
       continue;
     // a = s-side RESIDUAL from the pair's reference bound (== value for
-    // the historic lower-side-at-zero pairs)
+    // the historic lower-side-at-zero pairs); the verdict is
+    // solutionFeasible's (complPairViolation)
     const double a = pair.at_upper
                          ? pair.bound_val - solution_[pair.first]
                          : solution_[pair.first] - pair.bound_val;
     const double b = solution_[pair.second];
-    const double viol = std::min(std::fabs(a), std::fabs(b));
+    const double viol = complPairViolation(
+        solution_[pair.first], pair.bound_val, pair.at_upper, b, ctol);
     if (viol > ctol) {
       ++num_viol;
       if (viol > max_viol) {
@@ -873,9 +882,24 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
       }
     }
   }
-  if (!orig_model_->bilevel_.row_pairs.empty()) {
-    std::vector<double> activity(orig_model_->num_row_, 0.0);
-    orig_model_->a_matrix_.product(activity, solution_);
+  // Row activities from calculateRowValuesQuad: the activities
+  // solutionFeasible judged this point on when it was accepted (every
+  // original-space caller passes calculateRowValuesQuad values, or none).  A
+  // plain-double product drifts by several ulps on a long row with large
+  // terms, and at |b| ~ 1e10 one ulp exceeds the 1e-6 tolerance, so the
+  // final check could otherwise overturn a point the incumbent gate
+  // accepted, or pass one it rejected (issue #38).
+  std::vector<double> activity;
+  if (!orig_model_->bilevel_.row_pairs.empty() &&
+      calculateRowValuesQuad(*orig_model_, solution_, activity) !=
+          HighsStatus::kOk) {
+    // Not checked at all (release builds, a row-wise matrix -- sizes are
+    // guarded above): fail closed, as for a size mismatch.
+    complementarity_unverified = true;
+    highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                 "cannot verify row complementarity: row activities of the "
+                 "original model could not be computed\n");
+  } else if (!orig_model_->bilevel_.row_pairs.empty()) {
     for (const auto& pair : orig_model_->bilevel_.row_pairs) {
       HighsInt row = pair.first;
       if (row < 0 || row >= orig_model_->num_row_ ||
@@ -888,7 +912,8 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
       const double resid = pair.at_upper ? pair.bound_val - a
                                          : a - pair.bound_val;
       const double dual = solution_[pair.second];
-      const double viol = std::min(std::fabs(resid), std::fabs(dual));
+      const double viol =
+          complPairViolation(a, pair.bound_val, pair.at_upper, dual, ctol);
       if (viol > ctol) {
         ++num_viol;
         if (viol > max_viol) {
@@ -1541,12 +1566,12 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
           continue;
         // residual from the pair's stored reference bound (`lp` is always a
         // model at rest -- orig_model_ or the presolved model -- so the
-        // stored bound is its row bound on the pair's side)
-        const double a = row_value_p[row];
-        const double resid = pair.at_upper ? pair.bound_val - a
-                                           : a - pair.bound_val;
-        const double viol = std::min(std::fabs(resid),
-                                     std::fabs(col_value[pair.second]));
+        // stored bound is its row bound on the pair's side), judged in the
+        // rounded form of the row-bound test above (complPairViolation), so
+        // the two tests agree on every activity
+        const double viol = complPairViolation(
+            row_value_p[row], pair.bound_val, pair.at_upper,
+            col_value[pair.second], mip_feasibility_tolerance);
         complementarity_violation = std::max(complementarity_violation, viol);
       }
     }
@@ -1562,12 +1587,11 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
         pair.second >= (HighsInt)col_value.size())
       continue;
     // s side measured as its residual from the pair's reference bound
-    // (== value for the historic lower-side-at-zero pairs)
-    const double s_res = pair.at_upper
-                             ? pair.bound_val - col_value[pair.first]
-                             : col_value[pair.first] - pair.bound_val;
-    const double viol =
-        std::min(std::fabs(s_res), std::fabs(col_value[pair.second]));
+    // (== value for the historic lower-side-at-zero pairs), judged in the
+    // rounded form of the column-bound test above
+    const double viol = complPairViolation(
+        col_value[pair.first], pair.bound_val, pair.at_upper,
+        col_value[pair.second], mip_feasibility_tolerance);
     complementarity_violation = std::max(complementarity_violation, viol);
   }
 

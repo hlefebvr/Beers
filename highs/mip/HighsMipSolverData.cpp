@@ -504,8 +504,12 @@ void HighsMipSolverData::originalSpaceViolatedPairs(
     const HighsInt oc = orig_col[col];
     return oc >= 0 && oc < orig.num_col_ && oc < (HighsInt)x.size() ? oc : -1;
   };
-  auto isViolated = [&](double resid, double lam) {
-    return std::min(std::fabs(resid), std::fabs(lam)) > feastol ||
+  // solutionFeasible's pair verdict (complPairViolation, bound-form residual
+  // test), so the pairs named here are the ones that rejected the point
+  auto isViolated = [&](double value, double bound_val, bool at_upper,
+                        double lam) {
+    return complPairViolation(value, bound_val, at_upper, lam, feastol) >
+               feastol ||
            lam < -feastol;
   };
   // Column pairs: a surviving pair's (at_upper, bound_val) is the original
@@ -516,9 +520,8 @@ void HighsMipSolverData::originalSpaceViolatedPairs(
     const HighsInt os = origCol(pairs[i].first);
     const HighsInt ol = origCol(pairs[i].second);
     if (os < 0 || ol < 0) continue;
-    const double resid = pairs[i].at_upper ? pairs[i].bound_val - x[os]
-                                           : x[os] - pairs[i].bound_val;
-    if (isViolated(resid, x[ol])) violated.push_back((HighsInt)i);
+    if (isViolated(x[os], pairs[i].bound_val, pairs[i].at_upper, x[ol]))
+      violated.push_back((HighsInt)i);
   }
   // Row pairs: the presolved pair's side metadata describes the PRESOLVED
   // row, so look up the original pair of the original row.
@@ -538,9 +541,8 @@ void HighsMipSolverData::originalSpaceViolatedPairs(
     if (it == orig_pair_of_row.end()) continue;
     const auto& opair = orig_row_pairs[it->second];
     if (opair.second < 0 || opair.second >= (HighsInt)x.size()) continue;
-    const double resid = opair.at_upper ? opair.bound_val - ax[orow]
-                                        : ax[orow] - opair.bound_val;
-    if (isViolated(resid, x[opair.second]))
+    if (isViolated(ax[orow], opair.bound_val, opair.at_upper,
+                   x[opair.second]))
       violated.push_back((HighsInt)(pairs.size() + k));
   }
 }
@@ -4369,10 +4371,16 @@ try_again:
       // values from the snapped columns instead of trusting the LP's own
       // row_value, since that's what solutionFeasible and the final
       // complementarity check both use.
+      // Recomputed for every pair model, not only after a snap: the LP's
+      // row_value differs from calculateRowValuesQuad by ulps on long rows,
+      // and verifyComplementarityInOriginalSpace re-judges the stored point
+      // on calculateRowValuesQuad activities (issue #38).  Plain MIP keeps
+      // the LP's row values.
       for (const auto& cp : complementarity_zero_cols)
         if (cp.first >= 0 && cp.first < (HighsInt)solution.col_value.size())
           solution.col_value[cp.first] = cp.second;
-      if (!complementarity_zero_cols.empty())
+      if (!mipsolver.orig_model_->bilevel_.pairs.empty() ||
+          !mipsolver.orig_model_->bilevel_.row_pairs.empty())
         calculateRowValuesQuad(*mipsolver.orig_model_, solution);
       allow_try_again = false;
       goto try_again;

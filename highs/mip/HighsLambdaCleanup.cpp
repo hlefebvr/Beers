@@ -707,7 +707,10 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   //     gate's own measure, and leaving it free when |primal| <= certtol
   //     passes that measure whatever the dual is.  Read against a LOOSER
   //     tolerance than the gate's, a pair could be left free while the gate
-  //     still calls its primal side slack;
+  //     still calls its primal side slack.  (The original-space gate judges
+  //     the primal side in the bound-test form, complPairViolation, which
+  //     accepts at least what |primal| <= certtol accepts, so pinning by the
+  //     residual form here is at worst stricter -- never looser.);
   //   * the residual acceptance test, which is the same absolute row
   //     infeasibility the gate computes.
   // Nothing here may be loosened to make a candidate pass.
