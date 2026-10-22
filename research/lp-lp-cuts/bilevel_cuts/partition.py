@@ -11,7 +11,8 @@ from scipy.sparse import lil_matrix
 from .cuts import Cut, relaxation, CERTIFICATE_LP_OPTIONS
 
 
-def partition_response_cut(problem, point, cells, norm_limit=None):
+def partition_response_cut(problem, point, cells, norm_limit=None,
+                            regularize=False,objective_tolerance=1e-7):
     """Cells must cover the intended domain; caller is responsible for cover.
 
     Each (G_c,h_c) may include auxiliary lifted coordinates, but policies and
@@ -86,6 +87,15 @@ def partition_response_cut(problem, point, cells, norm_limit=None):
                      options=CERTIFICATE_LP_OPTIONS)
     if not result.success:
         return None
+    if regularize:
+        from .regularization import refine_certificate_lp
+        alpha_map=lil_matrix((n,size))
+        alpha_map[:,:n]=-np.eye(n)
+        beta_vector=np.zeros(size);beta_vector[n]=1.
+        result=refine_certificate_lp(result,objective,ub.tocsr(),bub,eq.tocsr(),beq,
+                                    bounds,alpha_map.tocsr(),
+                                    np.r_[np.zeros(nx),problem.d],beta_vector,
+                                    objective_tolerance)
     nonneg_residual = float(max(0.,max(-np.min(result.x[ls:ls+(m+1)*q])
                                       for _,_,ls,_,q in starts)))
     for _,_,ls,_,q in starts:
@@ -102,15 +112,19 @@ def partition_response_cut(problem, point, cells, norm_limit=None):
                       'multipliers':result.x[ls:ls+(m+1)*q].reshape(m+1,q).tolist()})
     return Cut(alpha,float(result.x[n]),'partition_response',
                {'cells':nc,'empty_cells':empty_cells,'lp_variables':size,'identity_residual':eq_residual,
+                'regularized':bool(getattr(result,'refined',False)),
+                'primary_optimum':float(getattr(result,'primary_optimum',result.fun)),
                 'inequality_residual':ub_residual,'nonneg_residual':nonneg_residual,
                 'cell_certificates':certs})
 
 
 def split_response_cut(problem, point, split_alpha, split_beta=0., G=None,h=None,
-                       x_lower=None,x_upper=None,norm_limit=None):
+                       x_lower=None,x_upper=None,norm_limit=None,
+                       regularize=False,objective_tolerance=1e-7):
     if G is None:
         G,h = relaxation(problem,x_lower,x_upper)
     ae = np.r_[split_alpha,np.zeros(G.shape[1]-len(problem.c))]
     cells = [(np.vstack([G,ae]),np.r_[h,-split_beta]),
              (np.vstack([G,-ae]),np.r_[h,split_beta])]
-    return partition_response_cut(problem,point,cells,norm_limit)
+    return partition_response_cut(problem,point,cells,norm_limit,
+                                   regularize,objective_tolerance)

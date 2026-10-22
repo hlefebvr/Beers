@@ -26,7 +26,8 @@ from bilevel_cuts.direction_minorant import direction_minorant_cut
 
 METHODS = ['hpr', 'triangle', 'mccormick', 'value', 'response', 'cover',
            'combined', 'hinge', 'partition', 'minorant', 'mc_value', 'mc_response',
-           'mc_combined', 'mc_hinge', 'mc_partition', 'mc_minorant']
+           'mc_combined', 'mc_hinge', 'mc_partition', 'mc_minorant',
+           'response_norm','partition_norm','mc_response_norm','mc_partition_norm']
 
 
 def run_method(p, method, lo, hi, regions, rounds, tolerance=1e-7):
@@ -35,6 +36,7 @@ def run_method(p, method, lo, hi, regions, rounds, tolerance=1e-7):
     separation_time = validation_time = 0.
     largest_violation = -np.inf
     rejections = []
+    failures = []
     def safely_generate(generator,*args,**kwargs):
         try:
             return generator(*args,**kwargs)
@@ -43,17 +45,35 @@ def run_method(p, method, lo, hi, regions, rounds, tolerance=1e-7):
             return None
     uses_mc = method.startswith('mc_') or method == 'mccormick'
     base = method[3:] if method.startswith('mc_') else method
+    regularized=base.endswith('_norm')
+    if regularized:
+        base=base[:-5]
     directions = None
     if base in ('cover', 'combined'):
         directions = improving_directions(p)
     for iteration in range(rounds + 1):
-        if uses_mc or base == 'triangle':
-            result = solve_kkt_relaxation(p, cuts=cuts, x_lower=lo, x_upper=hi,
-                                         strong_duality=uses_mc)
-        else:
-            result = solve_relaxation(p, lo, hi, cuts)
+        try:
+            if uses_mc or base == 'triangle':
+                result = solve_kkt_relaxation(p, cuts=cuts, x_lower=lo, x_upper=hi,
+                                             strong_duality=uses_mc)
+            else:
+                result = solve_relaxation(p, lo, hi, cuts)
+        except (ValueError,ArithmeticError) as error:
+            failures.append({'iteration':iteration,'reason':str(error)})
+            if not trace:
+                fallback=solve_relaxation(p,lo,hi)
+                if not fallback.success:
+                    raise RuntimeError('Both baseline and HPR failed') from error
+                trace.append(float(fallback.fun))
+            break
         if not result.success:
-            raise RuntimeError(f'{p.name}/{method}: {result.message}')
+            failures.append({'iteration':iteration,'reason':result.message})
+            if not trace:
+                fallback=solve_relaxation(p,lo,hi)
+                if not fallback.success:
+                    raise RuntimeError('Both method and HPR failed')
+                trace.append(float(fallback.fun))
+            break
         z = result.x[:len(p.c)]
         trace.append(float(result.fun))
         if iteration == rounds or base in ('hpr', 'triangle', 'mccormick'):
@@ -65,7 +85,8 @@ def run_method(p, method, lo, hi, regions, rounds, tolerance=1e-7):
         if base in ('value', 'combined'):
             proposed.append(safely_generate(vertex_envelope_cut,p,z,lo,hi))
         if base in ('response', 'combined'):
-            proposed.append(safely_generate(affine_response_cut,p,z,G,h,norm_limit=1000.))
+            proposed.append(safely_generate(affine_response_cut,p,z,G,h,norm_limit=1000.,
+                                            regularize=regularized,objective_tolerance=1e-6))
         if base == 'minorant':
             proposed.append(safely_generate(direction_minorant_cut,p,z,G,h))
         if base in ('hinge', 'partition'):
@@ -74,7 +95,8 @@ def run_method(p, method, lo, hi, regions, rounds, tolerance=1e-7):
                 if base == 'hinge':
                     candidate = safely_generate(hinge_response_cuts,p,z,a,beta,G,h,norm_limit=1000.)
                 else:
-                    cut = safely_generate(split_response_cut,p,z,a,beta,G,h,norm_limit=1000.)
+                    cut = safely_generate(split_response_cut,p,z,a,beta,G,h,norm_limit=1000.,
+                                           regularize=regularized,objective_tolerance=1e-6)
                     candidate = [cut] if cut is not None else []
                 if candidate:
                     choices.append(candidate)
@@ -104,9 +126,12 @@ def run_method(p, method, lo, hi, regions, rounds, tolerance=1e-7):
         if not checked:
             break
     return {'bound': trace[-1], 'trace': trace, 'cuts': len(cuts),
+            'regularized_cuts':sum(c.metadata.get('regularized',False) for c in cuts),
+            'max_cut_l1':max((float(np.sum(np.abs(c.alpha))+abs(c.beta)) for c in cuts),default=0.),
             'elapsed_s': time.perf_counter()-started,
             'separation_s': separation_time, 'validation_s': validation_time,
             'numerical_rejections':rejections,
+            'lp_failures':failures,
             'max_oracle_violation': None if not np.isfinite(largest_violation) else largest_violation}
 
 
@@ -164,6 +189,7 @@ def summarize(records):
                 'median_gap_closed': float(np.median(closure)) if closure else None,
                 'median_elapsed_s': float(np.median([r['methods'][method]['elapsed_s'] for r in selected])),
                 'numerical_rejections':sum(len(r['methods'][method]['numerical_rejections']) for r in selected),
+                'lp_failures':sum(len(r['methods'][method]['lp_failures']) for r in selected),
                 'cuts': sum(r['methods'][method]['cuts'] for r in selected)}
     return summary
 
@@ -188,6 +214,7 @@ def main():
               'elapsed_s': time.perf_counter()-started,
               'summary': summarize(records), 'records': records}
     output['configuration']['response_coefficient_limit'] = 1000.
+    output['configuration']['regularization_objective_tolerance'] = 1e-6
     target = Path(args.output)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(output, indent=2, allow_nan=False)+'\n')

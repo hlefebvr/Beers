@@ -124,6 +124,24 @@ class OracleTests(unittest.TestCase):
             violation = max_cut_violation(scaled, [0.0, 1.0], 1.0)
             self.assertLessEqual(violation.value, 1e-8)
 
+    def test_input_inequality_row_units_preserve_follower_and_oracle(self):
+        from dataclasses import replace
+        for seed in range(6):
+            problem = random_instance(seed)
+            reference = optimize_bilevel(problem)
+            scales = np.geomspace(1e-10, 1e10, problem.n_rows)
+            upper_scales = np.geomspace(1e10, 1e-10, len(problem.h))
+            changed = replace(
+                problem, A=problem.A * scales[:, None],
+                B=problem.B * scales[:, None], b=problem.b * scales,
+                C=problem.C * upper_scales[:, None], h=problem.h * upper_scales)
+            result = optimize_bilevel(changed)
+            self.assertAlmostEqual(result.value, reference.value, places=7)
+            old_follower = problem.follower(np.zeros(problem.n_x))
+            new_follower = changed.follower(np.zeros(problem.n_x))
+            self.assertAlmostEqual(new_follower.fun, old_follower.fun, places=7)
+            self.assertLessEqual(max_cut_violation(changed, -problem.c, -reference.value).value, 1e-7)
+
     def test_kkt_baselines_bound_true_optimum_and_strengthen(self):
         for problem in small_instances(range(18)):
             with self.subTest(problem=problem.name):

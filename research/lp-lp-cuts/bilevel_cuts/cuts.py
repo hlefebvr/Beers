@@ -87,7 +87,8 @@ def vertex_envelope_cut(problem, point, x_lower=None, x_upper=None):
 
 
 def affine_response_cut(problem, point, G=None, h=None, x_lower=None,
-                        x_upper=None, x_only=False, norm_limit=None):
+                        x_upper=None, x_only=False, norm_limit=None,
+                        regularize=False,objective_tolerance=1e-7):
     """Optimize a robust feasible affine follower response T(z)=Kz+k.
 
     Each row has a nonnegative Farkas multiplier over Gz<=h. Certificates imply
@@ -137,6 +138,17 @@ def affine_response_cut(problem, point, G=None, h=None, x_lower=None,
                      options=CERTIFICATE_LP_OPTIONS)
     if not result.success:
         return None
+    if regularize:
+        from .regularization import refine_certificate_lp
+        alpha_map=lil_matrix((n,size))
+        for j in range(n):
+            for t in range(ny):
+                alpha_map[j,t*n+j]=-problem.d[t]
+        beta_vector=np.zeros(size);beta_vector[kstart:lstart]=problem.d
+        result=refine_certificate_lp(result,objective,ub.tocsr(),-problem.b,
+                                    eq.tocsr(),beq,bounds,alpha_map.tocsr(),
+                                    np.r_[np.zeros(nx),problem.d],beta_vector,
+                                    objective_tolerance)
     K = result.x[:nk].reshape(ny, n)
     k = result.x[kstart:lstart]
     multipliers = result.x[lstart:].reshape(m, q)
@@ -152,6 +164,8 @@ def affine_response_cut(problem, point, G=None, h=None, x_lower=None,
     return Cut(alpha, float(problem.d @ k),
                'affine_x_policy' if x_only else 'affine_response',
                {'K': K.tolist(), 'k': k.tolist(),
+                'regularized':bool(getattr(result,'refined',False)),
+                'primary_optimum':float(getattr(result,'primary_optimum',result.fun)),
                 'multipliers': multipliers.tolist(),
                 'identity_residual': identity_residual,
                 'rhs_residual': rhs_residual,
