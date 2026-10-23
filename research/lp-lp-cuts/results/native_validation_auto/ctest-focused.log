@@ -1,0 +1,24 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+    Start  4: hbs_critical_price_lp-lp_0
+1/9 Test  #4: hbs_critical_price_lp-lp_0 ...............   Passed    0.05 sec
+    Start  5: hbs_critical_price_lp-lp_1
+2/9 Test  #5: hbs_critical_price_lp-lp_1 ...............   Passed    0.03 sec
+    Start  6: hbs_critical_price_lp-lp_auto
+3/9 Test  #6: hbs_critical_price_lp-lp_auto ............   Passed    0.03 sec
+    Start  7: hbs_critical_price_lp-lp_auto_refusal
+4/9 Test  #7: hbs_critical_price_lp-lp_auto_refusal ....   Passed    0.03 sec
+    Start  8: hbs_critical_price_mip-lp_0
+5/9 Test  #8: hbs_critical_price_mip-lp_0 ..............   Passed    0.03 sec
+    Start  9: hbs_critical_price_mip-lp_1
+6/9 Test  #9: hbs_critical_price_mip-lp_1 ..............   Passed    0.03 sec
+    Start 10: hbs_critical_price_mip-lp_auto
+7/9 Test #10: hbs_critical_price_mip-lp_auto ...........   Passed    0.02 sec
+    Start 11: hbs_critical_price_mip-lp_auto_refusal
+8/9 Test #11: hbs_critical_price_mip-lp_auto_refusal ...   Passed    0.03 sec
+    Start 12: hbs_unit_critical_price_bound
+9/9 Test #12: hbs_unit_critical_price_bound ............   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 9
+
+Total Test time (real) =   0.25 sec
