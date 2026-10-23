@@ -1,0 +1,554 @@
+1/28 coupled_tent
+2/28 absolute_coupling
+3/28 no_affine_x_policy
+HEkkPrimal::shiftBound LB = -1.66667; random_value = 0.601154; value = -2.5e+08; feasibility = 1.60115e-09; infeasibility = 2.5e+08; shift = 2.5e+08; bound = -2.5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = 0; random_value = 0.330285; value = -9.375e+07; feasibility = 1.33029e-09; infeasibility = 9.375e+07; shift = 9.375e+07; bound = -9.375e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -0.138889; random_value = 0.83999; value = -2.08333e+07; feasibility = 1.83999e-09; infeasibility = 2.08333e+07; shift = 2.08333e+07; bound = -2.08333e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = 0; random_value = 0.823526; value = -1.875e+08; feasibility = 1.82353e-09; infeasibility = 1.875e+08; shift = 1.875e+08; bound = -1.875e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = 0; random_value = 0.266777; value = -1.25e+08; feasibility = 1.26678e-09; infeasibility = 1.25e+08; shift = 1.25e+08; bound = -1.25e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -500; random_value = 0.80649; value = -1.25e+08; feasibility = 1.80649e-09; infeasibility = 1.24999e+08; shift = 1.24999e+08; bound = -1.25e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = 0; random_value = 0.696893; value = -4.6875e+07; feasibility = 1.69689e-09; infeasibility = 4.6875e+07; shift = 4.6875e+07; bound = -4.6875e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -0.416667; random_value = 0.0167031; value = -6.25e+07; feasibility = 1.0167e-09; infeasibility = 6.25e+07; shift = 6.25e+07; bound = -6.25e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -7.33333; random_value = 0.249863; value = -5e+08; feasibility = 1.24986e-09; infeasibility = 5e+08; shift = 5e+08; bound = -5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.11111; random_value = 0.665763; value = -1.66667e+08; feasibility = 1.66576e-09; infeasibility = 1.66667e+08; shift = 1.66667e+08; bound = -1.66667e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.66667; random_value = 0.495754; value = -2.5e+08; feasibility = 1.49575e-09; infeasibility = 2.5e+08; shift = 2.5e+08; bound = -2.5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -2.5e+08; random_value = 0.601154; value = -2.5e+08; feasibility = 1.60115e-09; infeasibility = 1.49012e-07; shift = 1.50613e-07; bound = -2.5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -9.375e+07; random_value = 0.330285; value = -9.375e+07; feasibility = 1.33029e-09; infeasibility = 5.96046e-08; shift = 6.09349e-08; bound = -9.375e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -2.08333e+07; random_value = 0.83999; value = -2.08333e+07; feasibility = 1.83999e-09; infeasibility = 1.86265e-08; shift = 2.04664e-08; bound = -2.08333e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.875e+08; random_value = 0.823526; value = -1.875e+08; feasibility = 1.82353e-09; infeasibility = 1.78814e-07; shift = 1.80637e-07; bound = -1.875e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.25e+08; random_value = 0.266777; value = -1.25e+08; feasibility = 1.26678e-09; infeasibility = 1.3411e-07; shift = 1.35377e-07; bound = -1.25e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.25e+08; random_value = 0.80649; value = -1.25e+08; feasibility = 1.80649e-09; infeasibility = 4.47035e-08; shift = 4.651e-08; bound = -1.25e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -4.6875e+07; random_value = 0.696893; value = -4.6875e+07; feasibility = 1.69689e-09; infeasibility = 4.47035e-08; shift = 4.64004e-08; bound = -4.6875e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -6.25e+07; random_value = 0.0167031; value = -6.25e+07; feasibility = 1.0167e-09; infeasibility = 5.21541e-08; shift = 5.31708e-08; bound = -6.25e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -5e+08; random_value = 0.249863; value = -5e+08; feasibility = 1.24986e-09; infeasibility = 3.57628e-07; shift = 3.58878e-07; bound = -5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.66667e+08; random_value = 0.665763; value = -1.66667e+08; feasibility = 1.66576e-09; infeasibility = 1.49012e-07; shift = 1.50677e-07; bound = -1.66667e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -2.5e+08; random_value = 0.495754; value = -2.5e+08; feasibility = 1.49575e-09; infeasibility = 2.08616e-07; shift = 2.10112e-07; bound = -2.5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.66667; random_value = 0.601154; value = -2.5e+08; feasibility = 1.60115e-09; infeasibility = 2.5e+08; shift = 2.5e+08; bound = -2.5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = 0; random_value = 0.330285; value = -9.375e+07; feasibility = 1.33029e-09; infeasibility = 9.375e+07; shift = 9.375e+07; bound = -9.375e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -0.138889; random_value = 0.83999; value = -2.08333e+07; feasibility = 1.83999e-09; infeasibility = 2.08333e+07; shift = 2.08333e+07; bound = -2.08333e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = 0; random_value = 0.823526; value = -1.875e+08; feasibility = 1.82353e-09; infeasibility = 1.875e+08; shift = 1.875e+08; bound = -1.875e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = 0; random_value = 0.266777; value = -1.25e+08; feasibility = 1.26678e-09; infeasibility = 1.25e+08; shift = 1.25e+08; bound = -1.25e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -500; random_value = 0.80649; value = -1.25e+08; feasibility = 1.80649e-09; infeasibility = 1.24999e+08; shift = 1.24999e+08; bound = -1.25e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = 0; random_value = 0.696893; value = -4.6875e+07; feasibility = 1.69689e-09; infeasibility = 4.6875e+07; shift = 4.6875e+07; bound = -4.6875e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -0.416667; random_value = 0.0167031; value = -6.25e+07; feasibility = 1.0167e-09; infeasibility = 6.25e+07; shift = 6.25e+07; bound = -6.25e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -7.33333; random_value = 0.249863; value = -5e+08; feasibility = 1.24986e-09; infeasibility = 5e+08; shift = 5e+08; bound = -5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.11111; random_value = 0.665763; value = -1.66667e+08; feasibility = 1.66576e-09; infeasibility = 1.66667e+08; shift = 1.66667e+08; bound = -1.66667e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.66667; random_value = 0.495754; value = -2.5e+08; feasibility = 1.49575e-09; infeasibility = 2.5e+08; shift = 2.5e+08; bound = -2.5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -2.5e+08; random_value = 0.601154; value = -2.5e+08; feasibility = 1.60115e-09; infeasibility = 1.49012e-07; shift = 1.50613e-07; bound = -2.5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -9.375e+07; random_value = 0.330285; value = -9.375e+07; feasibility = 1.33029e-09; infeasibility = 5.96046e-08; shift = 6.09349e-08; bound = -9.375e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -2.08333e+07; random_value = 0.83999; value = -2.08333e+07; feasibility = 1.83999e-09; infeasibility = 1.86265e-08; shift = 2.04664e-08; bound = -2.08333e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.875e+08; random_value = 0.823526; value = -1.875e+08; feasibility = 1.82353e-09; infeasibility = 1.78814e-07; shift = 1.80637e-07; bound = -1.875e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.25e+08; random_value = 0.266777; value = -1.25e+08; feasibility = 1.26678e-09; infeasibility = 1.3411e-07; shift = 1.35377e-07; bound = -1.25e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.25e+08; random_value = 0.80649; value = -1.25e+08; feasibility = 1.80649e-09; infeasibility = 4.47035e-08; shift = 4.651e-08; bound = -1.25e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -4.6875e+07; random_value = 0.696893; value = -4.6875e+07; feasibility = 1.69689e-09; infeasibility = 4.47035e-08; shift = 4.64004e-08; bound = -4.6875e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -6.25e+07; random_value = 0.0167031; value = -6.25e+07; feasibility = 1.0167e-09; infeasibility = 5.21541e-08; shift = 5.31708e-08; bound = -6.25e+07; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -5e+08; random_value = 0.249863; value = -5e+08; feasibility = 1.24986e-09; infeasibility = 3.57628e-07; shift = 3.58878e-07; bound = -5e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -1.66667e+08; random_value = 0.665763; value = -1.66667e+08; feasibility = 1.66576e-09; infeasibility = 1.49012e-07; shift = 1.50677e-07; bound = -1.66667e+08; new_infeasibility = 0;
+HEkkPrimal::shiftBound LB = -2.5e+08; random_value = 0.495754; value = -2.5e+08; feasibility = 1.49575e-09; infeasibility = 2.08616e-07; shift = 2.10112e-07; bound = -2.5e+08; new_infeasibility = 0;
+4/28 xor_response
+5/28 random_s0_x1_y1
+6/28 random_s1_x2_y1
+7/28 random_s2_x3_y1
+8/28 random_s3_x1_y2
+9/28 random_s4_x2_y2
+10/28 random_s5_x3_y2
+11/28 random_s6_x1_y3
+12/28 random_s7_x2_y3
+13/28 random_s8_x3_y3
+14/28 random_s9_x1_y1
+15/28 random_s10_x2_y1
+16/28 random_s11_x3_y1
+17/28 random_s12_x1_y2
+18/28 random_s13_x2_y2
+19/28 random_s14_x3_y2
+20/28 random_s15_x1_y3
+21/28 random_s16_x2_y3
+22/28 random_s17_x3_y3
+23/28 random_s18_x1_y1
+24/28 random_s19_x2_y1
+25/28 random_s20_x3_y1
+26/28 random_s21_x1_y2
+27/28 random_s22_x2_y2
+28/28 random_s23_x3_y2
+{
+  "root/hpr": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 0,
+    "closed": 0,
+    "mean_gap_closed": 0.0,
+    "median_gap_closed": 0.0,
+    "median_elapsed_s": 0.000838354229927063,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 0
+  },
+  "root/mccormick": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 16,
+    "closed": 8,
+    "mean_gap_closed": 0.756632353044071,
+    "median_gap_closed": 0.9188321812094318,
+    "median_elapsed_s": 0.01893516629934311,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 0
+  },
+  "root/response": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 19,
+    "mean_gap_closed": 0.9999996987881191,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.01069994643330574,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 38
+  },
+  "root/response_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 20,
+    "mean_gap_closed": 0.9999999810685545,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.01615137606859207,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 29
+  },
+  "root/partition": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 11,
+    "mean_gap_closed": 0.6236162320762774,
+    "median_gap_closed": 0.9999999999999998,
+    "median_elapsed_s": 0.10940535739064217,
+    "numerical_rejections": 1,
+    "lp_failures": 0,
+    "cuts": 93
+  },
+  "root/partition_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 20,
+    "mean_gap_closed": 0.9999999941840194,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.09010667353868484,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 29
+  },
+  "root/mc_response": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 19,
+    "mean_gap_closed": 0.9939197415838599,
+    "median_gap_closed": 0.9999999999962803,
+    "median_elapsed_s": 0.03874661400914192,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 37
+  },
+  "root/mc_response_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 20,
+    "mean_gap_closed": 0.9999999817205316,
+    "median_gap_closed": 0.9999999987153578,
+    "median_elapsed_s": 0.041057147085666656,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 26
+  },
+  "root/mc_partition": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 19,
+    "closed": 9,
+    "mean_gap_closed": 0.7639951253680076,
+    "median_gap_closed": 0.9361891630920061,
+    "median_elapsed_s": 0.24206112325191498,
+    "numerical_rejections": 10,
+    "lp_failures": 0,
+    "cuts": 99
+  },
+  "root/mc_partition_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 19,
+    "mean_gap_closed": 0.9999998342191267,
+    "median_gap_closed": 0.9999999987153569,
+    "median_elapsed_s": 0.23909453302621841,
+    "numerical_rejections": 3,
+    "lp_failures": 0,
+    "cuts": 29
+  },
+  "left/hpr": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 0,
+    "closed": 0,
+    "mean_gap_closed": 0.0,
+    "median_gap_closed": 0.0,
+    "median_elapsed_s": 0.0008462592959403992,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 0
+  },
+  "left/mccormick": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 19,
+    "closed": 9,
+    "mean_gap_closed": 0.8438114261995191,
+    "median_gap_closed": 0.9554924134746207,
+    "median_elapsed_s": 0.019319161772727966,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 0
+  },
+  "left/response": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 19,
+    "closed": 18,
+    "mean_gap_closed": 0.949997289807429,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.010870099067687988,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 49
+  },
+  "left/response_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 17,
+    "mean_gap_closed": 0.9899996347019755,
+    "median_gap_closed": 0.999999999999998,
+    "median_elapsed_s": 0.015324238687753677,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 33
+  },
+  "left/partition": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 6,
+    "mean_gap_closed": 0.3981244166724773,
+    "median_gap_closed": 0.050254185839076454,
+    "median_elapsed_s": 0.16651469841599464,
+    "numerical_rejections": 7,
+    "lp_failures": 0,
+    "cuts": 130
+  },
+  "left/partition_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 18,
+    "mean_gap_closed": 0.9999995694826289,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.0802740715444088,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 28
+  },
+  "left/mc_response": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 17,
+    "mean_gap_closed": 0.961072399208355,
+    "median_gap_closed": 0.9999999986666668,
+    "median_elapsed_s": 0.03810952603816986,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 40
+  },
+  "left/mc_response_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 19,
+    "mean_gap_closed": 0.9666664805793796,
+    "median_gap_closed": 0.9999999977466039,
+    "median_elapsed_s": 0.03181655704975128,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 18
+  },
+  "left/mc_partition": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 9,
+    "mean_gap_closed": 0.8480792097776856,
+    "median_gap_closed": 0.9789042352857563,
+    "median_elapsed_s": 0.22690140828490257,
+    "numerical_rejections": 7,
+    "lp_failures": 0,
+    "cuts": 96
+  },
+  "left/mc_partition_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 20,
+    "improved": 20,
+    "closed": 19,
+    "mean_gap_closed": 0.9945372238221873,
+    "median_gap_closed": 0.9999999987000385,
+    "median_elapsed_s": 0.16598381102085114,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 29
+  },
+  "right/hpr": {
+    "instances": 28,
+    "nonzero_hpr_gap": 21,
+    "improved": 0,
+    "closed": 0,
+    "mean_gap_closed": 0.0,
+    "median_gap_closed": 0.0,
+    "median_elapsed_s": 0.0008455701172351837,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 0
+  },
+  "right/mccormick": {
+    "instances": 28,
+    "nonzero_hpr_gap": 21,
+    "improved": 21,
+    "closed": 9,
+    "mean_gap_closed": 0.8180748963450843,
+    "median_gap_closed": 0.9578880075577777,
+    "median_elapsed_s": 0.01898256689310074,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 0
+  },
+  "right/response": {
+    "instances": 28,
+    "nonzero_hpr_gap": 21,
+    "improved": 20,
+    "closed": 19,
+    "mean_gap_closed": 0.952379064653535,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.010828264057636261,
+    "numerical_rejections": 2,
+    "lp_failures": 0,
+    "cuts": 40
+  },
+  "right/response_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 21,
+    "improved": 21,
+    "closed": 21,
+    "mean_gap_closed": 0.9999999511317696,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.01662129908800125,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 35
+  },
+  "right/partition": {
+    "instances": 28,
+    "nonzero_hpr_gap": 21,
+    "improved": 20,
+    "closed": 6,
+    "mean_gap_closed": 0.3936274975960632,
+    "median_gap_closed": 0.03343226547216522,
+    "median_elapsed_s": 0.19101572781801224,
+    "numerical_rejections": 1,
+    "lp_failures": 0,
+    "cuts": 138
+  },
+  "right/partition_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 21,
+    "improved": 21,
+    "closed": 21,
+    "mean_gap_closed": 1.0000000000000007,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.07913794741034508,
+    "numerical_rejections": 4,
+    "lp_failures": 0,
+    "cuts": 39
+  },
+  "right/mc_response": {
+    "instances": 28,
+    "nonzero_hpr_gap": 21,
+    "improved": 21,
+    "closed": 17,
+    "mean_gap_closed": 0.9614402400670707,
+    "median_gap_closed": 0.999999998821886,
+    "median_elapsed_s": 0.04182905703783035,
+    "numerical_rejections": 1,
+    "lp_failures": 0,
+    "cuts": 53
+  },
+  "right/mc_response_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 21,
+    "improved": 21,
+    "closed": 20,
+    "mean_gap_closed": 0.9963558220358932,
+    "median_gap_closed": 0.999999998821886,
+    "median_elapsed_s": 0.0372651070356369,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 32
+  },
+  "right/mc_partition": {
+    "instances": 28,
+    "nonzero_hpr_gap": 21,
+    "improved": 21,
+    "closed": 9,
+    "mean_gap_closed": 0.894766494171147,
+    "median_gap_closed": 0.9873531284764832,
+    "median_elapsed_s": 0.2516864202916622,
+    "numerical_rejections": 7,
+    "lp_failures": 0,
+    "cuts": 105
+  },
+  "right/mc_partition_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 21,
+    "improved": 21,
+    "closed": 20,
+    "mean_gap_closed": 0.9999915584416267,
+    "median_gap_closed": 0.9999999991986002,
+    "median_elapsed_s": 0.1803935021162033,
+    "numerical_rejections": 2,
+    "lp_failures": 0,
+    "cuts": 39
+  },
+  "deep/hpr": {
+    "instances": 28,
+    "nonzero_hpr_gap": 22,
+    "improved": 0,
+    "closed": 0,
+    "mean_gap_closed": 0.0,
+    "median_gap_closed": 0.0,
+    "median_elapsed_s": 0.0008424557745456696,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 0
+  },
+  "deep/mccormick": {
+    "instances": 28,
+    "nonzero_hpr_gap": 22,
+    "improved": 20,
+    "closed": 10,
+    "mean_gap_closed": 0.8436044679988427,
+    "median_gap_closed": 0.988101320464063,
+    "median_elapsed_s": 0.018826358020305634,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 0
+  },
+  "deep/response": {
+    "instances": 28,
+    "nonzero_hpr_gap": 22,
+    "improved": 22,
+    "closed": 20,
+    "mean_gap_closed": 0.930253027529793,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.012397941201925278,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 41
+  },
+  "deep/response_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 22,
+    "improved": 22,
+    "closed": 22,
+    "mean_gap_closed": 1.0000000000000198,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.01655670627951622,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 36
+  },
+  "deep/partition": {
+    "instances": 28,
+    "nonzero_hpr_gap": 22,
+    "improved": 22,
+    "closed": 8,
+    "mean_gap_closed": 0.4014631066877607,
+    "median_gap_closed": 0.03980507785108629,
+    "median_elapsed_s": 0.17318899929523468,
+    "numerical_rejections": 1,
+    "lp_failures": 0,
+    "cuts": 129
+  },
+  "deep/partition_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 22,
+    "improved": 22,
+    "closed": 22,
+    "mean_gap_closed": 0.9999999999998299,
+    "median_gap_closed": 1.0,
+    "median_elapsed_s": 0.11962221562862396,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 35
+  },
+  "deep/mc_response": {
+    "instances": 28,
+    "nonzero_hpr_gap": 22,
+    "improved": 22,
+    "closed": 19,
+    "mean_gap_closed": 0.9169472013587149,
+    "median_gap_closed": 0.9999999991994906,
+    "median_elapsed_s": 0.042559873312711716,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 43
+  },
+  "deep/mc_response_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 22,
+    "improved": 22,
+    "closed": 22,
+    "mean_gap_closed": 0.9999999933021659,
+    "median_gap_closed": 0.9999999985989064,
+    "median_elapsed_s": 0.040342699736356735,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 25
+  },
+  "deep/mc_partition": {
+    "instances": 28,
+    "nonzero_hpr_gap": 22,
+    "improved": 22,
+    "closed": 13,
+    "mean_gap_closed": 0.8609915729667613,
+    "median_gap_closed": 0.9999999955,
+    "median_elapsed_s": 0.20764580368995667,
+    "numerical_rejections": 1,
+    "lp_failures": 0,
+    "cuts": 88
+  },
+  "deep/mc_partition_norm": {
+    "instances": 28,
+    "nonzero_hpr_gap": 22,
+    "improved": 22,
+    "closed": 22,
+    "mean_gap_closed": 0.9999999958069069,
+    "median_gap_closed": 0.9999999997416331,
+    "median_elapsed_s": 0.18434052541851997,
+    "numerical_rejections": 0,
+    "lp_failures": 0,
+    "cuts": 23
+  }
+}

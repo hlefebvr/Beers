@@ -180,16 +180,52 @@ nearly tangent directions, objective scaling, empty cells, and false tree-bound
 and incumbent certificates. Tests inject an invalid cut and a failed baseline
 LP to establish that the rejection/fallback mechanisms actually fire.
 
-Completed numerical tables and failure counts are generated from the saved
-JSON outputs. Partial `.progress.jsonl` files are restart checkpoints and are
-not completed results. Tiny generated cases and the small spatial-tree harness
-are diagnostics; their timings do not establish native HiGHS speedups.
+The [completed experiment tables](../results/SUMMARY.md) separate generated
+instances, constructed examples, and public models. In the broad 60-instance
+generated sample, 45 root relaxations have a positive HPR gap. McCormick closes
+12 of those gaps, affine responses close 36, and combined value/response/cover
+cuts close 43, within an absolute objective tolerance of \(10^{-6}\) and eight
+rounds. Affine responses improve on the McCormick root bound on 33 cases.
+For 180 local boxes, the corresponding closing counts are 41/137, 110/137, and
+129/137. These populations exclude the four constructed examples.
+
+The coefficient-selection ablation uses 24 generated instances. Minimizing
+the output cut norm after maximizing violation changes partition root closing
+counts from 10/17 to 17/17, and local closing counts from 14/53 to 51/53.
+The larger follow-up is recorded separately in the results tables. Rounded
+100.00% mean closure is not a claim that every absolute residual is below
+the closing tolerance. Rejection counts are events across splits/rounds,
+not counts of affected instances.
+
+All seven faithful public continuous BOLIB examples match their library
+reference optima. Response cuts close all five positive root gaps and all
+18 positive local gaps; **McCormick closes all of them too**, so this set shows
+no bound improvement over that baseline. It does expose an applicability
+difference: some redundant enclosing leader boxes have follower-infeasible
+vertices, where box envelopes refuse but joint-domain responses still work.
+The [source/provenance document](public_benchmarks.md) gives exact formulations,
+archive hash, redundant bound derivations, and a source derivative discrepancy.
+
+The small spatial-tree demonstration shows actual descendant-local use, but
+also negative results: frequent near-tangent direction rejections and poor
+unregularized partition progress. Its search uses genuine optimistic
+incumbents and no oracle optimum. Its node counts do not establish native
+HiGHS performance, and its coefficient-selection variants are not the stronger
+ones used in the separate ablation. Partial `.progress.jsonl` files are restart
+checkpoints rather than completed results. Timings throughout are diagnostic;
+exploration overlapped, so no controlled speedup is claimed.
 
 Experiments restrict response/cap coefficients to 1000, use at most six
 deterministic splits, and stop after eight cut rounds. Such restrictions can
 change family containment. A second LP can select a smaller L1 output cut at
 nearly optimal violation; this addresses degenerate certificates with large
 coefficients, and is evaluated separately.
+
+A cheap additional subset is implemented in `basis_cuts.py`: if an optimal
+follower basis's affine policy is feasible over the entire node leader box,
+its exact affine value yields a cut. An interval check certifies critical-region
+containment. This standard parametric-LP mechanism is useful in sufficiently
+small nodes and is not presented as novel.
 
 ## 6. Prior art and next implementation decision
 

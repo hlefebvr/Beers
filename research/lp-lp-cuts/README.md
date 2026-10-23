@@ -22,6 +22,8 @@ python3 -m unittest discover -s tests -v
 python3 -m experiments.benchmark --seeds 60 --rounds 8 --nodes --output results/benchmark60.json
 python3 -m experiments.tree_benchmark --seeds 10 --max-nodes 150 --rounds 2
 python3 -m experiments.search_map_counterexample --output results/map_counterexamples.json
+python3 -m experiments.public_benchmark --output results/public7.json
+python3 -m experiments.summarize_results
 MPLCONFIGDIR=/tmp/lp-lp-cut-matplotlib python3 -m experiments.figures
 ```
 
@@ -38,6 +40,7 @@ stored normalized rows. Objective units are restored in follower LP results.
 | Direction minorants | Affine lower bound on every blocking slack ratio of an improving follower direction | Compact CGLP interpretation; known disjunction |
 | Box value envelopes | Upper concave envelope from follower solves at leader box vertices | Standard geometry; exponential in leader dimension |
 | Lifted vertex reference | Value majorants over vertices of the joint relaxation | Exact hull reference for bounded tiny problems |
+| Basis-region cuts | One optimal affine follower basis certified on an entire leader box | Cheap exact-value cuts on suitable local boxes |
 
 The main candidate research contribution is synthesizing response comparisons
 from the joint relaxation geometry, particularly partitioned policies. Generic
@@ -46,6 +49,10 @@ See [literature review](docs/literature.md), [proofs](docs/theory_candidates.md)
 and [counterexamples](docs/map_extreme_points.md). The package also implements
 exhaustive dual-face validation (including follower ties), KKT triangle and
 McCormick SD baselines, and a small spatial-tree demonstration.
+
+Start with the [research report](docs/RESEARCH_REPORT.md) and
+[completed result tables](results/SUMMARY.md). Seven transcribed continuous
+BOLIB models have [documented sources and reference optima](docs/public_benchmarks.md).
 
 ## Practical limits
 

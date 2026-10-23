@@ -2,3 +2,8 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+results/*.progress.jsonl
+!results/benchmark60.log
+!results/regularization24.log
+!results/regularized60.log
+!results/public7.log
