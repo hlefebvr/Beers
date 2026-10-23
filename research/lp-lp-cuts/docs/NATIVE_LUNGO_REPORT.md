@@ -7,9 +7,9 @@ The earlier diagonal packing-policy/exchange screen was negative.
 
 ## Critical-price cut: matched all-30 cohort
 
-All30 members were selected by structure before observing price-cut timings.
+All 30 members were selected by structure before observing price-cut timings.
 Both arms use the same immutable executable and shared-library pin from
-`b8a4a7414`, 300 seconds, jobs3, one solver thread; seeds0,1,2 are paired.
+`b8a4a7414`, 300 seconds, jobs 3, one solver thread; seeds 0,1,2 are paired.
 Configurations run sequentially, with all other new cut gates off. No builds,
 model scans or exploratory solves overlapped these measurements. Input and
 binary/library hashes were verified unchanged afterward.
@@ -20,19 +20,19 @@ binary/library hashes were verified unchanged afterward.
 | 1 | 30/30 | 4.5073 → 0.1716 | 0.0381 | 5.0303 → 0.1848 | 0.0367 |
 | 2 | 30/30 | 4.5262 → 0.1657 | 0.0366 | 5.0253 → 0.1743 | 0.0347 |
 
-Every candidate run installs exactly one objective row. All90 paired instance
+Every candidate run installs exactly one objective row. All 90 paired instance
 comparisons are faster; there are no gained/lost solves because every run
-solves all30. The shift1 speedup is26.3–32.0x and shift10 speedup27.2–35.4x.
+solves all 30. The shift 1 speedup is26.3–32.0x and shift 10 speedup27.2–35.4x.
 These are practical repeated effects on this structural cohort, not a formal
-population-wide statistical claim or a claim about all264 LUNGO instances.
+population-wide statistical claim or a claim about all 264 LUNGO instances.
 
 An independent Python implementation uses exact integer gains and Fraction
 arithmetic, enumerates true rational prices, and verifies exact leader and
-follower witnesses. It certifies all30 optima and audits all180 native logs
+follower witnesses. It certifies all 30 optima and audits all 180 native logs
 within the solver relative-gap tolerance, with zero flags. The native C++
 implementation uses outward interval bounds, never the verification helper.
 
-All147 registered hbs tests pass. Four actual CLI cases cover on/off gates
+All 147 registered hbs tests pass. Four actual CLI cases cover on/off gates
 in both LP–LP and MIP–LP modes; the bound remains valid rather than necessarily
 exact for integer leaders. Cut coefficients use original primal indices and
 preserve target integer types and complementarity annotations.
@@ -86,7 +86,7 @@ All new gates remain default-off pending review.
 
 On the six predeclared pb6/sento1/OR instances, both same-pin arms solve4/6;
 all four common solves are slower with diagonal policies and pair cuts.
-Common sgm candidate/control is1.9586 (shift1),1.8697 (shift10). OR_5 has a
+Common sgm candidate/control is1.9586 (shift 1),1.8697 (shift 10). OR_5 has a
 better final dual; OR_7 is almost unchanged. A brief static audit overlapped
 the late candidate run, so any positive signal needs controlled repetition.
 The complete negative result is retained, rather than selecting only OR_5.

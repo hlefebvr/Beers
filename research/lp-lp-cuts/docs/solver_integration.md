@@ -303,3 +303,21 @@ root-only rank-one separator with explicit refusal diagnostics and analytic
 tests. Partition responses and node targeting can then be justified by
 measured incremental benefit. Stronger local certificates remain dependent
 on an explicit domain contract and safe local-cut delivery.
+
+
+## Implemented native phase
+
+Default-off root hooks now deliver generic response, packing policy,
+individual/aggregate exchange, and critical-price objective-bound rows.
+The first four use raw follower constraints and boxes only. Critical pricing
+is separately identified as a whole-problem bound: its leader budget enters
+that global objective proof, never alternative-follower feasibility.
+Private continuous KKT copies clear both integrality and bilevel annotations;
+the target keeps its original types, pairs and primal indices. A raw snapshot
+is taken before bilevel presolve only when a new gate is enabled.
+
+All 147 native tests pass, including actual CLI LP–LP/MIP–LP controls. The
+critical-price family shows repeated value on the complete LUNGO knapsack
+cohort; initial policy/exchange timing was negative. See the
+[native measurement report](NATIVE_LUNGO_REPORT.md). The global-only pool
+restriction remains; no truly node-local cut is silently pooled.

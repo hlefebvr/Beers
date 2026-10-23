@@ -268,3 +268,9 @@ Exact verification scans and sorting are computational work. Run the helper
 only after timing campaigns finish, then store its JSON as independent
 correctness evidence. At the time this helper was prepared, it had deliberately
 not been executed while the matched KP timing campaign was running.
+
+
+Completed native evidence now verifies all 30 exact optima and feasible
+witnesses, with no flags across 180 matched native logs. The computation ran
+only after the three-seed timing campaign completed. See
+[NATIVE_LUNGO_REPORT.md](NATIVE_LUNGO_REPORT.md) and the committed exact JSON.

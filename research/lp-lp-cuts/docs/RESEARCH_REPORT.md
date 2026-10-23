@@ -16,8 +16,8 @@ positive-part responses and gated packing policies/exchanges. All 147 native
 bilevel tests and enabled/disabled LP–LP/MIP–LP controls pass. The initial
 six-instance packing-policy/exchange LUNGO screen was negative. Aggregate
 exchange cuts and a known critical-price whole-problem objective bound are
-now implemented. Matched all30-knapsack runs across three seeds show a
-26.3–32.0x shift1 speedup for the known critical-price bound, with independent
+now implemented. Matched all 30-knapsack runs across three seeds show a
+26.3–32.0x shift 1 speedup for the known critical-price bound, with independent
 exact-rational verification. See [native evidence](NATIVE_LUNGO_REPORT.md). The original Python laboratory uses the
 minimizing-follower convention below; native code uses stored maximization.
 See [native candidates](lungo_cut_candidates.md),
