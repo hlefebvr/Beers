@@ -288,3 +288,9 @@ LUNGO OR instances (22/24 comparisons faster). That strict structure now
 activates automatically; the tested four-resource pair remains negative
 for solve counts, and higher dimensions remain experimental. See the
 [vector report](NATIVE_VECTOR_PRICE_REPORT.md).
+
+The subsequent [full OR35 census](OR35_CENSUS_REPORT.md), seed0/300s,
+solves31/35 in both arms. Common-solved sgm1 improves1.759x with25 faster
+and6 slower, while total solver time is essentially flat. Higher-dimensional
+regressions include the29-resource case9.88→108.17s. Broad vector activation
+remains experimental; this census changes no defaults.

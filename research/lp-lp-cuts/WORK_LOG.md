@@ -496,7 +496,7 @@ Allsixcampaignswerefinalizedandpushedontask-ownedevaluationbranch; no
 unrelatedshareddirectorywasimported,nomergeintointegration/main.
 
 
-## Full OR35 census requested, 2026-10-23 22:15 UTC
+## Full OR35 census requested, 2026-10-23 22:12 UTC
 
 Frozen plan in docs/OR35_CENSUS_PLAN.md. All35 LUNGO OR names equal the
 disjoint OR13+OR22 raw cohorts.70 input hashes and pin hashes recorded.
@@ -509,3 +509,22 @@ Off disables both bounds; on selects exactly one appropriate bound per cohort.
 No other experimental cuts. Machine load0.68, no competing native solver/build.
 Campaign script: /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/run-or35-census.sh.
 Pending: completion, exact coverage, correctness/gaps, finalize and publish.
+
+
+## Full OR35 census complete, 2026-10-23 22:44 UTC
+
+All 70 expected logs completed; no pin runner/solver process remains.
+Both arms solve 31/35, with the same four timeouts and no correctness flags.
+Every on log adds exactly one new objective row, off adds zero; input and
+pin hashes unchanged; all 18 configuration preflights passed.
+Common-solved sgm(1) 14.4525→8.2178s (1.7587x), sgm(10) 19.7932→16.0982s
+(1.2295x), 25 faster/6 slower. Total solver time 2621.24→2626.54s is flat.
+Single-/two-resource groups improve; broad higher-dimensional activation
+regresses, including dimension29 9.88→108.17s. Four-resource final gaps
+7.48→0.0799% and3.52→0.0267%; dimension15 timeout gap worsens0.118→0.289%.
+No defaults changed. Full report and reproducible audit: docs/OR35_CENSUS_REPORT.md
+and results/or35_census. The four campaign dirs were finalized normally and
+pushed on docs/lp-response-results; final eval head f627f425. Static export
+has308 runs and includes all live baseline history; no unrelated directories
+were newly ingested. Report local links and git diff whitespace check pass.
+Quota at completion76%, below the90% pause threshold; no reset wait needed.

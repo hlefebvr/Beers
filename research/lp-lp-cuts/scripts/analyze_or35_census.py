@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 import analyze_lungo_native as audit
@@ -63,6 +64,23 @@ def main():
     common = summary["common_solved"]
     summary["common_faster"] = sum(arms["on"]["records"][n]["time"] < arms["off"]["records"][n]["time"] for n in common)
     summary["common_slower"] = sum(arms["on"]["records"][n]["time"] > arms["off"]["records"][n]["time"] for n in common)
+    summary["total_solver_seconds"] = {arm: sum(r["time"] for r in run["records"].values())
+                                       for arm, run in arms.items()}
+    dimensions = {}
+    for name, record in arms["on"]["records"].items():
+        vector = record["vector_price_summary"]
+        dimension = int(re.search(r"dimensions=(\d+)", vector[0])[1]) if vector else 1
+        dimensions.setdefault(dimension, []).append(name)
+    resource_groups = {}
+    for dimension, selected in sorted(dimensions.items()):
+        grouped = {arm: {**run, "records": {n: run["records"][n] for n in selected}}
+                   for arm, run in arms.items()}
+        group = audit.analyze(grouped["off"], grouped["on"], selected, 1e-4)
+        group["common_faster"] = sum(arms["on"]["records"][n]["time"] < arms["off"]["records"][n]["time"]
+                                     for n in group["common_solved"])
+        group["common_slower"] = sum(arms["on"]["records"][n]["time"] > arms["off"]["records"][n]["time"]
+                                     for n in group["common_solved"])
+        resource_groups[str(dimension)] = group
     pin = Path(next(iter(summary["recorded_solver_paths"]["base"]))).parent
     pin_manifest = json.loads((pin / "manifest.json").read_text())
     for filename, digest in pin_manifest.items():
@@ -73,7 +91,7 @@ def main():
     preflight = json.loads((campaign / "or35-census-preflight/summary.json").read_text())
     assert len(preflight) == 18 and all(r["pass"] for r in preflight)
     output.mkdir(parents=True, exist_ok=True)
-    result = {"summary": summary, "cohorts": cohorts, **arms,
+    result = {"summary": summary, "cohorts": cohorts, "resource_groups": resource_groups, **arms,
               "integrity": {"pin_hashes_unchanged": True, "input_hashes_unchanged": True,
                             "known_objective_preflights": 18, "expected_completed_logs": 70,
                             "single_row_delivery_checked": True},
@@ -82,7 +100,7 @@ def main():
     lines = ["# Full LUNGO OR census: seed0, 300 seconds", "",
              "All35 instances; off/on use the same binary and private library, jobs3/thread1.",
              "Times include cut preparation. TL denotes a 300-second time limit.",
-             "Gap columns are percentages printed by the main solver. Exactly one row is added in every on log.", "",
+             "Gap columns are percentages printed by the main solver. Exactly one new objective row is added in every on log.", "",
              "| Instance | Status off/on | Time off/on (s) | Incumbent off/on | Lower bound off/on | Gap off/on (%) |",
              "|---|---|---:|---:|---:|---:|"]
     for name in names:

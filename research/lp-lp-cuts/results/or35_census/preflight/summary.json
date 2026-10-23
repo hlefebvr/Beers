@@ -1,0 +1,164 @@
+[
+  {
+    "scalar": 0,
+    "vector": 0,
+    "instance": "2AP05-1",
+    "expected": -38.8571428571,
+    "actual": "-38.8571428571",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 0,
+    "instance": "weish10.dat-100",
+    "expected": 2079.5,
+    "actual": "2079.5",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 0,
+    "instance": "rndgraph-80_3-3-3_002",
+    "expected": 5.28571428571,
+    "actual": "5.28571428571",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 0,
+    "instance": "interdiction35-6",
+    "expected": 259.95505618,
+    "actual": "259.95505618",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 0,
+    "instance": "K5030W09.KNP",
+    "expected": 2148.81651376,
+    "actual": "2148.81651376",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 0,
+    "instance": "sorrell3_0_100",
+    "expected": -256,
+    "actual": "-256",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 1,
+    "vector": 0,
+    "instance": "2AP05-1",
+    "expected": -38.8571428571,
+    "actual": "-38.8571428571",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 1,
+    "vector": 0,
+    "instance": "weish10.dat-100",
+    "expected": 2079.5,
+    "actual": "2079.5",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 1,
+    "vector": 0,
+    "instance": "rndgraph-80_3-3-3_002",
+    "expected": 5.28571428571,
+    "actual": "5.28571428571",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 1,
+    "vector": 0,
+    "instance": "interdiction35-6",
+    "expected": 259.95505618,
+    "actual": "259.95505618",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 1,
+    "vector": 0,
+    "instance": "K5030W09.KNP",
+    "expected": 2148.81651376,
+    "actual": "2148.81651376",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 1,
+    "vector": 0,
+    "instance": "sorrell3_0_100",
+    "expected": -256,
+    "actual": "-256",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 1,
+    "instance": "2AP05-1",
+    "expected": -38.8571428571,
+    "actual": "-38.8571428571",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 1,
+    "instance": "weish10.dat-100",
+    "expected": 2079.5,
+    "actual": "2079.5",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 1,
+    "instance": "rndgraph-80_3-3-3_002",
+    "expected": 5.28571428571,
+    "actual": "5.28571428571",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 1,
+    "instance": "interdiction35-6",
+    "expected": 259.95505618,
+    "actual": "259.95505618",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 1,
+    "instance": "K5030W09.KNP",
+    "expected": 2148.81651376,
+    "actual": "2148.81651376",
+    "exit": 0,
+    "pass": true
+  },
+  {
+    "scalar": 0,
+    "vector": 1,
+    "instance": "sorrell3_0_100",
+    "expected": -256,
+    "actual": "-256",
+    "exit": 0,
+    "pass": true
+  }
+]

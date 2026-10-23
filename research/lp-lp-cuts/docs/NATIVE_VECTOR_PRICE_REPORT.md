@@ -72,9 +72,11 @@ OR5x500-0.50_10.dat-50 (13.82→16.18s) and OR5x500-0.50_6.dat-50
 The four-resource pair OR5x100-0.25_{5,7}.dat-0 remains two timeouts per
 arm in every seed. Bounds strengthen substantially, but no runtime benefit
 or gained solve is established. This path remains explicitly experimental.
-The other12 multi-resource LUNGO OR instances (five, fifteen or twenty-nine
-follower resources) have not been timed with this root-cut implementation;
-no benefit is claimed for them. All22 structures remain listed in
+The subsequent [full35-instance census](OR35_CENSUS_REPORT.md) now also
+times the other12 multi-resource LUNGO OR instances (five, fifteen or
+twenty-nine follower resources). It finds mixed changes and material
+regressions in those dimensions, including9.88→108.17s in dimension29.
+Broad activation remains experimental. All22 structures remain listed in
 [or22_target_analysis.md](or22_target_analysis.md).
 
 ## Automatic activation and validation

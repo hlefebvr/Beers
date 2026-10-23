@@ -14,3 +14,5 @@ results/*.progress.jsonl
 !results/native_multibudget/*.log
 
 !results/native_vector_price/*.log
+
+!results/or35_census/preflight/*.log

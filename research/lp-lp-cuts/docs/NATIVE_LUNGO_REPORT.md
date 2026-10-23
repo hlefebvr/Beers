@@ -232,6 +232,8 @@ claimed for the extension.
 A bounded vector-price root cut additionally gives a repeated3.35–3.83x
 shift1 speedup on all eight two-resource LUNGO OR models, with22/24 paired
 comparisons faster across three seeds. The four-resource pair still times
-out; other12 multi-resource OR models are unmeasured with this cut.
+out. The subsequent [full OR35 census](OR35_CENSUS_REPORT.md) measures
+the other12 as well and finds higher-dimensional regressions; it retains
+all35 instances and every outcome.
 Strict two-resource detection is now automatic. See the
 [complete positive and negative report](NATIVE_VECTOR_PRICE_REPORT.md).

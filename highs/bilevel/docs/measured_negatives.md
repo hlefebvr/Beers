@@ -425,3 +425,18 @@ strengthen substantially, but runtime value is unestablished. Keep higher
 resource counts outside automatic activation. This is distinct from the
 earlier negative diagonal-policy/pair/aggregate configurations. All outcomes
 are retained in research/lp-lp-cuts/docs/NATIVE_VECTOR_PRICE_REPORT.md.
+
+### Broad vector-price activation: full LUNGO OR census (2026-10-23)
+
+The subsequent full35-instance OR census (one paired seed0,300s/jobs3/thread1,
+same immutable0968d9027 binary/library) enables exactly one applicable price
+objective row: scalar on13 and vector on22. Both arms solve31/35;25 common
+solves get faster and6 slower. Despite aggregate sgm1 speedup1.759x, total
+solver time including timeouts is flat (2621.24→2626.54s). The five-resource
+group has sgm1 speedup0.862x, fifteen-resource0.894x, and the29-resource case
+regresses9.88→108.17s. One fifteen-resource timeout has a worse final bound
+and gap (0.118→0.289%); the four-resource pair again has much better bounds
+but no gained solve. All70 logs are complete, one new row per enabled log,
+zero correctness flags. Keep automatic vector activation restricted to the
+previously validated two-resource class; no defaults changed. Full evidence:
+research/lp-lp-cuts/docs/OR35_CENSUS_REPORT.md.
