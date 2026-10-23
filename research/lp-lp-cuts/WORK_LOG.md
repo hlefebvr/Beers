@@ -92,5 +92,14 @@ Added checkpoint resume support after the interrupted run; its focused tests
 verify reuse and rejection of duplicate/incompatible records. Remaining work
 at this note: final validation, commit/push completed extension, open draft PR.
 
+03:32 UTC completion: all 67 tests pass; all four experiment JSONs have
+complete expected coverage (256,112,256,28 domains), all recorded bounds are
+within oracle tolerance, and local documentation links resolve. No research
+process remains running. Completed artifacts and effort limits are pushed
+through `4503ebea7`. Draft PR:
+https://github.com/thkleinert/highs-bilevel/pull/48 (base `bilevel`).
+The report and results distinguish novelty uncertainty, synthetic population
+limits, numerical fallbacks, and the absence of native solver integration.
+
 Branch `feat/lp-lp-response-cuts` has been pushed through `9a5b0d1f9`.
 No native C++ code, solver defaults, benchmark database, or dashboard changed.
