@@ -94,6 +94,36 @@ if(BUILD_BILEVEL)
   add_test(NAME hbs_unit_vector_price_bound COMMAND hbs-test-vector-price-bound)
   set_tests_properties(hbs_unit_vector_price_bound PROPERTIES TIMEOUT 120)
 
+  # The 3/4-budget fixture has value5/8 and a live root heuristic pass.
+  # Its off control needs branching; the cached point must be certified and
+  # injected (the star), not merely registered or queued.
+  foreach(_primal 0 1)
+    set(_primal_args --forbid "vector-price-primal")
+    if(_primal STREQUAL "1")
+      set(_primal_args
+        --require [=[vector-price-bound.*matched=1.*added=0]=]
+        --require [=[vector-price-primal.*cached=1.*registered=1]=]
+        --require [=[^  \* vector-price-primal\s+0\.625\s+]=])
+    endif()
+    add_test(NAME "hbs_vector_price_primal_lp_${_primal}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_VECTOR_PRICE_PRIMAL=${_primal}
+        HBS_VECTOR_PRICE_BOUND=0 HBS_CRITICAL_PRICE_BOUND=0
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/vector_price_witness"
+        --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal
+        --solver-arg=--no-builtin-root-heur ${_primal_args})
+  endforeach()
+  add_test(NAME hbs_vector_price_primal_mip_refusal
+    COMMAND ${CMAKE_COMMAND} -E env HBS_VECTOR_PRICE_PRIMAL=1
+      HBS_VECTOR_PRICE_BOUND=0 HBS_CRITICAL_PRICE_BOUND=0
+      ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+      --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+      --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/vector_price_tworesources"
+      --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
+      --require [=[vector-price-primal.*registered=0.*requires lp-lp]=]
+      --forbid [=[vector-price-primal.*submitted=1]=])
+
   add_executable(hbs-test-packing-aggregate TestPackingAggregateCuts.cpp)
   target_link_libraries(hbs-test-packing-aggregate PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-packing-aggregate PRIVATE cxx_std_17)

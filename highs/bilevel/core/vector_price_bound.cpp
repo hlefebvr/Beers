@@ -1,6 +1,7 @@
 #include <bilevel/core/vector_price_bound.h>
 
 #include <Highs.h>
+#include <bilevel/core/bilevel_heuristic.h>
 #include <bilevel/data/aux_lp.h>
 #include <bilevel/data/env_flag.hpp>
 #include "mip/HighsAuxiliarySolve.h"
@@ -819,10 +820,88 @@ bool enabled_for(const util::InstanceData& raw) {
   return detect(raw, data, refusal) && data.follower_rows.size() == 2;
 }
 
+bool primal_enabled() {
+  return util::hbs_env_on("HBS_VECTOR_PRICE_PRIMAL", false);
+}
+
+namespace {
+class CachedPricePrimal final : public BilevelHeuristic {
+ public:
+  CachedPricePrimal(std::vector<double> x, std::vector<double> y)
+      : x_(std::move(x)), y_(std::move(y)) {}
+
+  std::string name() const override { return "vector-price-primal"; }
+  HeuristicSchedule schedule() const override {
+    HeuristicSchedule result;
+    result.call_points = unsigned(HeuristicCallPoint::kRoot);
+    result.root_slot = RootSlot::kFirst;
+    result.time_cap = 2.0;
+    result.source_letter = 'V';
+    return result;
+  }
+  void on_solve_start(const BilevelHeuristicContext&) override { used_ = false; }
+  void run(const BilevelHeuristicContext& context,
+           BilevelCandidateSink& sink) override {
+    if (used_) return;
+    used_ = true;
+    if (context.should_stop()) {
+      std::cerr << "[vector-price-primal] submitted=0 reason=call budget exhausted\n";
+      return;
+    }
+    if ((int)x_.size() != context.num_leader() ||
+        (int)y_.size() != context.num_follower()) {
+      std::cerr << "[vector-price-primal] submitted=0 reason=original primal dimensions differ\n";
+      return;
+    }
+    // The price search's rounded packing witness is a candidate, never a
+    // certificate of KKT feasibility. Complete and certify through the same
+    // route used by external heuristics; do not transfer private pi/q.
+    const SubmitStatus primal = sink.submit_primal(x_, y_);
+    log("primal", primal, sink);
+    if ((primal == SubmitStatus::kRejected || primal == SubmitStatus::kInvalid) &&
+        !context.should_stop()) {
+      // Presolve-effective boxes may make the cached y unusable. Re-solving
+      // the follower at x still passes through ordinary full certification.
+      const SubmitStatus leader = sink.submit_leader(x_);
+      log("leader", leader, sink);
+    }
+  }
+
+ private:
+  static void log(const char* route, SubmitStatus status,
+                  const BilevelCandidateSink& sink) {
+    const char* name = "invalid";
+    switch (status) {
+      case SubmitStatus::kQueued: name = "queued"; break;
+      case SubmitStatus::kAccepted: name = "accepted"; break;
+      case SubmitStatus::kRejected: name = "rejected"; break;
+      case SubmitStatus::kInvalid: break;
+    }
+    // Root submissions are buffered: queued does NOT mean accepted.
+    std::cerr << "[vector-price-primal] submitted=1 route=" << route
+              << " status=" << name;
+    if (status == SubmitStatus::kRejected || status == SubmitStatus::kInvalid)
+      std::cerr << " reason=" << sink.last_reason();
+    std::cerr << '\n';
+  }
+  std::vector<double> x_, y_;
+  bool used_ = false;
+};
+}  // namespace
+
+std::shared_ptr<BilevelHeuristic> make_primal_heuristic(const Stats& stats) {
+  if (!stats.has_primal || stats.x.empty() || stats.y.empty()) return nullptr;
+  for (double v : stats.x) if (!std::isfinite(v)) return nullptr;
+  for (double v : stats.y) if (!std::isfinite(v)) return nullptr;
+  return std::make_shared<CachedPricePrimal>(stats.x, stats.y);
+}
+
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                      double wall_cap, const Settings& settings) {
   Stats stats;
-  stats.enabled = enabled_for(raw);
+  const bool bound_enabled = enabled_for(raw);
+  const bool want_primal = primal_enabled();
+  stats.enabled = bound_enabled || want_primal;
   if (!stats.enabled) return stats;
   const auto start = Clock::now();
   auto finish = [&](const std::string& reason) {
@@ -851,6 +930,12 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   stats.lp_solves = bound.lp_solves;
   stats.splits = bound.splits;
   stats.certified_lower_bound = bound.lower_bound;
+  if (want_primal && bound.has_incumbent) {
+    stats.has_primal = true;
+    stats.x = bound.x;
+    stats.y = bound.y;
+  }
+  if (!bound_enabled) return finish(bound.message);
   double threshold = 1e-9;
   target.getOptionValue("small_matrix_value", threshold);
   threshold = std::max(1e-9, threshold);

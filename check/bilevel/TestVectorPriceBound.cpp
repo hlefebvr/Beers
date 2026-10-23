@@ -77,6 +77,7 @@ bool safe_lower(const price::Result& result, double optimum) {
 }  // namespace
 
 int main() {
+  unsetenv("HBS_VECTOR_PRICE_PRIMAL");
   const double optimum = 2./3.;
   // Every leader choice has x_i<=1/2, hence y=(1/3,1/3) remains feasible.
   // Adding the two follower rows proves 3(y0+y1)<=2. Thus both rows bind
@@ -148,6 +149,14 @@ int main() {
   const auto off = price::add_root_bound(target, raw, 3., full);
   check(!price::enabled_for(raw) && !off.enabled && target.getNumRow() == original_rows,
         "explicit opt-out control does not change target");
+  setenv("HBS_VECTOR_PRICE_PRIMAL", "1", 1);
+  const auto primal_only = price::add_root_bound(target, raw, 3., full);
+  check(primal_only.enabled && primal_only.has_primal && primal_only.added == 0 &&
+        primal_only.x.size() == 2 && primal_only.y.size() == 2 &&
+        target.getNumRow() == original_rows &&
+        price::make_primal_heuristic(primal_only) != nullptr,
+        "primal-only search preserves target rows and exports a finite candidate");
+  unsetenv("HBS_VECTOR_PRICE_PRIMAL");
   unsetenv("HBS_VECTOR_PRICE_BOUND");
   const auto on = price::add_root_bound(target, raw, 3., full);
   check(on.enabled && on.matched && on.added == 1 &&

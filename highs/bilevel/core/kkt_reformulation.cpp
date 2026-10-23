@@ -43,6 +43,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             util::hbs_env_on("HBS_PACKING_PRECEDENCE", false) ||
             util::hbs_env_on("HBS_PACKING_AGGREGATE", false) ||
             vector_price_bound::enabled_for(data_) ||
+            vector_price_bound::primal_enabled() ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
           response_certificate_data_ = std::make_unique<InstanceData>(data_);
@@ -928,9 +929,22 @@ KktReformulation::Count
 KktReformulation::add_vector_price_root_bound(Real wall_cap)
       {
         if (!response_certificate_data_ ||
-            !vector_price_bound::enabled_for(*response_certificate_data_)) return 0;
-        return vector_price_bound::add_root_bound(model_,
-            *response_certificate_data_, std::min(Real(10), wall_cap)).added;
+            (!vector_price_bound::enabled_for(*response_certificate_data_) &&
+             !vector_price_bound::primal_enabled())) return 0;
+        const auto stats = vector_price_bound::add_root_bound(model_,
+            *response_certificate_data_, std::min(Real(10), wall_cap));
+        if (vector_price_bound::primal_enabled()) {
+          if (relaxation_mode_ == RelaxationMode::LP_LP) {
+            auto primal = vector_price_bound::make_primal_heuristic(stats);
+            const bool registered = bool(primal);
+            if (primal) add_user_heuristic(std::move(primal));
+            std::cout << "[vector-price-primal] cached=" << stats.has_primal
+                      << " registered=" << registered << '\n';
+          } else {
+            std::cout << "[vector-price-primal] registered=0 reason=requires lp-lp relaxation\n";
+          }
+        }
+        return stats.added;
       }
 
 KktReformulation::Count

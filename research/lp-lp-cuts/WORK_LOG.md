@@ -528,3 +528,31 @@ pushed on docs/lp-response-results; final eval head f627f425. Static export
 has308 runs and includes all live baseline history; no unrelated directories
 were newly ingested. Report local links and git diff whitespace check pass.
 Quota at completion76%, below the90% pause threshold; no reset wait needed.
+
+
+## Higher-resource continuation: checkpoint at quota90%, 2026-10-23 23:29 UTC
+
+User restricts automatic cuts to one/two resources and requests further
+work until something helps higher-resource OR. Existing defaults already
+match this policy. Agent price_witness implemented default-off
+HBS_VECTOR_PRICE_PRIMAL: one cached x/y candidate delivered through normal
+root-first BilevelHeuristic certification; no private dual injection,
+no branching changes. Independent bound/primal gates permit plain,
+row-only, primal-only and both ablations with one shared compute_bound.
+LP-LP only registration; MIP-LP refusal remains explicit.
+Root added analytic5/8 continuous fixture with budget3/4; live off control
+needs3 nodes, enabled primal-only produces an actually injected starred
+heuristic row. All12 focused and all169 native tests pass on rebuilt Release.
+Evidence under results/vector_price_primal. No higher-resource timing or
+performance claim yet. Production/test changes are checkpointed default-off.
+Next: pin this validated executable/library, known-optimum preflight;
+diagnose both four-resource OR cases with primal+row and primal-only.
+Use sequential configurations, jobs<=3/thread1,300s total with preparation.
+For useful results run paired seeds and same-pin plain/row/primal/both
+ablations; keep references, all regressions and exact delivered-row/injection
+counts. If _7 solves, investigate _5 with longer bounded price budget,
+without changing automatic activation or bypassing certification.
+Do not overlap timing with builds. No competing benchmarks running.
+Quota telemetry90%, reset2026-10-24 00:43:43UTC; interruptible active-turn
+wait through00:44:43UTC, then refresh telemetry and resume without a
+new user continuation. Agent price_witness finished; no active child work.

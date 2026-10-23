@@ -150,3 +150,4 @@ multibudget_price_overlap 2
 # x0+x1<=1/2 implies x_i<=1/2. Adding the resource rows bounds profit by2/3.
 # Binary leaders are forced to zero, with the same optimum.
 vector_price_tworesources 0.6666666666666667
+vector_price_witness 0.625

@@ -2,6 +2,7 @@
 #define HIGHS_BILEVEL_VECTOR_PRICE_BOUND_H
 
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -9,6 +10,7 @@
 #include "lp_iface/LpSolverTypes.h"
 
 class Highs;
+namespace highs::bilevel { class BilevelHeuristic; }
 
 namespace highs::bilevel::core::vector_price_bound {
 
@@ -97,12 +99,24 @@ struct Stats {
   double certified_lower_bound = 0.0;
   double seconds = 0.0;
   std::string reason;
+  // Candidate only: the normal bilevel heuristic sink must complete and
+  // certify this point before it can become a main-search incumbent.
+  bool has_primal = false;
+  std::vector<double> x, y;
 };
 
 // Unset: automatically enable only a strict two-follower-resource match.
 // HBS_VECTOR_PRICE_BOUND=0 disables; =1 enables the broader supported
 // multi-resource research class. Uses the shared boolean environment parser.
 bool enabled_for(const util::InstanceData& raw);
+
+// Default-off research delivery of the search's cached primal witness.
+// Independent of the objective-row gate, allowing a primal-only ablation.
+bool primal_enabled();
+
+// Root-first, one-shot submission through the ordinary certification sink.
+// Returns nullptr when the search did not retain a finite candidate.
+std::shared_ptr<BilevelHeuristic> make_primal_heuristic(const Stats& stats);
 
 // The root cut is global and remains valid at all descendants. Retains
 // target types and complementarity indices; activation follows enabled_for.
