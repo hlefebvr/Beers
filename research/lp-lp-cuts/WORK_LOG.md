@@ -351,3 +351,30 @@ in this campaign. This corrects any broad implication that all OR instances
 have multiple follower resources. No new timing or dashboard campaign was
 launched for this explanatory follow-up. Existing all30 interKP three-seed
 results remain the demonstrated performance claim.
+
+
+## 2026-10-23: multi-leader-budget extension starts and validates
+
+The user asked about literature and whether the team was already working on
+the13 OR extension. Candidly reported that the successful critical-price
+content is known and the extension had previously only been identified.
+Started implementation, analytic testing, theory/literature review and
+independent certification in parallel. This is a direct generalization of
+finite-price enumeration plus LP duality, without a novelty claim.
+
+Native detector now supports up to64 nonnegative leader-only budgets with
+one follower resource. Warm-started serial auxiliary leader LPs only select
+nonnegative multipliers; outward intervals recompute every full-price lower
+certificate. One-budget analytic arithmetic is unchanged. Complete scans
+are required; work/iteration/time/failure stops install no partial row.
+Release build and all157 hbs cases pass, including15 focused price tests
+and LP-LP/MIP-LP auto/on/off multibudget controls. Independent integer/rational
+verification brackets all13 target optima to width below9e-10, with feasible
+leader points and exact follower-optimal witnesses. Candidate multipliers
+and raw input hashes are retained for replay.
+
+A real29-budget mechanism check OR30x500-0.25_1.dat-100,unset gate,seed0,j1,
+30s limit completed499 auxiliary LPs and installed one global row in~2s;
+Optimal objective116482.400574 agrees with the independent bracket. This
+diagnostic is not a timing comparison. Full paired campaign planned in
+docs/or13_measurement_plan.md, all13 frozen before observed timings.

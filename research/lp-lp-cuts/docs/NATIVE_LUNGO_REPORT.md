@@ -32,8 +32,8 @@ follower witnesses. It certifies all 30 optima and audits all 180 native logs
 within the solver relative-gap tolerance, with zero flags. The native C++
 implementation uses outward interval bounds, never the verification helper.
 
-All 151 registered hbs tests pass after automatic activation. Eight actual
-CLI cases cover on/off/unset gates and nonmatching-model refusal in both
+The automatic single-budget activation passed 151 registered hbs tests. Eight
+actual CLI cases covered on/off/unset gates and nonmatching-model refusal in both
 LP–LP and MIP–LP modes; the bound remains valid rather than necessarily
 exact for integer leaders. Cut coefficients use original primal indices and
 preserve target integer types and complementarity annotations.
@@ -87,7 +87,7 @@ unsupported bounds. Other new cut families remain default-off. The paired
 measurements above used explicit on/off gates; changing the default does not
 change the measured bound computation.
 
-### Meaning and applicability
+### Single-budget meaning and original applicability
 
 For the follower `max p'y` under `a'y <= B` and `0 <= y <= 1-x`, and the
 leader `min p'y` under `w'x <= A`, `0 <= x <= 1`, the installed row is
@@ -116,9 +116,10 @@ The root row is global and remains in force at all descendant nodes.
 Multiple follower resources require vector prices. Sampling a few such prices
 does not establish this lower certificate. The 13 OR models with one follower
 resource could instead retain scalar price enumeration and solve an inner
-leader LP with several budgets; that extension is not implemented.
+leader LP with several budgets; that extension is now implemented; validation and timing are recorded below.
 
-A read-only scan of 69 LUNGO knapsack-family models confirms native admission
+Before the multi-budget extension below, a read-only scan of 69 LUNGO
+knapsack-family models confirmed native admission
 for 34 (kp30 + inter-kp2 + cclw2), and refusal for OR35. An independent exact
 parser agrees. Per-model counts, input hashes, audit source and native results
 are in [native_validation_auto](../results/native_validation_auto). These
@@ -160,3 +161,22 @@ and passes with the safeguard; the full 147-case suite passes afterward.
 The measured critical-price bound arithmetic is unchanged from b8a4a7414;
 the later activation change makes its existing detector run by default.
 Expected-failure/current-pass logs are committed in native_validation_final.
+
+
+## Multiple leader budgets: implementation and validation
+
+The same complete scalar-price enumeration now supports up to64 nonnegative
+leader-only budgets. A resident serial leader gain LP is warm-started across
+prices, and its finite row duals are projected to nonnegative multipliers.
+The bound is recomputed with outward interval arithmetic over original
+coefficients; neither an auxiliary objective nor its tolerance residuals are
+used as a certificate. The analytic single-budget path remains intact.
+See the [proof and literature boundary](multibudget_critical_price.md).
+
+This targets13 of35 LUNGO OR instances: each has500 items and one follower
+resource, with4,9 or29 leader budgets and499–501 critical prices. The other22
+OR models retain multiple follower resources and remain unsupported.
+Independent SciPy LPs selected multipliers and points; exact integer/rational
+recomputation certified lower bounds and feasible leader/follower upper
+witnesses for all13. Bracket widths were below9e-10. This establishes
+correctness references, not runtime benefit. Paired native timing is pending.

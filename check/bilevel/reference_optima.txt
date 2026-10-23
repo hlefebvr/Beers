@@ -139,3 +139,9 @@ rndgraph-25_1-3-3_002         15.0
 
 # Analytic: interdict the profit-two item, follower takes profit-one item.
 critical_price_twoitems 1
+
+# Overlapping leader budgets x0+x1<=1 and x1+x2<=1, profit (1,3,1):
+# leader gain <=2+x1<=3, attained at x1=1; follower takes remaining profit2.
+# The continuous and binary-leader optima both equal2. Dropping either leader
+# budget instead permits gain4 and follower profit1.
+multibudget_price_overlap 2

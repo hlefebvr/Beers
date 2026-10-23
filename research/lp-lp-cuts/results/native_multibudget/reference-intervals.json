@@ -1,0 +1,106 @@
+{
+  "OR10x500-0.25_2.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 121688.42730177318,
+      "primal": 121688.42730177392
+    }
+  ],
+  "OR10x500-0.25_5.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 114349.39443573378,
+      "primal": 114349.39443573408
+    }
+  ],
+  "OR10x500-0.25_9.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 117596.18429960504,
+      "primal": 117596.1842996055
+    }
+  ],
+  "OR30x500-0.25_1.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 116482.40057413011,
+      "primal": 116482.40057413079
+    }
+  ],
+  "OR30x500-0.25_10.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 118542.72209542413,
+      "primal": 118542.72209542464
+    }
+  ],
+  "OR30x500-0.25_2.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 115412.66424693746,
+      "primal": 115412.66424693819
+    }
+  ],
+  "OR30x500-0.25_4.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 116993.64492530309,
+      "primal": 116993.64492530398
+    }
+  ],
+  "OR30x500-0.25_8.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 113448.38298060196,
+      "primal": 113448.38298060266
+    }
+  ],
+  "OR5x500-0.25_10.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 114840.44620907666,
+      "primal": 114840.44620907698
+    }
+  ],
+  "OR5x500-0.25_2.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 114979.47232037602,
+      "primal": 114979.47232037624
+    }
+  ],
+  "OR5x500-0.25_3.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 115942.9680642464,
+      "primal": 115942.96806424655
+    }
+  ],
+  "OR5x500-0.25_4.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 119174.7716814054,
+      "primal": 119174.77168140573
+    }
+  ],
+  "OR5x500-0.25_6.dat-100": [
+    {
+      "run": "independent exact rational bracket",
+      "status": "Optimal",
+      "dual": 113236.07101352792,
+      "primal": 113236.07101352821
+    }
+  ]
+}

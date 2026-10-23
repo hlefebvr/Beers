@@ -39,6 +39,13 @@ if(BUILD_BILEVEL)
           --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/critical_price_twoitems"
           --time-limit 30 --relaxation "${_mode}" --threads 1
           --require-optimal ${_price_args})
+      add_test(NAME "hbs_critical_price_multibudget_${_mode}_${_enabled}"
+        COMMAND ${CMAKE_COMMAND} -E env ${_price_env}
+          ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+          --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+          --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/multibudget_price_overlap"
+          --time-limit 30 --relaxation "${_mode}" --threads 1
+          --require-optimal ${_price_args})
     endforeach()
     add_test(NAME "hbs_critical_price_${_mode}_auto_refusal"
       COMMAND ${CMAKE_COMMAND} -E env --unset=HBS_CRITICAL_PRICE_BOUND

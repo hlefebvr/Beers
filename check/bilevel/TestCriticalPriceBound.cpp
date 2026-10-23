@@ -20,37 +20,51 @@ namespace util = highs::bilevel::util;
 using hbs_test::check;
 
 namespace {
-util::InstanceData make_knapsack(const std::vector<double>& leader_weight,
+util::InstanceData make_multibudget_knapsack(
+    const std::vector<std::vector<double>>& leader_weight,
     const std::vector<double>& follower_weight, const std::vector<double>& profit,
-    double leader_capacity, double follower_capacity, double offset = 0.0,
+    const std::vector<double>& leader_capacity, double follower_capacity,
+    double offset = 0.0,
     bool integer_leader = false) {
   util::InstanceData raw;
   const int n = (int)profit.size();
+  const int m = (int)leader_capacity.size();
   raw.num_primal_vars = 2*n;
   raw.ul_num_primal_vars = raw.ll_num_primal_vars = n;
-  raw.ul_num_primal_constraints = 1;
+  raw.ul_num_primal_constraints = m;
   raw.ll_num_primal_constraints = n+1;
-  raw.num_primal_constraints = n+2;
-  raw.constraint_sense.assign(n+2, '<');
-  raw.constraint_sense[0] = '>';  // -weight*x >= -capacity
+  raw.num_primal_constraints = m+n+1;
+  raw.constraint_sense.assign(m+n+1, '<');
+  for (int r = 0; r < m; ++r) raw.constraint_sense[r] = '>';
   raw.ul_obj_const = offset;
   raw.primal_vars.resize(2*n);
-  raw.a.add_entry(0, -leader_capacity);
-  raw.b.add_entry(1, follower_capacity);
+  for (int r = 0; r < m; ++r) {
+    raw.a.add_entry(r, -leader_capacity[r]);
+    for (int i = 0; i < n; ++i)
+      if (leader_weight[r][i]) raw.A.add_entry(i, r, -leader_weight[r][i]);
+  }
+  raw.b.add_entry(m, follower_capacity);
   // ModelBuilder consumes matrices in row order, as produced by the loader.
   for (int i = 0; i < n; ++i)
-    raw.D.add_entry(n+i, 1, follower_weight[i]);
+    raw.D.add_entry(n+i, m, follower_weight[i]);
   for (int i = 0; i < n; ++i) {
     raw.primal_vars.add_entry(i, 0.0, 1.0, integer_leader ? 'B' : 'C', "x"+std::to_string(i));
     raw.primal_vars.add_entry(n+i, 0.0, kHighsInf, 'C', "y"+std::to_string(i));
-    if (leader_weight[i]) raw.A.add_entry(i, 0, -leader_weight[i]);
-    raw.C.add_entry(i, 2+i, 1.0);
-    raw.D.add_entry(n+i, 2+i, 1.0);
-    raw.b.add_entry(2+i, 1.0);
+    raw.C.add_entry(i, m+1+i, 1.0);
+    raw.D.add_entry(n+i, m+1+i, 1.0);
+    raw.b.add_entry(m+1+i, 1.0);
     raw.dl.add_entry(n+i, profit[i]);
     raw.du.add_entry(n+i, profit[i]);
   }
   return raw;
+}
+
+util::InstanceData make_knapsack(const std::vector<double>& leader_weight,
+    const std::vector<double>& follower_weight, const std::vector<double>& profit,
+    double leader_capacity, double follower_capacity, double offset = 0.0,
+    bool integer_leader = false) {
+  return make_multibudget_knapsack({leader_weight}, follower_weight, profit,
+      {leader_capacity}, follower_capacity, offset, integer_leader);
 }
 
 void analytic(const util::InstanceData& raw, double optimum, const std::string& label) {
@@ -99,6 +113,49 @@ int main() {
   analytic(make_knapsack({1.,1.}, {1.,1.}, {2.,1.}, 1., 1., 0., true),
            1., "original binary types do not change continuous lower certificate");
 
+  // Maximize interdiction gain x0+3*x1+x2 under x0+x1<=1 and
+  // x1+x2<=1: adding the rows gives gain <=2+x1<=3. At x1=1
+  // both rows bind and gain=3, leaving follower profit 5-3=2.
+  // Dropping either budget permits gain=4 and lowers the bound to one.
+  const auto multi = make_multibudget_knapsack(
+      {{1.,1.,0.}, {0.,1.,1.}}, {1.,1.,1.}, {1.,3.,1.}, {1.,1.}, 3.);
+  analytic(multi, 2., "overlapping leader budgets are both necessary");
+  // Separate half-unit budgets force x<=1/2 componentwise. The follower
+  // always prefers profit-two y0; at x=(1/2,1/2), y=(1/2,1/2) is optimal
+  // and gives3/2. Reducing either x cannot decrease follower value.
+  analytic(make_multibudget_knapsack(
+      {{1.,0.}, {0.,1.}}, {1.,1.}, {2.,1.}, {.5,.5}, 1.),
+      1.5, "multiple binding budgets and binding follower resource");
+  analytic(make_knapsack({1.,1.,0.}, {1.,1.,1.}, {1.,3.,1.}, 1., 3.),
+           1., "dropping second budget strictly weakens global bound");
+  analytic(make_knapsack({0.,1.,1.}, {1.,1.,1.}, {1.,3.,1.}, 1., 3.),
+           1., "dropping first budget strictly weakens global bound");
+  // Each group retains total item availability >=1. All resource weights
+  // are <=3, so the follower can always obtain profit >=1/3. Interdicting
+  // both weight-one items leaves only weight-three items, attaining 1/3.
+  analytic(make_multibudget_knapsack(
+      {{1.,1.,0.,0.}, {0.,0.,1.,1.}}, {1.,3.,1.,3.}, {1.,1.,1.,1.},
+      {1.,1.}, 1.), 1./3., "multiple budgets with nonzero non-dyadic price");
+  // x1=0, x0<=1/2, and x2 is free under every budget. Interdict x2 and
+  // half of x0, leaving follower profit 3+1/2. Offset is counted once.
+  const auto multi_free = make_multibudget_knapsack(
+      {{1.,1.,0.}, {0.,1.,0.}}, {1.,1.,1.}, {1.,3.,7.}, {.5,0.}, 3., -7.25);
+  analytic(multi_free, 3.5, "zero-cost column, zero budget and offset");
+
+  auto multi_negative = make_multibudget_knapsack(
+      {{1.,1.,0.}, {0.,-1.,1.}}, {1.,1.,1.}, {1.,3.,1.}, {1.,1.}, 3.);
+  check(!price::detect(multi_negative).valid,
+        "negative weight in additional leader budget is refused");
+  auto multi_coupled = multi; multi_coupled.B.add_entry(3, 1, -.1);
+  check(!price::detect(multi_coupled).valid,
+        "follower-dependent additional leader budget is refused");
+  auto multi_equality = multi; multi_equality.constraint_sense[1] = '=';
+  check(!price::detect(multi_equality).valid,
+        "equality additional leader budget is refused");
+  auto multi_nonlinear = multi; multi_nonlinear.Hu.add_entry(0, 0, .1);
+  check(!price::detect(multi_nonlinear).valid,
+        "quadratic multi-budget leader objective is refused");
+
   auto mismatch = basic;
   mismatch.du.clear(); mismatch.du.add_entry(2, 2.); mismatch.du.add_entry(3, 1.01);
   check(!price::detect(mismatch).valid, "nonzero-sum follower coefficient mismatch refused");
@@ -128,6 +185,17 @@ int main() {
   check(!price::compute_bound(detected, 2., tiny_work).valid,
         "partial critical-price minimum never becomes a lower-bound certificate");
   check(!price::compute_bound(detected, 0.).valid, "zero wall budget refuses whole bound");
+  const auto detected_multi = price::detect(multi);
+  check(!price::compute_bound(detected_multi, 2., tiny_work).valid,
+        "multi-budget incomplete critical-price scan is refused");
+  price::Settings no_aux_work; no_aux_work.max_aux_lp_work = 0.;
+  check(!price::compute_bound(detected_multi, 2., no_aux_work).valid,
+        "zero auxiliary LP work allowance refuses whole multi-budget bound");
+  check(price::compute_bound(detected, 2., no_aux_work).valid,
+        "single-budget analytic path does not need auxiliary LP work");
+  price::Settings no_aux_iterations; no_aux_iterations.max_aux_simplex_iterations = 0;
+  check(!price::compute_bound(detected_multi, 2., no_aux_iterations).valid,
+        "zero auxiliary iteration allowance refuses whole multi-budget bound");
   price::Settings tiny_size; tiny_size.max_items = 1;
   check(!price::detect(basic, tiny_size).valid, "deterministic item limit refuses admission");
   const int old_rounding = std::fegetround();
@@ -163,6 +231,38 @@ int main() {
         "automatic default refuses mismatched objectives without changing model");
 
   setenv("HBS_CRITICAL_PRICE_BOUND", "1", 1);
+
+  Highs multi_target;
+  util::hgs_init(multi_target); util::ModelBuilder::hpr(multi_target, multi);
+  const int multi_rows = multi_target.getNumRow();
+  const auto multi_stats = price::add_root_bound(multi_target, multi, 2.);
+  util::hgs_optimize(multi_target);
+  check(multi_stats.matched && multi_stats.added == 1 &&
+        multi_target.getNumRow() == multi_rows+1 &&
+        multi_target.getModelStatus() == HighsModelStatus::kOptimal &&
+        std::abs(multi_target.getObjectiveValue()-2.) < 1e-7,
+        "multi-budget certificate installs one row and raises HPR to analytic optimum");
+  Highs multi_refused;
+  util::hgs_init(multi_refused); util::ModelBuilder::hpr(multi_refused, multi);
+  const auto multi_partial = price::add_root_bound(multi_refused, multi, 2., no_aux_work);
+  check(multi_partial.added == 0 && multi_refused.getNumRow() == multi_rows,
+        "incomplete auxiliary computation appends no partial-price row");
+
+  auto multi_binary = make_multibudget_knapsack(
+      {{1.,1.,0.}, {0.,1.,1.}}, {1.,1.,1.}, {1.,3.,1.}, {1.,1.}, 3., 0., true);
+  Highs multi_annotated;
+  util::hgs_init(multi_annotated); util::ModelBuilder::hpr(multi_annotated, multi_binary);
+  check(multi_annotated.addComplementarityPair(3, 4) == HighsStatus::kOk,
+        "multi-budget preservation fixture registers a follower-column pair");
+  const auto multi_types = multi_annotated.getLp().integrality_;
+  const auto multi_pairs = multi_annotated.getLp().bilevel_.pairs;
+  const auto multi_annotated_stats = price::add_root_bound(multi_annotated, multi_binary, 2.);
+  check(multi_annotated_stats.added == 1 && multi_annotated.getNumCol() == 6 &&
+        multi_annotated.getLp().integrality_ == multi_types &&
+        multi_pairs.size() == 1 && multi_annotated.getLp().bilevel_.pairs.size() == 1 &&
+        multi_annotated.getLp().bilevel_.pairs[0].first == multi_pairs[0].first &&
+        multi_annotated.getLp().bilevel_.pairs[0].second == multi_pairs[0].second,
+        "auxiliary leader LP leaves target integer types and pair metadata unchanged");
 
   auto shifted_raw = basic; shifted_raw.ul_obj_const = -7.25;
   Highs shifted;

@@ -11,6 +11,7 @@
 #include <utility>
 
 #include <Highs.h>
+#include <bilevel/data/aux_lp.h>
 #include <bilevel/data/env_flag.hpp>
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/ll_row_view.hpp>
@@ -86,13 +87,16 @@ bool dense_vector(const util::SparseVector& source, int size,
 bool validate_structure(const Structure& s, const Settings& settings,
                          std::string& reason) {
   const std::size_t n = s.profit.size();
+  const std::size_t m = 1 + s.extra_leader_weight.size();
   if (!s.valid || n == 0 || settings.max_items <= 0 ||
       n > (std::size_t)settings.max_items || s.leader_col.size() != n ||
       s.follower_col.size() != n || s.leader_weight.size() != n ||
       s.follower_weight.size() != n || s.num_primal != (int)(2*n) ||
       !finite_input(s.leader_capacity) || s.leader_capacity < 0.0 ||
       !finite_input(s.follower_capacity) || s.follower_capacity < 0.0 ||
-      !finite_input(s.objective_offset)) {
+      !finite_input(s.objective_offset) || settings.max_leader_budgets <= 0 ||
+      m > (std::size_t)settings.max_leader_budgets ||
+      s.extra_leader_capacity.size() != m-1) {
     reason = "invalid/oversized continuous knapsack structure";
     return false;
   }
@@ -103,12 +107,62 @@ bool validate_structure(const Structure& s, const Settings& settings,
       reason = "invalid positive profit/follower weight or leader weight";
       return false;
     }
+  for (std::size_t r = 0; r+1 < m; ++r) {
+    if (s.extra_leader_weight[r].size() != n ||
+        !finite_input(s.extra_leader_capacity[r]) ||
+        s.extra_leader_capacity[r] < 0.0) {
+      reason = "invalid additional leader budget dimensions/capacity";
+      return false;
+    }
+    for (double w : s.extra_leader_weight[r])
+      if (!finite_input(w) || w < 0.0) {
+        reason = "invalid nonnegative additional leader budget weight";
+        return false;
+      }
+  }
   const std::int64_t count = (std::int64_t)n * ((std::int64_t)n+1);
   if (settings.max_price_item_scans < count) {
     reason = "deterministic full-price scan budget refused";
     return false;
   }
+  if (m > 1 && (settings.max_certificate_scans < 0 ||
+      settings.max_certificate_scans / (std::int64_t)m < count)) {
+    reason = "deterministic multi-budget certificate scan budget refused";
+    return false;
+  }
   return true;
+}
+
+// Minimize -g'x over the true leader domain. The resident LP is reused across
+// all follower prices; only costs change. Its row duals select multipliers,
+// never a numerical lower bound or a follower-feasibility certificate.
+LpModel leader_gain_model(const Structure& s) {
+  LpModel model;
+  const int n = (int)s.profit.size();
+  const int m = 1 + (int)s.extra_leader_weight.size();
+  model.num_col = n;
+  model.num_row = m;
+  model.col_cost.assign(n, 0.0);
+  model.col_lower.assign(n, 0.0);
+  model.col_upper.assign(n, 1.0);
+  model.row_lower.assign(m, -kLpInf);
+  model.row_upper.push_back(s.leader_capacity);
+  model.row_upper.insert(model.row_upper.end(), s.extra_leader_capacity.begin(),
+                         s.extra_leader_capacity.end());
+  model.a_start.push_back(0);
+  for (int i = 0; i < n; ++i) {
+    if (s.leader_weight[i] > 0.0) {
+      model.a_index.push_back(0);
+      model.a_value.push_back(s.leader_weight[i]);
+    }
+    for (int r = 1; r < m; ++r)
+      if (s.extra_leader_weight[r-1][i] > 0.0) {
+        model.a_index.push_back(r);
+        model.a_value.push_back(s.extra_leader_weight[r-1][i]);
+      }
+    model.a_start.push_back((int)model.a_index.size());
+  }
+  return model;
 }
 }  // namespace
 
@@ -116,12 +170,15 @@ Structure detect(const util::InstanceData& raw, const Settings& settings) {
   Structure s;
   auto refuse = [&](const char* why) { s.reason = why; return s; };
   const int n = raw.ll_num_primal_vars;
+  const int m = raw.ul_num_primal_constraints;
   if (n <= 0 || settings.max_items <= 0 || n > settings.max_items ||
+      m <= 0 || settings.max_leader_budgets <= 0 || m > settings.max_leader_budgets ||
       raw.ul_num_primal_vars != n || raw.num_primal_vars != 2*n ||
-      raw.primal_vars.size() != 2*n || raw.ul_num_primal_constraints != 1 ||
-      raw.ll_num_primal_constraints != n+1 || raw.num_primal_constraints != n+2 ||
-      raw.constraint_sense.size() != (std::size_t)(n+2))
-    return refuse("requires bounded-size bijective single-resource knapsacks");
+      raw.primal_vars.size() != 2*n || raw.ll_num_primal_constraints != n+1 ||
+      raw.num_primal_constraints != n+m+1 ||
+      raw.constraint_sense.size() != (std::size_t)(n+m+1))
+    return refuse("requires bounded-size bijective single-resource interdiction");
+  const int rows = n+m+1;
   if (raw.Hu.num_nonzeros() || raw.Gu.num_nonzeros() ||
       raw.Hl.num_nonzeros() || raw.Gl.num_nonzeros())
     return refuse("requires linear leader and follower objectives");
@@ -129,30 +186,33 @@ Structure detect(const util::InstanceData& raw, const Settings& settings) {
       raw.C.num_nonzeros() + raw.D.num_nonzeros() + raw.a.num_nonzeros() +
       raw.b.num_nonzeros() + raw.cu.num_nonzeros() + raw.du.num_nonzeros() +
       raw.dl.num_nonzeros();
-  if (entries > 12LL*n + 64) return refuse("structural scan budget refused");
-  if (raw.constraint_sense[0] != '>')
-    return refuse("leader budget must use normalized >= convention");
+  if (entries > ((std::int64_t)m+11)*n + 2LL*m + 64)
+    return refuse("structural scan budget refused");
+  for (int r = 0; r < m; ++r)
+    if (raw.constraint_sense[r] != '>')
+      return refuse("leader budgets must use normalized >= convention");
   std::vector<double> leader_rhs, leader_obj, follower_obj, leader_cost;
-  if (!dense_vector(raw.a, n+2, leader_rhs) ||
+  if (!dense_vector(raw.a, rows, leader_rhs) ||
       !dense_vector(raw.du, 2*n, leader_obj) ||
       !dense_vector(raw.dl, 2*n, follower_obj) ||
       !dense_vector(raw.cu, 2*n, leader_cost))
     return refuse("invalid/duplicate objective or leader RHS entries");
-  for (int r = 1; r < n+2; ++r)
-    if (leader_rhs[r] != 0.0) return refuse("leader RHS outside original leader row");
-  if (leader_rhs[0] > 0.0 || !finite_input(raw.ul_obj_const))
-    return refuse("invalid nonnegative leader capacity or objective offset");
-  std::vector<double> weights(n, 0.0);
-  std::vector<char> weight_seen(n, 0);
+  for (int r = m; r < rows; ++r)
+    if (leader_rhs[r] != 0.0) return refuse("leader RHS outside original leader rows");
+  if (!finite_input(raw.ul_obj_const)) return refuse("invalid objective offset");
+  for (int r = 0; r < m; ++r)
+    if (leader_rhs[r] > 0.0) return refuse("invalid nonnegative leader capacity");
+  std::vector<std::vector<double>> weights(m, std::vector<double>(n, 0.0));
+  std::vector<std::vector<char>> weight_seen(m, std::vector<char>(n, 0));
   for (int k = 0; k < raw.A.num_nonzeros(); ++k) {
-    const int j = raw.A.col(k);
+    const int r = raw.A.row(k), j = raw.A.col(k);
     const double v = raw.A.value(k);
-    if (raw.A.row(k) != 0 || j < 0 || j >= n || !finite_input(v) || v > 0.0)
+    if (r < 0 || r >= m || j < 0 || j >= n || !finite_input(v) || v > 0.0)
       return refuse("leader row is not a nonnegative budget");
     if (v == 0.0) continue;
-    if (weight_seen[j]) return refuse("duplicate leader budget coefficient");
-    weight_seen[j] = 1;
-    weights[j] = -v;
+    if (weight_seen[r][j]) return refuse("duplicate leader budget coefficient");
+    weight_seen[r][j] = 1;
+    weights[r][j] = -v;
   }
   for (int k = 0; k < raw.B.num_nonzeros(); ++k)
     if (raw.B.value(k) != 0.0) return refuse("leader row involves follower variables");
@@ -161,6 +221,8 @@ Structure detect(const util::InstanceData& raw, const Settings& settings) {
   s.objective_offset = raw.ul_obj_const;
   s.leader_col.assign(n, -1);
   s.leader_weight.assign(n, 0.0);
+  s.extra_leader_weight.assign(m-1, std::vector<double>(n, 0.0));
+  for (int r = 1; r < m; ++r) s.extra_leader_capacity.push_back(-leader_rhs[r]);
   s.follower_weight.assign(n, 0.0);
   for (int i = 0; i < n; ++i) {
     if (raw.primal_vars.lb(i) != 0.0 || raw.primal_vars.ub(i) != 1.0 ||
@@ -178,7 +240,7 @@ Structure detect(const util::InstanceData& raw, const Settings& settings) {
   for (int k = 0; k < raw.C.num_nonzeros(); ++k) {
     const int r = raw.C.row(k), j = raw.C.col(k);
     const double v = raw.C.value(k);
-    if (r < 1 || r >= n+2 || j < 0 || j >= n || !finite_input(v))
+    if (r < m || r >= rows || j < 0 || j >= n || !finite_input(v))
       return refuse("invalid follower C entry");
     if (v != 0.0 && !seen_c.emplace(std::make_pair(r,j), true).second)
       return refuse("duplicate follower C coefficient");
@@ -186,19 +248,20 @@ Structure detect(const util::InstanceData& raw, const Settings& settings) {
   for (int k = 0; k < raw.D.num_nonzeros(); ++k) {
     const int r = raw.D.row(k), j = raw.D.col(k);
     const double v = raw.D.value(k);
-    if (r < 1 || r >= n+2 || j < n || j >= 2*n || !finite_input(v))
+    if (r < m || r >= rows || j < n || j >= 2*n || !finite_input(v))
       return refuse("invalid follower D entry");
     if (v != 0.0 && !seen_d.emplace(std::make_pair(r,j), true).second)
       return refuse("duplicate follower D coefficient");
   }
   std::vector<double> raw_rhs;
-  if (!dense_vector(raw.b, n+2, raw_rhs) || raw_rhs[0] != 0.0)
-    return refuse("invalid/duplicate follower RHS");
+  if (!dense_vector(raw.b, rows, raw_rhs)) return refuse("invalid/duplicate follower RHS");
+  for (int r = 0; r < m; ++r)
+    if (raw_rhs[r] != 0.0) return refuse("follower RHS outside original follower rows");
   const auto view = util::build_ll_row_view(raw);
   int resource_count = 0;
   std::vector<char> partner_seen(n, 0);
   for (int r = 0; r < n+1; ++r) {
-    if (raw.constraint_sense[r+1] != '<') return refuse("follower equality/other row sense");
+    if (raw.constraint_sense[r+m] != '<') return refuse("follower equality/other row sense");
     std::map<int,double> c, d;
     for (const auto& e : view.C[r]) if (e.second != 0.0) c.emplace(e.first, e.second);
     for (const auto& e : view.D[r]) if (e.second != 0.0) d.emplace(e.first, e.second);
@@ -219,7 +282,9 @@ Structure detect(const util::InstanceData& raw, const Settings& settings) {
         return refuse("interdiction gates must be bijective");
       partner_seen[j] = 1;
       s.leader_col[i] = j;
-      s.leader_weight[i] = weights[j];
+      s.leader_weight[i] = weights[0][j];
+      for (int budget = 1; budget < m; ++budget)
+        s.extra_leader_weight[budget-1][i] = weights[budget][j];
     }
   }
   if (resource_count != 1 ||
@@ -228,12 +293,13 @@ Structure detect(const util::InstanceData& raw, const Settings& settings) {
   s.valid = true;
   std::string reason;
   if (!validate_structure(s, settings, reason)) { s.valid = false; s.reason = reason; return s; }
-  s.reason = "exact continuous zero-sum single-resource interdiction knapsack";
+  s.reason = m == 1 ? "exact continuous zero-sum single-resource interdiction knapsack" :
+      "continuous zero-sum single follower resource with multiple leader budgets";
   return s;
 }
 
 BoundResult compute_bound(const Structure& s, double wall_cap,
-                            const Settings& settings) {
+                            const Settings& settings, LpBackendKind backend) {
   const auto start = Clock::now();
   BoundResult result;
   auto finish = [&](const std::string& why) {
@@ -247,6 +313,7 @@ BoundResult compute_bound(const Structure& s, double wall_cap,
   if (std::isnan(wall_cap) || !(wall_cap > 0.0)) return finish("no whole-problem bound wall budget");
   auto expired = [&]() { return std::chrono::duration<double>(Clock::now()-start).count() >= wall_cap; };
   const int n = (int)s.profit.size();
+  const int m = 1 + (int)s.extra_leader_weight.size();
   // Group equal rounded centers by interval HULL, retaining every exact
   // p_i/a_i even if two nearby true breakpoints share a rounded center.
   std::map<long double, Interval> prices;
@@ -265,6 +332,23 @@ BoundResult compute_bound(const Structure& s, double wall_cap,
   long double lower = kInf;
   std::vector<long double> gain(n), ratio(n);
   std::vector<int> order;
+  std::unique_ptr<LpSolverInterface> leader_lp;
+  std::vector<double> costs, multipliers;
+  std::int64_t aux_iterations = 0;
+  if (m > 1) {
+    if (!std::isfinite(settings.max_aux_lp_work) || !(settings.max_aux_lp_work > 0.0) ||
+        settings.max_aux_simplex_iterations <= 0)
+      return finish("no multi-budget auxiliary LP work/iteration allowance");
+    auto lp_settings = util::aux_lp_settings(1, true);
+    lp_settings.primal_feasibility_tolerance = 1e-9;
+    lp_settings.dual_feasibility_tolerance = 1e-9;
+    lp_settings.method = LpMethod::kDualSimplex;
+    leader_lp = util::make_aux_lp(backend, lp_settings);
+    if (!leader_lp || leader_lp->loadModel(leader_gain_model(s)) == LpReturn::kError)
+      return finish("multi-budget auxiliary leader LP construction failed");
+    costs.resize(n);
+    multipliers.resize(m);
+  }
   for (const auto& price : prices) {
     if (expired()) return finish("incomplete critical-price enumeration: wall budget");
     order.clear();
@@ -272,7 +356,7 @@ BoundResult compute_bound(const Structure& s, double wall_cap,
       gain[i] = std::max(0.0L, (long double)s.profit[i] - price.first*s.follower_weight[i]);
       // Zero-cost positive-gain interdictions are free. They contribute zero
       // to min(g_i,mu*w_i) below and never enter the positive-cost ratio sort.
-      if (s.leader_weight[i] > 0.0 && gain[i] > 0.0L) {
+      if (m == 1 && s.leader_weight[i] > 0.0 && gain[i] > 0.0L) {
         ratio[i] = gain[i] / s.leader_weight[i];
         if (!std::isfinite(ratio[i])) return finish("unrepresentable leader dual price");
         order.push_back(i);
@@ -288,16 +372,67 @@ BoundResult compute_bound(const Structure& s, double wall_cap,
       remaining -= s.leader_weight[i];
     }
     if (!std::isfinite(mu) || mu < 0.0L) return finish("invalid nonnegative leader dual price");
+    if (m > 1) {
+      for (int i = 0; i < n; ++i) {
+        costs[i] = -(double)gain[i];
+        if (!finite_input(costs[i])) return finish("unrepresentable leader gain LP cost");
+      }
+      if (leader_lp->changeColCostsRange(0, n-1, costs.data()) == LpReturn::kError)
+        return finish("multi-budget auxiliary cost update failed");
+      LpSolveRequest request;
+      request.method = LpMethod::kDualSimplex;
+      request.time_limit = wall_cap - std::chrono::duration<double>(Clock::now()-start).count();
+      request.work_limit = settings.max_aux_lp_work - result.aux_lp_work;
+      request.iteration_limit = settings.max_aux_simplex_iterations - aux_iterations;
+      if (!(request.time_limit > 0.0) || !(request.work_limit > 0.0) ||
+          request.iteration_limit <= 0)
+        return finish("incomplete multi-budget critical-price enumeration: work/wall budget");
+      LpSolveResult solved;
+      const auto call = leader_lp->solve(request, solved);
+      ++result.aux_lp_solves;
+      if (!std::isfinite(solved.work) || solved.work < 0.0 || solved.simplex_iterations < 0)
+        return finish("invalid auxiliary leader LP effort accounting");
+      result.aux_lp_work += solved.work;
+      aux_iterations += solved.simplex_iterations;
+      if (call == LpReturn::kError || solved.status != LpStatus::kOptimal ||
+          !leader_lp->dualValuesValid() || leader_lp->rowDuals().size() != (std::size_t)m)
+        return finish("incomplete multi-budget critical-price enumeration: auxiliary LP not optimal");
+      for (int r = 0; r < m; ++r) {
+        const double dual = leader_lp->rowDuals()[r];
+        if (!std::isfinite(dual)) return finish("nonfinite auxiliary leader dual multiplier");
+        // The LP minimizes -g'x under upper rows, so its row duals are
+        // nonpositive. Projection makes a sign/tolerance error harmless:
+        // EVERY finite nonnegative multiplier is valid in the proof below.
+        multipliers[r] = std::max(0.0, -dual);
+      }
+    }
     // For ANY mu>=0 this is a lower bound on the leader LP at this price:
     // B*lambda - A*mu + sum min(max(0,p_i-lambda*a_i),mu*w_i).
     // Sorting only selects a useful dual; correctness never uses a greedy
     // primal objective as a lower bound. Intervals include true lambda.
     Interval value = minus(times(price.second, point(s.follower_capacity)),
                            times(point(mu), point(s.leader_capacity)));
+    if (m > 1) {
+      Interval budget_cost = times(point(multipliers[0]), point(s.leader_capacity));
+      for (int r = 1; r < m; ++r)
+        budget_cost = plus(budget_cost,
+            times(point(multipliers[r]), point(s.extra_leader_capacity[r-1])));
+      value = minus(times(price.second, point(s.follower_capacity)), budget_cost);
+    }
     for (int i = 0; i < n; ++i) {
       const auto g = positive_part(minus(point(s.profit[i]),
                           times(price.second, point(s.follower_weight[i]))));
-      const auto term = minimum(g, times(point(mu), point(s.leader_weight[i])));
+      Interval support = times(point(mu), point(s.leader_weight[i]));
+      if (m > 1) {
+        support = times(point(multipliers[0]), point(s.leader_weight[i]));
+        for (int r = 1; r < m; ++r)
+          support = plus(support,
+              times(point(multipliers[r]), point(s.extra_leader_weight[r-1][i])));
+        // W and mu are nonnegative; outward summation around exact zero
+        // must not introduce a spurious negative support lower endpoint.
+        support = positive_part(support);
+      }
+      const auto term = minimum(g, support);
       value = plus(value, term);
       ++result.scanned_items;
       if ((i & 63) == 0 && expired()) return finish("incomplete critical-price enumeration: wall budget");
@@ -317,7 +452,8 @@ BoundResult compute_bound(const Structure& s, double wall_cap,
   if (!finite_input(result.linear_lower_bound) || !finite_input(result.total_lower_bound))
     return finish("whole-problem bound outside native numeric range");
   result.valid = true;
-  return finish("complete critical-price/leader-dual objective certificate");
+  return finish(m == 1 ? "complete critical-price/leader-dual objective certificate" :
+      "complete critical-price/multiple-leader-budget dual objective certificate");
 }
 
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
@@ -333,6 +469,8 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
               << " prices=" << stats.prices << " scanned=" << stats.scanned_items
               << " added=" << stats.added << " linear_lb=" << stats.linear_lower_bound
               << " total_lb=" << stats.certified_lower_bound << " seconds=" << stats.seconds
+              << " leader_budgets=" << stats.leader_budgets
+              << " aux_solves=" << stats.aux_lp_solves << " aux_work=" << stats.aux_lp_work
               << " reason=" << stats.reason << '\n';
     return stats;
   };
@@ -340,11 +478,14 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   const auto s = detect(raw, settings);
   if (!s.valid) return finish(s.reason);
   stats.matched = true;
+  stats.leader_budgets = 1 + (int)s.extra_leader_weight.size();
   if (target.getNumCol() < s.num_primal) return finish("target original-primal prefix missing");
   const double left = wall_cap - std::chrono::duration<double>(Clock::now()-start).count();
-  const auto bound = compute_bound(s, left, settings);
+  const auto bound = compute_bound(s, left, settings, util::aux_lp_backend(target));
   stats.prices = bound.prices;
   stats.scanned_items = bound.scanned_items;
+  stats.aux_lp_solves = bound.aux_lp_solves;
+  stats.aux_lp_work = bound.aux_lp_work;
   stats.linear_lower_bound = bound.linear_lower_bound;
   stats.certified_lower_bound = bound.total_lower_bound;
   if (!bound.valid) return finish(bound.reason);

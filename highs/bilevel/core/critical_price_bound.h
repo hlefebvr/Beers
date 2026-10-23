@@ -20,6 +20,10 @@ namespace highs::bilevel::core::critical_price_bound {
 struct Settings {
   int max_items = 2000;
   std::int64_t max_price_item_scans = 4000000;
+  int max_leader_budgets = 64;
+  std::int64_t max_certificate_scans = 128000000;
+  double max_aux_lp_work = 2.1e9;
+  std::int64_t max_aux_simplex_iterations = 200000;
 };
 
 struct Structure {
@@ -29,6 +33,10 @@ struct Structure {
   std::vector<int> leader_col;  // indexed by corresponding follower item
   std::vector<int> follower_col;
   std::vector<double> leader_weight;
+  // Additional leader-only budgets, indexed by follower item just like the
+  // first budget above. Empty keeps the original analytic fast path.
+  std::vector<std::vector<double>> extra_leader_weight;
+  std::vector<double> extra_leader_capacity;
   std::vector<double> follower_weight;
   std::vector<double> profit;  // both stored MAX follower and MIN leader costs
   double leader_capacity = 0.0;
@@ -40,6 +48,8 @@ struct BoundResult {
   bool valid = false;
   int prices = 0;
   std::int64_t scanned_items = 0;
+  int aux_lp_solves = 0;
+  double aux_lp_work = 0.0;
   double linear_lower_bound = 0.0;  // lower bound on profit' y (excludes offset)
   double total_lower_bound = 0.0;   // safely includes original leader offset
   double seconds = 0.0;
@@ -52,13 +62,16 @@ struct Stats {
   int added = 0;
   int prices = 0;
   std::int64_t scanned_items = 0;
+  int leader_budgets = 0;
+  int aux_lp_solves = 0;
+  double aux_lp_work = 0.0;
   double linear_lower_bound = 0.0;
   double certified_lower_bound = 0.0;  // total leader objective, includes offset
   double seconds = 0.0;
   std::string reason;
 };
 
-// Strict original-data detector. Exactly one leader-only nonnegative budget,
+// Strict original-data detector. One or more leader-only nonnegative budgets,
 // exactly one positive-weight follower resource, bijective unit gate caps,
 // genuine leader [0,1] boxes, genuine follower lower 0 and upper >=1, cu=0,
 // du==dl>0 exactly. Original integer types do not change the continuous bound:
@@ -66,12 +79,14 @@ struct Stats {
 Structure detect(const util::InstanceData& raw,
                  const Settings& settings = Settings());
 
-// Pure analytic computation: no LP, MIP, or follower solve. Every true critical
-// price is covered by an outward interval; a feasible inner-knapsack dual
-// gives a lower bound at that price. Refuses incomplete price enumeration.
+// One-budget computation is analytic. Multiple budgets use warm-started leader
+// LPs only to choose nonnegative dual multipliers; their reported objectives
+// are never certificates. Outward arithmetic certifies every true critical
+// follower price. Refuses incomplete price enumeration or auxiliary work stops.
 BoundResult compute_bound(const Structure& structure,
                           double wall_cap = kLpInf,
-                          const Settings& settings = Settings());
+                          const Settings& settings = Settings(),
+                          LpBackendKind backend = LpBackendKind::kHiGHS);
 
 // Automatically detected by default; HBS_CRITICAL_PRICE_BOUND=0 disables.
 // Appends profit' y >= linear bound;
