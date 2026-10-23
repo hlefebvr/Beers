@@ -165,3 +165,25 @@ binary with all three new gates off, then packing policies+exchanges on
 (generic off), sequentially at 300 seconds, jobs three, solver threads one.
 This narrowly necessary matched control avoids attributing newer upstream
 changes since the available October 10/11 study references to these cuts.
+
+
+09:17 UTC: first native timing pair completed. Both six-instance configs solve
+four and time out on both ORs, with no correctness/status flags. Combined
+policy/exchange hurts all four common solves (shift1 ratio1.9586; shift10
+ratio1.8697). OR_5 final dual improves313, OR_7 dual essentially unchanged.
+This is retained as a negative diagnostic screen, not goal completion.
+A short read-only model audit overlapped the candidate's last portion; any
+positive signal requires uncontaminated repeats. The pin/library hashes and
+complete analysis are stored in results/native_lungo.
+
+Continuing with source-only aggregate-exchange implementation (provably adds
+content beyond all diagonal and pair cuts) and a separate known critical-price
+whole-problem bound for the LUNGO single-resource KP family. The latter uses
+leader budget as part of a global bilevel objective-bound proof, never as a
+follower-feasibility certificate. It is not a novelty claim.
+
+Found about60 unrelated completed result dirs absent from live runs.db;
+normal finalize on the shared evaluation checkout would ingest/publish them.
+Preparing a task-owned evaluation worktree containing only versioned history
+and this campaign, so established finalize can record our runs without that
+side effect. Shared evaluation checkout remains otherwise untouched.

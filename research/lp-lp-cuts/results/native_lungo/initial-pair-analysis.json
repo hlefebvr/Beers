@@ -1,0 +1,375 @@
+{
+  "summary": {
+    "expected_instances": 6,
+    "common_solved": [
+      "pb6.dat-0",
+      "pb6.dat-50",
+      "sento1.dat-0",
+      "sento1.dat-50"
+    ],
+    "gained_solves": [],
+    "lost_solves": [],
+    "pair_flags": [],
+    "base": {
+      "status_counts": {
+        "Optimal": 4,
+        "Time limit reached": 2
+      },
+      "solved": 4,
+      "complete": 6,
+      "common_shift1": 15.231961317850566,
+      "common_shift10": 19.435016104037146
+    },
+    "candidate": {
+      "status_counts": {
+        "Optimal": 4,
+        "Time limit reached": 2
+      },
+      "solved": 4,
+      "complete": 6,
+      "common_shift1": 29.833170421723885,
+      "common_shift10": 36.33792832964228
+    },
+    "common_shift1_candidate_over_base": 1.9585902169251141,
+    "common_shift10_candidate_over_base": 1.8697143411213315,
+    "same_recorded_commit": true,
+    "same_recorded_solver_path": true,
+    "recorded_solver_paths": {
+      "base": [
+        "/home/tkleinert/bench-pins/lp-response-lungo-fd2fdbb60/highs-bilevel"
+      ],
+      "candidate": [
+        "/home/tkleinert/bench-pins/lp-response-lungo-fd2fdbb60/highs-bilevel"
+      ]
+    },
+    "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification."
+  },
+  "base": {
+    "params": [
+      {
+        "directory": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-control-300",
+        "date": "2026-10-23T09:07:00.541618+00:00",
+        "solver": "/home/tkleinert/bench-pins/lp-response-lungo-fd2fdbb60/highs-bilevel",
+        "git_commit": "fd2fdbb60e7168aec0be0e1796725406b72ee7d6",
+        "instance_dir": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances",
+        "time_limit": 300,
+        "jobs": 3,
+        "solver_threads": 1,
+        "solver_args": [
+          "-r",
+          "lp-lp",
+          "-t",
+          "300",
+          "-j",
+          "1"
+        ],
+        "env_knobs": {
+          "HBS_RESPONSE_CUTS": "0",
+          "HBS_PACKING_STRATEGY_CUTS": "0",
+          "HBS_PACKING_PRECEDENCE": "0"
+        },
+        "sample": null,
+        "arms": [
+          {
+            "name": null,
+            "solver": "/home/tkleinert/bench-pins/lp-response-lungo-fd2fdbb60/highs-bilevel",
+            "git_commit": "fd2fdbb60e7168aec0be0e1796725406b72ee7d6",
+            "env_knobs": {
+              "HBS_RESPONSE_CUTS": "0",
+              "HBS_PACKING_STRATEGY_CUTS": "0",
+              "HBS_PACKING_PRECEDENCE": "0"
+            }
+          }
+        ],
+        "synchronised_by_instance": false
+      }
+    ],
+    "records": {
+      "pb6.dat-0": {
+        "status": "Optimal",
+        "primal": 289.50931346,
+        "dual": 289.483968135,
+        "time": 2.04,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-control-300/pb6.dat-0.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 5274.0,
+        "gap_pct": 0.00875,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 289.484042034,
+        "reference_upper": 289.50931346
+      },
+      "pb6.dat-50": {
+        "status": "Optimal",
+        "primal": 667.968889102,
+        "dual": 667.925089649,
+        "time": 25.67,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-control-300/pb6.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 72072.0,
+        "gap_pct": 0.00656,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 667.908277775,
+        "reference_upper": 667.968889102
+      },
+      "sento1.dat-0": {
+        "status": "Optimal",
+        "primal": 534.378796457,
+        "dual": 534.32794137,
+        "time": 9.8,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-control-300/sento1.dat-0.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 24808.0,
+        "gap_pct": 0.00952,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 534.32552813,
+        "reference_upper": 534.378796457
+      },
+      "sento1.dat-50": {
+        "status": "Optimal",
+        "primal": 1086.91423061,
+        "dual": 1086.80623343,
+        "time": 78.28,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-control-300/sento1.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 137919.0,
+        "gap_pct": 0.00994,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 1086.80623343,
+        "reference_upper": 1086.91423061
+      },
+      "OR5x100-0.25_5.dat-0": {
+        "status": "Time limit reached",
+        "primal": 19996.2009344,
+        "dual": 18504.3605253,
+        "time": 300.0,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-control-300/OR5x100-0.25_5.dat-0.log",
+        "complete": true,
+        "exit_code": 3.0,
+        "nodes": 751081.0,
+        "gap_pct": 7.46,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 19994.2087265,
+        "reference_upper": 19996.2009344
+      },
+      "OR5x100-0.25_7.dat-0": {
+        "status": "Time limit reached",
+        "primal": 20636.3797827,
+        "dual": 19917.0000234,
+        "time": 300.0,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-control-300/OR5x100-0.25_7.dat-0.log",
+        "complete": true,
+        "exit_code": 3.0,
+        "nodes": 768571.0,
+        "gap_pct": 3.49,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 20579.4938703,
+        "reference_upper": 20581.524921
+      }
+    },
+    "flags": []
+  },
+  "candidate": {
+    "params": [
+      {
+        "directory": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-packing-combined-300",
+        "date": "2026-10-23T09:12:00.705198+00:00",
+        "solver": "/home/tkleinert/bench-pins/lp-response-lungo-fd2fdbb60/highs-bilevel",
+        "git_commit": "fd2fdbb60e7168aec0be0e1796725406b72ee7d6",
+        "instance_dir": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances",
+        "time_limit": 300,
+        "jobs": 3,
+        "solver_threads": 1,
+        "solver_args": [
+          "-r",
+          "lp-lp",
+          "-t",
+          "300",
+          "-j",
+          "1"
+        ],
+        "env_knobs": {
+          "HBS_RESPONSE_CUTS": "0",
+          "HBS_PACKING_STRATEGY_CUTS": "1",
+          "HBS_PACKING_PRECEDENCE": "1"
+        },
+        "sample": null,
+        "arms": [
+          {
+            "name": null,
+            "solver": "/home/tkleinert/bench-pins/lp-response-lungo-fd2fdbb60/highs-bilevel",
+            "git_commit": "fd2fdbb60e7168aec0be0e1796725406b72ee7d6",
+            "env_knobs": {
+              "HBS_RESPONSE_CUTS": "0",
+              "HBS_PACKING_STRATEGY_CUTS": "1",
+              "HBS_PACKING_PRECEDENCE": "1"
+            }
+          }
+        ],
+        "synchronised_by_instance": false
+      }
+    ],
+    "records": {
+      "pb6.dat-0": {
+        "status": "Optimal",
+        "primal": 289.50931346,
+        "dual": 289.482750518,
+        "time": 3.78,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-packing-combined-300/pb6.dat-0.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 8914.0,
+        "gap_pct": 0.00918,
+        "time_source": "solver Timing",
+        "packing_summary": [
+          "[packing-cuts] items=40 resources=29 attempts=32 added=32 policies=32 precedence=0 rejected=0 bound=0->222.368 work=3.63388e+06 seconds=0.0113285 stop=round limit"
+        ],
+        "response_summary": [],
+        "packing_policy_added": 32,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 289.484042034,
+        "reference_upper": 289.50931346
+      },
+      "pb6.dat-50": {
+        "status": "Optimal",
+        "primal": 667.968889102,
+        "dual": 667.918846607,
+        "time": 63.08,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-packing-combined-300/pb6.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 122278.0,
+        "gap_pct": 0.00749,
+        "time_source": "solver Timing",
+        "packing_summary": [
+          "[packing-cuts] items=40 resources=15 attempts=32 added=32 policies=32 precedence=0 rejected=0 bound=0->527.83 work=2.97232e+06 seconds=0.0114987 stop=round limit"
+        ],
+        "response_summary": [],
+        "packing_policy_added": 32,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 667.908277775,
+        "reference_upper": 667.968889102
+      },
+      "sento1.dat-0": {
+        "status": "Optimal",
+        "primal": 534.378796457,
+        "dual": 534.32727091,
+        "time": 18.35,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-packing-combined-300/sento1.dat-0.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 36124.0,
+        "gap_pct": 0.00964,
+        "time_source": "solver Timing",
+        "packing_summary": [
+          "[packing-cuts] items=60 resources=29 attempts=32 added=32 policies=32 precedence=0 rejected=0 bound=0->470.498 work=7.83816e+06 seconds=0.018185 stop=round limit"
+        ],
+        "response_summary": [],
+        "packing_policy_added": 32,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 534.32552813,
+        "reference_upper": 534.378796457
+      },
+      "sento1.dat-50": {
+        "status": "Optimal",
+        "primal": 1086.91423061,
+        "dual": 1086.80614194,
+        "time": 151.49,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-packing-combined-300/sento1.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 219431.0,
+        "gap_pct": 0.00994,
+        "time_source": "solver Timing",
+        "packing_summary": [
+          "[packing-cuts] items=60 resources=15 attempts=32 added=32 policies=32 precedence=0 rejected=0 bound=0->881.3 work=5.37891e+06 seconds=0.0165007 stop=round limit"
+        ],
+        "response_summary": [],
+        "packing_policy_added": 32,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 1086.80623343,
+        "reference_upper": 1086.91423061
+      },
+      "OR5x100-0.25_5.dat-0": {
+        "status": "Time limit reached",
+        "primal": 20004.1463836,
+        "dual": 18817.3145367,
+        "time": 300.0,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-packing-combined-300/OR5x100-0.25_5.dat-0.log",
+        "complete": true,
+        "exit_code": 3.0,
+        "nodes": 619289.0,
+        "gap_pct": 5.93,
+        "time_source": "solver Timing",
+        "packing_summary": [
+          "[packing-cuts] items=100 resources=4 attempts=32 added=84 policies=32 precedence=52 rejected=0 bound=0->13725.7 work=1.40675e+07 seconds=0.028929 stop=round limit"
+        ],
+        "response_summary": [],
+        "packing_policy_added": 32,
+        "packing_precedence_added": 52,
+        "response_added": 0,
+        "reference_lower": 19994.2087265,
+        "reference_upper": 19996.2009344
+      },
+      "OR5x100-0.25_7.dat-0": {
+        "status": "Time limit reached",
+        "primal": 20582.2418781,
+        "dual": 19917.1683679,
+        "time": 300.0,
+        "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-packing-combined-300/OR5x100-0.25_7.dat-0.log",
+        "complete": true,
+        "exit_code": 3.0,
+        "nodes": 593986.0,
+        "gap_pct": 3.23,
+        "time_source": "solver Timing",
+        "packing_summary": [
+          "[packing-cuts] items=100 resources=4 attempts=32 added=175 policies=32 precedence=143 rejected=0 bound=0->14082.7 work=2.14077e+07 seconds=0.0395986 stop=round limit"
+        ],
+        "response_summary": [],
+        "packing_policy_added": 32,
+        "packing_precedence_added": 143,
+        "response_added": 0,
+        "reference_lower": 20579.4938703,
+        "reference_upper": 20581.524921
+      }
+    },
+    "flags": []
+  }
+}

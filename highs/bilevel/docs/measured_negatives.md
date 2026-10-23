@@ -381,3 +381,22 @@ Real in the source, with a stated reason for leaving them.
   deterministic effort, so the determinism switch does not actually make it deterministic.
   Parked because it could not be demonstrated to bite: greedy does not fire on the instances
   tried, and repeated runs were bit-identical.
+
+
+### Packing-response root screen (2026-10-23)
+
+The opt-in diagonal packing policies plus strict pair-exchange root cuts
+(`HBS_PACKING_STRATEGY_CUTS=1,HBS_PACKING_PRECEDENCE=1`, generic response off)
+were negative on the predeclared six-instance LUNGO packing screen: pb6.dat-0,
+pb6.dat-50, sento1.dat-0, sento1.dat-50, and OR5x100-0.25_{5,7}.dat-0.
+Sequential same-pin control/candidate, commit fd2fdbb60, 300 seconds, jobs3,
+one solver thread: both solve four, both OR instances time out, no objective
+or status soundness flags. Common-solved shifted mean candidate/control is
+1.9586 at shift1 and 1.8697 at shift10. All four common solves slow down.
+OR_5 dual improves 18504.36 to18817.31 at the limit; OR_7 dual is almost
+unchanged. This isolated bound signal does not establish a repeated gain.
+A short read-only structural audit overlapped the late candidate run; retain
+this screen as diagnostic and require controlled repeats for any small win.
+The implementation remains default-off. Stronger aggregate exchange cuts and
+a separate critical-price objective bound are distinct pending candidates.
+Full records: research/lp-lp-cuts/results/native_lungo/initial-pair-analysis.json.

@@ -1,0 +1,14 @@
+[
+  {
+    "mode": "lp-lp",
+    "reference": 1494.22463768,
+    "primal": 1494.22463686,
+    "passed": true
+  },
+  {
+    "mode": "mip-lp",
+    "reference": 1536,
+    "primal": 1535.99999994,
+    "passed": true
+  }
+]

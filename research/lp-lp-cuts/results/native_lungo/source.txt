@@ -1,0 +1,5 @@
+worktree: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree
+branch: feat/lp-lp-response-cuts
+commit: fd2fdbb60e7168aec0be0e1796725406b72ee7d6
+Release; BUILD_BILEVEL=ON; BUILD_TESTING=ON; CMake source verified
+141 hbs tests passed; enabled/disabled lp-lp and mip-lp checks passed
