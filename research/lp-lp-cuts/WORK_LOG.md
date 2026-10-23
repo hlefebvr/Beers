@@ -445,3 +445,27 @@ Keepall22reported, remaining5fifteen-resource+1twenty-nine-resourcetough.
 Needactualendtoendgain, notjustbetterrootbound. Research/benchmarkskills
 anddedicatedevaluationworktree persistfrompriorturns. Currentuserdoesnot
 wantfinalreportuntilsomethingworks. Allnewworkexperimental/unvalidated.
+
+
+## 2026-10-23 19:56 UTC: actual timed resume and vector validation
+
+The90percent checkpoint wascommitted/pushed as281a9e50d; activeagentsstopped.
+Interruptiblewaitranfrom16:51untiltheuseraskedat19:43whetherrestartwasmissed.
+At19:43quota94percent/reset19:54:59wasstillpending,soexplainedandre-waited
+until19:55:59. Timerreturnedautomatically; fresh19:56telemetryshowed0percent.
+Researchresumedwithoutanotherusercontinuation. Nextreset00:43:43UTC.
+
+Queuedbuildhadfailedundeclaredsettingsinvalidateguard. Implementationagent
+fixeditandportableiterationcounttype; rebuiltthenstrengthenedpackingrepair
+withoutwardpositiveactivityupperbounds/downwardscaleandcoordinates. This
+removessubnormal-portabilityriskwithoutrejectingnarrowlongdoubleplatforms.
+Analytic2-resourceLP-LP/MIP-LPtests, interruptioncover, gateandmetadata
+controlsnowpass. Onecoefficientdropassertionwasoverstrictaboutconvergence;
+itnowcheckstheactualcertifiedboundminusomittedmaximumcontribution.
+Releaseconfigure/buildpassed; focused7/7,full164/164hbs.
+
+Real2-resource250-itemORmechanismwithgate1,seed0,thread1,30slimit:
+203auxLPs/79splits,globalrowlower54219.5777227,Optimalprimal54224.7784389,
+solverTiming~.73s. Thisisadiagnostic,notamatchedspeedcomparison.
+Firstpairedcohortfrozenbeforetimings:8two-resource+2four-resourceOR.
+Seeor22_measurement_plan.md; other12remainingORarestillunmeasured.

@@ -1,0 +1,20 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+    Start 19: hbs_vector_price_lp-lp_0
+1/7 Test #19: hbs_vector_price_lp-lp_0 .........   Passed    0.03 sec
+    Start 20: hbs_vector_price_lp-lp_1
+2/7 Test #20: hbs_vector_price_lp-lp_1 .........   Passed    0.04 sec
+    Start 21: hbs_vector_price_lp-lp_auto
+3/7 Test #21: hbs_vector_price_lp-lp_auto ......   Passed    0.03 sec
+    Start 22: hbs_vector_price_mip-lp_0
+4/7 Test #22: hbs_vector_price_mip-lp_0 ........   Passed    0.02 sec
+    Start 23: hbs_vector_price_mip-lp_1
+5/7 Test #23: hbs_vector_price_mip-lp_1 ........   Passed    0.04 sec
+    Start 24: hbs_vector_price_mip-lp_auto
+6/7 Test #24: hbs_vector_price_mip-lp_auto .....   Passed    0.02 sec
+    Start 25: hbs_unit_vector_price_bound
+7/7 Test #25: hbs_unit_vector_price_bound ......   Passed    0.44 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Total Test time (real) =   0.64 sec

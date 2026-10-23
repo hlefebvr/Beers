@@ -80,8 +80,8 @@ struct Result {
   double max_witness_duality_gap = 0;
 };
 
-// Spatial search on follower resource prices, selected automatically by
-// HiGHSBilevelSolver for supported structure. All auxiliary solves
+// Bounded spatial search on follower resource prices for supported structure.
+// All auxiliary solves
 // share one deadline. Numerical failures retain unprocessed box bounds and
 // cannot result in kOptimal. Lower bounds are repaired LP-dual bounds with
 // conservative floating-point guards; this is not rational arithmetic.

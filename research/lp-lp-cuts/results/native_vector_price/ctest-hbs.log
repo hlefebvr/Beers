@@ -1,0 +1,334 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+        Start   3: hbs_lp_backend_upstream_refused
+  1/164 Test   #3: hbs_lp_backend_upstream_refused ..............................   Passed    0.00 sec
+        Start   4: hbs_critical_price_lp-lp_0
+  2/164 Test   #4: hbs_critical_price_lp-lp_0 ...................................   Passed    0.05 sec
+        Start   5: hbs_critical_price_multibudget_lp-lp_0
+  3/164 Test   #5: hbs_critical_price_multibudget_lp-lp_0 .......................   Passed    0.03 sec
+        Start   6: hbs_critical_price_lp-lp_1
+  4/164 Test   #6: hbs_critical_price_lp-lp_1 ...................................   Passed    0.03 sec
+        Start   7: hbs_critical_price_multibudget_lp-lp_1
+  5/164 Test   #7: hbs_critical_price_multibudget_lp-lp_1 .......................   Passed    0.02 sec
+        Start   8: hbs_critical_price_lp-lp_auto
+  6/164 Test   #8: hbs_critical_price_lp-lp_auto ................................   Passed    0.03 sec
+        Start   9: hbs_critical_price_multibudget_lp-lp_auto
+  7/164 Test   #9: hbs_critical_price_multibudget_lp-lp_auto ....................   Passed    0.03 sec
+        Start  10: hbs_critical_price_lp-lp_auto_refusal
+  8/164 Test  #10: hbs_critical_price_lp-lp_auto_refusal ........................   Passed    0.03 sec
+        Start  11: hbs_critical_price_mip-lp_0
+  9/164 Test  #11: hbs_critical_price_mip-lp_0 ..................................   Passed    0.03 sec
+        Start  12: hbs_critical_price_multibudget_mip-lp_0
+ 10/164 Test  #12: hbs_critical_price_multibudget_mip-lp_0 ......................   Passed    0.02 sec
+        Start  13: hbs_critical_price_mip-lp_1
+ 11/164 Test  #13: hbs_critical_price_mip-lp_1 ..................................   Passed    0.03 sec
+        Start  14: hbs_critical_price_multibudget_mip-lp_1
+ 12/164 Test  #14: hbs_critical_price_multibudget_mip-lp_1 ......................   Passed    0.03 sec
+        Start  15: hbs_critical_price_mip-lp_auto
+ 13/164 Test  #15: hbs_critical_price_mip-lp_auto ...............................   Passed    0.03 sec
+        Start  16: hbs_critical_price_multibudget_mip-lp_auto
+ 14/164 Test  #16: hbs_critical_price_multibudget_mip-lp_auto ...................   Passed    0.02 sec
+        Start  17: hbs_critical_price_mip-lp_auto_refusal
+ 15/164 Test  #17: hbs_critical_price_mip-lp_auto_refusal .......................   Passed    0.03 sec
+        Start  18: hbs_unit_critical_price_bound
+ 16/164 Test  #18: hbs_unit_critical_price_bound ................................   Passed    0.01 sec
+        Start  19: hbs_vector_price_lp-lp_0
+ 17/164 Test  #19: hbs_vector_price_lp-lp_0 .....................................   Passed    0.03 sec
+        Start  20: hbs_vector_price_lp-lp_1
+ 18/164 Test  #20: hbs_vector_price_lp-lp_1 .....................................   Passed    0.04 sec
+        Start  21: hbs_vector_price_lp-lp_auto
+ 19/164 Test  #21: hbs_vector_price_lp-lp_auto ..................................   Passed    0.02 sec
+        Start  22: hbs_vector_price_mip-lp_0
+ 20/164 Test  #22: hbs_vector_price_mip-lp_0 ....................................   Passed    0.02 sec
+        Start  23: hbs_vector_price_mip-lp_1
+ 21/164 Test  #23: hbs_vector_price_mip-lp_1 ....................................   Passed    0.04 sec
+        Start  24: hbs_vector_price_mip-lp_auto
+ 22/164 Test  #24: hbs_vector_price_mip-lp_auto .................................   Passed    0.02 sec
+        Start  25: hbs_unit_vector_price_bound
+ 23/164 Test  #25: hbs_unit_vector_price_bound ..................................   Passed    0.43 sec
+        Start  26: hbs_unit_packing_aggregate
+ 24/164 Test  #26: hbs_unit_packing_aggregate ...................................   Passed    0.00 sec
+        Start  27: hbs_unit_packing_cuts
+ 25/164 Test  #27: hbs_unit_packing_cuts ........................................   Passed    0.00 sec
+        Start  28: hbs_unit_response_cuts
+ 26/164 Test  #28: hbs_unit_response_cuts .......................................   Passed    0.01 sec
+        Start  29: hbs_heuristic_nominal_budget
+ 27/164 Test  #29: hbs_heuristic_nominal_budget .................................   Passed    0.00 sec
+        Start  30: hbs_user_service_budget_highs
+ 28/164 Test  #30: hbs_user_service_budget_highs ................................   Passed    0.13 sec
+        Start  31: hbs_deterministic_backend_highs
+ 29/164 Test  #31: hbs_deterministic_backend_highs ..............................   Passed    0.26 sec
+        Start  32: hbs_rounding_budget_highs_effort
+ 30/164 Test  #32: hbs_rounding_budget_highs_effort .............................   Passed    0.00 sec
+        Start  33: hbs_rounding_budget_highs_retry-budget
+ 31/164 Test  #33: hbs_rounding_budget_highs_retry-budget .......................   Passed    0.00 sec
+        Start  34: hbs_rounding_budget_highs_zero
+ 32/164 Test  #34: hbs_rounding_budget_highs_zero ...............................   Passed    0.00 sec
+        Start  35: hbs_rounding_budget_highs_deadline
+ 33/164 Test  #35: hbs_rounding_budget_highs_deadline ...........................   Passed    0.00 sec
+        Start  36: hbs_rounding_budget_highs_integer
+ 34/164 Test  #36: hbs_rounding_budget_highs_integer ............................   Passed    0.00 sec
+        Start  37: hbs_rounding_budget_highs_invalid-rate
+ 35/164 Test  #37: hbs_rounding_budget_highs_invalid-rate .......................   Passed    0.00 sec
+        Start  38: hbs_rounding_budget_highs_invalid-rate-inf
+ 36/164 Test  #38: hbs_rounding_budget_highs_invalid-rate-inf ...................   Passed    0.00 sec
+        Start  39: hbs_rounding_budget_highs_persistent-wall
+ 37/164 Test  #39: hbs_rounding_budget_highs_persistent-wall ....................   Passed    0.63 sec
+        Start  40: hbs_unit_follower_unboundedness
+ 38/164 Test  #40: hbs_unit_follower_unboundedness ..............................   Passed    0.01 sec
+        Start  41: hbs_follower_unboundedness_cli
+ 39/164 Test  #41: hbs_follower_unboundedness_cli ...............................   Passed    0.21 sec
+        Start  42: hbs_follower_unboundedness_fast_arithmetic
+ 40/164 Test  #42: hbs_follower_unboundedness_fast_arithmetic ...................   Passed    0.00 sec
+        Start  43: hbs_follower_unboundedness_finite_arithmetic
+ 41/164 Test  #43: hbs_follower_unboundedness_finite_arithmetic .................   Passed    0.00 sec
+        Start  44: hbs_T1-6-2_highs_bnb
+ 42/164 Test  #44: hbs_T1-6-2_highs_bnb .........................................   Passed    0.03 sec
+        Start  45: hbs_hp1.dat-100_highs_bnb
+ 43/164 Test  #45: hbs_hp1.dat-100_highs_bnb ....................................   Passed    0.07 sec
+        Start  46: hbs_interdiction55-10_highs_bnb
+ 44/164 Test  #46: hbs_interdiction55-10_highs_bnb ..............................   Passed    0.04 sec
+        Start  47: hbs_bmilplib_110_10_tl_highs_bnb
+ 45/164 Test  #47: hbs_bmilplib_110_10_tl_highs_bnb .............................   Passed    0.23 sec
+        Start  48: hbs_bmilplib_410_8_tl_highs_bnb
+ 46/164 Test  #48: hbs_bmilplib_410_8_tl_highs_bnb ..............................   Passed    1.48 sec
+        Start  49: hbs_miblp_20_20_50_0110_15_5_highs_bnb
+ 47/164 Test  #49: hbs_miblp_20_20_50_0110_15_5_highs_bnb .......................   Passed    0.05 sec
+        Start  50: hbs_general20-20-20-20-20-2_highs_bnb
+ 48/164 Test  #50: hbs_general20-20-20-20-20-2_highs_bnb ........................   Passed    0.23 sec
+        Start  51: hbs_general20-20-10-20-20-4_highs_bnb
+ 49/164 Test  #51: hbs_general20-20-10-20-20-4_highs_bnb ........................   Passed    0.27 sec
+        Start  52: hbs_T1-6-2_pscost_highs_bnb
+ 50/164 Test  #52: hbs_T1-6-2_pscost_highs_bnb ..................................   Passed    0.02 sec
+        Start  53: hbs_hp1.dat-100_pscost_highs_bnb
+ 51/164 Test  #53: hbs_hp1.dat-100_pscost_highs_bnb .............................   Passed    0.07 sec
+        Start  54: hbs_interdiction55-10_pscost_highs_bnb
+ 52/164 Test  #54: hbs_interdiction55-10_pscost_highs_bnb .......................   Passed    0.03 sec
+        Start  55: hbs_bmilplib_110_10_tl_pscost_highs_bnb
+ 53/164 Test  #55: hbs_bmilplib_110_10_tl_pscost_highs_bnb ......................   Passed    0.26 sec
+        Start  56: hbs_bmilplib_410_8_tl_pscost_highs_bnb
+ 54/164 Test  #56: hbs_bmilplib_410_8_tl_pscost_highs_bnb .......................   Passed    1.47 sec
+        Start  57: hbs_preset_literature_upstream_refused
+ 55/164 Test  #57: hbs_preset_literature_upstream_refused .......................   Passed    0.00 sec
+        Start  58: hbs_general20-20-10-20-20-4_preset_literature_highs_bnb
+ 56/164 Test  #58: hbs_general20-20-10-20-20-4_preset_literature_highs_bnb ......   Passed    0.13 sec
+        Start  59: hbs_lp_backend_cplex_refused
+ 57/164 Test  #59: hbs_lp_backend_cplex_refused .................................   Passed    0.00 sec
+        Start  60: hbs_memory_limit_stop
+ 58/164 Test  #60: hbs_memory_limit_stop ........................................   Passed    1.42 sec
+        Start  61: hbs_presets_documented
+ 59/164 Test  #61: hbs_presets_documented .......................................   Passed    0.02 sec
+        Start  62: hbs_aux_reject_aux_bad_count
+ 60/164 Test  #62: hbs_aux_reject_aux_bad_count .................................   Passed    0.00 sec
+        Start  63: hbs_aux_reject_aux_bad_coeff
+ 61/164 Test  #63: hbs_aux_reject_aux_bad_coeff .................................   Passed    0.00 sec
+        Start  64: hbs_synth_dualfix_highs_bnb
+ 62/164 Test  #64: hbs_synth_dualfix_highs_bnb ..................................   Passed    0.02 sec
+        Start  65: hbs_synth_objconst_highs_bnb
+ 63/164 Test  #65: hbs_synth_objconst_highs_bnb .................................   Passed    0.02 sec
+        Start  66: hbs_synth_uh_response_highs_bnb
+ 64/164 Test  #66: hbs_synth_uh_response_highs_bnb ..............................   Passed    0.02 sec
+        Start  67: hbs_synth_deadrow_highs_bnb
+ 65/164 Test  #67: hbs_synth_deadrow_highs_bnb ..................................   Passed    0.02 sec
+        Start  68: hbs_synth_elastic_highs_bnb
+ 66/164 Test  #68: hbs_synth_elastic_highs_bnb ..................................   Passed    0.02 sec
+        Start  69: hbs_synth_emptyd_highs_bnb
+ 67/164 Test  #69: hbs_synth_emptyd_highs_bnb ...................................   Passed    0.02 sec
+        Start  70: hbs_synth_dualfix_llpoff_highs_bnb
+ 68/164 Test  #70: hbs_synth_dualfix_llpoff_highs_bnb ...........................   Passed    0.02 sec
+        Start  71: hbs_synth_deadrow_llpoff_highs_bnb
+ 69/164 Test  #71: hbs_synth_deadrow_llpoff_highs_bnb ...........................   Passed    0.02 sec
+        Start  72: hbs_synth_elastic_llpoff_highs_bnb
+ 70/164 Test  #72: hbs_synth_elastic_llpoff_highs_bnb ...........................   Passed    0.02 sec
+        Start  73: hbs_synth_emptyd_llpoff_highs_bnb
+ 71/164 Test  #73: hbs_synth_emptyd_llpoff_highs_bnb ............................   Passed    0.02 sec
+        Start  74: hbs_synth_release_highs_bnb
+ 72/164 Test  #74: hbs_synth_release_highs_bnb ..................................   Passed    0.02 sec
+        Start  75: hbs_synth_c1c_highs_bnb
+ 73/164 Test  #75: hbs_synth_c1c_highs_bnb ......................................   Passed    0.02 sec
+        Start  76: hbs_synth_glstand_highs_bnb
+ 74/164 Test  #76: hbs_synth_glstand_highs_bnb ..................................   Passed    0.02 sec
+        Start  77: hbs_synth_release_llpoff_highs_bnb
+ 75/164 Test  #77: hbs_synth_release_llpoff_highs_bnb ...........................   Passed    0.02 sec
+        Start  78: hbs_synth_c1c_llpoff_highs_bnb
+ 76/164 Test  #78: hbs_synth_c1c_llpoff_highs_bnb ...............................   Passed    0.02 sec
+        Start  79: hbs_synth_glstand_llpoff_highs_bnb
+ 77/164 Test  #79: hbs_synth_glstand_llpoff_highs_bnb ...........................   Passed    0.02 sec
+        Start  80: hbs_synth_optimistic_highs_bnb
+ 78/164 Test  #80: hbs_synth_optimistic_highs_bnb ...............................   Passed    0.02 sec
+        Start  81: hbs_synth_optimistic_preset_literature_highs_bnb
+ 79/164 Test  #81: hbs_synth_optimistic_preset_literature_highs_bnb .............   Passed    0.02 sec
+        Start  82: hbs_synth_optimistic_llbcoff_highs_bnb
+ 80/164 Test  #82: hbs_synth_optimistic_llbcoff_highs_bnb .......................   Passed    0.02 sec
+        Start  83: hbs_synth_optimistic_alloff_highs_bnb
+ 81/164 Test  #83: hbs_synth_optimistic_alloff_highs_bnb ........................   Passed    0.02 sec
+        Start  84: hbs_synth_ulfix_dualfix_highs_bnb
+ 82/164 Test  #84: hbs_synth_ulfix_dualfix_highs_bnb ............................   Passed    0.02 sec
+        Start  85: hbs_synth_dualfix_inf_highs_bnb
+ 83/164 Test  #85: hbs_synth_dualfix_inf_highs_bnb ..............................   Passed    0.02 sec
+        Start  86: hbs_synth_gatemix_highs_bnb
+ 84/164 Test  #86: hbs_synth_gatemix_highs_bnb ..................................   Passed    0.02 sec
+        Start  87: hbs_synth_gatemix_classicgate_highs_bnb
+ 85/164 Test  #87: hbs_synth_gatemix_classicgate_highs_bnb ......................   Passed    0.02 sec
+        Start  88: hbs_general20-20-20-20-20-2_j2_highs_bnb
+ 86/164 Test  #88: hbs_general20-20-20-20-20-2_j2_highs_bnb .....................   Passed    0.23 sec
+        Start  89: hbs_unit_ll_presolve_signs
+ 87/164 Test  #89: hbs_unit_ll_presolve_signs ...................................   Passed    0.00 sec
+        Start  90: hbs_unit_ll_presolve_emptyd
+ 88/164 Test  #90: hbs_unit_ll_presolve_emptyd ..................................   Passed    0.00 sec
+        Start  91: hbs_unit_ll_presolve_domb
+ 89/164 Test  #91: hbs_unit_ll_presolve_domb ....................................   Passed    0.00 sec
+        Start  92: hbs_unit_ll_presolve_forced
+ 90/164 Test  #92: hbs_unit_ll_presolve_forced ..................................   Passed    0.00 sec
+        Start  93: hbs_unit_ll_presolve_c3
+ 91/164 Test  #93: hbs_unit_ll_presolve_c3 ......................................   Passed    0.00 sec
+        Start  94: hbs_unit_ul_presolve
+ 92/164 Test  #94: hbs_unit_ul_presolve .........................................   Passed    0.00 sec
+        Start  95: hbs_unit_ll_presolve_release
+ 93/164 Test  #95: hbs_unit_ll_presolve_release .................................   Passed    0.00 sec
+        Start  96: hbs_unit_ll_presolve_c1c
+ 94/164 Test  #96: hbs_unit_ll_presolve_c1c .....................................   Passed    0.00 sec
+        Start  97: hbs_unit_ll_presolve_glstand
+ 95/164 Test  #97: hbs_unit_ll_presolve_glstand .................................   Passed    0.00 sec
+        Start  98: hbs_unit_sd_bound_tree25
+ 96/164 Test  #98: hbs_unit_sd_bound_tree25 .....................................   Passed    0.19 sec
+        Start  99: hbs_unit_sd_bound_rndgraph25
+ 97/164 Test  #99: hbs_unit_sd_bound_rndgraph25 .................................   Passed    0.18 sec
+        Start 100: hbs_sd_exact_tree25_highs_bnb
+ 98/164 Test #100: hbs_sd_exact_tree25_highs_bnb ................................   Passed    0.53 sec
+        Start 101: hbs_sd_exact_rndgraph25_highs_bnb
+ 99/164 Test #101: hbs_sd_exact_rndgraph25_highs_bnb ............................   Passed    0.35 sec
+        Start 102: hbs_unit_cut_validity
+100/164 Test #102: hbs_unit_cut_validity ........................................   Passed    0.40 sec
+        Start 103: hbs_unit_cut_validity_rowpair
+101/164 Test #103: hbs_unit_cut_validity_rowpair ................................   Passed    1.62 sec
+        Start 104: hbs_unit_sd_bruteforce
+102/164 Test #104: hbs_unit_sd_bruteforce .......................................   Passed    0.02 sec
+        Start 105: hbs_unit_sd_bruteforce_cont
+103/164 Test #105: hbs_unit_sd_bruteforce_cont ..................................   Passed    0.02 sec
+        Start 106: hbs_unit_sd_bruteforce_twobud
+104/164 Test #106: hbs_unit_sd_bruteforce_twobud ................................   Passed    0.02 sec
+        Start 107: hbs_unit_sd_cert_refusal_ulrow
+105/164 Test #107: hbs_unit_sd_cert_refusal_ulrow ...............................   Passed    0.01 sec
+        Start 108: hbs_unit_sd_cert_refusal_fracphi
+106/164 Test #108: hbs_unit_sd_cert_refusal_fracphi .............................   Passed    0.01 sec
+        Start 109: hbs_unit_sd_cert_refusal_lbbox
+107/164 Test #109: hbs_unit_sd_cert_refusal_lbbox ...............................   Passed    0.00 sec
+        Start 110: hbs_unit_sd_cert_refusal_mixrow
+108/164 Test #110: hbs_unit_sd_cert_refusal_mixrow ..............................   Passed    0.01 sec
+        Start 111: hbs_unit_sd_cert_refusal_nonlam
+109/164 Test #111: hbs_unit_sd_cert_refusal_nonlam ..............................   Passed    0.01 sec
+        Start 112: hbs_unit_sd_rootagg_delivery
+110/164 Test #112: hbs_unit_sd_rootagg_delivery .................................   Passed    0.02 sec
+        Start 113: hbs_synth_nolink_highs_bnb
+111/164 Test #113: hbs_synth_nolink_highs_bnb ...................................   Passed    0.04 sec
+        Start 114: hbs_T1-6-2_sdoff_highs_bnb
+112/164 Test #114: hbs_T1-6-2_sdoff_highs_bnb ...................................   Passed    0.02 sec
+        Start 115: hbs_hp1.dat-100_sdoff_highs_bnb
+113/164 Test #115: hbs_hp1.dat-100_sdoff_highs_bnb ..............................   Passed    0.07 sec
+        Start 116: hbs_interdiction55-10_sdoff_highs_bnb
+114/164 Test #116: hbs_interdiction55-10_sdoff_highs_bnb ........................   Passed    0.03 sec
+        Start 117: hbs_general20-20-10-20-20-4_rootprimal_highs_bnb
+115/164 Test #117: hbs_general20-20-10-20-20-4_rootprimal_highs_bnb .............   Passed    0.27 sec
+        Start 118: hbs_rootprimal_alive
+116/164 Test #118: hbs_rootprimal_alive .........................................   Passed    0.52 sec
+        Start 119: hbs_rootprimal_off
+117/164 Test #119: hbs_rootprimal_off ...........................................   Passed    0.18 sec
+        Start 120: hbs_dvs_nopoint_repro
+118/164 Test #120: hbs_dvs_nopoint_repro ........................................   Passed    5.71 sec
+        Start 121: hbs_node_padm_work_budget
+119/164 Test #121: hbs_node_padm_work_budget ....................................   Passed   12.31 sec
+        Start 122: hbs_node_padm_load_independent
+120/164 Test #122: hbs_node_padm_load_independent ...............................   Passed   12.09 sec
+        Start 123: hbs_user_heur_order
+121/164 Test #123: hbs_user_heur_order ..........................................   Passed    0.27 sec
+        Start 124: hbs_user_heur_node
+122/164 Test #124: hbs_user_heur_node ...........................................   Passed    0.26 sec
+        Start 125: hbs_user_heur_sepa
+123/164 Test #125: hbs_user_heur_sepa ...........................................   Passed    0.51 sec
+        Start 126: hbs_user_heur_rootdone
+124/164 Test #126: hbs_user_heur_rootdone .......................................   Passed    0.46 sec
+        Start 127: hbs_user_heur_nodeaccept
+125/164 Test #127: hbs_user_heur_nodeaccept .....................................   Passed    0.02 sec
+        Start 128: hbs_user_heur_bogus
+126/164 Test #128: hbs_user_heur_bogus ..........................................   Passed    0.52 sec
+        Start 129: hbs_user_heur_det
+127/164 Test #129: hbs_user_heur_det ............................................   Passed    4.31 sec
+        Start 130: hbs_user_heur_flooddet
+128/164 Test #130: hbs_user_heur_flooddet .......................................   Passed    0.03 sec
+        Start 131: hbs_user_heur_primal
+129/164 Test #131: hbs_user_heur_primal .........................................   Passed    0.48 sec
+        Start 132: hbs_user_heur_primaldeadline
+130/164 Test #132: hbs_user_heur_primaldeadline .................................   Passed    3.01 sec
+        Start 133: hbs_user_heur_respopt
+131/164 Test #133: hbs_user_heur_respopt ........................................   Passed    0.72 sec
+        Start 134: hbs_user_heur_respopt_hp1
+132/164 Test #134: hbs_user_heur_respopt_hp1 ....................................   Passed    0.07 sec
+        Start 135: hbs_user_heur_response
+133/164 Test #135: hbs_user_heur_response .......................................   Passed    0.02 sec
+        Start 136: hbs_user_heur_response_corner
+134/164 Test #136: hbs_user_heur_response_corner ................................   Passed    0.02 sec
+        Start 137: hbs_user_heur_nodebudget
+135/164 Test #137: hbs_user_heur_nodebudget .....................................   Passed    0.02 sec
+        Start 138: hbs_user_heur_flood
+136/164 Test #138: hbs_user_heur_flood ..........................................   Passed    1.25 sec
+        Start 139: hbs_user_heur_nodepub
+137/164 Test #139: hbs_user_heur_nodepub ........................................   Passed    0.25 sec
+        Start 140: hbs_user_heur_nodeindep
+138/164 Test #140: hbs_user_heur_nodeindep ......................................   Passed    0.26 sec
+        Start 141: hbs_user_heur_cap
+139/164 Test #141: hbs_user_heur_cap ............................................   Passed    0.57 sec
+        Start 142: hbs_user_heur_throw
+140/164 Test #142: hbs_user_heur_throw ..........................................   Passed    0.25 sec
+        Start 143: hbs_user_heur_accept
+141/164 Test #143: hbs_user_heur_accept .........................................   Passed    0.02 sec
+        Start 144: hbs_user_heur_reject
+142/164 Test #144: hbs_user_heur_reject .........................................   Passed    0.26 sec
+        Start 145: hbs_user_heur_invalid
+143/164 Test #145: hbs_user_heur_invalid ........................................   Passed    0.25 sec
+        Start 146: hbs_user_heur_portfolio_general20
+144/164 Test #146: hbs_user_heur_portfolio_general20 ............................   Passed    0.52 sec
+        Start 147: hbs_user_heur_portfolio_hp1
+145/164 Test #147: hbs_user_heur_portfolio_hp1 ..................................   Passed    0.12 sec
+        Start 148: hbs_user_heur_T1-6-2_nobuiltin_highs_bnb
+146/164 Test #148: hbs_user_heur_T1-6-2_nobuiltin_highs_bnb .....................   Passed    0.02 sec
+        Start 149: hbs_user_heur_hp1.dat-100_nobuiltin_highs_bnb
+147/164 Test #149: hbs_user_heur_hp1.dat-100_nobuiltin_highs_bnb ................   Passed    0.04 sec
+        Start 150: hbs_user_heur_interdiction55-10_nobuiltin_highs_bnb
+148/164 Test #150: hbs_user_heur_interdiction55-10_nobuiltin_highs_bnb ..........   Passed    0.03 sec
+        Start 151: hbs_user_heur_general20-20-10-20-20-4_nobuiltin_highs_bnb
+149/164 Test #151: hbs_user_heur_general20-20-10-20-20-4_nobuiltin_highs_bnb ....   Passed    0.24 sec
+        Start 152: hbs_user_heur_bmilplib_110_10_nobuiltin_highs_bnb
+150/164 Test #152: hbs_user_heur_bmilplib_110_10_nobuiltin_highs_bnb ............   Passed    0.10 sec
+        Start 153: hbs_user_heur_miblp_20_20_50_0110_15_5_nobuiltin_highs_bnb
+151/164 Test #153: hbs_user_heur_miblp_20_20_50_0110_15_5_nobuiltin_highs_bnb ...   Passed    0.04 sec
+        Start 154: hbs_user_heur_example
+152/164 Test #154: hbs_user_heur_example ........................................   Passed    0.05 sec
+        Start 155: hbs_user_heur_example_nobuiltin
+153/164 Test #155: hbs_user_heur_example_nobuiltin ..............................   Passed    0.46 sec
+        Start 156: hbs_unit_node_lp_trace
+154/164 Test #156: hbs_unit_node_lp_trace .......................................   Passed    0.01 sec
+        Start 157: hbs_node_lp_trace_integration
+155/164 Test #157: hbs_node_lp_trace_integration ................................   Passed    0.68 sec
+        Start 158: hbs_unit_lambda_sparse
+156/164 Test #158: hbs_unit_lambda_sparse .......................................   Passed    0.00 sec
+        Start 159: hbs_lambda_sparse_identity
+157/164 Test #159: hbs_lambda_sparse_identity ...................................   Passed    0.42 sec
+        Start 160: hbs_lambda_sparse_parallel
+158/164 Test #160: hbs_lambda_sparse_parallel ...................................   Passed    0.25 sec
+        Start 161: hbs_ekk_persist_integration
+159/164 Test #161: hbs_ekk_persist_integration ..................................   Passed    1.21 sec
+        Start 162: hbs_ekk_ar_position_integration
+160/164 Test #162: hbs_ekk_ar_position_integration ..............................   Passed    0.45 sec
+        Start 163: hbs_lambda_probe_propagation_identity
+161/164 Test #163: hbs_lambda_probe_propagation_identity ........................   Passed    4.46 sec
+        Start 164: hbs_unit_compl_branching
+162/164 Test #164: hbs_unit_compl_branching .....................................   Passed    0.25 sec
+        Start 165: hbs_unit_compl_branching_promotion
+163/164 Test #165: hbs_unit_compl_branching_promotion ...........................   Passed    1.26 sec
+        Start 166: hbs_unit_compl_check_consistency
+164/164 Test #166: hbs_unit_compl_check_consistency .............................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 164
+
+Total Test time (real) =  68.06 sec

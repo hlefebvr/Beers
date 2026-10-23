@@ -62,6 +62,30 @@ if(BUILD_BILEVEL)
   add_test(NAME hbs_unit_critical_price_bound COMMAND hbs-test-critical-price-bound)
   set_tests_properties(hbs_unit_critical_price_bound PROPERTIES TIMEOUT 120)
 
+  foreach(_mode lp-lp mip-lp)
+    foreach(_enabled 0 1 auto)
+      set(_vector_env "HBS_VECTOR_PRICE_BOUND=${_enabled}")
+      set(_vector_args --forbid "vector-price-bound")
+      if(_enabled STREQUAL "auto")
+        set(_vector_env --unset=HBS_VECTOR_PRICE_BOUND)
+      elseif(_enabled STREQUAL "1")
+        set(_vector_args --require [=[vector-price-bound.*matched=1.*dimensions=2.*added=1]=])
+      endif()
+      add_test(NAME "hbs_vector_price_${_mode}_${_enabled}"
+        COMMAND ${CMAKE_COMMAND} -E env ${_vector_env}
+          ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+          --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+          --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/vector_price_tworesources"
+          --time-limit 30 --relaxation "${_mode}" --threads 1
+          --require-optimal ${_vector_args})
+    endforeach()
+  endforeach()
+  add_executable(hbs-test-vector-price-bound TestVectorPriceBound.cpp)
+  target_link_libraries(hbs-test-vector-price-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-vector-price-bound PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_vector_price_bound COMMAND hbs-test-vector-price-bound)
+  set_tests_properties(hbs_unit_vector_price_bound PROPERTIES TIMEOUT 120)
+
   add_executable(hbs-test-packing-aggregate TestPackingAggregateCuts.cpp)
   target_link_libraries(hbs-test-packing-aggregate PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-packing-aggregate PRIVATE cxx_std_17)

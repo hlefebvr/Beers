@@ -48,8 +48,7 @@ bool finite_positive(double value) {
 
 bool validate(const Data& d, std::string& why) {
   const int n = d.item_count;
-  if (settings.max_items <= 0 || n <= 0 || n > settings.max_items ||
-      n > (std::numeric_limits<int>::max() - 1) / 5 ||
+  if (n <= 0 || n > (std::numeric_limits<int>::max() - 1) / 5 ||
       d.p.size() != size_t(n) || d.d.size() != d.leader_rows.size() ||
       d.b.size() != d.follower_rows.size() || d.follower_rows.empty()) {
     why = "inconsistent packing dimensions or no follower resource row";
@@ -356,7 +355,7 @@ class Search {
     check(h.setOptionValue("simplex_iteration_limit", (HighsInt)std::max<long long>(
         0, (long long)o.max_simplex_iterations-r.simplex_iterations)), "auxiliary iteration limit");
     const HighsStatus status = h.run();
-    r.simplex_iterations += std::max(0, h.getInfo().simplex_iteration_count);
+    r.simplex_iterations += std::max<HighsInt>(0, h.getInfo().simplex_iteration_count);
     ++r.lp_solves;
     if (h.getModelStatus() == HighsModelStatus::kTimeLimit)
       fail(Status::kTimeLimit, "auxiliary LP reached the shared time limit");
@@ -412,15 +411,30 @@ class Search {
   }
   void repair_packing(std::vector<double>& x, const std::vector<Row>& rows,
                       const std::vector<double>& rhs) const {
-    // A tiny inward guard also covers a rounded sum that happens to land
-    // just below a tight budget. Zero variables remain exact zero.
-    double scale = 1 - std::min(0.5, static_cast<double>(arithmetic_guard(1, n)));
+    // An outward activity upper bound makes the repair valid even when
+    // long double has double precision and a positive product underflows.
+    // All coefficients and coordinates are nonnegative. Uniform downward
+    // scaling therefore preserves the box/gates and satisfies every row.
+    const long double ld_inf = std::numeric_limits<long double>::infinity();
+    long double scale = 1.0L;
     for (size_t i = 0; i < rows.size(); ++i) {
       long double lhs = 0;
-      for (const auto& e : rows[i]) lhs += (long double)e.value * x[e.column];
-      if (lhs > rhs[i]) scale = std::min(scale, down((long double)rhs[i] / lhs));
+      for (const auto& e : rows[i]) {
+        if (x[e.column] == 0.0) continue;
+        const long double product = std::nextafter(
+            (long double)e.value * x[e.column], ld_inf);
+        lhs = std::nextafter(lhs + product, ld_inf);
+      }
+      if (lhs > rhs[i]) {
+        // Infinite outward activity safely forces the zero vector. A
+        // quotient rounded to zero may step negative; clamp it back to zero.
+        const long double row_scale = std::max(0.0L,
+            std::nextafter((long double)rhs[i] / lhs, -ld_inf));
+        scale = std::min(scale, row_scale);
+      }
     }
-    for (double& v : x) v = std::max(0.0, v * scale * (1 - 64 * eps));
+    for (double& v : x)
+      if (v != 0.0) v = std::max(0.0, down((long double)v * scale));
   }
   std::vector<double> evaluate(std::vector<double> x) {
     for (double& v : x) {

@@ -79,6 +79,8 @@ def read_run(directories, names, parse_log, reltol):
             record["packing_summary"] = re.findall(r"^\[packing-cuts\].*$", text, re.M)
             record["response_summary"] = re.findall(r"^\[response-cuts\].*$", text, re.M)
             record["critical_price_summary"] = re.findall(r"^\[critical-price-bound\].*$", text, re.M)
+            record["vector_price_summary"] = re.findall(r"^\[vector-price-bound\].*$", text, re.M)
+            record["vector_price_added"] = sum(int(x) for x in re.findall(r"^\[vector-price-bound\].*?\badded=(\d+)", text, re.M))
             record["packing_aggregate_added"] = sum(int(x) for x in re.findall(r"^\[packing-cuts\].*?\baggregate=(\d+)", text, re.M))
             record["critical_price_added"] = sum(int(x) for x in re.findall(r"^\[critical-price-bound\].*?\badded=(\d+)", text, re.M))
             record["packing_policy_added"] = sum(int(x) for x in re.findall(r"^\[packing-cuts\].*?\bpolicies=(\d+)", text, re.M))
