@@ -1,0 +1,2918 @@
+{
+  "method": "exact integer critical prices, fractional leader greedy, exact follower witness; no native solver",
+  "instances_verified": 30,
+  "relative_gap_tolerance": "1/10000",
+  "native_flags": [],
+  "results": [
+    {
+      "exact_optimum": "12372853/8099",
+      "optimum_decimal": "1527.70132115075935300654401777997283615261143",
+      "critical_price": "81/91",
+      "critical_prices_checked": 101,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "1704",
+      "follower_profit_exact": "12372853/8099",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-300-100-4-1",
+      "items": 300,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-300-100-4-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-300-100-4-1.mps.gz",
+        "aux_sha256": "a205f43f649ee46e06a4c01347f6bbd09d2a8dc23932fbc298cb637c144a2b7c",
+        "mps_sha256": "b1d16ab4d1b957bce1fbcd80ecbef656708b82ee1960c1ecf272ca9f0d0ab41b"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-300-100-4-1.log",
+          "status": "Optimal",
+          "primal": "1527.70132115",
+          "dual": "1527.58865248",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "1.81",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-300-100-4-1.log",
+          "status": "Optimal",
+          "primal": "1527.70132115",
+          "dual": "1527.70132115",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.07",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "1527.7",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-300-100-4-1.log",
+          "status": "Optimal",
+          "primal": "1527.70132115",
+          "dual": "1527.58865248",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "1.62",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-300-100-4-1.log",
+          "status": "Optimal",
+          "primal": "1527.70132115",
+          "dual": "1527.70132115",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.07",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "1527.7",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-300-100-4-1.log",
+          "status": "Optimal",
+          "primal": "1527.70132115",
+          "dual": "1527.58865248",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "1.62",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-300-100-4-1.log",
+          "status": "Optimal",
+          "primal": "1527.70132115",
+          "dual": "1527.70132115",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.07",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "1527.7",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.05405478924512863
+    },
+    {
+      "exact_optimum": "856286/287",
+      "optimum_decimal": "2983.57491289198606271777003484320557491289199",
+      "critical_price": "6/7",
+      "critical_prices_checked": 101,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "3411",
+      "follower_profit_exact": "856286/287",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-300-100-4-2",
+      "items": 300,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-300-100-4-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-300-100-4-2.mps.gz",
+        "aux_sha256": "170f4c486c4a16917c6491c96ed0a4159e7ebeed41d58e6c3fdaaad07d58e353",
+        "mps_sha256": "865fe2bf347bc7517a06cbbfa7d5481f0bba11c26a9de1cdbe2abbcb78937789"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-300-100-4-2.log",
+          "status": "Optimal",
+          "primal": "2983.57491289",
+          "dual": "2983.34637159",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.22",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-300-100-4-2.log",
+          "status": "Optimal",
+          "primal": "2983.86759582",
+          "dual": "2983.57491289",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.06",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2983.57",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-300-100-4-2.log",
+          "status": "Optimal",
+          "primal": "2983.57491289",
+          "dual": "2983.34637159",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.91",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-300-100-4-2.log",
+          "status": "Optimal",
+          "primal": "2983.65853659",
+          "dual": "2983.57491289",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.06",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2983.57",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-300-100-4-2.log",
+          "status": "Optimal",
+          "primal": "2983.57491289",
+          "dual": "2983.43386516",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.82",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-300-100-4-2.log",
+          "status": "Optimal",
+          "primal": "2983.82578397",
+          "dual": "2983.57491289",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.06",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2983.57",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.05776374787092209
+    },
+    {
+      "exact_optimum": "2105306/365",
+      "optimum_decimal": "5767.96164383561643835616438356164383561643836",
+      "critical_price": "16/15",
+      "critical_prices_checked": 367,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "3563",
+      "follower_profit_exact": "2105306/365",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-400-100-1-2",
+      "items": 400,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-1-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-1-2.mps.gz",
+        "aux_sha256": "41c0ef8b60953781f571085e4feee01e6ba9f0a45255495c9fad7b701de60060",
+        "mps_sha256": "ec99e2dc29b1ade6a3b54a9180b55b96d202fb09db824002e82f2829f87c25f4"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-400-100-1-2.log",
+          "status": "Optimal",
+          "primal": "5767.96164384",
+          "dual": "5767.81608676",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "1.89",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-400-100-1-2.log",
+          "status": "Optimal",
+          "primal": "5767.96164384",
+          "dual": "5767.96164384",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.10",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5767.96",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-400-100-1-2.log",
+          "status": "Optimal",
+          "primal": "5767.96164384",
+          "dual": "5767.81608676",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.04",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-400-100-1-2.log",
+          "status": "Optimal",
+          "primal": "5768.30591957",
+          "dual": "5767.96164384",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "1.53",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5767.96",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-400-100-1-2.log",
+          "status": "Optimal",
+          "primal": "5767.96164384",
+          "dual": "5767.81608676",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "1.81",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-400-100-1-2.log",
+          "status": "Optimal",
+          "primal": "5768.09561404",
+          "dual": "5767.96164384",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "1.19",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5767.96",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.20160948485136032
+    },
+    {
+      "exact_optimum": "3455420/897",
+      "optimum_decimal": "3852.19620958751393534002229654403567447045708",
+      "critical_price": "66/65",
+      "critical_prices_checked": 288,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "3563",
+      "follower_profit_exact": "3455420/897",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-400-100-2-2",
+      "items": 400,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-2-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-2-2.mps.gz",
+        "aux_sha256": "4f36d108f96a92f181d88058fef83ee163e6f8f0f028ddc073b5714c10f5887d",
+        "mps_sha256": "da0741b8cb6d70a251f28efa058f13cc2b06a82c8c1841a48549b3f7e7f37ba5"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-400-100-2-2.log",
+          "status": "Optimal",
+          "primal": "3852.3122449",
+          "dual": "3852.16930233",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "7.52",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-400-100-2-2.log",
+          "status": "Optimal",
+          "primal": "3852.34219269",
+          "dual": "3852.19620959",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.13",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3852.2",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-400-100-2-2.log",
+          "status": "Optimal",
+          "primal": "3852.3122449",
+          "dual": "3852.05025205",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "13.16",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-400-100-2-2.log",
+          "status": "Optimal",
+          "primal": "3852.51827614",
+          "dual": "3852.19620959",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.13",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3852.2",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-400-100-2-2.log",
+          "status": "Optimal",
+          "primal": "3852.3122449",
+          "dual": "3852.10741301",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "11.15",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-400-100-2-2.log",
+          "status": "Optimal",
+          "primal": "3852.3122449",
+          "dual": "3852.19620959",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.13",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3852.2",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.1583203822374344
+    },
+    {
+      "exact_optimum": "317682/119",
+      "optimum_decimal": "2669.59663865546218487394957983193277310924370",
+      "critical_price": "9/7",
+      "critical_prices_checked": 99,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "1912",
+      "follower_profit_exact": "317682/119",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-400-100-3-1",
+      "items": 400,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-3-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-3-1.mps.gz",
+        "aux_sha256": "e45fcccc642e4aa87e5295fbd169b352e6b495fda87ace806d9995d166e011c5",
+        "mps_sha256": "5785193ab5c689352febad87fcb2cf57cefdc8330941349f4b5162a32cace30c"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-400-100-3-1.log",
+          "status": "Optimal",
+          "primal": "2669.59663866",
+          "dual": "2669.47267939",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.48",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-400-100-3-1.log",
+          "status": "Optimal",
+          "primal": "2669.80462725",
+          "dual": "2669.59663866",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.11",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2669.6",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-400-100-3-1.log",
+          "status": "Optimal",
+          "primal": "2669.59663866",
+          "dual": "2669.59663866",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.70",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-400-100-3-1.log",
+          "status": "Optimal",
+          "primal": "2669.59663866",
+          "dual": "2669.59663866",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.11",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2669.6",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-400-100-3-1.log",
+          "status": "Optimal",
+          "primal": "2669.59663866",
+          "dual": "2669.47267939",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.66",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-400-100-3-1.log",
+          "status": "Optimal",
+          "primal": "2669.59663866",
+          "dual": "2669.59663866",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.11",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2669.6",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.06718780100345612
+    },
+    {
+      "exact_optimum": "5945769/1232",
+      "optimum_decimal": "4826.11120129870129870129870129870129870129870",
+      "critical_price": "33/28",
+      "critical_prices_checked": 99,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "3828",
+      "follower_profit_exact": "5945769/1232",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-400-100-3-2",
+      "items": 400,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-3-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-3-2.mps.gz",
+        "aux_sha256": "01120bf5fccf95f9ae646262b8e8346e885dc5a7354b33df2244ad867fe4c3e6",
+        "mps_sha256": "6c78c28b795b9d39dd6cc1f00791e8fe8f03413deb5a6a92ce1f8c829960f59f"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-400-100-3-2.log",
+          "status": "Optimal",
+          "primal": "4826.1112013",
+          "dual": "4826.1112013",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.14",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-400-100-3-2.log",
+          "status": "Optimal",
+          "primal": "4826.36363636",
+          "dual": "4826.1112013",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4826.11",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-400-100-3-2.log",
+          "status": "Optimal",
+          "primal": "4826.1112013",
+          "dual": "4826.1112013",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.14",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-400-100-3-2.log",
+          "status": "Optimal",
+          "primal": "4826.36363636",
+          "dual": "4826.1112013",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4826.11",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-400-100-3-2.log",
+          "status": "Optimal",
+          "primal": "4826.1112013",
+          "dual": "4826.1112013",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.13",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-400-100-3-2.log",
+          "status": "Optimal",
+          "primal": "4826.36363636",
+          "dual": "4826.1112013",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4826.11",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.07092588394880295
+    },
+    {
+      "exact_optimum": "11311549/5551",
+      "optimum_decimal": "2037.74977481534858584038911907764366780760223",
+      "critical_price": "81/91",
+      "critical_prices_checked": 99,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "2275",
+      "follower_profit_exact": "11311549/5551",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-400-100-4-1",
+      "items": 400,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-4-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-4-1.mps.gz",
+        "aux_sha256": "9ff0ee1bacadd2a336fa766a4598b10dcd5b4f80baf5b6967f4be1e0f3f7ddc3",
+        "mps_sha256": "4b8c184290fea78d9cf61a4938d8f00a1cb1d77e719be2f9a7bd253721386e9a"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-400-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2037.74977482",
+          "dual": "2037.55555556",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.77",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-400-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2037.74977482",
+          "dual": "2037.74977482",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.11",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2037.75",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-400-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2037.74977482",
+          "dual": "2037.55555556",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.59",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-400-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2037.74977482",
+          "dual": "2037.74977482",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.10",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2037.75",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-400-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2037.74977482",
+          "dual": "2037.55555556",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.81",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-400-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2037.74977482",
+          "dual": "2037.74977482",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.10",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2037.75",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.06879042834043503
+    },
+    {
+      "exact_optimum": "13051249/2301",
+      "optimum_decimal": "5671.99000434593654932637983485441112559756628",
+      "critical_price": "29/39",
+      "critical_prices_checked": 99,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "6835",
+      "follower_profit_exact": "13051249/2301",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-400-100-4-3",
+      "items": 400,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-4-3.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-4-3.mps.gz",
+        "aux_sha256": "4f93351a1960df3f24288a2d634b15e52cb34bff7725780a8df05f9a28863de6",
+        "mps_sha256": "dc19aff2ee0ae970ce794852e88369f2ac07f75b8621e03263f6e116318ffc73"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-400-100-4-3.log",
+          "status": "Optimal",
+          "primal": "5671.99000435",
+          "dual": "5671.57692308",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "1.60",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-400-100-4-3.log",
+          "status": "Optimal",
+          "primal": "5671.99000435",
+          "dual": "5671.99000435",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5671.99",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-400-100-4-3.log",
+          "status": "Optimal",
+          "primal": "5671.99000435",
+          "dual": "5671.57692308",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "1.66",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-400-100-4-3.log",
+          "status": "Optimal",
+          "primal": "5671.99000435",
+          "dual": "5671.99000435",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5671.99",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-400-100-4-3.log",
+          "status": "Optimal",
+          "primal": "5671.99000435",
+          "dual": "5671.57692308",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "1.62",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-400-100-4-3.log",
+          "status": "Optimal",
+          "primal": "5671.99000435",
+          "dual": "5671.99000435",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5671.99",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.07579649984836578
+    },
+    {
+      "exact_optimum": "1127650/429",
+      "optimum_decimal": "2628.55477855477855477855477855477855477855478",
+      "critical_price": "43/33",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "1777",
+      "follower_profit_exact": "1127650/429",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-400-100-5-1",
+      "items": 400,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-5-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-5-1.mps.gz",
+        "aux_sha256": "51455eb7e2df5feab47fa8edec95e8f1f316e5689123a67df4f68078062b08d4",
+        "mps_sha256": "294b866cd4d32d915a992b2ece6451db0261607f1f242ddbe2c2033920005c41"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-400-100-5-1.log",
+          "status": "Optimal",
+          "primal": "2628.55477855",
+          "dual": "2628.55477855",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "3.95",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-400-100-5-1.log",
+          "status": "Optimal",
+          "primal": "2628.55477855",
+          "dual": "2628.55477855",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.11",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2628.55",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-400-100-5-1.log",
+          "status": "Optimal",
+          "primal": "2628.55477855",
+          "dual": "2628.40112994",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "5.35",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-400-100-5-1.log",
+          "status": "Optimal",
+          "primal": "2628.55477855",
+          "dual": "2628.55477855",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.11",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2628.55",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-400-100-5-1.log",
+          "status": "Optimal",
+          "primal": "2628.55477855",
+          "dual": "2628.55477855",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.45",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-400-100-5-1.log",
+          "status": "Optimal",
+          "primal": "2628.55477855",
+          "dual": "2628.55477855",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.11",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2628.55",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.06855224072933197
+    },
+    {
+      "exact_optimum": "4395609/949",
+      "optimum_decimal": "4631.83245521601685985247629083245521601685985",
+      "critical_price": "31/26",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "3563",
+      "follower_profit_exact": "4395609/949",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-400-100-5-2",
+      "items": 400,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-5-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-5-2.mps.gz",
+        "aux_sha256": "b843a7febd89eee4b4a708ab25491564a28e67b2e6cb6cd7b4b30356569f166f",
+        "mps_sha256": "d96f22866ac7e747bb84813abb59b6bce64349ea4230ba9b352bfd5bd1cc7e06"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-400-100-5-2.log",
+          "status": "Optimal",
+          "primal": "4631.83245522",
+          "dual": "4631.83245522",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.14",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-400-100-5-2.log",
+          "status": "Optimal",
+          "primal": "4631.83245522",
+          "dual": "4631.83245522",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4631.83",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-400-100-5-2.log",
+          "status": "Optimal",
+          "primal": "4631.83245522",
+          "dual": "4631.70625",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.15",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-400-100-5-2.log",
+          "status": "Optimal",
+          "primal": "4631.83245522",
+          "dual": "4631.83245522",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4631.83",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-400-100-5-2.log",
+          "status": "Optimal",
+          "primal": "4631.83245522",
+          "dual": "4631.70625",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.17",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-400-100-5-2.log",
+          "status": "Optimal",
+          "primal": "4631.83245522",
+          "dual": "4631.83245522",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4631.83",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.07276234030723572
+    },
+    {
+      "exact_optimum": "48227/18",
+      "optimum_decimal": "2679.27777777777777777777777777777777777777778",
+      "critical_price": "23/18",
+      "critical_prices_checked": 51,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "1929",
+      "follower_profit_exact": "48227/18",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-400-100-8-1",
+      "items": 400,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-8-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-8-1.mps.gz",
+        "aux_sha256": "6ab41dd3d21b88de899cb7410d2c4e477aaf9319f8e23e7dcb16819cc7f36208",
+        "mps_sha256": "1b42783eb63cd18ca68abf4a9bcb4eafe033c5944ab54b26a296ae4513e054f3"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-400-100-8-1.log",
+          "status": "Optimal",
+          "primal": "2679.27777778",
+          "dual": "2679.27777778",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "8.89",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-400-100-8-1.log",
+          "status": "Optimal",
+          "primal": "2679.27777778",
+          "dual": "2679.27777778",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2679.28",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-400-100-8-1.log",
+          "status": "Optimal",
+          "primal": "2679.27777778",
+          "dual": "2679.27777778",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "8.38",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-400-100-8-1.log",
+          "status": "Optimal",
+          "primal": "2679.27777778",
+          "dual": "2679.27777778",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2679.28",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-400-100-8-1.log",
+          "status": "Optimal",
+          "primal": "2679.27777778",
+          "dual": "2679.27777778",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "6.85",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-400-100-8-1.log",
+          "status": "Optimal",
+          "primal": "2679.27777778",
+          "dual": "2679.27777778",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2679.28",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.04552137106657028
+    },
+    {
+      "exact_optimum": "9654741/1988",
+      "optimum_decimal": "4856.50955734406438631790744466800804828973843",
+      "critical_price": "33/28",
+      "critical_prices_checked": 51,
+      "zero_leader_weights": 4,
+      "leader_budget_used_exact": "3863",
+      "follower_profit_exact": "9654741/1988",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-400-100-8-2",
+      "items": 400,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-8-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-400-100-8-2.mps.gz",
+        "aux_sha256": "c5713fceb275e540c5f9fe1375e5a806c83bf53a349f3ed7b838dbc9e15a2133",
+        "mps_sha256": "c3ba5f9c2a9bf792fca8bf443d08dd3b8c002ffc3dd0571ef2950812e160b190"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-400-100-8-2.log",
+          "status": "Optimal",
+          "primal": "4856.50955734",
+          "dual": "4856.50955734",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.17",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-400-100-8-2.log",
+          "status": "Optimal",
+          "primal": "4856.50955734",
+          "dual": "4856.50955734",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4856.51",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-400-100-8-2.log",
+          "status": "Optimal",
+          "primal": "4856.50955734",
+          "dual": "4856.50955734",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.15",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-400-100-8-2.log",
+          "status": "Optimal",
+          "primal": "4856.50955734",
+          "dual": "4856.50955734",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4856.51",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-400-100-8-2.log",
+          "status": "Optimal",
+          "primal": "4856.50955734",
+          "dual": "4856.49275362",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.56",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-400-100-8-2.log",
+          "status": "Optimal",
+          "primal": "4856.50955734",
+          "dual": "4856.50955734",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4856.51",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.04722198098897934
+    },
+    {
+      "exact_optimum": "99787/17",
+      "optimum_decimal": "5869.82352941176470588235294117647058823529412",
+      "critical_price": "86/51",
+      "critical_prices_checked": 450,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "2190",
+      "follower_profit_exact": "99787/17",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 0,
+      "instance": "interKP-500-100-1-1",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-1-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-1-1.mps.gz",
+        "aux_sha256": "040d14a30522770d64da2239359d5de717ff66156833351e6bd5e726fd06514b",
+        "mps_sha256": "c82343dc40d2c7a2d95474582a1f78cc942ce84648cd9a5fbc13668da5263509"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-1-1.log",
+          "status": "Optimal",
+          "primal": "5869.82352941",
+          "dual": "5869.82352941",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.30",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-1-1.log",
+          "status": "Optimal",
+          "primal": "5869.82352941",
+          "dual": "5869.82352941",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5869.82",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-1-1.log",
+          "status": "Optimal",
+          "primal": "5869.82352941",
+          "dual": "5869.82352941",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.25",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-1-1.log",
+          "status": "Optimal",
+          "primal": "5869.82352941",
+          "dual": "5869.82352941",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5869.82",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-1-1.log",
+          "status": "Optimal",
+          "primal": "5869.82352941",
+          "dual": "5869.82352941",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.49",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-1-1.log",
+          "status": "Optimal",
+          "primal": "5869.82352941",
+          "dual": "5869.82352941",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5869.82",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.28703804314136505
+    },
+    {
+      "exact_optimum": "60149137/8463",
+      "optimum_decimal": "7107.30674701642443577927448895190830674701642",
+      "critical_price": "97/91",
+      "critical_prices_checked": 450,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "4386",
+      "follower_profit_exact": "60149137/8463",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-1-2",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-1-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-1-2.mps.gz",
+        "aux_sha256": "7d7446c60f8f3596c893501994810de45f951d7df0da6b901c9344b97ddea313",
+        "mps_sha256": "a254198b6a1a94420c0e19a2c9288fab5271841b7e4fe2d2cb6d4aea4cbf6ef2"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-1-2.log",
+          "status": "Optimal",
+          "primal": "7107.30674702",
+          "dual": "7106.83421954",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.54",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-1-2.log",
+          "status": "Optimal",
+          "primal": "7107.30674702",
+          "dual": "7107.30674702",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "7107.31",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-1-2.log",
+          "status": "Optimal",
+          "primal": "7107.30674702",
+          "dual": "7106.83421954",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.49",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-1-2.log",
+          "status": "Optimal",
+          "primal": "7107.30674702",
+          "dual": "7107.30674702",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "7107.31",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-1-2.log",
+          "status": "Optimal",
+          "primal": "7107.30674702",
+          "dual": "7106.83421954",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.60",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-1-2.log",
+          "status": "Optimal",
+          "primal": "7107.30674702",
+          "dual": "7107.30674702",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.17",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "7107.31",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.30700746178627014
+    },
+    {
+      "exact_optimum": "1716692/221",
+      "optimum_decimal": "7767.83710407239819004524886877828054298642534",
+      "critical_price": "10/13",
+      "critical_prices_checked": 450,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "6582",
+      "follower_profit_exact": "1716692/221",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-1-3",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-1-3.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-1-3.mps.gz",
+        "aux_sha256": "67b122eba9a0b75d6f35e9bab3397e9197a071824073a20e3a3086b0f01458ee",
+        "mps_sha256": "20463f18ae2b5987f8711a7fa3a20960aefded3ea88f305fff8954286ecf52e8"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-1-3.log",
+          "status": "Optimal",
+          "primal": "7767.83710407",
+          "dual": "7767.23137255",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.79",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-1-3.log",
+          "status": "Optimal",
+          "primal": "7767.83710407",
+          "dual": "7767.83710407",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.17",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "7767.84",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-1-3.log",
+          "status": "Optimal",
+          "primal": "7767.83710407",
+          "dual": "7767.23137255",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.70",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-1-3.log",
+          "status": "Optimal",
+          "primal": "7767.83710407",
+          "dual": "7767.83710407",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.17",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "7767.84",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-1-3.log",
+          "status": "Optimal",
+          "primal": "7767.83710407",
+          "dual": "7767.23137255",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.82",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-1-3.log",
+          "status": "Optimal",
+          "primal": "7767.83710407",
+          "dual": "7767.83710407",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.17",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "7767.84",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.3201458007097244
+    },
+    {
+      "exact_optimum": "14726006/1925",
+      "optimum_decimal": "7649.87324675324675324675324675324675324675325",
+      "critical_price": "9/25",
+      "critical_prices_checked": 450,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "8777",
+      "follower_profit_exact": "14726006/1925",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-1-4",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-1-4.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-1-4.mps.gz",
+        "aux_sha256": "0aba76183fd46ddf4e757b91877ff2ada9b819ed278c429d770f86ad90679a04",
+        "mps_sha256": "06e987974b2ad7b9baf85c71cd50a74aade392462e9aca4f82cfaaae19dfdc98"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-1-4.log",
+          "status": "Optimal",
+          "primal": "7649.87324675",
+          "dual": "7649.47749924",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.50",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-1-4.log",
+          "status": "Optimal",
+          "primal": "7649.87324675",
+          "dual": "7649.87324675",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.18",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "7649.87",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-1-4.log",
+          "status": "Optimal",
+          "primal": "7649.87324675",
+          "dual": "7649.47749924",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.94",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-1-4.log",
+          "status": "Optimal",
+          "primal": "7649.87324675",
+          "dual": "7649.87324675",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.18",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "7649.87",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-1-4.log",
+          "status": "Optimal",
+          "primal": "7649.87324675",
+          "dual": "7649.47749924",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.81",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-1-4.log",
+          "status": "Optimal",
+          "primal": "7649.87324675",
+          "dual": "7649.87324675",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.18",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "7649.87",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.33247920870780945
+    },
+    {
+      "exact_optimum": "1310363/513",
+      "optimum_decimal": "2554.31384015594541910331384015594541910331384",
+      "critical_price": "10/9",
+      "critical_prices_checked": 339,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "2190",
+      "follower_profit_exact": "1310363/513",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-2-1",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-2-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-2-1.mps.gz",
+        "aux_sha256": "8ecab7c2a190e60722984a708b7598ed14110672d0b0a08d6334daa2533132b8",
+        "mps_sha256": "cab5315bc370549b094e9d047be6819bdea03628c5fe004ba3ce03eb5d89873d"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-2-1.log",
+          "status": "Optimal",
+          "primal": "2554.31384016",
+          "dual": "2554.07437276",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.40",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-2-1.log",
+          "status": "Optimal",
+          "primal": "2554.31384016",
+          "dual": "2554.31384016",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.15",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2554.31",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-2-1.log",
+          "status": "Optimal",
+          "primal": "2554.31384016",
+          "dual": "2554.07437276",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.81",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-2-1.log",
+          "status": "Optimal",
+          "primal": "2554.31384016",
+          "dual": "2554.31384016",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2554.31",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-2-1.log",
+          "status": "Optimal",
+          "primal": "2554.31384016",
+          "dual": "2554.07437276",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.63",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-2-1.log",
+          "status": "Optimal",
+          "primal": "2554.31384016",
+          "dual": "2554.31384016",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.15",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2554.31",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.22336706519126892
+    },
+    {
+      "exact_optimum": "15734863/3306",
+      "optimum_decimal": "4759.48669086509376890502117362371445856019359",
+      "critical_price": "89/87",
+      "critical_prices_checked": 339,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "4386",
+      "follower_profit_exact": "15734863/3306",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-2-2",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-2-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-2-2.mps.gz",
+        "aux_sha256": "77f953f55353f673fec8aca5227991b194a35064797fefa28201b88110c60779",
+        "mps_sha256": "5a1d222198c0dc7f4a296f96d5b0b43fa1e74aafffd9133523acbf120b71d546"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-2-2.log",
+          "status": "Optimal",
+          "primal": "4759.48669087",
+          "dual": "4759.15914787",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "21.05",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-2-2.log",
+          "status": "Optimal",
+          "primal": "4759.58402994",
+          "dual": "4759.48669087",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.18",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4759.49",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-2-2.log",
+          "status": "Optimal",
+          "primal": "4759.48669087",
+          "dual": "4759.15914787",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "12.92",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-2-2.log",
+          "status": "Optimal",
+          "primal": "4759.52177168",
+          "dual": "4759.48669087",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.19",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4759.49",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-2-2.log",
+          "status": "Optimal",
+          "primal": "4759.48669087",
+          "dual": "4759.28242381",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "21.49",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-2-2.log",
+          "status": "Optimal",
+          "primal": "4759.58402994",
+          "dual": "4759.48669087",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.19",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4759.49",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.23286093771457672
+    },
+    {
+      "exact_optimum": "27476866/4089",
+      "optimum_decimal": "6719.70310589386157984837368549767669356810956",
+      "critical_price": "80/87",
+      "critical_prices_checked": 339,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "6582",
+      "follower_profit_exact": "27476866/4089",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-2-3",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-2-3.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-2-3.mps.gz",
+        "aux_sha256": "56e7f772c0667fa5c21d8b10c0e783a8ce27d2eb146f9186e44a4f49835a720d",
+        "mps_sha256": "1bd096fca30d8f0a84b83f74caf603589e424b347bc24f28a38e8fa96dccf321"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-2-3.log",
+          "status": "Optimal",
+          "primal": "6719.70310589",
+          "dual": "6719.12066489",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "11.86",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-2-3.log",
+          "status": "Optimal",
+          "primal": "6719.82862408",
+          "dual": "6719.70310589",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.20",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "6719.7",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-2-3.log",
+          "status": "Optimal",
+          "primal": "6719.70310589",
+          "dual": "6719.12916006",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "10.74",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-2-3.log",
+          "status": "Optimal",
+          "primal": "6719.82862408",
+          "dual": "6719.70310589",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.20",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "6719.7",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-2-3.log",
+          "status": "Optimal",
+          "primal": "6719.70310589",
+          "dual": "6719.12066489",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "18.44",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-2-3.log",
+          "status": "Optimal",
+          "primal": "6719.82862408",
+          "dual": "6719.70310589",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.20",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "6719.7",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.24626176059246063
+    },
+    {
+      "exact_optimum": "112757/34",
+      "optimum_decimal": "3316.38235294117647058823529411764705882352941",
+      "critical_price": "22/17",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "2319",
+      "follower_profit_exact": "112757/34",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-3-1",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-3-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-3-1.mps.gz",
+        "aux_sha256": "134f2223041644ef6c2f2e1c70dfd4f5a88205471d2abbfa837bdce742771400",
+        "mps_sha256": "36fe4907463e1548ec4a98bd47cea41358524239cf2be52e47ec6cf16b6217f0"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-3-1.log",
+          "status": "Optimal",
+          "primal": "3316.38235294",
+          "dual": "3316.38235294",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "6.11",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-3-1.log",
+          "status": "Optimal",
+          "primal": "3316.41528926",
+          "dual": "3316.38235294",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3316.38",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-3-1.log",
+          "status": "Optimal",
+          "primal": "3316.38235294",
+          "dual": "3316.21621622",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "17.94",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-3-1.log",
+          "status": "Optimal",
+          "primal": "3316.42857143",
+          "dual": "3316.38235294",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3316.38",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-3-1.log",
+          "status": "Optimal",
+          "primal": "3316.38235294",
+          "dual": "3316.38235294",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "7.01",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-3-1.log",
+          "status": "Optimal",
+          "primal": "3316.41528926",
+          "dual": "3316.38235294",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.15",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3316.38",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.08773279190063477
+    },
+    {
+      "exact_optimum": "3551157/602",
+      "optimum_decimal": "5898.93189368770764119601328903654485049833887",
+      "critical_price": "33/28",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "4645",
+      "follower_profit_exact": "3551157/602",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-3-2",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-3-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-3-2.mps.gz",
+        "aux_sha256": "230e1b31fe3e50f91f13ee9f32cf0a93eb0a208a44e8b60a619ea982c5acb341",
+        "mps_sha256": "06a2692643c35f956eae86148e656d984163da07f8b9ccf2cf40ba5f1df38af4"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-3-2.log",
+          "status": "Optimal",
+          "primal": "5898.93189369",
+          "dual": "5898.6744186",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "9.39",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-3-2.log",
+          "status": "Optimal",
+          "primal": "5898.93189369",
+          "dual": "5898.93189369",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5898.93",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-3-2.log",
+          "status": "Optimal",
+          "primal": "5898.93189369",
+          "dual": "5898.5308642",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "3.99",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-3-2.log",
+          "status": "Optimal",
+          "primal": "5898.93189369",
+          "dual": "5898.93189369",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5898.93",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-3-2.log",
+          "status": "Optimal",
+          "primal": "5898.93189369",
+          "dual": "5898.77777778",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.03",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-3-2.log",
+          "status": "Optimal",
+          "primal": "5898.93189369",
+          "dual": "5898.93189369",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5898.93",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.091940738260746
+    },
+    {
+      "exact_optimum": "27160288/3243",
+      "optimum_decimal": "8375.05026210299105766265803268578476719087265",
+      "critical_price": "79/69",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "6970",
+      "follower_profit_exact": "27160288/3243",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-3-3",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-3-3.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-3-3.mps.gz",
+        "aux_sha256": "257275dc0c385571e305308ffd2fb6072a5962d01bb1514314a5faaaf7301188",
+        "mps_sha256": "464da0ee78b5993e62a6426b305b76ecec8c760af4f9121865442896b3092390"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-3-3.log",
+          "status": "Optimal",
+          "primal": "8375.0502621",
+          "dual": "8374.31445312",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.88",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-3-3.log",
+          "status": "Optimal",
+          "primal": "8375.0502621",
+          "dual": "8375.0502621",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.17",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "8375.05",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-3-3.log",
+          "status": "Optimal",
+          "primal": "8375.0502621",
+          "dual": "8375.0502621",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.80",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-3-3.log",
+          "status": "Optimal",
+          "primal": "8375.0502621",
+          "dual": "8375.0502621",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.17",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "8375.05",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-3-3.log",
+          "status": "Optimal",
+          "primal": "8375.0502621",
+          "dual": "8374.31445312",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.84",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-3-3.log",
+          "status": "Optimal",
+          "primal": "8375.0502621",
+          "dual": "8375.0502621",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.17",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "8375.05",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.09481751918792725
+    },
+    {
+      "exact_optimum": "17889810/7189",
+      "optimum_decimal": "2488.49770482681875086938378077618583947697872",
+      "critical_price": "81/91",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "2774",
+      "follower_profit_exact": "17889810/7189",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-4-1",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-4-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-4-1.mps.gz",
+        "aux_sha256": "c081525baae7c46338796bb6d5d4f57e169df9974d9e8efa5a3a524bd265d7fb",
+        "mps_sha256": "daada8e8efd4dbd974ffe076860e746b8727e3e5c7d67eff0d152e7961a15c3f"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2488.49770483",
+          "dual": "2488.27996825",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "5.16",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2488.49770483",
+          "dual": "2488.49770483",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2488.5",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2488.49770483",
+          "dual": "2488.27996825",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.67",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2488.49770483",
+          "dual": "2488.49770483",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2488.5",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2488.49770483",
+          "dual": "2488.27996825",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.97",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-4-1.log",
+          "status": "Optimal",
+          "primal": "2488.49770483",
+          "dual": "2488.49770483",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "2488.5",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.08954576402902603
+    },
+    {
+      "exact_optimum": "4488190/923",
+      "optimum_decimal": "4862.61105092091007583965330444203683640303359",
+      "critical_price": "61/71",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "5554",
+      "follower_profit_exact": "4488190/923",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-4-2",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-4-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-4-2.mps.gz",
+        "aux_sha256": "143447a5179ba811348f5a77f25065e8d40cf68e6fdc0fe2a86919369ba57366",
+        "mps_sha256": "02bc1a0ee44ca4fe32d28557c7a47afe31b301ebecbfd5f6c6d02363a667de32"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-4-2.log",
+          "status": "Optimal",
+          "primal": "4862.61105092",
+          "dual": "4862.60477112",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "10.95",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-4-2.log",
+          "status": "Optimal",
+          "primal": "4862.77581642",
+          "dual": "4862.61105092",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.15",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4862.61",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-4-2.log",
+          "status": "Optimal",
+          "primal": "4862.61105092",
+          "dual": "4862.61105092",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "12.00",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-4-2.log",
+          "status": "Optimal",
+          "primal": "4862.77581642",
+          "dual": "4862.61105092",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.15",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4862.61",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-4-2.log",
+          "status": "Optimal",
+          "primal": "4862.61105092",
+          "dual": "4862.61105092",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "10.06",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-4-2.log",
+          "status": "Optimal",
+          "primal": "4862.77581642",
+          "dual": "4862.61105092",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "4862.61",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.09395936131477356
+    },
+    {
+      "exact_optimum": "2556213/368",
+      "optimum_decimal": "6946.23097826086956521739130434782608695652174",
+      "critical_price": "3/4",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "8334",
+      "follower_profit_exact": "2556213/368",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-4-3",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-4-3.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-4-3.mps.gz",
+        "aux_sha256": "6efb11aaf1cbdbde3ff43024e79158e5c6c986cfb36a4ca98540c059e7d649a2",
+        "mps_sha256": "35ebea49c0fc794634e3dddf82b21e16b0b62ff9f64d9e3f0cc8391c6abeef67"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-4-3.log",
+          "status": "Optimal",
+          "primal": "6946.23097826",
+          "dual": "6945.70194384",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.88",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-4-3.log",
+          "status": "Optimal",
+          "primal": "6946.92391304",
+          "dual": "6946.23097826",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "6946.23",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-4-3.log",
+          "status": "Optimal",
+          "primal": "6946.23097826",
+          "dual": "6945.61374795",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.84",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-4-3.log",
+          "status": "Optimal",
+          "primal": "6946.23097826",
+          "dual": "6946.23097826",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "6946.23",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-4-3.log",
+          "status": "Optimal",
+          "primal": "6946.23097826",
+          "dual": "6945.61374795",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "2.80",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-4-3.log",
+          "status": "Optimal",
+          "primal": "6946.36956522",
+          "dual": "6946.23097826",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.12",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "6946.23",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.09786161780357361
+    },
+    {
+      "exact_optimum": "6137135/1881",
+      "optimum_decimal": "3262.69803296119085592769803296119085592769803",
+      "critical_price": "43/33",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "2190",
+      "follower_profit_exact": "6137135/1881",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-5-1",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-5-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-5-1.mps.gz",
+        "aux_sha256": "71f51cac7ab5949a2e690d892c642534f202008e4bfd5c66a24eb84af0a4297a",
+        "mps_sha256": "26ffaef458025b6a900809c2ddfe6132c4ad54eb62f0fa43fd9daf5d9a5029b0"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-5-1.log",
+          "status": "Optimal",
+          "primal": "3262.69803296",
+          "dual": "3262.69803296",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.92",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-5-1.log",
+          "status": "Optimal",
+          "primal": "3262.69803296",
+          "dual": "3262.69803296",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3262.7",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-5-1.log",
+          "status": "Optimal",
+          "primal": "3262.69803296",
+          "dual": "3262.69803296",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.76",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-5-1.log",
+          "status": "Optimal",
+          "primal": "3262.69803296",
+          "dual": "3262.69803296",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3262.7",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-5-1.log",
+          "status": "Optimal",
+          "primal": "3262.69803296",
+          "dual": "3262.69803296",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "5.01",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-5-1.log",
+          "status": "Optimal",
+          "primal": "3262.69803296",
+          "dual": "3262.69803296",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.15",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3262.7",
+              "printed_half_unit": "1/20"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.08890753239393234
+    },
+    {
+      "exact_optimum": "298743/52",
+      "optimum_decimal": "5745.05769230769230769230769230769230769230769",
+      "critical_price": "31/26",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "4386",
+      "follower_profit_exact": "298743/52",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-5-2",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-5-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-5-2.mps.gz",
+        "aux_sha256": "bca7c58262009da0c868aff64e8d24075fe864ad19bffb15549b96e6c972f607",
+        "mps_sha256": "2af3018a286edb611a7e4ed9d9e2aef32ec66098762c317d27c3272a69e2ea66"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-5-2.log",
+          "status": "Optimal",
+          "primal": "5745.05769231",
+          "dual": "5744.73582766",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "8.64",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-5-2.log",
+          "status": "Optimal",
+          "primal": "5745.05769231",
+          "dual": "5745.05769231",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5745.06",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-5-2.log",
+          "status": "Optimal",
+          "primal": "5745.05769231",
+          "dual": "5745.05769231",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "8.82",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-5-2.log",
+          "status": "Optimal",
+          "primal": "5745.21436004",
+          "dual": "5745.05769231",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5745.06",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-5-2.log",
+          "status": "Optimal",
+          "primal": "5745.05769231",
+          "dual": "5744.7037037",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.48",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-5-2.log",
+          "status": "Optimal",
+          "primal": "5745.05769231",
+          "dual": "5745.05769231",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5745.06",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.09247603267431259
+    },
+    {
+      "exact_optimum": "64863/8",
+      "optimum_decimal": "8107.875",
+      "critical_price": "37/32",
+      "critical_prices_checked": 100,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "6582",
+      "follower_profit_exact": "64863/8",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-5-3",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-5-3.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-5-3.mps.gz",
+        "aux_sha256": "aac8d6bafa84bd077139efbe6116644a2f83e3ec36f3f15f9fb13bf9fbb4d854",
+        "mps_sha256": "1868b35342e922cc753b974d71746917b7a593905404f1dca9b65e3923c068a6"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-5-3.log",
+          "status": "Optimal",
+          "primal": "8107.875",
+          "dual": "8107.1659346",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "7.11",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-5-3.log",
+          "status": "Optimal",
+          "primal": "8107.875",
+          "dual": "8107.875",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "8107.87",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-5-3.log",
+          "status": "Optimal",
+          "primal": "8107.875",
+          "dual": "8107.1659346",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "6.96",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-5-3.log",
+          "status": "Optimal",
+          "primal": "8107.875",
+          "dual": "8107.875",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.17",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "8107.87",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-5-3.log",
+          "status": "Optimal",
+          "primal": "8107.875",
+          "dual": "8107.1659346",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "6.88",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-5-3.log",
+          "status": "Optimal",
+          "primal": "8107.875",
+          "dual": "8107.875",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "8107.87",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.09393244981765747
+    },
+    {
+      "exact_optimum": "622184/187",
+      "optimum_decimal": "3327.18716577540106951871657754010695187165775",
+      "critical_price": "22/17",
+      "critical_prices_checked": 51,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "2341",
+      "follower_profit_exact": "622184/187",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-8-1",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-8-1.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-8-1.mps.gz",
+        "aux_sha256": "bfc9edcb8d071a84e78003da85cc3fae5ac5213241bf68fbb028a01dcae3c9a2",
+        "mps_sha256": "241a7b90adaf5ac187daa7f828e5224e04bfd4b40c0555f1313a4c5a331297db"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-8-1.log",
+          "status": "Optimal",
+          "primal": "3327.18716578",
+          "dual": "3327.18716578",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "6.15",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-8-1.log",
+          "status": "Optimal",
+          "primal": "3327.18716578",
+          "dual": "3327.18716578",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3327.19",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-8-1.log",
+          "status": "Optimal",
+          "primal": "3327.18716578",
+          "dual": "3327.18716578",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "5.84",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-8-1.log",
+          "status": "Optimal",
+          "primal": "3327.18716578",
+          "dual": "3327.18716578",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3327.19",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-8-1.log",
+          "status": "Optimal",
+          "primal": "3327.18716578",
+          "dual": "3327.18716578",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "5.79",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-8-1.log",
+          "status": "Optimal",
+          "primal": "3327.18716578",
+          "dual": "3327.18716578",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.14",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "3327.19",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.05822623521089554
+    },
+    {
+      "exact_optimum": "540245/91",
+      "optimum_decimal": "5936.75824175824175824175824175824175824175824",
+      "critical_price": "33/28",
+      "critical_prices_checked": 51,
+      "zero_leader_weights": 5,
+      "leader_budget_used_exact": "4689",
+      "follower_profit_exact": "540245/91",
+      "exact_witness_verified": true,
+      "fractional_leader_items": 1,
+      "instance": "interKP-500-100-8-2",
+      "items": 500,
+      "source": {
+        "aux": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-8-2.aux",
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-kp/interKP-500-100-8-2.mps.gz",
+        "aux_sha256": "3d34746f11ec659830d60bb34df6cb1b080b98eb823683d82c2d681b3e1d54bb",
+        "mps_sha256": "5880ebedd90c270a4bbedccfb0342a48802230929044fb60c36bc9c234fc01ce"
+      },
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s0-300/interKP-500-100-8-2.log",
+          "status": "Optimal",
+          "primal": "5936.75824176",
+          "dual": "5936.75824176",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.12",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s0-300/interKP-500-100-8-2.log",
+          "status": "Optimal",
+          "primal": "5936.75824176",
+          "dual": "5936.75824176",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.15",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5936.76",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s1-300/interKP-500-100-8-2.log",
+          "status": "Optimal",
+          "primal": "5936.75824176",
+          "dual": "5936.75824176",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "4.11",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s1-300/interKP-500-100-8-2.log",
+          "status": "Optimal",
+          "primal": "5936.75824176",
+          "dual": "5936.75824176",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.15",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5936.76",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-control-s2-300/interKP-500-100-8-2.log",
+          "status": "Optimal",
+          "primal": "5936.75824176",
+          "dual": "5936.66666667",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "7.77",
+          "critical_price_bounds": [],
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/repositories/bilevel-benchmarks/results/lp-response-price-kp30-cut-s2-300/interKP-500-100-8-2.log",
+          "status": "Optimal",
+          "primal": "5936.75824176",
+          "dual": "5936.75824176",
+          "primal_within_gap_tolerance": true,
+          "solver_seconds": "0.16",
+          "critical_price_bounds": [
+            {
+              "printed_total_lb": "5936.76",
+              "printed_half_unit": "1/200"
+            }
+          ],
+          "flags": []
+        }
+      ],
+      "verification_seconds": 0.06129290908575058
+    }
+  ]
+}

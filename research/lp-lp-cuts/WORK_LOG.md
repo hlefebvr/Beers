@@ -225,3 +225,16 @@ evaluation branch docs/lp-response-results, draft evaluationPR4:
 https://github.com/thkleinert/highs-bilevel-evaluation/pull/4.
 Solver implementation remains in draftPR48. No unrelated pending campaign
 was ingested or published; integration/main branches were not changed.
+
+
+09:49 UTC: all30 KP paired seed0/1/2 campaigns complete. Same b8a4a7414 pin,
+300s/jobs3/thread1, all other new gatesoff, no competing scans/builds/solves.
+All180 logs Optimal; all90 candidate comparisons faster, exactly1 cut each,
+no stored-reference or cross-arm flags. Sgm1 speedups32.0,26.3,27.3x; sgm10
+35.4,27.2,28.8x. Binary/library and instance hashes unchanged. Independent
+exact-rational helper now verifies all30 exact optima and witnesses and all180
+native logs, with no flags. This establishes practical subset value; no
+mathematical novelty is claimed. Reports/JSONs saved under native_lungo.
+Finish recording benchmarks, then the promised aggregate six-instance screen,
+final evidence/report updates and regular commits/pushes. Goal remains open
+until this phase is fully reviewable; no main/integration merge authorized.

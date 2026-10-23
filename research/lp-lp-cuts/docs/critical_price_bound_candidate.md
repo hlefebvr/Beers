@@ -235,3 +235,36 @@ structure refusal, default-off/enabled delivery controls, coefficient-drop
 compensation, and preservation of leader types/pair indices. Parent owns
 build/test execution and actual KP timing. A matched immutable pin and
 same-binary gate-off control are required before claiming value on LUNGO.
+
+## Independent exact verification helper
+
+[`verify_critical_price_exact.py`](../scripts/verify_critical_price_exact.py)
+parses the original integer MPS/AUX data independently of the native detector
+and uses integer arithmetic plus Python `Fraction`. At a reduced rational
+price \(\lambda=P/Q\), it forms integer gains
+\(G_i=\max(0,p_iQ-Pa_i)\), handles zero-cost interdictions first, sorts the
+remaining gain/weight ratios by exact cross-products, and uses at most one
+fractional interdiction item. The price value is exactly
+
+\[
+ \frac{BP+\sum_iG_i-\max\{G^Tx:w^Tx\le A,0\le x\le1\}}{Q}.
+\]
+
+It covers zero and every distinct exact rational follower price, reconstructs
+a minimizing leader point, and independently solves its follower by exact
+profit/weight ordering. The follower witness must reproduce the rational
+minimum exactly and satisfy all original gates, boxes and budgets. No native
+LP/MIP solver is imported or invoked.
+
+The helper can read completed native log directories and compare final bounds
+and incumbents against the exact value. A native printed critical-price lower
+bound is checked with an allowance for its displayed last digit; native
+`Optimal` incumbents are checked at the solver's relative-gap tolerance.
+Input hashes accompany the result. Its parser strictly requires this integer
+single-resource class and rejects unsupported MPS objective offsets; the
+native offset path is covered separately by analytic tests.
+
+Exact verification scans and sorting are computational work. Run the helper
+only after timing campaigns finish, then store its JSON as independent
+correctness evidence. At the time this helper was prepared, it had deliberately
+not been executed while the matched KP timing campaign was running.

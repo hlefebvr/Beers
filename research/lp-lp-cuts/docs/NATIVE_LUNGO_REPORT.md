@@ -1,0 +1,99 @@
+# Native LUNGO cut measurements
+
+The critical-price objective-bound cut gives a repeated practical gain on all
+30 LUNGO knapsack instances. It specializes a known exact continuous bilevel
+knapsack algorithm; this is not a claim of a new mathematical cut theorem.
+The earlier diagonal packing-policy/exchange screen was negative.
+
+## Critical-price cut: matched all-30 cohort
+
+All30 members were selected by structure before observing price-cut timings.
+Both arms use the same immutable executable and shared-library pin from
+`b8a4a7414`, 300 seconds, jobs3, one solver thread; seeds0,1,2 are paired.
+Configurations run sequentially, with all other new cut gates off. No builds,
+model scans or exploratory solves overlapped these measurements. Input and
+binary/library hashes were verified unchanged afterward.
+
+| Seed | Solved off/on | Common sgm(1), off→on seconds | On/off ratio | Common sgm(10), off→on seconds | On/off ratio |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 30/30 | 4.4075 → 0.1376 | 0.0312 | 4.8865 → 0.1380 | 0.0282 |
+| 1 | 30/30 | 4.5073 → 0.1716 | 0.0381 | 5.0303 → 0.1848 | 0.0367 |
+| 2 | 30/30 | 4.5262 → 0.1657 | 0.0366 | 5.0253 → 0.1743 | 0.0347 |
+
+Every candidate run installs exactly one objective row. All90 paired instance
+comparisons are faster; there are no gained/lost solves because every run
+solves all30. The shift1 speedup is26.3–32.0x and shift10 speedup27.2–35.4x.
+These are practical repeated effects on this structural cohort, not a formal
+population-wide statistical claim or a claim about all264 LUNGO instances.
+
+An independent Python implementation uses exact integer gains and Fraction
+arithmetic, enumerates true rational prices, and verifies exact leader and
+follower witnesses. It certifies all30 optima and audits all180 native logs
+within the solver relative-gap tolerance, with zero flags. The native C++
+implementation uses outward interval bounds, never the verification helper.
+
+All147 registered hbs tests pass. Four actual CLI cases cover on/off gates
+in both LP–LP and MIP–LP modes; the bound remains valid rather than necessarily
+exact for integer leaders. Cut coefficients use original primal indices and
+preserve target integer types and complementarity annotations.
+
+### Per-instance median time over three seeds
+
+| Instance | Off seconds | Cut seconds | Median paired speedup |
+|---|---:|---:|---:|
+| interKP-300-100-4-1 | 1.62 | 0.07 | 23.1x |
+| interKP-300-100-4-2 | 4.82 | 0.06 | 80.3x |
+| interKP-400-100-1-2 | 1.89 | 1.19 | 1.5x |
+| interKP-400-100-2-2 | 11.15 | 0.13 | 85.8x |
+| interKP-400-100-3-1 | 4.66 | 0.11 | 42.4x |
+| interKP-400-100-3-2 | 2.14 | 0.12 | 17.8x |
+| interKP-400-100-4-1 | 2.77 | 0.10 | 25.9x |
+| interKP-400-100-4-3 | 1.62 | 0.12 | 13.5x |
+| interKP-400-100-5-1 | 4.45 | 0.11 | 40.5x |
+| interKP-400-100-5-2 | 2.15 | 0.12 | 17.9x |
+| interKP-400-100-8-1 | 8.38 | 0.14 | 59.9x |
+| interKP-400-100-8-2 | 2.17 | 0.12 | 18.1x |
+| interKP-500-100-1-1 | 2.30 | 0.16 | 14.4x |
+| interKP-500-100-1-2 | 2.54 | 0.16 | 15.6x |
+| interKP-500-100-1-3 | 2.79 | 0.17 | 16.4x |
+| interKP-500-100-1-4 | 2.81 | 0.18 | 15.6x |
+| interKP-500-100-2-1 | 4.63 | 0.15 | 30.1x |
+| interKP-500-100-2-2 | 21.05 | 0.19 | 113.1x |
+| interKP-500-100-2-3 | 11.86 | 0.20 | 59.3x |
+| interKP-500-100-3-1 | 7.01 | 0.14 | 46.7x |
+| interKP-500-100-3-2 | 4.03 | 0.16 | 25.2x |
+| interKP-500-100-3-3 | 2.84 | 0.17 | 16.7x |
+| interKP-500-100-4-1 | 4.97 | 0.14 | 35.5x |
+| interKP-500-100-4-2 | 10.95 | 0.15 | 73.0x |
+| interKP-500-100-4-3 | 2.84 | 0.12 | 23.3x |
+| interKP-500-100-5-1 | 4.92 | 0.14 | 34.0x |
+| interKP-500-100-5-2 | 8.64 | 0.16 | 54.0x |
+| interKP-500-100-5-3 | 6.96 | 0.16 | 43.0x |
+| interKP-500-100-8-1 | 5.84 | 0.14 | 41.7x |
+| interKP-500-100-8-2 | 4.12 | 0.15 | 27.5x |
+
+Full analyses, exact certificates, references and hash manifests are in
+[results/native_lungo/critical_price](../results/native_lungo/critical_price).
+Raw benchmark logs/params/provenance are recorded on the evaluation branch
+[docs/lp-response-results](https://github.com/thkleinert/highs-bilevel-evaluation/pull/4).
+
+To enable only this family: `HBS_CRITICAL_PRICE_BOUND=1 highs-bilevel ...`.
+The strict detector uses coefficients, not benchmark names. It refuses
+nonzero-sum objectives, extra resources/couplings, and unsupported bounds.
+All new gates remain default-off pending review.
+
+## Negative initial packing-policy/exchange screen
+
+On the six predeclared pb6/sento1/OR instances, both same-pin arms solve4/6;
+all four common solves are slower with diagonal policies and pair cuts.
+Common sgm candidate/control is1.9586 (shift1),1.8697 (shift10). OR_5 has a
+better final dual; OR_7 is almost unchanged. A brief static audit overlapped
+the late candidate run, so any positive signal needs controlled repetition.
+The complete negative result is retained, rather than selecting only OR_5.
+
+## Aggregate exchange follow-up
+
+The aggregate family has an analytic strictness example beyond all diagonal
+policies and pair cuts, preserves tied follower faces, and passes native tests.
+A fresh same-pin six-instance timing comparison is pending. It is a separate
+candidate from the confirmed critical-price objective bound.
