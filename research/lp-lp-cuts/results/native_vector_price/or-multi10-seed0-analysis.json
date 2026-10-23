@@ -1,0 +1,675 @@
+{
+  "summary": {
+    "expected_instances": 10,
+    "common_solved": [
+      "OR5x250-0.25_2.dat-50",
+      "OR5x500-0.50_1.dat-50",
+      "OR5x500-0.50_10.dat-50",
+      "OR5x500-0.50_2.dat-50",
+      "OR5x500-0.50_3.dat-50",
+      "OR5x500-0.50_6.dat-50",
+      "OR5x500-0.50_7.dat-50",
+      "OR5x500-0.50_9.dat-50"
+    ],
+    "gained_solves": [],
+    "lost_solves": [],
+    "pair_flags": [],
+    "base": {
+      "status_counts": {
+        "Optimal": 8,
+        "Time limit reached": 2
+      },
+      "solved": 8,
+      "complete": 10,
+      "common_shift1": 13.227041883705839,
+      "common_shift10": 13.773447152071334
+    },
+    "candidate": {
+      "status_counts": {
+        "Optimal": 8,
+        "Time limit reached": 2
+      },
+      "solved": 8,
+      "complete": 10,
+      "common_shift1": 3.6247019247384626,
+      "common_shift10": 4.073120391288656
+    },
+    "common_shift1_candidate_over_base": 0.2740372304410459,
+    "common_shift10_candidate_over_base": 0.29572265724896,
+    "same_recorded_commit": true,
+    "same_recorded_solver_path": true,
+    "recorded_solver_paths": {
+      "base": [
+        "/home/tkleinert/bench-pins/lp-vector-price-0968d9027/highs-bilevel"
+      ],
+      "candidate": [
+        "/home/tkleinert/bench-pins/lp-vector-price-0968d9027/highs-bilevel"
+      ]
+    },
+    "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification."
+  },
+  "base": {
+    "params": [
+      {
+        "directory": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300",
+        "date": "2026-10-23T20:10:21.491681+00:00",
+        "solver": "/home/tkleinert/bench-pins/lp-vector-price-0968d9027/highs-bilevel",
+        "git_commit": "0968d90272acc0636462942d50738cb44c2fb841",
+        "instance_dir": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-multi10",
+        "time_limit": 300,
+        "jobs": 3,
+        "solver_threads": 1,
+        "solver_args": [
+          "-r",
+          "lp-lp",
+          "-t",
+          "300",
+          "-j",
+          "1",
+          "--seed",
+          "0"
+        ],
+        "env_knobs": {
+          "HBS_VECTOR_PRICE_BOUND": "0",
+          "HBS_CRITICAL_PRICE_BOUND": "1",
+          "HBS_RESPONSE_CUTS": "0",
+          "HBS_PACKING_STRATEGY_CUTS": "0",
+          "HBS_PACKING_PRECEDENCE": "0",
+          "HBS_PACKING_AGGREGATE": "0"
+        },
+        "sample": null,
+        "arms": [
+          {
+            "name": null,
+            "solver": "/home/tkleinert/bench-pins/lp-vector-price-0968d9027/highs-bilevel",
+            "git_commit": "0968d90272acc0636462942d50738cb44c2fb841",
+            "env_knobs": {
+              "HBS_VECTOR_PRICE_BOUND": "0",
+              "HBS_CRITICAL_PRICE_BOUND": "1",
+              "HBS_RESPONSE_CUTS": "0",
+              "HBS_PACKING_STRATEGY_CUTS": "0",
+              "HBS_PACKING_PRECEDENCE": "0",
+              "HBS_PACKING_AGGREGATE": "0"
+            }
+          }
+        ],
+        "synchronised_by_instance": false
+      }
+    ],
+    "records": {
+      "OR5x250-0.25_2.dat-50": {
+        "status": "Optimal",
+        "primal": 54224.7784389,
+        "dual": 54219.440036,
+        "time": 43.05,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300/OR5x250-0.25_2.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 18275.0,
+        "gap_pct": 0.00984,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [],
+        "vector_price_summary": [],
+        "vector_price_added": 0,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 54220.70104,
+        "reference_upper": 54224.7784389
+      },
+      "OR5x500-0.50_1.dat-50": {
+        "status": "Optimal",
+        "primal": 141736.435738,
+        "dual": 141723.244791,
+        "time": 14.31,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300/OR5x500-0.50_1.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 2069.0,
+        "gap_pct": 0.00931,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [],
+        "vector_price_summary": [],
+        "vector_price_added": 0,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 141725.286406,
+        "reference_upper": 141736.435738
+      },
+      "OR5x500-0.50_10.dat-50": {
+        "status": "Optimal",
+        "primal": 144573.254312,
+        "dual": 144564.049673,
+        "time": 12.47,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300/OR5x500-0.50_10.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 1752.0,
+        "gap_pct": 0.00637,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [],
+        "vector_price_summary": [],
+        "vector_price_added": 0,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 144564.394626,
+        "reference_upper": 144573.254312
+      },
+      "OR5x500-0.50_2.dat-50": {
+        "status": "Optimal",
+        "primal": 143587.429645,
+        "dual": 143581.119765,
+        "time": 14.64,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300/OR5x500-0.50_2.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 2069.0,
+        "gap_pct": 0.00439,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [],
+        "vector_price_summary": [],
+        "vector_price_added": 0,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 143579.16925,
+        "reference_upper": 143587.429645
+      },
+      "OR5x500-0.50_3.dat-50": {
+        "status": "Optimal",
+        "primal": 140679.337199,
+        "dual": 140672.351893,
+        "time": 9.79,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300/OR5x500-0.50_3.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 1237.0,
+        "gap_pct": 0.00497,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [],
+        "vector_price_summary": [],
+        "vector_price_added": 0,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 140663.632595,
+        "reference_upper": 140674.661194
+      },
+      "OR5x500-0.50_6.dat-50": {
+        "status": "Optimal",
+        "primal": 142365.430399,
+        "dual": 142365.430399,
+        "time": 8.28,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300/OR5x500-0.50_6.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 778.0,
+        "gap_pct": 0.0,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [],
+        "vector_price_summary": [],
+        "vector_price_added": 0,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 142365.430399,
+        "reference_upper": 142365.430399
+      },
+      "OR5x500-0.50_7.dat-50": {
+        "status": "Optimal",
+        "primal": 140787.028609,
+        "dual": 140773.269511,
+        "time": 10.67,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300/OR5x500-0.50_7.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 1132.0,
+        "gap_pct": 0.00977,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [],
+        "vector_price_summary": [],
+        "vector_price_added": 0,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 140787.028609,
+        "reference_upper": 140787.028609
+      },
+      "OR5x500-0.50_9.dat-50": {
+        "status": "Optimal",
+        "primal": 140678.418806,
+        "dual": 140671.399623,
+        "time": 9.11,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300/OR5x500-0.50_9.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 1163.0,
+        "gap_pct": 0.00499,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [],
+        "vector_price_summary": [],
+        "vector_price_added": 0,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 140678.418806,
+        "reference_upper": 140678.418806
+      },
+      "OR5x100-0.25_5.dat-0": {
+        "status": "Time limit reached",
+        "primal": 19996.2009344,
+        "dual": 18503.2149343,
+        "time": 300.0,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300/OR5x100-0.25_5.dat-0.log",
+        "complete": true,
+        "exit_code": 3.0,
+        "nodes": 750238.0,
+        "gap_pct": 7.47,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [],
+        "vector_price_summary": [],
+        "vector_price_added": 0,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 19994.2015828,
+        "reference_upper": 19996.2009344
+      },
+      "OR5x100-0.25_7.dat-0": {
+        "status": "Time limit reached",
+        "primal": 20636.3797827,
+        "dual": 19909.8727776,
+        "time": 300.0,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-control-s0-300/OR5x100-0.25_7.dat-0.log",
+        "complete": true,
+        "exit_code": 3.0,
+        "nodes": 763819.0,
+        "gap_pct": 3.52,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [],
+        "vector_price_summary": [],
+        "vector_price_added": 0,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 20579.4938703,
+        "reference_upper": 20580.5367179
+      }
+    },
+    "flags": []
+  },
+  "candidate": {
+    "params": [
+      {
+        "directory": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300",
+        "date": "2026-10-23T20:15:21.690788+00:00",
+        "solver": "/home/tkleinert/bench-pins/lp-vector-price-0968d9027/highs-bilevel",
+        "git_commit": "0968d90272acc0636462942d50738cb44c2fb841",
+        "instance_dir": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-multi10",
+        "time_limit": 300,
+        "jobs": 3,
+        "solver_threads": 1,
+        "solver_args": [
+          "-r",
+          "lp-lp",
+          "-t",
+          "300",
+          "-j",
+          "1",
+          "--seed",
+          "0"
+        ],
+        "env_knobs": {
+          "HBS_VECTOR_PRICE_BOUND": "1",
+          "HBS_CRITICAL_PRICE_BOUND": "1",
+          "HBS_RESPONSE_CUTS": "0",
+          "HBS_PACKING_STRATEGY_CUTS": "0",
+          "HBS_PACKING_PRECEDENCE": "0",
+          "HBS_PACKING_AGGREGATE": "0"
+        },
+        "sample": null,
+        "arms": [
+          {
+            "name": null,
+            "solver": "/home/tkleinert/bench-pins/lp-vector-price-0968d9027/highs-bilevel",
+            "git_commit": "0968d90272acc0636462942d50738cb44c2fb841",
+            "env_knobs": {
+              "HBS_VECTOR_PRICE_BOUND": "1",
+              "HBS_CRITICAL_PRICE_BOUND": "1",
+              "HBS_RESPONSE_CUTS": "0",
+              "HBS_PACKING_STRATEGY_CUTS": "0",
+              "HBS_PACKING_PRECEDENCE": "0",
+              "HBS_PACKING_AGGREGATE": "0"
+            }
+          }
+        ],
+        "synchronised_by_instance": false
+      }
+    ],
+    "records": {
+      "OR5x250-0.25_2.dat-50": {
+        "status": "Optimal",
+        "primal": 54224.7784389,
+        "dual": 54219.5777227,
+        "time": 0.72,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300/OR5x250-0.25_2.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 1.0,
+        "gap_pct": 0.00959,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [
+          "[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=1.637e-06 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction"
+        ],
+        "vector_price_summary": [
+          "[vector-price-bound] matched=1 dimensions=2 added=1 lower=54219.6 lp_solves=203 splits=79 seconds=0.664146 reason=resource price gap closed"
+        ],
+        "vector_price_added": 1,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 54220.70104,
+        "reference_upper": 54224.7784389
+      },
+      "OR5x500-0.50_1.dat-50": {
+        "status": "Optimal",
+        "primal": 141736.435738,
+        "dual": 141725.286406,
+        "time": 1.66,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300/OR5x500-0.50_1.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 1.0,
+        "gap_pct": 0.00787,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [
+          "[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=8.25e-07 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction"
+        ],
+        "vector_price_summary": [
+          "[vector-price-bound] matched=1 dimensions=2 added=1 lower=141725 lp_solves=116 splits=38 seconds=1.46168 reason=resource price gap closed"
+        ],
+        "vector_price_added": 1,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 141725.286406,
+        "reference_upper": 141736.435738
+      },
+      "OR5x500-0.50_10.dat-50": {
+        "status": "Optimal",
+        "primal": 144573.254312,
+        "dual": 144559.233234,
+        "time": 5.24,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300/OR5x500-0.50_10.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 395.0,
+        "gap_pct": 0.0097,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [
+          "[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=8.72e-07 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction"
+        ],
+        "vector_price_summary": [
+          "[vector-price-bound] matched=1 dimensions=2 added=1 lower=144559 lp_solves=148 splits=52 seconds=1.8051 reason=resource price gap closed"
+        ],
+        "vector_price_added": 1,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 144564.394626,
+        "reference_upper": 144573.254312
+      },
+      "OR5x500-0.50_2.dat-50": {
+        "status": "Optimal",
+        "primal": 143587.429644,
+        "dual": 143573.35321,
+        "time": 5.59,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300/OR5x500-0.50_2.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 554.0,
+        "gap_pct": 0.0098,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [
+          "[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=2.522e-06 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction"
+        ],
+        "vector_price_summary": [
+          "[vector-price-bound] matched=1 dimensions=2 added=1 lower=143573 lp_solves=122 splits=39 seconds=1.4924 reason=resource price gap closed"
+        ],
+        "vector_price_added": 1,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 143579.16925,
+        "reference_upper": 143587.429645
+      },
+      "OR5x500-0.50_3.dat-50": {
+        "status": "Optimal",
+        "primal": 140674.661194,
+        "dual": 140663.632595,
+        "time": 1.75,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300/OR5x500-0.50_3.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 1.0,
+        "gap_pct": 0.00784,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [
+          "[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=3.151e-06 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction"
+        ],
+        "vector_price_summary": [
+          "[vector-price-bound] matched=1 dimensions=2 added=1 lower=140664 lp_solves=138 splits=46 seconds=1.563 reason=resource price gap closed"
+        ],
+        "vector_price_added": 1,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 140663.632595,
+        "reference_upper": 140674.661194
+      },
+      "OR5x500-0.50_6.dat-50": {
+        "status": "Optimal",
+        "primal": 142365.430399,
+        "dual": 142365.430399,
+        "time": 6.39,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300/OR5x500-0.50_6.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 960.0,
+        "gap_pct": 0.0,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [
+          "[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=2.992e-06 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction"
+        ],
+        "vector_price_summary": [
+          "[vector-price-bound] matched=1 dimensions=2 added=1 lower=142365 lp_solves=93 splits=24 seconds=1.2269 reason=resource price gap closed"
+        ],
+        "vector_price_added": 1,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 142365.430399,
+        "reference_upper": 142365.430399
+      },
+      "OR5x500-0.50_7.dat-50": {
+        "status": "Optimal",
+        "primal": 140787.028609,
+        "dual": 140780.029581,
+        "time": 6.73,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300/OR5x500-0.50_7.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 971.0,
+        "gap_pct": 0.00497,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [
+          "[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=2.603e-06 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction"
+        ],
+        "vector_price_summary": [
+          "[vector-price-bound] matched=1 dimensions=2 added=1 lower=140780 lp_solves=85 splits=24 seconds=1.27289 reason=resource price gap closed"
+        ],
+        "vector_price_added": 1,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 140787.028609,
+        "reference_upper": 140787.028609
+      },
+      "OR5x500-0.50_9.dat-50": {
+        "status": "Optimal",
+        "primal": 140678.418806,
+        "dual": 140678.418806,
+        "time": 6.08,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300/OR5x500-0.50_9.dat-50.log",
+        "complete": true,
+        "exit_code": 0.0,
+        "nodes": 649.0,
+        "gap_pct": 0.0,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [
+          "[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=3.095e-06 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction"
+        ],
+        "vector_price_summary": [
+          "[vector-price-bound] matched=1 dimensions=2 added=1 lower=140678 lp_solves=93 splits=28 seconds=1.33731 reason=resource price gap closed"
+        ],
+        "vector_price_added": 1,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 140678.418806,
+        "reference_upper": 140678.418806
+      },
+      "OR5x100-0.25_5.dat-0": {
+        "status": "Time limit reached",
+        "primal": 20004.1463836,
+        "dual": 19980.6434043,
+        "time": 300.0,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300/OR5x100-0.25_5.dat-0.log",
+        "complete": true,
+        "exit_code": 3.0,
+        "nodes": 867369.0,
+        "gap_pct": 0.117,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [
+          "[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=8.44e-07 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction"
+        ],
+        "vector_price_summary": [
+          "[vector-price-bound] matched=1 dimensions=4 added=1 lower=19980.6 lp_solves=7885 splits=3552 seconds=10.0004 reason=resource price time limit reached"
+        ],
+        "vector_price_added": 1,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 19994.2015828,
+        "reference_upper": 19996.2009344
+      },
+      "OR5x100-0.25_7.dat-0": {
+        "status": "Time limit reached",
+        "primal": 20583.9898055,
+        "dual": 20578.4838102,
+        "time": 300.0,
+        "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-vector-or10-cut-s0-300/OR5x100-0.25_7.dat-0.log",
+        "complete": true,
+        "exit_code": 3.0,
+        "nodes": 914066.0,
+        "gap_pct": 0.0267,
+        "time_source": "solver Timing",
+        "packing_summary": [],
+        "response_summary": [],
+        "critical_price_summary": [
+          "[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=1.562e-06 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction"
+        ],
+        "vector_price_summary": [
+          "[vector-price-bound] matched=1 dimensions=4 added=1 lower=20578.5 lp_solves=6784 splits=3069 seconds=8.18455 reason=resource price gap closed"
+        ],
+        "vector_price_added": 1,
+        "packing_aggregate_added": 0,
+        "critical_price_added": 0,
+        "packing_policy_added": 0,
+        "packing_precedence_added": 0,
+        "response_added": 0,
+        "reference_lower": 20579.4938703,
+        "reference_upper": 20580.5367179
+      }
+    },
+    "flags": []
+  }
+}

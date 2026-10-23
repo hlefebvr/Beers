@@ -68,7 +68,8 @@ if(BUILD_BILEVEL)
       set(_vector_args --forbid "vector-price-bound")
       if(_enabled STREQUAL "auto")
         set(_vector_env --unset=HBS_VECTOR_PRICE_BOUND)
-      elseif(_enabled STREQUAL "1")
+      endif()
+      if(NOT _enabled STREQUAL "0")
         set(_vector_args --require [=[vector-price-bound.*matched=1.*dimensions=2.*added=1]=])
       endif()
       add_test(NAME "hbs_vector_price_${_mode}_${_enabled}"
@@ -79,6 +80,13 @@ if(BUILD_BILEVEL)
           --time-limit 30 --relaxation "${_mode}" --threads 1
           --require-optimal ${_vector_args})
     endforeach()
+    add_test(NAME "hbs_vector_price_${_mode}_auto_refusal"
+      COMMAND ${CMAKE_COMMAND} -E env --unset=HBS_VECTOR_PRICE_BOUND
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response"
+        --time-limit 30 --relaxation "${_mode}" --threads 1
+        --require-optimal --forbid "vector-price-bound")
   endforeach()
   add_executable(hbs-test-vector-price-bound TestVectorPriceBound.cpp)
   target_link_libraries(hbs-test-vector-price-bound PRIVATE ${PROJECT_NAMESPACE}::highs)

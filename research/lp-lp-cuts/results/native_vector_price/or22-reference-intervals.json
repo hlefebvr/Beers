@@ -1,0 +1,662 @@
+{
+  "OR10x250-0.50_1.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 71362.4062784,
+      "dual": 52251.4457219,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 71356.9736133,
+      "dual": 71350.4360223,
+      "time_s": 19.008271948
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 71356.973613,
+      "dual": 2003.0,
+      "time_s": 3600.1425
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 71356.9736133,
+      "dual": 71352.9936619,
+      "time_s": 22.3
+    }
+  ],
+  "OR10x250-0.50_2.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 68632.0027945,
+      "dual": 48159.0439037,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 68628.9564668,
+      "dual": 68622.3183464,
+      "time_s": 20.339030286
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 68629.149248,
+      "dual": 1943.0,
+      "time_s": 3600.1449
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 68629.452158,
+      "dual": 68622.7414433,
+      "time_s": 19.62
+    }
+  ],
+  "OR10x500-0.50_10.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 142531.515752,
+      "dual": 94609.0097121,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 142531.416278,
+      "dual": 142517.366973,
+      "time_s": 97.740189715
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 142863.224336,
+      "dual": 1531.0,
+      "time_s": 3600.0011
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Time limit reached",
+      "primal": 142663.347036,
+      "dual": 136845.153814,
+      "time_s": 300.0
+    }
+  ],
+  "OR10x500-0.50_2.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 138253.221976,
+      "dual": 92883.5657873,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 138224.045188,
+      "dual": 138210.351078,
+      "time_s": 75.660462907
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 138447.100104,
+      "dual": 1462.0,
+      "time_s": 3600.0016
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Time limit reached",
+      "primal": 138253.221976,
+      "dual": 135223.607425,
+      "time_s": 300.0
+    }
+  ],
+  "OR10x500-0.50_8.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 139661.30401,
+      "dual": 93200.0990185,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 138248.882292,
+      "dual": 138235.773202,
+      "time_s": 56.975011304
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 141322.819671,
+      "dual": 1470.0,
+      "time_s": 3600.0865
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Time limit reached",
+      "primal": 138252.467126,
+      "dual": 136569.457401,
+      "time_s": 300.0
+    }
+  ],
+  "OR10x500-0.50_9.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 134648.497094,
+      "dual": 91587.935786,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 134645.928015,
+      "dual": 134634.624857,
+      "time_s": 58.279220133
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 134648.385103,
+      "dual": 1469.0,
+      "time_s": 3600.001
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Time limit reached",
+      "primal": 134648.385103,
+      "dual": 131849.763864,
+      "time_s": 300.0
+    }
+  ],
+  "OR30x100-0.50_10.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 26734.7615271,
+      "dual": 17943.7466753,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Search limit reached",
+      "primal": 26734.7615271,
+      "dual": 22695.688012,
+      "time_s": 262.850024021
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 27595.333167,
+      "dual": 2707.0,
+      "time_s": 3600.0727
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 26734.7615271,
+      "dual": 26732.1393715,
+      "time_s": 96.98
+    }
+  ],
+  "OR30x100-0.50_5.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 27676.4041883,
+      "dual": 18519.1126745,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Search limit reached",
+      "primal": 27393.4369582,
+      "dual": 23409.5733899,
+      "time_s": 224.619181674
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 28463.007605,
+      "dual": 2652.0,
+      "time_s": 3600.0341
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 27393.4369582,
+      "dual": 27390.7010161,
+      "time_s": 81.85
+    }
+  ],
+  "OR30x100-0.50_6.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 26443.0020662,
+      "dual": 17688.3485985,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Search limit reached",
+      "primal": 26443.0020662,
+      "dual": 22617.9336635,
+      "time_s": 232.069144985
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 27235.100546,
+      "dual": 2865.0,
+      "time_s": 3600.0642
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 26443.0020662,
+      "dual": 26440.373141,
+      "time_s": 97.08
+    }
+  ],
+  "OR30x100-0.50_7.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 27127.102853,
+      "dual": 18101.4436136,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Search limit reached",
+      "primal": 27127.102853,
+      "dual": 22832.8420473,
+      "time_s": 244.554044475
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 27159.621429,
+      "dual": 2639.0,
+      "time_s": 3600.1289
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 27127.102853,
+      "dual": 27124.3969451,
+      "time_s": 208.32
+    }
+  ],
+  "OR30x100-0.50_9.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 27962.1024445,
+      "dual": 18360.1766625,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Search limit reached",
+      "primal": 27632.5769088,
+      "dual": 23303.6850805,
+      "time_s": 236.557161348
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 28185.092194,
+      "dual": 2940.0,
+      "time_s": 3600.0002
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 27632.5769088,
+      "dual": 27629.8217035,
+      "time_s": 95.21
+    }
+  ],
+  "OR30x500-0.50_5.dat-0": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 106655.489146,
+      "dual": 86483.6735431,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 106655.489146,
+      "dual": 96157.8150212,
+      "time_s": 299.995962887
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 106655.489146,
+      "dual": 1448.0,
+      "time_s": 3600.0003
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 106655.489146,
+      "dual": 106648.196104,
+      "time_s": 13.39
+    }
+  ],
+  "OR5x100-0.25_5.dat-0": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 20015.0948225,
+      "dual": 14528.8667178,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 19996.2009344,
+      "dual": 19994.2015828,
+      "time_s": 11.386910615
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 20374.510807,
+      "dual": 5415.0,
+      "time_s": 3600.0005
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Time limit reached",
+      "primal": 20001.6767222,
+      "dual": 19418.7371062,
+      "time_s": 300.0
+    }
+  ],
+  "OR5x100-0.25_7.dat-0": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Time limit reached",
+      "primal": 20582.2418781,
+      "dual": 15207.7822151,
+      "time_s": 300.0
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 20580.5367179,
+      "dual": 20578.4838102,
+      "time_s": 8.215307616
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 21133.995736,
+      "dual": 5640.0,
+      "time_s": 3600.1934
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 20581.524921,
+      "dual": 20579.4938703,
+      "time_s": 254.51
+    }
+  ],
+  "OR5x250-0.25_2.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 54224.7784389,
+      "dual": 54219.8064308,
+      "time_s": 8.99
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 54224.7784389,
+      "dual": 54219.5777227,
+      "time_s": 0.658154555
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 54225.543909,
+      "dual": 3193.0,
+      "time_s": 3600.1962
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 54226.1001062,
+      "dual": 54220.70104,
+      "time_s": 120.24
+    }
+  ],
+  "OR5x500-0.50_1.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 141736.709295,
+      "dual": 141724.365872,
+      "time_s": 14.3
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 141736.435738,
+      "dual": 141725.286406,
+      "time_s": 1.473843101
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 141736.435738,
+      "dual": 1544.0,
+      "time_s": 3600.0005
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 141736.709295,
+      "dual": 141722.872597,
+      "time_s": 23.72
+    }
+  ],
+  "OR5x500-0.50_10.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 144577.910286,
+      "dual": 144564.394626,
+      "time_s": 14.99
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 144573.254312,
+      "dual": 144559.233234,
+      "time_s": 1.921712058
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 145115.402174,
+      "dual": 1559.0,
+      "time_s": 3600.0003
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 144573.254312,
+      "dual": 144558.929722,
+      "time_s": 24.84
+    }
+  ],
+  "OR5x500-0.50_2.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 143587.429645,
+      "dual": 143573.281968,
+      "time_s": 23.29
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 143587.429645,
+      "dual": 143573.35321,
+      "time_s": 1.457821193
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 143587.429645,
+      "dual": 1585.0,
+      "time_s": 3600.0675
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 143593.095842,
+      "dual": 143579.16925,
+      "time_s": 25.46
+    }
+  ],
+  "OR5x500-0.50_3.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 140675.420623,
+      "dual": 140661.516589,
+      "time_s": 20.85
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 140674.661194,
+      "dual": 140663.632595,
+      "time_s": 1.591018487
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 141995.637249,
+      "dual": 1463.0,
+      "time_s": 3600.0658
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 140676.680635,
+      "dual": 140662.720361,
+      "time_s": 21.18
+    }
+  ],
+  "OR5x500-0.50_6.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 142365.430399,
+      "dual": 142365.430399,
+      "time_s": 15.76
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 142365.430399,
+      "dual": 142365.430399,
+      "time_s": 1.267497857
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 142365.430399,
+      "dual": 1546.0,
+      "time_s": 3600.0007
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 142365.430399,
+      "dual": 142351.313084,
+      "time_s": 17.04
+    }
+  ],
+  "OR5x500-0.50_7.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 140787.028609,
+      "dual": 140787.028609,
+      "time_s": 17.11
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 140787.028609,
+      "dual": 140780.029581,
+      "time_s": 1.266535446
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 140787.028609,
+      "dual": 1517.0,
+      "time_s": 3600.0003
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 140787.028609,
+      "dual": 140773.176744,
+      "time_s": 19.43
+    }
+  ],
+  "OR5x500-0.50_9.dat-50": [
+    {
+      "run": "or-compl-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 140678.418806,
+      "dual": 140678.418806,
+      "time_s": 16.18
+    },
+    {
+      "run": "or-spatial-bbd391-300-20261011",
+      "status": "Optimal",
+      "primal": 140678.418806,
+      "dual": 140678.418806,
+      "time_s": 1.36014414
+    },
+    {
+      "run": "studies-sos1-3600",
+      "status": "Time limit reached",
+      "primal": 140678.418806,
+      "dual": 1552.0,
+      "time_s": 3600.0429
+    },
+    {
+      "run": "rejleaf-base-lungo-lit-300",
+      "status": "Optimal",
+      "primal": 140678.418806,
+      "dual": 140664.607315,
+      "time_s": 21.02
+    }
+  ]
+}

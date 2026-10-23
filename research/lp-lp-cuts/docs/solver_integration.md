@@ -319,7 +319,7 @@ the target keeps its original types, pairs and primal indices. A raw snapshot
 is taken before bilevel presolve only for a matching automatic price model
 or an explicitly enabled experimental cut family.
 
-All 157 native tests pass, including actual automatic/on/off/refusal CLI
+All 166 native tests pass, including actual automatic/on/off/refusal CLI
 LP–LP/MIP–LP controls. The
 critical-price family shows repeated value on the complete LUNGO knapsack
 cohort; initial policy/exchange timing was negative. See the
@@ -329,3 +329,10 @@ restriction remains; no truly node-local cut is silently pooled.
 The multiple-leader-budget extension now shows a repeated3.57x shift1
 speedup on all13 eligible LUNGO OR instances (three paired seeds,all39
 comparisons faster). See the [native report](NATIVE_LUNGO_REPORT.md).
+
+The vector-price root objective row adapts existing internal spatial search
+and gives a repeated3.35–3.83x shift1 speedup on the eight two-resource
+LUNGO OR instances (22/24 comparisons faster). That strict structure now
+activates automatically; the tested four-resource pair remains negative
+for solve counts, and higher dimensions remain experimental. See the
+[vector report](NATIVE_VECTOR_PRICE_REPORT.md).

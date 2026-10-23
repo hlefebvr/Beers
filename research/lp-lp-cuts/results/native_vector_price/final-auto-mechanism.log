@@ -1,0 +1,99 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         30 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          none (all defaults)
+
+Instance
+  File               /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or2-8/OR5x250-0.25_2.dat-50.mps.gz
+  Upper level        250 vars (250 cont, 0 int, 0 bin), 3 rows
+  Lower level        250 vars (250 cont, 0 int, 0 bin), 252 rows
+0.00s / 0.00s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dominated bnds   250 (lb 0, ub 250)
+    Pairs removed    250
+0.00s / 0.00s total
+
+Single-level Reformulation
+  Model              505 rows, 1252 cols, 3000 nonzeros, 502 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 1e+03]   cost [3e+02, 1e+03]
+                     bound  [1e+00, 1e+03]   rhs  [1e+00, 3e+04]
+  SD template        250 links, compl forms on, protected
+[critical-price-bound] matched=0 prices=0 scanned=0 added=0 linear_lb=0 total_lb=0 seconds=8.07e-07 leader_budgets=0 aux_solves=0 aux_work=0 reason=requires bounded-size bijective single-resource interdiction
+[vector-price-bound] matched=1 dimensions=2 added=1 lower=54219.6 lp_solves=203 splits=79 seconds=0.663718 reason=resource price gap closed
+  Presolve           506 rows, 1002 cols, 3000 nonzeros, 502 compl. pairs (0.01s)
+  Compl. presolve    250 column (250 kept), 252 row (252 kept) (0.00s)
+  SD root block      250 links after remap: EF: no aggregated row; 3 corner rows appended [remap 0.00s, probe 0.00s, EF 0.02s]
+0.70s / 0.70s total
+
+Root
+  Relaxation         54219.6 (289 dual simplex iterations, 0.00s)
+  Heuristics                objective   time(s)
+    Completion            74724.20379    0.0012
+    Polish                63205.47769    0.0043
+    PADM                  59228.48993    0.0085
+    Completion (alt)      76128.59318    0.0005
+    Polish (alt)                   --    0.0016
+  * PADM (alt)            54224.77844    0.0048
+  (root bound 54219.6 attained: remaining root heuristics skipped)
+0.03s / 0.73s total
+
+Branch-and-bound
+    Time   Nodes   Open     Incumbent         Bound       Follower     Gap
+  A   0s       1      0   54224.77844   54219.57772   -54224.77844   0.01%
+0.00s / 0.73s total
+
+Solving report
+  Status             Optimal
+  Primal bound       54224.7784389
+  Dual bound         54219.5777227
+  Gap                0.00959% (tolerance: 0.01%)
+  P-D integral       3.79588944838e-09
+  Solution status    feasible
+                     54224.7784389 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             0.73s total
+    Preparation      0.67s
+    Presolve         0.01s
+    Root             0.03s
+    Branch & bound   0.00s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              1
+  Repair LPs         0
+  LP iterations      289
+  Synthetic ticks    3419240
+                     0 (strong br.)
+                     0 (separation)
+                     0 (heuristics)
+  Cuts               0
+                     0 Complementarity (0 calls)
+  Heuristics         6
+    Completion       1
+    Polish           1
+    PADM             1
+    Completion (alt) 1
+    Polish (alt)     1
+    PADM (alt)       1

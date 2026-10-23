@@ -99,8 +99,13 @@ struct Stats {
   std::string reason;
 };
 
-// Experimental default OFF. The root cut is global and remains valid at all
-// descendants. Retains target types and complementarity indices.
+// Unset: automatically enable only a strict two-follower-resource match.
+// HBS_VECTOR_PRICE_BOUND=0 disables; =1 enables the broader supported
+// multi-resource research class. Uses the shared boolean environment parser.
+bool enabled_for(const util::InstanceData& raw);
+
+// The root cut is global and remains valid at all descendants. Retains
+// target types and complementarity indices; activation follows enabled_for.
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                      double wall_cap = kLpInf,
                      const Settings& settings = Settings());

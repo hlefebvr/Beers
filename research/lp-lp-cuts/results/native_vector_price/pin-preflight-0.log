@@ -1,0 +1,48 @@
+Instance:  vector_price_tworesources
+Backend:   highs
+TL:        30s  relaxation: lp-lp  threads: 1
+Status:    Optimal
+Objective: 0.666666666667
+BestBound: 0.666666666667
+PASS: matches known optimum 0.6666666666666667
+
+Instance:  vector_price_tworesources
+Backend:   highs
+TL:        30s  relaxation: mip-lp  threads: 1
+Status:    Optimal
+Objective: 0.666666666667
+BestBound: 0.666666666667
+PASS: matches known optimum 0.6666666666666667
+
+Instance:  critical_price_twoitems
+Backend:   highs
+TL:        30s  relaxation: lp-lp  threads: 1
+Status:    Optimal
+Objective: 1
+BestBound: 1
+PASS: matches known optimum 1.0
+
+Instance:  critical_price_twoitems
+Backend:   highs
+TL:        30s  relaxation: mip-lp  threads: 1
+Status:    Optimal
+Objective: 1
+BestBound: 1
+PASS: matches known optimum 1.0
+
+Instance:  general20-20-10-20-20-4
+Backend:   highs
+TL:        30s  relaxation: lp-lp  threads: 1
+Status:    Optimal
+Objective: -201.513513514
+BestBound: -201.513513514
+PASS: matches known optimum -201.513514
+
+Instance:  hp1.dat-100
+Backend:   highs
+TL:        30s  relaxation: lp-lp  threads: 1
+Status:    Optimal
+Objective: 1494.22463768
+BestBound: 1494.22463768
+ObjSense:  min
+PASS  (gap=0  rel=0  status=Optimal)

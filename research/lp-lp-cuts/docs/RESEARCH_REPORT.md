@@ -12,7 +12,7 @@ The deliverables are executable separators, proofs, exact separating and
 failure examples, an exhaustive small-instance validity oracle, root/local
 experiments, and an integration review of the actual HiGHS-Bilevel source.
 The native phase now includes default-off root separators for generic
-positive-part responses and gated packing policies/exchanges. All 157 native
+positive-part responses and gated packing policies/exchanges. All 166 native
 bilevel tests and automatic/on/off/refusal LP–LP/MIP–LP controls pass. The initial
 six-instance packing-policy/exchange LUNGO screen was negative. Aggregate
 exchange cuts and a known critical-price whole-problem objective bound are
@@ -281,3 +281,10 @@ interfaces, sign conversions, index rules, existing equivalents, and tests.
 The multiple-leader-budget extension now shows a repeated3.57x shift1
 speedup on all13 eligible LUNGO OR instances (three paired seeds,all39
 comparisons faster). See the [native report](NATIVE_LUNGO_REPORT.md).
+
+The vector-price root objective row adapts existing internal spatial search
+and gives a repeated3.35–3.83x shift1 speedup on the eight two-resource
+LUNGO OR instances (22/24 comparisons faster). That strict structure now
+activates automatically; the tested four-resource pair remains negative
+for solve counts, and higher dimensions remain experimental. See the
+[vector report](NATIVE_VECTOR_PRICE_REPORT.md).

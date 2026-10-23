@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <queue>
 #include <utility>
@@ -810,10 +811,18 @@ Result compute_bound(const Data& data, const Settings& options) {
 }
 
 
+bool enabled_for(const util::InstanceData& raw) {
+  if (std::getenv("HBS_VECTOR_PRICE_BOUND"))
+    return util::hbs_env_on("HBS_VECTOR_PRICE_BOUND", false);
+  Data data;
+  std::string refusal;
+  return detect(raw, data, refusal) && data.follower_rows.size() == 2;
+}
+
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                      double wall_cap, const Settings& settings) {
   Stats stats;
-  stats.enabled = util::hbs_env_on("HBS_VECTOR_PRICE_BOUND", false);
+  stats.enabled = enabled_for(raw);
   if (!stats.enabled) return stats;
   const auto start = Clock::now();
   auto finish = [&](const std::string& reason) {

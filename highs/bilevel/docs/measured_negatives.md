@@ -412,3 +412,16 @@ and individual-pair cuts does not establish runtime value. Individual-family
 ablations/tuning remain unmeasured; retain default-off research scope. The
 separate critical-price bound is positive on the single-resource KP cohort;
 this negative does not apply to that whole-problem certificate.
+
+
+### Vector-price root floor on four-resource OR (2026-10-23)
+
+The bounded vector-price objective row, adapted from internal spatial-search
+code bbd391e30, is positive on the separate predefined two-resource OR8
+subset. Its broader experimental application to OR5x100-0.25_{5,7}.dat-0
+shows no gained solve: three paired seeds, same pin0968d9027,300s/jobs3/thread1,
+sequential vector-gate0/1 arms yield2TL=2TL each seed. Final dual bounds
+strengthen substantially, but runtime value is unestablished. Keep higher
+resource counts outside automatic activation. This is distinct from the
+earlier negative diagonal-policy/pair/aggregate configurations. All outcomes
+are retained in research/lp-lp-cuts/docs/NATIVE_VECTOR_PRICE_REPORT.md.

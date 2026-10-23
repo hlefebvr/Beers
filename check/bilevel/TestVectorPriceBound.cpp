@@ -48,6 +48,28 @@ util::InstanceData make_two_resources(const std::vector<double>& profit = {1.,1.
   return raw;
 }
 
+util::InstanceData make_three_resources() {
+  auto raw = make_two_resources();
+  raw.ll_num_primal_constraints = 5;
+  raw.num_primal_constraints = 6;
+  raw.constraint_sense.push_back('<');
+  raw.C = util::SparseMatrix();
+  raw.D = util::SparseMatrix();
+  raw.b = util::SparseVector();
+  raw.D.add_entry(2, 1, 2.); raw.D.add_entry(3, 1, 1.);
+  raw.D.add_entry(2, 2, 1.); raw.D.add_entry(3, 2, 2.);
+  // A third genuine resource row; redundancy does not affect its admission
+  // to the explicit research configuration or the exact dimension gate.
+  raw.D.add_entry(2, 3, 1.); raw.D.add_entry(3, 3, 1.);
+  for (int r = 1; r <= 3; ++r) raw.b.add_entry(r, 1.);
+  for (int i = 0; i < 2; ++i) {
+    raw.C.add_entry(i, 4+i, 1.);
+    raw.D.add_entry(2+i, 4+i, 1.);
+    raw.b.add_entry(4+i, 1.);
+  }
+  return raw;
+}
+
 bool safe_lower(const price::Result& result, double optimum) {
   return std::isfinite(result.lower_bound) && result.lower_bound >= 0. &&
          result.lower_bound <= optimum + 1e-9;
@@ -109,22 +131,36 @@ int main() {
   auto equality = raw; equality.constraint_sense[1] = '=';
   check(!price::detect(equality, data, reason), "follower equality is refused");
 
+  const auto three_resources = make_three_resources();
+  check(price::detect(three_resources, data, reason) && data.follower_rows.size() == 3,
+        "three-resource control is valid for the broader explicit research path");
+  unsetenv("HBS_VECTOR_PRICE_BOUND");
+  check(price::enabled_for(raw), "unset gate automatically admits strict two-resource structure");
+  check(!price::enabled_for(three_resources),
+        "unset gate leaves other resource dimensions outside automatic activation");
+  check(!price::enabled_for(mismatch),
+        "unset gate refuses unsupported objectives even with two resource rows");
+
   Highs target;
   util::hgs_init(target); util::ModelBuilder::hpr(target, raw);
   const int original_rows = target.getNumRow();
-  unsetenv("HBS_VECTOR_PRICE_BOUND");
+  setenv("HBS_VECTOR_PRICE_BOUND", "0", 1);
   const auto off = price::add_root_bound(target, raw, 3., full);
-  check(!off.enabled && target.getNumRow() == original_rows,
-        "experimental default-off control does not change target");
-  setenv("HBS_VECTOR_PRICE_BOUND", "1", 1);
+  check(!price::enabled_for(raw) && !off.enabled && target.getNumRow() == original_rows,
+        "explicit opt-out control does not change target");
+  unsetenv("HBS_VECTOR_PRICE_BOUND");
   const auto on = price::add_root_bound(target, raw, 3., full);
   check(on.enabled && on.matched && on.added == 1 &&
         target.getNumRow() == original_rows+1,
-        "enabled vector-price gate appends exactly one global objective row");
+        "automatic two-resource gate appends exactly one global objective row");
   util::hgs_optimize(target);
   check(target.getModelStatus() == HighsModelStatus::kOptimal &&
         std::abs(target.getObjectiveValue()-optimum) < 1e-5,
         "delivered objective row raises the HPR bound to the two-resource value");
+
+  setenv("HBS_VECTOR_PRICE_BOUND", "1", 1);
+  check(price::enabled_for(three_resources),
+        "explicit enable retains the broader multi-resource research configuration");
 
   Highs no_time;
   util::hgs_init(no_time); util::ModelBuilder::hpr(no_time, raw);

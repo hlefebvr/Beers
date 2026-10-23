@@ -82,6 +82,8 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `dual_bound_provider.h` | Generic interface the SD machinery queries for dual bounds. |
 | `gated_network_structure.h` | Structural fingerprint detecting the "gated network" shape (network interdiction), which unlocks the capacity-bound cuts. |
 | `strategy_cuts.h` | Strategy-value root cuts for that gated-network structure. |
+| `critical_price_bound.h` | Automatic global objective bounds for one-resource zero-sum packing, using complete scalar-price enumeration and leader-budget dual certificates. |
+| `vector_price_bound.h` | Automatic two-resource packing objective row from a bounded, complete price-box cover; broader resource dimensions remain experimental. |
 | **Heuristics** | |
 | `kkt_heuristics.h` | Orchestration behind the solver-driven heuristic hook: the engine chain and its budget, node re-fires, candidate injection and certification, reporting. See [`docs/heuristics.md`](docs/heuristics.md). |
 | `bilevel_greedy.h` | Follower-response heuristic. For a fixed leader `x`, solve the true follower LP; `(x, y(x))` is bilevel feasible *by construction*. |

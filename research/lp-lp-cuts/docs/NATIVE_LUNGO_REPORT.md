@@ -225,3 +225,13 @@ raw logs/provenance are in the [evaluation PR](https://github.com/thkleinert/hig
 The22 other LUNGO OR models still have multiple follower resources and remain
 unsupported by this scalar-price certificate. Mathematical novelty is not
 claimed for the extension.
+
+
+## Multi-resource follower extension
+
+A bounded vector-price root cut additionally gives a repeated3.35–3.83x
+shift1 speedup on all eight two-resource LUNGO OR models, with22/24 paired
+comparisons faster across three seeds. The four-resource pair still times
+out; other12 multi-resource OR models are unmeasured with this cut.
+Strict two-resource detection is now automatic. See the
+[complete positive and negative report](NATIVE_VECTOR_PRICE_REPORT.md).

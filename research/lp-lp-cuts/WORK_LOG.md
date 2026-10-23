@@ -469,3 +469,28 @@ Real2-resource250-itemORmechanismwithgate1,seed0,thread1,30slimit:
 solverTiming~.73s. Thisisadiagnostic,notamatchedspeedcomparison.
 Firstpairedcohortfrozenbeforetimings:8two-resource+2four-resourceOR.
 Seeor22_measurement_plan.md; other12remainingORarestillunmeasured.
+
+
+## 2026-10-23: repeated value on otherOR and automatic delivery
+
+All six sequential same-pin0968d9027 OR10 campaigns completed: threepaired
+seeds0/1/2,300s,jobs3,thread1. All60expectedlogscomplete,allreference/status/
+cross-pairchecks pass,onevectorobjective row ineachenabledrun,andpin/raw
+inputhashesunchanged. Builds/solves/verificationdidnotoverlaptiming; only
+lightweightsourceeditsforlaterdefaultselectionwerepreparedwhilethepinran.
+
+Forpredefinedtwo-resourceOR8,botharmssolve8/8everyseed. Shift1speedup
+3.649/3.833/3.348x;shift10speedup3.382/3.467/2.697x.22/24comparisonsfaster;
+seed2slowdownsOR5x500-0.50_10(13.82->16.18s)and_6(7.06->8.13s)retained.
+Thepredefinedfour-resourceORpairremains2TL=2TLinallseedsdespitestronger
+finalduals. Noend-to-endvalueclaimedthere. Other12ofOR22werenotmeasured
+withthiscut. Fullpositive/negativereport:NATIVE_VECTOR_PRICE_REPORT.md.
+
+Automaticselectionnowrunsstrictcoefficientdetectandchoosesexactlytwo
+followerresourcesbydefault. ExplicitHBS_VECTOR_PRICE_BOUND=0disables;1
+allowsbroaderexperimentalclass. Constructorusespredicatebeforetakingraw
+snapshot,nonmatchesdonotsearch. Nocalculationorsearchalgorithmchanged
+afterthetimedpin. FinalReleaseconfigure/build,ninefocusedvectorcasesand
+all166hbs pass,withactualauto/on/off/refusalLP-LP+MIP-LPcontrols.
+Allsixcampaignswerefinalizedandpushedontask-ownedevaluationbranch; no
+unrelatedshareddirectorywasimported,nomergeintointegration/main.

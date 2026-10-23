@@ -1,0 +1,9 @@
+{
+  "pin": "/home/tkleinert/bench-pins/lp-vector-price-0968d9027",
+  "pin_hashes_verified_unchanged": true,
+  "all_OR_input_hashes_verified_unchanged": true,
+  "expected_completed_logs": 60,
+  "paired_two_resource_comparisons": 24,
+  "two_resource_faster": 22,
+  "two_resource_slower": 2
+}
