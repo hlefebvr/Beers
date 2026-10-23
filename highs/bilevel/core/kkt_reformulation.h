@@ -62,6 +62,8 @@
 #include <bilevel/core/sd_exact_row.h>
 #include <bilevel/core/slater_dual_bounds.h>
 #include <bilevel/core/strategy_cuts.h>
+#include <bilevel/core/response_cuts.h>
+#include <bilevel/core/packing_strategy_cuts.h>
 #include <bilevel/core/dual_bound_provider.h>
 #include <bilevel/core/lambda_bound_derivation.h>
 #include <bilevel/core/lambda_bound_oracle.hpp>
@@ -337,6 +339,13 @@ namespace highs::bilevel
       Count
       add_strategy_value_root_cuts(Real bnb_time_limit, Count threads,
                                    Real wall_cap = kHighsInf);
+
+      // Experimental primal cuts use a raw pre-presolve certificate snapshot.
+      // The current HPR chooses points only; appended rows preserve indices.
+      Count add_response_root_cuts(Real bnb_time_limit, Count threads,
+                                   Real wall_cap = kHighsInf);
+      Count add_packing_strategy_root_cuts(Real bnb_time_limit, Count threads,
+                                           Real wall_cap = kHighsInf);
 
       // PADM root-heuristic options, the results table and the cout
       // silencer now live on HeuristicManager (core/heuristic_manager.h) -- the
@@ -705,6 +714,10 @@ namespace highs::bilevel
       // absent).
       RealVector vi_cix_plus_, vi_cix_minus_, vi_lam_lo_, vi_lam_hi_;
       InstanceData   data_;
+      // Created only for opt-in primal cuts. LL presolve can tighten selected
+      // follower bounds by optimality; those bounds cannot restrict alternative
+      // responses used to certify a cut.
+      std::unique_ptr<InstanceData> response_certificate_data_;
       // Lower-level presolve (spec C1): runs at the top of
       // build_model(), owns the reduction records/stats consumed by the
       // solver's report and by add_complementarity_pairs' fixed-var query.

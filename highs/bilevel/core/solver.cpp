@@ -368,6 +368,16 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
         // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
         // block before this timing existed.
         stamp_phase(prep_phases, "strategy-value root cuts");
+        problem_.add_packing_strategy_root_cuts(options.time_limit(),
+          configured_threads(), std::max(Real(0), options.time_limit() -
+            problem_.construction_time() - std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - time_start_).count()));
+        stamp_phase(prep_phases, "packing-strategy root cuts");
+        problem_.add_response_root_cuts(options.time_limit(),
+          configured_threads(), std::max(Real(0), options.time_limit() -
+            problem_.construction_time() - std::chrono::duration<Real>(
+              std::chrono::steady_clock::now() - time_start_).count()));
+        stamp_phase(prep_phases, "response root cuts");
       }
 
 void

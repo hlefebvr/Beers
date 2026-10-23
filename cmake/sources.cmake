@@ -426,6 +426,8 @@ set(highs_sources
     bilevel/core/follower_unboundedness.cpp
     bilevel/core/solver.cpp
     bilevel/core/strategy_cuts.cpp
+    bilevel/core/response_cuts.cpp
+    bilevel/core/packing_strategy_cuts.cpp
     bilevel/core/ul_presolve.cpp
     bilevel/data/aux_file_parser.cpp
     bilevel/data/aux_lp.cpp
@@ -598,6 +600,8 @@ set(highs_headers
     bilevel/core/follower_unboundedness.h
     bilevel/core/solver.h
     bilevel/core/strategy_cuts.h
+    bilevel/core/response_cuts.h
+    bilevel/core/packing_strategy_cuts.h
     bilevel/core/ul_presolve.h
     bilevel/data/aux_file_parser.h
     bilevel/data/aux_lp.h

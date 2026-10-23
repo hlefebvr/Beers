@@ -21,6 +21,18 @@ if(BUILD_BILEVEL)
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
+  add_executable(hbs-test-packing-cuts TestPackingStrategyCuts.cpp)
+  target_link_libraries(hbs-test-packing-cuts PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-packing-cuts PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_packing_cuts COMMAND hbs-test-packing-cuts)
+  set_tests_properties(hbs_unit_packing_cuts PROPERTIES TIMEOUT 120)
+
+  add_executable(hbs-test-response-cuts TestResponseCuts.cpp)
+  target_link_libraries(hbs-test-response-cuts PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-response-cuts PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_response_cuts COMMAND hbs-test-response-cuts)
+  set_tests_properties(hbs_unit_response_cuts PROPERTIES TIMEOUT 120)
+
   add_executable(hbs-test-heuristic-budget TestHeuristicBudget.cpp)
   target_link_libraries(hbs-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-heuristic-budget PRIVATE cxx_std_17)

@@ -1,0 +1,76 @@
+[
+  {
+    "model": "hp1.dat-100",
+    "mode": "lp-lp",
+    "enabled": false,
+    "rc": 0,
+    "status": "Optimal",
+    "primal": "1494.22463768",
+    "dual": "1494.22463768",
+    "cuts": [],
+    "reference_ok": true
+  },
+  {
+    "model": "hp1.dat-100",
+    "mode": "lp-lp",
+    "enabled": true,
+    "rc": 0,
+    "status": "Optimal",
+    "primal": "1494.22463668",
+    "dual": "1494.22463668",
+    "cuts": [
+      "[packing-cuts] items=28 resources=1 attempts=32 added=158 policies=32 precedence=126 rejected=0 bound=0->1489.39 work=1.5631e+06 seconds=0.0101795 stop=round limit",
+      "[response-cuts] rounds=6 attempts=24 added=5 rejected=19 follower_solves=6 certificate_solves=14 bound=1489.43 -> 1489.43 work=7.01614e+06 seconds=0.0186311 last_refusal=near-tangent blocker; support is not truncated"
+    ],
+    "reference_ok": true
+  },
+  {
+    "model": "hp1.dat-100",
+    "mode": "mip-lp",
+    "enabled": false,
+    "rc": 0,
+    "status": "Optimal",
+    "primal": "1536",
+    "dual": "1535.94162122",
+    "cuts": [],
+    "reference_ok": true
+  },
+  {
+    "model": "hp1.dat-100",
+    "mode": "mip-lp",
+    "enabled": true,
+    "rc": 0,
+    "status": "Optimal",
+    "primal": "1536",
+    "dual": "1536",
+    "cuts": [
+      "[packing-cuts] items=28 resources=1 attempts=32 added=158 policies=32 precedence=126 rejected=0 bound=0->1489.39 work=1.5631e+06 seconds=0.0100266 stop=round limit",
+      "[response-cuts] rounds=6 attempts=24 added=5 rejected=19 follower_solves=6 certificate_solves=14 bound=1489.43 -> 1489.43 work=7.01614e+06 seconds=0.018366 last_refusal=near-tangent blocker; support is not truncated"
+    ],
+    "reference_ok": true
+  },
+  {
+    "model": "general20-20-10-20-20-4",
+    "mode": "lp-lp",
+    "enabled": false,
+    "rc": 0,
+    "status": "Optimal",
+    "primal": "-201.513513514",
+    "dual": "-201.513513514",
+    "cuts": [],
+    "reference_ok": true
+  },
+  {
+    "model": "general20-20-10-20-20-4",
+    "mode": "lp-lp",
+    "enabled": true,
+    "rc": 0,
+    "status": "Optimal",
+    "primal": "-201.513513514",
+    "dual": "-201.513513514",
+    "cuts": [
+      "[response-cuts] rounds=1 attempts=8 added=0 rejected=8 follower_solves=1 certificate_solves=4 bound=-471.75 -> -471.75 work=4.68426e+06 seconds=0.00621842 last_refusal=blocker support outside configured subset"
+    ],
+    "reference_ok": true
+  }
+]

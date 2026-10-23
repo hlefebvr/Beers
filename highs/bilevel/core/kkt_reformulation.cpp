@@ -34,6 +34,10 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         ::highs::bilevel::util::hgs_init(model_);
         InstanceLoader loader(mps_filename, aux_filename);
         data_ = loader.get_instance_data();
+        if (util::hbs_env_on("HBS_RESPONSE_CUTS", false) ||
+            util::hbs_env_on("HBS_PACKING_STRATEGY_CUTS", false) ||
+            util::hbs_env_on("HBS_PACKING_PRECEDENCE", false))
+          response_certificate_data_ = std::make_unique<InstanceData>(data_);
         construction_time_ = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - t0).count();
       }
@@ -900,6 +904,44 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
           std::min(Real(30), std::max(Real(5), Real(0.1) * bnb_time_limit));
         return strategy_cuts::add_root_cuts(model_, hpr, data_, time_cap,
                                             IntValue(threads), wall_cap);
+      }
+
+
+KktReformulation::Count
+KktReformulation::add_response_root_cuts(Real bnb_time_limit, Count threads,
+                                         Real wall_cap)
+      {
+        if (!util::hbs_env_on("HBS_RESPONSE_CUTS", false) ||
+            !response_certificate_data_) return 0;
+        Highs hpr;
+        util::hgs_init(hpr);
+        ModelBuilder::hpr(hpr, data_);
+        util::hgs_vtype_range(hpr, Index(0), data_.num_primal_vars - 1,
+                              util::hgs_continuous());
+        util::hgs_update(hpr);
+        const Real time_cap =
+            std::min(Real(10), std::max(Real(1), Real(0.03) * bnb_time_limit));
+        return response_cuts::add_root_cuts(model_, hpr,
+            *response_certificate_data_, time_cap, IntValue(threads), wall_cap).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_packing_strategy_root_cuts(Real bnb_time_limit, Count threads,
+                                                 Real wall_cap)
+      {
+        if ((!util::hbs_env_on("HBS_PACKING_STRATEGY_CUTS", false) &&
+             !util::hbs_env_on("HBS_PACKING_PRECEDENCE", false)) ||
+            !response_certificate_data_) return 0;
+        Highs hpr;
+        util::hgs_init(hpr);
+        ModelBuilder::hpr(hpr, data_);
+        util::hgs_vtype_range(hpr, Index(0), data_.num_primal_vars - 1,
+                              util::hgs_continuous());
+        util::hgs_update(hpr);
+        const Real time_cap =
+            std::min(Real(10), std::max(Real(1), Real(0.03) * bnb_time_limit));
+        return packing_strategy_cuts::add_root_cuts(model_, hpr,
+            *response_certificate_data_, time_cap, IntValue(threads), wall_cap);
       }
 
 

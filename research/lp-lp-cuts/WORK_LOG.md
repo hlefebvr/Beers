@@ -103,3 +103,65 @@ limits, numerical fallbacks, and the absence of native solver integration.
 
 Branch `feat/lp-lp-response-cuts` has been pushed through `9a5b0d1f9`.
 No native C++ code, solver defaults, benchmark database, or dashboard changed.
+
+
+## 2026-10-23 03:45 UTC: native LUNGO phase
+
+User explicitly requested continued work until meaningful value on a LUNGO
+subset, beyond completed laboratory evidence. Active goal created. Fresh
+origin/bilevel remains 237ecd43d. Continued on the task-owned feature worktree.
+The three agents are implementing generic response cuts, implementing packing
+policy/exchange cuts, and reviewing LUNGO references/validity. Parent owns
+hooks, raw pre-presolve certificate snapshot, build, checks and measurements.
+
+Predeclared initial subset: pb6.dat-0, pb6.dat-50, sento1.dat-0,
+sento1.dat-50, OR5x100-0.25_5.dat-0, OR5x100-0.25_7.dat-0. These are six of
+LUNGO's 264 instances, all with genuine nonnegative packing followers. None
+is covered by the latest tagged curated baseline, so the applicable recorded
+default studies are the initial reference. See docs/lungo_target_analysis.md.
+Campaign preparation lives in
+/home/tkleinert/bench-campaigns/lp-response-lungo-20261023.
+
+Native candidates are default-off. Generic cuts retain all blockers and
+repair Farkas residuals over finite original boxes. Cheap packing policies
+use T_i=q_i(1-x_i), and strict resource/profit exchanges yield cap-or-zero
+cuts. Both use raw follower constraints and boxes only. The selection closure
+will use the actual KKT relaxation, rather than a weaker HPR, to avoid spending
+work on already-satisfied rows. Native timing value remains unestablished.
+
+CMake configure succeeded in this worktree. Initial build reached 97 percent,
+then stopped because the packing module header was not yet written while
+parent wired its include; this is an in-progress integration dependency, not
+validation. Rebuild once both modules are ready, then run nonempty hbs tests
+and explicit lp-lp/mip-lp enabled/disabled controls before timing.
+
+
+## 2026-10-23 08:51–09:05 UTC: resumed and validated native integration
+
+The platform exhausted the five-hour usage window after the previous native
+build launch; user resumed with Continue. Existing goal reports usageLimited,
+which tools cannot manually reactivate, so work continues in the user turn.
+The completed build survived. Recreated read-only review/measurement agents.
+
+Frozen-source rebuild corrected stale class-layout objects caused by the
+initial build/header edit race. All 141 hbs tests passed. Actual enabled
+end-to-end controls then exposed a distinct integration defect: copying KKT
+HighsLp annotations into an auxiliary solve routes it to MIP even after
+integrality is cleared. Both new modules now clear bilevel_ on their private
+continuous copy; target annotations and types remain intact. Added regression
+checks for integer columns and complementarity metadata preservation. The
+final focused tests and all 141 hbs tests pass (24.56 seconds).
+
+Enabled/disabled controls pass hp1 in LP–LP (1494.22463768) and MIP–LP (1536),
+and general20-20-10-20-20-4 in LP–LP (-201.513513514), using existing known
+reference values and the solver gap tolerance. HP1 enabled adds 32 policy,
+126 exchange, and 5 generic-response rows. Unrelated general structure safely
+refuses packing and adds no generic rows. Passing raw controls and suite log
+are saved in results/native_validation. The earlier failed controls remain
+outside the repository at campaign/validation; they are superseded.
+
+Native performance evidence remains pending. Compare the same immutable
+binary with all three new gates off, then packing policies+exchanges on
+(generic off), sequentially at 300 seconds, jobs three, solver threads one.
+This narrowly necessary matched control avoids attributing newer upstream
+changes since the available October 10/11 study references to these cuts.
