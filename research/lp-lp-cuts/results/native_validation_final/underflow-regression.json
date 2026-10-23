@@ -1,0 +1,18 @@
+[
+  {
+    "label": "old-library-expected-failure",
+    "library": "/home/tkleinert/bench-pins/lp-response-price-b8a4a7414",
+    "returncode": 1,
+    "expected_returncode": 1,
+    "failures": [
+      "FAIL: underflowed double product residual cannot certify exact blocker cancellation"
+    ]
+  },
+  {
+    "label": "current-library-pass",
+    "library": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build/lib",
+    "returncode": 0,
+    "expected_returncode": 0,
+    "failures": []
+  }
+]

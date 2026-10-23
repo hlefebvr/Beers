@@ -59,7 +59,14 @@ bool checked_direction_dot(const Row& row, const std::vector<double>& ray,
     magnitude += std::abs(term);
     const double product = a*b;
     if (!std::isfinite(product) || std::abs(product) < std::numeric_limits<double>::min() ||
-        std::fma(a,b,-product) != 0.0) exact_products = false;
+        // A double FMA residual can round a half-subnormal error to zero.
+        // Extended exponent range retains every product residual of double
+        // operands. Without that range, refuse the exact-cancellation shortcut.
+        std::numeric_limits<long double>::min_exponent >
+            2 * (std::numeric_limits<double>::min_exponent -
+                 std::numeric_limits<double>::digits) ||
+        std::fma((long double)a, (long double)b,
+                 -(long double)product) != 0.0L) exact_products = false;
     else {
       auto opposite = unmatched.find(-product);
       if (opposite != unmatched.end()) {

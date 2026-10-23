@@ -206,3 +206,30 @@ integer leader column. The API rejects that pair, so subsequent unchecked
 continuous member and assert successful registration before preservation
 checks. Execution and the final corrected test status belong to the parent
 validation record.
+
+## Exact-product cancellation shortcut: subnormal hardening
+
+The final response-cut arithmetic change was reviewed read-only. The old
+double-FMA zero-residual test was insufficient at the normal/subnormal
+boundary: `minnormal*nextbelow(1)` differs from its rounded double product
+by half a minimum subnormal, so a double FMA can round that nonzero
+residual to zero. Opposite rounded products then do not certify exact
+blocker cancellation.
+
+The shortcut now evaluates the residual with long-double FMA and requires
+a conservative extended exponent range. For binary double operands, every
+exact product and every product residual is a multiple of
+`2^(2*(min_exponent-digits))`, which is `2^-2148` for IEEE binary64.
+Requiring the long-double normal exponent range to cover that quantum
+prevents a nonzero residual from rounding to zero through underflow. It is
+not necessary to represent every residual's full significand exactly to
+distinguish zero from nonzero. Platforms without this exponent range
+refuse the exact-cancellation shortcut and use the conservative sign check.
+
+The new analytic regression retains a unit coefficient on a fixed-zero
+third follower coordinate so row normalization preserves two `minnormal`
+coefficients. With direction `(-nextbelow(1),1,0)`, their true dot product
+is positive but below double subnormal range. The hardened path refuses
+the uncertain blocker sign before calling an LP. This exercises the old
+false-zero shortcut directly. The reviewer ran no computation, build, or
+test for this final change; execution is recorded by the parent.

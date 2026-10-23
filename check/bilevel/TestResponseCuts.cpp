@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -183,6 +184,30 @@ int main() {
   check(lifted_target.getLp().integrality_[0] == HighsVarType::kInteger &&
         lifted_target.getLp().bilevel_.pairs.size() == 1,
         "response closure leaves target integrality and annotations unchanged");
+
+  // At the normal/subnormal boundary, a double FMA rounds the exact
+  // half-subnormal product residual to zero. Opposite rounded products
+  // therefore do not prove exact cancellation of a true positive blocker.
+  InstanceData underflow;
+  underflow.num_primal_vars = 4;
+  underflow.ul_num_primal_vars = 1;
+  underflow.ll_num_primal_vars = 3;
+  underflow.ll_num_primal_constraints = underflow.num_primal_constraints = 1;
+  underflow.constraint_sense.assign(1, '<');
+  underflow.primal_vars.resize(4);
+  underflow.primal_vars.add_entry(0, 0., 0., 'C');
+  underflow.primal_vars.add_entry(1, -1., 1., 'C');
+  underflow.primal_vars.add_entry(2, -1., 1., 'C');
+  underflow.primal_vars.add_entry(3, 0., 0., 'C');
+  underflow.dl.add_entry(2, 1.);
+  underflow.D.add_entry(1, 0, std::numeric_limits<double>::min());
+  underflow.D.add_entry(2, 0, std::numeric_limits<double>::min());
+  underflow.D.add_entry(3, 0, 1.);
+  const auto underflow_refusal = response::separate_direction(underflow,
+      {0., 0., 0., 0.}, {-std::nextafter(1., 0.), 1., 0.}, LpBackendKind::kHiGHS);
+  check(!underflow_refusal.valid &&
+        underflow_refusal.reason.find("uncertain blocker sign") != std::string::npos,
+        "underflowed double product residual cannot certify exact blocker cancellation");
 
   InstanceData two;
   two.num_primal_vars = 3;

@@ -95,5 +95,22 @@ The complete negative result is retained, rather than selecting only OR_5.
 
 The aggregate family has an analytic strictness example beyond all diagonal
 policies and pair cuts, preserves tied follower faces, and passes native tests.
-A fresh same-pin six-instance timing comparison is pending. It is a separate
-candidate from the confirmed critical-price objective bound.
+The fresh same-pin six-instance follow-up is negative overall: both arms
+solve four and time out on the two ORs. All four common solves are slower;
+candidate/control sgm(1) is 1.9632 and sgm(10) is 1.8738. No soundness flags
+occur. The new family is live: 80 aggregate rows are installed on OR_5 and
+191 on OR_7. Final dual bounds change by +362 and -132 respectively at the
+same 300-second limit, with no gained solve. This screen establishes no
+repeatable practical value for the aggregate configuration. It remains
+experimental/default-off, separately from the confirmed critical-price bound.
+The complete audit is in
+[aggregate-pair-analysis.json](../results/native_lungo/aggregate-pair-analysis.json).
+
+## Final numerical review
+
+A final guard strengthens generic response-blocker cancellation checks:
+extended FMA prevents a half-subnormal product residual from being mistaken
+for exact zero. Its new regression fails against the previous pinned library
+and passes with the safeguard; the full 147-case suite passes afterward.
+The measured critical-price implementation is unchanged from b8a4a7414.
+Expected-failure/current-pass logs are committed in native_validation_final.

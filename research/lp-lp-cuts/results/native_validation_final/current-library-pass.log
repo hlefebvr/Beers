@@ -1,0 +1,42 @@
+ok:   native signs: separator returns a certified cut
+ok:   native signs: cuts off suboptimal candidate
+ok:   native signs: valid at all analytic follower optima
+ok:   row/objective unit invariance: separator returns a certified cut
+ok:   row/objective unit invariance: cuts off suboptimal candidate
+ok:   row/objective unit invariance: valid at all analytic follower optima
+ok:   row/objective unit invariance: separator returns a certified cut
+ok:   row/objective unit invariance: cuts off suboptimal candidate
+ok:   row/objective unit invariance: valid at all analytic follower optima
+ok:   row/objective unit invariance: separator returns a certified cut
+ok:   row/objective unit invariance: cuts off suboptimal candidate
+ok:   row/objective unit invariance: valid at all analytic follower optima
+ok:   row/objective unit invariance: separator returns a certified cut
+ok:   row/objective unit invariance: cuts off suboptimal candidate
+ok:   row/objective unit invariance: valid at all analytic follower optima
+ok:   leader rows excluded from certificate domain: separator returns a certified cut
+ok:   leader rows excluded from certificate domain: cuts off suboptimal candidate
+ok:   leader rows excluded from certificate domain: valid at all analytic follower optima
+ok:   support gate refuses rather than truncates blockers
+ok:   zero deterministic work allowance refuses
+ok:   near-tangent blocker refuses instead of accepting a suppressed residual
+ok:   extreme cancellation cannot hide a truly positive blocker
+ok:   default-off gate leaves model unchanged
+[response-cuts] rounds=2 attempts=3 added=1 rejected=2 follower_solves=2 certificate_solves=3 bound=-2 -> -1 work=5030 seconds=0.000684327 last_refusal=no separating affine step minorant after certificate repair
+ok:   opt-in native root loop actually adds a cut (nonvacuity)
+ok:   ordinary cut rows appended without renumbering
+ok:   root HPR bound improves -2 to analytic bilevel optimum -1
+ok:   no dual/product columns are added
+[response-cuts] rounds=2 attempts=3 added=1 rejected=2 follower_solves=2 certificate_solves=3 bound=-1.5 -> -1 work=5030 seconds=0.000592274 last_refusal=no separating affine step minorant after certificate repair
+ok:   candidate closure uses full target relaxation instead of weaker HPR
+ok:   lifted candidate columns survive and cut uses primal prefix
+ok:   response closure leaves target integrality and annotations unchanged
+ok:   underflowed double product residual cannot certify exact blocker cancellation
+ok:   full response difference exceeds support cap in fallback control
+[response-cuts] rounds=3 attempts=7 added=2 rejected=5 follower_solves=3 certificate_solves=3 bound=-4 -> -2 work=33460 seconds=0.000756058 last_refusal=blocker support outside configured subset
+ok:   sparse coordinate fallback separates where full response ray is gated
+[response-cuts] rounds=1 attempts=1 added=0 rejected=1 follower_solves=1 certificate_solves=0 bound=-1 -> -1 work=170 seconds=0.000140464 last_refusal=zero direction
+ok:   selected target pin affects candidate closure but raw follower remains separate
+ok:   raw follower snapshot remains immutable
+ok:   cut still preserves original optima outside selected target box: separator returns a certified cut
+ok:   cut still preserves original optima outside selected target box: cuts off suboptimal candidate
+ok:   cut still preserves original optima outside selected target box: valid at all analytic follower optima

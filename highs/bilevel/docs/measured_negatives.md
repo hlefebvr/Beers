@@ -400,3 +400,15 @@ this screen as diagnostic and require controlled repeats for any small win.
 The implementation remains default-off. Stronger aggregate exchange cuts and
 a separate critical-price objective bound are distinct pending candidates.
 Full records: research/lp-lp-cuts/results/native_lungo/initial-pair-analysis.json.
+
+
+The stronger resource-aggregate exchange follow-up was also negative on that
+same six-instance cohort with a fresh same-b8a4a7414 control (300s/jobs3/thread1,
+no competing computation). Policy+pair+aggregate solves4=4; all common solves
+slow down, candidate/control sgm1=1.9632,sgm10=1.8738. Aggregate delivery is
+nonvacuous:80/191 rows on OR_5/_7. Their final duals change+362/-132, bothTL;
+no correctness flags or gained solve. Analytic strictness beyond all diagonal
+and individual-pair cuts does not establish runtime value. Individual-family
+ablations/tuning remain unmeasured; retain default-off research scope. The
+separate critical-price bound is positive on the single-resource KP cohort;
+this negative does not apply to that whole-problem certificate.

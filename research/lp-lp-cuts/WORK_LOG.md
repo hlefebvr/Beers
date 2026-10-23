@@ -238,3 +238,20 @@ mathematical novelty is claimed. Reports/JSONs saved under native_lungo.
 Finish recording benchmarks, then the promised aggregate six-instance screen,
 final evidence/report updates and regular commits/pushes. Goal remains open
 until this phase is fully reviewable; no main/integration merge authorized.
+
+
+10:15 UTC final checkpoint: aggregate follow-up completed on fresh same-b8
+control, no competing computation. Four solves/two OR timeouts in both arms;
+all common solves slower (sgm1 ratio1.9632,sgm10 ratio1.8738), no flags.
+Aggregate delivery80/191 rows on OR_5/_7; final dual changes+362/-132. Negative
+result and raw logs finalized/pushed to evaluationPR4 alongside all six KP
+runs. The confirmed practical gain is critical-price on all30 KP across three
+seeds, independently exact-rational verified; no mathematical novelty claim.
+
+Final generic cancellation hardening uses extended-FMA residuals with an
+exponent-range guard. The new underflow regression deliberately fails on
+previous pinned library and passes on current code. All147 hbs tests pass
+again (24.65s). Measured critical-price code remains unchanged since b8a4a7414.
+Save final report, review metadata and regular commit/push, verify clean task
+worktrees and no active campaign processes, then mark the practical objective
+complete. All new gates remain off by default; no merge to integration/main.
