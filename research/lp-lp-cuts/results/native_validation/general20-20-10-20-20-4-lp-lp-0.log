@@ -1,0 +1,97 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         30 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_PACKING_PRECEDENCE, HBS_PACKING_STRATEGY_CUTS, HBS_RESPONSE_CUTS
+
+Instance
+  File               /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/check/bilevel/instances/benchmark-interdiction/general20-20-10-20-20-4.mps.gz
+  Upper level        40 vars (40 cont, 0 int, 0 bin), 20 rows
+  Lower level        40 vars (40 cont, 0 int, 0 bin), 30 rows
+0.00s / 0.00s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    no improving direction found (auxiliary optimum zero)
+    LP threads       1
+    Check time       0.00s
+    Dead rows        1
+    Lambda pins      1 (values: 0)
+    Pairs removed    1
+0.00s / 0.00s total
+
+Single-level Reformulation
+  Model              90 rows, 160 cols, 1719 nonzeros, 79 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 1e+05]   cost [1e+00, 1e+05]
+                     bound  [1e+00, 1e+00]   rhs  [1e+00, 1e+05]
+  SD template        10 links, compl forms on, protected
+  Presolve           89 rows, 157 cols, 1696 nonzeros, 78 compl. pairs (0.00s)
+  Compl. presolve    50 column (49 kept), 29 row (29 kept), 38 member ubs committed (0.00s)
+  SD root block      10 links after remap: EF: aggregated row derived; 1 corner row appended [remap 0.00s, probe 0.00s, EF 0.00s]
+0.01s / 0.01s total
+
+Root
+  Relaxation         -396.302 (60 dual simplex iterations, 0.00s)
+  Heuristics                objective   time(s)
+  * DVS (root LP)        -201.5135135    0.0329
+    PADM                 -197.3616533    0.0028
+    PADM (alt)           -165.3514998    0.0027
+    CLNS                           --    0.0572
+  Separation         17 rounds, 18 cuts in LP model, objective -347.146 (0.01s)
+  Compl. probe       5 sides decided (0.02s)
+0.13s / 0.13s total
+
+Branch-and-bound
+    Time   Nodes   Open      Incumbent          Bound      Follower      Gap
+  W   0s       0      1   -201.5135135   -347.1464484   33432352.24   72.27%
+      0s     441      0   -201.5135135   -201.5135135   33432352.24    0.00%
+0.12s / 0.25s total
+
+Solving report
+  Status             Optimal
+  Primal bound       -201.513513514
+  Dual bound         -201.513513514
+  Gap                0% (tolerance: 0.01%)
+  P-D integral       0.125757313527
+  Solution status    feasible
+                     -201.513513514 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             0.25s total
+    Preparation      0.00s
+    Presolve         0.00s
+    Root             0.07s
+    Branch & bound   0.17s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              441
+  Repair LPs         0
+  LP iterations      6437
+  Synthetic ticks    31167780
+                     0 (strong br.)
+                     207 (separation)
+                     1924 (heuristics)
+  Cuts               73
+                     73 Complementarity (37 calls)
+                       73 intersection (root, pooled)
+  Heuristics         3
+    DVS (root LP)    1
+    PADM             1
+    PADM (alt)       1

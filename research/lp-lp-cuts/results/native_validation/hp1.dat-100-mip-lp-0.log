@@ -1,0 +1,104 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         mip-lp
+  Time limit         30 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_PACKING_PRECEDENCE, HBS_PACKING_STRATEGY_CUTS, HBS_RESPONSE_CUTS
+
+Instance
+  File               /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/check/bilevel/instances/benchmark-interdiction/hp1.dat-100.mps.gz
+  Upper level        28 vars (0 cont, 0 int, 28 bin), 3 rows
+  Lower level        28 vars (28 cont, 0 int, 0 bin), 29 rows
+0.00s / 0.00s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dominated bnds   28 (lb 0, ub 28)
+    Pairs removed    28
+0.00s / 0.00s total
+
+Single-level Reformulation
+  Model              60 rows, 141 cols, 260 nonzeros, 57 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 9e+01]   cost [2e+01, 1e+03]
+                     bound  [1e+00, 1e+03]   rhs  [1e+00, 1e+03]
+  SD template        28 links, compl forms on, protected
+[sd-root-agg] 4 of 28 link(s) collapsed to linear (0 zero, 4 lambda-folded, 0 expr-folded); 24 bilinear link(s) reach the EF
+  Presolve           52 rows, 101 cols, 216 nonzeros, 49 compl. pairs (0.00s)
+  Compl. presolve    28 column (24 kept), 29 row (25 kept) (0.00s)
+  SD root block      24 links after remap: EF: aggregated row derived; 3 corner rows appended [remap 0.00s, probe 0.00s, EF 0.00s]
+0.00s / 0.00s total
+
+Root
+  Relaxation         1489.72 (51 dual simplex iterations, 0.00s)
+  Separation         5 rounds, 5 cuts in LP model, objective 1489.72 (0.00s)
+0.00s / 0.01s total
+
+Branch-and-bound
+    Time   Nodes   Open   Incumbent         Bound   Follower      Gap
+      0s       0      1          --   1489.718001         --       --
+  T   0s      14      0        2147   1489.718001      -2147   30.61%
+  T   0s      44      1        2140   1489.718001      -2140   30.39%
+  T   0s      63      2        2100   1489.718001      -2100   29.06%
+  T   0s     122      9        1671    1490.30702      -1671   10.81%
+  T   0s     125      7        1622    1490.30702      -1622    8.12%
+  D   0s     129      7        1609    1490.30702      -1609    7.38%
+  D   0s   1,671    191        1608   1491.158598      -1608    7.27%
+  D   0s   1,825    202        1596   1491.158598      -1596    6.57%
+  D   0s   1,902    202        1587   1491.158598      -1587    6.04%
+  D   0s   1,907    186        1576   1491.158598      -1576    5.38%
+  D   0s   2,065    197        1575   1491.158598      -1575    5.32%
+  D   0s   2,161    193        1572   1491.158598      -1572    5.14%
+  D   0s   2,163    192        1571   1491.158598      -1571    5.08%
+  D   0s   2,166    160        1559   1491.158598      -1559    4.35%
+  D   0s   2,168    151        1556   1491.158598      -1556    4.17%
+  D   0s   2,170    150        1555   1491.158598      -1555    4.11%
+  D   0s   2,465    150        1551   1491.517754      -1551    3.84%
+  D   0s   2,641    107        1536   1493.470159      -1536    2.77%
+      0s   3,225      0        1536   1535.941621      -1536    0.00%
+0.47s / 0.47s total
+
+Solving report
+  Status             Optimal
+  Primal bound       1536
+  Dual bound         1535.94162122
+  Gap                0.0038% (tolerance: 0.01%)
+  P-D integral       0.0285444179804
+  Solution status    feasible
+                     1536 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             0.47s total
+    Preparation      0.00s
+    Presolve         0.00s
+    Root             0.00s
+    Branch & bound   0.47s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              3225
+  Repair LPs         1 (1 feasible; 0 iterations)
+  LP iterations      12052
+  Synthetic ticks    34158865
+                     1093 (strong br.)
+                     18 (separation)
+                     0 (heuristics)
+  Cuts               12
+                     12 Complementarity (109 calls)
+                       12 intersection (root, pooled)

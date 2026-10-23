@@ -1,0 +1,94 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         mip-lp
+  Time limit         30 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_PACKING_PRECEDENCE, HBS_PACKING_STRATEGY_CUTS, HBS_RESPONSE_CUTS
+
+Instance
+  File               /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/check/bilevel/instances/benchmark-interdiction/hp1.dat-100.mps.gz
+  Upper level        28 vars (0 cont, 0 int, 28 bin), 3 rows
+  Lower level        28 vars (28 cont, 0 int, 0 bin), 29 rows
+0.00s / 0.00s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dominated bnds   28 (lb 0, ub 28)
+    Pairs removed    28
+0.00s / 0.00s total
+
+Single-level Reformulation
+  Model              60 rows, 141 cols, 260 nonzeros, 57 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 9e+01]   cost [2e+01, 1e+03]
+                     bound  [1e+00, 1e+03]   rhs  [1e+00, 1e+03]
+  SD template        28 links, compl forms on, protected
+[packing-cuts] items=28 resources=1 attempts=32 added=158 policies=32 precedence=126 rejected=0 bound=0->1489.39 work=1.5631e+06 seconds=0.0100266 stop=round limit
+[response-cuts] rounds=6 attempts=24 added=5 rejected=19 follower_solves=6 certificate_solves=14 bound=1489.43 -> 1489.43 work=7.01614e+06 seconds=0.018366 last_refusal=near-tangent blocker; support is not truncated
+[sd-root-agg] 4 of 28 link(s) collapsed to linear (0 zero, 4 lambda-folded, 0 expr-folded); 24 bilinear link(s) reach the EF
+  Presolve           185 rows, 101 cols, 1831 nonzeros, 48 compl. pairs (0.00s)
+  Compl. presolve    28 column (24 kept), 29 row (24 kept) (0.00s)
+  SD root block      24 links after remap: EF: aggregated row derived; 3 corner rows appended [remap 0.00s, probe 0.00s, EF 0.00s]
+0.04s / 0.04s total
+
+Root
+  Relaxation         1489.72 (100 dual simplex iterations, 0.00s)
+  Separation         10 rounds, 10 cuts in LP model, objective 1492.5 (0.01s)
+0.01s / 0.05s total
+
+Branch-and-bound
+    Time   Nodes   Open     Incumbent         Bound       Follower     Gap
+      0s       0      1            --   1492.495609             --      --
+  D   0s       0      0          1634   1492.495609          -1634   8.66%
+  D   0s      20      2   1631.999999   1492.495609   -1631.999999   8.55%
+  B   0s     100     18          1614   1494.425389          -1614   7.41%
+  S   0s     110     10   1573.999998   1494.425389   -1573.999998   5.06%
+  T   0s     110      7          1550   1494.425389          -1550   3.59%
+  T   0s     130      1          1536   1495.817573          -1536   2.62%
+      0s     132      0          1536          1536          -1536   0.00%
+0.08s / 0.12s total
+
+Solving report
+  Status             Optimal
+  Primal bound       1536
+  Dual bound         1536
+  Gap                0% (tolerance: 0.01%)
+  P-D integral       0.00437878894764
+  Solution status    feasible
+                     1536 (objective)
+                     0 (bound viol.)
+                     2.22044604925e-16 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             0.12s total
+    Preparation      0.03s
+    Presolve         0.00s
+    Root             0.02s
+    Branch & bound   0.07s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              132
+  Repair LPs         0
+  LP iterations      2472
+  Synthetic ticks    38253760
+                     1588 (strong br.)
+                     160 (separation)
+                     0 (heuristics)
+  Cuts               45
+                     45 Complementarity (12 calls)
+                       45 intersection (root, pooled)
