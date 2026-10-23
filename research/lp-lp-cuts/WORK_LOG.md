@@ -299,3 +299,29 @@ read-only quota guard and explicit active-turn timed-wait protocol above.
 Earlier claims of unavailable telemetry are corrected. Research data, commits,
 147 passing tests, and finalized benchmark records survived unchanged.
 Only final PR summaries and clean/pushed-state verification remained.
+
+
+## Final verified handoff — 2026-10-23 15:08 UTC
+
+The practical subset-value criterion is achieved. Critical-price root cuts
+are faster on every one of the 90 paired LUNGO KP comparisons (30 instances,
+three seeds), with independent exact-rational optima/witness checks and no
+correctness flags. The confirmed family uses known knapsack theory; no
+publication novelty is asserted. Both six-instance packing/aggregate screens
+remain recorded negative configurations and default-off.
+
+All 147 native tests pass, the additional cancellation instrument has a live
+old-library failing control, and the quota guard passes nine decision checks.
+All ten campaigns have their 204 solver completion markers; no task solver or
+runner remains. Solver and evaluation task worktrees were verified clean and
+identical to their pushed upstream heads. Final PR summaries reflect the
+completed measurements. No integration/main merge was performed.
+
+Solver PR48: https://github.com/thkleinert/highs-bilevel/pull/48
+Results PR4: https://github.com/thkleinert/highs-bilevel-evaluation/pull/4
+Enable the confirmed family with HBS_CRITICAL_PRICE_BOUND=1. Its strict
+coefficient detector, rather than any instance-name match, controls admission.
+The active-turn quota wait protocol above now uses actual primary telemetry;
+it cannot resurrect an already killed/closed session. The earlier missed
+90-percent boundaries and incorrect telemetry-availability claims are
+explicitly corrected above.
