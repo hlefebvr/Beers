@@ -141,18 +141,28 @@ int main() {
   util::hgs_init(target);
   util::ModelBuilder::hpr(target, basic);
   const int old_rows = target.getNumRow();
-  unsetenv("HBS_CRITICAL_PRICE_BOUND");
+  setenv("HBS_CRITICAL_PRICE_BOUND", "0", 1);
   const auto off = price::add_root_bound(target, basic, 2.);
   check(!off.enabled && target.getNumRow() == old_rows,
-        "whole-problem bound default-off control is inert");
-  setenv("HBS_CRITICAL_PRICE_BOUND", "1", 1);
+        "explicit opt-out control is inert");
+  unsetenv("HBS_CRITICAL_PRICE_BOUND");
   const auto on = price::add_root_bound(target, basic, 2.);
   check(on.enabled && on.matched && on.added == 1 && target.getNumRow() == old_rows+1,
-        "enabled gate appends one objective row (nonvacuity)");
+        "automatic default appends one objective row on matching structure");
   util::hgs_optimize(target);
   check(target.getModelStatus() == HighsModelStatus::kOptimal &&
         std::abs(target.getObjectiveValue()-1.) < 1e-7,
         "whole-problem row raises zero HPR bound to exact continuous optimum one");
+
+  Highs nonmatching;
+  util::hgs_init(nonmatching); util::ModelBuilder::hpr(nonmatching, mismatch);
+  const int mismatch_rows = nonmatching.getNumRow();
+  const auto refused = price::add_root_bound(nonmatching, mismatch, 2.);
+  check(refused.enabled && !refused.matched && refused.added == 0 &&
+        nonmatching.getNumRow() == mismatch_rows,
+        "automatic default refuses mismatched objectives without changing model");
+
+  setenv("HBS_CRITICAL_PRICE_BOUND", "1", 1);
 
   auto shifted_raw = basic; shifted_raw.ul_obj_const = -7.25;
   Highs shifted;

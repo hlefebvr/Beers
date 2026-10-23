@@ -202,8 +202,9 @@ leader budget and this positive objective row. That point is outside the
 full bilevel feasible set, which is exactly why the whole-problem bound may
 be stronger than follower-plus-box primal cuts.
 
-Use raw pre-presolve data for both levels, with an explicit default-off
-`HBS_CRITICAL_PRICE_BOUND` gate. `Stats.certified_lower_bound` includes the
+Use raw pre-presolve data for both levels. The strict detector now activates
+the bound automatically by default; `HBS_CRITICAL_PRICE_BOUND=0` opts out.
+Only structurally matching models retain a raw-data snapshot for this family. `Stats.certified_lower_bound` includes the
 leader objective offset; the appended row uses the linear lower bound and
 excludes the offset, so it is counted exactly once. Local-node use could
 solve the same whole problem with additional node restrictions, but its row
@@ -231,7 +232,7 @@ is root only and global.
 The native test file covers analytically solved two-item models, zero-cost
 interdictions, interior non-dyadic prices, nearly tied prices, objective
 offsets, incomplete-budget refusal, arithmetic-mode refusal, nonmatching
-structure refusal, default-off/enabled delivery controls, coefficient-drop
+structure refusal, automatic-default/explicit-on/opt-out delivery controls, coefficient-drop
 compensation, and preservation of leader types/pair indices. Parent owns
 build/test execution and actual KP timing. A matched immutable pin and
 same-binary gate-off control are required before claiming value on LUNGO.

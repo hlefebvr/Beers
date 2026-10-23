@@ -325,3 +325,29 @@ The active-turn quota wait protocol above now uses actual primary telemetry;
 it cannot resurrect an already killed/closed session. The earlier missed
 90-percent boundaries and incorrect telemetry-availability claims are
 explicitly corrected above.
+
+
+## 2026-10-23: automatic price activation and precise family coverage
+
+The user asked what the bound does, its prerequisites, automatic detection,
+and OR versus interKP coverage. Changed all price-gate defaults to on with
+HBS_CRITICAL_PRICE_BOUND=0 retained as opt-out. The constructor first runs the
+strict original-data detector; nonmatching default runs do not retain a full
+raw snapshot or call the price routine. Matching runs preserve original
+pre-presolve data as before. No bound mathematics or timing pin was changed.
+Other experimental response/packing families remain off.
+
+Release CMake configure/build succeeded in this worktree. All9 focused cases
+and all151 hbs cases pass, including actual unset/on/off and nonmatching
+refusal in both LP–LP and MIP–LP. Logs are in native_validation_auto.
+A native detect-only scan and independent raw parser agree on34 admissions
+among69 LUNGO knapsack-family models: kp30,inter-kp2,cclw2,OR0/35. The two
+measured OR5 examples each have four follower resources; the wider OR set
+also contains13 with one follower resource but multiple leader budgets
+(4,9,29), which the present inner fractional-knapsack detector refuses.
+These13 admit a prospective extension using inner leader LPs, unimplemented.
+The additional inter-kp/cclw models are eligible but have no timing evidence
+in this campaign. This corrects any broad implication that all OR instances
+have multiple follower resources. No new timing or dashboard campaign was
+launched for this explanatory follow-up. Existing all30 interKP three-seed
+results remain the demonstrated performance claim.

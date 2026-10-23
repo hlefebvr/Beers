@@ -35,11 +35,14 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         ::highs::bilevel::util::hgs_init(model_);
         InstanceLoader loader(mps_filename, aux_filename);
         data_ = loader.get_instance_data();
+        // Match the automatic price family before optimality-based presolve.
+        // Ordinary nonmatches need neither a raw-data copy nor price work.
         if (util::hbs_env_on("HBS_RESPONSE_CUTS", false) ||
             util::hbs_env_on("HBS_PACKING_STRATEGY_CUTS", false) ||
             util::hbs_env_on("HBS_PACKING_PRECEDENCE", false) ||
             util::hbs_env_on("HBS_PACKING_AGGREGATE", false) ||
-            util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", false))
+            (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
+             critical_price_bound::detect(data_).valid))
           response_certificate_data_ = std::make_unique<InstanceData>(data_);
         construction_time_ = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - t0).count();
@@ -913,7 +916,7 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
 KktReformulation::Count
 KktReformulation::add_critical_price_root_bound(Real wall_cap)
       {
-        if (!util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", false) ||
+        if (!util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) ||
             !response_certificate_data_) return 0;
         return critical_price_bound::add_root_bound(model_,
             *response_certificate_data_, std::min(Real(10), wall_cap)).added;

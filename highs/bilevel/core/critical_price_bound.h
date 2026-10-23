@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
-// Known continuous bilevel-knapsack algorithm as an opt-in whole-problem
-// objective bound. Leader constraints occur ONLY in that global bound, never
+// Known continuous bilevel-knapsack algorithm as an automatically detected
+// whole-problem objective bound. Leader constraints occur ONLY in that bound, never
 // in a certificate of feasibility/optimality for an alternative follower.
 // -----------------------------------------------------------------------------
 #ifndef HIGHS_BILEVEL_CORE_CRITICAL_PRICE_BOUND_H_
@@ -73,7 +73,8 @@ BoundResult compute_bound(const Structure& structure,
                           double wall_cap = kLpInf,
                           const Settings& settings = Settings());
 
-// HBS_CRITICAL_PRICE_BOUND, default OFF. Appends profit' y >= linear bound;
+// Automatically detected by default; HBS_CRITICAL_PRICE_BOUND=0 disables.
+// Appends profit' y >= linear bound;
 // preserves target integrality/pair metadata and original column indices.
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                       double wall_cap = kLpInf,

@@ -22,21 +22,31 @@ if(BUILD_BILEVEL)
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
   foreach(_mode lp-lp mip-lp)
-    foreach(_enabled 0 1)
+    foreach(_enabled 0 1 auto)
       set(_price_test "hbs_critical_price_${_mode}_${_enabled}")
       set(_price_args --forbid "critical-price-bound")
-      if(_enabled)
+      if(NOT _enabled STREQUAL "0")
         set(_price_args --require [=[critical-price-bound.*matched=1.*added=1]=])
       endif()
+      set(_price_env "HBS_CRITICAL_PRICE_BOUND=${_enabled}")
+      if(_enabled STREQUAL "auto")
+        set(_price_env --unset=HBS_CRITICAL_PRICE_BOUND)
+      endif()
       add_test(NAME "${_price_test}"
-        COMMAND ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        COMMAND ${CMAKE_COMMAND} -E env ${_price_env}
+          ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
           --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
           --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/critical_price_twoitems"
           --time-limit 30 --relaxation "${_mode}" --threads 1
           --require-optimal ${_price_args})
-      set_tests_properties("${_price_test}" PROPERTIES
-        ENVIRONMENT "HBS_CRITICAL_PRICE_BOUND=${_enabled}")
     endforeach()
+    add_test(NAME "hbs_critical_price_${_mode}_auto_refusal"
+      COMMAND ${CMAKE_COMMAND} -E env --unset=HBS_CRITICAL_PRICE_BOUND
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response"
+        --time-limit 30 --relaxation "${_mode}" --threads 1
+        --require-optimal --forbid "critical-price-bound")
   endforeach()
 
   add_executable(hbs-test-critical-price-bound TestCriticalPriceBound.cpp)

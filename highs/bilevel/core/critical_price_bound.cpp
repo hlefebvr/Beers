@@ -323,7 +323,7 @@ BoundResult compute_bound(const Structure& s, double wall_cap,
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                       double wall_cap, const Settings& settings) {
   Stats stats;
-  stats.enabled = util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", false);
+  stats.enabled = util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true);
   if (!stats.enabled) return stats;
   const auto start = Clock::now();
   auto finish = [&](const std::string& why) {

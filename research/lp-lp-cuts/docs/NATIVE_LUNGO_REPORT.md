@@ -32,8 +32,9 @@ follower witnesses. It certifies all 30 optima and audits all 180 native logs
 within the solver relative-gap tolerance, with zero flags. The native C++
 implementation uses outward interval bounds, never the verification helper.
 
-All 147 registered hbs tests pass. Four actual CLI cases cover on/off gates
-in both LP–LP and MIP–LP modes; the bound remains valid rather than necessarily
+All 151 registered hbs tests pass after automatic activation. Eight actual
+CLI cases cover on/off/unset gates and nonmatching-model refusal in both
+LP–LP and MIP–LP modes; the bound remains valid rather than necessarily
 exact for integer leaders. Cut coefficients use original primal indices and
 preserve target integer types and complementarity annotations.
 
@@ -77,10 +78,54 @@ Full analyses, exact certificates, references and hash manifests are in
 Raw benchmark logs/params/provenance are recorded on the evaluation branch
 [docs/lp-response-results](https://github.com/thkleinert/highs-bilevel-evaluation/pull/4).
 
-To enable only this family: `HBS_CRITICAL_PRICE_BOUND=1 highs-bilevel ...`.
-The strict detector uses coefficients, not benchmark names. It refuses
-nonzero-sum objectives, extra resources/couplings, and unsupported bounds.
-All new gates remain default-off pending review.
+The critical-price family now runs automatically when its strict coefficient
+detector matches, before bilevel presolve. No user flag or family name is
+needed. `HBS_CRITICAL_PRICE_BOUND=0` disables it for controls. Nonmatching
+instances do not copy raw data for this family or invoke its bound routine.
+The detector refuses nonzero-sum objectives, extra resources/couplings, and
+unsupported bounds. Other new cut families remain default-off. The paired
+measurements above used explicit on/off gates; changing the default does not
+change the measured bound computation.
+
+### Meaning and applicability
+
+For the follower `max p'y` under `a'y <= B` and `0 <= y <= 1-x`, and the
+leader `min p'y` under `w'x <= A`, `0 <= x <= 1`, the installed row is
+`p'y >= L`. In exact arithmetic the special-class optimum is
+
+```
+min over lambda in {0, p_i/a_i}:
+    B*lambda + min over feasible x: sum_i max(0,p_i-lambda*a_i)*(1-x_i).
+```
+
+The inner minimization is a continuous knapsack. The implementation certifies
+a lower bound for every critical price using its dual and outward rounding,
+then takes the minimum. This is essentially a specialized solution method
+for this tractable class expressed as one objective-bound row. It does not
+produce a general-purpose follower-feasibility inequality or an incumbent.
+The root row is global and remains in force at all descendant nodes.
+
+| Family | Current applicability and evidence |
+|---|---|
+| LUNGO interKP | All 30 pass the coefficient detector; all 90 paired comparisons improve. |
+| LUNGO OR | Native detector refuses all 35: 22 have multiple follower resources; 13 instead have one follower resource and 4, 9 or 29 leader budgets. No price-cut speedup is claimed. |
+| LUNGO inter-kp / cclw | Native detector admits K5010W02.KNP, K5010W03.KNP, interdiction50-3 and interdiction55-3; runtime benefit has not been measured here. |
+| Tested pb6.dat-0 / sento1.dat-0 | Each has 29 follower resource rows, so the detector refuses. |
+| Other structures | No demonstrated benefit from this price family; strict detection refuses unsupported forms. |
+
+Multiple follower resources require vector prices. Sampling a few such prices
+does not establish this lower certificate. The 13 OR models with one follower
+resource could instead retain scalar price enumeration and solve an inner
+leader LP with several budgets; that extension is not implemented.
+
+A read-only scan of 69 LUNGO knapsack-family models confirms native admission
+for 34 (kp30 + inter-kp2 + cclw2), and refusal for OR35. An independent exact
+parser agrees. Per-model counts, input hashes, audit source and native results
+are in [native_validation_auto](../results/native_validation_auto). These
+structural checks provide no runtime evidence for the additional four.
+The negative packing/aggregate
+experiments below used different cut families and do not establish price-cut
+benefit on OR.
 
 ## Negative initial packing-policy/exchange screen
 
@@ -112,5 +157,6 @@ A final guard strengthens generic response-blocker cancellation checks:
 extended FMA prevents a half-subnormal product residual from being mistaken
 for exact zero. Its new regression fails against the previous pinned library
 and passes with the safeguard; the full 147-case suite passes afterward.
-The measured critical-price implementation is unchanged from b8a4a7414.
+The measured critical-price bound arithmetic is unchanged from b8a4a7414;
+the later activation change makes its existing detector run by default.
 Expected-failure/current-pass logs are committed in native_validation_final.

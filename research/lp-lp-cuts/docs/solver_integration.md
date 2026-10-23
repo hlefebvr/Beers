@@ -307,16 +307,20 @@ on an explicit domain contract and safe local-cut delivery.
 
 ## Implemented native phase
 
-Default-off root hooks now deliver generic response, packing policy,
-individual/aggregate exchange, and critical-price objective-bound rows.
+Default-off root hooks deliver generic response, packing policy and
+individual/aggregate exchange rows. Critical-price objective bounds now
+activate automatically on a strict coefficient match;
+HBS_CRITICAL_PRICE_BOUND=0 opts out.
 The first four use raw follower constraints and boxes only. Critical pricing
 is separately identified as a whole-problem bound: its leader budget enters
 that global objective proof, never alternative-follower feasibility.
 Private continuous KKT copies clear both integrality and bilevel annotations;
 the target keeps its original types, pairs and primal indices. A raw snapshot
-is taken before bilevel presolve only when a new gate is enabled.
+is taken before bilevel presolve only for a matching automatic price model
+or an explicitly enabled experimental cut family.
 
-All 147 native tests pass, including actual CLI LP–LP/MIP–LP controls. The
+All 151 native tests pass, including actual automatic/on/off/refusal CLI
+LP–LP/MIP–LP controls. The
 critical-price family shows repeated value on the complete LUNGO knapsack
 cohort; initial policy/exchange timing was negative. See the
 [native measurement report](NATIVE_LUNGO_REPORT.md). The global-only pool

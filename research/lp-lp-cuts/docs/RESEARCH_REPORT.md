@@ -12,11 +12,13 @@ The deliverables are executable separators, proofs, exact separating and
 failure examples, an exhaustive small-instance validity oracle, root/local
 experiments, and an integration review of the actual HiGHS-Bilevel source.
 The native phase now includes default-off root separators for generic
-positive-part responses and gated packing policies/exchanges. All 147 native
-bilevel tests and enabled/disabled LP–LP/MIP–LP controls pass. The initial
+positive-part responses and gated packing policies/exchanges. All 151 native
+bilevel tests and automatic/on/off/refusal LP–LP/MIP–LP controls pass. The initial
 six-instance packing-policy/exchange LUNGO screen was negative. Aggregate
 exchange cuts and a known critical-price whole-problem objective bound are
-now implemented. Matched all 30-knapsack runs across three seeds show a
+now implemented. The critical-price family activates automatically on a
+strict coefficient match, with HBS_CRITICAL_PRICE_BOUND=0 as opt-out.
+Matched all 30-knapsack runs across three seeds show a
 26.3–32.0x shift 1 speedup for the known critical-price bound, with independent
 exact-rational verification. See [native evidence](NATIVE_LUNGO_REPORT.md). The original Python laboratory uses the
 minimizing-follower convention below; native code uses stored maximization.

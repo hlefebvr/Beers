@@ -1,0 +1,922 @@
+{
+  "scope": "Native detect-only scan; no optimization or timing evidence",
+  "lungo_sha256": "3184bfa2e65332ad32c7239b04c112371e3cc58ecc07bd6abe1e7ffb16961b54",
+  "native_detector_cpp_sha256": "52a0987ab674698508b846e54356de81abec11aaca374ce581bcaa8e2d222255",
+  "summary": {
+    "knapsack-interdiction/cclw": {
+      "total": 2,
+      "native_matched": 2
+    },
+    "knapsack-interdiction/inter-kp": {
+      "total": 2,
+      "native_matched": 2
+    },
+    "knapsack-interdiction/kp": {
+      "total": 30,
+      "native_matched": 30
+    },
+    "multidimensional-knapsack-interdiction/or": {
+      "total": 35,
+      "native_matched": 0
+    }
+  },
+  "records": [
+    {
+      "instance": "K5010W02.KNP",
+      "family": "knapsack-interdiction/inter-kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/inter-kp/K5010W02.KNP",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 11,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "d1a1e5db31f2be1d7d8db025fe71e53490bf9cf431287852c8382c60d57bf5f6",
+        ".aux": "2a89af64829bba1a63e6fda80ce82ecdfd929c4164809e77e00faae7a1321677"
+      }
+    },
+    {
+      "instance": "K5010W03.KNP",
+      "family": "knapsack-interdiction/inter-kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/inter-kp/K5010W03.KNP",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 11,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "331af0737314c7ec2844fe920038c7a46ffa75df30ba33491d25ffc5bb8f69a3",
+        ".aux": "9378bb1d3c127c24ec20275212e4a00ffbc5b6b34534e9874c44748750214edc"
+      }
+    },
+    {
+      "instance": "OR10x250-0.50_1.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.50_1.dat-50",
+      "native_matched": false,
+      "leader_rows": 5,
+      "follower_rows": 255,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "4fd0c28d9b4592bcc550435d0a837fc303f03ca74f39701a3e1b66a6af425c0f",
+        ".aux": "d47b443c85d488274cf222708aede81733758f6f71a98966add74e85e9dd7698"
+      }
+    },
+    {
+      "instance": "OR10x250-0.50_2.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.50_2.dat-50",
+      "native_matched": false,
+      "leader_rows": 5,
+      "follower_rows": 255,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "d19c87c3204dce584322a8aa19c844c481e8d4ae72d63035544bd3eb60b4e813",
+        ".aux": "514ad0b62c729b675fcd1167e0605eab0c30041613c40b7f5b13dceb45fc1dfe"
+      }
+    },
+    {
+      "instance": "OR10x500-0.25_2.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_2.dat-100",
+      "native_matched": false,
+      "leader_rows": 9,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "2ab341db29cd1f1962e2b6983458e528598f594ac1560fdfd666c47597796d4c",
+        ".aux": "6c156fa177580d1102c9ea1f8da87903af58f0d3668db32463e4d22bb490b783"
+      }
+    },
+    {
+      "instance": "OR10x500-0.25_5.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_5.dat-100",
+      "native_matched": false,
+      "leader_rows": 9,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "99508b823aba8bdba63925928b0c81c700c433aa7db7797520859b04a6192691",
+        ".aux": "9f8a4f4f97eae9640ee1105d24bd7c43171c5b8ce643faefaea147f92c3d0bae"
+      }
+    },
+    {
+      "instance": "OR10x500-0.25_9.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_9.dat-100",
+      "native_matched": false,
+      "leader_rows": 9,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "7fbe1c12a8b5953880334a5ac50c8e178c7c35ed0ae0d04e187cee475783ecff",
+        ".aux": "2fb2a105cba02365f2fd8ecb2ab63b5ec0a197b7408dee4d91dadef283b79446"
+      }
+    },
+    {
+      "instance": "OR10x500-0.50_10.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.50_10.dat-50",
+      "native_matched": false,
+      "leader_rows": 5,
+      "follower_rows": 505,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "c1fc8cc4ec7dc9b0affb39c7922af83925e991ed791d5fc17704f21db88c877e",
+        ".aux": "eae75ba9d8727c9c126922cda9f122b55b3460481eb4349f643d59afaea827b2"
+      }
+    },
+    {
+      "instance": "OR10x500-0.50_2.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.50_2.dat-50",
+      "native_matched": false,
+      "leader_rows": 5,
+      "follower_rows": 505,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "7d1f79ec80f44d9bd912fad8139449cf327bb5ff706add01f13c0fcbce5f8626",
+        ".aux": "df88dd8573f6010f2a030d1b07cc3070b1d1a3b96570072f2524e883e5d5c0f3"
+      }
+    },
+    {
+      "instance": "OR10x500-0.50_8.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.50_8.dat-50",
+      "native_matched": false,
+      "leader_rows": 5,
+      "follower_rows": 505,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "c1a2ebcc3654e9f31f32880f8a9cc8306f0046fd1b707469efebc3b8ff78590e",
+        ".aux": "09904bb95592713d58a9c2bd6e3ca3d9443f925366ab2bbd9aaf82ee2a9786b5"
+      }
+    },
+    {
+      "instance": "OR10x500-0.50_9.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.50_9.dat-50",
+      "native_matched": false,
+      "leader_rows": 5,
+      "follower_rows": 505,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "6c1b9c7f6c6d842af6e93d60f35556cc9f9606bc7b9d948f9e2258142c106e15",
+        ".aux": "ddff989a46989d2137e1567f6fc2c5007e544662c79d9ed3db42f6ea9733f057"
+      }
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.50_10.dat-50",
+      "native_matched": false,
+      "leader_rows": 15,
+      "follower_rows": 115,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "3e01db7063b5c3939b0cb281cc8cbdffcbe46b1f47cc8a458521cb905cde6ac4",
+        ".aux": "4ec75fa9764ac7f380f29fbcce604027e8fa082476b8f7be4accaa11b67a169e"
+      }
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.50_5.dat-50",
+      "native_matched": false,
+      "leader_rows": 15,
+      "follower_rows": 115,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "63785a0a3faeb9e71e5bd10dc6c1c9b5ccea6e925f725236378d42e8e81e7a7d",
+        ".aux": "1d9cd190e756bebd7d48fad08a73a1182151eb18bec319ead4485b599083e6d9"
+      }
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.50_6.dat-50",
+      "native_matched": false,
+      "leader_rows": 15,
+      "follower_rows": 115,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "4328faec58771cf6245c32f0d2d89d847287833be09cb01a16be63abcf7590c5",
+        ".aux": "001e2eb76c6ae23053b73ace4f3dce8dcfd7867345723addb6c3d88057264f90"
+      }
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.50_7.dat-50",
+      "native_matched": false,
+      "leader_rows": 15,
+      "follower_rows": 115,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "3e57f6c5c91720339bd98266a2375cd0cc4b78921bdaf80af90216819f7a465f",
+        ".aux": "032c52d4010059e0d7ec62a06cce19fbb1dfd84151b73a124ec882ed06ebbd5a"
+      }
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.50_9.dat-50",
+      "native_matched": false,
+      "leader_rows": 15,
+      "follower_rows": 115,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "89b9a6272591ebe04c61592134c2d9ad49a27f2156ea38e375a0ce7755d29999",
+        ".aux": "8a90fa8dc8b216bd3909fd9ff0a8f567bf6bcf25262fd3b90ac112e67a1b7d95"
+      }
+    },
+    {
+      "instance": "OR30x500-0.25_1.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_1.dat-100",
+      "native_matched": false,
+      "leader_rows": 29,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "141c16cfbc5d50b7b99f2a4a808559c94ed6689fede794dae9876b4252bdd8b6",
+        ".aux": "b60f19e00207241ef8f451bac009ff78389a376cb2548a485f1d98f636275970"
+      }
+    },
+    {
+      "instance": "OR30x500-0.25_10.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_10.dat-100",
+      "native_matched": false,
+      "leader_rows": 29,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "0e79f9ebf6c451ef07dd17fc7643eb8c7f049ac43dab12f184baf410664c741c",
+        ".aux": "a6cd0dbf8fe9b1dfb11b5068783eabdf87cdebcdbefd51efbe170ae7ae150464"
+      }
+    },
+    {
+      "instance": "OR30x500-0.25_2.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_2.dat-100",
+      "native_matched": false,
+      "leader_rows": 29,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "e34f86494e2afa3afd83265989ea15d7babd0e9412df0ba3bba6a416b6db96dc",
+        ".aux": "1dc518b7f312fbaa9231392f8d31c8f754c88ae3267141f9e8b5bb40af7da26b"
+      }
+    },
+    {
+      "instance": "OR30x500-0.25_4.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_4.dat-100",
+      "native_matched": false,
+      "leader_rows": 29,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "5aa7031adddbe4b0c23c7219342bc57ea991b662eea9439458725ab3773230f8",
+        ".aux": "6243f6692f59908e6b1135bd9d20eb7a7e4325a5fda0666ecf18875c09edf2f0"
+      }
+    },
+    {
+      "instance": "OR30x500-0.25_8.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_8.dat-100",
+      "native_matched": false,
+      "leader_rows": 29,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "b295e1fff148de9c63960d2cd57e49776be01a63ebd6af77d2857f75af719500",
+        ".aux": "060cbdb73b11ea2316bc46eee7b4deff92821614c43dcfc6a5838daf82fc26e4"
+      }
+    },
+    {
+      "instance": "OR30x500-0.50_5.dat-0",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.50_5.dat-0",
+      "native_matched": false,
+      "leader_rows": 1,
+      "follower_rows": 529,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "0016a99048b3012e94ea461ad7abf16a13eba5ffb975037470049e3958aa6759",
+        ".aux": "f5ca654e91f20bdf541e4de643d51bc3e72aa9bacc7a4b02b2ad0d5e34f1bd6c"
+      }
+    },
+    {
+      "instance": "OR5x100-0.25_5.dat-0",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.25_5.dat-0",
+      "native_matched": false,
+      "leader_rows": 1,
+      "follower_rows": 104,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "0302fda226e2cec57e338eec140d60907757b5594dd610c334ddc5114c9a2807",
+        ".aux": "a80f9c71de84b8e4d8bd01252d29e22e389690d62aa2acc6f48575e52cc3d102"
+      }
+    },
+    {
+      "instance": "OR5x100-0.25_7.dat-0",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.25_7.dat-0",
+      "native_matched": false,
+      "leader_rows": 1,
+      "follower_rows": 104,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "e17eab05ec58116c44ed6bbda46698a28151313c75ed0ff8d09625f5f3374d91",
+        ".aux": "33560561d482ae9b4f1d2294e032c3ee9786e1ec0609378c92a5c1f684ff8c90"
+      }
+    },
+    {
+      "instance": "OR5x250-0.25_2.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.25_2.dat-50",
+      "native_matched": false,
+      "leader_rows": 3,
+      "follower_rows": 252,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "b28016a3302831b7739a94f0f1f64df0ce49ec879973728eb613aad26f01d74c",
+        ".aux": "431e0f5c1bd36cd915c52b611ff794126894bb87ff869c0e37e7be906e9ea32b"
+      }
+    },
+    {
+      "instance": "OR5x500-0.25_10.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_10.dat-100",
+      "native_matched": false,
+      "leader_rows": 4,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "98297c4a674b4bb0bbe5bb56be6d8880489ceba45c51a877dec2dffd205c6edf",
+        ".aux": "ec413215c729d7531039dda9d76889265b0689ec2211656cdfe0a43121a56862"
+      }
+    },
+    {
+      "instance": "OR5x500-0.25_2.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_2.dat-100",
+      "native_matched": false,
+      "leader_rows": 4,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "61b784f57c0464c9d4859600799f64ef432b5a9ce5836c9f94c4a1c1478c8477",
+        ".aux": "a433710d8ab3ad8b61cce409e9ad9fe17b89bb126c237b9c6103b14cf82c9f63"
+      }
+    },
+    {
+      "instance": "OR5x500-0.25_3.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_3.dat-100",
+      "native_matched": false,
+      "leader_rows": 4,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "68445335b6cf9027f9b8a980a1f6eb572ad97ac2886b4bbad00ce828e0c84769",
+        ".aux": "45e131b28fae8c1e05d1182d36edaba0ed1eb7c437a17abfe08778e6058c54ac"
+      }
+    },
+    {
+      "instance": "OR5x500-0.25_4.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_4.dat-100",
+      "native_matched": false,
+      "leader_rows": 4,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "fd6a838ca97b52573e1c29d823e944311c71ab91dde5e9da5b51942bfa505072",
+        ".aux": "0e665bfcf8c570b780946a014fd45988e84490482014a24b239a6a5a58d9e997"
+      }
+    },
+    {
+      "instance": "OR5x500-0.25_6.dat-100",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_6.dat-100",
+      "native_matched": false,
+      "leader_rows": 4,
+      "follower_rows": 501,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "cffe7738ad247af2a48d7390e135cb246be945858de54072e7b526f72529ab50",
+        ".aux": "db1b0015f086cf5f14a462c7815a43fb84deb98ba47b7958bb3ef201b6994641"
+      }
+    },
+    {
+      "instance": "OR5x500-0.50_1.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.50_1.dat-50",
+      "native_matched": false,
+      "leader_rows": 3,
+      "follower_rows": 502,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "b2ccd624a890c5eac7e91d49fa76f3413214c42a89219b48c8c5a71dd2e08440",
+        ".aux": "097f01af6cdbb05fe01914844972e7188411d9f4598c329f399d38b292469628"
+      }
+    },
+    {
+      "instance": "OR5x500-0.50_10.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.50_10.dat-50",
+      "native_matched": false,
+      "leader_rows": 3,
+      "follower_rows": 502,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "fabe2e827f2b9c812a055eab3b5f502f481fa56d8d8b2f20436eee877addf790",
+        ".aux": "bb309970864edb543c237e8079bd3ff14c28eababedeb88532cce54b216f7a81"
+      }
+    },
+    {
+      "instance": "OR5x500-0.50_2.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.50_2.dat-50",
+      "native_matched": false,
+      "leader_rows": 3,
+      "follower_rows": 502,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "e077c9741d33a09bf3b6feb80bbebeb1bc4ea9abc6d11b9e8d285e38740bc0fd",
+        ".aux": "4d8bcc461121a3a651a38912443c3070f61e4712e8d20c94ef046302e5e6487a"
+      }
+    },
+    {
+      "instance": "OR5x500-0.50_3.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.50_3.dat-50",
+      "native_matched": false,
+      "leader_rows": 3,
+      "follower_rows": 502,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "00ff759bee9e275995642998cdfc2a07f79e93c1c8a24bcc77dd2e02f59201a8",
+        ".aux": "f2f51f0d4706fddadc11e4813328ed95a5572fd62e2661599c994272df4f513a"
+      }
+    },
+    {
+      "instance": "OR5x500-0.50_6.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.50_6.dat-50",
+      "native_matched": false,
+      "leader_rows": 3,
+      "follower_rows": 502,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "602360926262f533efa731a62d94436510281af5c977115ebfd44da79817320e",
+        ".aux": "651ba4631ee672f97a331e350c1541919f362a2237aee8721e64bd5463b329d6"
+      }
+    },
+    {
+      "instance": "OR5x500-0.50_7.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.50_7.dat-50",
+      "native_matched": false,
+      "leader_rows": 3,
+      "follower_rows": 502,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "e402e2b2f4ffa92e0640fb7e5ea579dadcff671db533f13ebc06aa3197c601b6",
+        ".aux": "8b89867ddeaf81411ba689daa8cee32fc3c5f453404ac24a041acb623e3338f3"
+      }
+    },
+    {
+      "instance": "OR5x500-0.50_9.dat-50",
+      "family": "multidimensional-knapsack-interdiction/or",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.50_9.dat-50",
+      "native_matched": false,
+      "leader_rows": 3,
+      "follower_rows": 502,
+      "reason": "requires bounded-size bijective single-resource knapsacks",
+      "sha256": {
+        ".mps.gz": "eddc71c41bfd63d1f86f072071f92b86ec43ff62a704ff23b462d9df02d98cc4",
+        ".aux": "5dbca487411efc479c691429003633d1ffd59b0d0863e60b4f74fc43a43f5ece"
+      }
+    },
+    {
+      "instance": "interKP-300-100-4-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-300-100-4-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 301,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "b1d16ab4d1b957bce1fbcd80ecbef656708b82ee1960c1ecf272ca9f0d0ab41b",
+        ".aux": "a205f43f649ee46e06a4c01347f6bbd09d2a8dc23932fbc298cb637c144a2b7c"
+      }
+    },
+    {
+      "instance": "interKP-300-100-4-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-300-100-4-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 301,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "865fe2bf347bc7517a06cbbfa7d5481f0bba11c26a9de1cdbe2abbcb78937789",
+        ".aux": "170f4c486c4a16917c6491c96ed0a4159e7ebeed41d58e6c3fdaaad07d58e353"
+      }
+    },
+    {
+      "instance": "interKP-400-100-1-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-400-100-1-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 401,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "ec99e2dc29b1ade6a3b54a9180b55b96d202fb09db824002e82f2829f87c25f4",
+        ".aux": "41c0ef8b60953781f571085e4feee01e6ba9f0a45255495c9fad7b701de60060"
+      }
+    },
+    {
+      "instance": "interKP-400-100-2-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-400-100-2-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 401,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "da0741b8cb6d70a251f28efa058f13cc2b06a82c8c1841a48549b3f7e7f37ba5",
+        ".aux": "4f36d108f96a92f181d88058fef83ee163e6f8f0f028ddc073b5714c10f5887d"
+      }
+    },
+    {
+      "instance": "interKP-400-100-3-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-400-100-3-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 401,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "5785193ab5c689352febad87fcb2cf57cefdc8330941349f4b5162a32cace30c",
+        ".aux": "e45fcccc642e4aa87e5295fbd169b352e6b495fda87ace806d9995d166e011c5"
+      }
+    },
+    {
+      "instance": "interKP-400-100-3-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-400-100-3-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 401,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "6c78c28b795b9d39dd6cc1f00791e8fe8f03413deb5a6a92ce1f8c829960f59f",
+        ".aux": "01120bf5fccf95f9ae646262b8e8346e885dc5a7354b33df2244ad867fe4c3e6"
+      }
+    },
+    {
+      "instance": "interKP-400-100-4-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-400-100-4-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 401,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "4b8c184290fea78d9cf61a4938d8f00a1cb1d77e719be2f9a7bd253721386e9a",
+        ".aux": "9ff0ee1bacadd2a336fa766a4598b10dcd5b4f80baf5b6967f4be1e0f3f7ddc3"
+      }
+    },
+    {
+      "instance": "interKP-400-100-4-3",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-400-100-4-3",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 401,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "dc19aff2ee0ae970ce794852e88369f2ac07f75b8621e03263f6e116318ffc73",
+        ".aux": "4f93351a1960df3f24288a2d634b15e52cb34bff7725780a8df05f9a28863de6"
+      }
+    },
+    {
+      "instance": "interKP-400-100-5-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-400-100-5-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 401,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "294b866cd4d32d915a992b2ece6451db0261607f1f242ddbe2c2033920005c41",
+        ".aux": "51455eb7e2df5feab47fa8edec95e8f1f316e5689123a67df4f68078062b08d4"
+      }
+    },
+    {
+      "instance": "interKP-400-100-5-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-400-100-5-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 401,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "d96f22866ac7e747bb84813abb59b6bce64349ea4230ba9b352bfd5bd1cc7e06",
+        ".aux": "b843a7febd89eee4b4a708ab25491564a28e67b2e6cb6cd7b4b30356569f166f"
+      }
+    },
+    {
+      "instance": "interKP-400-100-8-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-400-100-8-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 401,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "1b42783eb63cd18ca68abf4a9bcb4eafe033c5944ab54b26a296ae4513e054f3",
+        ".aux": "6ab41dd3d21b88de899cb7410d2c4e477aaf9319f8e23e7dcb16819cc7f36208"
+      }
+    },
+    {
+      "instance": "interKP-400-100-8-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-400-100-8-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 401,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "c3ba5f9c2a9bf792fca8bf443d08dd3b8c002ffc3dd0571ef2950812e160b190",
+        ".aux": "c5713fceb275e540c5f9fe1375e5a806c83bf53a349f3ed7b838dbc9e15a2133"
+      }
+    },
+    {
+      "instance": "interKP-500-100-1-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-1-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "c82343dc40d2c7a2d95474582a1f78cc942ce84648cd9a5fbc13668da5263509",
+        ".aux": "040d14a30522770d64da2239359d5de717ff66156833351e6bd5e726fd06514b"
+      }
+    },
+    {
+      "instance": "interKP-500-100-1-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-1-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "a254198b6a1a94420c0e19a2c9288fab5271841b7e4fe2d2cb6d4aea4cbf6ef2",
+        ".aux": "7d7446c60f8f3596c893501994810de45f951d7df0da6b901c9344b97ddea313"
+      }
+    },
+    {
+      "instance": "interKP-500-100-1-3",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-1-3",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "20463f18ae2b5987f8711a7fa3a20960aefded3ea88f305fff8954286ecf52e8",
+        ".aux": "67b122eba9a0b75d6f35e9bab3397e9197a071824073a20e3a3086b0f01458ee"
+      }
+    },
+    {
+      "instance": "interKP-500-100-1-4",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-1-4",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "06e987974b2ad7b9baf85c71cd50a74aade392462e9aca4f82cfaaae19dfdc98",
+        ".aux": "0aba76183fd46ddf4e757b91877ff2ada9b819ed278c429d770f86ad90679a04"
+      }
+    },
+    {
+      "instance": "interKP-500-100-2-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-2-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "cab5315bc370549b094e9d047be6819bdea03628c5fe004ba3ce03eb5d89873d",
+        ".aux": "8ecab7c2a190e60722984a708b7598ed14110672d0b0a08d6334daa2533132b8"
+      }
+    },
+    {
+      "instance": "interKP-500-100-2-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-2-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "5a1d222198c0dc7f4a296f96d5b0b43fa1e74aafffd9133523acbf120b71d546",
+        ".aux": "77f953f55353f673fec8aca5227991b194a35064797fefa28201b88110c60779"
+      }
+    },
+    {
+      "instance": "interKP-500-100-2-3",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-2-3",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "1bd096fca30d8f0a84b83f74caf603589e424b347bc24f28a38e8fa96dccf321",
+        ".aux": "56e7f772c0667fa5c21d8b10c0e783a8ce27d2eb146f9186e44a4f49835a720d"
+      }
+    },
+    {
+      "instance": "interKP-500-100-3-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-3-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "36fe4907463e1548ec4a98bd47cea41358524239cf2be52e47ec6cf16b6217f0",
+        ".aux": "134f2223041644ef6c2f2e1c70dfd4f5a88205471d2abbfa837bdce742771400"
+      }
+    },
+    {
+      "instance": "interKP-500-100-3-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-3-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "06a2692643c35f956eae86148e656d984163da07f8b9ccf2cf40ba5f1df38af4",
+        ".aux": "230e1b31fe3e50f91f13ee9f32cf0a93eb0a208a44e8b60a619ea982c5acb341"
+      }
+    },
+    {
+      "instance": "interKP-500-100-3-3",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-3-3",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "464da0ee78b5993e62a6426b305b76ecec8c760af4f9121865442896b3092390",
+        ".aux": "257275dc0c385571e305308ffd2fb6072a5962d01bb1514314a5faaaf7301188"
+      }
+    },
+    {
+      "instance": "interKP-500-100-4-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-4-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "daada8e8efd4dbd974ffe076860e746b8727e3e5c7d67eff0d152e7961a15c3f",
+        ".aux": "c081525baae7c46338796bb6d5d4f57e169df9974d9e8efa5a3a524bd265d7fb"
+      }
+    },
+    {
+      "instance": "interKP-500-100-4-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-4-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "02bc1a0ee44ca4fe32d28557c7a47afe31b301ebecbfd5f6c6d02363a667de32",
+        ".aux": "143447a5179ba811348f5a77f25065e8d40cf68e6fdc0fe2a86919369ba57366"
+      }
+    },
+    {
+      "instance": "interKP-500-100-4-3",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-4-3",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "35ebea49c0fc794634e3dddf82b21e16b0b62ff9f64d9e3f0cc8391c6abeef67",
+        ".aux": "6efb11aaf1cbdbde3ff43024e79158e5c6c986cfb36a4ca98540c059e7d649a2"
+      }
+    },
+    {
+      "instance": "interKP-500-100-5-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-5-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "26ffaef458025b6a900809c2ddfe6132c4ad54eb62f0fa43fd9daf5d9a5029b0",
+        ".aux": "71f51cac7ab5949a2e690d892c642534f202008e4bfd5c66a24eb84af0a4297a"
+      }
+    },
+    {
+      "instance": "interKP-500-100-5-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-5-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "2af3018a286edb611a7e4ed9d9e2aef32ec66098762c317d27c3272a69e2ea66",
+        ".aux": "bca7c58262009da0c868aff64e8d24075fe864ad19bffb15549b96e6c972f607"
+      }
+    },
+    {
+      "instance": "interKP-500-100-5-3",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-5-3",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "1868b35342e922cc753b974d71746917b7a593905404f1dca9b65e3923c068a6",
+        ".aux": "aac8d6bafa84bd077139efbe6116644a2f83e3ec36f3f15f9fb13bf9fbb4d854"
+      }
+    },
+    {
+      "instance": "interKP-500-100-8-1",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-8-1",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "241a7b90adaf5ac187daa7f828e5224e04bfd4b40c0555f1313a4c5a331297db",
+        ".aux": "bfc9edcb8d071a84e78003da85cc3fae5ac5213241bf68fbb028a01dcae3c9a2"
+      }
+    },
+    {
+      "instance": "interKP-500-100-8-2",
+      "family": "knapsack-interdiction/kp",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/kp/interKP-500-100-8-2",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 501,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "5880ebedd90c270a4bbedccfb0342a48802230929044fb60c36bc9c234fc01ce",
+        ".aux": "3d34746f11ec659830d60bb34df6cb1b080b98eb823683d82c2d681b3e1d54bb"
+      }
+    },
+    {
+      "instance": "interdiction50-3",
+      "family": "knapsack-interdiction/cclw",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/cclw/interdiction50-3",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 51,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "692324dbf17ae20cfd1e455d136c5f37079d62702b0d0e2a9c263fd502177347",
+        ".aux": "3cea11258f05b544f05e7968bcdf2adbeb577a85f15addb4e3d06a9ec6cbeb4c"
+      }
+    },
+    {
+      "instance": "interdiction55-3",
+      "family": "knapsack-interdiction/cclw",
+      "stem": "/home/tkleinert/repositories/bobilib/collection/interdiction/knapsack-interdiction/cclw/interdiction55-3",
+      "native_matched": true,
+      "leader_rows": 1,
+      "follower_rows": 56,
+      "reason": "exact continuous zero-sum single-resource interdiction knapsack",
+      "sha256": {
+        ".mps.gz": "56221387da42b2524aed53d10e322bc49dba05d25fde1567271ef976a69f7415",
+        ".aux": "60ec990f4a27af47088d553dbf5d8455ac88632c0ac282e734ce0efd87fc839e"
+      }
+    }
+  ]
+}
