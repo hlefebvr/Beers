@@ -78,6 +78,9 @@ def read_run(directories, names, parse_log, reltol):
             )
             record["packing_summary"] = re.findall(r"^\[packing-cuts\].*$", text, re.M)
             record["response_summary"] = re.findall(r"^\[response-cuts\].*$", text, re.M)
+            record["critical_price_summary"] = re.findall(r"^\[critical-price-bound\].*$", text, re.M)
+            record["packing_aggregate_added"] = sum(int(x) for x in re.findall(r"^\[packing-cuts\].*?\baggregate=(\d+)", text, re.M))
+            record["critical_price_added"] = sum(int(x) for x in re.findall(r"^\[critical-price-bound\].*?\badded=(\d+)", text, re.M))
             record["packing_policy_added"] = sum(int(x) for x in re.findall(r"^\[packing-cuts\].*?\bpolicies=(\d+)", text, re.M))
             record["packing_precedence_added"] = sum(int(x) for x in re.findall(r"^\[packing-cuts\].*?\bprecedence=(\d+)", text, re.M))
             record["response_added"] = sum(int(x) for x in re.findall(r"^\[response-cuts\].*?\badded=(\d+)", text, re.M))
@@ -168,8 +171,16 @@ def main():
     parser.add_argument("--subset", type=Path, required=True)
     parser.add_argument("--eval-repo", type=Path, default=Path("/home/tkleinert/repositories/bilevel-benchmarks"))
     parser.add_argument("--reltol", type=float, default=1e-4)
+    parser.add_argument("--reference-json", type=Path, help="mapping instance to recorded reference intervals")
     args = parser.parse_args()
     try:
+        if args.reference_json:
+            reference_rows = json.loads(args.reference_json.read_text())
+            for name, rows in reference_rows.items():
+                usable = [r for r in rows if r.get("status") in {"Optimal", "Time limit reached"}]
+                lower = [r["dual"] for r in usable if r.get("dual") is not None and math.isfinite(r["dual"])]
+                upper = [r["primal"] for r in usable if r.get("primal") is not None and math.isfinite(r["primal"])]
+                if lower and upper: REFERENCES[name] = (max(lower), min(upper))
         names = subset_names(args.subset)
         parse_log = load_parser(args.eval_repo)
         base = read_run(args.base, names, parse_log, args.reltol)

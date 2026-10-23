@@ -187,3 +187,41 @@ normal finalize on the shared evaluation checkout would ingest/publish them.
 Preparing a task-owned evaluation worktree containing only versioned history
 and this campaign, so established finalize can record our runs without that
 side effect. Shared evaluation checkout remains otherwise untouched.
+
+
+## 2026-10-23 09:40 UTC: aggregate and critical-price native validation
+
+Completed aggregate resource cuts from shared receiver-cap disjunctions.
+A clamped receiver coefficient covers capacities below the gate capacity.
+Analytic tests prove strict separation beyond the complete diagonal-policy
+and individual-pair closures while preserving the full tied donor face.
+
+Implemented a distinct whole-problem objective-bound cut for the known
+continuous zero-sum single-resource knapsack case. Full critical-price
+coverage plus feasible leader-knapsack dual certificates gives the lower
+bound; outward long-double intervals cover arithmetic and true price ratios.
+Incomplete wall/work scans install nothing. Zero-cost interdictions, offsets,
+nearby/tied prices, raw structures and native metadata preservation are tested.
+Leader budget belongs only to this global objective proof, never a follower
+response-feasibility certificate. This is a useful native specialization of
+known algorithms, not a new mathematical theorem claim.
+
+All147 hbs cases pass, including actual CLI on/off gates in both LP–LP and
+MIP–LP on a two-item analytic model (optimum1). Test construction issues
+(rejected integer complementarity member and unsorted fixture rows) were fixed
+before this successful run. The source is frozen for measurement.
+
+Actual LUNGO diagnostic preflight: critical-price alone adds exactly one row
+and reproduces known objectives on interKP-300-100-4-1 (1527.70132115),
+interKP-500-100-1-1 (5869.82352941), interKP-500-100-8-2 (5936.75824176).
+Times0.08,0.16,0.16s are diagnostic; historical defaults are1.92,2.38,4.33s.
+Matched same-pin verification is pending. Saved all raw diagnostic logs,
+147-case log, frozen full30-KP selection, and recorded reference intervals in
+results/native_validation_v2. Plan: all30,300s/jobs3/thread1, paired seeds0/1/2,
+sequential off/on configurations, no competing builds/scans/solves.
+
+Initial negative six-instance results and raw logs are finalized on isolated
+evaluation branch docs/lp-response-results, draft evaluationPR4:
+https://github.com/thkleinert/highs-bilevel-evaluation/pull/4.
+Solver implementation remains in draftPR48. No unrelated pending campaign
+was ingested or published; integration/main branches were not changed.

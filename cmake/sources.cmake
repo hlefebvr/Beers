@@ -427,6 +427,7 @@ set(highs_sources
     bilevel/core/solver.cpp
     bilevel/core/strategy_cuts.cpp
     bilevel/core/response_cuts.cpp
+    bilevel/core/critical_price_bound.cpp
     bilevel/core/packing_strategy_cuts.cpp
     bilevel/core/ul_presolve.cpp
     bilevel/data/aux_file_parser.cpp
@@ -601,6 +602,7 @@ set(highs_headers
     bilevel/core/solver.h
     bilevel/core/strategy_cuts.h
     bilevel/core/response_cuts.h
+    bilevel/core/critical_price_bound.h
     bilevel/core/packing_strategy_cuts.h
     bilevel/core/ul_presolve.h
     bilevel/data/aux_file_parser.h

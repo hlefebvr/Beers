@@ -135,3 +135,74 @@ solver, or debugger was run by this reviewer during that rebuild. The
 earlier source-review verdict is limited to the cut algebra and numerical
 repair logic; it must not be read as a claim that the original native
 integration was defect-free.
+
+## Critical-price whole-problem bound review
+
+The subsequent `critical_price_bound` module was independently reviewed
+without building or solving. No bound-validity defect was found in its
+strictly detected regime: a continuous zero-sum interdiction knapsack with
+one nonnegative leader budget, one positive-weight follower resource, unit
+bijective gates, genuine leader boxes `[0,1]`, zero follower lower bounds,
+and positive identical leader/follower profit coefficients. Original integer
+leader types only restrict this domain further, so the continuous result
+remains a valid lower bound for `mip-lp`.
+
+Write the leader budget as `w*x<=A` and follower resource as `a*y<=b`.
+For each fixed `x`, ordinary LP duality gives the follower value
+
+```text
+min_{lambda>=0} b*lambda + sum_i max(0,p_i-lambda*a_i)*(1-x_i).
+```
+
+This piecewise-linear function has an optimum at zero or a critical price
+`p_i/a_i`, including the maximum ratio when the follower capacity is zero.
+Minimizing jointly over `x` and this common finite price set is therefore
+valid. Breakpoints of the *leader* density ordering inside a follower-price
+interval need not be enumerated: the fixed-`x` critical-price property
+already justifies exchanging the two minima.
+
+At each price, let `g_i=max(0,p_i-lambda*a_i)`. Any `mu>=0` supplies the
+valid lower certificate
+
+```text
+b*lambda - A*mu + sum_i min(g_i,mu*w_i).
+```
+
+It is the dual lower bound obtained after subtracting a maximization
+knapsack's dual upper bound from `b*lambda+sum(g)`. The approximate greedy
+sort in the implementation only chooses `mu`; correctness does not depend
+on its primal objective or exact greedy ordering. A zero leader weight is
+handled correctly: free interdiction contributes `min(g_i,0)=0`.
+
+The arithmetic and integration checks are consistent with this proof:
+
+- Each true `p_i/a_i` is covered by an outward interval. Equal rounded
+  centers retain the interval hull, rather than dropping a nearby true
+  critical value. The basic interval operations are monotone in the ranges
+  used, with outward one-ULP allowances. Unsupported arithmetic modes are
+  refused.
+- The minimum is accepted only after every distinct price enclosure has
+  been processed. Structural/work admission or wall interruption refuses
+  the whole result; a partial minimum is never installed as a lower bound.
+- The leader objective offset is included once in the reported total,
+  while the installed row bounds only `p*y`; the model already owns the
+  objective constant.
+- A dropped positive matrix coefficient `p_i` is compensated by subtracting
+  `p_i` from the row RHS. Genuine gates and nonnegative leader variables
+  imply `y_i<=1`, even if its original explicit upper bound is infinite.
+- The routine appends an ordinary row without changing target column
+  types, pair indices, or annotations.
+
+The leader budget appears in this **whole-problem objective bound**. It is
+not imposed on an alternative follower response and does not become a
+follower-feasibility certificate. This distinction is essential to the
+module's documented validity regime. The method is a known specialized
+algorithm; this review makes no novelty claim.
+
+One test-integration issue was reported immediately: the initial annotated
+target test attempted to register a pair whose primal member was an
+integer leader column. The API rejects that pair, so subsequent unchecked
+`pairs[0]` access could crash. The author/parent was asked to use a verified
+continuous member and assert successful registration before preservation
+checks. Execution and the final corrected test status belong to the parent
+validation record.

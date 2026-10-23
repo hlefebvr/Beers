@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include <bilevel/core/kkt_reformulation.h>
+#include <bilevel/core/critical_price_bound.h>
 
 #include <bilevel/data/log_layout.hpp>
 
@@ -36,7 +37,9 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         data_ = loader.get_instance_data();
         if (util::hbs_env_on("HBS_RESPONSE_CUTS", false) ||
             util::hbs_env_on("HBS_PACKING_STRATEGY_CUTS", false) ||
-            util::hbs_env_on("HBS_PACKING_PRECEDENCE", false))
+            util::hbs_env_on("HBS_PACKING_PRECEDENCE", false) ||
+            util::hbs_env_on("HBS_PACKING_AGGREGATE", false) ||
+            util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", false))
           response_certificate_data_ = std::make_unique<InstanceData>(data_);
         construction_time_ = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - t0).count();
@@ -908,6 +911,15 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
 
 
 KktReformulation::Count
+KktReformulation::add_critical_price_root_bound(Real wall_cap)
+      {
+        if (!util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", false) ||
+            !response_certificate_data_) return 0;
+        return critical_price_bound::add_root_bound(model_,
+            *response_certificate_data_, std::min(Real(10), wall_cap)).added;
+      }
+
+KktReformulation::Count
 KktReformulation::add_response_root_cuts(Real bnb_time_limit, Count threads,
                                          Real wall_cap)
       {
@@ -930,7 +942,8 @@ KktReformulation::add_packing_strategy_root_cuts(Real bnb_time_limit, Count thre
                                                  Real wall_cap)
       {
         if ((!util::hbs_env_on("HBS_PACKING_STRATEGY_CUTS", false) &&
-             !util::hbs_env_on("HBS_PACKING_PRECEDENCE", false)) ||
+             !util::hbs_env_on("HBS_PACKING_PRECEDENCE", false) &&
+             !util::hbs_env_on("HBS_PACKING_AGGREGATE", false)) ||
             !response_certificate_data_) return 0;
         Highs hpr;
         util::hgs_init(hpr);

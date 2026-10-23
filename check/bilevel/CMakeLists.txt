@@ -21,6 +21,36 @@ if(BUILD_BILEVEL)
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
+  foreach(_mode lp-lp mip-lp)
+    foreach(_enabled 0 1)
+      set(_price_test "hbs_critical_price_${_mode}_${_enabled}")
+      set(_price_args --forbid "critical-price-bound")
+      if(_enabled)
+        set(_price_args --require [=[critical-price-bound.*matched=1.*added=1]=])
+      endif()
+      add_test(NAME "${_price_test}"
+        COMMAND ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+          --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+          --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/critical_price_twoitems"
+          --time-limit 30 --relaxation "${_mode}" --threads 1
+          --require-optimal ${_price_args})
+      set_tests_properties("${_price_test}" PROPERTIES
+        ENVIRONMENT "HBS_CRITICAL_PRICE_BOUND=${_enabled}")
+    endforeach()
+  endforeach()
+
+  add_executable(hbs-test-critical-price-bound TestCriticalPriceBound.cpp)
+  target_link_libraries(hbs-test-critical-price-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-critical-price-bound PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_critical_price_bound COMMAND hbs-test-critical-price-bound)
+  set_tests_properties(hbs_unit_critical_price_bound PROPERTIES TIMEOUT 120)
+
+  add_executable(hbs-test-packing-aggregate TestPackingAggregateCuts.cpp)
+  target_link_libraries(hbs-test-packing-aggregate PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-packing-aggregate PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_packing_aggregate COMMAND hbs-test-packing-aggregate)
+  set_tests_properties(hbs_unit_packing_aggregate PROPERTIES TIMEOUT 120)
+
   add_executable(hbs-test-packing-cuts TestPackingStrategyCuts.cpp)
   target_link_libraries(hbs-test-packing-cuts PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-packing-cuts PRIVATE cxx_std_17)

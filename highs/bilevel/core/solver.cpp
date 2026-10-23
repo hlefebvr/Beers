@@ -360,6 +360,11 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
         // off 0 (0 -> 17.9-19.8; CGLP closure, level-1 RLT, SD/McCormick
         // and Slater all measured exactly 0).  HBS_STRATEGY_CUTS=0 exists
         // only for literature-only comparison arms.
+        problem_.add_critical_price_root_bound(std::max(Real(0),
+          options.time_limit() - problem_.construction_time() -
+          std::chrono::duration<Real>(std::chrono::steady_clock::now() -
+                                     time_start_).count()));
+        stamp_phase(prep_phases, "critical-price objective bound");
         problem_.add_strategy_value_root_cuts(options.time_limit(),
           configured_threads(), std::max(Real(0), options.time_limit() -
             problem_.construction_time() - std::chrono::duration<Real>(

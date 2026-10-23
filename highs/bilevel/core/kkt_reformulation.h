@@ -342,6 +342,9 @@ namespace highs::bilevel
 
       // Experimental primal cuts use a raw pre-presolve certificate snapshot.
       // The current HPR chooses points only; appended rows preserve indices.
+      // Whole-problem zero-sum knapsack bound: leader budget belongs to
+      // the global objective proof, never to a follower-response certificate.
+      Count add_critical_price_root_bound(Real wall_cap = kHighsInf);
       Count add_response_root_cuts(Real bnb_time_limit, Count threads,
                                    Real wall_cap = kHighsInf);
       Count add_packing_strategy_root_cuts(Real bnb_time_limit, Count threads,

@@ -8,3 +8,4 @@ results/*.progress.jsonl
 !results/regularized60.log
 !results/public7.log
 !results/native_validation/*.log
+!results/native_validation_v2/*.log

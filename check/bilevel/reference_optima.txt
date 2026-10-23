@@ -136,3 +136,6 @@ synth_gatemix                  2.0
 # two discriminating for the feature.
 tree-25_1-3-3_001             13.0
 rndgraph-25_1-3-3_002         15.0
+
+# Analytic: interdict the profit-two item, follower takes profit-one item.
+critical_price_twoitems 1

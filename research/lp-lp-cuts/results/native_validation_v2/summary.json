@@ -1,0 +1,38 @@
+[
+  {
+    "model": "interKP-300-100-4-1",
+    "rc": 0,
+    "status": "Optimal",
+    "primal": "1527.70132115",
+    "dual": "1527.70132115",
+    "time": "0.08s total",
+    "cuts": [
+      "[critical-price-bound] matched=1 prices=101 scanned=30300 added=1 linear_lb=1527.7 total_lb=1527.7 seconds=0.00414874 reason=complete critical-price/leader-dual objective certificate"
+    ],
+    "reference_ok": true
+  },
+  {
+    "model": "interKP-500-100-1-1",
+    "rc": 0,
+    "status": "Optimal",
+    "primal": "5869.82352941",
+    "dual": "5869.82352941",
+    "time": "0.16s total",
+    "cuts": [
+      "[critical-price-bound] matched=1 prices=450 scanned=225000 added=1 linear_lb=5869.82 total_lb=5869.82 seconds=0.0294268 reason=complete critical-price/leader-dual objective certificate"
+    ],
+    "reference_ok": true
+  },
+  {
+    "model": "interKP-500-100-8-2",
+    "rc": 0,
+    "status": "Optimal",
+    "primal": "5936.75824176",
+    "dual": "5936.75824176",
+    "time": "0.16s total",
+    "cuts": [
+      "[critical-price-bound] matched=1 prices=51 scanned=25500 added=1 linear_lb=5936.76 total_lb=5936.76 seconds=0.00360315 reason=complete critical-price/leader-dual objective certificate"
+    ],
+    "reference_ok": true
+  }
+]

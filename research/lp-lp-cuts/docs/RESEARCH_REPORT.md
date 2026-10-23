@@ -12,9 +12,11 @@ The deliverables are executable separators, proofs, exact separating and
 failure examples, an exhaustive small-instance validity oracle, root/local
 experiments, and an integration review of the actual HiGHS-Bilevel source.
 The native phase now includes default-off root separators for generic
-positive-part responses and gated packing policies/exchanges. All 141 native
-bilevel tests and enabled/disabled LP–LP/MIP–LP controls pass; performance
-measurements on LUNGO are pending. The original Python laboratory uses the
+positive-part responses and gated packing policies/exchanges. All 147 native
+bilevel tests and enabled/disabled LP–LP/MIP–LP controls pass. The initial
+six-instance packing-policy/exchange LUNGO screen was negative. Aggregate
+exchange cuts and a known critical-price whole-problem objective bound are
+now implemented, with matched knapsack measurement pending. The original Python laboratory uses the
 minimizing-follower convention below; native code uses stored maximization.
 See [native candidates](lungo_cut_candidates.md),
 [native review](native_review.md), and [measurement plan](lungo_measurement_plan.md).

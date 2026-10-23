@@ -42,6 +42,7 @@ struct PackingCut {
   std::vector<double> value;
   double rhs = 0.;
   int first = -1, second = -1;  // precedence pair, otherwise -1
+  int resource = -1;  // aggregate receiver is first; resource row is local
   double violation(const std::vector<double>& point) const;
 };
 
@@ -55,8 +56,13 @@ std::vector<PackingCut> precedence_cuts(const PackingStructure& structure,
                                       const std::vector<double>& point,
                                       int max_cuts = 32,
                                       const std::set<std::pair<int, int>>* excluded = nullptr);
+std::vector<PackingCut> aggregate_cuts(const PackingStructure& structure,
+                                     const std::vector<double>& point,
+                                     int max_cuts = 32,
+                                     const std::set<std::pair<int, int>>* excluded = nullptr);
 
-// Both gates default OFF: HBS_PACKING_STRATEGY_CUTS and HBS_PACKING_PRECEDENCE.
+// Gates default OFF: HBS_PACKING_STRATEGY_CUTS, HBS_PACKING_PRECEDENCE,
+// and HBS_PACKING_AGGREGATE.
 // The closure copies target's continuous KKT LP; hpr is only a layout check.
 int add_root_cuts(Highs& target, Highs& hpr, const util::InstanceData& raw,
                   double time_cap, int threads, double wall_cap = kHighsInf);

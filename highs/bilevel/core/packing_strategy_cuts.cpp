@@ -122,6 +122,105 @@ LpModel policy_model(const PackingStructure& s) {
   }
   return model;
 }
+
+using ResourceWeights = std::vector<std::vector<double>>;
+
+ResourceWeights resource_weights(const PackingStructure& s) {
+  ResourceWeights w(s.resources.size(),
+                    std::vector<double>(s.follower_col.size(), 0.));
+  for (std::size_t r = 0; r < s.resources.size(); ++r)
+    for (const auto& e : s.resources[r].entries) w[r][e.first] = e.second;
+  return w;
+}
+
+// Keep the same conservative admission used by individual precedence cuts.
+// The proposed exchange is step*e_i-e_j; every genuine resource must accept it.
+bool strict_exchange(const PackingStructure& s, const ResourceWeights& w,
+                     int i, int j) {
+  long double rho = std::numeric_limits<long double>::infinity();
+  for (std::size_t r = 0; r < w.size(); ++r)
+    if (w[r][i] > 0.) rho = std::min(rho, (long double)w[r][j] / w[r][i]);
+  if (!std::isfinite(rho)) rho = 1. + (long double)s.profit[j] / s.profit[i];
+  const double step = std::nextafter((double)rho, 0.);
+  if (!(step > 0.) || !std::isfinite(step)) return false;
+  bool resource_safe = true;
+  for (std::size_t r = 0; r < w.size(); ++r)
+    resource_safe = resource_safe && (long double)w[r][i] * step <= w[r][j];
+  const long double improvement = (long double)s.profit[i] * step - s.profit[j];
+  return resource_safe && improvement > 1e-10L *
+      std::max({1.L, std::abs((long double)s.profit[i] * step),
+                     std::abs((long double)s.profit[j])});
+}
+
+std::vector<std::vector<int>> strict_donor_sets(const PackingStructure& s) {
+  const int n = (int)s.follower_col.size();
+  const auto w = resource_weights(s);
+  std::vector<std::vector<int>> donors(n);
+  long long scanned = 0;
+  for (int i = 0; i < n && scanned < 2000000; ++i) {
+    if (!s.precedence_cap[i] || !(s.profit[i] > 0.)) continue;
+    for (int j = 0; j < n && scanned < 2000000; ++j) {
+      if (i == j) continue;
+      ++scanned;
+      if (strict_exchange(s, w, i, j)) donors[i].push_back(j);
+    }
+  }
+  return donors;
+}
+
+std::vector<PackingCut> aggregate_from_donors(
+    const PackingStructure& s, const std::vector<std::vector<int>>& donors,
+    const std::vector<double>& point, int max_cuts,
+    const std::set<std::pair<int, int>>* excluded) {
+  const int n = (int)s.follower_col.size();
+  std::vector<PackingCut> cuts;
+  for (int i = 0; i < n; ++i) {
+    if (donors[i].empty()) continue;
+    std::vector<char> is_donor(n, 0);
+    for (int j : donors[i]) is_donor[j] = 1;
+    for (int r = 0; r < (int)s.resources.size(); ++r) {
+      if (excluded && excluded->count({i, r})) continue;
+      const auto& row = s.resources[r];
+      long double receiver_weight = 0., donor_activity = 0.;
+      bool has_weight = false;
+      for (const auto& e : row.entries) {
+        if (e.first == i) receiver_weight = e.second;
+        if (is_donor[e.first] && e.second > 0.) {
+          donor_activity += (long double)e.second * point[s.follower_col[e.first]];
+          has_weight = true;
+        }
+      }
+      if (!has_weight) continue;
+      // Let t_i=x_g+a_i*y_i/b_i. The common disjunction is t_i=1
+      // or every certified donor is zero. The clamped resource coefficient
+      // gives D+min(W_ri,b_r/u_i)*y_i <= b_r*t_i, hence this >= row.
+      const long double receiver = std::max(0.L,
+          (long double)row.rhs * s.cap_follower[i] / s.cap_rhs[i] - receiver_weight);
+      long double scale = std::max((long double)row.rhs, receiver);
+      for (const auto& e : row.entries)
+        if (is_donor[e.first]) scale = std::max(scale, (long double)e.second);
+      if (!(scale > 0.) || !std::isfinite(scale)) continue;
+      const long double partner = s.partner_col[i] < 0 ? 0. : point[s.partner_col[i]];
+      const long double violation = donor_activity - (long double)row.rhs * partner
+          - receiver * point[s.follower_col[i]];
+      if (violation / scale <= 1e-7L) continue;
+      std::map<int, long double> coefficient;
+      if (s.partner_col[i] >= 0) coefficient[s.partner_col[i]] += row.rhs / scale;
+      coefficient[s.follower_col[i]] += receiver / scale;
+      for (const auto& e : row.entries)
+        if (is_donor[e.first]) coefficient[s.follower_col[e.first]] -= e.second / scale;
+      auto cut = rounded_cut(s, coefficient, 0.);
+      cut.first = i;
+      cut.resource = r;
+      if (cut.valid && cut.violation(point) > 1e-7) cuts.push_back(std::move(cut));
+    }
+  }
+  std::stable_sort(cuts.begin(), cuts.end(), [&](const PackingCut& a, const PackingCut& b) {
+    return a.violation(point) > b.violation(point);
+  });
+  if ((int)cuts.size() > max_cuts) cuts.resize(max_cuts);
+  return cuts;
+}
 }  // namespace
 
 double PackingCut::violation(const std::vector<double>& point) const {
@@ -284,9 +383,7 @@ std::vector<PackingCut> precedence_cuts(const PackingStructure& s,
                                       const std::set<std::pair<int, int>>* excluded) {
   if (!s.ok || (int)point.size() < s.num_primal || max_cuts <= 0) return {};
   const int n = (int)s.follower_col.size();
-  std::vector<std::vector<double>> w(s.resources.size(), std::vector<double>(n, 0.));
-  for (std::size_t r = 0; r < s.resources.size(); ++r)
-    for (const auto& e : s.resources[r].entries) w[r][e.first] = e.second;
+  const auto w = resource_weights(s);
   std::vector<PackingCut> cuts;
   // Bound the diagnostic prototype's pair scan independently of model size.
   long long scanned = 0;
@@ -299,19 +396,7 @@ std::vector<PackingCut> precedence_cuts(const PackingStructure& s,
       const long double deficit = (long double)point[s.follower_col[j]] / s.selected_upper[j]
           - partner - (long double)s.cap_follower[i] * point[s.follower_col[i]] / s.cap_rhs[i];
       if (deficit <= 1e-7) continue;
-      long double rho = std::numeric_limits<long double>::infinity();
-      for (std::size_t r = 0; r < w.size(); ++r)
-        if (w[r][i] > 0.) rho = std::min(rho, (long double)w[r][j] / w[r][i]);
-      if (!std::isfinite(rho)) rho = 1. + (long double)s.profit[j] / s.profit[i];
-      double step = std::nextafter((double)rho, 0.);
-      if (!(step > 0.) || !std::isfinite(step)) continue;
-      bool resource_safe = true;
-      for (std::size_t r = 0; r < w.size(); ++r)
-        resource_safe = resource_safe && (long double)w[r][i] * step <= w[r][j];
-      const long double improvement = (long double)s.profit[i] * step - s.profit[j];
-      if (!resource_safe || improvement <= 1e-10L *
-            std::max({1.L, std::abs((long double)s.profit[i] * step),
-                           std::abs((long double)s.profit[j])})) continue;
+      if (!strict_exchange(s, w, i, j)) continue;
       std::map<int, long double> coefficient;
       coefficient[s.follower_col[i]] += (long double)s.cap_follower[i] / s.cap_rhs[i];
       coefficient[s.follower_col[j]] -= 1.L / s.selected_upper[j];
@@ -328,11 +413,20 @@ std::vector<PackingCut> precedence_cuts(const PackingStructure& s,
   return cuts;
 }
 
+std::vector<PackingCut> aggregate_cuts(const PackingStructure& s,
+                                     const std::vector<double>& point,
+                                     int max_cuts,
+                                     const std::set<std::pair<int, int>>* excluded) {
+  if (!s.ok || (int)point.size() < s.num_primal || max_cuts <= 0) return {};
+  return aggregate_from_donors(s, strict_donor_sets(s), point, max_cuts, excluded);
+}
+
 int add_root_cuts(Highs& target, Highs& hpr, const util::InstanceData& raw,
                   double time_cap, int threads, double wall_cap) {
   const bool policies = util::hbs_env_on("HBS_PACKING_STRATEGY_CUTS", false);
   const bool precedence = util::hbs_env_on("HBS_PACKING_PRECEDENCE", false);
-  if (!policies && !precedence) return 0;
+  const bool aggregate = util::hbs_env_on("HBS_PACKING_AGGREGATE", false);
+  if (!policies && !precedence && !aggregate) return 0;
   const auto started = std::chrono::steady_clock::now();
   const bool verbose = util::hbs_verbose();
   auto s = detect(raw);
@@ -359,7 +453,10 @@ int add_root_cuts(Highs& target, Highs& hpr, const util::InstanceData& raw,
       (policies && (!sep || sep->loadModel(policy_model(s)) != LpReturn::kOk)))
     return refuse("auxiliary LP construction failed");
   const int n = (int)s.follower_col.size();
-  int added = 0, policy_added = 0, pair_added = 0, attempts = 0, rejected = 0;
+  const auto aggregate_donors = aggregate ? strict_donor_sets(s) :
+      std::vector<std::vector<int>>();
+  int added = 0, policy_added = 0, pair_added = 0, aggregate_added = 0;
+  int attempts = 0, rejected = 0;
   double first_bound = 0., last_bound = 0., work = 0.;
   bool have_bound = false;
   std::string stop = "round limit";
@@ -386,6 +483,7 @@ int add_root_cuts(Highs& target, Highs& hpr, const util::InstanceData& raw,
   target.getOptionValue("small_matrix_value", small_matrix_value);
   small_matrix_value = std::max(1e-9, small_matrix_value) * (1. + 1e-12);
   std::set<std::pair<int, int>> used_pairs;
+  std::set<std::pair<int, int>> used_aggregates;
   for (int round = 0; round < 32; ++round) {
     if (!solve(*kel, "packing-cuts closure")) break;
     last_bound = kel->objectiveValue();
@@ -413,6 +511,11 @@ int add_root_cuts(Highs& target, Highs& hpr, const util::InstanceData& raw,
       auto pairs = precedence_cuts(s, point, 32, &used_pairs);
       for (auto& cut : pairs) proposed.push_back(std::move(cut));
     }
+    if (aggregate) {
+      auto aggregates = aggregate_from_donors(s, aggregate_donors, point, 32,
+                                             &used_aggregates);
+      for (auto& cut : aggregates) proposed.push_back(std::move(cut));
+    }
     bool any = false;
     for (auto& cut : proposed) {
       remove_small_coefficients(s, cut, small_matrix_value);
@@ -425,19 +528,24 @@ int add_root_cuts(Highs& target, Highs& hpr, const util::InstanceData& raw,
                            util::hgs_greater_equal(), cut.rhs,
                            "packing_cut_" + std::to_string(added));
       ++added;
-      if (cut.first < 0) ++policy_added;
+      if (cut.resource >= 0) {
+        ++aggregate_added;
+        used_aggregates.insert({cut.first, cut.resource});
+      }
+      else if (cut.first < 0) ++policy_added;
       else {
         ++pair_added;
         used_pairs.insert({cut.first, cut.second});
       }
       any = true;
     }
-    if (!any) { stop = "no violated policy/precedence cut"; break; }
+    if (!any) { stop = "no violated policy/precedence/aggregate cut"; break; }
   }
   if (added) util::hgs_update(target);
   std::cout << "[packing-cuts] items=" << n << " resources=" << s.resources.size()
               << " attempts=" << attempts << " added=" << added
               << " policies=" << policy_added << " precedence=" << pair_added
+              << " aggregate=" << aggregate_added
               << " rejected=" << rejected << " bound=" << first_bound << "->" << last_bound
               << " work=" << work << " seconds=" << elapsed() << " stop=" << stop << "\n";
   return added;
