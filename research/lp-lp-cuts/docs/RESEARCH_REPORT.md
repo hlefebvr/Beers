@@ -12,7 +12,7 @@ The deliverables are executable separators, proofs, exact separating and
 failure examples, an exhaustive small-instance validity oracle, root/local
 experiments, and an integration review of the actual HiGHS-Bilevel source.
 The native phase now includes default-off root separators for generic
-positive-part responses and gated packing policies/exchanges. All 151 native
+positive-part responses and gated packing policies/exchanges. All 157 native
 bilevel tests and automatic/on/off/refusal LP–LP/MIP–LP controls pass. The initial
 six-instance packing-policy/exchange LUNGO screen was negative. Aggregate
 exchange cuts and a known critical-price whole-problem objective bound are
@@ -277,3 +277,7 @@ anything by default. Deep-node cuts can be targeted globally by certifying on
 the global domain; truly local certificates require a proper subtree-scoped
 sink. [The integration plan](solver_integration.md) gives the actual source
 interfaces, sign conversions, index rules, existing equivalents, and tests.
+
+The multiple-leader-budget extension now shows a repeated3.57x shift1
+speedup on all13 eligible LUNGO OR instances (three paired seeds,all39
+comparisons faster). See the [native report](NATIVE_LUNGO_REPORT.md).

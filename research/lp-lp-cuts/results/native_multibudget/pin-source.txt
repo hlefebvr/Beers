@@ -1,0 +1,3 @@
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree
+9a7cb081efb895416cb21f966a496a7cde133de0
+Release; BUILD_BILEVEL=ON; BUILD_TESTING=ON; all157hbs pass

@@ -319,9 +319,13 @@ the target keeps its original types, pairs and primal indices. A raw snapshot
 is taken before bilevel presolve only for a matching automatic price model
 or an explicitly enabled experimental cut family.
 
-All 151 native tests pass, including actual automatic/on/off/refusal CLI
+All 157 native tests pass, including actual automatic/on/off/refusal CLI
 LP–LP/MIP–LP controls. The
 critical-price family shows repeated value on the complete LUNGO knapsack
 cohort; initial policy/exchange timing was negative. See the
 [native measurement report](NATIVE_LUNGO_REPORT.md). The global-only pool
 restriction remains; no truly node-local cut is silently pooled.
+
+The multiple-leader-budget extension now shows a repeated3.57x shift1
+speedup on all13 eligible LUNGO OR instances (three paired seeds,all39
+comparisons faster). See the [native report](NATIVE_LUNGO_REPORT.md).

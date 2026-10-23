@@ -3,7 +3,9 @@
 The critical-price objective-bound cut gives a repeated practical gain on all
 30 LUNGO knapsack instances. It specializes a known exact continuous bilevel
 knapsack algorithm; this is not a claim of a new mathematical cut theorem.
-The earlier diagonal packing-policy/exchange screen was negative.
+Its multi-leader-budget extension additionally gives a repeated3.57x
+speedup on all13 eligible LUNGO OR models. The earlier diagonal
+packing-policy/exchange screen was negative.
 
 ## Critical-price cut: matched all-30 cohort
 
@@ -179,4 +181,47 @@ OR models retain multiple follower resources and remain unsupported.
 Independent SciPy LPs selected multipliers and points; exact integer/rational
 recomputation certified lower bounds and feasible leader/follower upper
 witnesses for all13. Bracket widths were below9e-10. This establishes
-correctness references, not runtime benefit. Paired native timing is pending.
+correctness references independently of native timing. Saved integer
+multiplier certificates and rational witnesses replay without LP solves,
+and a deliberately corrupted certificate is refused. All157 hbs tests pass.
+
+Three paired seeds on the same immutable executable/library pin9a7cb081e,
+300s/jobs3/thread1, sequential arms, give:
+
+| Seed | Solved off/on | Common sgm(1), off→on seconds | Speedup shift1 | Speedup shift10 |
+|---:|---:|---:|---:|---:|
+| 0 | 13/13 | 3.4297 → 0.9592 | 3.576x | 3.297x |
+| 1 | 13/13 | 3.4644 → 0.9702 | 3.571x | 3.279x |
+| 2 | 13/13 | 3.4561 → 0.9681 | 3.570x | 3.298x |
+
+Every one of39 paired comparisons is faster; there are no gained/lost solves.
+Every enabled run installs exactly one objective row after complete price
+enumeration. All78 logs are Optimal and pass checks against the independent
+rational brackets; there are zero native audit flags. Pin and raw input
+hashes were checked unchanged after all timing runs. No builds, verifier
+computations or exploratory solves overlapped the timings. The baseline
+already solves this cohort in a few seconds: this is a repeatable speedup
+on a supported special class, not new coverage of time-limited instances.
+
+| Instance | Median off seconds | Median cut seconds | Median paired speedup |
+|---|---:|---:|---:|
+| OR10x500-0.25_2.dat-100 | 2.93 | 0.80 | 3.74x |
+| OR10x500-0.25_5.dat-100 | 2.96 | 0.69 | 4.26x |
+| OR10x500-0.25_9.dat-100 | 2.91 | 0.71 | 4.10x |
+| OR30x500-0.25_1.dat-100 | 5.16 | 2.21 | 2.32x |
+| OR30x500-0.25_10.dat-100 | 4.33 | 2.01 | 2.15x |
+| OR30x500-0.25_2.dat-100 | 4.57 | 2.06 | 2.22x |
+| OR30x500-0.25_4.dat-100 | 5.28 | 2.10 | 2.51x |
+| OR30x500-0.25_8.dat-100 | 4.79 | 1.87 | 2.65x |
+| OR5x500-0.25_10.dat-100 | 2.78 | 0.35 | 7.54x |
+| OR5x500-0.25_2.dat-100 | 2.56 | 0.37 | 7.00x |
+| OR5x500-0.25_3.dat-100 | 2.58 | 0.37 | 6.97x |
+| OR5x500-0.25_4.dat-100 | 2.35 | 0.38 | 6.18x |
+| OR5x500-0.25_6.dat-100 | 2.64 | 0.38 | 6.95x |
+
+
+The full evidence is in [native_multibudget](../results/native_multibudget);
+raw logs/provenance are in the [evaluation PR](https://github.com/thkleinert/highs-bilevel-evaluation/pull/4).
+The22 other LUNGO OR models still have multiple follower resources and remain
+unsupported by this scalar-price certificate. Mathematical novelty is not
+claimed for the extension.

@@ -378,3 +378,22 @@ A real29-budget mechanism check OR30x500-0.25_1.dat-100,unset gate,seed0,j1,
 Optimal objective116482.400574 agrees with the independent bracket. This
 diagnostic is not a timing comparison. Full paired campaign planned in
 docs/or13_measurement_plan.md, all13 frozen before observed timings.
+
+
+## 2026-10-23: repeated OR13 value confirmed
+
+The immutable executable/library pin9a7cb081e passed12 actual known-optimum
+preflight checks (six per gate). With all other new experimental cuts off,
+all13 target OR instances were compared gate0/1 at300s,jobs3,thread1,paired
+seeds0/1/2,sequential configurations. All78 logsOptimal,all39 comparisons
+faster,one global row per enabled run,no gained/lost solves,no correctness
+flags. Common sgm1 speedup3.570–3.576x;sgm10 speedup3.279–3.298x. Shift1
+control~3.43–3.46s,candidate~.959–.970s. Pin/input hashes remain unchanged.
+No builds or certificate computations overlapped the timing campaigns.
+
+After all measurements, saved exact integer certificates and rational
+leader/follower witnesses replayed for all13 withoutLPsolves. All78 native
+logs passed independent bracket/gap/printed-bound checks. A corrupted
+per-price certificate was rejected, demonstrating the replay instrument.
+Raw logs are being finalized on the task-owned evaluation feature branch;
+no integration/main merge is performed. Native suite157/157 passes.

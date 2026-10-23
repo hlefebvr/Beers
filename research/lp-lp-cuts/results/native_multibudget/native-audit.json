@@ -1,0 +1,488 @@
+{
+  "method": "integer certificate and rational witness replay; no LP solves",
+  "instances_replayed": 13,
+  "native_flags": [],
+  "results": [
+    {
+      "prices_replayed": 501,
+      "exact_witness_replayed": true,
+      "instance": "OR10x500-0.25_2.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR10x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR10x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR10x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR10x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR10x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR10x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 501,
+      "exact_witness_replayed": true,
+      "instance": "OR10x500-0.25_5.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR10x500-0.25_5.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR10x500-0.25_5.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR10x500-0.25_5.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR10x500-0.25_5.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR10x500-0.25_5.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR10x500-0.25_5.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 501,
+      "exact_witness_replayed": true,
+      "instance": "OR10x500-0.25_9.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR10x500-0.25_9.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR10x500-0.25_9.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR10x500-0.25_9.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR10x500-0.25_9.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR10x500-0.25_9.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR10x500-0.25_9.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 499,
+      "exact_witness_replayed": true,
+      "instance": "OR30x500-0.25_1.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR30x500-0.25_1.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR30x500-0.25_1.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR30x500-0.25_1.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR30x500-0.25_1.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR30x500-0.25_1.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR30x500-0.25_1.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 501,
+      "exact_witness_replayed": true,
+      "instance": "OR30x500-0.25_10.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR30x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR30x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR30x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR30x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR30x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR30x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 501,
+      "exact_witness_replayed": true,
+      "instance": "OR30x500-0.25_2.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR30x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR30x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR30x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR30x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR30x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR30x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 500,
+      "exact_witness_replayed": true,
+      "instance": "OR30x500-0.25_4.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR30x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR30x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR30x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR30x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR30x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR30x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 500,
+      "exact_witness_replayed": true,
+      "instance": "OR30x500-0.25_8.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR30x500-0.25_8.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR30x500-0.25_8.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR30x500-0.25_8.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR30x500-0.25_8.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR30x500-0.25_8.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR30x500-0.25_8.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 501,
+      "exact_witness_replayed": true,
+      "instance": "OR5x500-0.25_10.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR5x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR5x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR5x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR5x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR5x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR5x500-0.25_10.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 501,
+      "exact_witness_replayed": true,
+      "instance": "OR5x500-0.25_2.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR5x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR5x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR5x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR5x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR5x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR5x500-0.25_2.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 501,
+      "exact_witness_replayed": true,
+      "instance": "OR5x500-0.25_3.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR5x500-0.25_3.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR5x500-0.25_3.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR5x500-0.25_3.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR5x500-0.25_3.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR5x500-0.25_3.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR5x500-0.25_3.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 501,
+      "exact_witness_replayed": true,
+      "instance": "OR5x500-0.25_4.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR5x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR5x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR5x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR5x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR5x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR5x500-0.25_4.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    },
+    {
+      "prices_replayed": 500,
+      "exact_witness_replayed": true,
+      "instance": "OR5x500-0.25_6.dat-100",
+      "native_logs": [
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s0-300/OR5x500-0.25_6.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s0-300/OR5x500-0.25_6.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s1-300/OR5x500-0.25_6.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s1-300/OR5x500-0.25_6.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-control-s2-300/OR5x500-0.25_6.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        },
+        {
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-multibudget-or13-cut-s2-300/OR5x500-0.25_6.dat-100.log",
+          "status": "Optimal",
+          "flags": []
+        }
+      ]
+    }
+  ]
+}
