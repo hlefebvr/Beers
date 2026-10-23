@@ -494,3 +494,18 @@ afterthetimedpin. FinalReleaseconfigure/build,ninefocusedvectorcasesand
 all166hbs pass,withactualauto/on/off/refusalLP-LP+MIP-LPcontrols.
 Allsixcampaignswerefinalizedandpushedontask-ownedevaluationbranch; no
 unrelatedshareddirectorywasimported,nomergeintointegration/main.
+
+
+## Full OR35 census requested, 2026-10-23 22:15 UTC
+
+Frozen plan in docs/OR35_CENSUS_PLAN.md. All35 LUNGO OR names equal the
+disjoint OR13+OR22 raw cohorts.70 input hashes and pin hashes recorded.
+All18 known-objective checks pass for actual (scalar,vector) gates(0,0),
+(1,0),(0,1). An initial manual preflight invocation used positional filenames;
+it returned CLI usage and was corrected to -i before any timing run.
+Dedicated tmux lp-or35-census launches four sequential matched subruns,
+300s including preparation/jobs3/thread1/seed0 on immutable0968d9027.
+Off disables both bounds; on selects exactly one appropriate bound per cohort.
+No other experimental cuts. Machine load0.68, no competing native solver/build.
+Campaign script: /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/run-or35-census.sh.
+Pending: completion, exact coverage, correctness/gaps, finalize and publish.
