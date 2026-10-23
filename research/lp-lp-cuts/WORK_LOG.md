@@ -1,5 +1,40 @@
 # Work and restart log
 
+## Task quota protocol — corrected 2026-10-23 15:05 UTC
+
+The earlier assertion that no usage telemetry was available was wrong.
+The local Codex rollout includes token_count.rate_limits.primary with
+used_percent, window_minutes=300, and resets_at. The log shows91% at10:06:16,
+reset13:51:35. We should have waited then; instead the request exhausted quota.
+Filesystem access was sufficient to read these fields. Goal usageLimited
+metadata alone was an inadequate monitor.
+
+Before substantive work batches and before spawning agents, run:
+
+```bash
+python3 research/lp-lp-cuts/scripts/quota_guard.py --rollout /home/tkleinert/.codex/sessions/2026/10/22/rollout-2026-10-22T22-30-46-01a165bc-fce4-7fa2-ba17-fb8c74cade29.jsonl
+```
+
+At80% caution, checkpoint and avoid further agent bursts. At90%, finish only
+necessary checkpoint/commit work, report the recorded reset, and stop model
+work. Use the existing interruptible clock.sleep until resume_after_utc;
+keep that tool wait pending instead of ending the turn and hoping the goal
+dispatcher restarts it. After the timer returns, refresh quota and continue
+when the new window is available. User input interrupts the wait, so recheck
+its remaining duration before continuing substantial work. An already killed
+or closed session still cannot be revived by this helper; no detached second
+agent or unsupported scheduler is created. Do not claim such a guarantee.
+
+The guard reads only a bounded tail for normal checks and never outputs
+conversation/credential contents. Unknown or stale low usage requests a
+refresh, not invented headroom. Historical replay uses --now. Nine decision
+checks pass, including90% and reset boundaries, stale/future observations and
+missing buckets. Historical replay correctly selects waiting at10:06; the
+current fresh window is below threshold. The clock timer wake pathway was
+also checked with a one-second interruptible wait. This protocol supersedes
+all earlier quota-availability statements below.
+
+
 Started: 2026-10-22 22:30 UTC. Conservative elapsed-time checkpoint:
 2026-10-23 03:00 UTC (90% of five hours). No quota-usage/reset API is available.
 The user requested pause/resume near the five-hour usage limit; elapsed time is
@@ -255,3 +290,12 @@ again (24.65s). Measured critical-price code remains unchanged since b8a4a7414.
 Save final report, review metadata and regular commit/push, verify clean task
 worktrees and no active campaign processes, then mark the practical objective
 complete. All new gates remain off by default; no merge to integration/main.
+
+
+14:54 UTC user resumed after another quota stop and correctly challenged the
+missing automatic pause/resume. Inspected official lifecycle docs, then local
+session telemetry and found the available quota fields. Added and tested the
+read-only quota guard and explicit active-turn timed-wait protocol above.
+Earlier claims of unavailable telemetry are corrected. Research data, commits,
+147 passing tests, and finalized benchmark records survived unchanged.
+Only final PR summaries and clean/pushed-state verification remained.
