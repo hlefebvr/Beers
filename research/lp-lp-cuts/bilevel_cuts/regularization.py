@@ -12,7 +12,8 @@ from scipy.sparse import csr_matrix, eye, hstack, vstack
 
 
 _CERTIFICATE_OPTIONS = {"primal_feasibility_tolerance": 1e-9,
-                        "dual_feasibility_tolerance": 1e-9}
+                        "dual_feasibility_tolerance": 1e-9,
+                        "time_limit":5.0}
 
 
 def _matrix_and_rhs(matrix, rhs, columns, name):

@@ -42,7 +42,9 @@ def main():
             'Rejected cuts are never applied. On LP failure, the last successful bound '
             '(or HPR fallback) is retained. Timings are diagnostic, not controlled solver performance.',
             'Rejections count events across attempted splits and rounds, not affected instances. '
-            'Mean closure is rounded: 100.00% can coexist with gaps above the absolute closing tolerance.',
+            'Mean closure is rounded: 100.00% can coexist with gaps above the absolute closing tolerance. '
+            'Unclassified no-candidate returns and primary-certificate fallbacks are not all counted '
+            'as rejection events; LP failures refer to relaxation/bound solves.',
             'Local domains consist of two children split at the first leader-coordinate midpoint '
             'and one central box with half the original width in every coordinate. These are '
             'predefined domain checks, separate from the spatial-tree experiment.']

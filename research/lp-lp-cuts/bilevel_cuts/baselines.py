@@ -21,7 +21,7 @@ from dataclasses import replace
 import numpy as np
 from scipy.optimize import linprog
 
-from .cuts import relaxation, slack_caps
+from .cuts import relaxation, slack_caps, BOUND_LP_OPTIONS
 from .oracle import enumerate_regions
 
 
@@ -51,7 +51,7 @@ def solve_kkt_relaxation(problem, cuts=(), x_lower=None, x_upper=None,
     G, h = relaxation(problem, x_lower, x_upper, cuts)
     nz, m, nx = len(problem.c), problem.n_rows, problem.n_x
     preliminary = linprog(np.zeros(nz), A_ub=G, b_ub=h,
-                          bounds=[(None, None)] * nz, method="highs")
+                          bounds=[(None, None)] * nz, method="highs",options=BOUND_LP_OPTIONS)
     if preliminary.status == 2:
         preliminary.domain_G = G
         preliminary.domain_h = h
@@ -97,9 +97,9 @@ def solve_kkt_relaxation(problem, cuts=(), x_lower=None, x_upper=None,
         for i in range(m):
             t = np.r_[-problem.A[i], np.zeros(problem.n_y)]
             low_lp = linprog(t, A_ub=G, b_ub=h,
-                             bounds=[(None, None)] * nz, method="highs")
+                             bounds=[(None, None)] * nz, method="highs",options=BOUND_LP_OPTIONS)
             high_lp = linprog(-t, A_ub=G, b_ub=h,
-                              bounds=[(None, None)] * nz, method="highs")
+                              bounds=[(None, None)] * nz, method="highs",options=BOUND_LP_OPTIONS)
             if not low_lp.success or not high_lp.success:
                 raise ValueError("McCormick baseline requires finite affine RHS bounds")
             low = float(problem.b[i] + low_lp.fun)
@@ -138,7 +138,7 @@ def solve_kkt_relaxation(problem, cuts=(), x_lower=None, x_upper=None,
         inequalities.append(row)
         rhs.append(0.0)
     result = linprog(objective, A_ub=np.asarray(inequalities), b_ub=np.asarray(rhs),
-                     A_eq=stationarity, b_eq=effective_d, bounds=bounds, method="highs")
+                     A_eq=stationarity, b_eq=effective_d, bounds=bounds, method="highs",options=BOUND_LP_OPTIONS)
     result.n_z = nz
     result.slack_caps = U
     result.dual_caps = L

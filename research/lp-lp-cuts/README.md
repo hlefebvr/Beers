@@ -68,6 +68,13 @@ The native HiGHS solver is unchanged. Its current global cut pool cannot accept
 cuts certified only on a local node domain. Synthetic diagnostic timings do
 not establish a native solver speedup.
 
+Certificate/refinement and auxiliary bound LPs now have five-second limits.
+Failed refinement retains the primary certificate; unsuccessful separation
+returns no cut. Run `experiments.benchmark --resume` with the same seed count,
+round limit, methods and domain settings to reuse complete checkpoint rows.
+The resumer rechecks oracle status/optimum, rejects duplicate or incompatible
+method rows, and never treats an unfinished domain as completed.
+
 ## Research discipline
 
 * Prove validity, state domain restrictions, and check cuts over every enumerated

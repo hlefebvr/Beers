@@ -2,7 +2,7 @@
 
 Generated instances and constructed examples are reported separately. “Closed” means within 1e-6 absolute leader objective. At most 8 rounds and 6 heuristic splits were used; response coefficients are capped at 1000. Rejected cuts are never applied. On LP failure, the last successful bound (or HPR fallback) is retained. Timings are diagnostic, not controlled solver performance.
 
-Rejections count events across attempted splits and rounds, not affected instances. Mean closure is rounded: 100.00% can coexist with gaps above the absolute closing tolerance.
+Rejections count events across attempted splits and rounds, not affected instances. Mean closure is rounded: 100.00% can coexist with gaps above the absolute closing tolerance. Unclassified no-candidate returns and primary-certificate fallbacks are not all counted as rejection events; LP failures refer to relaxation/bound solves.
 
 Local domains consist of two children split at the first leader-coordinate midpoint and one central box with half the original width in every coordinate. These are predefined domain checks, separate from the spatial-tree experiment.
 
@@ -40,6 +40,21 @@ Cases: 24 root and 72 local domains. Nonzero HPR gaps are counted separately.
 | partition_norm | 17/17 | 100.00% | 51/53 | 100.00% | 10/32 | 0 | 0 |
 | mc_response_norm | 17/17 | 100.00% | 53/53 | 100.00% | 10/32 | 0 | 0 |
 | mc_partition_norm | 17/17 | 100.00% | 52/53 | 100.00% | 10/32 | 2 | 0 |
+
+## Extended coefficient-selection check, 60 generated instances
+
+Source: [regularized60.json](regularized60.json).
+
+Cases: 60 root and 180 local domains. Nonzero HPR gaps are counted separately.
+
+| Method | Root gaps closed | Mean root gap closure | Local gaps closed | Mean local gap closure | Better than McCormick, root/local | Rejections | LP failures |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mccormick | 12/45 | 75.53% | 41/137 | 79.67% | 0/0 | 0 | 0 |
+| value | 39/45 | 97.67% | 121/137 | 97.96% | 33/96 | 0 | 0 |
+| response_norm | 45/45 | 100.00% | 128/137 | 100.00% | 33/96 | 0 | 0 |
+| partition_norm | 45/45 | 100.00% | 131/137 | 100.00% | 33/96 | 0 | 0 |
+| mc_response_norm | 45/45 | 100.00% | 135/137 | 100.00% | 33/96 | 1 | 0 |
+| mc_partition_norm | 45/45 | 100.00% | 134/137 | 100.00% | 33/96 | 16 | 0 |
 
 ## Spatial-tree demonstration
 

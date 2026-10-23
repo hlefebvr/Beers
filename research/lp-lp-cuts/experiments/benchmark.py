@@ -135,7 +135,16 @@ def run_method(p, method, lo, hi, regions, rounds, tolerance=1e-7):
             'max_oracle_violation': None if not np.isfinite(largest_violation) else largest_violation}
 
 
-def benchmark(seeds, rounds, nodes, methods=METHODS,checkpoint=None):
+def benchmark(seeds, rounds, nodes, methods=METHODS,checkpoint=None,completed_records=()):
+    completed={}
+    for row in completed_records:
+        key=(row['instance'],row['domain'])
+        if key in completed:
+            raise ValueError('Duplicate completed domain in checkpoint')
+        if row['status']=='optimal' and set(row['methods'])!=set(methods):
+            raise ValueError('Checkpoint methods differ from requested methods')
+        completed[key]=row
+    reused=set()
     instances = [coupled_tent(), absolute_coupling(), policy_infeasibility(), xor_response()]
     instances += [random_instance(s, n_x=1+s%3, n_y=1+(s//3)%3,
                                   n_extra=2+s%4, n_upper=s%3) for s in range(seeds)]
@@ -153,6 +162,15 @@ def benchmark(seeds, rounds, nodes, methods=METHODS,checkpoint=None):
                          .25*p.x_lower+.75*p.x_upper)]
         for domain, lo, hi in domains:
             optimum = optimize_bilevel(p, lo, hi, regions)
+            key=(p.name,domain)
+            if key in completed:
+                prior=completed[key]
+                if prior['status']!=optimum.status or (optimum.success and
+                   abs(prior['optimum']-optimum.value)>1e-6):
+                    raise ValueError('Checkpoint optimum/status mismatch: '+str(key))
+                records.append(prior)
+                reused.add(key)
+                continue
             if not optimum.success:
                 records.append({'instance': p.name, 'domain': domain, 'status': optimum.status})
                 continue
@@ -168,6 +186,8 @@ def benchmark(seeds, rounds, nodes, methods=METHODS,checkpoint=None):
                 with checkpoint.open('a') as output:
                     output.write(json.dumps(row,allow_nan=False)+'\n')
         print(f'{idx+1}/{len(instances)} {p.name}', flush=True)
+    if reused!=set(completed):
+        raise ValueError('Checkpoint includes domains outside the requested experiment')
     return records
 
 
@@ -201,20 +221,28 @@ def main():
     parser.add_argument('--nodes', action='store_true')
     parser.add_argument('--output', default='results/benchmark.json')
     parser.add_argument('--methods', nargs='+', choices=METHODS, default=METHODS)
+    parser.add_argument('--resume',action='store_true',
+                        help='Reuse completed progress rows with the same seeds/rounds/domains/methods')
     args = parser.parse_args()
     if 'hpr' not in args.methods:
         args.methods.insert(0, 'hpr')
     started = time.perf_counter()
     checkpoint = Path(args.output).with_suffix('.progress.jsonl')
     checkpoint.parent.mkdir(parents=True,exist_ok=True)
-    checkpoint.write_text('')
-    records = benchmark(args.seeds, args.rounds, args.nodes, args.methods,checkpoint)
+    completed=[]
+    if args.resume:
+        completed=[json.loads(line) for line in checkpoint.read_text().splitlines() if line.strip()]
+    else:
+        checkpoint.write_text('')
+    records = benchmark(args.seeds, args.rounds, args.nodes, args.methods,checkpoint,completed)
     output = {'configuration': vars(args), 'versions': {'python': platform.python_version(),
               'numpy': np.__version__, 'scipy': scipy.__version__},
               'elapsed_s': time.perf_counter()-started,
+              'resumed_domains':len(completed),
               'summary': summarize(records), 'records': records}
     output['configuration']['response_coefficient_limit'] = 1000.
     output['configuration']['regularization_objective_tolerance'] = 1e-6
+    output['configuration']['certificate_lp_time_limit_s'] = 5.0
     target = Path(args.output)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(output, indent=2, allow_nan=False)+'\n')

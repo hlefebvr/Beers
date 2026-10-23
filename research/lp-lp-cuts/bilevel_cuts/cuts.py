@@ -9,7 +9,9 @@ from scipy.optimize import linprog
 from scipy.sparse import lil_matrix
 
 CERTIFICATE_LP_OPTIONS = {'primal_feasibility_tolerance': 1e-9,
-                          'dual_feasibility_tolerance': 1e-9}
+                          'dual_feasibility_tolerance': 1e-9,
+                          'time_limit':5.0}
+BOUND_LP_OPTIONS = {'time_limit':5.0}
 
 
 @dataclass
@@ -40,7 +42,8 @@ def relaxation(problem, x_lower=None, x_upper=None, cuts=()):
 def solve_relaxation(problem, x_lower=None, x_upper=None, cuts=()):
     G, h = relaxation(problem, x_lower, x_upper, cuts)
     return linprog(problem.c, A_ub=G, b_ub=h,
-                   bounds=[(None, None)] * len(problem.c), method='highs')
+                   bounds=[(None, None)] * len(problem.c), method='highs',
+                   options=BOUND_LP_OPTIONS)
 
 
 def box_vertices(lo, hi):
@@ -179,7 +182,8 @@ def slack_caps(problem, G, h):
     caps = []
     for row, b in zip(rows, problem.b):
         result = linprog(-row, A_ub=G, b_ub=h,
-                         bounds=[(None, None)] * len(row), method='highs')
+                         bounds=[(None, None)] * len(row), method='highs',
+                         options=BOUND_LP_OPTIONS)
         if not result.success:
             return None
         cap = max(0.0, float(-result.fun - b))

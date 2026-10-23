@@ -59,3 +59,38 @@ rejection/failure accounting; partial `.progress.jsonl` files are checkpoints,
 not completed campaigns. Timing columns are diagnostic (exploration overlapped),
 not controlled HiGHS performance measurements. No evaluation database or
 dashboard was modified.
+
+## 2026-10-23 03:16 UTC: resumed after usage reset
+
+Agents reported the five-hour account usage limit, with reset at 02:51 UTC.
+The user explicitly resumed at 03:16 UTC. Files and completed experiments
+survived. The public-model and basis-region modules had been saved before the
+limit; completed their documentation and validation after resume.
+
+All 65 tests pass, including seven BOLIB reference values. Broad generated
+study (60 random + 4 constructed, root + three boxes), matched norm-selection
+study (24 random + 4 constructed), public study (7 models), and spatial-tree
+diagnostic (13 cases) are complete and committed. Numeric failures and weak
+families are retained in the tables. Public examples show no improvement over
+McCormick, which already closes their gaps.
+
+The extended 60-instance norm-selection run was interrupted by the session
+limit. Restarted it after resume; an uncapped LP stalled on a numerical case,
+so added five-second certificate/refinement limits and safe refusal/fallback.
+Auxiliary bound LPs now also have a five-second limit. The extended completed
+JSON and final summary should be saved before closing the work.
+
+03:28 UTC: extended run completed all 256 domains in `regularized60.json`.
+On 60 generated models, both regularized affine and partitioned methods close
+45/45 positive root gaps; local counts128/137 and131/137. McCormick closes
+12/45 root and41/137 local gaps. Public7study matchesMcCormick, without a
+stronger bound. Summaries exclude constructed examples from generated totals.
+The final report explicitly distinguishes recorded rejection events from
+unclassified no-candidate returns and primary-certificate fallbacks.
+
+Added checkpoint resume support after the interrupted run; its focused tests
+verify reuse and rejection of duplicate/incompatible records. Remaining work
+at this note: final validation, commit/push completed extension, open draft PR.
+
+Branch `feat/lp-lp-response-cuts` has been pushed through `9a5b0d1f9`.
+No native C++ code, solver defaults, benchmark database, or dashboard changed.

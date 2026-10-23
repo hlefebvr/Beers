@@ -182,7 +182,10 @@ LP to establish that the rejection/fallback mechanisms actually fire.
 
 The [completed experiment tables](../results/SUMMARY.md) separate generated
 instances, constructed examples, and public models. In the broad 60-instance
-generated sample, 45 root relaxations have a positive HPR gap. McCormick closes
+generated sample, leader and follower dimensions range from one to three.
+The generator guarantees complete recourse using a common feasible anchor;
+this is a restricted synthetic population. Of its root relaxations, 45 have
+a positive HPR gap. McCormick closes
 12 of those gaps, affine responses close 36, and combined value/response/cover
 cuts close 43, within an absolute objective tolerance of \(10^{-6}\) and eight
 rounds. Affine responses improve on the McCormick root bound on 33 cases.
@@ -192,10 +195,21 @@ For 180 local boxes, the corresponding closing counts are 41/137, 110/137, and
 The coefficient-selection ablation uses 24 generated instances. Minimizing
 the output cut norm after maximizing violation changes partition root closing
 counts from 10/17 to 17/17, and local closing counts from 14/53 to 51/53.
-The larger follow-up is recorded separately in the results tables. Rounded
+The larger 60-instance follow-up closes all 45 positive root gaps with either
+smaller-norm affine or partitioned response cuts. Their local closing counts
+are 128/137 and 131/137; when starting from McCormick, the counts are 135/137
+and 134/137. This follow-up has a five-second certificate-LP limit and is
+recorded separately in the results tables. Rounded
 100.00% mean closure is not a claim that every absolute residual is below
 the closing tolerance. Rejection counts are events across splits/rounds,
 not counts of affected instances.
+Reported LP failures refer to relaxation/bound solves; rejection events cover
+explicit certificate/oracle failures. A separator can also return no candidate
+on an unsuccessful solve, which is not separately classified in these saved
+counts. Secondary refinement failures retain the primary certificate: in the
+extended run, 273/278 applied McCormick-plus-affine cuts and 271/328 applied
+McCormick-plus-partition cuts actually used refinement. Those fallback counts
+include numerical refusals and possible timeouts without distinguishing them.
 
 All seven faithful public continuous BOLIB examples match their library
 reference optima. Response cuts close all five positive root gaps and all
@@ -220,6 +234,9 @@ deterministic splits, and stop after eight cut rounds. Such restrictions can
 change family containment. A second LP can select a smaller L1 output cut at
 nearly optimal violation; this addresses degenerate certificates with large
 coefficients, and is evaluated separately.
+The extended follow-up adds a five-second per-certificate LP limit after an
+uncapped run stalled on one numerical case. Timeouts refuse a cut or retain
+the primary certificate; they do not certify an unfinished LP as optimal.
 
 A cheap additional subset is implemented in `basis_cuts.py`: if an optimal
 follower basis's affine policy is feasible over the entire node leader box,
