@@ -902,3 +902,68 @@ resourcecontinuationcontainsrepeatedk5/k29positivesandallOR15regressions.
 GoalstillunresolvedOR15andautomaticperformanceselection;DO NOTFINALATANOTHER
 SUBSET. Quota61%at16:40,reset20:47:53; guardactualtelemetry90andactiveclock
 waitreset+60thenautoresume,asfourpriorwaitsdemonstrated.
+
+
+## Fifth automatic quota pause checkpoint, 2026-10-24 17:08 UTC
+
+Actualprimaryobserved93%17:06,reset20:47:53; STOPPEDresourceagentwithinterrupt.
+Theoreticalagentandallothersidle. Checkpointthenactiveclockwaitthrough20:48:53,
+refreshtelemetryandRESUMEwithoutprompt/endturn. Userexplicitquotaautopause.
+All20nativevaluecuts timinglogsfinished+auditclean24preflights/hash/reference/
+allpairs0flags. Uniform/localvalueeach4/5solves,commonratios.98423/.98503and
+.99132/.99210(sgm1/10); optimized-localratios1.06288/1.06345. Mixedtinygains,
+_6stillregresses191.80/192.43/218.06vsplain~159. NoallORsuccess/defaultchange.
+
+PortfolioK2andK3optional-localprototypesBOTH EXECUTED aftertimingandexactreplayed:
+all5 retainindividualLB,zeroimprovedcomplete trials. K3replay10053exactbranch
+certificates,0completeimprovements. Donotimplementnativeportfoliofornow;
+negative. RawJSON6.9MB/42.2MBcompressedtogzipwithdeterministictimestamp0,
+manifesthashes. RawlocalJSONignoredonlytwoexactpaths; compressedproofscommitted.
+DecompressthenzeroLPreplayifneeded; originaluncompressedalreadyreplayedpass.
+
+NewdirectionDELIVERY TIMING ofSAME repairedradialscalarfloor: earlyrow maylose
+strongbaselineSD/CPLrootcuts. Resourceagentread-onlydesignsaveddeferred_
+objective_floor_design.md. AuthorizedimplementationthenSTARTED butINTERRUPTED
+byquota BEFOREbuild/test; UNBUILTCOREWIP remainslocaltrackedfilediff, plus
+snapshotpatchresearch/results/deferred_floor_checkpoint/unbuilt-core.patch.
+DoNOTclaim193testsapplytocurrentcoreWIP:193passed2d8a464a5nativevaluecode.
+Latestremotevalidatednative2d8a464a5+artifactcommits324bfd742. Rootwillcommit
+checkpointresearchonly,leavingunbuiltcorefilesuncommitteduntilcompleted/reviewed.
+
+Resourceagentowns HighsLp.h metadata,Highs.h/Highs.cppregistration,HighsMipSolverData
+h/cpplateconsumerafterkRootDonebeforequeue,HighsCutPoolh/cppexactonecutLPselection,
+newTestDeferredObjectiveFloor.cppifwritten. APIalreadyonsource:
+HighsStatus Highs::setDeferredObjectiveFloor(double lower),clearDeferredObjectiveFloor.
+BoundinORIGINALFULLobjectiveunitsincludingoffset; snapshotexactcosts/offset;
+firstversionmin/linear/unscaled0userobjective+boundscale only; noearlyrow/bound/routing.
+Metadata lp.bilevel_.deferred_objective_floor {enabled,lower,original_offset,original_cost}.
+Callerownsproof/domainvalidity,clearbeforeweakeningdomain. Sourcecoreconsumer
+usesCURRENTpresolvedcosts andCURRENT offset,notoriginalpcolremapping; signed
+smallcoefdroppingneedsGLOBALreducedbounds outwardcompensation orrefuse.
+Poolregistered!=LPdelivered; appendonenamedcutwithordinarybookkeeping,normal
+LPreevaluate/status/remainingdeadline/queue unchanged. Restartneedsfreshobjective
+andepoch,nostalepoolindex. NoHBSenvincore,disabledmetadataordinaryMIPno-op.
+Model/APIimplementationPARTIAL,inspectfilesandaskresourcefollowuptoresumeafterreset.
+
+RoothasNOTyetboundradial_policy_boundmoduletoAPIoraddedlateenvflag/CMaketests.
+Rootownsradialbinding/options/CMake/bench: proposeddefaultoffHBS_RADIAL_POLICY_BOUND_LATE
+childrequiresparentbound; samecompute_bound unchanged, queuegenuineglobalfloor
+insteadearlyrowwhenchild1. Validateoriginalobjectiveexactlyp'y(orrefuse), add
+currentoffset DOWN into scalarfullobjectiveunits; keepKKTcertifiedLcache.
+Statsqueued vsaddedseparate. Need actuallateLPdeliverylogs and preinsertionroot
+pool/point/heuristic signatures comparisonobservednotassumed. RelevantORD15
+alreadymin/unscaled. Mustindependentlyreviewmath/mappingandrunordinaryHiGHS
+MIP/presolve checks plusfullhbs aftercorechange; sourcecodeunbuiltpartial.
+Designcontainsfixedcost-offset,signedreducedcost,scale/refusal,restart/aging,
+LP-resolve,deadlines,types/pairs andgateofftests. No benchmarknewlatecodeyet.
+
+FourcompletedvaluecampaignsFINALIZINGintmuxlp-or15-value-finalize,generic
+finalize_frozen_plan.py. Checkor15-value-finalize-launch.log andor15-value-
+finalization-complete.json; expected4runs/20logs,DB302preservesall239liveafter
+priorDB298. Newdirsallauthorized. Neverresubmitfailedfinalizeblindly. No
+merges. Source/evalfeaturebranchesonly. Newlatework mayfinallyhelp_6/_9;
+allOR15stillunresolvedgoalactive,DONOTSTOPATOTHERSUBSETS. Repeatedfour/five/29
+resourcepositivesalreadyverified andreportedbutautoactivationstill1/2only.
+Afterreset: finishpartiallateimplementationwithresourceagent,rootbinding+tests,
+independentreviewbytheoryagent,buildvalidateordinaryandhbs,thenpinandpaired
+all5OR15300s late vsidenticalearly vsplain. No mainbranchpolicychanges.

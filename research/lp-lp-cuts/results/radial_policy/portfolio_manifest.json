@@ -1,0 +1,12 @@
+{
+  "portfolio_two_policy.json": {
+    "uncompressed_bytes": 6930658,
+    "uncompressed_sha256": "fe757acd82ab10c9a5effb3fe6849d3928b0458f0c0dee7bcdd970d6c3e24378",
+    "gzip_sha256": "90c08ca9ef3469cc87c3f83180800b4dcde1e0a89cc6635937b85e623c8409f3"
+  },
+  "portfolio_local.json": {
+    "uncompressed_bytes": 42218400,
+    "uncompressed_sha256": "a0de71262f6bfe0cfd4997cd3f0ed5403788dbfbc6ce5ce32517365f39682a48",
+    "gzip_sha256": "f71d4085c08d070bdf2a11d878d7e4e258820446176bf65c63b15ca067ee67c7"
+  }
+}

@@ -1,0 +1,7 @@
+{"expected_runs": 4, "completed_runs": 4, "expected_logs": 20, "completed_logs": 20, "preflight_passes": 24, "pin_inputs_unchanged": true, "status_reference_all_pair_flags": 0}
+lp-or15-value-control-s0-300__lp-or15-value-uniform-s0-300 solves 4 common ratios 0.9842334722342985 0.9850320088159347 faster/slower 3 1
+lp-or15-value-control-s0-300__lp-or15-value-local-s0-300 solves 4 common ratios 0.9913176368460941 0.992098219157613 faster/slower 3 1
+lp-or15-value-control-s0-300__lp-or15-value-optimized-local-s0-300 solves 4 common ratios 1.062880837422054 1.06345185352464 faster/slower 2 2
+lp-or15-value-uniform-s0-300__lp-or15-value-local-s0-300 solves 4 common ratios 1.0071976465052686 1.0071735844910992 faster/slower 0 4
+lp-or15-value-uniform-s0-300__lp-or15-value-optimized-local-s0-300 solves 4 common ratios 1.0799072246641022 1.0796114684668678 faster/slower 1 3
+lp-or15-value-local-s0-300__lp-or15-value-optimized-local-s0-300 solves 4 common ratios 1.0721899802001307 1.07192194582066 faster/slower 1 3

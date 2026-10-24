@@ -305,3 +305,7 @@ build-dbg/
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/bilevel-development
+
+research/lp-lp-cuts/results/radial_policy/portfolio_two_policy.json
+
+research/lp-lp-cuts/results/radial_policy/portfolio_local.json

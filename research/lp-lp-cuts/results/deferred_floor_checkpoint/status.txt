@@ -1,0 +1,13 @@
+ M .gitignore
+ M highs/Highs.h
+ M highs/lp_data/Highs.cpp
+ M highs/lp_data/HighsLp.h
+?? research/lp-lp-cuts/docs/deferred_objective_floor_design.md
+?? research/lp-lp-cuts/results/deferred_floor_checkpoint/
+?? research/lp-lp-cuts/results/or15_value/analysis.json
+?? research/lp-lp-cuts/results/or15_value/integrity.json
+?? research/lp-lp-cuts/results/or15_value/per-instance-table.md
+?? research/lp-lp-cuts/results/radial_policy/portfolio_evidence.md
+?? research/lp-lp-cuts/results/radial_policy/portfolio_local.json.gz
+?? research/lp-lp-cuts/results/radial_policy/portfolio_manifest.json
+?? research/lp-lp-cuts/results/radial_policy/portfolio_two_policy.json.gz

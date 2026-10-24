@@ -1,0 +1,95 @@
+diff --git a/highs/Highs.h b/highs/Highs.h
+index 5a1eed742..6f82b0c5a 100644
+--- a/highs/Highs.h
++++ b/highs/Highs.h
+@@ -1361,6 +1361,17 @@ class Highs {
+    */
+   HighsStatus setMipHeuristicHook(HighsMipHeuristicHook* hook);
+ 
++  // Opt-in scalar floor on this model's FULL minimization objective,
++  // including its offset. The caller must prove validity for every feasible
++  // competitive solution and clear it before relaxing that proof's domain.
++  // First version: linear minimization and zero user objective/bound scales.
++  // No immediate row/bound change or new MIP routing. At the end of ordinary
++  // root processing the MIP core checks the objective snapshot and appends
++  // one global floor using CURRENT reduced costs/offset. Pure LP solves do
++  // not consume it. Re-registering replaces the previous floor.
++  HighsStatus setDeferredObjectiveFloor(double lower);
++  HighsStatus clearDeferredObjectiveFloor();
++
+   /**
+    * @brief Start callback of given type
+    */
+diff --git a/highs/lp_data/Highs.cpp b/highs/lp_data/Highs.cpp
+index 98dcc8079..ee5451e90 100644
+--- a/highs/lp_data/Highs.cpp
++++ b/highs/lp_data/Highs.cpp
+@@ -2748,6 +2748,30 @@ HighsStatus Highs::setMipHeuristicHook(HighsMipHeuristicHook* hook) {
+   return HighsStatus::kOk;
+ }
+ 
++HighsStatus Highs::setDeferredObjectiveFloor(double lower) {
++  const auto& lp = model_.lp_;
++  if (!std::isfinite(lower) || std::abs(lower) >= kHighsInf ||
++      lp.sense_ != ObjSense::kMinimize || model_.hessian_.dim_ != 0 ||
++      options_.user_objective_scale != 0 || options_.user_bound_scale != 0 ||
++      !std::isfinite(lp.offset_) || std::abs(lp.offset_) >= kHighsInf ||
++      lp.col_cost_.size() != std::size_t(lp.num_col_))
++    return HighsStatus::kError;
++  for (double cost : lp.col_cost_)
++    if (!std::isfinite(cost) || std::abs(cost) >= kHighsInf)
++      return HighsStatus::kError;
++  auto& floor = model_.lp_.bilevel_.deferred_objective_floor;
++  floor.lower = lower;
++  floor.original_offset = lp.offset_;
++  floor.original_cost = lp.col_cost_;
++  floor.enabled = true;
++  return HighsStatus::kOk;
++}
++
++HighsStatus Highs::clearDeferredObjectiveFloor() {
++  model_.lp_.bilevel_.deferred_objective_floor.clear();
++  return HighsStatus::kOk;
++}
++
+ HighsStatus Highs::setCallback(HighsCallbackFunctionType user_callback,
+                                void* user_callback_data) {
+   this->callback_.clear();
+diff --git a/highs/lp_data/HighsLp.h b/highs/lp_data/HighsLp.h
+index ad970df31..5b1218a73 100644
+--- a/highs/lp_data/HighsLp.h
++++ b/highs/lp_data/HighsLp.h
+@@ -316,6 +316,25 @@ class HighsLp {
+   };
+ 
+   struct HighsBilevelAnnotations {
++    // An opt-in, caller-certified bound on the ORIGINAL full minimization
++    // objective. Consumed only after ordinary root cuts and heuristics.
++    // No indices to remap: the consumer reads orig_model_ and reconstructs
++    // the row from each epoch's current costs/offset. Does not trigger MIP
++    // routing or belong to empty(). Changing/relaxing the proof's domain
++    // is the caller's responsibility; the objective snapshot is checked.
++    struct DeferredObjectiveFloor {
++      bool enabled = false;
++      double lower = -kHighsInf;
++      double original_offset = 0.0;
++      std::vector<double> original_cost;
++      void clear() {
++        enabled = false;
++        lower = -kHighsInf;
++        original_offset = 0.0;
++        original_cost.clear();
++      }
++    };
++    DeferredObjectiveFloor deferred_objective_floor;
+     // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
+     HighsSdCapBoundData sd_capbound;
+     // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0,
+@@ -443,6 +462,7 @@ class HighsLp {
+              sd_template.base_index.empty() && follower_free_duals.empty();
+     }
+     void clear() {
++      deferred_objective_floor.clear();
+       sd_capbound.clear();
+       pairs.clear();
+       row_pairs.clear();
