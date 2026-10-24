@@ -2,6 +2,7 @@
 """Audit matched price-row/primal ablations and the frozen higher-resource screen."""
 import argparse
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -77,26 +78,40 @@ def main():
         return run
 
     names4 = audit.subset_names(campaign / "subset-or4-2.txt")
+    assert len(names4) == 2
     primary = {}
     signatures = {n: set() for n in names4}
     for seed in range(3):
         runs = {arm: read("or4", seed, arm, names4, 2) for arm in ARMS}
         pairs = {arm: audit.analyze(runs["plain"], run, names4, 1e-4) for arm, run in runs.items()}
         assert not any(pair["pair_flags"] for pair in pairs.values())
+        all_pair_checks = {}
+        for left, right in itertools.combinations(ARMS, 2):
+            checked = audit.analyze(runs[left], runs[right], names4, 1e-4)
+            assert not checked["pair_flags"], checked["pair_flags"]
+            all_pair_checks[left + "_vs_" + right] = checked["pair_flags"]
         for name in names4:
             for arm in ("row", "primal", "both"):
                 r = runs[arm]["records"][name]
                 p = r["private_search"]
+                assert all(k in p for k in ("lower", "upper", "witness", "lp_solves", "splits")), p
+                assert re.fullmatch(r"[0-9a-f]{16}", p["witness"]), p
                 signatures[name].add(tuple(p.get(k) for k in ("lower", "upper", "witness", "lp_solves", "splits")))
-        primary[str(seed)] = {"runs": runs, "versus_plain": pairs}
+        primary[str(seed)] = {"runs": runs, "versus_plain": pairs, "all_six_pair_checks": all_pair_checks}
     names14 = audit.subset_names(campaign / "subset-or-high14.txt")
+    assert len(names14) == 14 and set(names4) <= set(names14)
     secondary = {arm: read("high14", 0, arm, names14, 3) for arm in ("plain", "both")}
     secondary["comparison"] = audit.analyze(secondary["plain"], secondary["both"], names14, 1e-4)
     assert not secondary["comparison"]["pair_flags"]
-    identities = {name: {"identical_across_nine_searches": len(sig) == 1,
+    identities = {name: {"same_fingerprint_and_printed_bounds_counts_across_nine_searches": len(sig) == 1,
                           "signatures": [list(s) for s in sorted(sig)]} for name, sig in signatures.items()}
-    integrity = {"expected_logs": 52, "preflights_pass": 72, "pin_and_inputs_unchanged": True,
+    completed = sum(len(run["records"]) for entry in primary.values() for run in entry["runs"].values())
+    completed += sum(len(secondary[arm]["records"]) for arm in ("plain", "both"))
+    assert completed == 52
+    integrity = {"expected_logs": 52, "completed_logs": completed,
+                 "preflights_pass": 72, "pin_and_inputs_unchanged": True,
                  "all_status_reference_pair_checks_pass": True, "primary_search_identity": identities}
+    integrity["search_identity_limit"] = "The fingerprint is diagnostic. Lower bounds are rounded in logs; matching signatures do not prove bit-identical delivered cut coefficients."
     output.mkdir(parents=True, exist_ok=True)
     (output / "analysis.json").write_text(json.dumps({"primary": primary, "secondary": secondary,
                                                      "integrity": integrity}, indent=2, allow_nan=False) + "\n")

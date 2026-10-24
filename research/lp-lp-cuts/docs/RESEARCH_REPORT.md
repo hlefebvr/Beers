@@ -294,3 +294,13 @@ solves31/35 in both arms. Common-solved sgm1 improves1.759x with25 faster
 and6 slower, while total solver time is essentially flat. Higher-dimensional
 regressions include the29-resource case9.88→108.17s. Broad vector activation
 remains experimental; this census changes no defaults.
+
+The subsequent [certified-candidate study](HIGHER_RESOURCE_REPORT.md)
+resolves both four-resource OR models at the root in all three seeds
+(11.35–11.36 s and 8.19–8.21 s), versus six plain 300-second timeouts.
+It combines the objective row with normal certified cached-candidate
+delivery and a 30-second preparation ceiling; row-only solves 2/6 and
+candidate-only 0/6. The all-14 higher-resource screen remains negative
+overall, with two gained four-resource solves and two lost fifteen-resource
+solves. Automatic cuts remain limited to one/two resources; the new
+combined path stays experimental. All 169 native tests pass.

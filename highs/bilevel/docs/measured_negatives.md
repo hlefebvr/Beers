@@ -440,3 +440,20 @@ but no gained solve. All70 logs are complete, one new row per enabled log,
 zero correctness flags. Keep automatic vector activation restricted to the
 previously validated two-resource class; no defaults changed. Full evidence:
 research/lp-lp-cuts/docs/OR35_CENSUS_REPORT.md.
+
+### Cached price candidates: positive four-resource pair, negative broad screen (2026-10-24)
+
+Adding the cached price-search candidate through normal KKT certification
+changes the four-resource result: all 6 instance/seed combinations solve
+at the root in 8.19–11.36 s, versus 0/6 plain and 0/6 primal-only at 300 s.
+The 30-second row-only arm solves 2/6; the earlier 10-second cut-only
+negative remains valid. Same immutable 8ea4f6c07 binary/library, jobs 2,
+one thread, three paired seeds; matched search fingerprints/counts.
+The separate all-14 higher-resource plain/combined screen (seed 0, jobs 3,
+300 s) is negative overall: 10/14 both, gaining the two four-resource cases
+but losing OR30x100-0.50_10.dat-50 and _9.dat-50, both fifteen-resource.
+All eight common solves are slower, sgm1 ratio 1.4295 and sgm10 1.3835.
+The 29-resource case slows 9.82→39.36 s. Keep broad activation experimental.
+All 52 logs, 72 known-objective preflights and 169 native tests pass their
+correctness/coverage checks. No defaults changed. Full evidence:
+research/lp-lp-cuts/docs/HIGHER_RESOURCE_REPORT.md.

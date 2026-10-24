@@ -237,3 +237,13 @@ the other12 as well and finds higher-dimensional regressions; it retains
 all35 instances and every outcome.
 Strict two-resource detection is now automatic. See the
 [complete positive and negative report](NATIVE_VECTOR_PRICE_REPORT.md).
+
+The subsequent [certified-candidate study](HIGHER_RESOURCE_REPORT.md)
+resolves both four-resource OR models at the root in all three seeds
+(11.35–11.36 s and 8.19–8.21 s), versus six plain 300-second timeouts.
+It combines the objective row with normal certified cached-candidate
+delivery and a 30-second preparation ceiling; row-only solves 2/6 and
+candidate-only 0/6. The all-14 higher-resource screen remains negative
+overall, with two gained four-resource solves and two lost fifteen-resource
+solves. Automatic cuts remain limited to one/two resources; the new
+combined path stays experimental. All 169 native tests pass.

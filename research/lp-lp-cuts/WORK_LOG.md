@@ -589,3 +589,27 @@ below1.5 before timings; no other solver/build active. Outcome pending.
 Read-only reproducible audit script verifies all52 expected logs, exact
 gates/seeds, certified injections versus queued claims, and identical
 private search signatures across primary ablations, plus references/hashes.
+
+
+## Higher-resource positive result complete, 2026-10-24 02:12 UTC
+
+All 52 timed logs completed; no task solver/build remains. Fresh immutable
+8ea4f6c07 pin, all 72 known-objective preflights, all 169 native tests.
+Primary OR4 pair across seeds0/1/2 at300s/jobs2/thread1: plain0/6, row-only
+2/6, primal-only0/6, combined6/6. Combined solves at root1node with actual
+certified starred candidate injection: _5 11.35/11.36/11.35s, _7 8.21/8.20/8.19s.
+All nine private searches per instance share fingerprint, printed bounds,
+LP and split counts and close their price gap before the30s ceiling.
+Lower auxiliary log precision limits claims to recorded signatures, not
+bit-identical cut coefficients. All six arm pairs per seed checked.
+Secondary all14higher screen seed0/jobs3:10/14both, gainsOR4pair, loses
+OR30x100-0.50_10.dat-50 and _9.dat-50; all8commonslower, sgm1 ratio1.4295,
+sgm10 ratio1.3835. Broad activation negative; all regressions retained.
+Input/pin hashes unchanged and zero reference/status/pair flags.
+All14 campaign directories finalized normally and pushed on evaluation
+feature branch, head7749e11d; static export322runs retains live baseline
+history. New report docs/HIGHER_RESOURCE_REPORT.md and complete timing
+audit/table/preflights/pin/membership artifacts under results/vector_price_primal.
+Automatic cuts remain limited to single/two resources. New candidate gate
+stays default off; no main branching policy changes. Quota38% at completion,
+reset05:44:59UTC, no further pause needed.
