@@ -647,3 +647,23 @@ matched5resource tests. For15research jointleaderbudget×priceRLT: add
 v_ir=x_i*lambda_r, McCormickandbothshiftedbudgetproductrows plus
 z_i>=p_i(1-x_i)-sumF_ri(lambda_r-v_ir). Theoryagentpendingstrictnessproof.
 Do not endtask after29 or5subset; userexplicitlywantsallOR pursued.
+
+
+## Second automatic reset resume, 2026-10-24 05:46 UTC
+
+Active wait returned05:45:59 automatically; oldexpired96% refreshedto0%.
+Native radialmodulebuildclean,19focusedcasespass; afterextendedmetadata
+unitandboundedwork-scalegateall176native tests pass. Independentreview
+foundnosafetydefect. Native29resource diagnostic solvesroot1node0.56s,
+LB/UB106655.489146 with30certifiedLPsin0.143s. Native15hard7radialonly
+30sTLgap10%; no speedclaim yet. Compact5resource250diagnostic9.62s.
+NewboundedHBS_VECTOR_PRICE_WORK_SCALE1..10 scalesonlyKKT effortcaps;
+secondsmax60andtotaldeadlinepreserved, compute_bound explicitSettings.
+Compact5resource500hard10scale10diagnostic closespricegap50.11s and
+mainroot50.29s, one node; plain historically300sTL. Repeatmatchedtiming
+pending. Compact15hard7scale10diagnosticpending/currentresultfile.
+TheoryRLTjointprice×leaderbudgethasanalyticstrictness.2→1/3vsOPT.5,
+butrealrootboundsbelowcheapradial; nextfamilyradialincumbentcutoffCGLP
+provedandexactresidualcertifiedinprototype. Actualmainrootpointcapture
+underwaybyresourceagent; no productionCGLPyet. All12objectivecontinues;
+do not stop after29/five-resource subset.

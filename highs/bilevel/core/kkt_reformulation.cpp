@@ -936,6 +936,11 @@ KktReformulation::add_vector_price_root_bound(Real wall_cap)
         vector_price_bound::Settings settings;
         settings.time_limit = vector_price_bound::root_time_limit();
         settings.compact_relaxation = vector_price_bound::compact_enabled();
+        const int work_scale = vector_price_bound::root_work_scale();
+        settings.max_boxes *= work_scale;
+        settings.max_splits *= work_scale;
+        settings.max_lp_solves *= work_scale;
+        settings.max_simplex_iterations *= work_scale;
         const auto stats = vector_price_bound::add_root_bound(model_,
             *response_certificate_data_, wall_cap, settings);
         if (vector_price_bound::primal_enabled()) {

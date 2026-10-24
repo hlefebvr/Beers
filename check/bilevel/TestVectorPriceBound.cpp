@@ -77,6 +77,17 @@ bool safe_lower(const price::Result& result, double optimum) {
 }  // namespace
 
 int main() {
+  unsetenv("HBS_VECTOR_PRICE_WORK_SCALE");
+  check(price::root_work_scale() == 1, "default work limits remain unchanged");
+  setenv("HBS_VECTOR_PRICE_WORK_SCALE", "4", 1);
+  check(price::root_work_scale() == 4, "research work factor admits fourfold finite effort");
+  setenv("HBS_VECTOR_PRICE_WORK_SCALE", "1000", 1);
+  check(price::root_work_scale() == 10, "research work factor has a tenfold ceiling");
+  for (const char* value : {"0", "-1", "2.5", "nan", "inf", "bad"}) {
+    setenv("HBS_VECTOR_PRICE_WORK_SCALE", value, 1);
+    check(price::root_work_scale() == 1, "invalid work factor retains ordinary limits");
+  }
+  unsetenv("HBS_VECTOR_PRICE_WORK_SCALE");
   unsetenv("HBS_VECTOR_PRICE_PRIMAL");
   unsetenv("HBS_VECTOR_PRICE_SECONDS");
   check(price::root_time_limit() == 10., "default price preparation cap is ten seconds");

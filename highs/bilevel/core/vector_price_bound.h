@@ -128,6 +128,8 @@ bool primal_enabled();
 // finite nonnegative values capped at 60 s. Invalid values keep 10 s.
 // compute_bound itself remains controlled solely by its explicit Settings.
 double root_time_limit();
+// Bounded research effort multiplier; only KKT applies it to defaults.
+int root_work_scale();
 
 // Default-off compact price-box LP for root experiments. Direct
 // compute_bound/add_root_bound callers select via explicit Settings.

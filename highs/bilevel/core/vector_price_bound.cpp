@@ -901,6 +901,12 @@ bool compact_enabled() {
   return util::hbs_env_on("HBS_VECTOR_PRICE_COMPACT", false);
 }
 
+int root_work_scale() {
+  const double value = util::hbs_env_double("HBS_VECTOR_PRICE_WORK_SCALE", 1.0);
+  if (!std::isfinite(value) || value < 1.0 || std::floor(value) != value) return 1;
+  return static_cast<int>(std::min(10.0, value));
+}
+
 namespace {
 class CachedPricePrimal final : public BilevelHeuristic {
  public:
@@ -992,6 +998,8 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
               << " compact=" << stats.compact_relaxation
               << " relax_cols=" << stats.relaxation_columns
               << " relax_rows=" << stats.relaxation_rows
+              << " max_boxes=" << settings.max_boxes
+              << " max_lps=" << settings.max_lp_solves
               << " lower=" << stats.certified_lower_bound
               << " upper=" << upper.str() << " witness=" << stats.witness_fingerprint
               << " lp_solves=" << stats.lp_solves

@@ -1,0 +1,44 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+      Start  4: hbs_radial_policy_lp-lp_0
+ 1/19 Test  #4: hbs_radial_policy_lp-lp_0 ..............   Passed    0.04 sec
+      Start  5: hbs_radial_policy_lp-lp_1
+ 2/19 Test  #5: hbs_radial_policy_lp-lp_1 ..............   Passed    0.03 sec
+      Start  6: hbs_radial_policy_mip-lp_0
+ 3/19 Test  #6: hbs_radial_policy_mip-lp_0 .............   Passed    0.03 sec
+      Start  7: hbs_radial_policy_mip-lp_1
+ 4/19 Test  #7: hbs_radial_policy_mip-lp_1 .............   Passed    0.03 sec
+      Start  8: hbs_unit_radial_policy_bound
+ 5/19 Test  #8: hbs_unit_radial_policy_bound ...........   Passed    0.00 sec
+      Start 24: hbs_vector_price_lp-lp_0
+ 6/19 Test #24: hbs_vector_price_lp-lp_0 ...............   Passed    0.02 sec
+      Start 25: hbs_vector_price_lp-lp_1
+ 7/19 Test #25: hbs_vector_price_lp-lp_1 ...............   Passed    0.04 sec
+      Start 26: hbs_vector_price_lp-lp_auto
+ 8/19 Test #26: hbs_vector_price_lp-lp_auto ............   Passed    0.04 sec
+      Start 27: hbs_vector_price_lp-lp_auto_refusal
+ 9/19 Test #27: hbs_vector_price_lp-lp_auto_refusal ....   Passed    0.02 sec
+      Start 28: hbs_vector_price_mip-lp_0
+10/19 Test #28: hbs_vector_price_mip-lp_0 ..............   Passed    0.02 sec
+      Start 29: hbs_vector_price_mip-lp_1
+11/19 Test #29: hbs_vector_price_mip-lp_1 ..............   Passed    0.04 sec
+      Start 30: hbs_vector_price_mip-lp_auto
+12/19 Test #30: hbs_vector_price_mip-lp_auto ...........   Passed    0.04 sec
+      Start 31: hbs_vector_price_mip-lp_auto_refusal
+13/19 Test #31: hbs_vector_price_mip-lp_auto_refusal ...   Passed    0.03 sec
+      Start 32: hbs_unit_vector_price_bound
+14/19 Test #32: hbs_unit_vector_price_bound ............   Passed    0.49 sec
+      Start 33: hbs_vector_price_compact_lp-lp
+15/19 Test #33: hbs_vector_price_compact_lp-lp .........   Passed    0.04 sec
+      Start 34: hbs_vector_price_compact_mip-lp
+16/19 Test #34: hbs_vector_price_compact_mip-lp ........   Passed    0.04 sec
+      Start 35: hbs_vector_price_primal_lp_0
+17/19 Test #35: hbs_vector_price_primal_lp_0 ...........   Passed    0.03 sec
+      Start 36: hbs_vector_price_primal_lp_1
+18/19 Test #36: hbs_vector_price_primal_lp_1 ...........   Passed    0.05 sec
+      Start 37: hbs_vector_price_primal_mip_refusal
+19/19 Test #37: hbs_vector_price_primal_mip_refusal ....   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 19
+
+Total Test time (real) =   1.08 sec

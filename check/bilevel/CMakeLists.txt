@@ -118,12 +118,12 @@ if(BUILD_BILEVEL)
   foreach(_mode lp-lp mip-lp)
     add_test(NAME "hbs_vector_price_compact_${_mode}"
       COMMAND ${CMAKE_COMMAND} -E env HBS_VECTOR_PRICE_BOUND=1
-        HBS_VECTOR_PRICE_COMPACT=1 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+        HBS_VECTOR_PRICE_COMPACT=1 HBS_VECTOR_PRICE_WORK_SCALE=2 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
         ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
         --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
         --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/vector_price_tworesources"
         --time-limit 30 --relaxation "${_mode}" --threads 1 --require-optimal
-        --require [=[vector-price-bound.*added=1.*compact=1.*relax_cols=6.*relax_rows=5]=])
+        --require [=[vector-price-bound.*added=1.*compact=1.*relax_cols=6.*relax_rows=5.*max_boxes=10000.*max_lps=40000]=])
   endforeach()
 
   # The 3/4-budget fixture has value5/8 and a live root heuristic pass.
