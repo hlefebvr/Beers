@@ -67,19 +67,28 @@ improvement is established, and no regression was filtered out. See the
 [complete table and all-pair audit](../results/or15_continuation/screen25-report.md).
 All25 timing logs pass status/reference/all-ten-pair checks.
 
-A new full-five-case local-policy comparison is running on a separately
+The full-five-case local-policy comparison completed on a separately
 validated/pinned b31dbe8de build. It compares uniform/global/local policy
 directions at captured root leaders; selecting a follower-optimal local
 policy matches the follower value at that point in exact arithmetic, but
 this does not guarantee convex-hull separation or better runtime. Its source
 passed189 native tests, including actual valid-policy generation and LP/MIP
-controls. No runtime verdict is reported while the complete sweep is pending.
+controls. All three arms solved4/5. Uniform/local CGLP common ratios are0.98644/0.98726
+(sgm1/sgm10), with two cases faster and two slower; adding the optimized
+policy gives ratios1.09757/1.09957. No convincing family-wide gain is established.
+All15 logs/18 preflights and pairwise checks pass; the three campaigns are finalized.
 
-An objective-lifted CGLP is prepared separately. The first two20-point screens
+An objective-lifted CGLP is implemented separately and passed193 native tests. The first two20-point screens
 passed exact replay, but every real-instance cut had beta=0: these were
 leader-only directions. Only the analytic control established a nonzero
-objective coefficient. A bounded-width normalization is being tested to
-remove the objective coordinate's scale bias. Neither point separation nor
+objective coefficient. Bounded-width normalization removes the objective coordinate's scale bias in
+the prototype: all20 floor-lifted cuts and10 of20 captured-coordinate cuts now
+have nonzero beta, with all certificates exactly replayed. Native `_6` preparation
+adds three nonzero-beta rows whose diagnostic requirements exceed the known
+floor at the sampled leaders. Its60s final gap is5.92%, versus4.92% for the
+previous local leader-CGLP mechanism diagnostic; these are not matched runtime
+verdicts. A complete four-configuration native timing sweep is underway.
+Neither point separation nor
 an analytic strictness example establishes actual root closure or runtime.
 See [the formulation and prerequisites](value_lifted_radial_design.md).
 
