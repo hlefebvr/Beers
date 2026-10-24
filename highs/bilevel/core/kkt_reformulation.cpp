@@ -931,8 +931,10 @@ KktReformulation::add_vector_price_root_bound(Real wall_cap)
         if (!response_certificate_data_ ||
             (!vector_price_bound::enabled_for(*response_certificate_data_) &&
              !vector_price_bound::primal_enabled())) return 0;
+        vector_price_bound::Settings settings;
+        settings.time_limit = vector_price_bound::root_time_limit();
         const auto stats = vector_price_bound::add_root_bound(model_,
-            *response_certificate_data_, std::min(Real(10), wall_cap));
+            *response_certificate_data_, wall_cap, settings);
         if (vector_price_bound::primal_enabled()) {
           if (relaxation_mode_ == RelaxationMode::LP_LP) {
             auto primal = vector_price_bound::make_primal_heuristic(stats);

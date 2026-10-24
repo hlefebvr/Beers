@@ -556,3 +556,23 @@ Do not overlap timing with builds. No competing benchmarks running.
 Quota telemetry90%, reset2026-10-24 00:43:43UTC; interruptible active-turn
 wait through00:44:43UTC, then refresh telemetry and resume without a
 new user continuation. Agent price_witness finished; no active child work.
+
+
+## Automatic resume and higher-resource mechanism, 2026-10-24 00:51 UTC
+
+The75-minute interruptible wait ended at00:44:43 automatically. Initial
+telemetry still carried expired91%, then fresh0% reset05:44:48 appeared.
+No user continuation was needed. New mechanism diagnostics (not comparative
+timing): OR4_7 both solves8.23s at1node, primal-only30s remainsTL21.16%;
+OR4_5 with30s price allowance solves11.36s at1node. Both show actual
+starred vector-price-primal injection through normalcertification.
+Added HBS_VECTOR_PRICE_SECONDS default10/max60, shared deadline, explicit
+Settings ceilings; no numerical bound algorithm changed. Gate-independent
+upper/witness fingerprint permits matched causal ablations. Unit checks
+cap parsing/zero work and identical converged witnesses across row/primal
+ablations. Rebuilt Release: all169 native tests pass.
+Frozen plan: docs/HIGHER_RESOURCE_PLAN.md; primarybothOR4cases, four arms
+plain/row/primal/both at30s prep ceiling,300s total/jobs2/thread1, seeds0/1/2.
+Secondary screen all14 higher-resource OR models, plain/both seed0 with
+jobs3. Next pin and72 known-objective preflights, then sequential timings.
+Defaults unchanged: cuts automatic only one/two resources; primaldefault0.

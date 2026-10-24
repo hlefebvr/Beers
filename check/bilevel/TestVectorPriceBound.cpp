@@ -78,6 +78,19 @@ bool safe_lower(const price::Result& result, double optimum) {
 
 int main() {
   unsetenv("HBS_VECTOR_PRICE_PRIMAL");
+  unsetenv("HBS_VECTOR_PRICE_SECONDS");
+  check(price::root_time_limit() == 10., "default price preparation cap is ten seconds");
+  setenv("HBS_VECTOR_PRICE_SECONDS", "30", 1);
+  check(price::root_time_limit() == 30., "research cap admits thirty seconds");
+  setenv("HBS_VECTOR_PRICE_SECONDS", "1000", 1);
+  check(price::root_time_limit() == 60., "research wall cap cannot exceed sixty seconds");
+  for (const char* value : {"bad", "nan", "inf", "-1"}) {
+    setenv("HBS_VECTOR_PRICE_SECONDS", value, 1);
+    check(price::root_time_limit() == 10., "invalid wall cap returns the ten-second default");
+  }
+  setenv("HBS_VECTOR_PRICE_SECONDS", "0", 1);
+  check(price::root_time_limit() == 0., "zero wall cap explicitly skips price preparation");
+  unsetenv("HBS_VECTOR_PRICE_SECONDS");
   const double optimum = 2./3.;
   // Every leader choice has x_i<=1/2, hence y=(1/3,1/3) remains feasible.
   // Adding the two follower rows proves 3(y0+y1)<=2. Thus both rows bind
@@ -162,6 +175,11 @@ int main() {
   check(on.enabled && on.matched && on.added == 1 &&
         target.getNumRow() == original_rows+1,
         "automatic two-resource gate appends exactly one global objective row");
+  check(on.witness_fingerprint != "none" &&
+        on.witness_fingerprint == primal_only.witness_fingerprint &&
+        on.search_upper_bound == primal_only.search_upper_bound &&
+        on.lp_solves == primal_only.lp_solves && on.splits == primal_only.splits,
+        "row-only and primal-only retain the identical converged private search witness");
   util::hgs_optimize(target);
   check(target.getModelStatus() == HighsModelStatus::kOptimal &&
         std::abs(target.getObjectiveValue()-optimum) < 1e-5,
@@ -176,6 +194,12 @@ int main() {
   const auto not_started = price::add_root_bound(no_time, raw, 0., full);
   check(not_started.added == 0 && no_time.getNumRow() == original_rows,
         "exhausted root wall allowance adds no row");
+  setenv("HBS_VECTOR_PRICE_SECONDS", "0", 1);
+  const auto disabled_budget = price::add_root_bound(no_time, raw, 3., full);
+  check(disabled_budget.added == 0 && disabled_budget.lp_solves == 0 &&
+        !disabled_budget.has_primal && no_time.getNumRow() == original_rows,
+        "explicit zero environment allowance does no auxiliary LP work or model mutation");
+  unsetenv("HBS_VECTOR_PRICE_SECONDS");
 
   const auto binary_raw = make_two_resources({1.,1.}, true);
   Highs annotated;

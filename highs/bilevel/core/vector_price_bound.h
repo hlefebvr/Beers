@@ -97,6 +97,10 @@ struct Stats {
   int lp_solves = 0;
   int splits = 0;
   double certified_lower_bound = 0.0;
+  double search_upper_bound = std::numeric_limits<double>::infinity();
+  // Diagnostic signature of the owned search x/y, independent of whether
+  // primal submission is enabled. Not a feasibility certificate.
+  std::string witness_fingerprint = "none";
   double seconds = 0.0;
   std::string reason;
   // Candidate only: the normal bilevel heuristic sink must complete and
@@ -113,6 +117,11 @@ bool enabled_for(const util::InstanceData& raw);
 // Default-off research delivery of the search's cached primal witness.
 // Independent of the objective-row gate, allowing a primal-only ablation.
 bool primal_enabled();
+
+// Root preparation budget from HBS_VECTOR_PRICE_SECONDS: default 10 s,
+// finite nonnegative values capped at 60 s. Invalid values keep 10 s.
+// compute_bound itself remains controlled solely by its explicit Settings.
+double root_time_limit();
 
 // Root-first, one-shot submission through the ordinary certification sink.
 // Returns nullptr when the search did not retain a finite candidate.

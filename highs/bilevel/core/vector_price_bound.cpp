@@ -14,8 +14,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <iomanip>
 #include <map>
 #include <queue>
+#include <sstream>
 #include <utility>
 
 namespace highs::bilevel::core::vector_price_bound {
@@ -24,6 +27,33 @@ namespace {
 using Clock = std::chrono::steady_clock;
 constexpr double inf = std::numeric_limits<double>::infinity();
 constexpr double eps = std::numeric_limits<double>::epsilon();
+
+std::string witness_fingerprint(const std::vector<double>& x,
+                                const std::vector<double>& y) {
+  // FNV-1a over length-delimited IEEE bits, in explicit low-byte-first
+  // order. This observes the owned search result without changing it.
+  static_assert(sizeof(double) == sizeof(std::uint64_t),
+                "witness signatures require 64-bit doubles");
+  std::uint64_t hash = UINT64_C(14695981039346656037);
+  auto mix = [&](std::uint64_t bits) {
+    for (int i = 0; i < 8; ++i) {
+      hash ^= bits & UINT64_C(255);
+      hash *= UINT64_C(1099511628211);
+      bits >>= 8;
+    }
+  };
+  for (const auto* values : {&x, &y}) {
+    mix(static_cast<std::uint64_t>(values->size()));
+    for (double value : *values) {
+      std::uint64_t bits;
+      std::memcpy(&bits, &value, sizeof(bits));
+      mix(bits);
+    }
+  }
+  std::ostringstream result;
+  result << std::hex << std::setfill('0') << std::setw(16) << hash;
+  return result.str();
+}
 
 long double arithmetic_guard(long double magnitude, size_t operations) {
   // Account for both long-double accumulation and the final conversion.
@@ -824,6 +854,12 @@ bool primal_enabled() {
   return util::hbs_env_on("HBS_VECTOR_PRICE_PRIMAL", false);
 }
 
+double root_time_limit() {
+  const double value = util::hbs_env_double("HBS_VECTOR_PRICE_SECONDS", 10.0);
+  if (!std::isfinite(value) || value < 0.0) return 10.0;
+  return std::min(60.0, value);
+}
+
 namespace {
 class CachedPricePrimal final : public BilevelHeuristic {
  public:
@@ -907,9 +943,13 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   auto finish = [&](const std::string& reason) {
     stats.reason = reason;
     stats.seconds = std::chrono::duration<double>(Clock::now()-start).count();
+    std::ostringstream upper;
+    upper << std::setprecision(17) << stats.search_upper_bound;
     std::cout << "[vector-price-bound] matched=" << stats.matched
               << " dimensions=" << stats.price_dimensions << " added=" << stats.added
-              << " lower=" << stats.certified_lower_bound << " lp_solves=" << stats.lp_solves
+              << " lower=" << stats.certified_lower_bound
+              << " upper=" << upper.str() << " witness=" << stats.witness_fingerprint
+              << " lp_solves=" << stats.lp_solves
               << " splits=" << stats.splits << " seconds=" << stats.seconds
               << " reason=" << reason << '\n';
     return stats;
@@ -917,6 +957,9 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   if (util::aux_lp_backend(target) != LpBackendKind::kHiGHS)
     return finish("vector price bound currently supports the native HiGHS LP backend only");
   if (std::isnan(wall_cap) || !(wall_cap > 0.0)) return finish("no root wall allowance");
+  const double requested_seconds = root_time_limit();
+  if (!(requested_seconds > 0.0) || !(settings.time_limit > 0.0))
+    return finish("root price allowance disabled");
   Data data;
   std::string reason;
   if (!detect(raw, data, reason, settings)) return finish(reason);
@@ -924,12 +967,15 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   stats.price_dimensions = (int)data.follower_rows.size();
   if (target.getNumCol() < raw.num_primal_vars) return finish("target original primal prefix missing");
   Settings limited = settings;
-  limited.time_limit = std::min(limited.time_limit,
-      wall_cap-std::chrono::duration<double>(Clock::now()-start).count());
+  limited.time_limit = std::min({limited.time_limit, requested_seconds,
+      wall_cap-std::chrono::duration<double>(Clock::now()-start).count()});
   const Result bound = compute_bound(data, limited);
   stats.lp_solves = bound.lp_solves;
   stats.splits = bound.splits;
   stats.certified_lower_bound = bound.lower_bound;
+  stats.search_upper_bound = bound.upper_bound;
+  if (bound.has_incumbent)
+    stats.witness_fingerprint = witness_fingerprint(bound.x, bound.y);
   if (want_primal && bound.has_incumbent) {
     stats.has_primal = true;
     stats.x = bound.x;
