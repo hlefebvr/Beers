@@ -720,3 +720,46 @@ five-resource compact cohort and single29-resource radial case. No builds or
 extra solves during timing. Still unresolved: convincing all-family OR15
 runtime value and automatic structural activation. Do not stop at another
 partial subset. Last quota45%, reset15:47:38UTC; guard90% as before.
+
+
+## Frozen OR15 comparison in progress, 2026-10-24 12:03 UTC
+
+Current source committed through7460acb47; native local-policy extension is
+prepared and independently reviewed but NOT BUILT/TESTED. Edited CGLP module,
+unit, options and two actual LP CLI gates (+child enabled in MIP refusal).
+Root selector uses one .25s/20k-iteration AuxLP per captured point, arbitrary
+boxedtheta only, compares uniform/global/local certified CGLPs, <=1row/round.
+No validity/API issue found; actual CLI requires calls, valid candidates and
+local CGLPs. All source remains defaultoff, parentgate required. Do not confuse
+187 passing tests of3a4c263e6 pin with this unbuilt source.
+
+Pinned full OR15/5/29 followup running in tmux lp-or15-continuation. Source
+3a4c263e6 immutable binary AND libraries under /home/tkleinert/bench-pins/
+lp-or15-3a4c263e6. All66 preflights pass. Plan13runs/53logs,300s total,
+sequentialconfigs, jobs3/thread1 exceptisolated29jobs1. Controller campaignroot
+run-or15-campaign.py; completionor15-campaign-complete.txt. Controls4/5,
+uniformradial5/5, optimizedcontrolhard7stillneedfinalstatusread. CGLP first4
+finished: _10 134.30,_5 123.47,_6 194.63,_9 234.44s vsplain143.97,141.31,
+161.64,194.37. Regressions preserved. FullweightedCGLP and5/29 repeatsqueued.
+No builds or extra solves until ENTIRE campaign AND postscreencomplete.
+
+Postscreen watcher tmux lp-or15-postscreen, script run-or15-postscreen.py under
+campaignroot, waitsall53thenruns fullcohortintegrity/timing audit, localpolicy
+prototype+zeroLPexactreplay, value-lifted uniform/global20points+analyticcontrol
+andcaptured20points+replays. Finalmarkeror15-postscreen-complete.txt. Check
+or15-{campaign,postscreen}-launch.log if failure. These scripts are prepared,
+syntaxchecked only; no separation/prototype performanceclaim. Prototype
+valuecoordinatesarecapturedbound/floorlift, NOT capturedfollowerobjective.
+All rawnegative/failedcasesretained. Localandvalueprototype scriptscommitted;
+value_lifted_radial_design.md containsproof, delivery, sources andcaveats.
+
+Onceidle: review53log fullaudit, finalize13authorizedcampaigns (taskevalDB
+preservesalllive325names), pushresults+reports. Fixprototype/replay failures
+ifany. Compilelocalpreparedsource, focusedthenfullsuite (expect189hbs),
+actualLP/MIPgates and60s mechanismdiagnostic. Pinvalidatedcodebefore new
+matched localtimings. Value-lifted native delivery awaits prototypeevidence;
+no implementationyet. Need usefulOR15gain onallfive, notanotherpartialfinal.
+PR48 rewrittencurrentevidence/tests/defaultoffstatus; PR4 stillneedslatestnew
+OR12/13campaignupdates. No merges. Continueactive; do notfinal merelybecause
+anothersubsetwins. Quota77%at12:01, reset15:47:38UTC; caution80, checkpointand
+activewaitthrough15:48:38at>=90, thenrefreshandresumeautomatically.

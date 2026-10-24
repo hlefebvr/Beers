@@ -282,6 +282,80 @@ bool append(Highs& target, const Data& d, const CutResult& cut, int round) {
 }  // namespace
 
 bool enabled() { return util::hbs_env_on("HBS_RADIAL_CGLP_CUTS", false); }
+bool local_policy_enabled() {
+  return enabled() && util::hbs_env_on("HBS_RADIAL_LOCAL_POLICY", false);
+}
+
+LocalPolicyResult select_local_policy(const Data& data,
+                   const std::vector<double>& availability, double wall_cap,
+                   const Settings& settings, LpBackendKind backend) {
+  LocalPolicyResult result;
+  const auto start = Clock::now();
+  auto finish = [&](const std::string& reason) {
+    result.reason = reason;
+    result.seconds = elapsed(start);
+    return result;
+  };
+  if (!ieee()) return finish("local radial policy requires round-to-nearest IEEE arithmetic");
+  if (std::isnan(wall_cap) || wall_cap <= 0 ||
+      !std::isfinite(settings.local_policy_time_limit) || settings.local_policy_time_limit <= 0 ||
+      settings.local_policy_max_simplex_iterations <= 0)
+    return finish("no local radial policy work allowance");
+  Settings validation = settings;
+  validation.policy_weights.clear();
+  if (!validate(data, validation, result.reason)) return finish(result.reason);
+  if (availability.size() != std::size_t(data.item_count))
+    return finish("local radial policy availability dimension differs");
+  for (double a : availability)
+    if (!std::isfinite(a) || a < 0 || a > 1)
+      return finish("local radial policy availability outside unit box");
+  const double allowance = std::min({0.25, settings.local_policy_time_limit, wall_cap});
+  try {
+    HighsLp model;
+    model.num_col_ = data.item_count;
+    model.sense_ = ObjSense::kMaximize;
+    model.col_cost_ = data.p;
+    model.col_lower_.assign(data.item_count, 0);
+    model.col_upper_ = availability;
+    model.a_matrix_.format_ = MatrixFormat::kRowwise;
+    model.a_matrix_.start_.assign(1, 0);
+    for (std::size_t s = 0; s < data.follower_rows.size(); ++s)
+      row(model, data.follower_rows[s], -kHighsInf, data.b[s]);
+    auto options = util::aux_lp_settings(1, false, false);
+    options.method = LpMethod::kDualSimplex;
+    auto follower = util::make_aux_lp(backend, options);
+    if (!follower) return finish("local radial policy auxiliary backend unavailable");
+    if (util::aux_lp_load(*follower, std::move(model)) == LpReturn::kError)
+      return finish("local radial policy follower model refused");
+    LpSolveRequest request;
+    request.method = LpMethod::kDualSimplex;
+    request.time_limit = allowance-elapsed(start);
+    request.iteration_limit = std::min(20000, settings.local_policy_max_simplex_iterations);
+    if (!(request.time_limit > 0))
+      return finish("local radial policy allowance exhausted before solve");
+    LpSolveResult solved;
+    ++result.lp_solves;
+    const auto status = follower->solve(request, solved);
+    result.simplex_iterations = std::max<LpCount>(0, solved.simplex_iterations);
+    if (status == LpReturn::kError || !follower->primalValuesValid() ||
+        follower->colValues().size() != std::size_t(data.item_count))
+      return finish("no finite local follower primal guidance");
+    result.theta.resize(data.item_count);
+    for (int i = 0; i < data.item_count; ++i) {
+      const double y = follower->colValues()[i], a = availability[i];
+      if (!std::isfinite(y)) {
+        result.theta.clear();
+        return finish("nonfinite local follower primal guidance");
+      }
+      // Clip before division, avoiding overflow for tiny a. Any resulting
+      // boxed theta gives a globally feasible radial policy, even if this
+      // LP stopped early or its reported primal point is inaccurate.
+      result.theta[i] = a <= 0 || y <= 0 ? 0.0 : y >= a ? 1.0 : y/a;
+    }
+    result.valid = true;
+    return finish("boxed local radial policy selected; follower objective untrusted");
+  } catch (const std::exception& error) { return finish(error.what()); }
+}
 
 CutResult separate(const Data& d, double upper, const std::vector<double>& availability,
                    double wall_cap, const Settings& settings) {
@@ -390,6 +464,7 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
   Stats stats;
   stats.enabled = enabled();
   if (!stats.enabled) return stats;
+  stats.local_policy = settings.local_policy || local_policy_enabled();
   const auto start = Clock::now();
   auto finish = [&](const std::string& reason) {
     stats.reason = reason;
@@ -402,6 +477,12 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
               << " seed_lp_solves=" << stats.seed_lp_solves << " cglp_solves=" << stats.cglp_solves
               << " uniform_solves=" << stats.uniform_cglp_solves
               << " weighted_solves=" << stats.weighted_cglp_solves
+              << " local_policy=" << stats.local_policy
+              << " local_lp_solves=" << stats.local_lp_solves
+              << " local_candidates=" << stats.local_candidates
+              << " local_cglp_solves=" << stats.local_cglp_solves
+              << " local_selected=" << stats.local_selected
+              << " local_iterations=" << stats.local_simplex_iterations
               << " chosen_policy=" << stats.chosen_policy
               << " probes=" << stats.probes << " probe_captures=" << stats.probe_captures
               << " seconds=" << stats.seconds << " reason=" << reason << '\n';
@@ -478,23 +559,44 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
         }
       }
       if (!found) return finish("no valid root availability point captured");
+      LocalPolicyResult local;
+      if (stats.local_policy && remaining() > 0) {
+        local = select_local_policy(data, point, remaining(), settings,
+                                    util::aux_lp_backend(target));
+        stats.local_lp_solves += local.lp_solves;
+        stats.local_simplex_iterations += local.simplex_iterations;
+        if (local.valid) ++stats.local_candidates;
+      }
       Settings uniform_settings = settings;
       uniform_settings.policy_weights.clear();
-      // Reserve half of this round's remaining allowance for the second
-      // policy. Both candidates still share the same absolute deadline.
+      // Reserve a fair part of the remaining allowance for every supplied
+      // policy; all candidates still share one absolute root deadline.
       const bool weighted = !settings.policy_weights.empty();
-      auto cut = separate(data, stats.upper, point,
-                          weighted ? remaining()*0.5 : remaining(), uniform_settings);
+      int pending = 1+int(weighted)+int(local.valid);
+      auto cut = separate(data, stats.upper, point, remaining()/pending, uniform_settings);
+      --pending;
       stats.uniform_cglp_solves += cut.lp_solves;
       stats.cglp_solves += cut.lp_solves;
       stats.chosen_policy = "uniform";
       if (weighted && remaining() > 0) {
-        const auto weighted_cut = separate(data, stats.upper, point, remaining(), settings);
+        const auto weighted_cut = separate(data, stats.upper, point, remaining()/pending, settings);
+        --pending;
         stats.weighted_cglp_solves += weighted_cut.lp_solves;
         stats.cglp_solves += weighted_cut.lp_solves;
         if (weighted_cut.valid && (!cut.valid || weighted_cut.violation > cut.violation)) {
           cut = weighted_cut;
           stats.chosen_policy = "weighted";
+        }
+      }
+      if (local.valid && remaining() > 0) {
+        Settings local_settings = settings;
+        local_settings.policy_weights = std::move(local.theta);
+        const auto local_cut = separate(data, stats.upper, point, remaining(), local_settings);
+        stats.local_cglp_solves += local_cut.lp_solves;
+        stats.cglp_solves += local_cut.lp_solves;
+        if (local_cut.valid && (!cut.valid || local_cut.violation > cut.violation)) {
+          cut = local_cut;
+          stats.chosen_policy = "local";
         }
       }
       ++stats.rounds;
@@ -505,6 +607,7 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
       if (!(remaining() > 0)) return finish("radial CGLP allowance exhausted before cut delivery");
       if (!append(target, data, cut, round)) return finish("CGLP row vacuous after coefficient compensation");
       ++stats.added;
+      if (stats.chosen_policy == "local") ++stats.local_selected;
     }
     return finish("bounded radial CGLP rounds completed");
   } catch (const std::exception& error) { return finish(error.what()); }
