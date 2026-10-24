@@ -1,0 +1,70 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+      Start 45: hbs_unit_vector_price_bound
+      Start  5: hbs_radial_cglp_lp_0
+      Start 12: hbs_optimized_radial_lp_1
+ 1/32 Test #12: hbs_optimized_radial_lp_1 ..............   Passed    0.03 sec
+      Start 11: hbs_optimized_radial_lp_0
+ 2/32 Test  #5: hbs_radial_cglp_lp_0 ...................   Passed    0.04 sec
+      Start 13: hbs_optimized_radial_mip
+ 3/32 Test #11: hbs_optimized_radial_lp_0 ..............   Passed    0.03 sec
+      Start  6: hbs_radial_cglp_lp_1
+ 4/32 Test #13: hbs_optimized_radial_mip ...............   Passed    0.03 sec
+      Start 20: hbs_radial_profit_lp_1
+ 5/32 Test  #6: hbs_radial_cglp_lp_1 ...................   Passed    0.03 sec
+      Start 19: hbs_radial_profit_lp_0
+ 6/32 Test #20: hbs_radial_profit_lp_1 .................   Passed    0.04 sec
+      Start  7: hbs_radial_cglp_mip_refusal
+ 7/32 Test #19: hbs_radial_profit_lp_0 .................   Passed    0.04 sec
+      Start 21: hbs_radial_profit_mip_refusal
+ 8/32 Test  #7: hbs_radial_cglp_mip_refusal ............   Passed    0.03 sec
+      Start 14: hbs_radial_policy_lp-lp_0
+ 9/32 Test #21: hbs_radial_profit_mip_refusal ..........   Passed    0.03 sec
+      Start 46: hbs_vector_price_compact_lp-lp
+10/32 Test #14: hbs_radial_policy_lp-lp_0 ..............   Passed    0.04 sec
+      Start 47: hbs_vector_price_compact_mip-lp
+11/32 Test #46: hbs_vector_price_compact_lp-lp .........   Passed    0.04 sec
+      Start 50: hbs_vector_price_primal_mip_refusal
+12/32 Test #47: hbs_vector_price_compact_mip-lp ........   Passed    0.04 sec
+      Start 49: hbs_vector_price_primal_lp_1
+13/32 Test #50: hbs_vector_price_primal_mip_refusal ....   Passed    0.04 sec
+      Start 15: hbs_radial_policy_lp-lp_1
+14/32 Test #15: hbs_radial_policy_lp-lp_1 ..............   Passed    0.03 sec
+      Start 16: hbs_radial_policy_mip-lp_0
+15/32 Test #49: hbs_vector_price_primal_lp_1 ...........   Passed    0.04 sec
+      Start 17: hbs_radial_policy_mip-lp_1
+16/32 Test #17: hbs_radial_policy_mip-lp_1 .............   Passed    0.02 sec
+      Start 42: hbs_vector_price_mip-lp_1
+17/32 Test #16: hbs_radial_policy_mip-lp_0 .............   Passed    0.03 sec
+      Start 38: hbs_vector_price_lp-lp_1
+18/32 Test #42: hbs_vector_price_mip-lp_1 ..............   Passed    0.04 sec
+      Start 39: hbs_vector_price_lp-lp_auto
+19/32 Test #38: hbs_vector_price_lp-lp_1 ...............   Passed    0.04 sec
+      Start 43: hbs_vector_price_mip-lp_auto
+20/32 Test #39: hbs_vector_price_lp-lp_auto ............   Passed    0.04 sec
+      Start 48: hbs_vector_price_primal_lp_0
+21/32 Test #43: hbs_vector_price_mip-lp_auto ...........   Passed    0.04 sec
+      Start 44: hbs_vector_price_mip-lp_auto_refusal
+22/32 Test #44: hbs_vector_price_mip-lp_auto_refusal ...   Passed    0.02 sec
+      Start 40: hbs_vector_price_lp-lp_auto_refusal
+23/32 Test #48: hbs_vector_price_primal_lp_0 ...........   Passed    0.02 sec
+      Start 10: hbs_unit_optimized_radial
+24/32 Test #10: hbs_unit_optimized_radial ..............   Passed    0.01 sec
+      Start 37: hbs_vector_price_lp-lp_0
+25/32 Test #40: hbs_vector_price_lp-lp_auto_refusal ....   Passed    0.02 sec
+      Start 41: hbs_vector_price_mip-lp_0
+26/32 Test #37: hbs_vector_price_lp-lp_0 ...............   Passed    0.02 sec
+      Start  4: hbs_unit_radial_cglp
+27/32 Test  #4: hbs_unit_radial_cglp ...................   Passed    0.00 sec
+      Start 18: hbs_unit_radial_policy_bound
+28/32 Test #18: hbs_unit_radial_policy_bound ...........   Passed    0.00 sec
+      Start  8: hbs_radial_local_policy_lp_0
+29/32 Test #41: hbs_vector_price_mip-lp_0 ..............   Passed    0.02 sec
+      Start  9: hbs_radial_local_policy_lp_1
+30/32 Test  #8: hbs_radial_local_policy_lp_0 ...........   Passed    0.03 sec
+31/32 Test  #9: hbs_radial_local_policy_lp_1 ...........   Passed    0.03 sec
+32/32 Test #45: hbs_unit_vector_price_bound ............   Passed    0.51 sec
+
+100% tests passed, 0 tests failed out of 32
+
+Total Test time (real) =   0.51 sec

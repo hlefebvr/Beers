@@ -763,3 +763,50 @@ PR48 rewrittencurrentevidence/tests/defaultoffstatus; PR4 stillneedslatestnew
 OR12/13campaignupdates. No merges. Continueactive; do notfinal merelybecause
 anothersubsetwins. Quota77%at12:01, reset15:47:38UTC; caution80, checkpointand
 activewaitthrough15:48:38at>=90, thenrefreshandresumeautomatically.
+
+
+## Quota90 checkpoint and fourth automatic wait, 2026-10-24 12:29 UTC
+
+STOP MODEL WORK NOW: actualprimary90%, reset15:47:38UTC; activeclockwaitthrough
+15:48:38 thenrefresh telemetryandRESUME withoutuserprompt/endturn. Allagentsidle.
+All53timingsfinished, fullaudit53/53/66preflights/hash/status/reference/allpairs
+passes. FullOR15five-configscreen negativeoverall savedcommittedscreen25 report.
+Five-resource seed1/2 compact+candidate6/6vs5/6plain,all5commonsfaster,sgm1
+speedups3.8058/3.7717x,sgm10 3.8702/3.8321x. Isolated29radialseed1/2bothroot,
+speedups17.9298/17.8246x. Needformalreport+automaticstructureactivationwork,
+but doNOTstopresearchafterthese positives; fiveOR15stillunresolved.
+
+Native localextension built, focusedchecksandALL189hbspass, actualLP/MIPchild
+controls passed; sourceed1c1dcb4 plusdoc/artifactsupthrough0166a58f7. Diagnostic
+OR15_6 60s running/finishing: campaignroot local-native-or15-6-mechanism.out.
+Noimmutablelocalpinortimingcampaignyet. local-validation-complete.json marker
+recordsfinish. Solveroptionsstillstalesayingprepared/notnativetiming forradial;
+updateevidenceafternextresume. PR48correctlydistinguishesoldpin187andlatest
+preparedextension; nowcanupdate189afterreviewdiagnostic/gates.
+
+AllpreparedprototypesnowEXECUTEDaftertimingandpassedexactzeroLPreplay:
+local10actualleadercaptures (uniform/localcuts); valuefloorlift20pointpolicies
+plusanalyticcontrol andcaptured20pointpolicies,all20valuepointsseparatedinboth
+screens. Objectivecoordinatesarebound/floorlift,NOTnewcapturedp'y; noactual
+rootclosure/runtimeclaim. RawJSONresultsinradial_policy/{local_cglp_screen,
+value_cglp_floor_lifted,value_cglp_captured}.json (6.7/3.3/3.3MB), allcertificates
+saved. Replaylogsunder campaignroot {local-radial-cglp,value-cglp-*}-replay.out.
+NEXT nativevalue-liftimplementationisnotstarted; design+prototypeprovevalidity
+andstrictanalyticseparation, needsnativeobjectivecapture/mappingcertificate,
+LP/MIPcontrols, thenusefulall-fiveOR15matchedruntimeevidence. Localnativealso
+needsmatchedcohorttiming, no runtimegainclaimyet.
+
+13completedcampaignsFINALIZINGin tmuxlp-or15-finalize via campaignroot
+finalize-or15-campaign.py. Firstcontrolfinalized; restsequentialnormalbench.sh
+finalize withmatchedoppositearmasbaseforcontrolsandpairedcontrolbaseforcuts.
+Wait/checkor15-finalize-launch.log andor15-finalization-complete.json; failed
+stageinspectwhatcommitted/APIbefore retry. ActualDBcountsverified: live239,
+task282before13new, all239livenamespreserved; expectedtask295afterfinalize.
+Earliernotes325/338wereincorrectassumptions; actualqueriedDBcountis authoritative.
+Exactly13newingestabledirs,alltaskauthorized,53rawlogs. Branchdocs/lp-response-results
+only; nomerge. Newanalysis/perinstable/integrityandrawprototypescurrentlytracked
+inthischeckpoint. Finalizationcanfinishduringquota wait. Queuepreconditionsall
+completed, no timingscontaminatedbybuilds/LPs. Atresumecheckmodelquota fresh,
+finalization295historypreservation; reviewlocaldiagnostic; thenpursuevalue-lifted
+nativeCGLP pluslocaltimings, automaticeligibilitycriteriawithnonamehardcoding,
+updatePRs/reports. User'sallORresearchobjectiveREMAINS ACTIVE; do notfinalyet.

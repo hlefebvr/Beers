@@ -1,0 +1,7 @@
+{
+  "expected_logs": 53,
+  "completed_logs": 53,
+  "preflight_passes": 66,
+  "pin_input_hashes_unchanged": true,
+  "status_reference_pair_flags": 0
+}

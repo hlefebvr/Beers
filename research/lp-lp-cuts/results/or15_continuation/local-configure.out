@@ -1,0 +1,43 @@
+-- HIGHS_VCPKG: OFF
+-- HIGHS version: 1.15.1
+-- Git hash: 0166a58f7
+-- Build C++ library: ON
+-- Build C++ executable: ON
+-- Build bilevel solver: ON
+-- Build shared extras library: ON
+-- Build Fortran: OFF
+-- Build CSharp: OFF
+-- Build HIPO: OFF
+-- LP interface CPLEX backend: OFF
+-- Build all tests: OFF
+-- ZLIB: ON
+-- Build examples: ON
+-- Build pdlp with GPU: OFF
+-- Use FindCUDAConf: OFF
+-- Build GPU with delayed loading: OFF
+-- Build OpenBLAS: OFF
+-- Build type: Release
+-- Found long size: 8
+-- Found long long size: 8
+-- Found int64_t size: 8
+-- Found unsigned long size: 8
+-- Found unsigned long long size: 8
+-- Found uint64_t size: 8
+-- Found int * size: 8
+-- IPO / LTO supported by compiler: YES
+-- IPO / LTO: enabled
+-- FAST_BUILD set to on.
+-- Build C++ example: ON
+-- Build CSharp example: OFF
+-- Build dotnet package: OFF
+-- No CSharp support
+-- Configuring test /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/examples/call_highs_from_cpp.cpp: ...
+-- Configuring test /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/examples/call_highs_from_cpp.cpp: ...DONE
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/examples/call_highs_from_c_minimal.c
+-- Configuring test /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/examples/call_highs_from_c_minimal.c: ...
+-- Configuring test /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/examples/call_highs_from_c_minimal.c: ...DONE
+-- .Net: Use .Net Framework 2.1 support: ON
+-- Configuring highs_extras version 1.15.1
+-- Configuring done (0.6s)
+-- Generating done (0.1s)
+-- Build files have been written to: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
