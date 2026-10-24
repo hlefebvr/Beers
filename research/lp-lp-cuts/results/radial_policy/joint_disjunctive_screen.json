@@ -1,0 +1,600 @@
+{
+  "elapsed_seconds": 0.75718804448843,
+  "results": [
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR30x100-0.50_10.dat-50.mps.gz",
+        "mps_sha256": "3e01db7063b5c3939b0cb281cc8cbdffcbe46b1f47cc8a458521cb905cde6ac4",
+        "aux_sha256": "4ec75fa9764ac7f380f29fbcce604027e8fa082476b8f7be4accaa11b67a169e"
+      },
+      "upper": 26734.76152708519,
+      "radial_floor": 23670.89623322023,
+      "branch_lps": [
+        {
+          "branch": 0,
+          "status": 2,
+          "objective": null,
+          "message": "The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is Infeasible)"
+        },
+        {
+          "branch": 1,
+          "status": 0,
+          "objective": 23670.896233220228,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 2,
+          "status": 0,
+          "objective": 23670.89623322023,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 3,
+          "status": 0,
+          "objective": 23670.896233220235,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 4,
+          "status": 0,
+          "objective": 23670.896233220217,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 5,
+          "status": 0,
+          "objective": 23670.89623322023,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 6,
+          "status": 0,
+          "objective": 23670.89623322022,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 7,
+          "status": 0,
+          "objective": 23670.896233220235,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 8,
+          "status": 0,
+          "objective": 23670.89623322023,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 9,
+          "status": 0,
+          "objective": 23670.896233220228,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 10,
+          "status": 0,
+          "objective": 23670.896233220097,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 11,
+          "status": 0,
+          "objective": 23670.896233220235,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 12,
+          "status": 0,
+          "objective": 23670.89623322023,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 13,
+          "status": 0,
+          "objective": 23670.896233220265,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 14,
+          "status": 0,
+          "objective": 23670.89623322008,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 15,
+          "status": 0,
+          "objective": 23670.896233220214,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        }
+      ],
+      "numerical_disjunctive_bound": 23670.89623322008
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR30x100-0.50_5.dat-50.mps.gz",
+        "mps_sha256": "63785a0a3faeb9e71e5bd10dc6c1c9b5ccea6e925f725236378d42e8e81e7a7d",
+        "aux_sha256": "1d9cd190e756bebd7d48fad08a73a1182151eb18bec319ead4485b599083e6d9"
+      },
+      "upper": 27393.43695815578,
+      "radial_floor": 24048.245755977165,
+      "branch_lps": [
+        {
+          "branch": 0,
+          "status": 2,
+          "objective": null,
+          "message": "The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is Infeasible)"
+        },
+        {
+          "branch": 1,
+          "status": 0,
+          "objective": 24048.245755977172,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 2,
+          "status": 0,
+          "objective": 24048.245755977186,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 3,
+          "status": 0,
+          "objective": 24048.24575597716,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 4,
+          "status": 0,
+          "objective": 24048.245755977165,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 5,
+          "status": 0,
+          "objective": 24048.245755977165,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 6,
+          "status": 0,
+          "objective": 24048.245755977692,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 7,
+          "status": 0,
+          "objective": 24048.245755977114,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 8,
+          "status": 0,
+          "objective": 24048.24575597716,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 9,
+          "status": 0,
+          "objective": 24048.245755977172,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 10,
+          "status": 0,
+          "objective": 24048.24575597717,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 11,
+          "status": 0,
+          "objective": 24048.245755977234,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 12,
+          "status": 0,
+          "objective": 24048.245755977172,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 13,
+          "status": 0,
+          "objective": 24048.245755977157,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 14,
+          "status": 0,
+          "objective": 24048.24575597716,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 15,
+          "status": 0,
+          "objective": 24048.245755977165,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        }
+      ],
+      "numerical_disjunctive_bound": 24048.245755977114
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR30x100-0.50_6.dat-50.mps.gz",
+        "mps_sha256": "4328faec58771cf6245c32f0d2d89d847287833be09cb01a16be63abcf7590c5",
+        "aux_sha256": "001e2eb76c6ae23053b73ace4f3dce8dcfd7867345723addb6c3d88057264f90"
+      },
+      "upper": 26443.002066160665,
+      "radial_floor": 22991.093323083685,
+      "branch_lps": [
+        {
+          "branch": 0,
+          "status": 2,
+          "objective": null,
+          "message": "The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is Infeasible)"
+        },
+        {
+          "branch": 1,
+          "status": 0,
+          "objective": 22991.093323083696,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 2,
+          "status": 0,
+          "objective": 22991.093323083685,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 3,
+          "status": 2,
+          "objective": null,
+          "message": "The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is Infeasible)"
+        },
+        {
+          "branch": 4,
+          "status": 0,
+          "objective": 22991.093323083685,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 5,
+          "status": 0,
+          "objective": 22991.093323083693,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 6,
+          "status": 0,
+          "objective": 22991.09332308368,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 7,
+          "status": 0,
+          "objective": 22991.093323083678,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 8,
+          "status": 0,
+          "objective": 22991.09332308368,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 9,
+          "status": 0,
+          "objective": 22991.093323083685,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 10,
+          "status": 0,
+          "objective": 22991.09332308369,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 11,
+          "status": 0,
+          "objective": 22991.09332308368,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 12,
+          "status": 0,
+          "objective": 22991.09332308368,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 13,
+          "status": 0,
+          "objective": 22991.09332308369,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 14,
+          "status": 0,
+          "objective": 22991.09332308369,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 15,
+          "status": 0,
+          "objective": 22991.093323083696,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        }
+      ],
+      "numerical_disjunctive_bound": 22991.093323083678
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR30x100-0.50_7.dat-50.mps.gz",
+        "mps_sha256": "3e57f6c5c91720339bd98266a2375cd0cc4b78921bdaf80af90216819f7a465f",
+        "aux_sha256": "032c52d4010059e0d7ec62a06cce19fbb1dfd84151b73a124ec882ed06ebbd5a"
+      },
+      "upper": 27127.102852982633,
+      "radial_floor": 23376.249167676386,
+      "branch_lps": [
+        {
+          "branch": 0,
+          "status": 2,
+          "objective": null,
+          "message": "The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is Infeasible)"
+        },
+        {
+          "branch": 1,
+          "status": 0,
+          "objective": 23376.249167676386,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 2,
+          "status": 0,
+          "objective": 23376.249167676382,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 3,
+          "status": 0,
+          "objective": 23376.24916767639,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 4,
+          "status": 0,
+          "objective": 23376.249167676386,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 5,
+          "status": 0,
+          "objective": 23376.24916767639,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 6,
+          "status": 0,
+          "objective": 23376.24916767639,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 7,
+          "status": 0,
+          "objective": 23376.249167676386,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 8,
+          "status": 0,
+          "objective": 23376.249167676353,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 9,
+          "status": 0,
+          "objective": 23376.249167676386,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 10,
+          "status": 0,
+          "objective": 23376.2491676764,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 11,
+          "status": 0,
+          "objective": 23376.249167676815,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 12,
+          "status": 0,
+          "objective": 23376.249167676346,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 13,
+          "status": 0,
+          "objective": 23376.24916767638,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 14,
+          "status": 0,
+          "objective": 23376.24916767639,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 15,
+          "status": 0,
+          "objective": 23376.249167676393,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        }
+      ],
+      "numerical_disjunctive_bound": 23376.249167676346
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR30x100-0.50_9.dat-50.mps.gz",
+        "mps_sha256": "89b9a6272591ebe04c61592134c2d9ad49a27f2156ea38e375a0ce7755d29999",
+        "aux_sha256": "8a90fa8dc8b216bd3909fd9ff0a8f567bf6bcf25262fd3b90ac112e67a1b7d95"
+      },
+      "upper": 27632.576908808565,
+      "radial_floor": 23555.51782578094,
+      "branch_lps": [
+        {
+          "branch": 0,
+          "status": 2,
+          "objective": null,
+          "message": "The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is Infeasible)"
+        },
+        {
+          "branch": 1,
+          "status": 0,
+          "objective": 23555.51782578093,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 2,
+          "status": 0,
+          "objective": 23555.51782578094,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 3,
+          "status": 0,
+          "objective": 23555.51782578094,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 4,
+          "status": 0,
+          "objective": 23555.517825781026,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 5,
+          "status": 0,
+          "objective": 23555.517825780946,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 6,
+          "status": 0,
+          "objective": 23555.517825780942,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 7,
+          "status": 0,
+          "objective": 23555.517825780968,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 8,
+          "status": 0,
+          "objective": 23555.517825780935,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 9,
+          "status": 0,
+          "objective": 23555.51782578094,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 10,
+          "status": 0,
+          "objective": 23555.517825780946,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 11,
+          "status": 0,
+          "objective": 23555.517825780946,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 12,
+          "status": 0,
+          "objective": 23555.51782578093,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 13,
+          "status": 0,
+          "objective": 23555.51782578094,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 14,
+          "status": 0,
+          "objective": 23555.517825780917,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 15,
+          "status": 0,
+          "objective": 23555.517825780946,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        }
+      ],
+      "numerical_disjunctive_bound": 23555.517825780917
+    },
+    {
+      "instance": "OR10x500-0.50_10.dat-50",
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR10x500-0.50_10.dat-50.mps.gz",
+        "mps_sha256": "c1fc8cc4ec7dc9b0affb39c7922af83925e991ed791d5fc17704f21db88c877e",
+        "aux_sha256": "eae75ba9d8727c9c126922cda9f122b55b3460481eb4349f643d59afaea827b2"
+      },
+      "upper": 142533.71301932915,
+      "radial_floor": 126504.60399620667,
+      "branch_lps": [
+        {
+          "branch": 0,
+          "status": 2,
+          "objective": null,
+          "message": "The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is Infeasible)"
+        },
+        {
+          "branch": 1,
+          "status": 0,
+          "objective": 126504.60399620616,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 2,
+          "status": 0,
+          "objective": 126504.60399620669,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 3,
+          "status": 0,
+          "objective": 126504.60399620661,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 4,
+          "status": 0,
+          "objective": 126504.6039962067,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        },
+        {
+          "branch": 5,
+          "status": 0,
+          "objective": 126504.6039962067,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)"
+        }
+      ],
+      "numerical_disjunctive_bound": 126504.60399620616
+    }
+  ],
+  "note": "Numerical compact-price LPs per radial cutoff disjunct, all leader/price/product variables joint. No repaired bound or infeasibility certificates; diagnostics only."
+}

@@ -1,0 +1,105 @@
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         3 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  Root heuristics    built-in off (user + HiGHS only)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_CRITICAL_PRICE_BOUND, HBS_PACKING_AGGREGATE, HBS_PACKING_PRECEDENCE, HBS_PACKING_STRATEGY_CUTS, HBS_RADIAL_POLICY_BOUND, HBS_RESPONSE_CUTS, HBS_VECTOR_PRICE_BOUND, HBS_VECTOR_PRICE_COMPACT, HBS_VECTOR_PRICE_PRIMAL
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dominated bnds   100 (lb 0, ub 100)
+    Pairs removed    100
+0.00s / 0.00s total
+
+Single-level Reformulation
+  Model              230 rows, 515 cols, 5000 nonzeros, 215 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 1e+03]   cost [5e+02, 1e+03]
+                     bound  [1e+00, 1e+03]   rhs  [1e+00, 3e+04]
+  SD template        100 links, compl forms on, protected
+[radial-policy-bound] matched=1 branches=16/16 added=1 lower=24048.2 lp_solves=16 iterations=973 seconds=0.0188633 reason=all radial policy branches certified
+  User heuristics    capture-root-leader
+  Presolve           231 rows, 415 cols, 5000 nonzeros, 215 compl. pairs (0.01s)
+  Compl. presolve    100 column (100 kept), 115 row (115 kept) (0.00s)
+  SD root block      100 links after remap: EF: no aggregated row; 3 corner rows appended [remap 0.00s, probe 0.00s, EF 0.01s]
+0.04s / 0.04s total
+
+Root
+  Relaxation         24048.2 (156 dual simplex iterations, 0.00s)
+  Heuristics                objective   time(s)
+    capture-root-leader              --    0.0000
+  Separation         5 rounds, 11 cuts in LP model, objective 24048.2 (0.01s)
+0.01s / 0.05s total
+
+Branch-and-bound
+    Time   Nodes    Open     Incumbent         Bound       Follower      Gap
+      0s       0       1            --   24048.24576             --       --
+  D   0s       0       0   33098.05259   24048.24576   -33098.05259   27.34%
+  D   0s      86       0   33056.32114   24048.24576   -33056.32114   27.25%
+  D   0s     334     168   32978.52301   24048.24576   -32978.52301   27.08%
+  D   0s     454     163   32905.41738   24048.24576   -32905.41738   26.92%
+  D   0s     620     320   32892.25435   24048.24576   -32892.25435   26.89%
+  D   0s     636     286   32791.24682   24048.24576   -32791.24682   26.66%
+  D   0s     816     229   32116.08462   24048.24576   -32116.08462   25.12%
+  D   0s     983     277   32050.89027   24048.24576   -32050.89027   24.97%
+  D   0s   1,008     152   31414.11986   24048.24576   -31414.11986   23.45%
+  D   0s   1,400     305   30947.20934   24048.24576   -30947.20934   22.29%
+  T   0s   1,495     293     30915.794   24048.24576     -30915.794   22.21%
+  D   1s   1,501     287   30644.74473   24048.24576   -30644.74473   21.53%
+  T   1s   1,593     260   30474.09966   24048.24576   -30474.09966   21.09%
+  D   1s   1,600     250   30367.44163   24048.24576   -30367.44163   20.81%
+  D   1s   1,602     193   28940.74285   24048.24576   -28940.74285   16.91%
+  D   1s   1,693     193   28899.01573   24048.24576   -28899.01573   16.79%
+  D   1s   1,698     193   28862.70065   24048.24576   -28862.70065   16.68%
+  D   1s   1,796     242   27990.67504   24048.24576   -27990.67504   14.08%
+      2s   6,855   2,199   27990.67504   24048.24576   -27990.67504   14.08%
+2.95s / 3.00s total
+
+Solving report
+  Status             Time limit reached
+  Primal bound       27990.6750424
+  Dual bound         24048.2457562
+  Gap                14.08% (tolerance: 0.01%)
+  P-D integral       0.520056734449
+  Solution status    feasible
+                     27990.6750424 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             3.00s total
+    Preparation      0.02s
+    Presolve         0.01s
+    Root             0.06s
+    Branch & bound   2.90s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              6855
+  Repair LPs         16 (16 feasible; 826 iterations)
+  LP iterations      47615
+  Synthetic ticks    663996775
+                     0 (strong br.)
+                     236 (separation)
+                     0 (heuristics)
+  Cuts               150
+                     150 Complementarity (74 calls)
+                       150 intersection (root, pooled)
+  Heuristics         1
+    capture-root-leader 1
+ROOT_LEADER_JSON {"stage":"kRoot-kFirst","point":{"x0":1,"x1":-0,"x2":0,"x3":1,"x4":0,"x5":-0,"x6":0,"x7":0,"x8":-0,"x9":1,"x10":1,"x11":0,"x12":0,"x13":0,"x14":0,"x15":1,"x16":0,"x17":0,"x18":0,"x19":1,"x20":0,"x21":0,"x22":0,"x23":1,"x24":0,"x25":0,"x26":0,"x27":0,"x28":1,"x29":0,"x30":0,"x31":1,"x32":-0,"x33":0,"x34":0,"x35":-0,"x36":-0,"x37":1,"x38":-0,"x39":0,"x40":0,"x41":0,"x42":1,"x43":1,"x44":0,"x45":0,"x46":1,"x47":1,"x48":0,"x49":0,"x50":1,"x51":1,"x52":0,"x53":-0,"x54":0,"x55":0,"x56":-0,"x57":0,"x58":-0,"x59":-0,"x60":0,"x61":1,"x62":0,"x63":0,"x64":0,"x65":1,"x66":0,"x67":-0,"x68":1,"x69":1,"x70":1,"x71":0,"x72":1,"x73":0,"x74":1,"x75":0,"x76":0.76831888813773919,"x77":-0,"x78":0,"x79":1,"x80":1,"x81":-0,"x82":0,"x83":-0,"x84":1,"x85":0,"x86":1,"x87":1,"x88":1,"x89":1,"x90":0,"x91":1,"x92":0,"x93":1,"x94":0,"x95":0.49381596136650235,"x96":0,"x97":0,"x98":0,"x99":1},"dual_bound":24048.245756201544,"incumbent":null}
+CAPTURE_END status=Time limit reached captured=1

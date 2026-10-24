@@ -1,0 +1,92 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         30 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_CRITICAL_PRICE_BOUND, HBS_RADIAL_POLICY_BOUND, HBS_VECTOR_PRICE_BOUND, HBS_VECTOR_PRICE_PRIMAL
+
+Instance
+  File               /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or22/OR30x500-0.50_5.dat-0.mps.gz
+  Upper level        500 vars (500 cont, 0 int, 0 bin), 1 rows
+  Lower level        500 vars (500 cont, 0 int, 0 bin), 529 rows
+0.01s / 0.01s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dominated bnds   500 (lb 0, ub 500)
+    Pairs removed    500
+0.00s / 0.01s total
+
+Single-level Reformulation
+  Model              1030 rows, 2529 cols, 32000 nonzeros, 1029 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 1e+03]   cost [4e+02, 1e+03]
+                     bound  [1e+00, 1e+03]   rhs  [1e+00, 1e+05]
+  SD template        500 links, compl forms on, protected
+[radial-policy-bound] matched=1 branches=30/30 added=1 lower=106655 lp_solves=30 iterations=6291 seconds=0.143255 reason=all radial policy branches certified
+  Presolve           1031 rows, 2029 cols, 32000 nonzeros, 1029 compl. pairs (0.01s)
+  Compl. presolve    500 column (500 kept), 529 row (529 kept) (0.00s)
+  SD root block      500 links after remap: EF: no aggregated row; 3 corner rows appended [remap 0.00s, probe 0.01s, EF 0.26s]
+0.44s / 0.45s total
+
+Root
+  Relaxation         106655 (765 dual simplex iterations, 0.05s)
+  Heuristics                objective   time(s)
+    Completion            188477.8718    0.0068
+    Polish                167788.3727    0.0204
+  * PADM                  106655.4891    0.0306
+  (root bound 106655 attained: remaining root heuristics skipped)
+0.11s / 0.56s total
+
+Branch-and-bound
+    Time   Nodes   Open     Incumbent         Bound       Follower     Gap
+  A   0s       1      0   106655.4891   106655.4891   -106655.4891   0.00%
+0.00s / 0.56s total
+
+Solving report
+  Status             Optimal
+  Primal bound       106655.489146
+  Dual bound         106655.489146
+  Gap                0% (tolerance: 0.01%)
+  P-D integral       3.40908886618e-20
+  Solution status    feasible
+                     106655.489146 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             0.56s total
+    Preparation      0.16s
+    Presolve         0.01s
+    Root             0.11s
+    Branch & bound   0.00s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              1
+  Repair LPs         0
+  LP iterations      765
+  Synthetic ticks    67262045
+                     0 (strong br.)
+                     0 (separation)
+                     0 (heuristics)
+  Cuts               0
+                     0 Complementarity (0 calls)
+  Heuristics         3
+    Completion       1
+    Polish           1
+    PADM             1

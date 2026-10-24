@@ -1,0 +1,13 @@
+{
+  "note": "Research-only root observer, no candidate submissions or extra LP services. No timing claim. Observer exit0 means capture succeeded, not solver optimality.",
+  "stage": "kRoot/kFirst after SD setup; before potentially later root cut rounds",
+  "time_limit": 3,
+  "threads": 1,
+  "builtin_root_heuristics": false,
+  "seed": 0,
+  "observer_source": "research/lp-lp-cuts/scripts/capture_root_leader.cpp",
+  "observer_sha256": "8f7e4c45356fd7da4081730bda0c6e501ebdac16fcd03c0d3a6c58abbfd3fac2",
+  "linked_libhighs": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build/lib/libhighs.so.1.15.1",
+  "linked_libhighs_sha256": "2d5e975bda93d5d8ad7ed22fb6c838a598580b0570b2cbc4bfb925361f4c0d20",
+  "libhash_unchanged_during_captures": true
+}

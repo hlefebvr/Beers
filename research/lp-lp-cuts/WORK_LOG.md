@@ -667,3 +667,26 @@ butrealrootboundsbelowcheapradial; nextfamilyradialincumbentcutoffCGLP
 provedandexactresidualcertifiedinprototype. Actualmainrootpointcapture
 underwaybyresourceagent; no productionCGLPyet. All12objectivecontinues;
 do not stop after29/five-resource subset.
+
+## OR12 continuation queued; quota checkpoint, 2026-10-24 06:19 UTC
+
+All179 native tests pass, compiled source pinned at b43a195e0 under
+/home/tkleinert/bench-pins/lp-or12-b43a195e0. Pin wrapper/private library/
+source hash verified. Frozen30-log campaign plus18 known-optimum preflights
+queued in tmux lp-or12-continuation, script under campaignroot run-or12-campaign.py.
+It runs all12 plain then all12 radial-only then six5-resource compact+
+candidate60s/workscale10, allseed0/300s/jobs3/thread1 sequentially. No
+builds or extra solves until this sweep is complete. Campaign canfinish
+unattended duringmodelquota wait. Completion marker or12-campaign-complete.txt,
+preflights or12-preflight/summary.json. Rawdirs lp-or12-{control,radial,compact}-s0-300.
+NativeCGLP not yet registered/built. Resourceagent interrupted82%tohold
+sharedhooks clean for pin; resume with bounded static CGLP module/rootprobe
+plan in messages. Proof fullseparator10/10actual15-rootpoints; simpleprofit
+cut separates0/10 and isvalidatedbutdefaultoff. Weightedradial exactbounds
+improve1-1.7k yet7-9%gap, docs/proofs/scripts saved. Allteammodelwork stopped.
+NEXT AFTER RESET: confirm sweep completion and expected30logs, preflights18,
+correctness/hashes; analyze/finalize/push campaigns. Then implement/review
+native general radial CGLP forremaining15 cases; do not report taskdone
+after29/five-subsets. Automaticcutsstill1/2, highernewgates defaultoff.
+Lastquota89%, reset10:46:14UTC; at90 useactiveclockwaitthrough10:47:14
+and refresh thenresume. UnfinishedCGLP isonlyWIP, notvalidatednativecode.

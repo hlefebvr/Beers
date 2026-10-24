@@ -1,0 +1,602 @@
+{
+  "fixture": {
+    "compact": {
+      "status": 0,
+      "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+      "objective": 0.2,
+      "solve_seconds": 0.001425236463546753,
+      "columns": 6,
+      "rows": 3,
+      "nonzeros": 10
+    },
+    "product_mc": {
+      "status": 0,
+      "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+      "objective": 0.2,
+      "solve_seconds": 0.0010867342352867126,
+      "columns": 10,
+      "rows": 17,
+      "nonzeros": 50
+    },
+    "leader_rlt": {
+      "status": 0,
+      "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+      "objective": 0.33333333333333304,
+      "solve_seconds": 0.0010823681950569153,
+      "columns": 10,
+      "rows": 21,
+      "nonzeros": 66
+    }
+  },
+  "elapsed_seconds": 6.260061033070087,
+  "results": [
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "items": 100,
+      "resources": 15,
+      "native_recorded_upper": 26734.76152708519,
+      "price_caps": [
+        1.080454313251099,
+        1.0230268827568667,
+        1.0213073127969283,
+        1.2035637476741186,
+        1.0529227492845967,
+        1.0052173833315234,
+        1.070289504266992,
+        1.1105704119588415,
+        1.114598579466572,
+        1.186260883306793,
+        1.080061468391112,
+        1.1324929693347394,
+        1.0390501953783597,
+        1.020021424154338,
+        0.9863769748777004
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR30x100-0.50_10.dat-50.mps.gz",
+        "mps_sha256": "3e01db7063b5c3939b0cb281cc8cbdffcbe46b1f47cc8a458521cb905cde6ac4",
+        "aux_sha256": "4ec75fa9764ac7f380f29fbcce604027e8fa082476b8f7be4accaa11b67a169e"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 17855.595278083205,
+          "solve_seconds": 0.004136912524700165,
+          "columns": 215,
+          "rows": 115,
+          "nonzeros": 3200
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 17856.509220012842,
+          "solve_seconds": 0.025077976286411285,
+          "columns": 1715,
+          "rows": 4715,
+          "nonzeros": 16900
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 18869.471026283238,
+          "solve_seconds": 0.5673748329281807,
+          "columns": 1715,
+          "rows": 5165,
+          "nonzeros": 84850
+        }
+      }
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "items": 100,
+      "resources": 15,
+      "native_recorded_upper": 27393.43695815578,
+      "price_caps": [
+        1.1358559090332871,
+        1.1460250578653637,
+        1.2289563462609145,
+        1.1057333074253566,
+        1.1281840516517354,
+        1.1488126214366026,
+        1.0137082099750503,
+        1.1158222793546144,
+        1.0822312325440813,
+        1.0935940340195531,
+        1.072611964374321,
+        1.1411079296074225,
+        1.0313017452810702,
+        1.1335527997250594,
+        1.1489089862079347
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR30x100-0.50_5.dat-50.mps.gz",
+        "mps_sha256": "63785a0a3faeb9e71e5bd10dc6c1c9b5ccea6e925f725236378d42e8e81e7a7d",
+        "aux_sha256": "1d9cd190e756bebd7d48fad08a73a1182151eb18bec319ead4485b599083e6d9"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 18429.94431142522,
+          "solve_seconds": 0.0035791918635368347,
+          "columns": 215,
+          "rows": 115,
+          "nonzeros": 3200
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 18445.022920892578,
+          "solve_seconds": 0.02182403951883316,
+          "columns": 1715,
+          "rows": 4715,
+          "nonzeros": 16900
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 19646.481634319676,
+          "solve_seconds": 0.3061312511563301,
+          "columns": 1715,
+          "rows": 5165,
+          "nonzeros": 84850
+        }
+      }
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "items": 100,
+      "resources": 15,
+      "native_recorded_upper": 26443.002066160665,
+      "price_caps": [
+        1.037998118396886,
+        0.9871948803912741,
+        0.9954450408884455,
+        1.0528349285778258,
+        1.0347081728815413,
+        1.1530546403070103,
+        1.0474965166439816,
+        1.000908515317032,
+        1.1300428233401996,
+        1.099135508610885,
+        1.0021603147942344,
+        1.0719122001767671,
+        1.0837295928754374,
+        1.1018835763880603,
+        1.056156970330338
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR30x100-0.50_6.dat-50.mps.gz",
+        "mps_sha256": "4328faec58771cf6245c32f0d2d89d847287833be09cb01a16be63abcf7590c5",
+        "aux_sha256": "001e2eb76c6ae23053b73ace4f3dce8dcfd7867345723addb6c3d88057264f90"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 17625.83829397751,
+          "solve_seconds": 0.004426129162311554,
+          "columns": 215,
+          "rows": 115,
+          "nonzeros": 3200
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 17635.857717635114,
+          "solve_seconds": 0.020526200532913208,
+          "columns": 1715,
+          "rows": 4715,
+          "nonzeros": 16900
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 18876.248335100034,
+          "solve_seconds": 0.26953449845314026,
+          "columns": 1715,
+          "rows": 5165,
+          "nonzeros": 84850
+        }
+      }
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "items": 100,
+      "resources": 15,
+      "native_recorded_upper": 27127.102852982633,
+      "price_caps": [
+        1.1100377630322709,
+        1.1827818989746082,
+        1.0974635024266786,
+        1.0463684803464857,
+        1.124719219411362,
+        1.0893106394001781,
+        1.184848344747003,
+        1.0862137764468103,
+        1.156608802463658,
+        1.2069364145302828,
+        1.0368498586929114,
+        1.0874329693330649,
+        1.1235546244608448,
+        1.0025538788152353,
+        1.1019662368681251
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR30x100-0.50_7.dat-50.mps.gz",
+        "mps_sha256": "3e57f6c5c91720339bd98266a2375cd0cc4b78921bdaf80af90216819f7a465f",
+        "aux_sha256": "032c52d4010059e0d7ec62a06cce19fbb1dfd84151b73a124ec882ed06ebbd5a"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 18018.544732811974,
+          "solve_seconds": 0.004086345434188843,
+          "columns": 215,
+          "rows": 115,
+          "nonzeros": 3200
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 18018.573509784255,
+          "solve_seconds": 0.019627787172794342,
+          "columns": 1715,
+          "rows": 4715,
+          "nonzeros": 16900
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 19068.787536746095,
+          "solve_seconds": 0.3090372234582901,
+          "columns": 1715,
+          "rows": 5165,
+          "nonzeros": 84850
+        }
+      }
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "items": 100,
+      "resources": 15,
+      "native_recorded_upper": 27632.576908808565,
+      "price_caps": [
+        1.0391312014443657,
+        1.0838854988941935,
+        1.2023573626668076,
+        1.1314624891003429,
+        1.2344789541104615,
+        1.1274001186784404,
+        1.069910439029255,
+        1.0698275933566368,
+        1.1560780231281302,
+        1.0371031717763313,
+        1.0255558532069688,
+        1.1671626994216926,
+        1.1668177058022366,
+        1.0896985925076335,
+        1.0157541872080786
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR30x100-0.50_9.dat-50.mps.gz",
+        "mps_sha256": "89b9a6272591ebe04c61592134c2d9ad49a27f2156ea38e375a0ce7755d29999",
+        "aux_sha256": "8a90fa8dc8b216bd3909fd9ff0a8f567bf6bcf25262fd3b90ac112e67a1b7d95"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 18281.965657418386,
+          "solve_seconds": 0.003732331097126007,
+          "columns": 215,
+          "rows": 115,
+          "nonzeros": 3200
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 18314.06749207228,
+          "solve_seconds": 0.019244536757469177,
+          "columns": 1715,
+          "rows": 4715,
+          "nonzeros": 16900
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 19503.602475210988,
+          "solve_seconds": 0.4185495376586914,
+          "columns": 1715,
+          "rows": 5165,
+          "nonzeros": 84850
+        }
+      }
+    },
+    {
+      "instance": "OR10x250-0.50_1.dat-50",
+      "items": 250,
+      "resources": 5,
+      "native_recorded_upper": 71356.97361333705,
+      "price_caps": [
+        1.0712490971962148,
+        1.1248301272634236,
+        1.1268373251217854,
+        1.21908963513466,
+        1.1213478999502955
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR10x250-0.50_1.dat-50.mps.gz",
+        "mps_sha256": "4fd0c28d9b4592bcc550435d0a837fc303f03ca74f39701a3e1b66a6af425c0f",
+        "aux_sha256": "d47b443c85d488274cf222708aede81733758f6f71a98966add74e85e9dd7698"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 48009.47788402529,
+          "solve_seconds": 0.00723719596862793,
+          "columns": 505,
+          "rows": 255,
+          "nonzeros": 3000
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 48118.664808517875,
+          "solve_seconds": 0.036394111812114716,
+          "columns": 1755,
+          "rows": 4255,
+          "nonzeros": 14750
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 55060.2526045048,
+          "solve_seconds": 0.18737489730119705,
+          "columns": 1755,
+          "rows": 4305,
+          "nonzeros": 33550
+        }
+      }
+    },
+    {
+      "instance": "OR10x250-0.50_2.dat-50",
+      "items": 250,
+      "resources": 5,
+      "native_recorded_upper": 68628.95646676855,
+      "price_caps": [
+        1.092748176338586,
+        1.0882257427538027,
+        1.1080982411400613,
+        1.1042648548933782,
+        1.0851457287136892
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR10x250-0.50_2.dat-50.mps.gz",
+        "mps_sha256": "d19c87c3204dce584322a8aa19c844c481e8d4ae72d63035544bd3eb60b4e813",
+        "aux_sha256": "514ad0b62c729b675fcd1167e0605eab0c30041613c40b7f5b13dceb45fc1dfe"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 46096.08930649144,
+          "solve_seconds": 0.007485724985599518,
+          "columns": 505,
+          "rows": 255,
+          "nonzeros": 3000
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 46193.86893525291,
+          "solve_seconds": 0.03446745127439499,
+          "columns": 1755,
+          "rows": 4255,
+          "nonzeros": 14750
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 52358.0711449994,
+          "solve_seconds": 0.19464249163866043,
+          "columns": 1755,
+          "rows": 4305,
+          "nonzeros": 33550
+        }
+      }
+    },
+    {
+      "instance": "OR10x500-0.50_10.dat-50",
+      "items": 500,
+      "resources": 5,
+      "native_recorded_upper": 142533.71301932915,
+      "price_caps": [
+        1.1865745909935663,
+        1.1676582971731262,
+        1.1241804337862842,
+        1.2024204103234308,
+        1.1154967522799992
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR10x500-0.50_10.dat-50.mps.gz",
+        "mps_sha256": "c1fc8cc4ec7dc9b0affb39c7922af83925e991ed791d5fc17704f21db88c877e",
+        "aux_sha256": "eae75ba9d8727c9c126922cda9f122b55b3460481eb4349f643d59afaea827b2"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 94585.04316375463,
+          "solve_seconds": 0.022959187626838684,
+          "columns": 1005,
+          "rows": 505,
+          "nonzeros": 6000
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 94661.19367593835,
+          "solve_seconds": 0.0995602086186409,
+          "columns": 3505,
+          "rows": 8505,
+          "nonzeros": 29500
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 107161.1201380488,
+          "solve_seconds": 0.5272882580757141,
+          "columns": 3505,
+          "rows": 8555,
+          "nonzeros": 67050
+        }
+      }
+    },
+    {
+      "instance": "OR10x500-0.50_2.dat-50",
+      "items": 500,
+      "resources": 5,
+      "native_recorded_upper": 138224.04518834743,
+      "price_caps": [
+        1.1067485922905187,
+        1.1254746624028813,
+        1.1242571611210315,
+        1.0480808382304578,
+        1.1223857118710818
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR10x500-0.50_2.dat-50.mps.gz",
+        "mps_sha256": "7d1f79ec80f44d9bd912fad8139449cf327bb5ff706add01f13c0fcbce5f8626",
+        "aux_sha256": "df88dd8573f6010f2a030d1b07cc3070b1d1a3b96570072f2524e883e5d5c0f3"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 92861.23424729973,
+          "solve_seconds": 0.029345043003559113,
+          "columns": 1005,
+          "rows": 506,
+          "nonzeros": 6002
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 93232.33172026313,
+          "solve_seconds": 0.1129370778799057,
+          "columns": 3505,
+          "rows": 8506,
+          "nonzeros": 29502
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 105783.70990620457,
+          "solve_seconds": 0.7135449200868607,
+          "columns": 3505,
+          "rows": 8556,
+          "nonzeros": 67052
+        }
+      }
+    },
+    {
+      "instance": "OR10x500-0.50_8.dat-50",
+      "items": 500,
+      "resources": 5,
+      "native_recorded_upper": 138248.8822923196,
+      "price_caps": [
+        1.0812435558326592,
+        1.1137875713379226,
+        1.0999107517031421,
+        1.090781205213066,
+        1.1404885561860734
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR10x500-0.50_8.dat-50.mps.gz",
+        "mps_sha256": "c1a2ebcc3654e9f31f32880f8a9cc8306f0046fd1b707469efebc3b8ff78590e",
+        "aux_sha256": "09904bb95592713d58a9c2bd6e3ca3d9443f925366ab2bbd9aaf82ee2a9786b5"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 93123.41933046457,
+          "solve_seconds": 0.023584797978401184,
+          "columns": 1005,
+          "rows": 505,
+          "nonzeros": 6000
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 93418.77243959202,
+          "solve_seconds": 0.12200511246919632,
+          "columns": 3505,
+          "rows": 8505,
+          "nonzeros": 29500
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 106568.14649686516,
+          "solve_seconds": 0.7536140829324722,
+          "columns": 3505,
+          "rows": 8555,
+          "nonzeros": 67050
+        }
+      }
+    },
+    {
+      "instance": "OR10x500-0.50_9.dat-50",
+      "items": 500,
+      "resources": 5,
+      "native_recorded_upper": 134645.92801459492,
+      "price_caps": [
+        1.1207605255172797,
+        1.0712881945053143,
+        1.0570164622798564,
+        1.095956502393799,
+        1.0572571573299225
+      ],
+      "source": {
+        "mps": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or-high14/OR10x500-0.50_9.dat-50.mps.gz",
+        "mps_sha256": "6c1b9c7f6c6d842af6e93d60f35556cc9f9606bc7b9d948f9e2258142c106e15",
+        "aux_sha256": "ddff989a46989d2137e1567f6fc2c5007e544662c79d9ed3db42f6ea9733f057"
+      },
+      "variants": {
+        "compact": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 91551.92968469391,
+          "solve_seconds": 0.024718187749385834,
+          "columns": 1005,
+          "rows": 505,
+          "nonzeros": 6000
+        },
+        "product_mc": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 91688.64193675043,
+          "solve_seconds": 0.11812249571084976,
+          "columns": 3505,
+          "rows": 8505,
+          "nonzeros": 29500
+        },
+        "leader_rlt": {
+          "status": 0,
+          "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+          "objective": 103870.53081172334,
+          "solve_seconds": 0.6149350628256798,
+          "columns": 3505,
+          "rows": 8555,
+          "nonzeros": 67050
+        }
+      }
+    }
+  ],
+  "note": "LP-strength diagnostics only. Price caps use previously native-certified upper values from the recorded audit. These floating LP objectives have not been repaired as certificates and must not be installed as cuts."
+}
