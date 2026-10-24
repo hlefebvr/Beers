@@ -1,0 +1,5 @@
+repo=/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree
+build=/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+branch=feat/lp-lp-response-cuts
+commit=b31dbe8def6dd12f64350805356b057b0e02a06e
+validation=Release;all189hbs pass;native sources unchanged since ed1c1dcb4
