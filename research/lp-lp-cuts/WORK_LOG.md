@@ -860,3 +860,45 @@ notyetdefault. Needautomaticeligibilitywithoutinstancenamesaftermethodsgive
 value, repeatpositive15selection onheldoutseeds, updatePR48/PR4(reportsnew
 highercontinuationpushed), no merges. Quota41%at16:21 reset20:47:53;90%pause
 activeclockthroughreset+60asbefore.
+
+
+## Objective-lifted full OR15 sweep queued/running, 2026-10-24 16:41 UTC
+
+Validatednative source2d8a464a5 pinned /home/tkleinert/bench-pins/
+lp-or15-value-2d8a464a5, privateLDlibrary/hash/ldd/provenance,193hbs pass.
+Four configurations: control,uniform,local,optimized-local; eachallfiveOR15,
+seed0/300stotal/jobs3/thread1,20expectedlogs,24knownobjectivepreflightspass.
+Campaignroot run-or15-value-campaign.py in tmuxlp-or15-value-timing; marker
+or15-value-campaign-complete.txt. Source/datarawproofcheckpoint through1ccb05f8b,
+newportfolio/protocolpreparedcommitfollows. No builds or extra LPs until ENTIRE
+20logtimingdone. Firstcontrol5/5logsfinished(4solves+1TL), uniformfirst2done,
+othersstillqueued. Needwholecohortauditbeforeanyverdict/defaultchanges.
+
+Newwatcher tmuxlp-value-postscreen runscampaignroot run-value-postscreen.py:
+wait20marker, genericfullplan audit toresults/or15_value/, thenportfolioK2
+90s/20kLP/8trials+selftest+exactreplay, thenK2+optionallocalK3 180s/100kLP+
+exactreplay. All5membersfairwallshares,noinstancefilter. ScriptCLIdefault60s,
+explicitceilingextendedto180safterreviewcaughtqueuedbudgetmismatch. Noexecution
+ofportfolioyet; onlysyntax/whitespace/read-onlyreview. Proofnoteand2scripts
+preparedbytheoryandindependentlyreviewedresourceagent: exactall-Cartesian
+coverage/strictboxmarginmandatory, Uonlysearchguide,nobadbranchstatusproof.
+Marker value-postscreen-complete.txt. Bothagentsidle. Awaitprototypeevidence
+beforeanynativeportfolioimplementation. Ifwatcherfailsinspectout/log before
+retry; nofalseLBfrompartialtrials. No codeedits/extraLPs whiletimingsrunning.
+
+Actualsourceflagsdefaultsremainone/tworesourceauto, higherexperimentaloff.
+Newvaluefullbenchmarkcommonforcesallunrelatedresearchflags0, optionalchild
+HBS_RADIAL_LOCAL_POLICY=1 validforeitherCGLPparent. Source193tests covers
+actualobjective+abovefloorrows andMIPrefusal. Reportingrequired_zisdiagnostic
+atcapturedleader,NOTglobalbound. NativeprobeiterationcountersomitnestedSD
+work;sharedwall10sistotalguard. Value_6pilot60sgap5.92%vsoldlocal4.92%
+notpositiveperformanceevidence. Earlier3localcampaignsfinalized,DB298preserves
+all239live names. Genericfinalize_frozen_plan.py supportsnewcohorts,checks
+pendingdirs exactlyandhashesbeforefinalize; reuseafter20logscompleteandclean
+audit (expected4runs/20logs,DB302then). Normalbench.shfinalizebranchonly.
+PR48andPR4rewrittentocurrentcompletedpositive/negativedataand193tests;
+newfull20ongoingexplicit,noall-ORsuccessclaim. Newresearchreporthigher-
+resourcecontinuationcontainsrepeatedk5/k29positivesandallOR15regressions.
+GoalstillunresolvedOR15andautomaticperformanceselection;DO NOTFINALATANOTHER
+SUBSET. Quota61%at16:40,reset20:47:53; guardactualtelemetry90andactiveclock
+waitreset+60thenautoresume,asfourpriorwaitsdemonstrated.
