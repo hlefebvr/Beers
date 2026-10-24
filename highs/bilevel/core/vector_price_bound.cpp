@@ -534,12 +534,16 @@ class Search {
     }
   }
   void build_relaxation() {
-    box_lp = model(3 * n + k);
+    // The first block always stores availability r=1-x, then resource
+    // prices lambda. Compact mode projects out explicit cap prices q and
+    // keeps only product lower-envelope z after lambda.
+    box_lp = model((o.compact_relaxation ? 2 : 3) * n + k);
     for (int i = 0; i < k; ++i) box_lp.col_cost_[n + i] = d.b[i];
     for (int j = 0; j < n; ++j) {
-      box_lp.col_cost_[2 * n + k + j] = 1;
+      const int product = (o.compact_relaxation ? n : 2 * n) + k + j;
+      box_lp.col_cost_[product] = 1;
       box_lp.col_upper_[n + k + j] = d.p[j];
-      box_lp.col_upper_[2 * n + k + j] = d.p[j];
+      box_lp.col_upper_[product] = d.p[j];
     }
     for (size_t i = 0; i < d.leader_rows.size(); ++i) {
       Row row;
@@ -558,6 +562,22 @@ class Search {
       for (const auto& e : d.follower_rows[i])
         item_rows[e.column].push_back({n + i, e.value});
     for (int j = 0; j < n; ++j) {
+      if (o.compact_relaxation) {
+        const int z = n + k + j;
+        // z >= qL*r, and z+F'lambda-qU*r >= p-qU. These
+        // are the projected McCormick lower planes. Finite z in [0,p]
+        // makes the unchanged repaired LP residual certificate apply.
+        mc_position.push_back(box_lp.a_matrix_.value_.size());
+        mc_row.push_back(box_lp.num_row_);
+        add_row(box_lp, Row{{j, 0}, {z, 1}}, 0, kHighsInf);
+        Row row{{j, 0}};
+        row.insert(row.end(), item_rows[j].begin(), item_rows[j].end());
+        row.push_back({z, 1});
+        mc_position.push_back(box_lp.a_matrix_.value_.size());
+        mc_row.push_back(box_lp.num_row_);
+        add_row(box_lp, row, 0, kHighsInf);
+        continue;
+      }
       const int q = n + k + j, w = 2 * n + k + j;
       item_rows[j].push_back({q, 1});
       add_row(box_lp, item_rows[j], d.p[j], kHighsInf);
@@ -570,6 +590,8 @@ class Search {
                 side < 2 ? kHighsInf : 0);
       }
     }
+    r.relaxation_columns = box_lp.num_col_;
+    r.relaxation_rows = box_lp.num_row_;
   }
   // Any row multipliers give a rigorous Lagrangian lower bound after
   // minimizing their stationarity residual over the finite column box.
@@ -647,15 +669,24 @@ class Search {
                              arithmetic_guard(d.p[j] + at_hi[j], k + 1)));
       const double qu = std::min(d.p[j], std::max(0.0, up(d.p[j] - at_lo[j] +
                              arithmetic_guard(d.p[j] + at_lo[j], k + 1))));
-      box_lp.col_lower_[n + k + j] = ql;
-      box_lp.col_upper_[n + k + j] = qu;
-      const int offset = 4 * j;
-      box_lp.a_matrix_.value_[mc_position[offset]] = -ql;
-      box_lp.a_matrix_.value_[mc_position[offset + 1]] = -qu;
-      box_lp.a_matrix_.value_[mc_position[offset + 2]] = -qu;
-      box_lp.a_matrix_.value_[mc_position[offset + 3]] = -ql;
-      box_lp.row_lower_[mc_row[offset + 1]] = -qu;
-      box_lp.row_upper_[mc_row[offset + 3]] = -ql;
+      if (o.compact_relaxation) {
+        const int offset = 2 * j;
+        box_lp.a_matrix_.value_[mc_position[offset]] = -ql;
+        box_lp.a_matrix_.value_[mc_position[offset + 1]] = -qu;
+        // Round the only new subtraction outward: a rounded-up p-qU
+        // would exclude a true product and invalidate the lower bound.
+        box_lp.row_lower_[mc_row[offset + 1]] = down((long double)d.p[j] - qu);
+      } else {
+        box_lp.col_lower_[n + k + j] = ql;
+        box_lp.col_upper_[n + k + j] = qu;
+        const int offset = 4 * j;
+        box_lp.a_matrix_.value_[mc_position[offset]] = -ql;
+        box_lp.a_matrix_.value_[mc_position[offset + 1]] = -qu;
+        box_lp.a_matrix_.value_[mc_position[offset + 2]] = -qu;
+        box_lp.a_matrix_.value_[mc_position[offset + 3]] = -ql;
+        box_lp.row_lower_[mc_row[offset + 1]] = -qu;
+        box_lp.row_upper_[mc_row[offset + 3]] = -ql;
+      }
     }
     check(relaxation.passModel(box_lp), "price-box relaxation");
     if (previous_basis.valid) {
@@ -669,9 +700,15 @@ class Search {
   }
   int split_dimension(const Box& box, const std::vector<double>& cap) const {
     std::vector<double> violation(n), scores(k);
+    // Compact mode has no q column. Its canonical q(lambda) is enough
+    // for the branching score; this heuristic is never a certificate.
+    const std::vector<double> canonical = o.compact_relaxation
+        ? cap_prices(prices(box.solution), false) : std::vector<double>();
     for (int j = 0; j < n; ++j) {
-      const double product = box.solution[j] * box.solution[n + k + j];
-      violation[j] = std::max(0.0, product - box.solution[2 * n + k + j]) /
+      const double q = o.compact_relaxation ? canonical[j] : box.solution[n + k + j];
+      const int z = (o.compact_relaxation ? n : 2 * n) + k + j;
+      const double product = box.solution[j] * q;
+      violation[j] = std::max(0.0, product - box.solution[z]) /
                      std::max(1.0, d.p[j]);
     }
     for (int i = 0; i < k; ++i)
@@ -860,6 +897,10 @@ double root_time_limit() {
   return std::min(60.0, value);
 }
 
+bool compact_enabled() {
+  return util::hbs_env_on("HBS_VECTOR_PRICE_COMPACT", false);
+}
+
 namespace {
 class CachedPricePrimal final : public BilevelHeuristic {
  public:
@@ -935,6 +976,7 @@ std::shared_ptr<BilevelHeuristic> make_primal_heuristic(const Stats& stats) {
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                      double wall_cap, const Settings& settings) {
   Stats stats;
+  stats.compact_relaxation = settings.compact_relaxation;
   const bool bound_enabled = enabled_for(raw);
   const bool want_primal = primal_enabled();
   stats.enabled = bound_enabled || want_primal;
@@ -947,6 +989,9 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
     upper << std::setprecision(17) << stats.search_upper_bound;
     std::cout << "[vector-price-bound] matched=" << stats.matched
               << " dimensions=" << stats.price_dimensions << " added=" << stats.added
+              << " compact=" << stats.compact_relaxation
+              << " relax_cols=" << stats.relaxation_columns
+              << " relax_rows=" << stats.relaxation_rows
               << " lower=" << stats.certified_lower_bound
               << " upper=" << upper.str() << " witness=" << stats.witness_fingerprint
               << " lp_solves=" << stats.lp_solves
@@ -972,6 +1017,8 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   const Result bound = compute_bound(data, limited);
   stats.lp_solves = bound.lp_solves;
   stats.splits = bound.splits;
+  stats.relaxation_columns = bound.relaxation_columns;
+  stats.relaxation_rows = bound.relaxation_rows;
   stats.certified_lower_bound = bound.lower_bound;
   stats.search_upper_bound = bound.upper_bound;
   if (bound.has_incumbent)

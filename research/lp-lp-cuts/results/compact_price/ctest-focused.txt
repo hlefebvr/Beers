@@ -1,0 +1,34 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+      Start 19: hbs_vector_price_lp-lp_0
+ 1/14 Test #19: hbs_vector_price_lp-lp_0 ...............   Passed    0.02 sec
+      Start 20: hbs_vector_price_lp-lp_1
+ 2/14 Test #20: hbs_vector_price_lp-lp_1 ...............   Passed    0.04 sec
+      Start 21: hbs_vector_price_lp-lp_auto
+ 3/14 Test #21: hbs_vector_price_lp-lp_auto ............   Passed    0.04 sec
+      Start 22: hbs_vector_price_lp-lp_auto_refusal
+ 4/14 Test #22: hbs_vector_price_lp-lp_auto_refusal ....   Passed    0.02 sec
+      Start 23: hbs_vector_price_mip-lp_0
+ 5/14 Test #23: hbs_vector_price_mip-lp_0 ..............   Passed    0.02 sec
+      Start 24: hbs_vector_price_mip-lp_1
+ 6/14 Test #24: hbs_vector_price_mip-lp_1 ..............   Passed    0.04 sec
+      Start 25: hbs_vector_price_mip-lp_auto
+ 7/14 Test #25: hbs_vector_price_mip-lp_auto ...........   Passed    0.04 sec
+      Start 26: hbs_vector_price_mip-lp_auto_refusal
+ 8/14 Test #26: hbs_vector_price_mip-lp_auto_refusal ...   Passed    0.02 sec
+      Start 27: hbs_unit_vector_price_bound
+ 9/14 Test #27: hbs_unit_vector_price_bound ............   Passed    0.51 sec
+      Start 28: hbs_vector_price_compact_lp-lp
+10/14 Test #28: hbs_vector_price_compact_lp-lp .........   Passed    0.04 sec
+      Start 29: hbs_vector_price_compact_mip-lp
+11/14 Test #29: hbs_vector_price_compact_mip-lp ........   Passed    0.04 sec
+      Start 30: hbs_vector_price_primal_lp_0
+12/14 Test #30: hbs_vector_price_primal_lp_0 ...........   Passed    0.02 sec
+      Start 31: hbs_vector_price_primal_lp_1
+13/14 Test #31: hbs_vector_price_primal_lp_1 ...........   Passed    0.04 sec
+      Start 32: hbs_vector_price_primal_mip_refusal
+14/14 Test #32: hbs_vector_price_primal_mip_refusal ....   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 14
+
+Total Test time (real) =   0.96 sec

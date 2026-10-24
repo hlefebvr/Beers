@@ -14,6 +14,7 @@
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/critical_price_bound.h>
 #include <bilevel/core/vector_price_bound.h>
+#include <bilevel/core/radial_policy_bound.h>
 
 #include <bilevel/data/log_layout.hpp>
 
@@ -44,6 +45,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             util::hbs_env_on("HBS_PACKING_AGGREGATE", false) ||
             vector_price_bound::enabled_for(data_) ||
             vector_price_bound::primal_enabled() ||
+            radial_policy_bound::enabled() ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
           response_certificate_data_ = std::make_unique<InstanceData>(data_);
@@ -933,6 +935,7 @@ KktReformulation::add_vector_price_root_bound(Real wall_cap)
              !vector_price_bound::primal_enabled())) return 0;
         vector_price_bound::Settings settings;
         settings.time_limit = vector_price_bound::root_time_limit();
+        settings.compact_relaxation = vector_price_bound::compact_enabled();
         const auto stats = vector_price_bound::add_root_bound(model_,
             *response_certificate_data_, wall_cap, settings);
         if (vector_price_bound::primal_enabled()) {
@@ -947,6 +950,14 @@ KktReformulation::add_vector_price_root_bound(Real wall_cap)
           }
         }
         return stats.added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_radial_policy_root_bound(Real wall_cap)
+      {
+        if (!response_certificate_data_ || !radial_policy_bound::enabled()) return 0;
+        return radial_policy_bound::add_root_bound(model_,
+            *response_certificate_data_, wall_cap).added;
       }
 
 KktReformulation::Count

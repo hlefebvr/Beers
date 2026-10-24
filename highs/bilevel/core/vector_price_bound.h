@@ -40,6 +40,7 @@ struct Data {
 struct Settings {
   double time_limit = 10.0;
   double relative_gap = 1e-4;
+  bool compact_relaxation = false;
   int threads = 1;
   int max_splits = 10000;
   int max_boxes = 5000;
@@ -76,6 +77,8 @@ struct Result {
   int splits = 0;
   int primal_calls = 0;
   int active_boxes = 0;
+  int relaxation_columns = 0;
+  int relaxation_rows = 0;
   double elapsed_seconds = 0;
   double max_lp_primal_residual = 0;
   double max_lp_dual_residual = 0;
@@ -96,6 +99,9 @@ struct Stats {
   int price_dimensions = 0;
   int lp_solves = 0;
   int splits = 0;
+  bool compact_relaxation = false;
+  int relaxation_columns = 0;
+  int relaxation_rows = 0;
   double certified_lower_bound = 0.0;
   double search_upper_bound = std::numeric_limits<double>::infinity();
   // Diagnostic signature of the owned search x/y, independent of whether
@@ -122,6 +128,10 @@ bool primal_enabled();
 // finite nonnegative values capped at 60 s. Invalid values keep 10 s.
 // compute_bound itself remains controlled solely by its explicit Settings.
 double root_time_limit();
+
+// Default-off compact price-box LP for root experiments. Direct
+// compute_bound/add_root_bound callers select via explicit Settings.
+bool compact_enabled();
 
 // Root-first, one-shot submission through the ordinary certification sink.
 // Returns nullptr when the search did not retain a finite candidate.

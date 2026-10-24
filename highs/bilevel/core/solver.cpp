@@ -370,6 +370,11 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
           std::chrono::duration<Real>(std::chrono::steady_clock::now() -
                                      time_start_).count()));
         stamp_phase(prep_phases, "vector-price objective bound");
+        problem_.add_radial_policy_root_bound(std::max(Real(0),
+          options.time_limit() - problem_.construction_time() -
+          std::chrono::duration<Real>(std::chrono::steady_clock::now() -
+                                     time_start_).count()));
+        stamp_phase(prep_phases, "radial-policy objective bound");
         problem_.add_strategy_value_root_cuts(options.time_limit(),
           configured_threads(), std::max(Real(0), options.time_limit() -
             problem_.construction_time() - std::chrono::duration<Real>(

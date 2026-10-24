@@ -613,3 +613,37 @@ audit/table/preflights/pin/membership artifacts under results/vector_price_prima
 Automatic cuts remain limited to single/two resources. New candidate gate
 stays default off; no main branching policy changes. Quota38% at completion,
 reset05:44:59UTC, no further pause needed.
+
+
+## Do not stop at OR4: continuation checkpoint, 2026-10-24 04:14 UTC
+
+Usercorrectly rejected stopping at OR4; objective remains useful cuts for
+all remaining OR cases. Twelve higher-resource models still open at restart.
+Three agents resumed: price_witness compact/native radial,
+higher_resource_theory radial/RLT, resource_redundancy exactaudit/review.
+Compact2n+k/two-row-per-item projected LP implementeddefaultoff flag
+HBS_VECTOR_PRICE_COMPACT, independentreviewvalid; full171 native tests pass.
+Mechanism diagnostic OR10x250-0.50_1.dat-50 solvesatroot9.62s (not yetmatched
+timing vsplain17.5s). OR30x100-0.50_7.dat-50 compact hits5000boxcap11.6s,
+LB21538.9,75stotalTL. Keep all negative outcomes.
+All134 followerrows across12 haveexact rationalnonredundancywitnesses;
+full rowrank overQ, profitaugmentsrank. Notes/artifacts saved.
+Radial availabilitypolicy h(a)=p*a/max(1,max_r F_ra/b_r) givesglobalLBvia
+d+1CharnesCooperLPs. ExactFractioncertified prototype all12:29resource
+LB106655.489146 matchesknownopt; others10-15%gap. All146branchcerts
+replayedexactlywithzeroLPs. Newnative radial_policy_bound moduledefaultoff
+withoutwardfinite-boxresidualcerts, shared5s/65LP cap, allbranchesrequired,
+KKT/driver/CMake/optionshooks ready BUT NOT BUILT YET. Newanalyticfixture
+OPT3/4 vsdiagonalclosure1/2, CMake4on/offLP/MIPtests plusunit registered.
+Testagent interrupted before writingfulltargetmetadata suite; root saved
+basicmeaningful algorithm unit iffileabsent. Mustbuildnative andrunalltests
+afterreset; do not claim currentradialcompiled. NativeCPPcodeunbuiltWIP.
+Quota jumped84→92% duringteamturns; interruptedresource_redundancy and
+higher_resource_theory, price_witness alreadyfinished. Checkpoint/pushthen
+activeinterruptiblewaitthrough2026-10-24 05:45:59UTC, refreshandresume.
+Next: compile/reviewradial, direct29resourcecontrolleddiagnostic, fulltests
+andimmutablepinmatchedpreflights/campaign on remaining12. Compactneeds
+matched5resource tests. For15research jointleaderbudget×priceRLT: add
+v_ir=x_i*lambda_r, McCormickandbothshiftedbudgetproductrows plus
+z_i>=p_i(1-x_i)-sumF_ri(lambda_r-v_ir). Theoryagentpendingstrictnessproof.
+Do not endtask after29 or5subset; userexplicitlywantsallOR pursued.

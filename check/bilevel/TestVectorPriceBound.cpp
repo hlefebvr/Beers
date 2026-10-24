@@ -111,12 +111,34 @@ int main() {
         solved.status == price::Status::kOptimal && solved.has_incumbent &&
         std::abs(solved.upper_bound-optimum) < 1e-5 && solved.price_dimensions == 2,
         "joint-price cover closes the analytically known two-resource value");
+  price::Settings compact = full;
+  compact.compact_relaxation = true;
+  const auto compact_solved = price::compute_bound(data, compact);
+  check(safe_lower(compact_solved, optimum) &&
+        compact_solved.status == price::Status::kOptimal &&
+        compact_solved.lower_bound >= optimum-1e-5 &&
+        std::abs(compact_solved.upper_bound-optimum) < 1e-5 &&
+        compact_solved.relaxation_columns == 6 && compact_solved.relaxation_rows == 5 &&
+        solved.relaxation_columns == 8 && solved.relaxation_rows == 11,
+        "projected compact relaxation certifies the independent joint optimum with fewer columns and rows");
 
   price::Settings root_only = full;
   root_only.max_splits = 0;
   const auto root = price::compute_bound(data, root_only);
   check(safe_lower(root, optimum) && root.lp_solves > 0 && root.splits == 0,
         "a root-only search retains a conservative lower bound without full convergence");
+  auto compact_root_settings = compact;
+  compact_root_settings.max_splits = 0;
+  const auto compact_root = price::compute_bound(data, compact_root_settings);
+  check(safe_lower(compact_root, optimum) && compact_root.splits == 0 &&
+        std::abs(compact_root.lower_bound-root.lower_bound) < 1e-6,
+        "compact projection preserves the original root relaxation bound");
+  auto compact_interrupted_settings = compact;
+  compact_interrupted_settings.max_lp_solves = compact_root.lp_solves+1;
+  const auto compact_interrupted = price::compute_bound(data, compact_interrupted_settings);
+  check(compact_interrupted.status == price::Status::kSearchLimit &&
+        safe_lower(compact_interrupted, optimum) && compact_interrupted.active_boxes > 0,
+        "compact interrupted search retains complete unresolved price coverage");
   // Stop after root preparation plus one LP: the next tree pass pops its
   // parent before doing heuristic/child work. That uncovered parent must
   // remain represented if the work allowance interrupts the pass.

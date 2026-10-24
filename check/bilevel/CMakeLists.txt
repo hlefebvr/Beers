@@ -22,6 +22,28 @@ if(BUILD_BILEVEL)
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
   foreach(_mode lp-lp mip-lp)
+    foreach(_radial 0 1)
+      set(_radial_args --forbid "radial-policy-bound")
+      if(_radial STREQUAL "1")
+        set(_radial_args --require [=[radial-policy-bound.*matched=1.*added=1]=])
+      endif()
+      add_test(NAME "hbs_radial_policy_${_mode}_${_radial}"
+        COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_POLICY_BOUND=${_radial}
+          HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+          ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+          --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+          --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+          --time-limit 30 --relaxation "${_mode}" --threads 1
+          --require-optimal ${_radial_args})
+    endforeach()
+  endforeach()
+  add_executable(hbs-test-radial-policy-bound TestRadialPolicyBound.cpp)
+  target_link_libraries(hbs-test-radial-policy-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-radial-policy-bound PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_radial_policy_bound COMMAND hbs-test-radial-policy-bound)
+  set_tests_properties(hbs_unit_radial_policy_bound PROPERTIES TIMEOUT 120)
+
+  foreach(_mode lp-lp mip-lp)
     foreach(_enabled 0 1 auto)
       set(_price_test "hbs_critical_price_${_mode}_${_enabled}")
       set(_price_args --forbid "critical-price-bound")
@@ -93,6 +115,16 @@ if(BUILD_BILEVEL)
   target_compile_features(hbs-test-vector-price-bound PRIVATE cxx_std_17)
   add_test(NAME hbs_unit_vector_price_bound COMMAND hbs-test-vector-price-bound)
   set_tests_properties(hbs_unit_vector_price_bound PROPERTIES TIMEOUT 120)
+  foreach(_mode lp-lp mip-lp)
+    add_test(NAME "hbs_vector_price_compact_${_mode}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_VECTOR_PRICE_BOUND=1
+        HBS_VECTOR_PRICE_COMPACT=1 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/vector_price_tworesources"
+        --time-limit 30 --relaxation "${_mode}" --threads 1 --require-optimal
+        --require [=[vector-price-bound.*added=1.*compact=1.*relax_cols=6.*relax_rows=5]=])
+  endforeach()
 
   # The 3/4-budget fixture has value5/8 and a live root heuristic pass.
   # Its off control needs branching; the cached point must be certified and
