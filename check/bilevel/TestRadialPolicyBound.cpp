@@ -4,10 +4,12 @@
 
 #include <Highs.h>
 #include <bilevel/core/radial_policy_bound.h>
+#include <bilevel/core/radial_profit_cut.h>
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/model_builder.h>
 #include "TestUtil.hpp"
 namespace radial = highs::bilevel::core::radial_policy_bound;
+namespace profit_cut = highs::bilevel::core::radial_profit_cut;
 namespace util = highs::bilevel::util;
 using hbs_test::check;
 
@@ -130,5 +132,34 @@ int main() {
         annotated.getLp().bilevel_.pairs[0].second == pairs[0].second,
         "continuous policy certification preserves target integer types and pair indices");
   unsetenv("HBS_RADIAL_POLICY_BOUND");
+  highs::bilevel::core::vector_price_bound::Data cover_data;
+  std::string reason;
+  check(highs::bilevel::core::vector_price_bound::detect(raw, cover_data, reason),
+        "profit-cut control uses the same genuine packing model");
+  const auto cover = profit_cut::compute_cut(cover_data, .75);
+  check(cover.valid && cover.terms == 3 &&
+        cover.profit_lower <= 1.+1e-9 && cover.profit_lower >= 1.-1e-7,
+        "valid three-quarter cutoff forces at least one unit of interdicted profit");
+  check(cover.profit_lower > 0. && 1. >= cover.profit_lower,
+        "cut deliberately excludes worse feasible x=0 but preserves optimal x=(0,1)");
+  Highs cover_target;
+  util::hgs_init(cover_target); util::ModelBuilder::hpr(cover_target, raw);
+  const int cover_rows = cover_target.getNumRow();
+  unsetenv("HBS_RADIAL_PROFIT_CUT");
+  const auto cover_off = profit_cut::add_root_cut(cover_target, raw, 3.);
+  check(!cover_off.enabled && cover_off.seed_lp_solves == 0 &&
+        cover_target.getNumRow() == cover_rows, "profit-cut opt-out does no work");
+  setenv("HBS_RADIAL_PROFIT_CUT", "1", 1);
+  const auto cover_on = profit_cut::add_root_cut(cover_target, raw, 3.);
+  check(cover_on.added == 1 && cover_on.seed_lp_solves > 0 &&
+        cover_on.upper >= .75-1e-9 && cover_on.upper <= .75+1e-6 &&
+        cover_target.getNumRow() == cover_rows+1,
+        "native profit cut derives its own guarded upper seed and appends one leader row");
+  const int integer_rows = annotated.getNumRow();
+  const auto integer_cover = profit_cut::add_root_cut(annotated, binary_raw, 3.);
+  check(integer_cover.added == 0 && integer_cover.seed_lp_solves == 0 &&
+        annotated.getNumRow() == integer_rows && annotated.getLp().integrality_ == types,
+        "continuous upper seed is refused before work on an integer-leader target");
+  unsetenv("HBS_RADIAL_PROFIT_CUT");
   return hbs_test::failures ? 1 : 0;
 }

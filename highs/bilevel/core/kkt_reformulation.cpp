@@ -15,6 +15,7 @@
 #include <bilevel/core/critical_price_bound.h>
 #include <bilevel/core/vector_price_bound.h>
 #include <bilevel/core/radial_policy_bound.h>
+#include <bilevel/core/radial_profit_cut.h>
 
 #include <bilevel/data/log_layout.hpp>
 
@@ -46,6 +47,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             vector_price_bound::enabled_for(data_) ||
             vector_price_bound::primal_enabled() ||
             radial_policy_bound::enabled() ||
+            radial_profit_cut::enabled() ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
           response_certificate_data_ = std::make_unique<InstanceData>(data_);
@@ -962,6 +964,20 @@ KktReformulation::add_radial_policy_root_bound(Real wall_cap)
       {
         if (!response_certificate_data_ || !radial_policy_bound::enabled()) return 0;
         return radial_policy_bound::add_root_bound(model_,
+            *response_certificate_data_, wall_cap).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_radial_profit_root_cut(Real wall_cap)
+      {
+        if (!radial_profit_cut::enabled()) return 0;
+        // A continuous-leader seed is not an upper bound for MIP-LP.
+        if (relaxation_mode_ != RelaxationMode::LP_LP) {
+          std::cout << "[radial-profit-cut] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          return 0;
+        }
+        if (!response_certificate_data_) return 0;
+        return radial_profit_cut::add_root_cut(model_,
             *response_certificate_data_, wall_cap).added;
       }
 

@@ -42,6 +42,29 @@ if(BUILD_BILEVEL)
   target_compile_features(hbs-test-radial-policy-bound PRIVATE cxx_std_17)
   add_test(NAME hbs_unit_radial_policy_bound COMMAND hbs-test-radial-policy-bound)
   set_tests_properties(hbs_unit_radial_policy_bound PROPERTIES TIMEOUT 120)
+  foreach(_profit 0 1)
+    set(_profit_args --forbid "radial-profit-cut")
+    if(_profit STREQUAL "1")
+      set(_profit_args --require [=[radial-profit-cut.*matched=1.*added=1]=])
+    endif()
+    add_test(NAME "hbs_radial_profit_lp_${_profit}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_PROFIT_CUT=${_profit}
+        HBS_RADIAL_POLICY_BOUND=0 HBS_VECTOR_PRICE_BOUND=0
+        HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+        --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_profit_args})
+  endforeach()
+  add_test(NAME hbs_radial_profit_mip_refusal
+    COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_PROFIT_CUT=1
+      HBS_RADIAL_POLICY_BOUND=0 HBS_VECTOR_PRICE_BOUND=0
+      HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+      ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+      --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+      --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+      --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
+      --require [=[radial-profit-cut.*added=0.*requires lp-lp]=])
 
   foreach(_mode lp-lp mip-lp)
     foreach(_enabled 0 1 auto)
