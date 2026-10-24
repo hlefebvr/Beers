@@ -576,3 +576,16 @@ plain/row/primal/both at30s prep ceiling,300s total/jobs2/thread1, seeds0/1/2.
 Secondary screen all14 higher-resource OR models, plain/both seed0 with
 jobs3. Next pin and72 known-objective preflights, then sequential timings.
 Defaults unchanged: cuts automatic only one/two resources; primaldefault0.
+
+## Higher-resource timed campaign launch, 2026-10-24 00:54 UTC
+
+Pin /home/tkleinert/bench-pins/lp-price-witness-8ea4f6c07 copies Release
+executable and libhighs, wrapper forces verified private LD_LIBRARY_PATH.
+Manifest, source and commit sidecar recorded. All72 six-optimum actual
+gate/seed preflights pass. Frozen launch script runs12 primary jobs2
+configurations (24 logs) then2 all-high14 jobs3 configurations (28 logs),
+all sequential/thread1/300s total. It waits for preflight load to decay
+below1.5 before timings; no other solver/build active. Outcome pending.
+Read-only reproducible audit script verifies all52 expected logs, exact
+gates/seeds, certified injections versus queued claims, and identical
+private search signatures across primary ablations, plus references/hashes.
