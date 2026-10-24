@@ -1,0 +1,781 @@
+diff --git a/check/bilevel/CMakeLists.txt b/check/bilevel/CMakeLists.txt
+index 4feb93896..b964deb61 100644
+--- a/check/bilevel/CMakeLists.txt
++++ b/check/bilevel/CMakeLists.txt
+@@ -20,6 +20,30 @@ if(BUILD_BILEVEL)
+ 
+   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
+   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
++  add_executable(hbs-test-deferred-floor TestDeferredObjectiveFloor.cpp)
++  target_link_libraries(hbs-test-deferred-floor PRIVATE ${PROJECT_NAMESPACE}::highs)
++  target_compile_features(hbs-test-deferred-floor PRIVATE cxx_std_17)
++  add_test(NAME hbs_unit_deferred_objective_floor COMMAND hbs-test-deferred-floor)
++  set_tests_properties(hbs_unit_deferred_objective_floor PROPERTIES TIMEOUT 120)
++  foreach(_late_mode lp-lp mip-lp)
++    foreach(_late_parent 0 1)
++      set(_late_args --forbid "radial-policy-bound")
++      if(_late_parent STREQUAL "1")
++        set(_late_args --require [=[radial-policy-bound.*matched=1.*added=0.*queued=1.*delivery=late]=])
++      endif()
++      add_test(NAME "hbs_radial_deferred_${_late_mode}_${_late_parent}"
++        COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_POLICY_BOUND=${_late_parent}
++          HBS_RADIAL_POLICY_BOUND_LATE=1 HBS_RADIAL_VALUE_CGLP=0
++          HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
++          HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0
++          HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
++          ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
++          --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
++          --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
++          --time-limit 30 --relaxation ${_late_mode} --threads 1 --require-optimal ${_late_args})
++    endforeach()
++  endforeach()
++
+   add_executable(hbs-test-radial-value-cglp TestRadialValueCglpCuts.cpp)
+   target_link_libraries(hbs-test-radial-value-cglp PRIVATE ${PROJECT_NAMESPACE}::highs)
+   target_compile_features(hbs-test-radial-value-cglp PRIVATE cxx_std_17)
+diff --git a/check/bilevel/TestRadialPolicyBound.cpp b/check/bilevel/TestRadialPolicyBound.cpp
+index b180b0135..7313cf787 100644
+--- a/check/bilevel/TestRadialPolicyBound.cpp
++++ b/check/bilevel/TestRadialPolicyBound.cpp
+@@ -90,6 +90,45 @@ int main() {
+         std::abs(target.getObjectiveValue()-.75) < 1e-6,
+         "delivered row raises the HPR bound to the independently known three-quarters");
+ 
++  Highs deferred;
++  util::hgs_init(deferred); util::ModelBuilder::hpr(deferred, raw);
++  check(deferred.changeObjectiveOffset(2.25) == HighsStatus::kOk,
++        "deferred binding control has a genuine nonzero original offset");
++  radial::Settings late;
++  late.deferred_delivery = true;
++  const auto queued = radial::add_root_bound(deferred, raw, 3., late);
++  const auto& scalar = deferred.getLp().bilevel_.deferred_objective_floor;
++  check(queued.valid && queued.queued == 1 && queued.added == 0 &&
++        deferred.getNumRow() == rows && scalar.enabled &&
++        scalar.lower <= 3. && scalar.lower > 3.-1e-8 &&
++        scalar.original_offset == 2.25 && scalar.original_cost == deferred.getLp().col_cost_,
++        "late binding registers the full objective floor without an early row");
++  check(deferred.getLp().bilevel_.empty(),
++        "a deferred scalar alone does not enable bilevel or MIP routing");
++  util::hgs_optimize(deferred);
++  check(deferred.getModelStatus() == HighsModelStatus::kOptimal &&
++        std::abs(deferred.getObjectiveValue()-2.25) < 1e-8,
++        "pure LP ignores the deferred scalar and retains its original relaxation bound");
++  check(deferred.clearDeferredObjectiveFloor() == HighsStatus::kOk &&
++        !deferred.getLp().bilevel_.deferred_objective_floor.enabled,
++        "clearing deferred metadata leaves the ordinary model intact");
++  Highs changed_objective;
++  util::hgs_init(changed_objective); util::ModelBuilder::hpr(changed_objective, raw);
++  changed_objective.changeColCost(raw.ul_num_primal_vars, 2.);
++  const auto changed = radial::add_root_bound(changed_objective, raw, 3., late);
++  check(changed.valid && !changed.queued && !changed.added &&
++        changed_objective.getNumRow() == rows &&
++        !changed_objective.getLp().bilevel_.deferred_objective_floor.enabled,
++        "a differing target objective cannot inherit the profit certificate as its scalar floor");
++  Highs scaled_target;
++  util::hgs_init(scaled_target); util::ModelBuilder::hpr(scaled_target, raw);
++  scaled_target.setOptionValue("user_objective_scale", 1);
++  const auto scaled = radial::add_root_bound(scaled_target, raw, 3., late);
++  check(scaled.valid && !scaled.queued && !scaled.added &&
++        scaled_target.getNumRow() == rows &&
++        !scaled_target.getLp().bilevel_.deferred_objective_floor.enabled,
++        "unsupported scaling refuses deferred delivery without an early-row fallback");
++
+   Highs partial_target;
+   util::hgs_init(partial_target); util::ModelBuilder::hpr(partial_target, raw);
+   radial::Settings two_branches;
+@@ -131,6 +170,19 @@ int main() {
+         annotated.getLp().bilevel_.pairs[0].first == pairs[0].first &&
+         annotated.getLp().bilevel_.pairs[0].second == pairs[0].second,
+         "continuous policy certification preserves target integer types and pair indices");
++  Highs late_annotated;
++  util::hgs_init(late_annotated); util::ModelBuilder::hpr(late_annotated, binary_raw);
++  late_annotated.addComplementarityPair(2, 3);
++  const auto late_types = late_annotated.getLp().integrality_;
++  const int late_rows = late_annotated.getNumRow();
++  const auto integer_queued = radial::add_root_bound(late_annotated, binary_raw, 3., late);
++  check(integer_queued.valid && integer_queued.queued == 1 && integer_queued.added == 0 &&
++        integer_queued.lower_bound >= .5-1e-6 && integer_queued.lower_bound <= .5+1e-9 &&
++        late_annotated.getNumRow() == late_rows && late_annotated.getLp().integrality_ == late_types &&
++        late_annotated.getLp().bilevel_.pairs.size() == 1 &&
++        late_annotated.getLp().bilevel_.pairs[0].first == 2 &&
++        late_annotated.getLp().bilevel_.pairs[0].second == 3,
++        "queued continuous-relaxation floor preserves target integer types and pair indices");
+   unsetenv("HBS_RADIAL_POLICY_BOUND");
+   highs::bilevel::core::vector_price_bound::Data cover_data;
+   std::string reason;
+diff --git a/highs/Highs.h b/highs/Highs.h
+index 5a1eed742..5a56e5625 100644
+--- a/highs/Highs.h
++++ b/highs/Highs.h
+@@ -1361,6 +1361,20 @@ class Highs {
+    */
+   HighsStatus setMipHeuristicHook(HighsMipHeuristicHook* hook);
+ 
++  // Opt-in scalar floor on this model's FULL minimization objective,
++  // including its offset. The caller must prove validity for every feasible
++  // competitive solution and clear it before relaxing that proof's domain.
++  // First version: linear minimization and zero user objective/bound scales.
++  // No immediate row/bound change or new MIP routing. At the end of ordinary
++  // root processing the MIP core checks the objective snapshot and appends
++  // one global floor using CURRENT reduced costs/offset. Transfer supports
++  // only untransformed identity or forced-fixed objective columns and
++  // compensates any finite objective-loss enclosure; other recoveries
++  // refuse delivery. Pure LP solves do not consume it. Re-registration
++  // replaces the previous floor.
++  HighsStatus setDeferredObjectiveFloor(double lower);
++  HighsStatus clearDeferredObjectiveFloor();
++
+   /**
+    * @brief Start callback of given type
+    */
+diff --git a/highs/bilevel/core/kkt_reformulation.cpp b/highs/bilevel/core/kkt_reformulation.cpp
+index 21696991a..123791e4d 100644
+--- a/highs/bilevel/core/kkt_reformulation.cpp
++++ b/highs/bilevel/core/kkt_reformulation.cpp
+@@ -970,8 +970,10 @@ KktReformulation::add_radial_policy_root_bound(Real wall_cap)
+       {
+         radial_certified_floor_ = 0;
+         if (!response_certificate_data_ || !radial_policy_bound::enabled()) return 0;
++        radial_policy_bound::Settings settings;
++        settings.deferred_delivery = util::hbs_env_on("HBS_RADIAL_POLICY_BOUND_LATE", false);
+         const auto stats = radial_policy_bound::add_root_bound(model_,
+-            *response_certificate_data_, wall_cap);
++            *response_certificate_data_, wall_cap, settings);
+         if (stats.valid && std::isfinite(stats.lower_bound))
+           radial_certified_floor_ = std::max(radial_certified_floor_, stats.lower_bound);
+         return stats.added;
+diff --git a/highs/bilevel/core/radial_policy_bound.cpp b/highs/bilevel/core/radial_policy_bound.cpp
+index 9f403749d..a967e5ebf 100644
+--- a/highs/bilevel/core/radial_policy_bound.cpp
++++ b/highs/bilevel/core/radial_policy_bound.cpp
+@@ -245,6 +245,7 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
+                      double wall_cap, const Settings& settings) {
+   Stats stats;
+   stats.enabled = enabled();
++  stats.deferred_delivery = settings.deferred_delivery;
+   if (!stats.enabled) return stats;
+   const auto start = Clock::now();
+   auto finish = [&](const std::string& reason) {
+@@ -252,7 +253,9 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
+     stats.seconds = std::chrono::duration<double>(Clock::now() - start).count();
+     std::cout << "[radial-policy-bound] matched=" << stats.matched
+               << " branches=" << stats.branches << '/' << stats.expected_branches
+-              << " added=" << stats.added << " lower=" << stats.lower_bound
++              << " added=" << stats.added << " queued=" << stats.queued
++              << " delivery=" << (stats.deferred_delivery ? "late" : "early")
++              << " lower=" << stats.lower_bound
+               << " lp_solves=" << stats.lp_solves << " iterations=" << stats.simplex_iterations
+               << " seconds=" << stats.seconds << " reason=" << reason << '\n';
+     return stats;
+@@ -271,6 +274,23 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
+   const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
+   static_cast<BoundResult&>(stats) = compute_bound(data, wall_cap - elapsed, settings);
+   if (!stats.valid) return finish(stats.reason);
++  if (settings.deferred_delivery) {
++    const auto& lp = target.getLp();
++    std::vector<double> expected(lp.num_col_, 0.0);
++    for (int i = 0; i < data.item_count; ++i)
++      expected[raw.ul_num_primal_vars + i] = data.p[i];
++    if (lp.sense_ != ObjSense::kMinimize || lp.col_cost_ != expected ||
++        !std::isfinite(lp.offset_))
++      return finish("deferred floor refused: target objective differs from detected profit");
++    // The policy certificate bounds p'y; registration uses the FULL current
++    // objective including its original offset. No early row or bound changes.
++    const double full_floor = down(lo((long double)stats.lower_bound + lp.offset_));
++    if (!std::isfinite(full_floor) ||
++        target.setDeferredObjectiveFloor(full_floor) != HighsStatus::kOk)
++      return finish("deferred floor refused by original objective/scaling guard");
++    stats.queued = 1;
++    return finish("certified floor queued for end of ordinary root processing");
++  }
+   double threshold = 1e-9;
+   target.getOptionValue("small_matrix_value", threshold);
+   threshold = std::max(1e-9, threshold);
+diff --git a/highs/bilevel/core/radial_policy_bound.h b/highs/bilevel/core/radial_policy_bound.h
+index e79a96087..b9f84d2c9 100644
+--- a/highs/bilevel/core/radial_policy_bound.h
++++ b/highs/bilevel/core/radial_policy_bound.h
+@@ -11,6 +11,7 @@ namespace highs::bilevel::core::radial_policy_bound {
+ 
+ struct Settings {
+   double time_limit = 5.0;
++  bool deferred_delivery = false;
+   int max_items = 2000;
+   int max_resources = 64;
+   int max_leader_budgets = 64;
+@@ -34,6 +35,8 @@ struct Stats : BoundResult {
+   bool enabled = false;
+   bool matched = false;
+   int added = 0;
++  int queued = 0;
++  bool deferred_delivery = false;
+ };
+ 
+ bool enabled();
+diff --git a/highs/bilevel/docs/solver_options.md b/highs/bilevel/docs/solver_options.md
+index 1437cac83..26d8ca22f 100644
+--- a/highs/bilevel/docs/solver_options.md
++++ b/highs/bilevel/docs/solver_options.md
+@@ -415,6 +415,7 @@ that gate has never removed anything in practice.
+ | `HBS_VECTOR_PRICE_COMPACT` | experimental vector-price root relaxation; does not enable search by itself | six five-resource LUNGO OR cases, matched seeds0/1/2: compact+cached primal18/18 root solves vs15/18 plain; all15 common solves faster, sgm1 speedups3.616–3.806x | default off pending automatic policy validation | `0/1`, default `0` | Replace the explicit cap-price/product McCormick LP with its two-lower-plane projection: availability `r=1-x`, resource prices, and one `z` per item, with finite `0<=z<=p`, `z>=qL*r`, and `z+F'lambda-qU*r>=p-qU`. The last RHS is rounded downward. Uses `2n+k` columns and `leader_rows+2n` rows instead of `3n+k` and `leader_rows+5n`. The generic outward repaired LP-dual certificate, full frontier coverage, bounded deadlines and certified primal submission remain unchanged. Branch scores reconstruct canonical cap prices from the price vector; this may change search paths despite equivalent LP optima. KKT copies the shared boolean environment gate into `Settings.compact_relaxation`; direct `compute_bound`/`add_root_bound` callers use only explicit Settings. The summary logs compact mode and actual LP dimensions. |
+ | `HBS_OPTIMIZED_RADIAL_BOUND` | experimental root objective bound for strict packing | all-five fifteen-resource native screen, seed0/300s/jobs3/thread1:5/5 vs4/5 plain but common sgm1 ratio1.0770,sgm10 1.0777; stronger bounds do not establish runtime value | default off | `0/1`, default `0` | Synthesizes weighted radial follower policies by bounded LP-guided bisection. Candidate theta is clamped to [0,1], multipliers nonnegative; every availability/resource term is recomputed with outward finite-box residuals and denominator correction. LP feasibility/objectives are not certificates. Five-second shared budget, 16 trials, finite matrix/LP/iteration limits, uniform certified fallback. A continuous upper seed only guides search and is skipped for integral targets; validity is an unconditional lower bound over the continuous leader domain, also valid in MIP-LP. Preserves target integrality/pairs and compensates dropped profits. No automatic activation changes. |
+ | `HBS_RADIAL_POLICY_BOUND` | experimental root objective bound for strictly detected zero-sum packing | 29-resource OR case: seed0 cohort9.84→0.56s; two isolated paired repeats17.82–17.93x faster, all root solves; fifteen-resource screen5/5vs4/5 but common sgm1 ratio1.0061,sgm10 1.0077 and two regressions | default off pending structural portfolio validation | `0/1`, default `0` | For availability `a=1-x`, the feasible follower policy is `y=a/max(1,max_r F_r*a/b_r)`. Its global minimum is the minimum of one availability LP and one Charnes–Cooper LP per follower resource. Requires dense positive follower resources and a provably positive availability budget to derive finite scale/column caps. Outward-lower availability budgets are used consistently in both LPs and upward scale caps. Every branch gets an outward finite-box residual certificate from arbitrary LP row multipliers; reported LP objectives and dual feasibility are never certificates. Incomplete, failed, or interrupted branch coverage installs no cut. Native HiGHS auxiliary backend only; at most 5 s inside the total deadline, 65 auxiliary LPs and 200000 cumulative simplex iterations. Adds one global objective row, preserving primal types and complementarity metadata. Remains a valid relaxation bound in MIP-LP; injects no candidate and changes no branching or automatic activation policy. |
++| `HBS_RADIAL_POLICY_BOUND_LATE` | experimental child delivery mode for the uniform radial bound | implementation in progress; no validated timing result | default off, requires `HBS_RADIAL_POLICY_BOUND=1` | `0/1`, default `0` | Compute exactly the same repaired policy lower bound, then register a scalar floor on the full original objective instead of appending an early row. Requires the target minimization objective to match the detected profit vector exactly; includes its original offset and refuses unsupported user scaling/nonlinear/stale registration. A gated MIP consumer attempts delivery only after the ordinary root cut/heuristic rounds, using current reduced objective costs and current offset. Signed tiny coefficients require outward compensation over genuine global reduced bounds or refusal. Registration/pooled/actual LP delivery are reported separately. No early model row or early bound update, no main branching-policy change, no automatic activation change. Preserving pre-insertion root trajectories is a testable hypothesis, not an assumed performance guarantee. |
+ | `HBS_RADIAL_PROFIT_CUT` | experimental LP-LP root preparation on strict zero-sum packing | pure signed-knapsack projection of the radial cutoff disjunction; prototype separates none of ten captured fifteen-resource main-root points, so native timing value is unestablished | default off | `0/1`, default `0` | Given a valid objective upper `U`, all competitive leaders satisfy one radial cutoff term. An arbitrary nonnegative multiplier gives a signed-knapsack upper certificate for availability profit in each term; outward coefficient/residual sums yield one leader-only profit lower row. This is optimality-valid for objective at most `U`, not valid for every worse feasible solution. Native `U` comes only from a guarded feasible continuous-leader seed in a compact root-only price search (at most 2 s, 100 LPs, 100000 simplex iterations, inside the total deadline); its lower bound is ignored. No reference objective, objective-upper row or primal injection is used. KKT refuses MIP-LP, and direct delivery refuses noncontinuous target leader types before search because a relaxed leader seed is not a MIP upper bound. Coefficient omissions are compensated using genuine leader boxes; target types and complementarity metadata are preserved. No automatic activation changes. |
+ | `HBS_RADIAL_CGLP_CUTS` | experimental LP-LP root preparation on strict zero-sum packing | all-five fifteen-resource native seed0 screen: uniform+CGLP4/5 vs4/5 plain, common sgm1 ratio1.0432/sgm10 1.0446; optimized+weighted CGLP4/5, ratios1.0855/1.0876; negative overall, all regressions retained | default off | `0/1`, default `0` | Generate at most three general multi-term radial cutoff cuts within a shared 10 s wall ceiling and the remaining user deadline. A guarded root-only compact price search supplies the continuous-leader objective upper `U` (at most 2 s, 100 LPs, 100000 iterations); its lower bound is ignored. Point selection first tries a continuous LP clone, then prefers an annotated first-root probe capped at 0.25 s/one node when the current scheduler is single threaded. The latter preserves SD root annotations and captures `kFirstRootLp` without injecting a candidate; it disables built-in heuristics and does not rely on callback interruption. Logs distinguish actual annotated capture from the LP-clone fallback. CGLP multipliers select directions only: every term is independently certified by outward finite-box residual repair on downward-relaxed radial coefficients/budgets. Adds original-leader rows only, compensating omitted signed coefficients on genuine unit boxes. Cuts preserve solutions of objective at most `U`; KKT refuses MIP-LP and direct delivery refuses integer target leaders before constructing the upper seed. Maximum 250 items/32 follower resources/64 leader budgets and 20000 CGLP columns. No reference objective, objective-upper row, primal injection, main-search policy change or automatic activation change.  With an optimized policy available, each round compares uniform and weighted disjunctions and chooses the larger repaired violation under the same deadline. |
+ | `HBS_RADIAL_LOCAL_POLICY` | experimental child option inside radial CGLP root preparation | 189 native tests pass including actual candidate-generation gate and MIP refusal; a 60s mechanism diagnostic selected three local rows; matched full-five-case timing pending | default off, requires either radial CGLP parent (`HBS_RADIAL_CGLP_CUTS=1` or `HBS_RADIAL_VALUE_CGLP=1`) | `0/1`, default `0`; direct Settings also has `local_policy=false` | The KKT wrapper passes this child flag into either enabled parent experiment. At each captured availability point, at most one serial AuxLP solves the original packing follower with item caps equal to availability. Each selector is capped at 0.25 s and 20000 simplex iterations, also inside the same CGLP ten-second/user deadline. The finite primal candidate selects `theta_i=clamp(y_i/a_i,0,1)`, with exact zero at zero availability; clipping precedes division to avoid overflow. Neither follower LP feasibility/optimality nor its objective is a certificate. Every boxed theta defines a globally feasible radial policy after scaling, so existing all-term outward CGLP certification is unchanged. Per round compare uniform, cached global and local directions by repaired violation, appending at most one row. Logs count actual local LP calls, finite policy candidates, local CGLPs and selected rows. At an exact follower optimum the local policy matches the follower value at that point; this establishes pointwise forbidden-region completeness, not guaranteed convex-hull separation or runtime improvement. No extra incumbent/cutoff source, main-search policy or automatic activation changes. |
+diff --git a/highs/lp_data/Highs.cpp b/highs/lp_data/Highs.cpp
+index 98dcc8079..ee5451e90 100644
+--- a/highs/lp_data/Highs.cpp
++++ b/highs/lp_data/Highs.cpp
+@@ -2748,6 +2748,30 @@ HighsStatus Highs::setMipHeuristicHook(HighsMipHeuristicHook* hook) {
+   return HighsStatus::kOk;
+ }
+ 
++HighsStatus Highs::setDeferredObjectiveFloor(double lower) {
++  const auto& lp = model_.lp_;
++  if (!std::isfinite(lower) || std::abs(lower) >= kHighsInf ||
++      lp.sense_ != ObjSense::kMinimize || model_.hessian_.dim_ != 0 ||
++      options_.user_objective_scale != 0 || options_.user_bound_scale != 0 ||
++      !std::isfinite(lp.offset_) || std::abs(lp.offset_) >= kHighsInf ||
++      lp.col_cost_.size() != std::size_t(lp.num_col_))
++    return HighsStatus::kError;
++  for (double cost : lp.col_cost_)
++    if (!std::isfinite(cost) || std::abs(cost) >= kHighsInf)
++      return HighsStatus::kError;
++  auto& floor = model_.lp_.bilevel_.deferred_objective_floor;
++  floor.lower = lower;
++  floor.original_offset = lp.offset_;
++  floor.original_cost = lp.col_cost_;
++  floor.enabled = true;
++  return HighsStatus::kOk;
++}
++
++HighsStatus Highs::clearDeferredObjectiveFloor() {
++  model_.lp_.bilevel_.deferred_objective_floor.clear();
++  return HighsStatus::kOk;
++}
++
+ HighsStatus Highs::setCallback(HighsCallbackFunctionType user_callback,
+                                void* user_callback_data) {
+   this->callback_.clear();
+diff --git a/highs/lp_data/HighsLp.h b/highs/lp_data/HighsLp.h
+index ad970df31..d694c01eb 100644
+--- a/highs/lp_data/HighsLp.h
++++ b/highs/lp_data/HighsLp.h
+@@ -316,6 +316,26 @@ class HighsLp {
+   };
+ 
+   struct HighsBilevelAnnotations {
++    // An opt-in, caller-certified bound on the ORIGINAL full minimization
++    // objective. Consumed only after ordinary root cuts and heuristics.
++    // No indices to remap: the consumer reads orig_model_ and reconstructs
++    // the row from each epoch's current costs/offset with a conservative
++    // original-objective loss enclosure. Does not trigger MIP
++    // routing or belong to empty(). Changing/relaxing the proof's domain
++    // is the caller's responsibility; the objective snapshot is checked.
++    struct DeferredObjectiveFloor {
++      bool enabled = false;
++      double lower = -kHighsInf;
++      double original_offset = 0.0;
++      std::vector<double> original_cost;
++      void clear() {
++        enabled = false;
++        lower = -kHighsInf;
++        original_offset = 0.0;
++        original_cost.clear();
++      }
++    };
++    DeferredObjectiveFloor deferred_objective_floor;
+     // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
+     HighsSdCapBoundData sd_capbound;
+     // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0,
+@@ -443,6 +463,7 @@ class HighsLp {
+              sd_template.base_index.empty() && follower_free_duals.empty();
+     }
+     void clear() {
++      deferred_objective_floor.clear();
+       sd_capbound.clear();
+       pairs.clear();
+       row_pairs.clear();
+diff --git a/highs/mip/HighsCutPool.cpp b/highs/mip/HighsCutPool.cpp
+index f54d609ff..41dcea1b5 100644
+--- a/highs/mip/HighsCutPool.cpp
++++ b/highs/mip/HighsCutPool.cpp
+@@ -506,6 +506,40 @@ void HighsCutPool::separate(const std::vector<double>& sol,
+   cutset.ARstart_[cutset.numCuts()] = offset;
+ }
+ 
++bool HighsCutPool::selectCutForLp(HighsInt cut, HighsCutSet& cutset) {
++  if (!cutset.empty() || cut < 0 || cut >= (HighsInt)rhs_.size() ||
++      rhs_[cut] == kHighsInf || isRetracted(cut) || ages_[cut] < 0 ||
++      numLps_[cut].load(std::memory_order_relaxed) != 0)
++    return false;
++  const HighsInt start = matrix_.getRowStart(cut);
++  const HighsInt end = matrix_.getRowEnd(cut);
++  if (end <= start) return false;
++  // Allocate/copy before altering pool state. The caller then hands this
++  // set directly to HighsLpRelaxation::addCuts, just like ordinary selection.
++  HighsCutSet selected;
++  selected.cutindices.push_back(cut);
++  selected.cutpools.push_back(index_);
++  selected.resize(end - start);
++  selected.ARstart_[0] = 0;
++  selected.ARstart_[1] = end - start;
++  selected.upper_[0] = rhs_[cut];
++  std::copy(matrix_.getARindex() + start, matrix_.getARindex() + end,
++            selected.ARindex_.begin());
++  std::copy(matrix_.getARvalue() + start, matrix_.getARvalue() + end,
++            selected.ARvalue_.begin());
++  cutset = std::move(selected);
++  --ageDistribution[ages_[cut]];
++  ++numLpCuts;
++  if (matrix_.columnsLinked(cut)) {
++    propRows.erase(std::make_pair(ages_[cut], cut));
++    propRows.emplace(-1, cut);
++  }
++  numLps_[cut].store(1, std::memory_order_relaxed);
++  ages_[cut] = -1;
++  assert((HighsInt)propRows.size() == numPropRows);
++  return true;
++}
++
+ void HighsCutPool::separateLpCutsAfterRestart(HighsCutSet& cutset) {
+   // should only be called after a restart with a fresh row matrix right now
+   assert(matrix_.getNumDelRows() == 0);
+@@ -551,7 +585,7 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
+                               double* Rvalue, HighsInt Rlen, double rhs,
+                               HighsCutSense sense, bool integral,
+                               bool propagate, bool extractCliques,
+-                              bool isConflict) {
++                              bool isConflict, bool bypass_duplicate_check) {
+   // Normalize to the pool's storage form a'x <= rhs.  a'x >= rhs is the same
+   // inequality as (-a)'x <= -rhs, so negate coefficients and rhs together.
+   if (sense == HighsCutSense::kGe) {
+@@ -586,13 +620,14 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
+ 
+   // Warning: This global duplicate check assumes the global pool doesn't
+   // have cuts added or deleted during time when local pools can add a cut.
+-  if (this != &mipsolver.mipdata_->getCutPool()) {
++  if (!bypass_duplicate_check && this != &mipsolver.mipdata_->getCutPool()) {
+     if (mipsolver.mipdata_->getCutPool().isDuplicate(h, normalization, Rindex,
+                                                      Rvalue, Rlen, rhs)) {
+       return -1;
+     }
+   }
+-  if (isDuplicate(h, normalization, Rindex, Rvalue, Rlen, rhs)) return -1;
++  if (!bypass_duplicate_check &&
++      isDuplicate(h, normalization, Rindex, Rvalue, Rlen, rhs)) return -1;
+ 
+   // if (Rlen > 0.15 * matrix_.numCols())
+   //   printf("cut with len %d not propagated\n", Rlen);
+@@ -726,4 +761,4 @@ void HighsCutPool::syncCutPool(const HighsMipSolver& mipsolver,
+   }
+ 
+   assert((HighsInt)propRows.size() == numPropRows);
+-}
+\ No newline at end of file
++}
+diff --git a/highs/mip/HighsCutPool.h b/highs/mip/HighsCutPool.h
+index d1e30b4f8..e431df6ce 100644
+--- a/highs/mip/HighsCutPool.h
++++ b/highs/mip/HighsCutPool.h
+@@ -214,6 +214,12 @@ class HighsCutPool {
+ 
+   void separateLpCutsAfterRestart(HighsCutSet& cutset);
+ 
++  // Serial root-only delivery of exactly one registered, inactive cut.
++  // Bypasses efficacy/parallelism selection while retaining ordinary pool
++  // reference/age bookkeeping. Requires an empty cutset. No mutation on
++  // refusal (deleted/retracted/in-use slot, invalid index or nonempty set).
++  bool selectCutForLp(HighsInt cut, HighsCutSet& cutset);
++
+   bool cutIsIntegral(HighsInt cut) const { return (rowintegral[cut] != 0); }
+ 
+   HighsInt getNumCuts() const {
+@@ -232,11 +238,14 @@ class HighsCutPool {
+   // pool stores every cut as a'x <= rhs, so a kGe caller's coefficients and
+   // rhs are negated IN PLACE here; the caller must not negate by hand.
+   // `sense` is required -- see HighsCutSense.h for why.
++  // The opt-in bypass is for a caller that MUST retain a proved stronger
++  // parallel row: ordinary deduplication intentionally ignores RHS. It
++  // appends a separate slot and never changes an existing/in-use cut.
+   HighsInt addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
+                   double* Rvalue, HighsInt Rlen, double rhs,
+                   HighsCutSense sense, bool integral = false,
+                   bool propagate = true, bool extractCliques = true,
+-                  bool isConflict = false);
++                  bool isConflict = false, bool bypass_duplicate_check = false);
+ 
+   HighsInt getRowLength(HighsInt row) const {
+     return matrix_.getRowEnd(row) - matrix_.getRowStart(row);
+diff --git a/highs/mip/HighsLpRelaxation.cpp b/highs/mip/HighsLpRelaxation.cpp
+index ac18351c0..18158ff50 100644
+--- a/highs/mip/HighsLpRelaxation.cpp
++++ b/highs/mip/HighsLpRelaxation.cpp
+@@ -190,6 +190,9 @@ LpSolveRequest HighsLpRelaxation::makeRequest(LpMethod method) const {
+   // Clamped at 0 (stop at once), as the absolute limit it replaced was.
+   request.time_limit = std::max(
+       mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.0);
++  if (recovery_wall_deadline_ < kHighsInf)
++    request.time_limit = std::min(request.time_limit,
++        std::max(0.0, recovery_wall_deadline_-mipsolver.timer_.read()));
+   request.objective_cutoff = objective_cutoff_;
+   // The work deadline bounds simplex work only (an interior point solve
+   // counts none).
+@@ -498,6 +501,7 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsLpRelaxation& other)
+       currentbasisstored(other.currentbasisstored),
+       adjustSymBranchingCol(other.adjustSymBranchingCol),
+       worker_(nullptr) {
++  recovery_wall_deadline_ = other.recovery_wall_deadline_;
+   // clone() is the copy recipe: same options (HiGHS: output_flag off,
+   // passOptions), model and basis; no callback, no profiling target.
+   lpsolver = other.lpsolver->clone();
+@@ -2088,6 +2092,10 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
+         }
+         LpSolveRequest ipm_request;
+         ipm_request.ipm_iteration_limit = 200;
++        if (recovery_wall_deadline_ < kHighsInf)
++          ipm_request.time_limit = std::max(0.0,
++              std::min(recovery_wall_deadline_, mipsolver.options_mip_->time_limit)-
++              mipsolver.timer_.read());
+         LpSolveResult ipm_result;
+         mipsolver.profiling_->solveCall("LP3", mipsolver.submip);
+         ipm->solve(ipm_request, ipm_result);
+@@ -2099,6 +2107,10 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
+                       lpStatusToString(ipm_result.status));
+           if (ipm_backend) ipm_backend->setBarrierSolver(kIpxString);
+           ipm->configure(ipm_settings);
++          if (recovery_wall_deadline_ < kHighsInf)
++            ipm_request.time_limit = std::max(0.0,
++                std::min(recovery_wall_deadline_, mipsolver.options_mip_->time_limit)-
++                mipsolver.timer_.read());
+           mipsolver.profiling_->solveCall("LP4", mipsolver.submip);
+           ipm->solve(ipm_request, ipm_result);
+         }
+diff --git a/highs/mip/HighsLpRelaxation.h b/highs/mip/HighsLpRelaxation.h
+index edb766b18..c303a1ea2 100644
+--- a/highs/mip/HighsLpRelaxation.h
++++ b/highs/mip/HighsLpRelaxation.h
+@@ -146,6 +146,9 @@ class HighsLpRelaxation {
+   // itself and replaces the warm basis wholesale; "no valid bound" is the
+   // correct probe semantics for a limit-out.
+   bool allow_recovery_resolve_ = true;
++  // Default preserves legacy recovery behavior. A narrowly scoped caller
++  // can cap every recovery LP by the main MIP's absolute wall deadline.
++  double recovery_wall_deadline_ = kHighsInf;
+   std::unique_ptr<HighsNodeLpTrace> node_lp_trace_;
+   bool node_lp_trace_attempted_ = false;
+   bool tree_lp_trace_context_ = false;
+@@ -438,6 +441,8 @@ class HighsLpRelaxation {
+   // Disable the IPM / presolve recovery re-solves on limit/error exits
+   // (probe LPs: treat a limit-out as "no valid bound").
+   void setNoRecoveryResolve() { allow_recovery_resolve_ = false; }
++  double recoveryWallDeadline() const { return recovery_wall_deadline_; }
++  void setRecoveryWallDeadline(double deadline) { recovery_wall_deadline_ = deadline; }
+ 
+   double computeBestEstimate(const HighsPseudocost& ps) const;
+ 
+diff --git a/highs/mip/HighsMipSolverData.cpp b/highs/mip/HighsMipSolverData.cpp
+index d79ec96dc..63ac1c842 100644
+--- a/highs/mip/HighsMipSolverData.cpp
++++ b/highs/mip/HighsMipSolverData.cpp
+@@ -10,12 +10,15 @@
+ #include "util/HighsMemoryProbe.h"
+ 
+ #include <atomic>
++#include <cfenv>
++#include <cmath>
+ #include <unordered_map>
+ #include <cstdint>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ #include <map>
++#include <limits>
+ #include <mutex>
+ #include <random>
+ #include <sstream>
+@@ -6090,6 +6093,222 @@ bool HighsMipSolverData::seedRootLpFromVacuousProbe() {
+   return true;
+ }
+ 
++bool HighsMipSolverData::applyDeferredObjectiveFloor(
++    HighsMipWorker& worker, HighsLpRelaxation::Status& status) {
++  const auto& original = *mipsolver.orig_model_;
++  const auto& floor = original.bilevel_.deferred_objective_floor;
++  if (!floor.enabled || mipsolver.submip || !root_eval_active_ ||
++      deferred_floor_attempt_epoch_ == numRestarts)
++    return false;
++  deferred_floor_attempt_epoch_ = numRestarts;
++  auto& stats = deferred_floor_stats_;
++  ++stats.attempts;
++  stats.original_floor = floor.lower;
++  stats.reduced_rhs = -kHighsInf;
++  stats.objective_transfer_loss = kHighsInf;
++  const HighsInt pooled_before = stats.pooled;
++  const HighsInt delivered_before = stats.delivered;
++  const HighsInt baseline_pool = getCutPool().getNumCuts();
++  const HighsInt baseline_rows = getLp().numRows();
++  const double started = mipsolver.timer_.read();
++  stats.objective_before = getLp().getObjective() + mipsolver.model_->offset_;
++  stats.objective_after = stats.objective_before;
++  auto finish = [&](bool stop, const char* reason) {
++    stats.reason = reason;
++    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
++                 "[deferred-objective-floor] stage=post-root-done epoch=%d "
++                 "pooled=%d delivered=%d lower=%.17g original_offset=%.17g "
++                 "reduced_offset=%.17g rhs=%.17g objective_transfer_loss=%.17g "
++                 "baseline_pool=%d baseline_rows=%d "
++                 "objective_before=%.17g objective_after=%.17g seconds=%.6g "
++                 "remaining=%.6g reason=%s\n",
++                 int(numRestarts), int(stats.pooled-pooled_before),
++                 int(stats.delivered-delivered_before), floor.lower,
++                 original.offset_, mipsolver.model_->offset_, stats.reduced_rhs,
++                 stats.objective_transfer_loss,
++                 int(baseline_pool), int(baseline_rows), stats.objective_before,
++                 stats.objective_after, mipsolver.timer_.read()-started,
++                 std::max(0.0, mipsolver.options_mip_->time_limit-mipsolver.timer_.read()),
++                 reason);
++    return stop;
++  };
++#if defined(__FAST_MATH__) || \
++    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
++  return finish(false, "requires IEEE floating-point arithmetic");
++#endif
++  if (std::fegetround() != FE_TONEAREST || !std::numeric_limits<double>::is_iec559 ||
++      !std::numeric_limits<long double>::is_iec559)
++    return finish(false, "requires round-to-nearest IEEE arithmetic");
++  if (original.sense_ != ObjSense::kMinimize ||
++      mipsolver.model_->sense_ != ObjSense::kMinimize ||
++      mipsolver.options_mip_->user_objective_scale != 0 ||
++      mipsolver.options_mip_->user_bound_scale != 0)
++    return finish(false, "requires unscaled linear minimization");
++  if (!std::isfinite(floor.lower) || std::abs(floor.lower) >= kHighsInf ||
++      !std::isfinite(original.offset_) || original.offset_ != floor.original_offset ||
++      floor.original_cost != original.col_cost_ ||
++      floor.original_cost.size() != std::size_t(original.num_col_))
++    return finish(false, "stale or nonfinite original objective registration");
++  const auto& reduced = *mipsolver.model_;
++  if (!std::isfinite(reduced.offset_) || std::abs(reduced.offset_) >= kHighsInf ||
++      reduced.col_cost_.size() != std::size_t(reduced.num_col_) ||
++      getDomain().col_lower_.size() != std::size_t(reduced.num_col_) ||
++      getDomain().col_upper_.size() != std::size_t(reduced.num_col_))
++    return finish(false, "invalid current reduced objective or domain");
++  if (checkLimits()) return finish(true, "user limit reached before delivery");
++  if (!getLp().scaledOptimal(status))
++    return finish(false, "root relaxation not optimal at delivery stage");
++
++  // Keep the delivered row on CURRENT costs, but do not assume presolve
++  // preserved every objective coefficient: it may explicitly zero a tiny
++  // transformed cost. Verify a restricted original-objective recovery and
++  // enclose original_full_objective-current_full_objective over global boxes.
++  // Refuse any composed/substituted/chosen map rather than trusting the
++  // affine mapper's rounded or dropped composed coefficients.
++  const long double ld_inf = std::numeric_limits<long double>::infinity();
++  auto lo = [&](long double value) { return std::nextafter(value, -ld_inf); };
++  auto hi = [&](long double value) { return std::nextafter(value, ld_inf); };
++  std::vector<HighsInt> original_support;
++  for (HighsInt j = 0; j < original.num_col_; ++j)
++    if (floor.original_cost[j] != 0) original_support.push_back(j);
++  presolve::HighsPostsolveStack::AffinePrimalMap recovery;
++  if (postSolveStack.getNumColIndex() != reduced.num_col_ ||
++      !postSolveStack.buildAffinePrimalMap(original_support, recovery))
++    return finish(false, "original objective recovery unavailable");
++  std::vector<double> recovered_cost(reduced.num_col_, 0.0);
++  std::vector<uint8_t> identity_seen(reduced.num_col_, 0);
++  long double recovered_constant_hi = original.offset_;
++  for (HighsInt j : original_support) {
++    const auto it = recovery.expr.find(j);
++    if (it == recovery.expr.end() || it->second.poisoned || it->second.chosen ||
++        postSolveStack.origColTransformed(j))
++      return finish(false, "original objective has poisoned/chosen/transformed recovery");
++    const auto& expression = it->second;
++    if (expression.lin.empty()) {
++      if (expression.fix_type != int(HighsBasisStatus::kNonbasic) ||
++          !std::isfinite(expression.constant) || std::abs(expression.constant) >= kHighsInf)
++        return finish(false, "original objective requires unsupported constant substitution");
++      recovered_constant_hi = hi(recovered_constant_hi+
++          hi((long double)floor.original_cost[j]*expression.constant));
++    } else {
++      if (expression.lin.size() != 1 || expression.constant != 0 ||
++          expression.lin[0].second != 1.)
++        return finish(false, "original objective requires unsupported affine substitution");
++      const HighsInt column = expression.lin[0].first;
++      if (column < 0 || column >= reduced.num_col_ || identity_seen[column] ||
++          postSolveStack.getOrigColIndex(column) != j)
++        return finish(false, "original objective recovery is not a strict identity survivor");
++      recovered_cost[column] = floor.original_cost[j];
++      identity_seen[column] = 1;
++    }
++  }
++  long double transfer_hi = hi(recovered_constant_hi-reduced.offset_);
++  for (HighsInt j = 0; j < reduced.num_col_; ++j) {
++    const double current = reduced.col_cost_[j];
++    if (!std::isfinite(current)) return finish(false, "nonfinite reduced objective coefficient");
++    // Exact equal doubles have EXACT zero difference. Do not create a
++    // spurious interval around zero and multiply it by an infinite bound.
++    if (recovered_cost[j] == current) continue;
++    const long double residual_lo = lo((long double)recovered_cost[j]-current);
++    const long double residual_hi = hi((long double)recovered_cost[j]-current);
++    const double lower = getDomain().col_lower_[j], upper = getDomain().col_upper_[j];
++    if (std::isnan(lower) || std::isnan(upper) || lower > upper ||
++        (upper >= kHighsInf && residual_hi > 0) ||
++        (lower <= -kHighsInf && residual_lo < 0))
++      return finish(false, "objective transfer needs an infinite or invalid global box extreme");
++    long double maximum_hi = -ld_inf;
++    if (std::isfinite(lower) && lower > -kHighsInf)
++      maximum_hi = std::max(hi(residual_lo*lower), hi(residual_hi*lower));
++    if (std::isfinite(upper) && upper < kHighsInf)
++      maximum_hi = std::max({maximum_hi, hi(residual_lo*upper), hi(residual_hi*upper)});
++    if (!std::isfinite(maximum_hi))
++      return finish(false, "objective transfer has no finite global box enclosure");
++    transfer_hi = hi(transfer_hi+maximum_hi);
++  }
++  stats.objective_transfer_loss = std::nextafter(static_cast<double>(transfer_hi),
++                                               std::numeric_limits<double>::infinity());
++  if (!std::isfinite(stats.objective_transfer_loss))
++    return finish(false, "nonfinite objective transfer loss enclosure");
++  // The MIP LP itself has ZERO offset. Loss compensation precedes subtracting
++  // CURRENT offset, then the independent delivered-row tiny-drop repair.
++  long double rhs = lo(lo((long double)floor.lower-stats.objective_transfer_loss)-reduced.offset_);
++  std::vector<HighsInt> indices;
++  std::vector<double> values;
++  const double tiny = mipsolver.options_mip_->small_matrix_value;
++  for (HighsInt j = 0; j < reduced.num_col_; ++j) {
++    const double cost = reduced.col_cost_[j];
++    if (!std::isfinite(cost) || std::abs(cost) >= mipsolver.options_mip_->large_matrix_value)
++      return finish(false, "current objective coefficient exceeds delivery allowance");
++    if (cost == 0) continue;
++    if (std::abs(cost) <= tiny) {
++      // On a signed, transformed variable the omitted contribution can be
++      // positive OR negative. Use its MAXIMUM over the full global box.
++      const double extreme = cost > 0 ? getDomain().col_upper_[j] :
++                                       getDomain().col_lower_[j];
++      if (!std::isfinite(extreme) ||
++          (cost > 0 ? extreme >= kHighsInf : extreme <= -kHighsInf))
++        return finish(false, "tiny objective coefficient needs an infinite box extreme");
++      rhs = lo(rhs-hi((long double)cost*extreme));
++    } else {
++      indices.push_back(j);
++      values.push_back(cost);
++    }
++  }
++  const double delivered_rhs = std::nextafter(static_cast<double>(rhs),
++                                             -std::numeric_limits<double>::infinity());
++  stats.reduced_rhs = delivered_rhs;
++  if (indices.empty()) return finish(false, "no retained objective coefficients");
++  if (!std::isfinite(rhs) || !std::isfinite(delivered_rhs) ||
++      std::abs(delivered_rhs) >= mipsolver.options_mip_->infinite_bound)
++    return finish(false, "nonfinite or excessive compensated floor RHS");
++  if (checkLimits()) return finish(true, "user limit reached before pool registration");
++  // No incumbent, branching, separation policy, or existing pool reset.
++  // The explicit kGe interface performs the sole sign conversion in place.
++  // Ordinary pool dedup ignores RHS. This stronger proved floor must not
++  // disappear merely because a parallel weaker cut is already in use.
++  const HighsInt cut = getCutPool().addCut(
++      mipsolver, indices.data(), values.data(), indices.size(), delivered_rhs,
++      HighsCutSense::kGe, false, false, false, false, true);
++  if (cut < 0) return finish(false, "objective floor registration refused");
++  ++stats.pooled;
++  HighsCutSet selected;
++  if (!getCutPool().selectCutForLp(cut, selected))
++    return finish(false, "registered floor could not enter active LP");
++  const HighsInt previous_rows = getLp().numRows();
++  getLp().addCuts(selected);
++  if (getLp().numRows() != previous_rows+1) {
++    mipsolver.modelstatus_ = HighsModelStatus::kSolveError;
++    return finish(true, "active LP refused registered objective floor");
++  }
++  ++stats.delivered;
++  {
++    // Legacy iteration-limit IPM recovery has its own request. Cap that
++    // request as well as ordinary re-solves, only during this new feature.
++    // Restoration also covers exceptions and leaves normal solve behavior
++    // unchanged outside this narrow scope.
++    struct RecoveryDeadlineScope {
++      HighsLpRelaxation& lp;
++      double previous;
++      ~RecoveryDeadlineScope() { lp.setRecoveryWallDeadline(previous); }
++    } scope{getLp(), getLp().recoveryWallDeadline()};
++    getLp().setRecoveryWallDeadline(std::min(scope.previous, mipsolver.options_mip_->time_limit));
++    status = evaluateRootLp(worker);
++  }
++  stats.objective_after = getLp().getObjective()+reduced.offset_;
++  rootlp_solved_ = getLp().scaledOptimal(status);
++  if (rootlp_solved_) rootlpsol = getLp().colValues();
++  if (status == HighsLpRelaxation::Status::kInfeasible ||
++      status == HighsLpRelaxation::Status::kUnbounded)
++    return finish(true, "ordinary root evaluation completed the root");
++  if (checkLimits()) return finish(true, "user limit reached during floor re-solve");
++  if (!getLp().scaledOptimal(status)) {
++    if (mipsolver.modelstatus_ == HighsModelStatus::kNotset)
++      mipsolver.modelstatus_ = HighsModelStatus::kSolveError;
++    return finish(true, "ordinary root floor re-solve failed");
++  }
++  return finish(false, "registered one global floor and re-evaluated root");
++}
++
+ void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
+   // The analytic centre only feeds central rounding (a heuristic that cannot
+   // produce complementarity-feasible points) and bound fixing; skip the IPM
+@@ -6568,6 +6787,10 @@ restart:
+         mipsolver.solution_objective_,
+         kExternalMipSolutionQueryOriginEvaluateRootNode4);
+ 
++  // Opt-in delivery AFTER all existing root cut/heuristic call points. The
++  // disabled path is a single metadata check; existing policies are intact.
++  if (applyDeferredObjectiveFloor(worker, status)) return clockOff(profiling);
++
+   removeFixedIndices();
+   if (getLp().basisValid()) getLp().removeObsoleteRows();
+   rootlpsolobj = getLp().getObjective();
+diff --git a/highs/mip/HighsMipSolverData.h b/highs/mip/HighsMipSolverData.h
+index 837ccf434..97be85a41 100644
+--- a/highs/mip/HighsMipSolverData.h
++++ b/highs/mip/HighsMipSolverData.h
+@@ -167,6 +167,20 @@ struct HighsMipSolverData {
+   // after a plunge completes and reads 0 for the entire first plunge.
+   // Written serially before workers start; workers only read.
+   bool root_eval_active_ = false;
++  // Deferred scalar delivery is opt-in metadata, never an environment read.
++  // Snapshot remains on orig_model_; rows are rebuilt per presolve epoch.
++  HighsInt deferred_floor_attempt_epoch_ = -1;
++  struct DeferredObjectiveFloorStats {
++    HighsInt attempts = 0;
++    HighsInt pooled = 0;
++    HighsInt delivered = 0;
++    double original_floor = -kHighsInf;
++    double reduced_rhs = -kHighsInf;
++    double objective_transfer_loss = kHighsInf;
++    double objective_before = -kHighsInf;
++    double objective_after = -kHighsInf;
++    std::string reason;
++  } deferred_floor_stats_;
+   // The search block's title is printed once per solve, ahead of the first
+   // root row; a restart re-enters the root but does not re-open the block.
+   bool bnb_block_open_ = false;
+@@ -1089,6 +1103,10 @@ struct HighsMipSolverData {
+   HighsLpRelaxation::Status evaluateRootLp(HighsMipWorker& worker);
+ 
+   void evaluateRootNode(HighsMipWorker& worker);
++  // Called after the existing kRootDone hook. True asks the caller to exit
++  // via its ordinary root clock/status path. No-op without metadata.
++  bool applyDeferredObjectiveFloor(HighsMipWorker& worker,
++                                  HighsLpRelaxation::Status& status);
+   // Install sd_probe_basis (extended by the appended rows as basic) on the
+   // root LP before its first solve when the SD gate was vacuous; returns
+   // true iff a basis was installed.  HBS_SD_VACUOUS_SEED=0 disables.
+diff --git a/highs/presolve/HighsPostsolveStack.h b/highs/presolve/HighsPostsolveStack.h
+index 16fe75ece..3a61f9f4a 100644
+--- a/highs/presolve/HighsPostsolveStack.h
++++ b/highs/presolve/HighsPostsolveStack.h
+@@ -317,6 +317,8 @@ class HighsPostsolveStack {
+ 
+   HighsInt getNumRowIndex() const { return (HighsInt)origRowIndex.size(); }
+ 
++  HighsInt getNumColIndex() const { return (HighsInt)origColIndex.size(); }
++
+   HighsInt getOrigRowIndex(HighsInt row) const {
+     assert(static_cast<size_t>(row) < origRowIndex.size());
+     return origRowIndex[row];
