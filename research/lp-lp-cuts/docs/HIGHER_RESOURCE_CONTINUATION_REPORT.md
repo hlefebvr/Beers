@@ -1,0 +1,124 @@
+# Higher-resource OR continuation
+
+Research remains active on the five fifteen-resource cases. This report records
+completed evidence; it does not claim useful cuts for every OR instance.
+All new methods currently operate at the root. Main branching policies remain
+unchanged. Preparation, probes, certificates and optional primal submission
+are included in the 300-second instance limit.
+
+## Repeated positive subsets
+
+The compact price formulation plus the normally certified cached primal solves
+all six five-resource LUNGO OR instances at the root, for each of three paired
+seeds. Plain solves five of six in each seed. All fifteen common-solved
+comparisons improve. This is a combined bound/heuristic result, not cut-only.
+
+| Paired seed | Plain solved | Compact+primal solved | Common sgm(1) speedup | Common sgm(10) speedup |
+|---:|---:|---:|---:|---:|
+| 0 | 5/6 | 6/6 | 3.616 | 3.723 |
+| 1 | 5/6 | 6/6 | 3.806 | 3.870 |
+| 2 | 5/6 | 6/6 | 3.772 | 3.832 |
+
+The seed-1 times, representative of the stable preparation-dominated new arm:
+
+| Instance | Plain seconds | Compact+primal seconds |
+|---|---:|---:|
+| OR10x250-0.50_1.dat-50 | 21.31 | 9.65 |
+| OR10x250-0.50_2.dat-50 | 21.77 | 10.76 |
+| OR10x500-0.50_10.dat-50 | 300.01 TL | 50.45 |
+| OR10x500-0.50_2.dat-50 | 227.53 | 38.47 |
+| OR10x500-0.50_8.dat-50 | 177.38 | 29.41 |
+| OR10x500-0.50_9.dat-50 | 151.00 | 30.20 |
+
+The hard instance's timeout comparison is censored. The new method uses the
+two-lower-plane projected price relaxation, a 60-second preparation ceiling,
+and bounded work scale10. It adds one objective row and offers one cached
+candidate through ordinary bilevel certification; no private dual bypasses
+that certification. The earlier two four-resource positives remain in
+[their separate report](HIGHER_RESOURCE_REPORT.md); those repeated runs used
+the original price formulation and a 30-second ceiling.
+
+For the29-resource instance `OR30x500-0.50_5.dat-0`, the radial-policy bound
+alone closes the problem at the root. Seed0 in the three-job OR12 cohort takes
+0.56s versus9.84s plain. Two additional isolated matched pairs (one job each)
+confirm speedups17.930x and17.825x. Compare each isolated pair internally;
+its contention setting differs from the earlier three-job cohort. The radial
+method injects no primal candidate. It solves one availability LP and one
+Charnes–Cooper LP per resource, and certifies every branch before adding its
+single objective row.
+
+## Complete fifteen-resource comparison remains mixed/negative
+
+All five cases were included in every configuration, one paired seed0,
+300seconds, jobs3/thread1, one immutable3a4c263e6 executable/private library.
+
+| Configuration | Solved | Common sgm(1) candidate/plain | Common sgm(10) candidate/plain |
+|---|---:|---:|---:|
+| Plain | 4/5 | 1 | 1 |
+| Uniform radial | 5/5 | 1.0061 | 1.0077 |
+| Optimized weighted radial | 5/5 | 1.0770 | 1.0777 |
+| Uniform radial + leader CGLP | 4/5 | 1.0432 | 1.0446 |
+| Optimized radial + uniform/weighted leader CGLP | 4/5 | 1.0855 | 1.0876 |
+
+Both radial bounds gain the `_7` solve, but other cases regress. The optimized
+bound solves `_7` in269.70s; the weighted leader-CGLP version instead times
+out. Weighted CGLP slows `_9` from194.37 to279.58s. No family-wide runtime
+improvement is established, and no regression was filtered out. See the
+[complete table and all-pair audit](../results/or15_continuation/screen25-report.md).
+All25 timing logs pass status/reference/all-ten-pair checks.
+
+A new full-five-case local-policy comparison is running on a separately
+validated/pinned b31dbe8de build. It compares uniform/global/local policy
+directions at captured root leaders; selecting a follower-optimal local
+policy matches the follower value at that point in exact arithmetic, but
+this does not guarantee convex-hull separation or better runtime. Its source
+passed189 native tests, including actual valid-policy generation and LP/MIP
+controls. No runtime verdict is reported while the complete sweep is pending.
+
+An objective-lifted CGLP is prepared separately. The first two20-point screens
+passed exact replay, but every real-instance cut had beta=0: these were
+leader-only directions. Only the analytic control established a nonzero
+objective coefficient. A bounded-width normalization is being tested to
+remove the objective coordinate's scale bias. Neither point separation nor
+an analytic strictness example establishes actual root closure or runtime.
+See [the formulation and prerequisites](value_lifted_radial_design.md).
+
+## Automatic detection and current activation
+
+The shared raw-model detector recognizes zero-sum unit-cap packing
+interdiction from coefficients: nonnegative leader-only budgets, positive
+follower profits and resource capacities, and a bijection of unit caps
+`x_partner+y_i<=1`. It refuses unsupported linking rows, signs, dimensions,
+bounds and index layouts. No instance name identifies a supported case.
+
+The current radial certificates additionally require dense positive follower
+resource coefficients and a positive residual availability budget to bound
+the Charnes–Cooper scale. Each resource branch must certify; incomplete
+coverage installs no row. The scalar/vector global bounds remain relaxation
+bounds for MIP–LP, while continuous-leader cached-primal registration and
+incumbent-dependent CGLP preparation are refused for integer target leaders.
+
+Automatic price activation remains one/two resources. The higher-resource
+paths are experimental while an automatic performance policy is validated.
+Mathematical eligibility is detectable; eligibility alone does not predict
+runtime improvement on the fifteen-resource family. An exact redundancy
+audit found all134 resource rows across the remaining12 OR models genuinely
+nonredundant, so exact row removal does not reduce those models to the easy
+one/two-resource setting.
+
+## Provenance and literature
+
+The completed OR12 screen has30 logs/18 passing known-objective preflights.
+Its follow-up has53 logs/66 passing actual-configuration/seed preflights,
+unchanged executable/library/input hashes and zero status/reference/all-pair
+flags. The13 follow-up campaigns are finalized with raw logs and parameters
+in the evaluation feature branch; all previously available live run names
+remain in its database. See [OR12 artifacts](../results/or12_continuation/)
+and [follow-up artifacts](../results/or15_continuation/).
+
+These methods use established continuous-knapsack price theory,
+Charnes–Cooper transformation, McCormick relaxation and disjunctive programming.
+No general-principle or first-in-literature novelty is claimed. Sources and
+precise distinctions are in [the literature review](literature.md),
+[radial formulation](radial_policy_bound.md), and
+[objective-lifted design](value_lifted_radial_design.md).
