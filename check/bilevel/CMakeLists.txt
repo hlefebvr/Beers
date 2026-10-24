@@ -20,7 +20,63 @@ if(BUILD_BILEVEL)
 
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
+  add_executable(hbs-test-radial-cglp TestRadialCglpCuts.cpp)
+  target_link_libraries(hbs-test-radial-cglp PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-radial-cglp PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_radial_cglp COMMAND hbs-test-radial-cglp)
+  set_tests_properties(hbs_unit_radial_cglp PROPERTIES TIMEOUT 120)
+  foreach(_cglp 0 1)
+    set(_cglp_args --forbid "radial-cglp-cuts")
+    if(_cglp STREQUAL "1")
+      set(_cglp_args --require [=[radial-cglp-cuts.*matched=1.*added=[1-9]]=])
+    endif()
+    add_test(NAME "hbs_radial_cglp_lp_${_cglp}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_CGLP_CUTS=${_cglp}
+        HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
+        HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+        --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_cglp_args})
+  endforeach()
+  add_test(NAME hbs_radial_cglp_mip_refusal
+    COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_CGLP_CUTS=1
+      HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
+      HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+      ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+      --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+      --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+      --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
+      --require [=[radial-cglp-cuts.*added=0.*requires lp-lp]=])
 
+  add_executable(hbs-test-optimized-radial TestOptimizedRadialBound.cpp)
+  target_link_libraries(hbs-test-optimized-radial PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-optimized-radial PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_optimized_radial COMMAND hbs-test-optimized-radial)
+  set_tests_properties(hbs_unit_optimized_radial PROPERTIES TIMEOUT 120)
+  foreach(_weighted 0 1)
+    set(_weighted_args --forbid "optimized-radial-bound")
+    if(_weighted STREQUAL "1")
+      set(_weighted_args --require [=[optimized-radial-bound.*matched=1.*added=1.*certified_trials=[1-9]]=])
+    endif()
+    add_test(NAME "hbs_optimized_radial_lp_${_weighted}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_OPTIMIZED_RADIAL_BOUND=${_weighted}
+        HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
+        HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/optimized_radial_strict"
+        --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_weighted_args})
+  endforeach()
+  add_test(NAME hbs_optimized_radial_mip
+    COMMAND ${CMAKE_COMMAND} -E env HBS_OPTIMIZED_RADIAL_BOUND=1
+      HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
+      HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+      ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+      --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+      --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+      --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
+      --require [=[optimized-radial-bound.*matched=1.*added=1]=])
   foreach(_mode lp-lp mip-lp)
     foreach(_radial 0 1)
       set(_radial_args --forbid "radial-policy-bound")

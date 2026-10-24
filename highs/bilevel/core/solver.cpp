@@ -375,11 +375,21 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
           std::chrono::duration<Real>(std::chrono::steady_clock::now() -
                                      time_start_).count()));
         stamp_phase(prep_phases, "radial-policy objective bound");
+        problem_.add_optimized_radial_root_bound(std::max(Real(0),
+          options.time_limit() - problem_.construction_time() -
+          std::chrono::duration<Real>(std::chrono::steady_clock::now() -
+                                     time_start_).count()));
+        stamp_phase(prep_phases, "optimized radial objective bound");
         problem_.add_radial_profit_root_cut(std::max(Real(0),
           options.time_limit() - problem_.construction_time() -
           std::chrono::duration<Real>(std::chrono::steady_clock::now() -
                                      time_start_).count()));
         stamp_phase(prep_phases, "radial competitive profit cut");
+        problem_.add_radial_cglp_root_cuts(std::max(Real(0),
+          options.time_limit() - problem_.construction_time() -
+          std::chrono::duration<Real>(std::chrono::steady_clock::now() -
+                                     time_start_).count()));
+        stamp_phase(prep_phases, "radial cutoff CGLP cuts");
         problem_.add_strategy_value_root_cuts(options.time_limit(),
           configured_threads(), std::max(Real(0), options.time_limit() -
             problem_.construction_time() - std::chrono::duration<Real>(

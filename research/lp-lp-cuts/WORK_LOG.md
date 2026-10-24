@@ -701,3 +701,22 @@ clean. Three campaigns finalized/pushed. Interimreport/results saved.
 Objective stillallOR, notcomplete: resource_redundancy resumed native
 CGLP implementation (bounded rootprobe/staticcuts), no benchmark active.
 Need repeated compact/29 evidence and useful15cuts beforefinalreport.
+
+
+## Native optimized radial and weighted CGLP checkpoint, 2026-10-24 11:33 UTC
+
+All187 hbs tests pass on this worktree after bounded warm starts and weighted
+CGLP integration. New gates remain default off. Optimized radial uses arbitrary
+policy weights with all-branch outward residual certificates; CGLP cuts are
+conditional optimality cuts using a guarded feasible upper bound, restricted
+to continuous leaders. LP and MIP controls, strict analytic weighted fixture,
+invalid-guide/fallback/metadata and actual-gate checks pass. No ordinary HiGHS
+core code changed. Latest60s mechanism diagnostic OR15 hard7:3 weighted-policy
+cuts, annotated root captures, final9.15% gap; not a speedup claim. Earlier
+uniform CGLP and optimized diagnostics retained, including negative outcomes.
+Freeze this source before sequential matched five-configuration OR15 screen:
+allfive cases, seed0,300s,jobs3/thread1. Then seed1/2 repeats of complete six-case
+five-resource compact cohort and single29-resource radial case. No builds or
+extra solves during timing. Still unresolved: convincing all-family OR15
+runtime value and automatic structural activation. Do not stop at another
+partial subset. Last quota45%, reset15:47:38UTC; guard90% as before.

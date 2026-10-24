@@ -157,3 +157,51 @@ No extra constant bound is established by this stronger closure. These
 are floating strength diagnostics, with no repaired infeasibility or
 objective certificates. [Prototype](../scripts/prototype_radial_joint.py)
 and [diagnostics](../results/radial_policy/joint_disjunctive_screen.json).
+
+## Bounded native experiment
+
+`highs/bilevel/core/radial_cglp_cuts.{h,cpp}` implements the general direction
+under default-off `HBS_RADIAL_CGLP_CUTS`. This implementation is a testable
+experiment; the prototype's separation result is not a native timing claim.
+KKT refuses MIP-LP before preparation. Direct delivery checks current target
+leader types, rather than the original raw binary declarations, because the
+internally repaired continuous leader provides a valid upper bound only in
+the LP-LP domain. The seed is a compact price search with zero splits,
+at most two seconds, 100 LP solves and 100000 simplex iterations. Its
+certified lower bound is ignored; the guarded feasible upper is required.
+
+For each of at most three rounds, a continuous unannotated clone first
+provides an optional point. When the calling scheduler is single threaded,
+an additional annotated clone attempts to capture `kFirstRootLp` through
+`HighsMipHeuristicHook`. It retains the bilevel/SD annotation, disables
+native heuristics, permits one node and has a separate wall cap of at most
+0.25 seconds. The callback only copies original-coordinate values; it
+injects nothing and does not use `user_interrupt`, which does not stop this
+hook's root processing. An actual captured point takes precedence. Logs
+state `annotated-root-probe` or `lp-clone` and count captures, so an LP-clone
+point is never presented as an observed main KKT root. Both probes and the
+CGLPs share a hard ten-second ceiling inside the user's remaining deadline.
+
+The CGLP uses positive/negative common-coefficient variables normalized by
+their total at most one. Every disjunct gets nonnegative packing, upper-box,
+lower-box and radial multipliers. The normalization only selects a useful
+direction; it is not part of the validity certificate. Stored candidate
+multipliers are clamped nonnegative and every term is repaired independently:
+
+```
+e_i = gamma_i - sum_j W_ji*mu_j + up_i - low_i + g_i*tau,
+delta_s = c'*mu - sum_i up_i - h*tau + sum_i min(0,e_i).
+```
+
+All arithmetic relevant to validity is outward, including coefficient
+construction and final conversion to original leader columns. The intended
+full matrix is used even if the LP solver drops small coefficients. A
+failed, nonfinite or interrupted term certificate invalidates the candidate
+row; no subset of disjuncts is delivered. Solving to optimality is unnecessary
+for validity, because arbitrary finite candidate multipliers suffice after
+residual repair. Delivery requires a repaired separation margin above
+`1e-7` and compensates signed coefficients omitted by the solver's small
+matrix threshold using genuine original leader boxes. Target types and
+complementarity metadata are retained, and neither an objective upper row
+nor a primal candidate is injected. Hard limits of 250 items, 32 follower
+resources, 64 leader budgets and 20000 CGLP columns bound model size.

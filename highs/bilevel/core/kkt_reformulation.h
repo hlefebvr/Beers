@@ -347,7 +347,9 @@ namespace highs::bilevel
       Count add_critical_price_root_bound(Real wall_cap = kHighsInf);
       Count add_vector_price_root_bound(Real wall_cap = kHighsInf);
       Count add_radial_policy_root_bound(Real wall_cap = kHighsInf);
+      Count add_optimized_radial_root_bound(Real wall_cap = kHighsInf);
       Count add_radial_profit_root_cut(Real wall_cap = kHighsInf);
+      Count add_radial_cglp_root_cuts(Real wall_cap = kHighsInf);
       Count add_response_root_cuts(Real bnb_time_limit, Count threads,
                                    Real wall_cap = kHighsInf);
       Count add_packing_strategy_root_cuts(Real bnb_time_limit, Count threads,
@@ -725,6 +727,7 @@ namespace highs::bilevel
       // can tighten selected follower bounds by optimality; those bounds cannot
       // restrict alternative responses used to certify a cut.
       std::unique_ptr<InstanceData> response_certificate_data_;
+      RealVector optimized_radial_theta_;
       // Lower-level presolve (spec C1): runs at the top of
       // build_model(), owns the reduction records/stats consumed by the
       // solver's report and by add_complementarity_pairs' fixed-var query.

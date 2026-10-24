@@ -15,7 +15,9 @@
 #include <bilevel/core/critical_price_bound.h>
 #include <bilevel/core/vector_price_bound.h>
 #include <bilevel/core/radial_policy_bound.h>
+#include <bilevel/core/optimized_radial_bound.h>
 #include <bilevel/core/radial_profit_cut.h>
+#include <bilevel/core/radial_cglp_cuts.h>
 
 #include <bilevel/data/log_layout.hpp>
 
@@ -47,7 +49,9 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             vector_price_bound::enabled_for(data_) ||
             vector_price_bound::primal_enabled() ||
             radial_policy_bound::enabled() ||
+            optimized_radial_bound::enabled() ||
             radial_profit_cut::enabled() ||
+            radial_cglp_cuts::enabled() ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
           response_certificate_data_ = std::make_unique<InstanceData>(data_);
@@ -968,6 +972,19 @@ KktReformulation::add_radial_policy_root_bound(Real wall_cap)
       }
 
 KktReformulation::Count
+KktReformulation::add_optimized_radial_root_bound(Real wall_cap)
+      {
+        optimized_radial_theta_.clear();
+        if (!response_certificate_data_ || !optimized_radial_bound::enabled()) return 0;
+        const auto stats = optimized_radial_bound::add_root_bound(model_,
+            *response_certificate_data_, wall_cap);
+        if (stats.valid && stats.theta.size() ==
+            std::size_t(response_certificate_data_->ll_num_primal_vars))
+          optimized_radial_theta_ = stats.theta;
+        return stats.added;
+      }
+
+KktReformulation::Count
 KktReformulation::add_radial_profit_root_cut(Real wall_cap)
       {
         if (!radial_profit_cut::enabled()) return 0;
@@ -979,6 +996,21 @@ KktReformulation::add_radial_profit_root_cut(Real wall_cap)
         if (!response_certificate_data_) return 0;
         return radial_profit_cut::add_root_cut(model_,
             *response_certificate_data_, wall_cap).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_radial_cglp_root_cuts(Real wall_cap)
+      {
+        if (!radial_cglp_cuts::enabled()) return 0;
+        if (relaxation_mode_ != RelaxationMode::LP_LP) {
+          std::cout << "[radial-cglp-cuts] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          return 0;
+        }
+        if (!response_certificate_data_) return 0;
+        radial_cglp_cuts::Settings settings;
+        settings.policy_weights = optimized_radial_theta_;
+        return radial_cglp_cuts::add_root_cuts(model_,
+            *response_certificate_data_, wall_cap, settings).added;
       }
 
 KktReformulation::Count

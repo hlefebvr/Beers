@@ -1,0 +1,10 @@
+[
+  {
+    "label": "optimized",
+    "exit": 3
+  },
+  {
+    "label": "optimized-cglp",
+    "exit": 3
+  }
+]
