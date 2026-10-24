@@ -1,0 +1,134 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0"
+  },
+  "variants": {
+    "control": {},
+    "radial": {
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    },
+    "optimized": {
+      "HBS_OPTIMIZED_RADIAL_BOUND": "1"
+    },
+    "cglp": {
+      "HBS_RADIAL_POLICY_BOUND": "1",
+      "HBS_RADIAL_CGLP_CUTS": "1"
+    },
+    "weighted-cglp": {
+      "HBS_OPTIMIZED_RADIAL_BOUND": "1",
+      "HBS_RADIAL_CGLP_CUTS": "1"
+    },
+    "compact": {
+      "HBS_VECTOR_PRICE_BOUND": "1",
+      "HBS_VECTOR_PRICE_PRIMAL": "1",
+      "HBS_VECTOR_PRICE_COMPACT": "1",
+      "HBS_VECTOR_PRICE_WORK_SCALE": "10"
+    }
+  },
+  "plan": [
+    [
+      "or15",
+      "control",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15",
+      "radial",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15",
+      "optimized",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15",
+      "cglp",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15",
+      "weighted-cglp",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or5-repeat",
+      "control",
+      "or5-6",
+      1,
+      3
+    ],
+    [
+      "or5-repeat",
+      "compact",
+      "or5-6",
+      1,
+      3
+    ],
+    [
+      "or5-repeat",
+      "control",
+      "or5-6",
+      2,
+      3
+    ],
+    [
+      "or5-repeat",
+      "compact",
+      "or5-6",
+      2,
+      3
+    ],
+    [
+      "or29-repeat",
+      "control",
+      "or29-1",
+      1,
+      1
+    ],
+    [
+      "or29-repeat",
+      "radial",
+      "or29-1",
+      1,
+      1
+    ],
+    [
+      "or29-repeat",
+      "control",
+      "or29-1",
+      2,
+      1
+    ],
+    [
+      "or29-repeat",
+      "radial",
+      "or29-1",
+      2,
+      1
+    ]
+  ]
+}
