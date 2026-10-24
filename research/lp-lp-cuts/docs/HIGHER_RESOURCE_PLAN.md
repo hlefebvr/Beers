@@ -42,3 +42,10 @@ follower resources: two4-resource, six5-resource, five15-resource and one
 plain versus both at seed0,300s/jobs3/thread1. This remains a single-seed
 screen; do not merge its job-contention/times with the jobs2 primary study.
 All14 remain in the report, including failures and regressions.
+
+Primary configuration order is frozen before timing: seed0 plain,row,
+primal,both; seed1 both,primal,row,plain; seed2 row,plain,both,primal.
+Then secondary plain,both. The actual launch script is saved with results.
+All arms explicitly set HBS_VECTOR_PRICE_SECONDS=30 (the plain arm has
+neither gate enabled and does no search). The same immutable pin is used
+for every arm and both cohorts;72 preflights cover4gates×3seeds×6knownoptima.
