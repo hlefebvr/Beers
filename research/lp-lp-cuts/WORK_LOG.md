@@ -810,3 +810,53 @@ completed, no timingscontaminatedbybuilds/LPs. Atresumecheckmodelquota fresh,
 finalization295historypreservation; reviewlocaldiagnostic; thenpursuevalue-lifted
 nativeCGLP pluslocaltimings, automaticeligibilitycriteriawithnonamehardcoding,
 updatePRs/reports. User'sallORresearchobjectiveREMAINS ACTIVE; do notfinalyet.
+
+
+## Fourth reset resumed automatically; value-native validated, 2026-10-24 16:23 UTC
+
+Activewaitended15:47:53 early,then45sgracewaitthrough15:48:38; freshquota0%,
+reset20:47:53UTC. Resumedwithoutuserprompt/endturn. All13campaignsfinalized:
+53rawlogstracked,295taskDBruns,all239live namespreserved. Later3localcampaigns
+alsofullyaudited/finalized/pushed;15logs/18preflights,taskDB298,nohistoryloss.
+Latestnativeb31pinlocal15screen: control/local/optimized-local all4/5solves.
+Commonratioslocal/plain sgm1.98644,sgm10.98726,2faster2slower;optimized-local
+ratios1.09757/1.09957. LocaldoesnotfixallOR15, no defaultactivation. Allvalues
+inresults/or15_local/analysis.json andper-instance-table.md. Negativecasesretained.
+
+Newvalue-liftedradialmodule andKKTcacheintegrationbuilt, focused36testsandALL
+193hbspass. ActualCLIrequiresnonzeroobjectiveandabovefloorrow; MIPrefusal,
+metadata/reversedpartnerfixture/invalidbounds/zeroallowancespass. Reviewerfixed
+rawunitmissingresource;detectortouchednotweakened. Upperguardcontinuousseed,
+globalLfromcachedrepaireduniform/optimizedboundsor0, actualcapturedp'y never
+mipdualbound. Signedoriginaldeliveryandshiftedtboxalltermsoutwardcertified.
+Mainbranchingunchanged,upto3rows/defaultoff. Childlocalflagrecognizeseither
+CGLPparent. Shared10swallclockisrobust; reportediterationchargesEXCLUDESOME
+nestedSDprobework, so no strictallnestediterationclaim. Sourcecachefield
+radial_certified_floor_ resetuniformphase thenmaxvaliduniform/optimizedL.
+
+Original40realprototypevaluecutsallbeta0; widthnormalizationnowrerunonlyafter
+localtimings: floorlift20/20separateand20/20beta!=0; captured20/20separate,
+10/20beta!=0; allexactreplayspass. Thesearebound/floorcoordinatesnotnewactual
+followercaptures. Native_6pilotdoesactualcapture: L22991.0933233,3objective
+rows/3above_floor_rows, sampled_z22991.0933233 (belowfloor4e-12unclamped),
+internalrequired_z26770.64>U26443.00 atsampledleader,2.84spreparation.
+60sfinalLB24876.617,gap5.92%,notruntimevalue; localleaderCGLPpilotgap4.92%.
+Needfullall-fivepaired300svalueuniform/value-local/optimized-value-local,
+immutablepinbeforetiming,preflight24,noCPUbuilds/LPswhileactive.
+
+Nexttheoryresearchpreparedinparallelsourcewritingonly: policyportfolio
+min_D max_k Rtheta maybeatmax_k min_D Rtheta; trialL usescompleteCartesian
+intersectionofradialcutoffunions,phaseIarbitraryduals+exactfiniteboxstrict
+infeasibilitycertificateforallbranch tuples. Uonlyguide,noobjectivecutoff
+premise,validMIP-LPglobalboundtoo. Theoryagentwritingstandaloneprototype+
+zeroLPreplayONLY,noexecutionsduringupcomingvaluecampaign. Resourceagent
+independentlycheckedmath/coverage,nowidle. Startwithuniform+global2policy256
+branches,optionalthirdlocalpolicy4096,60s/LPcaps,completecoverageessential;
+nevertruststatus orphaseIobjective. Rootownsallbuilds/benchmarks.
+
+StillunresolvedfiveOR15; donotstopatotherhigherpositives. Automaticactivation
+remainssingle/two, newmethodsstrictcoefficientdetectedbutperformanceportfolio
+notyetdefault. Needautomaticeligibilitywithoutinstancenamesaftermethodsgive
+value, repeatpositive15selection onheldoutseeds, updatePR48/PR4(reportsnew
+highercontinuationpushed), no merges. Quota41%at16:21 reset20:47:53;90%pause
+activeclockthroughreset+60asbefore.

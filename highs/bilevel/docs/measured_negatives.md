@@ -457,3 +457,27 @@ The 29-resource case slows 9.82→39.36 s. Keep broad activation experimental.
 All 52 logs, 72 known-objective preflights and 169 native tests pass their
 correctness/coverage checks. No defaults changed. Full evidence:
 research/lp-lp-cuts/docs/HIGHER_RESOURCE_REPORT.md.
+
+
+## Fifteen-resource radial bounds and leader-only CGLP, October 2026
+
+A complete predefined five-instance LUNGO OR screen used one immutable
+3a4c263e6 executable/private-library pin, sequential configurations, seed0,
+300 seconds including preparation, jobs3/thread1. Plain solved4/5. Uniform
+radial and optimized weighted radial each solved5/5, but their common-solved
+sgm1 candidate/plain ratios were1.0061 and1.0770, sgm10 ratios1.0077 and1.0777.
+Both slowed the `_6` case. Uniform radial plus up to three certified leader
+CGLP rows solved4/5, common ratios1.0432/1.0446; optimized weighted radial plus
+uniform/weighted CGLP selection also solved4/5, ratios1.0855/1.0876. The
+latter slowed `_9` from194.37 to279.58s. These are exploratory one-seed
+measurements, with all regressions retained, not an all-family improvement.
+All25 logs and all-ten-pair objective checks passed. See the
+[complete comparison](../../../research/lp-lp-cuts/results/or15_continuation/screen25-report.md).
+
+Stronger global certificates and geometric separation did not translate to
+faster overall native solves. Broad activation remains off. Independent
+higher-resource positives are recorded separately: compact price plus cached
+primal on all six five-resource cases and a radial bound on the29-resource
+case. Neither positive justifies enabling the measured fifteen-resource
+configurations universally. Local-policy and objective-lifted alternatives
+are distinct follow-up experiments; no runtime value is yet established.

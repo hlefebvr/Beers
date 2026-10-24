@@ -433,6 +433,7 @@ set(highs_sources
     bilevel/core/radial_policy_bound.cpp
     bilevel/core/radial_profit_cut.cpp
     bilevel/core/radial_cglp_cuts.cpp
+    bilevel/core/radial_value_cglp.cpp
     bilevel/core/packing_strategy_cuts.cpp
     bilevel/core/ul_presolve.cpp
     bilevel/data/aux_file_parser.cpp
@@ -613,6 +614,7 @@ set(highs_headers
     bilevel/core/radial_policy_bound.h
     bilevel/core/radial_profit_cut.h
     bilevel/core/radial_cglp_cuts.h
+    bilevel/core/radial_value_cglp.h
     bilevel/core/packing_strategy_cuts.h
     bilevel/core/ul_presolve.h
     bilevel/data/aux_file_parser.h

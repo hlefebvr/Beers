@@ -20,6 +20,37 @@ if(BUILD_BILEVEL)
 
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
+  add_executable(hbs-test-radial-value-cglp TestRadialValueCglpCuts.cpp)
+  target_link_libraries(hbs-test-radial-value-cglp PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-radial-value-cglp PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_radial_value_cglp COMMAND hbs-test-radial-value-cglp)
+  set_tests_properties(hbs_unit_radial_value_cglp PROPERTIES TIMEOUT 120)
+  foreach(_value 0 1)
+    set(_value_args --forbid "radial-value-cglp")
+    if(_value STREQUAL "1")
+      set(_value_args --require [=[radial-value-cglp.*matched=1.*added=[1-9].*objective_rows=[1-9].*above_floor_rows=[1-9]]=])
+    endif()
+    add_test(NAME "hbs_radial_value_cglp_lp_${_value}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_VALUE_CGLP=${_value}
+        HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
+        HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
+        HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+        --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_value_args})
+  endforeach()
+  add_test(NAME hbs_radial_value_cglp_mip_refusal
+    COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_VALUE_CGLP=1
+      HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
+      HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
+      HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+      ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+      --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+      --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+      --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
+      --require [=[radial-value-cglp.*added=0.*requires lp-lp]=])
+
   add_executable(hbs-test-radial-cglp TestRadialCglpCuts.cpp)
   target_link_libraries(hbs-test-radial-cglp PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-radial-cglp PRIVATE cxx_std_17)

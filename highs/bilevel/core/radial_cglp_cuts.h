@@ -71,7 +71,7 @@ struct Stats {
   std::string reason;
 };
 bool enabled();
-// Environment child gate: false unless HBS_RADIAL_CGLP_CUTS is also enabled.
+// Environment child gate: requires either radial CGLP parent experiment.
 bool local_policy_enabled();
 // At most one serial packing follower LP, capped at .25s and the supplied
 // allowance. Returns arbitrary finite theta in [0,1]; approximate follower

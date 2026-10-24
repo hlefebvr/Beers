@@ -149,8 +149,21 @@ def describe_system(system):
             't_lower': str(system['box_lo'][-1]), 't_upper': str(system['box_hi'][-1])}
 
 
-def separate(data, system, point, seconds):
-    """L1-normalized CGLP on (a,t), with exact all-term residual repair."""
+def normalization_weight(system, box_width_normalization=False):
+    """Candidate selection only; arbitrary finite repaired cuts remain valid."""
+    if not box_width_normalization:
+        return Fraction(1)
+    width = system['box_hi'][-1] - system['box_lo'][-1]
+    return max(Fraction(1, 1000000), min(Fraction(1), width))
+
+
+def separate(data, system, point, seconds, box_width_normalization=False):
+    """Weighted-L1 CGLP on (a,t), with exact all-term residual repair.
+
+    Default keeps the historical ||gamma||1+|beta|<=1 model. The optional
+    box-width weight only changes direction selection, never certification.
+    A positive 1e-6 floor avoids an unbounded beta normalization column.
+    """
     n, m = data['n'], len(data['W'])
     dimension = n + 1
     assert len(point) == dimension
@@ -180,13 +193,17 @@ def separate(data, system, point, seconds):
         row += [(tau_start + j, h) for j, (g, h) in enumerate(term)]
         rows.append(row)
         rhs.append(0)
-    rows.append([(i, 1) for i in range(2 * dimension)])
+    weight = normalization_weight(system, box_width_normalization)
+    rows.append([(i, weight if i % dimension == n else 1)
+                 for i in range(2 * dimension)])
     rhs.append(1)
     bounds = [(0, None)] * (2 * dimension) + [(None, None)] + [(0, None)] * (columns - delta_column - 1)
     result = lp(cost, matrix(rows, columns), rhs, bounds, seconds,
                 matrix(equalities, columns), np.zeros(len(equalities)))
     if not result.success:
-        return {'status': int(result.status), 'message': result.message}
+        return {'status': int(result.status), 'message': result.message,
+                'normalization_weight': str(weight),
+                'box_width_normalization': bool(box_width_normalization)}
     denominator = 1 << 40
     gamma = [Fraction(round(float(result.x[i] - result.x[dimension + i]) * denominator), denominator)
              for i in range(dimension)]
@@ -216,6 +233,9 @@ def separate(data, system, point, seconds):
     violation = delta - sum(g * v for g, v in zip(gamma, point))
     return {'status': 0, 'numerical_cglp_violation': -float(result.fun),
             'repaired_violation': float(violation), 'exact_repaired_violation': str(violation),
+            'normalization_weight': str(weight),
+            'box_width_normalization': bool(box_width_normalization),
+            'repaired_weighted_l1': str(sum(abs(v) for v in gamma[:-1])+weight*abs(gamma[-1])),
             'gamma': list(map(str, gamma[:-1])), 'beta': str(gamma[-1]), 'delta': str(delta),
             'dual_common_denominator': denominator, 'term_certificates': certificates,
             'original_delivery': {'leader_coefficients': [str(-v) for v in gamma[:-1]],
@@ -223,14 +243,14 @@ def separate(data, system, point, seconds):
                                   'rhs': str(delta - sum(gamma[:-1]))}}
 
 
-def analytic_control(seconds):
+def analytic_control(seconds, box_width_normalization=False):
     # For a in [.9,1], z in [.9,1], the availability branch is a<=z.
     # At (a,z)=(1,.9), a leader-only cutoff a<=U is already satisfied,
     # whereas the normalized lifted cut (-a+z)/2>=0 has violation .05.
     data = {'n': 1, 'p': [1], 'W': [[1]], 'A': [Fraction(1, 10)], 'F': [[1]], 'B': [2]}
     system = make_system(data, [Fraction(1)], [Fraction(1)], Fraction(9, 10), Fraction(1))
     point = [Fraction(1), Fraction(9, 10)]
-    cut = separate(data, system, point, seconds)
+    cut = separate(data, system, point, seconds, box_width_normalization)
     assert cut['status'] == 0 and cut['repaired_violation'] > .049
     return {'system': describe_system(system), 'point': list(map(str, point)), 'separation': cut,
             'leader_only_cutoff_contains_point': True}
@@ -249,6 +269,8 @@ def main():
     parser.add_argument('--seconds', type=float, default=60)
     parser.add_argument('--per-lp-seconds', type=float, default=3)
     parser.add_argument('--self-test', action='store_true')
+    parser.add_argument('--box-width-normalization', action='store_true',
+                        help='weight |beta| by max(1e-6,min(1,Thi-Tlo)); default retains historical unweighted L1')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     assert args.seconds > 0 and args.per_lp_seconds > 0
@@ -262,7 +284,8 @@ def main():
     weighted = {} if args.weighted_screen is None else {
         r['instance']: r for r in json.loads(args.weighted_screen.read_text())['results']}
     records, floors = [], {}
-    control = analytic_control(min(args.per_lp_seconds, remaining())) if args.self_test else None
+    control = analytic_control(min(args.per_lp_seconds, remaining()),
+                               args.box_width_normalization) if args.self_test else None
     for name, captures in observed.items():
         if remaining() <= .01:
             break
@@ -287,6 +310,9 @@ def main():
         if upper < floor:
             records.append({'instance': name, 'reason': 'recorded U below exact floor; no cut generated'})
             continue
+        if upper == floor:
+            records.append({'instance': name, 'reason': 'certified objective bracket already closed; no cut generated'})
+            continue
         for mode, capture in captures.items():
             assert capture['stage'] == 'kRoot-kFirst'
             order = leader_order(stem, capture['point'])
@@ -310,6 +336,7 @@ def main():
                           'observed_root_bound': str(captured), 'objective_coordinate': str(objective),
                           'objective_coordinate_floor_lifted': objective != captured,
                           'objective_coordinate_is_captured_follower_objective': False,
+                          'normalization_weight': str(normalization_weight(system, args.box_width_normalization)),
                           'system': describe_system(system)}
                 leader_violation = max([Fraction(0)] + [
                     sum(wi * xi for wi, xi in zip(w, x)) - budget
@@ -319,13 +346,15 @@ def main():
                 if not floor <= objective <= upper:
                     record['reason'] = 'objective coordinate outside common certified box; no meaningful screen'
                 else:
-                    record['separation'] = separate(data, system, point, min(args.per_lp_seconds, remaining()))
+                    record['separation'] = separate(data, system, point, min(args.per_lp_seconds, remaining()),
+                                                    args.box_width_normalization)
                 records.append(record)
                 print(name, mode, policy, 'z', float(objective), 'violation',
                       record.get('separation', {}).get('repaired_violation'), flush=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({'elapsed_seconds': time.monotonic() - start,
         'floor_mode': args.floor, 'objective_mode': args.objective_mode,
+        'box_width_normalization': bool(args.box_width_normalization),
         'global_bound_evidence': floors, 'control': control, 'results': records,
         'note': 'Exact per-term residual certificates conditional on recorded guarded feasible U. '
                 'Objective coordinate is a recorded bound or its floor lift, not captured p*y. '

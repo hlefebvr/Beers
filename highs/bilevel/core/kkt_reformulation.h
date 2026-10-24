@@ -350,6 +350,7 @@ namespace highs::bilevel
       Count add_optimized_radial_root_bound(Real wall_cap = kHighsInf);
       Count add_radial_profit_root_cut(Real wall_cap = kHighsInf);
       Count add_radial_cglp_root_cuts(Real wall_cap = kHighsInf);
+      Count add_radial_value_root_cuts(Real wall_cap = kHighsInf);
       Count add_response_root_cuts(Real bnb_time_limit, Count threads,
                                    Real wall_cap = kHighsInf);
       Count add_packing_strategy_root_cuts(Real bnb_time_limit, Count threads,
@@ -728,6 +729,7 @@ namespace highs::bilevel
       // restrict alternative responses used to certify a cut.
       std::unique_ptr<InstanceData> response_certificate_data_;
       RealVector optimized_radial_theta_;
+      Real radial_certified_floor_ = 0;
       // Lower-level presolve (spec C1): runs at the top of
       // build_model(), owns the reduction records/stats consumed by the
       // solver's report and by add_complementarity_pairs' fixed-var query.

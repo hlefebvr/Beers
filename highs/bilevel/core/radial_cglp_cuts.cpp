@@ -283,7 +283,8 @@ bool append(Highs& target, const Data& d, const CutResult& cut, int round) {
 
 bool enabled() { return util::hbs_env_on("HBS_RADIAL_CGLP_CUTS", false); }
 bool local_policy_enabled() {
-  return enabled() && util::hbs_env_on("HBS_RADIAL_LOCAL_POLICY", false);
+  return (enabled() || util::hbs_env_on("HBS_RADIAL_VALUE_CGLP", false)) &&
+      util::hbs_env_on("HBS_RADIAL_LOCAL_POLICY", false);
 }
 
 LocalPolicyResult select_local_policy(const Data& data,

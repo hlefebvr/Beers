@@ -9,6 +9,7 @@ int main() {
   cuts::Settings defaults;
   check(!defaults.local_policy, "local policy selection is explicitly default off");
   unsetenv("HBS_RADIAL_CGLP_CUTS");
+  unsetenv("HBS_RADIAL_VALUE_CGLP");
   unsetenv("HBS_RADIAL_LOCAL_POLICY");
   check(!cuts::local_policy_enabled(), "local policy environment gate defaults off");
   setenv("HBS_RADIAL_LOCAL_POLICY", "1", 1);
@@ -16,6 +17,9 @@ int main() {
   setenv("HBS_RADIAL_CGLP_CUTS", "1", 1);
   check(cuts::local_policy_enabled(), "both explicit environment gates enable local selection");
   unsetenv("HBS_RADIAL_CGLP_CUTS");
+  setenv("HBS_RADIAL_VALUE_CGLP", "1", 1);
+  check(cuts::local_policy_enabled(), "objective-lifted CGLP is also a valid local-policy parent");
+  unsetenv("HBS_RADIAL_VALUE_CGLP");
   unsetenv("HBS_RADIAL_LOCAL_POLICY");
   highs::bilevel::core::vector_price_bound::Data data;
   data.item_count = 2;
