@@ -1,0 +1,10 @@
+{
+  "completed_logs": {
+    "control": 12,
+    "radial": 12,
+    "compact": 6
+  },
+  "pin_input_hashes_unchanged": true,
+  "preflight_passes": 18,
+  "flags": 0
+}

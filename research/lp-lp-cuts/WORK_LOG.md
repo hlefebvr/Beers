@@ -690,3 +690,14 @@ native general radial CGLP forremaining15 cases; do not report taskdone
 after29/five-subsets. Automaticcutsstill1/2, highernewgates defaultoff.
 Lastquota89%, reset10:46:14UTC; at90 useactiveclockwaitthrough10:47:14
 and refresh thenresume. UnfinishedCGLP isonlyWIP, notvalidatednativecode.
+
+## Third automatic reset resume and OR12 screen, 2026-10-24 10:48 UTC
+
+Wait ended10:47:14 without userprompt. Expired93% refreshed0%, reset15:47:23.
+All30 queued runs complete: radial11/12vs10/12,gains15hard7(292.58s),
+29root0.56s vs9.84; two15casesregress. Compactall6five root9.67–50.50s
+vsplain5/6,allcommonsfaster.18preflightspass,deliverycounts/hashes/references
+clean. Three campaigns finalized/pushed. Interimreport/results saved.
+Objective stillallOR, notcomplete: resource_redundancy resumed native
+CGLP implementation (bounded rootprobe/staticcuts), no benchmark active.
+Need repeated compact/29 evidence and useful15cuts beforefinalreport.
