@@ -190,6 +190,9 @@ LpSolveRequest HighsLpRelaxation::makeRequest(LpMethod method) const {
   // Clamped at 0 (stop at once), as the absolute limit it replaced was.
   request.time_limit = std::max(
       mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.0);
+  if (recovery_wall_deadline_ < kHighsInf)
+    request.time_limit = std::min(request.time_limit,
+        std::max(0.0, recovery_wall_deadline_-mipsolver.timer_.read()));
   request.objective_cutoff = objective_cutoff_;
   // The work deadline bounds simplex work only (an interior point solve
   // counts none).
@@ -498,6 +501,7 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsLpRelaxation& other)
       currentbasisstored(other.currentbasisstored),
       adjustSymBranchingCol(other.adjustSymBranchingCol),
       worker_(nullptr) {
+  recovery_wall_deadline_ = other.recovery_wall_deadline_;
   // clone() is the copy recipe: same options (HiGHS: output_flag off,
   // passOptions), model and basis; no callback, no profiling target.
   lpsolver = other.lpsolver->clone();
@@ -2088,6 +2092,10 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         }
         LpSolveRequest ipm_request;
         ipm_request.ipm_iteration_limit = 200;
+        if (recovery_wall_deadline_ < kHighsInf)
+          ipm_request.time_limit = std::max(0.0,
+              std::min(recovery_wall_deadline_, mipsolver.options_mip_->time_limit)-
+              mipsolver.timer_.read());
         LpSolveResult ipm_result;
         mipsolver.profiling_->solveCall("LP3", mipsolver.submip);
         ipm->solve(ipm_request, ipm_result);
@@ -2099,6 +2107,10 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
                       lpStatusToString(ipm_result.status));
           if (ipm_backend) ipm_backend->setBarrierSolver(kIpxString);
           ipm->configure(ipm_settings);
+          if (recovery_wall_deadline_ < kHighsInf)
+            ipm_request.time_limit = std::max(0.0,
+                std::min(recovery_wall_deadline_, mipsolver.options_mip_->time_limit)-
+                mipsolver.timer_.read());
           mipsolver.profiling_->solveCall("LP4", mipsolver.submip);
           ipm->solve(ipm_request, ipm_result);
         }

@@ -245,6 +245,7 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                      double wall_cap, const Settings& settings) {
   Stats stats;
   stats.enabled = enabled();
+  stats.deferred_delivery = settings.deferred_delivery;
   if (!stats.enabled) return stats;
   const auto start = Clock::now();
   auto finish = [&](const std::string& reason) {
@@ -252,7 +253,9 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
     stats.seconds = std::chrono::duration<double>(Clock::now() - start).count();
     std::cout << "[radial-policy-bound] matched=" << stats.matched
               << " branches=" << stats.branches << '/' << stats.expected_branches
-              << " added=" << stats.added << " lower=" << stats.lower_bound
+              << " added=" << stats.added << " queued=" << stats.queued
+              << " delivery=" << (stats.deferred_delivery ? "late" : "early")
+              << " lower=" << stats.lower_bound
               << " lp_solves=" << stats.lp_solves << " iterations=" << stats.simplex_iterations
               << " seconds=" << stats.seconds << " reason=" << reason << '\n';
     return stats;
@@ -271,6 +274,23 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
   static_cast<BoundResult&>(stats) = compute_bound(data, wall_cap - elapsed, settings);
   if (!stats.valid) return finish(stats.reason);
+  if (settings.deferred_delivery) {
+    const auto& lp = target.getLp();
+    std::vector<double> expected(lp.num_col_, 0.0);
+    for (int i = 0; i < data.item_count; ++i)
+      expected[raw.ul_num_primal_vars + i] = data.p[i];
+    if (lp.sense_ != ObjSense::kMinimize || lp.col_cost_ != expected ||
+        !std::isfinite(lp.offset_))
+      return finish("deferred floor refused: target objective differs from detected profit");
+    // The policy certificate bounds p'y; registration uses the FULL current
+    // objective including its original offset. No early row or bound changes.
+    const double full_floor = down(lo((long double)stats.lower_bound + lp.offset_));
+    if (!std::isfinite(full_floor) ||
+        target.setDeferredObjectiveFloor(full_floor) != HighsStatus::kOk)
+      return finish("deferred floor refused by original objective/scaling guard");
+    stats.queued = 1;
+    return finish("certified floor queued for end of ordinary root processing");
+  }
   double threshold = 1e-9;
   target.getOptionValue("small_matrix_value", threshold);
   threshold = std::max(1e-9, threshold);

@@ -10,12 +10,15 @@
 #include "util/HighsMemoryProbe.h"
 
 #include <atomic>
+#include <cfenv>
+#include <cmath>
 #include <unordered_map>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <limits>
 #include <mutex>
 #include <random>
 #include <sstream>
@@ -6090,6 +6093,222 @@ bool HighsMipSolverData::seedRootLpFromVacuousProbe() {
   return true;
 }
 
+bool HighsMipSolverData::applyDeferredObjectiveFloor(
+    HighsMipWorker& worker, HighsLpRelaxation::Status& status) {
+  const auto& original = *mipsolver.orig_model_;
+  const auto& floor = original.bilevel_.deferred_objective_floor;
+  if (!floor.enabled || mipsolver.submip || !root_eval_active_ ||
+      deferred_floor_attempt_epoch_ == numRestarts)
+    return false;
+  deferred_floor_attempt_epoch_ = numRestarts;
+  auto& stats = deferred_floor_stats_;
+  ++stats.attempts;
+  stats.original_floor = floor.lower;
+  stats.reduced_rhs = -kHighsInf;
+  stats.objective_transfer_loss = kHighsInf;
+  const HighsInt pooled_before = stats.pooled;
+  const HighsInt delivered_before = stats.delivered;
+  const HighsInt baseline_pool = getCutPool().getNumCuts();
+  const HighsInt baseline_rows = getLp().numRows();
+  const double started = mipsolver.timer_.read();
+  stats.objective_before = getLp().getObjective() + mipsolver.model_->offset_;
+  stats.objective_after = stats.objective_before;
+  auto finish = [&](bool stop, const char* reason) {
+    stats.reason = reason;
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "[deferred-objective-floor] stage=post-root-done epoch=%d "
+                 "pooled=%d delivered=%d lower=%.17g original_offset=%.17g "
+                 "reduced_offset=%.17g rhs=%.17g objective_transfer_loss=%.17g "
+                 "baseline_pool=%d baseline_rows=%d "
+                 "objective_before=%.17g objective_after=%.17g seconds=%.6g "
+                 "remaining=%.6g reason=%s\n",
+                 int(numRestarts), int(stats.pooled-pooled_before),
+                 int(stats.delivered-delivered_before), floor.lower,
+                 original.offset_, mipsolver.model_->offset_, stats.reduced_rhs,
+                 stats.objective_transfer_loss,
+                 int(baseline_pool), int(baseline_rows), stats.objective_before,
+                 stats.objective_after, mipsolver.timer_.read()-started,
+                 std::max(0.0, mipsolver.options_mip_->time_limit-mipsolver.timer_.read()),
+                 reason);
+    return stop;
+  };
+#if defined(__FAST_MATH__) || \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+  return finish(false, "requires IEEE floating-point arithmetic");
+#endif
+  if (std::fegetround() != FE_TONEAREST || !std::numeric_limits<double>::is_iec559 ||
+      !std::numeric_limits<long double>::is_iec559)
+    return finish(false, "requires round-to-nearest IEEE arithmetic");
+  if (original.sense_ != ObjSense::kMinimize ||
+      mipsolver.model_->sense_ != ObjSense::kMinimize ||
+      mipsolver.options_mip_->user_objective_scale != 0 ||
+      mipsolver.options_mip_->user_bound_scale != 0)
+    return finish(false, "requires unscaled linear minimization");
+  if (!std::isfinite(floor.lower) || std::abs(floor.lower) >= kHighsInf ||
+      !std::isfinite(original.offset_) || original.offset_ != floor.original_offset ||
+      floor.original_cost != original.col_cost_ ||
+      floor.original_cost.size() != std::size_t(original.num_col_))
+    return finish(false, "stale or nonfinite original objective registration");
+  const auto& reduced = *mipsolver.model_;
+  if (!std::isfinite(reduced.offset_) || std::abs(reduced.offset_) >= kHighsInf ||
+      reduced.col_cost_.size() != std::size_t(reduced.num_col_) ||
+      getDomain().col_lower_.size() != std::size_t(reduced.num_col_) ||
+      getDomain().col_upper_.size() != std::size_t(reduced.num_col_))
+    return finish(false, "invalid current reduced objective or domain");
+  if (checkLimits()) return finish(true, "user limit reached before delivery");
+  if (!getLp().scaledOptimal(status))
+    return finish(false, "root relaxation not optimal at delivery stage");
+
+  // Keep the delivered row on CURRENT costs, but do not assume presolve
+  // preserved every objective coefficient: it may explicitly zero a tiny
+  // transformed cost. Verify a restricted original-objective recovery and
+  // enclose original_full_objective-current_full_objective over global boxes.
+  // Refuse any composed/substituted/chosen map rather than trusting the
+  // affine mapper's rounded or dropped composed coefficients.
+  const long double ld_inf = std::numeric_limits<long double>::infinity();
+  auto lo = [&](long double value) { return std::nextafter(value, -ld_inf); };
+  auto hi = [&](long double value) { return std::nextafter(value, ld_inf); };
+  std::vector<HighsInt> original_support;
+  for (HighsInt j = 0; j < original.num_col_; ++j)
+    if (floor.original_cost[j] != 0) original_support.push_back(j);
+  presolve::HighsPostsolveStack::AffinePrimalMap recovery;
+  if (postSolveStack.getNumColIndex() != reduced.num_col_ ||
+      !postSolveStack.buildAffinePrimalMap(original_support, recovery))
+    return finish(false, "original objective recovery unavailable");
+  std::vector<double> recovered_cost(reduced.num_col_, 0.0);
+  std::vector<uint8_t> identity_seen(reduced.num_col_, 0);
+  long double recovered_constant_hi = original.offset_;
+  for (HighsInt j : original_support) {
+    const auto it = recovery.expr.find(j);
+    if (it == recovery.expr.end() || it->second.poisoned || it->second.chosen ||
+        postSolveStack.origColTransformed(j))
+      return finish(false, "original objective has poisoned/chosen/transformed recovery");
+    const auto& expression = it->second;
+    if (expression.lin.empty()) {
+      if (expression.fix_type != int(HighsBasisStatus::kNonbasic) ||
+          !std::isfinite(expression.constant) || std::abs(expression.constant) >= kHighsInf)
+        return finish(false, "original objective requires unsupported constant substitution");
+      recovered_constant_hi = hi(recovered_constant_hi+
+          hi((long double)floor.original_cost[j]*expression.constant));
+    } else {
+      if (expression.lin.size() != 1 || expression.constant != 0 ||
+          expression.lin[0].second != 1.)
+        return finish(false, "original objective requires unsupported affine substitution");
+      const HighsInt column = expression.lin[0].first;
+      if (column < 0 || column >= reduced.num_col_ || identity_seen[column] ||
+          postSolveStack.getOrigColIndex(column) != j)
+        return finish(false, "original objective recovery is not a strict identity survivor");
+      recovered_cost[column] = floor.original_cost[j];
+      identity_seen[column] = 1;
+    }
+  }
+  long double transfer_hi = hi(recovered_constant_hi-reduced.offset_);
+  for (HighsInt j = 0; j < reduced.num_col_; ++j) {
+    const double current = reduced.col_cost_[j];
+    if (!std::isfinite(current)) return finish(false, "nonfinite reduced objective coefficient");
+    // Exact equal doubles have EXACT zero difference. Do not create a
+    // spurious interval around zero and multiply it by an infinite bound.
+    if (recovered_cost[j] == current) continue;
+    const long double residual_lo = lo((long double)recovered_cost[j]-current);
+    const long double residual_hi = hi((long double)recovered_cost[j]-current);
+    const double lower = getDomain().col_lower_[j], upper = getDomain().col_upper_[j];
+    if (std::isnan(lower) || std::isnan(upper) || lower > upper ||
+        (upper >= kHighsInf && residual_hi > 0) ||
+        (lower <= -kHighsInf && residual_lo < 0))
+      return finish(false, "objective transfer needs an infinite or invalid global box extreme");
+    long double maximum_hi = -ld_inf;
+    if (std::isfinite(lower) && lower > -kHighsInf)
+      maximum_hi = std::max(hi(residual_lo*lower), hi(residual_hi*lower));
+    if (std::isfinite(upper) && upper < kHighsInf)
+      maximum_hi = std::max({maximum_hi, hi(residual_lo*upper), hi(residual_hi*upper)});
+    if (!std::isfinite(maximum_hi))
+      return finish(false, "objective transfer has no finite global box enclosure");
+    transfer_hi = hi(transfer_hi+maximum_hi);
+  }
+  stats.objective_transfer_loss = std::nextafter(static_cast<double>(transfer_hi),
+                                               std::numeric_limits<double>::infinity());
+  if (!std::isfinite(stats.objective_transfer_loss))
+    return finish(false, "nonfinite objective transfer loss enclosure");
+  // The MIP LP itself has ZERO offset. Loss compensation precedes subtracting
+  // CURRENT offset, then the independent delivered-row tiny-drop repair.
+  long double rhs = lo(lo((long double)floor.lower-stats.objective_transfer_loss)-reduced.offset_);
+  std::vector<HighsInt> indices;
+  std::vector<double> values;
+  const double tiny = mipsolver.options_mip_->small_matrix_value;
+  for (HighsInt j = 0; j < reduced.num_col_; ++j) {
+    const double cost = reduced.col_cost_[j];
+    if (!std::isfinite(cost) || std::abs(cost) >= mipsolver.options_mip_->large_matrix_value)
+      return finish(false, "current objective coefficient exceeds delivery allowance");
+    if (cost == 0) continue;
+    if (std::abs(cost) <= tiny) {
+      // On a signed, transformed variable the omitted contribution can be
+      // positive OR negative. Use its MAXIMUM over the full global box.
+      const double extreme = cost > 0 ? getDomain().col_upper_[j] :
+                                       getDomain().col_lower_[j];
+      if (!std::isfinite(extreme) ||
+          (cost > 0 ? extreme >= kHighsInf : extreme <= -kHighsInf))
+        return finish(false, "tiny objective coefficient needs an infinite box extreme");
+      rhs = lo(rhs-hi((long double)cost*extreme));
+    } else {
+      indices.push_back(j);
+      values.push_back(cost);
+    }
+  }
+  const double delivered_rhs = std::nextafter(static_cast<double>(rhs),
+                                             -std::numeric_limits<double>::infinity());
+  stats.reduced_rhs = delivered_rhs;
+  if (indices.empty()) return finish(false, "no retained objective coefficients");
+  if (!std::isfinite(rhs) || !std::isfinite(delivered_rhs) ||
+      std::abs(delivered_rhs) >= mipsolver.options_mip_->infinite_bound)
+    return finish(false, "nonfinite or excessive compensated floor RHS");
+  if (checkLimits()) return finish(true, "user limit reached before pool registration");
+  // No incumbent, branching, separation policy, or existing pool reset.
+  // The explicit kGe interface performs the sole sign conversion in place.
+  // Ordinary pool dedup ignores RHS. This stronger proved floor must not
+  // disappear merely because a parallel weaker cut is already in use.
+  const HighsInt cut = getCutPool().addCut(
+      mipsolver, indices.data(), values.data(), indices.size(), delivered_rhs,
+      HighsCutSense::kGe, false, false, false, false, true);
+  if (cut < 0) return finish(false, "objective floor registration refused");
+  ++stats.pooled;
+  HighsCutSet selected;
+  if (!getCutPool().selectCutForLp(cut, selected))
+    return finish(false, "registered floor could not enter active LP");
+  const HighsInt previous_rows = getLp().numRows();
+  getLp().addCuts(selected);
+  if (getLp().numRows() != previous_rows+1) {
+    mipsolver.modelstatus_ = HighsModelStatus::kSolveError;
+    return finish(true, "active LP refused registered objective floor");
+  }
+  ++stats.delivered;
+  {
+    // Legacy iteration-limit IPM recovery has its own request. Cap that
+    // request as well as ordinary re-solves, only during this new feature.
+    // Restoration also covers exceptions and leaves normal solve behavior
+    // unchanged outside this narrow scope.
+    struct RecoveryDeadlineScope {
+      HighsLpRelaxation& lp;
+      double previous;
+      ~RecoveryDeadlineScope() { lp.setRecoveryWallDeadline(previous); }
+    } scope{getLp(), getLp().recoveryWallDeadline()};
+    getLp().setRecoveryWallDeadline(std::min(scope.previous, mipsolver.options_mip_->time_limit));
+    status = evaluateRootLp(worker);
+  }
+  stats.objective_after = getLp().getObjective()+reduced.offset_;
+  rootlp_solved_ = getLp().scaledOptimal(status);
+  if (rootlp_solved_) rootlpsol = getLp().colValues();
+  if (status == HighsLpRelaxation::Status::kInfeasible ||
+      status == HighsLpRelaxation::Status::kUnbounded)
+    return finish(true, "ordinary root evaluation completed the root");
+  if (checkLimits()) return finish(true, "user limit reached during floor re-solve");
+  if (!getLp().scaledOptimal(status)) {
+    if (mipsolver.modelstatus_ == HighsModelStatus::kNotset)
+      mipsolver.modelstatus_ = HighsModelStatus::kSolveError;
+    return finish(true, "ordinary root floor re-solve failed");
+  }
+  return finish(false, "registered one global floor and re-evaluated root");
+}
+
 void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
   // The analytic centre only feeds central rounding (a heuristic that cannot
   // produce complementarity-feasible points) and bound fixing; skip the IPM
@@ -6567,6 +6786,10 @@ restart:
     mipsolver.mipdata_->queryExternalSolution(
         mipsolver.solution_objective_,
         kExternalMipSolutionQueryOriginEvaluateRootNode4);
+
+  // Opt-in delivery AFTER all existing root cut/heuristic call points. The
+  // disabled path is a single metadata check; existing policies are intact.
+  if (applyDeferredObjectiveFloor(worker, status)) return clockOff(profiling);
 
   removeFixedIndices();
   if (getLp().basisValid()) getLp().removeObsoleteRows();

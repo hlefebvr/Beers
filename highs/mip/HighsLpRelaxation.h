@@ -146,6 +146,9 @@ class HighsLpRelaxation {
   // itself and replaces the warm basis wholesale; "no valid bound" is the
   // correct probe semantics for a limit-out.
   bool allow_recovery_resolve_ = true;
+  // Default preserves legacy recovery behavior. A narrowly scoped caller
+  // can cap every recovery LP by the main MIP's absolute wall deadline.
+  double recovery_wall_deadline_ = kHighsInf;
   std::unique_ptr<HighsNodeLpTrace> node_lp_trace_;
   bool node_lp_trace_attempted_ = false;
   bool tree_lp_trace_context_ = false;
@@ -438,6 +441,8 @@ class HighsLpRelaxation {
   // Disable the IPM / presolve recovery re-solves on limit/error exits
   // (probe LPs: treat a limit-out as "no valid bound").
   void setNoRecoveryResolve() { allow_recovery_resolve_ = false; }
+  double recoveryWallDeadline() const { return recovery_wall_deadline_; }
+  void setRecoveryWallDeadline(double deadline) { recovery_wall_deadline_ = deadline; }
 
   double computeBestEstimate(const HighsPseudocost& ps) const;
 

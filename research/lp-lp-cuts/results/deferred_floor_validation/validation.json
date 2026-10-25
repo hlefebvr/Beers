@@ -1,0 +1,11 @@
+{
+  "bilevel_tests": 198,
+  "bilevel_passed": 198,
+  "ordinary_cases": 116,
+  "ordinary_assertions": 2071,
+  "ordinary_passed": true,
+  "core_fixture_checks": 84,
+  "fixture_change": "process-local HBS_PRESOLVE_COMPL_PROBING=0 leaves generic presolve active and root gap live",
+  "mechanism_only": true,
+  "paired_300s_pending": true
+}

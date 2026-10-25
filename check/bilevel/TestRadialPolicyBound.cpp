@@ -90,6 +90,45 @@ int main() {
         std::abs(target.getObjectiveValue()-.75) < 1e-6,
         "delivered row raises the HPR bound to the independently known three-quarters");
 
+  Highs deferred;
+  util::hgs_init(deferred); util::ModelBuilder::hpr(deferred, raw);
+  check(deferred.changeObjectiveOffset(2.25) == HighsStatus::kOk,
+        "deferred binding control has a genuine nonzero original offset");
+  radial::Settings late;
+  late.deferred_delivery = true;
+  const auto queued = radial::add_root_bound(deferred, raw, 3., late);
+  const auto& scalar = deferred.getLp().bilevel_.deferred_objective_floor;
+  check(queued.valid && queued.queued == 1 && queued.added == 0 &&
+        deferred.getNumRow() == rows && scalar.enabled &&
+        scalar.lower <= 3. && scalar.lower > 3.-1e-8 &&
+        scalar.original_offset == 2.25 && scalar.original_cost == deferred.getLp().col_cost_,
+        "late binding registers the full objective floor without an early row");
+  check(deferred.getLp().bilevel_.empty(),
+        "a deferred scalar alone does not enable bilevel or MIP routing");
+  util::hgs_optimize(deferred);
+  check(deferred.getModelStatus() == HighsModelStatus::kOptimal &&
+        std::abs(deferred.getObjectiveValue()-2.25) < 1e-8,
+        "pure LP ignores the deferred scalar and retains its original relaxation bound");
+  check(deferred.clearDeferredObjectiveFloor() == HighsStatus::kOk &&
+        !deferred.getLp().bilevel_.deferred_objective_floor.enabled,
+        "clearing deferred metadata leaves the ordinary model intact");
+  Highs changed_objective;
+  util::hgs_init(changed_objective); util::ModelBuilder::hpr(changed_objective, raw);
+  changed_objective.changeColCost(raw.ul_num_primal_vars, 2.);
+  const auto changed = radial::add_root_bound(changed_objective, raw, 3., late);
+  check(changed.valid && !changed.queued && !changed.added &&
+        changed_objective.getNumRow() == rows &&
+        !changed_objective.getLp().bilevel_.deferred_objective_floor.enabled,
+        "a differing target objective cannot inherit the profit certificate as its scalar floor");
+  Highs scaled_target;
+  util::hgs_init(scaled_target); util::ModelBuilder::hpr(scaled_target, raw);
+  scaled_target.setOptionValue("user_objective_scale", 1);
+  const auto scaled = radial::add_root_bound(scaled_target, raw, 3., late);
+  check(scaled.valid && !scaled.queued && !scaled.added &&
+        scaled_target.getNumRow() == rows &&
+        !scaled_target.getLp().bilevel_.deferred_objective_floor.enabled,
+        "unsupported scaling refuses deferred delivery without an early-row fallback");
+
   Highs partial_target;
   util::hgs_init(partial_target); util::ModelBuilder::hpr(partial_target, raw);
   radial::Settings two_branches;
@@ -131,6 +170,19 @@ int main() {
         annotated.getLp().bilevel_.pairs[0].first == pairs[0].first &&
         annotated.getLp().bilevel_.pairs[0].second == pairs[0].second,
         "continuous policy certification preserves target integer types and pair indices");
+  Highs late_annotated;
+  util::hgs_init(late_annotated); util::ModelBuilder::hpr(late_annotated, binary_raw);
+  late_annotated.addComplementarityPair(2, 3);
+  const auto late_types = late_annotated.getLp().integrality_;
+  const int late_rows = late_annotated.getNumRow();
+  const auto integer_queued = radial::add_root_bound(late_annotated, binary_raw, 3., late);
+  check(integer_queued.valid && integer_queued.queued == 1 && integer_queued.added == 0 &&
+        integer_queued.lower_bound >= .5-1e-6 && integer_queued.lower_bound <= .5+1e-9 &&
+        late_annotated.getNumRow() == late_rows && late_annotated.getLp().integrality_ == late_types &&
+        late_annotated.getLp().bilevel_.pairs.size() == 1 &&
+        late_annotated.getLp().bilevel_.pairs[0].first == 2 &&
+        late_annotated.getLp().bilevel_.pairs[0].second == 3,
+        "queued continuous-relaxation floor preserves target integer types and pair indices");
   unsetenv("HBS_RADIAL_POLICY_BOUND");
   highs::bilevel::core::vector_price_bound::Data cover_data;
   std::string reason;

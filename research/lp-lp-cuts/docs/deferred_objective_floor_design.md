@@ -1,6 +1,6 @@
 # Deferred delivery of a certified objective floor
 
-Status: architectural proposal only. No implementation or measured benefit.
+Status: first implementation prepared, unbuilt and unexecuted. No measured benefit.
 This changes the delivery time of an existing certified scalar bound; it is
 not a new mathematical cutting-plane principle or a novelty claim.
 
@@ -98,9 +98,39 @@ Use the current MIP model's unscaled reduced costs and its current offset.
 Fixed-column elimination and restart presolve can change that offset. Do not
 subtract only the initial offset, map original profit columns with
 `getOrigColIndex` alone, or apply an internal simplex cost scale. The LP
-interface handles its backend's internal scaling. This relies on the solver's
-existing presolve objective-preservation contract; no new claim of exact
-arbitrary floating presolve recovery is made.
+interface handles its backend's internal scaling. Current costs plus offset
+alone are insufficient: presolve can explicitly zero tiny transformed costs,
+and large signed variable bounds can amplify the lost contribution.
+
+The prepared implementation therefore verifies a restricted original-objective
+recovery and bounds its loss before constructing this row. Only original
+nonzero-cost columns that survive as untransformed identities or recover as
+forced `FixedCol` constants are accepted. Chosen, poisoned, scaled, merged or
+substituted recovery refuses delivery. This avoids trusting rounded or
+dropped coefficients in a general composed affine recovery map. Even an
+apparently simple composed substitution is outside the first-version contract.
+
+Let `f_recovered` be the original full objective reconstructed under these
+restricted identities and constants, and `f_current` the current reduced
+full objective. Independently enclose
+
+```
+f_recovered - f_current <= objective_transfer_loss
+```
+
+over the complete current global boxes, with upper rounding on the fixed
+constant accumulation and signed residual products. Exactly equal recovered
+and current coefficients have exactly zero residual and are skipped, avoiding
+a spurious interval around zero on an unbounded variable. A needed infinite
+extreme refuses delivery. The delivered current-cost RHS starts at
+
+```
+down(L_model - objective_transfer_loss - current_offset),
+```
+
+before the separate retained-row tiny-coefficient compensation below. The
+loss and refusal reason are logged explicitly. No HPresolve rule, cost-dropping
+policy or baseline presolve behavior changes.
 
 The reduced costs can be signed and can involve transformed variables. A
 tiny coefficient dropped from a `>=` row needs compensation
@@ -207,9 +237,17 @@ arbitrary original-coordinate cuts would be substantially broader.
   A useful bound or retained cut fingerprint alone is not a runtime result.
 
 Log the certified bound and witness signature, original and reduced offsets,
-compensated RHS, epoch/stage, pool versus LP delivery, baseline cut counts and
+objective-transfer loss, compensated RHS, epoch/stage, pool versus LP delivery, baseline cut counts and
 fingerprints, root objective before/after, solve status, delivery/re-solve time
 and remaining user wall allowance.
+
+The prepared global-pool bypass is scoped to this proved floor: ordinary
+parallel-row deduplication ignores RHS and can otherwise reject a stronger
+floor because a weaker parallel cut is already in use. It adds a separate
+slot without changing or deleting the older cut; default deduplication stays
+unchanged. A feature-scoped LP recovery deadline also bounds the legacy IPM
+iteration-limit rescue requests during the extra root solve, with restoration
+afterward. Ordinary recovery behavior outside this feature is unchanged.
 
 A later name-free activation rule could prefer early delivery only when a
 certified lower and genuinely guarded feasible upper already close the user's

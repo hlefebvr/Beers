@@ -1,0 +1,97 @@
+ok:   keep the root gap open while retaining ordinary presolve transformations
+ok:   scalar metadata changes no row, cost, bound or pure-LP routing
+ok:   registration snapshots full objective costs and nonzero offset
+ok:   explicit clear releases the proof snapshot
+ok:   nonfinite scalar proofs are refused
+ok:   nonfinite scalar proofs are refused
+ok:   unsupported user objective scale refuses registration
+ok:   unsupported user bound scale refuses registration
+ok:   maximization refuses the minimization-only contract
+ok:   model clear discards deferred proof metadata
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   initialize serial scheduler
+deferred-control late=0 presolve=1 signed=0 stale=0 weak=0 tiny=0 loss=0 status=7 objective=20 hooks=1 attempts=0 pooled=0 delivered=0 before=19.5 rhs=-inf offset=19 columns=3 witness=inf reason=
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   initialize serial scheduler
+ok:   register a fresh slack global cut for lifecycle control
+ok:   exact-one selection retains row, pool identity and CSR shape despite zero efficacy
+ok:   an in-use slot cannot be selected twice
+ok:   a released slot can be selected again
+ok:   a retracted/deleted slot is refused without a fake LP reference
+ok:   negative pool indices are refused
+deferred-control late=1 presolve=1 signed=0 stale=0 weak=0 tiny=0 loss=0 status=7 objective=20 hooks=1 attempts=1 pooled=1 delivered=1 before=19.5 rhs=1 offset=19 columns=3 witness=inf reason=ordinary root evaluation completed the root
+ok:   empty metadata preserves the independent baseline optimum with no consumer work
+ok:   exactly one floor is registered and delivered after the existing root-done hook
+ok:   feature-scoped recovery wall deadline is restored after the extra root solve
+ok:   baseline root rows, pool count and objective survive untouched up to insertion
+ok:   fixed positive-cost elimination moves the offset and the floor re-solve uses current units
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   initialize serial scheduler
+deferred-control late=1 presolve=0 signed=0 stale=0 weak=0 tiny=0 loss=0 status=7 objective=20 hooks=1 attempts=1 pooled=1 delivered=1 before=19.5 rhs=7 offset=13 columns=4 witness=inf reason=ordinary root evaluation completed the root
+ok:   unpresolved delivery includes fixed-column costs instead of double-counting their offset
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   initialize serial scheduler
+deferred-control late=1 presolve=0 signed=1 stale=0 weak=0 tiny=0 loss=0 status=7 objective=20 hooks=1 attempts=1 pooled=1 delivered=1 before=19.5 rhs=-1 offset=21 columns=4 witness=inf reason=ordinary root evaluation completed the root
+ok:   signed reduced costs and a negative floor RHS preserve the independent optimum
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   initialize serial scheduler
+deferred-control late=1 presolve=1 signed=0 stale=0 weak=1 tiny=0 loss=0 status=7 objective=20 hooks=1 attempts=1 pooled=1 delivered=1 before=19.5 rhs=1 offset=19 columns=3 witness=inf reason=ordinary root evaluation completed the root
+ok:   strong deferred floor is delivered despite an in-use parallel weaker pooled row
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   initialize serial scheduler
+deferred-control late=1 presolve=0 signed=0 stale=0 weak=0 tiny=1e-10 loss=0 status=7 objective=20 hooks=1 attempts=1 pooled=1 delivered=1 before=19.5 rhs=7 offset=13 columns=5 witness=inf reason=ordinary root evaluation completed the root
+ok:   tiny signed cost is compensated at its true maximum over the signed global box
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   initialize serial scheduler
+deferred-control late=1 presolve=0 signed=0 stale=0 weak=0 tiny=1e-10 loss=0 status=7 objective=20 hooks=1 attempts=1 pooled=0 delivered=0 before=19.5 rhs=-inf offset=13 columns=5 witness=inf reason=tiny objective coefficient needs an infinite box extreme
+ok:   required infinite tiny-cost extreme refuses delivery despite a finite original optimum
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   initialize serial scheduler
+deferred-control late=1 presolve=0 signed=0 stale=0 weak=0 tiny=-1e-10 loss=0 status=7 objective=20 hooks=1 attempts=1 pooled=1 delivered=1 before=19.5 rhs=7 offset=13 columns=5 witness=inf reason=ordinary root evaluation completed the root
+ok:   tiny signed cost is compensated at its true maximum over the signed global box
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   initialize serial scheduler
+deferred-control late=1 presolve=0 signed=0 stale=0 weak=0 tiny=-1e-10 loss=0 status=7 objective=20 hooks=1 attempts=1 pooled=0 delivered=0 before=19.5 rhs=-inf offset=13 columns=5 witness=inf reason=tiny objective coefficient needs an infinite box extreme
+ok:   required infinite tiny-cost extreme refuses delivery despite a finite original optimum
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   change the original objective after registration for stale guard
+ok:   initialize serial scheduler
+deferred-control late=1 presolve=1 signed=0 stale=1 weak=0 tiny=0 loss=0 status=7 objective=20.1 hooks=1 attempts=1 pooled=0 delivered=0 before=19.55 rhs=-inf offset=19 columns=3 witness=inf reason=stale or nonfinite original objective registration
+ok:   an objective change after registration is refused before pool mutation
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   initialize serial scheduler
+deferred-control late=0 presolve=1 signed=0 stale=0 weak=0 tiny=0 loss=1 status=7 objective=257 hooks=1 attempts=0 pooled=0 delivered=0 before=0.5 rhs=-inf offset=0 columns=3 witness=1 reason=
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   initialize serial scheduler
+deferred-control late=1 presolve=1 signed=0 stale=0 weak=0 tiny=0 loss=1 status=7 objective=257 hooks=1 attempts=1 pooled=0 delivered=0 before=0.5 rhs=-inf offset=0 columns=3 witness=1 reason=original objective has poisoned/chosen/transformed recovery
+ok:   large-bound objective cancellation preserves the independently known original optimum257
+ok:   the live presolved witness loses256 objective units before the consumer is attempted
+ok:   large-bound cancelled tiny cost is refused or compensated, never an invalid z>=257 floor
+ok:   load independent nonzero-offset complementarity control
+ok:   register the genuine x*y=0 constraint
+ok:   register independently known full objective floor20 without a row
+ok:   initialize serial scheduler
+deferred-control late=1 presolve=1 signed=0 stale=0 weak=0 tiny=0 loss=0 status=13 objective=inf hooks=0 attempts=0 pooled=0 delivered=0 before=-inf rhs=-inf offset=inf columns=-1 witness=inf reason=
+ok:   an exhausted user deadline never registers or delivers a floor

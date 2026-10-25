@@ -970,8 +970,10 @@ KktReformulation::add_radial_policy_root_bound(Real wall_cap)
       {
         radial_certified_floor_ = 0;
         if (!response_certificate_data_ || !radial_policy_bound::enabled()) return 0;
+        radial_policy_bound::Settings settings;
+        settings.deferred_delivery = util::hbs_env_on("HBS_RADIAL_POLICY_BOUND_LATE", false);
         const auto stats = radial_policy_bound::add_root_bound(model_,
-            *response_certificate_data_, wall_cap);
+            *response_certificate_data_, wall_cap, settings);
         if (stats.valid && std::isfinite(stats.lower_bound))
           radial_certified_floor_ = std::max(radial_certified_floor_, stats.lower_bound);
         return stats.added;

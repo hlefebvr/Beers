@@ -11,6 +11,7 @@ namespace highs::bilevel::core::radial_policy_bound {
 
 struct Settings {
   double time_limit = 5.0;
+  bool deferred_delivery = false;
   int max_items = 2000;
   int max_resources = 64;
   int max_leader_budgets = 64;
@@ -34,6 +35,8 @@ struct Stats : BoundResult {
   bool enabled = false;
   bool matched = false;
   int added = 0;
+  int queued = 0;
+  bool deferred_delivery = false;
 };
 
 bool enabled();

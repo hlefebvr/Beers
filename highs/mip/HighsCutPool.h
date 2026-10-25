@@ -214,6 +214,12 @@ class HighsCutPool {
 
   void separateLpCutsAfterRestart(HighsCutSet& cutset);
 
+  // Serial root-only delivery of exactly one registered, inactive cut.
+  // Bypasses efficacy/parallelism selection while retaining ordinary pool
+  // reference/age bookkeeping. Requires an empty cutset. No mutation on
+  // refusal (deleted/retracted/in-use slot, invalid index or nonempty set).
+  bool selectCutForLp(HighsInt cut, HighsCutSet& cutset);
+
   bool cutIsIntegral(HighsInt cut) const { return (rowintegral[cut] != 0); }
 
   HighsInt getNumCuts() const {
@@ -232,11 +238,14 @@ class HighsCutPool {
   // pool stores every cut as a'x <= rhs, so a kGe caller's coefficients and
   // rhs are negated IN PLACE here; the caller must not negate by hand.
   // `sense` is required -- see HighsCutSense.h for why.
+  // The opt-in bypass is for a caller that MUST retain a proved stronger
+  // parallel row: ordinary deduplication intentionally ignores RHS. It
+  // appends a separate slot and never changes an existing/in-use cut.
   HighsInt addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
                   double* Rvalue, HighsInt Rlen, double rhs,
                   HighsCutSense sense, bool integral = false,
                   bool propagate = true, bool extractCliques = true,
-                  bool isConflict = false);
+                  bool isConflict = false, bool bypass_duplicate_check = false);
 
   HighsInt getRowLength(HighsInt row) const {
     return matrix_.getRowEnd(row) - matrix_.getRowStart(row);

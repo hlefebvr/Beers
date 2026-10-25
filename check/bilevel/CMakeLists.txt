@@ -20,6 +20,30 @@ if(BUILD_BILEVEL)
 
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
+  add_executable(hbs-test-deferred-floor TestDeferredObjectiveFloor.cpp)
+  target_link_libraries(hbs-test-deferred-floor PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-deferred-floor PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_deferred_objective_floor COMMAND hbs-test-deferred-floor)
+  set_tests_properties(hbs_unit_deferred_objective_floor PROPERTIES TIMEOUT 120)
+  foreach(_late_mode lp-lp mip-lp)
+    foreach(_late_parent 0 1)
+      set(_late_args --forbid "radial-policy-bound")
+      if(_late_parent STREQUAL "1")
+        set(_late_args --require [=[radial-policy-bound.*matched=1.*added=0.*queued=1.*delivery=late]=])
+      endif()
+      add_test(NAME "hbs_radial_deferred_${_late_mode}_${_late_parent}"
+        COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_POLICY_BOUND=${_late_parent}
+          HBS_RADIAL_POLICY_BOUND_LATE=1 HBS_RADIAL_VALUE_CGLP=0
+          HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
+          HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0
+          HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+          ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+          --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+          --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+          --time-limit 30 --relaxation ${_late_mode} --threads 1 --require-optimal ${_late_args})
+    endforeach()
+  endforeach()
+
   add_executable(hbs-test-radial-value-cglp TestRadialValueCglpCuts.cpp)
   target_link_libraries(hbs-test-radial-value-cglp PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-radial-value-cglp PRIVATE cxx_std_17)

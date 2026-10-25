@@ -1361,6 +1361,20 @@ class Highs {
    */
   HighsStatus setMipHeuristicHook(HighsMipHeuristicHook* hook);
 
+  // Opt-in scalar floor on this model's FULL minimization objective,
+  // including its offset. The caller must prove validity for every feasible
+  // competitive solution and clear it before relaxing that proof's domain.
+  // First version: linear minimization and zero user objective/bound scales.
+  // No immediate row/bound change or new MIP routing. At the end of ordinary
+  // root processing the MIP core checks the objective snapshot and appends
+  // one global floor using CURRENT reduced costs/offset. Transfer supports
+  // only untransformed identity or forced-fixed objective columns and
+  // compensates any finite objective-loss enclosure; other recoveries
+  // refuse delivery. Pure LP solves do not consume it. Re-registration
+  // replaces the previous floor.
+  HighsStatus setDeferredObjectiveFloor(double lower);
+  HighsStatus clearDeferredObjectiveFloor();
+
   /**
    * @brief Start callback of given type
    */

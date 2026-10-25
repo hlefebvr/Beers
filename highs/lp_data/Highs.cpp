@@ -2748,6 +2748,30 @@ HighsStatus Highs::setMipHeuristicHook(HighsMipHeuristicHook* hook) {
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::setDeferredObjectiveFloor(double lower) {
+  const auto& lp = model_.lp_;
+  if (!std::isfinite(lower) || std::abs(lower) >= kHighsInf ||
+      lp.sense_ != ObjSense::kMinimize || model_.hessian_.dim_ != 0 ||
+      options_.user_objective_scale != 0 || options_.user_bound_scale != 0 ||
+      !std::isfinite(lp.offset_) || std::abs(lp.offset_) >= kHighsInf ||
+      lp.col_cost_.size() != std::size_t(lp.num_col_))
+    return HighsStatus::kError;
+  for (double cost : lp.col_cost_)
+    if (!std::isfinite(cost) || std::abs(cost) >= kHighsInf)
+      return HighsStatus::kError;
+  auto& floor = model_.lp_.bilevel_.deferred_objective_floor;
+  floor.lower = lower;
+  floor.original_offset = lp.offset_;
+  floor.original_cost = lp.col_cost_;
+  floor.enabled = true;
+  return HighsStatus::kOk;
+}
+
+HighsStatus Highs::clearDeferredObjectiveFloor() {
+  model_.lp_.bilevel_.deferred_objective_floor.clear();
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::setCallback(HighsCallbackFunctionType user_callback,
                                void* user_callback_data) {
   this->callback_.clear();

@@ -1053,3 +1053,40 @@ comparefullcoverage/signatures/rootrows+pool/costproof;nopreclaimedbaseline
 trajectoryidenticalwithoutobservation. Maintainordinarycoregateoffno-op. Need
 significantnewOR15valueandautomaticstructuralportfolio(name-free), notstopafter
 repeated4/5/29positives. Continueactiveacrossthisexplicitquotaautopause.
+
+
+## Seventh automatic reset resume; deferred floor validated, 2026-10-25 01:58 UTC
+
+Waitthrough01:50:07completedwithoutprompt; fresh0%reset06:50:13. Historical
+resource/theorythreadsnotliveafterenvironmentrefresh; rootspawnedONLYnew
+/root/deferred_fixture (forknone) tofixunit, no coreedits. Itfoundexisting
+HBS_PRESOLVE_COMPL_PROBING=0 keepsrootgaplivewhileALLgenericpresolveenabled;
+no artificialpresolverulemaskneeded. StrongassertionspreservedandnowLIVE:
+84corechecks,normalbaseline/latehooks1,offset13→19,RHS1,knownopt20, weakparallel
+cutmustdeliverscalar;staleguardattempt1safe;largeq=v tinycostcasebefore.5,
+knownoriginal257vsreduced1, consumerattempt1saferefusestransformedrecovery,
+bothactualopt257. SourceSHAunit fba047c3ff3c06aa49b387fa83428913a50ad08ea3aa14b8455a065a5eed1acb.
+All198hbsFULLPASS25.15s. Nativecoreunchangedfromprior197+ordinarychecks:
+2071assertions/116ordinarycasesPASS (MIP,presolve,rules,data,callbacks,userscale).
+No competingtimings. Sourcecore+rootbindingreadytocommit/pin, defaultofflatechild.
+
+RealOR15_6diagnostic(t60,notperformanceverdict): queuedglobalradialL22991.0933,
+corepost-root-donepooled1/delivered1, baselinepool119/rows243, root17625.8383→
+22991.0933, transferloss4.94e-324 (negligible), extrarootLP.0022s, finalgap4.56%.
+Comparemainbaselineinitialrootbound17625.8383 capturedoldcontrols; needPAIRED
+newpinfull5case300scontrol/early/late andcompletehash/reference/allpairs audit,
+thenheldoutseedrepeatsifpositive. Rootwillfreezeexecutable+librarywithsourcecommit,
+18knownobjectiveactualconfigurationpreflights, max3jobs/thread1sequentialarms.
+No sourcebuildorLPexplorationduringnewtimings. OrdinarytestALL_TESTS=ON remains
+configured, sourcecoreincludesnonmutatinggetNumColIndex getterneededbyguard.
+No bogusclaimHBSold193oncurrentcode; newvalidationartifactssaved.
+
+All4valuecampaignsfinalizedDB302preserves239live, oldexperimentsreproducible.
+PortfolioK2/K3negativeproofsgzipcommitted; nonewportfolionative planned. Newlate
+featuremetadataoffordinarypathsame bytests, min/linear/unscaledfirstversion,
+exactoriginalobjective-snapshot+restrictedidentity/forcedfixedrecoveryenvelope,
+signedglobalboxdrop/refusal, delayedpost-rootdonepoolinsert+normalLPreeval,
+epochfreshrestartrows, scopedduplicatededupbypass/defaultfalse, IPMdeadlineRAII.
+AutomaticpriceactivationSTILL1/2only. Needhigherpositive+name-freeautomatic
+performanceportfolio, fullOR35censusafterchangingdefaults, regularpushes/PRupdates.
+OriginalobjectiveACTIVE (allORhigherespecially15), don'tstopatother4/5/29positives.

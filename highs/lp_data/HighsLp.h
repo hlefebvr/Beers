@@ -316,6 +316,26 @@ class HighsLp {
   };
 
   struct HighsBilevelAnnotations {
+    // An opt-in, caller-certified bound on the ORIGINAL full minimization
+    // objective. Consumed only after ordinary root cuts and heuristics.
+    // No indices to remap: the consumer reads orig_model_ and reconstructs
+    // the row from each epoch's current costs/offset with a conservative
+    // original-objective loss enclosure. Does not trigger MIP
+    // routing or belong to empty(). Changing/relaxing the proof's domain
+    // is the caller's responsibility; the objective snapshot is checked.
+    struct DeferredObjectiveFloor {
+      bool enabled = false;
+      double lower = -kHighsInf;
+      double original_offset = 0.0;
+      std::vector<double> original_cost;
+      void clear() {
+        enabled = false;
+        lower = -kHighsInf;
+        original_offset = 0.0;
+        original_cost.clear();
+      }
+    };
+    DeferredObjectiveFloor deferred_objective_floor;
     // Populated only under HBS_SD_CAPBOUND_LAZY; empty otherwise.
     HighsSdCapBoundData sd_capbound;
     // Complementarity pairs (s_i, lambda_i) requiring s_i * lambda_i = 0,
@@ -443,6 +463,7 @@ class HighsLp {
              sd_template.base_index.empty() && follower_free_duals.empty();
     }
     void clear() {
+      deferred_objective_floor.clear();
       sd_capbound.clear();
       pairs.clear();
       row_pairs.clear();

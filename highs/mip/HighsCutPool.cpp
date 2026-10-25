@@ -506,6 +506,40 @@ void HighsCutPool::separate(const std::vector<double>& sol,
   cutset.ARstart_[cutset.numCuts()] = offset;
 }
 
+bool HighsCutPool::selectCutForLp(HighsInt cut, HighsCutSet& cutset) {
+  if (!cutset.empty() || cut < 0 || cut >= (HighsInt)rhs_.size() ||
+      rhs_[cut] == kHighsInf || isRetracted(cut) || ages_[cut] < 0 ||
+      numLps_[cut].load(std::memory_order_relaxed) != 0)
+    return false;
+  const HighsInt start = matrix_.getRowStart(cut);
+  const HighsInt end = matrix_.getRowEnd(cut);
+  if (end <= start) return false;
+  // Allocate/copy before altering pool state. The caller then hands this
+  // set directly to HighsLpRelaxation::addCuts, just like ordinary selection.
+  HighsCutSet selected;
+  selected.cutindices.push_back(cut);
+  selected.cutpools.push_back(index_);
+  selected.resize(end - start);
+  selected.ARstart_[0] = 0;
+  selected.ARstart_[1] = end - start;
+  selected.upper_[0] = rhs_[cut];
+  std::copy(matrix_.getARindex() + start, matrix_.getARindex() + end,
+            selected.ARindex_.begin());
+  std::copy(matrix_.getARvalue() + start, matrix_.getARvalue() + end,
+            selected.ARvalue_.begin());
+  cutset = std::move(selected);
+  --ageDistribution[ages_[cut]];
+  ++numLpCuts;
+  if (matrix_.columnsLinked(cut)) {
+    propRows.erase(std::make_pair(ages_[cut], cut));
+    propRows.emplace(-1, cut);
+  }
+  numLps_[cut].store(1, std::memory_order_relaxed);
+  ages_[cut] = -1;
+  assert((HighsInt)propRows.size() == numPropRows);
+  return true;
+}
+
 void HighsCutPool::separateLpCutsAfterRestart(HighsCutSet& cutset) {
   // should only be called after a restart with a fresh row matrix right now
   assert(matrix_.getNumDelRows() == 0);
@@ -551,7 +585,7 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
                               double* Rvalue, HighsInt Rlen, double rhs,
                               HighsCutSense sense, bool integral,
                               bool propagate, bool extractCliques,
-                              bool isConflict) {
+                              bool isConflict, bool bypass_duplicate_check) {
   // Normalize to the pool's storage form a'x <= rhs.  a'x >= rhs is the same
   // inequality as (-a)'x <= -rhs, so negate coefficients and rhs together.
   if (sense == HighsCutSense::kGe) {
@@ -586,13 +620,14 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
 
   // Warning: This global duplicate check assumes the global pool doesn't
   // have cuts added or deleted during time when local pools can add a cut.
-  if (this != &mipsolver.mipdata_->getCutPool()) {
+  if (!bypass_duplicate_check && this != &mipsolver.mipdata_->getCutPool()) {
     if (mipsolver.mipdata_->getCutPool().isDuplicate(h, normalization, Rindex,
                                                      Rvalue, Rlen, rhs)) {
       return -1;
     }
   }
-  if (isDuplicate(h, normalization, Rindex, Rvalue, Rlen, rhs)) return -1;
+  if (!bypass_duplicate_check &&
+      isDuplicate(h, normalization, Rindex, Rvalue, Rlen, rhs)) return -1;
 
   // if (Rlen > 0.15 * matrix_.numCols())
   //   printf("cut with len %d not propagated\n", Rlen);

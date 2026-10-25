@@ -1,0 +1,4 @@
+Filters: [highs_test_mip_solver],[highs_test_presolve],[highs_test_presolve_rules],[presolve-col-sing],[highs_data],[highs_callback],[highs-callback],[highs_user_scale]
+===============================================================================
+All tests passed (2071 assertions in 116 test cases)
+

@@ -167,6 +167,20 @@ struct HighsMipSolverData {
   // after a plunge completes and reads 0 for the entire first plunge.
   // Written serially before workers start; workers only read.
   bool root_eval_active_ = false;
+  // Deferred scalar delivery is opt-in metadata, never an environment read.
+  // Snapshot remains on orig_model_; rows are rebuilt per presolve epoch.
+  HighsInt deferred_floor_attempt_epoch_ = -1;
+  struct DeferredObjectiveFloorStats {
+    HighsInt attempts = 0;
+    HighsInt pooled = 0;
+    HighsInt delivered = 0;
+    double original_floor = -kHighsInf;
+    double reduced_rhs = -kHighsInf;
+    double objective_transfer_loss = kHighsInf;
+    double objective_before = -kHighsInf;
+    double objective_after = -kHighsInf;
+    std::string reason;
+  } deferred_floor_stats_;
   // The search block's title is printed once per solve, ahead of the first
   // root row; a restart re-enters the root but does not re-open the block.
   bool bnb_block_open_ = false;
@@ -1089,6 +1103,10 @@ struct HighsMipSolverData {
   HighsLpRelaxation::Status evaluateRootLp(HighsMipWorker& worker);
 
   void evaluateRootNode(HighsMipWorker& worker);
+  // Called after the existing kRootDone hook. True asks the caller to exit
+  // via its ordinary root clock/status path. No-op without metadata.
+  bool applyDeferredObjectiveFloor(HighsMipWorker& worker,
+                                  HighsLpRelaxation::Status& status);
   // Install sd_probe_basis (extended by the appended rows as basic) on the
   // root LP before its first solve when the SD gate was vacuous; returns
   // true iff a basis was installed.  HBS_SD_VACUOUS_SEED=0 disables.
