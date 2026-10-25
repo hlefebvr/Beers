@@ -4,7 +4,7 @@ import argparse,hashlib,itertools,json,math,re
 from pathlib import Path
 import analyze_lungo_native as audit
 
-TAGS={'radial':'radial-policy-bound','optimized':'optimized-radial-bound','cglp':'radial-cglp-cuts','value':'radial-value-cglp'}
+TAGS={'radial':'radial-policy-bound','optimized':'optimized-radial-bound','cglp':'radial-cglp-cuts','value':'radial-value-cglp','maximality':'packing-maximality-cuts'}
 
 def diagnostic_rows(text,tag):
     """Keep free-form refusal reasons and all numeric fields without losing inf."""
@@ -47,7 +47,7 @@ def main():
         lo=[r['dual'] for r in rs if r.get('dual') is not None and math.isfinite(r['dual'])];hi=[r['primal'] for r in rs if r.get('primal') is not None and math.isfinite(r['primal'])]
         if lo and hi:audit.REFERENCES[n]=(max(lo),min(hi))
     parse=audit.load_parser(e);runs={};groups={};total=0
-    table=['# Complete frozen-plan timing table','','Times include preparation and certification. All planned cases and regressions are retained.','','| Run | Instance | Status | Seconds | Gap (%) | Radial | Optimized | Leader CGLP | Value CGLP | Objective rows | Late queued | Late pooled | Late delivered |','|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+    table=['# Complete frozen-plan timing table','','Times include preparation and certification. All planned cases and regressions are retained.','','| Run | Instance | Status | Seconds | Gap (%) | Vector price | Radial | Optimized | Leader CGLP | Value CGLP | Maximality | Objective rows | Late queued | Late pooled | Late delivered |','|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     for family,arm,subset,seed,jobs in plan['plan']:
         name=f'lp-{family}-{arm}-s{seed}-300';directory=e/'results'/name;names=sorted(f.stem for f in (c/('instances-'+subset)).glob('*.aux'));assert names and {f.stem for f in directory.glob('*.log')}==set(names)
         run=audit.read_run([directory],names,parse,1e-4);assert not run['flags'],run['flags'];params=run['params'][0]
@@ -60,7 +60,7 @@ def main():
             assert not any(r[k] for k in ['critical_price_added','response_added','packing_policy_added','packing_precedence_added','packing_aggregate_added'])
             if arm=='control':assert not any(r[k+'_added'] for k in TAGS) and not r['vector_price_added'] and not r['radial_queued'] and not r['deferred_floor_attempts']
             gap='—' if r['gap_pct'] is None else f"{r['gap_pct']:.6g}"
-            table.append(f"| {name} | {n} | {r['status']} | {r['time']:.2f} | {gap} | {r['radial_added']} | {r['optimized_added']} | {r['cglp_added']} | {r['value_added']} | {r['value_objective_rows']} | {r['radial_queued']} | {r['deferred_floor_pooled']} | {r['deferred_floor_delivered']} |")
+            table.append(f"| {name} | {n} | {r['status']} | {r['time']:.2f} | {gap} | {r['vector_price_added']} | {r['radial_added']} | {r['optimized_added']} | {r['cglp_added']} | {r['value_added']} | {r['maximality_added']} | {r['value_objective_rows']} | {r['radial_queued']} | {r['deferred_floor_pooled']} | {r['deferred_floor_delivered']} |")
         runs[name]=run;groups.setdefault((family,subset,seed,jobs),[]).append(name);total+=len(names)
     pairs={}
     for names_in_group in groups.values():
