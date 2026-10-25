@@ -1,0 +1,5 @@
+repo=/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree
+build=/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+branch=feat/lp-lp-response-cuts
+commit=c941b6cc7727680aec3e17ebcee9b2c01473c8b7
+validation=Release;217hbs;15focused LP/MIP/auto controls;actual direct10/direct64/simplex and automaticOR29 diagnostics;validated native working tree committed unchanged; embedded build hash predates source commit

@@ -1,0 +1,77 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0"
+  },
+  "unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_WORK_SCALE",
+    "HBS_RADIAL_POLICY_BOUND"
+  ],
+  "variants": {
+    "control": {},
+    "radial": {
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    },
+    "direct": {
+      "HBS_PACKING_PRICE_MIXING_CUTS": "1"
+    },
+    "direct-radial": {
+      "HBS_PACKING_PRICE_MIXING_CUTS": "1",
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    }
+  },
+  "plan": [
+    [
+      "or15-direct-mixing",
+      "control",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15-direct-mixing",
+      "radial",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15-direct-mixing",
+      "direct",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15-direct-mixing",
+      "direct-radial",
+      "or15-5",
+      0,
+      3
+    ]
+  ]
+}

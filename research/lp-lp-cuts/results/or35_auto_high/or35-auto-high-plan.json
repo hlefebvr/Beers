@@ -1,0 +1,52 @@
+{
+  "common": {
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0"
+  },
+  "unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_WORK_SCALE",
+    "HBS_RADIAL_POLICY_BOUND"
+  ],
+  "variants": {
+    "control": {
+      "HBS_CRITICAL_PRICE_BOUND": "0",
+      "HBS_VECTOR_PRICE_BOUND": "0",
+      "HBS_VECTOR_PRICE_PRIMAL": "0",
+      "HBS_RADIAL_POLICY_BOUND": "0"
+    },
+    "auto": {}
+  },
+  "plan": [
+    [
+      "or35-auto-high",
+      "control",
+      "or35",
+      0,
+      3
+    ],
+    [
+      "or35-auto-high",
+      "auto",
+      "or35",
+      0,
+      3
+    ]
+  ],
+  "verdict_note": "Automatic class policy tested against explicit all-off controls: one/two-resource methods, LP-LP four/five-resource certified-candidate presets, and guarded exact-radial closure. Parameters record deliberate parent/child unsets; new experimental mixing gates remain off."
+}
