@@ -1,0 +1,29 @@
+{
+  "timestamp_utc": "2026-10-25T21:25:20.225988+00:00",
+  "source_head": "3fceb10e6072e2de64ed5353816ad3b3a700aae2",
+  "focused_tests": {
+    "selected": 4,
+    "passed": 4,
+    "failures": 0
+  },
+  "all_hbs": {
+    "selected": 221,
+    "passed": 221,
+    "failures": 0,
+    "seconds": 24.68
+  },
+  "build_exit": 0,
+  "sha256": {
+    "highs/bilevel/core/conic_exchange_cuts.cpp": "2884f79ead0862c4d3f2ab4c253877c4f06ca0797200591fb89026a43411de24",
+    "highs/bilevel/core/conic_exchange_cuts.h": "2f59c8045ed778bc863250b5bfbc2860bc4f1486c4084cb4ef68cdef20d17493",
+    "check/bilevel/TestConicExchangeCuts.cpp": "c15684132a210cc3d761862015f9e4a991a0fcade02c60abc7d6f4247ec0a747",
+    "highs/bilevel/core/kkt_reformulation.cpp": "951f410eca286dec8d034dd313283572535d83f1676e8b639f2342426bbed4eb",
+    "highs/bilevel/docs/solver_options.md": "d2087aaeb0f2f35cc662ab84184241332e076c343ec0998e656c733853641d40",
+    "research/lp-lp-cuts/docs/conic_exchange_native.md": "544f75b8fa4829ac5028343b5f515e562cdce9ab5024a622f6a163711f34663c",
+    "build/bin/highs-bilevel": "1d3d7e588c50ec7562d3d941c220efaf0a8934ad9aa097c939ae2cd5a20e7922",
+    "build/lib/libhighs.so": "1dedd047011269a12d96b9772bc2064a6bea70b4c11f7bb823e16857e3eea774",
+    "build/bin/hbs-test-conic-exchange": "6b06cd115860c4365f8269eb8d48cdddc4d1af70ab423f77893c6351d4d0689e"
+  },
+  "fix": "Test fixture D matrix row-order only; production conic code unchanged",
+  "failing_control": "Unmodified executable aborts at rank fixture ModelBuilder::constraints; failing-control.log preserves unbuffered output"
+}

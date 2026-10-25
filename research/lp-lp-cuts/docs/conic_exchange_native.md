@@ -136,7 +136,8 @@ cancellation. At most three rank rows share the existing five-second,
 three-round, twenty-total-row allowance, reserving up to three row slots
 while retaining at least three potential unit sources. No extra probe or
 LP solve is added by the child. Child off retains the original unit-only
-path. This source extension has not yet been built or timed.
+path. The Release extension now passes all four focused conic tests and all
+221 registered bilevel tests. Timing benefit is still unmeasured.
 
 Tests cover every binary zero/nonzero support of an analytical triangle,
 a fractional strictness witness, shared-triple refusal, forged certificate
@@ -144,7 +145,10 @@ refusal, typed-role overlap and cancellation, clause deduplication, and
 actual mapped native delivery from three real selector directions. The
 native full-donor fixture also compares child on/off and the shared row cap.
 
-Rank-three source checkpoint is currently **unbuilt and unvalidated**. The
-221-case validation above covers the original conic unit implementation at
-76c20bb6e. A separate queued build/test run will start only after the
-immutable native timing campaign completes.
+The initial rank fixture failed its sparse row-stream contract; a test-only
+ordering fix passes the full suite. Ten real five-second OR15 mechanism
+checks (all five cases, with/without radial) deliver rank rows on 3/5 plain
+and 4/5 radial cases, at 0.086–0.108 seconds total preparation. These are
+activation checks, not matched runtime evidence. Logs, failed control,
+source/binary hashes and mechanism summary are retained in
+[`conic_rank_native_validation`](../results/conic_rank_native_validation).

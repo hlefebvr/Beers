@@ -54,13 +54,17 @@ util::InstanceData mapped_triangle_raw() {
   raw.primal_vars.resize(12); raw.a.add_entry(0,-1);
   const int partner[]={5,3,4,2,0,1};
   const double F[3][6]={{.5,0,.5,1,0,0},{.5,.5,0,0,1,0},{0,.5,.5,0,0,1}};
-  for(int r=0;r<3;++r) raw.b.add_entry(1+r,1);
+  // ModelBuilder consumes each sparse matrix as a row-ordered stream.
+  // Append every resource row before the later gate rows.
+  for(int r=0;r<3;++r) {
+    raw.b.add_entry(1+r,1);
+    for(int j=0;j<6;++j) if(F[r][j]!=0) raw.D.add_entry(6+j,1+r,F[r][j]);
+  }
   for(int j=0;j<6;++j) {
     raw.primal_vars.add_entry(j,0,1,'C',"tx"+std::to_string(j));
     raw.primal_vars.add_entry(6+j,0,kHighsInf,'C',"ty"+std::to_string(j));
     raw.A.add_entry(j,0,-1); const double p=j<3?1.5:1;
     raw.du.add_entry(6+j,p); raw.dl.add_entry(6+j,p);
-    for(int r=0;r<3;++r) if(F[r][j]!=0) raw.D.add_entry(6+j,1+r,F[r][j]);
     raw.C.add_entry(partner[j],4+j,1); raw.D.add_entry(6+j,4+j,1); raw.b.add_entry(4+j,1);
   }
   return raw;
@@ -319,6 +323,10 @@ int main() {
   check(!dropped.matched && dropped.probes == 0 && dropped.reason.find("threshold") != std::string::npos,
         "target threshold cannot silently discard exact unit cut coefficients");
   const auto traw=mapped_triangle_raw(); vp::Data td;
+  check(std::is_sorted(traw.C.rows().begin(),traw.C.rows().end()) &&
+        std::is_sorted(traw.D.rows().begin(),traw.D.rows().end()) &&
+        std::is_sorted(traw.b.indices().begin(),traw.b.indices().end()),
+        "rank fixture satisfies the model builder's ordered sparse-stream contract");
   check(vp::detect(traw,td,why) && td.leader_column==std::vector<int>({5,3,4,2,0,1}),"rank fixture retains permuted raw gate partners");
   auto prepare_triangle=[&](Highs& model) {
     util::hgs_init(model); util::ModelBuilder::hpr(model,traw);

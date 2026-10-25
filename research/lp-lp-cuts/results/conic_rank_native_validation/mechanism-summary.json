@@ -1,0 +1,82 @@
+[
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "radial": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=12 unit_added=10 rank_added=2 rank_candidates=155 rank_certified=9 rounds=3 probes=3 captures=3 selector_solves=61 certified=10 iterations=1592 violation=1 source=annotated-root-joint-primal seconds=0.103072 reason=bounded conic exchange root rounds completed"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "radial": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=14 unit_added=11 rank_added=3 rank_candidates=66 rank_certified=3 rounds=3 probes=3 captures=3 selector_solves=63 certified=11 iterations=1668 violation=2 source=annotated-root-joint-primal seconds=0.107402 reason=bounded conic exchange root rounds completed"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "radial": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=11 unit_added=10 rank_added=1 rank_candidates=214 rank_certified=7 rounds=3 probes=3 captures=3 selector_solves=66 certified=10 iterations=1602 violation=1 source=annotated-root-joint-primal seconds=0.107351 reason=bounded conic exchange root rounds completed"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "radial": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=12 unit_added=12 rank_added=0 rank_candidates=220 rank_certified=1 rounds=3 probes=3 captures=3 selector_solves=56 certified=12 iterations=1453 violation=1 source=annotated-root-joint-primal seconds=0.104671 reason=bounded conic exchange root rounds completed"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "radial": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=12 unit_added=12 rank_added=0 rank_candidates=0 rank_certified=0 rounds=3 probes=3 captures=3 selector_solves=64 certified=12 iterations=1661 violation=1 source=annotated-root-joint-primal seconds=0.106768 reason=bounded conic exchange root rounds completed"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "radial": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=18 unit_added=15 rank_added=3 rank_candidates=529 rank_certified=13 rounds=3 probes=3 captures=3 selector_solves=100 certified=15 iterations=1285 violation=2 source=annotated-root-joint-primal seconds=0.101039 reason=bounded conic exchange root rounds completed"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "radial": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=18 unit_added=16 rank_added=2 rank_candidates=790 rank_certified=13 rounds=3 probes=3 captures=3 selector_solves=99 certified=16 iterations=1405 violation=1 source=annotated-root-joint-primal seconds=0.101247 reason=bounded conic exchange root rounds completed"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "radial": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=18 unit_added=15 rank_added=3 rank_candidates=18 rank_certified=3 rounds=3 probes=3 captures=3 selector_solves=100 certified=15 iterations=1400 violation=1 source=annotated-root-joint-primal seconds=0.101863 reason=bounded conic exchange root rounds completed"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "radial": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=17 unit_added=17 rank_added=0 rank_candidates=1135 rank_certified=0 rounds=3 probes=3 captures=3 selector_solves=44 certified=17 iterations=822 violation=1 source=annotated-root-joint-primal seconds=0.0859407 reason=conic exchange unit allowance reached"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "radial": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=20 unit_added=17 rank_added=3 rank_candidates=23 rank_certified=3 rounds=3 probes=3 captures=3 selector_solves=85 certified=17 iterations=1291 violation=1 source=annotated-root-joint-primal seconds=0.0984211 reason=bounded conic exchange root rounds completed"
+    ]
+  }
+]
