@@ -19,6 +19,7 @@
 #include <bilevel/core/radial_profit_cut.h>
 #include <bilevel/core/radial_cglp_cuts.h>
 #include <bilevel/core/radial_value_cglp.h>
+#include <bilevel/core/packing_maximality_cuts.h>
 
 #include <bilevel/data/log_layout.hpp>
 
@@ -54,6 +55,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             radial_profit_cut::enabled() ||
             radial_cglp_cuts::enabled() ||
             radial_value_cglp::enabled() ||
+            packing_maximality_cuts::enabled() ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
           response_certificate_data_ = std::make_unique<InstanceData>(data_);
@@ -1037,6 +1039,22 @@ KktReformulation::add_radial_value_root_cuts(Real wall_cap)
         settings.policy_weights = optimized_radial_theta_;
         settings.global_lower_bound = radial_certified_floor_;
         return radial_value_cglp::add_root_cuts(model_,
+            *response_certificate_data_, wall_cap, settings).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_packing_maximality_root_cuts(Real wall_cap)
+      {
+        if (!packing_maximality_cuts::enabled()) return 0;
+        if (relaxation_mode_ != RelaxationMode::LP_LP) {
+          std::cout << "[packing-maximality-cuts] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          return 0;
+        }
+        if (!response_certificate_data_) return 0;
+        packing_maximality_cuts::Settings settings;
+        settings.time_limit = packing_maximality_cuts::root_time_limit();
+        settings.max_rounds = packing_maximality_cuts::root_round_limit();
+        return packing_maximality_cuts::add_root_cuts(model_,
             *response_certificate_data_, wall_cap, settings).added;
       }
 

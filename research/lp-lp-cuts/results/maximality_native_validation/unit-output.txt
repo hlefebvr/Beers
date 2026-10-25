@@ -1,0 +1,41 @@
+Testing: hbs_unit_packing_maximality
+170/370 Test: hbs_unit_packing_maximality
+Command: "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build/bin/hbs-test-packing-maximality"
+Directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build/check/bilevel
+"hbs_unit_packing_maximality" start time: Oct 25 02:41 UTC
+Output:
+----------------------------------------------------------
+ok:   joint maximality separates point satisfying complete diagonal-policy closure and objective floor1
+ok:   claimed separation is live on the supplied joint point
+ok:   all independently known fractional-grid follower optima satisfy the all-term cut
+ok:   resource-tight maximal follower of suboptimal composition also remains in the relaxation
+ok:   follower-optimal control cannot be separated
+ok:   zero wall allowance performs no certified separation
+ok:   zero iteration allowance cannot yield a cut
+ok:   nonfinite and unboxed direct guidance is refused
+ok:   nonfinite and unboxed direct guidance is refused
+ok:   nonfinite and unboxed direct guidance is refused
+ok:   nonfinite and unboxed direct guidance is refused
+ok:   zero profit cannot use all-gates-tight maximality implication
+ok:   duplicate row coordinates are refused
+ok:   unsupported resource signs are refused
+ok:   root control has reversed gate partners and unequal follower profits
+ok:   fixed fractional leader control has independently known follower optimum1.5
+ok:   plain primal relaxation permits zero follower value before the new row
+ok:   default-off wrapper performs no detection probe or target changes
+[packing-maximality-cuts] matched=1 added=1 rounds=1 probes=1 captures=0 cglp_solves=1 terms=3/3 iterations=14 violation=0.49999999999999944 source=lp-clone-joint-primal seconds=0.000608653 reason=bounded packing maximality root rounds completed
+ok:   native root wrapper captures both primal sides and delivers one original-index joint row
+ok:   delivered row improves the plain relaxation while preserving fixed-leader follower optimum1.5
+ok:   reversed raw gate mapping preserves the independently known original-column optimum
+ok:   restored leader domain retains the globally valid prepared row
+ok:   type/pair preservation control registers a valid original-column pair
+[packing-maximality-cuts] matched=0 added=0 rounds=0 probes=0 captures=0 cglp_solves=0 terms=0/0 iterations=0 violation=0 source= seconds=2.43e-07 reason=no valid packing maximality root allowance
+ok:   zero-work refusal preserves target types and original pair indices
+[packing-maximality-cuts] matched=0 added=0 rounds=0 probes=0 captures=0 cglp_solves=0 terms=0/0 iterations=0 violation=0 source= seconds=1.95e-07 reason=packing maximality root currently requires continuous target leaders
+ok:   integer leaders are explicitly refused without changing the target
+ok:   stale original-column name instrument is live
+[packing-maximality-cuts] matched=0 added=0 rounds=0 probes=0 captures=0 cglp_solves=0 terms=0/0 iterations=0 violation=0 source= seconds=3.56e-06 reason=packing maximality original primal name/index guard failed
+ok:   name/index mismatch is refused before capture or delivery
+<end of output>
+Test time =   0.00 sec
+

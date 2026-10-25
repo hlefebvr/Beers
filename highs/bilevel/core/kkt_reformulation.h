@@ -351,6 +351,7 @@ namespace highs::bilevel
       Count add_radial_profit_root_cut(Real wall_cap = kHighsInf);
       Count add_radial_cglp_root_cuts(Real wall_cap = kHighsInf);
       Count add_radial_value_root_cuts(Real wall_cap = kHighsInf);
+      Count add_packing_maximality_root_cuts(Real wall_cap = kHighsInf);
       Count add_response_root_cuts(Real bnb_time_limit, Count threads,
                                    Real wall_cap = kHighsInf);
       Count add_packing_strategy_root_cuts(Real bnb_time_limit, Count threads,

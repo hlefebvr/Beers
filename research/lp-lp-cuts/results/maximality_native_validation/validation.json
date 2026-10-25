@@ -1,0 +1,16 @@
+{
+  "hbs_passed": 202,
+  "focused_passed": 4,
+  "ordinary_shared_layers_unchanged_since_89b03d637": true,
+  "fixture_correction": "Use normalized >= negative leader packing row and redundant second resource for the existing raw detector; retain all known-optimum and mapping assertions.",
+  "source_hashes": {
+    "highs/bilevel/core/packing_maximality_cuts.cpp": "f07f3c4c8f21286e8574b47ccf19650f95444aaca78b363a7f80e9a58bdd33e1",
+    "highs/bilevel/core/packing_maximality_cuts.h": "a24b022824198e0d11f160873e105969dd1a860488bcbe86e5f2fc6e565791b3",
+    "highs/bilevel/core/kkt_reformulation.cpp": "491eb18bb6cfb7ed44eebe787e00017f6ebcc30f3fc68aafcec3b04bc9528a2d",
+    "highs/bilevel/core/kkt_reformulation.h": "ecfeb921ca0221b1f7355965ea3bf70f72136972c7e60884edbaf5c805784a63",
+    "highs/bilevel/core/solver.cpp": "4a87173e04d9d881e8f67e62b936bc3a2c0f4767a049e381f9fcbd2f71a788e2",
+    "check/bilevel/TestPackingMaximalityCuts.cpp": "e4bd1749ad7631b65f71e4a32bfce4b19de53674cbcec3e308374f7dcbc29121",
+    "check/bilevel/CMakeLists.txt": "c7a0f183f0f51243ab7ec465514dc29fafe9e90b0060ea82989e067262a85973",
+    "cmake/sources.cmake": "4df9a5ecc0a18edd625cfc8dea6fac1d391f354f941a444d88aadb3556b156d6"
+  }
+}

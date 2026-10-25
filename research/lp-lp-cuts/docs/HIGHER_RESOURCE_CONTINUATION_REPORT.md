@@ -178,5 +178,22 @@ All160 term certificates replay exactly against raw input hashes. No
 incumbent cutoff or radial approximation enters their validity.
 
 This establishes separation, not runtime value or native closure. The native
-producer is being prepared behind a default-off gate. See
+producer passes all202 bilevel tests behind a default-off gate. A20-second
+OR15_6 diagnostic adds3 joint rows with48/48 repaired term certificates in
+8.94seconds. This is a mechanism check, not a matched runtime result. See
 [proof, prerequisites and prototype](primal_maximality_cuts.md).
+
+## Compact fifteen-resource follow-up is negative
+
+The full five-case compact60-second/workscale10 plus certified cached-primal
+screen also finished on the same89b03d637 pin, seed0,300seconds,jobs3/thread1.
+It solves4/5 against the immediately preceding plain5/5. Every common solve
+is slower; common sgm1/sgm10 candidate/plain ratios1.37926/1.37958. It loses
+`_7` at1.26% gap. All10 paired logs and12 actual-configuration preflights
+(six reused controls) pass; none of the regressions is discarded. See the
+[complete table](../results/or15_compact/per-instance-table.md).
+
+A new competitive-price simplex mixing relaxation improves allfive initial
+price LP bounds by roughly15–17%, with all10 exact finite-box certificates
+replayed. This alone does not establish runtime; the resulting bounds remain
+below uniform radial floors. See the [proof and direct-KKT extension](price_simplex_mixing.md).

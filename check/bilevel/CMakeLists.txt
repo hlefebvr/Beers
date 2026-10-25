@@ -20,6 +20,37 @@ if(BUILD_BILEVEL)
 
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
+  add_executable(hbs-test-packing-maximality TestPackingMaximalityCuts.cpp)
+  target_link_libraries(hbs-test-packing-maximality PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-packing-maximality PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_packing_maximality COMMAND hbs-test-packing-maximality)
+  set_tests_properties(hbs_unit_packing_maximality PROPERTIES TIMEOUT 120)
+  foreach(_maximality 0 1)
+    set(_maximality_args --forbid "packing-maximality-cuts")
+    if(_maximality STREQUAL "1")
+      set(_maximality_args --require [=[packing-maximality-cuts.*matched=1.*added=[1-9]]=])
+    endif()
+    add_test(NAME "hbs_packing_maximality_lp_${_maximality}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_PACKING_MAXIMALITY_CUTS=${_maximality}
+        HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
+        HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
+        HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+        --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_maximality_args})
+  endforeach()
+  add_test(NAME hbs_packing_maximality_mip_refusal
+    COMMAND ${CMAKE_COMMAND} -E env HBS_PACKING_MAXIMALITY_CUTS=1
+      HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
+      HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
+      HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+      ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+      --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+      --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+      --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
+      --require [=[packing-maximality-cuts.*added=0.*requires lp-lp]=])
+
   add_executable(hbs-test-deferred-floor TestDeferredObjectiveFloor.cpp)
   target_link_libraries(hbs-test-deferred-floor PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-deferred-floor PRIVATE cxx_std_17)

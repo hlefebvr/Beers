@@ -1,0 +1,14 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+    Start 170: hbs_unit_packing_maximality
+1/4 Test #170: hbs_unit_packing_maximality ..........   Passed    0.00 sec
+    Start 171: hbs_packing_maximality_lp_0
+2/4 Test #171: hbs_packing_maximality_lp_0 ..........   Passed    0.04 sec
+    Start 172: hbs_packing_maximality_lp_1
+3/4 Test #172: hbs_packing_maximality_lp_1 ..........   Passed    0.03 sec
+    Start 173: hbs_packing_maximality_mip_refusal
+4/4 Test #173: hbs_packing_maximality_mip_refusal ...   Passed    0.03 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =   0.11 sec
