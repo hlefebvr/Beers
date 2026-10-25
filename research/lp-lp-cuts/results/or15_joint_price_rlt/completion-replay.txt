@@ -1,0 +1,1 @@
+Completion run tool output: certificates_replayed=2, all_exact_checks_pass=true, lp_solves=0. One analytic control repeats the initial combined control.

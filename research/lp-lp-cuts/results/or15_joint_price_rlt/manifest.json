@@ -1,0 +1,12 @@
+{
+  "screen.json.gz": {
+    "gzip_sha256": "26cb07b12d442f0363d30f0832fba4ac07fd47f9089dc6352ea5320dbd33ad4a",
+    "raw_sha256": "d899e8492f7b70d5f6673b1ebd5f118c408f51e95944d7b600daf73702cda03b",
+    "raw_local_path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or15-joint-price-rlt.json"
+  },
+  "seven-completion.json.gz": {
+    "gzip_sha256": "313a8c8717b3cb7dd905d8025814e81e51507c2de361db9ab93492dc08708391",
+    "raw_sha256": "003100d8f3429403604f82a036739f60c1de17b8e25d2d56ddde475113cb75bb",
+    "raw_local_path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or15-joint-price-rlt-seven.json"
+  }
+}

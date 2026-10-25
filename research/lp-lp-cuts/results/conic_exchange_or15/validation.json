@@ -1,0 +1,9 @@
+{
+  "negative_weight_rejected": true,
+  "uncovered_resource_rejected": true,
+  "wrong_profit_margin_rejected": true,
+  "wrong_integer_rhs_rejected": true,
+  "root_certificates_replayed": 31,
+  "nonimproving_directions_preserved": 169,
+  "synthetic_vertex_primal_dual_equalities": 4
+}

@@ -52,3 +52,8 @@ telemetry before acting. At80% hold agents; at90% checkpoint and use an
 active interruptible clock sleep through reset+60seconds, then refresh and
 resume automatically. Do not end the turn merely to wait for a reset.
 Background frozen campaigns may finish/audit/finalize during that wait.
+
+
+## 2026-10-25 17:25 UTC continuation
+
+Automatic OR35 census complete:35/35 versus32/35 off; common32 sgm1 ratio0.3853, no lost solves. Direct price mixing screen negative. DB actual362 labels/319 unique directories; live282 labels/239 directories all preserved. New conic exchange implementation passed4 focused and221 hbs tests; actual _6 delivered11 rows/0.109s, runtime benefit unproved. Preparing immutable conic pin and full five-case300s control/radial/conic/conic+radial timing. Triangle rank is research only; no demonstrated strength after radial/maximality. All old campaigns finalized. Active quota reset21:21:41 UTC;68% observed17:21. Pause using active clock sleep at90%, refresh telemetry and resume automatically.

@@ -9,6 +9,7 @@ def main():
  for n in ['campaign','plan','analysis','prefix']:p.add_argument('--'+n,required=True)
  a=p.parse_args();c=Path(a.campaign);e=c/'evaluation-worktree';plan=json.loads(Path(a.plan).read_text());data=json.loads(Path(a.analysis).read_text());runs=data['runs'];i=data['integrity'];assert i['status_reference_all_pair_flags']==0 and i['expected_logs']==i['completed_logs'] and i['expected_runs']==i['completed_runs']
  live=sqlite3.connect('/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db');db=sqlite3.connect(e/'results/runs.db');live_names={r[0] for r in live.execute('select dirname from runs')};old={r[0] for r in db.execute('select dirname from runs')};assert live_names<=old
+ live_labels={r[0] for r in live.execute('select label from runs')};old_labels={r[0] for r in db.execute('select label from runs')};assert live_labels<=old_labels
  pending={p.parent.name for p in (e/'results').glob('*/params.json')}-old;assert pending==set(runs),(pending,set(runs))
  for family,arm,subset,seed,jobs in plan['plan']:
   name=f'lp-{family}-{arm}-s{seed}-300';v=runs[name];names=sorted(v['records']);assert not v['flags'] and all(r['complete'] for r in v['records'].values());pin=Path(v['params'][0]['solver']).parent
@@ -20,6 +21,7 @@ def main():
   with (c/(name+'-finalize.log')).open('w') as out:subprocess.run(['./bench.sh','finalize',name,'--base',base,'--verdict',verdict,'--tags','experiment,lp-response,'+family+(',paired-control' if arm=='control' else '')],cwd=e,env=env,stdout=out,stderr=subprocess.STDOUT,check=True)
   print('Finalized',name,flush=True)
  after={r[0] for r in sqlite3.connect(e/'results/runs.db').execute('select dirname from runs')};assert old|set(runs)<=after
+ after_db=sqlite3.connect(e/'results/runs.db');after_labels={r[0] for r in after_db.execute('select label from runs')};assert old_labels<=after_labels
  tracked=subprocess.check_output(['git','ls-files','results'],cwd=e,text=True).splitlines();n=sum(Path(f).suffix=='.log' and Path(f).parent.name in runs for f in tracked);assert n==i['completed_logs']
- (c/(a.prefix+'-finalization-complete.json')).write_text(json.dumps(dict(finalized_runs=len(runs),tracked_logs=n,live_history_preserved=True,task_db_runs=len(after)),indent=2)+'\n')
+ (c/(a.prefix+'-finalization-complete.json')).write_text(json.dumps(dict(finalized_runs=len(runs),tracked_logs=n,live_history_preserved=True,task_db_runs=len(after_labels),task_db_unique_directories=len(after),live_labels_preserved=True),indent=2)+'\n')
 if __name__=='__main__':main()

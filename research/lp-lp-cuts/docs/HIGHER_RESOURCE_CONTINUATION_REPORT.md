@@ -141,8 +141,11 @@ coverage installs no row. The scalar/vector global bounds remain relaxation
 bounds for MIP–LP, while continuous-leader cached-primal registration and
 incumbent-dependent CGLP preparation are refused for integer target leaders.
 
-Automatic price activation remains one/two resources. The higher-resource
-paths are experimental while an automatic performance policy is validated.
+Automatic price activation now includes the repeatedly positive LP-LP
+four/five-resource presets, with ordinary cached-primal certification. A
+single-budget larger-resource radial path activates only on guarded gap
+closure. The complete automatic35-case census is positive,35/35versus32/35.
+Fifteen-resource experimental paths remain off by default.
 Mathematical eligibility is detectable; eligibility alone does not predict
 runtime improvement on the fifteen-resource family. An exact redundancy
 audit found all134 resource rows across the remaining12 OR models genuinely
@@ -213,3 +216,29 @@ Direct KKT competitive-price mixing and per-price-box mixing are now being
 implemented and tested separately. Automatic activation for already
 repeated positive four/five-resource price methods is being validated;
 15-resource experimental methods remain off by default.
+
+## Automatic policy census is complete and positive
+
+All70logs/12preflights pass. The automatic arm solves35/35 versus32/35,
+gaining the four-resource pair and hard five-resource case, losing none.
+Common32 shifted mean ratios are0.385326/0.525139 (candidate/control), with
+29faster and3tiny slower cases. All30expected objective rows fire; all8
+higher-resource cached candidates pass ordinary certification and receive
+credit. The five15-resource models have no new default producer and identical
+paired node trajectories. No manual per-instance flag is needed. See the
+[full census and prerequisites](AUTO_HIGHER_OR35_CENSUS_REPORT.md).
+
+The separate20log/24preflight direct-mixing comparison is negative: direct
+4/5 versuscontrol5/5, commonratio1.20087; direct+radial5/5 butratio1.12926.
+See[allfourarms and root/probe diagnostics](DIRECT_PRICE_MIXING_TIMING_REPORT.md).
+Combined price/leaderRLT exactly improves its constituent LP relaxations,
+but allfive resulting bounds remain below the much cheaper radial floor;
+[complete saved diagnostic](../results/or15_joint_price_rlt/) includes the
+initial_7timeout and separate exact completion. No native integration follows.
+
+Conic multi-donor conflicts are the next experiment. All31violations across
+all10actual OR15 root points certify exactly, with2–6donors and no individually
+profitable donor overlap on those supports. The native implementation passes
+221bilevel tests, including live bad-face fathoming and continuous-follower
+guards; actual native timing remains pending. This specializes established
+improving-direction disjunctions and makes no general novelty claim.
