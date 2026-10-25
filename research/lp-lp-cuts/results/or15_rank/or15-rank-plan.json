@@ -80,5 +80,11 @@
     ]
   ],
   "pin": "/home/tkleinert/bench-pins/lp-conic-rank-35f939862",
-  "verdict_note": "Incremental rank-three ablation against same-pin conic unit baselines, with/without radial. Allfivecases,300s,seed0. No pure-off arm in this incremental screen; source proof/complete prior60logoff comparison retained. All regressions retained, defaultoff until repeated value."
+  "verdict_note": "Incremental rank-three ablation against same-pin conic unit baselines, with/without radial. Allfivecases,300s,seed0. No pure-off arm in this incremental screen; source proof/complete prior60logoff comparison retained. All regressions retained, defaultoff until repeated value. Explicit bookkeeping comparator routes replace the generic control-arm assumption; solver configuration and case population unchanged.",
+  "comparators": {
+    "lp-or15-rank-unit-s0-300": "lp-or15-rank-rank-s0-300",
+    "lp-or15-rank-unit-radial-s0-300": "lp-or15-rank-rank-radial-s0-300",
+    "lp-or15-rank-rank-s0-300": "lp-or15-rank-unit-s0-300",
+    "lp-or15-rank-rank-radial-s0-300": "lp-or15-rank-unit-radial-s0-300"
+  }
 }

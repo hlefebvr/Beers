@@ -49,5 +49,8 @@
     ]
   ],
   "pin": "/home/tkleinert/bench-pins/lp-conic-rank-35f939862",
-  "verdict_note": "Predeclared clean whole-cohort replacement reference: git announced background auto packing in same second21:30:42UTC as original unit arm began, though no GCprocess observed14slater. Originalarm retained as diagnostic; repeat allfivebaselinecases after full originalscreen. No observedoutcomes used toselectcases."
+  "verdict_note": "Predeclared clean whole-cohort replacement reference: git announced background auto packing in same second21:30:42UTC as original unit arm began, though no GCprocess observed14slater. Originalarm retained as diagnostic; repeat allfivebaselinecases after full originalscreen. No observedoutcomes used toselectcases. Explicit bookkeeping comparator routes replace the generic control-arm assumption; solver configuration and case population unchanged.",
+  "comparators": {
+    "lp-or15-rank-clean-unit-unit-s0-300": "lp-or15-rank-rank-s0-300"
+  }
 }

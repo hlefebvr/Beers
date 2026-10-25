@@ -14,10 +14,20 @@ def main():
  for family,arm,subset,seed,jobs in plan['plan']:
   name=f'lp-{family}-{arm}-s{seed}-300';v=runs[name];names=sorted(v['records']);assert not v['flags'] and all(r['complete'] for r in v['records'].values());pin=Path(v['params'][0]['solver']).parent
   for f,h in json.loads((pin/'manifest.json').read_text()).items():assert hashlib.sha256((pin/f).read_bytes()).hexdigest()==h
-  peers=[f'lp-{f}-{ar}-s{s}-300' for f,ar,sub,s,j in plan['plan'] if (f,sub,s,j)==(family,subset,seed,jobs) and ar!='control'];base=peers[0] if arm=='control' else f'lp-{family}-control-s{seed}-300';b=runs[base];comparison=audit.analyze(b,v,names,1e-4);assert not comparison['pair_flags']
+  peers=[f'lp-{f}-{ar}-s{s}-300' for f,ar,sub,s,j in plan['plan'] if (f,sub,s,j)==(family,subset,seed,jobs) and ar!='control']
+  base=plan.get('comparators',{}).get(name)
+  if base is None:base=peers[0] if arm=='control' else f'lp-{family}-control-s{seed}-300'
+  if base in runs:b=runs[base]
+  else:
+   assert base in old,('External comparator must already be finalized',base)
+   b=audit.read_run([e/'results'/base],names,audit.load_parser(e),1e-4)
+   assert not b['flags'] and all(r['complete'] for r in b['records'].values())
+   for key in ['solver','git_commit','time_limit','jobs','solver_threads','solver_args']:assert b['params'][0][key]==v['params'][0][key],(base,key)
+  comparison=audit.analyze(b,v,names,1e-4);assert not comparison['pair_flags']
   verdict=f"Frozen{v['params'][0]['git_commit'][:9]} {family} {arm},seed{seed},300s including preparation,jobs{jobs}/thread1; paired comparator {base}. Solves{comparison['candidate']['solved']}/{len(names)} vs{comparison['base']['solved']}/{len(names)},common sgm1 ratio{comparison['common_shift1_candidate_over_base']:.6f},sgm10 ratio{comparison['common_shift10_candidate_over_base']:.6f}. All{i['completed_logs']} logs/{i['preflight_passes']} preflights pass,unchanged pins/inputs,zero status/reference/all-pair flags. Complete predefined cohort; all regressions retained. {plan.get('verdict_note', 'Exploratory selection data; no automatic activation change.')} "
   if arm=='control':verdict+=' Off control recorded against paired on arm in reverse for bookkeeping.'
   env=os.environ.copy();env['PATH']=str(Path.home()/'.local/bin')+':'+env['PATH']
+  gc_index=int(env.get('GIT_CONFIG_COUNT','0'));env['GIT_CONFIG_COUNT']=str(gc_index+1);env[f'GIT_CONFIG_KEY_{gc_index}']='gc.auto';env[f'GIT_CONFIG_VALUE_{gc_index}']='0'
   with (c/(name+'-finalize.log')).open('w') as out:subprocess.run(['./bench.sh','finalize',name,'--base',base,'--verdict',verdict,'--tags','experiment,lp-response,'+family+(',paired-control' if arm=='control' else '')],cwd=e,env=env,stdout=out,stderr=subprocess.STDOUT,check=True)
   print('Finalized',name,flush=True)
  after={r[0] for r in sqlite3.connect(e/'results/runs.db').execute('select dirname from runs')};assert old|set(runs)<=after
