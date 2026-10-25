@@ -87,10 +87,36 @@ have nonzero beta, with all certificates exactly replayed. Native `_6` preparati
 adds three nonzero-beta rows whose diagnostic requirements exceed the known
 floor at the sampled leaders. Its60s final gap is5.92%, versus4.92% for the
 previous local leader-CGLP mechanism diagnostic; these are not matched runtime
-verdicts. A complete four-configuration native timing sweep is underway.
-Neither point separation nor
-an analytic strictness example establishes actual root closure or runtime.
+verdicts. The complete four-configuration native sweep has finished: all arms solve4/5.
+Uniform value lifting has common candidate/plain sgm1/sgm10 ratios0.98423/0.98503,
+local value lifting0.99132/0.99210, and optimized/local value lifting
+1.06288/1.06345. The small aggregate changes do not establish a useful
+family-wide improvement. Neither point separation nor an analytic strictness
+example establishes actual root closure or runtime.
 See [the formulation and prerequisites](value_lifted_radial_design.md).
+
+## Deferred delivery is being measured
+
+A default-off experimental path computes the same uniform radial floor but
+adds it after ordinary root cuts and heuristics, immediately before root
+queue creation. It preserves the existing cut pool and delivers one tracked
+global objective row without changing branching or heuristic policies. This
+isolates whether early insertion loses useful ordinary cuts. Preparation and
+the extra LP solve remain charged to the instance deadline.
+
+The source89b03d637 implementation passes198 bilevel tests and116 ordinary
+HiGHS test cases (2071 assertions). Tests exercise offset transfer, negative
+right-hand sides, stale-registration refusal, parallel-row pool handling,
+and safe refusal of unsupported presolve objective recovery. On the actual
+`OR30x100-0.50_6.dat-50`60-second diagnostic, insertion retains119 baseline
+pooled cuts and243 rows, raises the immediate relaxation objective from
+17625.84 to22991.09 in0.0023seconds, and finishes with a4.56% gap. This is a
+mechanism diagnostic, not a matched speedup claim.
+
+The predefined complete five-case plain/early/late comparison runs seed0,
+300seconds,jobs3/thread1 on one immutable private pin. All18 actual-configuration
+known-objective preflights pass. Results and automatic activation remain pending.
+See [delivery contract and safeguards](deferred_objective_floor_design.md).
 
 ## Automatic detection and current activation
 

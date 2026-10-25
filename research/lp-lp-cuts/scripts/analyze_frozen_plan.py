@@ -4,6 +4,36 @@ import argparse,hashlib,itertools,json,math,re
 from pathlib import Path
 import analyze_lungo_native as audit
 
+TAGS={'radial':'radial-policy-bound','optimized':'optimized-radial-bound','cglp':'radial-cglp-cuts','value':'radial-value-cglp'}
+
+def diagnostic_rows(text,tag):
+    """Keep free-form refusal reasons and all numeric fields without losing inf."""
+    result=[]
+    for line in re.findall(r'^\['+re.escape(tag)+r'\].*$',text,re.M):
+        fields,separator,reason=line.partition(' reason=')
+        row=dict(re.findall(r'\b(\w+)=([^\s]+)',fields))
+        if separator:row['reason']=reason
+        result.append(row)
+    return result
+
+def new_diagnostics(text):
+    """Distinguish registration, pool insertion and actual root delivery.
+
+    A queued floor can be refused or never attempted (e.g. root closes early).
+    Restarts may attempt the same registration again, so sum per-event deltas.
+    """
+    rows={key:diagnostic_rows(text,tag) for key,tag in TAGS.items()}
+    rows['deferred_floor']=diagnostic_rows(text,'deferred-objective-floor')
+    result={'new_diagnostics':rows}
+    for key in TAGS:
+        result[key+'_added']=sum(int(row.get('added',0)) for row in rows[key])
+    result['radial_queued']=sum(int(row.get('queued',0)) for row in rows['radial'])
+    result['deferred_floor_attempts']=len(rows['deferred_floor'])
+    for field in ['pooled','delivered']:
+        result['deferred_floor_'+field]=sum(int(row.get(field,0)) for row in rows['deferred_floor'])
+    result['value_objective_rows']=sum(int(row.get('objective_rows',0)) for row in rows['value'])
+    return result
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for name in ['campaign','plan','pin','preflight','inputs','output']:p.add_argument('--'+name,type=Path,required=True)
@@ -17,8 +47,7 @@ def main():
         lo=[r['dual'] for r in rs if r.get('dual') is not None and math.isfinite(r['dual'])];hi=[r['primal'] for r in rs if r.get('primal') is not None and math.isfinite(r['primal'])]
         if lo and hi:audit.REFERENCES[n]=(max(lo),min(hi))
     parse=audit.load_parser(e);runs={};groups={};total=0
-    table=['# Complete frozen-plan timing table','','Times include preparation and certification. All planned cases and regressions are retained.','','| Run | Instance | Status | Seconds | Gap (%) | Radial | Optimized | Leader CGLP | Value CGLP | Objective rows |','|---|---|---|---:|---:|---:|---:|---:|---:|---:|']
-    tags={'radial':'radial-policy-bound','optimized':'optimized-radial-bound','cglp':'radial-cglp-cuts','value':'radial-value-cglp'}
+    table=['# Complete frozen-plan timing table','','Times include preparation and certification. All planned cases and regressions are retained.','','| Run | Instance | Status | Seconds | Gap (%) | Radial | Optimized | Leader CGLP | Value CGLP | Objective rows | Late queued | Late pooled | Late delivered |','|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     for family,arm,subset,seed,jobs in plan['plan']:
         name=f'lp-{family}-{arm}-s{seed}-300';directory=e/'results'/name;names=sorted(f.stem for f in (c/('instances-'+subset)).glob('*.aux'));assert names and {f.stem for f in directory.glob('*.log')}==set(names)
         run=audit.read_run([directory],names,parse,1e-4);assert not run['flags'],run['flags'];params=run['params'][0]
@@ -27,14 +56,11 @@ def main():
         assert params['solver_args']==['-r','lp-lp','-t','300','-j','1','--seed',str(seed)] and params['env_knobs']=={**plan['common'],**plan['variants'][arm]}
         for n,r in run['records'].items():
             s=Path(r['path']).read_text();assert r['exit_code']==(3 if r['status']=='Time limit reached' else 0)
-            r['new_diagnostics']={}
-            for key,tag in tags.items():
-                rows=re.findall(r'^\['+re.escape(tag)+r'\].*$',s,re.M);r[key+'_added']=sum(int(v) for v in re.findall(r'^\['+re.escape(tag)+r'\].*?\badded=(\d+)',s,re.M));r['new_diagnostics'][key]=[dict(re.findall(r'\b(\w+)=([^\s]+)',v.split(' reason=',1)[0])) for v in rows]
-            r['value_objective_rows']=sum(int(v) for v in re.findall(r'^\[radial-value-cglp\].*?\bobjective_rows=(\d+)',s,re.M))
+            r.update(new_diagnostics(s))
             assert not any(r[k] for k in ['critical_price_added','response_added','packing_policy_added','packing_precedence_added','packing_aggregate_added'])
-            if arm=='control':assert not any(r[k+'_added'] for k in tags) and not r['vector_price_added']
+            if arm=='control':assert not any(r[k+'_added'] for k in TAGS) and not r['vector_price_added'] and not r['radial_queued'] and not r['deferred_floor_attempts']
             gap='—' if r['gap_pct'] is None else f"{r['gap_pct']:.6g}"
-            table.append(f"| {name} | {n} | {r['status']} | {r['time']:.2f} | {gap} | {r['radial_added']} | {r['optimized_added']} | {r['cglp_added']} | {r['value_added']} | {r['value_objective_rows']} |")
+            table.append(f"| {name} | {n} | {r['status']} | {r['time']:.2f} | {gap} | {r['radial_added']} | {r['optimized_added']} | {r['cglp_added']} | {r['value_added']} | {r['value_objective_rows']} | {r['radial_queued']} | {r['deferred_floor_pooled']} | {r['deferred_floor_delivered']} |")
         runs[name]=run;groups.setdefault((family,subset,seed,jobs),[]).append(name);total+=len(names)
     pairs={}
     for names_in_group in groups.values():

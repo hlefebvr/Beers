@@ -1,6 +1,9 @@
 # Deferred delivery of a certified objective floor
 
-Status: first implementation prepared, unbuilt and unexecuted. No measured benefit.
+Status: implemented in source89b03d637; all198 bilevel tests and116 ordinary
+HiGHS test cases pass. An actual fifteen-resource diagnostic confirms one
+pooled/delivered row after119 baseline pooled cuts. The full-five-case
+plain/early/late300-second comparison is running; no runtime benefit is claimed.
 This changes the delivery time of an existing certified scalar bound; it is
 not a new mathematical cutting-plane principle or a novelty claim.
 
