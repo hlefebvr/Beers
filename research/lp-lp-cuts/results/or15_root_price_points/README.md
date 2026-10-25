@@ -1,0 +1,1 @@
+Diagnostic observations only: original KKT resource-dual names/indices checked; source observer linked to the1648714b4 private library. Numeric separation uses inherited guarded U, not a new certificate or timing claim. Current source headers must be paired with their matching library when recompiling; old pins require their original source revision.

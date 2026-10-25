@@ -10,6 +10,7 @@
 #include <cfenv>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -135,6 +136,14 @@ double repaired_lower(const HighsLp& lp, const HighsSolution& solution) {
 
 bool enabled() { return util::hbs_env_on("HBS_RADIAL_POLICY_BOUND", false); }
 
+bool enabled_for(const util::InstanceData& raw, bool lp_lp) {
+  if (std::getenv("HBS_RADIAL_POLICY_BOUND")) return enabled();
+  if (!lp_lp) return false;
+  Data data; std::string why;
+  return vector_price_bound::detect(raw, data, why) &&
+      data.leader_rows.size() == 1 && data.follower_rows.size() > 5;
+}
+
 BoundResult compute_bound(const Data& data, double wall_cap, const Settings& settings) {
   BoundResult result;
   const auto start = Clock::now();
@@ -244,7 +253,8 @@ BoundResult compute_bound(const Data& data, double wall_cap, const Settings& set
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                      double wall_cap, const Settings& settings) {
   Stats stats;
-  stats.enabled = enabled();
+  stats.enabled = enabled() || settings.automatic_exact;
+  stats.automatic_exact = settings.automatic_exact;
   stats.deferred_delivery = settings.deferred_delivery;
   if (!stats.enabled) return stats;
   const auto start = Clock::now();
@@ -255,6 +265,8 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
               << " branches=" << stats.branches << '/' << stats.expected_branches
               << " added=" << stats.added << " queued=" << stats.queued
               << " delivery=" << (stats.deferred_delivery ? "late" : "early")
+              << " automatic_exact=" << stats.automatic_exact
+              << " upper=" << stats.search_upper_bound
               << " lower=" << stats.lower_bound
               << " lp_solves=" << stats.lp_solves << " iterations=" << stats.simplex_iterations
               << " seconds=" << stats.seconds << " reason=" << reason << '\n';
@@ -274,6 +286,31 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
   static_cast<BoundResult&>(stats) = compute_bound(data, wall_cap - elapsed, settings);
   if (!stats.valid) return finish(stats.reason);
+  if (settings.automatic_exact) {
+    const auto& types = target.getLp().integrality_;
+    for (int j = 0; j < raw.ul_num_primal_vars; ++j)
+      if (!types.empty() && (types.size() <= std::size_t(j) || types[j] != HighsVarType::kContinuous))
+        return finish("automatic exact radial policy requires continuous target leaders");
+    const double remaining = std::min(settings.time_limit, wall_cap) -
+        std::chrono::duration<double>(Clock::now() - start).count();
+    if (!(remaining > 0)) return finish("automatic exact radial deadline before upper seed");
+    vector_price_bound::Settings seed;
+    seed.compact_relaxation = true; seed.max_splits = 0;
+    seed.time_limit = std::min(1.0, remaining); seed.max_lp_solves = 100;
+    seed.max_simplex_iterations = int(std::max<long long>(0,
+        settings.max_simplex_iterations - stats.simplex_iterations));
+    if (!seed.max_simplex_iterations) return finish("automatic exact radial iteration allowance exhausted");
+    const auto upper = vector_price_bound::compute_bound(data, seed);
+    stats.lp_solves += upper.lp_solves; stats.simplex_iterations += upper.simplex_iterations;
+    stats.search_upper_bound = upper.upper_bound;
+    if (!upper.has_incumbent || !std::isfinite(upper.upper_bound) ||
+        upper.upper_bound < stats.lower_bound ||
+        upper.upper_bound - stats.lower_bound > 1e-4 * std::max(1.0, std::abs(upper.upper_bound)))
+      return finish("automatic radial certificate does not close guarded continuous-leader gap");
+    if (!(std::min(settings.time_limit, wall_cap) -
+        std::chrono::duration<double>(Clock::now() - start).count() > 0))
+      return finish("automatic exact radial deadline before delivery");
+  }
   if (settings.deferred_delivery) {
     const auto& lp = target.getLp();
     std::vector<double> expected(lp.num_col_, 0.0);

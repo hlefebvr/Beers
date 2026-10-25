@@ -1,0 +1,28 @@
+{
+  "rule": "Repeat if any >=1.5 shifted per-case speedup, gained solve, or >=5% common aggregate improvement with no lost solve and at least half common cases faster. Choose fewer net losses then best common ratio; always repeat all five cases. Exploratory method selection, no activation change.",
+  "review": [
+    {
+      "arm": "joint",
+      "trigger": false,
+      "substantial_cases": [],
+      "family_gain": false,
+      "gained": [],
+      "lost": [],
+      "common_ratio": 1.2405372905321466
+    },
+    {
+      "arm": "joint-radial",
+      "trigger": true,
+      "substantial_cases": [],
+      "family_gain": false,
+      "gained": [
+        "OR30x100-0.50_7.dat-50"
+      ],
+      "lost": [
+        "OR30x100-0.50_5.dat-50"
+      ],
+      "common_ratio": 1.0869671518928519
+    }
+  ],
+  "selected": "joint-radial"
+}

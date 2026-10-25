@@ -315,3 +315,57 @@ considers envelopes over polytopes. These primary sources support the
 established domain-aware convexification principle; their abstracts do not
 establish the exact item-price formula or LP-LP implementation above.
 No first-in-literature claim is made for either.
+
+## Native direct-row prototype, source checkpoint
+
+The separate `packing_price_mixing_cuts.{h,cpp}` module implements eager
+original-KKT summed rows under default-off
+`HBS_PACKING_PRICE_MIXING_CUTS`. Its binding accepts `(target, raw, built,
+first_dual_var_idx, wall_cap, Settings)`. Integration through KKT/CMake/options
+is owned by the root implementation task. This checkpoint records source
+preparation only; it has not yet been compiled or executed.
+
+The first implementation uses the strict raw-resource-price proof, without
+the sparse bound-eta extension. It refuses changed original leader boxes or
+original leader rows, raw/built C,D,b,dl/A,B,a/objective differences, changed
+primal names, positive follower lower bounds, a tightened upper bound with a
+nonzero eta column, noncontinuous target columns, scaling, offset, quadratic
+terms, and negative/free row or bound duals. It checks actual original primal
+rows and actual original stationarity rows, not merely their names. All
+needed row and bound complementarity conditions must be registered or
+already identically satisfied by an actual zero dual/fixed primal/tight row.
+Stationarity-only target models are refused. This narrow coverage test does
+not currently support a different exact-SD encoding in place of pairs.
+
+Seed generation reuses the bounded compact vector-price routine with no
+spatial splits, at most100 auxiliary LPs and a1-second allowance, to obtain
+a guarded continuous-leader upper value. The cached primal is not submitted.
+It then selects independent tau breakpoints at a captured original KKT
+primal/dual point. A plain LP clone is the fallback; an optional one-thread
+annotated root probe supplies actual SD-root geometry under a.25-second
+ceiling. Every probe and seed shares the total10-second maximum deadline,
+with at most10 rounds and a shared simplex-iteration allowance. Annotated
+probe iteration counters do not enumerate all nested SD auxiliary work;
+its wall deadline covers that work. No CGLP is solved by this module.
+
+Outward arithmetic builds A_i<=p_i-U*tau_i and
+H_s<=b_s-sum_i(F_si-b_s*tau_i)_+. The row uses the same represented A in
+both the x coefficient and the RHS sum, accumulated downward. This directly
+weakens the exact RHS over a>=0 and lambda>=0, including negative A/H.
+No coefficient normalization is performed. Before calling addRow, tiny
+positive LHS terms are compensated against genuine unit boxes for primal
+x/y, or actual finite model upper bounds for resource lambda. If a required
+positive tiny lambda coefficient has no finite model bound, the entire row
+is refused. Removing a tiny negative LHS term only increases the LHS and is
+safe for the checked nonnegative columns. Original unit gates establish
+y<=1 even if its stored primal upper bound is infinite.
+
+`TestPackingPriceMixingCuts.cpp` includes a live analytical strictness point
+(tau-zero summed RHS.2, new RHS.275 at objective.2), independent tiny follower
+LP/grid validity controls restricted to the supplied valid U, an actual
+root producer with reversed gate partners, retention of an independently
+known original-KKT optimum, annotation preservation, and refusal instruments
+for missing pairs, changed costs/stationarity/names/scaling/types, raw/built
+mismatch and tightened upper-bound eta. Source-only structural checks pass;
+root-coordinated compile/native validation remains required before claiming
+this implementation ready or measuring performance.

@@ -344,6 +344,14 @@ class Search {
   std::vector<HighsInt> indices;
   std::vector<double> zeros;
   std::vector<int> mc_position, mc_row;
+  struct MixingPlane {
+    int item, row;
+    HighsInt position;
+    double tau;
+  };
+  std::vector<MixingPlane> mixing_planes;
+  std::vector<std::vector<double>> mixing_resource;
+  int simplex_row = -1;
   std::priority_queue<Box, std::vector<Box>, Later> boxes;
   std::uint64_t serial = 0;
   double root_bound = 0, pending_bound = inf, pruned_bound = inf;
@@ -415,7 +423,10 @@ class Search {
     double bound = std::min(pruned_bound, pending_bound);
     if (!boxes.empty()) bound = std::min(bound, boxes.top().bound);
     if (!std::isfinite(bound)) bound = root_bound;
-    return std::max(root_bound, std::min(bound, r.upper_bound));
+    const double result = std::max(root_bound, std::min(bound, r.upper_bound));
+    // Mixing only covers competitive prices. The omitted complement has
+    // value above the guarded U; never promote its lower bound past U.
+    return o.simplex_mixing ? std::min(result, r.upper_bound) : result;
   }
   std::vector<double> leader_point(const std::vector<double>& solution) const {
     std::vector<double> x(n);
@@ -591,7 +602,116 @@ class Search {
       }
     }
     r.relaxation_columns = box_lp.num_col_;
+    if (o.simplex_mixing) build_mixing_rows();
     r.relaxation_rows = box_lp.num_row_;
+  }
+  void build_mixing_rows() {
+    // Fixed CSR slots keep ordinary per-box McCormick updates independent
+    // of these rows. Every slot is rewritten, including disabled planes.
+    // The first block of this LP is AVAILABILITY a, not leader x=1-a.
+    constexpr size_t max_rows = 20000, max_nonzeros = 1000000;
+    if (size_t(n) * size_t(k) > max_nonzeros)
+      fail(Status::kSearchLimit, "simplex mixing construction allowance reached");
+    mixing_resource.assign(n, std::vector<double>(k, 0));
+    for (int s = 0; s < k; ++s) {
+      require_time();
+      for (const auto& e : d.follower_rows[s])
+        mixing_resource[e.column][s] = e.value;
+    }
+    Row simplex;
+    for (int s = 0; s < k; ++s) simplex.push_back({n+s, d.b[s]});
+    simplex_row = box_lp.num_row_;
+    add_row(box_lp, simplex, -kHighsInf, kHighsInf);
+    size_t nonzeros = 0;
+    for (int j = 0; j < n; ++j) {
+      require_time();
+      std::vector<double> tau{0};
+      for (int s = 0; s < k; ++s) {
+        // Any represented finite nonnegative tau is valid. Breakpoint
+        // division guides selection; it is not a proof arithmetic step.
+        const double value = mixing_resource[j][s] / d.b[s];
+        if (!std::isfinite(value))
+          fail(Status::kNumerical, "nonfinite simplex mixing breakpoint");
+        if (value > 0) tau.push_back(value);
+      }
+      std::sort(tau.begin(), tau.end());
+      tau.erase(std::unique(tau.begin(), tau.end()), tau.end());
+      if (mixing_planes.size()+tau.size() > max_rows ||
+          nonzeros+tau.size()*size_t(k+2) > max_nonzeros)
+        fail(Status::kSearchLimit, "simplex mixing construction allowance reached");
+      for (double value : tau) {
+        MixingPlane plane{j, int(box_lp.num_row_),
+                          HighsInt(box_lp.a_matrix_.value_.size()), value};
+        Row row{{j, 0}};
+        for (int s = 0; s < k; ++s) row.push_back({n+s, 0});
+        row.push_back({n+k+j, -1});
+        add_row(box_lp, row, -kHighsInf, 0);
+        mixing_planes.push_back(plane);
+      }
+      nonzeros += tau.size()*size_t(k+2);
+    }
+    r.mixing_rows = int(mixing_planes.size());
+  }
+
+  bool update_mixing_rows(const Box& box) {
+    constexpr long double ld_inf = std::numeric_limits<long double>::infinity();
+    const auto lo = [](long double v) { return std::nextafter(v, -ld_inf); };
+    const auto hi = [](long double v) { return std::nextafter(v, ld_inf); };
+    if (!std::isfinite(r.upper_bound))
+      fail(Status::kNumerical, "simplex mixing has no finite guarded upper bound");
+    long double price_lo = 0;
+    for (int s = 0; s < k; ++s)
+      price_lo = lo(price_lo+lo((long double)d.b[s]*box.lo[s]));
+    const long double capacity_hi = hi((long double)r.upper_bound-price_lo);
+    // Only a rigorous empty competitive intersection can skip a box. The
+    // caller keeps its parent's pending bound until BOTH children finish.
+    if (capacity_hi < 0) {
+      ++r.mixing_boxes_skipped;
+      return false;
+    }
+    box_lp.row_upper_[simplex_row] = r.upper_bound;
+    std::vector<long double> profit_lo(d.p.begin(), d.p.end());
+    for (int j = 0; j < n; ++j) {
+      require_time();
+      for (int s = 0; s < k; ++s)
+        if (mixing_resource[j][s] != 0 && box.lo[s] != 0)
+          profit_lo[j] = lo(profit_lo[j]-hi(
+              (long double)mixing_resource[j][s]*box.lo[s]));
+    }
+    for (const auto& plane : mixing_planes) {
+      require_time();
+      const double a = down(lo(profit_lo[plane.item]-hi(capacity_hi*plane.tau)));
+      HighsInt position = plane.position;
+      box_lp.a_matrix_.value_[position++] = 0;
+      for (int s = 0; s < k; ++s)
+        box_lp.a_matrix_.value_[position+s] = 0;
+      box_lp.row_upper_[plane.row] = 0;
+      // a<=0 makes a*a_i-c'pi<=0<=z; retain just the redundant -z<=0
+      // slot rather than a stale plane from the previously solved box.
+      if (a <= 0) continue;
+      if (!std::isfinite(a))
+        fail(Status::kNumerical, "nonfinite simplex mixing availability coefficient");
+      box_lp.a_matrix_.value_[plane.position] = a;
+      long double rhs_hi = 0;
+      for (int s = 0; s < k; ++s) {
+        const double f = mixing_resource[plane.item][s];
+        const long double c_hi = std::max(0.0L,
+            hi((long double)f-lo((long double)d.b[s]*plane.tau)));
+        // A rounded-up c weakens -c*(lambda-low), since lambda>=low.
+        const double c = c_hi == 0 ? 0 : up(c_hi);
+        if (!std::isfinite(c) || c >= kHighsInf)
+          fail(Status::kNumerical, "nonfinite simplex mixing resource coefficient");
+        box_lp.a_matrix_.value_[position+s] = -c;
+        if (c != 0 && box.lo[s] != 0)
+          rhs_hi = hi(rhs_hi-lo((long double)c*box.lo[s]));
+      }
+      const double rhs = up(rhs_hi);
+      if (!std::isfinite(rhs) || std::abs(rhs) >= kHighsInf)
+        fail(Status::kNumerical, "nonfinite shifted simplex mixing RHS");
+      box_lp.row_upper_[plane.row] = rhs;
+      ++r.mixing_rows_generated;
+    }
+    return true;
   }
   // Any row multipliers give a rigorous Lagrangian lower bound after
   // minimizing their stationarity residual over the finite column box.
@@ -655,6 +775,10 @@ class Search {
   }
   void solve_box(Box& box) {
     require_time();
+    if (o.simplex_mixing && !update_mixing_rows(box)) {
+      box.bound = r.upper_bound;
+      return;
+    }
     std::vector<long double> at_lo(n, 0), at_hi(n, 0);
     for (int i = 0; i < k; ++i) {
       box_lp.col_lower_[n + i] = box.lo[i];
@@ -695,6 +819,7 @@ class Search {
     }
     run_lp(relaxation);
     box.bound = repaired_lower(box_lp, relaxation.getSolution());
+    if (o.simplex_mixing) box.bound = std::min(box.bound, r.upper_bound);
     box.solution = relaxation.getSolution().col_value;
     previous_basis = relaxation.getBasis();
   }
@@ -854,6 +979,10 @@ Result compute_bound(const Data& data, const Settings& options) {
     return result;
   }
   if (!validate(data, result.message)) return result;
+  if (options.simplex_mixing && !options.compact_relaxation) {
+    result.message = "simplex mixing requires the compact price relaxation";
+    return result;
+  }
   if (data.item_count > options.max_items || options.max_items <= 0 ||
       data.follower_rows.size() > (std::size_t)options.max_resources || options.max_resources <= 0 ||
       data.leader_rows.size() > (std::size_t)options.max_leader_budgets || options.max_leader_budgets < 0) {
@@ -899,6 +1028,10 @@ double root_time_limit() {
 
 bool compact_enabled() {
   return util::hbs_env_on("HBS_VECTOR_PRICE_COMPACT", false);
+}
+
+bool simplex_mixing_enabled() {
+  return util::hbs_env_on("HBS_VECTOR_PRICE_SIMPLEX_MIXING", false);
 }
 
 int root_work_scale() {
@@ -983,8 +1116,9 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                      double wall_cap, const Settings& settings) {
   Stats stats;
   stats.compact_relaxation = settings.compact_relaxation;
-  const bool bound_enabled = enabled_for(raw);
-  const bool want_primal = primal_enabled();
+  stats.simplex_mixing = settings.simplex_mixing;
+  const bool bound_enabled = settings.activation_override ? settings.activate_row : enabled_for(raw);
+  const bool want_primal = settings.activation_override ? settings.activate_primal : primal_enabled();
   stats.enabled = bound_enabled || want_primal;
   if (!stats.enabled) return stats;
   const auto start = Clock::now();
@@ -996,8 +1130,12 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
     std::cout << "[vector-price-bound] matched=" << stats.matched
               << " dimensions=" << stats.price_dimensions << " added=" << stats.added
               << " compact=" << stats.compact_relaxation
+              << " simplex_mixing=" << stats.simplex_mixing
               << " relax_cols=" << stats.relaxation_columns
               << " relax_rows=" << stats.relaxation_rows
+              << " mixing_rows=" << stats.mixing_rows
+              << " mixing_generated=" << stats.mixing_rows_generated
+              << " mixing_skipped=" << stats.mixing_boxes_skipped
               << " max_boxes=" << settings.max_boxes
               << " max_lps=" << settings.max_lp_solves
               << " lower=" << stats.certified_lower_bound
@@ -1010,7 +1148,7 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   if (util::aux_lp_backend(target) != LpBackendKind::kHiGHS)
     return finish("vector price bound currently supports the native HiGHS LP backend only");
   if (std::isnan(wall_cap) || !(wall_cap > 0.0)) return finish("no root wall allowance");
-  const double requested_seconds = root_time_limit();
+  const double requested_seconds = settings.activation_override ? settings.time_limit : root_time_limit();
   if (!(requested_seconds > 0.0) || !(settings.time_limit > 0.0))
     return finish("root price allowance disabled");
   Data data;
@@ -1027,6 +1165,9 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   stats.splits = bound.splits;
   stats.relaxation_columns = bound.relaxation_columns;
   stats.relaxation_rows = bound.relaxation_rows;
+  stats.mixing_rows = bound.mixing_rows;
+  stats.mixing_rows_generated = bound.mixing_rows_generated;
+  stats.mixing_boxes_skipped = bound.mixing_boxes_skipped;
   stats.certified_lower_bound = bound.lower_bound;
   stats.search_upper_bound = bound.upper_bound;
   if (bound.has_incumbent)

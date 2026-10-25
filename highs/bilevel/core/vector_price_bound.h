@@ -41,6 +41,13 @@ struct Settings {
   double time_limit = 10.0;
   double relative_gap = 1e-4;
   bool compact_relaxation = false;
+  // Competitive-simplex item planes, rebuilt for each covered price box.
+  // Requires compact_relaxation; never supplies a main-MIP upper bound.
+  bool simplex_mixing = false;
+  // Resolved KKT policy; direct callers retain legacy environment activation.
+  bool activation_override = false;
+  bool activate_row = false;
+  bool activate_primal = false;
   int threads = 1;
   int max_splits = 10000;
   int max_boxes = 5000;
@@ -79,6 +86,9 @@ struct Result {
   int active_boxes = 0;
   int relaxation_columns = 0;
   int relaxation_rows = 0;
+  int mixing_rows = 0;
+  long long mixing_rows_generated = 0;
+  int mixing_boxes_skipped = 0;
   double elapsed_seconds = 0;
   double max_lp_primal_residual = 0;
   double max_lp_dual_residual = 0;
@@ -100,8 +110,12 @@ struct Stats {
   int lp_solves = 0;
   int splits = 0;
   bool compact_relaxation = false;
+  bool simplex_mixing = false;
   int relaxation_columns = 0;
   int relaxation_rows = 0;
+  int mixing_rows = 0;
+  long long mixing_rows_generated = 0;
+  int mixing_boxes_skipped = 0;
   double certified_lower_bound = 0.0;
   double search_upper_bound = std::numeric_limits<double>::infinity();
   // Diagnostic signature of the owned search x/y, independent of whether
@@ -134,6 +148,8 @@ int root_work_scale();
 // Default-off compact price-box LP for root experiments. Direct
 // compute_bound/add_root_bound callers select via explicit Settings.
 bool compact_enabled();
+// Default-off child of the compact root search; direct callers use Settings.
+bool simplex_mixing_enabled();
 
 // Root-first, one-shot submission through the ordinary certification sink.
 // Returns nullptr when the search did not retain a finite candidate.

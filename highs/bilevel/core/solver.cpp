@@ -401,6 +401,11 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
           std::chrono::duration<Real>(std::chrono::steady_clock::now() -
                                      time_start_).count()));
         stamp_phase(prep_phases, "joint packing maximality cuts");
+        problem_.add_packing_price_mixing_root_cuts(std::max(Real(0),
+          options.time_limit() - problem_.construction_time() -
+          std::chrono::duration<Real>(std::chrono::steady_clock::now() -
+                                     time_start_).count()));
+        stamp_phase(prep_phases, "packing price mixing cuts");
         problem_.add_strategy_value_root_cuts(options.time_limit(),
           configured_threads(), std::max(Real(0), options.time_limit() -
             problem_.construction_time() - std::chrono::duration<Real>(

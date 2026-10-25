@@ -20,6 +20,8 @@
 #include <bilevel/core/radial_cglp_cuts.h>
 #include <bilevel/core/radial_value_cglp.h>
 #include <bilevel/core/packing_maximality_cuts.h>
+#include <bilevel/core/packing_price_mixing_cuts.h>
+#include <bilevel/core/packing_cut_policy.h>
 
 #include <bilevel/data/log_layout.hpp>
 
@@ -42,20 +44,22 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         ::highs::bilevel::util::hgs_init(model_);
         InstanceLoader loader(mps_filename, aux_filename);
         data_ = loader.get_instance_data();
+        const auto price_policy = packing_cut_policy::resolve_price(
+            data_, relaxation_mode_ == RelaxationMode::LP_LP);
         // Match the automatic price family before optimality-based presolve.
         // Ordinary nonmatches need neither a raw-data copy nor price work.
         if (util::hbs_env_on("HBS_RESPONSE_CUTS", false) ||
             util::hbs_env_on("HBS_PACKING_STRATEGY_CUTS", false) ||
             util::hbs_env_on("HBS_PACKING_PRECEDENCE", false) ||
             util::hbs_env_on("HBS_PACKING_AGGREGATE", false) ||
-            vector_price_bound::enabled_for(data_) ||
-            vector_price_bound::primal_enabled() ||
-            radial_policy_bound::enabled() ||
+            price_policy.row || price_policy.primal ||
+            radial_policy_bound::enabled_for(data_, relaxation_mode_ == RelaxationMode::LP_LP) ||
             optimized_radial_bound::enabled() ||
             radial_profit_cut::enabled() ||
             radial_cglp_cuts::enabled() ||
             radial_value_cglp::enabled() ||
             packing_maximality_cuts::enabled() ||
+            packing_price_mixing_cuts::enabled() ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
           response_certificate_data_ = std::make_unique<InstanceData>(data_);
@@ -940,20 +944,30 @@ KktReformulation::add_critical_price_root_bound(Real wall_cap)
 KktReformulation::Count
 KktReformulation::add_vector_price_root_bound(Real wall_cap)
       {
-        if (!response_certificate_data_ ||
-            (!vector_price_bound::enabled_for(*response_certificate_data_) &&
-             !vector_price_bound::primal_enabled())) return 0;
+        if (!response_certificate_data_) return 0;
+        const auto policy = packing_cut_policy::resolve_price(
+            *response_certificate_data_, relaxation_mode_ == RelaxationMode::LP_LP);
+        if (!policy.row && !policy.primal) return 0;
+        if (policy.automatic)
+          std::cout << "[packing-cut-policy] resources=" << policy.resources
+                    << " row=" << policy.row << " primal=" << policy.primal
+                    << " compact=" << policy.compact << " seconds=" << policy.seconds
+                    << " work_scale=" << policy.work_scale << '\n';
         vector_price_bound::Settings settings;
-        settings.time_limit = vector_price_bound::root_time_limit();
-        settings.compact_relaxation = vector_price_bound::compact_enabled();
-        const int work_scale = vector_price_bound::root_work_scale();
+        settings.activation_override = true;
+        settings.activate_row = policy.row;
+        settings.activate_primal = policy.primal;
+        settings.time_limit = policy.seconds;
+        settings.compact_relaxation = policy.compact;
+        settings.simplex_mixing = vector_price_bound::simplex_mixing_enabled();
+        const int work_scale = policy.work_scale;
         settings.max_boxes *= work_scale;
         settings.max_splits *= work_scale;
         settings.max_lp_solves *= work_scale;
         settings.max_simplex_iterations *= work_scale;
         const auto stats = vector_price_bound::add_root_bound(model_,
             *response_certificate_data_, wall_cap, settings);
-        if (vector_price_bound::primal_enabled()) {
+        if (policy.primal) {
           if (relaxation_mode_ == RelaxationMode::LP_LP) {
             auto primal = vector_price_bound::make_primal_heuristic(stats);
             const bool registered = bool(primal);
@@ -971,8 +985,10 @@ KktReformulation::Count
 KktReformulation::add_radial_policy_root_bound(Real wall_cap)
       {
         radial_certified_floor_ = 0;
-        if (!response_certificate_data_ || !radial_policy_bound::enabled()) return 0;
+        if (!response_certificate_data_ || !radial_policy_bound::enabled_for(
+            *response_certificate_data_, relaxation_mode_ == RelaxationMode::LP_LP)) return 0;
         radial_policy_bound::Settings settings;
+        settings.automatic_exact = std::getenv("HBS_RADIAL_POLICY_BOUND") == nullptr;
         settings.deferred_delivery = util::hbs_env_on("HBS_RADIAL_POLICY_BOUND_LATE", false);
         const auto stats = radial_policy_bound::add_root_bound(model_,
             *response_certificate_data_, wall_cap, settings);
@@ -1056,6 +1072,21 @@ KktReformulation::add_packing_maximality_root_cuts(Real wall_cap)
         settings.max_rounds = packing_maximality_cuts::root_round_limit();
         return packing_maximality_cuts::add_root_cuts(model_,
             *response_certificate_data_, wall_cap, settings).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_packing_price_mixing_root_cuts(Real wall_cap)
+      {
+        if (!packing_price_mixing_cuts::enabled()) return 0;
+        if (relaxation_mode_ != RelaxationMode::LP_LP) {
+          std::cout << "[packing-price-mixing-cuts] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          return 0;
+        }
+        if (!response_certificate_data_) return 0;
+        packing_price_mixing_cuts::Settings settings;
+        settings.max_rounds = packing_price_mixing_cuts::root_round_limit();
+        return packing_price_mixing_cuts::add_root_cuts(model_,
+            *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings).added;
       }
 
 KktReformulation::Count

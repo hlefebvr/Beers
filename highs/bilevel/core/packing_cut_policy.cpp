@@ -1,0 +1,94 @@
+#include <bilevel/core/packing_cut_policy.h>
+
+#include <bilevel/core/vector_price_bound.h>
+#include <bilevel/data/env_flag.hpp>
+#include <cstdlib>
+
+namespace highs::bilevel::core::packing_cut_policy {
+namespace {
+constexpr const char* kParent = "HBS_VECTOR_PRICE_BOUND";
+constexpr const char* kPrimal = "HBS_VECTOR_PRICE_PRIMAL";
+}
+
+PriceRootPolicy resolve_price(const util::InstanceData& raw, bool lp_lp) {
+  PriceRootPolicy policy;
+  const bool parent_set = std::getenv(kParent) != nullptr;
+  const bool primal_set = std::getenv(kPrimal) != nullptr;
+  const bool manual_row = parent_set && util::hbs_env_on(kParent, false);
+  const bool manual_primal = primal_set && util::hbs_env_on(kPrimal, false);
+
+  // The common ablation path must not inspect or copy the raw matrices.
+  // Child effort settings never activate a disabled parent or primal gate.
+  if (parent_set && !manual_row && !manual_primal) {
+    policy.reason = "explicit vector price parent disabled; no explicit primal request";
+    return policy;
+  }
+
+  vector_price_bound::Data data;
+  std::string refusal;
+  policy.matched = vector_price_bound::detect(raw, data, refusal);
+  if (policy.matched) {
+    policy.resources = static_cast<int>(data.follower_rows.size());
+    policy.budgets = static_cast<int>(data.leader_rows.size());
+  }
+
+  policy.row = manual_row;
+  policy.primal = manual_primal;
+  if (!parent_set && policy.matched) {
+    if (policy.resources == 2) {
+      // Preserve the existing two-resource automatic row-only behavior,
+      // including the valid continuous lower bound in MIP-LP mode.
+      policy.row = true;
+      policy.automatic = true;
+      policy.reason = "automatic strict two-resource price bound";
+    } else if (lp_lp && (policy.resources == 4 || policy.resources == 5)) {
+      policy.row = true;
+      policy.primal = primal_set ? manual_primal : true;
+      policy.automatic = true;
+      if (policy.resources == 4) {
+        policy.seconds = 30.0;
+        policy.reason = "automatic strict four-resource price bound and cached primal";
+      } else {
+        policy.compact = true;
+        policy.seconds = 60.0;
+        policy.work_scale = 10;
+        policy.reason = "automatic strict five-resource compact price bound and cached primal";
+      }
+      if (primal_set && !manual_primal)
+        policy.reason += "; explicit cached-primal disable retained";
+    }
+  }
+
+  if (!policy.automatic) {
+    if (parent_set || manual_primal)
+      policy.reason = "explicit vector price activation; legacy effort defaults";
+    else if (!policy.matched)
+      policy.reason = "automatic vector price structure refused: " + refusal;
+    else if (!lp_lp && (policy.resources == 4 || policy.resources == 5))
+      policy.reason = "higher-resource automatic price preparation requires lp-lp";
+    else
+      policy.reason = "no automatic price policy for detected resource count";
+  }
+  // Manual requests intentionally remain enabled on a detector nonmatch.
+  // The existing producer owns the detailed refusal and target-type guards.
+  // A manually set parent does not inherit the higher-resource auto effort.
+  if (parent_set) {
+    policy.compact = false;
+    policy.seconds = 10.0;
+    policy.work_scale = 1;
+  }
+  if (policy.row || policy.primal) {
+    // Explicit children use the established parser, caps and invalid-value
+    // behavior. Presence matters: an explicit invalid value keeps the old
+    // helper fallback, rather than inheriting a higher automatic default.
+    if (std::getenv("HBS_VECTOR_PRICE_COMPACT"))
+      policy.compact = vector_price_bound::compact_enabled();
+    if (std::getenv("HBS_VECTOR_PRICE_SECONDS"))
+      policy.seconds = vector_price_bound::root_time_limit();
+    if (std::getenv("HBS_VECTOR_PRICE_WORK_SCALE"))
+      policy.work_scale = vector_price_bound::root_work_scale();
+  }
+  return policy;
+}
+
+}  // namespace highs::bilevel::core::packing_cut_policy

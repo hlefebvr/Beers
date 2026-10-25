@@ -1,0 +1,21 @@
+{
+  "hbs_passed": 217,
+  "focused_passed": 15,
+  "shared_core_unchanged_since_89b03d637": true,
+  "source_hashes": {
+    "highs/bilevel/core/packing_price_mixing_cuts.cpp": "f6fb138408d9c7cf0cd079b6cefa1e130721f322ada73df30a79ed250562d2a4",
+    "highs/bilevel/core/packing_price_mixing_cuts.h": "67c4980e5298d313c3cc82af40e9caff7b740f78c0e8fe8fa6ef1662ca0161b2",
+    "highs/bilevel/core/packing_cut_policy.cpp": "03f8560bf224c6cea24368042e505a6ab69e1434ddb977bac6628d9925301cc1",
+    "highs/bilevel/core/packing_cut_policy.h": "a3d6b99c05195c306741160e18539861a39e37688a17df484ece01c2d2ac09da",
+    "highs/bilevel/core/vector_price_bound.cpp": "044a23312d7b8300c6481640ae57c2a25fe00646a4d2d66944247b3dd44f2d61",
+    "highs/bilevel/core/vector_price_bound.h": "d48a78d285ed747945920484f5f6adc06cae555c91efad1777a58ac3def5ea3a",
+    "highs/bilevel/core/radial_policy_bound.cpp": "07a4dd2bcc3e96db174e9d64f510611463f0d44b8f3b8b9d39be4eba8920dde7",
+    "highs/bilevel/core/radial_policy_bound.h": "4ab168392ee1f26aefad0371170d358b8ee6f1c5b454b4f72f24204f7c70015b",
+    "highs/bilevel/core/kkt_reformulation.cpp": "1ac271d8cc97c784e8a1581e9925f3a7dec621bf7988feec835da94442b3b1e7",
+    "highs/bilevel/core/kkt_reformulation.h": "197e1d6c483327991453a385100eb6153cd75de994b1da5685fbe4f999564e90",
+    "highs/bilevel/core/solver.cpp": "a359df97888bc1048858d8a129bbb3ae9d2279d8ac68525dee44dab555e07891",
+    "check/bilevel/CMakeLists.txt": "00ea97ca0158e9ce19dd7722e79023989e9658fa0358e1257d69e059f74a2c02",
+    "cmake/sources.cmake": "7f9d06cd6873ccfb22343a10a2c6525eb44a737b3ac61d400a35788632a708cc"
+  },
+  "limitations": "Mechanism diagnostics are not matched runtime comparisons; new automatic policy still awaits fullOR35census."
+}

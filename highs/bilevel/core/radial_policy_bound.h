@@ -12,6 +12,7 @@ namespace highs::bilevel::core::radial_policy_bound {
 struct Settings {
   double time_limit = 5.0;
   bool deferred_delivery = false;
+  bool automatic_exact = false;
   int max_items = 2000;
   int max_resources = 64;
   int max_leader_budgets = 64;
@@ -33,6 +34,8 @@ struct BoundResult {
 
 struct Stats : BoundResult {
   bool enabled = false;
+  bool automatic_exact = false;
+  double search_upper_bound = kLpInf;
   bool matched = false;
   int added = 0;
   int queued = 0;
@@ -40,6 +43,9 @@ struct Stats : BoundResult {
 };
 
 bool enabled();
+// Unset parent: only a single-budget, more-than-five-resource LP-LP
+// candidate; delivery additionally requires certified gap closure.
+bool enabled_for(const util::InstanceData& raw, bool lp_lp);
 
 // A whole-problem bound from the follower-feasible radial availability
 // policy. Positive dense follower resources and a positive availability
@@ -49,8 +55,8 @@ BoundResult compute_bound(const vector_price_bound::Data& data,
                           double wall_cap = kLpInf,
                           const Settings& settings = Settings());
 
-// Default-off experimental global objective row. The raw coefficient
-// detector is shared with vector-price packing; no automatic policy changes.
+// Broader manual global objective row; the KKT binding may request the
+// conservative automatic exact-gap policy. Shared raw packing detector.
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                      double wall_cap = kLpInf,
                      const Settings& settings = Settings());

@@ -197,3 +197,19 @@ A new competitive-price simplex mixing relaxation improves allfive initial
 price LP bounds by roughly15–17%, with all10 exact finite-box certificates
 replayed. This alone does not establish runtime; the resulting bounds remain
 below uniform radial floors. See the [proof and direct-KKT extension](price_simplex_mixing.md).
+
+## Joint maximality timing remains mixed
+
+The full native three-arm seed0screen and predeclared full-cohort paired
+seed1/2repeats completed35logs/42preflights, all audited and finalized.
+Jointcutsalone are negative. Joint+radial solves14/15 versus14/15 controls,
+exchangingseed0_7gainfor_5loss. The13common-solved ratio0.95246 omits both
+failures; theall15capped-time ratio1.00793 is slightlyworse. No reliable
+structural activation criterion is established. The ten-second allowance
+installs2rows in3runs and3rows in17runs, so actual row counts are retained.
+See[allcases,seeds,bounds,nodes andlimits](MAXIMALITY_TIMING_REPORT.md).
+
+Direct KKT competitive-price mixing and per-price-box mixing are now being
+implemented and tested separately. Automatic activation for already
+repeated positive four/five-resource price methods is being validated;
+15-resource experimental methods remain off by default.

@@ -107,7 +107,32 @@ struct JointObserver final : HighsMipHeuristicHook {
       if (i) out << ',';
       out << std::quoted(names[i]) << ':' << point[i];
     }
-    out << "}}";
+    out << "},\"resource_price_values\":[";
+    for (int k = 0; k < int(packing.follower_row.size()); ++k) {
+      const int col = nx+ny+packing.follower_row[k];
+      const std::string expected = "lambda_"+std::to_string(data.ul_num_primal_constraints+packing.follower_row[k]);
+      if (col >= int(point.size()) || lp.col_names_.size() <= size_t(col) || lp.col_names_[col] != expected) {
+        ++rejected; return;
+      }
+      if (k) out << ','; number(out, point[col]);
+    }
+    out << "],\"raw_resource_capacities\":[";
+    for (int k = 0; k < int(packing.b.size()); ++k) { if (k) out << ','; out << packing.b[k]; }
+    out << "],\"raw_resource_matrix\":[";
+    for (int k = 0; k < int(packing.follower_rows.size()); ++k) {
+      if (k) out << ','; out << '[';
+      std::vector<double> row(ny, 0.);
+      for (const auto& e : packing.follower_rows[k]) row[e.column] = e.value;
+      for (int i = 0; i < ny; ++i) { if (i) out << ','; out << row[i]; }
+      out << ']';
+    }
+    out << "],\"raw_profits\":[";
+    for (int i = 0; i < ny; ++i) { if (i) out << ','; out << packing.p[i]; }
+    out << "],\"original_kkt_col_names\":[";
+    for (int j = 0; j < lp.num_col_; ++j) { if (j) out << ','; out << std::quoted(lp.col_names_[j]); }
+    out << "],\"original_kkt_point\":[";
+    for (int j = 0; j < int(point.size()); ++j) { if (j) out << ','; number(out, point[j]); }
+    out << "]}";
     records.push_back(out.str());
   }
 

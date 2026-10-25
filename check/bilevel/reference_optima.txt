@@ -153,3 +153,8 @@ vector_price_tworesources 0.6666666666666667
 vector_price_witness 0.625
 radial_policy_tworesources 0.75
 optimized_radial_strict 0.95
+
+# Redundant scaled copies preserve the exact two-resource optimum.
+packing_auto_4 0.75
+packing_auto_5 0.75
+packing_auto_6 0.75
