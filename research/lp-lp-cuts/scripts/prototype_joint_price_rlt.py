@@ -209,6 +209,10 @@ def main():
         for name in names:
             if remaining() < .05: break
             data = collect(args.instance_dir/name); upper = fraction(uppers[name])
+            if not args.upper_json:
+                # Native audit headers print round-trip double precision.
+                # Recover that float and move outward before exact LP use.
+                upper = Fraction.from_float(math.nextafter(float(uppers[name]), math.inf))
             row = {'instance': name, 'source': data['source'], 'upper_exact': str(upper),
                    'upper_provenance': provenance, 'upper_revalidated_here': False, 'variants': {}}
             for variant in args.variants:

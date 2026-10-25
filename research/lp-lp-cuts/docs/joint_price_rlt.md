@@ -212,3 +212,9 @@ A combined OR15 root bound below the existing cheap radial floor would not
 justify an extra native root row. It could still justify a bounded stronger
 price-box search if narrower-box certificates improve enough to offset the
 larger LP cost. Such a search and full native timings would be separate work.
+
+Native-audit decimal upper values are round-trip-double headers. The screen
+restores that binary value and moves one representable value upward before
+exact arithmetic; explicit rational upper-JSON inputs retain their stated
+certificate value. Underlying upper-witness provenance remains inherited,
+not independently revalidated by this screen.
