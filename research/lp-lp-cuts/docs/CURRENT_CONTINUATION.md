@@ -1,0 +1,54 @@
+# Active continuation checkpoint
+
+Do not treat this checkpoint as task completion. The user requested continued
+higher-resource OR research, automatic structural activation, regular commits
+and pushes, and an active pause/resume around the five-hour quota boundary.
+
+Validated native source: c941b6cc7,217hbs/15focused controls. Current later
+commits modify research scripts/documents only. Immutable pin:
+`/home/tkleinert/bench-pins/lp-price-mixing-auto-c941b6cc7`.
+All new automatic4/5 price presets and exact-radial larger single-budget
+closure are integrated; automatic15-resource activation remains off.
+The actual automatic29-resource diagnostic solves in0.61s without flags.
+No stronger15-resource method yet has convincing repeated performance.
+
+One controller owns all current timing:
+`/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/run-auto-and-direct-controller.py`
+in tmux `lp-auto-direct-timing`. It runs/audits/finalizes the complete35-case
+automatic on/off census first, then the four-arm complete-five-case direct
+mixing comparison. All limits300s including preparation,jobs3/thread1;
+sequential configurations and campaigns. Read its launch logs and completion
+markers rather than restarting it. The initial state has313taskDBruns,
+preserving the full live history. Six planned new runs would produce319;
+query the authoritative database after completion instead of assuming that.
+
+Completion marker: `auto-direct-controller-complete.txt` in the campaign root.
+Until it exists and the corresponding processes are gone: NO builds or extra
+LP/solver computations on motherbase. Source-only research and read-only
+analysis are fine. All agents are holding. Both solver/evaluation branches
+remain task-owned; no merges are authorized.
+
+After both timing campaigns finish, tmux `lp-joint-rlt-postscreen` waits on that
+marker and runs only then the source-prepared combined price/leader RLT
+screen and exact replay. Its wrapper is `joint-rlt-after-timing.py` in the
+campaign root; output `or15-joint-price-rlt.json`, replay log and final
+`or15-joint-price-rlt-complete.txt`. Prototype source and strict nonredundant
+analytic example are committed; no LP result exists at this checkpoint.
+The prototype outwardly imports native round-trip upper values and explicitly
+inherits upper-witness provenance. Inspect allfivecases and allvariants.
+
+Useful completed evidence: `MAXIMALITY_TIMING_REPORT.md` retains35logs/42
+preflights acrossthree pairedseeds. Jointalone negative; joint+radial14/15
+vs14/15 solves, common13ratio.95246 but all15cappedratio1.00793, hence no
+reliable automatic15-resource selector. Deferred same-floor delivery gains
+_7 inseed0 but loses_5; compact60/work10 onOR15 is negative. All regressions
+remain saved and finalized. The price-mixing10/64round mechanisms still leave
+the rootobjective unchanged; their point violations are not runtime evidence.
+
+Quota helper reads this active rollout:
+`python3 research/lp-lp-cuts/scripts/quota_guard.py --rollout /home/tkleinert/.codex/sessions/2026/10/22/rollout-2026-10-22T22-30-46-01a165bc-fce4-7fa2-ba17-fb8c74cade29.jsonl`.
+Latest window started11:20UTC October25; reset16:20:05UTC. Refresh actual
+telemetry before acting. At80% hold agents; at90% checkpoint and use an
+active interruptible clock sleep through reset+60seconds, then refresh and
+resume automatically. Do not end the turn merely to wait for a reset.
+Background frozen campaigns may finish/audit/finalize during that wait.
