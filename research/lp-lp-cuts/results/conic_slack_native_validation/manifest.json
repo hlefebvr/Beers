@@ -1,0 +1,25 @@
+{
+  "validated_source_head": "a37dca5ac4162db00829768fdc954e4fa43d27f9",
+  "source_hashes": {
+    "highs/bilevel/core/conic_exchange_cuts.cpp": "1948774ee70c5bf8d83f4e55e3a1ef28c187f503bce85f57609e79cbcc40fdf7",
+    "highs/bilevel/core/conic_exchange_cuts.h": "6956149250bdc5aa4aaec540011014c1476549f075e77303a514949c4683d966",
+    "highs/bilevel/core/kkt_reformulation.cpp": "229ad3e2145e3e968b6e3e758b8cb39bd7d72518a9b5d6136c5ad2b170697fab",
+    "check/bilevel/TestConicExchangeCuts.cpp": "15467f43268a79226f65557eb63327f62b0514597fbf91497f7f09accd9e22e5"
+  },
+  "build_and_tests": [
+    {
+      "step": "slack-build",
+      "exit": 0
+    },
+    {
+      "step": "slack-focused",
+      "exit": 0
+    },
+    {
+      "step": "slack-hbs",
+      "exit": 0
+    }
+  ],
+  "focused_count": 4,
+  "hbs_count": 221
+}
