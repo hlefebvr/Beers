@@ -1,0 +1,57 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_MAXIMALITY_SECONDS": "10",
+    "HBS_PACKING_MAXIMALITY_ROUNDS": "3"
+  },
+  "variants": {
+    "control": {},
+    "joint": {
+      "HBS_PACKING_MAXIMALITY_CUTS": "1"
+    },
+    "joint-radial": {
+      "HBS_PACKING_MAXIMALITY_CUTS": "1",
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    }
+  },
+  "plan": [
+    [
+      "or15-maximality-native",
+      "control",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15-maximality-native",
+      "joint",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15-maximality-native",
+      "joint-radial",
+      "or15-5",
+      0,
+      3
+    ]
+  ]
+}

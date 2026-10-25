@@ -1,0 +1,5 @@
+repo=/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree
+build=/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+branch=feat/lp-lp-response-cuts
+commit=1648714b408ea83e49cd5ad24aab57a8e5eb7ded
+validation=Release;202hbs;four focused gates/types/known optima;OR15_6 actual3rows/48terms;validated native working tree committed without native edits; embedded build hash predates source commit

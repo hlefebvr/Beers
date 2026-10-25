@@ -304,3 +304,14 @@ bounds still trail the uniform radial bound. Ten exact certificates replay
 without LP calls. Saved [screen and source hashes](../results/or15_price_mixing/screen.json).
 Next assess whether these rows accelerate the spatial cover or strengthen
 the original KKT relaxation through the summed direct row derived above.
+
+## Related principles and scope of the literature check
+
+[Hijazi, Perspective Envelopes for Bilinear Functions (2015)](https://optimization-online.org/2015/03/4841/)
+uses additional domain constraints to strengthen bilinear relaxations via
+perspective envelopes. [Locatelli, On the computation of convex envelopes
+for bivariate functions through KKT conditions](https://optimization-online.org/2016/01/5280/)
+considers envelopes over polytopes. These primary sources support the
+established domain-aware convexification principle; their abstracts do not
+establish the exact item-price formula or LP-LP implementation above.
+No first-in-literature claim is made for either.

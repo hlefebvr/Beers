@@ -213,3 +213,10 @@ will refuse; either diagnose them or add an explicitly labelled tolerated
 point-only clipping step. That step never changes certificates or originals.
 `CAPTURE_JOINT_END` distinguishes observer success from solver optimality;
 exit0 means at least one valid captured record, not proof of an optimum.
+
+Disjunctive cuts for continuous bilevel linear programs are established:
+[Audet, Haddad and Savard, GERAD G-2006-12](https://www.gerad.ca/en/papers/G-2006-12)
+derive cuts from a duality-based disjunctive reformulation. The16-term
+primal maximality union here is a particular necessary packing condition;
+this implementation and its measured behavior do not imply a new general
+disjunctive principle or establish that the special union is unpublished.
