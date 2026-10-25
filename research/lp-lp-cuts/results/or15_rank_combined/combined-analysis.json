@@ -1,0 +1,1069 @@
+{
+  "source_commit": "35f9398627d1d0be2a558fc979d112d11054d263",
+  "audit_utc": "2026-10-25T22:07:21.308728+00:00",
+  "integrity": {
+    "complete_logs": 25,
+    "preflights_passed": 30,
+    "pin_files_checked": 7,
+    "input_manifest_unique_files": 80,
+    "raw_status_exit_time_counters_verified": true,
+    "all_saved_run_pair_flags": 0,
+    "primary_pair_objective_flags": 0,
+    "task_db_rows_labels_dirs": [
+      379,
+      379,
+      336
+    ],
+    "live_db_rows_labels_dirs": [
+      282,
+      282,
+      239
+    ],
+    "missing_live_labels": [],
+    "external_comparator_same_pin_args_verified": true
+  },
+  "comparisons": {
+    "rank__clean-unit-unit": {
+      "candidate": "rank",
+      "control": "clean-unit-unit",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 5,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [],
+      "faster": 2,
+      "slower": 3,
+      "common_stats": {
+        "1": {
+          "candidate": 180.90715229774383,
+          "control": 175.3913592784077,
+          "ratio": 1.0314484877820043
+        },
+        "10": {
+          "candidate": 181.19011063892876,
+          "control": 175.81283143967482,
+          "ratio": 1.0305852488423122
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 180.90715229774383,
+          "control": 175.3913592784077,
+          "ratio": 1.0314484877820043
+        },
+        "10": {
+          "candidate": 181.19011063892876,
+          "control": 175.81283143967482,
+          "ratio": 1.0305852488423122
+        }
+      }
+    },
+    "rank-radial__unit-radial": {
+      "candidate": "rank-radial",
+      "control": "unit-radial",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50"
+      ],
+      "candidate_solved": 4,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "faster": 2,
+      "slower": 2,
+      "common_stats": {
+        "1": {
+          "candidate": 165.12293253024376,
+          "control": 165.1630490941508,
+          "ratio": 0.9997571093284662
+        },
+        "10": {
+          "candidate": 165.5233566289108,
+          "control": 165.54092699562406,
+          "ratio": 0.9998938608896776
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 186.0927550710866,
+          "control": 167.84261249222126,
+          "ratio": 1.108733666068926
+        },
+        "10": {
+          "candidate": 186.6709751826597,
+          "control": 168.15379202337516,
+          "ratio": 1.1101205208426728
+        }
+      }
+    },
+    "rank__unit": {
+      "candidate": "rank",
+      "control": "unit",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 5,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [],
+      "faster": 2,
+      "slower": 3,
+      "common_stats": {
+        "1": {
+          "candidate": 180.90715229774383,
+          "control": 175.6473225741172,
+          "ratio": 1.0299454022215861
+        },
+        "10": {
+          "candidate": 181.19011063892876,
+          "control": 176.06742317316295,
+          "ratio": 1.029095032876852
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 180.90715229774383,
+          "control": 175.6473225741172,
+          "ratio": 1.0299454022215861
+        },
+        "10": {
+          "candidate": 181.19011063892876,
+          "control": 176.06742317316295,
+          "ratio": 1.029095032876852
+        }
+      }
+    },
+    "unit__clean-unit-unit": {
+      "candidate": "unit",
+      "control": "clean-unit-unit",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 5,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [],
+      "faster": 2,
+      "slower": 3,
+      "common_stats": {
+        "1": {
+          "candidate": 175.6473225741172,
+          "control": 175.3913592784077,
+          "ratio": 1.0014593837276966
+        },
+        "10": {
+          "candidate": 176.06742317316295,
+          "control": 175.81283143967482,
+          "ratio": 1.0014480839163067
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 175.6473225741172,
+          "control": 175.3913592784077,
+          "ratio": 1.0014593837276966
+        },
+        "10": {
+          "candidate": 176.06742317316295,
+          "control": 175.81283143967482,
+          "ratio": 1.0014480839163067
+        }
+      }
+    }
+  },
+  "records": [
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "clean-unit-unit",
+      "time": 135.37,
+      "nodes": 226355.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-clean-unit-unit-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "60",
+        "certified": "10",
+        "iterations": "1567",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.105399",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17855.6,
+      "load": [
+        1.3,
+        3.46
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "rank",
+      "time": 141.05,
+      "nodes": 211263.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-rank-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "10",
+        "rank_added": "2",
+        "rank_candidates": "155",
+        "rank_certified": "9",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "61",
+        "certified": "10",
+        "iterations": "1592",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.103004",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17855.6,
+      "load": [
+        1.26,
+        2.91
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "rank-radial",
+      "time": 134.18,
+      "nodes": 232543.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-rank-radial-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "18",
+        "unit_added": "15",
+        "rank_added": "3",
+        "rank_candidates": "529",
+        "rank_certified": "13",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "15",
+        "iterations": "1285",
+        "violation": "2",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.102944",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 23670.9,
+      "load": [
+        1.39,
+        3.21
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "unit",
+      "time": 135.1,
+      "nodes": 226355.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-unit-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "60",
+        "certified": "10",
+        "iterations": "1567",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.102431",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17855.6,
+      "load": [
+        1.26,
+        3.88
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "unit-radial",
+      "time": 131.61,
+      "nodes": 226201.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-unit-radial-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "15",
+        "unit_added": "15",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "15",
+        "iterations": "1285",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.101333",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 23670.9,
+      "load": [
+        1.73,
+        2.94
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "clean-unit-unit",
+      "time": 116.86,
+      "nodes": 199256.0,
+      "status": "Optimal",
+      "gap_pct": 0.00991,
+      "primal": 27393.4369582,
+      "dual": 27390.7218665,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-clean-unit-unit-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "11",
+        "unit_added": "11",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "63",
+        "certified": "11",
+        "iterations": "1668",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.10883",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18429.9,
+      "load": [
+        1.3,
+        3.45
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "rank",
+      "time": 143.39,
+      "nodes": 242410.0,
+      "status": "Optimal",
+      "gap_pct": 0.00991,
+      "primal": 27393.4369582,
+      "dual": 27390.7212002,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-rank-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "14",
+        "unit_added": "11",
+        "rank_added": "3",
+        "rank_candidates": "66",
+        "rank_certified": "3",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "63",
+        "certified": "11",
+        "iterations": "1668",
+        "violation": "2",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.107444",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18429.9,
+      "load": [
+        1.26,
+        3.0
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "rank-radial",
+      "time": 119.87,
+      "nodes": 219360.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27393.4369582,
+      "dual": 27390.6982606,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-rank-radial-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "18",
+        "unit_added": "16",
+        "rank_added": "2",
+        "rank_candidates": "790",
+        "rank_certified": "13",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "99",
+        "certified": "16",
+        "iterations": "1405",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.102993",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 24048.2,
+      "load": [
+        1.39,
+        3.08
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "unit",
+      "time": 117.56,
+      "nodes": 199256.0,
+      "status": "Optimal",
+      "gap_pct": 0.00991,
+      "primal": 27393.4369582,
+      "dual": 27390.7218665,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-unit-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "11",
+        "unit_added": "11",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "63",
+        "certified": "11",
+        "iterations": "1668",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.106431",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18429.9,
+      "load": [
+        1.26,
+        3.78
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "unit-radial",
+      "time": 125.68,
+      "nodes": 218946.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 27393.4369582,
+      "dual": 27390.7033914,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-unit-radial-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "20",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "98",
+        "certified": "20",
+        "iterations": "1378",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.101569",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 24048.2,
+      "load": [
+        1.73,
+        2.93
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "clean-unit-unit",
+      "time": 188.08,
+      "nodes": 305696.0,
+      "status": "Optimal",
+      "gap_pct": 0.00989,
+      "primal": 26443.0020662,
+      "dual": 26440.3860642,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-clean-unit-unit-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "11",
+        "unit_added": "11",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "63",
+        "certified": "11",
+        "iterations": "1671",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.107888",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17625.8,
+      "load": [
+        1.3,
+        3.57
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "rank",
+      "time": 171.75,
+      "nodes": 282069.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26443.0020662,
+      "dual": 26440.3616415,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-rank-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "11",
+        "unit_added": "10",
+        "rank_added": "1",
+        "rank_candidates": "214",
+        "rank_certified": "7",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "66",
+        "certified": "10",
+        "iterations": "1602",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.107546",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17625.8,
+      "load": [
+        1.26,
+        3.0
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "rank-radial",
+      "time": 168.84,
+      "nodes": 303899.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 26443.0020662,
+      "dual": 26440.3640072,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-rank-radial-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "18",
+        "unit_added": "15",
+        "rank_added": "3",
+        "rank_candidates": "18",
+        "rank_certified": "3",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "15",
+        "iterations": "1400",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.104141",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 22991.1,
+      "load": [
+        1.39,
+        3.37
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "unit",
+      "time": 188.49,
+      "nodes": 305696.0,
+      "status": "Optimal",
+      "gap_pct": 0.00989,
+      "primal": 26443.0020662,
+      "dual": 26440.3860642,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-unit-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "11",
+        "unit_added": "11",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "63",
+        "certified": "11",
+        "iterations": "1671",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.105428",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17625.8,
+      "load": [
+        1.26,
+        3.5
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "unit-radial",
+      "time": 163.99,
+      "nodes": 296694.0,
+      "status": "Optimal",
+      "gap_pct": 0.00991,
+      "primal": 26443.0020662,
+      "dual": 26440.381444,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-unit-radial-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "19",
+        "unit_added": "19",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "19",
+        "iterations": "1362",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.10232",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 22991.1,
+      "load": [
+        1.73,
+        2.96
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "clean-unit-unit",
+      "time": 293.14,
+      "nodes": 515562.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27127.102853,
+      "dual": 27124.3907639,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-clean-unit-unit-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "12",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "56",
+        "certified": "12",
+        "iterations": "1453",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.104169",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18018.5,
+      "load": [
+        3.45,
+        1.45
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "rank",
+      "time": 293.52,
+      "nodes": 515562.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27127.102853,
+      "dual": 27124.3907639,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-rank-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "12",
+        "rank_added": "0",
+        "rank_candidates": "220",
+        "rank_certified": "1",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "56",
+        "certified": "12",
+        "iterations": "1453",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.104384",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18018.5,
+      "load": [
+        2.91,
+        1.39
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "rank-radial",
+      "time": 273.44,
+      "nodes": 525317.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 27127.102853,
+      "dual": 27124.3965813,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-rank-radial-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "17",
+        "unit_added": "17",
+        "rank_added": "0",
+        "rank_candidates": "1135",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "44",
+        "certified": "17",
+        "iterations": "822",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0872169",
+        "reason": "conic exchange unit allowance reached"
+      },
+      "root_bound": 23376.2,
+      "load": [
+        3.08,
+        2.3
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "unit",
+      "time": 293.94,
+      "nodes": 515562.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27127.102853,
+      "dual": 27124.3907639,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-unit-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "12",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "56",
+        "certified": "12",
+        "iterations": "1453",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.106445",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18018.5,
+      "load": [
+        3.78,
+        1.73
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "unit-radial",
+      "time": 274.04,
+      "nodes": 524861.0,
+      "status": "Optimal",
+      "gap_pct": 0.00992,
+      "primal": 27127.102853,
+      "dual": 27124.4107279,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-unit-radial-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "20",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "49",
+        "certified": "20",
+        "iterations": "720",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0656005",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 23376.2,
+      "load": [
+        2.93,
+        1.26
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "clean-unit-unit",
+      "time": 190.03,
+      "nodes": 305303.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27632.5769088,
+      "dual": 27629.8144592,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-clean-unit-unit-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "12",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "64",
+        "certified": "12",
+        "iterations": "1661",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.105684",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18292.8,
+      "load": [
+        3.46,
+        2.72
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "rank",
+      "time": 189.87,
+      "nodes": 305303.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27632.5769088,
+      "dual": 27629.8144592,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-rank-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "12",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "64",
+        "certified": "12",
+        "iterations": "1661",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.107428",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18292.8,
+      "load": [
+        3.0,
+        2.49
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "rank-radial",
+      "time": 300.0,
+      "nodes": 566069.0,
+      "status": "Time limit reached",
+      "gap_pct": 3.09,
+      "primal": 27632.5769088,
+      "dual": 26779.9628331,
+      "exit_code": 3.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-rank-radial-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "17",
+        "rank_added": "3",
+        "rank_candidates": "23",
+        "rank_certified": "3",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "85",
+        "certified": "17",
+        "iterations": "1291",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.102833",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 23555.5,
+      "load": [
+        3.21,
+        1.71
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "unit",
+      "time": 189.73,
+      "nodes": 305303.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27632.5769088,
+      "dual": 27629.8144592,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-unit-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "12",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "64",
+        "certified": "12",
+        "iterations": "1661",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.106588",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18292.8,
+      "load": [
+        3.88,
+        2.2
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "unit-radial",
+      "time": 179.0,
+      "nodes": 316818.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 27632.5769088,
+      "dual": 27629.8167575,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-rank-unit-radial-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "20",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "67",
+        "certified": "20",
+        "iterations": "1041",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.090958",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 23555.5,
+      "load": [
+        2.94,
+        2.16
+      ]
+    }
+  ]
+}
