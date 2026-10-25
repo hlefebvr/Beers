@@ -113,9 +113,17 @@ pooled cuts and243 rows, raises the immediate relaxation objective from
 17625.84 to22991.09 in0.0023seconds, and finishes with a4.56% gap. This is a
 mechanism diagnostic, not a matched speedup claim.
 
-The predefined complete five-case plain/early/late comparison runs seed0,
-300seconds,jobs3/thread1 on one immutable private pin. All18 actual-configuration
-known-objective preflights pass. Results and automatic activation remain pending.
+The predefined complete five-case plain/early/late comparison finished on
+seed0,300seconds,jobs3/thread1, one immutable private pin. All18 preflights
+and15 logs pass status/reference/all-three-pair checks; all three runs are
+finalized. Plain and early each solve5/5; late solves4/5. Late improves `_7`
+from299.45 to178.57seconds but loses `_5` (139.78seconds to300-second timeout
+with0.748% gap). Three other common solves are slower. Thus its favorable
+common-solved sgm1/sgm10 ratios0.92037/0.91899 exclude a lost solve and do not
+justify blanket activation. Early has common ratios0.99523/0.99631 and is
+also mixed. Every case and regression is in the
+[full table](../results/or15_deferred/per-instance-table.md).
+Automatic activation remains unchanged; the `_7` result needs repeats.
 See [delivery contract and safeguards](deferred_objective_floor_design.md).
 
 ## Automatic detection and current activation
@@ -157,3 +165,18 @@ No general-principle or first-in-literature novelty is claimed. Sources and
 precise distinctions are in [the literature review](literature.md),
 [radial formulation](radial_policy_bound.md), and
 [objective-lifted design](value_lifted_radial_design.md).
+
+## Joint primal maximality diagnostic
+
+The necessary follower-optimality union “all gates tight, or a follower
+resource tight” gives16 terms on these models and cuts in actual leader
+availability/follower coordinates. A standalone observation harness preserves
+the full solver driver and captures first-public-root and exact native
+end-of-ordinary-root points. On all five cases, both captured points separate:
+all10 cuts have exact repaired violations0.162–0.185 under unit L1 scaling.
+All160 term certificates replay exactly against raw input hashes. No
+incumbent cutoff or radial approximation enters their validity.
+
+This establishes separation, not runtime value or native closure. The native
+producer is being prepared behind a default-off gate. See
+[proof, prerequisites and prototype](primal_maximality_cuts.md).

@@ -1,0 +1,1222 @@
+{
+  "runs": {
+    "lp-or15-deferred-control-s0-300": {
+      "params": [
+        {
+          "directory": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-control-s0-300",
+          "date": "2026-10-25T02:02:49.375885+00:00",
+          "solver": "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel",
+          "git_commit": "89b03d637b5fa7d4ac101049f72eea357b8f82c3",
+          "instance_dir": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or15-5",
+          "time_limit": 300,
+          "jobs": 3,
+          "solver_threads": 1,
+          "solver_args": [
+            "-r",
+            "lp-lp",
+            "-t",
+            "300",
+            "-j",
+            "1",
+            "--seed",
+            "0"
+          ],
+          "env_knobs": {
+            "HBS_CRITICAL_PRICE_BOUND": "0",
+            "HBS_RADIAL_PROFIT_CUT": "0",
+            "HBS_RESPONSE_CUTS": "0",
+            "HBS_PACKING_STRATEGY_CUTS": "0",
+            "HBS_PACKING_PRECEDENCE": "0",
+            "HBS_PACKING_AGGREGATE": "0",
+            "HBS_VECTOR_PRICE_SECONDS": "60",
+            "HBS_VECTOR_PRICE_BOUND": "0",
+            "HBS_VECTOR_PRICE_PRIMAL": "0",
+            "HBS_VECTOR_PRICE_COMPACT": "0",
+            "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+            "HBS_RADIAL_POLICY_BOUND": "0",
+            "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+            "HBS_RADIAL_CGLP_CUTS": "0",
+            "HBS_RADIAL_LOCAL_POLICY": "0",
+            "HBS_RADIAL_VALUE_CGLP": "0",
+            "HBS_RADIAL_POLICY_BOUND_LATE": "0"
+          },
+          "sample": null,
+          "arms": [
+            {
+              "name": null,
+              "solver": "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel",
+              "git_commit": "89b03d637b5fa7d4ac101049f72eea357b8f82c3",
+              "env_knobs": {
+                "HBS_CRITICAL_PRICE_BOUND": "0",
+                "HBS_RADIAL_PROFIT_CUT": "0",
+                "HBS_RESPONSE_CUTS": "0",
+                "HBS_PACKING_STRATEGY_CUTS": "0",
+                "HBS_PACKING_PRECEDENCE": "0",
+                "HBS_PACKING_AGGREGATE": "0",
+                "HBS_VECTOR_PRICE_SECONDS": "60",
+                "HBS_VECTOR_PRICE_BOUND": "0",
+                "HBS_VECTOR_PRICE_PRIMAL": "0",
+                "HBS_VECTOR_PRICE_COMPACT": "0",
+                "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+                "HBS_RADIAL_POLICY_BOUND": "0",
+                "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+                "HBS_RADIAL_CGLP_CUTS": "0",
+                "HBS_RADIAL_LOCAL_POLICY": "0",
+                "HBS_RADIAL_VALUE_CGLP": "0",
+                "HBS_RADIAL_POLICY_BOUND_LATE": "0"
+              }
+            }
+          ],
+          "synchronised_by_instance": false
+        }
+      ],
+      "records": {
+        "OR30x100-0.50_10.dat-50": {
+          "status": "Optimal",
+          "primal": 26734.7615271,
+          "dual": 26732.0969517,
+          "time": 143.3,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-control-s0-300/OR30x100-0.50_10.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 218093.0,
+          "gap_pct": 0.00997,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 26732.1393715,
+          "reference_upper": 26734.7615271,
+          "new_diagnostics": {
+            "radial": [],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": []
+          },
+          "radial_added": 0,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 0,
+          "deferred_floor_attempts": 0,
+          "deferred_floor_pooled": 0,
+          "deferred_floor_delivered": 0,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_5.dat-50": {
+          "status": "Optimal",
+          "primal": 27393.4369582,
+          "dual": 27390.6979336,
+          "time": 139.78,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-control-s0-300/OR30x100-0.50_5.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 239792.0,
+          "gap_pct": 0.01,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 27390.7010161,
+          "reference_upper": 27393.4369582,
+          "new_diagnostics": {
+            "radial": [],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": []
+          },
+          "radial_added": 0,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 0,
+          "deferred_floor_attempts": 0,
+          "deferred_floor_pooled": 0,
+          "deferred_floor_delivered": 0,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_6.dat-50": {
+          "status": "Optimal",
+          "primal": 26443.0020662,
+          "dual": 26440.3647867,
+          "time": 158.94,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-control-s0-300/OR30x100-0.50_6.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 290494.0,
+          "gap_pct": 0.00997,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 26440.373141,
+          "reference_upper": 26443.0020662,
+          "new_diagnostics": {
+            "radial": [],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": []
+          },
+          "radial_added": 0,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 0,
+          "deferred_floor_attempts": 0,
+          "deferred_floor_pooled": 0,
+          "deferred_floor_delivered": 0,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_7.dat-50": {
+          "status": "Optimal",
+          "primal": 27127.102853,
+          "dual": 27124.3923506,
+          "time": 299.45,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-control-s0-300/OR30x100-0.50_7.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 530676.0,
+          "gap_pct": 0.00999,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 27124.3969451,
+          "reference_upper": 27127.102853,
+          "new_diagnostics": {
+            "radial": [],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": []
+          },
+          "radial_added": 0,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 0,
+          "deferred_floor_attempts": 0,
+          "deferred_floor_pooled": 0,
+          "deferred_floor_delivered": 0,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_9.dat-50": {
+          "status": "Optimal",
+          "primal": 27632.5769088,
+          "dual": 27629.8213193,
+          "time": 193.76,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-control-s0-300/OR30x100-0.50_9.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 322138.0,
+          "gap_pct": 0.00997,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 27629.8217035,
+          "reference_upper": 27632.5769088,
+          "new_diagnostics": {
+            "radial": [],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": []
+          },
+          "radial_added": 0,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 0,
+          "deferred_floor_attempts": 0,
+          "deferred_floor_pooled": 0,
+          "deferred_floor_delivered": 0,
+          "value_objective_rows": 0
+        }
+      },
+      "flags": []
+    },
+    "lp-or15-deferred-early-s0-300": {
+      "params": [
+        {
+          "directory": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-early-s0-300",
+          "date": "2026-10-25T02:10:08.698603+00:00",
+          "solver": "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel",
+          "git_commit": "89b03d637b5fa7d4ac101049f72eea357b8f82c3",
+          "instance_dir": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or15-5",
+          "time_limit": 300,
+          "jobs": 3,
+          "solver_threads": 1,
+          "solver_args": [
+            "-r",
+            "lp-lp",
+            "-t",
+            "300",
+            "-j",
+            "1",
+            "--seed",
+            "0"
+          ],
+          "env_knobs": {
+            "HBS_CRITICAL_PRICE_BOUND": "0",
+            "HBS_RADIAL_PROFIT_CUT": "0",
+            "HBS_RESPONSE_CUTS": "0",
+            "HBS_PACKING_STRATEGY_CUTS": "0",
+            "HBS_PACKING_PRECEDENCE": "0",
+            "HBS_PACKING_AGGREGATE": "0",
+            "HBS_VECTOR_PRICE_SECONDS": "60",
+            "HBS_VECTOR_PRICE_BOUND": "0",
+            "HBS_VECTOR_PRICE_PRIMAL": "0",
+            "HBS_VECTOR_PRICE_COMPACT": "0",
+            "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+            "HBS_RADIAL_POLICY_BOUND": "1",
+            "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+            "HBS_RADIAL_CGLP_CUTS": "0",
+            "HBS_RADIAL_LOCAL_POLICY": "0",
+            "HBS_RADIAL_VALUE_CGLP": "0",
+            "HBS_RADIAL_POLICY_BOUND_LATE": "0"
+          },
+          "sample": null,
+          "arms": [
+            {
+              "name": null,
+              "solver": "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel",
+              "git_commit": "89b03d637b5fa7d4ac101049f72eea357b8f82c3",
+              "env_knobs": {
+                "HBS_CRITICAL_PRICE_BOUND": "0",
+                "HBS_RADIAL_PROFIT_CUT": "0",
+                "HBS_RESPONSE_CUTS": "0",
+                "HBS_PACKING_STRATEGY_CUTS": "0",
+                "HBS_PACKING_PRECEDENCE": "0",
+                "HBS_PACKING_AGGREGATE": "0",
+                "HBS_VECTOR_PRICE_SECONDS": "60",
+                "HBS_VECTOR_PRICE_BOUND": "0",
+                "HBS_VECTOR_PRICE_PRIMAL": "0",
+                "HBS_VECTOR_PRICE_COMPACT": "0",
+                "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+                "HBS_RADIAL_POLICY_BOUND": "1",
+                "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+                "HBS_RADIAL_CGLP_CUTS": "0",
+                "HBS_RADIAL_LOCAL_POLICY": "0",
+                "HBS_RADIAL_VALUE_CGLP": "0",
+                "HBS_RADIAL_POLICY_BOUND_LATE": "0"
+              }
+            }
+          ],
+          "synchronised_by_instance": false
+        }
+      ],
+      "records": {
+        "OR30x100-0.50_10.dat-50": {
+          "status": "Optimal",
+          "primal": 26734.7615271,
+          "dual": 26732.1080795,
+          "time": 131.06,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-early-s0-300/OR30x100-0.50_10.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 230430.0,
+          "gap_pct": 0.00993,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 26732.1393715,
+          "reference_upper": 26734.7615271,
+          "new_diagnostics": {
+            "radial": [
+              {
+                "matched": "1",
+                "branches": "16/16",
+                "added": "1",
+                "queued": "0",
+                "delivery": "early",
+                "lower": "23670.9",
+                "lp_solves": "16",
+                "iterations": "993",
+                "seconds": "0.0193229",
+                "reason": "all radial policy branches certified"
+              }
+            ],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": []
+          },
+          "radial_added": 1,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 0,
+          "deferred_floor_attempts": 0,
+          "deferred_floor_pooled": 0,
+          "deferred_floor_delivered": 0,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_5.dat-50": {
+          "status": "Optimal",
+          "primal": 27393.4369582,
+          "dual": 27390.7019162,
+          "time": 112.01,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-early-s0-300/OR30x100-0.50_5.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 214492.0,
+          "gap_pct": 0.00998,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 27390.7010161,
+          "reference_upper": 27393.4369582,
+          "new_diagnostics": {
+            "radial": [
+              {
+                "matched": "1",
+                "branches": "16/16",
+                "added": "1",
+                "queued": "0",
+                "delivery": "early",
+                "lower": "24048.2",
+                "lp_solves": "16",
+                "iterations": "973",
+                "seconds": "0.0190327",
+                "reason": "all radial policy branches certified"
+              }
+            ],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": []
+          },
+          "radial_added": 1,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 0,
+          "deferred_floor_attempts": 0,
+          "deferred_floor_pooled": 0,
+          "deferred_floor_delivered": 0,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_6.dat-50": {
+          "status": "Optimal",
+          "primal": 26443.0020662,
+          "dual": 26440.3628262,
+          "time": 206.56,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-early-s0-300/OR30x100-0.50_6.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 387706.0,
+          "gap_pct": 0.00998,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 26440.373141,
+          "reference_upper": 26443.0020662,
+          "new_diagnostics": {
+            "radial": [
+              {
+                "matched": "1",
+                "branches": "16/16",
+                "added": "1",
+                "queued": "0",
+                "delivery": "early",
+                "lower": "22991.1",
+                "lp_solves": "16",
+                "iterations": "975",
+                "seconds": "0.0190071",
+                "reason": "all radial policy branches certified"
+              }
+            ],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": []
+          },
+          "radial_added": 1,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 0,
+          "deferred_floor_attempts": 0,
+          "deferred_floor_pooled": 0,
+          "deferred_floor_delivered": 0,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_7.dat-50": {
+          "status": "Optimal",
+          "primal": 27127.102853,
+          "dual": 27124.3935513,
+          "time": 288.83,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-early-s0-300/OR30x100-0.50_7.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 559169.0,
+          "gap_pct": 0.00999,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 27124.3969451,
+          "reference_upper": 27127.102853,
+          "new_diagnostics": {
+            "radial": [
+              {
+                "matched": "1",
+                "branches": "16/16",
+                "added": "1",
+                "queued": "0",
+                "delivery": "early",
+                "lower": "23376.2",
+                "lp_solves": "16",
+                "iterations": "966",
+                "seconds": "0.0190691",
+                "reason": "all radial policy branches certified"
+              }
+            ],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": []
+          },
+          "radial_added": 1,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 0,
+          "deferred_floor_attempts": 0,
+          "deferred_floor_pooled": 0,
+          "deferred_floor_delivered": 0,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_9.dat-50": {
+          "status": "Optimal",
+          "primal": 27632.5769088,
+          "dual": 27629.8181125,
+          "time": 205.79,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-early-s0-300/OR30x100-0.50_9.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 401652.0,
+          "gap_pct": 0.00998,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 27629.8217035,
+          "reference_upper": 27632.5769088,
+          "new_diagnostics": {
+            "radial": [
+              {
+                "matched": "1",
+                "branches": "16/16",
+                "added": "1",
+                "queued": "0",
+                "delivery": "early",
+                "lower": "23555.5",
+                "lp_solves": "16",
+                "iterations": "985",
+                "seconds": "0.0190197",
+                "reason": "all radial policy branches certified"
+              }
+            ],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": []
+          },
+          "radial_added": 1,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 0,
+          "deferred_floor_attempts": 0,
+          "deferred_floor_pooled": 0,
+          "deferred_floor_delivered": 0,
+          "value_objective_rows": 0
+        }
+      },
+      "flags": []
+    },
+    "lp-or15-deferred-late-s0-300": {
+      "params": [
+        {
+          "directory": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-late-s0-300",
+          "date": "2026-10-25T02:16:49.673037+00:00",
+          "solver": "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel",
+          "git_commit": "89b03d637b5fa7d4ac101049f72eea357b8f82c3",
+          "instance_dir": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or15-5",
+          "time_limit": 300,
+          "jobs": 3,
+          "solver_threads": 1,
+          "solver_args": [
+            "-r",
+            "lp-lp",
+            "-t",
+            "300",
+            "-j",
+            "1",
+            "--seed",
+            "0"
+          ],
+          "env_knobs": {
+            "HBS_CRITICAL_PRICE_BOUND": "0",
+            "HBS_RADIAL_PROFIT_CUT": "0",
+            "HBS_RESPONSE_CUTS": "0",
+            "HBS_PACKING_STRATEGY_CUTS": "0",
+            "HBS_PACKING_PRECEDENCE": "0",
+            "HBS_PACKING_AGGREGATE": "0",
+            "HBS_VECTOR_PRICE_SECONDS": "60",
+            "HBS_VECTOR_PRICE_BOUND": "0",
+            "HBS_VECTOR_PRICE_PRIMAL": "0",
+            "HBS_VECTOR_PRICE_COMPACT": "0",
+            "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+            "HBS_RADIAL_POLICY_BOUND": "1",
+            "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+            "HBS_RADIAL_CGLP_CUTS": "0",
+            "HBS_RADIAL_LOCAL_POLICY": "0",
+            "HBS_RADIAL_VALUE_CGLP": "0",
+            "HBS_RADIAL_POLICY_BOUND_LATE": "1"
+          },
+          "sample": null,
+          "arms": [
+            {
+              "name": null,
+              "solver": "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel",
+              "git_commit": "89b03d637b5fa7d4ac101049f72eea357b8f82c3",
+              "env_knobs": {
+                "HBS_CRITICAL_PRICE_BOUND": "0",
+                "HBS_RADIAL_PROFIT_CUT": "0",
+                "HBS_RESPONSE_CUTS": "0",
+                "HBS_PACKING_STRATEGY_CUTS": "0",
+                "HBS_PACKING_PRECEDENCE": "0",
+                "HBS_PACKING_AGGREGATE": "0",
+                "HBS_VECTOR_PRICE_SECONDS": "60",
+                "HBS_VECTOR_PRICE_BOUND": "0",
+                "HBS_VECTOR_PRICE_PRIMAL": "0",
+                "HBS_VECTOR_PRICE_COMPACT": "0",
+                "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+                "HBS_RADIAL_POLICY_BOUND": "1",
+                "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+                "HBS_RADIAL_CGLP_CUTS": "0",
+                "HBS_RADIAL_LOCAL_POLICY": "0",
+                "HBS_RADIAL_VALUE_CGLP": "0",
+                "HBS_RADIAL_POLICY_BOUND_LATE": "1"
+              }
+            }
+          ],
+          "synchronised_by_instance": false
+        }
+      ],
+      "records": {
+        "OR30x100-0.50_10.dat-50": {
+          "status": "Optimal",
+          "primal": 26734.7615271,
+          "dual": 26732.089134,
+          "time": 158.67,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-late-s0-300/OR30x100-0.50_10.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 248441.0,
+          "gap_pct": 0.01,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 26732.1393715,
+          "reference_upper": 26734.7615271,
+          "new_diagnostics": {
+            "radial": [
+              {
+                "matched": "1",
+                "branches": "16/16",
+                "added": "0",
+                "queued": "1",
+                "delivery": "late",
+                "lower": "23670.9",
+                "lp_solves": "16",
+                "iterations": "993",
+                "seconds": "0.0197174",
+                "reason": "certified floor queued for end of ordinary root processing"
+              }
+            ],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": [
+              {
+                "stage": "post-root-done",
+                "epoch": "0",
+                "pooled": "1",
+                "delivered": "1",
+                "lower": "23670.896235300319",
+                "original_offset": "0",
+                "reduced_offset": "0",
+                "rhs": "23670.896235300315",
+                "objective_transfer_loss": "4.9406564584124654e-324",
+                "baseline_pool": "149",
+                "baseline_rows": "248",
+                "objective_before": "17855.595278083038",
+                "objective_after": "23670.896235300315",
+                "seconds": "0.00739622",
+                "remaining": "299.519",
+                "reason": "registered one global floor and re-evaluated root"
+              }
+            ]
+          },
+          "radial_added": 0,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 1,
+          "deferred_floor_attempts": 1,
+          "deferred_floor_pooled": 1,
+          "deferred_floor_delivered": 1,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_5.dat-50": {
+          "status": "Time limit reached",
+          "primal": 27393.4369582,
+          "dual": 27188.4239976,
+          "time": 300.0,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-late-s0-300/OR30x100-0.50_5.dat-50.log",
+          "complete": true,
+          "exit_code": 3.0,
+          "nodes": 538886.0,
+          "gap_pct": 0.748,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 27390.7010161,
+          "reference_upper": 27393.4369582,
+          "new_diagnostics": {
+            "radial": [
+              {
+                "matched": "1",
+                "branches": "16/16",
+                "added": "0",
+                "queued": "1",
+                "delivery": "late",
+                "lower": "24048.2",
+                "lp_solves": "16",
+                "iterations": "973",
+                "seconds": "0.0194694",
+                "reason": "certified floor queued for end of ordinary root processing"
+              }
+            ],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": [
+              {
+                "stage": "post-root-done",
+                "epoch": "0",
+                "pooled": "1",
+                "delivered": "1",
+                "lower": "24048.245756201544",
+                "original_offset": "0",
+                "reduced_offset": "0",
+                "rhs": "24048.245756201541",
+                "objective_transfer_loss": "4.9406564584124654e-324",
+                "baseline_pool": "117",
+                "baseline_rows": "247",
+                "objective_before": "18429.944311425072",
+                "objective_after": "24048.245756201541",
+                "seconds": "0.0023427",
+                "remaining": "299.572",
+                "reason": "registered one global floor and re-evaluated root"
+              }
+            ]
+          },
+          "radial_added": 0,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 1,
+          "deferred_floor_attempts": 1,
+          "deferred_floor_pooled": 1,
+          "deferred_floor_delivered": 1,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_6.dat-50": {
+          "status": "Optimal",
+          "primal": 26443.0020662,
+          "dual": 26440.3616012,
+          "time": 166.37,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-late-s0-300/OR30x100-0.50_6.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 301218.0,
+          "gap_pct": 0.00999,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 26440.373141,
+          "reference_upper": 26443.0020662,
+          "new_diagnostics": {
+            "radial": [
+              {
+                "matched": "1",
+                "branches": "16/16",
+                "added": "0",
+                "queued": "1",
+                "delivery": "late",
+                "lower": "22991.1",
+                "lp_solves": "16",
+                "iterations": "975",
+                "seconds": "0.0195111",
+                "reason": "certified floor queued for end of ordinary root processing"
+              }
+            ],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": [
+              {
+                "stage": "post-root-done",
+                "epoch": "0",
+                "pooled": "1",
+                "delivered": "1",
+                "lower": "22991.093323328903",
+                "original_offset": "0",
+                "reduced_offset": "0",
+                "rhs": "22991.0933233289",
+                "objective_transfer_loss": "4.9406564584124654e-324",
+                "baseline_pool": "119",
+                "baseline_rows": "243",
+                "objective_before": "17625.838293977606",
+                "objective_after": "22991.0933233289",
+                "seconds": "0.00220966",
+                "remaining": "299.507",
+                "reason": "registered one global floor and re-evaluated root"
+              }
+            ]
+          },
+          "radial_added": 0,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 1,
+          "deferred_floor_attempts": 1,
+          "deferred_floor_pooled": 1,
+          "deferred_floor_delivered": 1,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_7.dat-50": {
+          "status": "Optimal",
+          "primal": 27127.102853,
+          "dual": 27124.4051343,
+          "time": 178.57,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-late-s0-300/OR30x100-0.50_7.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 285445.0,
+          "gap_pct": 0.00994,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 27124.3969451,
+          "reference_upper": 27127.102853,
+          "new_diagnostics": {
+            "radial": [
+              {
+                "matched": "1",
+                "branches": "16/16",
+                "added": "0",
+                "queued": "1",
+                "delivery": "late",
+                "lower": "23376.2",
+                "lp_solves": "16",
+                "iterations": "966",
+                "seconds": "0.0190849",
+                "reason": "certified floor queued for end of ordinary root processing"
+              }
+            ],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": [
+              {
+                "stage": "post-root-done",
+                "epoch": "0",
+                "pooled": "1",
+                "delivered": "1",
+                "lower": "23376.249172718472",
+                "original_offset": "0",
+                "reduced_offset": "0",
+                "rhs": "23376.249172718468",
+                "objective_transfer_loss": "4.9406564584124654e-324",
+                "baseline_pool": "118",
+                "baseline_rows": "243",
+                "objective_before": "18018.544732812101",
+                "objective_after": "23376.249172718468",
+                "seconds": "0.00424218",
+                "remaining": "299.565",
+                "reason": "registered one global floor and re-evaluated root"
+              },
+              {
+                "stage": "post-root-done",
+                "epoch": "1",
+                "pooled": "1",
+                "delivered": "1",
+                "lower": "23376.249172718472",
+                "original_offset": "0",
+                "reduced_offset": "0",
+                "rhs": "23376.249172718468",
+                "objective_transfer_loss": "4.9406564584124654e-324",
+                "baseline_pool": "195",
+                "baseline_rows": "254",
+                "objective_before": "23376.24917271845",
+                "objective_after": "23376.249172718468",
+                "seconds": "0.000239134",
+                "remaining": "295.994",
+                "reason": "registered one global floor and re-evaluated root"
+              }
+            ]
+          },
+          "radial_added": 0,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 1,
+          "deferred_floor_attempts": 2,
+          "deferred_floor_pooled": 2,
+          "deferred_floor_delivered": 2,
+          "value_objective_rows": 0
+        },
+        "OR30x100-0.50_9.dat-50": {
+          "status": "Optimal",
+          "primal": 27632.5769088,
+          "dual": 27629.8268147,
+          "time": 201.3,
+          "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-deferred-late-s0-300/OR30x100-0.50_9.dat-50.log",
+          "complete": true,
+          "exit_code": 0.0,
+          "nodes": 350735.0,
+          "gap_pct": 0.00995,
+          "time_source": "solver Timing",
+          "packing_summary": [],
+          "response_summary": [],
+          "critical_price_summary": [],
+          "vector_price_summary": [],
+          "vector_price_added": 0,
+          "packing_aggregate_added": 0,
+          "critical_price_added": 0,
+          "packing_policy_added": 0,
+          "packing_precedence_added": 0,
+          "response_added": 0,
+          "reference_lower": 27629.8217035,
+          "reference_upper": 27632.5769088,
+          "new_diagnostics": {
+            "radial": [
+              {
+                "matched": "1",
+                "branches": "16/16",
+                "added": "0",
+                "queued": "1",
+                "delivery": "late",
+                "lower": "23555.5",
+                "lp_solves": "16",
+                "iterations": "985",
+                "seconds": "0.0190892",
+                "reason": "certified floor queued for end of ordinary root processing"
+              }
+            ],
+            "optimized": [],
+            "cglp": [],
+            "value": [],
+            "deferred_floor": [
+              {
+                "stage": "post-root-done",
+                "epoch": "0",
+                "pooled": "1",
+                "delivered": "1",
+                "lower": "23555.517826463776",
+                "original_offset": "0",
+                "reduced_offset": "0",
+                "rhs": "23555.517826463773",
+                "objective_transfer_loss": "4.9406564584124654e-324",
+                "baseline_pool": "104",
+                "baseline_rows": "243",
+                "objective_before": "18281.965657418001",
+                "objective_after": "23555.517826463773",
+                "seconds": "0.00178933",
+                "remaining": "299.574",
+                "reason": "registered one global floor and re-evaluated root"
+              }
+            ]
+          },
+          "radial_added": 0,
+          "optimized_added": 0,
+          "cglp_added": 0,
+          "value_added": 0,
+          "radial_queued": 1,
+          "deferred_floor_attempts": 1,
+          "deferred_floor_pooled": 1,
+          "deferred_floor_delivered": 1,
+          "value_objective_rows": 0
+        }
+      },
+      "flags": []
+    }
+  },
+  "pairs": {
+    "lp-or15-deferred-control-s0-300__lp-or15-deferred-early-s0-300": {
+      "expected_instances": 5,
+      "common_solved": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "gained_solves": [],
+      "lost_solves": [],
+      "pair_flags": [],
+      "base": {
+        "status_counts": {
+          "Optimal": 5
+        },
+        "solved": 5,
+        "complete": 5,
+        "common_shift1": 179.2217786692891,
+        "common_shift10": 179.53419628477084
+      },
+      "candidate": {
+        "status_counts": {
+          "Optimal": 5
+        },
+        "solved": 5,
+        "complete": 5,
+        "common_shift1": 178.3663373592718,
+        "common_shift10": 178.87157931892443
+      },
+      "common_shift1_candidate_over_base": 0.995226912061866,
+      "common_shift10_candidate_over_base": 0.9963092437008747,
+      "same_recorded_commit": true,
+      "same_recorded_solver_path": true,
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel"
+        ]
+      },
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "faster": 3,
+      "slower": 2
+    },
+    "lp-or15-deferred-control-s0-300__lp-or15-deferred-late-s0-300": {
+      "expected_instances": 5,
+      "common_solved": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "gained_solves": [],
+      "lost_solves": [
+        "OR30x100-0.50_5.dat-50"
+      ],
+      "pair_flags": [],
+      "base": {
+        "status_counts": {
+          "Optimal": 5
+        },
+        "solved": 5,
+        "complete": 5,
+        "common_shift1": 190.70076644552665,
+        "common_shift10": 191.02312310351138
+      },
+      "candidate": {
+        "status_counts": {
+          "Optimal": 4,
+          "Time limit reached": 1
+        },
+        "solved": 4,
+        "complete": 5,
+        "common_shift1": 175.5154205348167,
+        "common_shift10": 175.5490198201767
+      },
+      "common_shift1_candidate_over_base": 0.92037081867184,
+      "common_shift10_candidate_over_base": 0.9189935593559028,
+      "same_recorded_commit": true,
+      "same_recorded_solver_path": true,
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel"
+        ]
+      },
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "faster": 1,
+      "slower": 3
+    },
+    "lp-or15-deferred-early-s0-300__lp-or15-deferred-late-s0-300": {
+      "expected_instances": 5,
+      "common_solved": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "gained_solves": [],
+      "lost_solves": [
+        "OR30x100-0.50_5.dat-50"
+      ],
+      "pair_flags": [],
+      "base": {
+        "status_counts": {
+          "Optimal": 5
+        },
+        "solved": 5,
+        "complete": 5,
+        "common_shift1": 200.3246516226257,
+        "common_shift10": 200.67325629369125
+      },
+      "candidate": {
+        "status_counts": {
+          "Optimal": 4,
+          "Time limit reached": 1
+        },
+        "solved": 4,
+        "complete": 5,
+        "common_shift1": 175.5154205348167,
+        "common_shift10": 175.5490198201767
+      },
+      "common_shift1_candidate_over_base": 0.8761548771613742,
+      "common_shift10_candidate_over_base": 0.874800275146059,
+      "same_recorded_commit": true,
+      "same_recorded_solver_path": true,
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637/highs-bilevel"
+        ]
+      },
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "faster": 3,
+      "slower": 1
+    }
+  },
+  "integrity": {
+    "expected_runs": 3,
+    "completed_runs": 3,
+    "expected_logs": 15,
+    "completed_logs": 15,
+    "preflight_passes": 18,
+    "pin_inputs_unchanged": true,
+    "status_reference_all_pair_flags": 0
+  }
+}

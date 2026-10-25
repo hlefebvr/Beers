@@ -3,7 +3,9 @@
 Status: implemented in source89b03d637; all198 bilevel tests and116 ordinary
 HiGHS test cases pass. An actual fifteen-resource diagnostic confirms one
 pooled/delivered row after119 baseline pooled cuts. The full-five-case
-plain/early/late300-second comparison is running; no runtime benefit is claimed.
+plain/early/late300-second comparison is mixed: late gains speed on `_7`
+but loses the `_5` solve. No blanket activation is justified; see the
+[complete table](../results/or15_deferred/per-instance-table.md).
 This changes the delivery time of an existing certified scalar bound; it is
 not a new mathematical cutting-plane principle or a novelty claim.
 

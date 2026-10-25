@@ -10,7 +10,10 @@ Pin: `/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637`.
 Source89b03d637 passed198 bilevel and116 ordinary HiGHS cases before pinning.
 Executable and private library hashes are checked before each arm.
 All18 actual-configuration known-objective preflights pass.
-The campaign is active; no performance result is claimed at this checkpoint.
+The campaign completed all15 logs with zero status/reference/all-three-pair
+flags. Late delivery has a substantial `_7` speedup but loses `_5`; this
+exploratory mixed result does not justify automatic activation. All three
+runs are finalized in the evaluation branch; see analysis.json and full table.
 
 Require all15 completed logs, complete status/reference/all-three-pair audit,
 actual late pooled/delivered counters, and immutable pin/input hashes before

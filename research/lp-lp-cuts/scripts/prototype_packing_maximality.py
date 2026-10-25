@@ -185,6 +185,9 @@ def main():
         data = collect(args.instance_dir/name); rows, terms = model(data)
         record = {'instance': name, 'source': data['source'], 'iterations': [],
                   'radial_floor': floors.get(name), 'point_source': 'captured joint point' if points else 'basic primal closure'}
+        if points:
+            record['point_provenance'] = {k: v for k, v in points[index].items()
+                if k not in ['availability', 'follower', 'point', 'original_native_vectors', 'leader_point']}
         cuts = []; output.append(record)
         for iteration in range(1 if points else args.rounds):
             if remaining() < .05:

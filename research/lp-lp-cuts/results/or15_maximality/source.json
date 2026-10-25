@@ -1,0 +1,46 @@
+{
+  "source_commit": "8f3ca1c11b33a335d5ee314ed4ca46b71793bff3",
+  "library_pin": "/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637",
+  "diagnostic_only": true,
+  "build_command": [
+    "g++",
+    "-std=c++17",
+    "-O2",
+    "-DNDEBUG",
+    "-I.",
+    "-Ihighs",
+    "-Ibuild",
+    "-Iextern",
+    "research/lp-lp-cuts/scripts/capture_root_joint.cpp",
+    "-L/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637",
+    "-Wl,-rpath,/home/tkleinert/bench-pins/lp-or15-deferred-89b03d637",
+    "-lhighs",
+    "-pthread",
+    "-o",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or15-maximality/capture_root_joint"
+  ],
+  "capture_env": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0"
+  },
+  "files": {
+    "research/lp-lp-cuts/scripts/capture_root_joint.cpp": "f62bef341004492354243bf24da828eeed6546be1e11d3dddd0bd890d49e6244",
+    "research/lp-lp-cuts/scripts/prototype_packing_maximality.py": "a7aa1a8c743c2fd5ba7d4f9eef728c8b4e748a6c31a7ecfe1301682e9fbda39e"
+  },
+  "capture_binary_sha256": "2263aa1ec8395a33dc2fe4c855273186488d98c904e2ba6db352c165ebf98804"
+}

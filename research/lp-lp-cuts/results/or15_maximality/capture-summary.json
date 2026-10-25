@@ -1,0 +1,42 @@
+[
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "records": 2,
+    "stages": [
+      "kRoot-kFirst-native-origin-unasserted",
+      "kRootDone-before-deferred"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "records": 2,
+    "stages": [
+      "kRoot-kFirst-native-origin-unasserted",
+      "kRootDone-before-deferred"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "records": 2,
+    "stages": [
+      "kRoot-kFirst-native-origin-unasserted",
+      "kRootDone-before-deferred"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "records": 2,
+    "stages": [
+      "kRoot-kFirst-native-origin-unasserted",
+      "kRootDone-before-deferred"
+    ]
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "records": 2,
+    "stages": [
+      "kRoot-kFirst-native-origin-unasserted",
+      "kRootDone-before-deferred"
+    ]
+  }
+]
