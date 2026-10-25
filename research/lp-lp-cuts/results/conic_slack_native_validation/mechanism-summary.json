@@ -1,0 +1,92 @@
+[
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "radial": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=20 unit_added=10 rank_added=0 rank_candidates=0 rank_certified=0 slack_added=10 slack_candidates=637 slack_certified=10 rounds=3 probes=3 captures=3 selector_solves=50 certified=10 iterations=1533 violation=1 source=annotated-root-joint-primal seconds=0.105638 reason=bounded conic exchange root rounds completed"
+    ],
+    "slack_added": 10
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "radial": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=17 unit_added=7 rank_added=0 rank_candidates=0 rank_certified=0 slack_added=10 slack_candidates=466 slack_certified=18 rounds=3 probes=3 captures=3 selector_solves=64 certified=7 iterations=1690 violation=1 source=annotated-root-joint-primal seconds=0.113359 reason=bounded conic exchange root rounds completed"
+    ],
+    "slack_added": 10
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "radial": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=18 unit_added=8 rank_added=0 rank_candidates=0 rank_certified=0 slack_added=10 slack_candidates=105 slack_certified=10 rounds=3 probes=3 captures=3 selector_solves=64 certified=8 iterations=1498 violation=1 source=annotated-root-joint-primal seconds=0.108007 reason=bounded conic exchange root rounds completed"
+    ],
+    "slack_added": 10
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "radial": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=20 unit_added=10 rank_added=0 rank_candidates=0 rank_certified=0 slack_added=10 slack_candidates=162 slack_certified=10 rounds=2 probes=2 captures=2 selector_solves=36 certified=10 iterations=978 violation=1 source=annotated-root-joint-primal seconds=0.0726751 reason=conic exchange root cut allowance reached"
+    ],
+    "slack_added": 10
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "radial": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=18 unit_added=8 rank_added=0 rank_candidates=0 rank_certified=0 slack_added=10 slack_candidates=604 slack_certified=11 rounds=3 probes=3 captures=3 selector_solves=65 certified=8 iterations=1553 violation=1 source=annotated-root-joint-primal seconds=0.110965 reason=bounded conic exchange root rounds completed"
+    ],
+    "slack_added": 10
+  },
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "radial": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=20 unit_added=10 rank_added=0 rank_candidates=0 rank_certified=0 slack_added=10 slack_candidates=816 slack_certified=19 rounds=2 probes=2 captures=2 selector_solves=62 certified=10 iterations=792 violation=9058.56 source=annotated-root-joint-primal seconds=0.0728081 reason=conic exchange root cut allowance reached"
+    ],
+    "slack_added": 10
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "radial": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=20 unit_added=10 rank_added=0 rank_candidates=0 rank_certified=0 slack_added=10 slack_candidates=143 slack_certified=10 rounds=2 probes=2 captures=2 selector_solves=43 certified=10 iterations=669 violation=1 source=annotated-root-joint-primal seconds=0.0625465 reason=conic exchange root cut allowance reached"
+    ],
+    "slack_added": 10
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "radial": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=20 unit_added=10 rank_added=0 rank_candidates=0 rank_certified=0 slack_added=10 slack_candidates=91 slack_certified=10 rounds=2 probes=2 captures=2 selector_solves=42 certified=10 iterations=687 violation=1 source=annotated-root-joint-primal seconds=0.0634692 reason=conic exchange root cut allowance reached"
+    ],
+    "slack_added": 10
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "radial": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=20 unit_added=10 rank_added=0 rank_candidates=0 rank_certified=0 slack_added=10 slack_candidates=81 slack_certified=10 rounds=1 probes=1 captures=1 selector_solves=24 certified=10 iterations=371 violation=8774.41 source=annotated-root-joint-primal seconds=0.0324059 reason=conic exchange root cut allowance reached"
+    ],
+    "slack_added": 10
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "radial": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-exchange-cuts] matched=1 added=20 unit_added=10 rank_added=0 rank_candidates=0 rank_certified=0 slack_added=10 slack_candidates=309 slack_certified=10 rounds=2 probes=2 captures=2 selector_solves=51 certified=10 iterations=783 violation=1 source=annotated-root-joint-primal seconds=0.067553 reason=conic exchange root cut allowance reached"
+    ],
+    "slack_added": 10
+  }
+]
