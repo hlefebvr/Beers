@@ -69,6 +69,29 @@ util::InstanceData mapped_triangle_raw() {
   }
   return raw;
 }
+vp::Data slack_data(bool tiny = false) {
+  vp::Data d; d.item_count=tiny?3:2; d.p=tiny?std::vector<double>{1.5,1,.25}:std::vector<double>{1.5,1};
+  d.follower_rows={{{0,3},{1,1}},{{0,1},{1,3}}}; d.b={4,3};
+  if(tiny) d.follower_rows[0].push_back({2,1e-12}); return d;
+}
+util::InstanceData mapped_slack_raw(bool tiny = false) {
+  const auto d=slack_data(tiny); const int n=d.item_count;
+  util::InstanceData raw; raw.num_primal_vars=2*n; raw.ul_num_primal_vars=raw.ll_num_primal_vars=n;
+  raw.ul_num_primal_constraints=1; raw.ll_num_primal_constraints=n+2; raw.num_primal_constraints=n+3;
+  raw.constraint_sense.assign(n+3,'<'); raw.constraint_sense[0]='>'; raw.primal_vars.resize(2*n);
+  raw.a.add_entry(0,-1);
+  for(int r=0;r<2;++r) {
+    raw.b.add_entry(1+r,d.b[r]);
+    for(const auto& e:d.follower_rows[r]) raw.D.add_entry(n+e.column,1+r,e.value);
+  }
+  for(int j=0;j<n;++j) {
+    raw.primal_vars.add_entry(j,0,1,'C',"sx"+std::to_string(j));
+    raw.primal_vars.add_entry(n+j,0,kHighsInf,'C',"sy"+std::to_string(j));
+    raw.A.add_entry(j,0,-1); raw.du.add_entry(n+j,d.p[j]); raw.dl.add_entry(n+j,d.p[j]);
+    raw.C.add_entry(n-1-j,3+j,1); raw.D.add_entry(n+j,3+j,1); raw.b.add_entry(3+j,1);
+  }
+  return raw;
+}
 double conflict(const cuts::Certificate& c, const std::vector<double>& a,
                 const std::vector<double>& y) {
   double value = a[c.receiver]-y[c.receiver]-c.donors.size();
@@ -189,6 +212,10 @@ int main() {
         "three intersecting clauses give a live rank-two union");
   bool units_satisfied=true; for(const auto& c:menu) units_satisfied &= c.valid && conflict(c,ta,ty)<=1e-12;
   check(units_satisfied,"fractional rank witness satisfies all three constituent unit rows");
+  auto residual_rank_a=ta; residual_rank_a[3]=.5-1e-12;
+  const auto residual_rank=cuts::separate_rank_three(triangle,menu,residual_rank_a,ty,5);
+  check(residual_rank.cuts.size()==1 && residual_rank.certified==1 && residual_rank.cuts[0].violation>.49,
+        "rank selection accepts independently boxed guidance with a tiny positive gate residual");
   bool corners_valid=true; int accepted=0;
   for(int mask=0;mask<64;++mask) {
     const bool w[]={bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),bool(mask&32)};
@@ -218,6 +245,46 @@ int main() {
         "cap_i cannot count as donor_i in pair-intersection tests");
   check(cuts::separate_rank_three(triangle,menu,ta,ty,0).candidates==0 &&
         cuts::separate_rank_three(triangle,menu,ta,ty,5,0).candidates==0,"rank zero time and zero row controls perform no triple work");
+
+  const auto sd=slack_data();
+  check(!cuts::certify(sd,0,{1},{1}).valid,"two-item slack example has no profitable full-cone exchange");
+  const auto sc=cuts::certify_slack(sd,0,{1},{1},0);
+  check(sc.valid && sc.omitted_change_lower>2.6 && sc.profit_gain_lower>1.16 &&
+        sc.resource_residual_upper.size()==2 && sc.resource_residual_upper[1]<=0 &&
+        sc.leader_coefficient==4 && sc.follower_coefficients==std::vector<double>({7,-3}) && sc.rhs==0,
+        "slack certificate proves retained rows profit and omitted increase with exact analytical row");
+  check(!cuts::certify_slack(sd,0,{1},{1},-1).valid && !cuts::certify_slack(sd,0,{1},{1},2).valid,
+        "invalid omitted-resource indices are refused");
+  auto invalid_slack=sd; invalid_slack.b[0]=0;
+  check(!cuts::certify_slack(invalid_slack,0,{1},{1},0).valid,"slack normalization requires positive genuine capacity");
+  invalid_slack=sd; invalid_slack.follower_rows[1][1].value=0;
+  check(!cuts::certify_slack(invalid_slack,0,{1},{1},0).valid,"all nonomitted positive receiver resources require donor coverage");
+  check(!cuts::certify_slack(sd,0,{1},{1},1).valid,"unprofitable repaired direction cannot use an omitted row");
+  auto cancellation=sd; cancellation.follower_rows[0][1].value=4;
+  const auto cancelled=cuts::certify_slack(cancellation,0,{1},{1},0);
+  check(cancelled.valid && cancelled.follower_coefficients[1]==0,"resource and donor coefficients cancel before rounding");
+  auto rounded_data=sd; rounded_data.b[0]=.3; rounded_data.follower_rows[0]={{0,.2},{1,.1}};
+  const auto rounded=cuts::certify_slack(rounded_data,0,{1},{1},0);
+  check(rounded.valid && (long double)rounded.follower_coefficients[0]>=(long double).2+.3 &&
+        (long double)rounded.follower_coefficients[1]>=(long double).1-.3 && rounded.rhs<=0,
+        "noninteger combined coefficients are rounded upward in the safe row direction");
+  bool slack_grid=sc.valid;
+  for(int i=0;i<=10;++i) for(int j=0;j<=10;++j) {
+    const double a0=.1*i,a1=.1*j,y0=a0,y1=std::min(a1,1-a0/3);
+    if(sc.valid && sc.leader_coefficient*(1-a0)+sc.follower_coefficients[0]*y0+
+                  sc.follower_coefficients[1]*y1<sc.rhs-1e-10) slack_grid=false;
+  }
+  check(slack_grid,"all independently known fractional-grid two-item follower optima satisfy the slack cut");
+  check(std::abs(1.5+std::min(1.,1-1./3)-13./6)<1e-12 && sd.p[1]==1 && sd.follower_rows[1][1].value==sd.b[1],
+        "slack strictness point has floor value1 and a tight other resource while true zero-leader follower value is13/6");
+  cuts::Certificate failed_guidance; failed_guidance.receiver=0; failed_guidance.donors={1}; failed_guidance.weights={3};
+  const auto sm=cuts::separate_slack(sd,{failed_guidance},{1,1},{0,1},5);
+  check(sm.cuts.size()==1 && sm.cuts[0].violation>2.99,"failed full-cone selector support independently yields a live slack row");
+  const auto residual_slack=cuts::separate_slack(sd,{failed_guidance},{1,1-1e-12},{0,1},5);
+  check(residual_slack.cuts.size()==1 && residual_slack.certified>0 && residual_slack.cuts[0].violation>2.99,
+        "slack selection accepts independently boxed guidance with a tiny positive gate residual");
+  check(cuts::separate_slack(sd,{failed_guidance},{1,1},{0,1},0).candidates==0,
+        "slack zero-time control performs no mining");
 
   const auto raw = mapped_raw(); vp::Data detected; std::string why;
   check(vp::detect(raw,detected,why) && detected.leader_column == std::vector<int>({2,0,1}),
@@ -357,6 +424,45 @@ int main() {
   Highs capped_rank; prepare_triangle(capped_rank); rank_settings.max_cuts=3;
   const auto capped=cuts::add_root_cuts(capped_rank,traw,5,rank_settings);
   check(capped.added==3 && capped.rank_added==0,"unit and rank rows share the aggregate row cap");
+  const auto sraw=mapped_slack_raw();
+  auto prepare_slack=[&](Highs& model,const util::InstanceData& data) {
+    util::hgs_init(model); util::ModelBuilder::hpr(model,data);
+    for(int j=0;j<data.ul_num_primal_vars;++j) model.changeColBounds(j,0,0);
+    for(int j=data.ul_num_primal_vars+1;j<data.num_primal_vars;++j) model.changeColBounds(j,1,1);
+  };
+  Highs slack_off; prepare_slack(slack_off,sraw);
+  const auto soff=cuts::add_root_cuts(slack_off,sraw,5,root);
+  check(soff.added==0 && soff.slack_candidates==0,"slack child-off control preserves the full-cone-only result");
+  Highs slack_target; prepare_slack(slack_target,sraw); check(quiet_lp(slack_target),"uncut two-item donor face is feasible");
+  const int slack_before=slack_target.getNumRow(); cuts::Settings slack_settings=root; slack_settings.slack_assisted=true;
+  const auto son=cuts::add_root_cuts(slack_target,sraw,5,slack_settings);
+  check(son.unit_added==0 && son.slack_added==1 && son.added==1 && son.selector_solves==soff.selector_solves &&
+        slack_target.getNumRow()==slack_before+1,"slack child independently delivers from failed selector guidance with no extra LP");
+  if(son.slack_added) {
+    HighsLp lp=slack_target.getLp(); lp.a_matrix_.ensureRowwise(); std::vector<int> index; std::vector<double> value;
+    for(HighsInt k=lp.a_matrix_.start_[slack_before];k<lp.a_matrix_.start_[slack_before+1];++k) {
+      index.push_back(lp.a_matrix_.index_[k]); value.push_back(lp.a_matrix_.value_[k]);
+    }
+    check(index==std::vector<int>({1,2,3}) && value==std::vector<double>({4,7,-3}) && lp.row_lower_[slack_before]==0,
+          "native slack delivery uses the mapped receiver leader and exact combined follower row");
+    check(!quiet_lp(slack_target) && slack_target.getModelStatus()==HighsModelStatus::kInfeasible,
+          "slack row fathoms the known bilevel-infeasible two-item donor face");
+  }
+  const auto tiny_raw=mapped_slack_raw(true); Highs tiny_target; prepare_slack(tiny_target,tiny_raw);
+  const int tiny_before=tiny_target.getNumRow();
+  const auto tiny_on=cuts::add_root_cuts(tiny_target,tiny_raw,5,slack_settings);
+  check(tiny_on.slack_added==1,"tiny positive resource term retains actual slack delivery");
+  if(tiny_on.slack_added) {
+    HighsLp lp=tiny_target.getLp(); lp.a_matrix_.ensureRowwise(); bool omitted=true;
+    for(HighsInt k=lp.a_matrix_.start_[tiny_before];k<lp.a_matrix_.start_[tiny_before+1];++k)
+      if(lp.a_matrix_.index_[k]==5) omitted=false;
+    check(omitted && lp.row_lower_[tiny_before]<-0.999e-12,
+          "backend omission of a tiny positive term is compensated by an outward lower RHS");
+  }
+  Highs integer_slack; util::hgs_init(integer_slack); util::ModelBuilder::hpr(integer_slack,sraw);
+  check(integer_slack.changeColIntegrality(2,HighsVarType::kInteger)==HighsStatus::kOk,"slack integer-follower refusal instrument is live");
+  const auto integer_slack_refused=cuts::add_root_cuts(integer_slack,sraw,5,slack_settings);
+  check(integer_slack_refused.probes==0 && integer_slack_refused.slack_added==0,"slack child retains the continuous-follower target guard");
   unsetenv("HBS_CONIC_EXCHANGE_CUTS");
   return hbs_test::failures ? 1 : 0;
 }

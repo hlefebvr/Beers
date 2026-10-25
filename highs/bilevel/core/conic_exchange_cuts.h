@@ -20,6 +20,8 @@ struct Settings {
   bool annotated_probe = true;
   bool rank_three = false;
   int max_rank_cuts = 3;
+  bool slack_assisted = false;
+  int max_slack_cuts = 10;
 };
 struct Certificate {
   bool valid = false;
@@ -34,6 +36,8 @@ struct Certificate {
 };
 struct Result {
   std::vector<Certificate> cuts;
+  // Optional bounded selector guidance; these directions need not be valid.
+  std::vector<Certificate> candidate_directions;
   int selector_solves = 0;
   int certified = 0;
   long long simplex_iterations = 0;
@@ -54,14 +58,42 @@ struct RankResult {
   double seconds = 0.0;
   std::string reason;
 };
+struct SlackCertificate {
+  bool valid = false;
+  int receiver = -1;
+  int resource = -1;
+  std::vector<int> donors;
+  std::vector<double> weights;
+  // All entries except resource must be <=0. Omitted change is separately
+  // bounded below and required strictly positive, distinguishing unit cuts.
+  std::vector<double> resource_residual_upper;
+  double omitted_change_lower = 0.0;
+  double profit_gain_lower = 0.0;
+  // Safe represented >= row in original item order, before target omission.
+  double leader_coefficient = 0.0;
+  std::vector<double> follower_coefficients;
+  double rhs = 0.0;
+  double violation = 0.0;
+  std::string reason;
+};
+struct SlackResult {
+  std::vector<SlackCertificate> cuts;
+  int candidates = 0;
+  int certified = 0;
+  double seconds = 0.0;
+  std::string reason;
+};
 struct Stats {
   bool enabled = false;
   bool matched = false;
-  int added = 0;  // Total unit plus rank rows, bounded by max_cuts.
+  int added = 0;  // Total unit, rank and slack rows, bounded by max_cuts.
   int unit_added = 0;
   int rank_added = 0;
   int rank_candidates = 0;
   int rank_certified = 0;
+  int slack_added = 0;
+  int slack_candidates = 0;
+  int slack_certified = 0;
   int rounds = 0;
   int probes = 0;
   int captures = 0;
@@ -76,6 +108,7 @@ struct Stats {
 
 bool enabled();
 bool rank_three_enabled();
+bool slack_assisted_enabled();
 double root_time_limit();
 int root_round_limit();
 int root_cut_limit();
@@ -103,6 +136,21 @@ RankResult separate_rank_three(const vector_price_bound::Data& data,
                               const std::vector<double>& availability,
                               const std::vector<double>& follower,
                               double wall_cap, int max_cuts = 3);
+// A continuous improving direction may increase exactly one genuine follower
+// resource. Its positive resource slack supplies one additional blocker.
+// Rechecks every other resource and strict profit, independent of LP status.
+SlackCertificate certify_slack(const vector_price_bound::Data& data, int receiver,
+                               const std::vector<int>& donors,
+                               const std::vector<double>& candidate_weights,
+                               int resource);
+// Source directions are GUIDANCE, including failed full-cone selector
+// directions. Singleton and one-donor-deletion bases are independently
+// re-certified for each omitted resource; no additional LP is solved.
+SlackResult separate_slack(const vector_price_bound::Data& data,
+                           const std::vector<Certificate>& candidate_directions,
+                           const std::vector<double>& availability,
+                           const std::vector<double>& follower, double wall_cap,
+                           int max_cuts = 10, int max_candidates = 10000);
 // Default-off bounded root preparation. This first implementation refuses
 // integer target primal columns, and preserves types and annotations.
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw,

@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import time
 
 import prototype_conic_exchange as conic
 
@@ -102,10 +103,12 @@ def synthetic():
             'global_optimum_floor_and_cutoff': '1', 'follower_profit_at_guidance': '1'}
 
 
-def candidates(point, base_certificate):
+def candidates(point, base_certificate, include_full_base=False):
     i = base_certificate['receiver']; full = dict(zip(base_certificate['donors'], map(Q, base_certificate['alpha'])))
     bases = [{j: Q(1)} for j in full]
     bases += [{j: v for j, v in full.items() if j != dropped} for dropped in full if len(full) > 1]
+    if include_full_base:
+        bases.insert(0, full)
     F = point['raw_resource_matrix']
     for base in bases:
         covers = [sum(Q(row[j])*v for j, v in base.items()) for row in F]
@@ -128,14 +131,21 @@ def candidates(point, base_certificate):
                 yield result
 
 
-def screen(source, extra):
+def screen(source, extra, include_failed=False):
     # PREPARED ONLY: run after native timing completes and permission resumes.
     records = source['records']; results = []; seen = set()
     for record in records:
         point = record['point']
-        for certificate in record['certificates']:
-            conic.replay_certificate(point, certificate)
-            for candidate in candidates(point, certificate):
+        seeds = [(c, False) for c in record['certificates']]
+        if include_failed:
+            seeds += [(a['direction'], True) for a in record['attempts']
+                      if a.get('reason') == 'nonimproving direction' and 'direction' in a]
+        for certificate, failed in seeds:
+            if failed:
+                assert conic.replay_direction(point, certificate) <= 0
+            else:
+                conic.replay_certificate(point, certificate)
+            for candidate in candidates(point, certificate, include_full_base=failed):
                 key = (point['instance'], candidate['receiver'], tuple(sorted(candidate['donors'])), candidate['slack_resource'])
                 if key in seen:
                     continue
@@ -158,6 +168,8 @@ def screen(source, extra):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--synthetic', action='store_true')
+    parser.add_argument('--include-failed-selector-supports', action='store_true',
+                        help='deferred extension: independently recertify nonprofitable selector supports')
     for name in ('screen', 'extra-witnesses', 'output', 'replay'):
         parser.add_argument('--'+name, type=Path)
     args = parser.parse_args()
@@ -166,16 +178,30 @@ def main():
         assert synthetic() == control
         for record in result.get('mined_candidates', []):
             assert replay(record['source_point'], record['certificate']) == record['safe_binary_row']
+            for evaluation in record['stored_point_evaluations']:
+                point = next(p for p in result['source_points'] if p['instance'] == record['instance']
+                             and p['stage'] == evaluation['stage'])
+                assert str(violation(point, record['certificate'])) == evaluation['exact_violation']
+            for evaluation in record['objective_face_evaluations']:
+                extra = result['objective_face_source']; witness = extra['witnesses'][evaluation['witness']]
+                point = dict(extra['context']['point'], availability=witness['availability'], follower=witness['follower'])
+                assert str(violation(point, record['certificate'])) == evaluation['exact_violation']
+                assert evaluation['known_checks'] == witness['checks']
         print(json.dumps({'synthetic_replayed': True,
                           'mined_directions_replayed': len(result.get('mined_candidates', [])), 'lp_solves': 0}))
         return
     assert args.output and (args.synthetic or args.screen)
     result = {'lp_solves': 0, 'synthetic': synthetic(), 'broad_screen_executed': bool(args.screen)}
     if args.screen:
+        started = time.monotonic()
         source = json.loads(args.screen.read_text())
         extra = json.loads(args.extra_witnesses.read_text()) if args.extra_witnesses else None
         result['source_sha256'] = hashlib.sha256(args.screen.read_bytes()).hexdigest()
-        result['mined_candidates'] = screen(source, extra)
+        result['included_failed_selector_supports'] = args.include_failed_selector_supports
+        result['mined_candidates'] = screen(source, extra, args.include_failed_selector_supports)
+        result['source_points'] = [r['point'] for r in source['records']]
+        result['objective_face_source'] = extra
+        result['diagnostic_seconds'] = time.monotonic()-started
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2)+'\n')
     print(json.dumps({'broad_screen_executed': result['broad_screen_executed'],

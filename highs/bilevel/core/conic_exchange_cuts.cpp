@@ -177,6 +177,55 @@ bool append_rank(Highs& target, const Data& data, int follower_offset,
                      2-int(cut.donors.size()), "conic_exchange_rank_three_"+std::to_string(serial));
   util::hgs_update(target); return true;
 }
+std::vector<int> slack_signature(const SlackCertificate& cut) {
+  std::vector<int> signature{cut.receiver,cut.resource};
+  signature.insert(signature.end(),cut.donors.begin(),cut.donors.end()); return signature;
+}
+double slack_violation(const SlackCertificate& cut, const std::vector<double>& a,
+                       const std::vector<double>& y) {
+  long double activity = 0;
+  const long double x = hi(1-(long double)a[cut.receiver]);
+  activity = hi((long double)cut.leader_coefficient*x);
+  for (int j = 0; j < int(y.size()); ++j) if (cut.follower_coefficients[j] != 0 && y[j] != 0)
+    activity = hi(activity+hi((long double)cut.follower_coefficients[j]*y[j]));
+  return down(lo((long double)cut.rhs-activity));
+}
+bool append_slack(Highs& target, const Data& data, int follower_offset,
+                  const SlackCertificate& cut, int serial,
+                  const std::vector<double>& a, const std::vector<double>& y,
+                  double& actual_violation) {
+  double threshold = 0;
+  check(target.getOptionValue("small_matrix_value",threshold),"conic slack matrix threshold");
+  if (!std::isfinite(threshold) || threshold >= 1) return false;
+  SlackCertificate represented = cut;
+  long double rhs = cut.rhs;
+  auto omit = [&](double& coefficient) {
+    if (coefficient != 0 && std::abs(coefficient) <= threshold) {
+      // Every original variable has a genuine unit UB from its raw gate.
+      // Dropping a positive coefficient in a >= row needs compensation.
+      if (coefficient > 0) rhs = lo(rhs-coefficient);
+      coefficient = 0;
+    }
+  };
+  omit(represented.leader_coefficient);
+  for (double& value : represented.follower_coefficients) omit(value);
+  represented.rhs = rhs == cut.rhs ? cut.rhs : down(rhs);
+  actual_violation = slack_violation(represented,a,y);
+  if (!(actual_violation > 1e-7)) return false;
+  std::vector<std::pair<int,double>> entries;
+  if (represented.leader_coefficient != 0)
+    entries.push_back({data.leader_column.empty() ? cut.receiver : data.leader_column[cut.receiver],
+                       represented.leader_coefficient});
+  for (int j = 0; j < data.item_count; ++j) if (represented.follower_coefficients[j] != 0)
+    entries.push_back({follower_offset+j,represented.follower_coefficients[j]});
+  std::sort(entries.begin(),entries.end());
+  std::vector<int> index; std::vector<double> value;
+  for (const auto& e : entries) { index.push_back(e.first); value.push_back(e.second); }
+  if (index.empty() || !std::isfinite(represented.rhs) || std::abs(represented.rhs) >= kHighsInf) return false;
+  util::hgs_add_constr(target,int(index.size()),index,value,util::hgs_greater_equal(),
+                     represented.rhs,"conic_exchange_slack_"+std::to_string(serial));
+  util::hgs_update(target); return true;
+}
 bool intersects(const std::vector<int>& a, const std::vector<int>& b) {
   int i = 0, j = 0;
   while (i < int(a.size()) && j < int(b.size())) {
@@ -208,6 +257,7 @@ int env_integer(const char* name, int fallback, int maximum) {
 
 bool enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_CUTS", false); }
 bool rank_three_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_RANK_THREE_CUTS", false); }
+bool slack_assisted_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_CUTS", false); }
 double root_time_limit() {
   const char* text = std::getenv("HBS_CONIC_EXCHANGE_SECONDS");
   if (!text || !*text) return 5.;
@@ -217,8 +267,9 @@ double root_time_limit() {
 int root_round_limit() { return env_integer("HBS_CONIC_EXCHANGE_ROUNDS", 3, 3); }
 int root_cut_limit() { return env_integer("HBS_CONIC_EXCHANGE_MAXCUTS", 20, 20); }
 
-Certificate certify(const Data& data, int receiver, const std::vector<int>& donors,
-                    const std::vector<double>& candidate_weights) {
+namespace {
+Certificate certify_direction(const Data& data, int receiver, const std::vector<int>& donors,
+                              const std::vector<double>& candidate_weights, int omitted = -1) {
   Certificate cert; cert.receiver = receiver;
   auto refuse = [&](const std::string& why) { cert.reason = why; return cert; };
   if (!ieee()) return refuse("conic exchange requires round-to-nearest IEEE arithmetic");
@@ -237,8 +288,10 @@ Certificate certify(const Data& data, int receiver, const std::vector<int>& dono
   for (const auto& e : support) { cert.donors.push_back(e.first); cert.weights.push_back(e.second); }
   if (support.empty()) return refuse("empty conic exchange support after filtering");
   const auto F = resources(data);
-  long double scale = 1;
-  for (const auto& row : F) {
+  long double scale = omitted < 0 ? 1 : 0;
+  for (int r = 0; r < int(F.size()); ++r) {
+    if (r == omitted) continue;
+    const auto& row = F[r];
     const long double cover = activity_lower(row, cert);
     if (!std::isfinite(cover)) return refuse("nonfinite conic exchange donor activity");
     if (row[receiver] > 0) {
@@ -246,6 +299,7 @@ Certificate certify(const Data& data, int receiver, const std::vector<int>& dono
       scale = std::max(scale, hi((long double)row[receiver]/cover));
     }
   }
+  if (!(scale > 0)) return refuse("no positive conic exchange common repair scale");
   // Leave room for outward resource residuals on tight selector faces. This
   // is only a repair proposal; the explicit recheck below is the proof.
   scale = hi(scale*(1+64*(long double)std::numeric_limits<double>::epsilon()));
@@ -254,14 +308,15 @@ Certificate certify(const Data& data, int receiver, const std::vector<int>& dono
     alpha = up(hi((long double)alpha*scale));
     if (!std::isfinite(alpha) || alpha <= 0) return refuse("nonfinite conic exchange repaired weight");
   }
-  for (const auto& row : F) {
+  for (int r = 0; r < int(F.size()); ++r) {
+    const auto& row = F[r];
     const long double cover = activity_lower(row, cert);
     if (!std::isfinite(cover)) return refuse("nonfinite conic exchange repaired activity");
     // An all-zero resource has exactly zero residual, with no rounding.
     const double residual = row[receiver] == 0 && cover == 0 ? 0 :
                             up(hi((long double)row[receiver]-cover));
     cert.resource_residual_upper.push_back(residual);
-    if (!std::isfinite(residual) || residual > 0)
+    if (!std::isfinite(residual) || (r != omitted && residual > 0))
       return refuse("conic exchange resource residual not certified nonpositive");
   }
   long double cost_upper = 0;
@@ -272,6 +327,64 @@ Certificate certify(const Data& data, int receiver, const std::vector<int>& dono
     return refuse("conic exchange strict profit gain not certified");
   cert.valid = true; cert.reason = "all follower resources and strict profit gain certified";
   return cert;
+}
+
+}  // namespace
+Certificate certify(const Data& data, int receiver, const std::vector<int>& donors,
+                    const std::vector<double>& candidate_weights) {
+  return certify_direction(data, receiver, donors, candidate_weights);
+}
+
+SlackCertificate certify_slack(const Data& data, int receiver, const std::vector<int>& donors,
+                               const std::vector<double>& candidate_weights, int resource) {
+  SlackCertificate result; result.receiver = receiver; result.resource = resource;
+  if (resource < 0 || resource >= int(data.follower_rows.size()) ||
+      data.b.size() != data.follower_rows.size()) {
+    result.reason = "invalid conic slack resource or capacity dimensions"; return result;
+  }
+  for (double b : data.b) if (!std::isfinite(b) || b <= 0) {
+    result.reason = "conic slack requires finite positive follower capacities"; return result;
+  }
+  const auto cert = certify_direction(data, receiver, donors, candidate_weights, resource);
+  result.donors = cert.donors; result.weights = cert.weights;
+  result.resource_residual_upper = cert.resource_residual_upper;
+  result.profit_gain_lower = cert.profit_gain_lower;
+  if (!cert.valid) { result.reason = cert.reason; return result; }
+  const auto F = resources(data); const auto& row = F[resource];
+  long double cover_upper = 0;
+  for (int k = 0; k < int(cert.donors.size()); ++k) {
+    const double f = row[cert.donors[k]];
+    if (f != 0) cover_upper = hi(cover_upper+hi((long double)f*cert.weights[k]));
+  }
+  result.omitted_change_lower = down(lo((long double)row[receiver]-cover_upper));
+  if (!std::isfinite(result.omitted_change_lower) || !(result.omitted_change_lower > 0)) {
+    result.reason = "conic slack omitted resource increase not certified positive"; return result;
+  }
+  const double b = data.b[resource]; result.leader_coefficient = b;
+  result.follower_coefficients = row;
+  // Small integer rows are represented exactly. For arbitrary binary64
+  // inputs, all >= coefficients round upward and the RHS rounds downward.
+  // This weakens the row because every original primal variable is >=0.
+  bool exact = std::floor(b) == b && b <= 0x1p40;
+  for (double f : row) exact &= std::floor(f) == f && f <= 0x1p40;
+  auto sum_up = [&](double left, double right) {
+    if (left == -right) return 0.0;
+    if (right == 0) return left;
+    if (left == 0) return right;
+    return exact ? left+right : up(hi((long double)left+right));
+  };
+  result.follower_coefficients[receiver] = sum_up(row[receiver], b);
+  for (int donor : cert.donors) result.follower_coefficients[donor] = sum_up(row[donor], -b);
+  const int factor = 1-int(cert.donors.size());
+  result.rhs = factor == 0 ? 0 : exact ? b*factor : down(lo((long double)b*factor));
+  for (double value : result.follower_coefficients) if (!std::isfinite(value) || std::abs(value) >= kHighsInf) {
+    result.reason = "nonfinite conic slack represented coefficient"; return result;
+  }
+  if (!std::isfinite(result.rhs) || std::abs(result.rhs) >= kHighsInf || b >= kHighsInf) {
+    result.reason = "nonfinite conic slack represented RHS"; return result;
+  }
+  result.valid = true; result.reason = "all retained resources strict profit and omitted increase certified";
+  return result;
 }
 
 Result separate(const Data& data, const std::vector<double>& availability,
@@ -346,6 +459,11 @@ Result separate(const Data& data, const std::vector<double>& availability,
         if (!(remaining() > 0)) return finish("conic exchange allowance exhausted before certification");
         const auto& solution = selector.getSolution();
         if (status == HighsStatus::kError || !solution.value_valid || solution.col_value.size() != pool.size()) continue;
+        if (settings.slack_assisted && result.candidate_directions.size() < 100) {
+          Certificate guidance; guidance.receiver = receiver; guidance.donors = pool;
+          guidance.weights = solution.col_value;
+          result.candidate_directions.push_back(std::move(guidance));
+        }
         auto cert = certify(data, receiver, pool, solution.col_value);
         if (!cert.valid) continue;
         ++result.certified;
@@ -374,8 +492,8 @@ RankResult separate_rank_three(const Data& data, const std::vector<Certificate>&
     return finish("conic rank source pool or point dimensions refused");
   for (int i = 0; i < data.item_count; ++i)
     if (!std::isfinite(availability[i]) || !std::isfinite(follower[i]) ||
-        availability[i] < 0 || availability[i] > 1 || follower[i] < 0 || follower[i] > availability[i])
-      return finish("conic rank guidance outside feasible unit gates");
+        availability[i] < 0 || availability[i] > 1 || follower[i] < 0 || follower[i] > 1)
+      return finish("conic rank guidance outside finite unit box");
   const double allowance = std::min(5.0, wall_cap);
   auto remaining = [&]() { return allowance-elapsed(start); };
   // Recheck numerical source directions once per call; neither valid=true
@@ -428,6 +546,76 @@ RankResult separate_rank_three(const Data& data, const std::vector<Certificate>&
   return finish(result.cuts.empty() ? "no violated conic rank-three union" : "certified violated conic rank-three unions");
 }
 
+SlackResult separate_slack(const Data& data, const std::vector<Certificate>& sources,
+                           const std::vector<double>& a, const std::vector<double>& y,
+                           double wall_cap, int max_cuts, int max_candidates) {
+  SlackResult result; const auto start = Clock::now();
+  auto finish = [&](const std::string& why) { result.reason=why; result.seconds=elapsed(start); return result; };
+  if (!ieee() || std::isnan(wall_cap) || wall_cap <= 0 || max_cuts <= 0 || max_candidates <= 0)
+    return finish("no valid conic slack allowance");
+  if (!validate(data,128,32,result.reason)) return finish(result.reason);
+  if (sources.size() > 100 || a.size() != std::size_t(data.item_count) || y.size() != a.size())
+    return finish("conic slack source pool or point dimensions refused");
+  for (int j=0;j<data.item_count;++j)
+    if (!std::isfinite(a[j]) || !std::isfinite(y[j]) || a[j]<0 || a[j]>1 || y[j]<0 || y[j]>1)
+      return finish("conic slack guidance outside finite unit box");
+  const double allowance=std::min(5.0,wall_cap);
+  auto remaining=[&]() { return allowance-elapsed(start); };
+  std::set<std::vector<int>> emitted;
+  const auto F=resources(data);
+  for (const auto& source : sources) {
+    if (!(remaining()>0)) return finish("conic slack allowance exhausted during source filtering");
+    if (source.receiver<0 || source.receiver>=data.item_count || source.donors.size()!=source.weights.size()) continue;
+    std::map<int,double> positive; bool malformed=false;
+    for (int k=0;k<int(source.donors.size());++k) {
+      const int j=source.donors[k]; const double weight=source.weights[k];
+      if (j<0 || j>=data.item_count || j==source.receiver || !std::isfinite(weight) || weight<0 || positive.count(j)) {
+        malformed=true; break;
+      }
+      if (weight>1e-10) positive.emplace(j,weight);
+    }
+    if (malformed || positive.empty()) continue;
+    std::vector<std::vector<std::pair<int,double>>> bases;
+    for (const auto& e : positive) bases.push_back({{e.first,1}});
+    if (positive.size()>1) {
+      bases.emplace_back(positive.begin(),positive.end());
+      for (const auto& dropped : positive) {
+        std::vector<std::pair<int,double>> base;
+        for (const auto& e : positive) if (e.first!=dropped.first) base.push_back(e);
+        bases.push_back(std::move(base));
+      }
+    }
+    for (const auto& base : bases) {
+      if (!(remaining()>0) || result.candidates>=std::min(10000,max_candidates)) return finish("conic slack shared mining allowance exhausted");
+      // Only the unique largest coverage ratio can leave one positive
+      // resource change at the minimal common scale. This cheap choice is
+      // GUIDANCE: all retained resources and omitted positivity are rechecked.
+      int resource=-1; long double largest=-1,second=-1;
+      for (int r=0;r<int(F.size());++r) {
+        long double cover=0;
+        for (const auto& e : base) cover+=(long double)F[r][e.first]*e.second;
+        const long double ratio=cover>0 ? (long double)F[r][source.receiver]/cover :
+            F[r][source.receiver]>0 ? ld_inf : 0;
+        if (std::isnan(ratio)) { resource=-1; break; }
+        if (ratio>largest) { second=largest; largest=ratio; resource=r; }
+        else second=std::max(second,ratio);
+      }
+      if (resource<0 || !(largest>second)) continue;
+      std::vector<int> donors; std::vector<double> weights;
+      for (const auto& e : base) { donors.push_back(e.first); weights.push_back(e.second); }
+      ++result.candidates;
+      auto cut=certify_slack(data,source.receiver,donors,weights,resource);
+      if (!cut.valid || !emitted.insert(slack_signature(cut)).second) continue;
+      ++result.certified;
+      cut.violation=slack_violation(cut,a,y);
+      if (!(cut.violation>1e-7)) continue;
+      result.cuts.push_back(std::move(cut));
+      if (int(result.cuts.size())>=std::min(10,max_cuts)) return finish("conic slack row allowance reached");
+    }
+  }
+  return finish(result.cuts.empty() ? "no certified violated conic slack conflict" : "certified violated conic slack conflicts");
+}
+
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_cap,
                     const Settings& settings) {
   Stats stats; stats.enabled = enabled(); if (!stats.enabled) return stats;
@@ -437,6 +625,8 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
     std::cout << "[conic-exchange-cuts] matched=" << stats.matched << " added=" << stats.added
               << " unit_added=" << stats.unit_added << " rank_added=" << stats.rank_added
               << " rank_candidates=" << stats.rank_candidates << " rank_certified=" << stats.rank_certified
+              << " slack_added=" << stats.slack_added << " slack_candidates=" << stats.slack_candidates
+              << " slack_certified=" << stats.slack_certified
               << " rounds=" << stats.rounds << " probes=" << stats.probes << " captures=" << stats.captures
               << " selector_solves=" << stats.selector_solves << " certified=" << stats.certified
               << " iterations=" << stats.simplex_iterations << " violation=" << stats.last_violation
@@ -492,12 +682,15 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
     stats.matched = true;
     std::set<std::vector<int>> delivered;
     std::vector<Certificate> unit_pool;
+    std::vector<Certificate> slack_sources;
+    std::set<std::vector<int>> delivered_slack;
     std::set<std::vector<int>> delivered_rank;
     const int total_limit = std::min(20, settings.max_cuts);
     const int rank_limit = settings.rank_three ? std::max(0, std::min(3, settings.max_rank_cuts)) : 0;
-    // Preserve room for rank rows while retaining at least three unit
-    // source clauses whenever the aggregate cap permits a rank experiment.
-    const int reserve = std::min(rank_limit, std::max(0, total_limit-3));
+    // Reserve child row slots; rank needs three unit source clauses,
+    // while slack can reuse failed selector guidance without a unit row.
+    const int slack_limit = settings.slack_assisted ? std::max(0,std::min(10,settings.max_slack_cuts)) : 0;
+    const int reserve = std::min(rank_limit+slack_limit, std::max(0,total_limit-(rank_limit>0 ? 3 : 1)));
     const int unit_limit = total_limit-reserve;
     for (int round = 0; round < settings.max_rounds; ++round) {
       if (!(remaining() > 0) || iterations() <= 0 || stats.selector_solves >= std::min(100, settings.max_selectors))
@@ -530,7 +723,10 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
       stats.selector_solves += result.selector_solves;
       stats.simplex_iterations += result.simplex_iterations;
       stats.certified += result.certified; ++stats.rounds;
-      if (result.cuts.empty() && !settings.rank_three) return finish(result.reason);
+      if (settings.slack_assisted)
+        for (const auto& source : result.candidate_directions)
+          if (slack_sources.size()<100) slack_sources.push_back(source);
+      if (result.cuts.empty() && !settings.rank_three && !settings.slack_assisted) return finish(result.reason);
       int added = 0;
       for (const auto& cert : result.cuts) {
         if (!(remaining() > 0)) return finish("conic exchange allowance exhausted before delivery");
@@ -553,6 +749,19 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
           if (!append_rank(target, data, raw.ul_num_primal_vars, cut, stats.rank_added))
             return finish("conic rank exact integer row delivery refused");
           stats.last_violation = cut.violation; ++stats.rank_added; ++stats.added; ++added;
+        }
+      }
+      if (settings.slack_assisted && stats.slack_added<slack_limit && stats.added<total_limit &&
+          stats.slack_candidates<10000 && !slack_sources.empty()) {
+        const auto mined=separate_slack(data,slack_sources,a,y,remaining(),
+            std::min(slack_limit-stats.slack_added,total_limit-stats.added),10000-stats.slack_candidates);
+        stats.slack_candidates+=mined.candidates; stats.slack_certified+=mined.certified;
+        for (const auto& cut : mined.cuts) {
+          if (!(remaining()>0)) return finish("conic slack allowance exhausted before delivery");
+          if (!delivered_slack.insert(slack_signature(cut)).second) continue;
+          double actual_violation=0;
+          if (!append_slack(target,data,raw.ul_num_primal_vars,cut,stats.slack_added,a,y,actual_violation)) continue;
+          stats.last_violation=actual_violation; ++stats.slack_added; ++stats.added; ++added;
         }
       }
       if (!added) return finish(result.cuts.empty() ? result.reason : "conic exchange supports already delivered");

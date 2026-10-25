@@ -2,10 +2,12 @@
 
 Status, 2026-10-25: an exact analytic example proves additional content after
 a global objective floor and the full maximality union, even at the exact
-optimal objective value. A no-LP mining script is prepared. Its broad saved-
-point screen has **not** run because native timing is active. Only the small
-analytic certificate/replay was executed. No native code, option, build, or
-timing configuration changed.
+optimal objective value. The resumed no-LP screen finds 72 exact candidates
+covering nine of ten saved OR15 points. Two fixed real-instance witnesses
+survive all saved full-cone units, both constant radial floors, maximality,
+and the recorded cutoff. See the [complete screen](slack_assisted_posttiming_screen.md)
+for its limitations and pointwise-policy caveat. No native code, option,
+build, or timing configuration was changed by this research task.
 
 ## Direction certificate and blocker union
 
@@ -135,17 +137,19 @@ search all receiver/donor pairs, or claim selector optimality. The planned
 screen evaluates accepted rows on both same-instance saved points and on the
 exact objective-face witnesses from
 [the rank follow-up](conic_rank_objective_face.md). Those witnesses retain
-their pointwise-policy caveat. No such real-instance result is claimed yet.
+their pointwise-policy caveat. The completed results are in the separate
+screen report; none of its 23 `_6` rows separates those particular four
+rank witnesses.
 
-Only these small analytic commands were executed:
+These small analytic commands were executed first:
 
 ```bash
 python3 -S research/lp-lp-cuts/scripts/prototype_slack_assisted_conic.py --synthetic --output research/lp-lp-cuts/results/slack_assisted_conic/analytic.json
 python3 -S research/lp-lp-cuts/scripts/prototype_slack_assisted_conic.py --replay research/lp-lp-cuts/results/slack_assisted_conic/analytic.json
 ```
 
-The following broad command is prepared for explicit resumption after timing;
-it has **not** been run:
+The following broad command was executed after the earlier timing campaigns
+completed and source mining resumed:
 
 ```bash
 python3 -S research/lp-lp-cuts/scripts/prototype_slack_assisted_conic.py --screen research/lp-lp-cuts/results/conic_exchange_or15/root-screen.json --extra-witnesses research/lp-lp-cuts/results/conic_rank_objective_face/witnesses.json --output research/lp-lp-cuts/results/slack_assisted_conic/posttiming-screen.json
@@ -154,3 +158,22 @@ python3 -S research/lp-lp-cuts/scripts/prototype_slack_assisted_conic.py --scree
 The analytic artifact records the exact direction, row, binary64 weakening,
 resource blocker, objective-floor/cutoff proof, and violation. Replay requires
 only the standard library and performs zero LP solves.
+
+The additional `--include-failed-selector-supports` mode is prepared but has
+**not** been run. It also retains positive sparse directions whose full-cone
+profit test failed, checks their original resource coverage, and independently
+recertifies slack-assisted candidates from the full support, singletons and
+one-donor deletions. This matters for the analytic two-item example: its full
+selector is nonprofitable, although omitting one resource enables an exchange.
+The 72-candidate screen used successful full-cone seeds only. No validity
+claim is inherited from a failed selector; every slack direction needs its
+own non-omitted resource and strict profit certificate.
+
+For fixed relative donor weights and strictly positive covers, only the
+unique largest ratio `F_ri/(sum_D F_rj alpha_j)` can be the genuinely overloaded
+omitted resource. Its required scale is the second-largest ratio. Omitting
+another row covers all resources and yields a stronger ordinary unit conflict.
+Thus native mining can compute the two largest ratios once per support,
+instead of rescanning every possible omitted row. Outward coverage/profit
+recertification remains mandatory; the overload's numerical magnitude need
+not be trusted for validity.

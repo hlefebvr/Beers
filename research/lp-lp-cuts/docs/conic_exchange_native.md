@@ -152,3 +152,63 @@ and 4/5 radial cases, at 0.086–0.108 seconds total preparation. These are
 activation checks, not matched runtime evidence. Logs, failed control,
 source/binary hashes and mechanism summary are retained in
 [`conic_rank_native_validation`](../results/conic_rank_native_validation).
+
+
+## Default-off slack-assisted child (source checkpoint)
+
+`HBS_CONIC_EXCHANGE_SLACK_CUTS=1` retains positive support/weight guidance
+from selector LPs already performed by the parent. A failed full-cone
+profit certificate is permitted as guidance; no validity flag or LP status
+certifies the new direction. At most one hundred source directions supply
+singleton, full-support and one-donor-deletion bases. For each fixed ratio
+base, only the unique largest coverage-ratio resource can be omitted while
+leaving exactly one positive resource change at the minimum common scale.
+The ratio choice is guidance and every actual direction is checked outward.
+Mining adds no dedicated selector LP or joint-point probe. A delivered slack
+row may keep a later parent round active when the unit-only path would stop;
+all such work remains inside the shared preparation budgets.
+
+The shared repair helper keeps the full-cone `certify` contract unchanged.
+The new `certify_slack` allows a common scale below one, independently
+certifies nonpositive directional change in every other resource, proves
+strict profit gain, and requires a positive lower bound for the omitted
+resource's directional increase. The public slack certificate records the
+omitted row and all checked residuals. Positive capacity and the original
+nonnegative packing structure normalize its slack to the unit interval.
+Every follower optimum therefore has a tight receiver cap, a zero donor,
+or the omitted resource tight. Its global row is
+
+```
+b_s*x_partner(i)+b_s*y_i-b_s*sum_D y_j+sum_j F_sj*y_j
+    >= b_s*(1-|D|).
+```
+
+All resource coefficients participate, so these rows are typically dense.
+Exact structural cancellations are performed first. Small integer rows
+are represented exactly; general combined coefficients round upward and
+the RHS downward, weakening a >= row on nonnegative original variables.
+A backend-dropped positive coefficient is compensated by subtracting its
+unit-box maximum from the RHS; dropping a negative coefficient already
+weakens the row. The final represented row must still violate the captured
+point. Nonfinite coefficients/RHS are refused.
+
+At most ten slack rows and ten thousand mining candidates share the same
+five-second, three-round, twenty-total-row preparation allowance. Receiver,
+donor set and omitted resource deduplicate rows. Slack and rank have
+independent children/counters and share the aggregate budget. Both children
+off retain the original unit-only path. No incumbent or branching change
+is introduced. This source checkpoint has not yet been built or timed.
+
+The analytical two-item control has p=(1.5,1), resources (3,1),(1,3), and
+capacities (4,3). It has no profitable full-cone exchange. The slack row
+4*x_partner(0)+7*y0-3*y1>=0 excludes x=0,y=(0,1), even though this point has
+the exact global optimum/floor/cutoff value one and the second resource
+tight. The actual zero-interdiction follower optimum is 13/6. Tests cover
+all independently known fractional-grid follower optima, failed-selector
+support reuse, omitted-row/profit/coverage refusal, integer follower
+refusal, exact cancellation and general coefficient rounding, actual
+permuted delivery, and positive tiny-term omission compensation.
+
+The exact research examples overlap improving-direction response cuts;
+no mathematical novelty or runtime improvement is claimed. See
+[the research proof](slack_assisted_conic.md).

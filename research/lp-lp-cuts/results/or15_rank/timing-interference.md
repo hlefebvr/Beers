@@ -1,0 +1,3 @@
+# Predeclared clean unit reference
+
+Commit33de7f242 announced background Git auto packing at21:30:42UTC, the same second the original unit baseline params were written. No GC/repack process was present at21:30:56; its exact duration/load is unknown. Original logs remain in the full original comparison and are treated as diagnostic for small gains. Before any timing outcomes were read, root queued the entire five-case unit baseline for a clean rerun after the original fourarm screen. Use the clean reference for incremental no-radial rank claims; retain both baselines. The unit-radial reference started later and was not concurrent with this Git event. Future task commits disable automatic GC percommand.

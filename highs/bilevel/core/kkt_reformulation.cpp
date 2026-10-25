@@ -1105,6 +1105,7 @@ KktReformulation::add_conic_exchange_root_cuts(Real wall_cap)
         settings.max_rounds = conic_exchange_cuts::root_round_limit();
         settings.max_cuts = conic_exchange_cuts::root_cut_limit();
         settings.rank_three = conic_exchange_cuts::rank_three_enabled();
+        settings.slack_assisted = conic_exchange_cuts::slack_assisted_enabled();
         return conic_exchange_cuts::add_root_cuts(model_,
             *response_certificate_data_, wall_cap, settings).added;
       }
