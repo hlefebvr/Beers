@@ -78,3 +78,6 @@ Queuedpipeline21:47: c/run-slack-after-rank.py(session68473) waitsBOTHrank+clean
 
 
 21:50metadatafix: genericfinalizerassumedcontrolarm, whichincrementalrankplans lack. Beforefinalizationrootaddedexplicitper-run comparatorroutes: rank↔unit andrank-radial↔unit-radial; cleanunitagainstalreadyfinalizedrank (bookkeepingreverse, primaryreportmustinvert/usefreshunitasreference). Externalcomparatorrequiresalreadyfinalizeddir plusidenticalpin/seed/TL/jobs/threadargs; flags/markers allchecked. Solverenvs/casepopulationsunchanged. Finalizer now appends task-localGit gc.auto=0 to bench.sh subprocessenvironment, preventingautomaticGCduringlaterpipelinehandoffs. Finalizerspycompile/diffcheckpass; actualrunwillvalidateendtoend.
+
+
+Actual checkpoint 2026-10-25T21:53:50.023046+00:00: root source-only generalrankfollowup negative savedconic_pool_rank_screen.md/replay/poolcertificates; no additional nativecode. Allagentsholding. Nativefrozen822311e0e source; queuedbuildmayrecordlaterdocHEADbutnativehashesunchanged. Finalizerexplicitcomparators+externalpin/argschecksandGITgc suppression committede2fb72819. No newLP/buildhasrunwhiletiming. OncequeuedslackvalidationstartsavoidmanualGitmutationsuntilitsvalidationcommit/pin completes.
