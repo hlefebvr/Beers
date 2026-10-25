@@ -1,7 +1,7 @@
 {
-  "conic-fixture-build.log": "960bcba38420e59664bfd17b53653074d84f2b046712d3481f74cbdce46cded5",
   "conic-or15-6-mechanism.txt": "3f7495e4676f359734a483ad83d8d96adba65363a873b62e93911c878f8a11c5",
-  "conic-hbs.log": "a6efd1fe6af1328b9490d1cdd363b798a8272920ef45e0516487a8aec3c0d482",
-  "conic-build-guarded.log": "f05775ab5a28b868c714c762002135a691723187edb5813851b6952cc14e8aee",
-  "conic-focused-fixed.log": "6620b0b62248d6850bf48085b2a4e749135786a2ecaf1df5bb07cd021e64d2ca"
+  "conic-focused-fixed.log.gz": "939bf6edd3481b89e8c3a9561860fc0dad0a21d785a7103b3d2be4d523767f9c",
+  "conic-hbs.log.gz": "bd3d47ca4feb821af11d1baae8f3b7600d6775e704f08cad5438ef642bdd34d9",
+  "conic-build-guarded.log.gz": "f80f8cadd2d2d7c80161efbf111942111532957686aeb278b4b6214047e6412e",
+  "conic-fixture-build.log.gz": "a598df79c5d67b27ecfae5923e372ef2de74e2b79c83d821e898041fd9f9eaed"
 }
