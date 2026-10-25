@@ -102,3 +102,49 @@ The Release build passed all four focused conic cases and all 221 registered
 is not a matched runtime comparison. Validation logs are retained in
 [`conic_native_validation`](../results/conic_native_validation). The full
 300-second cohort comparison is the next experiment.
+
+## Default-off rank-three child
+
+`HBS_CONIC_EXCHANGE_RANK_THREE_CUTS=1` enables the child only under the
+conic parent. A unit direction defines the typed blocker clause
+`E={cap_receiver} union {donor_j}`, where `cap_i=a_i-y_i` and `donor_i=y_i`
+are distinct coordinates even for the same item. For three clauses whose
+pair intersections are all nonempty but whose triple intersection is
+empty, a zero-blocker set hitting all three clauses needs at least two
+distinct elements. Hence, for the union's unique cap-item set `R` and
+unique donor-item set `D`,
+
+```
+sum_R (a_i-y_i) + sum_D y_j <= |R|+|D|-2,
+sum_R (x_partner(i)+y_i) - sum_D y_j >= 2-|D|.
+```
+
+The proof uses actual zero-blocker disjunctions, which are stronger than
+their individual linear unit relaxations. Three cap coordinates at one and
+three pairwise-shared donors at one half satisfy every individual unit
+row but violate the union row by one half. Cap and donor roles are kept
+separate for intersections; their original follower coefficients cancel
+exactly when an item appears in both roles.
+
+The public `separate_rank_three` re-certifies every supplied numerical
+direction against the follower data and ignores cached validity flags and
+residual fields. At most twenty source clauses produce at most 1140
+triples. The root uses a private pool of delivered unit certificates;
+rank rows require actual outward violation at the same captured point.
+Canonical integer coefficient/RHS signatures deduplicate after exact
+cancellation. At most three rank rows share the existing five-second,
+three-round, twenty-total-row allowance, reserving up to three row slots
+while retaining at least three potential unit sources. No extra probe or
+LP solve is added by the child. Child off retains the original unit-only
+path. This source extension has not yet been built or timed.
+
+Tests cover every binary zero/nonzero support of an analytical triangle,
+a fractional strictness witness, shared-triple refusal, forged certificate
+refusal, typed-role overlap and cancellation, clause deduplication, and
+actual mapped native delivery from three real selector directions. The
+native full-donor fixture also compares child on/off and the shared row cap.
+
+Rank-three source checkpoint is currently **unbuilt and unvalidated**. The
+221-case validation above covers the original conic unit implementation at
+76c20bb6e. A separate queued build/test run will start only after the
+immutable native timing campaign completes.

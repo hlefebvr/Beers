@@ -1,0 +1,132 @@
+{
+  "lp_solves": 0,
+  "synthetic": {
+    "point": {
+      "instance": "slack-assisted-two-item",
+      "stage": "analytic",
+      "raw_resource_matrix": [
+        [
+          3,
+          1
+        ],
+        [
+          1,
+          3
+        ]
+      ],
+      "raw_resource_capacities": [
+        4,
+        3
+      ],
+      "raw_profits": [
+        1.5,
+        1
+      ],
+      "availability": [
+        1,
+        1
+      ],
+      "follower": [
+        0,
+        1
+      ],
+      "follower_names": [
+        "receiver",
+        "donor"
+      ]
+    },
+    "certificate": {
+      "receiver": 0,
+      "donors": [
+        1
+      ],
+      "alpha": [
+        "1"
+      ],
+      "resource_changes": [
+        "2",
+        "-2"
+      ],
+      "strict_profit_gain": "1/2",
+      "slack_resource": 0,
+      "leader_coefficient": "4",
+      "follower_coefficients": [
+        "7",
+        "-3"
+      ],
+      "rhs": "0"
+    },
+    "safe_binary_row": {
+      "leader_coefficient": 4.0,
+      "follower_coefficients": [
+        7.0,
+        -3.0
+      ],
+      "rhs": 0.0
+    },
+    "exact_violation": "3/4",
+    "maximality_tight_resource": 1,
+    "leader_simplex_vertex_certificates": [
+      {
+        "availability": [
+          "1",
+          "1"
+        ],
+        "follower": [
+          "1",
+          "2/3"
+        ],
+        "resource_dual": [
+          "0",
+          "1/3"
+        ],
+        "cap_dual": [
+          "7/6",
+          "0"
+        ],
+        "value": "13/6"
+      },
+      {
+        "availability": [
+          "0",
+          "1"
+        ],
+        "follower": [
+          "0",
+          "1"
+        ],
+        "resource_dual": [
+          "0",
+          "0"
+        ],
+        "cap_dual": [
+          "3/2",
+          "1"
+        ],
+        "value": "1"
+      },
+      {
+        "availability": [
+          "1",
+          "0"
+        ],
+        "follower": [
+          "1",
+          "0"
+        ],
+        "resource_dual": [
+          "0",
+          "0"
+        ],
+        "cap_dual": [
+          "3/2",
+          "1"
+        ],
+        "value": "3/2"
+      }
+    ],
+    "global_optimum_floor_and_cutoff": "1",
+    "follower_profit_at_guidance": "1"
+  },
+  "broad_screen_executed": false
+}

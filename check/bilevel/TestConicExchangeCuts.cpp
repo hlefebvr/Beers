@@ -42,6 +42,29 @@ util::InstanceData mapped_raw(bool binary = false) {
   }
   return raw;
 }
+vp::Data triangle_data() {
+  vp::Data d; d.item_count=6; d.p={1.5,1.5,1.5,1,1,1};
+  d.follower_rows={{{0,2},{1,2},{2,2},{3,2},{4,2},{5,2}}}; d.b={4}; return d;
+}
+util::InstanceData mapped_triangle_raw() {
+  util::InstanceData raw; raw.num_primal_vars=12;
+  raw.ul_num_primal_vars=raw.ll_num_primal_vars=6;
+  raw.ul_num_primal_constraints=1; raw.ll_num_primal_constraints=9;
+  raw.num_primal_constraints=10; raw.constraint_sense.assign(10,'<'); raw.constraint_sense[0]='>';
+  raw.primal_vars.resize(12); raw.a.add_entry(0,-1);
+  const int partner[]={5,3,4,2,0,1};
+  const double F[3][6]={{.5,0,.5,1,0,0},{.5,.5,0,0,1,0},{0,.5,.5,0,0,1}};
+  for(int r=0;r<3;++r) raw.b.add_entry(1+r,1);
+  for(int j=0;j<6;++j) {
+    raw.primal_vars.add_entry(j,0,1,'C',"tx"+std::to_string(j));
+    raw.primal_vars.add_entry(6+j,0,kHighsInf,'C',"ty"+std::to_string(j));
+    raw.A.add_entry(j,0,-1); const double p=j<3?1.5:1;
+    raw.du.add_entry(6+j,p); raw.dl.add_entry(6+j,p);
+    for(int r=0;r<3;++r) if(F[r][j]!=0) raw.D.add_entry(6+j,1+r,F[r][j]);
+    raw.C.add_entry(partner[j],4+j,1); raw.D.add_entry(6+j,4+j,1); raw.b.add_entry(4+j,1);
+  }
+  return raw;
+}
 double conflict(const cuts::Certificate& c, const std::vector<double>& a,
                 const std::vector<double>& y) {
   double value = a[c.receiver]-y[c.receiver]-c.donors.size();
@@ -152,6 +175,46 @@ int main() {
   check(cuts::separate(d,{1,1,1},{0,std::numeric_limits<double>::quiet_NaN(),1},5).cuts.empty(),
         "nonfinite separation guidance is refused");
 
+  const auto triangle=triangle_data();
+  const std::vector<cuts::Certificate> menu{
+    cuts::certify(triangle,0,{3,4},{.5,.5}),cuts::certify(triangle,1,{4,5},{.5,.5}),
+    cuts::certify(triangle,2,{3,5},{.5,.5})};
+  const std::vector<double> ta(6,1),ty{0,0,0,.5,.5,.5};
+  const auto ranked=cuts::separate_rank_three(triangle,menu,ta,ty,5);
+  check(ranked.candidates==1 && ranked.certified==1 && ranked.cuts.size()==1 && ranked.cuts[0].violation>.49,
+        "three intersecting clauses give a live rank-two union");
+  bool units_satisfied=true; for(const auto& c:menu) units_satisfied &= c.valid && conflict(c,ta,ty)<=1e-12;
+  check(units_satisfied,"fractional rank witness satisfies all three constituent unit rows");
+  bool corners_valid=true; int accepted=0;
+  for(int mask=0;mask<64;++mask) {
+    const bool w[]={bool(mask&1),bool(mask&2),bool(mask&4),bool(mask&8),bool(mask&16),bool(mask&32)};
+    if((w[0]&&w[3]&&w[4])||(w[1]&&w[4]&&w[5])||(w[2]&&w[3]&&w[5])) continue;
+    ++accepted; int sum=0; for(bool v:w) sum+=v; if(sum>4) corners_valid=false;
+  }
+  check(corners_valid && accepted>0 && accepted<64,"exhaustive zero support corners prove the rank-two union");
+  auto duplicates=menu; duplicates.push_back(menu[0]);
+  const auto dedup=cuts::separate_rank_three(triangle,duplicates,ta,ty,5);
+  check(dedup.candidates==1 && dedup.cuts.size()==1,"duplicate typed clauses do not duplicate rank triples or rows");
+  auto common=menu; common[1]=cuts::certify(triangle,1,{3,5},{.5,.5});
+  common[2]=cuts::certify(triangle,2,{3,4},{.5,.5});
+  check(cuts::separate_rank_three(triangle,common,ta,ty,5).certified==0,"common triple blocker forbids a rank-two claim");
+  auto forged=menu; forged[0].valid=true; forged[0].weights={0,0}; forged[0].profit_gain_lower=10;
+  check(cuts::separate_rank_three(triangle,forged,ta,ty,5).cuts.empty(),"public rank API rechecks source directions instead of trusting valid flags");
+  auto role_data=triangle; role_data.p[1]=role_data.p[2]=2;
+  const std::vector<cuts::Certificate> overlap{
+    cuts::certify(role_data,0,{3,4},{.5,.5}),cuts::certify(role_data,1,{0,4},{.5,.5}),
+    cuts::certify(role_data,2,{0,3},{.5,.5})};
+  const auto overlap_rank=cuts::separate_rank_three(role_data,overlap,ta,{.25,0,0,.625,.625,0},5);
+  check(overlap_rank.cuts.size()==1 && overlap_rank.cuts[0].receivers==std::vector<int>({0,1,2}) &&
+        overlap_rank.cuts[0].donors==std::vector<int>({0,3,4}) && overlap_rank.cuts[0].violation>.24,
+        "cap and donor roles stay distinct while their follower-column coefficients cancel");
+  const std::vector<cuts::Certificate> false_overlap{
+    cuts::certify(role_data,0,{3},{1}),cuts::certify(role_data,1,{0},{1}),cuts::certify(role_data,2,{0,3},{.5,.5})};
+  check(cuts::separate_rank_three(role_data,false_overlap,ta,ty,5).certified==0,
+        "cap_i cannot count as donor_i in pair-intersection tests");
+  check(cuts::separate_rank_three(triangle,menu,ta,ty,0).candidates==0 &&
+        cuts::separate_rank_three(triangle,menu,ta,ty,5,0).candidates==0,"rank zero time and zero row controls perform no triple work");
+
   const auto raw = mapped_raw(); vp::Data detected; std::string why;
   check(vp::detect(raw,detected,why) && detected.leader_column == std::vector<int>({2,0,1}),
         "strict raw detector retains permuted gate partners");
@@ -255,6 +318,37 @@ int main() {
   const auto dropped = cuts::add_root_cuts(stale,raw,5,root);
   check(!dropped.matched && dropped.probes == 0 && dropped.reason.find("threshold") != std::string::npos,
         "target threshold cannot silently discard exact unit cut coefficients");
+  const auto traw=mapped_triangle_raw(); vp::Data td;
+  check(vp::detect(traw,td,why) && td.leader_column==std::vector<int>({5,3,4,2,0,1}),"rank fixture retains permuted raw gate partners");
+  auto prepare_triangle=[&](Highs& model) {
+    util::hgs_init(model); util::ModelBuilder::hpr(model,traw);
+    for(int j=0;j<6;++j) model.changeColBounds(j,0,0);
+    for(int j=9;j<12;++j) model.changeColBounds(j,1,1);
+  };
+  Highs rank_target; prepare_triangle(rank_target);
+  check(quiet_lp(rank_target),"uncut native rank full-donor face is feasible");
+  const int rank_before=rank_target.getNumRow();
+  cuts::Settings rank_settings=root; rank_settings.rank_three=true;
+  const auto rank_on=cuts::add_root_cuts(rank_target,traw,5,rank_settings);
+  check(rank_on.unit_added==3 && rank_on.rank_added==1 && rank_on.added==4 && rank_target.getNumRow()==rank_before+4,
+        "rank child delivers three actual selector clauses and one global union row");
+  if(rank_on.rank_added==1) {
+    HighsLp lp=rank_target.getLp(); lp.a_matrix_.ensureRowwise(); const int r=rank_before+3;
+    std::vector<int> index; std::vector<double> value;
+    for(HighsInt k=lp.a_matrix_.start_[r];k<lp.a_matrix_.start_[r+1];++k) {
+      index.push_back(lp.a_matrix_.index_[k]); value.push_back(lp.a_matrix_.value_[k]);
+    }
+    check(index==std::vector<int>({3,4,5,6,7,8,9,10,11}) &&
+          value==std::vector<double>({1,1,1,1,1,1,-1,-1,-1}) && lp.row_lower_[r]==-1,
+          "rank delivery maps receiver partners and combines exact integer columns");
+  }
+  Highs plain_units; prepare_triangle(plain_units);
+  const auto rank_off=cuts::add_root_cuts(plain_units,traw,5,root);
+  check(rank_off.unit_added==3 && rank_off.rank_added==0 && rank_off.rank_candidates==0 && rank_off.added==3,
+        "child off retains the original unit-only path");
+  Highs capped_rank; prepare_triangle(capped_rank); rank_settings.max_cuts=3;
+  const auto capped=cuts::add_root_cuts(capped_rank,traw,5,rank_settings);
+  check(capped.added==3 && capped.rank_added==0,"unit and rank rows share the aggregate row cap");
   unsetenv("HBS_CONIC_EXCHANGE_CUTS");
   return hbs_test::failures ? 1 : 0;
 }

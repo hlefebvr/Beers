@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -156,6 +157,47 @@ bool append(Highs& target, const Data& data, int follower_offset,
                      1-int(cert.donors.size()), "conic_exchange_"+std::to_string(serial));
   util::hgs_update(target); return true;
 }
+bool append_rank(Highs& target, const Data& data, int follower_offset,
+                 const RankCut& cut, int serial) {
+  double threshold = 0;
+  check(target.getOptionValue("small_matrix_value", threshold), "conic rank matrix threshold");
+  if (!std::isfinite(threshold) || threshold >= 1) return false;
+  std::map<int, int> row;
+  for (int receiver : cut.receivers) {
+    ++row[data.leader_column.empty() ? receiver : data.leader_column[receiver]];
+    ++row[follower_offset+receiver];
+  }
+  for (int donor : cut.donors) --row[follower_offset+donor];
+  std::vector<int> index; std::vector<double> value;
+  for (const auto& e : row) if (e.second != 0) {
+    index.push_back(e.first); value.push_back(e.second);
+  }
+  if (index.empty()) return false;
+  util::hgs_add_constr(target, int(index.size()), index, value, util::hgs_greater_equal(),
+                     2-int(cut.donors.size()), "conic_exchange_rank_three_"+std::to_string(serial));
+  util::hgs_update(target); return true;
+}
+bool intersects(const std::vector<int>& a, const std::vector<int>& b) {
+  int i = 0, j = 0;
+  while (i < int(a.size()) && j < int(b.size())) {
+    if (a[i] == b[j]) return true;
+    if (a[i] < b[j]) ++i; else ++j;
+  }
+  return false;
+}
+std::vector<int> edge(const Certificate& cert) {
+  std::vector<int> result{2*cert.receiver};
+  for (int donor : cert.donors) result.push_back(2*donor+1);
+  std::sort(result.begin(), result.end()); return result;
+}
+// Cancellation makes different typed unions represent the same original
+// primal row. Deduplicate by its integer coefficients and integer RHS.
+std::vector<int> rank_signature(const RankCut& cut, int n) {
+  std::vector<int> signature(2*n+1, 0);
+  for (int i : cut.receivers) { ++signature[i]; ++signature[n+i]; }
+  for (int j : cut.donors) --signature[n+j];
+  signature.back() = 2-int(cut.donors.size()); return signature;
+}
 int env_integer(const char* name, int fallback, int maximum) {
   const char* text = std::getenv(name);
   if (!text || !*text) return fallback;
@@ -165,6 +207,7 @@ int env_integer(const char* name, int fallback, int maximum) {
 }  // namespace
 
 bool enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_CUTS", false); }
+bool rank_three_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_RANK_THREE_CUTS", false); }
 double root_time_limit() {
   const char* text = std::getenv("HBS_CONIC_EXCHANGE_SECONDS");
   if (!text || !*text) return 5.;
@@ -314,6 +357,77 @@ Result separate(const Data& data, const std::vector<double>& availability,
   } catch (const std::exception& e) { return finish(e.what()); }
 }
 
+RankResult separate_rank_three(const Data& data, const std::vector<Certificate>& certificates,
+                              const std::vector<double>& availability,
+                              const std::vector<double>& follower, double wall_cap,
+                              int max_cuts) {
+  RankResult result; const auto start = Clock::now();
+  auto finish = [&](const std::string& why) {
+    result.reason = why; result.seconds = elapsed(start); return result;
+  };
+  if (!ieee()) return finish("conic rank requires round-to-nearest IEEE arithmetic");
+  if (std::isnan(wall_cap) || wall_cap <= 0 || max_cuts <= 0)
+    return finish("no conic rank allowance");
+  if (!validate(data, 128, 32, result.reason)) return finish(result.reason);
+  if (certificates.size() > 20 || availability.size() != std::size_t(data.item_count) ||
+      follower.size() != std::size_t(data.item_count))
+    return finish("conic rank source pool or point dimensions refused");
+  for (int i = 0; i < data.item_count; ++i)
+    if (!std::isfinite(availability[i]) || !std::isfinite(follower[i]) ||
+        availability[i] < 0 || availability[i] > 1 || follower[i] < 0 || follower[i] > availability[i])
+      return finish("conic rank guidance outside feasible unit gates");
+  const double allowance = std::min(5.0, wall_cap);
+  auto remaining = [&]() { return allowance-elapsed(start); };
+  // Recheck numerical source directions once per call; neither valid=true
+  // nor cached residual/profit fields are accepted as a public proof.
+  std::set<std::vector<int>> unique_edges;
+  for (const auto& source : certificates) {
+    if (!(remaining() > 0)) return finish("conic rank allowance exhausted during source validation");
+    const auto cert = certify(data, source.receiver, source.donors, source.weights);
+    if (!cert.valid) return finish("conic rank source direction failed independent certification");
+    unique_edges.insert(edge(cert));
+  }
+  const std::vector<std::vector<int>> edges(unique_edges.begin(), unique_edges.end());
+  std::set<std::vector<int>> emitted;
+  for (int i = 0; i < int(edges.size()); ++i)
+    for (int j = i+1; j < int(edges.size()); ++j)
+      for (int k = j+1; k < int(edges.size()); ++k) {
+        if (!(remaining() > 0)) return finish("conic rank shared allowance exhausted");
+        ++result.candidates;
+        if (!intersects(edges[i], edges[j]) || !intersects(edges[i], edges[k]) ||
+            !intersects(edges[j], edges[k])) continue;
+        bool triple_intersection = false;
+        for (int token : edges[i])
+          if (std::binary_search(edges[j].begin(), edges[j].end(), token) &&
+              std::binary_search(edges[k].begin(), edges[k].end(), token)) {
+            triple_intersection = true; break;
+          }
+        if (triple_intersection) continue;
+        // Each zero-blocker set hits all three clauses. Empty triple
+        // intersection forbids a one-element hitting set. Pair intersections
+        // make two sufficient; hence this union has exact zero rank two.
+        std::set<int> union_tokens;
+        for (int t : {i,j,k}) union_tokens.insert(edges[t].begin(), edges[t].end());
+        RankCut cut;
+        for (int token : union_tokens)
+          if (token%2 == 0) cut.receivers.push_back(token/2);
+          else cut.donors.push_back(token/2);
+        const auto signature = rank_signature(cut, data.item_count);
+        if (!emitted.insert(signature).second) continue;
+        ++result.certified;
+        long double activity = 0;
+        for (int receiver : cut.receivers)
+          activity = lo(activity+lo((long double)availability[receiver]-follower[receiver]));
+        for (int donor : cut.donors) activity = lo(activity+follower[donor]);
+        cut.violation = down(lo(activity-int(union_tokens.size())+2));
+        if (!(cut.violation > 1e-7)) continue;
+        result.cuts.push_back(std::move(cut));
+        if (int(result.cuts.size()) >= std::min(3, max_cuts))
+          return finish("conic rank cut allowance reached");
+      }
+  return finish(result.cuts.empty() ? "no violated conic rank-three union" : "certified violated conic rank-three unions");
+}
+
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_cap,
                     const Settings& settings) {
   Stats stats; stats.enabled = enabled(); if (!stats.enabled) return stats;
@@ -321,6 +435,8 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
   auto finish = [&](const std::string& why) {
     stats.reason = why; stats.seconds = elapsed(start);
     std::cout << "[conic-exchange-cuts] matched=" << stats.matched << " added=" << stats.added
+              << " unit_added=" << stats.unit_added << " rank_added=" << stats.rank_added
+              << " rank_candidates=" << stats.rank_candidates << " rank_certified=" << stats.rank_certified
               << " rounds=" << stats.rounds << " probes=" << stats.probes << " captures=" << stats.captures
               << " selector_solves=" << stats.selector_solves << " certified=" << stats.certified
               << " iterations=" << stats.simplex_iterations << " violation=" << stats.last_violation
@@ -375,6 +491,14 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
       return finish("conic exchange unit coefficients would be omitted by target threshold");
     stats.matched = true;
     std::set<std::vector<int>> delivered;
+    std::vector<Certificate> unit_pool;
+    std::set<std::vector<int>> delivered_rank;
+    const int total_limit = std::min(20, settings.max_cuts);
+    const int rank_limit = settings.rank_three ? std::max(0, std::min(3, settings.max_rank_cuts)) : 0;
+    // Preserve room for rank rows while retaining at least three unit
+    // source clauses whenever the aggregate cap permits a rank experiment.
+    const int reserve = std::min(rank_limit, std::max(0, total_limit-3));
+    const int unit_limit = total_limit-reserve;
     for (int round = 0; round < settings.max_rounds; ++round) {
       if (!(remaining() > 0) || iterations() <= 0 || stats.selector_solves >= std::min(100, settings.max_selectors))
         return finish("conic exchange shared root allowance exhausted");
@@ -399,12 +523,14 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
       Settings work = settings;
       work.max_simplex_iterations = int(iterations());
       work.max_selectors = std::min(100, settings.max_selectors)-stats.selector_solves;
-      work.max_cuts = std::min(20, settings.max_cuts)-stats.added;
-      const auto result = separate(data, a, y, remaining(), work);
+      work.max_cuts = unit_limit-stats.unit_added;
+      Result result;
+      if (work.max_cuts > 0) result = separate(data, a, y, remaining(), work);
+      else result.reason = "conic exchange unit allowance reached";
       stats.selector_solves += result.selector_solves;
       stats.simplex_iterations += result.simplex_iterations;
       stats.certified += result.certified; ++stats.rounds;
-      if (result.cuts.empty()) return finish(result.reason);
+      if (result.cuts.empty() && !settings.rank_three) return finish(result.reason);
       int added = 0;
       for (const auto& cert : result.cuts) {
         if (!(remaining() > 0)) return finish("conic exchange allowance exhausted before delivery");
@@ -413,9 +539,23 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
         if (!delivered.insert(signature).second) continue;
         if (!append(target, data, raw.ul_num_primal_vars, cert, stats.added))
           return finish("conic exchange exact unit row delivery refused");
-        stats.last_violation = cert.violation; ++stats.added; ++added;
+        stats.last_violation = cert.violation; ++stats.added; ++stats.unit_added; ++added;
+        if (settings.rank_three && unit_pool.size() < 20) unit_pool.push_back(cert);
       }
-      if (!added) return finish("conic exchange supports already delivered");
+      if (settings.rank_three && stats.rank_added < rank_limit && unit_pool.size() >= 3 &&
+          stats.added < total_limit) {
+        const auto ranked = separate_rank_three(data, unit_pool, a, y, remaining(),
+            std::min(rank_limit-stats.rank_added, total_limit-stats.added));
+        stats.rank_candidates += ranked.candidates; stats.rank_certified += ranked.certified;
+        for (const auto& cut : ranked.cuts) {
+          if (!(remaining() > 0)) return finish("conic rank allowance exhausted before delivery");
+          if (!delivered_rank.insert(rank_signature(cut, data.item_count)).second) continue;
+          if (!append_rank(target, data, raw.ul_num_primal_vars, cut, stats.rank_added))
+            return finish("conic rank exact integer row delivery refused");
+          stats.last_violation = cut.violation; ++stats.rank_added; ++stats.added; ++added;
+        }
+      }
+      if (!added) return finish(result.cuts.empty() ? result.reason : "conic exchange supports already delivered");
     }
     return finish("bounded conic exchange root rounds completed");
   } catch (const std::exception& e) { return finish(e.what()); }

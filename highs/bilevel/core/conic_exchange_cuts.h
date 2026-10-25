@@ -18,6 +18,8 @@ struct Settings {
   int max_resources = 32;
   int max_leader_budgets = 64;
   bool annotated_probe = true;
+  bool rank_three = false;
+  int max_rank_cuts = 3;
 };
 struct Certificate {
   bool valid = false;
@@ -38,10 +40,28 @@ struct Result {
   double seconds = 0.0;
   std::string reason;
 };
+struct RankCut {
+  // Distinct typed blocker sets: cap_i=a_i-y_i and donor_j=y_j.
+  // Their item sets may overlap, causing exact follower-column cancellation.
+  std::vector<int> receivers;
+  std::vector<int> donors;
+  double violation = 0.0;
+};
+struct RankResult {
+  std::vector<RankCut> cuts;
+  int candidates = 0;
+  int certified = 0;
+  double seconds = 0.0;
+  std::string reason;
+};
 struct Stats {
   bool enabled = false;
   bool matched = false;
-  int added = 0;
+  int added = 0;  // Total unit plus rank rows, bounded by max_cuts.
+  int unit_added = 0;
+  int rank_added = 0;
+  int rank_candidates = 0;
+  int rank_certified = 0;
   int rounds = 0;
   int probes = 0;
   int captures = 0;
@@ -55,6 +75,7 @@ struct Stats {
 };
 
 bool enabled();
+bool rank_three_enabled();
 double root_time_limit();
 int root_round_limit();
 int root_cut_limit();
@@ -72,6 +93,16 @@ Result separate(const vector_price_bound::Data& data,
                 const std::vector<double>& availability,
                 const std::vector<double>& follower, double wall_cap,
                 const Settings& settings = Settings());
+// Three pairwise-intersecting blocker clauses with empty triple intersection
+// require at least two distinct zero blockers. This yields the global row
+// sum_R(x_partner+y)-sum_D y >= 2-|D|. Every supplied source certificate is
+// re-certified against data; its public valid flag is never trusted.
+// At most 20 distinct source clauses, 1140 triples, and three returned rows.
+RankResult separate_rank_three(const vector_price_bound::Data& data,
+                              const std::vector<Certificate>& certificates,
+                              const std::vector<double>& availability,
+                              const std::vector<double>& follower,
+                              double wall_cap, int max_cuts = 3);
 // Default-off bounded root preparation. This first implementation refuses
 // integer target primal columns, and preserves types and annotations.
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
