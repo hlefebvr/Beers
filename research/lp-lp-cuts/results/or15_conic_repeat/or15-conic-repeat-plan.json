@@ -1,0 +1,111 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0",
+    "HBS_CONIC_EXCHANGE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SECONDS": "5",
+    "HBS_CONIC_EXCHANGE_ROUNDS": "3",
+    "HBS_CONIC_EXCHANGE_MAXCUTS": "20"
+  },
+  "unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_WORK_SCALE",
+    "HBS_RADIAL_POLICY_BOUND"
+  ],
+  "variants": {
+    "control": {},
+    "radial": {
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    },
+    "conic": {
+      "HBS_CONIC_EXCHANGE_CUTS": "1"
+    },
+    "conic-radial": {
+      "HBS_CONIC_EXCHANGE_CUTS": "1",
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    }
+  },
+  "plan": [
+    [
+      "or15-conic-repeat",
+      "control",
+      "or15-5",
+      1,
+      3
+    ],
+    [
+      "or15-conic-repeat",
+      "radial",
+      "or15-5",
+      1,
+      3
+    ],
+    [
+      "or15-conic-repeat",
+      "conic",
+      "or15-5",
+      1,
+      3
+    ],
+    [
+      "or15-conic-repeat",
+      "conic-radial",
+      "or15-5",
+      1,
+      3
+    ],
+    [
+      "or15-conic-repeat",
+      "control",
+      "or15-5",
+      2,
+      3
+    ],
+    [
+      "or15-conic-repeat",
+      "radial",
+      "or15-5",
+      2,
+      3
+    ],
+    [
+      "or15-conic-repeat",
+      "conic",
+      "or15-5",
+      2,
+      3
+    ],
+    [
+      "or15-conic-repeat",
+      "conic-radial",
+      "or15-5",
+      2,
+      3
+    ]
+  ],
+  "pin": "/home/tkleinert/bench-pins/lp-conic-exchange-76c20bb6e",
+  "verdict_note": "Whole-cohort paired seeds1/2 to resolve mixed initial native effects; all40logs/all regressions retained. Original immutable native76c20bb6e pin; rank child absent. No timing overlap with queued rank build/miner."
+}
