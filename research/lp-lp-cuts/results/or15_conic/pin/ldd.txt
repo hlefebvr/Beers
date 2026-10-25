@@ -1,0 +1,8 @@
+	linux-vdso.so.1 (0x00007ffcdf5e3000)
+	libhighs.so.1 => /home/tkleinert/bench-pins/lp-conic-exchange-76c20bb6e/libhighs.so.1 (0x00007f8859036000)
+	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007f8858dfb000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007f8858ddb000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f8858bb2000)
+	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007f8858b94000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f8858aad000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007f88597db000)

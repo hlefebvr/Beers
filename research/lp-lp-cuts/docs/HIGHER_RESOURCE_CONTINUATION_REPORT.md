@@ -242,3 +242,22 @@ profitable donor overlap on those supports. The native implementation passes
 221bilevel tests, including live bad-face fathoming and continuous-follower
 guards; actual native timing remains pending. This specializes established
 improving-direction disjunctions and makes no general novelty claim.
+
+
+## Complete conic exchange repeats and next ablation
+
+The original conic unit-cut experiment is now complete across all five
+OR15 cases and seeds0–2:60logs/72known-objective preflights, zero auditflags.
+Conic/control solves14/15 each, with13common (11faster/2slower), common
+sgm1 ratio0.9211 and all15capped ratio0.9346. Gainedseed0_7 and lostseed1_7
+are both retained. Conic+radial solves13/15 versus14/15control; broad
+automatic activation remains unsupported. Case_5 conic/control is faster
+in all3seeds (pooledratio0.7536), while case_6 is effectivelyflat and_7
+remainsunstable. See [complete report](CONIC_EXCHANGE_TIMING_REPORT.md).
+
+Rank-three Release source passes221hbs/4focusedtests and tenactual mechanism
+checks; incremental unit/rank × radial off/on five-case300s timing is
+running on immutable35f939862. A separate slack-assisted direction child
+is under implementation; its exact prototype mines72directions with1–5
+donors, but real runtime value is unmeasured. No new automatic15 policy
+has been installed.

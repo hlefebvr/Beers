@@ -1,0 +1,84 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0",
+    "HBS_CONIC_EXCHANGE_CUTS": "1",
+    "HBS_CONIC_EXCHANGE_SECONDS": "5",
+    "HBS_CONIC_EXCHANGE_ROUNDS": "3",
+    "HBS_CONIC_EXCHANGE_MAXCUTS": "20",
+    "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "0"
+  },
+  "unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_WORK_SCALE",
+    "HBS_RADIAL_POLICY_BOUND"
+  ],
+  "variants": {
+    "unit": {},
+    "unit-radial": {
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    },
+    "rank": {
+      "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "1"
+    },
+    "rank-radial": {
+      "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "1",
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    }
+  },
+  "plan": [
+    [
+      "or15-rank",
+      "unit",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15-rank",
+      "unit-radial",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15-rank",
+      "rank",
+      "or15-5",
+      0,
+      3
+    ],
+    [
+      "or15-rank",
+      "rank-radial",
+      "or15-5",
+      0,
+      3
+    ]
+  ],
+  "pin": "/home/tkleinert/bench-pins/lp-conic-rank-35f939862",
+  "verdict_note": "Incremental rank-three ablation against same-pin conic unit baselines, with/without radial. Allfivecases,300s,seed0. No pure-off arm in this incremental screen; source proof/complete prior60logoff comparison retained. All regressions retained, defaultoff until repeated value."
+}

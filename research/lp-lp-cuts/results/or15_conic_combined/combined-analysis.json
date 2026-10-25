@@ -1,0 +1,3581 @@
+{
+  "source_commit": "76c20bb6ee8ca0b3c571e9967b83e96c88a2bd37",
+  "integrity": {
+    "audit_utc": "2026-10-25T21:24:48.592256+00:00",
+    "logs": 60,
+    "preflights_passed": 72,
+    "pin_files_checked": 7,
+    "input_files_checked_unique": {
+      "or35": 70,
+      "or15-5": 10
+    },
+    "all_raw_status_exit_time_markers_verified": true,
+    "run_and_all_saved_pair_flags": 0,
+    "private_library_ldd_verified": true,
+    "task_db": {
+      "rows": 374,
+      "labels": 374,
+      "directories": 331
+    },
+    "live_db": {
+      "rows": 282,
+      "labels": 282,
+      "directories": 239
+    },
+    "missing_live_labels": [],
+    "pin_manifest": {
+      "highs-bilevel.real": "1d3d7e588c50ec7562d3d941c220efaf0a8934ad9aa097c939ae2cd5a20e7922",
+      "source.txt": "f0ad77c8af0293068faed85f397a010003d43b4dd789ae15aa0af901cee269e1",
+      "highs-bilevel.git-commit": "92e445feb40a92c7bae58e1768c7d0c63e8e2754a84801cf6c339b508467ccd7",
+      "CMakeCache.txt": "4072bdc1fe5ccaa508460dad70488690de0c89c887bb254a3b612f13717bc7db",
+      "highs-bilevel": "fe78ad8d2bc0dcf0e4464de1a1c6c2a5e43cde3b878784afe011c231494decdf",
+      "ldd.txt": "e8a4df3e08b4cdcd911f34702cc0f1242c29474ae9e5779ef1f3d403b56ceec7",
+      "libhighs.so.1.15.1": "61c4c853246d7c6494b8a4cbdf1dbf32c110d32a0765b9d4c272f44a561883b7"
+    }
+  },
+  "comparisons": {
+    "conic__control": {
+      "pooled": {
+        "candidate": "conic",
+        "control": "control",
+        "expected_pairs": 15,
+        "candidate_solved": 14,
+        "control_solved": 14,
+        "common_count": 13,
+        "gained": [
+          {
+            "seed": 0,
+            "instance": "OR30x100-0.50_7.dat-50"
+          }
+        ],
+        "lost": [
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_7.dat-50"
+          }
+        ],
+        "faster": 11,
+        "slower": 2,
+        "common": {
+          "1": {
+            "candidate": 164.5375042428348,
+            "control": 178.63620644977078,
+            "ratio": 0.9210758978421305
+          },
+          "10": {
+            "candidate": 164.7917220647539,
+            "control": 178.8378892002342,
+            "ratio": 0.9214586618177224
+          }
+        },
+        "capped": {
+          "1": {
+            "candidate": 177.95836377779577,
+            "control": 190.4154123671807,
+            "ratio": 0.9345796202391231
+          },
+          "10": {
+            "candidate": 178.34544255170917,
+            "control": 190.70357754554695,
+            "ratio": 0.9351971517635205
+          }
+        },
+        "regressions": [
+          {
+            "seed": 0,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "control_seconds": 160.47,
+            "candidate_seconds": 187.73,
+            "candidate_status": "Optimal",
+            "lost": false
+          },
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_7.dat-50",
+            "control_seconds": 276.95,
+            "candidate_seconds": 300.0,
+            "candidate_status": "Time limit reached",
+            "lost": true
+          },
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "control_seconds": 198.81,
+            "candidate_seconds": 205.89,
+            "candidate_status": "Optimal",
+            "lost": false
+          }
+        ]
+      },
+      "by_seed": {
+        "0": {
+          "candidate": "conic",
+          "control": "control",
+          "expected_pairs": 5,
+          "candidate_solved": 5,
+          "control_solved": 4,
+          "common_count": 4,
+          "gained": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "lost": [],
+          "faster": 3,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 153.83020293118363,
+              "control": 157.96296230981915,
+              "ratio": 0.9738371620903781
+            },
+            "10": {
+              "candidate": 154.01804251373053,
+              "control": 158.03268396630918,
+              "ratio": 0.9745961319404376
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 174.91245922370848,
+              "control": 179.6134369370038,
+              "ratio": 0.9738272492667456
+            },
+            "10": {
+              "candidate": 175.33270723458264,
+              "control": 179.92728071408735,
+              "ratio": 0.974464275449115
+            }
+          },
+          "regressions": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_6.dat-50",
+              "control_seconds": 160.47,
+              "candidate_seconds": 187.73,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "1": {
+          "candidate": "conic",
+          "control": "control",
+          "expected_pairs": 5,
+          "candidate_solved": 4,
+          "control_solved": 5,
+          "common_count": 4,
+          "gained": [],
+          "lost": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "faster": 3,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 160.4180876316296,
+              "control": 192.87062277036458,
+              "ratio": 0.8317393562970261
+            },
+            "10": {
+              "candidate": 160.56511659937127,
+              "control": 192.9654234297208,
+              "ratio": 0.8320926814012878
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 181.84161865678166,
+              "control": 207.35452652281631,
+              "ratio": 0.8769599666143418
+            },
+            "10": {
+              "candidate": 182.21377632118833,
+              "control": 207.5198490125034,
+              "ratio": 0.8780546882057998
+            }
+          },
+          "regressions": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 276.95,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            },
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_9.dat-50",
+              "control_seconds": 198.81,
+              "candidate_seconds": 205.89,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "2": {
+          "candidate": "conic",
+          "control": "control",
+          "expected_pairs": 5,
+          "candidate_solved": 5,
+          "control_solved": 5,
+          "common_count": 5,
+          "gained": [],
+          "lost": [],
+          "faster": 5,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 177.19041679144374,
+              "control": 185.37073286938187,
+              "ratio": 0.9558705090533237
+            },
+            "10": {
+              "candidate": 177.55505202503764,
+              "control": 185.69471549368672,
+              "ratio": 0.9561664237616616
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 177.19041679144374,
+              "control": 185.37073286938187,
+              "ratio": 0.9558705090533237
+            },
+            "10": {
+              "candidate": 177.55505202503764,
+              "control": 185.69471549368672,
+              "ratio": 0.9561664237616616
+            }
+          },
+          "regressions": []
+        }
+      },
+      "by_instance": {
+        "OR30x100-0.50_10.dat-50": {
+          "candidate": "conic",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 3,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 144.39726897802882,
+              "control": 153.44291552319362,
+              "ratio": 0.9410487834233213
+            },
+            "10": {
+              "candidate": 144.4138019686266,
+              "control": 153.46047224330414,
+              "ratio": 0.9410488568005024
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 144.39726897802882,
+              "control": 153.44291552319362,
+              "ratio": 0.9410487834233213
+            },
+            "10": {
+              "candidate": 144.4138019686266,
+              "control": 153.46047224330414,
+              "ratio": 0.9410488568005024
+            }
+          },
+          "regressions": []
+        },
+        "OR30x100-0.50_5.dat-50": {
+          "candidate": "conic",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 3,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 120.27945337236339,
+              "control": 159.59802351042265,
+              "ratio": 0.7536399933205217
+            },
+            "10": {
+              "candidate": 120.28537914116802,
+              "control": 159.8721583795227,
+              "ratio": 0.7523847826938129
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 120.27945337236339,
+              "control": 159.59802351042265,
+              "ratio": 0.7536399933205217
+            },
+            "10": {
+              "candidate": 120.28537914116802,
+              "control": 159.8721583795227,
+              "ratio": 0.7523847826938129
+            }
+          },
+          "regressions": []
+        },
+        "OR30x100-0.50_6.dat-50": {
+          "candidate": "conic",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 2,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 178.79114810113657,
+              "control": 178.51030301178108,
+              "ratio": 1.001573271035997
+            },
+            "10": {
+              "candidate": 178.79676353749738,
+              "control": 178.5425683420067,
+              "ratio": 1.0014237231930245
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 178.79114810113657,
+              "control": 178.51030301178108,
+              "ratio": 1.001573271035997
+            },
+            "10": {
+              "candidate": 178.79676353749738,
+              "control": 178.5425683420067,
+              "ratio": 1.0014237231930245
+            }
+          },
+          "regressions": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_6.dat-50",
+              "control_seconds": 160.47,
+              "candidate_seconds": 187.73,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "OR30x100-0.50_7.dat-50": {
+          "candidate": "conic",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 2,
+          "control_solved": 2,
+          "common_count": 1,
+          "gained": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "lost": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "faster": 1,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 291.6700000000001,
+              "control": 298.55,
+              "ratio": 0.9769552838720484
+            },
+            "10": {
+              "candidate": 291.6700000000001,
+              "control": 298.5500000000001,
+              "ratio": 0.9769552838720481
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 294.57542568244554,
+              "control": 291.6403219773976,
+              "ratio": 1.0100641217412845
+            },
+            "10": {
+              "candidate": 294.5761476184738,
+              "control": 291.6461763229445,
+              "ratio": 1.0100463216506734
+            }
+          },
+          "regressions": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 276.95,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            }
+          ]
+        },
+        "OR30x100-0.50_9.dat-50": {
+          "candidate": "conic",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 2,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 194.8753981368216,
+              "control": 196.22083040781942,
+              "ratio": 0.9931432750121303
+            },
+            "10": {
+              "candidate": 194.8817843423986,
+              "control": 196.22122948772258,
+              "ratio": 0.9931738010773814
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 194.8753981368216,
+              "control": 196.22083040781942,
+              "ratio": 0.9931432750121303
+            },
+            "10": {
+              "candidate": 194.8817843423986,
+              "control": 196.22122948772258,
+              "ratio": 0.9931738010773814
+            }
+          },
+          "regressions": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_9.dat-50",
+              "control_seconds": 198.81,
+              "candidate_seconds": 205.89,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        }
+      }
+    },
+    "conic-radial__radial": {
+      "pooled": {
+        "candidate": "conic-radial",
+        "control": "radial",
+        "expected_pairs": 15,
+        "candidate_solved": 13,
+        "control_solved": 13,
+        "common_count": 11,
+        "gained": [
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_6.dat-50"
+          },
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_9.dat-50"
+          }
+        ],
+        "lost": [
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_7.dat-50"
+          },
+          {
+            "seed": 2,
+            "instance": "OR30x100-0.50_7.dat-50"
+          }
+        ],
+        "faster": 9,
+        "slower": 2,
+        "common": {
+          "1": {
+            "candidate": 156.7316110825596,
+            "control": 173.53903013827122,
+            "ratio": 0.9031490550435834
+          },
+          "10": {
+            "candidate": 156.93131940439883,
+            "control": 173.97065784636604,
+            "ratio": 0.9020562510201308
+          }
+        },
+        "capped": {
+          "1": {
+            "candidate": 178.73877064122874,
+            "control": 199.0437480876649,
+            "ratio": 0.8979873638759392
+          },
+          "10": {
+            "candidate": 179.15586389812856,
+            "control": 199.61194583864182,
+            "ratio": 0.8975207528058009
+          }
+        },
+        "regressions": [
+          {
+            "seed": 0,
+            "instance": "OR30x100-0.50_5.dat-50",
+            "control_seconds": 111.98,
+            "candidate_seconds": 125.03,
+            "candidate_status": "Optimal",
+            "lost": false
+          },
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_7.dat-50",
+            "control_seconds": 292.5,
+            "candidate_seconds": 300.0,
+            "candidate_status": "Time limit reached",
+            "lost": true
+          },
+          {
+            "seed": 2,
+            "instance": "OR30x100-0.50_5.dat-50",
+            "control_seconds": 109.92,
+            "candidate_seconds": 135.83,
+            "candidate_status": "Optimal",
+            "lost": false
+          },
+          {
+            "seed": 2,
+            "instance": "OR30x100-0.50_7.dat-50",
+            "control_seconds": 268.97,
+            "candidate_seconds": 300.0,
+            "candidate_status": "Time limit reached",
+            "lost": true
+          }
+        ]
+      },
+      "by_seed": {
+        "0": {
+          "candidate": "conic-radial",
+          "control": "radial",
+          "expected_pairs": 5,
+          "candidate_solved": 5,
+          "control_solved": 5,
+          "common_count": 5,
+          "gained": [],
+          "lost": [],
+          "faster": 4,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 167.1933557824822,
+              "control": 178.96669824859583,
+              "ratio": 0.9342148981831261
+            },
+            "10": {
+              "candidate": 167.50461665928532,
+              "control": 179.4753220278682,
+              "ratio": 0.9333016637979671
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 167.1933557824822,
+              "control": 178.96669824859583,
+              "ratio": 0.9342148981831261
+            },
+            "10": {
+              "candidate": 167.50461665928532,
+              "control": 179.4753220278682,
+              "ratio": 0.9333016637979671
+            }
+          },
+          "regressions": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_5.dat-50",
+              "control_seconds": 111.98,
+              "candidate_seconds": 125.03,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "1": {
+          "candidate": "conic-radial",
+          "control": "radial",
+          "expected_pairs": 5,
+          "candidate_solved": 4,
+          "control_solved": 3,
+          "common_count": 2,
+          "gained": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_6.dat-50"
+            },
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_9.dat-50"
+            }
+          ],
+          "lost": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "faster": 2,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 136.86866213900825,
+              "control": 157.13931358141141,
+              "ratio": 0.8710020364706426
+            },
+            "10": {
+              "candidate": 136.87027609424575,
+              "control": 157.21633442938517,
+              "ratio": 0.8705855952628256
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 193.3466235055701,
+              "control": 230.5070170218404,
+              "ratio": 0.8387884499292733
+            },
+            "10": {
+              "candidate": 193.88131961908002,
+              "control": 230.99122701957307,
+              "ratio": 0.8393449488133653
+            }
+          },
+          "regressions": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 292.5,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            }
+          ]
+        },
+        "2": {
+          "candidate": "conic-radial",
+          "control": "radial",
+          "expected_pairs": 5,
+          "candidate_solved": 4,
+          "control_solved": 5,
+          "common_count": 4,
+          "gained": [],
+          "lost": [
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "faster": 3,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 154.69788305805932,
+              "control": 175.47956502837803,
+              "ratio": 0.881572068138202
+            },
+            "10": {
+              "candidate": 154.81623902817813,
+              "control": 175.9851960319573,
+              "ratio": 0.8797117173427754
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 176.63946858967068,
+              "control": 191.1403781312644,
+              "ratio": 0.9241347658544689
+            },
+            "10": {
+              "candidate": 177.0132331439293,
+              "control": 191.69456795473752,
+              "ratio": 0.9234128803572841
+            }
+          },
+          "regressions": [
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_5.dat-50",
+              "control_seconds": 109.92,
+              "candidate_seconds": 135.83,
+              "candidate_status": "Optimal",
+              "lost": false
+            },
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 268.97,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            }
+          ]
+        }
+      },
+      "by_instance": {
+        "OR30x100-0.50_10.dat-50": {
+          "candidate": "conic-radial",
+          "control": "radial",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 3,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 130.85222024641368,
+              "control": 138.46692144957828,
+              "ratio": 0.9450070737223877
+            },
+            "10": {
+              "candidate": 130.85399548424206,
+              "control": 138.4757253779877,
+              "ratio": 0.9449598124657509
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 130.85222024641368,
+              "control": 138.46692144957828,
+              "ratio": 0.9450070737223877
+            },
+            "10": {
+              "candidate": 130.85399548424206,
+              "control": 138.4757253779877,
+              "ratio": 0.9449598124657509
+            }
+          },
+          "regressions": []
+        },
+        "OR30x100-0.50_5.dat-50": {
+          "candidate": "conic-radial",
+          "control": "radial",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 1,
+          "slower": 2,
+          "common": {
+            "1": {
+              "candidate": 133.33934651884482,
+              "control": 130.36368720635434,
+              "ratio": 1.0228258296175703
+            },
+            "10": {
+              "candidate": 133.34852718650134,
+              "control": 130.5704756788587,
+              "ratio": 1.0212762609096662
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 133.33934651884482,
+              "control": 130.36368720635434,
+              "ratio": 1.0228258296175703
+            },
+            "10": {
+              "candidate": 133.34852718650134,
+              "control": 130.5704756788587,
+              "ratio": 1.0212762609096662
+            }
+          },
+          "regressions": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_5.dat-50",
+              "control_seconds": 111.98,
+              "candidate_seconds": 125.03,
+              "candidate_status": "Optimal",
+              "lost": false
+            },
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_5.dat-50",
+              "control_seconds": 109.92,
+              "candidate_seconds": 135.83,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "OR30x100-0.50_6.dat-50": {
+          "candidate": "conic-radial",
+          "control": "radial",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 2,
+          "common_count": 2,
+          "gained": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_6.dat-50"
+            }
+          ],
+          "lost": [],
+          "faster": 2,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 167.5089436795566,
+              "control": 218.40204465774684,
+              "ratio": 0.7669751624443639
+            },
+            "10": {
+              "candidate": 167.51102529138845,
+              "control": 218.4124059678019,
+              "ratio": 0.7669483084037026
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 165.7782479443552,
+              "control": 242.79003267099048,
+              "ratio": 0.6828049987085119
+            },
+            "10": {
+              "candidate": 165.7805350965255,
+              "control": 242.8911842921934,
+              "ratio": 0.6825300620918985
+            }
+          },
+          "regressions": []
+        },
+        "OR30x100-0.50_7.dat-50": {
+          "candidate": "conic-radial",
+          "control": "radial",
+          "expected_pairs": 3,
+          "candidate_solved": 1,
+          "control_solved": 3,
+          "common_count": 1,
+          "gained": [],
+          "lost": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50"
+            },
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "faster": 1,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 272.35,
+              "control": 289.1300000000001,
+              "ratio": 0.9419638225019884
+            },
+            "10": {
+              "candidate": 272.35,
+              "control": 289.13000000000005,
+              "ratio": 0.9419638225019886
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 290.48576907127415,
+              "control": 283.34051785530716,
+              "ratio": 1.0252178942498293
+            },
+            "10": {
+              "candidate": 290.4948684204854,
+              "control": 283.3465269543081,
+              "ratio": 1.025228265696477
+            }
+          },
+          "regressions": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 292.5,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            },
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 268.97,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            }
+          ]
+        },
+        "OR30x100-0.50_9.dat-50": {
+          "candidate": "conic-radial",
+          "control": "radial",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 2,
+          "common_count": 2,
+          "gained": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_9.dat-50"
+            }
+          ],
+          "lost": [],
+          "faster": 2,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 185.69580204171717,
+              "control": 229.91506360564708,
+              "ratio": 0.8076713162223451
+            },
+            "10": {
+              "candidate": 185.7019736742581,
+              "control": 229.96232329263694,
+              "ratio": 0.8075321688150818
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 216.85192026320817,
+              "control": 251.2456439176077,
+              "ratio": 0.8631071841958842
+            },
+            "10": {
+              "candidate": 217.05381193587314,
+              "control": 251.34604767545528,
+              "ratio": 0.8635656456239121
+            }
+          },
+          "regressions": []
+        }
+      }
+    },
+    "conic-radial__control": {
+      "pooled": {
+        "candidate": "conic-radial",
+        "control": "control",
+        "expected_pairs": 15,
+        "candidate_solved": 13,
+        "control_solved": 14,
+        "common_count": 12,
+        "gained": [
+          {
+            "seed": 0,
+            "instance": "OR30x100-0.50_7.dat-50"
+          }
+        ],
+        "lost": [
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_7.dat-50"
+          },
+          {
+            "seed": 2,
+            "instance": "OR30x100-0.50_7.dat-50"
+          }
+        ],
+        "faster": 9,
+        "slower": 3,
+        "common": {
+          "1": {
+            "candidate": 158.2750938060541,
+            "control": 171.14229459969715,
+            "ratio": 0.9248157749448228
+          },
+          "10": {
+            "candidate": 158.48665041522415,
+            "control": 171.26728759025139,
+            "ratio": 0.9253760752864594
+          }
+        },
+        "capped": {
+          "1": {
+            "candidate": 178.73877064122874,
+            "control": 190.4154123671807,
+            "ratio": 0.9386780640243778
+          },
+          "10": {
+            "candidate": 179.15586389812856,
+            "control": 190.70357754554695,
+            "ratio": 0.9394467906892813
+          }
+        },
+        "regressions": [
+          {
+            "seed": 0,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "control_seconds": 160.47,
+            "candidate_seconds": 163.83,
+            "candidate_status": "Optimal",
+            "lost": false
+          },
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_7.dat-50",
+            "control_seconds": 276.95,
+            "candidate_seconds": 300.0,
+            "candidate_status": "Time limit reached",
+            "lost": true
+          },
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "control_seconds": 198.81,
+            "candidate_seconds": 295.63,
+            "candidate_status": "Optimal",
+            "lost": false
+          },
+          {
+            "seed": 2,
+            "instance": "OR30x100-0.50_5.dat-50",
+            "control_seconds": 126.05,
+            "candidate_seconds": 135.83,
+            "candidate_status": "Optimal",
+            "lost": false
+          },
+          {
+            "seed": 2,
+            "instance": "OR30x100-0.50_7.dat-50",
+            "control_seconds": 298.55,
+            "candidate_seconds": 300.0,
+            "candidate_status": "Time limit reached",
+            "lost": true
+          }
+        ]
+      },
+      "by_seed": {
+        "0": {
+          "candidate": "conic-radial",
+          "control": "control",
+          "expected_pairs": 5,
+          "candidate_solved": 5,
+          "control_solved": 4,
+          "common_count": 4,
+          "gained": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "lost": [],
+          "faster": 3,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 147.9639826812572,
+              "control": 157.96296230981915,
+              "ratio": 0.9367004804015352
+            },
+            "10": {
+              "candidate": 148.05750355686797,
+              "control": 158.03268396630918,
+              "ratio": 0.9368790040193976
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 167.1933557824822,
+              "control": 179.6134369370038,
+              "ratio": 0.9308510467461423
+            },
+            "10": {
+              "candidate": 167.50461665928532,
+              "control": 179.92728071408735,
+              "ratio": 0.9309573067213626
+            }
+          },
+          "regressions": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_6.dat-50",
+              "control_seconds": 160.47,
+              "candidate_seconds": 163.83,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "1": {
+          "candidate": "conic-radial",
+          "control": "control",
+          "expected_pairs": 5,
+          "candidate_solved": 4,
+          "control_solved": 5,
+          "common_count": 4,
+          "gained": [],
+          "lost": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "faster": 3,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 173.21262547095776,
+              "control": 192.87062277036458,
+              "ratio": 0.8980767676432921
+            },
+            "10": {
+              "candidate": 173.6036756937139,
+              "control": 192.9654234297208,
+              "ratio": 0.8996620876845403
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 193.3466235055701,
+              "control": 207.35452652281631,
+              "ratio": 0.9324446721653562
+            },
+            "10": {
+              "candidate": 193.88131961908002,
+              "control": 207.5198490125034,
+              "ratio": 0.9342784342879815
+            }
+          },
+          "regressions": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 276.95,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            },
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_9.dat-50",
+              "control_seconds": 198.81,
+              "candidate_seconds": 295.63,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "2": {
+          "candidate": "conic-radial",
+          "control": "control",
+          "expected_pairs": 5,
+          "candidate_solved": 4,
+          "control_solved": 5,
+          "common_count": 4,
+          "gained": [],
+          "lost": [
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "faster": 3,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 154.69788305805932,
+              "control": 164.52165126981316,
+              "ratio": 0.9402889034000577
+            },
+            "10": {
+              "candidate": 154.81623902817813,
+              "control": 164.63950231873116,
+              "ratio": 0.9403347121911494
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 176.63946858967068,
+              "control": 185.37073286938187,
+              "ratio": 0.9528983667240313
+            },
+            "10": {
+              "candidate": 177.0132331439293,
+              "control": 185.69471549368672,
+              "ratio": 0.9532486300071767
+            }
+          },
+          "regressions": [
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_5.dat-50",
+              "control_seconds": 126.05,
+              "candidate_seconds": 135.83,
+              "candidate_status": "Optimal",
+              "lost": false
+            },
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 298.55,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            }
+          ]
+        }
+      },
+      "by_instance": {
+        "OR30x100-0.50_10.dat-50": {
+          "candidate": "conic-radial",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 3,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 130.85222024641368,
+              "control": 153.44291552319362,
+              "ratio": 0.8527745956875719
+            },
+            "10": {
+              "candidate": 130.85399548424206,
+              "control": 153.46047224330414,
+              "ratio": 0.852688601640554
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 130.85222024641368,
+              "control": 153.44291552319362,
+              "ratio": 0.8527745956875719
+            },
+            "10": {
+              "candidate": 130.85399548424206,
+              "control": 153.46047224330414,
+              "ratio": 0.852688601640554
+            }
+          },
+          "regressions": []
+        },
+        "OR30x100-0.50_5.dat-50": {
+          "candidate": "conic-radial",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 2,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 133.33934651884482,
+              "control": 159.59802351042265,
+              "ratio": 0.8354699111304283
+            },
+            "10": {
+              "candidate": 133.34852718650134,
+              "control": 159.8721583795227,
+              "ratio": 0.8340947450646377
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 133.33934651884482,
+              "control": 159.59802351042265,
+              "ratio": 0.8354699111304283
+            },
+            "10": {
+              "candidate": 133.34852718650134,
+              "control": 159.8721583795227,
+              "ratio": 0.8340947450646377
+            }
+          },
+          "regressions": [
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_5.dat-50",
+              "control_seconds": 126.05,
+              "candidate_seconds": 135.83,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "OR30x100-0.50_6.dat-50": {
+          "candidate": "conic-radial",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 2,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 165.7782479443552,
+              "control": 178.51030301178108,
+              "ratio": 0.9286760772201165
+            },
+            "10": {
+              "candidate": 165.7805350965255,
+              "control": 178.5425683420067,
+              "ratio": 0.9285210615933625
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 165.7782479443552,
+              "control": 178.51030301178108,
+              "ratio": 0.9286760772201165
+            },
+            "10": {
+              "candidate": 165.7805350965255,
+              "control": 178.5425683420067,
+              "ratio": 0.9285210615933625
+            }
+          },
+          "regressions": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_6.dat-50",
+              "control_seconds": 160.47,
+              "candidate_seconds": 163.83,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "OR30x100-0.50_7.dat-50": {
+          "candidate": "conic-radial",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 1,
+          "control_solved": 2,
+          "common_count": 0,
+          "gained": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "lost": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50"
+            },
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "faster": 0,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": null,
+              "control": null,
+              "ratio": null
+            },
+            "10": {
+              "candidate": null,
+              "control": null,
+              "ratio": null
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 290.48576907127415,
+              "control": 291.6403219773976,
+              "ratio": 0.9960411753138411
+            },
+            "10": {
+              "candidate": 290.4948684204854,
+              "control": 291.6461763229445,
+              "ratio": 0.9960523812896341
+            }
+          },
+          "regressions": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 276.95,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            },
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 298.55,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            }
+          ]
+        },
+        "OR30x100-0.50_9.dat-50": {
+          "candidate": "conic-radial",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 2,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 216.85192026320817,
+              "control": 196.22083040781942,
+              "ratio": 1.1051422003082432
+            },
+            "10": {
+              "candidate": 217.05381193587314,
+              "control": 196.22122948772258,
+              "ratio": 1.106168850855427
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 216.85192026320817,
+              "control": 196.22083040781942,
+              "ratio": 1.1051422003082432
+            },
+            "10": {
+              "candidate": 217.05381193587314,
+              "control": 196.22122948772258,
+              "ratio": 1.106168850855427
+            }
+          },
+          "regressions": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_9.dat-50",
+              "control_seconds": 198.81,
+              "candidate_seconds": 295.63,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        }
+      }
+    },
+    "radial__control": {
+      "pooled": {
+        "candidate": "radial",
+        "control": "control",
+        "expected_pairs": 15,
+        "candidate_solved": 13,
+        "control_solved": 14,
+        "common_count": 12,
+        "gained": [
+          {
+            "seed": 0,
+            "instance": "OR30x100-0.50_7.dat-50"
+          }
+        ],
+        "lost": [
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_6.dat-50"
+          },
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_9.dat-50"
+          }
+        ],
+        "faster": 7,
+        "slower": 5,
+        "common": {
+          "1": {
+            "candidate": 180.17395278364833,
+            "control": 182.02383346101848,
+            "ratio": 0.9898371513103732
+          },
+          "10": {
+            "candidate": 180.64324591135767,
+            "control": 182.29778094221007,
+            "ratio": 0.9909239979647536
+          }
+        },
+        "capped": {
+          "1": {
+            "candidate": 199.0437480876649,
+            "control": 190.4154123671807,
+            "ratio": 1.0453132213050385
+          },
+          "10": {
+            "candidate": 199.61194583864182,
+            "control": 190.70357754554695,
+            "ratio": 1.046713168194064
+          }
+        },
+        "regressions": [
+          {
+            "seed": 0,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "control_seconds": 160.47,
+            "candidate_seconds": 207.92,
+            "candidate_status": "Optimal",
+            "lost": false
+          },
+          {
+            "seed": 0,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "control_seconds": 194.27,
+            "candidate_seconds": 207.02,
+            "candidate_status": "Optimal",
+            "lost": false
+          },
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "control_seconds": 198.7,
+            "candidate_seconds": 300.0,
+            "candidate_status": "Time limit reached",
+            "lost": true
+          },
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_7.dat-50",
+            "control_seconds": 276.95,
+            "candidate_seconds": 292.5,
+            "candidate_status": "Optimal",
+            "lost": false
+          },
+          {
+            "seed": 1,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "control_seconds": 198.81,
+            "candidate_seconds": 300.0,
+            "candidate_status": "Time limit reached",
+            "lost": true
+          },
+          {
+            "seed": 2,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "control_seconds": 178.39,
+            "candidate_seconds": 229.41,
+            "candidate_status": "Optimal",
+            "lost": false
+          },
+          {
+            "seed": 2,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "control_seconds": 195.61,
+            "candidate_seconds": 255.33,
+            "candidate_status": "Optimal",
+            "lost": false
+          }
+        ]
+      },
+      "by_seed": {
+        "0": {
+          "candidate": "radial",
+          "control": "control",
+          "expected_pairs": 5,
+          "candidate_solved": 5,
+          "control_solved": 4,
+          "common_count": 4,
+          "gained": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "lost": [],
+          "faster": 2,
+          "slower": 2,
+          "common": {
+            "1": {
+              "candidate": 158.71364698551147,
+              "control": 157.96296230981915,
+              "ratio": 1.0047522828434932
+            },
+            "10": {
+              "candidate": 159.03468342239356,
+              "control": 158.03268396630918,
+              "ratio": 1.0063404571189716
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 178.96669824859583,
+              "control": 179.6134369370038,
+              "ratio": 0.9963992744672282
+            },
+            "10": {
+              "candidate": 179.4753220278682,
+              "control": 179.92728071408735,
+              "ratio": 0.9974881036137186
+            }
+          },
+          "regressions": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_6.dat-50",
+              "control_seconds": 160.47,
+              "candidate_seconds": 207.92,
+              "candidate_status": "Optimal",
+              "lost": false
+            },
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_9.dat-50",
+              "control_seconds": 194.27,
+              "candidate_seconds": 207.02,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "1": {
+          "candidate": "radial",
+          "control": "control",
+          "expected_pairs": 5,
+          "candidate_solved": 3,
+          "control_solved": 5,
+          "common_count": 3,
+          "gained": [],
+          "lost": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_6.dat-50"
+            },
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_9.dat-50"
+            }
+          ],
+          "faster": 2,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 193.34018035733754,
+              "control": 213.29225341983732,
+              "ratio": 0.9064566446150917
+            },
+            "10": {
+              "candidate": 193.74842439219682,
+              "control": 213.56659259041356,
+              "ratio": 0.9072038001925479
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 230.5070170218404,
+              "control": 207.35452652281631,
+              "ratio": 1.111656547302219
+            },
+            "10": {
+              "candidate": 230.99122701957307,
+              "control": 207.5198490125034,
+              "ratio": 1.1131042554182635
+            }
+          },
+          "regressions": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_6.dat-50",
+              "control_seconds": 198.7,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            },
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 276.95,
+              "candidate_seconds": 292.5,
+              "candidate_status": "Optimal",
+              "lost": false
+            },
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_9.dat-50",
+              "control_seconds": 198.81,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            }
+          ]
+        },
+        "2": {
+          "candidate": "radial",
+          "control": "control",
+          "expected_pairs": 5,
+          "candidate_solved": 5,
+          "control_solved": 5,
+          "common_count": 5,
+          "gained": [],
+          "lost": [],
+          "faster": 3,
+          "slower": 2,
+          "common": {
+            "1": {
+              "candidate": 191.1403781312644,
+              "control": 185.37073286938187,
+              "ratio": 1.0311248985887542
+            },
+            "10": {
+              "candidate": 191.69456795473752,
+              "control": 185.69471549368672,
+              "ratio": 1.0323103026658547
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 191.1403781312644,
+              "control": 185.37073286938187,
+              "ratio": 1.0311248985887542
+            },
+            "10": {
+              "candidate": 191.69456795473752,
+              "control": 185.69471549368672,
+              "ratio": 1.0323103026658547
+            }
+          },
+          "regressions": [
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_6.dat-50",
+              "control_seconds": 178.39,
+              "candidate_seconds": 229.41,
+              "candidate_status": "Optimal",
+              "lost": false
+            },
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_9.dat-50",
+              "control_seconds": 195.61,
+              "candidate_seconds": 255.33,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        }
+      },
+      "by_instance": {
+        "OR30x100-0.50_10.dat-50": {
+          "candidate": "radial",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 3,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 138.46692144957828,
+              "control": 153.44291552319362,
+              "ratio": 0.9024002247184123
+            },
+            "10": {
+              "candidate": 138.4757253779877,
+              "control": 153.46047224330414,
+              "ratio": 0.9023543545365945
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 138.46692144957828,
+              "control": 153.44291552319362,
+              "ratio": 0.9024002247184123
+            },
+            "10": {
+              "candidate": 138.4757253779877,
+              "control": 153.46047224330414,
+              "ratio": 0.9023543545365945
+            }
+          },
+          "regressions": []
+        },
+        "OR30x100-0.50_5.dat-50": {
+          "candidate": "radial",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 3,
+          "common_count": 3,
+          "gained": [],
+          "lost": [],
+          "faster": 3,
+          "slower": 0,
+          "common": {
+            "1": {
+              "candidate": 130.36368720635434,
+              "control": 159.59802351042265,
+              "ratio": 0.8168251983260987
+            },
+            "10": {
+              "candidate": 130.5704756788587,
+              "control": 159.8721583795227,
+              "ratio": 0.8167180389777168
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 130.36368720635434,
+              "control": 159.59802351042265,
+              "ratio": 0.8168251983260987
+            },
+            "10": {
+              "candidate": 130.5704756788587,
+              "control": 159.8721583795227,
+              "ratio": 0.8167180389777168
+            }
+          },
+          "regressions": []
+        },
+        "OR30x100-0.50_6.dat-50": {
+          "candidate": "radial",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 2,
+          "control_solved": 3,
+          "common_count": 2,
+          "gained": [],
+          "lost": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_6.dat-50"
+            }
+          ],
+          "faster": 0,
+          "slower": 2,
+          "common": {
+            "1": {
+              "candidate": 218.40204465774684,
+              "control": 169.19431042194094,
+              "ratio": 1.290835632197622
+            },
+            "10": {
+              "candidate": 218.4124059678019,
+              "control": 169.20614749500078,
+              "ratio": 1.2908065646625217
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 242.79003267099048,
+              "control": 178.51030301178108,
+              "ratio": 1.3600897459401387
+            },
+            "10": {
+              "candidate": 242.8911842921934,
+              "control": 178.5425683420067,
+              "ratio": 1.360410497887114
+            }
+          },
+          "regressions": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_6.dat-50",
+              "control_seconds": 160.47,
+              "candidate_seconds": 207.92,
+              "candidate_status": "Optimal",
+              "lost": false
+            },
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_6.dat-50",
+              "control_seconds": 198.7,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            },
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_6.dat-50",
+              "control_seconds": 178.39,
+              "candidate_seconds": 229.41,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "OR30x100-0.50_7.dat-50": {
+          "candidate": "radial",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 3,
+          "control_solved": 2,
+          "common_count": 2,
+          "gained": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_7.dat-50"
+            }
+          ],
+          "lost": [],
+          "faster": 1,
+          "slower": 1,
+          "common": {
+            "1": {
+              "candidate": 280.48924490999667,
+              "control": 287.5479552864653,
+              "ratio": 0.9754520585290322
+            },
+            "10": {
+              "candidate": 280.4968588470451,
+              "control": 287.5540665156503,
+              "ratio": 0.9754578060602002
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 283.34051785530716,
+              "control": 291.6403219773976,
+              "ratio": 0.9715409581712995
+            },
+            "10": {
+              "candidate": 283.3465269543081,
+              "control": 291.6461763229445,
+              "ratio": 0.9715420600630607
+            }
+          },
+          "regressions": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_7.dat-50",
+              "control_seconds": 276.95,
+              "candidate_seconds": 292.5,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        },
+        "OR30x100-0.50_9.dat-50": {
+          "candidate": "radial",
+          "control": "control",
+          "expected_pairs": 3,
+          "candidate_solved": 2,
+          "control_solved": 3,
+          "common_count": 2,
+          "gained": [],
+          "lost": [
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_9.dat-50"
+            }
+          ],
+          "faster": 0,
+          "slower": 2,
+          "common": {
+            "1": {
+              "candidate": 229.91506360564708,
+              "control": 194.93885449292586,
+              "ratio": 1.179421435525007
+            },
+            "10": {
+              "candidate": 229.96232329263694,
+              "control": 194.93890479847883,
+              "ratio": 1.1796635644914704
+            }
+          },
+          "capped": {
+            "1": {
+              "candidate": 251.2456439176077,
+              "control": 196.22083040781942,
+              "ratio": 1.280422895955676
+            },
+            "10": {
+              "candidate": 251.34604767545528,
+              "control": 196.22122948772258,
+              "ratio": 1.2809319783167592
+            }
+          },
+          "regressions": [
+            {
+              "seed": 0,
+              "instance": "OR30x100-0.50_9.dat-50",
+              "control_seconds": 194.27,
+              "candidate_seconds": 207.02,
+              "candidate_status": "Optimal",
+              "lost": false
+            },
+            {
+              "seed": 1,
+              "instance": "OR30x100-0.50_9.dat-50",
+              "control_seconds": 198.81,
+              "candidate_seconds": 300.0,
+              "candidate_status": "Time limit reached",
+              "lost": true
+            },
+            {
+              "seed": 2,
+              "instance": "OR30x100-0.50_9.dat-50",
+              "control_seconds": 195.61,
+              "candidate_seconds": 255.33,
+              "candidate_status": "Optimal",
+              "lost": false
+            }
+          ]
+        }
+      }
+    }
+  },
+  "records": [
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 134.34,
+      "nodes": 226355.0,
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-conic-s0-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 17855.6,
+      "conic": {
+        "matched": "1",
+        "added": "10",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "60",
+        "certified": "10",
+        "iterations": "1567",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.103845",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.46,
+        2.95
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 130.87,
+      "nodes": 226201.0,
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-conic-radial-s0-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 23670.9,
+      "conic": {
+        "matched": "1",
+        "added": "15",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "15",
+        "iterations": "1285",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.100871",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.4,
+        2.84
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 142.13,
+      "nodes": 218093.0,
+      "gap_pct": 0.00997,
+      "primal": 26734.7615271,
+      "dual": 26732.0969517,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-control-s0-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 17855.6,
+      "conic": null,
+      "load": [
+        1.39,
+        2.95
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 131.52,
+      "nodes": 230430.0,
+      "gap_pct": 0.00993,
+      "primal": 26734.7615271,
+      "dual": 26732.1080795,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-radial-s0-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 23670.9,
+      "conic": null,
+      "load": [
+        1.23,
+        2.97
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 117.01,
+      "nodes": 199256.0,
+      "gap_pct": 0.00991,
+      "primal": 27393.4369582,
+      "dual": 27390.7218665,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-conic-s0-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 18429.9,
+      "conic": {
+        "matched": "1",
+        "added": "11",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "63",
+        "certified": "11",
+        "iterations": "1668",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.108093",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.46,
+        2.93
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 125.03,
+      "nodes": 218946.0,
+      "gap_pct": 0.00998,
+      "primal": 27393.4369582,
+      "dual": 27390.7033914,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-conic-radial-s0-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 24048.2,
+      "conic": {
+        "matched": "1",
+        "added": "20",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "98",
+        "certified": "20",
+        "iterations": "1378",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.101661",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.4,
+        2.82
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 140.49,
+      "nodes": 239792.0,
+      "gap_pct": 0.01,
+      "primal": 27393.4369582,
+      "dual": 27390.6979336,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-control-s0-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 18429.9,
+      "conic": null,
+      "load": [
+        1.39,
+        2.95
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 111.98,
+      "nodes": 214492.0,
+      "gap_pct": 0.00998,
+      "primal": 27393.4369582,
+      "dual": 27390.7019162,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-radial-s0-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 24048.2,
+      "conic": null,
+      "load": [
+        1.23,
+        2.74
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 187.73,
+      "nodes": 305696.0,
+      "gap_pct": 0.00989,
+      "primal": 26443.0020662,
+      "dual": 26440.3860642,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-conic-s0-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 17625.8,
+      "conic": {
+        "matched": "1",
+        "added": "11",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "63",
+        "certified": "11",
+        "iterations": "1671",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.106812",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.46,
+        2.98
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 163.83,
+      "nodes": 296694.0,
+      "gap_pct": 0.00991,
+      "primal": 26443.0020662,
+      "dual": 26440.381444,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-conic-radial-s0-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 22991.1,
+      "conic": {
+        "matched": "1",
+        "added": "19",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "19",
+        "iterations": "1362",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.101786",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.4,
+        2.9
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 160.47,
+      "nodes": 290494.0,
+      "gap_pct": 0.00997,
+      "primal": 26443.0020662,
+      "dual": 26440.3647867,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-control-s0-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 17625.8,
+      "conic": null,
+      "load": [
+        1.39,
+        3.13
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 207.92,
+      "nodes": 387706.0,
+      "gap_pct": 0.00998,
+      "primal": 26443.0020662,
+      "dual": 26440.3628262,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-radial-s0-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 22991.1,
+      "conic": null,
+      "load": [
+        1.23,
+        3.27
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 292.13,
+      "nodes": 515562.0,
+      "gap_pct": 0.01,
+      "primal": 27127.102853,
+      "dual": 27124.3907639,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-conic-s0-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 18018.5,
+      "conic": {
+        "matched": "1",
+        "added": "12",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "56",
+        "certified": "12",
+        "iterations": "1453",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.105049",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.93,
+        1.4
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 272.35,
+      "nodes": 524861.0,
+      "gap_pct": 0.00992,
+      "primal": 27127.102853,
+      "dual": 27124.4107279,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-conic-radial-s0-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 23376.2,
+      "conic": {
+        "matched": "1",
+        "added": "20",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "49",
+        "certified": "20",
+        "iterations": "720",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0642554",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "load": [
+        2.82,
+        1.29
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "control",
+      "status": "Time limit reached",
+      "time": 300.0,
+      "nodes": 530427.0,
+      "gap_pct": 0.0115,
+      "primal": 27127.102853,
+      "dual": 27123.9736702,
+      "exit_code": 3.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-control-s0-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 18018.5,
+      "conic": null,
+      "load": [
+        2.95,
+        1.23
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 289.13,
+      "nodes": 559169.0,
+      "gap_pct": 0.00999,
+      "primal": 27127.102853,
+      "dual": 27124.3935513,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-radial-s0-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 23376.2,
+      "conic": null,
+      "load": [
+        2.74,
+        1.46
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 189.65,
+      "nodes": 305303.0,
+      "gap_pct": 0.01,
+      "primal": 27632.5769088,
+      "dual": 27629.8144592,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-conic-s0-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 18292.8,
+      "conic": {
+        "matched": "1",
+        "added": "12",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "64",
+        "certified": "12",
+        "iterations": "1661",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.106944",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.95,
+        2.12
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 178.75,
+      "nodes": 316818.0,
+      "gap_pct": 0.00999,
+      "primal": 27632.5769088,
+      "dual": 27629.8167575,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-conic-radial-s0-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 23555.5,
+      "conic": {
+        "matched": "1",
+        "added": "20",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "67",
+        "certified": "20",
+        "iterations": "1041",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.091577",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.84,
+        2.08
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 194.27,
+      "nodes": 322138.0,
+      "gap_pct": 0.00997,
+      "primal": 27632.5769088,
+      "dual": 27629.8213193,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-control-s0-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 18282.0,
+      "conic": null,
+      "load": [
+        2.95,
+        2.15
+      ]
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 207.02,
+      "nodes": 401652.0,
+      "gap_pct": 0.00998,
+      "primal": 27632.5769088,
+      "dual": 27629.8181125,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-radial-s0-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 23555.5,
+      "conic": null,
+      "load": [
+        2.97,
+        2.26
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 143.08,
+      "nodes": 202587.0,
+      "gap_pct": 0.00993,
+      "primal": 26734.7615271,
+      "dual": 26732.105564,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-s1-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 17855.6,
+      "conic": {
+        "matched": "1",
+        "added": "14",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "60",
+        "certified": "14",
+        "iterations": "1465",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.102964",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.54,
+        2.87
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 134.2,
+      "nodes": 229946.0,
+      "gap_pct": 0.00997,
+      "primal": 26734.7615271,
+      "dual": 26732.0969517,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-radial-s1-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 23670.9,
+      "conic": {
+        "matched": "1",
+        "added": "20",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "72",
+        "certified": "20",
+        "iterations": "1038",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0922222",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.62,
+        2.98
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 152.65,
+      "nodes": 241890.0,
+      "gap_pct": 0.00998,
+      "primal": 26734.7615271,
+      "dual": 26732.0937773,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-control-s1-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 17855.6,
+      "conic": null,
+      "load": [
+        1.25,
+        3.1
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 137.25,
+      "nodes": 246405.0,
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-radial-s1-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 23670.9,
+      "conic": null,
+      "load": [
+        1.72,
+        2.96
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 126.93,
+      "nodes": 220704.0,
+      "gap_pct": 0.00992,
+      "primal": 27393.4369582,
+      "dual": 27390.7185309,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-s1-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 18429.9,
+      "conic": {
+        "matched": "1",
+        "added": "7",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "62",
+        "certified": "7",
+        "iterations": "1515",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.102591",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.54,
+        2.84
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 139.59,
+      "nodes": 250136.0,
+      "gap_pct": 0.00992,
+      "primal": 27393.4369582,
+      "dual": 27390.7207402,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-radial-s1-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 24048.2,
+      "conic": {
+        "matched": "1",
+        "added": "10",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "10",
+        "iterations": "1418",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.10035",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.62,
+        2.98
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 229.42,
+      "nodes": 399000.0,
+      "gap_pct": 0.00997,
+      "primal": 27393.4369582,
+      "dual": 27390.705234,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-control-s1-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 18429.9,
+      "conic": null,
+      "load": [
+        1.25,
+        3.17
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 179.89,
+      "nodes": 350929.0,
+      "gap_pct": 0.00994,
+      "primal": 27393.4369582,
+      "dual": 27390.7148248,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-radial-s1-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 24048.2,
+      "conic": null,
+      "load": [
+        1.72,
+        3.03
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 177.03,
+      "nodes": 287590.0,
+      "gap_pct": 0.00988,
+      "primal": 26443.0020662,
+      "dual": 26440.3896182,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-s1-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 17625.8,
+      "conic": {
+        "matched": "1",
+        "added": "8",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "68",
+        "certified": "8",
+        "iterations": "1620",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.105998",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.54,
+        2.93
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 162.37,
+      "nodes": 301971.0,
+      "gap_pct": 0.00999,
+      "primal": 26443.0020662,
+      "dual": 26440.3616012,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-radial-s1-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 22991.1,
+      "conic": {
+        "matched": "1",
+        "added": "9",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "9",
+        "iterations": "1247",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.100232",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        1.62,
+        2.98
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 198.7,
+      "nodes": 363862.0,
+      "gap_pct": 0.01,
+      "primal": 26443.0020662,
+      "dual": 26440.3590512,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-control-s1-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 17625.8,
+      "conic": null,
+      "load": [
+        1.25,
+        3.08
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "radial",
+      "status": "Time limit reached",
+      "time": 300.0,
+      "nodes": 562625.0,
+      "gap_pct": 1.98,
+      "primal": 26443.0020662,
+      "dual": 25918.7191339,
+      "exit_code": 3.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-radial-s1-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 22991.1,
+      "conic": null,
+      "load": [
+        1.72,
+        3.12
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "conic",
+      "status": "Time limit reached",
+      "time": 300.0,
+      "nodes": 472990.0,
+      "gap_pct": 0.0839,
+      "primal": 27127.102853,
+      "dual": 27104.3528061,
+      "exit_code": 3.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-s1-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 18018.5,
+      "conic": {
+        "matched": "1",
+        "added": "14",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "87",
+        "certified": "14",
+        "iterations": "1626",
+        "violation": "0.627818",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.11355",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.84,
+        1.62
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "conic-radial",
+      "status": "Time limit reached",
+      "time": 300.0,
+      "nodes": 542019.0,
+      "gap_pct": 2.22,
+      "primal": 27127.102853,
+      "dual": 26525.4635363,
+      "exit_code": 3.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-radial-s1-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 23376.2,
+      "conic": {
+        "matched": "1",
+        "added": "20",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "56",
+        "certified": "20",
+        "iterations": "808",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0650679",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "load": [
+        2.98,
+        2.14
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 276.95,
+      "nodes": 482683.0,
+      "gap_pct": 0.00999,
+      "primal": 27127.102853,
+      "dual": 27124.3935473,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-control-s1-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 18018.5,
+      "conic": null,
+      "load": [
+        3.1,
+        1.72
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 292.5,
+      "nodes": 579521.0,
+      "gap_pct": 0.00999,
+      "primal": 27127.102853,
+      "dual": 27124.3916394,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-radial-s1-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 23376.2,
+      "conic": null,
+      "load": [
+        2.96,
+        2.12
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 205.89,
+      "nodes": 348124.0,
+      "gap_pct": 0.00991,
+      "primal": 27632.5769088,
+      "dual": 27629.8386086,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-s1-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 18282.0,
+      "conic": {
+        "matched": "1",
+        "added": "11",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "57",
+        "certified": "11",
+        "iterations": "1454",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.102089",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.87,
+        2.29
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 295.63,
+      "nodes": 550828.0,
+      "gap_pct": 0.00999,
+      "primal": 27632.5769088,
+      "dual": 27629.8167594,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-radial-s1-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 23555.5,
+      "conic": {
+        "matched": "1",
+        "added": "20",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "63",
+        "certified": "20",
+        "iterations": "853",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0665409",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "load": [
+        2.98,
+        2.14
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 198.81,
+      "nodes": 337438.0,
+      "gap_pct": 0.00994,
+      "primal": 27632.5769088,
+      "dual": 27629.8314652,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-control-s1-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 18292.8,
+      "conic": null,
+      "load": [
+        3.08,
+        2.16
+      ]
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "radial",
+      "status": "Time limit reached",
+      "time": 300.0,
+      "nodes": 577174.0,
+      "gap_pct": 0.901,
+      "primal": 27632.5769088,
+      "dual": 27383.5636117,
+      "exit_code": 3.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-radial-s1-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 23555.5,
+      "conic": null,
+      "load": [
+        3.03,
+        1.54
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 156.63,
+      "nodes": 252260.0,
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.091288,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-s2-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 17855.6,
+      "conic": {
+        "matched": "1",
+        "added": "16",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "61",
+        "certified": "16",
+        "iterations": "1557",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.105775",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.33,
+        4.26
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 127.57,
+      "nodes": 217547.0,
+      "gap_pct": 0.00997,
+      "primal": 26734.7615271,
+      "dual": 26732.0964337,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-radial-s2-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 23670.9,
+      "conic": {
+        "matched": "1",
+        "added": "19",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "19",
+        "iterations": "1331",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.101429",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.45,
+        3.66
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 166.51,
+      "nodes": 278360.0,
+      "gap_pct": 0.01,
+      "primal": 26734.7615271,
+      "dual": 26732.08872,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-control-s2-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 17855.6,
+      "conic": null,
+      "load": [
+        2.14,
+        2.95
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 147.07,
+      "nodes": 266363.0,
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-radial-s2-300/OR30x100-0.50_10.dat-50.log",
+      "root_bound": 23670.9,
+      "conic": null,
+      "load": [
+        1.42,
+        2.88
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 117.16,
+      "nodes": 205628.0,
+      "gap_pct": 0.00995,
+      "primal": 27393.4369582,
+      "dual": 27390.712458,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-s2-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 18429.9,
+      "conic": {
+        "matched": "1",
+        "added": "11",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "61",
+        "certified": "11",
+        "iterations": "1642",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.106492",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.33,
+        3.61
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 135.83,
+      "nodes": 237096.0,
+      "gap_pct": 0.00989,
+      "primal": 27393.4369582,
+      "dual": 27390.7270632,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-radial-s2-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 24048.2,
+      "conic": {
+        "matched": "1",
+        "added": "19",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "19",
+        "iterations": "1395",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.101058",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.45,
+        3.61
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 126.05,
+      "nodes": 225138.0,
+      "gap_pct": 0.00987,
+      "primal": 27393.4369582,
+      "dual": 27390.732049,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-control-s2-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 18429.9,
+      "conic": null,
+      "load": [
+        2.14,
+        2.9
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 109.92,
+      "nodes": 199596.0,
+      "gap_pct": 0.00999,
+      "primal": 27393.4369582,
+      "dual": 27390.7000715,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-radial-s2-300/OR30x100-0.50_5.dat-50.log",
+      "root_bound": 24048.2,
+      "conic": null,
+      "load": [
+        1.42,
+        2.79
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 171.97,
+      "nodes": 301541.0,
+      "gap_pct": 0.00997,
+      "primal": 26443.0020662,
+      "dual": 26440.3649307,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-s2-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 17625.8,
+      "conic": {
+        "matched": "1",
+        "added": "15",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "66",
+        "certified": "15",
+        "iterations": "1530",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.105519",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.33,
+        4.35
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 171.27,
+      "nodes": 303981.0,
+      "gap_pct": 0.00998,
+      "primal": 26443.0020662,
+      "dual": 26440.3618003,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-radial-s2-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 22991.1,
+      "conic": {
+        "matched": "1",
+        "added": "20",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "84",
+        "certified": "20",
+        "iterations": "1218",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0990889",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        2.45,
+        3.79
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 178.39,
+      "nodes": 313873.0,
+      "gap_pct": 0.00998,
+      "primal": 26443.0020662,
+      "dual": 26440.3628262,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-control-s2-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 17625.8,
+      "conic": null,
+      "load": [
+        2.14,
+        2.96
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 229.41,
+      "nodes": 408900.0,
+      "gap_pct": 0.00998,
+      "primal": 26443.0020662,
+      "dual": 26440.3625682,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-radial-s2-300/OR30x100-0.50_6.dat-50.log",
+      "root_bound": 22991.1,
+      "conic": null,
+      "load": [
+        1.42,
+        2.97
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 291.67,
+      "nodes": 509465.0,
+      "gap_pct": 0.00998,
+      "primal": 27127.102853,
+      "dual": 27124.396543,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-s2-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 18018.5,
+      "conic": {
+        "matched": "1",
+        "added": "1",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "73",
+        "certified": "1",
+        "iterations": "1539",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0826676",
+        "reason": "no certified violated conic exchange conflict"
+      },
+      "load": [
+        3.61,
+        2.45
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "conic-radial",
+      "status": "Time limit reached",
+      "time": 300.0,
+      "nodes": 568322.0,
+      "gap_pct": 3.1,
+      "primal": 27127.102853,
+      "dual": 26286.8599039,
+      "exit_code": 3.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-radial-s2-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 23376.2,
+      "conic": {
+        "matched": "1",
+        "added": "20",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "78",
+        "certified": "20",
+        "iterations": "1082",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.095942",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        3.66,
+        2.09
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 298.55,
+      "nodes": 546310.0,
+      "gap_pct": 0.00998,
+      "primal": 27127.102853,
+      "dual": 27124.396543,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-control-s2-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 18018.5,
+      "conic": null,
+      "load": [
+        2.9,
+        1.42
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 268.97,
+      "nodes": 534313.0,
+      "gap_pct": 0.00999,
+      "primal": 27127.102853,
+      "dual": 27124.3916394,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-radial-s2-300/OR30x100-0.50_7.dat-50.log",
+      "root_bound": 23376.2,
+      "conic": null,
+      "load": [
+        2.79,
+        2.65
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "conic",
+      "status": "Optimal",
+      "time": 189.53,
+      "nodes": 331804.0,
+      "gap_pct": 0.00998,
+      "primal": 27632.5769088,
+      "dual": 27629.8181125,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-s2-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 18282.0,
+      "conic": {
+        "matched": "1",
+        "added": "10",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "62",
+        "certified": "10",
+        "iterations": "1476",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.102823",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "load": [
+        4.26,
+        3.51
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "conic-radial",
+      "status": "Optimal",
+      "time": 192.91,
+      "nodes": 355218.0,
+      "gap_pct": 0.00999,
+      "primal": 27632.5769088,
+      "dual": 27629.8173146,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-conic-radial-s2-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 23555.5,
+      "conic": {
+        "matched": "1",
+        "added": "20",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "57",
+        "certified": "20",
+        "iterations": "822",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0638497",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "load": [
+        3.61,
+        3.19
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "control",
+      "status": "Optimal",
+      "time": 195.61,
+      "nodes": 317010.0,
+      "gap_pct": 0.01,
+      "primal": 27632.5769088,
+      "dual": 27629.8145103,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-control-s2-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 18282.0,
+      "conic": null,
+      "load": [
+        2.95,
+        2.09
+      ]
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "radial",
+      "status": "Optimal",
+      "time": 255.33,
+      "nodes": 469841.0,
+      "gap_pct": 0.00998,
+      "primal": 27632.5769088,
+      "dual": 27629.8188313,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-conic-repeat-radial-s2-300/OR30x100-0.50_9.dat-50.log",
+      "root_bound": 23555.5,
+      "conic": null,
+      "load": [
+        2.88,
+        2.33
+      ]
+    }
+  ]
+}
