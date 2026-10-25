@@ -437,6 +437,7 @@ set(highs_sources
     bilevel/core/packing_maximality_cuts.cpp
     bilevel/core/packing_price_mixing_cuts.cpp
     bilevel/core/packing_cut_policy.cpp
+    bilevel/core/conic_exchange_cuts.cpp
     bilevel/core/packing_strategy_cuts.cpp
     bilevel/core/ul_presolve.cpp
     bilevel/data/aux_file_parser.cpp
@@ -621,6 +622,7 @@ set(highs_headers
     bilevel/core/packing_maximality_cuts.h
     bilevel/core/packing_price_mixing_cuts.h
     bilevel/core/packing_cut_policy.h
+    bilevel/core/conic_exchange_cuts.h
     bilevel/core/packing_strategy_cuts.h
     bilevel/core/ul_presolve.h
     bilevel/data/aux_file_parser.h

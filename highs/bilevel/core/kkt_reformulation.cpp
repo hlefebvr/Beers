@@ -22,6 +22,7 @@
 #include <bilevel/core/packing_maximality_cuts.h>
 #include <bilevel/core/packing_price_mixing_cuts.h>
 #include <bilevel/core/packing_cut_policy.h>
+#include <bilevel/core/conic_exchange_cuts.h>
 
 #include <bilevel/data/log_layout.hpp>
 
@@ -60,6 +61,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             radial_value_cglp::enabled() ||
             packing_maximality_cuts::enabled() ||
             packing_price_mixing_cuts::enabled() ||
+            conic_exchange_cuts::enabled() ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
           response_certificate_data_ = std::make_unique<InstanceData>(data_);
@@ -1087,6 +1089,23 @@ KktReformulation::add_packing_price_mixing_root_cuts(Real wall_cap)
         settings.max_rounds = packing_price_mixing_cuts::root_round_limit();
         return packing_price_mixing_cuts::add_root_cuts(model_,
             *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_conic_exchange_root_cuts(Real wall_cap)
+      {
+        if (!conic_exchange_cuts::enabled()) return 0;
+        if (relaxation_mode_ != RelaxationMode::LP_LP) {
+          std::cout << "[conic-exchange-cuts] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          return 0;
+        }
+        if (!response_certificate_data_) return 0;
+        conic_exchange_cuts::Settings settings;
+        settings.time_limit = conic_exchange_cuts::root_time_limit();
+        settings.max_rounds = conic_exchange_cuts::root_round_limit();
+        settings.max_cuts = conic_exchange_cuts::root_cut_limit();
+        return conic_exchange_cuts::add_root_cuts(model_,
+            *response_certificate_data_, wall_cap, settings).added;
       }
 
 KktReformulation::Count

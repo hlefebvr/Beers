@@ -1,0 +1,260 @@
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <string>
+#include <vector>
+#include <Highs.h>
+#include <bilevel/core/conic_exchange_cuts.h>
+#include <bilevel/data/highs_model_ops.h>
+#include <bilevel/data/model_builder.h>
+#include "TestUtil.hpp"
+
+namespace cuts = highs::bilevel::core::conic_exchange_cuts;
+namespace vp = highs::bilevel::core::vector_price_bound;
+namespace util = highs::bilevel::util;
+using hbs_test::check;
+namespace {
+vp::Data example() {
+  vp::Data d; d.item_count = 3; d.p = {1.5,1,1};
+  d.follower_rows = {{{0,2},{1,3},{2,1}}, {{0,2},{1,1},{2,3}}}; d.b = {4,4};
+  d.leader_rows = {{{0,1},{1,1},{2,1}}}; d.d = {1}; return d;
+}
+util::InstanceData mapped_raw(bool binary = false) {
+  util::InstanceData raw; raw.num_primal_vars = 6;
+  raw.ul_num_primal_vars = raw.ll_num_primal_vars = 3;
+  raw.ul_num_primal_constraints = 1; raw.ll_num_primal_constraints = 5;
+  raw.num_primal_constraints = 6; raw.constraint_sense = {'>','<','<','<','<','<'};
+  raw.primal_vars.resize(6); raw.a.add_entry(0,-1);
+  const int partner[] = {2,0,1}; const double p[] = {1.5,1,1};
+  const int F[2][3] = {{2,3,1},{2,1,3}};
+  // The model builder consumes the loader's row-ordered sparse streams.
+  for (int s = 0; s < 2; ++s) {
+    for (int j = 0; j < 3; ++j) raw.D.add_entry(3+j,1+s,F[s][j]);
+    raw.b.add_entry(1+s,4);
+  }
+  for (int j = 0; j < 3; ++j) {
+    raw.primal_vars.add_entry(j,0,1,binary ? 'B' : 'C',"x"+std::to_string(j));
+    raw.primal_vars.add_entry(3+j,0,kHighsInf,'C',"y"+std::to_string(j));
+    raw.A.add_entry(j,0,-1); raw.du.add_entry(3+j,p[j]); raw.dl.add_entry(3+j,p[j]);
+    raw.C.add_entry(partner[j],3+j,1); raw.D.add_entry(3+j,3+j,1); raw.b.add_entry(3+j,1);
+  }
+  return raw;
+}
+double conflict(const cuts::Certificate& c, const std::vector<double>& a,
+                const std::vector<double>& y) {
+  double value = a[c.receiver]-y[c.receiver]-c.donors.size();
+  for (int j : c.donors) value += y[j]; return value;
+}
+// Independent vertex enumeration of three-variable follower LPs. Every
+// optimum lies at a vertex; all optimal vertices are checked, including ties.
+std::vector<std::vector<double>> optimal_vertices(const std::vector<double>& a) {
+  std::vector<std::array<double,4>> rows{{{2,3,1,4}},{{2,1,3,4}}};
+  for (int i = 0; i < 3; ++i) {
+    std::array<double,4> lower{0,0,0,0}, upper{0,0,0,a[i]};
+    lower[i] = -1; upper[i] = 1; rows.push_back(lower); rows.push_back(upper);
+  }
+  double best = -1; std::vector<std::vector<double>> optima;
+  for (int i = 0; i < 8; ++i) for (int j = i+1; j < 8; ++j) for (int k = j+1; k < 8; ++k) {
+    double m[3][4]; const int index[] = {i,j,k};
+    for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) m[r][c] = rows[index[r]][c];
+    bool singular = false;
+    for (int c = 0; c < 3; ++c) {
+      int pivot = c; for (int r = c+1; r < 3; ++r) if (std::abs(m[r][c]) > std::abs(m[pivot][c])) pivot = r;
+      if (std::abs(m[pivot][c]) < 1e-12) { singular = true; break; }
+      for (int t = c; t < 4; ++t) std::swap(m[c][t],m[pivot][t]);
+      const double v = m[c][c]; for (int t = c; t < 4; ++t) m[c][t] /= v;
+      for (int r = 0; r < 3; ++r) if (r != c) {
+        const double factor = m[r][c]; for (int t = c; t < 4; ++t) m[r][t] -= factor*m[c][t];
+      }
+    }
+    if (singular) continue;
+    std::vector<double> y{m[0][3],m[1][3],m[2][3]}; bool feasible = true;
+    for (const auto& row : rows) if (row[0]*y[0]+row[1]*y[1]+row[2]*y[2] > row[3]+1e-9) feasible = false;
+    if (!feasible) continue;
+    const double value = 1.5*y[0]+y[1]+y[2];
+    if (value > best+1e-9) { optima.clear(); best = value; }
+    if (std::abs(value-best) <= 1e-9) optima.push_back(y);
+  }
+  return optima;
+}
+bool quiet_lp(Highs& model) {
+  return model.setOptionValue("output_flag",false) == HighsStatus::kOk &&
+         model.setOptionValue("threads",1) == HighsStatus::kOk &&
+         model.setOptionValue("solver","simplex") == HighsStatus::kOk &&
+         model.run() != HighsStatus::kError && model.getModelStatus() == HighsModelStatus::kOptimal;
+}
+}
+int main() {
+  const auto d = example();
+  const auto cert = cuts::certify(d,0,{1,2},{.5,.5});
+  check(cert.valid && cert.donors == std::vector<int>({1,2}) && cert.weights.size() == 2 &&
+        cert.profit_gain_lower > .49 && cert.resource_residual_upper.size() == 2 &&
+        *std::max_element(cert.resource_residual_upper.begin(),cert.resource_residual_upper.end()) <= 0,
+        "two-donor tight resource faces receive an outward strict certificate");
+  check(cert.valid && conflict(cert,{1,1,1},{0,1,1}) == 1,
+        "live strictness point violates the conic unit cut by one");
+  bool tight_resources = d.p[1]+d.p[2] == 2;
+  for (int r = 0; r < 2; ++r) { double activity = 0;
+    for (const auto& e : d.follower_rows[r]) if (e.column != 0) activity += e.value;
+    tight_resources = tight_resources && activity == d.b[r]; }
+  check(tight_resources,"strictness point satisfies global floor2 and both resource-tight maximality terms");
+  check(!cuts::certify(d,0,{1},{2}).valid && !cuts::certify(d,0,{2},{2}).valid,
+        "neither individual donor provides a profit-improving direction");
+  auto tied = d; tied.p[0] = 1;
+  check(!cuts::certify(tied,0,{1,2},{.5,.5}).valid,
+        "equal-profit direction cannot exclude tied follower optima");
+  // Infeasible weights are repairable when their repaired profit remains strict.
+  check(cuts::certify(d,0,{1,2},{.1,.1}).valid,
+        "selector feasibility is guidance and an undercovered direction can be repaired");
+  for (double bad : {-1.,std::numeric_limits<double>::infinity(),std::numeric_limits<double>::quiet_NaN()})
+    check(!cuts::certify(d,0,{1,2},{bad,.5}).valid,"invalid selector weight is refused");
+  check(!cuts::certify(d,0,{1,1},{.5,.5}).valid && !cuts::certify(d,0,{0,2},{.5,.5}).valid &&
+        !cuts::certify(d,0,{1,2},{1e-20,1e-20}).valid,
+        "duplicate self and filtered-empty supports are refused");
+  auto unsafe = d; unsafe.follower_rows.push_back({{0,1e-100},{1,1}});
+  check(!cuts::certify(unsafe,0,{1,2},{1e-20,.5}).valid,
+        "tiny filtered donor cannot silently leave a positive receiver resource uncovered");
+  auto zeros = d; zeros.follower_rows.push_back({});
+  check(cuts::certify(zeros,0,{1,2},{.5,.5}).valid,
+        "structural zero resource products acquire no artificial outward error");
+  auto bad_data = d; bad_data.follower_rows[0][0].value = -1;
+  check(!cuts::certify(bad_data,0,{1,2},{.5,.5}).valid,"negative raw follower resources are refused");
+  // Leader data is not used by the certificate, even for fractional leaders.
+  auto no_leader = d; no_leader.leader_rows.clear(); no_leader.d.clear();
+  check(cuts::certify(no_leader,0,{1,2},{.5,.5}).valid,"certificate uses no leader rows");
+  bool grid_valid = cert.valid; int optima_checked = 0;
+  for (int i = 0; i <= 4; ++i) for (int j = 0; j <= 4; ++j) for (int k = 0; k <= 4; ++k) {
+    const std::vector<double> a{.25*i,.25*j,.25*k};
+    const auto optima = optimal_vertices(a); if (optima.empty()) grid_valid = false;
+    for (const auto& y : optima) { ++optima_checked; if (cert.valid && conflict(cert,a,y) > 1e-8) grid_valid = false; }
+  }
+  check(grid_valid && optima_checked >= 125,"all independently enumerated follower optima on the fractional unit grid satisfy the cut");
+  const auto full = optimal_vertices({1,1,1});
+  check(!full.empty() && std::abs(1.5*full[0][0]+full[0][1]+full[0][2]-2.5) < 1e-8,
+        "independent follower optimum at zero interdiction is 2.5");
+  // Concavity of the follower value on the leader budget simplex puts a
+  // minimizing leader at a simplex vertex. Its four exact values are below.
+  bool known = true; const std::vector<std::vector<double>> avail{{1,1,1},{0,1,1},{1,0,1},{1,1,0}};
+  const double value[] = {2.5,2,13./6,13./6};
+  for (int i = 0; i < 4; ++i) { const auto opt = optimal_vertices(avail[i]);
+    known = known && !opt.empty() && std::abs(1.5*opt[0][0]+opt[0][1]+opt[0][2]-value[i]) < 1e-8; }
+  check(known,"leader simplex vertices independently establish bilevel optimum2");
+  const auto separated = cuts::separate(d,{1,1,1},{0,1,1},5);
+  check(separated.selector_solves > 0 && separated.cuts.size() == 1 &&
+        separated.cuts[0].valid && separated.cuts[0].violation > .99,
+        "native selector generates the two-donor conflict at the strictness point");
+  check(cuts::separate(d,{1,1,1},{1,.5,.5},5).cuts.empty(),"follower-optimal control cannot be separated");
+  check(cuts::separate(d,{1,1,1},{0,1,1},0).selector_solves == 0,"zero wall allowance performs no selector solve");
+  auto no_iterations = cuts::Settings(); no_iterations.max_simplex_iterations = 0;
+  check(cuts::separate(d,{1,1,1},{0,1,1},5,no_iterations).cuts.empty(),"zero simplex allowance performs no separation");
+  check(cuts::separate(d,{1,1,1},{0,std::numeric_limits<double>::quiet_NaN(),1},5).cuts.empty(),
+        "nonfinite separation guidance is refused");
+
+  const auto raw = mapped_raw(); vp::Data detected; std::string why;
+  check(vp::detect(raw,detected,why) && detected.leader_column == std::vector<int>({2,0,1}),
+        "strict raw detector retains permuted gate partners");
+  Highs target; util::hgs_init(target); util::ModelBuilder::hpr(target,raw);
+  for (int j = 0; j < 3; ++j) check(target.changeColBounds(j,0,0) == HighsStatus::kOk,"fix zero-interdiction wrapper control");
+  // This HPR-feasible face is bilevel infeasible: x=0 and both donors
+  // fixed at one leave no receiver space, although follower value is2.5.
+  check(target.changeColBounds(4,1,1) == HighsStatus::kOk &&
+        target.changeColBounds(5,1,1) == HighsStatus::kOk,"fix a known bilevel-infeasible full-donor face");
+  util::hgs_add_constr(target,3,{3,4,5},{1.5,1.,1.},util::hgs_greater_equal(),2.,"valid_global_floor2");
+  util::hgs_update(target);
+  check(target.addComplementarityPair(0,1) == HighsStatus::kOk,"live delivery has an original-column pair to preserve");
+  const auto delivery_types = target.getLp().integrality_;
+  const auto delivery_pairs = target.getLp().bilevel_.pairs;
+  const int rows_before = target.getNumRow();
+  check(quiet_lp(target) && std::abs(target.getObjectiveValue()-2) < 1e-8,
+        "uncut HPR accepts the independently known bilevel-infeasible donor face at objective2");
+  unsetenv("HBS_CONIC_EXCHANGE_CUTS");
+  const auto off = cuts::add_root_cuts(target,raw,5);
+  check(!off.enabled && off.probes == 0 && off.selector_solves == 0 && target.getNumRow() == rows_before,
+        "default-off wrapper performs no root work or target change");
+  setenv("HBS_CONIC_EXCHANGE_CUTS","1",1);
+  cuts::Settings root; root.max_rounds = 1; root.annotated_probe = false;
+  const auto on = cuts::add_root_cuts(target,raw,5,root);
+  check(on.matched && on.added == 1 && on.selector_solves > 0 && target.getNumRow() == rows_before+1,
+        "native wrapper generates and delivers the multi-donor row with a valid objective floor");
+  check(target.getLp().integrality_ == delivery_types && target.getLp().bilevel_.pairs.size() == delivery_pairs.size() &&
+        target.getLp().bilevel_.pairs[0].first == delivery_pairs[0].first &&
+        target.getLp().bilevel_.pairs[0].second == delivery_pairs[0].second,
+        "successful native delivery preserves target column types and original pair indices");
+  if (on.added) {
+    HighsLp lp = target.getLp(); lp.a_matrix_.ensureRowwise();
+    std::vector<int> indices; std::vector<double> values;
+    for (HighsInt k = lp.a_matrix_.start_[rows_before]; k < lp.a_matrix_.start_[rows_before+1]; ++k) {
+      indices.push_back(lp.a_matrix_.index_[k]); values.push_back(lp.a_matrix_.value_[k]);
+    }
+    check(indices == std::vector<int>({2,3,4,5}) && values == std::vector<double>({1,1,-1,-1}) &&
+          lp.row_lower_[rows_before] == -1,
+          "exact unit row uses the receiver's mapped leader partner and original follower prefix");
+    check(!quiet_lp(target) && target.getModelStatus() == HighsModelStatus::kInfeasible,
+          "live global row fathoms the independently known bilevel-infeasible full-donor face");
+    check(target.changeColBounds(4,0,kHighsInf) == HighsStatus::kOk &&
+          target.changeColBounds(5,0,kHighsInf) == HighsStatus::kOk,
+          "release diagnostic donor fixings after live conflict fathoming");
+    check(quiet_lp(target),"released full-donor face remains feasible with the global row retained");
+    for (int j = 0; j < 3; ++j) check(target.changeColBounds(j,0,1) == HighsStatus::kOk,
+                                      "restore original leader domain for known optimum checks");
+    lp = target.getLp(); lp.a_matrix_.ensureRowwise();
+    bool known_points_valid = true;
+    for (const auto& point : std::vector<std::vector<double>>{{0,0,0,1,.5,.5},{0,0,1,0,1,1}}) {
+      for (int j = 0; j < lp.num_col_; ++j) if (point[j] < lp.col_lower_[j]-1e-8 || point[j] > lp.col_upper_[j]+1e-8)
+        known_points_valid = false;
+      for (int r = 0; r < lp.num_row_; ++r) { double activity = 0;
+        for (HighsInt k = lp.a_matrix_.start_[r]; k < lp.a_matrix_.start_[r+1]; ++k)
+          activity += lp.a_matrix_.value_[k]*point[lp.a_matrix_.index_[k]];
+        if (activity < lp.row_lower_[r]-1e-8 || activity > lp.row_upper_[r]+1e-8) known_points_valid = false;
+      }
+    }
+    check(known_points_valid,"all target rows retain the known zero-interdiction follower optimum and global bilevel optimum");
+  }
+  check(target.addComplementarityPair(0,2) == HighsStatus::kOk,"pair-preservation instrument is live");
+  const auto types = target.getLp().integrality_; const auto pairs = target.getLp().bilevel_.pairs;
+  const int retained_rows = target.getNumRow();
+  const auto zero = cuts::add_root_cuts(target,raw,0,root);
+  check(zero.added == 0 && zero.probes == 0 && target.getNumRow() == retained_rows &&
+        target.getLp().integrality_ == types && target.getLp().bilevel_.pairs.size() == pairs.size() &&
+        target.getLp().bilevel_.pairs[0].first == pairs[0].first && target.getLp().bilevel_.pairs[0].second == pairs[0].second,
+        "zero-work refusal preserves row count target types and pair indices");
+  const auto binary = mapped_raw(true); Highs integer; util::hgs_init(integer); util::ModelBuilder::hpr(integer,binary);
+  const auto integer_types = integer.getLp().integrality_; const int integer_rows = integer.getNumRow();
+  const auto refused = cuts::add_root_cuts(integer,binary,5,root);
+  check(!refused.matched && refused.probes == 0 && refused.added == 0 && integer.getNumRow() == integer_rows &&
+        integer.getLp().integrality_ == integer_types,"integer target leaders are explicitly refused with types unchanged");
+  // Continuous improving directions need not be feasible for integer
+  // followers. Here the binary follower optimum is the excluded donor
+  // pair (profit2), whereas the continuous follower optimum is2.5.
+  double binary_best=0;
+  for (int mask=0;mask<8;++mask) {
+    const double r=(mask&1)!=0, d0=(mask&2)!=0, d1=(mask&4)!=0;
+    if (2*r+3*d0+d1<=4 && 2*r+d0+3*d1<=4)
+      binary_best=std::max(binary_best,1.5*r+d0+d1);
+  }
+  check(binary_best==2., "integer-follower counterexample proves a continuous-direction guard is necessary");
+  Highs integer_follower; util::hgs_init(integer_follower); util::ModelBuilder::hpr(integer_follower,raw);
+  bool integer_types_live=true;
+  for (int j=raw.ul_num_primal_vars;j<raw.num_primal_vars;++j)
+    integer_types_live &= integer_follower.changeColIntegrality(j,HighsVarType::kInteger)==HighsStatus::kOk;
+  check(integer_types_live,"integer-follower type instrument is live");
+  const int integer_follower_rows=integer_follower.getNumRow();
+  const auto follower_refusal=cuts::add_root_cuts(integer_follower,raw,5,root);
+  check(!follower_refusal.matched && !follower_refusal.probes && !follower_refusal.added &&
+        integer_follower.getNumRow()==integer_follower_rows,
+        "integer followers are refused before selecting a continuous exchange");
+  Highs stale; util::hgs_init(stale); util::ModelBuilder::hpr(stale,raw);
+  check(stale.passColName(0,"wrong-column") == HighsStatus::kOk,"name mismatch instrument is live");
+  const auto stale_result = cuts::add_root_cuts(stale,raw,5,root);
+  check(!stale_result.matched && stale_result.probes == 0 && stale_result.reason.find("name/index") != std::string::npos,
+        "stale original primal prefix is refused before probing");
+  check(stale.setOptionValue("small_matrix_value",1.) == HighsStatus::kOk,"unit coefficient omission threshold instrument is live");
+  check(stale.passColName(0,"x0") == HighsStatus::kOk,"restore raw prefix for threshold refusal");
+  const auto dropped = cuts::add_root_cuts(stale,raw,5,root);
+  check(!dropped.matched && dropped.probes == 0 && dropped.reason.find("threshold") != std::string::npos,
+        "target threshold cannot silently discard exact unit cut coefficients");
+  unsetenv("HBS_CONIC_EXCHANGE_CUTS");
+  return hbs_test::failures ? 1 : 0;
+}

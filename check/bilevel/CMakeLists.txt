@@ -20,6 +20,37 @@ if(BUILD_BILEVEL)
 
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
+  add_executable(hbs-test-conic-exchange TestConicExchangeCuts.cpp)
+  target_link_libraries(hbs-test-conic-exchange PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-conic-exchange PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_conic_exchange COMMAND hbs-test-conic-exchange)
+  set_tests_properties(hbs_unit_conic_exchange PROPERTIES TIMEOUT 120)
+  foreach(_conic 0 1)
+    set(_conic_args --forbid "conic-exchange-cuts")
+    if(_conic STREQUAL "1")
+      set(_conic_args --require [=[conic-exchange-cuts.*matched=1]=])
+    endif()
+    add_test(NAME "hbs_conic_exchange_lp_${_conic}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_CONIC_EXCHANGE_CUTS=${_conic}
+        HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
+        HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+        HBS_RADIAL_POLICY_BOUND=0 HBS_OPTIMIZED_RADIAL_BOUND=0
+        HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+        --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_conic_args})
+  endforeach()
+  add_test(NAME hbs_conic_exchange_mip_refusal
+    COMMAND ${CMAKE_COMMAND} -E env HBS_CONIC_EXCHANGE_CUTS=1
+      HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
+      HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+      HBS_RADIAL_POLICY_BOUND=0 HBS_OPTIMIZED_RADIAL_BOUND=0
+      HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0
+      ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+      --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+      --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
+      --require [=[conic-exchange-cuts.*added=0.*requires lp-lp]=])
+
   add_executable(hbs-test-packing-price-mixing TestPackingPriceMixingCuts.cpp)
   target_link_libraries(hbs-test-packing-price-mixing PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-packing-price-mixing PRIVATE cxx_std_17)
