@@ -1,0 +1,3 @@
+complete
+validated_by=resource-core-final-validation-summary.json
+source=2937d3f72b6d88afad9b24395b274ec980835f5a
