@@ -257,6 +257,7 @@ int env_integer(const char* name, int fallback, int maximum) {
 
 bool enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_CUTS", false); }
 bool rank_three_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_RANK_THREE_CUTS", false); }
+bool slack_rank_three_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS",false); }
 bool slack_floor_cap_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP",false); }
 bool slack_assisted_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_CUTS", false); }
 bool global_menu_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_GLOBAL_MENU", false); }
@@ -645,7 +646,7 @@ namespace {
 SlackResult separate_slack_impl(const Data& data, const std::vector<Certificate>& sources,
                            const std::vector<double>& a, const std::vector<double>& y,
                            double wall_cap, int max_cuts, int max_candidates,
-                           const std::vector<double>& caps) {
+                           const std::vector<double>& caps, bool collect = false) {
   SlackResult result; const auto start = Clock::now();
   auto finish = [&](const std::string& why) { result.reason=why; result.seconds=elapsed(start); return result; };
   if (!ieee() || std::isnan(wall_cap) || wall_cap <= 0 || max_cuts <= 0 || max_candidates <= 0)
@@ -707,9 +708,14 @@ SlackResult separate_slack_impl(const Data& data, const std::vector<Certificate>
       if (!cut.valid) continue;
       ++result.certified;
       cut.violation=slack_violation(cut,a,y);
-      if (!(cut.violation>1e-7)) continue;
-      result.cuts.push_back(std::move(cut));
-      if (int(result.cuts.size())>=std::min(10,max_cuts)) return finish("conic slack row allowance reached");
+      if (collect && result.candidate_clauses.size()<100) result.candidate_clauses.push_back(cut);
+      if (cut.violation>1e-7 && int(result.cuts.size())<std::min(10,max_cuts))
+        result.cuts.push_back(std::move(cut));
+      // Preserve the first ordinary rows; rank collection only continues
+      // bounded algebraic mining and starts no selector LPs.
+      if (int(result.cuts.size())>=std::min(10,max_cuts) &&
+          (!collect || result.candidate_clauses.size()>=100))
+        return finish("conic slack row and guidance allowance reached");
     }
   }
   return finish(result.cuts.empty() ? "no certified violated conic slack conflict" : "certified violated conic slack conflicts");
@@ -722,6 +728,131 @@ SlackResult separate_slack(const Data& data,const std::vector<Certificate>& sour
   return separate_slack_impl(data,sources,a,y,wall_cap,max_cuts,max_candidates,{});
 }
 
+namespace {
+double common_rank_violation(const SlackRankResult& cut,const std::vector<double>& a,
+                             const std::vector<double>& y) {
+  long double activity=0;
+  for(int i:cut.receivers)
+    activity=hi(activity+hi((long double)cut.leader_coefficient*hi(1-(long double)a[i])));
+  for(int j=0;j<int(y.size());++j) if(cut.follower_coefficients[j]!=0 && y[j]!=0)
+    activity=hi(activity+hi((long double)cut.follower_coefficients[j]*y[j]));
+  return down(lo((long double)cut.rhs-activity));
+}
+SlackRankResult common_rank_impl(const Data& data,const std::vector<SlackCertificate>& sources,
+                    const std::vector<double>& a,const std::vector<double>& y,double wall_cap,
+                    const std::vector<double>& caps,int max_candidates) {
+  SlackRankResult result; const auto start=Clock::now();
+  auto finish=[&](const std::string& why) { result.reason=why; return result; };
+  if(!ieee() || std::isnan(wall_cap) || wall_cap<=0 || max_candidates<=0)
+    return finish("no common slack rank allowance");
+  if(!validate(data,128,32,result.reason) || data.b.size()!=data.follower_rows.size() ||
+     sources.size()>100 || a.size()!=std::size_t(data.item_count) || y.size()!=a.size() ||
+     (!caps.empty() && caps.size()!=data.b.size())) return finish("common slack rank dimensions refused");
+  for(int i=0;i<data.item_count;++i)
+    if(!std::isfinite(a[i]) || !std::isfinite(y[i]) || a[i]<0 || a[i]>1 || y[i]<0 || y[i]>1)
+      return finish("common slack rank guidance outside unit box");
+  std::map<int,std::set<std::vector<int>>> groups;
+  for(const auto& source:sources) {
+    if(elapsed(start)>=std::min(5.,wall_cap)) return finish("common slack rank allowance during recertification");
+    const auto cert=certify_slack(data,source.receiver,source.donors,source.weights,source.resource);
+    if(!cert.valid) continue; // Public cached valid flags and residuals are never proof.
+    std::vector<int> tokens{2*cert.receiver};
+    for(int j:cert.donors) tokens.push_back(2*j+1);
+    std::sort(tokens.begin(),tokens.end()); groups[cert.resource].insert(std::move(tokens));
+    ++result.source_certified;
+  }
+  const auto F=resources(data);
+  for(const auto& group:groups) {
+    const int r=group.first; const double b=data.b[r], M=caps.empty() ? b : caps[r];
+    if(!std::isfinite(b) || b<=0 || !std::isfinite(M) || M<=0 || M>b)
+      return finish("common slack rank residual cap refused");
+    const std::vector<std::vector<int>> edges(group.second.begin(),group.second.end());
+    for(int i=0;i<int(edges.size());++i) for(int j=i+1;j<int(edges.size());++j)
+      for(int k=j+1;k<int(edges.size());++k) {
+        if(elapsed(start)>=std::min(5.,wall_cap) || result.candidates>=std::min(10000,max_candidates))
+          return finish("common slack rank shared triple allowance reached");
+        ++result.candidates;
+        if(!intersects(edges[i],edges[j]) || !intersects(edges[i],edges[k]) || !intersects(edges[j],edges[k])) continue;
+        bool common=false;
+        for(int token:edges[i]) if(std::binary_search(edges[j].begin(),edges[j].end(),token) &&
+            std::binary_search(edges[k].begin(),edges[k].end(),token)) { common=true; break; }
+        if(common) continue;
+        ++result.certified;
+        std::set<int> tokens;
+        for(int E:{i,j,k}) tokens.insert(edges[E].begin(),edges[E].end());
+        SlackRankResult cut; cut.resource=r; cut.leader_coefficient=M;
+        for(int token:tokens) (token%2 ? cut.donors : cut.receivers).push_back(token/2);
+        bool exact=std::floor(b)==b && b<=0x1p40 && std::floor(M)==M && M<=0x1p40;
+        for(double f:F[r]) exact &= std::floor(f)==f && f<=0x1p40;
+        cut.follower_coefficients.resize(data.item_count);
+        for(int q=0;q<data.item_count;++q) {
+          const int role=int(std::binary_search(cut.receivers.begin(),cut.receivers.end(),q))-
+                         int(std::binary_search(cut.donors.begin(),cut.donors.end(),q));
+          if(exact) cut.follower_coefficients[q]=2*F[r][q]+role*M;
+          else {
+            long double value=F[r][q]==0 ? 0 : hi(2.L*F[r][q]);
+            if(role!=0) value=hi(value+(long double)role*M);
+            cut.follower_coefficients[q]=value==0 ? 0 : up(value);
+          }
+        }
+        cut.rhs=exact ? 2*b-M*cut.donors.size() :
+            down(lo(lo(2.L*b)-hi((long double)M*cut.donors.size())));
+        bool finite=std::isfinite(cut.rhs) && std::abs(cut.rhs)<kHighsInf;
+        for(double value:cut.follower_coefficients) finite &= std::isfinite(value) && std::abs(value)<kHighsInf;
+        if(!finite) continue;
+        cut.violation=common_rank_violation(cut,a,y);
+        if(!(cut.violation>1e-7)) continue;
+        cut.valid=true; cut.candidates=result.candidates; cut.certified=result.certified; cut.source_certified=result.source_certified;
+        cut.reason="three common-resource clauses independently certified with zero rank2"; return cut;
+      }
+  }
+  return finish("no violated common-resource slack rank triangle");
+}
+bool append_common_rank(Highs& target,const Data& data,int offset,const SlackRankResult& cut,
+                        const std::vector<double>& a,const std::vector<double>& y) {
+  double tiny=0; check(target.getOptionValue("small_matrix_value",tiny),"common slack rank coefficient threshold");
+  if(!std::isfinite(tiny) || tiny>=1) return false;
+  std::map<int,double> row;
+  for(int i:cut.receivers) row[data.leader_column.empty() ? i : data.leader_column[i]]=cut.leader_coefficient;
+  for(int i=0;i<data.item_count;++i) if(cut.follower_coefficients[i]!=0) row[offset+i]=cut.follower_coefficients[i];
+  long double rhs=cut.rhs;
+  for(auto& entry:row) if(entry.second!=0 && std::abs(entry.second)<=tiny) {
+    if(entry.second>0) rhs=lo(rhs-entry.second); // Original primal columns have genuine unit caps.
+    entry.second=0;
+  }
+  long double activity=0; std::vector<int> index; std::vector<double> value;
+  for(const auto& entry:row) if(entry.second!=0) {
+    index.push_back(entry.first); value.push_back(entry.second);
+    if(entry.first>=offset) activity=hi(activity+hi((long double)entry.second*y[entry.first-offset]));
+    else {
+      int item=entry.first;
+      if(!data.leader_column.empty()) {
+        const auto it=std::find(data.leader_column.begin(),data.leader_column.end(),entry.first);
+        if(it==data.leader_column.end()) return false;
+        item=int(it-data.leader_column.begin());
+      }
+      if(item<0 || item>=data.item_count) return false;
+      activity=hi(activity+hi((long double)entry.second*hi(1-(long double)a[item])));
+    }
+  }
+  const double lower=rhs==cut.rhs ? cut.rhs : down(rhs);
+  if(index.empty() || !std::isfinite(lower) || !((long double)lower-activity>1e-7)) return false;
+  util::hgs_add_constr(target,int(index.size()),index,value,util::hgs_greater_equal(),lower,"conic_exchange_common_slack_rank");
+  util::hgs_update(target); return true;
+}
+}
+SlackRankResult separate_common_slack_rank(const Data& data,const std::vector<SlackCertificate>& sources,
+                         const std::vector<double>& a,const std::vector<double>& y,double wall_cap,
+                         double floor,int max_candidates) {
+  if(std::isnan(wall_cap) || wall_cap<=0 || max_candidates<=0) {
+    SlackRankResult out; out.reason="no common slack rank allowance"; return out;
+  }
+  if(floor==0) return common_rank_impl(data,sources,a,y,wall_cap,{},max_candidates);
+  const auto start=Clock::now(); const auto caps=certify_slack_floor_caps(data,floor);
+  if(!caps.valid) { SlackRankResult out; out.reason=caps.reason; return out; }
+  return common_rank_impl(data,sources,a,y,wall_cap-elapsed(start),caps.residual_upper,max_candidates);
+}
+
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_cap,
                     const Settings& settings) {
   Stats stats;
@@ -729,9 +860,34 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
   if (!stats.enabled) return stats;
   stats.slack_floor_cap=settings.slack_assisted && settings.slack_floor_cap;
   stats.certified_profit_floor=stats.slack_floor_cap ? settings.certified_profit_floor : 0.;
+  stats.slack_rank_three=settings.slack_assisted && settings.slack_rank_three;
+  stats.slack_rank_reserved=stats.slack_rank_three ? 1 : 0;
+  const int nominal_cut_limit=std::max(0,std::min(20,settings.max_cuts));
+  stats.base_cut_limit=std::max(0,nominal_cut_limit-stats.slack_rank_reserved);
   const auto start = Clock::now();
+  Data data; std::vector<double> residual_caps;
+  std::vector<SlackCertificate> rank_sources; std::set<std::vector<int>> rank_signatures;
+  std::vector<std::vector<double>> rank_a,rank_y;
+  double allowance=0; bool rank_ready=false,rank_finalized=false;
   auto finish = [&](const std::string& why) {
-    stats.reason = why; stats.seconds = elapsed(start);
+    stats.reason = why;
+    if(stats.slack_rank_three && rank_ready && !rank_finalized) {
+      rank_finalized=true; stats.slack_rank_clauses=int(rank_sources.size());
+      // Rank insertion happens only AFTER base preparation. It cannot
+      // alter the ordinary LP probes/selectors or their first delivered rows.
+      for(int p=0;p<int(rank_a.size()) && stats.slack_rank_added==0;++p) {
+        const double left=allowance-elapsed(start);
+        if(!(left>0) || stats.slack_rank_candidates>=10000 || stats.added>=std::min(20,settings.max_cuts)) break;
+        const auto ranked=common_rank_impl(data,rank_sources,rank_a[p],rank_y[p],left,residual_caps,
+                                          10000-stats.slack_rank_candidates);
+        stats.slack_rank_candidates+=ranked.candidates; stats.slack_rank_certified+=ranked.certified;
+        if(ranked.valid && allowance-elapsed(start)>0 &&
+            append_common_rank(target,data,raw.ul_num_primal_vars,ranked,rank_a[p],rank_y[p])) {
+          ++stats.slack_rank_added; ++stats.added; stats.last_violation=ranked.violation;
+        }
+      }
+    }
+    stats.seconds = elapsed(start);
     if (!settings.quiet) std::cout << "[conic-exchange-cuts] matched=" << stats.matched << " added=" << stats.added
               << " unit_added=" << stats.unit_added << " rank_added=" << stats.rank_added
               << " rank_candidates=" << stats.rank_candidates << " rank_certified=" << stats.rank_certified
@@ -740,6 +896,10 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
               << " floor_cap=" << stats.slack_floor_cap << " profit_floor=" << stats.certified_profit_floor
               << " floor_cap_resources=" << stats.floor_cap_resources << " floor_cap_added=" << stats.floor_cap_added
               << " floor_cap_fallback=" << stats.floor_cap_fallback
+              << " common_slack_rank=" << stats.slack_rank_three << " base_cut_limit=" << stats.base_cut_limit
+              << " rank_reserved=" << stats.slack_rank_reserved << " slack_rank_pool=" << stats.slack_rank_clauses
+              << " slack_rank_candidates=" << stats.slack_rank_candidates
+              << " slack_rank_certified=" << stats.slack_rank_certified << " slack_rank_added=" << stats.slack_rank_added
               << " rounds=" << stats.rounds << " probes=" << stats.probes << " captures=" << stats.captures
               << " selector_solves=" << stats.selector_solves << " certified=" << stats.certified
               << " iterations=" << stats.simplex_iterations << " violation=" << stats.last_violation
@@ -763,11 +923,11 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
   }
   if (util::aux_lp_backend(target) != LpBackendKind::kHiGHS)
     return finish("conic exchange supports native HiGHS auxiliary backend only");
-  const double allowance = std::min({5.0, settings.time_limit, wall_cap});
+  allowance = std::min({5.0, settings.time_limit, wall_cap});
   auto remaining = [&]() { return allowance-elapsed(start); };
   auto iterations = [&]() { return std::max<long long>(0, settings.max_simplex_iterations-stats.simplex_iterations); };
   try {
-    Data data; vector_price_bound::Settings detection;
+    vector_price_bound::Settings detection;
     detection.max_items = std::min(128, settings.max_items);
     detection.max_resources = std::min(32, settings.max_resources);
     detection.max_leader_budgets = std::min(64, settings.max_leader_budgets);
@@ -793,7 +953,7 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
     if (!std::isfinite(threshold) || threshold >= 1)
       return finish("conic exchange unit coefficients would be omitted by target threshold");
     stats.matched = true;
-    std::vector<double> residual_caps;
+    rank_ready=stats.slack_rank_three;
     if (stats.slack_floor_cap) {
       // Owner-certified p'y floor, never guessed from target rows, an
       // incumbent, or a probe objective. Missing/invalid premise falls back
@@ -810,7 +970,7 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
     std::vector<Certificate> slack_sources;
     std::set<std::vector<int>> delivered_slack;
     std::set<std::vector<int>> delivered_rank;
-    const int total_limit = std::min(20, settings.max_cuts);
+    const int total_limit = stats.base_cut_limit;
     const int rank_limit = settings.rank_three ? std::max(0, std::min(3, settings.max_rank_cuts)) : 0;
     // Reserve child row slots; rank needs three unit source clauses,
     // while slack can reuse failed selector guidance without a unit row.
@@ -820,7 +980,7 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
     for (int round = 0; round < settings.max_rounds; ++round) {
       if (!(remaining() > 0) || iterations() <= 0 || stats.selector_solves >= std::min(100, settings.max_selectors))
         return finish("conic exchange shared root allowance exhausted");
-      if (stats.added >= std::min(20, settings.max_cuts)) return finish("conic exchange root cut allowance reached");
+      if (stats.added >= total_limit) return finish("conic exchange base root cut allowance reached");
       std::vector<double> a, y; bool found = false;
       // The annotated first root point is materially different from the
       // unannotated LP clone, which often has y=0 and no useful donors.
@@ -837,6 +997,7 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
         stats.source = found ? "lp-clone-joint-primal" : "none";
       }
       if (!found) return finish("no finite conic exchange joint point captured");
+      if(stats.slack_rank_three && rank_a.size()<3) { rank_a.push_back(a); rank_y.push_back(y); }
       if (!(remaining() > 0)) return finish("conic exchange allowance exhausted before separation");
       Settings work = settings;
       work.max_simplex_iterations = int(iterations());
@@ -879,8 +1040,11 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
       if (settings.slack_assisted && stats.slack_added<slack_limit && stats.added<total_limit &&
           stats.slack_candidates<10000 && !slack_sources.empty()) {
         const auto mined=separate_slack_impl(data,slack_sources,a,y,remaining(),
-            std::min(slack_limit-stats.slack_added,total_limit-stats.added),10000-stats.slack_candidates,residual_caps);
+            std::min(slack_limit-stats.slack_added,total_limit-stats.added),10000-stats.slack_candidates,residual_caps,stats.slack_rank_three);
         stats.slack_candidates+=mined.candidates; stats.slack_certified+=mined.certified;
+        if(stats.slack_rank_three) for(const auto& clause:mined.candidate_clauses)
+          if(rank_sources.size()<100 && rank_signatures.insert(slack_signature(clause)).second)
+            rank_sources.push_back(clause);
         for (const auto& cut : mined.cuts) {
           if (!(remaining()>0)) return finish("conic slack allowance exhausted before delivery");
           if (!delivered_slack.insert(slack_signature(cut)).second) continue;
@@ -893,7 +1057,12 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
       if (!added) return finish(result.cuts.empty() ? result.reason : "conic exchange supports already delivered");
     }
     return finish("bounded conic exchange root rounds completed");
-  } catch (const std::exception& e) { return finish(e.what()); }
+  } catch (const std::exception& e) {
+    // A failed base probe or delivery cannot trigger another target mutation.
+    // The same rule covers a failure inside the one-shot rank finalizer.
+    rank_ready=false;
+    return finish(e.what());
+  }
 }
 
 Stats prepare_global_menu(Highs& target, const util::InstanceData& raw, double wall_cap,
@@ -911,6 +1080,9 @@ Stats prepare_global_menu(Highs& target, const util::InstanceData& raw, double w
                 << " floor_cap=" << result.slack_floor_cap << " profit_floor=" << result.certified_profit_floor
                 << " floor_cap_resources=" << result.floor_cap_resources << " floor_cap_prepared=" << result.floor_cap_added
                 << " floor_cap_fallback=" << result.floor_cap_fallback
+                << " common_slack_rank=" << result.slack_rank_three << " base_cut_limit=" << result.base_cut_limit
+                << " rank_reserved=" << result.slack_rank_reserved << " slack_rank_pool=" << result.slack_rank_clauses
+                << " slack_rank_candidates=" << result.slack_rank_candidates << " slack_rank_added=" << result.slack_rank_added
                 << " selectors=" << result.selector_solves << " probes=" << result.probes
                 << " seconds=" << result.seconds << " reason=" << reason << '\n';
     return result;

@@ -30,6 +30,7 @@ struct Settings {
   // child never discovers a premise from model rows or starts radial work.
   bool slack_floor_cap = false;
   double certified_profit_floor = 0.0;
+  bool slack_rank_three = false;
   // Internal clone preparation may suppress delivery-style diagnostics.
   bool quiet = false;
 };
@@ -97,8 +98,20 @@ struct SlackFloorCaps {
   int tightened = 0;
   std::string reason;
 };
+struct SlackRankResult {
+  bool valid = false;
+  int resource = -1;
+  std::vector<int> receivers, donors;
+  double leader_coefficient = 0.0;
+  std::vector<double> follower_coefficients;
+  double rhs = 0.0, violation = 0.0;
+  int candidates = 0, certified = 0, source_certified = 0;
+  std::string reason;
+};
 struct SlackResult {
   std::vector<SlackCertificate> cuts;
+  // Rank-only guidance: certified clauses, including nonviolated ones.
+  std::vector<SlackCertificate> candidate_clauses;
   int candidates = 0;
   int certified = 0;
   double seconds = 0.0;
@@ -122,6 +135,9 @@ struct Stats {
   int floor_cap_resources = 0;
   int floor_cap_added = 0;
   bool floor_cap_fallback = false;
+  bool slack_rank_three = false;
+  int base_cut_limit = 0, slack_rank_reserved = 0, slack_rank_clauses = 0;
+  int slack_rank_candidates = 0, slack_rank_certified = 0, slack_rank_added = 0;
   int rounds = 0;
   int probes = 0;
   int captures = 0;
@@ -138,6 +154,7 @@ bool enabled();
 bool rank_three_enabled();
 bool slack_assisted_enabled();
 bool slack_floor_cap_enabled();
+bool slack_rank_three_enabled();
 bool global_menu_enabled();
 double root_time_limit();
 int root_round_limit();
@@ -186,6 +203,17 @@ SlackCertificate certify_floor_capped_slack(const vector_price_bound::Data& data
                                int receiver, const std::vector<int>& donors,
                                const std::vector<double>& candidate_weights,
                                int resource, double certified_profit_floor);
+// At most100 source clauses and10000 triples; every direction is rechecked.
+// Three pairwise-intersecting remaining cap/donor edges with empty triple
+// intersection and a common resource have zero rank2. Returns at most one
+// actually violated >= row. A positive floor is an explicit caller-certified
+// global p'y premise; zero uses the original capacity normalization.
+SlackRankResult separate_common_slack_rank(const vector_price_bound::Data& data,
+                          const std::vector<SlackCertificate>& sources,
+                          const std::vector<double>& availability,
+                          const std::vector<double>& follower, double wall_cap,
+                          double certified_profit_floor = 0.0,
+                          int max_candidates = 10000);
 // Source directions are GUIDANCE, including failed full-cone selector
 // directions. Singleton and one-donor-deletion bases are independently
 // re-certified for each omitted resource; no additional LP is solved.

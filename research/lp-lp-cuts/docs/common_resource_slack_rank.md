@@ -1,7 +1,8 @@
 # Rank cuts from a common resource-slack blocker
 
-Status: bounded exact source-only screen and synthetic strictness proof.
-No LP, build, native timing or novelty claim accompanies these results.
+Status: bounded exact screen and synthetic strictness proof; a default-off
+native child and tests are now prepared but unbuilt. No native timing or
+novelty claim accompanies these results.
 The fixed check replays72saved slack directions and31unit directions, groups
 slack clauses into33instance/resource pools, and checks103triples. Exactly
 one same-resource triangle appears. This differs from the earlier negative
@@ -177,3 +178,15 @@ If the reserve remains unused, report it; do not hide the lost ordinary row.
 The generic global menu keeps its existing20-row cap. Plain child-off behavior
 must remain unchanged. Native source, tests and timing are separate pending
 work; no default activation follows from this note.
+
+## Native review status
+
+The default-off `HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS` implementation
+retains the proposed bounds and final-only insertion. Independent source
+review checked the typed-union proof, outward arithmetic and tiny-term
+compensation. Review fixes clamp invalid cut allowances before subtracting
+the reserve, support identity leader maps in the insertion activity check,
+and disable final insertion after a preparation exception. Central native
+validation remains pending. Pure helper tests demonstrate positive rank
+separation; the current producer prefix/control tests exercise an unused
+reserve, so positive end-to-end producer delivery remains a coverage gap.

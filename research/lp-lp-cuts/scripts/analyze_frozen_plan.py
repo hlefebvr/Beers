@@ -31,6 +31,9 @@ def new_diagnostics(text):
         result['conic_'+field]=sum(int(row.get(field, row.get('added',0) if field=='unit_added' else 0)) for row in rows['conic'])
     for field in ['floor_cap_added','floor_cap_resources']:
         result['conic_'+field]=sum(int(row.get(field,0)) for row in rows['conic'])
+    for field in ['slack_rank_added','slack_rank_candidates','slack_rank_certified','slack_rank_pool']:
+        result['conic_'+field]=sum(int(row.get(field,0)) for row in rows['conic'])
+    result['menu_slack_rank_prepared']=sum(int(row.get('slack_rank_added',0)) for row in rows['menu_prepare'])
     result['menu_floor_cap_prepared']=sum(int(row.get('floor_cap_prepared',0)) for row in rows['menu_prepare'])
     result['menu_prepared']=sum(int(x.get('prepared',0)) for x in rows['menu_prepare'])
     result['menu_registered']=sum(int(x.get('registered',0)) for x in rows['menu_prepare'])
@@ -62,7 +65,7 @@ def main():
         lo=[r['dual'] for r in rs if r.get('dual') is not None and math.isfinite(r['dual'])];hi=[r['primal'] for r in rs if r.get('primal') is not None and math.isfinite(r['primal'])]
         if lo and hi:audit.REFERENCES[n]=(max(lo),min(hi))
     parse=audit.load_parser(e);runs={};groups={};total=0
-    table=['# Complete frozen-plan timing table','','Times include preparation and certification. All planned cases and regressions are retained.','','| Run | Instance | Status | Seconds | Gap (%) | Critical price | Vector price | Radial | Optimized | Leader CGLP | Value CGLP | Maximality | Price mixing | Conic exchange | Conic rank | Conic slack | Floor-capped rows | Menu prepared | First menu event rows | First menu depth | Objective rows | Late queued | Late pooled | Late delivered |','|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+    table=['# Complete frozen-plan timing table','','Times include preparation and certification. All planned cases and regressions are retained.','','| Run | Instance | Status | Seconds | Gap (%) | Critical price | Vector price | Radial | Optimized | Leader CGLP | Value CGLP | Maximality | Price mixing | Conic exchange | Conic rank | Conic slack | Floor-capped rows | Common slack rank rows | Menu prepared | First menu event rows | First menu depth | Objective rows | Late queued | Late pooled | Late delivered |','|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     table[-1]='|'+'|'.join(['---']*3+['---:']*(len(table[-2].split('|'))-5))+'|'
     for family,arm,subset,seed,jobs in plan['plan']:
         name=f'lp-{family}-{arm}-s{seed}-300';directory=e/'results'/name;names=sorted(f.stem for f in (c/('instances-'+subset)).glob('*.aux'));assert names and {f.stem for f in directory.glob('*.log')}==set(names)
@@ -79,13 +82,14 @@ def main():
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_RANK_THREE_CUTS')=='0':assert not r['conic_rank_added']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_GLOBAL_MENU')=='0':assert not r['menu_registered'] and not r['menu_first_event_rows']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_GLOBAL_MENU')=='1':assert r['menu_main_added']==0
+            if params['env_knobs'].get('HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS')=='0':assert not r['conic_slack_rank_added'] and not r['menu_slack_rank_prepared']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP')=='0':assert not r['conic_floor_cap_added'] and not r['menu_floor_cap_prepared']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_SLACK_CUTS')=='0':assert not r['conic_slack_added']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_CUTS')=='0':assert not r['conic_added']
             if arm=='control':assert not any(r[k] for k in legacy)
             if arm=='control':assert not any(r[k+'_added'] for k in TAGS) and not r['vector_price_added'] and not r['radial_queued'] and not r['deferred_floor_attempts']
             gap='—' if r['gap_pct'] is None else f"{r['gap_pct']:.6g}"
-            table.append(f"| {name} | {n} | {r['status']} | {r['time']:.2f} | {gap} | {r['critical_price_added']} | {r['vector_price_added']} | {r['radial_added']} | {r['optimized_added']} | {r['cglp_added']} | {r['value_added']} | {r['maximality_added']} | {r['price_mixing_added']} | {r['conic_added']} | {r['conic_rank_added']} | {r['conic_slack_added']} | {r['conic_floor_cap_added']} | {r['menu_prepared']} | {r['menu_first_event_rows']} | {r['menu_first_depth']} | {r['value_objective_rows']} | {r['radial_queued']} | {r['deferred_floor_pooled']} | {r['deferred_floor_delivered']} |")
+            table.append(f"| {name} | {n} | {r['status']} | {r['time']:.2f} | {gap} | {r['critical_price_added']} | {r['vector_price_added']} | {r['radial_added']} | {r['optimized_added']} | {r['cglp_added']} | {r['value_added']} | {r['maximality_added']} | {r['price_mixing_added']} | {r['conic_added']} | {r['conic_rank_added']} | {r['conic_slack_added']} | {r['conic_floor_cap_added']} | {r['conic_slack_rank_added']} | {r['menu_prepared']} | {r['menu_first_event_rows']} | {r['menu_first_depth']} | {r['value_objective_rows']} | {r['radial_queued']} | {r['deferred_floor_pooled']} | {r['deferred_floor_delivered']} |")
         runs[name]=run;groups.setdefault((family,subset,seed,jobs),[]).append(name);total+=len(names)
     pairs={}
     for names_in_group in groups.values():

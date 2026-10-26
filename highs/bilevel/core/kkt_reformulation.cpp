@@ -1119,6 +1119,7 @@ KktReformulation::add_conic_exchange_root_cuts(Real wall_cap)
         settings.rank_three = policy.rank_three;
         settings.slack_assisted = policy.slack_assisted;
         settings.slack_floor_cap = settings.slack_assisted && conic_exchange_cuts::slack_floor_cap_enabled();
+        settings.slack_rank_three = settings.slack_assisted && conic_exchange_cuts::slack_rank_three_enabled();
         // Cache is p'y from the raw radial proof. The deferred-floor owner
         // adds the objective offset separately; do not subtract it here.
         settings.certified_profit_floor = radial_certified_floor_;

@@ -74,6 +74,13 @@ vp::Data slack_data(bool tiny = false) {
   d.follower_rows={{{0,3},{1,1}},{{0,1},{1,3}}}; d.b={4,3};
   if(tiny) d.follower_rows[0].push_back({2,1e-12}); return d;
 }
+vp::Data common_rank_data() {
+  vp::Data d; d.item_count=4; d.p={1.5,1.,1.,1.5};
+  d.follower_rows={{{0,2},{1,1},{2,1},{3,3}},{{0,1},{1,2},{2,1},{3,2}},
+                   {{0,1},{1,1},{2,2},{3,2}}};
+  d.b={3.,2.25,2.25}; d.leader_rows={{{0,1},{1,1},{2,1},{3,1}}}; d.d={3.5};
+  return d;
+}
 util::InstanceData mapped_slack_raw(bool tiny = false) {
   const auto d=slack_data(tiny); const int n=d.item_count;
   util::InstanceData raw; raw.num_primal_vars=2*n; raw.ul_num_primal_vars=raw.ll_num_primal_vars=n;
@@ -245,6 +252,60 @@ int main() {
         "cap_i cannot count as donor_i in pair-intersection tests");
   check(cuts::separate_rank_three(triangle,menu,ta,ty,0).candidates==0 &&
         cuts::separate_rank_three(triangle,menu,ta,ty,5,0).candidates==0,"rank zero time and zero row controls perform no triple work");
+
+  const auto crd=common_rank_data();
+  const std::vector<double> cra{.75,.75,.75,1.}, cry{0.,.75,.75,0.};
+  const std::vector<cuts::SlackCertificate> clauses{
+      cuts::certify_slack(crd,0,{1},{1.},0),cuts::certify_slack(crd,0,{2},{1.},0),
+      cuts::certify_slack(crd,3,{1,2},{2./3,2./3},0)};
+  bool plain_slack_tight=true;
+  for(const auto& c:clauses) {
+    double lhs=c.leader_coefficient*(1-cra[c.receiver]);
+    for(int i=0;i<4;++i) lhs+=c.follower_coefficients[i]*cry[i];
+    if(!c.valid || std::abs(lhs-c.rhs)>1e-9) plain_slack_tight=false;
+  }
+  const auto common_rank=cuts::separate_common_slack_rank(crd,clauses,cra,cry,5.);
+  check(plain_slack_tight && common_rank.valid && common_rank.certified==1 &&
+        common_rank.receivers==std::vector<int>({0,3}) && common_rank.donors==std::vector<int>({1,2}) &&
+        common_rank.leader_coefficient==3. && common_rank.follower_coefficients==std::vector<double>({7,-1,-1,9}) &&
+        common_rank.rhs==0. && common_rank.violation>.749,
+        "common-resource rank2 strictly separates three tight plain slack rows on the analytical four-item point");
+  auto untrusted=clauses;
+  for(auto& c:untrusted) { c.valid=false; c.profit_gain_lower=-1.; c.resource_residual_upper.clear(); }
+  check(cuts::separate_common_slack_rank(crd,untrusted,cra,cry,5.).valid,
+        "common-resource rank independently re-certifies directions rather than trusting public cached flags");
+  untrusted=clauses; untrusted[0].weights={0.};
+  check(!cuts::separate_common_slack_rank(crd,untrusted,cra,cry,5.).valid,
+        "forged rank source with no improving direction cannot complete the triangle");
+  check(!cuts::separate_common_slack_rank(crd,{clauses[0],clauses[0],clauses[1]},cra,cry,5.).valid,
+        "duplicate clauses cannot invent rank2 from a common cap blocker");
+  check(!cuts::separate_common_slack_rank(crd,clauses,cra,cry,0.).valid &&
+        cuts::separate_common_slack_rank(crd,clauses,cra,cry,5.,0.,0).candidates==0,
+        "common-resource rank zero time/triple allowance performs no candidate work");
+  auto invalid_point=cry; invalid_point[0]=std::numeric_limits<double>::quiet_NaN();
+  check(!cuts::separate_common_slack_rank(crd,clauses,cra,invalid_point,5.).valid,
+        "nonfinite rank guidance is refused");
+  // d=3.5 proves profit floor1/2 independently: sum availability>=1/2,
+  // any half-unit follower vector fits all resources and every profit>=1.
+  const auto capped_common_rank=cuts::separate_common_slack_rank(crd,clauses,cra,cry,5.,.5);
+  check(capped_common_rank.valid && capped_common_rank.leader_coefficient>=2.5 &&
+        capped_common_rank.leader_coefficient<2.5+1e-12 && capped_common_rank.violation>common_rank.violation+.3,
+        "common-resource rank uses one consistently certified floor cap with fractional outward coefficients");
+  if(capped_common_rank.valid) {
+    const double M=capped_common_rank.leader_coefficient;
+    check((long double)capped_common_rank.follower_coefficients[0]>=(long double)4.+M &&
+          (long double)capped_common_rank.follower_coefficients[1]>=(long double)2.-M &&
+          (long double)capped_common_rank.rhs<=(long double)6.-2.L*M,
+          "fractional common-resource rank coefficients/RHS enclose their exact multiplied form");
+  }
+  check(!cuts::separate_common_slack_rank(crd,clauses,cra,cry,5.,std::numeric_limits<double>::infinity()).valid,
+        "common-resource rank rejects a nonfinite floor premise");
+  auto tiny_rank_data=crd; tiny_rank_data.item_count=5; tiny_rank_data.p.push_back(.25);
+  tiny_rank_data.follower_rows[0].push_back({4,1e-12});
+  const auto tiny_rank=cuts::separate_common_slack_rank(tiny_rank_data,clauses,{.75,.75,.75,1.,1.},
+                                                     {0.,.75,.75,0.,0.},5.);
+  check(tiny_rank.valid && tiny_rank.follower_coefficients[4]>=2e-12 && tiny_rank.violation>.749,
+        "positive tiny resource coefficient remains explicit in the common rank proof before safe target omission");
 
   const auto sd=slack_data();
   check(!cuts::certify(sd,0,{1},{1}).valid,"two-item slack example has no profitable full-cone exchange");
@@ -569,6 +630,42 @@ int main() {
   const auto unused=cuts::add_root_cuts(unused_cap,sraw,5,no_slack);
   check(!unused.slack_floor_cap && unused.floor_cap_resources==0 && unused.floor_cap_added==0,
         "floor cap has no effect when its slack parent child is disabled");
+  Highs base19; prepare_slack(base19,sraw);
+  cuts::Settings base19_settings=slack_settings; base19_settings.max_cuts=19;
+  const int base19_initial=base19.getNumRow();
+  const auto base19_stats=cuts::add_root_cuts(base19,sraw,5,base19_settings);
+  Highs rank20; prepare_slack(rank20,sraw);
+  cuts::Settings rank20_settings=slack_settings; rank20_settings.max_cuts=20; rank20_settings.slack_rank_three=true;
+  const auto rank20_stats=cuts::add_root_cuts(rank20,sraw,5,rank20_settings);
+  HighsLp base19_lp=base19.getLp(), rank20_lp=rank20.getLp();
+  base19_lp.a_matrix_.ensureRowwise(); rank20_lp.a_matrix_.ensureRowwise();
+  const int prefix_rows=base19_initial+base19_stats.added;
+  const HighsInt prefix_nz=base19_lp.a_matrix_.start_[prefix_rows];
+  bool prefix_equal=rank20_lp.num_row_>=prefix_rows;
+  for(int r=0;prefix_equal && r<=prefix_rows;++r)
+    prefix_equal &= base19_lp.a_matrix_.start_[r]==rank20_lp.a_matrix_.start_[r];
+  for(int r=0;prefix_equal && r<prefix_rows;++r)
+    prefix_equal &= base19_lp.row_lower_[r]==rank20_lp.row_lower_[r] && base19_lp.row_upper_[r]==rank20_lp.row_upper_[r];
+  for(HighsInt k=0;prefix_equal && k<prefix_nz;++k)
+    prefix_equal &= base19_lp.a_matrix_.index_[k]==rank20_lp.a_matrix_.index_[k] &&
+                    base19_lp.a_matrix_.value_[k]==rank20_lp.a_matrix_.value_[k];
+  check(prefix_equal && base19_stats.base_cut_limit==19 && rank20_stats.base_cut_limit==19 &&
+        rank20_stats.slack_rank_reserved==1 && rank20_stats.slack_rank_added==0 &&
+        rank20_stats.added==base19_stats.added && rank20_stats.selector_solves==base19_stats.selector_solves &&
+        rank20_stats.probes==base19_stats.probes && rank20_stats.rounds==base19_stats.rounds && rank20_stats.added<=20,
+        "nominal20 rank child preserves the exact19-base rows/order/probes/selectors and reports an unused reserve");
+  Highs empty_rank; util::hgs_init(empty_rank); util::ModelBuilder::hpr(empty_rank,sraw);
+  const auto empty_rank_stats=cuts::add_root_cuts(empty_rank,sraw,5,rank20_settings);
+  check(empty_rank_stats.added==0 && empty_rank_stats.slack_rank_added==0 &&
+        empty_rank_stats.slack_rank_reserved==1 && empty_rank_stats.slack_rank_clauses==0,
+        "no-new-base-cut exit safely finalizes an empty common-resource rank pool");
+  cuts::Settings invalid_rank_budget=rank20_settings;
+  invalid_rank_budget.max_cuts=std::numeric_limits<int>::min();
+  const int invalid_rank_rows=empty_rank.getNumRow();
+  const auto invalid_rank=cuts::add_root_cuts(empty_rank,sraw,5,invalid_rank_budget);
+  check(invalid_rank.base_cut_limit==0 && invalid_rank.added==0 && invalid_rank.probes==0 &&
+        invalid_rank.selector_solves==0 && empty_rank.getNumRow()==invalid_rank_rows,
+        "most-negative rank cut allowance safely refuses before reserve subtraction or auxiliary work");
   const auto tiny_raw=mapped_slack_raw(true); Highs tiny_target; prepare_slack(tiny_target,tiny_raw);
   const int tiny_before=tiny_target.getNumRow();
   const auto tiny_on=cuts::add_root_cuts(tiny_target,tiny_raw,5,slack_settings);
