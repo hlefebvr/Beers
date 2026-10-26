@@ -81,6 +81,43 @@ vp::Data common_rank_data() {
   d.b={3.,2.25,2.25}; d.leader_rows={{{0,1},{1,1},{2,1},{3,1}}}; d.d={3.5};
   return d;
 }
+util::InstanceData private_raw(bool triangle = false) {
+  const int n=triangle ? 4 : 2, budgets=2, resources=6;
+  const auto d=common_rank_data();
+  util::InstanceData raw;
+  raw.ul_num_primal_vars=raw.ll_num_primal_vars=n; raw.num_primal_vars=2*n;
+  raw.ul_num_primal_constraints=budgets; raw.ll_num_primal_constraints=n+resources;
+  raw.num_primal_constraints=budgets+resources+n;
+  raw.constraint_sense.assign(raw.num_primal_constraints,'<'); raw.primal_vars.resize(2*n);
+  for(int r=0;r<budgets;++r) {
+    raw.constraint_sense[r]='>'; raw.a.add_entry(r,triangle ? -3.5 : -.5);
+    for(int j=0;j<n;++j) raw.A.add_entry(j,r,-1.);
+  }
+  for(int r=0;r<resources;++r) {
+    raw.b.add_entry(budgets+r,triangle ? d.b[r%3] : 1.);
+    for(int j=0;j<n;++j)
+      raw.D.add_entry(n+j,budgets+r,triangle ? d.follower_rows[r%3][j].value : 1.);
+  }
+  for(int j=0;j<n;++j) {
+    raw.primal_vars.add_entry(j,0.,1.,'C',"px"+std::to_string(j));
+    raw.primal_vars.add_entry(n+j,0.,kHighsInf,'C',"py"+std::to_string(j));
+    const double p=triangle ? d.p[j] : 1.;
+    raw.du.add_entry(n+j,p); raw.dl.add_entry(n+j,p);
+    const int gate=budgets+resources+j;
+    raw.C.add_entry(n-1-j,gate,1.); raw.D.add_entry(n+j,gate,1.); raw.b.add_entry(gate,1.);
+  }
+  return raw;
+}
+bool unchanged(const HighsLp& before,const Highs& target) {
+  const auto& after=target.getLp();
+  HighsGlobalCutMenuRegistration domain; domain.snapshot=before;
+  domain.snapshot.a_matrix_.ensureRowwise(); std::string why;
+  return before.num_row_==after.num_row_ && before.num_col_==after.num_col_ &&
+      before.col_lower_==after.col_lower_ && before.col_upper_==after.col_upper_ &&
+      before.row_lower_==after.row_lower_ && before.row_upper_==after.row_upper_ &&
+      before.integrality_==after.integrality_ &&
+      highsGlobalCutMenuSnapshotMatches(domain,after,why);
+}
 util::InstanceData mapped_slack_raw(bool tiny = false) {
   const auto d=slack_data(tiny); const int n=d.item_count;
   util::InstanceData raw; raw.num_primal_vars=2*n; raw.ul_num_primal_vars=raw.ll_num_primal_vars=n;
@@ -721,6 +758,123 @@ int main() {
   Highs menu_probe; menu_probe.passOptions(menu_target.getOptions()); menu_probe.passModel(menu_target.getModel());
   check(!menu_probe.getGlobalCutMenuRegistration(),"registered main menu never leaks through a model/options probe copy");
   unsetenv("HBS_CONIC_EXCHANGE_GLOBAL_MENU");
+  unsetenv("HBS_RADIAL_POLICY_BOUND");
+  const auto private_data=private_raw();
+  Highs private_target; util::hgs_init(private_target); private_target.setOptionValue("threads",1);
+  util::ModelBuilder::hpr(private_target,private_data);
+  check(private_target.addComplementarityPair(2,3)==HighsStatus::kOk,
+        "private no-rank metadata instrument is live");
+  const auto private_before=private_target.getLp();
+  cuts::Settings private_settings=root; private_settings.private_rank=true;
+  private_settings.slack_assisted=private_settings.slack_rank_three=true;
+  private_settings.activation_override=true; private_settings.activate=false;
+  const auto private_off=cuts::prepare_private_rank(private_target,private_data,5.,private_settings);
+  check(!private_off.enabled && private_off.worker_radial_solves==0 && unchanged(private_before,private_target),
+        "inactive private parent performs no worker radial/conic work or main mutation");
+  cuts::Settings private_environment=private_settings; private_environment.activation_override=false;
+  setenv("HBS_CONIC_EXCHANGE_CUTS","0",1);
+  const auto private_parent_off=cuts::prepare_private_rank(private_target,private_data,5.,private_environment);
+  check(!private_parent_off.enabled && private_parent_off.worker_radial_solves==0 && unchanged(private_before,private_target),
+        "explicit conic parent off prevents the private child from creating worker work");
+  setenv("HBS_CONIC_EXCHANGE_CUTS","1",1);
+  private_settings.activate=true;
+  setenv("HBS_RADIAL_POLICY_BOUND","0",1);
+  const auto private_radial_off=cuts::prepare_private_rank(private_target,private_data,5.,private_settings);
+  check(private_radial_off.enabled && private_radial_off.worker_radial_solves==0 &&
+        private_radial_off.probes==0 && unchanged(private_before,private_target),
+        "explicit radial disable blocks the private companion before any worker solve");
+  unsetenv("HBS_RADIAL_POLICY_BOUND");
+  cuts::Settings no_private_time=private_settings; no_private_time.time_limit=0.;
+  const auto private_zero=cuts::prepare_private_rank(private_target,private_data,5.,no_private_time);
+  check(private_zero.worker_radial_solves==0 && private_zero.probes==0 && unchanged(private_before,private_target),
+        "zero private allowance performs no worker solves and leaves main exact");
+  cuts::Settings no_private_slack=private_settings; no_private_slack.slack_assisted=false;
+  const auto private_no_parent=cuts::prepare_private_rank(private_target,private_data,5.,no_private_slack);
+  check(private_no_parent.worker_radial_solves==0 && private_no_parent.probes==0 && unchanged(private_before,private_target),
+        "private request cannot activate a missing slack parent");
+  const auto private_empty=cuts::prepare_private_rank(private_target,private_data,5.,private_settings);
+  check(private_empty.matched && private_empty.worker_radial_solves==7 && private_empty.worker_radial_added==1 &&
+        private_empty.worker_rank==0 && !private_empty.rank_found && private_empty.payload_rows==0 &&
+        private_empty.added==0 && private_empty.registered==0 && unchanged(private_before,private_target) &&
+        !private_target.getGlobalCutMenuRegistration(),
+        "real private radial proof and no-rank preparation discard every worker row and preserve main exactly");
+  // Independent publication control: this known global rank row was proved
+  // above from the three typed clauses. The preceding private floor/base
+  // rows are deliberately present and must NEVER be published.
+  const auto publish_raw=private_raw(true);
+  auto construct_publication=[&](Highs& main,Highs& worker) {
+    util::hgs_init(main); main.setOptionValue("threads",1); util::ModelBuilder::hpr(main,publish_raw);
+    check(main.addComplementarityPair(4,5)==HighsStatus::kOk,"private publication pair guard instrument is live");
+    worker.passOptions(main.getOptions()); worker.passModel(main.getModel());
+    const HighsInt profit_index[]={4,5,6,7}; const double profit_value[]={1.5,1.,1.,1.5};
+    check(worker.addRow(.5,kHighsInf,4,profit_index,profit_value)==HighsStatus::kOk,
+          "worker-only certified floor is present before the conic row range");
+    const int first=worker.getNumRow();
+    const HighsInt base_index[]={3,4,5,6,7}; const double base_value[]={3.,5.,-2.,1.,3.};
+    check(worker.addRow(0.,kHighsInf,5,base_index,base_value)==HighsStatus::kOk,
+          "worker-only ordinary slack base precedes the final rank");
+    const HighsInt rank_index[]={0,3,4,5,6,7}; const double rank_value[]={3.,3.,7.,-1.,-1.,9.};
+    check(worker.addRow(0.,kHighsInf,6,rank_index,rank_value)==HighsStatus::kOk,
+          "independently proved common rank is the final worker row");
+    return first;
+  };
+  cuts::Stats known_prepared; known_prepared.matched=true; known_prepared.added=2;
+  known_prepared.slack_added=1; known_prepared.slack_rank_added=1;
+  Highs publish_static,publish_worker; const int publish_first=construct_publication(publish_static,publish_worker);
+  const auto publish_before=publish_static.getLp(); std::string publish_reason;
+  check(cuts::publish_final_private_rank(publish_static,publish_worker,publish_raw,publish_first,
+                                       known_prepared,false,publish_reason),
+        "known final private rank reaches static main delivery through the real publisher");
+  HighsLp published=publish_static.getLp(); published.a_matrix_.ensureRowwise();
+  const int published_row=publish_before.num_row_;
+  std::vector<HighsInt> published_index; std::vector<double> published_value;
+  for(HighsInt k=published.a_matrix_.start_[published_row];k<published.a_matrix_.start_[published_row+1];++k) {
+    published_index.push_back(published.a_matrix_.index_[k]); published_value.push_back(published.a_matrix_.value_[k]);
+  }
+  check(publish_static.getNumRow()==publish_before.num_row_+1 &&
+        published_index==std::vector<HighsInt>({0,3,4,5,6,7}) &&
+        published_value==std::vector<double>({3,3,7,-1,-1,9}) && published.row_lower_[published_row]==0. &&
+        published.col_lower_==publish_before.col_lower_ && published.col_upper_==publish_before.col_upper_ &&
+        published.integrality_==publish_before.integrality_ && published.bilevel_.pairs.size()==1 &&
+        published.bilevel_.pairs[0].first==4 && published.bilevel_.pairs[0].second==5 &&
+        !publish_static.getGlobalCutMenuRegistration(),
+        "static publication copies exactly one mapped rank row, no worker floor/base or changed boxes/types/pairs");
+  Highs publish_passive,passive_worker; const int passive_first=construct_publication(publish_passive,passive_worker);
+  const auto passive_before=publish_passive.getLp();
+  check(cuts::publish_final_private_rank(publish_passive,passive_worker,publish_raw,passive_first,
+                                       known_prepared,true,publish_reason),
+        "known final private rank reaches passive main-owned registration");
+  const auto private_registration=publish_passive.getGlobalCutMenuRegistration();
+  check(private_registration && private_registration->rows.size()==1 &&
+        private_registration->rows[0].index==published_index && private_registration->rows[0].value==published_value &&
+        private_registration->snapshot.num_row_==passive_before.num_row_ && unchanged(passive_before,publish_passive),
+        "passive snapshot belongs to untouched main and excludes every worker-only proof/base row");
+  Highs private_clone; private_clone.passOptions(publish_passive.getOptions()); private_clone.passModel(publish_passive.getModel());
+  check(!private_clone.getGlobalCutMenuRegistration(),"private rank registration cannot leak through a worker model/options copy");
+  check(!cuts::publish_final_private_rank(publish_passive,passive_worker,publish_raw,passive_first,
+                                        known_prepared,true,publish_reason) &&
+        publish_passive.getGlobalCutMenuRegistration()==private_registration && unchanged(passive_before,publish_passive),
+        "private passive publication cannot overwrite an existing owner menu");
+  Highs guard_main,guard_worker; const int guard_first=construct_publication(guard_main,guard_worker);
+  const auto guard_before=guard_main.getLp();
+  auto no_rank_prepared=known_prepared; no_rank_prepared.slack_rank_added=0;
+  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,no_rank_prepared,false,publish_reason) &&
+        unchanged(guard_before,guard_main),"missing final-rank provenance publishes no ordinary worker rows");
+  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,known_prepared,false,publish_reason,0.) &&
+        unchanged(guard_before,guard_main),"expired publication budget leaves the main target unchanged");
+  guard_worker.changeColBounds(0,-1.,1.);
+  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,known_prepared,false,publish_reason) &&
+        unchanged(guard_before,guard_main),"relaxed worker proof-domain bound refuses final rank publication");
+  guard_worker.changeColBounds(0,0.,1.); guard_worker.changeColIntegrality(0,HighsVarType::kInteger);
+  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,known_prepared,false,publish_reason),
+        "retained integer worker type refuses private rank publication");
+  guard_worker.changeColIntegrality(0,HighsVarType::kContinuous); guard_worker.passColName(0,"stale-private-column");
+  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,known_prepared,false,publish_reason),
+        "changed worker name/index prefix refuses private rank publication");
+  guard_worker.passColName(0,publish_raw.primal_vars.name(0)); guard_worker.clearComplementarityData();
+  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,known_prepared,false,publish_reason) &&
+        unchanged(guard_before,guard_main),"removed worker pair premise refuses final private rank publication");
+  unsetenv("HBS_CONIC_EXCHANGE_PRIVATE_RANK");
   unsetenv("HBS_CONIC_EXCHANGE_CUTS");
   return hbs_test::failures ? 1 : 0;
 }

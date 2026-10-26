@@ -1,4 +1,5 @@
 #include <bilevel/core/conic_exchange_cuts.h>
+#include <bilevel/core/radial_policy_bound.h>
 #include <Highs.h>
 #include <bilevel/data/aux_lp.h>
 #include <bilevel/data/env_flag.hpp>
@@ -258,6 +259,7 @@ int env_integer(const char* name, int fallback, int maximum) {
 bool enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_CUTS", false); }
 bool rank_three_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_RANK_THREE_CUTS", false); }
 bool slack_rank_three_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS",false); }
+bool private_rank_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_PRIVATE_RANK",false); }
 bool slack_floor_cap_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP",false); }
 bool slack_assisted_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_CUTS", false); }
 bool global_menu_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_GLOBAL_MENU", false); }
@@ -1127,6 +1129,162 @@ Stats prepare_global_menu(Highs& target, const util::InstanceData& raw, double w
     check(target.setGlobalCutMenu(rows),"immutable original global menu registration");
     result.registered=int(rows.size());
     return finish("clone-certified menu registered without main model rows");
+  } catch (const std::exception& e) { return finish(e.what()); }
+}
+
+
+bool publish_final_private_rank(Highs& target, const Highs& worker,
+                               const util::InstanceData& raw,
+                               int first, const Stats& prepared,
+                               bool passive, std::string& reason,double wall_cap) {
+  auto refuse=[&](const std::string& why) { reason=why; return false; };
+  const auto start=Clock::now();
+  if (!ieee() || std::isnan(wall_cap) || wall_cap<=0)
+    return refuse("private rank publication has no valid time allowance");
+  if (!prepared.matched || prepared.slack_rank_added!=1 || prepared.added<1 ||
+      prepared.added>20 || first<target.getNumRow() ||
+      first>worker.getNumRow() || worker.getNumRow()-first!=prepared.added ||
+      worker.getNumCol()!=target.getNumCol())
+    return refuse("private rank final-row provenance refused");
+  if (raw.num_primal_vars<=0 || raw.num_primal_vars>target.getNumCol() ||
+      raw.primal_vars.size()!=raw.num_primal_vars)
+    return refuse("private rank original primal prefix missing");
+  const auto& target_lp=target.getLp();
+  if (!target_lp.integrality_.empty()) {
+    if (target_lp.integrality_.size()!=std::size_t(target.getNumCol()))
+      return refuse("private rank target type vector incomplete");
+    for (auto type:target_lp.integrality_) if (type!=HighsVarType::kContinuous)
+      return refuse("private rank target requires continuous columns");
+  }
+  for (int j=0;j<raw.num_primal_vars;++j)
+    if (target_lp.col_names_.size()<=std::size_t(j) ||
+        target_lp.col_names_[j]!=raw.primal_vars.name(j))
+      return refuse("private rank original primal name/index guard failed");
+  // The immutable publication domain is MAIN. Worker-only RP and base rows
+  // are guidance, never premises copied into a registration snapshot.
+  HighsGlobalCutMenuRegistration domain;
+  domain.snapshot=target_lp; domain.snapshot.a_matrix_.ensureRowwise();
+  if (!highsGlobalCutMenuSnapshotMatches(domain,worker.getLp(),reason)) return false;
+  double tiny=0;
+  if (target.getOptionValue("small_matrix_value",tiny)!=HighsStatus::kOk ||
+      !std::isfinite(tiny) || tiny<0 || tiny>=1)
+    return refuse("private rank target coefficient threshold refused");
+  HighsLp lp=worker.getLp(); lp.a_matrix_.ensureRowwise();
+  const int r=lp.num_row_-1;
+  if (!std::isfinite(lp.row_lower_[r]) || lp.row_upper_[r]!=kHighsInf)
+    return refuse("private rank final certificate is not finite >=");
+  HighsGlobalCutMenuRow row; row.lower=lp.row_lower_[r]; row.family=1;
+  int previous=-1;
+  for (HighsInt k=lp.a_matrix_.start_[r];k<lp.a_matrix_.start_[r+1];++k) {
+    const HighsInt j=lp.a_matrix_.index_[k]; const double v=lp.a_matrix_.value_[k];
+    if (j<=previous || j<0 || j>=raw.num_primal_vars || !std::isfinite(v) ||
+        std::abs(v)<=tiny)
+      return refuse("private rank final support or target omission refused");
+    previous=int(j); row.index.push_back(j); row.value.push_back(v);
+  }
+  if (row.index.empty()) return refuse("private rank final row is empty");
+  if (!(wall_cap-elapsed(start)>0))
+    return refuse("private rank deadline during final extraction");
+  if (passive) {
+    if (target.getGlobalCutMenuRegistration())
+      return refuse("private rank refuses to replace an existing owner menu");
+    if (target.setGlobalCutMenu({row})!=HighsStatus::kOk)
+      return refuse("private rank main-domain menu registration refused");
+  } else if (target.addRow(row.lower,kHighsInf,HighsInt(row.index.size()),
+                           row.index.data(),row.value.data())!=HighsStatus::kOk)
+    return refuse("private rank static row delivery refused");
+  reason=passive ? "one final private rank row registered on main domain" :
+                   "one final private rank row added to main model";
+  return true;
+}
+
+PrivateRankStats prepare_private_rank(Highs& target,const util::InstanceData& raw,
+                                     double wall_cap,const Settings& settings) {
+  PrivateRankStats result;
+  result.enabled=settings.private_rank &&
+      (settings.activation_override ? settings.activate : enabled());
+  if (!result.enabled) return result;
+  const auto start=Clock::now(); result.passive=global_menu_enabled();
+  auto finish=[&](const std::string& why) {
+    result.reason=why; result.seconds=elapsed(start);
+    if (!settings.quiet)
+      std::cout << "[conic-private-rank] matched=" << result.matched
+                << " delivery=" << (result.passive ? "passive" : "static")
+                << " worker_radial_added=" << result.worker_radial_added
+                << " radial_solves=" << result.worker_radial_solves
+                << " radial_iterations=" << result.worker_radial_iterations
+                << " radial_seconds=" << result.radial_seconds
+                << " profit_floor=" << result.profit_floor
+                << " worker_prepared=" << result.worker_prepared
+                << " worker_base=" << result.worker_base << " worker_rank=" << result.worker_rank
+                << " rank_found=" << result.rank_found << " payload_rows=" << result.payload_rows
+                << " main_added=" << result.added << " registered=" << result.registered
+                << " selectors=" << result.selectors << " probes=" << result.probes
+                << " conic_iterations=" << result.worker_conic_iterations
+                << " seconds=" << result.seconds << " reason=" << why << '\n';
+    return result;
+  };
+  if (!settings.slack_assisted || !settings.slack_rank_three)
+    return finish("private rank requires active slack and common-resource rank children");
+  if (std::getenv("HBS_RADIAL_POLICY_BOUND") && !radial_policy_bound::enabled())
+    return finish("private radial companion explicitly disabled");
+  if (!ieee() || !std::isfinite(settings.time_limit) || settings.time_limit<=0 ||
+      !std::isfinite(settings.probe_time_limit) || settings.probe_time_limit<=0 ||
+      std::isnan(wall_cap) || wall_cap<=0 || settings.max_rounds<=0 || settings.max_rounds>3 ||
+      settings.max_cuts<=1 || settings.max_selectors<=0 || settings.max_simplex_iterations<=0)
+    return finish("no valid private rank shared allowance");
+  if (target.getOptions().threads!=1 || target.getOptions().user_objective_scale!=0 ||
+      target.getOptions().user_bound_scale!=0)
+    return finish("private rank requires threads=1 and unscaled main model");
+  const double allowance=std::min({5.,settings.time_limit,wall_cap});
+  auto remaining=[&]() { return allowance-elapsed(start); };
+  if (!radial_policy_bound::enabled_for(raw,true,true))
+    return finish("private rank requires strict high-resource multi-budget packing");
+  if (!(remaining()>0)) return finish("private rank deadline before clone");
+  try {
+    Highs worker;
+    check(worker.passOptions(target.getOptions()),"private rank clone options");
+    check(worker.setOptionValue("output_flag",false),"private rank clone quiet option");
+    check(worker.passModel(target.getModel()),"private rank worker model");
+    if (worker.getGlobalCutMenuRegistration())
+      return finish("private rank clone unexpectedly inherited an owner menu");
+    const int original_rows=worker.getNumRow(), original_columns=worker.getNumCol();
+    if (!(remaining()>0)) return finish("private rank deadline before radial proof");
+    radial_policy_bound::Settings radial;
+    radial.activation_override=radial.activate=true;
+    radial.automatic_companion=true; radial.automatic_exact=false;
+    radial.deferred_delivery=false; radial.quiet=true;
+    radial.time_limit=remaining();
+    const auto proof=radial_policy_bound::add_root_bound(worker,raw,remaining(),radial);
+    result.worker_radial_added=proof.added; result.worker_radial_solves=proof.lp_solves;
+    result.worker_radial_iterations=proof.simplex_iterations; result.radial_seconds=proof.seconds;
+    result.profit_floor=proof.lower_bound;
+    if (!proof.valid || !std::isfinite(proof.lower_bound) || !(proof.lower_bound>0))
+      return finish("private rank radial proof refused: "+proof.reason);
+    result.matched=true;
+    if (worker.getNumCol()!=original_columns || worker.getNumRow()!=original_rows+proof.added || proof.queued)
+      return finish("private rank worker radial row/prefix provenance refused");
+    const int first=worker.getNumRow();
+    if (!(remaining()>0)) return finish("private rank deadline before conic preparation");
+    Settings work=settings; work.private_rank=false; work.quiet=true;
+    work.activation_override=work.activate=true;
+    work.certified_profit_floor=proof.lower_bound;
+    work.time_limit=remaining();
+    const auto prepared=add_root_cuts(worker,raw,remaining(),work);
+    result.worker_prepared=prepared.added; result.worker_rank=prepared.slack_rank_added;
+    result.worker_base=prepared.added-prepared.slack_rank_added;
+    result.selectors=prepared.selector_solves; result.probes=prepared.probes;
+    result.worker_conic_iterations=prepared.simplex_iterations;
+    if (!prepared.matched || prepared.slack_rank_added!=1)
+      return finish("private rank found no publishable final rank: "+prepared.reason);
+    result.rank_found=true;
+    if (!(remaining()>0)) return finish("private rank deadline before final publication");
+    std::string reason;
+    if (!publish_final_private_rank(target,worker,raw,first,prepared,result.passive,reason,remaining()))
+      return finish(reason);
+    result.payload_rows=1;
+    if (result.passive) result.registered=1; else result.added=1;
+    return finish(reason);
   } catch (const std::exception& e) { return finish(e.what()); }
 }
 

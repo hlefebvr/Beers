@@ -31,6 +31,7 @@ struct Settings {
   bool slack_floor_cap = false;
   double certified_profit_floor = 0.0;
   bool slack_rank_three = false;
+  bool private_rank = false;
   // Internal clone preparation may suppress delivery-style diagnostics.
   bool quiet = false;
 };
@@ -150,11 +151,25 @@ struct Stats {
   std::string reason;
 };
 
+// Separate counters: private worker rows are never main conic deliveries.
+struct PrivateRankStats {
+  bool enabled = false, matched = false, passive = false, rank_found = false;
+  int added = 0, registered = 0, payload_rows = 0;
+  int worker_radial_added = 0, worker_radial_solves = 0;
+  long long worker_radial_iterations = 0;
+  int worker_prepared = 0, worker_base = 0, worker_rank = 0;
+  int selectors = 0, probes = 0;
+  long long worker_conic_iterations = 0;
+  double profit_floor = 0.0, radial_seconds = 0.0, seconds = 0.0;
+  std::string reason;
+};
+
 bool enabled();
 bool rank_three_enabled();
 bool slack_assisted_enabled();
 bool slack_floor_cap_enabled();
 bool slack_rank_three_enabled();
+bool private_rank_enabled();
 bool global_menu_enabled();
 double root_time_limit();
 int root_round_limit();
@@ -233,5 +248,21 @@ Stats prepare_global_menu(Highs& target, const util::InstanceData& raw,
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
                     double wall_cap = kLpInf,
                     const Settings& settings = Settings());
+// Internal caller-certified publication boundary, also used by exact-row
+// controls. The caller must prove the final worker row globally valid on
+// target's ORIGINAL proof domain. Stats are provenance, not a validity proof.
+// All other worker rows (including radial guidance) are discarded.
+bool publish_final_private_rank(Highs& target, const Highs& worker,
+                               const util::InstanceData& raw,
+                               int conic_first_row, const Stats& prepared,
+                               bool passive, std::string& reason,
+                               double wall_cap = kLpInf);
+// Entire radial proof, base preparation and rank search stay in one private
+// clone, within the existing five-second total allowance. A certified final
+// rank supplies exactly one static row or passive menu row; otherwise zero.
+PrivateRankStats prepare_private_rank(Highs& target,
+                                     const util::InstanceData& raw,
+                                     double wall_cap = kLpInf,
+                                     const Settings& settings = Settings());
 }  // namespace highs::bilevel::core::conic_exchange_cuts
 #endif

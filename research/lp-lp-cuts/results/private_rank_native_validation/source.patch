@@ -1,0 +1,468 @@
+diff --git a/check/bilevel/TestConicExchangeCuts.cpp b/check/bilevel/TestConicExchangeCuts.cpp
+index 5e96ed9a9..c566b2640 100644
+--- a/check/bilevel/TestConicExchangeCuts.cpp
++++ b/check/bilevel/TestConicExchangeCuts.cpp
+@@ -81,6 +81,43 @@ vp::Data common_rank_data() {
+   d.b={3.,2.25,2.25}; d.leader_rows={{{0,1},{1,1},{2,1},{3,1}}}; d.d={3.5};
+   return d;
+ }
++util::InstanceData private_raw(bool triangle = false) {
++  const int n=triangle ? 4 : 2, budgets=2, resources=6;
++  const auto d=common_rank_data();
++  util::InstanceData raw;
++  raw.ul_num_primal_vars=raw.ll_num_primal_vars=n; raw.num_primal_vars=2*n;
++  raw.ul_num_primal_constraints=budgets; raw.ll_num_primal_constraints=n+resources;
++  raw.num_primal_constraints=budgets+resources+n;
++  raw.constraint_sense.assign(raw.num_primal_constraints,'<'); raw.primal_vars.resize(2*n);
++  for(int r=0;r<budgets;++r) {
++    raw.constraint_sense[r]='>'; raw.a.add_entry(r,triangle ? -3.5 : -.5);
++    for(int j=0;j<n;++j) raw.A.add_entry(j,r,-1.);
++  }
++  for(int r=0;r<resources;++r) {
++    raw.b.add_entry(budgets+r,triangle ? d.b[r%3] : 1.);
++    for(int j=0;j<n;++j)
++      raw.D.add_entry(n+j,budgets+r,triangle ? d.follower_rows[r%3][j].value : 1.);
++  }
++  for(int j=0;j<n;++j) {
++    raw.primal_vars.add_entry(j,0.,1.,'C',"px"+std::to_string(j));
++    raw.primal_vars.add_entry(n+j,0.,kHighsInf,'C',"py"+std::to_string(j));
++    const double p=triangle ? d.p[j] : 1.;
++    raw.du.add_entry(n+j,p); raw.dl.add_entry(n+j,p);
++    const int gate=budgets+resources+j;
++    raw.C.add_entry(n-1-j,gate,1.); raw.D.add_entry(n+j,gate,1.); raw.b.add_entry(gate,1.);
++  }
++  return raw;
++}
++bool unchanged(const HighsLp& before,const Highs& target) {
++  const auto& after=target.getLp();
++  HighsGlobalCutMenuRegistration domain; domain.snapshot=before;
++  domain.snapshot.a_matrix_.ensureRowwise(); std::string why;
++  return before.num_row_==after.num_row_ && before.num_col_==after.num_col_ &&
++      before.col_lower_==after.col_lower_ && before.col_upper_==after.col_upper_ &&
++      before.row_lower_==after.row_lower_ && before.row_upper_==after.row_upper_ &&
++      before.integrality_==after.integrality_ &&
++      highsGlobalCutMenuSnapshotMatches(domain,after,why);
++}
+ util::InstanceData mapped_slack_raw(bool tiny = false) {
+   const auto d=slack_data(tiny); const int n=d.item_count;
+   util::InstanceData raw; raw.num_primal_vars=2*n; raw.ul_num_primal_vars=raw.ll_num_primal_vars=n;
+@@ -721,6 +758,123 @@ int main() {
+   Highs menu_probe; menu_probe.passOptions(menu_target.getOptions()); menu_probe.passModel(menu_target.getModel());
+   check(!menu_probe.getGlobalCutMenuRegistration(),"registered main menu never leaks through a model/options probe copy");
+   unsetenv("HBS_CONIC_EXCHANGE_GLOBAL_MENU");
++  unsetenv("HBS_RADIAL_POLICY_BOUND");
++  const auto private_data=private_raw();
++  Highs private_target; util::hgs_init(private_target); private_target.setOptionValue("threads",1);
++  util::ModelBuilder::hpr(private_target,private_data);
++  check(private_target.addComplementarityPair(2,3)==HighsStatus::kOk,
++        "private no-rank metadata instrument is live");
++  const auto private_before=private_target.getLp();
++  cuts::Settings private_settings=root; private_settings.private_rank=true;
++  private_settings.slack_assisted=private_settings.slack_rank_three=true;
++  private_settings.activation_override=true; private_settings.activate=false;
++  const auto private_off=cuts::prepare_private_rank(private_target,private_data,5.,private_settings);
++  check(!private_off.enabled && private_off.worker_radial_solves==0 && unchanged(private_before,private_target),
++        "inactive private parent performs no worker radial/conic work or main mutation");
++  cuts::Settings private_environment=private_settings; private_environment.activation_override=false;
++  setenv("HBS_CONIC_EXCHANGE_CUTS","0",1);
++  const auto private_parent_off=cuts::prepare_private_rank(private_target,private_data,5.,private_environment);
++  check(!private_parent_off.enabled && private_parent_off.worker_radial_solves==0 && unchanged(private_before,private_target),
++        "explicit conic parent off prevents the private child from creating worker work");
++  setenv("HBS_CONIC_EXCHANGE_CUTS","1",1);
++  private_settings.activate=true;
++  setenv("HBS_RADIAL_POLICY_BOUND","0",1);
++  const auto private_radial_off=cuts::prepare_private_rank(private_target,private_data,5.,private_settings);
++  check(private_radial_off.enabled && private_radial_off.worker_radial_solves==0 &&
++        private_radial_off.probes==0 && unchanged(private_before,private_target),
++        "explicit radial disable blocks the private companion before any worker solve");
++  unsetenv("HBS_RADIAL_POLICY_BOUND");
++  cuts::Settings no_private_time=private_settings; no_private_time.time_limit=0.;
++  const auto private_zero=cuts::prepare_private_rank(private_target,private_data,5.,no_private_time);
++  check(private_zero.worker_radial_solves==0 && private_zero.probes==0 && unchanged(private_before,private_target),
++        "zero private allowance performs no worker solves and leaves main exact");
++  cuts::Settings no_private_slack=private_settings; no_private_slack.slack_assisted=false;
++  const auto private_no_parent=cuts::prepare_private_rank(private_target,private_data,5.,no_private_slack);
++  check(private_no_parent.worker_radial_solves==0 && private_no_parent.probes==0 && unchanged(private_before,private_target),
++        "private request cannot activate a missing slack parent");
++  const auto private_empty=cuts::prepare_private_rank(private_target,private_data,5.,private_settings);
++  check(private_empty.matched && private_empty.worker_radial_solves==7 && private_empty.worker_radial_added==1 &&
++        private_empty.worker_rank==0 && !private_empty.rank_found && private_empty.payload_rows==0 &&
++        private_empty.added==0 && private_empty.registered==0 && unchanged(private_before,private_target) &&
++        !private_target.getGlobalCutMenuRegistration(),
++        "real private radial proof and no-rank preparation discard every worker row and preserve main exactly");
++  // Independent publication control: this known global rank row was proved
++  // above from the three typed clauses. The preceding private floor/base
++  // rows are deliberately present and must NEVER be published.
++  const auto publish_raw=private_raw(true);
++  auto construct_publication=[&](Highs& main,Highs& worker) {
++    util::hgs_init(main); main.setOptionValue("threads",1); util::ModelBuilder::hpr(main,publish_raw);
++    check(main.addComplementarityPair(4,5)==HighsStatus::kOk,"private publication pair guard instrument is live");
++    worker.passOptions(main.getOptions()); worker.passModel(main.getModel());
++    const HighsInt profit_index[]={4,5,6,7}; const double profit_value[]={1.5,1.,1.,1.5};
++    check(worker.addRow(.5,kHighsInf,4,profit_index,profit_value)==HighsStatus::kOk,
++          "worker-only certified floor is present before the conic row range");
++    const int first=worker.getNumRow();
++    const HighsInt base_index[]={3,4,5,6,7}; const double base_value[]={3.,5.,-2.,1.,3.};
++    check(worker.addRow(0.,kHighsInf,5,base_index,base_value)==HighsStatus::kOk,
++          "worker-only ordinary slack base precedes the final rank");
++    const HighsInt rank_index[]={0,3,4,5,6,7}; const double rank_value[]={3.,3.,7.,-1.,-1.,9.};
++    check(worker.addRow(0.,kHighsInf,6,rank_index,rank_value)==HighsStatus::kOk,
++          "independently proved common rank is the final worker row");
++    return first;
++  };
++  cuts::Stats known_prepared; known_prepared.matched=true; known_prepared.added=2;
++  known_prepared.slack_added=1; known_prepared.slack_rank_added=1;
++  Highs publish_static,publish_worker; const int publish_first=construct_publication(publish_static,publish_worker);
++  const auto publish_before=publish_static.getLp(); std::string publish_reason;
++  check(cuts::publish_final_private_rank(publish_static,publish_worker,publish_raw,publish_first,
++                                       known_prepared,false,publish_reason),
++        "known final private rank reaches static main delivery through the real publisher");
++  HighsLp published=publish_static.getLp(); published.a_matrix_.ensureRowwise();
++  const int published_row=publish_before.num_row_;
++  std::vector<HighsInt> published_index; std::vector<double> published_value;
++  for(HighsInt k=published.a_matrix_.start_[published_row];k<published.a_matrix_.start_[published_row+1];++k) {
++    published_index.push_back(published.a_matrix_.index_[k]); published_value.push_back(published.a_matrix_.value_[k]);
++  }
++  check(publish_static.getNumRow()==publish_before.num_row_+1 &&
++        published_index==std::vector<HighsInt>({0,3,4,5,6,7}) &&
++        published_value==std::vector<double>({3,3,7,-1,-1,9}) && published.row_lower_[published_row]==0. &&
++        published.col_lower_==publish_before.col_lower_ && published.col_upper_==publish_before.col_upper_ &&
++        published.integrality_==publish_before.integrality_ && published.bilevel_.pairs.size()==1 &&
++        published.bilevel_.pairs[0].first==4 && published.bilevel_.pairs[0].second==5 &&
++        !publish_static.getGlobalCutMenuRegistration(),
++        "static publication copies exactly one mapped rank row, no worker floor/base or changed boxes/types/pairs");
++  Highs publish_passive,passive_worker; const int passive_first=construct_publication(publish_passive,passive_worker);
++  const auto passive_before=publish_passive.getLp();
++  check(cuts::publish_final_private_rank(publish_passive,passive_worker,publish_raw,passive_first,
++                                       known_prepared,true,publish_reason),
++        "known final private rank reaches passive main-owned registration");
++  const auto private_registration=publish_passive.getGlobalCutMenuRegistration();
++  check(private_registration && private_registration->rows.size()==1 &&
++        private_registration->rows[0].index==published_index && private_registration->rows[0].value==published_value &&
++        private_registration->snapshot.num_row_==passive_before.num_row_ && unchanged(passive_before,publish_passive),
++        "passive snapshot belongs to untouched main and excludes every worker-only proof/base row");
++  Highs private_clone; private_clone.passOptions(publish_passive.getOptions()); private_clone.passModel(publish_passive.getModel());
++  check(!private_clone.getGlobalCutMenuRegistration(),"private rank registration cannot leak through a worker model/options copy");
++  check(!cuts::publish_final_private_rank(publish_passive,passive_worker,publish_raw,passive_first,
++                                        known_prepared,true,publish_reason) &&
++        publish_passive.getGlobalCutMenuRegistration()==private_registration && unchanged(passive_before,publish_passive),
++        "private passive publication cannot overwrite an existing owner menu");
++  Highs guard_main,guard_worker; const int guard_first=construct_publication(guard_main,guard_worker);
++  const auto guard_before=guard_main.getLp();
++  auto no_rank_prepared=known_prepared; no_rank_prepared.slack_rank_added=0;
++  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,no_rank_prepared,false,publish_reason) &&
++        unchanged(guard_before,guard_main),"missing final-rank provenance publishes no ordinary worker rows");
++  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,known_prepared,false,publish_reason,0.) &&
++        unchanged(guard_before,guard_main),"expired publication budget leaves the main target unchanged");
++  guard_worker.changeColBounds(0,-1.,1.);
++  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,known_prepared,false,publish_reason) &&
++        unchanged(guard_before,guard_main),"relaxed worker proof-domain bound refuses final rank publication");
++  guard_worker.changeColBounds(0,0.,1.); guard_worker.changeColIntegrality(0,HighsVarType::kInteger);
++  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,known_prepared,false,publish_reason),
++        "retained integer worker type refuses private rank publication");
++  guard_worker.changeColIntegrality(0,HighsVarType::kContinuous); guard_worker.passColName(0,"stale-private-column");
++  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,known_prepared,false,publish_reason),
++        "changed worker name/index prefix refuses private rank publication");
++  guard_worker.passColName(0,publish_raw.primal_vars.name(0)); guard_worker.clearComplementarityData();
++  check(!cuts::publish_final_private_rank(guard_main,guard_worker,publish_raw,guard_first,known_prepared,false,publish_reason) &&
++        unchanged(guard_before,guard_main),"removed worker pair premise refuses final private rank publication");
++  unsetenv("HBS_CONIC_EXCHANGE_PRIVATE_RANK");
+   unsetenv("HBS_CONIC_EXCHANGE_CUTS");
+   return hbs_test::failures ? 1 : 0;
+ }
+diff --git a/highs/bilevel/core/conic_exchange_cuts.cpp b/highs/bilevel/core/conic_exchange_cuts.cpp
+index 9209979d2..5d5cb49a3 100644
+--- a/highs/bilevel/core/conic_exchange_cuts.cpp
++++ b/highs/bilevel/core/conic_exchange_cuts.cpp
+@@ -1,4 +1,5 @@
+ #include <bilevel/core/conic_exchange_cuts.h>
++#include <bilevel/core/radial_policy_bound.h>
+ #include <Highs.h>
+ #include <bilevel/data/aux_lp.h>
+ #include <bilevel/data/env_flag.hpp>
+@@ -258,6 +259,7 @@ int env_integer(const char* name, int fallback, int maximum) {
+ bool enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_CUTS", false); }
+ bool rank_three_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_RANK_THREE_CUTS", false); }
+ bool slack_rank_three_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS",false); }
++bool private_rank_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_PRIVATE_RANK",false); }
+ bool slack_floor_cap_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP",false); }
+ bool slack_assisted_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_CUTS", false); }
+ bool global_menu_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_GLOBAL_MENU", false); }
+@@ -1130,4 +1132,160 @@ Stats prepare_global_menu(Highs& target, const util::InstanceData& raw, double w
+   } catch (const std::exception& e) { return finish(e.what()); }
+ }
+ 
++
++bool publish_final_private_rank(Highs& target, const Highs& worker,
++                               const util::InstanceData& raw,
++                               int first, const Stats& prepared,
++                               bool passive, std::string& reason,double wall_cap) {
++  auto refuse=[&](const std::string& why) { reason=why; return false; };
++  const auto start=Clock::now();
++  if (!ieee() || std::isnan(wall_cap) || wall_cap<=0)
++    return refuse("private rank publication has no valid time allowance");
++  if (!prepared.matched || prepared.slack_rank_added!=1 || prepared.added<1 ||
++      prepared.added>20 || first<target.getNumRow() ||
++      first>worker.getNumRow() || worker.getNumRow()-first!=prepared.added ||
++      worker.getNumCol()!=target.getNumCol())
++    return refuse("private rank final-row provenance refused");
++  if (raw.num_primal_vars<=0 || raw.num_primal_vars>target.getNumCol() ||
++      raw.primal_vars.size()!=raw.num_primal_vars)
++    return refuse("private rank original primal prefix missing");
++  const auto& target_lp=target.getLp();
++  if (!target_lp.integrality_.empty()) {
++    if (target_lp.integrality_.size()!=std::size_t(target.getNumCol()))
++      return refuse("private rank target type vector incomplete");
++    for (auto type:target_lp.integrality_) if (type!=HighsVarType::kContinuous)
++      return refuse("private rank target requires continuous columns");
++  }
++  for (int j=0;j<raw.num_primal_vars;++j)
++    if (target_lp.col_names_.size()<=std::size_t(j) ||
++        target_lp.col_names_[j]!=raw.primal_vars.name(j))
++      return refuse("private rank original primal name/index guard failed");
++  // The immutable publication domain is MAIN. Worker-only RP and base rows
++  // are guidance, never premises copied into a registration snapshot.
++  HighsGlobalCutMenuRegistration domain;
++  domain.snapshot=target_lp; domain.snapshot.a_matrix_.ensureRowwise();
++  if (!highsGlobalCutMenuSnapshotMatches(domain,worker.getLp(),reason)) return false;
++  double tiny=0;
++  if (target.getOptionValue("small_matrix_value",tiny)!=HighsStatus::kOk ||
++      !std::isfinite(tiny) || tiny<0 || tiny>=1)
++    return refuse("private rank target coefficient threshold refused");
++  HighsLp lp=worker.getLp(); lp.a_matrix_.ensureRowwise();
++  const int r=lp.num_row_-1;
++  if (!std::isfinite(lp.row_lower_[r]) || lp.row_upper_[r]!=kHighsInf)
++    return refuse("private rank final certificate is not finite >=");
++  HighsGlobalCutMenuRow row; row.lower=lp.row_lower_[r]; row.family=1;
++  int previous=-1;
++  for (HighsInt k=lp.a_matrix_.start_[r];k<lp.a_matrix_.start_[r+1];++k) {
++    const HighsInt j=lp.a_matrix_.index_[k]; const double v=lp.a_matrix_.value_[k];
++    if (j<=previous || j<0 || j>=raw.num_primal_vars || !std::isfinite(v) ||
++        std::abs(v)<=tiny)
++      return refuse("private rank final support or target omission refused");
++    previous=int(j); row.index.push_back(j); row.value.push_back(v);
++  }
++  if (row.index.empty()) return refuse("private rank final row is empty");
++  if (!(wall_cap-elapsed(start)>0))
++    return refuse("private rank deadline during final extraction");
++  if (passive) {
++    if (target.getGlobalCutMenuRegistration())
++      return refuse("private rank refuses to replace an existing owner menu");
++    if (target.setGlobalCutMenu({row})!=HighsStatus::kOk)
++      return refuse("private rank main-domain menu registration refused");
++  } else if (target.addRow(row.lower,kHighsInf,HighsInt(row.index.size()),
++                           row.index.data(),row.value.data())!=HighsStatus::kOk)
++    return refuse("private rank static row delivery refused");
++  reason=passive ? "one final private rank row registered on main domain" :
++                   "one final private rank row added to main model";
++  return true;
++}
++
++PrivateRankStats prepare_private_rank(Highs& target,const util::InstanceData& raw,
++                                     double wall_cap,const Settings& settings) {
++  PrivateRankStats result;
++  result.enabled=settings.private_rank &&
++      (settings.activation_override ? settings.activate : enabled());
++  if (!result.enabled) return result;
++  const auto start=Clock::now(); result.passive=global_menu_enabled();
++  auto finish=[&](const std::string& why) {
++    result.reason=why; result.seconds=elapsed(start);
++    if (!settings.quiet)
++      std::cout << "[conic-private-rank] matched=" << result.matched
++                << " delivery=" << (result.passive ? "passive" : "static")
++                << " worker_radial_added=" << result.worker_radial_added
++                << " radial_solves=" << result.worker_radial_solves
++                << " radial_iterations=" << result.worker_radial_iterations
++                << " radial_seconds=" << result.radial_seconds
++                << " profit_floor=" << result.profit_floor
++                << " worker_prepared=" << result.worker_prepared
++                << " worker_base=" << result.worker_base << " worker_rank=" << result.worker_rank
++                << " rank_found=" << result.rank_found << " payload_rows=" << result.payload_rows
++                << " main_added=" << result.added << " registered=" << result.registered
++                << " selectors=" << result.selectors << " probes=" << result.probes
++                << " conic_iterations=" << result.worker_conic_iterations
++                << " seconds=" << result.seconds << " reason=" << why << '\n';
++    return result;
++  };
++  if (!settings.slack_assisted || !settings.slack_rank_three)
++    return finish("private rank requires active slack and common-resource rank children");
++  if (std::getenv("HBS_RADIAL_POLICY_BOUND") && !radial_policy_bound::enabled())
++    return finish("private radial companion explicitly disabled");
++  if (!ieee() || !std::isfinite(settings.time_limit) || settings.time_limit<=0 ||
++      !std::isfinite(settings.probe_time_limit) || settings.probe_time_limit<=0 ||
++      std::isnan(wall_cap) || wall_cap<=0 || settings.max_rounds<=0 || settings.max_rounds>3 ||
++      settings.max_cuts<=1 || settings.max_selectors<=0 || settings.max_simplex_iterations<=0)
++    return finish("no valid private rank shared allowance");
++  if (target.getOptions().threads!=1 || target.getOptions().user_objective_scale!=0 ||
++      target.getOptions().user_bound_scale!=0)
++    return finish("private rank requires threads=1 and unscaled main model");
++  const double allowance=std::min({5.,settings.time_limit,wall_cap});
++  auto remaining=[&]() { return allowance-elapsed(start); };
++  if (!radial_policy_bound::enabled_for(raw,true,true))
++    return finish("private rank requires strict high-resource multi-budget packing");
++  if (!(remaining()>0)) return finish("private rank deadline before clone");
++  try {
++    Highs worker;
++    check(worker.passOptions(target.getOptions()),"private rank clone options");
++    check(worker.setOptionValue("output_flag",false),"private rank clone quiet option");
++    check(worker.passModel(target.getModel()),"private rank worker model");
++    if (worker.getGlobalCutMenuRegistration())
++      return finish("private rank clone unexpectedly inherited an owner menu");
++    const int original_rows=worker.getNumRow(), original_columns=worker.getNumCol();
++    if (!(remaining()>0)) return finish("private rank deadline before radial proof");
++    radial_policy_bound::Settings radial;
++    radial.activation_override=radial.activate=true;
++    radial.automatic_companion=true; radial.automatic_exact=false;
++    radial.deferred_delivery=false; radial.quiet=true;
++    radial.time_limit=remaining();
++    const auto proof=radial_policy_bound::add_root_bound(worker,raw,remaining(),radial);
++    result.worker_radial_added=proof.added; result.worker_radial_solves=proof.lp_solves;
++    result.worker_radial_iterations=proof.simplex_iterations; result.radial_seconds=proof.seconds;
++    result.profit_floor=proof.lower_bound;
++    if (!proof.valid || !std::isfinite(proof.lower_bound) || !(proof.lower_bound>0))
++      return finish("private rank radial proof refused: "+proof.reason);
++    result.matched=true;
++    if (worker.getNumCol()!=original_columns || worker.getNumRow()!=original_rows+proof.added || proof.queued)
++      return finish("private rank worker radial row/prefix provenance refused");
++    const int first=worker.getNumRow();
++    if (!(remaining()>0)) return finish("private rank deadline before conic preparation");
++    Settings work=settings; work.private_rank=false; work.quiet=true;
++    work.activation_override=work.activate=true;
++    work.certified_profit_floor=proof.lower_bound;
++    work.time_limit=remaining();
++    const auto prepared=add_root_cuts(worker,raw,remaining(),work);
++    result.worker_prepared=prepared.added; result.worker_rank=prepared.slack_rank_added;
++    result.worker_base=prepared.added-prepared.slack_rank_added;
++    result.selectors=prepared.selector_solves; result.probes=prepared.probes;
++    result.worker_conic_iterations=prepared.simplex_iterations;
++    if (!prepared.matched || prepared.slack_rank_added!=1)
++      return finish("private rank found no publishable final rank: "+prepared.reason);
++    result.rank_found=true;
++    if (!(remaining()>0)) return finish("private rank deadline before final publication");
++    std::string reason;
++    if (!publish_final_private_rank(target,worker,raw,first,prepared,result.passive,reason,remaining()))
++      return finish(reason);
++    result.payload_rows=1;
++    if (result.passive) result.registered=1; else result.added=1;
++    return finish(reason);
++  } catch (const std::exception& e) { return finish(e.what()); }
++}
++
+ }  // namespace highs::bilevel::core::conic_exchange_cuts
+diff --git a/highs/bilevel/core/conic_exchange_cuts.h b/highs/bilevel/core/conic_exchange_cuts.h
+index 80cea194c..dc17eb576 100644
+--- a/highs/bilevel/core/conic_exchange_cuts.h
++++ b/highs/bilevel/core/conic_exchange_cuts.h
+@@ -31,6 +31,7 @@ struct Settings {
+   bool slack_floor_cap = false;
+   double certified_profit_floor = 0.0;
+   bool slack_rank_three = false;
++  bool private_rank = false;
+   // Internal clone preparation may suppress delivery-style diagnostics.
+   bool quiet = false;
+ };
+@@ -150,11 +151,25 @@ struct Stats {
+   std::string reason;
+ };
+ 
++// Separate counters: private worker rows are never main conic deliveries.
++struct PrivateRankStats {
++  bool enabled = false, matched = false, passive = false, rank_found = false;
++  int added = 0, registered = 0, payload_rows = 0;
++  int worker_radial_added = 0, worker_radial_solves = 0;
++  long long worker_radial_iterations = 0;
++  int worker_prepared = 0, worker_base = 0, worker_rank = 0;
++  int selectors = 0, probes = 0;
++  long long worker_conic_iterations = 0;
++  double profit_floor = 0.0, radial_seconds = 0.0, seconds = 0.0;
++  std::string reason;
++};
++
+ bool enabled();
+ bool rank_three_enabled();
+ bool slack_assisted_enabled();
+ bool slack_floor_cap_enabled();
+ bool slack_rank_three_enabled();
++bool private_rank_enabled();
+ bool global_menu_enabled();
+ double root_time_limit();
+ int root_round_limit();
+@@ -233,5 +248,21 @@ Stats prepare_global_menu(Highs& target, const util::InstanceData& raw,
+ Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
+                     double wall_cap = kLpInf,
+                     const Settings& settings = Settings());
++// Internal caller-certified publication boundary, also used by exact-row
++// controls. The caller must prove the final worker row globally valid on
++// target's ORIGINAL proof domain. Stats are provenance, not a validity proof.
++// All other worker rows (including radial guidance) are discarded.
++bool publish_final_private_rank(Highs& target, const Highs& worker,
++                               const util::InstanceData& raw,
++                               int conic_first_row, const Stats& prepared,
++                               bool passive, std::string& reason,
++                               double wall_cap = kLpInf);
++// Entire radial proof, base preparation and rank search stay in one private
++// clone, within the existing five-second total allowance. A certified final
++// rank supplies exactly one static row or passive menu row; otherwise zero.
++PrivateRankStats prepare_private_rank(Highs& target,
++                                     const util::InstanceData& raw,
++                                     double wall_cap = kLpInf,
++                                     const Settings& settings = Settings());
+ }  // namespace highs::bilevel::core::conic_exchange_cuts
+ #endif
+diff --git a/highs/bilevel/core/kkt_reformulation.cpp b/highs/bilevel/core/kkt_reformulation.cpp
+index ec9b20bdc..533c261e0 100644
+--- a/highs/bilevel/core/kkt_reformulation.cpp
++++ b/highs/bilevel/core/kkt_reformulation.cpp
+@@ -1120,9 +1120,13 @@ KktReformulation::add_conic_exchange_root_cuts(Real wall_cap)
+         settings.slack_assisted = policy.slack_assisted;
+         settings.slack_floor_cap = settings.slack_assisted && conic_exchange_cuts::slack_floor_cap_enabled();
+         settings.slack_rank_three = settings.slack_assisted && conic_exchange_cuts::slack_rank_three_enabled();
++        settings.private_rank = conic_exchange_cuts::private_rank_enabled();
+         // Cache is p'y from the raw radial proof. The deferred-floor owner
+         // adds the objective offset separately; do not subtract it here.
+         settings.certified_profit_floor = radial_certified_floor_;
++        if (settings.private_rank)
++          return conic_exchange_cuts::prepare_private_rank(model_,
++              *response_certificate_data_, wall_cap, settings).added;
+         if (policy.global_menu)
+           return conic_exchange_cuts::prepare_global_menu(model_,
+               *response_certificate_data_, wall_cap, settings).added;
+diff --git a/highs/bilevel/core/radial_policy_bound.cpp b/highs/bilevel/core/radial_policy_bound.cpp
+index 5ebdb5fbc..7a9fc1abf 100644
+--- a/highs/bilevel/core/radial_policy_bound.cpp
++++ b/highs/bilevel/core/radial_policy_bound.cpp
+@@ -281,7 +281,7 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
+   auto finish = [&](const std::string& reason) {
+     stats.reason = reason;
+     stats.seconds = std::chrono::duration<double>(Clock::now() - start).count();
+-    std::cout << "[radial-policy-bound] matched=" << stats.matched
++    if (!settings.quiet) std::cout << "[radial-policy-bound] matched=" << stats.matched
+               << " branches=" << stats.branches << '/' << stats.expected_branches
+               << " added=" << stats.added << " queued=" << stats.queued
+               << " delivery=" << (stats.deferred_delivery ? "late" : "early")
+diff --git a/highs/bilevel/core/radial_policy_bound.h b/highs/bilevel/core/radial_policy_bound.h
+index 8d8d2a421..21ee225ab 100644
+--- a/highs/bilevel/core/radial_policy_bound.h
++++ b/highs/bilevel/core/radial_policy_bound.h
+@@ -12,6 +12,9 @@ namespace highs::bilevel::core::radial_policy_bound {
+ struct Settings {
+   bool activation_override = false;
+   bool activate = false;
++  // Private preparation logs its own counters and must not report worker
++  // rows as deliveries on the owning main model.
++  bool quiet = false;
+   double time_limit = 5.0;
+   bool deferred_delivery = false;
+   bool automatic_exact = false;
+diff --git a/highs/bilevel/docs/solver_options.md b/highs/bilevel/docs/solver_options.md
+index 957a8d18e..6414b5fa8 100644
+--- a/highs/bilevel/docs/solver_options.md
++++ b/highs/bilevel/docs/solver_options.md
+@@ -431,6 +431,7 @@ that gate has never removed anything in practice.
+ | `HBS_CONIC_EXCHANGE_SLACK_CUTS` | experimental one-resource-slack assisted conic conflicts |72 exact no-LP mined directions cover9/10 saved root points; analytical two-item strictness on exact floor/cutoff face; Release221bilevel/4focused tests pass;10real mechanism checks each add10slack rows; matched30-log screen running | **default off**, requires conic parent | `0/1`, default `0` | Reuses up to100 positive selector support/weight candidates, including failed full-cone profit candidates as guidance only. Singleton, full-support and one-donor-deletion bases independently certify strict profit and every nonomitted genuine follower resource; the omitted row must have a certified positive directional increase. Its normalized slack supplies an additional blocker. At most10 dense rows,10000 mining candidates, within the shared5s/3rounds/20TOTAL rows; mining adds no dedicated LP/probe; successful rows may keep later parent rounds active within those budgets. Combined >= coefficients round upward, RHS downward; omitted tiny positive terms receive unit-box compensation. Rank child remains independent. Explicit off/on values are retained by resolved policies. A future approved bundled automatic profile may supply unset-on while explicit parent1 preserves the legacy unset-off child default; the release profile is currently disabled. |
+ | `HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP` | certified-profit-floor residual caps for slack conic conflicts | Release build, 32 focused and all 222 bilevel cases, 2071 ordinary assertions in 116 cases, and C API pass; seven-case timing running | **default off**, requires active conic/slack and an owner-certified positive p'y floor | `0/1`, default `0` | KKT passes its cached valid raw radial/optimized profit floor, without objective offset. The child never infers a floor from arbitrary rows, incumbents or probe objectives and does not activate radial work. Greedy ratio ordering selects a multiplier; per-resource min-cover Lagrangian residuals are independently rounded downward, residual cap M upward. The same independently recertified slack directions use M in place of capacity b; combined >= coefficients round upward and RHS down, with existing tiny positive unit-box compensation. Caps are computed once per resource/preparation, without LPs, inside the existing shared5s/3rounds/20TOTAL rows and ten-slack-row limits. Missing/invalid/zero premises safely retain plain slack rows and report fallback. Static or global-menu delivery retains the established owner; no branch/heuristic policy change. Mathematical floor validity does not require an installed floor row, but the current KKT cache is populated only by the existing radial producers. |
+ | `HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS` | common-resource rank-two unions of three slack clauses | Release build, 32 focused and all 222 bilevel tests, ordinary and C API pass; actual publication on 3/7 cases; timing pending | **default off**, requires active conic/slack | `0/1`, default `0` | Independently recertifies at most100 typed cap/donor clauses, grouped by genuine follower resource. Three pairwise-intersecting edges with empty triple intersection prove zero-hitting rank2 and give M*sum_R(x+y)-M*sum_D(y)+2*F_s*y>=2*b_s-M*abs(D). Uses the original capacity or the independently certified floor cap consistently. Inspects at most10000 triples inside the existing shared5s allowance, with no added LP or branch change. Reserves one total row: nominal20 prepares the same19-row base as a maxcuts19 control; the extra rank row is considered only after base probes/delivery finish. Bounded extra algebraic collection preserves ordinary cut order, but its charged overhead can affect deadline-limited preparation. Emits at most one rank row, keeps the hard20 cap, rounds >= coefficients upward/RHS down and compensates positive tiny omissions with unit boxes. Ordinary preparation exceptions disable final rank delivery. |
++| `HBS_CONIC_EXCHANGE_PRIVATE_RANK` | private radial/base preparation with rank-only main payload | source/tests prepared; central validation and seven-case measurement pending | **default off**, requires active conic/slack/common-resource rank children | `0/1`, default `0` | Clones the main model, computes the independently certified radial profit floor and inserts any floor row only in that worker, then prepares the existing bounded ordinary base plus final common-resource rank there. Publishes exactly the final certified rank row or nothing: static one-row insertion by default, one passive main-owned menu row when GLOBAL_MENU is set. Worker floor/base rows never enter main; no-rank cases leave all main rows, boxes, types and metadata unchanged. One shared5s allowance includes clone, radial, conic and extraction; no added per-node LP, branch or incumbent policy. The radial helper runs its strict LP-LP companion proof without an exact-gap upper seed and suppresses nested delivery logs. Explicit RADIAL_POLICY_BOUND=0 refuses before any private solve; independent explicit radial=1 retains its existing main behavior. Publication checks final-row counts/provenance, original primal support, target thresholds and the complete main proof-domain prefix against worker; passive snapshot is built from main and never replaces an existing owner menu. Dedicated conic-private-rank logs separate worker radial/base/rank counts from main_added/registered/payload_rows. The release automatic selector remains disabled; a rank gate avoids unproductive main rows, while private preparation still costs time on no-rank cases. |
+ | `HBS_CONIC_EXCHANGE_GLOBAL_MENU` | experimental passive global delivery of clone-prepared conic rows | Full build,5 focused/all222 bilevel tests,2071ordinary assertions/116cases and C API test pass; actual depth2 delivery and aging reinsertion proven with identical test-only plunge cadence; seven-case seed0 menu-unit/control approximately1.006, bundle/control1.113; keep off | **default off**, requires conic parent | `0/1`, default `0` | Replaces main-model static conic insertion with bounded private-worker preparation. Only worker-appended certified original-primal rows are extracted and registered on the owning Highs instance; no registration travels through HighsLp/Options/model copies or sub-MIPs. Main rows/bounds/pairs/types remain unchanged during preparation and ordinary root processing. Every presolve epoch serially maps strict untransformed affine-identity survivors, refusing missing/transformed/chosen/poisoned support or unsafe coefficient thresholds. Initial consumer requires explicit threads=1 and zero user scaling. After ordinary root-done hooks, rows are passively pooled with integral/propagate/clique flags false; ordinary node cut selection delivers them. A cached-menu separator reinserts only actually violated globally certified rows lost to normal aging, with no new node LP, generic callback, branching or propagation policy. Caller-certified immutable snapshots permit tighter bounds and appended constraints, but require unchanged objective and complete SD/capacity/floor premises; stale prefixes or removed/changed annotation premises refuse. Shared original5s/3round/20row preparation limits remain; logs distinguish prepared/registered/mapped/refused/seeded and the first actual non-root LP selection event, not total insertions. |
+ | `HBS_CONIC_EXCHANGE_SECONDS` | conic root shared allowance | 221bilevel tests and4focused conic controls pass | requires conic parent | finite0..5, default5; larger finite capped5, invalid uses5 | Includes probes, selector LP construction/solve, all-resource profit certification and delivery, also within remaining user deadline. Zero conic seconds also suppresses its automatic radial companion, without disabling an independent radial request or the existing single-budget automatic radial policy. |
+ | `HBS_CONIC_EXCHANGE_ROUNDS` | conic root probe/separation rounds | 221bilevel tests and4focused conic controls pass | requires conic parent | integer0..3, default3 | Annotated first-root point preferred, LPclonefallback; actual accepted sources/counters logged. Zero disables auxiliary work. Zero rounds suppresses the automatic bundle companion too; no new allowance or user flag selects a profile. |

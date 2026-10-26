@@ -12,6 +12,9 @@ namespace highs::bilevel::core::radial_policy_bound {
 struct Settings {
   bool activation_override = false;
   bool activate = false;
+  // Private preparation logs its own counters and must not report worker
+  // rows as deliveries on the owning main model.
+  bool quiet = false;
   double time_limit = 5.0;
   bool deferred_delivery = false;
   bool automatic_exact = false;

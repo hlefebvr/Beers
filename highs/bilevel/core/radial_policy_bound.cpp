@@ -281,7 +281,7 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   auto finish = [&](const std::string& reason) {
     stats.reason = reason;
     stats.seconds = std::chrono::duration<double>(Clock::now() - start).count();
-    std::cout << "[radial-policy-bound] matched=" << stats.matched
+    if (!settings.quiet) std::cout << "[radial-policy-bound] matched=" << stats.matched
               << " branches=" << stats.branches << '/' << stats.expected_branches
               << " added=" << stats.added << " queued=" << stats.queued
               << " delivery=" << (stats.deferred_delivery ? "late" : "early")
