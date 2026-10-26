@@ -619,7 +619,9 @@ SlackResult separate_slack(const Data& data, const std::vector<Certificate>& sou
 
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_cap,
                     const Settings& settings) {
-  Stats stats; stats.enabled = enabled(); if (!stats.enabled) return stats;
+  Stats stats;
+  stats.enabled = settings.activation_override ? settings.activate : enabled();
+  if (!stats.enabled) return stats;
   const auto start = Clock::now();
   auto finish = [&](const std::string& why) {
     stats.reason = why; stats.seconds = elapsed(start);
@@ -773,7 +775,9 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
 
 Stats prepare_global_menu(Highs& target, const util::InstanceData& raw, double wall_cap,
                           const Settings& settings) {
-  Stats result; result.enabled=enabled() && global_menu_enabled(); if (!result.enabled) return result;
+  Stats result;
+  result.enabled=(settings.activation_override ? settings.activate : enabled()) && global_menu_enabled();
+  if (!result.enabled) return result;
   const auto start=Clock::now();
   auto finish=[&](const std::string& reason) {
     result.reason=reason; result.seconds=elapsed(start);

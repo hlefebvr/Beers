@@ -47,21 +47,24 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         data_ = loader.get_instance_data();
         const auto price_policy = packing_cut_policy::resolve_price(
             data_, relaxation_mode_ == RelaxationMode::LP_LP);
-        // Match the automatic price family before optimality-based presolve.
-        // Ordinary nonmatches need neither a raw-data copy nor price work.
+        const auto conic_policy = packing_cut_policy::resolve_conic(
+            data_, relaxation_mode_ == RelaxationMode::LP_LP);
+        // Resolve automatic families before optimality-based presolve. Their
+        // ordinary misses add neither a raw-data copy nor auxiliary work.
         if (util::hbs_env_on("HBS_RESPONSE_CUTS", false) ||
             util::hbs_env_on("HBS_PACKING_STRATEGY_CUTS", false) ||
             util::hbs_env_on("HBS_PACKING_PRECEDENCE", false) ||
             util::hbs_env_on("HBS_PACKING_AGGREGATE", false) ||
             price_policy.row || price_policy.primal ||
-            radial_policy_bound::enabled_for(data_, relaxation_mode_ == RelaxationMode::LP_LP) ||
+            radial_policy_bound::enabled_for(data_, relaxation_mode_ == RelaxationMode::LP_LP,
+                                            conic_policy.radial_companion) ||
             optimized_radial_bound::enabled() ||
             radial_profit_cut::enabled() ||
             radial_cglp_cuts::enabled() ||
             radial_value_cglp::enabled() ||
             packing_maximality_cuts::enabled() ||
             packing_price_mixing_cuts::enabled() ||
-            conic_exchange_cuts::enabled() ||
+            (relaxation_mode_ == RelaxationMode::LP_LP && conic_policy.has_work()) ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
           response_certificate_data_ = std::make_unique<InstanceData>(data_);
@@ -987,10 +990,16 @@ KktReformulation::Count
 KktReformulation::add_radial_policy_root_bound(Real wall_cap)
       {
         radial_certified_floor_ = 0;
-        if (!response_certificate_data_ || !radial_policy_bound::enabled_for(
-            *response_certificate_data_, relaxation_mode_ == RelaxationMode::LP_LP)) return 0;
+        if (!response_certificate_data_) return 0;
+        const auto conic_policy = packing_cut_policy::resolve_conic(
+            *response_certificate_data_, relaxation_mode_ == RelaxationMode::LP_LP);
+        if (!radial_policy_bound::enabled_for(*response_certificate_data_,
+            relaxation_mode_ == RelaxationMode::LP_LP, conic_policy.radial_companion)) return 0;
         radial_policy_bound::Settings settings;
-        settings.automatic_exact = std::getenv("HBS_RADIAL_POLICY_BOUND") == nullptr;
+        settings.activation_override = settings.activate = true;
+        settings.automatic_companion = conic_policy.radial_companion;
+        settings.automatic_exact = !settings.automatic_companion &&
+            std::getenv("HBS_RADIAL_POLICY_BOUND") == nullptr;
         settings.deferred_delivery = util::hbs_env_on("HBS_RADIAL_POLICY_BOUND_LATE", false);
         const auto stats = radial_policy_bound::add_root_bound(model_,
             *response_certificate_data_, wall_cap, settings);
@@ -1094,19 +1103,22 @@ KktReformulation::add_packing_price_mixing_root_cuts(Real wall_cap)
 KktReformulation::Count
 KktReformulation::add_conic_exchange_root_cuts(Real wall_cap)
       {
-        if (!conic_exchange_cuts::enabled()) return 0;
         if (relaxation_mode_ != RelaxationMode::LP_LP) {
-          std::cout << "[conic-exchange-cuts] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          if (conic_exchange_cuts::enabled())
+            std::cout << "[conic-exchange-cuts] matched=0 added=0 reason=requires lp-lp relaxation\n";
           return 0;
         }
         if (!response_certificate_data_) return 0;
+        const auto policy = packing_cut_policy::resolve_conic(*response_certificate_data_, true);
+        if (!policy.has_work()) return 0;
         conic_exchange_cuts::Settings settings;
-        settings.time_limit = conic_exchange_cuts::root_time_limit();
-        settings.max_rounds = conic_exchange_cuts::root_round_limit();
-        settings.max_cuts = conic_exchange_cuts::root_cut_limit();
-        settings.rank_three = conic_exchange_cuts::rank_three_enabled();
-        settings.slack_assisted = conic_exchange_cuts::slack_assisted_enabled();
-        if (conic_exchange_cuts::global_menu_enabled())
+        settings.activation_override = settings.activate = true;
+        settings.time_limit = policy.seconds;
+        settings.max_rounds = policy.rounds;
+        settings.max_cuts = policy.max_cuts;
+        settings.rank_three = policy.rank_three;
+        settings.slack_assisted = policy.slack_assisted;
+        if (policy.global_menu)
           return conic_exchange_cuts::prepare_global_menu(model_,
               *response_certificate_data_, wall_cap, settings).added;
         return conic_exchange_cuts::add_root_cuts(model_,

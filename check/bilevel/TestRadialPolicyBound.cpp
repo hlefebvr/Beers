@@ -42,6 +42,36 @@ util::InstanceData make_raw(bool binary = false, double budget = 1.) {
   }
   return raw;
 }
+
+util::InstanceData companion_raw(bool binary = false) {
+  util::InstanceData raw;
+  constexpr int n = 2, resources = 6, budgets = 2;
+  raw.ul_num_primal_vars = raw.ll_num_primal_vars = n;
+  raw.num_primal_vars = 2*n;
+  raw.ul_num_primal_constraints = budgets;
+  raw.ll_num_primal_constraints = resources+n;
+  raw.num_primal_constraints = budgets+resources+n;
+  raw.constraint_sense.assign(raw.num_primal_constraints, '<');
+  raw.primal_vars.resize(2*n);
+  for (int r = 0; r < budgets; ++r) {
+    raw.constraint_sense[r] = '>'; raw.a.add_entry(r, -.5);
+    for (int j = 0; j < n; ++j) raw.A.add_entry(j, r, -1.);
+  }
+  for (int r = 0; r < resources; ++r) {
+    const int row = budgets+r;
+    raw.D.add_entry(n, row, r%2 ? 4. : 2.);
+    raw.D.add_entry(n+1, row, 2.);
+    raw.b.add_entry(row, r%2 ? 3. : 2.);
+  }
+  for (int j = 0; j < n; ++j) {
+    raw.primal_vars.add_entry(j, 0., 1., binary ? 'B' : 'C', "cx"+std::to_string(j));
+    raw.primal_vars.add_entry(n+j, 0., kHighsInf, 'C', "cy"+std::to_string(j));
+    raw.du.add_entry(n+j, 1.); raw.dl.add_entry(n+j, 1.);
+    const int gate = budgets+resources+j;
+    raw.C.add_entry(j, gate, 1.); raw.D.add_entry(n+j, gate, 1.); raw.b.add_entry(gate, 1.);
+  }
+  return raw;
+}
 }  // namespace
 
 int main() {
@@ -184,6 +214,76 @@ int main() {
         late_annotated.getLp().bilevel_.pairs[0].second == 3,
         "queued continuous-relaxation floor preserves target integer types and pair indices");
   unsetenv("HBS_RADIAL_POLICY_BOUND");
+  // Duplicate the two positive resources/budget so only the new companion
+  // class admits this target. With sum x<=1/2 the true follower value is at
+  // least1 (check the three leader-simplex vertices). The uniform radial
+  // policy minimum is9/10 at a=(1,1/2): min(1,3*(3/2)/5)=9/10.
+  const auto companion = companion_raw();
+  Highs companion_target;
+  util::hgs_init(companion_target); util::ModelBuilder::hpr(companion_target, companion);
+  check(companion_target.addComplementarityPair(2, 3) == HighsStatus::kOk,
+        "automatic companion control carries original-column pair metadata");
+  const int companion_rows = companion_target.getNumRow();
+  const auto companion_types = companion_target.getLp().integrality_;
+  radial::Settings companion_settings;
+  companion_settings.automatic_companion = true;
+  const auto legacy_off = radial::add_root_bound(companion_target, companion, 3., companion_settings);
+  check(!legacy_off.enabled && legacy_off.lp_solves == 0 && companion_target.getNumRow() == companion_rows,
+        "companion mode alone does not activate the public helper without an explicit activation override");
+  companion_settings.activation_override = companion_settings.activate = true;
+  const auto companion_on = radial::add_root_bound(companion_target, companion, 3., companion_settings);
+  check(companion_on.enabled && companion_on.automatic_companion && !companion_on.automatic_exact &&
+        companion_on.valid && companion_on.added == 1 && companion_on.branches == 7 &&
+        companion_on.lp_solves == 7 && companion_on.search_upper_bound == kLpInf &&
+        companion_on.lower_bound >= .9-1e-6 && companion_on.lower_bound <= .9+1e-9 &&
+        companion_target.getNumRow() == companion_rows+1 &&
+        companion_target.getLp().integrality_ == companion_types &&
+        companion_target.getLp().bilevel_.pairs.size() == 1 &&
+        companion_target.getLp().bilevel_.pairs[0].first == 2 &&
+        companion_target.getLp().bilevel_.pairs[0].second == 3,
+        "strict companion delivers the analytic nine-tenths floor without a gap-closing seed or metadata changes");
+  Highs exact_target;
+  util::hgs_init(exact_target); util::ModelBuilder::hpr(exact_target, companion);
+  radial::Settings exact_settings;
+  exact_settings.automatic_exact = true;
+  const auto exact_gap = radial::add_root_bound(exact_target, companion, 3., exact_settings);
+  check(exact_gap.enabled && exact_gap.automatic_exact && !exact_gap.automatic_companion &&
+        exact_gap.valid && exact_gap.added == 0 && exact_gap.lower_bound <= .9+1e-9 &&
+        exact_target.getNumRow() == companion_rows,
+        "existing automatic exact-gap mode refuses the loose nine-tenths floor on a problem with optimum one");
+  setenv("HBS_RADIAL_POLICY_BOUND", "1", 1);
+  radial::Settings explicit_off = companion_settings; explicit_off.activate = false;
+  const auto override_off = radial::add_root_bound(exact_target, companion, 3., explicit_off);
+  check(!override_off.enabled && override_off.lp_solves == 0 && exact_target.getNumRow() == companion_rows,
+        "explicit Settings disable retains no-work behavior even with a manual environment parent");
+  unsetenv("HBS_RADIAL_POLICY_BOUND");
+  const auto companion_wrong_class = radial::add_root_bound(exact_target, raw, 3., companion_settings);
+  check(companion_wrong_class.added == 0 && companion_wrong_class.lp_solves == 0,
+        "companion bypass is refused outside the selected high-resource multi-budget class");
+  Highs integer_companion;
+  const auto companion_binary = companion_raw(true);
+  util::hgs_init(integer_companion); util::ModelBuilder::hpr(integer_companion, companion_binary);
+  const auto integer_companion_types = integer_companion.getLp().integrality_;
+  const auto companion_integer = radial::add_root_bound(integer_companion, companion_binary, 3., companion_settings);
+  check(companion_integer.added == 0 && companion_integer.lp_solves == 0 &&
+        integer_companion.getLp().integrality_ == integer_companion_types,
+        "automatic companion refuses retained integer target columns before auxiliary work");
+  check(exact_target.passColName(0, "stale-companion-name") == HighsStatus::kOk,
+        "companion original-name mismatch instrument is live");
+  const auto stale_companion = radial::add_root_bound(exact_target, companion, 3., companion_settings);
+  check(stale_companion.lp_solves == 0 && stale_companion.added == 0,
+        "companion cannot interpret a renamed target prefix as the original raw columns");
+  check(exact_target.passColName(0, "cx0") == HighsStatus::kOk,
+        "restore companion target identity for no-work controls");
+  radial::Settings zero_companion = companion_settings; zero_companion.time_limit = 0.;
+  const auto companion_zero = radial::add_root_bound(exact_target, companion, 3., zero_companion);
+  check(companion_zero.lp_solves == 0 && companion_zero.added == 0,
+        "zero companion allowance performs no optimization or row delivery");
+  radial::Settings conflicting = companion_settings; conflicting.automatic_exact = true;
+  const auto companion_conflict = radial::add_root_bound(exact_target, companion, 3., conflicting);
+  check(companion_conflict.lp_solves == 0 && companion_conflict.added == 0,
+        "automatic exact and companion modes cannot silently override one another");
+
   highs::bilevel::core::vector_price_bound::Data cover_data;
   std::string reason;
   check(highs::bilevel::core::vector_price_bound::detect(raw, cover_data, reason),

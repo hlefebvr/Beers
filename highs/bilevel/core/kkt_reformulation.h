@@ -726,8 +726,8 @@ namespace highs::bilevel
       // absent).
       RealVector vi_cix_plus_, vi_cix_minus_, vi_lam_lo_, vi_lam_hi_;
       InstanceData   data_;
-      // Created for opt-in primal cuts or structurally matched automatic price
-      // bounds; nonmatching default runs do not copy the instance. LL presolve
+      // Created for requested primal cuts or resolved automatic packing
+      // policies; policy misses add no instance copy. LL presolve
       // can tighten selected follower bounds by optimality; those bounds cannot
       // restrict alternative responses used to certify a cut.
       std::unique_ptr<InstanceData> response_certificate_data_;

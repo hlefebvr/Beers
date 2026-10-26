@@ -8,6 +8,10 @@ class Highs;
 
 namespace highs::bilevel::core::conic_exchange_cuts {
 struct Settings {
+  // Resolved KKT policy only. Direct calls retain the established environment
+  // parent unless an explicit caller supplies this override.
+  bool activation_override = false;
+  bool activate = false;
   double time_limit = 5.0;
   double probe_time_limit = 0.5;
   int max_rounds = 3;

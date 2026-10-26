@@ -1,5 +1,6 @@
 #include <bilevel/core/packing_cut_policy.h>
 
+#include <bilevel/core/conic_exchange_cuts.h>
 #include <bilevel/core/vector_price_bound.h>
 #include <bilevel/data/env_flag.hpp>
 #include <cstdlib>
@@ -88,6 +89,89 @@ PriceRootPolicy resolve_price(const util::InstanceData& raw, bool lp_lp) {
     if (std::getenv("HBS_VECTOR_PRICE_WORK_SCALE"))
       policy.work_scale = vector_price_bound::root_work_scale();
   }
+  return policy;
+}
+
+ConicAutomaticProfile conic_automatic_profile() {
+  return ConicAutomaticProfile::kDisabled;
+}
+
+bool conic_automatic_class(int items, int resources, int budgets) {
+  return items > 0 && items <= 128 && resources > 5 && resources <= 32 &&
+      budgets > 1 && budgets <= 64;
+}
+
+ConicRootPolicy resolve_conic(const util::InstanceData& raw, bool lp_lp,
+                              ConicAutomaticProfile profile) {
+  constexpr const char* parent = "HBS_CONIC_EXCHANGE_CUTS";
+  ConicRootPolicy policy;
+  const bool parent_set = std::getenv(parent) != nullptr;
+  if (parent_set && !util::hbs_env_on(parent, false)) {
+    policy.reason = "explicit conic exchange parent disabled";
+    return policy;
+  }
+  if (parent_set) {
+    // Preserve unsupported manual requests for the producer's detailed
+    // refusal, including its separate LP-LP/target-type guard.
+    policy.enabled = true;
+    policy.reason = "explicit conic exchange activation; legacy child defaults";
+  } else {
+    if (profile == ConicAutomaticProfile::kDisabled) {
+      policy.reason = "automatic conic exchange profile held off pending review";
+      return policy;
+    }
+    if (!lp_lp) {
+      policy.reason = "automatic conic exchange requires lp-lp";
+      return policy;
+    }
+    const int n = raw.ll_num_primal_vars;
+    // Reject ordinary misses without traversing/copying raw matrices. These
+    // tentative resource dimensions become exact only after gate detection.
+    if (n <= 0 || n > 128 || raw.ul_num_primal_vars != n ||
+        raw.num_primal_vars != 2*n ||
+        raw.ll_num_primal_constraints < n ||
+        !conic_automatic_class(n, raw.ll_num_primal_constraints-n,
+                              raw.ul_num_primal_constraints)) {
+      policy.reason = "automatic conic exchange dimension class refused";
+      return policy;
+    }
+    vector_price_bound::Settings detection;
+    detection.max_items = 128;
+    detection.max_resources = 32;
+    detection.max_leader_budgets = 64;
+    vector_price_bound::Data data;
+    std::string refusal;
+    policy.matched = vector_price_bound::detect(raw, data, refusal, detection);
+    if (!policy.matched) {
+      policy.reason = "automatic conic exchange structure refused: " + refusal;
+      return policy;
+    }
+    policy.items = data.item_count;
+    policy.resources = static_cast<int>(data.follower_rows.size());
+    policy.budgets = static_cast<int>(data.leader_rows.size());
+    if (!conic_automatic_class(policy.items, policy.resources, policy.budgets)) {
+      policy.reason = "automatic conic exchange detected class refused";
+      return policy;
+    }
+    policy.enabled = policy.automatic = true;
+    policy.slack_assisted = profile == ConicAutomaticProfile::kSlackRadial;
+    policy.reason = policy.slack_assisted ?
+        "automatic strict multi-budget high-resource conic/slack/radial profile" :
+        "automatic strict multi-budget high-resource conic unit profile";
+  }
+  policy.seconds = conic_exchange_cuts::root_time_limit();
+  policy.rounds = conic_exchange_cuts::root_round_limit();
+  policy.max_cuts = conic_exchange_cuts::root_cut_limit();
+  policy.rank_three = conic_exchange_cuts::rank_three_enabled();
+  policy.global_menu = conic_exchange_cuts::global_menu_enabled();
+  if (std::getenv("HBS_CONIC_EXCHANGE_SLACK_CUTS"))
+    policy.slack_assisted = conic_exchange_cuts::slack_assisted_enabled();
+  // An independent explicit radial request/disable keeps its established
+  // owner and semantics. The companion is only the unset radial addition.
+  policy.radial_companion = policy.automatic &&
+      profile == ConicAutomaticProfile::kSlackRadial && policy.has_work() &&
+      std::getenv("HBS_RADIAL_POLICY_BOUND") == nullptr;
+  if (!policy.has_work()) policy.reason += "; explicit zero conic effort";
   return policy;
 }
 

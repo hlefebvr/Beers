@@ -10,9 +10,14 @@ class Highs;
 namespace highs::bilevel::core::radial_policy_bound {
 
 struct Settings {
+  bool activation_override = false;
+  bool activate = false;
   double time_limit = 5.0;
   bool deferred_delivery = false;
   bool automatic_exact = false;
+  // Only the resolved strict conic LP-LP bundle may request this mode. It
+  // installs the ordinary certified floor without the old exact-gap seed.
+  bool automatic_companion = false;
   int max_items = 2000;
   int max_resources = 64;
   int max_leader_budgets = 64;
@@ -35,6 +40,7 @@ struct BoundResult {
 struct Stats : BoundResult {
   bool enabled = false;
   bool automatic_exact = false;
+  bool automatic_companion = false;
   double search_upper_bound = kLpInf;
   bool matched = false;
   int added = 0;
@@ -43,9 +49,12 @@ struct Stats : BoundResult {
 };
 
 bool enabled();
-// Unset parent: only a single-budget, more-than-five-resource LP-LP
-// candidate; delivery additionally requires certified gap closure.
+// Unset parent: the legacy single-budget LP-LP path requires exact gap
+// closure. An explicit companion request instead checks the strict conic
+// high-resource/multi-budget LP-LP class; it does not select a release profile.
 bool enabled_for(const util::InstanceData& raw, bool lp_lp);
+bool enabled_for(const util::InstanceData& raw, bool lp_lp,
+                 bool automatic_companion);
 
 // A whole-problem bound from the follower-feasible radial availability
 // policy. Positive dense follower resources and a positive availability
@@ -56,7 +65,8 @@ BoundResult compute_bound(const vector_price_bound::Data& data,
                           const Settings& settings = Settings());
 
 // Broader manual global objective row; the KKT binding may request the
-// conservative automatic exact-gap policy. Shared raw packing detector.
+// conservative automatic exact-gap policy or the separately scoped companion.
+// Direct activation retains the legacy gate unless explicitly overridden.
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                      double wall_cap = kLpInf,
                      const Settings& settings = Settings());

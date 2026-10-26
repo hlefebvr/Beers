@@ -27,5 +27,44 @@ struct PriceRootPolicy {
 // Higher-resource automatic cached-primal use is restricted to LP-LP.
 PriceRootPolicy resolve_price(const util::InstanceData& raw, bool lp_lp);
 
+enum class ConicAutomaticProfile { kDisabled, kUnitOnly, kSlackRadial };
+
+// Release policy is deliberately held off until the complete eligible-class
+// paired evidence is reviewed. No environment knob selects an auto profile.
+ConicAutomaticProfile conic_automatic_profile();
+
+// Size/resource policy only: callers must separately establish the strict
+// original-data packing structure and the LP-LP/continuous-target contract.
+bool conic_automatic_class(int items, int resources, int budgets);
+
+struct ConicRootPolicy {
+  bool enabled = false;
+  bool automatic = false;
+  bool matched = false;
+  bool rank_three = false;
+  bool slack_assisted = false;
+  bool global_menu = false;
+  bool radial_companion = false;
+  double seconds = 5.0;
+  int rounds = 3;
+  int max_cuts = 20;
+  int items = 0;
+  int resources = 0;
+  int budgets = 0;
+  std::string reason;
+
+  bool has_work() const {
+    return enabled && seconds > 0.0 && rounds > 0 && max_cuts > 0;
+  }
+};
+
+// Explicit parent off returns before parsing children or inspecting raw data.
+// Explicit on retains legacy manual producer admission/child defaults. Unset
+// uses only the selected structural automatic profile. The explicit profile
+// parameter lets pure tests exercise alternatives without a global switch.
+ConicRootPolicy resolve_conic(
+    const util::InstanceData& raw, bool lp_lp,
+    ConicAutomaticProfile profile = conic_automatic_profile());
+
 }  // namespace highs::bilevel::core::packing_cut_policy
 #endif

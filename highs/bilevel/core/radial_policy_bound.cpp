@@ -1,4 +1,5 @@
 #include <bilevel/core/radial_policy_bound.h>
+#include <bilevel/core/packing_cut_policy.h>
 
 #include <Highs.h>
 #include <bilevel/data/aux_lp.h>
@@ -137,8 +138,25 @@ double repaired_lower(const HighsLp& lp, const HighsSolution& solution) {
 bool enabled() { return util::hbs_env_on("HBS_RADIAL_POLICY_BOUND", false); }
 
 bool enabled_for(const util::InstanceData& raw, bool lp_lp) {
+  return enabled_for(raw, lp_lp, false);
+}
+
+bool enabled_for(const util::InstanceData& raw, bool lp_lp, bool automatic_companion) {
   if (std::getenv("HBS_RADIAL_POLICY_BOUND")) return enabled();
   if (!lp_lp) return false;
+  if (automatic_companion) {
+    const int n = raw.ll_num_primal_vars;
+    if (n <= 0 || n > 128 || raw.ll_num_primal_constraints < n ||
+        !packing_cut_policy::conic_automatic_class(n,
+            raw.ll_num_primal_constraints-n, raw.ul_num_primal_constraints)) return false;
+    vector_price_bound::Settings detection;
+    detection.max_items = 128; detection.max_resources = 32;
+    detection.max_leader_budgets = 64;
+    Data data; std::string why;
+    return vector_price_bound::detect(raw, data, why, detection) &&
+        packing_cut_policy::conic_automatic_class(data.item_count,
+            int(data.follower_rows.size()), int(data.leader_rows.size()));
+  }
   Data data; std::string why;
   return vector_price_bound::detect(raw, data, why) &&
       data.leader_rows.size() == 1 && data.follower_rows.size() > 5;
@@ -253,8 +271,10 @@ BoundResult compute_bound(const Data& data, double wall_cap, const Settings& set
 Stats add_root_bound(Highs& target, const util::InstanceData& raw,
                      double wall_cap, const Settings& settings) {
   Stats stats;
-  stats.enabled = enabled() || settings.automatic_exact;
+  stats.enabled = settings.activation_override ? settings.activate :
+      (enabled() || settings.automatic_exact);
   stats.automatic_exact = settings.automatic_exact;
+  stats.automatic_companion = settings.automatic_companion;
   stats.deferred_delivery = settings.deferred_delivery;
   if (!stats.enabled) return stats;
   const auto start = Clock::now();
@@ -266,6 +286,7 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
               << " added=" << stats.added << " queued=" << stats.queued
               << " delivery=" << (stats.deferred_delivery ? "late" : "early")
               << " automatic_exact=" << stats.automatic_exact
+              << " automatic_companion=" << stats.automatic_companion
               << " upper=" << stats.search_upper_bound
               << " lower=" << stats.lower_bound
               << " lp_solves=" << stats.lp_solves << " iterations=" << stats.simplex_iterations
@@ -274,13 +295,37 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   };
   if (util::aux_lp_backend(target) != LpBackendKind::kHiGHS)
     return finish("radial policy currently supports the native HiGHS auxiliary backend only");
+  if (settings.automatic_companion && settings.automatic_exact)
+    return finish("radial automatic exact and companion modes are mutually exclusive");
+  if (settings.automatic_companion) {
+    const int n = raw.ll_num_primal_vars;
+    if (n <= 0 || n > 128 || raw.ll_num_primal_constraints < n ||
+        !packing_cut_policy::conic_automatic_class(n,
+            raw.ll_num_primal_constraints-n, raw.ul_num_primal_constraints))
+      return finish("automatic radial companion requires the strict conic size class");
+    const auto& types = target.getLp().integrality_;
+    if (raw.primal_vars.size() != raw.num_primal_vars ||
+        target.getNumCol() < raw.num_primal_vars ||
+        (!types.empty() && types.size() < std::size_t(raw.num_primal_vars)))
+      return finish("automatic radial companion original primal prefix missing");
+    for (int j = 0; j < raw.num_primal_vars; ++j) {
+      if (!types.empty() && types[j] != HighsVarType::kContinuous)
+        return finish("automatic radial companion requires continuous target primal columns");
+      if (target.getLp().col_names_.size() <= std::size_t(j) ||
+          target.getLp().col_names_[j] != raw.primal_vars.name(j))
+        return finish("automatic radial companion original primal name/index guard failed");
+    }
+  }
   vector_price_bound::Settings detector;
-  detector.max_items = settings.max_items;
-  detector.max_resources = settings.max_resources;
-  detector.max_leader_budgets = settings.max_leader_budgets;
+  detector.max_items = settings.automatic_companion ? std::min(128, settings.max_items) : settings.max_items;
+  detector.max_resources = settings.automatic_companion ? std::min(32, settings.max_resources) : settings.max_resources;
+  detector.max_leader_budgets = settings.automatic_companion ? std::min(64, settings.max_leader_budgets) : settings.max_leader_budgets;
   Data data;
   std::string reason;
   if (!vector_price_bound::detect(raw, data, reason, detector)) return finish(reason);
+  if (settings.automatic_companion && !packing_cut_policy::conic_automatic_class(
+      data.item_count, int(data.follower_rows.size()), int(data.leader_rows.size())))
+    return finish("automatic radial companion detected class refused");
   stats.matched = true;
   if (target.getNumCol() < raw.num_primal_vars) return finish("target original primal prefix missing");
   const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();

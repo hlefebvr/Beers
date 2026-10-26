@@ -307,8 +307,23 @@ int main() {
   const auto off = cuts::add_root_cuts(target,raw,5);
   check(!off.enabled && off.probes == 0 && off.selector_solves == 0 && target.getNumRow() == rows_before,
         "default-off wrapper performs no root work or target change");
-  setenv("HBS_CONIC_EXCHANGE_CUTS","1",1);
   cuts::Settings root; root.max_rounds = 1; root.annotated_probe = false;
+  cuts::Settings resolved = root;
+  resolved.activation_override = resolved.activate = true;
+  Highs resolved_target;
+  util::hgs_init(resolved_target);
+  check(resolved_target.passModel(target.getModel()) == HighsStatus::kOk,
+        "resolved-activation control copies the unchanged original model");
+  const auto automatic_on = cuts::add_root_cuts(resolved_target, raw, 5, resolved);
+  check(automatic_on.enabled && automatic_on.added == 1 && automatic_on.selector_solves > 0 &&
+        resolved_target.getNumRow() == rows_before+1 && target.getNumRow() == rows_before,
+        "explicit Settings activation reaches certified delivery with the environment parent unset");
+  setenv("HBS_CONIC_EXCHANGE_CUTS","1",1);
+  resolved.activate = false;
+  const auto resolved_off = cuts::add_root_cuts(target, raw, 5, resolved);
+  check(!resolved_off.enabled && resolved_off.probes == 0 && resolved_off.selector_solves == 0 &&
+        target.getNumRow() == rows_before,
+        "explicit Settings disable wins over an enabled environment without probe or selector work");
   const auto on = cuts::add_root_cuts(target,raw,5,root);
   check(on.matched && on.added == 1 && on.selector_solves > 0 && target.getNumRow() == rows_before+1,
         "native wrapper generates and delivers the multi-donor row with a valid objective floor");
