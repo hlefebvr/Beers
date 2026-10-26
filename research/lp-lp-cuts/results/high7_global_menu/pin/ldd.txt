@@ -1,0 +1,8 @@
+	linux-vdso.so.1 (0x00007ffff91f9000)
+	libhighs.so.1 => /home/tkleinert/bench-pins/lp-global-menu-552052116/libhighs.so.1 (0x00007f49386a3000)
+	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007f4938468000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007f4938448000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f493821f000)
+	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007f4938201000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f493811a000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007f4938e5c000)

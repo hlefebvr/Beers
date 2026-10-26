@@ -1,0 +1,119 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0",
+    "HBS_CONIC_EXCHANGE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SECONDS": "5",
+    "HBS_CONIC_EXCHANGE_ROUNDS": "3",
+    "HBS_CONIC_EXCHANGE_MAXCUTS": "20",
+    "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_GLOBAL_MENU": "0"
+  },
+  "unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_WORK_SCALE",
+    "HBS_RADIAL_POLICY_BOUND"
+  ],
+  "variants": {
+    "control": {},
+    "radial": {
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    },
+    "bundle": {
+      "HBS_CONIC_EXCHANGE_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_CUTS": "1",
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    }
+  },
+  "plan": [
+    [
+      "imkp-conic-high",
+      "control",
+      "imkp-high2",
+      0,
+      3
+    ],
+    [
+      "imkp-conic-high",
+      "radial",
+      "imkp-high2",
+      0,
+      3
+    ],
+    [
+      "imkp-conic-high",
+      "bundle",
+      "imkp-high2",
+      0,
+      3
+    ],
+    [
+      "imkp-conic-high",
+      "control",
+      "imkp-high2",
+      1,
+      3
+    ],
+    [
+      "imkp-conic-high",
+      "radial",
+      "imkp-high2",
+      1,
+      3
+    ],
+    [
+      "imkp-conic-high",
+      "bundle",
+      "imkp-high2",
+      1,
+      3
+    ],
+    [
+      "imkp-conic-high",
+      "control",
+      "imkp-high2",
+      2,
+      3
+    ],
+    [
+      "imkp-conic-high",
+      "radial",
+      "imkp-high2",
+      2,
+      3
+    ],
+    [
+      "imkp-conic-high",
+      "bundle",
+      "imkp-high2",
+      2,
+      3
+    ]
+  ],
+  "pin": "/home/tkleinert/bench-pins/lp-slack-conic-417c94880",
+  "verdict_note": "Fulltwomodel extension foundbyALL264coefficientcensus,3pairedseeds,300s/allprepcharged,jobs3/thread1. Strictgenericauto classreachesimkppb6/sento1-50; nomeasurement-baseditemthresholdhidesmodels. Control/radial/bundle allcases+regressionsretained. Oldimkpreferencelo/hi fromnativeLP-LP audits retained. Noautoactivationuntilcomplete."
+}

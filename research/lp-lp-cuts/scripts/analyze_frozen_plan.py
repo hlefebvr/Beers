@@ -4,7 +4,7 @@ import argparse,hashlib,itertools,json,math,re
 from pathlib import Path
 import analyze_lungo_native as audit
 
-TAGS={'radial':'radial-policy-bound','optimized':'optimized-radial-bound','cglp':'radial-cglp-cuts','value':'radial-value-cglp','maximality':'packing-maximality-cuts','price_mixing':'packing-price-mixing-cuts','conic':'conic-exchange-cuts'}
+TAGS={'radial':'radial-policy-bound','optimized':'optimized-radial-bound','cglp':'radial-cglp-cuts','value':'radial-value-cglp','maximality':'packing-maximality-cuts','price_mixing':'packing-price-mixing-cuts','conic':'conic-exchange-cuts','menu_prepare':'conic-global-menu-prepare','menu':'conic-global-menu'}
 
 def diagnostic_rows(text,tag):
     """Keep free-form refusal reasons and all numeric fields without losing inf."""
@@ -29,6 +29,16 @@ def new_diagnostics(text):
         result[key+'_added']=sum(int(row.get('added',0)) for row in rows[key])
     for field in ['unit_added','rank_added','rank_candidates','rank_certified','slack_added','slack_candidates','slack_certified']:
         result['conic_'+field]=sum(int(row.get(field, row.get('added',0) if field=='unit_added' else 0)) for row in rows['conic'])
+    result['menu_prepared']=sum(int(x.get('prepared',0)) for x in rows['menu_prepare'])
+    result['menu_registered']=sum(int(x.get('registered',0)) for x in rows['menu_prepare'])
+    result['menu_main_added']=sum(int(x.get('main_added',0)) for x in rows['menu_prepare'])
+    # Native diagnostics log only the first positive-depth selection event.
+    # These rows prove delivery, but do not count all subsequent insertions.
+    selected=[x for x in rows['menu'] if x.get('stage')=='node-selected']
+    result['menu_first_event_rows']=sum(int(x.get('rows',0)) for x in selected)
+    result['menu_first_depth']=min((int(x['depth']) for x in selected),default=None)
+    result['menu_mapped_max']=max((int(x.get('mapped',0)) for x in rows['menu']),default=0)
+    result['menu_refused_max']=max((int(x.get('refused',0)) for x in rows['menu']),default=0)
     result['radial_queued']=sum(int(row.get('queued',0)) for row in rows['radial'])
     result['deferred_floor_attempts']=len(rows['deferred_floor'])
     for field in ['pooled','delivered']:
@@ -49,7 +59,7 @@ def main():
         lo=[r['dual'] for r in rs if r.get('dual') is not None and math.isfinite(r['dual'])];hi=[r['primal'] for r in rs if r.get('primal') is not None and math.isfinite(r['primal'])]
         if lo and hi:audit.REFERENCES[n]=(max(lo),min(hi))
     parse=audit.load_parser(e);runs={};groups={};total=0
-    table=['# Complete frozen-plan timing table','','Times include preparation and certification. All planned cases and regressions are retained.','','| Run | Instance | Status | Seconds | Gap (%) | Critical price | Vector price | Radial | Optimized | Leader CGLP | Value CGLP | Maximality | Price mixing | Conic exchange | Conic rank | Conic slack | Objective rows | Late queued | Late pooled | Late delivered |','|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+    table=['# Complete frozen-plan timing table','','Times include preparation and certification. All planned cases and regressions are retained.','','| Run | Instance | Status | Seconds | Gap (%) | Critical price | Vector price | Radial | Optimized | Leader CGLP | Value CGLP | Maximality | Price mixing | Conic exchange | Conic rank | Conic slack | Menu prepared | First menu event rows | First menu depth | Objective rows | Late queued | Late pooled | Late delivered |','|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     table[-1]='|'+'|'.join(['---']*3+['---:']*(len(table[-2].split('|'))-5))+'|'
     for family,arm,subset,seed,jobs in plan['plan']:
         name=f'lp-{family}-{arm}-s{seed}-300';directory=e/'results'/name;names=sorted(f.stem for f in (c/('instances-'+subset)).glob('*.aux'));assert names and {f.stem for f in directory.glob('*.log')}==set(names)
@@ -64,12 +74,14 @@ def main():
             for counter,gate in legacy.items():
                 if params['env_knobs'].get(gate)=='0':assert not r[counter],(name,n,gate,r[counter])
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_RANK_THREE_CUTS')=='0':assert not r['conic_rank_added']
+            if params['env_knobs'].get('HBS_CONIC_EXCHANGE_GLOBAL_MENU')=='0':assert not r['menu_registered'] and not r['menu_first_event_rows']
+            if params['env_knobs'].get('HBS_CONIC_EXCHANGE_GLOBAL_MENU')=='1':assert r['menu_main_added']==0
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_SLACK_CUTS')=='0':assert not r['conic_slack_added']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_CUTS')=='0':assert not r['conic_added']
             if arm=='control':assert not any(r[k] for k in legacy)
             if arm=='control':assert not any(r[k+'_added'] for k in TAGS) and not r['vector_price_added'] and not r['radial_queued'] and not r['deferred_floor_attempts']
             gap='—' if r['gap_pct'] is None else f"{r['gap_pct']:.6g}"
-            table.append(f"| {name} | {n} | {r['status']} | {r['time']:.2f} | {gap} | {r['critical_price_added']} | {r['vector_price_added']} | {r['radial_added']} | {r['optimized_added']} | {r['cglp_added']} | {r['value_added']} | {r['maximality_added']} | {r['price_mixing_added']} | {r['conic_added']} | {r['conic_rank_added']} | {r['conic_slack_added']} | {r['value_objective_rows']} | {r['radial_queued']} | {r['deferred_floor_pooled']} | {r['deferred_floor_delivered']} |")
+            table.append(f"| {name} | {n} | {r['status']} | {r['time']:.2f} | {gap} | {r['critical_price_added']} | {r['vector_price_added']} | {r['radial_added']} | {r['optimized_added']} | {r['cglp_added']} | {r['value_added']} | {r['maximality_added']} | {r['price_mixing_added']} | {r['conic_added']} | {r['conic_rank_added']} | {r['conic_slack_added']} | {r['menu_prepared']} | {r['menu_first_event_rows']} | {r['menu_first_depth']} | {r['value_objective_rows']} | {r['radial_queued']} | {r['deferred_floor_pooled']} | {r['deferred_floor_delivered']} |")
         runs[name]=run;groups.setdefault((family,subset,seed,jobs),[]).append(name);total+=len(names)
     pairs={}
     for names_in_group in groups.values():
