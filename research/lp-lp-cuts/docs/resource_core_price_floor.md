@@ -213,3 +213,28 @@ already equal to the full resource set or previously processed stops the
 bounded search rather than silently relabeling the full floor as a core gain.
 
 Central native validation now passes: Release configure/build, both focused binding/core tests, all223registered bilevel tests, ordinary2071assertions/116cases, and C API. Failed original fixtures, ordered-fixture rerun failures, gdb traces, the final test-only patch and passing logs are retained in ../results/resource_core_native_validation. The production binder already refused capacity changes; stale pair metadata merely caused an earlier refusal than the test expected. Real-instance mechanism and timing remain pending.
+
+
+## Source-only guidance follow-up (defaults preserved)
+
+The immutable original63-run study remains unchanged. New source adds
+`FULL_TRIALS`(default8, zero selects only a complete uniform first floor),
+and `PROBE_MODE`(default0). Reduced policies retain their independent8trial
+search. Mode1 appends the valid SD consequence `b_resource'lambda<=p'y` only
+to the private direct LP. Its <=-form tiny handling safely drops positive
+resource terms and makes tiny negative profit terms more negative. The main
+model and its annotations do not receive that private row.
+
+Mode2 is an experimental native first-root-LP source with original-space hook
+publication, separate native iteration/time/status counters and explicit
+stopping. It must not be advertised as sharing the direct200k iteration cap.
+A default-false `stopAfterFirstRootLp()` hook request now returns Interrupt
+immediately after first-root publication, before the intervening finite-limit
+LP re-solve. The private observer requests this even for an empty seed, while
+capture admission still requires a nonempty native solved first point. The
+next comparison uses full_trials0 in every on arm and validates native
+stop/deadline scope separately. See `resource_core_probe_followup.md` for the
+structural plain-clone evasion proof and native recovery caveat. Every selected
+core now logs its canonical resource IDs, raw follower row IDs, actual dual
+columns, prices, fallback/reuse status, lower guarantee, consumption bounds,
+price penalties and actual append decision at round-trip precision.

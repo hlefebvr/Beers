@@ -63,6 +63,13 @@ enum class HighsMipHeuristicCallPoint {
 class HighsMipHeuristicHook {
  public:
   virtual ~HighsMipHeuristicHook() = default;
+  // Optional private diagnostic/probe handoff. The native MIP checks this
+  // immediately after the first-root hook, before any later LP re-solve.
+  // Default false preserves every existing main-solve hook. A requesting
+  // hook stops with Interrupt even when no first-point seed was published;
+  // this is a stop request, never a solved/feasibility certificate.
+  virtual bool stopAfterFirstRootLp() const { return false; }
+
   // data_out carries the published seed(s) and search state (bounds,
   // synthetic_ticks for deterministic budgeting); data_in is the injection
   // channel, with the solver's certifier installed for the duration of the

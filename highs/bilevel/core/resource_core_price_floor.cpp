@@ -4,6 +4,7 @@
 #include <bilevel/data/env_flag.hpp>
 #include <Highs.h>
 #include "mip/HighsAuxiliarySolve.h"
+#include "mip/HighsMipHeuristicHook.h"
 #include <algorithm>
 #include <cfenv>
 #include <chrono>
@@ -14,6 +15,8 @@
 #include <map>
 #include <numeric>
 #include <set>
+#include <sstream>
+#include <iomanip>
 #include <stdexcept>
 
 namespace highs::bilevel::core::resource_core_price_floor {
@@ -75,29 +78,98 @@ double search_ceiling(const Data& d) {
   }
   return double(best);
 }
-bool probe_point(Highs& target,double cap,long long iterations,
-                 std::vector<double>& point,long long& used) {
-  if(!(cap>0) || iterations<=0) return false;
-  const auto start=Clock::now(); Highs probe;
+struct FirstObserver : HighsMipHeuristicHook {
+  std::vector<double> point;
+  bool stopAfterFirstRootLp() const override { return true; }
+  void runHeuristics(HighsMipHeuristicCallPoint cp,const HighsCallbackOutput& out,
+                     HighsCallbackInput&) override {
+    // Native publishes a nonempty first point only when firstlp_solved_.
+    if(cp==HighsMipHeuristicCallPoint::kFirstRootLp && point.empty() && !out.mip_solution.empty())
+      point=out.mip_solution;
+  }
+};
+struct CallbackScope {
+  Highs& probe; bool active;
+  ~CallbackScope() {
+    if(!active) return;
+    probe.stopCallback(kCallbackMipInterrupt);
+    probe.setMipHeuristicHook(nullptr);
+    probe.setCallback(HighsCallbackFunctionType(),nullptr);
+  }
+};
+bool probe_point(Highs& target,const Data& d,int nx,const std::vector<int>& resource_columns,
+    int mode,double cap,long long iterations,std::vector<double>& point,Stats& stats) {
+  if(!(cap>0) || (mode!=2 && iterations<=0)) return false;
+  const auto start=Clock::now();
+  struct NativeTimeScope {
+    Stats& stats; Clock::time_point start; bool active;
+    ~NativeTimeScope() { if(active) stats.native_probe_seconds+=elapsed(start); }
+  } native_time{stats,start,mode==2};
+  FirstObserver observer; Highs probe;
+  if(mode==2) {
+    ++stats.native_probe_calls; stats.native_probe_requested_seconds+=cap;
+    if(auxiliarySolveThreads()!=1) return false;
+  }
   check(probe.passOptions(target.getOptions()),"resource core probe options");
   check(probe.setOptionValue("output_flag",false),"resource core probe quiet");
   check(probe.setOptionValue("parallel","off"),"resource core serial probe");
   check(probe.setOptionValue("threads",auxiliarySolveThreads()),"resource core probe threads");
-  check(probe.setOptionValue("simplex_iteration_limit",HighsInt(std::min<long long>(iterations,std::numeric_limits<HighsInt>::max()))),"resource core probe work");
   HighsLp copy=target.getLp();
-  // Plain original-KKT clone only: the native MIP first-LP path resets
-  // its own iteration limit, so it cannot honor this producer's hard cap.
-  // Clearing annotations here changes guidance only; target stays intact.
-  copy.bilevel_.clear(); copy.integrality_.clear();
-  check(probe.setOptionValue("solver","simplex"),"resource core plain probe");
+  if(mode==2) {
+    check(probe.setOptionValue("solver","choose"),"resource core native probe solver");
+    check(probe.setOptionValue("mip_max_nodes",HighsInt(1)),"resource core native probe nodes");
+    check(probe.setOptionValue("mip_bilevel_root_heuristics",false),"resource core native bilevel heuristics");
+    check(probe.setOptionValue("mip_heuristic_effort",0.),"resource core native probe effort");
+    for(const char* option:{"mip_heuristic_run_feasibility_jump","mip_heuristic_run_rins",
+         "mip_heuristic_run_rens","mip_heuristic_run_root_reduced_cost","mip_heuristic_run_zi_round",
+         "mip_heuristic_run_shifting"}) check(probe.setOptionValue(option,false),"resource core native heuristics");
+  } else {
+    check(probe.setOptionValue("simplex_iteration_limit",HighsInt(std::min<long long>(iterations,std::numeric_limits<HighsInt>::max()))),"resource core probe work");
+    copy.bilevel_.clear(); copy.integrality_.clear();
+    check(probe.setOptionValue("solver","simplex"),"resource core plain probe");
+  }
   check(probe.passModel(std::move(copy)),"resource core probe model");
-  if(!(cap-elapsed(start)>0)) return false;
+  if(mode==1) {
+    double tiny=1e-9; check(probe.getOptionValue("small_matrix_value",tiny),"resource core private SD threshold");
+    const auto row=sd_resource_probe_row(d,nx,resource_columns,tiny);
+    if(!row.valid) return false;
+    check(probe.addRow(-kHighsInf,row.upper,row.index.size(),row.index.data(),row.value.data()),"resource core private SD resource row");
+  }
+  CallbackScope callbacks{probe,mode==2};
+  if(mode==2) {
+    check(probe.setMipHeuristicHook(&observer),"resource core native first observer");
+    check(probe.setCallback([](int type,const std::string&,const HighsCallbackOutput*,HighsCallbackInput* in,void* data) {
+      if(type==kCallbackMipInterrupt && !static_cast<FirstObserver*>(data)->point.empty()) in->user_interrupt=true;
+    },&observer),"resource core stop after first LP callback");
+    check(probe.startCallback(kCallbackMipInterrupt),"resource core native interrupt activation");
+  }
+  if(!(cap-elapsed(start)>0)) {
+    return false;
+  }
   check(probe.setOptionValue("time_limit",cap-elapsed(start)),"resource core probe deadline");
-  const auto status=probe.run(); used+=std::max<HighsInt>(0,probe.getInfo().simplex_iteration_count);
+  const auto status=probe.run();
+  if(mode==2) {
+    stats.native_probe_status=int(probe.getModelStatus());
+    const HighsInt count=probe.getInfo().simplex_iteration_count;
+    if(count<0) return false; // native counter overflow is not a reported work amount
+    stats.native_probe_iterations+=count;
+    if(status==HighsStatus::kError || observer.point.size()!=size_t(target.getNumCol())) return false;
+    point=std::move(observer.point); ++stats.native_probe_captures;
+    return true;
+  }
+  stats.simplex_iterations+=std::max<HighsInt>(0,probe.getInfo().simplex_iteration_count);
   if(status==HighsStatus::kError || probe.getModelStatus()!=HighsModelStatus::kOptimal ||
       !probe.getSolution().value_valid) return false;
   point=probe.getSolution().col_value;
   return point.size()==size_t(target.getNumCol());
+}
+void emit_list(std::ostringstream& line,const std::vector<int>& values) {
+  if(values.empty()) { line << "none"; return; }
+  for(size_t j=0;j<values.size();++j) { if(j) line << ','; line << values[j]; }
+}
+void emit_list(std::ostringstream& line,const std::vector<double>& values) {
+  if(values.empty()) { line << "none"; return; }
+  for(size_t j=0;j<values.size();++j) { if(j) line << ','; line << values[j]; }
 }
 bool append(Highs& target,const Data& d,int nx,const std::vector<int>& duals,
             const std::vector<double>& penalties,double lower,const std::vector<double>* point,
@@ -136,6 +208,28 @@ bool append(Highs& target,const Data& d,int nx,const std::vector<int>& duals,
 }
 }
 
+SdProbeRow sd_resource_probe_row(const Data& d,int nx,const std::vector<int>& duals,double threshold) {
+  SdProbeRow out;
+  if(!ieee() || !dimensions(d) || nx!=d.item_count || duals.size()!=d.b.size() ||
+      !finite(threshold) || threshold<0) { out.reason="private SD resource row dimensions/arithmetic refused"; return out; }
+  const double tiny=std::nextafter(threshold,inf); std::map<int,double> entries;
+  for(int i=0;i<d.item_count;++i) {
+    // <= row: making a negative coefficient more negative weakens it.
+    double v=-d.p[i]; if(std::abs(v)<=tiny) v=-std::nextafter(tiny,inf);
+    entries[nx+i]=v;
+  }
+  std::set<int> unique;
+  for(size_t s=0;s<duals.size();++s) {
+    if(duals[s]<2*nx || !unique.insert(duals[s]).second) { out.reason="private SD resource dual map refused"; return out; }
+    // A positive tiny LHS term may be dropped in a <= row at lambda>=0.
+    if(d.b[s]>tiny) entries[duals[s]]=d.b[s];
+  }
+  for(const auto& e:entries) {
+    if(!finite(e.second)) { out.reason="private SD resource coefficient refused"; return out; }
+    out.index.push_back(e.first); out.value.push_back(e.second);
+  }
+  out.valid=!out.index.empty(); out.reason="private globally valid SD resource guidance row"; return out;
+}
 ConsumptionCertificate certify_consumption(const Data& d,const std::vector<int>& core,
     int resource,double floor,const std::vector<double>& mu,double tau) {
   ConsumptionCertificate out;
@@ -172,29 +266,58 @@ int core_limit() {
   char* end=nullptr; const long count=std::strtol(p,&end,10);
   return end && !*end && count>=0 && count<=3 ? int(count):3;
 }
+int full_trial_limit() {
+  const char* p=std::getenv("HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS"); if(!p || !*p) return 8;
+  char* end=nullptr; const long count=std::strtol(p,&end,10);
+  return end && !*end && count>=0 && count<=8 ? int(count):8;
+}
+int probe_mode() {
+  const char* p=std::getenv("HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE"); if(!p || !*p) return 0;
+  char* end=nullptr; const long count=std::strtol(p,&end,10);
+  return end && !*end && count>=0 && count<=2 ? int(count):0;
+}
 Stats add_root_cuts(Highs& target,const util::InstanceData& raw,const util::InstanceData& built,
     int first,double wall_cap,const Settings& settings) {
-  Stats stats; stats.enabled=enabled(); if(!stats.enabled) return stats;
+  Stats stats; stats.probe_mode=settings.probe_mode; stats.enabled=enabled(); if(!stats.enabled) return stats;
   const auto start=Clock::now();
   auto finish=[&](const std::string& why) {
     stats.reason=why; stats.seconds=elapsed(start);
-    std::cout << "[resource-core-price-floor] matched=" << stats.matched << " added=" << stats.added
+    for(size_t j=0;j<stats.core_trace.size();++j) {
+      const auto& t=stats.core_trace[j]; std::ostringstream line; line << std::setprecision(17);
+      line << "[resource-core-price-support] round=" << j << " mode=" << settings.probe_mode << " canonical=";
+      emit_list(line,t.resources); line << " raw_rows="; emit_list(line,t.follower_rows);
+      line << " dual_columns="; emit_list(line,t.dual_columns); line << " prices="; emit_list(line,t.prices);
+      line << " fallback=" << t.fallback << " duplicate=" << t.duplicate << " lower=" << t.lower
+           << " appended=" << t.appended << " consumption="; emit_list(line,t.consumption_upper);
+      line << " penalties="; emit_list(line,t.price_coefficients); std::cout << line.str() << '\n';
+    }
+    std::ostringstream summary; summary << std::setprecision(17);
+    summary << "[resource-core-price-floor] matched=" << stats.matched << " added=" << stats.added
       << " full_rows=" << stats.full_rows << " core_rows=" << stats.core_rows << " reduced_added=" << stats.core_rows
       << " cores=" << stats.cores << " core_attempts=" << stats.cores
       << " full_policy_trials=" << stats.full_policy_trials << " full_policy_lp_solves=" << stats.full_policy_lp_solves
       << " full_policy_iterations=" << stats.full_policy_iterations << " final_capture=" << stats.final_capture
-      << " fallback_cores=" << stats.fallback_cores << " probe_source=plain-original-kkt-lp"
+      << " fallback_cores=" << stats.fallback_cores << " probe_mode=" << settings.probe_mode
+      << " configured_full_trials=" << settings.full_policy_trials
+      << " full_policy_branches=" << stats.full_policy_branches << " full_uniform_floor=" << stats.full_uniform_floor
+      << " probe_source=" << (settings.probe_mode==2?"native-first-root-lp":settings.probe_mode==1?"plain-kkt-private-SD":"plain-original-kkt-lp")
+      << " native_probe_calls=" << stats.native_probe_calls << " native_probe_captures=" << stats.native_probe_captures
+      << " native_probe_iterations=" << stats.native_probe_iterations << " native_probe_seconds=" << stats.native_probe_seconds
+      << " native_probe_requested_seconds=" << stats.native_probe_requested_seconds
+      << " native_probe_status=" << stats.native_probe_status
+      << " first_probe_resource_cost=" << stats.first_probe_resource_cost << " last_probe_resource_cost=" << stats.last_probe_resource_cost
       << " full_floor=" << stats.full_floor << " best_core_floor=" << stats.best_core_floor
       << " policy_lp_solves=" << stats.policy_lp_solves << " usage_lp_solves=" << stats.usage_lp_solves
       << " usage_fallbacks=" << stats.usage_fallbacks << " probes=" << stats.probes << " captures=" << stats.captures
       << " first_probe_objective=" << stats.first_probe_objective << " last_probe_objective=" << stats.last_probe_objective
       << " last_violation=" << stats.last_violation << " signed_penalties=" << stats.signed_penalties
       << " inflated_tiny=" << stats.inflated_tiny << " iterations=" << stats.simplex_iterations
-      << " seconds=" << stats.seconds << " reason=" << why << '\n'; return stats;
+      << " seconds=" << stats.seconds << " reason=" << why << '\n'; std::cout << summary.str(); return stats;
   };
   if(!ieee() || !std::isfinite(settings.time_limit) || settings.time_limit<=0 || std::isnan(wall_cap) || wall_cap<=0 ||
      !std::isfinite(settings.probe_time_limit) || settings.probe_time_limit<=0 || settings.max_cores<0 || settings.max_cores>3 ||
-     settings.max_rows<=0 || settings.max_policy_trials<0 || settings.max_lp_solves<=0 || settings.max_simplex_iterations<=0)
+     settings.max_rows<=0 || settings.max_policy_trials<0 || settings.full_policy_trials<0 || settings.full_policy_trials>8 ||
+     settings.probe_mode<0 || settings.probe_mode>2 || settings.max_lp_solves<=0 || settings.max_simplex_iterations<=0)
     return finish("no valid resource core work allowance");
   const double allowance=std::min({10.,settings.time_limit,wall_cap});
   const long long iterations=std::min(200000LL,settings.max_simplex_iterations);
@@ -208,9 +331,9 @@ Stats add_root_cuts(Highs& target,const util::InstanceData& raw,const util::Inst
     if(!binding.valid) return finish(binding.reason);
     stats.matched=true; const Data& d=binding.data; const int k=int(d.b.size()),n=d.item_count;
     const auto f=dense(d); const int nx=raw.ul_num_primal_vars; const int limit=std::min(10,settings.max_rows);
-    auto policy=[&](const std::vector<int>& core,double cap) {
+    auto policy=[&](const std::vector<int>& core,double cap,int trials) {
       optimized_radial_bound::Settings p;
-      p.time_limit=std::min(cap,remaining()); p.max_trials=settings.max_policy_trials;
+      p.time_limit=std::min(cap,remaining()); p.max_trials=trials;
       p.max_lp_solves=settings.max_lp_solves-stats.policy_lp_solves-stats.usage_lp_solves-stats.probes;
       p.max_simplex_iterations=iterations-stats.simplex_iterations;
       p.max_items=settings.max_items; p.max_resources=settings.max_resources;
@@ -222,23 +345,27 @@ Stats add_root_cuts(Highs& target,const util::InstanceData& raw,const util::Inst
     };
     std::vector<int> all(k); std::iota(all.begin(),all.end(),0);
     if(!work_left()) return finish("resource core binding exhausted allowance");
-    const auto full=policy(all,std::min(3.,remaining()));
+    const auto full=policy(all,std::min(3.,remaining()),settings.full_policy_trials);
     if(!full.valid || !(full.lower_bound>0) || full.theta.size()!=size_t(n) || full.branches!=k+1)
       return finish("no complete positive full-resource policy floor");
     stats.full_floor=full.lower_bound; stats.full_policy_trials=full.trials;
     stats.full_policy_lp_solves=full.lp_solves; stats.full_policy_iterations=full.simplex_iterations;
+    stats.full_policy_branches=full.branches; stats.full_uniform_floor=full.uniform_lower_bound;
     if(!(remaining()>0) || !append(target,d,nx,binding.resource_dual_columns,std::vector<double>(k),full.lower_bound,nullptr,stats))
       return finish("full-resource floor delivery refused or deadline reached");
     ++stats.added; ++stats.full_rows;
     std::set<std::vector<int>> seen; seen.insert(all);
     for(int round=0;round<settings.max_cores && stats.added<limit && work_left();++round) {
       ++stats.probes; std::vector<double> point;
-      if(!probe_point(target,std::min(settings.probe_time_limit,remaining()),
-          iterations-stats.simplex_iterations,point,stats.simplex_iterations)) return finish("resource core probe point unavailable");
+      if(!probe_point(target,d,nx,binding.resource_dual_columns,settings.probe_mode,std::min(settings.probe_time_limit,remaining()),
+          iterations-stats.simplex_iterations,point,stats)) return finish("resource core probe point unavailable");
       ++stats.captures; long double objective=0.;
       for(int i=0;i<n;++i) { if(!finite(point[nx+i])) return finish("resource core nonfinite probe follower"); objective+=(long double)d.p[i]*point[nx+i]; }
       stats.last_probe_objective=double(objective); if(stats.captures==1) stats.first_probe_objective=double(objective);
-      std::vector<int> core;
+      long double price_cost=0.;
+      for(int s=0;s<k;++s) price_cost+=(long double)d.b[s]*point[binding.resource_dual_columns[s]];
+      stats.last_probe_resource_cost=double(price_cost); if(stats.captures==1) stats.first_probe_resource_cost=double(price_cost);
+      std::vector<int> core; bool fallback=false;
       for(int s=0;s<k;++s) {
         const double v=point[binding.resource_dual_columns[s]];
         if(!finite(v) || v< -1e-7) return finish("resource core negative/nonfinite price guidance");
@@ -254,17 +381,23 @@ Stats add_root_cuts(Highs& target,const util::InstanceData& raw,const util::Inst
           const long double ratio=activity/d.b[s];
           if(ratio>largest) { largest=ratio; selected=s; }
         }
-        core.push_back(selected); ++stats.fallback_cores;
+        core.push_back(selected); ++stats.fallback_cores; fallback=true;
       }
-      if(!seen.insert(core).second) return finish("resource core support already certified or full");
+      CoreTrace trace; trace.resources=core; trace.fallback=fallback;
+      for(int s:core) { trace.follower_rows.push_back(d.follower_row[s]); trace.dual_columns.push_back(binding.resource_dual_columns[s]);
+        trace.prices.push_back(point[binding.resource_dual_columns[s]]); }
+      trace.duplicate=!seen.insert(core).second; stats.core_trace.push_back(std::move(trace));
+      auto& record=stats.core_trace.back();
+      if(record.duplicate) return finish("resource core support already certified or full");
       if(!work_left()) return finish("resource core shared allowance reached after probe");
       ++stats.cores;
       // Leave half the fair remaining share for consumption and delivery.
       const double fair=remaining()/std::max(1,settings.max_cores-round);
-      const auto bound=policy(core,std::max(.001,fair*.5));
+      const auto bound=policy(core,std::max(.001,fair*.5),settings.max_policy_trials);
       if(!bound.valid || !(bound.lower_bound>0) || bound.theta.size()!=size_t(n) || bound.branches!=int(core.size())+1)
         return finish("no complete reduced-resource policy floor");
       stats.best_core_floor=std::max(stats.best_core_floor,bound.lower_bound);
+      record.lower=bound.lower_bound; record.consumption_upper.assign(k,0.);
       std::vector<double> penalties(k,0.);
       Highs usage; HighsLp model; model.num_col_=n; model.num_row_=int(core.size())+1;
       model.sense_=ObjSense::kMaximize; model.col_cost_.assign(n,0.); model.col_lower_.assign(n,0.); model.col_upper_.assign(n,1.);
@@ -302,22 +435,27 @@ Stats add_root_cuts(Highs& target,const util::InstanceData& raw,const util::Inst
         auto cert=certify_consumption(d,core,s,bound.lower_bound,mu,tau);
         if(!cert.valid) { ++stats.usage_fallbacks; cert=certify_consumption(d,core,s,bound.lower_bound,std::vector<double>(core.size()),0.); }
         if(!cert.valid) return finish("resource core consumption fallback refused");
-        penalties[s]=cert.price_coefficient; if(penalties[s]<0) ++stats.signed_penalties;
+        record.consumption_upper[s]=cert.capacity_upper; penalties[s]=cert.price_coefficient; if(penalties[s]<0) ++stats.signed_penalties;
       }
+      record.price_coefficients=penalties;
       if(!(remaining()>0)) return finish("resource core deadline reached before compensated delivery");
       if(!append(target,d,nx,binding.resource_dual_columns,penalties,bound.lower_bound,&point,stats))
         return finish("resource core compensated row unviolated or delivery refused");
-      ++stats.added; ++stats.core_rows;
+      record.appended=true; ++stats.added; ++stats.core_rows;
     }
     // A final successful cut has not yet been observed by a later round.
     // Capture its actual LP effect when the same charged allowance permits.
     if(stats.core_rows>0 && work_left()) {
       ++stats.probes; std::vector<double> point;
-      if(probe_point(target,std::min(settings.probe_time_limit,remaining()),
-          iterations-stats.simplex_iterations,point,stats.simplex_iterations)) {
+      if(probe_point(target,d,nx,binding.resource_dual_columns,settings.probe_mode,std::min(settings.probe_time_limit,remaining()),
+          iterations-stats.simplex_iterations,point,stats)) {
         long double objective=0.; bool valid=true;
         for(int i=0;i<n;++i) { if(!finite(point[nx+i])) { valid=false; break; } objective+=(long double)d.p[i]*point[nx+i]; }
-        if(valid) { ++stats.captures; stats.final_capture=1; stats.last_probe_objective=double(objective); }
+        if(valid) {
+          ++stats.captures; stats.final_capture=1; stats.last_probe_objective=double(objective);
+          long double price_cost=0.; for(int s=0;s<k;++s) price_cost+=(long double)d.b[s]*point[binding.resource_dual_columns[s]];
+          stats.last_probe_resource_cost=double(price_cost);
+        }
       }
     }
     return finish("bounded resource core price floors completed");

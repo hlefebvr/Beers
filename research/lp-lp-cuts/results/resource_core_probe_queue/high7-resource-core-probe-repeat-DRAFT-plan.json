@@ -1,0 +1,130 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0",
+    "HBS_CONIC_EXCHANGE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SECONDS": "5",
+    "HBS_CONIC_EXCHANGE_ROUNDS": "3",
+    "HBS_CONIC_EXCHANGE_MAXCUTS": "20",
+    "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_GLOBAL_MENU": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_PRIVATE_RANK": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES": "3",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE": "0"
+  },
+  "unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_WORK_SCALE",
+    "HBS_RADIAL_POLICY_BOUND",
+    "HBS_PLUNGE",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS",
+    "HBS_CONIC_EXCHANGE_PRIVATE_RANK",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE"
+  ],
+  "variants": {
+    "control": {},
+    "uniform-floor": {
+      "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1",
+      "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES": "0"
+    },
+    "core-sd": {
+      "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1",
+      "HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE": "1"
+    },
+    "core-native": {
+      "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1",
+      "HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE": "2"
+    }
+  },
+  "plan": [
+    [
+      "high7-resource-core-probe-repeat",
+      "control",
+      "high7",
+      1,
+      3
+    ],
+    [
+      "high7-resource-core-probe-repeat",
+      "uniform-floor",
+      "high7",
+      1,
+      3
+    ],
+    [
+      "high7-resource-core-probe-repeat",
+      "core-sd",
+      "high7",
+      1,
+      3
+    ],
+    [
+      "high7-resource-core-probe-repeat",
+      "core-native",
+      "high7",
+      1,
+      3
+    ],
+    [
+      "high7-resource-core-probe-repeat",
+      "control",
+      "high7",
+      2,
+      3
+    ],
+    [
+      "high7-resource-core-probe-repeat",
+      "uniform-floor",
+      "high7",
+      2,
+      3
+    ],
+    [
+      "high7-resource-core-probe-repeat",
+      "core-sd",
+      "high7",
+      2,
+      3
+    ],
+    [
+      "high7-resource-core-probe-repeat",
+      "core-native",
+      "high7",
+      2,
+      3
+    ]
+  ],
+  "verdict_note": "All seven cases, uniform full policy certificate (zero full weighted trials) shared by all enabled arms; reduced policy8 trials. Off/uniform-only/coreSD/native-firstLP-guided cuts. Worker guidance only; all globally compensated rows independently certified. Native MIP work separately recorded from200k directLP budget, all prep shares10s and300s instanceclock. Same main branching/plunge;3jobs/thread1;24 actual-config preflights. Preserve every regression and inactive mechanism; no default/novelty claim. Predeclared seeds1/2 repeat every arm/case after a clean seed0 audit, regardless of timing outcomes."
+}

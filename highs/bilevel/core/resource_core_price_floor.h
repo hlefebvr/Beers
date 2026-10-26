@@ -4,6 +4,7 @@
 #include <limits>
 #include <string>
 #include <vector>
+#include "util/HighsInt.h"
 class Highs;
 namespace highs::bilevel::core::resource_core_price_floor {
 struct Settings {
@@ -12,6 +13,9 @@ struct Settings {
   int max_cores = 3;
   int max_rows = 10;
   int max_policy_trials = 8;
+  int full_policy_trials = 8;
+  // 0 unchanged plain clone; 1 private SD resource row; 2 native first LP.
+  int probe_mode = 0;
   int max_lp_solves = 200;
   long long max_simplex_iterations = 200000;
   int max_items = 250;
@@ -33,6 +37,24 @@ ConsumptionCertificate certify_consumption(
     const vector_price_bound::Data& data, const std::vector<int>& core,
     int resource, double profit_floor, const std::vector<double>& mu,
     double tau = 0.);
+struct SdProbeRow {
+  bool valid = false;
+  std::vector<HighsInt> index;
+  std::vector<double> value;
+  double upper = 0.;
+  std::string reason;
+};
+// Pure original-space SD consequence b_resource'lambda<=p'y. Caller proves
+// canonical KKT binding. Backend tiny omissions weaken, never strengthen.
+SdProbeRow sd_resource_probe_row(const vector_price_bound::Data& data,
+    int leader_columns, const std::vector<int>& resource_dual_columns,
+    double small_matrix_value);
+struct CoreTrace {
+  std::vector<int> resources, follower_rows, dual_columns;
+  std::vector<double> prices, consumption_upper, price_coefficients;
+  bool fallback = false, duplicate = false, appended = false;
+  double lower = 0.;
+};
 struct Stats {
   bool enabled = false;
   bool matched = false;
@@ -41,8 +63,17 @@ struct Stats {
   int full_policy_trials = 0, full_policy_lp_solves = 0, final_capture = 0;
   int fallback_cores = 0;
   long long full_policy_iterations = 0;
+  int full_policy_branches = 0;
+  double full_uniform_floor = 0.;
   int usage_fallbacks = 0, signed_penalties = 0, inflated_tiny = 0;
   long long simplex_iterations = 0;
+  int probe_mode = 0, native_probe_calls = 0, native_probe_captures = 0;
+  int native_probe_status = 0;
+  long long native_probe_iterations = 0;
+  double native_probe_seconds = 0., native_probe_requested_seconds = 0.;
+  double first_probe_resource_cost = std::numeric_limits<double>::quiet_NaN();
+  double last_probe_resource_cost = std::numeric_limits<double>::quiet_NaN();
+  std::vector<CoreTrace> core_trace;
   double full_floor = 0., best_core_floor = 0., last_violation = 0.;
   double first_probe_objective = std::numeric_limits<double>::quiet_NaN();
   double last_probe_objective = std::numeric_limits<double>::quiet_NaN();
@@ -51,10 +82,14 @@ struct Stats {
 };
 bool enabled();
 int core_limit();
+int full_trial_limit();
+int probe_mode();
 // Eager original-KKT rows only; strict internally detected canonical binding.
 // Full-resource policy floor first, then <=3 distinct probe-guided resource
 // cores. L_core is NEVER an unconditional floor without its price penalties.
-// LP-LP only; all work and delivery share 10s/200k iterations/10 total rows.
+// LP-LP only; all preparation shares 10s/10 rows. Policy/usage/direct probes
+// share 200k simplex iterations. Native probe work is separately reported;
+// it is NOT covered by the direct-LP iteration cap.
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
                     const util::InstanceData& built, int first_dual_var_idx,
                     double wall_cap = kLpInf,

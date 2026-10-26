@@ -3,6 +3,7 @@
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/model_builder.h>
 #include "TestUtil.hpp"
+#include "mip/HighsMipHeuristicHook.h"
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -13,6 +14,33 @@ namespace price=highs::bilevel::core::vector_price_bound;
 namespace util=highs::bilevel::util;
 using hbs_test::check;
 namespace {
+struct CaptureHook : HighsMipHeuristicHook {
+  int first=0, later=0; std::vector<double> point;
+  void runHeuristics(HighsMipHeuristicCallPoint cp,const HighsCallbackOutput& out,HighsCallbackInput&) override {
+    if(cp==HighsMipHeuristicCallPoint::kFirstRootLp) { ++first; point=out.mip_solution; }
+    else ++later;
+  }
+};
+struct StopHook : CaptureHook {
+  bool stopAfterFirstRootLp() const override { return true; }
+};
+struct EmptyStopHook : CaptureHook {
+  bool stopAfterFirstRootLp() const override { return true; }
+  void runHeuristics(HighsMipHeuristicCallPoint cp,const HighsCallbackOutput&,HighsCallbackInput&) override {
+    if(cp==HighsMipHeuristicCallPoint::kFirstRootLp) ++first;
+    else ++later;
+  }
+};
+void first_hook_model(Highs& h,HighsMipHeuristicHook& hook) {
+  h.setOptionValue("output_flag",false); h.setOptionValue("threads",1); h.setOptionValue("parallel","off");
+  h.setOptionValue("presolve","off"); h.setOptionValue("time_limit",5.);
+  HighsLp lp; lp.num_col_=3; lp.num_row_=3; lp.col_cost_={0.,0.,1.};
+  lp.col_lower_={0.,0.,0.}; lp.col_upper_={1.,1.,1.};
+  lp.row_lower_={1.,0.,0.}; lp.row_upper_={1.,kHighsInf,kHighsInf};
+  lp.a_matrix_.format_=MatrixFormat::kRowwise; lp.a_matrix_.start_={0,2,4,6};
+  lp.a_matrix_.index_={0,1,0,2,1,2}; lp.a_matrix_.value_={1.,1.,-1.,1.,-1.,1.};
+  h.passModel(std::move(lp)); h.addComplementarityPair(0,1,false); h.setMipHeuristicHook(&hook);
+}
 price::Data data() {
   price::Data d; d.item_count=2; d.p={1.,1.};
   d.follower_rows={{{0,1.},{1,1.}},{{0,2.},{1,2.}}}; d.b={1.,1.};
@@ -85,6 +113,20 @@ int main() {
   auto malformed=d; malformed.follower_rows[0].push_back({0,1.});
   check(!cuts::certify_consumption(malformed,{0},1,1.,{2.}).valid,"unsorted duplicate resource columns cannot claim a consumption certificate");
 
+  const auto sd=cuts::sd_resource_probe_row(d,2,{4,5},1e-9);
+  check(sd.valid && sd.index==std::vector<HighsInt>({2,3,4,5}) &&
+        sd.value==std::vector<double>({-1.,-1.,1.,1.}) && sd.upper==0.,
+        "private SD guidance row uses verified original resource prices and exact profit coefficients");
+  check(-.5+.5<=sd.upper && -(.5)+1.+1.>sd.upper,
+        "private SD consequence retains known KKT optimum and removes pure dual inflation at fixed primal profit");
+  auto small_profit=d; small_profit.p={1e-12,1e-12}; small_profit.b={1e-12,1e-12};
+  const auto sd_tiny=cuts::sd_resource_probe_row(small_profit,2,{4,5},1e-9);
+  check(sd_tiny.valid && sd_tiny.index==std::vector<HighsInt>({2,3}) &&
+        sd_tiny.value[0]<-1e-9 && sd_tiny.value[1]<-1e-9,
+        "private <= SD row drops positive tiny resource terms and inflates negative profit terms only to weaken");
+  check(!cuts::sd_resource_probe_row(d,2,{4,4},1e-9).valid &&
+        !cuts::sd_resource_probe_row(d,2,{2,5},1e-9).valid,
+        "private SD helper refuses duplicate or primal-overlapping dual maps");
   const auto raw=fixture(); Highs h; build(h,raw); const int before=h.getNumRow(); const int cols=h.getNumCol();
   unsetenv("HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS");
   const auto off=cuts::add_root_cuts(h,raw,raw,4,5.);
@@ -157,11 +199,71 @@ int main() {
     if(lhs<live_rows.row_lower_[r]-1e-9) live_kept=false;
   }
   check(live_kept,"all genuinely emitted compensated rows retain the independently known optimal KKT multipliers");
+  // Direct LP instrument: arbitrary inflated resource multipliers are
+  // feasible in the uncoupled stationarity block, but not in the SD row.
+  Highs inflated, coupled;
+  for(Highs* lp:{&inflated,&coupled}) {
+    lp->setOptionValue("output_flag",false); lp->setOptionValue("threads",1); lp->setOptionValue("solver","simplex");
+    HighsLp copy=h.getLp(); copy.bilevel_.clear(); lp->passModel(std::move(copy));
+    lp->changeColBounds(4,1.,1.); lp->changeColBounds(5,1.,1.);
+  }
+  coupled.addRow(-kHighsInf,sd.upper,sd.index.size(),sd.index.data(),sd.value.data());
+  inflated.run(); coupled.run();
+  check(inflated.getModelStatus()==HighsModelStatus::kOptimal && coupled.getModelStatus()==HighsModelStatus::kInfeasible,
+        "live private SD row eliminates a false dual-ray LP face while the original KKT relaxation retains it");
+
+  Highs uniform_only, uniform_sd;
+  build(uniform_only,live_raw); build(uniform_sd,live_raw);
+  for(Highs* lp:{&uniform_only,&uniform_sd}) { lp->changeColBounds(4,4./9.,4./9.); lp->changeColBounds(5,0.,0.); }
+  cuts::Settings uniform_settings; uniform_settings.full_policy_trials=0; uniform_settings.max_cores=0;
+  const auto uniform_off=cuts::add_root_cuts(uniform_only,live_raw,live_raw,4,8.,uniform_settings);
+  uniform_settings.max_cores=1; uniform_settings.probe_mode=1;
+  const auto uniform_on=cuts::add_root_cuts(uniform_sd,live_raw,live_raw,4,8.,uniform_settings);
+  check(uniform_off.full_rows==1 && uniform_on.core_rows>0 && uniform_off.full_policy_trials==0 &&
+        uniform_on.full_policy_trials==0 && uniform_off.full_floor==uniform_on.full_floor &&
+        uniform_off.full_policy_lp_solves==uniform_on.full_policy_lp_solves &&
+        uniform_off.full_policy_iterations==uniform_on.full_policy_iterations &&
+        uniform_on.full_floor>.79999 && uniform_on.full_floor<=.8+1e-10,
+        "uniform first floor is identical for CORES0/1 while reduced policies retain their separate trials");
+  check(uniform_on.probe_mode==1 && uniform_on.native_probe_calls==0 && uniform_on.captures>0 &&
+        uniform_on.first_probe_resource_cost<=uniform_on.first_probe_objective+1e-8 &&
+        !uniform_on.core_trace.empty() && uniform_on.core_trace.front().resources==std::vector<int>({0}) &&
+        uniform_on.core_trace.front().follower_rows==std::vector<int>({0}) && uniform_on.core_trace.front().dual_columns==std::vector<int>({4}),
+        "SD clone guidance obeys its resource budget and records canonical/raw/dual core provenance");
+
+  // Shared-layer instrument with a false LP optimum: u+v=1, uv=0,
+  // z>=u,v. First LP(.5,.5,.5) differs from the true optimum1.
+  CaptureHook normal_hook; StopHook stop_hook; EmptyStopHook empty_hook;
+  Highs normal_run, stopped_run, empty_run;
+  first_hook_model(normal_run,normal_hook); first_hook_model(stopped_run,stop_hook); first_hook_model(empty_run,empty_hook);
+  normal_run.run(); stopped_run.run(); empty_run.run();
+  check(!normal_hook.stopAfterFirstRootLp() && normal_run.getModelStatus()==HighsModelStatus::kOptimal &&
+        std::abs(normal_run.getObjectiveValue()-1.)<1e-8 && normal_hook.first>0,
+        "default-false existing hook continues to the genuine complementarity optimum");
+  check(stopped_run.getModelStatus()==HighsModelStatus::kInterrupt && stop_hook.first==1 && stop_hook.later==0 &&
+        stop_hook.point.size()==3 && std::abs(stop_hook.point[2]-.5)<1e-8,
+        "explicit true hook interrupts at the false first-LP optimum before post-first re-solves or separation");
+  check(empty_run.getModelStatus()==HighsModelStatus::kInterrupt && empty_hook.first==1 && empty_hook.point.empty() && empty_hook.later==0,
+        "explicit stop remains an interrupt even with no captured seed and never claims solved status");
+  normal_run.setMipHeuristicHook(nullptr); stopped_run.setMipHeuristicHook(nullptr); empty_run.setMipHeuristicHook(nullptr);
+
+  Highs native; build(native,live_raw); native.setOptionValue("presolve","off");
+  cuts::Settings native_settings=uniform_settings; native_settings.probe_mode=2; native_settings.probe_time_limit=1.;
+  const auto native_stats=cuts::add_root_cuts(native,live_raw,live_raw,4,8.,native_settings);
+  check(native_stats.probe_mode==2 && native_stats.native_probe_calls>0 && native_stats.native_probe_captures>0 &&
+        native_stats.captures>0 && native_stats.native_probe_seconds>0 && native_stats.native_probe_iterations>=0 &&
+        native_stats.probes==native_stats.native_probe_calls && native_stats.simplex_iterations<=200000,
+        "native first-LP hook is live, stops its clone and separates native work from capped direct simplex work");
   Highs integer; const auto iraw=fixture(true); build(integer,iraw);
   const auto mip=cuts::add_root_cuts(integer,iraw,iraw,4,5.,settings);
   check(!mip.matched && mip.policy_lp_solves==0,"integer leader target refuses continuous-leader first version before policy work");
   setenv("HBS_RESOURCE_CORE_PRICE_FLOOR_CORES","0",1); check(cuts::core_limit()==0,"full-floor-only control is explicit");
   setenv("HBS_RESOURCE_CORE_PRICE_FLOOR_CORES","-1",1); check(cuts::core_limit()==3,"invalid support count restores bounded default");
+  setenv("HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS","0",1); check(cuts::full_trial_limit()==0,"uniform-only full policy choice is explicit");
+  setenv("HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS","99",1); check(cuts::full_trial_limit()==8,"invalid full trials restores existing default8");
+  setenv("HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE","2",1); check(cuts::probe_mode()==2,"native first-LP guidance mode is explicit");
+  setenv("HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE","bad",1); check(cuts::probe_mode()==0,"invalid probe mode restores existing plain default");
   unsetenv("HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS"); unsetenv("HBS_RESOURCE_CORE_PRICE_FLOOR_CORES");
+  unsetenv("HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS"); unsetenv("HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE");
   return hbs_test::failures ? 1 : 0;
 }

@@ -1113,6 +1113,8 @@ KktReformulation::add_resource_core_price_root_cuts(Real wall_cap)
         if (!response_certificate_data_) return 0;
         resource_core_price_floor::Settings settings;
         settings.max_cores = resource_core_price_floor::core_limit();
+        settings.full_policy_trials = resource_core_price_floor::full_trial_limit();
+        settings.probe_mode = resource_core_price_floor::probe_mode();
         // Reduced-core guarantees are conditional on their price penalties;
         // they must never populate radial_certified_floor_ or another global floor.
         return resource_core_price_floor::add_root_cuts(model_,

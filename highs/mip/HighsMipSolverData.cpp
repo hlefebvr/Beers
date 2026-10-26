@@ -6551,6 +6551,16 @@ restart:
     queryExternalSolution(mipsolver.solution_objective_,
                           kExternalMipSolutionQueryOriginRootFirstLp);
 
+  // Explicit private-probe stop: check BEFORE evaluateRootLp below. A
+  // callback at the next checkLimits is too late, since this intervening
+  // re-solve has a finite work limit and may invoke recovery. An empty hook
+  // seed still requests the stop; it is not a first-optimum certificate.
+  if (!mipsolver.submip && mipsolver.callback_->mip_heuristic_hook &&
+      mipsolver.callback_->mip_heuristic_hook->stopAfterFirstRootLp()) {
+    mipsolver.modelstatus_ = HighsModelStatus::kInterrupt;
+    return clockOff(profiling);
+  }
+
   profiling->start(kMipClockEvaluateRootLp);
   status = evaluateRootLp(worker);
   profiling->stop(kMipClockEvaluateRootLp);
