@@ -1,0 +1,128 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0",
+    "HBS_CONIC_EXCHANGE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SECONDS": "5",
+    "HBS_CONIC_EXCHANGE_ROUNDS": "3",
+    "HBS_CONIC_EXCHANGE_MAXCUTS": "20",
+    "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_GLOBAL_MENU": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS": "0"
+  },
+  "unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_WORK_SCALE",
+    "HBS_RADIAL_POLICY_BOUND",
+    "HBS_PLUNGE",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS"
+  ],
+  "variants": {
+    "control": {},
+    "slack20": {
+      "HBS_CONIC_EXCHANGE_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_CUTS": "1",
+      "HBS_RADIAL_POLICY_BOUND": "1",
+      "HBS_CONIC_EXCHANGE_MAXCUTS": "20"
+    },
+    "slack19": {
+      "HBS_CONIC_EXCHANGE_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_CUTS": "1",
+      "HBS_RADIAL_POLICY_BOUND": "1",
+      "HBS_CONIC_EXCHANGE_MAXCUTS": "19"
+    },
+    "rank19plus1": {
+      "HBS_CONIC_EXCHANGE_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_CUTS": "1",
+      "HBS_RADIAL_POLICY_BOUND": "1",
+      "HBS_CONIC_EXCHANGE_MAXCUTS": "20",
+      "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS": "1"
+    }
+  },
+  "plan": [
+    [
+      "high7-common-slack-rank-repeat",
+      "control",
+      "high7",
+      1,
+      3
+    ],
+    [
+      "high7-common-slack-rank-repeat",
+      "slack20",
+      "high7",
+      1,
+      3
+    ],
+    [
+      "high7-common-slack-rank-repeat",
+      "slack19",
+      "high7",
+      1,
+      3
+    ],
+    [
+      "high7-common-slack-rank-repeat",
+      "rank19plus1",
+      "high7",
+      1,
+      3
+    ],
+    [
+      "high7-common-slack-rank-repeat",
+      "control",
+      "high7",
+      2,
+      3
+    ],
+    [
+      "high7-common-slack-rank-repeat",
+      "slack20",
+      "high7",
+      2,
+      3
+    ],
+    [
+      "high7-common-slack-rank-repeat",
+      "slack19",
+      "high7",
+      2,
+      3
+    ],
+    [
+      "high7-common-slack-rank-repeat",
+      "rank19plus1",
+      "high7",
+      2,
+      3
+    ]
+  ],
+  "verdict_note": "Predefined seven-case structural cohort; common-resource rank cut, floor caps off. Compare identical 19-row base preparation plus at most one rank row against base19, original base20, and all-off control. All 300 seconds include preparation; at most three jobs, one solver thread; configurations sequential. No branching or plunge override. All 24 actual-configuration preflights required. Preserve regressions and inactive cases. Automatic release remains disabled; no novelty claim. Predeclared seeds 1 and 2 repeat all four arms on all seven cases, regardless of seed-0 timing outcomes, after successful seed-0 integrity/finalization.",
+  "pin": "/home/tkleinert/bench-pins/lp-common-slack-rank-ec59c9ec1"
+}
