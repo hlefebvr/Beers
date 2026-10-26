@@ -26,6 +26,10 @@ struct Settings {
   int max_rank_cuts = 3;
   bool slack_assisted = false;
   int max_slack_cuts = 10;
+  // Explicit owner-certified GLOBAL p'y floor, in raw profit units. This
+  // child never discovers a premise from model rows or starts radial work.
+  bool slack_floor_cap = false;
+  double certified_profit_floor = 0.0;
   // Internal clone preparation may suppress delivery-style diagnostics.
   bool quiet = false;
 };
@@ -80,6 +84,17 @@ struct SlackCertificate {
   std::vector<double> follower_coefficients;
   double rhs = 0.0;
   double violation = 0.0;
+  bool floor_capped = false;
+  double residual_cap = 0.0;
+  std::string reason;
+};
+struct SlackFloorCaps {
+  // Conditional on the caller's genuine global p'y>=profit_floor premise.
+  bool valid = false;
+  double profit_floor = 0.0;
+  std::vector<double> resource_minimum_lower;
+  std::vector<double> residual_upper;
+  int tightened = 0;
   std::string reason;
 };
 struct SlackResult {
@@ -102,6 +117,11 @@ struct Stats {
   int slack_added = 0;
   int slack_candidates = 0;
   int slack_certified = 0;
+  bool slack_floor_cap = false;
+  double certified_profit_floor = 0.0;
+  int floor_cap_resources = 0;
+  int floor_cap_added = 0;
+  bool floor_cap_fallback = false;
   int rounds = 0;
   int probes = 0;
   int captures = 0;
@@ -117,6 +137,7 @@ struct Stats {
 bool enabled();
 bool rank_three_enabled();
 bool slack_assisted_enabled();
+bool slack_floor_cap_enabled();
 bool global_menu_enabled();
 double root_time_limit();
 int root_round_limit();
@@ -152,6 +173,19 @@ SlackCertificate certify_slack(const vector_price_bound::Data& data, int receive
                                const std::vector<int>& donors,
                                const std::vector<double>& candidate_weights,
                                int resource);
+// No LPs. For each genuine resource, arbitrary nonnegative breakpoint
+// guidance is independently certified by the min-cover Lagrangian identity.
+// The caller must prove the floor for ALL feasible bilevel points; no row
+// installation is required. Malformed/nonfinite premises refuse.
+SlackFloorCaps certify_slack_floor_caps(const vector_price_bound::Data& data,
+                                       double certified_profit_floor);
+// Independently re-certify the direction and cap; never trust public valid
+// flags or caller-supplied residual caps. This is conditional on the same
+// explicit global floor premise as certify_slack_floor_caps.
+SlackCertificate certify_floor_capped_slack(const vector_price_bound::Data& data,
+                               int receiver, const std::vector<int>& donors,
+                               const std::vector<double>& candidate_weights,
+                               int resource, double certified_profit_floor);
 // Source directions are GUIDANCE, including failed full-cone selector
 // directions. Singleton and one-donor-deletion bases are independently
 // re-certified for each omitted resource; no additional LP is solved.

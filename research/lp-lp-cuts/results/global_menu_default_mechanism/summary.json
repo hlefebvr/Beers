@@ -1,0 +1,122 @@
+[
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "combo": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-global-menu-prepare] matched=1 prepared=10 registered=10 main_added=0 unit_prepared=10 rank_prepared=0 slack_prepared=0 selectors=60 probes=3 seconds=0.103862 reason=clone-certified menu registered without main model rows",
+      "[conic-global-menu] stage=map generation=1 original=10 mapped=10 refused=0 identity_columns=37 refused_columns=0 reason=strict identity global menu mapped",
+      "[conic-global-menu] stage=post-root-done generation=1 seeded=10 mapped=10 main_rows_added=0 extra_lp_solves=0",
+      "[conic-global-menu] stage=node-selected generation=1 depth=9 rows=1"
+    ],
+    "first_event_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "combo": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-global-menu-prepare] matched=1 prepared=11 registered=11 main_added=0 unit_prepared=11 rank_prepared=0 slack_prepared=0 selectors=63 probes=3 seconds=0.108366 reason=clone-certified menu registered without main model rows",
+      "[conic-global-menu] stage=map generation=1 original=11 mapped=11 refused=0 identity_columns=36 refused_columns=0 reason=strict identity global menu mapped",
+      "[conic-global-menu] stage=post-root-done generation=1 seeded=11 mapped=11 main_rows_added=0 extra_lp_solves=0",
+      "[conic-global-menu] stage=node-selected generation=1 depth=2 rows=1"
+    ],
+    "first_event_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "combo": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-global-menu-prepare] matched=1 prepared=11 registered=11 main_added=0 unit_prepared=11 rank_prepared=0 slack_prepared=0 selectors=63 probes=3 seconds=0.10739 reason=clone-certified menu registered without main model rows",
+      "[conic-global-menu] stage=map generation=1 original=11 mapped=11 refused=0 identity_columns=47 refused_columns=0 reason=strict identity global menu mapped",
+      "[conic-global-menu] stage=post-root-done generation=1 seeded=11 mapped=11 main_rows_added=0 extra_lp_solves=0",
+      "[conic-global-menu] stage=node-selected generation=1 depth=2 rows=1"
+    ],
+    "first_event_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "combo": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-global-menu-prepare] matched=1 prepared=12 registered=12 main_added=0 unit_prepared=12 rank_prepared=0 slack_prepared=0 selectors=56 probes=3 seconds=0.105558 reason=clone-certified menu registered without main model rows",
+      "[conic-global-menu] stage=map generation=1 original=12 mapped=12 refused=0 identity_columns=45 refused_columns=0 reason=strict identity global menu mapped",
+      "[conic-global-menu] stage=post-root-done generation=1 seeded=12 mapped=12 main_rows_added=0 extra_lp_solves=0",
+      "[conic-global-menu] stage=node-selected generation=1 depth=2 rows=1"
+    ],
+    "first_event_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "combo": 0,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-global-menu-prepare] matched=1 prepared=12 registered=12 main_added=0 unit_prepared=12 rank_prepared=0 slack_prepared=0 selectors=64 probes=3 seconds=0.107365 reason=clone-certified menu registered without main model rows",
+      "[conic-global-menu] stage=map generation=1 original=12 mapped=12 refused=0 identity_columns=44 refused_columns=0 reason=strict identity global menu mapped",
+      "[conic-global-menu] stage=post-root-done generation=1 seeded=12 mapped=12 main_rows_added=0 extra_lp_solves=0",
+      "[conic-global-menu] stage=node-selected generation=1 depth=2 rows=1"
+    ],
+    "first_event_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "combo": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-global-menu-prepare] matched=1 prepared=20 registered=20 main_added=0 unit_prepared=10 rank_prepared=0 slack_prepared=10 selectors=62 probes=2 seconds=0.073438 reason=clone-certified menu registered without main model rows",
+      "[conic-global-menu] stage=map generation=1 original=20 mapped=20 refused=0 identity_columns=110 refused_columns=0 reason=strict identity global menu mapped",
+      "[conic-global-menu] stage=post-root-done generation=1 seeded=20 mapped=20 main_rows_added=0 extra_lp_solves=0",
+      "[conic-global-menu] stage=node-selected generation=1 depth=13 rows=1"
+    ],
+    "first_event_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "combo": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-global-menu-prepare] matched=1 prepared=20 registered=20 main_added=0 unit_prepared=10 rank_prepared=0 slack_prepared=10 selectors=43 probes=2 seconds=0.0633924 reason=clone-certified menu registered without main model rows",
+      "[conic-global-menu] stage=map generation=1 original=20 mapped=20 refused=0 identity_columns=108 refused_columns=0 reason=strict identity global menu mapped",
+      "[conic-global-menu] stage=post-root-done generation=1 seeded=20 mapped=20 main_rows_added=0 extra_lp_solves=0",
+      "[conic-global-menu] stage=node-selected generation=1 depth=3 rows=1"
+    ],
+    "first_event_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "combo": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-global-menu-prepare] matched=1 prepared=20 registered=20 main_added=0 unit_prepared=10 rank_prepared=0 slack_prepared=10 selectors=42 probes=2 seconds=0.0657497 reason=clone-certified menu registered without main model rows",
+      "[conic-global-menu] stage=map generation=1 original=20 mapped=20 refused=0 identity_columns=110 refused_columns=0 reason=strict identity global menu mapped",
+      "[conic-global-menu] stage=post-root-done generation=1 seeded=20 mapped=20 main_rows_added=0 extra_lp_solves=0",
+      "[conic-global-menu] stage=node-selected generation=1 depth=3 rows=1"
+    ],
+    "first_event_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "combo": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-global-menu-prepare] matched=1 prepared=20 registered=20 main_added=0 unit_prepared=10 rank_prepared=0 slack_prepared=10 selectors=24 probes=1 seconds=0.0328472 reason=clone-certified menu registered without main model rows",
+      "[conic-global-menu] stage=map generation=1 original=20 mapped=20 refused=0 identity_columns=110 refused_columns=0 reason=strict identity global menu mapped",
+      "[conic-global-menu] stage=post-root-done generation=1 seeded=20 mapped=20 main_rows_added=0 extra_lp_solves=0",
+      "[conic-global-menu] stage=node-selected generation=1 depth=3 rows=1"
+    ],
+    "first_event_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "combo": 1,
+    "exit": 3,
+    "diagnostic": [
+      "[conic-global-menu-prepare] matched=1 prepared=20 registered=20 main_added=0 unit_prepared=10 rank_prepared=0 slack_prepared=10 selectors=51 probes=2 seconds=0.0687145 reason=clone-certified menu registered without main model rows",
+      "[conic-global-menu] stage=map generation=1 original=20 mapped=20 refused=0 identity_columns=108 refused_columns=0 reason=strict identity global menu mapped",
+      "[conic-global-menu] stage=post-root-done generation=1 seeded=20 mapped=20 main_rows_added=0 extra_lp_solves=0",
+      "[conic-global-menu] stage=node-selected generation=1 depth=16 rows=1"
+    ],
+    "first_event_rows": 1
+  }
+]

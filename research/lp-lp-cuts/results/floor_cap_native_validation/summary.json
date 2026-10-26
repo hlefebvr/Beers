@@ -1,0 +1,29 @@
+{
+  "source_head": "57d1d0cdc3e7977525d3499b1d2e90008c704736",
+  "steps": [
+    {
+      "step": "configure",
+      "exit": 0
+    },
+    {
+      "step": "build",
+      "exit": 0
+    },
+    {
+      "step": "focused",
+      "exit": 0
+    },
+    {
+      "step": "hbs",
+      "exit": 0
+    },
+    {
+      "step": "ordinary",
+      "exit": 0
+    },
+    {
+      "step": "capi",
+      "exit": 0
+    }
+  ]
+}

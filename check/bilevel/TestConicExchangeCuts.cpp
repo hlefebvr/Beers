@@ -253,6 +253,67 @@ int main() {
         sc.resource_residual_upper.size()==2 && sc.resource_residual_upper[1]<=0 &&
         sc.leader_coefficient==4 && sc.follower_coefficients==std::vector<double>({7,-3}) && sc.rhs==0,
         "slack certificate proves retained rows profit and omitted increase with exact analytical row");
+  const auto floor_caps=cuts::certify_slack_floor_caps(sd,1.);
+  check(floor_caps.valid && floor_caps.tightened==2 && floor_caps.resource_minimum_lower.size()==2 &&
+        floor_caps.resource_minimum_lower[0]<=1. && floor_caps.resource_minimum_lower[0]>1.-1e-12 &&
+        floor_caps.residual_upper[0]>=3. && floor_caps.residual_upper[0]<3.+1e-12,
+        "independent no-LP min-cover certificate bounds the true resource residual cap3 outward");
+  const auto capped_slack=cuts::certify_floor_capped_slack(sd,0,{1},{1},0,1.);
+  check(capped_slack.valid && capped_slack.floor_capped && capped_slack.residual_cap>=3. &&
+        capped_slack.residual_cap<3.+1e-12 && capped_slack.leader_coefficient==capped_slack.residual_cap &&
+        (long double)capped_slack.follower_coefficients[0]>=(long double)3.+capped_slack.residual_cap &&
+        (long double)capped_slack.follower_coefficients[1]>=(long double)1.-capped_slack.residual_cap &&
+        (long double)capped_slack.rhs<=(long double)4.-capped_slack.residual_cap,
+        "floor-capped slack row coefficients round up and RHS down around the same represented cap");
+  const double strict_plain=sc.rhs-sc.follower_coefficients[0]*(3./8)-sc.follower_coefficients[1]*(7./8);
+  const double strict_cap=capped_slack.rhs-capped_slack.follower_coefficients[0]*(3./8)-
+      capped_slack.follower_coefficients[1]*(7./8);
+  check(std::abs(strict_plain)<1e-12 && strict_cap>.49,
+        "floor cap strictly separates the analytical point obeying plain slack floor and maximality");
+  bool capped_grid=capped_slack.valid; int cap_grid_points=0;
+  for(int i=0;i<=10;++i) for(int j=0;j<=10;++j) {
+    const double a0=.1*i,a1=.1*j;
+    if(a0+a1<1.-1e-12) continue; // The leader-budget domain proves the supplied floor1.
+    ++cap_grid_points; const double y0=a0,y1=std::min(a1,1-a0/3);
+    if(1.5*y0+y1<1.-1e-12 || capped_slack.leader_coefficient*(1-a0)+
+       capped_slack.follower_coefficients[0]*y0+capped_slack.follower_coefficients[1]*y1<capped_slack.rhs-1e-10)
+      capped_grid=false;
+  }
+  check(cap_grid_points>50 && capped_grid,
+        "all independent follower optima over the true leader simplex retain the floor-capped row");
+  const auto fractional_cap=cuts::certify_floor_capped_slack(sd,0,{1},{1},0,.5);
+  check(fractional_cap.valid && fractional_cap.floor_capped && fractional_cap.residual_cap>=3.5 &&
+        fractional_cap.residual_cap<3.5+1e-12 &&
+        (long double)fractional_cap.follower_coefficients[0]>=(long double)3.+fractional_cap.residual_cap &&
+        (long double)fractional_cap.follower_coefficients[1]>=(long double)1.-fractional_cap.residual_cap &&
+        (long double)fractional_cap.rhs<=(long double)4.-fractional_cap.residual_cap,
+        "fractional residual cap3.5 keeps combined coefficients and RHS outward");
+  check(!cuts::certify_slack_floor_caps(sd,2.5).valid,
+        "nonpositive resource residual certificate refuses without division or an infeasibility claim");
+  const auto zero_caps=cuts::certify_slack_floor_caps(sd,0.);
+  const auto zero_cap_row=cuts::certify_floor_capped_slack(sd,0,{1},{1},0,0.);
+  check(zero_caps.valid && zero_caps.tightened==0 && zero_caps.residual_upper==sd.b &&
+        zero_cap_row.valid && !zero_cap_row.floor_capped && zero_cap_row.follower_coefficients==sc.follower_coefficients &&
+        zero_cap_row.rhs==sc.rhs,"zero floor recovers the existing exact slack row without a rounding change");
+  for(double bad_floor:{-1.,std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity(),3.})
+    check(!cuts::certify_slack_floor_caps(sd,bad_floor).valid &&
+          !cuts::certify_floor_capped_slack(sd,0,{1},{1},0,bad_floor).valid,
+          "negative nonfinite and impossible unit-box profit premises refuse floor caps");
+  check(!cuts::certify_floor_capped_slack(sd,0,{1},{1},1,1.).valid,
+        "floor premise cannot replace independent strict-profit and resource direction certification");
+  const auto tiny_caps=cuts::certify_slack_floor_caps(sd,64*std::numeric_limits<double>::denorm_min());
+  check(tiny_caps.valid && tiny_caps.residual_upper[0]==sd.b[0] && tiny_caps.residual_upper[1]==sd.b[1],
+        "subnormal profit floor safely gives no spurious residual tightening");
+  auto extreme_cap=sd; extreme_cap.p={1e-300,1e-300};
+  extreme_cap.follower_rows={{{0,1e300},{1,1e300}}}; extreme_cap.b={1e300};
+  check(!cuts::certify_slack_floor_caps(extreme_cap,1.5e-300).valid,
+        "overflowing breakpoint guidance refuses rather than propagating a nonfinite cap");
+  auto underflow_cap=sd; underflow_cap.p={1e300,1e300};
+  underflow_cap.follower_rows={{{0,1e-300},{1,1e-300}}}; underflow_cap.b={1e-300};
+  const auto underflow_caps=cuts::certify_slack_floor_caps(underflow_cap,1e300);
+  check(underflow_caps.valid && underflow_caps.residual_upper==underflow_cap.b &&
+        underflow_caps.resource_minimum_lower[0]==0.,
+        "underflowed multiplier guidance is independently certified as a harmless zero improvement");
   check(!cuts::certify_slack(sd,0,{1},{1},-1).valid && !cuts::certify_slack(sd,0,{1},{1},2).valid,
         "invalid omitted-resource indices are refused");
   auto invalid_slack=sd; invalid_slack.b[0]=0;
@@ -318,6 +379,15 @@ int main() {
   check(automatic_on.enabled && automatic_on.added == 1 && automatic_on.selector_solves > 0 &&
         resolved_target.getNumRow() == rows_before+1 && target.getNumRow() == rows_before,
         "explicit Settings activation reaches certified delivery with the environment parent unset");
+  setenv("HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP","1",1);
+  cuts::Settings inactive_cap=root; inactive_cap.slack_assisted=true; inactive_cap.slack_floor_cap=true;
+  inactive_cap.certified_profit_floor=1.;
+  const int inactive_rows=target.getNumRow();
+  const auto inactive=cuts::add_root_cuts(target,raw,5,inactive_cap);
+  check(!inactive.enabled && inactive.probes==0 && inactive.selector_solves==0 &&
+        target.getNumRow()==inactive_rows && !target.getLp().bilevel_.deferred_objective_floor.enabled,
+        "floor-cap child cannot activate an inactive conic parent or create a radial floor");
+  unsetenv("HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP");
   setenv("HBS_CONIC_EXCHANGE_CUTS","1",1);
   resolved.activate = false;
   const auto resolved_off = cuts::add_root_cuts(target, raw, 5, resolved);
@@ -463,6 +533,42 @@ int main() {
     check(!quiet_lp(slack_target) && slack_target.getModelStatus()==HighsModelStatus::kInfeasible,
           "slack row fathoms the known bilevel-infeasible two-item donor face");
   }
+  Highs floor_target; prepare_slack(floor_target,sraw); floor_target.changeObjectiveOffset(100.);
+  cuts::Settings floor_settings=slack_settings; floor_settings.slack_floor_cap=true;
+  floor_settings.certified_profit_floor=1.;
+  const int floor_before=floor_target.getNumRow();
+  const auto floor_on=cuts::add_root_cuts(floor_target,sraw,5,floor_settings);
+  check(floor_on.slack_floor_cap && !floor_on.floor_cap_fallback && floor_on.floor_cap_resources==2 &&
+        floor_on.floor_cap_added==1 && floor_on.slack_added==1 && floor_on.certified_profit_floor==1. &&
+        floor_on.selector_solves==son.selector_solves && floor_target.getNumRow()==floor_before+1 &&
+        floor_target.getLp().offset_==100. && !floor_target.getLp().bilevel_.deferred_objective_floor.enabled,
+        "actual floor-cap producer keeps explicit p'y units despite objective offset and adds no radial row or LP");
+  if(floor_on.floor_cap_added) {
+    HighsLp lp=floor_target.getLp(); lp.a_matrix_.ensureRowwise();
+    std::vector<double> coeff(4,0.);
+    for(HighsInt k=lp.a_matrix_.start_[floor_before];k<lp.a_matrix_.start_[floor_before+1];++k)
+      coeff[lp.a_matrix_.index_[k]]=lp.a_matrix_.value_[k];
+    check(coeff[0]==0. && coeff[1]>=3. && coeff[1]<3.+1e-12 && coeff[2]>=6. && coeff[2]<6.+1e-12 &&
+          coeff[3]>=-2.-1e-12 && coeff[3]<-2.+1e-12 && lp.row_lower_[floor_before]>.99,
+          "actual original-column cap row uses reversed gate partner and the strengthened analytical coefficients");
+  }
+  Highs missing_floor; prepare_slack(missing_floor,sraw);
+  floor_settings.certified_profit_floor=0.;
+  const auto missing_on=cuts::add_root_cuts(missing_floor,sraw,5,floor_settings);
+  check(missing_on.floor_cap_fallback && missing_on.floor_cap_resources==0 && missing_on.floor_cap_added==0 &&
+        missing_on.slack_added==son.slack_added && missing_on.selector_solves==son.selector_solves,
+        "missing owner floor falls back to plain slack without inferring a premise from target/probe objectives");
+  Highs invalid_floor_target; prepare_slack(invalid_floor_target,sraw);
+  floor_settings.certified_profit_floor=std::numeric_limits<double>::quiet_NaN();
+  const auto invalid_floor_on=cuts::add_root_cuts(invalid_floor_target,sraw,5,floor_settings);
+  check(invalid_floor_on.floor_cap_fallback && invalid_floor_on.floor_cap_resources==0 &&
+        invalid_floor_on.floor_cap_added==0 && invalid_floor_on.slack_added==son.slack_added,
+        "nonfinite owner floor safely falls back to plain native slack rows");
+  Highs unused_cap; prepare_slack(unused_cap,sraw);
+  cuts::Settings no_slack=root; no_slack.slack_floor_cap=true; no_slack.certified_profit_floor=1.;
+  const auto unused=cuts::add_root_cuts(unused_cap,sraw,5,no_slack);
+  check(!unused.slack_floor_cap && unused.floor_cap_resources==0 && unused.floor_cap_added==0,
+        "floor cap has no effect when its slack parent child is disabled");
   const auto tiny_raw=mapped_slack_raw(true); Highs tiny_target; prepare_slack(tiny_target,tiny_raw);
   const int tiny_before=tiny_target.getNumRow();
   const auto tiny_on=cuts::add_root_cuts(tiny_target,tiny_raw,5,slack_settings);
@@ -473,6 +579,20 @@ int main() {
       if(lp.a_matrix_.index_[k]==5) omitted=false;
     check(omitted && lp.row_lower_[tiny_before]<-0.999e-12,
           "backend omission of a tiny positive term is compensated by an outward lower RHS");
+  }
+  Highs tiny_floor_target; prepare_slack(tiny_floor_target,tiny_raw);
+  floor_settings.certified_profit_floor=1.;
+  const int tiny_floor_before=tiny_floor_target.getNumRow();
+  const auto tiny_floor_on=cuts::add_root_cuts(tiny_floor_target,tiny_raw,5,floor_settings);
+  const auto tiny_floor_proof=cuts::certify_floor_capped_slack(slack_data(true),0,{1},{1},0,1.);
+  check(tiny_floor_on.floor_cap_added==1 && tiny_floor_proof.valid,
+        "positive tiny resource coefficient retains actual floor-capped delivery");
+  if(tiny_floor_on.floor_cap_added && tiny_floor_proof.valid) {
+    HighsLp lp=tiny_floor_target.getLp(); lp.a_matrix_.ensureRowwise(); bool omitted=true;
+    for(HighsInt k=lp.a_matrix_.start_[tiny_floor_before];k<lp.a_matrix_.start_[tiny_floor_before+1];++k)
+      if(lp.a_matrix_.index_[k]==5) omitted=false;
+    check(omitted && lp.row_lower_[tiny_floor_before]<tiny_floor_proof.rhs-.9e-12,
+          "floor-capped tiny positive omission lowers RHS against its genuine unit box");
   }
   Highs integer_slack; util::hgs_init(integer_slack); util::ModelBuilder::hpr(integer_slack,sraw);
   check(integer_slack.changeColIntegrality(2,HighsVarType::kInteger)==HighsStatus::kOk,"slack integer-follower refusal instrument is live");

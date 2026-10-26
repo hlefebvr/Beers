@@ -1,19 +1,25 @@
 # Certified profit floors tighten resource-slack blockers
 
-Source-only status: exact proof, two fixed OR15 rows, and 20 fixed comparisons
-replay successfully with zero LPs. The stronger residual normalization raises
-violations on the two existing `_6` witnesses by approximately 24–29%. It
-does not separate any of the four saved conic-rank witnesses. This is a
-possible later child extension; the initial native slack implementation is
-unchanged and must be measured independently.
+Native child is default off. Release configure/build, all32focused controls,
+all222registered bilevel cases, ordinary2071assertions/116cases and C API
+passed. [Validation artifacts](../results/floor_cap_native_validation/summary.json)
+retain the exact source patch and logs. A complete seven-case timing
+comparison remains pending; no runtime improvement is claimed.
+The earlier exact proof, two fixed OR15 rows and20fixed comparisons replayed
+successfully with zero LPs. Stronger residual normalization raises violations
+on the two existing `_6` witnesses by approximately24–29%, but separates none
+of the four saved conic-rank witnesses. Neither observation establishes a
+native bound or runtime gain.
 
 ## Required premise and exact certificate
 
 Assume a genuinely valid global follower-profit floor `p'y>=L`, with the
 original positive profit vector and unit follower boxes. This premise can
-come from an explicitly installed certified global objective-floor row. A
-candidate primal objective, incumbent, guessed dual value, or weakened row
-whose coefficients no longer equal p cannot silently supply L.
+come directly from an owner's independently valid global radial certificate;
+the floor need not be installed as an LP row. The new native child receives
+that explicit owner premise in raw p'y units. A candidate primal objective,
+incumbent, guessed dual value, or weakened row whose coefficients no longer
+equal p cannot silently supply L.
 
 For resource s define
 
@@ -128,3 +134,64 @@ The artifact contains both exact min-cover primal/dual proofs per floor,
 both safely converted rows per resource, 20 fixed comparisons, the analytic
 strictness control, and input hashes. Generation and replay are small standard-
 library algebra checks. No broader mining, LP, build or native edit was run.
+
+
+## Native child source and validation boundary
+
+`HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP` is default off. It requires active conic
+and slack preparation, and never activates radial work or infers a bound
+from the target/probe objective. KKT passes `radial_certified_floor_`, populated
+only by valid uniform/optimized radial statistics. That cache is in raw p'y
+units: deferred objective-floor registration adds its offset separately.
+Do not subtract the objective offset from this cache.
+
+`certify_slack_floor_caps` sorts each resource's F/p ratios only to select
+an arbitrary finite nonnegative multiplier. It then independently certifies
+`theta*L-sum max(0,theta*p-F)` with per-operation outward intervals. The
+resource minimum is rounded down, the represented residual cap up, and the
+cap is clamped with the independent valid upper bound b. Invalid/nonfinite
+premises, overflowing multipliers or nonpositive residual bounds refuse the
+cap helper without declaring infeasibility. A missing/zero/invalid owner
+premise makes the producer retain the established plain slack rows and log
+fallback. The cap vector is computed once per resource/preparation and reused
+across all direction candidates and rounds; no auxiliary LP is added.
+
+The public `certify_floor_capped_slack` helper independently re-certifies
+both the improving direction and the min-cover cap. Its public validity flag
+is not a proof supplied by a caller. The internal miner receives only caps
+created by the owner call. After choosing the represented M, all combined
+>= coefficients round upward and the RHS rounds downward. Existing
+`append_slack` unit-box compensation handles tiny positive coefficient
+omission, including a tiny leader coefficient. Parent disabled and missing
+slack-child paths perform no cap work. All preparation remains inside the
+same5-second/3-round/20-total-row/10-slack-row budget.
+
+Static delivery and private-worker global-menu preparation use the same
+certificates. A mathematically valid global floor is sufficient even when
+no LP row installs it; the registry's original proof-domain snapshot retains
+the raw constraints, boxes and complementarity domain on which the owner
+certificate depends. The current KKT cache nevertheless only comes from the
+existing radial producers, so a separate compute/cache-only delivery mode
+would be needed to benchmark strengthened rows with no explicit floor row.
+No such mode is added by this child.
+
+New controls in `TestConicExchangeCuts.cpp` cover the analytic strictness
+point, independently known follower optima on the actual leader simplex,
+integer/fractional residual caps, outward coefficient/RHS conversion,
+subnormal/overflow/underflow multipliers, invalid floor premises, independent
+direction refusal, zero-floor exact recovery, actual mapped native delivery,
+nonzero objective offset, missing/nonfinite-floor fallback, inactive parent
+and slack child, and tiny positive omission. All native controls above have now passed the central validation.
+Performance evidence remains pending.
+
+A clean first comparison retains the complete seven-member structural class,
+same pin and all original preparation budgets, and toggles only this child
+on an existing plain unit+slack+radial configuration. Both arms compute the
+same radial certificate. Stronger installed rows can naturally change later
+probe geometry and selected supports; do not claim identical prepared
+supports across rounds or confuse those changes with extra selector work.
+A passive-floor-only menu is a distinct later delivery experiment. Its single
+objective row could be mapped/selected through the existing generic registry,
+but dense all-follower support may cause strict identity refusal and must be
+measured. The registry currently caps menus at20rows: adding a21st row to a
+full conic menu would require an explicit budget decision, not silent eviction.
