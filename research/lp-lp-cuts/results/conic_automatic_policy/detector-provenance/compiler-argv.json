@@ -1,0 +1,17 @@
+[
+  "g++",
+  "-std=c++17",
+  "-O2",
+  "-MMD",
+  "-MF",
+  "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/detector-deps.d",
+  "-I/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/headers/highs",
+  "-I/home/tkleinert/bench-pins/conic-policy-detector-83b321b63",
+  "-I/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/extern",
+  "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/detector.cpp",
+  "-L/home/tkleinert/bench-pins/conic-policy-detector-83b321b63",
+  "-Wl,-rpath,/home/tkleinert/bench-pins/conic-policy-detector-83b321b63",
+  "-lhighs",
+  "-o",
+  "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/census-conic-policy.real"
+]

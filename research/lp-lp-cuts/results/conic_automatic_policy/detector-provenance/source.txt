@@ -1,0 +1,4 @@
+source=83b321b637bc796bad00c5554bb3d4cfa965635d
+purpose=read-only native structural detector; no LP/MIP solves
+validation=core build passed; four conic focused tests passed; separate global-menu test failed; not a validated benchmark solver
+headers=git archive83b highs plusmatching generatedHConfig

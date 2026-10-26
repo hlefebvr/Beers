@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <memory>
@@ -120,6 +121,10 @@ Outcome solve(bool menu,bool age=false) {
 }
 }
 int main() {
+  // The tiny tree otherwise finishes inside one full plunge, before the
+  // existing ordinary node-separation boundary. Apply the same established
+  // test-only search cadence to the control, public API, and aging arms.
+  setenv("HBS_PLUNGE","1",1);
   Highs owner; owner.setOptionValue("output_flag",false); owner.setOptionValue("threads",1);
   check(owner.passModel(fixture())==HighsStatus::kOk,"construct registration lifetime fixture");
   const auto original=owner.getLp();
@@ -199,12 +204,17 @@ int main() {
   HighsMappedGlobalCutMenu mapped;
   check(highsMapGlobalCutMenu(*registration,original,original,stack,1e-9,1e15,1,mapped) &&
         mapped.rows.size()==1 && mapped.rows[0].index==std::vector<HighsInt>({5}),"strict serial identity mapping accepts an unchanged original support");
-  std::vector<HighsInt> rows(original.num_row_),permutation={0,1,2,3,5,4};
+  std::vector<HighsInt> rows(original.num_row_);
   for(HighsInt i=0;i<original.num_row_;++i) rows[i]=i;
-  stack.compressIndexMaps(rows,permutation);
-  check(highsMapGlobalCutMenu(*registration,original,original,stack,1e-9,1e15,2,mapped) &&
+  // compressIndexMaps supports monotone deletion, not arbitrary cyclic
+  // permutation (which would overwrite its source in place). Simulate a
+  // real restart that removes the unrelated auxiliary z column instead.
+  stack.compressIndexMaps(rows,{0,1,2,3,-1,4});
+  Highs restarted; restarted.setOptionValue("output_flag",false); restarted.passModel(original);
+  restarted.deleteCols(4,4);
+  check(highsMapGlobalCutMenu(*registration,original,restarted.getLp(),stack,1e-9,1e15,2,mapped) &&
         mapped.generation==2 && mapped.rows.size()==1 && mapped.rows[0].index==std::vector<HighsInt>({4}),
-        "same-dimension restart generation rebuilds the original-to-current identity permutation");
+        "restart generation rebuilds the surviving original-to-current identity after column removal");
   for(double shift : {0.,1.}) {
     presolve::HighsPostsolveStack transformed; transformed.initializeIndexMaps(original.num_row_,original.num_col_);
     transformed.linearTransform(5,2,shift);
@@ -249,6 +259,7 @@ int main() {
   }
   check(branch_optima,"independent complementarity corners prove both branch values and the global menu row");
   const auto control=solve(false),on=solve(true),aged=solve(true,true);
+  for (const auto* r : {&control,&on,&aged}) std::fprintf(stderr,"MENU outcome status=%d obj=%.12g roots=%d untouched=%d seeded=%d selected=%d depth=%d reinsert=%d aged=%d\n",int(r->status),r->objective,r->roots,r->root_untouched,r->seeded,r->node_selected,r->first_depth,r->reinserted,r->aged_rows);
   check(control.status==HighsModelStatus::kOptimal && std::abs(control.objective-3)<1e-8 && control.seeded==0,
         "independent ordinary pair control attains the known optimum3 without any menu");
   check(on.status==HighsModelStatus::kOptimal && std::abs(on.objective-3)<1e-8 && on.roots>0 && on.root_untouched &&
@@ -257,5 +268,6 @@ int main() {
   check(aged.status==HighsModelStatus::kOptimal && std::abs(aged.objective-3)<1e-8 && aged.aged_rows>0 &&
         aged.reinserted>0 && aged.node_selected>0 && aged.first_depth>0,
         "cached global rows reinsert after real pool aging and are delivered by ordinary node separation");
+  unsetenv("HBS_PLUNGE");
   return hbs_test::failures ? 1 : 0;
 }

@@ -214,7 +214,7 @@ no mathematical novelty or runtime improvement is claimed. See
 [the research proof](slack_assisted_conic.md).
 
 
-## Global menu delivery source checkpoint
+## Global menu delivery validation checkpoint
 
 The default-off `HBS_CONIC_EXCHANGE_GLOBAL_MENU` replaces static MAIN-model
 conic insertion with preparation in a private worker clone. Newly appended
@@ -231,5 +231,9 @@ hooks, passive pool seeding lets ordinary node separation select global
 rows. A cached-menu separator can reinsert actually violated rows after
 normal aging; it creates no new node LP, callback interface, branching or
 propagation policy. Logs distinguish preparation/pooling from real
-positive-depth LP delivery. This extension is currently unbuilt and
-unvalidated; see [the integration note](dynamic_conic_global_menu.md).
+positive-depth LP delivery. Full build, five focused tests, all 222 bilevel
+tests, 2,071 ordinary assertions in 116 cases, and the C API test pass.
+The live delivery/aging fixture uses the existing test-only plunge cadence
+override identically in all arms; production search cadence is unchanged.
+Real-cohort delivery frequency and runtime remain unmeasured; see
+[the integration note](dynamic_conic_global_menu.md).

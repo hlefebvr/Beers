@@ -1,0 +1,10 @@
+{
+  "head": "83b321b637bc796bad00c5554bb3d4cfa965635d",
+  "source_worktree": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree",
+  "validation": "Release configure/build pass; focused5/5; hbs222/222; ordinary2071 assertions/116cases; capi1/1",
+  "production_source_changed_in_fix": false,
+  "test_cadence": "HBS_PLUNGE=1 identically control/public/direct/aging; no production search change",
+  "mechanism": "map1 seed1 actual selection depth2; aged1 reinsert1 actual selection depth2; exact optimum3",
+  "runtime_claim": false,
+  "commit": "pending parent review"
+}

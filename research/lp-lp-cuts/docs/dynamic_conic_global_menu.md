@@ -1,6 +1,6 @@
 # Passive global conic menu: source-only integration proposal
 
-Status: source checkpoint, 2026-10-26, unbuilt and unvalidated. The initial
+Status: native validation checkpoint, 2026-10-26. The initial
 source-only investigation was on 2026-10-25; its line references below refer
 to that base source. Native source changes are now prepared, but no builds,
 LP calls, or timing runs have been made for this extension. The first design uses a finite menu
@@ -198,16 +198,27 @@ Its exact optimum is three. The root LP has u=v=1/2,z=1/2,w=1, so the
 menu w>=1 is unviolated there. In the u=1 child, fractional s=t=1/8
 allows w=1/2 and the global row must be selected into a non-root LP.
 The test asserts actual positive-depth delivery and the known optimum,
-not merely registration. A separate forced-aging control exercises cached
-reinsertion through the ordinary node separation path.
+not merely registration. All arms use the existing test-only `HBS_PLUNGE=1`
+override to expose an ordinary node-separation boundary: without that
+override this four-node tree finishes inside one full plunge, with one
+mapped/seeded menu row but no node-separator calls. The test does not alter
+production search cadence. The fixed public API arm selects the row at
+depth two; the forced-aging arm removes one pooled row, reinserts it once
+and selects it at depth two, retaining the independently known optimum
+three. No production activation change was needed to fix the fixture.
 
 Additional source tests cover main-model/pair/type preservation during
 clone preparation; registry isolation for passModel/passOptions/sub-MIPs;
-clear/new-model lifetime; strict identity renumbering across equal-size
-mapping generations; explicit scaling/shift/duplicate/chosen/missing
+clear/new-model lifetime; strict identity renumbering across restart
+mapping generations after a genuine auxiliary-column removal; explicit scaling/shift/duplicate/chosen/missing
 refusals; proof-prefix relaxation/change refusal; appended constraints;
-and coefficient omission thresholds. All tests are currently UNRUN.
-The complete bilevel suite and ordinary Catch2 core plus `capi_unit_tests` scopes (requiring a nonzero
-case/assertion selection, without assuming a fixed revision-dependent count) remain required
-before this shared-layer change can be called validated. No runtime or
-novelty claim follows from the source checkpoint.
+and coefficient omission thresholds. Configure and full Release build pass.
+The five focused conic/menu tests and all 222 bilevel tests pass. The
+ordinary eight-tag MIP/presolve/data/callback/scaling scope passes with
+2,071 assertions in 116 cases; `capi_unit_tests` passes too. Logs, the
+original failing focused control, source hashes and binary hashes are
+archived in `global-menu-fix-validation-20261026` under the campaign
+archive. The old restart test incorrectly passed a cyclic permutation to
+the in-place monotone compression API; its replacement tests actual
+column removal and original-to-current remapping at generation two.
+No runtime or novelty claim follows from these native checks.

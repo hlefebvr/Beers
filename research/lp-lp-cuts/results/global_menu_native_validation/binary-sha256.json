@@ -1,0 +1,10 @@
+{
+  "build/bin/highs-bilevel": "774f7fdba24e434751bf7f19db42ea39d8f34c442938675085943946604e4d90",
+  "build/bin/hbs-test-global-cut-menu": "b14a77f223beb2e114f6266894b8465751c07a2f29c0404160dd7f49c19aaacd",
+  "build/bin/hbs-test-conic-exchange": "cd7872d9cc26daa7efeea6b0d68345c541ed4ed4d71605f6b42e519b618b0a67",
+  "build/bin/unit_tests": "0ba2aae0c7d4f2d07beb79ec9c5047d9fd57576a4745d22f96b7b4f906d36232",
+  "build/bin/capi_unit_tests": "bfe706178b15e85e2d7257692cbeed9149b4833561d54158a83282c880f5e483",
+  "build/lib/libhighs.so": "f0615bcdef317ddfe70363f3e689174fbba53bfed65bd532aaeadf20ed15b4d9",
+  "build/lib/libhighs.so.1": "f0615bcdef317ddfe70363f3e689174fbba53bfed65bd532aaeadf20ed15b4d9",
+  "build/lib/libhighs.so.1.15.1": "f0615bcdef317ddfe70363f3e689174fbba53bfed65bd532aaeadf20ed15b4d9"
+}

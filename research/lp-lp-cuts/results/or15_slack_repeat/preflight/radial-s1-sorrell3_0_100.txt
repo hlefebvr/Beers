@@ -1,0 +1,92 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         300 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Random seed        1
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_CONIC_EXCHANGE_CUTS, HBS_CONIC_EXCHANGE_MAXCUTS, HBS_CONIC_EXCHANGE_RANK_THREE_CUTS, HBS_CONIC_EXCHANGE_ROUNDS, HBS_CONIC_EXCHANGE_SECONDS, HBS_CONIC_EXCHANGE_SLACK_CUTS, HBS_CRITICAL_PRICE_BOUND, HBS_OPTIMIZED_RADIAL_BOUND, HBS_PACKING_AGGREGATE, HBS_PACKING_MAXIMALITY_CUTS, HBS_PACKING_PRECEDENCE, HBS_PACKING_PRICE_MIXING_CUTS, HBS_PACKING_PRICE_MIXING_ROUNDS, HBS_PACKING_STRATEGY_CUTS, HBS_RADIAL_CGLP_CUTS, HBS_RADIAL_LOCAL_POLICY, HBS_RADIAL_POLICY_BOUND, HBS_RADIAL_POLICY_BOUND_LATE, HBS_RADIAL_PROFIT_CUT, HBS_RADIAL_VALUE_CGLP, HBS_RESPONSE_CUTS, HBS_VECTOR_PRICE_BOUND, HBS_VECTOR_PRICE_COMPACT, HBS_VECTOR_PRICE_PRIMAL, HBS_VECTOR_PRICE_SECONDS, HBS_VECTOR_PRICE_SIMPLEX_MIXING, HBS_VECTOR_PRICE_WORK_SCALE
+
+Instance
+  File               /home/tkleinert/repositories/bobilib/curated-test-set/sorrell3_0_100.mps.gz
+  Upper level        512 vars (512 cont, 0 int, 0 bin), 0 rows
+  Lower level        512 vars (512 cont, 0 int, 0 bin), 169162 rows
+0.45s / 0.45s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Duality fixings  512 (lb 512, ub 0)
+    Dead rows        42478
+    Empty-D rows     43636
+    Lambda pins      42478 (values: 0 0 0 0 0 0 0 0 ...)
+    Pairs removed    87138
+0.05s / 0.50s total
+
+Single-level Reformulation
+  Model              169674 rows, 171210 cols, 507352 nonzeros, 83048 compl. pairs (0.23s)
+  Coefficients       matrix [1e+00, 1e+00]   cost [1e+00, 1e+00]
+                     bound  [1e+00, 1e+00]   rhs  [1e+00, 1e+00]
+  SD template        83048 links (43636 folded: constant factor), compl forms on, protected
+[radial-policy-bound] matched=0 branches=0/0 added=0 queued=0 delivery=early automatic_exact=0 upper=inf lower=0 lp_solves=0 iterations=0 seconds=1.0573e-05 reason=packing search requires equally many leader/follower items and resource rows
+[sd-root-agg] all 83048 link(s) vanished under presolve (83048 zero, 0 lambda-folded, 0 expr-folded); lin_sd degenerates to a LINEAR row
+  Presolve           43636 rows, 512 cols, 87272 nonzeros (3.00s)
+  Compl. presolve    0 column (0 kept), 83048 row (0 kept) (0.02s)
+  SD root block      0 links after remap: no bilinear term and an empty base form, nothing to append [remap 0.18s]
+        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |       Work      
+Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. | LpIters     Time
+
+ J       0       0         0   0.00%   -inf            -1                 Large        0      0      0         0     3.2s
+3.72s / 4.22s total
+
+Root
+0.08s / 4.30s total
+
+Stopped during the root: Optimal
+   Time   Nodes   Open   Incumbent   Bound   Follower     Gap
+     4s       1      0        -256    -256          0   0.00%
+
+Solving report
+  Status             Optimal
+  Primal bound       -256
+  Dual bound         -256
+  Gap                0% (tolerance: 0.01%)
+  P-D integral       42.2532541752
+  Solution status    feasible
+                     -256 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             4.29s total
+    Preparation      1.02s
+    Presolve         3.00s
+    Root             0.08s
+    Branch & bound   0.18s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              1
+  Repair LPs         0
+  LP iterations      520
+  Synthetic ticks    8924200
+                     0 (strong br.)
+                     0 (separation)
+                     0 (heuristics)
+  Cuts               0
+                     0 Mod-k (0 calls)
+                     0 Path aggregation (0 calls)
+                     0 Tableau (0 calls)

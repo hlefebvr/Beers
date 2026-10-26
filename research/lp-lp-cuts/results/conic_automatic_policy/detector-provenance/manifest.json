@@ -1,0 +1,117 @@
+{
+  "purpose": "ALL LUNGO raw structural detection only; no LP/MIP solve",
+  "source_commit": "83b321b637bc796bad00c5554bb3d4cfa965635d",
+  "isolated_pin": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63",
+  "inherited_validation": {
+    "core_build": "passed",
+    "conic_focused_tests": "4 passed",
+    "global_menu_test": "failed",
+    "fully_validated_solver": false
+  },
+  "compiler": {
+    "argv": [
+      "g++",
+      "-std=c++17",
+      "-O2",
+      "-MMD",
+      "-MF",
+      "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/detector-deps.d",
+      "-I/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/headers/highs",
+      "-I/home/tkleinert/bench-pins/conic-policy-detector-83b321b63",
+      "-I/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/extern",
+      "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/detector.cpp",
+      "-L/home/tkleinert/bench-pins/conic-policy-detector-83b321b63",
+      "-Wl,-rpath,/home/tkleinert/bench-pins/conic-policy-detector-83b321b63",
+      "-lhighs",
+      "-o",
+      "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/census-conic-policy.real"
+    ],
+    "resolved_executable": "/usr/bin/x86_64-linux-gnu-g++-11",
+    "sha256": "2360901d864cf10bfd6296e261cb2c14053552a80377761ab07146ec9ec9a2c0",
+    "version": "g++ (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0\nCopyright (C) 2021 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+    "target": "x86_64-linux-gnu"
+  },
+  "files": {
+    "detector.cpp": {
+      "path": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/detector.cpp",
+      "sha256": "6b7d68c50d6216e77b22449039340683678dc80e5d3701166ba89bca3a797356"
+    },
+    "HConfig.h": {
+      "path": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/HConfig.h",
+      "sha256": "b43412af5a3497efcfcecd18f753bba7828ea38128176542550c2258f9860a00"
+    },
+    "CMakeCache.txt": {
+      "path": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/CMakeCache.txt",
+      "sha256": "4072bdc1fe5ccaa508460dad70488690de0c89c887bb254a3b612f13717bc7db"
+    },
+    "source.txt": {
+      "path": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/source.txt",
+      "sha256": "4918e511aa960584367382c72f0566e617cdf289d87a6d4e11a75a4572c1a0f6"
+    },
+    "headers.tar": {
+      "path": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/headers.tar",
+      "sha256": "d3938a39e578dbd95c888e7138cbacd15d36fba361ac87f3f6328806db4a94e2"
+    },
+    "census-conic-policy.real": {
+      "path": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/census-conic-policy.real",
+      "sha256": "49f3021944ce580a1b8cb3f65e37de0f33cedc45aa7ad5901ed18616c0c5a9b9"
+    },
+    "census-conic-policy": {
+      "path": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/census-conic-policy",
+      "sha256": "7132aef950afb9359b2137054b851eb8749d5b602ae5207212e59cfef948872c"
+    },
+    "libhighs.so.1.15.1": {
+      "path": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/libhighs.so.1.15.1",
+      "sha256": "f0615bcdef317ddfe70363f3e689174fbba53bfed65bd532aaeadf20ed15b4d9"
+    }
+  },
+  "header_count": 710,
+  "header_manifest_sha256": "2c7e596dd21659598c0189f505823a73081fd11e9304a0dd94e5d14b36ba5a4b",
+  "dependency_manifest_sha256": "315c9e8f7d2f338db228ba8ee83bcbbab946d742555b4d644a87ae3b6089c6bf",
+  "archived_header_dependencies_verified_against_git83": 74,
+  "no_current_worktree_highs_headers": true,
+  "LD_LIBRARY_PATH": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63",
+  "ldd": "\tlinux-vdso.so.1 (0x00007ffedc3e3000)\n\tlibhighs.so.1 => /home/tkleinert/bench-pins/conic-policy-detector-83b321b63/libhighs.so.1 (0x00007f1d20507000)\n\tlibstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007f1d202cc000)\n\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007f1d202ac000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f1d20083000)\n\tlibz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007f1d20065000)\n\tlibm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f1d1ff7e000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007f1d20cb9000)\n",
+  "linked_libraries": [
+    {
+      "path": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/libhighs.so.1",
+      "resolved_path": "/home/tkleinert/bench-pins/conic-policy-detector-83b321b63/libhighs.so.1.15.1",
+      "sha256": "f0615bcdef317ddfe70363f3e689174fbba53bfed65bd532aaeadf20ed15b4d9"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "resolved_path": "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30",
+      "sha256": "ff0825e113603c3866680d5d52216bc6d8eedf3a59f52a0aef67ff01994db128"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+      "resolved_path": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+      "sha256": "fc9d43b2f6c20e53b009238f767c5b949d202389e20de9e202ea684b4ba3729a"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libc.so.6",
+      "resolved_path": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "sha256": "b2cf6c33b74d2f22543b7a469a75b538911e690f769d0b238843a49465b83793"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libz.so.1",
+      "resolved_path": "/usr/lib/x86_64-linux-gnu/libz.so.1.2.11",
+      "sha256": "64c206f0146cc58bbddc4f22054436f4ff278f5a554aa3ce6921ddf7e9133370"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libm.so.6",
+      "resolved_path": "/usr/lib/x86_64-linux-gnu/libm.so.6",
+      "sha256": "3dd5511ae94785c9f921429b0f2b2f7aabb461b6f0e6de6dfdbef15f24bdfee6"
+    }
+  ],
+  "library_symlinks": {
+    "libhighs.so": "libhighs.so.1.15.1",
+    "libhighs.so.1": "libhighs.so.1.15.1"
+  },
+  "empty_input_exit_code": 0,
+  "undefined_highs_run_symbol": false,
+  "compile_result": {
+    "exit_code": 0,
+    "elapsed_seconds": 1.528637170791626
+  }
+}

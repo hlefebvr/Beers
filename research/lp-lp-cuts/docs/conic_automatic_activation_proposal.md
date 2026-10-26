@@ -7,6 +7,13 @@ No native code changed. The current conic results are mixed, and the new
 slack/radial configuration still needs complete paired repeat review before
 the root owner selects an automatic profile.
 
+Update, 2026-10-26: the [complete native census](../results/conic_automatic_policy/native-census-report.md)
+now covers all 264 selected models. It finds 73 packing matches and **seven**
+members of the proposed automatic class, including `pb6.dat-50` and
+`sento1.dat-50` beyond OR15. Both need the selected profile measured; no new
+item threshold should hide these additional members. The original structural
+proposal is retained below, with implementation still pending root review.
+
 ## Eligible raw class
 
 Proposed automatic admission requires all of:
@@ -128,11 +135,12 @@ prequalify exactly the five 100-item/15-resource/15-budget OR cases. That
 audit's strict independent/native detector was for **single-resource** price
 bounds; its OR refusals are not conic refusals and must not be reused as such.
 
-The current LUNGO CSV contains 264 rows across 20 families. The existing
-69-row audit leaves 195 uninspected for this purpose. A fresh native detect-only
-census must therefore read **every selected row**, without family/name filters,
-to discover any additional packing matches. The metadata projection performed
-for this proposal parses no models and clearly marks native admission unknown.
+The current LUNGO CSV contains 264 rows across 20 families. The original
+69-row audit left 195 uninspected. The completed native detect-only census
+reads **every selected row**, without family/name filters, and discovers four
+imkp matches, two of which satisfy the automatic guards. All 73 admissions
+pass independent exact verification. The earlier metadata-only projection
+remains archived and correctly marks native admission unknown for its scope.
 
 Prepared sources are `scripts/census_conic_policy_raw.cpp` and
 `scripts/census_conic_policy.py`. The C++ driver only loads original MPS/AUX
@@ -142,13 +150,14 @@ proposed automatic size class, then reports `LP_LP` dimensional eligibility
 and unconditional `MIP_LP` automatic refusal. The scalar path prevents the
 vector detector's two-resource minimum from hiding one-resource packing matches.
 
-After timing finishes:
+The executed detect-only protocol, after the earlier timing finished:
 
 1. Read the benchmark repository guidance; verify the timing machine is idle.
 2. Compile the research-only driver with the reviewed task worktree's configured
    C++ flags and the same pinned private `libhighs`. Record source/binary/library
    hashes and verify actual library resolution. No solver source/CMake edit is
-   needed. This driver has not been compiled or run during the present task.
+   needed. The actual driver used the isolated 83b321b63 header/library pin;
+   its inherited MENU-test failure is preserved in the provenance and report.
 3. Run it serially over all 264 CSV rows using the prepared Python wrapper.
    Preserve missing files, loader refusals and detector refusals; do not drop
    inconvenient families. Record input hashes, selection hash, detector hash,
@@ -158,13 +167,14 @@ After timing finishes:
    delivery or performance. Then run the selected automatic configuration's
    native correctness/preflight and complete matched performance protocol.
 
-Only the lightweight stored-metadata mode has been run:
+The lightweight stored-metadata mode was run first:
 
 ```bash
 python3 -S research/lp-lp-cuts/scripts/census_conic_policy.py --selection /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/instance-sets/lungo.csv --stored-metadata research/lp-lp-cuts/results/native_validation_auto/structure-audit.json --output research/lp-lp-cuts/results/conic_automatic_policy/stored-metadata.json
 ```
 
-Prepared post-timing invocation, with no default solve/benchmark fallback:
+The completed post-timing invocation used the isolated driver and manifest
+paths in place of these placeholders, with no solve/benchmark fallback:
 
 ```bash
 python3 -S research/lp-lp-cuts/scripts/census_conic_policy.py --selection /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/instance-sets/lungo.csv --instance-root /home/tkleinert/repositories/bobilib/full --detector /absolute/pinned/census-conic-policy --pin-manifest /absolute/pinned/manifest.json --output research/lp-lp-cuts/results/conic_automatic_policy/native-census.json

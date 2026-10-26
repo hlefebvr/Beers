@@ -1,0 +1,136 @@
+comparison	seed	instance	comparator_status	candidate_status	comparator_seconds	candidate_seconds	delta_seconds	outcome
+slack-radial/control	0	OR30x100-0.50_10.dat-50	Optimal	Optimal	141.84	136.62	-5.219999999999999	faster
+slack-radial/control	0	OR30x100-0.50_5.dat-50	Optimal	Optimal	139.67	134.34	-5.329999999999984	faster
+slack-radial/control	0	OR30x100-0.50_6.dat-50	Optimal	Optimal	160.62	172.88	12.259999999999991	slower
+slack-radial/control	0	OR30x100-0.50_7.dat-50	Optimal	Optimal	297.62	191.86	-105.75999999999999	faster
+slack-radial/control	0	OR30x100-0.50_9.dat-50	Optimal	Optimal	195.74	175.03	-20.710000000000008	faster
+slack-radial/control	1	OR30x100-0.50_10.dat-50	Optimal	Optimal	151.23	163.36	12.130000000000024	slower
+slack-radial/control	1	OR30x100-0.50_5.dat-50	Optimal	Optimal	229.42	119.96	-109.46	faster
+slack-radial/control	1	OR30x100-0.50_6.dat-50	Optimal	Optimal	196.88	197.47	0.5900000000000034	slower
+slack-radial/control	1	OR30x100-0.50_7.dat-50	Optimal	Optimal	276.65	292.58	15.930000000000007	slower
+slack-radial/control	1	OR30x100-0.50_9.dat-50	Optimal	Optimal	196.9	202.3	5.400000000000006	slower
+slack-radial/control	2	OR30x100-0.50_10.dat-50	Optimal	Optimal	165.76	139.13	-26.629999999999995	faster
+slack-radial/control	2	OR30x100-0.50_5.dat-50	Optimal	Optimal	124.68	137.56	12.879999999999995	slower
+slack-radial/control	2	OR30x100-0.50_6.dat-50	Optimal	Optimal	177.33	173.77	-3.5600000000000023	faster
+slack-radial/control	2	OR30x100-0.50_7.dat-50	Optimal	Optimal	296.33	200.18	-96.14999999999998	faster
+slack-radial/control	2	OR30x100-0.50_9.dat-50	Optimal	Optimal	194.6	195.11	0.5100000000000193	slower
+slack-radial/radial	0	OR30x100-0.50_10.dat-50	Optimal	Optimal	131.81	136.62	4.810000000000002	slower
+slack-radial/radial	0	OR30x100-0.50_5.dat-50	Optimal	Optimal	111.52	134.34	22.820000000000007	slower
+slack-radial/radial	0	OR30x100-0.50_6.dat-50	Optimal	Optimal	206.83	172.88	-33.95000000000002	faster
+slack-radial/radial	0	OR30x100-0.50_7.dat-50	Optimal	Optimal	289.59	191.86	-97.72999999999996	faster
+slack-radial/radial	0	OR30x100-0.50_9.dat-50	Optimal	Optimal	206.33	175.03	-31.30000000000001	faster
+slack-radial/radial	1	OR30x100-0.50_10.dat-50	Optimal	Optimal	136.19	163.36	27.170000000000016	slower
+slack-radial/radial	1	OR30x100-0.50_5.dat-50	Optimal	Optimal	179.21	119.96	-59.250000000000014	faster
+slack-radial/radial	1	OR30x100-0.50_6.dat-50	Time limit reached	Optimal	300.0	197.47	-102.53	gained
+slack-radial/radial	1	OR30x100-0.50_7.dat-50	Optimal	Optimal	290.54	292.58	2.0399999999999636	slower
+slack-radial/radial	1	OR30x100-0.50_9.dat-50	Time limit reached	Optimal	300.0	202.3	-97.69999999999999	gained
+slack-radial/radial	2	OR30x100-0.50_10.dat-50	Optimal	Optimal	145.86	139.13	-6.730000000000018	faster
+slack-radial/radial	2	OR30x100-0.50_5.dat-50	Optimal	Optimal	109.3	137.56	28.260000000000005	slower
+slack-radial/radial	2	OR30x100-0.50_6.dat-50	Optimal	Optimal	227.79	173.77	-54.01999999999998	faster
+slack-radial/radial	2	OR30x100-0.50_7.dat-50	Optimal	Optimal	269.76	200.18	-69.57999999999998	faster
+slack-radial/radial	2	OR30x100-0.50_9.dat-50	Optimal	Optimal	253.14	195.11	-58.02999999999997	faster
+slack-radial/unit-radial	0	OR30x100-0.50_10.dat-50	Optimal	Optimal	129.97	136.62	6.650000000000006	slower
+slack-radial/unit-radial	0	OR30x100-0.50_5.dat-50	Optimal	Optimal	125.67	134.34	8.670000000000002	slower
+slack-radial/unit-radial	0	OR30x100-0.50_6.dat-50	Optimal	Optimal	163.31	172.88	9.569999999999993	slower
+slack-radial/unit-radial	0	OR30x100-0.50_7.dat-50	Optimal	Optimal	269.53	191.86	-77.66999999999996	faster
+slack-radial/unit-radial	0	OR30x100-0.50_9.dat-50	Optimal	Optimal	177.97	175.03	-2.9399999999999977	faster
+slack-radial/unit-radial	1	OR30x100-0.50_10.dat-50	Optimal	Optimal	133.19	163.36	30.170000000000016	slower
+slack-radial/unit-radial	1	OR30x100-0.50_5.dat-50	Optimal	Optimal	139.2	119.96	-19.239999999999995	faster
+slack-radial/unit-radial	1	OR30x100-0.50_6.dat-50	Optimal	Optimal	162.07	197.47	35.400000000000006	slower
+slack-radial/unit-radial	1	OR30x100-0.50_7.dat-50	Time limit reached	Optimal	300.0	292.58	-7.420000000000016	gained
+slack-radial/unit-radial	1	OR30x100-0.50_9.dat-50	Optimal	Optimal	294.06	202.3	-91.75999999999999	faster
+slack-radial/unit-radial	2	OR30x100-0.50_10.dat-50	Optimal	Optimal	127.04	139.13	12.08999999999999	slower
+slack-radial/unit-radial	2	OR30x100-0.50_5.dat-50	Optimal	Optimal	135.32	137.56	2.240000000000009	slower
+slack-radial/unit-radial	2	OR30x100-0.50_6.dat-50	Optimal	Optimal	169.7	173.77	4.070000000000022	slower
+slack-radial/unit-radial	2	OR30x100-0.50_7.dat-50	Time limit reached	Optimal	300.0	200.18	-99.82	gained
+slack-radial/unit-radial	2	OR30x100-0.50_9.dat-50	Optimal	Optimal	192.71	195.11	2.4000000000000057	slower
+slack-radial/unit10-radial	0	OR30x100-0.50_10.dat-50	Time limit reached	Optimal	300.0	136.62	-163.38	gained
+slack-radial/unit10-radial	0	OR30x100-0.50_5.dat-50	Optimal	Optimal	116.63	134.34	17.710000000000008	slower
+slack-radial/unit10-radial	0	OR30x100-0.50_6.dat-50	Optimal	Optimal	168.49	172.88	4.389999999999986	slower
+slack-radial/unit10-radial	0	OR30x100-0.50_7.dat-50	Optimal	Optimal	277.73	191.86	-85.87	faster
+slack-radial/unit10-radial	0	OR30x100-0.50_9.dat-50	Optimal	Optimal	196.77	175.03	-21.74000000000001	faster
+slack-radial/unit10-radial	1	OR30x100-0.50_10.dat-50	Optimal	Optimal	131.44	163.36	31.920000000000016	slower
+slack-radial/unit10-radial	1	OR30x100-0.50_5.dat-50	Optimal	Optimal	139.09	119.96	-19.13000000000001	faster
+slack-radial/unit10-radial	1	OR30x100-0.50_6.dat-50	Optimal	Optimal	161.92	197.47	35.55000000000001	slower
+slack-radial/unit10-radial	1	OR30x100-0.50_7.dat-50	Optimal	Optimal	199.99	292.58	92.58999999999997	slower
+slack-radial/unit10-radial	1	OR30x100-0.50_9.dat-50	Optimal	Optimal	223.65	202.3	-21.349999999999994	faster
+slack-radial/unit10-radial	2	OR30x100-0.50_10.dat-50	Optimal	Optimal	147.43	139.13	-8.300000000000011	faster
+slack-radial/unit10-radial	2	OR30x100-0.50_5.dat-50	Optimal	Optimal	121.86	137.56	15.700000000000003	slower
+slack-radial/unit10-radial	2	OR30x100-0.50_6.dat-50	Optimal	Optimal	159.14	173.77	14.630000000000024	slower
+slack-radial/unit10-radial	2	OR30x100-0.50_7.dat-50	Optimal	Optimal	257.37	200.18	-57.19	faster
+slack-radial/unit10-radial	2	OR30x100-0.50_9.dat-50	Optimal	Optimal	204.83	195.11	-9.719999999999999	faster
+slack/unit10	0	OR30x100-0.50_10.dat-50	Optimal	Optimal	134.21	135.1	0.8899999999999864	slower
+slack/unit10	0	OR30x100-0.50_5.dat-50	Optimal	Optimal	121.26	122.65	1.3900000000000006	slower
+slack/unit10	0	OR30x100-0.50_6.dat-50	Optimal	Optimal	170.01	167.01	-3.0	faster
+slack/unit10	0	OR30x100-0.50_7.dat-50	Optimal	Time limit reached	296.27	300.0	3.730000000000018	lost
+slack/unit10	0	OR30x100-0.50_9.dat-50	Optimal	Optimal	200.57	221.65	21.080000000000013	slower
+slack/unit10	1	OR30x100-0.50_10.dat-50	Optimal	Optimal	152.3	140.53	-11.77000000000001	faster
+slack/unit10	1	OR30x100-0.50_5.dat-50	Optimal	Optimal	127.06	137.3	10.240000000000009	slower
+slack/unit10	1	OR30x100-0.50_6.dat-50	Optimal	Optimal	173.99	166.56	-7.430000000000007	faster
+slack/unit10	1	OR30x100-0.50_7.dat-50	Time limit reached	Optimal	300.0	287.53	-12.470000000000027	gained
+slack/unit10	1	OR30x100-0.50_9.dat-50	Optimal	Optimal	204.18	201.23	-2.950000000000017	faster
+slack/unit10	2	OR30x100-0.50_10.dat-50	Optimal	Optimal	138.58	142.14	3.559999999999974	slower
+slack/unit10	2	OR30x100-0.50_5.dat-50	Optimal	Optimal	217.58	170.76	-46.82000000000002	faster
+slack/unit10	2	OR30x100-0.50_6.dat-50	Optimal	Optimal	169.24	177.05	7.810000000000002	slower
+slack/unit10	2	OR30x100-0.50_7.dat-50	Optimal	Time limit reached	289.84	300.0	10.160000000000025	lost
+slack/unit10	2	OR30x100-0.50_9.dat-50	Optimal	Optimal	189.42	201.09	11.670000000000016	slower
+slack/unit	0	OR30x100-0.50_10.dat-50	Optimal	Optimal	134.33	135.1	0.7699999999999818	slower
+slack/unit	0	OR30x100-0.50_5.dat-50	Optimal	Optimal	116.32	122.65	6.3300000000000125	slower
+slack/unit	0	OR30x100-0.50_6.dat-50	Optimal	Optimal	187.86	167.01	-20.850000000000023	faster
+slack/unit	0	OR30x100-0.50_7.dat-50	Optimal	Time limit reached	290.95	300.0	9.050000000000011	lost
+slack/unit	0	OR30x100-0.50_9.dat-50	Optimal	Optimal	189.98	221.65	31.670000000000016	slower
+slack/unit	1	OR30x100-0.50_10.dat-50	Optimal	Optimal	142.31	140.53	-1.7800000000000011	faster
+slack/unit	1	OR30x100-0.50_5.dat-50	Optimal	Optimal	127.3	137.3	10.000000000000014	slower
+slack/unit	1	OR30x100-0.50_6.dat-50	Optimal	Optimal	173.94	166.56	-7.3799999999999955	faster
+slack/unit	1	OR30x100-0.50_7.dat-50	Time limit reached	Optimal	300.0	287.53	-12.470000000000027	gained
+slack/unit	1	OR30x100-0.50_9.dat-50	Optimal	Optimal	204.33	201.23	-3.1000000000000227	faster
+slack/unit	2	OR30x100-0.50_10.dat-50	Optimal	Optimal	155.3	142.14	-13.160000000000025	faster
+slack/unit	2	OR30x100-0.50_5.dat-50	Optimal	Optimal	116.65	170.76	54.109999999999985	slower
+slack/unit	2	OR30x100-0.50_6.dat-50	Optimal	Optimal	170.11	177.05	6.939999999999998	slower
+slack/unit	2	OR30x100-0.50_7.dat-50	Optimal	Time limit reached	290.25	300.0	9.75	lost
+slack/unit	2	OR30x100-0.50_9.dat-50	Optimal	Optimal	189.73	201.09	11.360000000000014	slower
+slack/control	0	OR30x100-0.50_10.dat-50	Optimal	Optimal	141.84	135.1	-6.740000000000009	faster
+slack/control	0	OR30x100-0.50_5.dat-50	Optimal	Optimal	139.67	122.65	-17.019999999999982	faster
+slack/control	0	OR30x100-0.50_6.dat-50	Optimal	Optimal	160.62	167.01	6.389999999999986	slower
+slack/control	0	OR30x100-0.50_7.dat-50	Optimal	Time limit reached	297.62	300.0	2.3799999999999955	lost
+slack/control	0	OR30x100-0.50_9.dat-50	Optimal	Optimal	195.74	221.65	25.909999999999997	slower
+slack/control	1	OR30x100-0.50_10.dat-50	Optimal	Optimal	151.23	140.53	-10.699999999999989	faster
+slack/control	1	OR30x100-0.50_5.dat-50	Optimal	Optimal	229.42	137.3	-92.11999999999998	faster
+slack/control	1	OR30x100-0.50_6.dat-50	Optimal	Optimal	196.88	166.56	-30.319999999999993	faster
+slack/control	1	OR30x100-0.50_7.dat-50	Optimal	Optimal	276.65	287.53	10.879999999999995	slower
+slack/control	1	OR30x100-0.50_9.dat-50	Optimal	Optimal	196.9	201.23	4.329999999999984	slower
+slack/control	2	OR30x100-0.50_10.dat-50	Optimal	Optimal	165.76	142.14	-23.620000000000005	faster
+slack/control	2	OR30x100-0.50_5.dat-50	Optimal	Optimal	124.68	170.76	46.079999999999984	slower
+slack/control	2	OR30x100-0.50_6.dat-50	Optimal	Optimal	177.33	177.05	-0.28000000000000114	faster
+slack/control	2	OR30x100-0.50_7.dat-50	Optimal	Time limit reached	296.33	300.0	3.670000000000016	lost
+slack/control	2	OR30x100-0.50_9.dat-50	Optimal	Optimal	194.6	201.09	6.490000000000009	slower
+unit10/unit	0	OR30x100-0.50_10.dat-50	Optimal	Optimal	134.33	134.21	-0.12000000000000455	faster
+unit10/unit	0	OR30x100-0.50_5.dat-50	Optimal	Optimal	116.32	121.26	4.940000000000012	slower
+unit10/unit	0	OR30x100-0.50_6.dat-50	Optimal	Optimal	187.86	170.01	-17.850000000000023	faster
+unit10/unit	0	OR30x100-0.50_7.dat-50	Optimal	Optimal	290.95	296.27	5.319999999999993	slower
+unit10/unit	0	OR30x100-0.50_9.dat-50	Optimal	Optimal	189.98	200.57	10.590000000000003	slower
+unit10/unit	1	OR30x100-0.50_10.dat-50	Optimal	Optimal	142.31	152.3	9.990000000000009	slower
+unit10/unit	1	OR30x100-0.50_5.dat-50	Optimal	Optimal	127.3	127.06	-0.23999999999999488	faster
+unit10/unit	1	OR30x100-0.50_6.dat-50	Optimal	Optimal	173.94	173.99	0.05000000000001137	slower
+unit10/unit	1	OR30x100-0.50_7.dat-50	Time limit reached	Time limit reached	300.0	300.0	0.0	equal
+unit10/unit	1	OR30x100-0.50_9.dat-50	Optimal	Optimal	204.33	204.18	-0.15000000000000568	faster
+unit10/unit	2	OR30x100-0.50_10.dat-50	Optimal	Optimal	155.3	138.58	-16.72	faster
+unit10/unit	2	OR30x100-0.50_5.dat-50	Optimal	Optimal	116.65	217.58	100.93	slower
+unit10/unit	2	OR30x100-0.50_6.dat-50	Optimal	Optimal	170.11	169.24	-0.8700000000000045	faster
+unit10/unit	2	OR30x100-0.50_7.dat-50	Optimal	Optimal	290.25	289.84	-0.410000000000025	faster
+unit10/unit	2	OR30x100-0.50_9.dat-50	Optimal	Optimal	189.73	189.42	-0.3100000000000023	faster
+unit10-radial/unit-radial	0	OR30x100-0.50_10.dat-50	Optimal	Time limit reached	129.97	300.0	170.03	lost
+unit10-radial/unit-radial	0	OR30x100-0.50_5.dat-50	Optimal	Optimal	125.67	116.63	-9.040000000000006	faster
+unit10-radial/unit-radial	0	OR30x100-0.50_6.dat-50	Optimal	Optimal	163.31	168.49	5.180000000000007	slower
+unit10-radial/unit-radial	0	OR30x100-0.50_7.dat-50	Optimal	Optimal	269.53	277.73	8.200000000000045	slower
+unit10-radial/unit-radial	0	OR30x100-0.50_9.dat-50	Optimal	Optimal	177.97	196.77	18.80000000000001	slower
+unit10-radial/unit-radial	1	OR30x100-0.50_10.dat-50	Optimal	Optimal	133.19	131.44	-1.75	faster
+unit10-radial/unit-radial	1	OR30x100-0.50_5.dat-50	Optimal	Optimal	139.2	139.09	-0.10999999999998522	faster
+unit10-radial/unit-radial	1	OR30x100-0.50_6.dat-50	Optimal	Optimal	162.07	161.92	-0.15000000000000568	faster
+unit10-radial/unit-radial	1	OR30x100-0.50_7.dat-50	Time limit reached	Optimal	300.0	199.99	-100.00999999999999	gained
+unit10-radial/unit-radial	1	OR30x100-0.50_9.dat-50	Optimal	Optimal	294.06	223.65	-70.41	faster
+unit10-radial/unit-radial	2	OR30x100-0.50_10.dat-50	Optimal	Optimal	127.04	147.43	20.39	slower
+unit10-radial/unit-radial	2	OR30x100-0.50_5.dat-50	Optimal	Optimal	135.32	121.86	-13.459999999999994	faster
+unit10-radial/unit-radial	2	OR30x100-0.50_6.dat-50	Optimal	Optimal	169.7	159.14	-10.560000000000002	faster
+unit10-radial/unit-radial	2	OR30x100-0.50_7.dat-50	Time limit reached	Optimal	300.0	257.37	-42.629999999999995	gained
+unit10-radial/unit-radial	2	OR30x100-0.50_9.dat-50	Optimal	Optimal	192.71	204.83	12.120000000000005	slower

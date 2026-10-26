@@ -1,0 +1,2842 @@
+[
+  {
+    "relative": "highs/CMakeLists.txt",
+    "sha256": "08c12c034a62109208548bdfd82c2e5459346e815f01c666c789523388864311"
+  },
+  {
+    "relative": "highs/HConfig.h.bazel.in",
+    "sha256": "618197da04643face1212e5497e027ed92facc8b2a835fb8042642488d7be01c"
+  },
+  {
+    "relative": "highs/HConfig.h.in",
+    "sha256": "d6088ec2a94b627b5830f4d4d2d0458ec4850c99c2abffa1dda85e13ddbce342"
+  },
+  {
+    "relative": "highs/HConfig.h.meson.in",
+    "sha256": "f009affc6280729d61192d4ddc365cff6f281da04bddb27248226d0fb227ceae"
+  },
+  {
+    "relative": "highs/Highs.h",
+    "sha256": "1e4377e74bb543484eea72d4c77417a8f7bd799839591f82724b0630f8f6d454"
+  },
+  {
+    "relative": "highs/HighsExternalApi.cpp",
+    "sha256": "1ebc0ff120f44cda9e927807590c9b23caae39b691675ac57ad57c3bec9f4572"
+  },
+  {
+    "relative": "highs/HighsExternalApi.h",
+    "sha256": "6909a0ee9ba75e5f8e0068ed8c315077ff407cb36d4a51a84b0799a92d691754"
+  },
+  {
+    "relative": "highs/HighsExternalDeps.cpp",
+    "sha256": "84b5fb33bade5883375fadebe0a0d9bfcbbc008db52dabfdbd96b66b76bdb30a"
+  },
+  {
+    "relative": "highs/HighsExternalDeps.h",
+    "sha256": "c974dfc86c49ff06239f6fae26c7c3bba90423f54a7f904a90ae7874546e2ca5"
+  },
+  {
+    "relative": "highs/HighsRun.md",
+    "sha256": "bc53770a7a4fdae604deaa504aac0844310a068a41e981389f981e9dae0ec956"
+  },
+  {
+    "relative": "highs/bilevel/README.md",
+    "sha256": "10a2f970f724af2b3a43d71bd4a6ff080eea4778d0ee075c26288b80b8033fd6"
+  },
+  {
+    "relative": "highs/bilevel/core/bilevel_greedy.cpp",
+    "sha256": "3cc134afc9e04450f277ba9d98e169381956aceb1f9acd03c0fec00cd9c0b067"
+  },
+  {
+    "relative": "highs/bilevel/core/bilevel_greedy.h",
+    "sha256": "9435e5901d54af0305e18e0d21f125c2eabcdf490ee8b7c3a9cefaad7d2d4003"
+  },
+  {
+    "relative": "highs/bilevel/core/bilevel_heuristic.cpp",
+    "sha256": "7a4bb13d541804dcd9a5be7aab87257e677209da4378fb78c9ae6a977c9dc9ef"
+  },
+  {
+    "relative": "highs/bilevel/core/bilevel_heuristic.h",
+    "sha256": "cda76d73abc72e401ac0ab27c970fbe0dd9d857b5ec7f506614fa470149b0bd8"
+  },
+  {
+    "relative": "highs/bilevel/core/bilevel_rounding.cpp",
+    "sha256": "7cdbe23e6a7c7b4dcd0fb52678b092d3ec6764f8de680c7a18befd355dd24d5f"
+  },
+  {
+    "relative": "highs/bilevel/core/bilevel_rounding.h",
+    "sha256": "7a22bed6c2dde408ed2ac9eca1e6c87b8237afd69a058875d23375ef8903705f"
+  },
+  {
+    "relative": "highs/bilevel/core/conic_exchange_cuts.cpp",
+    "sha256": "42035e3f5fc5a3e4619621ec093b300712440510cda99203ea46f3790295f57f"
+  },
+  {
+    "relative": "highs/bilevel/core/conic_exchange_cuts.h",
+    "sha256": "7ff55230472b528c05fd2260e38d533c51b8e0018d2fadbf7b7c43c6fe8f3d33"
+  },
+  {
+    "relative": "highs/bilevel/core/critical_price_bound.cpp",
+    "sha256": "677d97f4d47dd43810d1acc84e639d8b2855fa8007f7a613e4f91f633017408a"
+  },
+  {
+    "relative": "highs/bilevel/core/critical_price_bound.h",
+    "sha256": "21f26e265292de5a04c1124df88beb73b4f6f6af17bb5b7280c6575c61078a24"
+  },
+  {
+    "relative": "highs/bilevel/core/det_effort.hpp",
+    "sha256": "9d1a699abf6df727aa3f78802cb1621e321d0212c66b520e4b207e590905a6af"
+  },
+  {
+    "relative": "highs/bilevel/core/dual_bound_provider.cpp",
+    "sha256": "21c2e693282db6c7edcd4ab9c4ad3f33ebeb2bf8739ee2325c9c78483067b494"
+  },
+  {
+    "relative": "highs/bilevel/core/dual_bound_provider.h",
+    "sha256": "f27d4aac7ea492d196984b53b3a44e3bd6ebb5f3f199f7e77e5a668c7fb54b5a"
+  },
+  {
+    "relative": "highs/bilevel/core/dual_vertex_search.cpp",
+    "sha256": "79775050a96ad3b5688364b1ec370a132e9924f2e4af1422ab70ba64ad4c791f"
+  },
+  {
+    "relative": "highs/bilevel/core/dual_vertex_search.h",
+    "sha256": "63a9e42458cce9604e7e5a5ecb669de95523d098075e1c1fa5bbd04458fa43a0"
+  },
+  {
+    "relative": "highs/bilevel/core/follower_unboundedness.cpp",
+    "sha256": "d549f53fc2344283438326a946b2f87d732aae5d6846dc7385c6529538ec67ea"
+  },
+  {
+    "relative": "highs/bilevel/core/follower_unboundedness.h",
+    "sha256": "1a79013eb17edc8329e6c5c0a6d6ac3e2851d0a287ecf6bffa9f907eeb210f48"
+  },
+  {
+    "relative": "highs/bilevel/core/gated_network_structure.cpp",
+    "sha256": "cfdffcdcc2b28209f899558d15a808969c926270757a459463f7e195b8f3e8ae"
+  },
+  {
+    "relative": "highs/bilevel/core/gated_network_structure.h",
+    "sha256": "7cfd4cfadb8b32565899fc0dde22aa9dd573d77cead7815e7434ef76ee841fa7"
+  },
+  {
+    "relative": "highs/bilevel/core/heuristic_manager.cpp",
+    "sha256": "7166ecc05884ccd5daac938b3e1c400adac993b9856447af14586b5b95609d04"
+  },
+  {
+    "relative": "highs/bilevel/core/heuristic_manager.h",
+    "sha256": "0b50184586303ae03fac8abc0de9046ce963b9502ac8d5fd6fc09bdc721134e1"
+  },
+  {
+    "relative": "highs/bilevel/core/kkt_heuristics.cpp",
+    "sha256": "358b5a86a04e0e40907639442904b1df3b10ca28da1b0cf3d3406660b57d1f8c"
+  },
+  {
+    "relative": "highs/bilevel/core/kkt_heuristics.h",
+    "sha256": "3c9df31c801cef19d7e875c2f29bc1a14c627462c881c0e556746b9f109fccf1"
+  },
+  {
+    "relative": "highs/bilevel/core/kkt_reformulation.cpp",
+    "sha256": "7a2355464becdd35f4be09a5ba00ab3dfcbc3c36cc0c9b917d8cb14fd4887ccc"
+  },
+  {
+    "relative": "highs/bilevel/core/kkt_reformulation.h",
+    "sha256": "ee4fba41d9727caab6826833bd5747c4ec0b014b1198c1d096eeef2a84377a4e"
+  },
+  {
+    "relative": "highs/bilevel/core/lambda_bound_derivation.cpp",
+    "sha256": "28db3b3097ff119b835de98cfd4f5037b56cae0b9cd5f0bb263ee82e4d58dd36"
+  },
+  {
+    "relative": "highs/bilevel/core/lambda_bound_derivation.h",
+    "sha256": "c1771ed72ba22b60b6222d1bf17a9d744095c3f95fc568ba911d89bb8c4c628a"
+  },
+  {
+    "relative": "highs/bilevel/core/lambda_bound_oracle.hpp",
+    "sha256": "71ded7956661341ad08e0df9da10e4f63d27fcc7009b2c0fb7fe0fc993af8c0d"
+  },
+  {
+    "relative": "highs/bilevel/core/ll_presolve.cpp",
+    "sha256": "e0adace25a7e68f657a2a6ed802caa48cd25055e157fbc7ec801fa5d6088a6f6"
+  },
+  {
+    "relative": "highs/bilevel/core/ll_presolve.h",
+    "sha256": "02c9cc6a22b05d9116ba644bccde221a58cb70da3ab131954e9a80800b84322a"
+  },
+  {
+    "relative": "highs/bilevel/core/optimized_radial_bound.cpp",
+    "sha256": "59999657726fbc0dacfbf86a115b06e306e224d93c9bd9b83e2aa4ae253838e7"
+  },
+  {
+    "relative": "highs/bilevel/core/optimized_radial_bound.h",
+    "sha256": "8498efd32546bb3a6f512a432466204f11a8c2181843e91671a0fed5ed53641c"
+  },
+  {
+    "relative": "highs/bilevel/core/options.hpp",
+    "sha256": "c7ab51dadaceb6b1886a45124939f52fd88add03a70c0ed660988dabb48a74c3"
+  },
+  {
+    "relative": "highs/bilevel/core/packing_cut_policy.cpp",
+    "sha256": "03f8560bf224c6cea24368042e505a6ab69e1434ddb977bac6628d9925301cc1"
+  },
+  {
+    "relative": "highs/bilevel/core/packing_cut_policy.h",
+    "sha256": "a3d6b99c05195c306741160e18539861a39e37688a17df484ece01c2d2ac09da"
+  },
+  {
+    "relative": "highs/bilevel/core/packing_maximality_cuts.cpp",
+    "sha256": "f07f3c4c8f21286e8574b47ccf19650f95444aaca78b363a7f80e9a58bdd33e1"
+  },
+  {
+    "relative": "highs/bilevel/core/packing_maximality_cuts.h",
+    "sha256": "a24b022824198e0d11f160873e105969dd1a860488bcbe86e5f2fc6e565791b3"
+  },
+  {
+    "relative": "highs/bilevel/core/packing_price_mixing_cuts.cpp",
+    "sha256": "f6fb138408d9c7cf0cd079b6cefa1e130721f322ada73df30a79ed250562d2a4"
+  },
+  {
+    "relative": "highs/bilevel/core/packing_price_mixing_cuts.h",
+    "sha256": "67c4980e5298d313c3cc82af40e9caff7b740f78c0e8fe8fa6ef1662ca0161b2"
+  },
+  {
+    "relative": "highs/bilevel/core/packing_strategy_cuts.cpp",
+    "sha256": "3a9ac7e2aa17cbd07cf3122c9161cba990f3a313308812876bc8f40264e1d944"
+  },
+  {
+    "relative": "highs/bilevel/core/packing_strategy_cuts.h",
+    "sha256": "9385658249b995601db5a94ce79b0b9a46fb6797bc2fc2e7a210211a2bb01225"
+  },
+  {
+    "relative": "highs/bilevel/core/radial_cglp_cuts.cpp",
+    "sha256": "95670db9a1102b65a824e7dc01afb4a7802d551fa0a63725165d39d93afbd62a"
+  },
+  {
+    "relative": "highs/bilevel/core/radial_cglp_cuts.h",
+    "sha256": "3f97624664fc878b66d3611f19ca7ad9e8c06845a0860d972519badea09ce7b1"
+  },
+  {
+    "relative": "highs/bilevel/core/radial_policy_bound.cpp",
+    "sha256": "07a4dd2bcc3e96db174e9d64f510611463f0d44b8f3b8b9d39be4eba8920dde7"
+  },
+  {
+    "relative": "highs/bilevel/core/radial_policy_bound.h",
+    "sha256": "4ab168392ee1f26aefad0371170d358b8ee6f1c5b454b4f72f24204f7c70015b"
+  },
+  {
+    "relative": "highs/bilevel/core/radial_profit_cut.cpp",
+    "sha256": "6e481ee7e0d8f2eecd7f5a56f7ae187896df9012cebd584f08c57c98db344257"
+  },
+  {
+    "relative": "highs/bilevel/core/radial_profit_cut.h",
+    "sha256": "b41135284fa8c0cf71e3566251781ec4820dd33384757e2655a482bc220b2361"
+  },
+  {
+    "relative": "highs/bilevel/core/radial_value_cglp.cpp",
+    "sha256": "938bc4d4f6ea6ba210afcbff4111504637d06eb3d5c3d054c1f72c569d2aa17f"
+  },
+  {
+    "relative": "highs/bilevel/core/radial_value_cglp.h",
+    "sha256": "06ea484834d52f94a3bf7093d678fd08227ec5649c9e353d8c0cdcee7ec82078"
+  },
+  {
+    "relative": "highs/bilevel/core/response_cuts.cpp",
+    "sha256": "79ff5f978485b529af852470c2fa516f071a24949b211fa20fa28c51804a702b"
+  },
+  {
+    "relative": "highs/bilevel/core/response_cuts.h",
+    "sha256": "7d6adefc946c8e5713bc0da3b49992ad2bff8c8f00461d0d34e6cbc669eeac54"
+  },
+  {
+    "relative": "highs/bilevel/core/root_primal.hpp",
+    "sha256": "875d706ed1204cbc7e69ec482e1abf43649764f4186eda57a8e879103c9a5851"
+  },
+  {
+    "relative": "highs/bilevel/core/sd_exact_row.cpp",
+    "sha256": "573b3298c0b221a993323cd170cde3d9c15908bf3abf25c8c3e5fb7f50921923"
+  },
+  {
+    "relative": "highs/bilevel/core/sd_exact_row.h",
+    "sha256": "076b70e67e2e867ae87499de64bedf4431bd91ca3422acb2e6c191613ac6d5b5"
+  },
+  {
+    "relative": "highs/bilevel/core/slater_dual_bounds.cpp",
+    "sha256": "da3d2035b9f054eadd7b7c92a5d6cf63cad824b4bee07c15053adb7db07bace2"
+  },
+  {
+    "relative": "highs/bilevel/core/slater_dual_bounds.h",
+    "sha256": "90e14e8f94e0196796ece18167e969e40cf88fc1ef601b17135d2841331f7e80"
+  },
+  {
+    "relative": "highs/bilevel/core/solver.cpp",
+    "sha256": "7661feeecc5a39ac966a63f6f51b69ae937f967e13d89d09b10d738abe61a9f3"
+  },
+  {
+    "relative": "highs/bilevel/core/solver.h",
+    "sha256": "efabf7dcf553ed78df9978d85797034a309d17bced873758b79be9d5fecbfd26"
+  },
+  {
+    "relative": "highs/bilevel/core/status_codes.hpp",
+    "sha256": "969573cfe269379b8338555253100f9b6d6a428b138f8cde4419015726d2130f"
+  },
+  {
+    "relative": "highs/bilevel/core/strategy_cuts.cpp",
+    "sha256": "8f1584ab065604c15f7fde17a2d9c8e53146dc9b12203e38fdc59700da2b558d"
+  },
+  {
+    "relative": "highs/bilevel/core/strategy_cuts.h",
+    "sha256": "f3fc3153bfa34a813d357782ae29c3dce5dcb09534bb192bc986174baeb7c99c"
+  },
+  {
+    "relative": "highs/bilevel/core/time_traits.hpp",
+    "sha256": "549e028ec79315bfe63c12193ef7e9c4f5c5fed358f0f9504118f5cbe15ec915"
+  },
+  {
+    "relative": "highs/bilevel/core/ul_presolve.cpp",
+    "sha256": "2f5da4fd5462ee0df10a04488cbca2960450371895e6f51768d936af97a86ce5"
+  },
+  {
+    "relative": "highs/bilevel/core/ul_presolve.h",
+    "sha256": "a4d4b044a711c604abe1dfb66c301afac597c18749ddcd4760114c6d32112ecd"
+  },
+  {
+    "relative": "highs/bilevel/core/vector_price_bound.cpp",
+    "sha256": "044a23312d7b8300c6481640ae57c2a25fe00646a4d2d66944247b3dd44f2d61"
+  },
+  {
+    "relative": "highs/bilevel/core/vector_price_bound.h",
+    "sha256": "d48a78d285ed747945920484f5f6adc06cae555c91efad1777a58ac3def5ea3a"
+  },
+  {
+    "relative": "highs/bilevel/data/aux_file_parser.cpp",
+    "sha256": "a548659ec58699062dc70291cd95a1b00d186d90884019fed78a754c91e7d990"
+  },
+  {
+    "relative": "highs/bilevel/data/aux_file_parser.h",
+    "sha256": "3d0b7b46d1b00fe03cb88e13456081c58e8e2d9b482a93ac4ca29cbe61ec7b54"
+  },
+  {
+    "relative": "highs/bilevel/data/aux_lp.cpp",
+    "sha256": "24e2ac231b526884859c78580b349186d951c6afcaeb7f6858e4e5a5944b403a"
+  },
+  {
+    "relative": "highs/bilevel/data/aux_lp.h",
+    "sha256": "0606075fc57686ec9510569e2755d368500df9e514789ee28870f3648e5ef0e9"
+  },
+  {
+    "relative": "highs/bilevel/data/default_exception.hpp",
+    "sha256": "34cf0a3428fbcb3d6723099da3c913f94362d513e88c01414e37b7f594852155"
+  },
+  {
+    "relative": "highs/bilevel/data/dual_column_facts.hpp",
+    "sha256": "f2de10881cea6be2ab5ec40dda9d6af00dc83264c377af169709b1c963fca4a8"
+  },
+  {
+    "relative": "highs/bilevel/data/env_flag.hpp",
+    "sha256": "1ed7be7605a414180d18e6e9b9f64d33d0f32e9b1d78bf94fbfd6f0159bcc4c8"
+  },
+  {
+    "relative": "highs/bilevel/data/file_handling.hpp",
+    "sha256": "eded76db82ed9c2c3919c9a926ad40eb509717386e742e19730404f1f540b607"
+  },
+  {
+    "relative": "highs/bilevel/data/hgs_options.hpp",
+    "sha256": "2a1909c632bcde6fdf5f4f5d60407b332373696c488b3c738a5d75792cc92894"
+  },
+  {
+    "relative": "highs/bilevel/data/highs_model_ops.cpp",
+    "sha256": "54821f03e42f92be4b8756288811295c4db16c5702d9a9e6d081b8a8b645b102"
+  },
+  {
+    "relative": "highs/bilevel/data/highs_model_ops.h",
+    "sha256": "f283fe231f3d235d71fe6bf61cd612600df9a41c1c4bb0f7a1f49bf610741afd"
+  },
+  {
+    "relative": "highs/bilevel/data/instance_data.cpp",
+    "sha256": "3f1221e1af969230c7fae8c74b0219e9faabc25d215a4885fabb0743f136e9ef"
+  },
+  {
+    "relative": "highs/bilevel/data/instance_data.h",
+    "sha256": "731fa90833d6f17ea8a2d39d0babfb0b89278918381edb57c006b39c0a247b41"
+  },
+  {
+    "relative": "highs/bilevel/data/instance_loader.cpp",
+    "sha256": "89673a02a82995952a3ea45581850c09c7ed8b05938628c8b4214e26bb01fd9f"
+  },
+  {
+    "relative": "highs/bilevel/data/instance_loader.h",
+    "sha256": "0295eb1ad696fa896ca8a7965bba0a468b1d4918d10fb704970b40a6630155ad"
+  },
+  {
+    "relative": "highs/bilevel/data/ll_row_view.hpp",
+    "sha256": "1b325ede0dd7a925ded403e7e67e03893c1d3a3c1c833921477f41ca7313eff9"
+  },
+  {
+    "relative": "highs/bilevel/data/log_layout.cpp",
+    "sha256": "c005132073896ddd32c427e7feac96a005e1e9510f31d6212993712d65d80337"
+  },
+  {
+    "relative": "highs/bilevel/data/log_layout.hpp",
+    "sha256": "729eebb17eb4a72c6ae20d4c119db31cb9f2d558b34bd101125e477cb6509f1d"
+  },
+  {
+    "relative": "highs/bilevel/data/mip_solver_exit_codes.hpp",
+    "sha256": "f9d98d161825d02ab8da651042776f6cf7dec93a00d65418aca374ee21c670e8"
+  },
+  {
+    "relative": "highs/bilevel/data/model_builder.cpp",
+    "sha256": "b1501c4b0e0e6425d4f0591088bfa448390529fb5b0ee3045b279e9842940ff0"
+  },
+  {
+    "relative": "highs/bilevel/data/model_builder.h",
+    "sha256": "fdba31549460003ed3f5e8498472a3d83eeea1803541881cd92821e9310e0bc0"
+  },
+  {
+    "relative": "highs/bilevel/data/model_sanity_checker.hpp",
+    "sha256": "051b6a27025d49a23f3499800fb0240c61564c714c9dba7ac39558c16a3cdbdf"
+  },
+  {
+    "relative": "highs/bilevel/data/pbc.hpp",
+    "sha256": "28edcefcf38d7ff66dd658da69db85a69b3e0186cce33f9f6accb5f859a3dce2"
+  },
+  {
+    "relative": "highs/bilevel/data/solution_handler.cpp",
+    "sha256": "db2c01a34838d1689f121e83e9c64f96fc0d38a440ff137e244b9e61ae266701"
+  },
+  {
+    "relative": "highs/bilevel/data/solution_handler.h",
+    "sha256": "768e9bc38d8ad6164a92f413cca6cac0d32b38d83e549144f9f223614d217aa6"
+  },
+  {
+    "relative": "highs/bilevel/data/solver_parameters.hpp",
+    "sha256": "de2598d228fcc629fbe3fa9b7535edb981f8c50b75527d67b2fa34499616a2c2"
+  },
+  {
+    "relative": "highs/bilevel/data/sparse_matrix.hpp",
+    "sha256": "34f7a82ec80f451a7d539c5d0a8ae746e1f0f96b06bbc0a9264a3e0544e4d681"
+  },
+  {
+    "relative": "highs/bilevel/data/sparse_vector.hpp",
+    "sha256": "d342d6c823c8472024fff3f5f143ba5969a294aadb80b1e57120c3c042f64d4a"
+  },
+  {
+    "relative": "highs/bilevel/data/variable_vector.hpp",
+    "sha256": "10a748cf9ee0d984b69e4a452889a3b7de2c89a308414276380cd4518d0b5f5a"
+  },
+  {
+    "relative": "highs/bilevel/docs/agent_guidance_reconciliation.md",
+    "sha256": "815ff1549260389833125a0382664874c469be1a3bc3c9bd5b9bcee5705a5f3c"
+  },
+  {
+    "relative": "highs/bilevel/docs/architecture_flow.html",
+    "sha256": "8af2cf89590c7c30631622a305e92b15ed92560a8d31946e4d2316500da71d27"
+  },
+  {
+    "relative": "highs/bilevel/docs/bilevel_internalization_plan.md",
+    "sha256": "d7e6da3c8bd8e0bee298accfafc2f53d81a16aa05a8754f25d66d2d0fabbf3d3"
+  },
+  {
+    "relative": "highs/bilevel/docs/block_structure_probing.md",
+    "sha256": "ec557301f243c343163cdf082d45f80493dd8e5c9e2de0999dbebc1d4a3bb91f"
+  },
+  {
+    "relative": "highs/bilevel/docs/branching_policies.md",
+    "sha256": "1fb117ca8a589f4c83c3b6a2c973f99edc9500d0147d33ae3da58383d2d2f8c4"
+  },
+  {
+    "relative": "highs/bilevel/docs/compl_probe.md",
+    "sha256": "a20502b61bbc66d514673d1736efca18a6968fe3346da644b8eed0a6a90c0707"
+  },
+  {
+    "relative": "highs/bilevel/docs/dense_kernel.md",
+    "sha256": "3499cbaa8d1d81d1c85a7fb96e4d6e07fc94ed35f8445b7d8ede85de65e86bea"
+  },
+  {
+    "relative": "highs/bilevel/docs/determinism.md",
+    "sha256": "ba543fe7a0c4f3c28c654ac61a790f21ac6553e3276d970cee37768fe912ff6b"
+  },
+  {
+    "relative": "highs/bilevel/docs/expression_pairs_design.md",
+    "sha256": "3b201395b5e0d035fb413fb5da5306bcce88830c409ad58058da95f849cf22df"
+  },
+  {
+    "relative": "highs/bilevel/docs/follower_unboundedness.md",
+    "sha256": "b9850b87d39df796a3a2edd5d7132a57b45aae13729f528066e2847b9e43561a"
+  },
+  {
+    "relative": "highs/bilevel/docs/heuristics.md",
+    "sha256": "238b136860a2190ad8f658de7f0b9052153ca1c4bd278fd636246cbf83876bee"
+  },
+  {
+    "relative": "highs/bilevel/docs/heuristics_rework_brief.md",
+    "sha256": "741c8210d40cc44fd45a690d26fefe840c72b7d2529e19669bbbbe6b8e039ec8"
+  },
+  {
+    "relative": "highs/bilevel/docs/implementation_details.md",
+    "sha256": "3bb05ee7e9b7d69dc68887ac5d298c9b48256bbca95991ccfa8d8363214faa87"
+  },
+  {
+    "relative": "highs/bilevel/docs/intersection_cuts.md",
+    "sha256": "572bcfebbcb3e15bb224b1e1fcd4caf5890f2f93b34e2047fe0baaeb19818f9e"
+  },
+  {
+    "relative": "highs/bilevel/docs/lambda_bound_tightening.md",
+    "sha256": "507cad081be85fdeaa69dc32420ee6ac9f955efe0cb08bf79629873ef1566912"
+  },
+  {
+    "relative": "highs/bilevel/docs/lambda_cleanup.md",
+    "sha256": "30a8e4a0fa7650aece2bd4a81add37987c74575e164c3ec3716e25f7a86bd8bd"
+  },
+  {
+    "relative": "highs/bilevel/docs/lambda_probe_propagation.md",
+    "sha256": "3cceef04793ee38d43ea983cc38dca1ef9a7d34e14b2bca926a90577aa51e359"
+  },
+  {
+    "relative": "highs/bilevel/docs/ll_presolve_spec.md",
+    "sha256": "674c4a9a4a2efebb4146fb1c5d4b2f57f509b1b36f0aa91c2c2382edd4e7b414"
+  },
+  {
+    "relative": "highs/bilevel/docs/local_cut_rework_brief.md",
+    "sha256": "2d8fe01866635ab2a3d5da76274bf95646f4b6dc6d66c7e24f8c3d51b7159bfc"
+  },
+  {
+    "relative": "highs/bilevel/docs/lp_groundwork.md",
+    "sha256": "63a49b4172b62a5cdbc1c0c4d30f5e66a3e3078c0c412b12affd072d5235bb03"
+  },
+  {
+    "relative": "highs/bilevel/docs/lp_solver_interface.md",
+    "sha256": "0f8d399a48e9e8eebf5f733226da5ff45c938e1ff288aca0d68c1fab9cd0b96a"
+  },
+  {
+    "relative": "highs/bilevel/docs/measured_negatives.md",
+    "sha256": "6009e9a392b1fecd8d0fee5f20700d0059f357de19dc458d14e7945c9a639649"
+  },
+  {
+    "relative": "highs/bilevel/docs/misc.md",
+    "sha256": "4d820d3ae984070db4b16acc41db247d06a6946e554926a362a7060bffc26d5c"
+  },
+  {
+    "relative": "highs/bilevel/docs/node_lp_ar_position_update.md",
+    "sha256": "bebcb75594d41fbbc8cafb7433fb7df58a7d4f3466e189431b459a3903180381"
+  },
+  {
+    "relative": "highs/bilevel/docs/node_lp_cutoff_pricing.md",
+    "sha256": "a55eacca45fbd1f8aa12603c7b4e128de47cf8212baa7eda17d6a87e3b6082e2"
+  },
+  {
+    "relative": "highs/bilevel/docs/node_lp_dse_ftran.md",
+    "sha256": "9f1aa67a0279fbcbf5e025fc1698b34816b4df0048bbe754ec6c78a4989b7549"
+  },
+  {
+    "relative": "highs/bilevel/docs/node_lp_dual_row_price.md",
+    "sha256": "b06844dce1bc49f372e01e56bcfcf0858699f48ebb00c7f0296cf1d2f28f4660"
+  },
+  {
+    "relative": "highs/bilevel/docs/node_lp_fast_lanes.md",
+    "sha256": "1f43c2f05c552d5724f85b35189aab3b4b511e09efd0b8de9df80c3c7a629ae1"
+  },
+  {
+    "relative": "highs/bilevel/docs/node_lp_ordered_pricing.md",
+    "sha256": "ec46ff5abb182ef7709b748edc9416ee16b413617c4d60ca05119034b005c094"
+  },
+  {
+    "relative": "highs/bilevel/docs/node_lp_performance_plan.md",
+    "sha256": "1edda4ee100b788c5ab9cb0100deb1e53193f1b6e01dce60770e8995543bf803"
+  },
+  {
+    "relative": "highs/bilevel/docs/node_lp_persistence.md",
+    "sha256": "9cf6638bbfb32ffd63ece0bf11278efc91f1ac9762bcc65dd3435e0a1fafb223"
+  },
+  {
+    "relative": "highs/bilevel/docs/node_lp_reconstruction.md",
+    "sha256": "084d6b0ca6fd9ecd6e44b76c17345d69ee28e5cdf0d72f326735f239abc6bb01"
+  },
+  {
+    "relative": "highs/bilevel/docs/node_lp_trace.md",
+    "sha256": "5dd57ed7ebabc2926453e4d583e020e3f974ce18d5f953abf78388b8b57b6beb"
+  },
+  {
+    "relative": "highs/bilevel/docs/parallel_tree_search.md",
+    "sha256": "c8d4d212ccee4d4f5d9f7ca7f705438139076280317304954082731a533e7ab6"
+  },
+  {
+    "relative": "highs/bilevel/docs/presolve_ownership_brief.md",
+    "sha256": "f162d665b922f70097153acd34cd5ba813bf57a1ac7cdc6659bfd17750f7f1ff"
+  },
+  {
+    "relative": "highs/bilevel/docs/presolve_paper_analysis.md",
+    "sha256": "8559069794f13a35d50e76b24a031aab60252ca8e1b5379821d5b5393f4d73a3"
+  },
+  {
+    "relative": "highs/bilevel/docs/presolve_raw_index_contract.md",
+    "sha256": "9fb6032e3fc5c0713b3e9b00fd4b6c376c4ae089bb7acd1a2428f0cbcb18cce1"
+  },
+  {
+    "relative": "highs/bilevel/docs/presolve_vs_cplex.md",
+    "sha256": "983995475b40f224e844ff09c4b2a3073c8450f199b2b1d83ba894b6de7274f7"
+  },
+  {
+    "relative": "highs/bilevel/docs/propagation_hardening.md",
+    "sha256": "fc7290258fe67264ec6e67aa731d0654e5d5bd7830b9d63bc66d17d97f5acaac"
+  },
+  {
+    "relative": "highs/bilevel/docs/restart_policy.md",
+    "sha256": "3028645732da6fa9f18d1e5505d03807a784d46fb9c12d7448ebd9e460a322cd"
+  },
+  {
+    "relative": "highs/bilevel/docs/root_heuristic_pass_brief.md",
+    "sha256": "b6d9bdefb86a15dd5bbae2834612adaf355e7f0a1f3934f831ea5e18b5da23f7"
+  },
+  {
+    "relative": "highs/bilevel/docs/root_lp_racing.md",
+    "sha256": "39537ffa42c823ea855e893a37acd438a9be7bca03c68900fcfa5b089c8f72e5"
+  },
+  {
+    "relative": "highs/bilevel/docs/sd_aggregation.md",
+    "sha256": "3f38424d20d6a18caea14f1edd137c45685aa8a68c6a23a9d8beded3e2e3509a"
+  },
+  {
+    "relative": "highs/bilevel/docs/sd_architecture.md",
+    "sha256": "6edb8526ac8bb7990afa659d2c7d1979782469d950391d253c97dca9e944887e"
+  },
+  {
+    "relative": "highs/bilevel/docs/sd_capacity_bound.md",
+    "sha256": "e37587bfbe11e5c6065a8fcf9207059a1d1a8bab7ba4ac34c2460cb3adea51c8"
+  },
+  {
+    "relative": "highs/bilevel/docs/sd_lazy_modes.md",
+    "sha256": "90c3e4aa36f515931bed28c5b728d2bb278d49638f068404a10aa6ababf2dcb2"
+  },
+  {
+    "relative": "highs/bilevel/docs/sd_row_sparsification.md",
+    "sha256": "587ef2abf3ee47c5add6da513928dce76b1fc7f42de843b96098be230642c912"
+  },
+  {
+    "relative": "highs/bilevel/docs/separation_model_presolve.md",
+    "sha256": "054633e71a83a63a650b21c3315c44b6917bc8b8840885617dd02b1f0b3aa089"
+  },
+  {
+    "relative": "highs/bilevel/docs/solver_options.md",
+    "sha256": "8a2c951df57d03174a3c6e6f94ea3c3c9ac387cd0ab9de07a814b053ddbd6601"
+  },
+  {
+    "relative": "highs/bilevel/docs/upstream_highs_backend.md",
+    "sha256": "1ad6621075bf495cd054fac16fcc48c124a68798259995001dbe0a65f3879df5"
+  },
+  {
+    "relative": "highs/bilevel/docs/user_heuristics_plan.md",
+    "sha256": "a0130fd1b8c86616154770e9c286bd73bbd2732c7ff5baf49cc620e7246effb1"
+  },
+  {
+    "relative": "highs/bilevel/padm/default_terminator.hpp",
+    "sha256": "e6b145f1a8aecb7a3ef960a338d37ac3d4bbce9ff92411440d01ac4cbf5efb07"
+  },
+  {
+    "relative": "highs/bilevel/padm/options.hpp",
+    "sha256": "e9445aafe15347851d3f2802ac0050759cfc7e869f3d3a95b61500dc1ee965fc"
+  },
+  {
+    "relative": "highs/bilevel/padm/padm_heuristic.cpp",
+    "sha256": "7073b9a4a42825a29bd29101c0c01fc42e80dcf13bcec9f5900a94338ed53289"
+  },
+  {
+    "relative": "highs/bilevel/padm/padm_heuristic.h",
+    "sha256": "25659a32bfd096cc2c772c91244a5701c88f3afea0929335129b857fd36acab1"
+  },
+  {
+    "relative": "highs/bilevel/padm/padm_reformulation.cpp",
+    "sha256": "0f70c2b3ebbfeaf197061b4c7785d6322781fc37d0230eed6ab58d47c546ee88"
+  },
+  {
+    "relative": "highs/bilevel/padm/padm_reformulation.h",
+    "sha256": "ed89126eae0229c70e74723f087efbfcf01f68e09f5ecfd676259c03a43c2569"
+  },
+  {
+    "relative": "highs/bilevel/padm/status_codes.hpp",
+    "sha256": "a8c0b0ff3e60c08f51dbaa4dd765042c6ec295fad040a351497dc85f9ad8e38e"
+  },
+  {
+    "relative": "highs/interfaces/highs_c_api.cpp",
+    "sha256": "065b663745881b46d277f10fd5a1e52f95b3895d17c8d120cbdbd769995dadda"
+  },
+  {
+    "relative": "highs/interfaces/highs_c_api.h",
+    "sha256": "4113bf1ef60782e90f77a28bda8cc866e91cd80625452a8abb101c29718737d6"
+  },
+  {
+    "relative": "highs/interfaces/highs_csharp_api.cs",
+    "sha256": "58ecca2581b58b80c7f424290764a16f7e90b5a8751f1ae57a18c7c74ac07572"
+  },
+  {
+    "relative": "highs/interfaces/highs_fortran_api.f90",
+    "sha256": "444178c62134b90efe6996a0627a62ad85e5297fa4e516665ff703ff285b646f"
+  },
+  {
+    "relative": "highs/io/Filereader.cpp",
+    "sha256": "e6158b9a88e4596e6cef00f60cabf7274a195c6ba148381f26d85d726fb472b6"
+  },
+  {
+    "relative": "highs/io/Filereader.h",
+    "sha256": "6f9f48294d54d485ca5aecf6d1013382957f34ad0b9ea37f59a5b79fb8446b57"
+  },
+  {
+    "relative": "highs/io/FilereaderLp.cpp",
+    "sha256": "ade0f2b2ff9bf3d397054356e1e1f45166f931a281d81818e1d9962f128a484f"
+  },
+  {
+    "relative": "highs/io/FilereaderLp.h",
+    "sha256": "83fc87c028e4b31b67e040bcb28c8f2c091ec2cc996ad41b55c5547b5b7baa8a"
+  },
+  {
+    "relative": "highs/io/FilereaderMps.cpp",
+    "sha256": "7e6a70d17c1d3775a79b33ca1106ad0fe41696e32a9c246e6609281fd819883a"
+  },
+  {
+    "relative": "highs/io/FilereaderMps.h",
+    "sha256": "baa14d6b78240d5331e934cb123766ebcb0ecf7a1c0bbf61d4db541c4dafc4a0"
+  },
+  {
+    "relative": "highs/io/HMPSIO.cpp",
+    "sha256": "f4b8e5e9e9ee26acbea8dcf9ea09de1ab0eb0dfeaff93a2450209b1f1d4a1072"
+  },
+  {
+    "relative": "highs/io/HMPSIO.h",
+    "sha256": "2e9dd6f5257bf1ff146265e257c0dc103e05787a7bb81a818979e636a0aaa7ef"
+  },
+  {
+    "relative": "highs/io/HMpsFF.cpp",
+    "sha256": "7afa748ed950615d9804630de87ef007704f79dd4d4ab3401e3988d772397d6a"
+  },
+  {
+    "relative": "highs/io/HMpsFF.h",
+    "sha256": "f7b1628092fda5de64277a2abaff50c8e1d308583350026770a39531e6458739"
+  },
+  {
+    "relative": "highs/io/HighsIO.cpp",
+    "sha256": "f20f5b258fb1249a73bf714822a6e7906316bb475337345afaecc143d072eccd"
+  },
+  {
+    "relative": "highs/io/HighsIO.h",
+    "sha256": "22b4a51fd0354048a74a2fc081d0e6abd4e1059043b3412f5777f7f90ac9d0bb"
+  },
+  {
+    "relative": "highs/io/LoadOptions.cpp",
+    "sha256": "aee258e8fbf0b728dcc078eb9c0b115b9533f8ab1e79e457062d04cad3474b7f"
+  },
+  {
+    "relative": "highs/io/LoadOptions.h",
+    "sha256": "234d47cc4b7d0b70ed0aeb322b8b4f1e555c9b15b5e9b4b8570f4b077c7b5562"
+  },
+  {
+    "relative": "highs/io/filereaderlp/LICENSE",
+    "sha256": "4374bb8064e5302f5ac6b82fd3e153a36670f04d0a6ee1bc55b3dc3faee923cc"
+  },
+  {
+    "relative": "highs/io/filereaderlp/builder.hpp",
+    "sha256": "28b7cf069670dfb3462412de1bd6a1931b65d9c050b40b2eb37bcf50a21dfbb3"
+  },
+  {
+    "relative": "highs/io/filereaderlp/def.hpp",
+    "sha256": "e9a44798f30b52ba3948af60080880ace5cec0cc1ff0de7d5e0f72c34dda7355"
+  },
+  {
+    "relative": "highs/io/filereaderlp/model.hpp",
+    "sha256": "89e49849d75edbb1d93646814fe7ddb83c5a136643052e3f23fc256edeec5b3a"
+  },
+  {
+    "relative": "highs/io/filereaderlp/reader.cpp",
+    "sha256": "6e22642fbd57287c03c2c377261268b9760c4e3db639d8c57dd5ba3f8416d3df"
+  },
+  {
+    "relative": "highs/io/filereaderlp/reader.hpp",
+    "sha256": "6cfc2b7d4fcbc767578493891b827081063ea9c3be6b59be43910188e303deaa"
+  },
+  {
+    "relative": "highs/ipm/IpxSolution.h",
+    "sha256": "0c81b35bd2910c2d0873adcea3b3195cb9a1d6ebd6e87e4444b1b0ff6cb769b6"
+  },
+  {
+    "relative": "highs/ipm/IpxWrapper.cpp",
+    "sha256": "3c5876d912706520c3fea40c8c5d7ae6876088f638a51ea4853805a3600f417b"
+  },
+  {
+    "relative": "highs/ipm/IpxWrapper.h",
+    "sha256": "629d39446711a01c31f9c46126671470b966df0d9799d56b96ed2e2a7e8bdc69"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu.h",
+    "sha256": "b5041c35338a336188a03e1a1eb5d2342e974303dd084cded49c2f91974583e9"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_factorize.c",
+    "sha256": "624c5aa2122ac689aaec44dae524e2242229cea36f7cca8d78464d81c1c5b9f6"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_factorize.h",
+    "sha256": "944d65c192721993e5923ab429575fc7f0c31165ae8944a19e50956b51136196"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_get_factors.c",
+    "sha256": "025b0eca327480d638e797511d267a7bebd02218dfd79bbbf4fd6dfca71f49d4"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_get_factors.h",
+    "sha256": "732eeb87c67569bb771d8de0eca1d7d5ca52edca282ece8c05e53a4717f1f88d"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_initialize.c",
+    "sha256": "f55a06bdc622b5378b508caa8c30fd6566bb2a4883b03615cfec8500ebb19d3f"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_initialize.h",
+    "sha256": "fedb6076cf1eea4757e4b70f8478b276b9611402edbaa0ffcde6eef21c97ae68"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_obj_factorize.h",
+    "sha256": "466e3219dfeb7e7cf3e56bafd1429596354153f6b43e961ea31ca169bb7e160b"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_obj_free.h",
+    "sha256": "3839f330313fe852472315b3be635b64911466ce49b8a07d2ca5db42d78c5bf2"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_obj_get_factors.h",
+    "sha256": "d9510f380fa50a6910025778d52e7a7a5c6c41a13e328deb108afc08c1124e14"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_obj_initialize.h",
+    "sha256": "02f9826d2cd93801d3523a12cf216733b07afff6192be1d1a6675770486237c7"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_obj_solve_dense.h",
+    "sha256": "f29920caa9d3f03a551b285ee015a6ddc9f65fe8ebd198f65be63c7c9fb5b19e"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_obj_solve_for_update.h",
+    "sha256": "3ef8a344426df8df5859715e489df7174030426df051efe74cc78aba2b184f49"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_obj_solve_sparse.h",
+    "sha256": "d49ef5b4928e564e48f6f10605f26db6ae630abad5d8369da16ec8138462472d"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_obj_update.h",
+    "sha256": "96c10b044ea7e57bae1bfd2cdde8f78344224d3d99ac78f0658a3c6959768dec"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_object.c",
+    "sha256": "2063dd4a1ae1e6025386ce896df9f329c899ea7bd7475b2091b1090f6be99d52"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_object.h",
+    "sha256": "1233bda2c08c082e46ce218146bc47a79260e9a9a58d9eae89542bc626031c75"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_solve_dense.c",
+    "sha256": "c58469a5c4b990da7735c40324b39b419823a7eec89c47d56787a94c9559bd8e"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_solve_dense.h",
+    "sha256": "c73686f086fd58eb2cfbc03f11b61ca8df4892f83edb655e728eb8f3ad92630b"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_solve_for_update.c",
+    "sha256": "a5ea609a3d2045c16bf79c4386101b4935cbd97bee732530e09db30c0d5d14f1"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_solve_for_update.h",
+    "sha256": "7fbe1eb1c99c178b2526c734f4346be386ffa5f3ebdea47b6ac8754226917b9e"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_solve_sparse.c",
+    "sha256": "d2f2fe2bf5352a4438e9b2298ffce678655c7050eef732726a469f24c2a36940"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_solve_sparse.h",
+    "sha256": "e4bc92f18e15f258abb601d8b690f8af8f52a702ad3f302d77e6544f49a80e36"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_update.c",
+    "sha256": "ad10d39c047f05a5313b1089224c55234f3a4195b42a5b9df8b34f8416c1e165"
+  },
+  {
+    "relative": "highs/ipm/basiclu/basiclu_update.h",
+    "sha256": "d9eff15b2c4aec1bb06d8840b71d6505dd7bd89875888edd4d770d71795821ac"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_build_factors.c",
+    "sha256": "4ec88de40c841132e06ead772587363a0a89354c1cda71f7e3ffcda5005e667f"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_condest.c",
+    "sha256": "3f9cd8593b0c97f06081995660003aa6e665817d6886c067e948835b78980564"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_def.h",
+    "sha256": "de1e27a9990ca3ad5a9ad4ddf668a4ae0de8b7961694a99673c50f1705ad2e6a"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_dfs.c",
+    "sha256": "33d03165f67cccc6da62593115eada336d9d28dc60882463c5b02cb9c93e31ec"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_factorize_bump.c",
+    "sha256": "380e5713c73316727f4e4aae5c04a978e5c7f357fec7038e14c23ab8bf134685"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_file.c",
+    "sha256": "b30064ab1db6b89a4b760cc95d163ca56ce30ed843bff532b612838948e8d4c7"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_file.h",
+    "sha256": "ad926082a33b4e50131ef9e0c09cd405d576168d15f85d2981988b6ac5debc1e"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_garbage_perm.c",
+    "sha256": "127daa483d395eb638e3588e12e6cdc2e894d4294064d008df92034d79bf319a"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_initialize.c",
+    "sha256": "d39a432bb0c2b6325e4db7ac2b06c694137b8ea31bcc27933fbd3cc88139a818"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_internal.c",
+    "sha256": "2d00dbb00fad24e366dafc5aff9335f5480f2f5326c7cfd9122ca177d4b75cdb"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_internal.h",
+    "sha256": "14bbd3e80322186fd3c79679630e9a8d3ffd439878b8306c07eedfcefe01ae36"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_list.h",
+    "sha256": "b84c8051d2e92cb23be5d8b1b9a6d53fa58a57b560e7a7e37a95518c455801b0"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_markowitz.c",
+    "sha256": "90986e956aa8fa002f94ed8962b03bccca28cb521ccf46b23a3a2e8d4f2f7b85"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_matrix_norm.c",
+    "sha256": "498ab340d5af38f2a7e24af74fc0c0b97c881a6010573134ee5a48359219989a"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_pivot.c",
+    "sha256": "40dac31805403de3e36a8fc57501e5d24612b9164b2c6bababc8a52fa8ef988a"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_residual_test.c",
+    "sha256": "6b13f786718419be3a201314e3a593231abfb84e3c51ecb8311a04f8e52e7025"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_setup_bump.c",
+    "sha256": "d1686f0a926af72bd5296cc5cf4796d94c077dc071b7b1c58445519aa9b70f02"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_singletons.c",
+    "sha256": "d64e69498807b1a912fca654372499805dd490cffca8cfe8d4b95138b6a5fc7a"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_solve_dense.c",
+    "sha256": "6fd79c702fee794a035528631ce484502eadbeb2fa62a8a8f0b3718c0533cfd4"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_solve_for_update.c",
+    "sha256": "ddf5d23ea52e20f49142154a18a3c1c541fb8db463a9977f8b35cd3b44d811f9"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_solve_sparse.c",
+    "sha256": "d7d6f41070a9bfd1d402baca1e08f1c422818dac1ff7ea65ed9220b7abea3099"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_solve_symbolic.c",
+    "sha256": "7ca1b69eab47f15323ae1ce9efd1264125bc40d170393c34a57007e2047dda64"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_solve_triangular.c",
+    "sha256": "562b3f6e2af92e82d0c13e380319feb9157a3bf680014bc37391c653a74aa647"
+  },
+  {
+    "relative": "highs/ipm/basiclu/lu_update.c",
+    "sha256": "fa0987ef4d11421c69f3f4b23949feb74415fde6babf0f263b76a146d9c78eba"
+  },
+  {
+    "relative": "highs/ipm/hipo/auxiliary/Auxiliary.cpp",
+    "sha256": "f7e170802edb514e275e56782da511c4b45c25b2ba2459d4b18f9693d1e8f299"
+  },
+  {
+    "relative": "highs/ipm/hipo/auxiliary/Auxiliary.h",
+    "sha256": "aff1e8c76163e21b829fbc4dc07d5ab583e7b7279403d9289eddccb934b133de"
+  },
+  {
+    "relative": "highs/ipm/hipo/auxiliary/IntConfig.h",
+    "sha256": "aeb1b06fb738c373c0d44e38df9d8af143589623ede01385df8037665d65cac2"
+  },
+  {
+    "relative": "highs/ipm/hipo/auxiliary/KrylovMethods.cpp",
+    "sha256": "5c44e09673c8af427ccc00e151ab90180154e854da91b957805bc7eeac3410af"
+  },
+  {
+    "relative": "highs/ipm/hipo/auxiliary/KrylovMethods.h",
+    "sha256": "d82bc11589efe59687a0c42137bc021437a2de4f8cd7e858a5b51098d72b8b0d"
+  },
+  {
+    "relative": "highs/ipm/hipo/auxiliary/Logger.cpp",
+    "sha256": "3eeaa3ab8afe6d18757019f5c3d543707dddbf26fe14fc30b8fa956fc926aefc"
+  },
+  {
+    "relative": "highs/ipm/hipo/auxiliary/Logger.h",
+    "sha256": "cf4daa15353a3d4ffc274b00477697ed0ddafe9590eb9d39c43878eeab63d6a8"
+  },
+  {
+    "relative": "highs/ipm/hipo/auxiliary/VectorOperations.cpp",
+    "sha256": "cc48ef46df2164cc57503e2307ffa6a072264dc7fb6d7ac1fe5868db647c520c"
+  },
+  {
+    "relative": "highs/ipm/hipo/auxiliary/VectorOperations.h",
+    "sha256": "4a4cf65dfde5d340121b571dc38742a5c5b4a6d0893bc8a87b5bb6171d5726af"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Analyse.cpp",
+    "sha256": "72dc58096cb7bcf732b95609beb8e71ed27fed435c0d8999963f16d906b7f63c"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Analyse.h",
+    "sha256": "3a27e219c4dc814ba8630f0f2dcbb6a71fe2c892a93aee245349821c48b1c409"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/CallAndTimeBlas.cpp",
+    "sha256": "08cc49b591cea86cdb5b92a1b2695818101d2d09e60cd65dd87d3f2f8de38b47"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/CallAndTimeBlas.h",
+    "sha256": "8a1c1a47c7d9ccebbb95e740262da09c620ad5b31c49d2e3bb28c33bbe0525b3"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/CliqueStack.cpp",
+    "sha256": "7fae1328c336deb0921cbce23f89b95506da05641a889804c06dc2fa7c60ba8d"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/CliqueStack.h",
+    "sha256": "85aa7229c6788d88d9f62cd0be242a9f576656adc30681f5a0ee395e4503c2f0"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/DataCollector.cpp",
+    "sha256": "3fcf230c27116cc8c2b2cd20918de3925000183368e666b12216da74177dc51c"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/DataCollector.h",
+    "sha256": "be815db0a3c541a17be44c88d3624a30b3eef7d0945740fdb2acf47adc12ea4d"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/DenseFact.h",
+    "sha256": "c43ac3fb3fda3d58e48739df58e20e1fbe4a7acea22732112be591daf92a29c7"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/DenseFactHybrid.cpp",
+    "sha256": "6804098756a3742c9bcb4ed437d2fa656be1d83b3f3533d06c254ad31853bdd5"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/DenseFactKernel.cpp",
+    "sha256": "51518dbc4bae29317396a77f345cf00a88eac0bee78639d1e2182a16c63924d6"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/DgemmParallel.cpp",
+    "sha256": "b57bfe3301dd85fe8ee292e977d82a3d8bb88b291c5ccd8ef25056fdc8f74ee5"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/DgemmParallel.h",
+    "sha256": "5224df762a910950b4d78bcb2d6195248fcc4325675d23a1ce959544e79861fc"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/FactorHiGHS.cpp",
+    "sha256": "7d756e9751e4d1a4a1cbfee55c0279f35e7e2615323e424e64321983d6d1811a"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/FactorHiGHS.h",
+    "sha256": "f6a06c3404ba9633a6d0760ae38a988dce4b150bb1334b5431ecb8e715ce0581"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/FactorHiGHSSettings.h",
+    "sha256": "beb198f6fd262ed3156998d4665e310666b47f4a5c2b152d20c53f1a8ae3ca72"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Factorise.cpp",
+    "sha256": "2b11af9c94235ad8f9341eddd7ae6452c1473c1e9af8e4aa20bc3fdce0b307cf"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Factorise.h",
+    "sha256": "07993b93d6e4808a0d92eecb6ef6401bf32897c711ba82cc2750dbe85180142c"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/FormatHandler.cpp",
+    "sha256": "026d522a2ee249fafb306f573ac229a8af7c8bc53851b79f3b4b45845370dead"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/FormatHandler.h",
+    "sha256": "843a019727d51dcb13a6741f4ee86fef89870bc7769ade1f3152e6916f5442d7"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/HybridHybridFormatHandler.cpp",
+    "sha256": "245c0523cb84b245ad86690df40e533058f2e722b5637b49fc0c481135496452"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/HybridHybridFormatHandler.h",
+    "sha256": "d0d41b2dc58f23a61f035fae5a53f93d231e0368131962ddc2af87367e864f64"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/HybridSolveHandler.cpp",
+    "sha256": "abe4fadc371ba27213f7d8de21ab31c91977577f84c17d7b7452a5ac4d9e042b"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/HybridSolveHandler.h",
+    "sha256": "eea3e6de1d5aef1f644a4cf48259a73f7c7e7f076a68748a61834284bdd24270"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/KrylovMethodsIpm.cpp",
+    "sha256": "eb791528e3691c845af64fe6463381eaaa40a7f79868b129c408b7af98028614"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/KrylovMethodsIpm.h",
+    "sha256": "8cf6580194e6946cc7c9cab3308a30ff5b480fef8428a25b37cbecc371edc825"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Numeric.cpp",
+    "sha256": "e963f54d95aee996a731ba4819f619ba08df632e8a5bd044f1f42c5295222ef7"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Numeric.h",
+    "sha256": "4602f4053a6d6075851687a7870ec1382a5eabd75eafe613c5bdba936824f716"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/ReturnValues.h",
+    "sha256": "737b45af5cffee0855452d53550e34d972b208a468a0d701d1eb6ba66c480941"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/SolveHandler.cpp",
+    "sha256": "d1b894373109bdbc04356f7a12aed64075441e1eafa6828f29bcd780c53c2ef5"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/SolveHandler.h",
+    "sha256": "af438da432ba287097e79670068ba48268d2100e6d96aef94de37078772936f2"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Swaps.cpp",
+    "sha256": "a4136d9a3591e254fba04c35b938f3edafd4760f631edb408bde2d3677c1ee46"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Swaps.h",
+    "sha256": "cfec25dce2bb2b874fa897a8c4342eaa7674949a0f907f0ef12f8e7efe381867"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Symbolic.cpp",
+    "sha256": "4afc393dba3e9e837f5e98c146d38dff38f740ad7cbffed196a5e135882a8973"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Symbolic.h",
+    "sha256": "71ac2a1a3e47453cbbf547ab036462678a5e0bf8979b01d6361d62ebd71806cc"
+  },
+  {
+    "relative": "highs/ipm/hipo/factorhighs/Timing.h",
+    "sha256": "18e845b515194ae1b4ee98e039b502c55cd9d63708fad001cb23de90e6d5f343"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Control.cpp",
+    "sha256": "70fab34afe94eb7e9f60c1a8239ff21d0644461af0fa0237cf53236b03fb5fec"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Control.h",
+    "sha256": "b5f624170aece55d5968ace263247cc93f9f41a68a9539663c61c99e360cc789"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/FactorHiGHSSolver.cpp",
+    "sha256": "aa787b064c8877f25b705d4a49a62ee335d14125d0f925895611e458378ced35"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/FactorHiGHSSolver.h",
+    "sha256": "cd513876e71650e04d30ab88805c8f2216213fa2682bd8991c84919a7089819f"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Info.h",
+    "sha256": "cde1b57704199d985159ea6ffa65864b430c9f95410905c6b22e39f6bf528fd9"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/IpmData.cpp",
+    "sha256": "106b390c5a21ebe71e67720a928927d070d54c0cab88aa1d1696bea3e17a6b44"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/IpmData.h",
+    "sha256": "98d81601e4a0936927f15bdd5af98efbcba9b26a82861432bef7cd132fa83c1b"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Iterate.cpp",
+    "sha256": "e3ce16755e44944b16735ebe764c4eaddda4ed25e6de36b425de1c6a21bdb1ba"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Iterate.h",
+    "sha256": "36f9f839330c7a2bdcb82b330d869cfad9b77893e06d352ed4e7c54bce8dd9eb"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/KktMatrix.cpp",
+    "sha256": "6fd8f4fc031cf508e7e78b580a07c78266a70ad1ec3ed559127f851d3d344d13"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/KktMatrix.h",
+    "sha256": "bfcf0d70dced9939f2694bffa229e163be581d3ab72f6539b80c9a2662ffa96e"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/LinearSolver.h",
+    "sha256": "30cc3b9f31ae15aab9fa128113bbdfc2e55f9b93182739e62efe0ff4de0a4866"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Model.cpp",
+    "sha256": "650acb024b3382e79d8026654d13e1b83b1a536fdee53390e1dafd73f606b0a7"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Model.h",
+    "sha256": "ebd86f3a510d31431fda00ef2aa39886c580a83495edc1d1acc32b2f0da1a6a4"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Options.h",
+    "sha256": "97becd570d476ba8779ec1f44710a47a1ec4fe9a4cba2a449c3337b734b1d9fd"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Parameters.h",
+    "sha256": "8a312f500736c19ba85dfb2515519f79d2bb8d6dff42ce5b0f30c369fdb3afef"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/PreProcess.cpp",
+    "sha256": "1d7892f6090d73f91f05b92fa727d0d24931fc62925366adbd935a5a4b7ae166"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/PreProcess.h",
+    "sha256": "b09994af90cdfd784b11598839b645b586e0dd2b88f57f3b182f65e29c2da7d2"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Refine.cpp",
+    "sha256": "29189bc884e8a2ef4f5f3daa44bfb34f6dd7d54c76363d6dd9414f6a59ed24bc"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Solver.cpp",
+    "sha256": "db1087a296cc93f0e0dd5e9574a048105fd9df8093a78c7c50922baca31dfc27"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Solver.h",
+    "sha256": "f9670c98e48b1026af4b2dd23f56e0b60d9d2f0abd80a7894aa650dd610457b5"
+  },
+  {
+    "relative": "highs/ipm/hipo/ipm/Status.h",
+    "sha256": "3c2f70319f731557749a98af7f52927b29aa7a0a1c61341fb4ae565bf08df79f"
+  },
+  {
+    "relative": "highs/ipm/ipx/basiclu_kernel.cc",
+    "sha256": "63555adf5af4ec7c30e3a987d1edc01e3bcf895dfaf64b8d1527d1d6bc604857"
+  },
+  {
+    "relative": "highs/ipm/ipx/basiclu_kernel.h",
+    "sha256": "23f0e4f96a388361621a744b7b087c4131cf13bdc7c7a7cfd3183fbc315fbff8"
+  },
+  {
+    "relative": "highs/ipm/ipx/basiclu_wrapper.cc",
+    "sha256": "cbc3d1406752bde32dcd8b054a1e315334a5b3e148eb96650be1758cd34c9a0e"
+  },
+  {
+    "relative": "highs/ipm/ipx/basiclu_wrapper.h",
+    "sha256": "6cb841135a6f9943db2738104427a47c2167fcd96e2f413e2acdcb88d07f3872"
+  },
+  {
+    "relative": "highs/ipm/ipx/basis.cc",
+    "sha256": "37c6b52a17a65d7d42e7f97a9d076635a079a27a253aeb359115b91a475dda56"
+  },
+  {
+    "relative": "highs/ipm/ipx/basis.h",
+    "sha256": "2b768c346ec75a248834448c2ad9e8762b612b3a42fdee33e8828d9b58ddd63b"
+  },
+  {
+    "relative": "highs/ipm/ipx/conjugate_residuals.cc",
+    "sha256": "f8b852262edd775f4adcafd398e04b2f5f5596074d46f283d4075217c672803c"
+  },
+  {
+    "relative": "highs/ipm/ipx/conjugate_residuals.h",
+    "sha256": "25f27973996f43de685bcbadc45ad21e6e99cc5862a28be457c4252aa40eb30e"
+  },
+  {
+    "relative": "highs/ipm/ipx/control.cc",
+    "sha256": "799c49979239720e20e6da08db69a53268d5187012237487d59539654197ba6a"
+  },
+  {
+    "relative": "highs/ipm/ipx/control.h",
+    "sha256": "d1cc5570da9d2a3d3e8c3dc28a0fc5b9678e2d48303f9eba2d4614d8a49c6413"
+  },
+  {
+    "relative": "highs/ipm/ipx/crossover.cc",
+    "sha256": "a550c22ec02880cb0e3b1795bc6b7257fa426ee945f09e5e17eb45206dd1b20d"
+  },
+  {
+    "relative": "highs/ipm/ipx/crossover.h",
+    "sha256": "a358f3c52ec49084ff8cfa7279f7a13c03539abf39b3b47e2b4af1d0b3bd427d"
+  },
+  {
+    "relative": "highs/ipm/ipx/diagonal_precond.cc",
+    "sha256": "cf994d1b7f15aa0bcca4ee22135b2f58e7ca4d967b53d6fd1a52320f41d39f3d"
+  },
+  {
+    "relative": "highs/ipm/ipx/diagonal_precond.h",
+    "sha256": "18b03a91cbcc6ab68e1457cca5d5e1eb9aa1ccbe75830c8b4143206cb4937920"
+  },
+  {
+    "relative": "highs/ipm/ipx/forrest_tomlin.cc",
+    "sha256": "42e6600839c52114b96a3fe8af7122f6f2f23c255cfdfd63f99031606e7d8c4a"
+  },
+  {
+    "relative": "highs/ipm/ipx/forrest_tomlin.h",
+    "sha256": "437682a59cd87004d774ba1197d67aa39a473930ad5c49625e78573a58804463"
+  },
+  {
+    "relative": "highs/ipm/ipx/guess_basis.cc",
+    "sha256": "bc2bb8a7ccfc33969a7d169530cc68100ea13021b99eaaf587957a4e3cdaa1a6"
+  },
+  {
+    "relative": "highs/ipm/ipx/guess_basis.h",
+    "sha256": "726974c13def7df35bece232b47ae4bc910f97948f248759e159f2cf7523c57e"
+  },
+  {
+    "relative": "highs/ipm/ipx/indexed_vector.cc",
+    "sha256": "00ed01eb412cf48a81069b1abaaec97c84630ec2522f2d066e0440aa0e796804"
+  },
+  {
+    "relative": "highs/ipm/ipx/indexed_vector.h",
+    "sha256": "9b1a0a76b2ed145cdc201d49aaa7055937a13ef28f2b69415a9681dc3871047d"
+  },
+  {
+    "relative": "highs/ipm/ipx/info.cc",
+    "sha256": "5eca8ce40f2d8ccd87a873520081ccbb411166d0d37149c2da266bc4a4256e75"
+  },
+  {
+    "relative": "highs/ipm/ipx/info.h",
+    "sha256": "b6b3f911e4c3236a2b4fca6cd3b1fdbc9cd3739a3505761f70e4898345be0e0e"
+  },
+  {
+    "relative": "highs/ipm/ipx/ipm.cc",
+    "sha256": "5acc1431aea9e65d724e0a20a35b7cdeca677e93b583c4c5c7ad72d68a92580a"
+  },
+  {
+    "relative": "highs/ipm/ipx/ipm.h",
+    "sha256": "c56bba7e61e82de39b35ac32c7c949a8e3d6b3068e28d3202b58dd344e773af4"
+  },
+  {
+    "relative": "highs/ipm/ipx/ipx_c.cc",
+    "sha256": "fd9bef893873733dad1f32f9bae8e57ba03937d2606fce365e470f01f6851e7b"
+  },
+  {
+    "relative": "highs/ipm/ipx/ipx_c.h",
+    "sha256": "4b44eb4f9eb737ab1167b41595a5d5cbdca43283a63128d360f22957afd109d8"
+  },
+  {
+    "relative": "highs/ipm/ipx/ipx_config.h",
+    "sha256": "7ce3b03d8980eb80c8e1888530f5ce678532787db7da5b6b89f754525deefcdc"
+  },
+  {
+    "relative": "highs/ipm/ipx/ipx_info.h",
+    "sha256": "b54f3c1532c38cd3fa1bb455ac6c5cba26d24cd0f15b677deea78bd6edad5cda"
+  },
+  {
+    "relative": "highs/ipm/ipx/ipx_internal.h",
+    "sha256": "c7f0abb179b23357ce5b0dee211dc811acabe58c991df3e596d67def68f52925"
+  },
+  {
+    "relative": "highs/ipm/ipx/ipx_parameters.h",
+    "sha256": "0418004f56556277464250dbee488dc5ff574dc11f74ffda195b5a40dd0ce5ab"
+  },
+  {
+    "relative": "highs/ipm/ipx/ipx_status.h",
+    "sha256": "053c3ec8954a6c1c4f3be1c41c769cccaf42da0e21f1109c063aca2a182f818b"
+  },
+  {
+    "relative": "highs/ipm/ipx/iterate.cc",
+    "sha256": "063f85c29ffeacf0dc888c3086f4b86c708bb902ff88500c9e4624b18535281c"
+  },
+  {
+    "relative": "highs/ipm/ipx/iterate.h",
+    "sha256": "1dd7ddc9158f39a5bce57dad1896191e05445be78efe10da4a27f6ca226e8387"
+  },
+  {
+    "relative": "highs/ipm/ipx/kkt_solver.cc",
+    "sha256": "12bdd828ec975a89c5177c12870ec930ed16845fa1f76845b4e51bdf14b8f6d4"
+  },
+  {
+    "relative": "highs/ipm/ipx/kkt_solver.h",
+    "sha256": "5e72acd5fe0ea1c9bbffbb27b76b19a8d392dcd9277e9ac2d13d72f7a09e3319"
+  },
+  {
+    "relative": "highs/ipm/ipx/kkt_solver_basis.cc",
+    "sha256": "d19625e654e5d0f572af116c0e3f0dbe5e2a4f792bc2cc5e9b47244c3b5454bf"
+  },
+  {
+    "relative": "highs/ipm/ipx/kkt_solver_basis.h",
+    "sha256": "d1d21dd0390522901a3ce0132ed0e6b79d05c5f77500a097c38e79239b9edfbc"
+  },
+  {
+    "relative": "highs/ipm/ipx/kkt_solver_diag.cc",
+    "sha256": "e02d8eb7aececdd2592b390b64ad4d121e70c6c975f55e04289a9f82c91c4023"
+  },
+  {
+    "relative": "highs/ipm/ipx/kkt_solver_diag.h",
+    "sha256": "e4d8bde086586f0174e46a41f27ba4eba0a518b4c539aa6e1bfe836b68bf38be"
+  },
+  {
+    "relative": "highs/ipm/ipx/linear_operator.cc",
+    "sha256": "f491ee08725984ee3cb057b43257417acaf1c7131d25d5a835b13100c6f44458"
+  },
+  {
+    "relative": "highs/ipm/ipx/linear_operator.h",
+    "sha256": "93a1163dc149d956acdbc429935622666cb2585bd4f07e1a74db2cea8f3a85e1"
+  },
+  {
+    "relative": "highs/ipm/ipx/lp_solver.cc",
+    "sha256": "87a2b2ca94eaa84f1f6c22ccfd9eedd29b7b53dd4d16f1e04c56dcd9126e9ac0"
+  },
+  {
+    "relative": "highs/ipm/ipx/lp_solver.h",
+    "sha256": "3872fe9650b482b289bf62c03a96797afe17eafb89145f819e36513c6fa18478"
+  },
+  {
+    "relative": "highs/ipm/ipx/lu_factorization.cc",
+    "sha256": "781c06a7d19af0cb4353130187e5e5639b1aebe4fbdebec8c2dff48b31d2ef60"
+  },
+  {
+    "relative": "highs/ipm/ipx/lu_factorization.h",
+    "sha256": "9f80d946a31b8b023d001eada434219903e76d64086f47b4a2b95b28a5ed3df9"
+  },
+  {
+    "relative": "highs/ipm/ipx/lu_update.cc",
+    "sha256": "8ec40d6f36d73190b4e1ad1b75fdafcf0132c1d1ae90c079127e17717ba0f76c"
+  },
+  {
+    "relative": "highs/ipm/ipx/lu_update.h",
+    "sha256": "63b029f49633d5d635e309a46ab818994fed4df106d20ff12f40379e499173e6"
+  },
+  {
+    "relative": "highs/ipm/ipx/maxvolume.cc",
+    "sha256": "9ebab31ba85908c2de09577c4c6070e9423bcb8487441f587e716a7d51a05ff0"
+  },
+  {
+    "relative": "highs/ipm/ipx/maxvolume.h",
+    "sha256": "d33a219bba82b307ffa8e9a402fb5bf3cb3fd7420ecd54e74e6fe8a7c2331104"
+  },
+  {
+    "relative": "highs/ipm/ipx/model.cc",
+    "sha256": "3ec5d22235455812d810b2ac029b509a451e742c6a92b44c9a19d8e58e4f2ff8"
+  },
+  {
+    "relative": "highs/ipm/ipx/model.h",
+    "sha256": "2691b3fe3ade8966520524ac7ecd47a206d314942f474d62b6d496d388084de3"
+  },
+  {
+    "relative": "highs/ipm/ipx/multistream.h",
+    "sha256": "e53f4b4f7c97c156bea97665db3f6aaa5751944b8a28d78ad1b730f72c399134"
+  },
+  {
+    "relative": "highs/ipm/ipx/normal_matrix.cc",
+    "sha256": "564666c03025ab42a70f4b27eab33f381387b7471074ead5d356ada1de5c7546"
+  },
+  {
+    "relative": "highs/ipm/ipx/normal_matrix.h",
+    "sha256": "aa1e1a5cd738e78d00bb54af72f428705ea5349b1648d4ef6994dac0b44d863f"
+  },
+  {
+    "relative": "highs/ipm/ipx/power_method.h",
+    "sha256": "cf834ab04d287087ec50299ae491c9e7e50c0e188799c9ea25e95479760be285"
+  },
+  {
+    "relative": "highs/ipm/ipx/sparse_matrix.cc",
+    "sha256": "0eabc0d9d02e39fbb96bb12c59da13371b0ffaf65b7d9b2dfa438885ad454101"
+  },
+  {
+    "relative": "highs/ipm/ipx/sparse_matrix.h",
+    "sha256": "fd166acaba0eca9d1fbf62553bd5f0f1fa2206f25c14a36ae6bd5a20baed4b64"
+  },
+  {
+    "relative": "highs/ipm/ipx/sparse_utils.cc",
+    "sha256": "7931398782af6a556628d7ffe2d376b92a6c0c8bcfaf3c49ae6c2a7d0cce973c"
+  },
+  {
+    "relative": "highs/ipm/ipx/sparse_utils.h",
+    "sha256": "23eb0c877727f5b81163ac022ad4a06d284b51426483d6175fb3fa48b38827ff"
+  },
+  {
+    "relative": "highs/ipm/ipx/splitted_normal_matrix.cc",
+    "sha256": "4da6e376791fbfad15e5878890fb8c29a05216e6275ecc32e323cbfc8a23aa08"
+  },
+  {
+    "relative": "highs/ipm/ipx/splitted_normal_matrix.h",
+    "sha256": "adea2fa848965118a36645e793c507f54c72104b8afbcf80bdd7c4d52c909eea"
+  },
+  {
+    "relative": "highs/ipm/ipx/starting_basis.cc",
+    "sha256": "8428a5d43e1ca8bca482be733aff0326f08fb21a9904ff6327c735a5c48dd901"
+  },
+  {
+    "relative": "highs/ipm/ipx/starting_basis.h",
+    "sha256": "a315d6481a19eafb69e2d087ec5cf92826e9c3e432e26a337818b095aa259d3b"
+  },
+  {
+    "relative": "highs/ipm/ipx/symbolic_invert.cc",
+    "sha256": "2363d8516bdc192714a64809e232646a19c87c4436b9aeeac26ebf8bb64a8851"
+  },
+  {
+    "relative": "highs/ipm/ipx/symbolic_invert.h",
+    "sha256": "bfb7dee487227cf32690256dbf74faf785f3c273685de849d808002e88bfb725"
+  },
+  {
+    "relative": "highs/ipm/ipx/timer.cc",
+    "sha256": "a91eaded9e1de5cfd25792df1c3702cfb0f7600f0ea5d0b5335d9aafd2f7accf"
+  },
+  {
+    "relative": "highs/ipm/ipx/timer.h",
+    "sha256": "a1c5f3ae68a64237589b95209756c32b8fed273e6683264ed934006530eec531"
+  },
+  {
+    "relative": "highs/ipm/ipx/utils.cc",
+    "sha256": "3b8582c3394cf4037ac91da7c7407a3cc513827b36a87b736d48e495636b2fd5"
+  },
+  {
+    "relative": "highs/ipm/ipx/utils.h",
+    "sha256": "e8e42fa5fcc20cc21af54f94f7c1e3131bc5f9523d3403debc76d41347faf43b"
+  },
+  {
+    "relative": "highs/lp_data/HConst.h",
+    "sha256": "5802934691885d86b6d79f6be1d0001730c42f2d003dbf6a9651a43d82d04d57"
+  },
+  {
+    "relative": "highs/lp_data/HStruct.h",
+    "sha256": "4ceb48855275f2d40c28bca9584fb9e0c0d19750a2951150cb4d55b0c7968e18"
+  },
+  {
+    "relative": "highs/lp_data/Highs.cpp",
+    "sha256": "f4abce34b4d39ba0898f6e75e052ad5f5310db632b563781dfa442d005ed3a05"
+  },
+  {
+    "relative": "highs/lp_data/HighsAnalysis.h",
+    "sha256": "07c3ef17392e043cb2e7fbe8bbb722496665a70668c125b36c4acaf6c58b8347"
+  },
+  {
+    "relative": "highs/lp_data/HighsCallback.cpp",
+    "sha256": "e364302976b9ab16fbcadd130e518ce5c2e2064c3157af9b31e4c9d562f7f26a"
+  },
+  {
+    "relative": "highs/lp_data/HighsCallback.h",
+    "sha256": "9648e52e23277bccca61779823a96baa913f7597e084b74c86c2115beec8de34"
+  },
+  {
+    "relative": "highs/lp_data/HighsCallbackStruct.h",
+    "sha256": "a5d6cf0b0b67afc2408ad79a49a81fbb039ab387c2f29ec6fc5bc93057cf6478"
+  },
+  {
+    "relative": "highs/lp_data/HighsDebug.cpp",
+    "sha256": "263052593a338ab4dd48d0bbea83ff34bb3a40db404012089a77cbbd2184b583"
+  },
+  {
+    "relative": "highs/lp_data/HighsDebug.h",
+    "sha256": "dabf18e1d833e84fb1cb2c93a8ad5554ebb1ae883e7ac57a96b1552c1a7f4c08"
+  },
+  {
+    "relative": "highs/lp_data/HighsDeprecated.cpp",
+    "sha256": "a854389cc586fb9d8deb013c59b7d7a601dbe27c69f4a82c3502a6a866e48544"
+  },
+  {
+    "relative": "highs/lp_data/HighsGlobalCutMenu.h",
+    "sha256": "eab221a53e5ddc574030cc08940d103763ec8f432816f8e147e5afe543046b83"
+  },
+  {
+    "relative": "highs/lp_data/HighsIis.cpp",
+    "sha256": "443c3899ed0089324bda9f1d6da16ed76423bc656377f2c3a3f131abb3f2164a"
+  },
+  {
+    "relative": "highs/lp_data/HighsIis.h",
+    "sha256": "470a50cfc653636cad803182f4ae7a50103b446ac13d5403992a6a72b69db3f1"
+  },
+  {
+    "relative": "highs/lp_data/HighsInfo.cpp",
+    "sha256": "bbeb770defc0453944524d3f0e31548b200196f0c7168957083ac15291ac4601"
+  },
+  {
+    "relative": "highs/lp_data/HighsInfo.h",
+    "sha256": "dc26e860227bd15b36efad0c7a8f6f83f9a1acd631a0a40612d51c6bea76063b"
+  },
+  {
+    "relative": "highs/lp_data/HighsInfoDebug.cpp",
+    "sha256": "95c6790ff9b8098619ee9b959c2820372062c22eb86c643b93351c1fae05c72e"
+  },
+  {
+    "relative": "highs/lp_data/HighsInfoDebug.h",
+    "sha256": "951b0eb650f6e17283a0a7cfa0896dc23b8330a1d2892c512ca1ae2634c953e9"
+  },
+  {
+    "relative": "highs/lp_data/HighsInterface.cpp",
+    "sha256": "f24beecd7a7c90753842a56348abfb8dc23c8dc1c24dd226da2e4d0994a714d2"
+  },
+  {
+    "relative": "highs/lp_data/HighsLp.cpp",
+    "sha256": "ec2055008eb619b75dd59e173c9dc1f06825e37c5b5a17f12e36e96f86a32809"
+  },
+  {
+    "relative": "highs/lp_data/HighsLp.h",
+    "sha256": "0746d64d1a93bac2f14cfe83271b55df6991bc723336eb58457f7fa7fe30b7ff"
+  },
+  {
+    "relative": "highs/lp_data/HighsLpSolverObject.h",
+    "sha256": "95db69fd1f5ec7398052ca5da8d29af0518dd5237ccae65984a21f161a69a15f"
+  },
+  {
+    "relative": "highs/lp_data/HighsLpUtils.cpp",
+    "sha256": "349eb1e9759be66931a21bebec7a31cf316a0c953098d56154dbc63e8c7c6678"
+  },
+  {
+    "relative": "highs/lp_data/HighsLpUtils.h",
+    "sha256": "7593df0886ce03ec10efcbb570bff6b2c1d022597639318ff26b37905b99584c"
+  },
+  {
+    "relative": "highs/lp_data/HighsModelUtils.cpp",
+    "sha256": "2a4fb45bf2c223474f22d23f6d056650f772d4fa46f0fa46887f60e1a06196fb"
+  },
+  {
+    "relative": "highs/lp_data/HighsModelUtils.h",
+    "sha256": "9aa417ff9e4401bbcd4e9c9c2e227c7edd151dd84ea599466c5eb8fda8c1a7b2"
+  },
+  {
+    "relative": "highs/lp_data/HighsOptions.cpp",
+    "sha256": "992f75b0a45c059ef0957e8b0930d45f5db1dd608b37c9afe57d3f7f2765b071"
+  },
+  {
+    "relative": "highs/lp_data/HighsOptions.h",
+    "sha256": "417e7b3b008232486d73b6453717a2fa68b6a585ce413c64a85fc62770fce84c"
+  },
+  {
+    "relative": "highs/lp_data/HighsRanging.cpp",
+    "sha256": "9337adf100ab21e0b92fd5b2cba79ad472b94ae61a41e059600fee0586e57458"
+  },
+  {
+    "relative": "highs/lp_data/HighsRanging.h",
+    "sha256": "d95f7b727eec3ded9920d4ddef77bde116c4a31f1e305c141c0fceb751866534"
+  },
+  {
+    "relative": "highs/lp_data/HighsRunData.cpp",
+    "sha256": "1e08d2f6260420e2439d4c0d597fc3115c27c73dab79456a52665a1a7cbe8255"
+  },
+  {
+    "relative": "highs/lp_data/HighsRunData.h",
+    "sha256": "c661b76339a51ebf849fa6a0f6a69bc1a7db930076769a06b7f79209846286be"
+  },
+  {
+    "relative": "highs/lp_data/HighsSolution.cpp",
+    "sha256": "47c45f6bfbfee68a8a7b9322d708c83164b615aecf2b5851adf2dbc17f3f6c97"
+  },
+  {
+    "relative": "highs/lp_data/HighsSolution.h",
+    "sha256": "49e19be602db8428cde5ce8bbd96eff5ab0795f362833f09097c21e420b72b6b"
+  },
+  {
+    "relative": "highs/lp_data/HighsSolutionDebug.cpp",
+    "sha256": "c2d548fb6ea44bbdcfaf5eec2a081a3b10b13b033eeb57d0d96c1d12c24f3031"
+  },
+  {
+    "relative": "highs/lp_data/HighsSolutionDebug.h",
+    "sha256": "ab88df655f7ae89513d7f506c4781d16ea38e2012ea388b3a4da250bfde2b722"
+  },
+  {
+    "relative": "highs/lp_data/HighsSolve.cpp",
+    "sha256": "5cf9fdd270cad14c48de041dd5fa0bd7f5e25fbc9dcb908fb8a5c77837a95084"
+  },
+  {
+    "relative": "highs/lp_data/HighsSolve.h",
+    "sha256": "74d2a142825fe90ec35cba05bce56905d7d03214fdd80e418686031805e6bedf"
+  },
+  {
+    "relative": "highs/lp_data/HighsStatus.cpp",
+    "sha256": "973cd1932fe6c8d4d96fd1adf6c373ca818721b5df3b0558539bf301049af021"
+  },
+  {
+    "relative": "highs/lp_data/HighsStatus.h",
+    "sha256": "b43cab8e7e49c19b31fc2f978947f10be2626cd3b1f8c4c59ee4f759da3130f5"
+  },
+  {
+    "relative": "highs/lp_data/Iis.md",
+    "sha256": "7b57c1cd04213a5fa00c55f631cbced4f10c4ce1b26419dcdfae6b3b8de57b0d"
+  },
+  {
+    "relative": "highs/lp_iface/CplexLpBackend.cpp",
+    "sha256": "7134a33f8b5c04a5d398c70436a3847fbe2d566addc9f1240a96650f4fcff190"
+  },
+  {
+    "relative": "highs/lp_iface/CplexLpBackend.h",
+    "sha256": "06634ea4a599f82e5c9343d1f619f8e09ddaba83e9aa7f0c6463dd87e3441856"
+  },
+  {
+    "relative": "highs/lp_iface/HighsLpBackend.cpp",
+    "sha256": "91ee0e7f91086238886146be58c0940ed528ad8a8d587714692f8927a8f3a6fe"
+  },
+  {
+    "relative": "highs/lp_iface/HighsLpBackend.h",
+    "sha256": "977e68b6bdcb3938eb26583509abcb811b40f67acbccfca982eaf748b6d5979e"
+  },
+  {
+    "relative": "highs/lp_iface/LpSolverFactory.cpp",
+    "sha256": "19a141727c4c76f272f1a86e2e037c34a04377334f8a30360baa2f0321623392"
+  },
+  {
+    "relative": "highs/lp_iface/LpSolverInterface.cpp",
+    "sha256": "6f90225433903b3f1c26b95bcf6541dbab27114caf2972d7a57403d6d7825fbf"
+  },
+  {
+    "relative": "highs/lp_iface/LpSolverInterface.h",
+    "sha256": "e7d1ddcb7a6907e27be30a0eef70175403ed71a69a76817504aeeafe07ace6cd"
+  },
+  {
+    "relative": "highs/lp_iface/LpSolverTypes.cpp",
+    "sha256": "b3815eeacfa2812bf5c336c10b9eb74c3ea9bfc10417b71748fe7fbda2db50a1"
+  },
+  {
+    "relative": "highs/lp_iface/LpSolverTypes.h",
+    "sha256": "f6f492dd4c05f725ea7a2ec4276d5d796abad6c0253905ca8894c841bb724ab8"
+  },
+  {
+    "relative": "highs/meson.build",
+    "sha256": "d40d2ac770dfd2b72543f84867c8db78a07e71f4501a6982f381ff2458ef3102"
+  },
+  {
+    "relative": "highs/mip/HighsAuxiliarySolve.h",
+    "sha256": "f382cd1723125b5edccb9687d2d0336db1e2021c8c3b183bb32868758505bbec"
+  },
+  {
+    "relative": "highs/mip/HighsCliqueTable.cpp",
+    "sha256": "8425746aeecd8f97b6047cfc6afc47f52f1c6fd7cf7b57d6b9a59beab3fde7c8"
+  },
+  {
+    "relative": "highs/mip/HighsCliqueTable.h",
+    "sha256": "19e1bb66635cb7ce0d16455de7594d06bcf6055bc0f32a12771d4dcb4c5f7fd9"
+  },
+  {
+    "relative": "highs/mip/HighsComplementarityBranching.cpp",
+    "sha256": "dd251674a98175f8c69fd110d60079b828995cba833205ceeb3b0de76a380475"
+  },
+  {
+    "relative": "highs/mip/HighsComplementarityBranching.h",
+    "sha256": "2ee4f2b36c8c08f907476b10eb20ce6f867be86cf65a0840a58f3e689c74be8f"
+  },
+  {
+    "relative": "highs/mip/HighsComplementarityCuts.cpp",
+    "sha256": "0a9facfaf6d308a37e18adedd11c0ebb9ebed04cbac6b5c186fdc557bd8d0b5c"
+  },
+  {
+    "relative": "highs/mip/HighsComplementarityCuts.h",
+    "sha256": "1c68017509d421b91b5befa5f24d04bd986d929788247edaf22d754063ade5b5"
+  },
+  {
+    "relative": "highs/mip/HighsConflictPool.cpp",
+    "sha256": "98f3ce4b51869b31955746862f763163cffb29620e6c9d43197f671f581f704f"
+  },
+  {
+    "relative": "highs/mip/HighsConflictPool.h",
+    "sha256": "b3ea2a9b995a9782de10383470226a0a567fcd0c7d190bcf78a0512c727c7f92"
+  },
+  {
+    "relative": "highs/mip/HighsCutGeneration.cpp",
+    "sha256": "e819ec9dd2eaa0ae26ec7ccc49e32ed60063afc0a224d712ab5339ce608dc37e"
+  },
+  {
+    "relative": "highs/mip/HighsCutGeneration.h",
+    "sha256": "bfdbcf1cc9db9d8d090f24e9c993e9f0fa8d21f3eb8c9efa22a8c8d285ef6ff2"
+  },
+  {
+    "relative": "highs/mip/HighsCutPool.cpp",
+    "sha256": "bd1bdfe8b3814312f931ce616b5dd203716fb49cf87f06905500c7d5808aee81"
+  },
+  {
+    "relative": "highs/mip/HighsCutPool.h",
+    "sha256": "1aaf70dd51198031a588f8856fd410185acef69a262545c27a8e74c62f085f2e"
+  },
+  {
+    "relative": "highs/mip/HighsCutSafety.cpp",
+    "sha256": "cbc8f3aa3dd39edbda961a915fa076c47472aa062aa86de9aeacd2b6b0ae21b8"
+  },
+  {
+    "relative": "highs/mip/HighsCutSafety.h",
+    "sha256": "55fd6629e014c17270081111905cb7145306e2244c0e73c1a734e6f46a69fcd9"
+  },
+  {
+    "relative": "highs/mip/HighsCutSense.h",
+    "sha256": "8f1eda0b0a36fe7a66ecb44bf6bc19a86f28feb92f958af95a0d9e08353b74e9"
+  },
+  {
+    "relative": "highs/mip/HighsDebugSol.cpp",
+    "sha256": "2227424de0937364e909a08409d86a500012450bea3bef5900fc7b9fef9f61f9"
+  },
+  {
+    "relative": "highs/mip/HighsDebugSol.h",
+    "sha256": "160de5be84c88795cbb3112b97b6ca70b0a2fee46d17f35aaf5323948bb3879e"
+  },
+  {
+    "relative": "highs/mip/HighsDomain.cpp",
+    "sha256": "70d89462ac38d3b8e27b949538a54f20a8d31e91eb80118387fa276ea2284b13"
+  },
+  {
+    "relative": "highs/mip/HighsDomain.h",
+    "sha256": "400659ff1e9f497d855cffa0e759e533288ea32338a86d810ae8b34e4ce3cdc2"
+  },
+  {
+    "relative": "highs/mip/HighsDomainChange.h",
+    "sha256": "ab91e48355f557f82377a4f7ff1138435046019d2709b5d926ec7e0a380b5379"
+  },
+  {
+    "relative": "highs/mip/HighsDynamicRowMatrix.cpp",
+    "sha256": "280e28edf2c459a05b9268aa5af9c0083cda353e8ba8be37e140d6cb343ea776"
+  },
+  {
+    "relative": "highs/mip/HighsDynamicRowMatrix.h",
+    "sha256": "19f8ee4f0a4b85fc5aafe1770c958ac3556af4c4026b6a472d6de1cc1c2aa841"
+  },
+  {
+    "relative": "highs/mip/HighsFeasibilityJump.cpp",
+    "sha256": "b810f172e0ac9bd4aa31adf701df3d3cee02ec713e4b86abd6b4b6ec330e06a2"
+  },
+  {
+    "relative": "highs/mip/HighsGFkSolve.cpp",
+    "sha256": "8efeea2b26911b755b2828cd0cc72a73867d3f0edf5756645d24bff298e35473"
+  },
+  {
+    "relative": "highs/mip/HighsGFkSolve.h",
+    "sha256": "f326104e7298724ed30bf0e042013b7f9ba327f07ba2a73f063b818453440587"
+  },
+  {
+    "relative": "highs/mip/HighsGlobalCutMenu.cpp",
+    "sha256": "3502ada8d2e12edc01472e3eaeb62a05c943164ca8f5c1da5c719ed34a4af4b6"
+  },
+  {
+    "relative": "highs/mip/HighsGlobalCutMenu.h",
+    "sha256": "27d5b6991d52948cbcedffe5d963617bb660a017bdd010a76981170609869f4a"
+  },
+  {
+    "relative": "highs/mip/HighsImplications.cpp",
+    "sha256": "1004dbcd3665eabbe33f8081c1ba41184137d6443a296b4192a7d3bf4c88fb53"
+  },
+  {
+    "relative": "highs/mip/HighsImplications.h",
+    "sha256": "f44b8e17eeea03320de59453ae08483cf4d3978b4b32faf1e8df8cbb394f5ab5"
+  },
+  {
+    "relative": "highs/mip/HighsLambdaCleanup.cpp",
+    "sha256": "93b1b82eb9653af8949705fcbe4f5af953deaeb753158b3e4a7f1c787582dafc"
+  },
+  {
+    "relative": "highs/mip/HighsLambdaCleanup.h",
+    "sha256": "9654f003aea9195712c2c08289d2a998172f9d6cc65f72cb252d96fe627a2989"
+  },
+  {
+    "relative": "highs/mip/HighsLambdaProbe.cpp",
+    "sha256": "c01bddd72bef1fc3382b4ec6dc2edb3322c6441cda161a0587b96c8b471965fe"
+  },
+  {
+    "relative": "highs/mip/HighsLambdaProbe.h",
+    "sha256": "394347b731d632d2b7b1078c09dca84da7e37fe3cb70c59c707681c289ecd04f"
+  },
+  {
+    "relative": "highs/mip/HighsLpAggregator.cpp",
+    "sha256": "da990fbd0c165218bc0923022b35d30cd4a805358b7b438966db8d162836efb7"
+  },
+  {
+    "relative": "highs/mip/HighsLpAggregator.h",
+    "sha256": "d3d3da2b3a70ba3d05c7b21c71c48270c8f1b79f884193df1b8aafb579ff3203"
+  },
+  {
+    "relative": "highs/mip/HighsLpRelaxation.cpp",
+    "sha256": "8f1e8f0c5378c81cf4615fa1d180b665233d92f1c314532457be744cea0fddf9"
+  },
+  {
+    "relative": "highs/mip/HighsLpRelaxation.h",
+    "sha256": "b7171950811208fca72bceee5cf0f736ff19c0aeef674c281e1db24ce1503f23"
+  },
+  {
+    "relative": "highs/mip/HighsMipHeuristicHook.h",
+    "sha256": "31381fa166d0de8c9dd5ed63c3c4fdb2c40c19472af0c55b240218a2d37cc106"
+  },
+  {
+    "relative": "highs/mip/HighsMipSolver.cpp",
+    "sha256": "e7ce1b6f7fd0eb6c1d1056b3cfb6db00b1ad53dc4bdc3452fae6aa9f9c48a7b7"
+  },
+  {
+    "relative": "highs/mip/HighsMipSolver.h",
+    "sha256": "b36b1ba50c59ae3616e48baac18704b6c2258b2e86f0cc48f41f73263b78f401"
+  },
+  {
+    "relative": "highs/mip/HighsMipSolverData.cpp",
+    "sha256": "27cc3668d219ae0c4cde1fb477d8aa78772a0550017cb0ea54c6ba64e93d0122"
+  },
+  {
+    "relative": "highs/mip/HighsMipSolverData.h",
+    "sha256": "d36fbcbdc4cfe9c9e2fba24947e1817bebf6418b3b48b7a74201ecde485fbcfd"
+  },
+  {
+    "relative": "highs/mip/HighsMipWorker.cpp",
+    "sha256": "2dab3e540334da85b807aa87d1ade6d4558cefeb621eb7d50400f02039d0fd02"
+  },
+  {
+    "relative": "highs/mip/HighsMipWorker.h",
+    "sha256": "42bd9cfce0e31f3930e8b2a117e0fe36c0a436dcbc4cd6d6b4ad58ab2ada96ef"
+  },
+  {
+    "relative": "highs/mip/HighsModkSeparator.cpp",
+    "sha256": "13ae7645c6d9bdd74e5ab07c92ccc23fbc332b54b57882cd5b478008bb2b21c0"
+  },
+  {
+    "relative": "highs/mip/HighsModkSeparator.h",
+    "sha256": "b27c98cc44277ae99476dc6daae36819439d589f04de909b7631d4fdb3837c21"
+  },
+  {
+    "relative": "highs/mip/HighsNodeQueue.cpp",
+    "sha256": "af12a458b71e572cf722f799932d8ffaba02ec5da02ebdaacb030ced2c9cfebb"
+  },
+  {
+    "relative": "highs/mip/HighsNodeQueue.h",
+    "sha256": "d264bd496295b5e5dccdcd6e870f6704f734e55393c543521a99c8f705f54703"
+  },
+  {
+    "relative": "highs/mip/HighsObjectiveFunction.cpp",
+    "sha256": "7ab18462c86a2d47b88fc4fd545dd5dd60ebad3a1f872d9d23c85196535fc309"
+  },
+  {
+    "relative": "highs/mip/HighsObjectiveFunction.h",
+    "sha256": "6559e88c372ad9b98c33fda055f6f8f29be3a7e2d5ca0beeed53e4654d3c4997"
+  },
+  {
+    "relative": "highs/mip/HighsPathSeparator.cpp",
+    "sha256": "54bc83f048c3c9cc9381dce09fdf09b8e391279348d9180613a234c824a9c21c"
+  },
+  {
+    "relative": "highs/mip/HighsPathSeparator.h",
+    "sha256": "4fd7bdd016028b1ca26ddcd76901d06c9332b56359c910a1aa16727ec21f9caf"
+  },
+  {
+    "relative": "highs/mip/HighsPrimalHeuristics.cpp",
+    "sha256": "83511d8a378b2b8f7c3b84b12423cc1ff62b207ce0a575d755a89b2d89904411"
+  },
+  {
+    "relative": "highs/mip/HighsPrimalHeuristics.h",
+    "sha256": "b0e787720f26b555a77fb4e01a7536eb6479db8630b99006d29bb8f79b226251"
+  },
+  {
+    "relative": "highs/mip/HighsPseudocost.cpp",
+    "sha256": "2c0d7ea2e0525466174a7d4bece30df17e249c660db035856f0beec2a214e4b3"
+  },
+  {
+    "relative": "highs/mip/HighsPseudocost.h",
+    "sha256": "ba54f10708669e7843b2d2b3f081cc05b865f6b70c66863cc5ddadf465dc1039"
+  },
+  {
+    "relative": "highs/mip/HighsRedcostFixing.cpp",
+    "sha256": "9cde8730729d23364dce356c2174ef8dbaedd78f7d05f02a03f9b20b9029afb4"
+  },
+  {
+    "relative": "highs/mip/HighsRedcostFixing.h",
+    "sha256": "fca9c9e81c804c52b55ca9c3b0d14199f6b00e5069318d59b97d632079dd0743"
+  },
+  {
+    "relative": "highs/mip/HighsRootPrimal.cpp",
+    "sha256": "7e56102de064f4fadc043b491c1199a6353dbaeed2b9fbc29e218941ab0b3fa8"
+  },
+  {
+    "relative": "highs/mip/HighsSdCapBoundCuts.cpp",
+    "sha256": "3e04c29208208ee0dc35964c8e89c304e65b65e75ebddd59716e0bb37e909516"
+  },
+  {
+    "relative": "highs/mip/HighsSdCapBoundCuts.h",
+    "sha256": "a6fa2b4ae142849003ac69726b2866b6c2640b07fba6eaad6e50ff0b8ab0e75e"
+  },
+  {
+    "relative": "highs/mip/HighsSdRootAggregate.cpp",
+    "sha256": "f7bf80dd921206d336441d9fb242f10773b44014d065dacfa90346ab7f416215"
+  },
+  {
+    "relative": "highs/mip/HighsSdRootAggregate.h",
+    "sha256": "1bd8594fde1132983f14734abde3059466e8761d3de461ac04ccce58edde2c51"
+  },
+  {
+    "relative": "highs/mip/HighsSearch.cpp",
+    "sha256": "12a8c0de795f13d8bf025d6aa095827b95940c2e8d73ee0022cfdd4bb54372b7"
+  },
+  {
+    "relative": "highs/mip/HighsSearch.h",
+    "sha256": "3d4a1e7b02e4707b4a6da77095bd9e33c10f7bc999a5c7ecc805cdf4d7ef93bb"
+  },
+  {
+    "relative": "highs/mip/HighsSeparation.cpp",
+    "sha256": "45c02f9349ea67d49718c744b04338e6ad49415580c50f293cc3a0c39cd54a72"
+  },
+  {
+    "relative": "highs/mip/HighsSeparation.h",
+    "sha256": "c4a47fb1c934623a86df573c74f371526dc2a216b6b85f6b6bdfa0f89335a124"
+  },
+  {
+    "relative": "highs/mip/HighsSeparator.cpp",
+    "sha256": "57aacdb64da1c9ae42fb348fdf9b0af8d9eb3191a69d1f587d6e2edb73b4b611"
+  },
+  {
+    "relative": "highs/mip/HighsSeparator.h",
+    "sha256": "50d4cac17188d0ed58a85fa2c07301464ac5624d0db5053e62d9c2619e415d96"
+  },
+  {
+    "relative": "highs/mip/HighsTableauSeparator.cpp",
+    "sha256": "57e6ae5f74a2b0a8d2e34b96de90b0e9f48e2fee2f5ff89a096235e690de2c79"
+  },
+  {
+    "relative": "highs/mip/HighsTableauSeparator.h",
+    "sha256": "8b309aa4cdba3f0fda1ee2624ad13e31367ac75e1f61006bc9909c7f72788598"
+  },
+  {
+    "relative": "highs/mip/HighsTransformedLp.cpp",
+    "sha256": "64e2154100619d3fbea9bacee5048fd50cca17e2b6476064722fcfe4417e0114"
+  },
+  {
+    "relative": "highs/mip/HighsTransformedLp.h",
+    "sha256": "b7909b5d72071c5d267e637e1bde6d86d23a669bd8c0b9248822e00e73c0b998"
+  },
+  {
+    "relative": "highs/mip/HighsTreeSearchDriver.cpp",
+    "sha256": "b9572d967a30e916c7da595fc2682dc2a0461639b3826169f336bc1af1562b06"
+  },
+  {
+    "relative": "highs/mip/HighsTreeSearchDriver.h",
+    "sha256": "cdceab59e28426eaf254917e1d792837bd6d60c30f10390b32d3ee2e9bee7c8d"
+  },
+  {
+    "relative": "highs/mip/MipTimer.h",
+    "sha256": "39ca90220187de7bb02a673eabcc657873ef6f88d71b0cbd4a264f0fcd014873"
+  },
+  {
+    "relative": "highs/mip/feasibilityjump.hh",
+    "sha256": "a87bffd8202080426a2b97a3cb44a0ce5e61641db869e4cda9797ea03f971c1a"
+  },
+  {
+    "relative": "highs/model/HighsHessian.cpp",
+    "sha256": "d4a7d65c5551341d6a807d0b35b549b847078b857b99861afb422daf643b1752"
+  },
+  {
+    "relative": "highs/model/HighsHessian.h",
+    "sha256": "2424769ff2021e25f5f0ac012b6ab954a1c8df53754e359969fe6309975b7a6d"
+  },
+  {
+    "relative": "highs/model/HighsHessianUtils.cpp",
+    "sha256": "bbe90272965442848faa1dcc877c20cef699097fb243e1a956a81ce16c931d56"
+  },
+  {
+    "relative": "highs/model/HighsHessianUtils.h",
+    "sha256": "7d56d9c83963cbc8109f085c6a54ddc32660ad35d383e64cb2df02a0f961a527"
+  },
+  {
+    "relative": "highs/model/HighsModel.cpp",
+    "sha256": "0fe39848b002e82f49eae9bc97687f8d98cd53fa15b963c683feea7e0863ebde"
+  },
+  {
+    "relative": "highs/model/HighsModel.h",
+    "sha256": "51400125e7037f5638bea310d15ebe806953273883ceb6ea905a2344ad21bacc"
+  },
+  {
+    "relative": "highs/parallel/HighsBinarySemaphore.h",
+    "sha256": "6c2babf45c2749eff5ea6d43b8e17843285ba96cf53f55a694e3434dd514ba25"
+  },
+  {
+    "relative": "highs/parallel/HighsCacheAlign.h",
+    "sha256": "177bd3fe5b2c13a2530a20d6160a6987d07dadbff92a1dc9977d740e9922e8aa"
+  },
+  {
+    "relative": "highs/parallel/HighsCombinable.h",
+    "sha256": "c39df364108663a1c828f183c345530cbeb7e076777cda8ef5b334d3df6154d1"
+  },
+  {
+    "relative": "highs/parallel/HighsMutex.h",
+    "sha256": "c037b37684fa88830513a2c2d0620d908aa570a1f4ea5f75870da4ddcd031f3d"
+  },
+  {
+    "relative": "highs/parallel/HighsParallel.h",
+    "sha256": "dc20d8ce4fdf8ec9a7ee5824c0de504296e00ac74cb6279d9591f9e0bc9c92cd"
+  },
+  {
+    "relative": "highs/parallel/HighsRaceTimer.h",
+    "sha256": "a517e810e9c914576fd7240d97564f3024f7826ba581faacd5743edac010dd59"
+  },
+  {
+    "relative": "highs/parallel/HighsSchedulerConstants.h",
+    "sha256": "1fbca034dff677f41f537368a4cbcd9df9428902b6ce870ca40b7e7fe5c31986"
+  },
+  {
+    "relative": "highs/parallel/HighsSpinMutex.h",
+    "sha256": "6b1f5fda21c3b89160b49a2b77ba4bd5cce9a55105593feecacbe0f317fc87ff"
+  },
+  {
+    "relative": "highs/parallel/HighsSplitDeque.h",
+    "sha256": "56ea0d237fafbd6e9e1f7060b7e6a263d3b1c63325005644c976705506f79a56"
+  },
+  {
+    "relative": "highs/parallel/HighsTask.h",
+    "sha256": "e99342df3f038e04a6cbf014773947e86ec473ca467a1269e4e19725e59e0be0"
+  },
+  {
+    "relative": "highs/parallel/HighsTaskExecutor.cpp",
+    "sha256": "34442faea1633cba0c2afd5af50bebee5c30346076b7d0351990bd8d529f8c32"
+  },
+  {
+    "relative": "highs/parallel/HighsTaskExecutor.h",
+    "sha256": "1a7dc668c4541b27d033b345470c4053aa9871ae0b54168f862c52a000def211"
+  },
+  {
+    "relative": "highs/pdlp/CupdlpWrapper.cpp",
+    "sha256": "7e95adf87eb87f2127259e7c2a46c72dd569311c58936af444d3541e406cde95"
+  },
+  {
+    "relative": "highs/pdlp/CupdlpWrapper.h",
+    "sha256": "5a3650567a01f376e125616b90c271dd0cebe76e59e0c9312ce1378528ae227f"
+  },
+  {
+    "relative": "highs/pdlp/HiPdlpTimer.h",
+    "sha256": "0ad0865032fec119de01e0d10cf44616f39c499322c01e8e33fdf6bb293d18c4"
+  },
+  {
+    "relative": "highs/pdlp/HiPdlpWrapper.cpp",
+    "sha256": "aaff8cf49a2b7dbaef9356a71386b3a7234b2481c5d9473a786746a75be82c9a"
+  },
+  {
+    "relative": "highs/pdlp/HiPdlpWrapper.h",
+    "sha256": "d602f857df4c82346adf9a281015ab4d61b10f4e38711b91d93f68e9283f9952"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/Diff",
+    "sha256": "dbdb643d4eb57d3362328e4d37aebad971cab55ce248374778689f5b5a985a2c"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/Meld",
+    "sha256": "4c44ed01bab6b5d1464206ffdb5bdc2e10e969a64e42482a3fd39f5d65dd6616"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/Merge",
+    "sha256": "c514261bfca22308ba86520ff83326d9ec6f78e7c3ac11cc73b6dcb3d53d95c5"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/README.md",
+    "sha256": "a8164ab6005666e8e7c81871c13f5ee049a9c1f078e7f27bf5c26298eeca5b96"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cuda/CMakeLists.txt",
+    "sha256": "09d4153c385a0fa00d9c71ccf88acd57fa622c3a019e8b7a69f7a7f2dca628a4"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cuda/cupdlp_cuda_kernels.cu",
+    "sha256": "aea1d1b39b5016e3aed524b3f7a9f277fd02a9422fc3b01ba4c647b9b809f514"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cuda/cupdlp_cuda_kernels.cuh",
+    "sha256": "edae9051f9d1b05aafceb49783cca5651e00d8b50e8af963c58fd94b9d1749f5"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cuda/cupdlp_cudalinalg.cu",
+    "sha256": "a4c30cc288b9b2dfb6c896861918809b3ddb87208899860d170234791eec9fc8"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cuda/cupdlp_cudalinalg.cuh",
+    "sha256": "7ad7c8afa84da94b70115e4a6ed8399de8f843192014f02328b26d3f41e47e32"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cuda/test_cublas.c",
+    "sha256": "b69fd4e97726ba4907a023bcc55b15586e57fcd65a5cb78ff37f27b3204d1497"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cuda/test_cuda_linalg.c",
+    "sha256": "95a50afea2eb1d4b2771df250e8c16dd14b89b1e4138e82edcd3b2980a8e57ca"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp.h",
+    "sha256": "b7979c8d07eb339ed6b9893fc85e32f76c78117ac848bb569e1372e0badf2cea"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_cs.c",
+    "sha256": "fc0d8f96dd8230f1fade7b0331f5ad977fdf6d75689badf62a8cbc14737e0b84"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_cs.h",
+    "sha256": "50c9c9b144c113d8320c3b4fbfbb34a93333998909bed483e3c74a81aa394108"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_defs.h",
+    "sha256": "9b6db0734e365368ff08d2b782d1c405b2b12632515e0036810f1e1d8e89ea48"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_linalg.c",
+    "sha256": "feeb3edee0f100324ff0ab95b8673bd7ec9c200f2b13b336a1e7ba0d8e5d00f7"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_linalg.h",
+    "sha256": "d4917508f968ca0fbcd5fa7671dbc41a2569ec8ed363698399132f0c9d3eb39e"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_proj.c",
+    "sha256": "39445fd8bf9c6a459bf3486d9dc4b568fbd1e92e581e63a18810dfc4b128fb8b"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_proj.h",
+    "sha256": "a9bdebdd78f6fc9fd462571a2cdd0e4e282739af61fc33f65ae18203686116a0"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_restart.c",
+    "sha256": "d251d8ad8676306716873875c0b888c6ecd9f6fc9a36471152e091b7de3c6a80"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_restart.h",
+    "sha256": "baedc2e420f6ba49732137cb3a64d431413f83a774961b6bf5d4c6c33ee82e50"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_scaling.c",
+    "sha256": "9731c9d677a563d6cc9b0145678bffccb8ae96fb2132edca125240b5b973616f"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_scaling.h",
+    "sha256": "9f89aced67eb0c88745e449adae58634036c31841756c706860fa67b47cfdafc"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_solver.c",
+    "sha256": "4c8c2b3937b7f0410fc38bbcdef2332cbbf6fed0271ba52526154ca82415a610"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_solver.h",
+    "sha256": "1662c585f867645823345159cffabaff25705c787ab9e8f935b3982b4ecda140"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_step.c",
+    "sha256": "2b74187d932a9c2da5656abd79b3bfd8641c382e427d77d19ffeb76c50bb8762"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_step.h",
+    "sha256": "31bdc55aee9b775c6f4dfb774b3c0ec0cc5556ac4dcf7dded1a09557cac9eba3"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_utils.c",
+    "sha256": "533ca3413340dae8abf4bd41b814538f90bebd590272401522adb23497944afd"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/cupdlp_utils.h",
+    "sha256": "68182e75af71be88b037563d6fea99ab55cc84a263b6fa69b10321494aa00097"
+  },
+  {
+    "relative": "highs/pdlp/cupdlp/glbopts.h",
+    "sha256": "4affa0571591ff1a860cad3373baf82eccf42cab7b361ad5764931d08471ac4a"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/defs.hpp",
+    "sha256": "1de17cc0338ef2b7a0995c94c5061695a13439e8a4f1ce8aea3e554af00ffb59"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/linalg.cc",
+    "sha256": "f64b90ec4e40e48c10a5e35decc6687ad1f6b75f515fe7346db66136e810c97f"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/linalg.hpp",
+    "sha256": "1354b98bef0cdeabaff910c110dd4832f2d6deb20342a9d8f850058b0614b7cf"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/logger.cc",
+    "sha256": "df8ef6c42974c6f933affb96a6311fc87d2aaab820d3e4755d7b2fb4a9c81f99"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/logger.hpp",
+    "sha256": "04103dbb59460aeac724185ebec23425217056d7c4bda3cefa201a031763ee97"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/pdhg.cc",
+    "sha256": "2806e00f300d4498e2013134fcc105662271d2c59ba8e48aa8755cde6a34ca32"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/pdhg.cu",
+    "sha256": "548f9bcdc401c72308ac85055ed0092b5b35bf9daf1886a864eaca8c2d990c94"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/pdhg.hpp",
+    "sha256": "4827154dc3078534e9088c0c98c50f4b0b27584198eb5face784cff4b9cf2683"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/pdhg_kernels.hpp",
+    "sha256": "a026cb67657b42c46c687cf830fb0511c7a746b4d07f79ebb8c2b31ab494d646"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/pdlp_gpu_debug.hpp",
+    "sha256": "06bf03fccda164dd7f61bcdda412b986f79301f044cbd7db577217a1812d1a96"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/restart.cc",
+    "sha256": "0b58abb04152f2469883ca5f5b57311f40d435fc01f028619d66b5cbfbb2294c"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/restart.hpp",
+    "sha256": "e623ecc1ca413667fbe5fa07987e9c9b7d3485347f6514b0851d9ee2d2d7caad"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/scaling.cc",
+    "sha256": "79848ea8190b896b881203608ef9f14290542e7a8136ecedc776f11f48fcb8ec"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/scaling.hpp",
+    "sha256": "fafa08c965cf11cd15ac3ce49e642a38a7a15eaa316009caa1a4f684e488de15"
+  },
+  {
+    "relative": "highs/pdlp/hipdlp/solver_results.hpp",
+    "sha256": "f78e4319f823c05f30a0c9e7aa95e8830863653fd5e7bdfda6b73444e6cf7b65"
+  },
+  {
+    "relative": "highs/presolve/HPresolve.cpp",
+    "sha256": "a5f02a6b175bafd05f070be0266a5633394059243e82530be644cdd4f67be550"
+  },
+  {
+    "relative": "highs/presolve/HPresolve.h",
+    "sha256": "2ac7309a5e12aaaa0377a7af56e057cc8f68f9d53bd154238c60e5c23898dae4"
+  },
+  {
+    "relative": "highs/presolve/HPresolveAnalysis.cpp",
+    "sha256": "10273404ea4cda2e6cb1c6292be03a3faa5ac8048a76a82d964d8a37b2e47d74"
+  },
+  {
+    "relative": "highs/presolve/HPresolveAnalysis.h",
+    "sha256": "057f19566ab247817e04e52a5c04b0068bd82b25a80736df527cb97547c8de3b"
+  },
+  {
+    "relative": "highs/presolve/HPresolveTest.cpp",
+    "sha256": "35e3dc2043da340b7776ea3e3fb056578a0a4d90b86861c2975e67891bc12a79"
+  },
+  {
+    "relative": "highs/presolve/HighsPostsolveStack.cpp",
+    "sha256": "6ed0844b1a5a70cc57ac1df46885ad99f9c3100233084b9d69dcba5951ce5f99"
+  },
+  {
+    "relative": "highs/presolve/HighsPostsolveStack.h",
+    "sha256": "7865935d9ed13770a1c614f22c9f44dd964364d30e06da336c887f8987eccf12"
+  },
+  {
+    "relative": "highs/presolve/HighsSymmetry.cpp",
+    "sha256": "5681cd95eb9fba93999adab3ca70f16ae2ac2364c52d89e0557ed3f4549c0b07"
+  },
+  {
+    "relative": "highs/presolve/HighsSymmetry.h",
+    "sha256": "0b60a8b4b6b7e0c1bf0e6d77de1522f4434c1e3c1451404dcc859b8f81e2d326"
+  },
+  {
+    "relative": "highs/presolve/ICrash.cpp",
+    "sha256": "feb35d5b4d1a69ab41dc2c6e473dbdc3f873e30cc8d5ba00bfde3ed7c949cb82"
+  },
+  {
+    "relative": "highs/presolve/ICrash.h",
+    "sha256": "f3f032493a587215e05a726cf4496184a4c6c76783aaa10ce55f91c85bab2b9c"
+  },
+  {
+    "relative": "highs/presolve/ICrashUtil.cpp",
+    "sha256": "f8fb0c4a77c4074bbcc5b16d27f6f4b86e357e473d16c591c4abd4c7337df034"
+  },
+  {
+    "relative": "highs/presolve/ICrashUtil.h",
+    "sha256": "716b55e8d57bdbb952ffef2eda112aaa55b5e8e1c79fa8c28984bcaaa25c6c7d"
+  },
+  {
+    "relative": "highs/presolve/ICrashX.cpp",
+    "sha256": "e3b61982ae9b67ed83b037a5ecc9ca0bfc5b9c8b9d82f202fe8954e973802020"
+  },
+  {
+    "relative": "highs/presolve/ICrashX.h",
+    "sha256": "1e3008f188105a2c7f2fa7ce13ac9e8aad7123831eeeaf29db1cf61fc4bcbe13"
+  },
+  {
+    "relative": "highs/presolve/PresolveComponent.cpp",
+    "sha256": "689fa94c966d35da7092252e826386085a8be5f7709b92802743423e837403c1"
+  },
+  {
+    "relative": "highs/presolve/PresolveComponent.h",
+    "sha256": "207522774039bb67b7a96952fea51be5e24ce048c194507f7ec01632210ae45f"
+  },
+  {
+    "relative": "highs/qpsolver/README.md",
+    "sha256": "7ec475b7cef6e73ff97cf63748d2b3de8001194dead681a6c4f85c0479200d70"
+  },
+  {
+    "relative": "highs/qpsolver/a_asm.cpp",
+    "sha256": "454f72f80060e277914ce9556fea9efbe4d2d55d7ebf9aaf27d9d69491ea7081"
+  },
+  {
+    "relative": "highs/qpsolver/a_asm.hpp",
+    "sha256": "f49f6481a74e1e570aaaa8ad3e27b78f14e725d0f4172ddfae9a7b34816aa720"
+  },
+  {
+    "relative": "highs/qpsolver/a_quass.cpp",
+    "sha256": "59abe5e495af9e894d4eaabf47229e0920bfedc72f2b20e02ed1b9f6ece3d86c"
+  },
+  {
+    "relative": "highs/qpsolver/a_quass.hpp",
+    "sha256": "f36ddff147bb886dd48cd96e40b1eaf0bd1687d5e7708ce0a7a42c98a2bd547a"
+  },
+  {
+    "relative": "highs/qpsolver/basis.cpp",
+    "sha256": "134797d0446a0e58986510d7344aa1c33f6af26892d9d5bb47fde4c6edb1d4f7"
+  },
+  {
+    "relative": "highs/qpsolver/basis.hpp",
+    "sha256": "46a2e2a646ce6d799072259aa7359ecd1035dbe40d0ee1121f41a71fd72f4471"
+  },
+  {
+    "relative": "highs/qpsolver/dantzigpricing.hpp",
+    "sha256": "a90ac93f29642a402cad6ae1862df4e7966930a9728a49f719d388652b37f06c"
+  },
+  {
+    "relative": "highs/qpsolver/devexpricing.hpp",
+    "sha256": "7e82bd1a6f2d1a34c3a2f1ee1a9eea5c8530a6229f5c048e170c49b55726f0ad"
+  },
+  {
+    "relative": "highs/qpsolver/eventhandler.hpp",
+    "sha256": "38f5d5e728391cc65d16c99cba7961770a959e693b7f79ca72e81202e15e7523"
+  },
+  {
+    "relative": "highs/qpsolver/factor.hpp",
+    "sha256": "e3f75fa186861f1ba287ba98d5b7a9fcbcdd8989487505ef78a1e7b43b2939ca"
+  },
+  {
+    "relative": "highs/qpsolver/feasibility_bounded.hpp",
+    "sha256": "a0addcdf6de091b67df499d034820a77812a57eda7389d1ae1aa8b1be90dd752"
+  },
+  {
+    "relative": "highs/qpsolver/feasibility_highs.hpp",
+    "sha256": "98f130fd691a49bd322f3c2af444154531bd477884d0a9edca4bdb07c106accf"
+  },
+  {
+    "relative": "highs/qpsolver/gradient.hpp",
+    "sha256": "3d0dc345911bbb53d1ba9f9083c1dc026912c05f942bc78000eeae6d626f4369"
+  },
+  {
+    "relative": "highs/qpsolver/instance.hpp",
+    "sha256": "2b6d7f36048b88449f8943151f18e45042fd19e13fb49cdac2d46dc46bb847ec"
+  },
+  {
+    "relative": "highs/qpsolver/matrix.hpp",
+    "sha256": "15e2fa3a7d7548e1839d51444832e05712336bd9e89d2d6770070be122391526"
+  },
+  {
+    "relative": "highs/qpsolver/perturbation.cpp",
+    "sha256": "b94cc1674372625df3e60927580f83dd7f391dd1c8845fad0a409e784fd3281f"
+  },
+  {
+    "relative": "highs/qpsolver/perturbation.hpp",
+    "sha256": "f6c9de66da6b7b740f0d48a77d626f8718ac651266afcac1e571bb29e9917599"
+  },
+  {
+    "relative": "highs/qpsolver/pricing.hpp",
+    "sha256": "4ff49914c1b726fba7b4ea81c365e3370ac0208c69c5ddf08ff647064c9d5d42"
+  },
+  {
+    "relative": "highs/qpsolver/qpconst.hpp",
+    "sha256": "ed50f804715c89aa301f5e9bc197d581fdb438fbe7adfac2287455ce46e0a5b7"
+  },
+  {
+    "relative": "highs/qpsolver/qpvector.hpp",
+    "sha256": "ad4f57d3d55b25d414eb102fa5a303f5dc9b57be3d4bba3abf10da816cc3865b"
+  },
+  {
+    "relative": "highs/qpsolver/quass.cpp",
+    "sha256": "728385585cc3e39d25b490ef77996effc0d7ded416d413856b15b6ab10827d55"
+  },
+  {
+    "relative": "highs/qpsolver/quass.hpp",
+    "sha256": "4982051f6fab2fe3c637dc2462e124acf4333d598df4acee0f59694f1fa6d3e1"
+  },
+  {
+    "relative": "highs/qpsolver/ratiotest.cpp",
+    "sha256": "a03c02e8043dbd9a02855f1430e9143012400755c1904984b94555902ad4094b"
+  },
+  {
+    "relative": "highs/qpsolver/ratiotest.hpp",
+    "sha256": "b3aec5fff35911c8a2dcc1250d67dea3d43f49d7fc48445e4759d6cd267b03fd"
+  },
+  {
+    "relative": "highs/qpsolver/reducedcosts.hpp",
+    "sha256": "f27cf7fd0d733037c98abb46be1b3a0fc935f3d34ca22381f5685ce40c1950cf"
+  },
+  {
+    "relative": "highs/qpsolver/reducedgradient.hpp",
+    "sha256": "f92e7e7bbc19967df60ec43dd5a845b38356610a203aba1cd0060862635021cc"
+  },
+  {
+    "relative": "highs/qpsolver/runtime.hpp",
+    "sha256": "98a7e41fdf1babee7b320d522242e39317f1c2f4d036d8041c55da650aab5f27"
+  },
+  {
+    "relative": "highs/qpsolver/scaling.cpp",
+    "sha256": "c354d9a5faf1811d4a543107b3f324c4fa06fa564282b70f9e1f87c737a3b02f"
+  },
+  {
+    "relative": "highs/qpsolver/scaling.hpp",
+    "sha256": "3530627d3b4171cea8c04b82cd5b1d64c5987890d450716923782cf760ec6b32"
+  },
+  {
+    "relative": "highs/qpsolver/settings.hpp",
+    "sha256": "eb0f06d29dcef9cbadfcdfd3be771035fd2cab6302035f0fb3d02622000534f7"
+  },
+  {
+    "relative": "highs/qpsolver/snippets.hpp",
+    "sha256": "570ab6ab22a76a75e16f2fbcd5648a55c197621a1fd900c0769d01668755baee"
+  },
+  {
+    "relative": "highs/qpsolver/statistics.hpp",
+    "sha256": "4bf8ab1a8fe8d6a258db3ebfa380b346622eccba957779dc2307bb5528f60e42"
+  },
+  {
+    "relative": "highs/qpsolver/steepestedgepricing.hpp",
+    "sha256": "c7b973d5c2b78d5dec8a2993dc4f960aa76951b6e431ab7be94297e5260e1403"
+  },
+  {
+    "relative": "highs/simplex/HApp.h",
+    "sha256": "92b978bafb56480b9a0c70fff975f373424166b9c93749a67131e0089cf8af73"
+  },
+  {
+    "relative": "highs/simplex/HEkk.cpp",
+    "sha256": "b4cf60df0a3c82977a0389aa656d30a570428e377a517f292f9c3435755994b1"
+  },
+  {
+    "relative": "highs/simplex/HEkk.h",
+    "sha256": "87a3c2fe74067534cf4ffe9fb6d2475bbdf1285ec6875ec753de44eb199c2288"
+  },
+  {
+    "relative": "highs/simplex/HEkkControl.cpp",
+    "sha256": "64a7ad16d543249e1c01f9c397a95d7304e9035d8a07c3160c7507be5554a631"
+  },
+  {
+    "relative": "highs/simplex/HEkkDebug.cpp",
+    "sha256": "34abb312414cf7bff7a97f8b5b0b8ed6eeb424c7bc5f722944a88d1824297bbd"
+  },
+  {
+    "relative": "highs/simplex/HEkkDual.cpp",
+    "sha256": "1470d5ff859a0963f1705c6209bef64e4bd7fceaff4a9e26eed1bfd1dd88c242"
+  },
+  {
+    "relative": "highs/simplex/HEkkDual.h",
+    "sha256": "2909a7295ff200fed3ab3e0b15fc39f67a587e171be579093cd7aa39d5e87430"
+  },
+  {
+    "relative": "highs/simplex/HEkkDualMulti.cpp",
+    "sha256": "ad5eff0bf66384c9aef7b4bac9bf7e952f91f114f8d2e8631e2ca8a8eaf53eb1"
+  },
+  {
+    "relative": "highs/simplex/HEkkDualRHS.cpp",
+    "sha256": "e8c23d53f618d71664e019d7663f8f6af3bdfea8d7d33ebd9f0f691d772a81fe"
+  },
+  {
+    "relative": "highs/simplex/HEkkDualRHS.h",
+    "sha256": "c0d54ad52671db032fe1126b19c26657d6866f237e0218bdeacf459e8a262481"
+  },
+  {
+    "relative": "highs/simplex/HEkkDualRow.cpp",
+    "sha256": "6efaffd571d23854ab36857cc005e1c5390b7a4e3d174088a5da2bf3264380cc"
+  },
+  {
+    "relative": "highs/simplex/HEkkDualRow.h",
+    "sha256": "68f9191db4139fdd51694b649162bb5ccf76ce180fb55cdb28a9cc1d851b3a8d"
+  },
+  {
+    "relative": "highs/simplex/HEkkInterface.cpp",
+    "sha256": "6d567ad42968fa6cd612f18a93c8f928fb5ebdf0ddf85de28a1fcf0f30aafa39"
+  },
+  {
+    "relative": "highs/simplex/HEkkPrimal.cpp",
+    "sha256": "4d9add0c8e36ee968ca1ef39e153609917abedeb5d9afd64b6157c5a4488571c"
+  },
+  {
+    "relative": "highs/simplex/HEkkPrimal.h",
+    "sha256": "f15fd0508236b65f5b81b297ee05729e864528f4fc06ca769f92155523eaec32"
+  },
+  {
+    "relative": "highs/simplex/HSimplex.cpp",
+    "sha256": "6d987991bc1354b213b77b8c556d7e60ff1169e7027953ae95dfff124192a532"
+  },
+  {
+    "relative": "highs/simplex/HSimplex.h",
+    "sha256": "142abc752f69191ab1f017f6eac760c47097b5dc6533e2fc4c8fd77f765dd045"
+  },
+  {
+    "relative": "highs/simplex/HSimplexDebug.cpp",
+    "sha256": "77e0556bd6b83bb291e6cc502e60a705bec02c2ed9df8962e79d70382f4ef3c0"
+  },
+  {
+    "relative": "highs/simplex/HSimplexDebug.h",
+    "sha256": "da1d15658f241862280c570b1b855e8b56b5185eac7454616964f015ed2f77a5"
+  },
+  {
+    "relative": "highs/simplex/HSimplexNla.cpp",
+    "sha256": "a82a4211285879f8a9c68066eead109277aa8c2a7ef44600d6baa6275e46c89f"
+  },
+  {
+    "relative": "highs/simplex/HSimplexNla.h",
+    "sha256": "5831e69424720adef66445f5b12748f22ff3728da4ac3be5f8890cdc5591dc88"
+  },
+  {
+    "relative": "highs/simplex/HSimplexNlaDebug.cpp",
+    "sha256": "73f06fb2045bab5656983ef1bbec54177e9ca3db2c4030b89380c4fb1ffd3263"
+  },
+  {
+    "relative": "highs/simplex/HSimplexNlaFreeze.cpp",
+    "sha256": "e2fa84829009487bf515570906a8516a2e6082e0d1d712df69715fdfaf206b91"
+  },
+  {
+    "relative": "highs/simplex/HSimplexNlaProductForm.cpp",
+    "sha256": "b977640a0e2c68a31f4c80b8d77fa12d4f25811b6bce5d71631446b0b1da8e9c"
+  },
+  {
+    "relative": "highs/simplex/HSimplexReport.cpp",
+    "sha256": "3117c182ed31427d2df8b633308fb7fc3f6cc65bb0c1966fc097dbd470799afe"
+  },
+  {
+    "relative": "highs/simplex/HSimplexReport.h",
+    "sha256": "7d090d7655062493ec31098fcee2818d4da779864262e52ddea3f7a16d848d0e"
+  },
+  {
+    "relative": "highs/simplex/HighsSimplexAnalysis.cpp",
+    "sha256": "55f1d72b8da4f7d41a4fb7853270195e52fef91c2088b8d8178747635e3c4f5f"
+  },
+  {
+    "relative": "highs/simplex/HighsSimplexAnalysis.h",
+    "sha256": "4719beecfb8698c67180b697bd91304308d7bc4a5eb7ab50db1c1c8a99e00989"
+  },
+  {
+    "relative": "highs/simplex/SimplexConst.h",
+    "sha256": "efc55557797a12823102a657b495073b90087b9bbd8f3cf21cae23f6d95574a0"
+  },
+  {
+    "relative": "highs/simplex/SimplexStruct.h",
+    "sha256": "048d0ba2a1f6b1d8f716aa38f36d1eb4b95e4f7b1a45aef39b2142c2db70aa1c"
+  },
+  {
+    "relative": "highs/simplex/SimplexTimer.h",
+    "sha256": "1d2a4fd9a0544b106d76a1572a907426c30cb8535eb6695f7d668961bd31f25c"
+  },
+  {
+    "relative": "highs/test_kkt/DevKkt.cpp",
+    "sha256": "b1bd9631d415809597db726789e118785220c454c2c481d9108082d8090472f0"
+  },
+  {
+    "relative": "highs/test_kkt/DevKkt.h",
+    "sha256": "ad93f3bb277d79214f58425bc8ae68bf20ebbf558687fdd0e70258c736cefcbc"
+  },
+  {
+    "relative": "highs/test_kkt/KktCh2.cpp",
+    "sha256": "79dceaf9ce32c2993bd8ca49ed0df03676d21959ce9dbb64c5f62d0efc670b19"
+  },
+  {
+    "relative": "highs/test_kkt/KktCh2.h",
+    "sha256": "ab458b86cd3b04f19fffaa7d00bdc3efc169a4edd659d714226dcfcb82fa410a"
+  },
+  {
+    "relative": "highs/util/FactorTimer.h",
+    "sha256": "9e0b84d913b93ed40e7e65b644dabc0e9cd1c2192298bf3d58a500aff9534699"
+  },
+  {
+    "relative": "highs/util/HFactor.cpp",
+    "sha256": "477e8b3ad03324f523d95d21880031744bfc32f8bfedc49447e0285ceca3e94e"
+  },
+  {
+    "relative": "highs/util/HFactor.h",
+    "sha256": "2d9645dc811dfea792ed8fc709376f995f2de29c95a9023faf5ad49aa4aa7f6e"
+  },
+  {
+    "relative": "highs/util/HFactorConst.h",
+    "sha256": "e399e718bfeea007b33dfa8f4aee238a7fe53e5a7564e68b2248bd7f4dc4fe10"
+  },
+  {
+    "relative": "highs/util/HFactorDebug.cpp",
+    "sha256": "86a1a157021d84141ec58b6f0b6d21b40dbe5868bf17968a03058864df98b486"
+  },
+  {
+    "relative": "highs/util/HFactorDebug.h",
+    "sha256": "67ec910e96ab28199149352c65e6acd972fc1ed218348e093d1149db6a2c69e5"
+  },
+  {
+    "relative": "highs/util/HFactorExtend.cpp",
+    "sha256": "785a608ab24fc071e7e0ec69b3d618c2f336289d794a9e650b39edb628967c04"
+  },
+  {
+    "relative": "highs/util/HFactorRefactor.cpp",
+    "sha256": "de22ea0d59efd44ee3bbd323a0156cd3a9432598660542718c6963d9995066d8"
+  },
+  {
+    "relative": "highs/util/HFactorUtils.cpp",
+    "sha256": "c5701cf72f0ec6e00e2321fcfc475b866427196759deedb1a4c4328aecd28ac2"
+  },
+  {
+    "relative": "highs/util/HSet.cpp",
+    "sha256": "52bb346224f33cfa949c250643781c48b9e54499e1acc8244a8d153aeaaede8c"
+  },
+  {
+    "relative": "highs/util/HSet.h",
+    "sha256": "1fb71d3bd8b4822a6dad96855f3cf76bf6e7ce25789eb6439b9c5a29a5826ffe"
+  },
+  {
+    "relative": "highs/util/HVector.h",
+    "sha256": "2333228253d50947861f74d0695d1a97287004db03a77bc2b12e9ed8f1d8d23e"
+  },
+  {
+    "relative": "highs/util/HVectorBase.cpp",
+    "sha256": "3d43b6327cb29a4a06fde9bc3fb9b24e817e9f5c1089e1869415dc706ac712da"
+  },
+  {
+    "relative": "highs/util/HVectorBase.h",
+    "sha256": "b45e2dc39671f42f772d742d5d287668d59a22c53f94b409402c1d4816a33aa3"
+  },
+  {
+    "relative": "highs/util/HbsLayoutPad.cpp",
+    "sha256": "811328e78e34ced48f2256832de11d28fde5ad275ea7b7b87958445a99bac9c1"
+  },
+  {
+    "relative": "highs/util/HighsCDouble.h",
+    "sha256": "00b7188fd7415e8ce65892721048d7c7ce3516d58e3c280f278b2347621c1d6e"
+  },
+  {
+    "relative": "highs/util/HighsComponent.h",
+    "sha256": "19a67e43ca58552b6d7e90edfcfda9fcb4df97b849fc9312f65ba88b57358729"
+  },
+  {
+    "relative": "highs/util/HighsDataStack.h",
+    "sha256": "548dcead32ba3c05759e9fbfb1106ebee0c20fcf8c336bb2184783defe88a84e"
+  },
+  {
+    "relative": "highs/util/HighsDisjointSets.h",
+    "sha256": "f20e34b31bebb7a522bd1fe570f9ca152844e2db09843007810eb713fad2bd24"
+  },
+  {
+    "relative": "highs/util/HighsDynamicLibrary.cpp",
+    "sha256": "aa3a8786f1fa4341c7b366397c7b121fcb43236cafe382ef35d67f82857cc7c9"
+  },
+  {
+    "relative": "highs/util/HighsDynamicLibrary.h",
+    "sha256": "91e9dc7697da6a0a493df88362d36692e8422fa96e4b058edace28d518fb4978"
+  },
+  {
+    "relative": "highs/util/HighsHash.cpp",
+    "sha256": "bcec4e9a1b5c5fb9e2b2afa5c54c363c62ee093444ed3b6e0e53257fb780c61e"
+  },
+  {
+    "relative": "highs/util/HighsHash.h",
+    "sha256": "3e34ed1d5d8851e2016d8661c4becc4f0a86c1ca46ef2658b990096d4a2bfa29"
+  },
+  {
+    "relative": "highs/util/HighsHashTree.h",
+    "sha256": "470a21fde7239c6d35c5c710aaf46c0dcb19e8dd580e983b3f9a062c91e68f15"
+  },
+  {
+    "relative": "highs/util/HighsInt.h",
+    "sha256": "60fc28161a215e80178a2a688c6850aae524b6ea35d893e0994b08d7f1c1a1dd"
+  },
+  {
+    "relative": "highs/util/HighsIntegers.h",
+    "sha256": "af58cc43dde2fce64a478d06171fdf290856c55ab35316c9b8b880aa42c70258"
+  },
+  {
+    "relative": "highs/util/HighsLinearSumBounds.cpp",
+    "sha256": "e5cf9b753a49f1a31a775f76066c64fd91eb6f9cb2ef6abf43dc737b9a7ce8d2"
+  },
+  {
+    "relative": "highs/util/HighsLinearSumBounds.h",
+    "sha256": "b664db21112d50b7c9d0df1a1f7747f857c43b71bea125aee557cfc2acc09d3e"
+  },
+  {
+    "relative": "highs/util/HighsMatrixPic.cpp",
+    "sha256": "f5f0c053ac4d0497bca4b29c6acce17c7cac35b0da12503735bdf2dd81d9543e"
+  },
+  {
+    "relative": "highs/util/HighsMatrixPic.h",
+    "sha256": "5ea82a58d935902da5b52009da908610155706b2f72037cdc4984c5d0562259e"
+  },
+  {
+    "relative": "highs/util/HighsMatrixSlice.h",
+    "sha256": "afebc26f27459b3b30bfa69fc272d4e610bb87b40848e34ccf05d88e195f6e64"
+  },
+  {
+    "relative": "highs/util/HighsMatrixUtils.cpp",
+    "sha256": "b1ecfe2063c13d30badc60b94043a38468cd83857c8dac134869cbbf5f2c827b"
+  },
+  {
+    "relative": "highs/util/HighsMatrixUtils.h",
+    "sha256": "a9b8a894ddad55e1f7781e9e80c2c7b100ccfb0d93d2cd9065ed0f198f9676fe"
+  },
+  {
+    "relative": "highs/util/HighsMemoryAllocation.h",
+    "sha256": "4c2d794e69bea3cdc7b6af1699445aafeee2f5ab083bc478a632b91e568e2d7d"
+  },
+  {
+    "relative": "highs/util/HighsMemoryProbe.h",
+    "sha256": "aeb079a1ec411ba352d0af5902594b2e9fe647487800e45b008a13c1ae3deee0"
+  },
+  {
+    "relative": "highs/util/HighsNodeLpTiming.h",
+    "sha256": "643909c570a8ec394b66f8bb6e1d01e98f56875791875d3640525c6fd233746a"
+  },
+  {
+    "relative": "highs/util/HighsNodeLpTrace.cpp",
+    "sha256": "75d8f7f3640c3f57c5af36e59c4d42166026a92ceaf212ede60b623ca2ab1685"
+  },
+  {
+    "relative": "highs/util/HighsNodeLpTrace.h",
+    "sha256": "ec66cab27036472e3d27b162545536580bcbb122691d32b497f272c2b04979b4"
+  },
+  {
+    "relative": "highs/util/HighsNodeProfile.h",
+    "sha256": "67f84e12e9a817dd5aa2b4238664f594c1d846130f1b806e0ad6ab8390f82cd0"
+  },
+  {
+    "relative": "highs/util/HighsRandom.h",
+    "sha256": "600f03a2f9d0e04c6b445e3302b66510a98ffb9d69fefbb9b291d8a8817ed4af"
+  },
+  {
+    "relative": "highs/util/HighsRbTree.h",
+    "sha256": "e01025cb70cf96bcb6a8b782f8289adbb3c943d798033950b2b4b4bcef36f0d3"
+  },
+  {
+    "relative": "highs/util/HighsSort.cpp",
+    "sha256": "b1f0dd6ee12ba32e066d196455c1daf3ad3b3e6388095223ecb135443cfcf1e1"
+  },
+  {
+    "relative": "highs/util/HighsSort.h",
+    "sha256": "b890b9274acd3af71f3be554ef83aceb8f21dee240f569d371ff6818b307c39d"
+  },
+  {
+    "relative": "highs/util/HighsSparseMatrix.cpp",
+    "sha256": "38b2fa528d86b1dcdf404175b0c7ef184e7cb89d541216e7732a5a529e70fb72"
+  },
+  {
+    "relative": "highs/util/HighsSparseMatrix.h",
+    "sha256": "f63128b3494bd69c7b98e56755a10e39b5af87cebe7163980aa1b7ff9b527621"
+  },
+  {
+    "relative": "highs/util/HighsSparseVectorSum.h",
+    "sha256": "304074ac15d60e8bc37364bf4a3850647a4f05dbbb118f6d02eae046b4e5f514"
+  },
+  {
+    "relative": "highs/util/HighsSplay.h",
+    "sha256": "d9643b2bfbab24a3bc967b78674d118dcc91e9e6797849b4c7cd414388ddcf7e"
+  },
+  {
+    "relative": "highs/util/HighsTimer.h",
+    "sha256": "533bc70386572b4cb1c7a954db41df06be0579565296ccfcea1a23d41d4dcbf4"
+  },
+  {
+    "relative": "highs/util/HighsUtils.cpp",
+    "sha256": "b4b555a0ea13a04c562878402369e1fae3fba6e7675712293c02b185cb5d2fa5"
+  },
+  {
+    "relative": "highs/util/HighsUtils.h",
+    "sha256": "756fcee803757ba27f8b554948ef6834558492a72415d058d95cec298d75c4b8"
+  },
+  {
+    "relative": "highs/util/stringutil.cpp",
+    "sha256": "12dbb276a4152f736feb2280ce5eb8191ac7587cc44643de573f3bc4d4f844b0"
+  },
+  {
+    "relative": "highs/util/stringutil.h",
+    "sha256": "d53a1c5d0650e4fd8662d5305562b10c07cf3ebc2a57d492747f131ee1b64d04"
+  }
+]

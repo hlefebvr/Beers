@@ -1,0 +1,169 @@
+diff --git a/check/bilevel/TestGlobalCutMenu.cpp b/check/bilevel/TestGlobalCutMenu.cpp
+index ad53159aa..2bca08b2a 100644
+--- a/check/bilevel/TestGlobalCutMenu.cpp
++++ b/check/bilevel/TestGlobalCutMenu.cpp
+@@ -1,5 +1,6 @@
+ #include <algorithm>
+ #include <cmath>
++#include <cstdio>
+ #include <cstdlib>
+ #include <limits>
+ #include <memory>
+@@ -120,6 +121,10 @@ Outcome solve(bool menu,bool age=false) {
+ }
+ }
+ int main() {
++  // The tiny tree otherwise finishes inside one full plunge, before the
++  // existing ordinary node-separation boundary. Apply the same established
++  // test-only search cadence to the control, public API, and aging arms.
++  setenv("HBS_PLUNGE","1",1);
+   Highs owner; owner.setOptionValue("output_flag",false); owner.setOptionValue("threads",1);
+   check(owner.passModel(fixture())==HighsStatus::kOk,"construct registration lifetime fixture");
+   const auto original=owner.getLp();
+@@ -199,12 +204,17 @@ int main() {
+   HighsMappedGlobalCutMenu mapped;
+   check(highsMapGlobalCutMenu(*registration,original,original,stack,1e-9,1e15,1,mapped) &&
+         mapped.rows.size()==1 && mapped.rows[0].index==std::vector<HighsInt>({5}),"strict serial identity mapping accepts an unchanged original support");
+-  std::vector<HighsInt> rows(original.num_row_),permutation={0,1,2,3,5,4};
++  std::vector<HighsInt> rows(original.num_row_);
+   for(HighsInt i=0;i<original.num_row_;++i) rows[i]=i;
+-  stack.compressIndexMaps(rows,permutation);
+-  check(highsMapGlobalCutMenu(*registration,original,original,stack,1e-9,1e15,2,mapped) &&
++  // compressIndexMaps supports monotone deletion, not arbitrary cyclic
++  // permutation (which would overwrite its source in place). Simulate a
++  // real restart that removes the unrelated auxiliary z column instead.
++  stack.compressIndexMaps(rows,{0,1,2,3,-1,4});
++  Highs restarted; restarted.setOptionValue("output_flag",false); restarted.passModel(original);
++  restarted.deleteCols(4,4);
++  check(highsMapGlobalCutMenu(*registration,original,restarted.getLp(),stack,1e-9,1e15,2,mapped) &&
+         mapped.generation==2 && mapped.rows.size()==1 && mapped.rows[0].index==std::vector<HighsInt>({4}),
+-        "same-dimension restart generation rebuilds the original-to-current identity permutation");
++        "restart generation rebuilds the surviving original-to-current identity after column removal");
+   for(double shift : {0.,1.}) {
+     presolve::HighsPostsolveStack transformed; transformed.initializeIndexMaps(original.num_row_,original.num_col_);
+     transformed.linearTransform(5,2,shift);
+@@ -249,6 +259,7 @@ int main() {
+   }
+   check(branch_optima,"independent complementarity corners prove both branch values and the global menu row");
+   const auto control=solve(false),on=solve(true),aged=solve(true,true);
++  for (const auto* r : {&control,&on,&aged}) std::fprintf(stderr,"MENU outcome status=%d obj=%.12g roots=%d untouched=%d seeded=%d selected=%d depth=%d reinsert=%d aged=%d\n",int(r->status),r->objective,r->roots,r->root_untouched,r->seeded,r->node_selected,r->first_depth,r->reinserted,r->aged_rows);
+   check(control.status==HighsModelStatus::kOptimal && std::abs(control.objective-3)<1e-8 && control.seeded==0,
+         "independent ordinary pair control attains the known optimum3 without any menu");
+   check(on.status==HighsModelStatus::kOptimal && std::abs(on.objective-3)<1e-8 && on.roots>0 && on.root_untouched &&
+@@ -257,5 +268,6 @@ int main() {
+   check(aged.status==HighsModelStatus::kOptimal && std::abs(aged.objective-3)<1e-8 && aged.aged_rows>0 &&
+         aged.reinserted>0 && aged.node_selected>0 && aged.first_depth>0,
+         "cached global rows reinsert after real pool aging and are delivered by ordinary node separation");
++  unsetenv("HBS_PLUNGE");
+   return hbs_test::failures ? 1 : 0;
+ }
+diff --git a/highs/bilevel/docs/presolve_raw_index_contract.md b/highs/bilevel/docs/presolve_raw_index_contract.md
+index 86b762cce..a45ad288b 100644
+--- a/highs/bilevel/docs/presolve_raw_index_contract.md
++++ b/highs/bilevel/docs/presolve_raw_index_contract.md
+@@ -183,11 +183,13 @@ pre-certified GLOBAL rows through the existing separation interface.
+ Ordinary node selection performs LP delivery; it introduces no dedicated
+ node LP, user callback, branch rule, or propagation policy. Initial
+ pooling, reinsertion, and positive-depth LP selection have separate
+-counters. This source checkpoint is unbuilt/unvalidated; live mapping,
+-lifetime, pool-aging and non-root selection tests, the bilevel suite,
+-ordinary Catch2 core tests with a nonzero selection, and `capi_unit_tests`
+-remain required before calling it validated. Test counts are revision
+-dependent and must be reported from the actual run.
++counters. Native validation on 2026-10-26 passes the live mapping,
++lifetime, pool-aging and non-root selection tests, all 222 bilevel tests,
++2,071 ordinary assertions in 116 cases, and `capi_unit_tests`. The tiny
++delivery fixture uses the existing test-only plunge cadence override in
++all arms to expose an ordinary eligible node boundary. Production search
++cadence is unchanged. Test counts are revision dependent; these counts
++come from the actual run and establish no runtime benefit.
+ 
+ ## Audit record
+ 
+diff --git a/highs/bilevel/docs/solver_options.md b/highs/bilevel/docs/solver_options.md
+index 2485944c0..29a3ca48b 100644
+--- a/highs/bilevel/docs/solver_options.md
++++ b/highs/bilevel/docs/solver_options.md
+@@ -429,7 +429,7 @@ that gate has never removed anything in practice.
+ | `HBS_CONIC_EXCHANGE_CUTS` | experimental sparse multi-donor LP follower conflicts |31 exact violations across all10 OR15 root points; 221bilevel tests and4focused conic controls pass; complete60 matched logs and72 preflights; conic14/15=control14/15 with mixed gained/lost OR15_7 outcomes | **defaultoff** | `0/1`, default `0` | A receiver is profitably replaceable against a nonnegative combination of selected donor resource vectors. Arbitrary selector weights are repaired upward and every resource residual plus strict profit gain is certified outward. The resulting cap-or-zero disjunction yields exact±1 primal rows, no CGLP/incumbent/dual-price assumption. Original unit gates prove the unit bounds; names/indices and continuous target primal types are guarded. Integer followers are explicitly refused: the improving-direction argument is continuous. No primal submission or branching-policy change. Mathematical conditions are coefficient-detected; the matched screen has mixed results and does not establish a general runtime gain. |
+ | `HBS_CONIC_EXCHANGE_RANK_THREE_CUTS` | experimental rank-two unions of three conic blocker clauses | Exact OR15 research witness survives all six constituent unit conflicts and radial/maximality controls; 221bilevel tests and4focused controls pass; ten real mechanism checks; complete20-log screen plus clean5-case reference is negative (rank/clean ratio1.0314; radial loses9); fixed-guidance-helper arm is being measured separately | **default off**, requires conic parent | `0/1`, default `0` | Accumulates at most20 independently certified unit clauses; at most1140 triples require all pair intersections nonempty and empty triple intersection. Distinct cap/donor roles produce a union requiring two zero blockers. At most3 exact integer rank rows, with cancellation and canonical deduplication. Shares the parent's5s,3round,20TOTAL-row cap; reserves up to3 of those rows for rank delivery. No added LPs or branching change. |
+ | `HBS_CONIC_EXCHANGE_SLACK_CUTS` | experimental one-resource-slack assisted conic conflicts |72 exact no-LP mined directions cover9/10 saved root points; analytical two-item strictness on exact floor/cutoff face; Release221bilevel/4focused tests pass;10real mechanism checks each add10slack rows; matched30-log screen running | **default off**, requires conic parent | `0/1`, default `0` | Reuses up to100 positive selector support/weight candidates, including failed full-cone profit candidates as guidance only. Singleton, full-support and one-donor-deletion bases independently certify strict profit and every nonomitted genuine follower resource; the omitted row must have a certified positive directional increase. Its normalized slack supplies an additional blocker. At most10 dense rows,10000 mining candidates, within the shared5s/3rounds/20TOTAL rows; mining adds no dedicated LP/probe; successful rows may keep later parent rounds active within those budgets. Combined >= coefficients round upward, RHS downward; omitted tiny positive terms receive unit-box compensation. Rank child remains independent. |
+-| `HBS_CONIC_EXCHANGE_GLOBAL_MENU` | experimental passive global delivery of clone-prepared conic rows | Source checkpoint only; unbuilt/unvalidated, no runtime claim | **default off**, requires conic parent | `0/1`, default `0` | Replaces main-model static conic insertion with bounded private-worker preparation. Only worker-appended certified original-primal rows are extracted and registered on the owning Highs instance; no registration travels through HighsLp/Options/model copies or sub-MIPs. Main rows/bounds/pairs/types remain unchanged during preparation and ordinary root processing. Every presolve epoch serially maps strict untransformed affine-identity survivors, refusing missing/transformed/chosen/poisoned support or unsafe coefficient thresholds. Initial consumer requires explicit threads=1 and zero user scaling. After ordinary root-done hooks, rows are passively pooled with integral/propagate/clique flags false; ordinary node cut selection delivers them. A cached-menu separator reinserts only actually violated globally certified rows lost to normal aging, with no new node LP, generic callback, branching or propagation policy. Caller-certified immutable snapshots permit tighter bounds and appended constraints, but require unchanged objective and complete SD/capacity/floor premises; stale prefixes or removed/changed annotation premises refuse. Shared original5s/3round/20row preparation limits remain; logs distinguish prepared/registered/mapped/refused/seeded and actual non-root LP selections. |
++| `HBS_CONIC_EXCHANGE_GLOBAL_MENU` | experimental passive global delivery of clone-prepared conic rows | Full build,5 focused/all222 bilevel tests,2071ordinary assertions/116cases and C API test pass; actual depth2 delivery and aging reinsertion proven with identical test-only plunge cadence; real-cohort runtime unmeasured | **default off**, requires conic parent | `0/1`, default `0` | Replaces main-model static conic insertion with bounded private-worker preparation. Only worker-appended certified original-primal rows are extracted and registered on the owning Highs instance; no registration travels through HighsLp/Options/model copies or sub-MIPs. Main rows/bounds/pairs/types remain unchanged during preparation and ordinary root processing. Every presolve epoch serially maps strict untransformed affine-identity survivors, refusing missing/transformed/chosen/poisoned support or unsafe coefficient thresholds. Initial consumer requires explicit threads=1 and zero user scaling. After ordinary root-done hooks, rows are passively pooled with integral/propagate/clique flags false; ordinary node cut selection delivers them. A cached-menu separator reinserts only actually violated globally certified rows lost to normal aging, with no new node LP, generic callback, branching or propagation policy. Caller-certified immutable snapshots permit tighter bounds and appended constraints, but require unchanged objective and complete SD/capacity/floor premises; stale prefixes or removed/changed annotation premises refuse. Shared original5s/3round/20row preparation limits remain; logs distinguish prepared/registered/mapped/refused/seeded and actual non-root LP selections. |
+ | `HBS_CONIC_EXCHANGE_SECONDS` | conic root shared allowance | 221bilevel tests and4focused conic controls pass | requires conic parent | finite0..5, default5; larger finite capped5, invalid uses5 | Includes probes, selector LP construction/solve, all-resource profit certification and delivery, also within remaining user deadline. |
+ | `HBS_CONIC_EXCHANGE_ROUNDS` | conic root probe/separation rounds | 221bilevel tests and4focused conic controls pass | requires conic parent | integer0..3, default3 | Annotated first-root point preferred, LPclonefallback; actual accepted sources/counters logged. Zero disables auxiliary work. |
+ | `HBS_CONIC_EXCHANGE_MAXCUTS` | conic root total unit-plus-rank-plus-slack delivery cap | 221bilevel tests and4focused conic controls pass | requires conic parent | integer0..20, default20 | Duplicate receiver/donor supports are not redelivered. At most100 selectors and200000 charged direct iterations across the shared5s root call. Nested annotated-probe work is wall-capped and not fully counted by selector iteration counters. |
+diff --git a/research/lp-lp-cuts/docs/conic_exchange_native.md b/research/lp-lp-cuts/docs/conic_exchange_native.md
+index bec070e8d..0b2c85c48 100644
+--- a/research/lp-lp-cuts/docs/conic_exchange_native.md
++++ b/research/lp-lp-cuts/docs/conic_exchange_native.md
+@@ -214,7 +214,7 @@ no mathematical novelty or runtime improvement is claimed. See
+ [the research proof](slack_assisted_conic.md).
+ 
+ 
+-## Global menu delivery source checkpoint
++## Global menu delivery validation checkpoint
+ 
+ The default-off `HBS_CONIC_EXCHANGE_GLOBAL_MENU` replaces static MAIN-model
+ conic insertion with preparation in a private worker clone. Newly appended
+@@ -231,5 +231,9 @@ hooks, passive pool seeding lets ordinary node separation select global
+ rows. A cached-menu separator can reinsert actually violated rows after
+ normal aging; it creates no new node LP, callback interface, branching or
+ propagation policy. Logs distinguish preparation/pooling from real
+-positive-depth LP delivery. This extension is currently unbuilt and
+-unvalidated; see [the integration note](dynamic_conic_global_menu.md).
++positive-depth LP delivery. Full build, five focused tests, all 222 bilevel
++tests, 2,071 ordinary assertions in 116 cases, and the C API test pass.
++The live delivery/aging fixture uses the existing test-only plunge cadence
++override identically in all arms; production search cadence is unchanged.
++Real-cohort delivery frequency and runtime remain unmeasured; see
++[the integration note](dynamic_conic_global_menu.md).
+diff --git a/research/lp-lp-cuts/docs/dynamic_conic_global_menu.md b/research/lp-lp-cuts/docs/dynamic_conic_global_menu.md
+index 13b27045d..046264937 100644
+--- a/research/lp-lp-cuts/docs/dynamic_conic_global_menu.md
++++ b/research/lp-lp-cuts/docs/dynamic_conic_global_menu.md
+@@ -1,6 +1,6 @@
+ # Passive global conic menu: source-only integration proposal
+ 
+-Status: source checkpoint, 2026-10-26, unbuilt and unvalidated. The initial
++Status: native validation checkpoint, 2026-10-26. The initial
+ source-only investigation was on 2026-10-25; its line references below refer
+ to that base source. Native source changes are now prepared, but no builds,
+ LP calls, or timing runs have been made for this extension. The first design uses a finite menu
+@@ -198,16 +198,27 @@ Its exact optimum is three. The root LP has u=v=1/2,z=1/2,w=1, so the
+ menu w>=1 is unviolated there. In the u=1 child, fractional s=t=1/8
+ allows w=1/2 and the global row must be selected into a non-root LP.
+ The test asserts actual positive-depth delivery and the known optimum,
+-not merely registration. A separate forced-aging control exercises cached
+-reinsertion through the ordinary node separation path.
++not merely registration. All arms use the existing test-only `HBS_PLUNGE=1`
++override to expose an ordinary node-separation boundary: without that
++override this four-node tree finishes inside one full plunge, with one
++mapped/seeded menu row but no node-separator calls. The test does not alter
++production search cadence. The fixed public API arm selects the row at
++depth two; the forced-aging arm removes one pooled row, reinserts it once
++and selects it at depth two, retaining the independently known optimum
++three. No production activation change was needed to fix the fixture.
+ 
+ Additional source tests cover main-model/pair/type preservation during
+ clone preparation; registry isolation for passModel/passOptions/sub-MIPs;
+-clear/new-model lifetime; strict identity renumbering across equal-size
+-mapping generations; explicit scaling/shift/duplicate/chosen/missing
++clear/new-model lifetime; strict identity renumbering across restart
++mapping generations after a genuine auxiliary-column removal; explicit scaling/shift/duplicate/chosen/missing
+ refusals; proof-prefix relaxation/change refusal; appended constraints;
+-and coefficient omission thresholds. All tests are currently UNRUN.
+-The complete bilevel suite and ordinary Catch2 core plus `capi_unit_tests` scopes (requiring a nonzero
+-case/assertion selection, without assuming a fixed revision-dependent count) remain required
+-before this shared-layer change can be called validated. No runtime or
+-novelty claim follows from the source checkpoint.
++and coefficient omission thresholds. Configure and full Release build pass.
++The five focused conic/menu tests and all 222 bilevel tests pass. The
++ordinary eight-tag MIP/presolve/data/callback/scaling scope passes with
++2,071 assertions in 116 cases; `capi_unit_tests` passes too. Logs, the
++original failing focused control, source hashes and binary hashes are
++archived in `global-menu-fix-validation-20261026` under the campaign
++archive. The old restart test incorrectly passed a cyclic permutation to
++the in-place monotone compression API; its replacement tests actual
++column removal and original-to-current remapping at generation two.
++No runtime or novelty claim follows from these native checks.

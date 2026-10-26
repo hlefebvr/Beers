@@ -183,11 +183,13 @@ pre-certified GLOBAL rows through the existing separation interface.
 Ordinary node selection performs LP delivery; it introduces no dedicated
 node LP, user callback, branch rule, or propagation policy. Initial
 pooling, reinsertion, and positive-depth LP selection have separate
-counters. This source checkpoint is unbuilt/unvalidated; live mapping,
-lifetime, pool-aging and non-root selection tests, the bilevel suite,
-ordinary Catch2 core tests with a nonzero selection, and `capi_unit_tests`
-remain required before calling it validated. Test counts are revision
-dependent and must be reported from the actual run.
+counters. Native validation on 2026-10-26 passes the live mapping,
+lifetime, pool-aging and non-root selection tests, all 222 bilevel tests,
+2,071 ordinary assertions in 116 cases, and `capi_unit_tests`. The tiny
+delivery fixture uses the existing test-only plunge cadence override in
+all arms to expose an ordinary eligible node boundary. Production search
+cadence is unchanged. Test counts are revision dependent; these counts
+come from the actual run and establish no runtime benefit.
 
 ## Audit record
 

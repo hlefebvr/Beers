@@ -1,0 +1,109 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         300 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Random seed        2
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_CONIC_EXCHANGE_CUTS, HBS_CONIC_EXCHANGE_MAXCUTS, HBS_CONIC_EXCHANGE_RANK_THREE_CUTS, HBS_CONIC_EXCHANGE_ROUNDS, HBS_CONIC_EXCHANGE_SECONDS, HBS_CONIC_EXCHANGE_SLACK_CUTS, HBS_CRITICAL_PRICE_BOUND, HBS_OPTIMIZED_RADIAL_BOUND, HBS_PACKING_AGGREGATE, HBS_PACKING_MAXIMALITY_CUTS, HBS_PACKING_PRECEDENCE, HBS_PACKING_PRICE_MIXING_CUTS, HBS_PACKING_PRICE_MIXING_ROUNDS, HBS_PACKING_STRATEGY_CUTS, HBS_RADIAL_CGLP_CUTS, HBS_RADIAL_LOCAL_POLICY, HBS_RADIAL_POLICY_BOUND, HBS_RADIAL_POLICY_BOUND_LATE, HBS_RADIAL_PROFIT_CUT, HBS_RADIAL_VALUE_CGLP, HBS_RESPONSE_CUTS, HBS_VECTOR_PRICE_BOUND, HBS_VECTOR_PRICE_COMPACT, HBS_VECTOR_PRICE_PRIMAL, HBS_VECTOR_PRICE_SECONDS, HBS_VECTOR_PRICE_SIMPLEX_MIXING, HBS_VECTOR_PRICE_WORK_SCALE
+
+Instance
+  File               /home/tkleinert/repositories/bobilib/curated-test-set/2AP05-1.mps.gz
+  Upper level        25 vars (25 cont, 0 int, 0 bin), 1 rows
+  Lower level        25 vars (25 cont, 0 int, 0 bin), 45 rows
+0.00s / 0.00s total
+
+Bilevel Presolve
+  Upper level
+    FBBT             tightened 6 bounds in 1 round (0 fixed)
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dead rows        1
+    Dominated bnds   25 (lb 0, ub 25)
+    Lambda pins      1 (values: 0)
+    Pairs removed    26
+0.00s / 0.00s total
+
+Single-level Reformulation
+  Model              71 rows, 145 cols, 350 nonzeros, 69 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 2e+01]   cost [2e+00, 2e+01]
+                     bound  [8e-01, 1e+00]   rhs  [1e+00, 2e+01]
+  SD template        25 links, compl forms on, protected
+[radial-policy-bound] matched=0 branches=0/0 added=0 queued=0 delivery=early automatic_exact=0 upper=inf lower=0 lp_solves=0 iterations=0 seconds=5.766e-06 reason=leader objective must exactly minimize the positive follower profit
+  Presolve           70 rows, 119 cols, 315 nonzeros, 69 compl. pairs (0.00s)
+  Compl. presolve    25 column (25 kept), 44 row (44 kept) (0.00s)
+  SD root block      25 links after remap: EF: no aggregated row; 1 corner row appended [remap 0.00s, probe 0.00s, EF 0.00s]
+0.00s / 0.00s total
+
+Root
+  Relaxation         -74 (6 dual simplex iterations, 0.00s)
+  Heuristics                objective   time(s)
+    Completion                    -27    0.0004
+    Polish                         --    0.0006
+    PADM                          -33    0.0013
+    Completion (alt)              -27    0.0000
+    Polish (alt)                   --    0.0002
+    PADM (alt)                    -33    0.0014
+  * DVS (seeded)                -36.5    0.0768
+    CLNS                           --    0.0119
+  Separation         5 rounds, 15 cuts in LP model, objective -74 (0.00s)
+0.10s / 0.10s total
+
+Branch-and-bound
+    Time    Nodes   Open      Incumbent          Bound      Follower       Gap
+  W   0s        0      1          -36.5            -74          36.5   102.74%
+  D   0s      590     45         -38.25            -74         38.25    93.46%
+  D   0s    5,131    224   -38.85714286            -66   38.85714286    69.85%
+      2s   22,240      0   -38.85714286   -38.85789474   38.85714286     0.00%
+2.74s / 2.84s total
+
+Solving report
+  Status             Optimal
+  Primal bound       -38.8571428571
+  Dual bound         -38.8578947368
+  Gap                0.00193% (tolerance: 0.01%)
+  P-D integral       1.34134056065
+  Solution status    feasible
+                     -38.8571428571 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             2.84s total
+    Preparation      0.00s
+    Presolve         0.00s
+    Root             0.09s
+    Branch & bound   2.75s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              22240
+  Repair LPs         2 (2 feasible; 34 iterations)
+  LP iterations      121788
+  Synthetic ticks    375962790
+                     0 (strong br.)
+                     58 (separation)
+                     351 (heuristics)
+  Cuts               66
+                     66 Complementarity (651 calls)
+                       66 intersection (root, pooled)
+  Heuristics         7
+    Completion       1
+    Polish           1
+    PADM             1
+    Completion (alt) 1
+    Polish (alt)     1
+    PADM (alt)       1
+    DVS (seeded)     1
