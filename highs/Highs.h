@@ -15,6 +15,7 @@
 
 #include "lp_data/HighsCallback.h"
 #include "lp_data/HighsIis.h"
+#include "lp_data/HighsGlobalCutMenu.h"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsRanging.h"
 #include "lp_data/HighsRunData.h"
@@ -1375,6 +1376,23 @@ class Highs {
   HighsStatus setDeferredObjectiveFloor(double lower);
   HighsStatus clearDeferredObjectiveFloor();
 
+  // Opt-in caller-certified GLOBAL >= row menu. Registration does not add
+  // rows or trigger MIP routing. The caller proves validity for every
+  // feasible solution of the current model (including its complementarity).
+  // Kept outside HighsLp/Options: passModel and probe/sub-MIP copies do not
+  // inherit it. New models clear it; ordinary clearSolver retains it.
+  // Serial strict-identity mapping is rebuilt every presolve epoch. Rows
+  // enter the normal cut pool only after ordinary root processing; no
+  // direct LP insertion or extra solve. Feasibility annotations and the
+  // full objective are snapshot-checked conservatively. First version: all columns
+  // continuous, linear model, explicit threads=1, zero user scales, at most twenty rows.
+  HighsStatus setGlobalCutMenu(const std::vector<HighsGlobalCutMenuRow>& rows);
+  HighsStatus clearGlobalCutMenu();
+  std::shared_ptr<const HighsGlobalCutMenuRegistration> getGlobalCutMenuRegistration() const {
+    return global_cut_menu_;
+  }
+
+
   /**
    * @brief Start callback of given type
    */
@@ -1782,6 +1800,7 @@ class Highs {
   ICrashInfo icrash_info_;
 
   HighsModel model_;
+  std::shared_ptr<const HighsGlobalCutMenuRegistration> global_cut_menu_;
   std::vector<HighsLinearObjective> multi_linear_objective_;
 
   HighsModel presolved_model_;

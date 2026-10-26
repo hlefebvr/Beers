@@ -463,6 +463,32 @@ int main() {
   check(integer_slack.changeColIntegrality(2,HighsVarType::kInteger)==HighsStatus::kOk,"slack integer-follower refusal instrument is live");
   const auto integer_slack_refused=cuts::add_root_cuts(integer_slack,sraw,5,slack_settings);
   check(integer_slack_refused.probes==0 && integer_slack_refused.slack_added==0,"slack child retains the continuous-follower target guard");
+  Highs menu_target; util::hgs_init(menu_target); menu_target.setOptionValue("threads",1); util::ModelBuilder::hpr(menu_target,raw);
+  for(int j=0;j<3;++j) menu_target.changeColBounds(j,0,0);
+  menu_target.changeColBounds(4,1,1); menu_target.changeColBounds(5,1,1);
+  check(menu_target.addComplementarityPair(0,1)==HighsStatus::kOk,"menu clone type/pair preservation control is live");
+  const int menu_before=menu_target.getNumRow(); const auto menu_types=menu_target.getLp().integrality_;
+  const auto menu_lower=menu_target.getLp().col_lower_,menu_upper=menu_target.getLp().col_upper_;
+  unsetenv("HBS_CONIC_EXCHANGE_GLOBAL_MENU");
+  const auto menu_off=cuts::prepare_global_menu(menu_target,raw,5,root);
+  check(!menu_off.enabled && !menu_target.getGlobalCutMenuRegistration() && menu_target.getNumRow()==menu_before,
+        "global menu off performs no clone preparation or registration");
+  setenv("HBS_CONIC_EXCHANGE_GLOBAL_MENU","1",1);
+  const auto menu_on=cuts::prepare_global_menu(menu_target,raw,5,root);
+  const auto registration=menu_target.getGlobalCutMenuRegistration();
+  check(menu_on.matched && menu_on.added==0 && menu_on.prepared==1 && menu_on.registered==1 && registration &&
+        menu_target.getNumRow()==menu_before && menu_target.getLp().integrality_==menu_types &&
+        menu_target.getLp().col_lower_==menu_lower && menu_target.getLp().col_upper_==menu_upper &&
+        menu_target.getLp().bilevel_.pairs.size()==1 && menu_target.getLp().bilevel_.pairs[0].first==0 &&
+        menu_target.getLp().bilevel_.pairs[0].second==1,
+        "private worker prepares a certified menu while main rows boxes pairs and types stay unchanged");
+  if(registration)
+    check(registration->rows.size()==1 && registration->rows[0].index==std::vector<HighsInt>({2,3,4,5}) &&
+          registration->rows[0].value==std::vector<double>({1,1,-1,-1}) && registration->rows[0].lower==-1,
+          "menu extraction uses appended row count and preserves the exact original-space certificate");
+  Highs menu_probe; menu_probe.passOptions(menu_target.getOptions()); menu_probe.passModel(menu_target.getModel());
+  check(!menu_probe.getGlobalCutMenuRegistration(),"registered main menu never leaks through a model/options probe copy");
+  unsetenv("HBS_CONIC_EXCHANGE_GLOBAL_MENU");
   unsetenv("HBS_CONIC_EXCHANGE_CUTS");
   return hbs_test::failures ? 1 : 0;
 }

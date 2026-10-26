@@ -26,6 +26,7 @@
 #include "mip/HighsTransformedLp.h"
 #include "mip/HighsComplementarityCuts.h"
 #include "mip/HighsSdCapBoundCuts.h"
+#include "mip/HighsGlobalCutMenu.h"
 
 // TEMPORARY INSTRUMENTATION (HBS_DEPTHSTAT=1): where in the tree do node
 // separation rounds happen, and where do they actually lift the node LP
@@ -119,6 +120,12 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // HBS_SD_CAPBOUND_LAZY.
   if (!mipsolver.model_->bilevel_.sd_capbound.links.empty())
     separators.emplace_back(new HighsSdCapBoundCuts(mipsolver, mipworker));
+
+  // The menu is mapped serially before worker creation. It remains dormant
+  // until passive registration after ordinary root-done processing.
+  if (!mipsolver.submip && mipsolver.global_cut_menu_ &&
+      !mipsolver.mipdata_->global_menu_.rows.empty())
+    separators.emplace_back(new HighsGlobalCutMenuSeparator(mipsolver));
 
   // Publish the node-depth slot to every separator (see HighsSeparator).
   for (const std::unique_ptr<HighsSeparator>& sep : separators)
@@ -331,6 +338,19 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   // added nothing at all.
   if (cutset.numCuts() > 0) {
     ncuts += cutset.numCuts();
+    if (lp->getMipSolver().global_cut_menu_ && !mipdata.root_eval_active_ && cur_node_depth_>0) {
+      HighsInt selected = 0;
+      for (HighsInt i = 0; i < cutset.numCuts(); ++i)
+        if (mipdata.cutpools[cutset.cutpools[i]].cutIsGlobalMenu(cutset.cutindices[i])) ++selected;
+      if (selected > 0) {
+        mipdata.global_menu_node_selected_ += selected;
+        HighsInt expected = -1;
+        if (mipdata.global_menu_first_selected_depth_.compare_exchange_strong(expected,cur_node_depth_))
+          highsLogUser(lp->getMipSolver().options_mip_->log_options,HighsLogType::kInfo,
+                       "[conic-global-menu] stage=node-selected generation=%d depth=%d rows=%d\n",
+                       int(mipdata.global_menu_.generation),int(cur_node_depth_),int(selected));
+      }
+    }
     lp->addCuts(cutset);
     status = lp->resolveLp(&propdomain);
     lp->performAging(true);

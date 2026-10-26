@@ -405,6 +405,7 @@ set(highs_sources
     mip/HighsTableauSeparator.cpp
     mip/HighsComplementarityBranching.cpp
     mip/HighsComplementarityCuts.cpp
+    mip/HighsGlobalCutMenu.cpp
     mip/HighsLambdaCleanup.cpp
     mip/HighsLambdaProbe.cpp
     mip/HighsSdRootAggregate.cpp
@@ -589,6 +590,8 @@ set(highs_headers
     mip/HighsTableauSeparator.h
     mip/HighsComplementarityBranching.h
     mip/HighsComplementarityCuts.h
+    mip/HighsGlobalCutMenu.h
+    lp_data/HighsGlobalCutMenu.h
     mip/HighsAuxiliarySolve.h
     mip/HighsLambdaCleanup.h
     mip/HighsLambdaProbe.h

@@ -22,6 +22,8 @@ struct Settings {
   int max_rank_cuts = 3;
   bool slack_assisted = false;
   int max_slack_cuts = 10;
+  // Internal clone preparation may suppress delivery-style diagnostics.
+  bool quiet = false;
 };
 struct Certificate {
   bool valid = false;
@@ -86,7 +88,9 @@ struct SlackResult {
 struct Stats {
   bool enabled = false;
   bool matched = false;
-  int added = 0;  // Total unit, rank and slack rows, bounded by max_cuts.
+  int added = 0;  // Total main-model unit, rank and slack rows.
+  int prepared = 0;
+  int registered = 0;
   int unit_added = 0;
   int rank_added = 0;
   int rank_candidates = 0;
@@ -109,6 +113,7 @@ struct Stats {
 bool enabled();
 bool rank_three_enabled();
 bool slack_assisted_enabled();
+bool global_menu_enabled();
 double root_time_limit();
 int root_round_limit();
 int root_cut_limit();
@@ -153,6 +158,12 @@ SlackResult separate_slack(const vector_price_bound::Data& data,
                            int max_cuts = 10, int max_candidates = 10000);
 // Default-off bounded root preparation. This first implementation refuses
 // integer target primal columns, and preserves types and annotations.
+// Prepare only in a private model clone, extract rows by the original row
+// count, and register their immutable original-space menu on target. Main
+// rows/bounds/pairs/types stay unchanged; main added remains zero.
+Stats prepare_global_menu(Highs& target, const util::InstanceData& raw,
+                          double wall_cap = kLpInf,
+                          const Settings& settings = Settings());
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
                     double wall_cap = kLpInf,
                     const Settings& settings = Settings());

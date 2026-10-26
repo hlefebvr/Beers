@@ -258,6 +258,7 @@ int env_integer(const char* name, int fallback, int maximum) {
 bool enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_CUTS", false); }
 bool rank_three_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_RANK_THREE_CUTS", false); }
 bool slack_assisted_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_SLACK_CUTS", false); }
+bool global_menu_enabled() { return util::hbs_env_on("HBS_CONIC_EXCHANGE_GLOBAL_MENU", false); }
 double root_time_limit() {
   const char* text = std::getenv("HBS_CONIC_EXCHANGE_SECONDS");
   if (!text || !*text) return 5.;
@@ -622,7 +623,7 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
   const auto start = Clock::now();
   auto finish = [&](const std::string& why) {
     stats.reason = why; stats.seconds = elapsed(start);
-    std::cout << "[conic-exchange-cuts] matched=" << stats.matched << " added=" << stats.added
+    if (!settings.quiet) std::cout << "[conic-exchange-cuts] matched=" << stats.matched << " added=" << stats.added
               << " unit_added=" << stats.unit_added << " rank_added=" << stats.rank_added
               << " rank_candidates=" << stats.rank_candidates << " rank_certified=" << stats.rank_certified
               << " slack_added=" << stats.slack_added << " slack_candidates=" << stats.slack_candidates
@@ -769,4 +770,62 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw, double wall_ca
     return finish("bounded conic exchange root rounds completed");
   } catch (const std::exception& e) { return finish(e.what()); }
 }
+
+Stats prepare_global_menu(Highs& target, const util::InstanceData& raw, double wall_cap,
+                          const Settings& settings) {
+  Stats result; result.enabled=enabled() && global_menu_enabled(); if (!result.enabled) return result;
+  const auto start=Clock::now();
+  auto finish=[&](const std::string& reason) {
+    result.reason=reason; result.seconds=elapsed(start);
+    if (!settings.quiet)
+      std::cout << "[conic-global-menu-prepare] matched=" << result.matched << " prepared=" << result.prepared
+                << " registered=" << result.registered << " main_added=0 unit_prepared=" << result.unit_added
+                << " rank_prepared=" << result.rank_added << " slack_prepared=" << result.slack_added
+                << " selectors=" << result.selector_solves << " probes=" << result.probes
+                << " seconds=" << result.seconds << " reason=" << reason << '\n';
+    return result;
+  };
+  if (!std::isfinite(settings.time_limit) || settings.time_limit<=0 || std::isnan(wall_cap) || wall_cap<=0 ||
+      settings.max_rounds<=0 || settings.max_rounds>3 || settings.max_cuts<=0 || settings.max_selectors<=0 ||
+      settings.max_simplex_iterations<=0 || !std::isfinite(settings.probe_time_limit) || settings.probe_time_limit<=0)
+    return finish("no global menu clone allowance");
+  if (target.getOptions().threads!=1) return finish("global menu first implementation requires threads=1");
+  const double allowance=std::min({5.0,settings.time_limit,wall_cap});
+  auto remaining=[&]() { return allowance-elapsed(start); };
+  try {
+    Highs worker;
+    check(worker.passOptions(target.getOptions()),"global menu clone options");
+    check(worker.setOptionValue("output_flag",false),"global menu clone quiet flag");
+    // passModel never carries the separate Highs-owned menu registration.
+    check(worker.passModel(target.getModel()),"global menu private worker model");
+    const int initial_rows=worker.getNumRow(), initial_columns=worker.getNumCol();
+    if (!(remaining()>0)) return finish("global menu deadline exhausted before preparation");
+    Settings work=settings; work.quiet=true;
+    const auto prepared=add_root_cuts(worker,raw,remaining(),work);
+    result=prepared; result.added=0; result.prepared=prepared.added; result.registered=0;
+    if (!prepared.matched || prepared.added==0) return finish(prepared.reason);
+    if (worker.getNumCol()!=initial_columns || worker.getNumRow()!=initial_rows+prepared.added)
+      return finish("global menu worker original column or appended row count changed");
+    HighsLp lp=worker.getLp(); lp.a_matrix_.ensureRowwise();
+    std::vector<HighsGlobalCutMenuRow> rows;
+    for (int r=initial_rows;r<lp.num_row_;++r) {
+      if (!(remaining()>0)) return finish("global menu deadline exhausted during extraction");
+      if (!std::isfinite(lp.row_lower_[r]) || lp.row_upper_[r]<kHighsInf)
+        return finish("global menu worker row is not a finite >= certificate");
+      HighsGlobalCutMenuRow row; row.lower=lp.row_lower_[r];
+      for (HighsInt k=lp.a_matrix_.start_[r];k<lp.a_matrix_.start_[r+1];++k) {
+        // Every conic unit/rank/slack row uses original primal columns.
+        if (lp.a_matrix_.index_[k]<0 || lp.a_matrix_.index_[k]>=raw.num_primal_vars)
+          return finish("global menu worker row left original primal prefix");
+        row.index.push_back(lp.a_matrix_.index_[k]); row.value.push_back(lp.a_matrix_.value_[k]);
+      }
+      rows.push_back(std::move(row));
+    }
+    if (!(remaining()>0)) return finish("global menu deadline exhausted before registration");
+    check(target.setGlobalCutMenu(rows),"immutable original global menu registration");
+    result.registered=int(rows.size());
+    return finish("clone-certified menu registered without main model rows");
+  } catch (const std::exception& e) { return finish(e.what()); }
+}
+
 }  // namespace highs::bilevel::core::conic_exchange_cuts

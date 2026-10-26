@@ -79,9 +79,10 @@ class HighsCutPool {
   // matching on rhs alone mis-fires on coincidentally equal rhs (0.0 is
   // common).
   std::vector<uint32_t> slot_generation_;
-  // Diagnostic family tag (0 = unclassified, 1 = bound-product cut), set by
-  // the separator right after a successful addCut.  Read only by the two
-  // counters below, so a stale tag can never change a solve; like the
+  // Diagnostic family tag (0 = unclassified, 1 = bound-product, 2 = global menu), set by
+  // the separator right after a successful addCut. Menu tags preserve its
+  // no-integral/propagation/clique flags during sync and attribute actual LP
+  // delivery; BPC tags feed the counters below. Like the
   // retraction/protection marks it is slot-local and addCut clears it when
   // the matrix reuses a freed slot.  Together the counters answer "how many
   // bound-product cuts did the pool accept, and how many survived aging".
@@ -220,6 +221,14 @@ class HighsCutPool {
   // refusal (deleted/retracted/in-use slot, invalid index or nonempty set).
   bool selectCutForLp(HighsInt cut, HighsCutSet& cutset);
 
+  void setCutFamilyGlobalMenu(HighsInt cut) {
+    if (cut < 0) return;
+    if (cut >= (HighsInt)family_.size()) family_.resize(cut+1,0);
+    family_[cut] = 2;
+  }
+  bool cutIsGlobalMenu(HighsInt cut) const {
+    return cut >= 0 && cut < (HighsInt)family_.size() && family_[cut] == 2;
+  }
   bool cutIsIntegral(HighsInt cut) const { return (rowintegral[cut] != 0); }
 
   HighsInt getNumCuts() const {

@@ -65,6 +65,7 @@ HighsStatus Highs::clear() {
 }
 
 HighsStatus Highs::clearModel() {
+  global_cut_menu_.reset();
   model_.clear();
   multi_linear_objective_.clear();
   checked_matrix_large_value_ = -1;
@@ -2772,6 +2773,21 @@ HighsStatus Highs::clearDeferredObjectiveFloor() {
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::setGlobalCutMenu(const std::vector<HighsGlobalCutMenuRow>& rows) {
+  if (model_.hessian_.dim_ != 0 || options_.threads != 1 ||
+      options_.user_objective_scale != 0 || options_.user_bound_scale != 0)
+    return HighsStatus::kError;
+  std::shared_ptr<const HighsGlobalCutMenuRegistration> registration;
+  std::string reason;
+  if (!highsMakeGlobalCutMenu(model_.lp_, rows, registration, reason)) return HighsStatus::kError;
+  global_cut_menu_ = std::move(registration);
+  return HighsStatus::kOk;
+}
+
+HighsStatus Highs::clearGlobalCutMenu() {
+  global_cut_menu_.reset(); return HighsStatus::kOk;
+}
+
 HighsStatus Highs::setCallback(HighsCallbackFunctionType user_callback,
                                void* user_callback_data) {
   this->callback_.clear();
@@ -4118,6 +4134,7 @@ HighsPresolveStatus Highs::runPresolve(const bool force_lp_presolve,
     // Presolved model is extracted now since it's part of solver,
     // which is lost on return
     HighsMipSolver solver(callback_, options_, original_lp, solution_);
+    if (global_cut_menu_) solver.setGlobalCutMenu(global_cut_menu_);
     solver.setProfiling(this->profiling_);
     // Start the MIP solver's timer so that timeout in presolve can be
     // identified
@@ -4680,6 +4697,7 @@ HighsStatus Highs::callSolveMip() {
   }
   HighsLp& lp = has_semi_variables ? use_lp : model_.lp_;
   HighsMipSolver solver(callback_, options_, lp, solution_);
+  if (global_cut_menu_) solver.setGlobalCutMenu(global_cut_menu_);
   solver.setProfiling(this->profiling_);
   profiling_->start(kSubSolverMip);
   solver.run();

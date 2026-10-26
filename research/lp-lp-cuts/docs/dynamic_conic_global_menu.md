@@ -1,7 +1,9 @@
 # Passive global conic menu: source-only integration proposal
 
-Status: design only, 2026-10-25. No native edits, builds, LP calls, or timing
-runs were made for this investigation. The first design uses a finite menu
+Status: source checkpoint, 2026-10-26, unbuilt and unvalidated. The initial
+source-only investigation was on 2026-10-25; its line references below refer
+to that base source. Native source changes are now prepared, but no builds,
+LP calls, or timing runs have been made for this extension. The first design uses a finite menu
 of independently certified global unit/slack rows and adds no dedicated
 node LP, branching rule, propagation rule, or external node callback.
 Runtime value remains a hypothesis. Earlier static and deferred-floor
@@ -17,12 +19,14 @@ original unit gates; node bounds, row-active pins, incumbents, and a
 node-local follower problem cannot enter its proof. The node LP only tells
 the ordinary cut pool which already-global row is violated.
 
-A small annotation should contain original sparse row coefficients/RHS,
-family/support identifiers, and a metadata version. It must neither make an
-ordinary LP route to MIP nor rely on the mutable presolved annotation as
-its source of truth. Keep this registration on `orig_model_` for the whole
-solve, like the deferred floor registration in `HighsLp.h:326`. Do not copy
-node-dependent numerical premises into it. Refuse sub-MIPs initially.
+The implementation stores an immutable caller-certified menu on the owning
+`Highs` instance, explicitly OUTSIDE `HighsLp`, `HighsModel`, and
+`HighsOptions`. `setGlobalCutMenu` validates rows and captures the original
+proof-domain prefix; the top-level MIP solver receives an explicit shared
+const registration. Model/option copies cannot inherit it, new models clear
+it, and sub-MIPs refuse handoff. The immutable registration lives through
+the solve and all restart epochs. It does not make an ordinary LP route to
+MIP. No node-dependent numerical premise enters it.
 
 Build an immutable mapped menu serially after each presolve, near
 `HighsMipSolverData::finalizeRootModel` (`HighsMipSolverData.cpp:3309`). This
@@ -146,3 +150,64 @@ Required live tests before timing:
 post-root registration, pool accounting, signed/tiny coefficients, and
 presolve-space refusal. These tests establish safety and activation;
 matched end-to-end timing must establish any claimed runtime gain.
+
+
+## Prepared implementation and validation boundary
+
+The new files are `highs/lp_data/HighsGlobalCutMenu.h`,
+`highs/mip/HighsGlobalCutMenu.{h,cpp}`, and
+`check/bilevel/TestGlobalCutMenu.cpp`. Registration is a C++ caller-certified
+API: it does not prove an arbitrary caller's mathematics. The conic
+publisher supplies independently certified rows from the existing raw
+packing proof and continuous-follower gate.
+
+`conic_exchange_cuts::prepare_global_menu` makes a private worker model,
+runs the existing bounded preparation only there, suppresses worker
+`added` diagnostics, and extracts the rows after its initial row count.
+Names are not used as evidence of certification. The main model gets only
+an immutable registration, and its reported main-added count is zero.
+Preparation, copying, extraction, and registration all share the original
+five-second/user allowance. Static rank/slack children continue to determine
+which independently certified rows the clone prepares.
+
+The proof-domain snapshot contains original columns, row coefficients and
+bounds, names/types, and complementarity-pair prefixes. Later appended rows
+and tightened bounds are safe; removed/replaced columns or pair premises,
+changed coefficients, or relaxed bounds refuse use. The complete SD
+and capacity templates/links and deferred-floor premise are retained and
+field-compared; their removal/change refuses use. Objective sense/cost/offset
+are conservatively snapshot-checked too, because generic callers may rely
+on an objective-based annotation. Reporting and scope-only fields are ignored. The initial mapper refuses missing support rather than
+using the optional unit-bound weakening. Tiny or excessive mapped
+coefficients are refused, never silently dropped. The initial MIP consumer
+requires explicit `threads=1`; no parallel worker replays the shared
+postsolve stream.
+
+Passive seeding occurs after ordinary root-done and deferred-floor handling,
+without direct LP insertion or a new solve. The cached-menu separator uses
+the existing separation interface and scans only already-certified mapped
+rows; when violated, normal pool deduplication decides whether reinsertion
+is needed. Aging policy is unchanged. No pool slot ID is cached across
+aging/restarts. Mapping is rebuilt per epoch from original registration,
+and every node read checks the generation. Diagnostics count passive
+pool registrations separately from actual positive-depth LP selections.
+
+The native test's independent LPCC fixture has u+v=1, s+t=1/4,
+u*v=s*t=0, z>=u,v, w>=4s,4t, w+u>=3/2, and objective min 2z+w.
+Its exact optimum is three. The root LP has u=v=1/2,z=1/2,w=1, so the
+menu w>=1 is unviolated there. In the u=1 child, fractional s=t=1/8
+allows w=1/2 and the global row must be selected into a non-root LP.
+The test asserts actual positive-depth delivery and the known optimum,
+not merely registration. A separate forced-aging control exercises cached
+reinsertion through the ordinary node separation path.
+
+Additional source tests cover main-model/pair/type preservation during
+clone preparation; registry isolation for passModel/passOptions/sub-MIPs;
+clear/new-model lifetime; strict identity renumbering across equal-size
+mapping generations; explicit scaling/shift/duplicate/chosen/missing
+refusals; proof-prefix relaxation/change refusal; appended constraints;
+and coefficient omission thresholds. All tests are currently UNRUN.
+The complete bilevel suite and ordinary Catch2 core plus `capi_unit_tests` scopes (requiring a nonzero
+case/assertion selection, without assuming a fixed revision-dependent count) remain required
+before this shared-layer change can be called validated. No runtime or
+novelty claim follows from the source checkpoint.

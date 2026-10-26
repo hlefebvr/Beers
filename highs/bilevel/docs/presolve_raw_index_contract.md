@@ -41,8 +41,11 @@ remapped — see the audit below.
 
 ## The contract for new publishers
 
-1. **Publish into `HighsLp::bilevel_`**, not as a loose `HighsLp` field. See the
-   comment block above `HighsBilevelAnnotations` in `highs/lp_data/HighsLp.h`.
+1. **Publish bilevel model annotations into `HighsLp::bilevel_`**, not as a
+   loose `HighsLp` field. See the comment block above
+   `HighsBilevelAnnotations` in `highs/lp_data/HighsLp.h`. The separately owned
+   caller-certified generic global-row registry described below is deliberately
+   **not** an LP annotation; it has its own explicit API/lifetime contract.
    `complementarity_pairs_`, `complementarity_row_pairs_` and `sd_template_` are
    still loose and still need migrating (one field per commit; ~235 references
    across 25 files). `product_triples_` has already moved and is now
@@ -120,6 +123,71 @@ remapped — see the audit below.
    so a passing run proves nothing unless a deliberately-wrong map provably
    changes behaviour. Read the calibration notes below before trusting a green
    corpus: a mutation that does not bite proves nothing at all.
+
+## Separately owned generic global-row registry (source checkpoint)
+
+The experimental `HBS_CONIC_EXCHANGE_GLOBAL_MENU` producer uses the C++
+`Highs::setGlobalCutMenu` / `clearGlobalCutMenu` API. This is a generic,
+caller-certified collection of GLOBAL linear rows, not a bilevel model
+annotation and not a loose `HighsLp` field. The caller proves validity for
+every feasible solution, including any registered complementarity. The
+conic publisher obtains that proof from its original follower data and
+strict continuous/unit-gate detector.
+
+The immutable registry belongs to the owning `Highs` object, OUTSIDE
+`HighsLp`, `HighsModel`, and `HighsOptions`. `passModel` and new-model clears
+remove it; ordinary `clearSolver` retains it. Model/option copies, auxiliary
+probes, and heuristic sub-MIPs cannot inherit it. Only the owning top-level
+solve explicitly hands a shared const registration to `HighsMipSolver`;
+sub-MIPs reject that handoff. Registration alone neither adds rows nor
+changes LP/MIP routing. This separate ownership is required precisely to
+avoid the annotation-copy failure modes this contract records.
+
+A proof-domain snapshot enforces the original column/name/type, row
+coefficient, and complementarity-pair prefixes. Tightened bounds and
+appended constraints are allowed. Relaxed bounds, changed coefficients,
+removed columns/rows/pairs, unsupported types, or stale index/name prefixes
+refuse consumption. The full original annotation snapshot is retained;
+all SD-template/link fields, capacity-bound/link fields, and deferred-floor
+fields are compared exactly. Removing or changing any of those premises
+refuses the generic menu. Objective sense, costs, and offset are also
+snapshot-compared conservatively because a generic row may depend on an
+objective-based premise. Reporting fields and the documented free-dual
+scope selector carry no feasibility premise and are ignored. Initial registration/consumption requires all original columns
+continuous and explicit `threads=1`; user scaling is refused.
+
+`HighsMipSolverData::mapGlobalCutMenu`, called serially from
+`finalizeRootModel`, rebuilds every top-level root/restart epoch from the
+immutable ORIGINAL registration and the cumulative postsolve stack. It
+checks the snapshot against `orig_model_`, never treats a previous reduced
+menu as the original, and publishes immutable mapped rows for that epoch.
+The presolve-only API does not consume a menu. Node workers never replay
+the postsolve stream or rebuild affine expressions.
+
+Every nonzero support column must pass release-build checks: not
+`origColTransformed`, affine recovery present and not poisoned/chosen,
+constant exactly zero, exactly one coefficient exactly one, in-range
+current destination, unique destination, and explicit
+`getOrigColIndex(destination)==original` round trip. Missing or unsupported
+support drops the WHOLE row. Same-width models and surviving original
+indices alone are insufficient. No rounded affine substitution or local
+bound repair is used. Unsafe coefficient thresholds refuse rows rather
+than silently dropping terms. Statistics distinguish mapped and refused
+rows/columns and carry a presolve generation; no pool slot IDs survive
+aging/restart.
+
+After ordinary root-done processing the consumer passively seeds the
+normal global cut pool, with integral/propagate/clique flags all false.
+The cached-menu separator can reinsert only actually violated,
+pre-certified GLOBAL rows through the existing separation interface.
+Ordinary node selection performs LP delivery; it introduces no dedicated
+node LP, user callback, branch rule, or propagation policy. Initial
+pooling, reinsertion, and positive-depth LP selection have separate
+counters. This source checkpoint is unbuilt/unvalidated; live mapping,
+lifetime, pool-aging and non-root selection tests, the bilevel suite,
+ordinary Catch2 core tests with a nonzero selection, and `capi_unit_tests`
+remain required before calling it validated. Test counts are revision
+dependent and must be reported from the actual run.
 
 ## Audit record
 

@@ -754,8 +754,10 @@ void HighsCutPool::syncCutPool(const HighsMipSolver& mipsolver,
       idxs.assign(Rindex, Rindex + Rlen);
       vals.assign(Rvalue, Rvalue + Rlen);
       // Rows come straight out of this pool, so they are already <= form.
-      syncpool.addCut(mipsolver, idxs.data(), vals.data(), Rlen, rhs_[i],
-                      HighsCutSense::kLe, rowintegral[i]);
+      const bool menu = cutIsGlobalMenu(i);
+      const HighsInt synced = syncpool.addCut(mipsolver, idxs.data(), vals.data(), Rlen, rhs_[i],
+                      HighsCutSense::kLe, menu ? false : rowintegral[i], !menu, !menu);
+      if (synced >= 0 && menu) syncpool.setCutFamilyGlobalMenu(synced);
       hasSynced_[i] = true;
     }
   }

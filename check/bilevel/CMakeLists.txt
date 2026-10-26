@@ -20,6 +20,11 @@ if(BUILD_BILEVEL)
 
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
+  add_executable(hbs-test-global-cut-menu TestGlobalCutMenu.cpp)
+  target_link_libraries(hbs-test-global-cut-menu PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-global-cut-menu PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_global_cut_menu COMMAND hbs-test-global-cut-menu)
+  set_tests_properties(hbs_unit_global_cut_menu PROPERTIES TIMEOUT 120)
   add_executable(hbs-test-conic-exchange TestConicExchangeCuts.cpp)
   target_link_libraries(hbs-test-conic-exchange PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-conic-exchange PRIVATE cxx_std_17)
@@ -42,6 +47,7 @@ if(BUILD_BILEVEL)
   endforeach()
   add_test(NAME hbs_conic_exchange_mip_refusal
     COMMAND ${CMAKE_COMMAND} -E env HBS_CONIC_EXCHANGE_CUTS=1
+      HBS_CONIC_EXCHANGE_GLOBAL_MENU=1 HBS_CONIC_EXCHANGE_SLACK_CUTS=1
       HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
       HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
       HBS_RADIAL_POLICY_BOUND=0 HBS_OPTIMIZED_RADIAL_BOUND=0

@@ -44,6 +44,13 @@ class HighsMipSolver {
   const HighsOptions* options_mip_;
   const HighsLp* model_;
   const HighsLp* orig_model_;
+  // Explicitly handed over by the owning top-level Highs instance. Never
+  // carried through model/option copies into sub-MIPs or auxiliary clones.
+  std::shared_ptr<const HighsGlobalCutMenuRegistration> global_cut_menu_;
+  void setGlobalCutMenu(std::shared_ptr<const HighsGlobalCutMenuRegistration> menu) {
+    if (!submip) global_cut_menu_ = std::move(menu);
+  }
+
   HighsModelStatus modelstatus_;
   std::vector<double> solution_;
   double solution_objective_;

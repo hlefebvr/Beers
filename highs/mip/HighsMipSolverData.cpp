@@ -3316,6 +3316,7 @@ void HighsMipSolverData::finalizeRootModel() {
   // evaluateRootNode is the fallback when this did not run.
   if (mipsolver.modelstatus_ == HighsModelStatus::kNotset)
     addSdRootAggregateModelRows(*this);
+  if (mipsolver.global_cut_menu_) mapGlobalCutMenu();
 }
 
 // Shared inverse-map builder for the four remap/seed sites (see the header
@@ -6790,6 +6791,7 @@ restart:
   // Opt-in delivery AFTER all existing root cut/heuristic call points. The
   // disabled path is a single metadata check; existing policies are intact.
   if (applyDeferredObjectiveFloor(worker, status)) return clockOff(profiling);
+  if (mipsolver.global_cut_menu_) seedGlobalCutMenu();
 
   removeFixedIndices();
   if (getLp().basisValid()) getLp().removeObsoleteRows();

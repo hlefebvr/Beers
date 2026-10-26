@@ -212,3 +212,24 @@ permuted delivery, and positive tiny-term omission compensation.
 The exact research examples overlap improving-direction response cuts;
 no mathematical novelty or runtime improvement is claimed. See
 [the research proof](slack_assisted_conic.md).
+
+
+## Global menu delivery source checkpoint
+
+The default-off `HBS_CONIC_EXCHANGE_GLOBAL_MENU` replaces static MAIN-model
+conic insertion with preparation in a private worker clone. Newly appended
+certified rows are extracted by row count and registered in original column
+space. The owning Highs instance holds immutable caller-certified metadata
+outside model/options copies, so auxiliary probes and sub-MIPs do not
+inherit it. Main rows, bounds, pairs and types stay unchanged before
+ordinary root-done processing.
+
+Serial strict-identity mapping is rebuilt per presolve epoch, with explicit
+refusal of transformed, chosen, poisoned, missing or unsafe-threshold
+support. Initial consumption is single-thread only. After ordinary root
+hooks, passive pool seeding lets ordinary node separation select global
+rows. A cached-menu separator can reinsert actually violated rows after
+normal aging; it creates no new node LP, callback interface, branching or
+propagation policy. Logs distinguish preparation/pooling from real
+positive-depth LP delivery. This extension is currently unbuilt and
+unvalidated; see [the integration note](dynamic_conic_global_menu.md).

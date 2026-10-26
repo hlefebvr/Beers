@@ -21,6 +21,7 @@
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDebugSol.h"
 #include "mip/HighsDomain.h"
+#include "mip/HighsGlobalCutMenu.h"
 #include "mip/HighsImplications.h"
 #include "mip/HighsLambdaCleanup.h"
 #include "mip/HighsLambdaProbe.h"
@@ -170,6 +171,18 @@ struct HighsMipSolverData {
   // Deferred scalar delivery is opt-in metadata, never an environment read.
   // Snapshot remains on orig_model_; rows are rebuilt per presolve epoch.
   HighsInt deferred_floor_attempt_epoch_ = -1;
+  HighsMappedGlobalCutMenu global_menu_;
+  HighsInt global_menu_seeded_generation_ = -1;
+  HighsInt global_menu_seeded_ = 0;
+  std::atomic<HighsInt> global_menu_node_scans_{0};
+  std::atomic<HighsInt> global_menu_reinserted_{0};
+  std::atomic<HighsInt> global_menu_node_selected_{0};
+  std::atomic<HighsInt> global_menu_first_selected_depth_{-1};
+  // Serial preparation and passive post-root registration. These functions
+  // neither modify original rows/bounds nor insert rows directly into an LP.
+  void mapGlobalCutMenu();
+  void seedGlobalCutMenu();
+
   struct DeferredObjectiveFloorStats {
     HighsInt attempts = 0;
     HighsInt pooled = 0;
