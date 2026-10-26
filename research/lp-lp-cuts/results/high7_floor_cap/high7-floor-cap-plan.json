@@ -1,0 +1,83 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0",
+    "HBS_CONIC_EXCHANGE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SECONDS": "5",
+    "HBS_CONIC_EXCHANGE_ROUNDS": "3",
+    "HBS_CONIC_EXCHANGE_MAXCUTS": "20",
+    "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_GLOBAL_MENU": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP": "0"
+  },
+  "unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_WORK_SCALE",
+    "HBS_RADIAL_POLICY_BOUND",
+    "HBS_PLUNGE",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP"
+  ],
+  "variants": {
+    "control": {},
+    "slack-radial": {
+      "HBS_CONIC_EXCHANGE_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_CUTS": "1",
+      "HBS_RADIAL_POLICY_BOUND": "1"
+    },
+    "capped-slack-radial": {
+      "HBS_CONIC_EXCHANGE_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_CUTS": "1",
+      "HBS_RADIAL_POLICY_BOUND": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP": "1"
+    }
+  },
+  "plan": [
+    [
+      "high7-floor-cap",
+      "control",
+      "high7",
+      0,
+      3
+    ],
+    [
+      "high7-floor-cap",
+      "slack-radial",
+      "high7",
+      0,
+      3
+    ],
+    [
+      "high7-floor-cap",
+      "capped-slack-radial",
+      "high7",
+      0,
+      3
+    ]
+  ],
+  "verdict_note": "Exploratory seven-case certified profit-floor cap strength comparison. All coefficient-selected OR15 five and imkp two cases retained. Same early RP and conic/slack budgets in plain/capped arms; only cap normalization changes; no branch or plunge override. 300s all preparation charged, jobs3 threads1, actual-config18 known optima preflights. All regressions retained; release automatic profile remains disabled.",
+  "pin": "/home/tkleinert/bench-pins/lp-floor-cap-c47c6abcf"
+}
