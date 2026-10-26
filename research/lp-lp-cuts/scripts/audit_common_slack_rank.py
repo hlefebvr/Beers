@@ -90,7 +90,12 @@ def main():
                 assert record['time_source'] == 'solver Timing'
                 record.update(frozen.new_diagnostics(text))
                 previous = saved['runs'][run]['records'][case]
-                assert all(record[k] == previous[k] for k in record), (run, case)
+                # Later private-delivery diagnostics are absent from this frozen schema.
+                assert all(record[k] == 0 for k in record if k.startswith('private_'))
+                comparable = {k: v for k, v in record.items() if not k.startswith('private_')}
+                assert comparable['new_diagnostics'].get('private', []) == []
+                comparable['new_diagnostics'] = {k: v for k, v in comparable['new_diagnostics'].items() if k != 'private'}
+                assert all(comparable[k] == previous[k] for k in comparable), (run, case)
                 assert record['conic_floor_cap_added'] == record['menu_registered'] == 0
                 assert record['conic_rank_added'] == 0
                 diagnostic = record['new_diagnostics']['conic']

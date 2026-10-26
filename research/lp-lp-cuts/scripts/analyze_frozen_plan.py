@@ -4,7 +4,7 @@ import argparse,hashlib,itertools,json,math,re
 from pathlib import Path
 import analyze_lungo_native as audit
 
-TAGS={'radial':'radial-policy-bound','optimized':'optimized-radial-bound','cglp':'radial-cglp-cuts','value':'radial-value-cglp','maximality':'packing-maximality-cuts','price_mixing':'packing-price-mixing-cuts','conic':'conic-exchange-cuts','menu_prepare':'conic-global-menu-prepare','menu':'conic-global-menu'}
+TAGS={'private':'conic-private-rank','radial':'radial-policy-bound','optimized':'optimized-radial-bound','cglp':'radial-cglp-cuts','value':'radial-value-cglp','maximality':'packing-maximality-cuts','price_mixing':'packing-price-mixing-cuts','conic':'conic-exchange-cuts','menu_prepare':'conic-global-menu-prepare','menu':'conic-global-menu'}
 
 def diagnostic_rows(text,tag):
     """Keep free-form refusal reasons and all numeric fields without losing inf."""
@@ -27,6 +27,9 @@ def new_diagnostics(text):
     result={'new_diagnostics':rows}
     for key in TAGS:
         result[key+'_added']=sum(int(row.get('added',0)) for row in rows[key])
+    result['private_added']=sum(int(row.get('main_added',0)) for row in rows['private'])
+    for field in ['registered','payload_rows','worker_prepared','worker_base','worker_rank']:
+        result['private_'+field]=sum(int(row.get(field,0)) for row in rows['private'])
     for field in ['unit_added','rank_added','rank_candidates','rank_certified','slack_added','slack_candidates','slack_certified']:
         result['conic_'+field]=sum(int(row.get(field, row.get('added',0) if field=='unit_added' else 0)) for row in rows['conic'])
     for field in ['floor_cap_added','floor_cap_resources']:
@@ -82,6 +85,8 @@ def main():
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_RANK_THREE_CUTS')=='0':assert not r['conic_rank_added']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_GLOBAL_MENU')=='0':assert not r['menu_registered'] and not r['menu_first_event_rows']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_GLOBAL_MENU')=='1':assert r['menu_main_added']==0
+            if params['env_knobs'].get('HBS_CONIC_EXCHANGE_PRIVATE_RANK')=='0':assert not r['private_added'] and not r['private_registered']
+            if params['env_knobs'].get('HBS_CONIC_EXCHANGE_PRIVATE_RANK')=='1' and params['env_knobs'].get('HBS_CONIC_EXCHANGE_GLOBAL_MENU')=='1':assert not r['private_added']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS')=='0':assert not r['conic_slack_rank_added'] and not r['menu_slack_rank_prepared']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP')=='0':assert not r['conic_floor_cap_added'] and not r['menu_floor_cap_prepared']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_SLACK_CUTS')=='0':assert not r['conic_slack_added']

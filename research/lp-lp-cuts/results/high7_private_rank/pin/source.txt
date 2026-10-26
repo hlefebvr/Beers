@@ -1,0 +1,5 @@
+repo=/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree
+build=/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+branch=feat/lp-lp-response-cuts
+commit=f2100cf7460b7f555f72ced44c1434eac1ed898e
+validation=Release configure/build; focused; all registered hbs; relevant ordinary; CAPI; see campaign logs

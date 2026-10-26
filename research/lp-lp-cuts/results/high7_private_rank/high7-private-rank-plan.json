@@ -1,0 +1,88 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0",
+    "HBS_CONIC_EXCHANGE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SECONDS": "5",
+    "HBS_CONIC_EXCHANGE_ROUNDS": "3",
+    "HBS_CONIC_EXCHANGE_MAXCUTS": "20",
+    "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_GLOBAL_MENU": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_PRIVATE_RANK": "0"
+  },
+  "unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_WORK_SCALE",
+    "HBS_RADIAL_POLICY_BOUND",
+    "HBS_PLUNGE",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS",
+    "HBS_CONIC_EXCHANGE_PRIVATE_RANK"
+  ],
+  "variants": {
+    "control": {},
+    "private-static": {
+      "HBS_CONIC_EXCHANGE_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_PRIVATE_RANK": "1"
+    },
+    "private-passive": {
+      "HBS_CONIC_EXCHANGE_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS": "1",
+      "HBS_CONIC_EXCHANGE_PRIVATE_RANK": "1",
+      "HBS_CONIC_EXCHANGE_GLOBAL_MENU": "1"
+    }
+  },
+  "plan": [
+    [
+      "high7-private-rank",
+      "control",
+      "high7",
+      0,
+      3
+    ],
+    [
+      "high7-private-rank",
+      "private-static",
+      "high7",
+      0,
+      3
+    ],
+    [
+      "high7-private-rank",
+      "private-passive",
+      "high7",
+      0,
+      3
+    ]
+  ],
+  "verdict_note": "All seven structurally eligible cases. Private worker RP and 19-row base guide one certified common-resource rank row; main receives only that row or nothing. RPC is unset, so no independent main radial floor on this class. Static versus passive publication versus off. Shared 5s preparation,300s all work charged,3 jobs/thread1,18 actual-configuration preflights. No branch/plunge override; all inactive cases and regressions retained. Automatic release remains disabled.",
+  "pin": "/home/tkleinert/bench-pins/lp-private-rank-f2100cf74"
+}
