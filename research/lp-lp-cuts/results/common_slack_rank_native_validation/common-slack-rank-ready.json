@@ -1,0 +1,9 @@
+{
+  "head": "ec59c9ec1404069e1c4b03b5549f6612212567b0",
+  "native_hashes": {
+    "highs/bilevel/core/conic_exchange_cuts.cpp": "362a27ddb3d7b561009c973f46832ba33bbde66ff983d143d5afc9e1064b3419",
+    "highs/bilevel/core/conic_exchange_cuts.h": "2e34063fcf6bb5ac06c525de87e6d350bdde4bb241cf91b80e2e2608366e66d5",
+    "highs/bilevel/core/kkt_reformulation.cpp": "f1a7b35a66ae3e5221e2968b785673012872684d4252e07c502ae3310d060e5a",
+    "check/bilevel/TestConicExchangeCuts.cpp": "f2d366d39b57440137accd0054b1a95d75b93d6b424451372104c47300d3125e"
+  }
+}

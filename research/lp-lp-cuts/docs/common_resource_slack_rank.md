@@ -190,3 +190,16 @@ and disable final insertion after a preparation exception. Central native
 validation remains pending. Pure helper tests demonstrate positive rank
 separation; the current producer prefix/control tests exercise an unused
 reserve, so positive end-to-end producer delivery remains a coverage gap.
+
+## Central validation and positive producer delivery
+
+Source `ec59c9ec1` passed Release configure/build, all 32 focused and 222
+registered bilevel cases, 2071 ordinary assertions in 116 cases, and C API.
+The immutable executable/private library passed a seven-case mechanism
+screen with 15 seconds per case, at most three concurrent single-thread
+jobs. Actual rank rows were published for OR_7, OR_9 and sento1; none for
+OR_10, OR_5, OR_6 or pb6. All seven reached the diagnostic time limit,
+without error. These checks establish live delivery, not runtime value or
+optimality. [Validation and mechanism artifacts](../results/common_slack_rank_native_validation/common-slack-rank-validation-summary.json)
+are retained. The predefined four-arm 300-second comparison is queued;
+its result remains pending and the default stays off.
