@@ -1,0 +1,14 @@
+{
+  "check/bilevel/CMakeLists.txt": "d20d752410f334ac84d690a520ba865f0de69fa2743b179cb0e2662bae5d42de",
+  "check/bilevel/TestPackingPriceMixingCuts.cpp": "c67ef3ca3eaf0f191d26cdedc978ce776029b01a930770608f39c85e413f75df",
+  "check/bilevel/TestResourceCorePriceFloor.cpp": "4533f2324029e7400383ffa7c2167e2b85cb8b5ec0238272126182bb760818df",
+  "cmake/sources.cmake": "60fbc795de93fbd7811b861dea1300bb62be8a27aa1479ec2d7a11a5dc940557",
+  "highs/bilevel/core/kkt_reformulation.cpp": "3b0689261560cb8472eeb2003c64b696728be0170a3fe7f3b8cd69f96d3a2f30",
+  "highs/bilevel/core/kkt_reformulation.h": "d5e5c82a8a40f68b01e1220c30afa11c8d6968d4c54d0be2f720ab3e2fe0e9f9",
+  "highs/bilevel/core/packing_price_mixing_cuts.cpp": "e992fcbfaacf45e2908b83f97b2574b4f646e9cde1437bc2ab0b5b0a45584af4",
+  "highs/bilevel/core/packing_price_mixing_cuts.h": "ef1e57fc7d722e35f5e7da316b77220aed25cef500dbb1a8cc79e4a995b60076",
+  "highs/bilevel/core/resource_core_price_floor.cpp": "bf4b7bb84bc3ccf7a96a92cd021d3dbc84ff5a1f6dcca34ae8158bc3d945f3d1",
+  "highs/bilevel/core/resource_core_price_floor.h": "f92b0438d68e19badcf23cc11c6911d13030972fac2144622811798b10db9a5c",
+  "highs/bilevel/core/solver.cpp": "b72c8a32e8e0d4af341b20a7a253e9f4f008ba4c5bc3cabc0b233f0b15998a46",
+  "highs/bilevel/docs/solver_options.md": "24a78258b9357828b716b0bf0f4215a1f433ad74aa43fd03236a0a84f7f59074"
+}

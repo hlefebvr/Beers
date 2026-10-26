@@ -1,0 +1,22 @@
+arm	instance	status	seconds	nodes	gap_pct	preparation_printed_seconds	private_worker_radial_added	private_radial_solves	private_profit_floor	private_worker_prepared	private_worker_base	private_worker_rank	private_payload_rows	private_main_added	private_registered	private_seconds	first_menu_depth
+control	OR30x100-0.50_10.dat-50	Optimal	142.21	218093	0.00997	0.0											
+control	OR30x100-0.50_5.dat-50	Optimal	140.5	239792	0.01	0.0											
+control	OR30x100-0.50_6.dat-50	Optimal	160.63	290494	0.00997	0.0											
+control	OR30x100-0.50_7.dat-50	Optimal	299.18	530676	0.00999	0.0											
+control	OR30x100-0.50_9.dat-50	Optimal	195.06	322138	0.00997	0.0											
+control	pb6.dat-50	Optimal	25.6	72072	0.00656	0.0											
+control	sento1.dat-50	Optimal	78.1	137919	0.00994	0.0											
+private-static	OR30x100-0.50_10.dat-50	Optimal	142.5	218093	0.00997	0.1	1	16	23670.9	19	19	0	0	0	0	0.0942892	
+private-static	OR30x100-0.50_5.dat-50	Optimal	140.82	239792	0.01	0.09	1	16	24048.2	19	19	0	0	0	0	0.0849005	
+private-static	OR30x100-0.50_6.dat-50	Optimal	160.37	290494	0.00997	0.09	1	16	22991.1	19	19	0	0	0	0	0.0856845	
+private-static	OR30x100-0.50_7.dat-50	Optimal	289.88	526841	0.00999	0.05	1	16	23376.2	20	19	1	1	1	0	0.0513036	
+private-static	OR30x100-0.50_9.dat-50	Optimal	204.2	347176	0.01	0.09	1	16	23555.5	20	19	1	1	1	0	0.0880148	
+private-static	pb6.dat-50	Optimal	25.85	72072	0.00656	0.06	1	16	278.155	13	13	0	0	0	0	0.0540652	
+private-static	sento1.dat-50	Optimal	100.97	169338	0.01	0.03	1	16	528.148	20	19	1	1	1	0	0.0315925	
+private-passive	OR30x100-0.50_10.dat-50	Optimal	142.89	218093	0.00997	0.1	1	16	23670.9	19	19	0	0	0	0	0.0929751	
+private-passive	OR30x100-0.50_5.dat-50	Optimal	141.01	239792	0.01	0.09	1	16	24048.2	19	19	0	0	0	0	0.0825452	
+private-passive	OR30x100-0.50_6.dat-50	Optimal	159.57	290494	0.00997	0.09	1	16	22991.1	19	19	0	0	0	0	0.0838977	
+private-passive	OR30x100-0.50_7.dat-50	Time limit reached	300.0	544858	0.0105	0.06	1	16	23376.2	20	19	1	1	0	1	0.051794	16
+private-passive	OR30x100-0.50_9.dat-50	Optimal	194.34	322138	0.00997	0.09	1	16	23555.5	20	19	1	1	0	1	0.0866353	
+private-passive	pb6.dat-50	Optimal	25.84	72072	0.00656	0.05	1	16	278.155	13	13	0	0	0	0	0.0531877	
+private-passive	sento1.dat-50	Optimal	78.14	137740	0.00994	0.03	1	16	528.148	20	19	1	1	0	1	0.0316242	17

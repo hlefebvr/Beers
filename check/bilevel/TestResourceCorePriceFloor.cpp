@@ -23,17 +23,26 @@ util::InstanceData fixture(bool binary=false) {
   r.ul_num_primal_constraints=1; r.ll_num_primal_constraints=4; r.num_primal_constraints=5;
   r.constraint_sense={'>','<','<','<','<'}; r.primal_vars.resize(4);
   r.A.add_entry(0,0,-1.); r.A.add_entry(1,0,-1.); r.a.add_entry(0,-1.);
+  // ModelBuilder consumes row-ordered triplets and ascending sparse RHS.
+  // A former per-item rows1,2,3,1,2,4 fixture aborted in addConstrs before
+  // entering the producer; keep every resource row before every gate row.
+  r.b.add_entry(1,1.); r.b.add_entry(2,1.);
+  for(int i=0;i<2;++i) r.D.add_entry(2+i,1,1.);
+  for(int i=0;i<2;++i) r.D.add_entry(2+i,2,2.);
   for(int i=0;i<2;++i) {
     r.primal_vars.add_entry(i,0.,1.,binary?'B':'C',"x"+std::to_string(i));
     r.primal_vars.add_entry(2+i,0.,kHighsInf,'C',"y"+std::to_string(i));
-    r.D.add_entry(2+i,1,1.); r.D.add_entry(2+i,2,2.);
     // Reversed gate partners exercise the original-index contract.
     r.C.add_entry(1-i,3+i,1.); r.D.add_entry(2+i,3+i,1.); r.b.add_entry(3+i,1.);
     r.du.add_entry(2+i,1.); r.dl.add_entry(2+i,1.); r.ll_var_with_lb_idxs.push_back(2+i);
   }
-  r.b.add_entry(1,1.); r.b.add_entry(2,1.); r.ll_num_var_with_lb=2; return r;
+  r.ll_num_var_with_lb=2; return r;
 }
 void build(Highs& h,const util::InstanceData& r) {
+  bool ordered=true;
+  for(int j=1;j<r.D.num_nonzeros();++j) if(r.D.row(j)<r.D.row(j-1)) ordered=false;
+  for(int j=1;j<r.b.num_nonzeros();++j) if(r.b.index(j)<=r.b.index(j-1)) ordered=false;
+  check(ordered,"handcrafted fixture resource/gate triplets and sparse RHS obey ModelBuilder row order");
   util::hgs_init(h); util::ModelBuilder::hpr(h,r); util::ModelBuilder::dual_lower_level(h,r,4);
   for(int j=0;j<4;++j) check(h.addComplementarityRowPair(1+j,4+j)==HighsStatus::kOk,"register resource/gate row pairs");
   for(int j=0;j<2;++j) check(h.addComplementarityPair(2+j,4+r.lb_dual_pos(j),false)==HighsStatus::kOk,"register zero follower lower-bound pairs");
@@ -100,17 +109,19 @@ int main() {
   }
   check(kept,"native published rows retain a full independently known KKT optimum");
   // Genuine live compensated-cut fixture with positive dense resources.
-  // xsum<=0 fixes availability1 through a leader ROW, preserving raw boxes.
-  // F=(2,.25;.25,2), b1, fullopt8/9; a singleton has policy
-  // q=(3/8,1), profit11/8. Its consumption of the other resource is67/32.
-  auto live_raw=fixture(); live_raw.a.clear(); live_raw.a.add_entry(0,0.);
+  // A positive budget xsum<=1/4 keeps both availabilities>=3/4 through
+  // a leader ROW, preserving raw boxes and the strict detector contract.
+  // F=(2,.25;.25,2), b1, true fullopt8/9. The full uniform floor
+  // can be4/5. A singleton weighted policy theta=(13/32,1) guarantees
+  // 37/32: verify the three leader vertices; no zero budget is required.
+  auto live_raw=fixture(); live_raw.a.clear(); live_raw.a.add_entry(0,-.25);
   live_raw.D=util::SparseMatrix();
   live_raw.D.add_entry(2,1,2.); live_raw.D.add_entry(3,1,.25);
   live_raw.D.add_entry(2,2,.25); live_raw.D.add_entry(3,2,2.);
   for(int i=0;i<2;++i) live_raw.D.add_entry(2+i,3+i,1.);
   Highs live; build(live,live_raw); const int live_before=live.getNumRow();
   // A deterministic KKT-relaxation face: price0 positive and price1 zero.
-  // It has no actual KKT optimum, but its LP remains feasible at8/9 until
+  // It has no actual KKT optimum, but its LP remains feasible at the full floor until
   // the compensated core row is added. None of these dual restrictions
   // enters the policy/consumption certificate, so evaluate original optima
   // against the delivered GLOBAL row separately below.
@@ -122,7 +133,7 @@ int main() {
   const auto live_off=cuts::add_root_cuts(live_control,live_raw,live_raw,4,8.,control_settings);
   const auto live_stats=cuts::add_root_cuts(live,live_raw,live_raw,4,8.,live_settings);
   check(live_stats.matched && live_stats.full_rows==1 && live_stats.core_rows>0 && live_stats.captures>0 &&
-        live_stats.usage_lp_solves>0 && live_stats.best_core_floor>1.3 && live_stats.added<=3 &&
+        live_stats.usage_lp_solves>0 && live_stats.best_core_floor>1.1 && live_stats.added<=3 &&
         live.getNumRow()==live_before+live_stats.added,
         "actual native compensated-core mechanism publishes a row beyond its full-resource floor");
   check(live_off.full_rows==1 && live_off.core_rows==0 && live_off.probes==0 &&

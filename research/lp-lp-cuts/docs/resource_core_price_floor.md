@@ -196,14 +196,20 @@ compare every member of the complete detected cohort and retain failures.
 
 
 The native test includes a deterministic live compensated-row instrument with
-positive dense resources F=(2,1/4;1/4,2), b=(1,1), and a leader row xsum<=0.
+positive dense resources F=(2,1/4;1/4,2), b=(1,1), and a positive-budget
+leader row xsum<=1/4. Both availabilities are at least3/4.
 The true unrestricted KKT optimum has y=(4/9,4/9), lambda=(4/9,4/9).
 A private test target face fixes resource prices to(4/9,0): its LP remains
-feasible under the identical full floor8/9, while a singleton-core floor
-approaching11/8 must remove it. This tests actual publication and strict LP
+feasible under the identical full-policy floor (the uniform value is4/5),
+while a singleton-core weighted policy theta=(13/32,1) certifies37/32 and
+removes it. The three leader vertices directly verify that policy guarantee. This tests actual publication and strict LP
 content, and the original genuine KKT optimum is checked against every emitted
 row separately. It does not establish runtime or root-bound progress on OR.
+The earlier zero-budget test was refused by the strict packing detector; the
+positive budget preserves that detector and fixes only the test fixture.
 Zero-price ordinary probes choose the deterministic tightest normalized
 resource as a fallback core; `fallback_cores` records that guidance. A support
 already equal to the full resource set or previously processed stops the
 bounded search rather than silently relabeling the full floor as a core gain.
+
+Central native validation now passes: Release configure/build, both focused binding/core tests, all223registered bilevel tests, ordinary2071assertions/116cases, and C API. Failed original fixtures, ordered-fixture rerun failures, gdb traces, the final test-only patch and passing logs are retained in ../results/resource_core_native_validation. The production binder already refused capacity changes; stale pair metadata merely caused an earlier refusal than the test expected. Real-instance mechanism and timing remain pending.

@@ -39,19 +39,22 @@ util::InstanceData permute_follower_rows(const util::InstanceData& raw,
                                        const std::vector<int>& new_to_old) {
   util::InstanceData out=raw;
   out.C=util::SparseMatrix(); out.D=util::SparseMatrix(); out.b.clear();
-  std::vector<int> old_to_new(new_to_old.size(),-1);
-  for (int r=0;r<int(new_to_old.size());++r) {
-    old_to_new[new_to_old[r]]=r;
-    out.constraint_sense[raw.ul_num_primal_constraints+r]=
-        raw.constraint_sense[raw.ul_num_primal_constraints+new_to_old[r]];
-  }
   const int first=raw.ul_num_primal_constraints;
-  for (int k=0;k<raw.C.num_nonzeros();++k)
-    out.C.add_entry(raw.C.col(k),first+old_to_new[raw.C.row(k)-first],raw.C.value(k));
-  for (int k=0;k<raw.D.num_nonzeros();++k)
-    out.D.add_entry(raw.D.col(k),first+old_to_new[raw.D.row(k)-first],raw.D.value(k));
-  for (int k=0;k<raw.b.num_nonzeros();++k)
-    out.b.add_entry(first+old_to_new[raw.b.index(k)-first],raw.b.value(k));
+  // ModelBuilder consumes each sparse block and RHS in increasing row order.
+  // Reorder the mathematical rows, then emit their triplets in that new order.
+  for (int r=0;r<int(new_to_old.size());++r) {
+    const int old_row=first+new_to_old[r], new_row=first+r;
+    out.constraint_sense[new_row]=raw.constraint_sense[old_row];
+    for (int k=0;k<raw.C.num_nonzeros();++k)
+      if (raw.C.row(k)==old_row)
+        out.C.add_entry(raw.C.col(k),new_row,raw.C.value(k));
+    for (int k=0;k<raw.D.num_nonzeros();++k)
+      if (raw.D.row(k)==old_row)
+        out.D.add_entry(raw.D.col(k),new_row,raw.D.value(k));
+    for (int k=0;k<raw.b.num_nonzeros();++k)
+      if (raw.b.index(k)==old_row)
+        out.b.add_entry(new_row,raw.b.value(k));
+  }
   return out;
 }
 void build(Highs& target, const util::InstanceData& raw, bool pairs=true) {
@@ -160,12 +163,27 @@ int main() {
   }
   check(exact_resource_rows,
         "canonical resource coefficients are checked exactly rather than by row count or names");
-  Highs binding_wrong_rhs; build(binding_wrong_rhs,reordered);
-  binding_wrong_rhs.changeRowBounds(2,-kHighsInf,.625);
+  Highs binding_stale_pair; build(binding_stale_pair,reordered);
+  binding_stale_pair.changeRowBounds(2,-kHighsInf,.625);
+  const auto stale_pair_refusal=cuts::bind_original_kkt(binding_stale_pair,reordered,reordered,4);
+  check(!stale_pair_refusal.valid && stale_pair_refusal.resource_dual_columns.empty() &&
+        stale_pair_refusal.reason.find("complementarity")!=std::string::npos,
+        "changed row capacity with stale row-pair reference refuses before the row-prefix guard");
+  auto changed_capacity=reordered;
+  changed_capacity.b.clear();
+  for (int k=0;k<reordered.b.num_nonzeros();++k)
+    changed_capacity.b.add_entry(reordered.b.index(k),reordered.b.index(k)==2 ? .625 : reordered.b.value(k));
+  // Rebuild the target so row-pair references match its changed capacity.
+  // The exact actual-row/RHS guard, rather than a stale pair, must reject it.
+  Highs binding_wrong_rhs; build(binding_wrong_rhs,changed_capacity);
   const auto rhs_refusal=cuts::bind_original_kkt(binding_wrong_rhs,reordered,reordered,4);
   check(!rhs_refusal.valid && rhs_refusal.data.item_count==0 &&
         rhs_refusal.resource_dual_columns.empty() && rhs_refusal.reason.find("primal row")!=std::string::npos,
         "a changed mapped resource capacity refuses and exposes no partially bound data");
+  const auto built_rhs_refusal=cuts::bind_original_kkt(binding_wrong_rhs,reordered,changed_capacity,4);
+  check(!built_rhs_refusal.valid && built_rhs_refusal.resource_dual_columns.empty() &&
+        built_rhs_refusal.reason.find("raw/built")!=std::string::npos,
+        "raw versus built resource capacities are checked independently of matching target row pairs");
   Highs binding_wrong_resource; build(binding_wrong_resource,reordered);
   binding_wrong_resource.changeCoeff(2,2,.5);
   const auto resource_refusal=cuts::bind_original_kkt(binding_wrong_resource,reordered,reordered,4);
