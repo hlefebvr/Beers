@@ -57,6 +57,11 @@ if(BUILD_BILEVEL)
       --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
       --require [=[conic-exchange-cuts.*added=0.*requires lp-lp]=])
 
+  add_executable(hbs-test-resource-core-price-floor TestResourceCorePriceFloor.cpp)
+  target_link_libraries(hbs-test-resource-core-price-floor PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-resource-core-price-floor PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_resource_core_price_floor COMMAND hbs-test-resource-core-price-floor)
+  set_tests_properties(hbs_unit_resource_core_price_floor PROPERTIES TIMEOUT 120)
   add_executable(hbs-test-packing-price-mixing TestPackingPriceMixingCuts.cpp)
   target_link_libraries(hbs-test-packing-price-mixing PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-packing-price-mixing PRIVATE cxx_std_17)

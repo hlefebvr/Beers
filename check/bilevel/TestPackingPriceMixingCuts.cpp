@@ -35,6 +35,25 @@ util::InstanceData fixture(bool binary=false, double follower_upper=kHighsInf) {
   raw.ll_num_var_with_ub=int(raw.ll_var_with_ub_idxs.size());
   return raw;
 }
+util::InstanceData permute_follower_rows(const util::InstanceData& raw,
+                                       const std::vector<int>& new_to_old) {
+  util::InstanceData out=raw;
+  out.C=util::SparseMatrix(); out.D=util::SparseMatrix(); out.b.clear();
+  std::vector<int> old_to_new(new_to_old.size(),-1);
+  for (int r=0;r<int(new_to_old.size());++r) {
+    old_to_new[new_to_old[r]]=r;
+    out.constraint_sense[raw.ul_num_primal_constraints+r]=
+        raw.constraint_sense[raw.ul_num_primal_constraints+new_to_old[r]];
+  }
+  const int first=raw.ul_num_primal_constraints;
+  for (int k=0;k<raw.C.num_nonzeros();++k)
+    out.C.add_entry(raw.C.col(k),first+old_to_new[raw.C.row(k)-first],raw.C.value(k));
+  for (int k=0;k<raw.D.num_nonzeros();++k)
+    out.D.add_entry(raw.D.col(k),first+old_to_new[raw.D.row(k)-first],raw.D.value(k));
+  for (int k=0;k<raw.b.num_nonzeros();++k)
+    out.b.add_entry(first+old_to_new[raw.b.index(k)-first],raw.b.value(k));
+  return out;
+}
 void build(Highs& target, const util::InstanceData& raw, bool pairs=true) {
   util::hgs_init(target); util::ModelBuilder::hpr(target,raw);
   util::ModelBuilder::dual_lower_level(target,raw,raw.num_primal_vars);
@@ -106,6 +125,64 @@ int main() {
   const int rows=target.getNumRow(); const auto pairs=target.getLp().bilevel_.pairs;
   const auto row_pairs=target.getLp().bilevel_.row_pairs;
   unsetenv("HBS_PACKING_PRICE_MIXING_CUTS");
+  const auto binding=cuts::bind_original_kkt(target,raw,raw,4);
+  check(binding.valid && binding.data.leader_column==std::vector<int>({1,0}) &&
+        binding.data.follower_row==std::vector<int>({0,1}) &&
+        binding.resource_dual_columns==std::vector<int>({4,5}),
+        "shared binding detects canonical original rows and absolute resource duals without its parent enabled");
+  check(target.getNumRow()==rows && target.getNumCol()==4+raw.num_ll_duals() &&
+        target.getLp().bilevel_.pairs.size()==pairs.size() &&
+        target.getLp().bilevel_.row_pairs.size()==row_pairs.size(),
+        "shared binding does not mutate the target or request an upper seed");
+  auto unequal_capacity=fixture();
+  unequal_capacity.b.clear();
+  unequal_capacity.b.add_entry(1,.5); unequal_capacity.b.add_entry(2,.75);
+  unequal_capacity.b.add_entry(3,1.); unequal_capacity.b.add_entry(4,1.);
+  const auto reordered=permute_follower_rows(unequal_capacity,{2,1,3,0});
+  Highs reordered_target; build(reordered_target,reordered);
+  const auto reordered_binding=cuts::bind_original_kkt(reordered_target,reordered,reordered,4);
+  check(reordered_binding.valid &&
+        reordered_binding.data.leader_column==std::vector<int>({1,0}) &&
+        reordered_binding.data.cap_row==std::vector<int>({0,2}) &&
+        reordered_binding.data.follower_row==std::vector<int>({1,3}) &&
+        reordered_binding.resource_dual_columns==std::vector<int>({5,7}) &&
+        reordered_binding.data.b==std::vector<double>({.75,.5}),
+        "shared binding carries unequal capacities with reordered interleaved resource rows and their original dual indices");
+  bool exact_resource_rows=reordered_binding.valid && reordered_binding.data.follower_rows.size()==2;
+  if (exact_resource_rows) {
+    const auto& first_resource=reordered_binding.data.follower_rows[0];
+    const auto& second_resource=reordered_binding.data.follower_rows[1];
+    exact_resource_rows=first_resource.size()==2 && second_resource.size()==2 &&
+        first_resource[0].column==0 && first_resource[0].value==.25 &&
+        first_resource[1].column==1 && first_resource[1].value==1. &&
+        second_resource[0].column==0 && second_resource[0].value==1. &&
+        second_resource[1].column==1 && second_resource[1].value==.25;
+  }
+  check(exact_resource_rows,
+        "canonical resource coefficients are checked exactly rather than by row count or names");
+  Highs binding_wrong_rhs; build(binding_wrong_rhs,reordered);
+  binding_wrong_rhs.changeRowBounds(2,-kHighsInf,.625);
+  const auto rhs_refusal=cuts::bind_original_kkt(binding_wrong_rhs,reordered,reordered,4);
+  check(!rhs_refusal.valid && rhs_refusal.data.item_count==0 &&
+        rhs_refusal.resource_dual_columns.empty() && rhs_refusal.reason.find("primal row")!=std::string::npos,
+        "a changed mapped resource capacity refuses and exposes no partially bound data");
+  Highs binding_wrong_resource; build(binding_wrong_resource,reordered);
+  binding_wrong_resource.changeCoeff(2,2,.5);
+  const auto resource_refusal=cuts::bind_original_kkt(binding_wrong_resource,reordered,reordered,4);
+  check(!resource_refusal.valid && resource_refusal.reason.find("primal row")!=std::string::npos,
+        "a changed mapped resource coefficient refuses despite identical names and capacities");
+  Highs binding_wrong_stationarity; build(binding_wrong_stationarity,reordered);
+  binding_wrong_stationarity.changeCoeff(reordered.num_primal_constraints,5,-2.);
+  const auto stationarity_refusal=cuts::bind_original_kkt(binding_wrong_stationarity,reordered,reordered,4);
+  check(!stationarity_refusal.valid && stationarity_refusal.reason.find("stationarity")!=std::string::npos,
+        "shared binding refuses wrong resource stationarity despite plausible original dual columns");
+  Highs binding_no_pairs; build(binding_no_pairs,reordered,false);
+  const auto missing_pair_refusal=cuts::bind_original_kkt(binding_no_pairs,reordered,reordered,4);
+  check(!missing_pair_refusal.valid && missing_pair_refusal.reason.find("complementarity")!=std::string::npos,
+        "shared binding requires full actual KKT complementarity without running any seed search");
+  const auto shifted_binding=cuts::bind_original_kkt(reordered_target,reordered,reordered,5);
+  check(!shifted_binding.valid && shifted_binding.resource_dual_columns.empty(),
+        "shared binding refuses a shifted absolute dual block");
   const auto off=cuts::add_root_cuts(target,raw,raw,4,5.);
   check(!off.enabled && off.probes==0 && off.seed_lp_solves==0 && target.getNumRow()==rows,
         "default-off gate performs no work or target mutation");

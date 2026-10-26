@@ -1,6 +1,6 @@
 # Resource-core policy floors lifted by resource prices
 
-Research diagnostic only; no native changes or runtime claim. This uses standard
+Research diagnostic and default-off native source pending central validation; no runtime claim. This uses standard
 primal/dual weak duality and feasible-policy certificates. No novelty is claimed.
 It differs from the previous price-simplex item mixing and leader-price RLT:
 those relax each item's competitive product using a feasible upper U. The rows
@@ -136,7 +136,7 @@ probe selection and validity use stored follower profits in the original y
 columns.
 
 For a minimal prototype, reuse a single root probe and its support for guidance,
-then at most one reduced weighted-policy synthesis and <=k tiny consumption
+then at most three reduced weighted-policy syntheses and bounded tiny consumption
 LPs inside a fixed charged deadline. Cache identical supports. Append the row
 only after its coefficient/RHS enclosure and actual represented violation have
 passed. Preserve default off and branch policy. Do not reserve existing cut
@@ -145,4 +145,65 @@ matching budget control. A static row can be published to the existing global
 menu once verified original KKT dual columns survive its identity mapping.
 The menu's existing conic producer assumes original **primal** prefix only, so
 it cannot extract these dual rows without a separate certified producer path.
-No native implementation is authorized or supplied at this stage.
+Native implementation is now source-prepared in `resource_core_price_floor.{h,cpp}`; central validation and actual current-root mechanism checks are pending. No native build or LP test was run during the active private-rank timing campaign.
+
+
+## Related primary literature
+
+Kleinert, Labbé, Plein and Schmidt, *Closing the Gap in Linear Bilevel
+Optimization: A New Valid Primal-Dual Inequality*, Section3, equations4–7,
+already derive primal-dual inequalities by applying strong duality and bounding
+bilinear coefficients, including local variants. See the
+[author preprint](https://optimization-online.org/wp-content/uploads/2020/06/7826.pdf).
+The present candidate shares that general principle and combines a
+reduced-resource policy guarantee with certified resource-consumption bounds.
+The limited literature check has not located this exact resource-core row;
+that is not evidence of publication novelty.
+
+## Native default-off source status
+
+`HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS=1` runs this eager LP-LP producer.
+`HBS_RESOURCE_CORE_PRICE_FLOOR_CORES=0` is the explicit matched full-floor-only
+control; the default3 permits three reduced-core rounds. The first full-core
+call uses the same fixed maximum3s/8trials in both arms and runs before reading
+any support point. It does not change the existing radial owner's caches.
+Every reduced-core floor appears only with all omitted-price penalties.
+The shared global maximum is10s/200000simplex iterations/10total rows. Usage
+LPs use at most.2s each, probe at most.5s; all are serial under the normal
+auxiliary thread policy. Lower policy certificates come from the established
+`optimized_radial_bound::compute_bound`, with all core terms verified. All
+upper consumption certificates are re-evaluated outwardly independent of LP
+status; a zero-multiplier fallback covers every omitted resource. Positive
+tiny coefficients are rounded up past the actual backend threshold, never
+silently dropped. Negative tiny coefficients can be dropped because every
+bound resource dual is nonnegative.
+
+The `[resource-core-price-floor]` line separates `full_rows`, `core_rows`
+(alias`reduced_added`), `cores`(alias`core_attempts`), full-policy trials/LPs/
+iterations, all policy/usage/probe counts, `first_probe_objective` after the
+full row, and `last_probe_objective` after the latest captured prefix. These are
+plain original-KKT LP clones with annotations cleared only in the clone, **not**
+native first-root-LP or main rootdone bounds. Only an optimal plain probe
+counts as a capture; interrupted or infeasible LP states never become reported
+closure objectives. The direct simplex iteration cap
+is honored on every such probe; annotated MIP probes are not used because the
+MIP first-LP path resets that limit. All policy, usage and probe solves count
+toward the common max200 LP-call allowance. A final
+probe after the last reduced row is attempted if the shared allowance remains;
+`final_capture=1` identifies that closure measurement. An unavailable final
+point must not be interpreted as no bound gain. The matching benchmark must
+compare every member of the complete detected cohort and retain failures.
+
+
+The native test includes a deterministic live compensated-row instrument with
+positive dense resources F=(2,1/4;1/4,2), b=(1,1), and a leader row xsum<=0.
+The true unrestricted KKT optimum has y=(4/9,4/9), lambda=(4/9,4/9).
+A private test target face fixes resource prices to(4/9,0): its LP remains
+feasible under the identical full floor8/9, while a singleton-core floor
+approaching11/8 must remove it. This tests actual publication and strict LP
+content, and the original genuine KKT optimum is checked against every emitted
+row separately. It does not establish runtime or root-bound progress on OR.
+Zero-price ordinary probes choose the deterministic tightest normalized
+resource as a fallback core; `fallback_cores` records that guidance. A support
+already equal to the full resource set or previously processed stops the
+bounded search rather than silently relabeling the full floor as a core gain.

@@ -7,6 +7,22 @@
 #include <vector>
 class Highs;
 namespace highs::bilevel::core::packing_price_mixing_cuts {
+// Original-space binding for global packing KKT inequalities. Detection is
+// internal: callers cannot supply reordered coefficients with a stale dual
+// map. The returned resource columns have the same order as data's rows/b.
+// No environment reads, LP calls, probes, upper seeds, or target mutation.
+struct KktBinding {
+  bool valid = false;
+  vector_price_bound::Data data;
+  std::vector<int> resource_dual_columns;
+  std::string reason;
+};
+KktBinding bind_original_kkt(
+    const Highs& target, const util::InstanceData& raw,
+    const util::InstanceData& built, int first_dual_var_idx,
+    const vector_price_bound::Settings& detection_settings =
+        vector_price_bound::Settings());
+
 struct Settings {
   double time_limit = 10.;
   double seed_time_limit = 1.;

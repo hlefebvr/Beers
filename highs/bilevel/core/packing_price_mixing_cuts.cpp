@@ -308,6 +308,23 @@ bool append(Highs& target, const Data& data, int nx, const std::vector<int>& pri
 }
 }
 
+KktBinding bind_original_kkt(
+    const Highs& target, const util::InstanceData& raw,
+    const util::InstanceData& built, int first,
+    const vector_price_bound::Settings& detection_settings) {
+  KktBinding result;
+  Data data;
+  std::vector<int> resource_columns;
+  if (!vector_price_bound::detect(raw,data,result.reason,detection_settings) ||
+      !bind_kkt(target,raw,built,first,data,resource_columns,result.reason))
+    return result;
+  result.data=std::move(data);
+  result.resource_dual_columns=std::move(resource_columns);
+  result.valid=true;
+  result.reason="verified canonical original packing KKT binding";
+  return result;
+}
+
 bool enabled() { return util::hbs_env_on("HBS_PACKING_PRICE_MIXING_CUTS",false); }
 int root_round_limit() {
   const char* value=std::getenv("HBS_PACKING_PRICE_MIXING_ROUNDS");

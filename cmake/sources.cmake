@@ -436,6 +436,7 @@ set(highs_sources
     bilevel/core/radial_cglp_cuts.cpp
     bilevel/core/radial_value_cglp.cpp
     bilevel/core/packing_maximality_cuts.cpp
+    bilevel/core/resource_core_price_floor.cpp
     bilevel/core/packing_price_mixing_cuts.cpp
     bilevel/core/packing_cut_policy.cpp
     bilevel/core/conic_exchange_cuts.cpp
@@ -623,6 +624,7 @@ set(highs_headers
     bilevel/core/radial_cglp_cuts.h
     bilevel/core/radial_value_cglp.h
     bilevel/core/packing_maximality_cuts.h
+    bilevel/core/resource_core_price_floor.h
     bilevel/core/packing_price_mixing_cuts.h
     bilevel/core/packing_cut_policy.h
     bilevel/core/conic_exchange_cuts.h

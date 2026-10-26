@@ -91,10 +91,11 @@ def main():
                 record.update(frozen.new_diagnostics(text))
                 previous = saved['runs'][run]['records'][case]
                 # Later private-delivery diagnostics are absent from this frozen schema.
-                assert all(record[k] == 0 for k in record if k.startswith('private_'))
-                comparable = {k: v for k, v in record.items() if not k.startswith('private_')}
+                assert all(record[k] == 0 for k in record if k.startswith(('private_', 'core_')))
+                comparable = {k: v for k, v in record.items() if not k.startswith(('private_', 'core_'))}
                 assert comparable['new_diagnostics'].get('private', []) == []
-                comparable['new_diagnostics'] = {k: v for k, v in comparable['new_diagnostics'].items() if k != 'private'}
+                assert comparable['new_diagnostics'].get('core', []) == []
+                comparable['new_diagnostics'] = {k: v for k, v in comparable['new_diagnostics'].items() if k not in {'private', 'core'}}
                 assert all(comparable[k] == previous[k] for k in comparable), (run, case)
                 assert record['conic_floor_cap_added'] == record['menu_registered'] == 0
                 assert record['conic_rank_added'] == 0

@@ -21,6 +21,7 @@
 #include <bilevel/core/radial_value_cglp.h>
 #include <bilevel/core/packing_maximality_cuts.h>
 #include <bilevel/core/packing_price_mixing_cuts.h>
+#include <bilevel/core/resource_core_price_floor.h>
 #include <bilevel/core/packing_cut_policy.h>
 #include <bilevel/core/conic_exchange_cuts.h>
 
@@ -64,6 +65,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             radial_value_cglp::enabled() ||
             packing_maximality_cuts::enabled() ||
             packing_price_mixing_cuts::enabled() ||
+            resource_core_price_floor::enabled() ||
             (relaxation_mode_ == RelaxationMode::LP_LP && conic_policy.has_work()) ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
@@ -1097,6 +1099,23 @@ KktReformulation::add_packing_price_mixing_root_cuts(Real wall_cap)
         packing_price_mixing_cuts::Settings settings;
         settings.max_rounds = packing_price_mixing_cuts::root_round_limit();
         return packing_price_mixing_cuts::add_root_cuts(model_,
+            *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_resource_core_price_root_cuts(Real wall_cap)
+      {
+        if (!resource_core_price_floor::enabled()) return 0;
+        if (relaxation_mode_ != RelaxationMode::LP_LP) {
+          std::cout << "[resource-core-price-floor] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          return 0;
+        }
+        if (!response_certificate_data_) return 0;
+        resource_core_price_floor::Settings settings;
+        settings.max_cores = resource_core_price_floor::core_limit();
+        // Reduced-core guarantees are conditional on their price penalties;
+        // they must never populate radial_certified_floor_ or another global floor.
+        return resource_core_price_floor::add_root_cuts(model_,
             *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings).added;
       }
 
