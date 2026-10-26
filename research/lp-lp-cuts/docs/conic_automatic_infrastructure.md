@@ -1,9 +1,15 @@
 # Automatic conic policy infrastructure: release profile remains disabled
 
-Source status, 2026-10-26: automatic activation plumbing and tests are written,
-but no build or test execution occurred during the private-pin timing runs.
-`conic_automatic_profile()` deliberately returns `kDisabled`. Root review and
-full validation remain required before a commit or any default activation.
+Validation status, 2026-10-26: source `1fd2ba312` passed Release configure/build,
+the focused tests, all222 registered bilevel cases,116 ordinary cases
+(2071 assertions), and C API. Independent source review found no required
+fixes. The before/after CLI checks retain six optimal objective pairs: hp1
+in both LP-LP/MIP-LP with parent off/on, and general20 in LP-LP off/on.
+An additional general20 MIP-LP baseline diagnostic hit30s and is retained,
+not counted as a correctness pair. [All validation artifacts](../results/automatic_conic_infrastructure_validation/validation-summary.json)
+and [mode checks](../results/automatic_conic_infrastructure_validation/mode_comparison.json)
+are saved. `conic_automatic_profile()` deliberately remains `kDisabled`.
+No non-disabled release profile has an end-to-end runtime validation.
 
 The fixed structural class still contains all seven independently verified
 models: the five OR15 cases plus `pb6.dat-50` and `sento1.dat-50`. No item
@@ -73,7 +79,7 @@ was added. A zero conic seconds/rounds/cut allowance also suppresses the bundle'
 automatic RP addition, while independent RP requests/policies keep their
 existing semantics.
 
-## Written validation controls, not yet executed
+## Executed validation controls
 
 - Pure policy tests cover held/unit/bundled profiles, parent unset/off/on,
   child overrides and invalid values, zero effort, mode/type distinctions,
@@ -91,8 +97,8 @@ existing semantics.
   wrong class, integer target, stale name, zero work, conflicting modes,
   and preservation of original types/pair indices.
 
-After timing, build this exact changed worktree, run the focused policy/conic/
-radial tests and the registered bilevel suite, then ordinary checks as needed
-for integration. Validate both LP-LP and MIP-LP behavior. The previously sealed
-pins do not validate this new source. No staging or commit was made by this
-task; release activation still requires a separate root decision.
+The central build and validation above used the exact checkpoint source,
+separately from all previously sealed timing pins. Pure non-disabled policy
+tests plus explicit producer overrides do not establish end-to-end automatic
+release behavior. The default remains disabled pending a useful measured
+profile and its integration checks.

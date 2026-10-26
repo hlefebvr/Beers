@@ -1,0 +1,123 @@
+{
+  "completed_optimal_pairs": 6,
+  "records": [
+    {
+      "model": "general20-20-10-20-20-4",
+      "mode": "lp-lp",
+      "parent": "0",
+      "version": "after",
+      "status": "Optimal",
+      "primal": -201.513513514,
+      "log": "general20-20-10-20-20-4-lp-lp-0-after.log.gz"
+    },
+    {
+      "model": "general20-20-10-20-20-4",
+      "mode": "lp-lp",
+      "parent": "0",
+      "version": "before",
+      "status": "Optimal",
+      "primal": -201.513513514,
+      "log": "general20-20-10-20-20-4-lp-lp-0-before.log.gz"
+    },
+    {
+      "model": "general20-20-10-20-20-4",
+      "mode": "lp-lp",
+      "parent": "1",
+      "version": "after",
+      "status": "Optimal",
+      "primal": -201.513513514,
+      "log": "general20-20-10-20-20-4-lp-lp-1-after.log.gz"
+    },
+    {
+      "model": "general20-20-10-20-20-4",
+      "mode": "lp-lp",
+      "parent": "1",
+      "version": "before",
+      "status": "Optimal",
+      "primal": -201.513513514,
+      "log": "general20-20-10-20-20-4-lp-lp-1-before.log.gz"
+    },
+    {
+      "model": "general20-20-10-20-20-4",
+      "mode": "mip-lp",
+      "parent": "0",
+      "version": "before",
+      "status": "Time limit reached",
+      "primal": 99809.4539437,
+      "log": "general20-20-10-20-20-4-mip-lp-0-before.log.gz"
+    },
+    {
+      "model": "hp1.dat-100",
+      "mode": "lp-lp",
+      "parent": "0",
+      "version": "after",
+      "status": "Optimal",
+      "primal": 1494.22463768,
+      "log": "hp1.dat-100-lp-lp-0-after.log.gz"
+    },
+    {
+      "model": "hp1.dat-100",
+      "mode": "lp-lp",
+      "parent": "0",
+      "version": "before",
+      "status": "Optimal",
+      "primal": 1494.22463768,
+      "log": "hp1.dat-100-lp-lp-0-before.log.gz"
+    },
+    {
+      "model": "hp1.dat-100",
+      "mode": "lp-lp",
+      "parent": "1",
+      "version": "after",
+      "status": "Optimal",
+      "primal": 1494.22463768,
+      "log": "hp1.dat-100-lp-lp-1-after.log.gz"
+    },
+    {
+      "model": "hp1.dat-100",
+      "mode": "lp-lp",
+      "parent": "1",
+      "version": "before",
+      "status": "Optimal",
+      "primal": 1494.22463768,
+      "log": "hp1.dat-100-lp-lp-1-before.log.gz"
+    },
+    {
+      "model": "hp1.dat-100",
+      "mode": "mip-lp",
+      "parent": "0",
+      "version": "after",
+      "status": "Optimal",
+      "primal": 1536.0,
+      "log": "hp1.dat-100-mip-lp-0-after.log.gz"
+    },
+    {
+      "model": "hp1.dat-100",
+      "mode": "mip-lp",
+      "parent": "0",
+      "version": "before",
+      "status": "Optimal",
+      "primal": 1536.0,
+      "log": "hp1.dat-100-mip-lp-0-before.log.gz"
+    },
+    {
+      "model": "hp1.dat-100",
+      "mode": "mip-lp",
+      "parent": "1",
+      "version": "after",
+      "status": "Optimal",
+      "primal": 1536.0,
+      "log": "hp1.dat-100-mip-lp-1-after.log.gz"
+    },
+    {
+      "model": "hp1.dat-100",
+      "mode": "mip-lp",
+      "parent": "1",
+      "version": "before",
+      "status": "Optimal",
+      "primal": 1536.0,
+      "log": "hp1.dat-100-mip-lp-1-before.log.gz"
+    }
+  ],
+  "note": "hp1: both LP-LP/MIP-LP, parent off/on before/after optimal. General20: LP-LP off/on pairs optimal. Additional general20 MIP-LP baseline diagnostic hits30s; retained, not counted as a correctness pair, no after run."
+}
