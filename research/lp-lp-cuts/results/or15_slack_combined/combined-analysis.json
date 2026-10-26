@@ -1,0 +1,2278 @@
+{
+  "source_commit": "417c94880bb618baa185df01ceb88065ac29581a",
+  "audit_utc": "2026-10-26T02:40:27.481530+00:00",
+  "integrity": {
+    "complete_logs": 45,
+    "preflights_passed": 54,
+    "pin_files_checked": 7,
+    "pin_manifest": {
+      "highs-bilevel.real": "1d3d7e588c50ec7562d3d941c220efaf0a8934ad9aa097c939ae2cd5a20e7922",
+      "source.txt": "01b269d2b7012e1b55f25b44bc5b7fce2862fe21d5823f6f1422b6149c9f4ddf",
+      "highs-bilevel.git-commit": "68b01579b958db7f917c8bd3cb5ecb9d59811195ce9493955a94eabfdfea0c72",
+      "CMakeCache.txt": "4072bdc1fe5ccaa508460dad70488690de0c89c887bb254a3b612f13717bc7db",
+      "highs-bilevel": "a5fed5c84dbd9a24cca2d2cde3007ec9d2d6d4c224f6ab04e05fd5438cdd1c19",
+      "ldd.txt": "c53ae8a6f67864ea15d852c36bfd79813c964ff70e124498d80174a39b592554",
+      "libhighs.so.1.15.1": "36ea294adc3557a66f98a540b36ab71d7dbd5b14aa6235c3c1054592341a08ad"
+    },
+    "input_manifest_unique_files": 80,
+    "raw_status_exit_time_counters_verified": true,
+    "all_saved_run_pair_flags": 0,
+    "all36_cross_arm_pair_objective_flags": 0,
+    "task_db_rows_labels_dirs": [
+      388,
+      388,
+      345
+    ],
+    "live_db_rows_labels_dirs": [
+      282,
+      282,
+      239
+    ],
+    "missing_live_labels": [],
+    "same_pin_args_verified": true,
+    "all9_run_labels_present": true,
+    "external_comparator_routes_verified": true
+  },
+  "comparisons": {
+    "slack__unit10": {
+      "candidate": "slack",
+      "control": "unit10",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 4,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [
+        "OR30x100-0.50_7.dat-50"
+      ],
+      "faster": 1,
+      "slower": 3,
+      "common_stats": {
+        "1": {
+          "candidate": 157.39903056774406,
+          "control": 153.502372155018,
+          "ratio": 1.0253850045313366
+        },
+        "10": {
+          "candidate": 157.6104890838837,
+          "control": 153.66477826811425,
+          "ratio": 1.0256773924398275
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 179.10066423427327,
+          "control": 175.1076971161755,
+          "ratio": 1.0228029217667607
+        },
+        "10": {
+          "candidate": 179.54541932018455,
+          "control": 175.51758102216994,
+          "ratio": 1.0229483466816116
+        }
+      },
+      "regressions": [
+        {
+          "instance": "OR30x100-0.50_10.dat-50",
+          "candidate_time": 135.1,
+          "control_time": 134.21,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_5.dat-50",
+          "candidate_time": 122.65,
+          "control_time": 121.26,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_7.dat-50",
+          "candidate_time": 300.0,
+          "control_time": 296.27,
+          "candidate_status": "Time limit reached",
+          "lost": true
+        },
+        {
+          "instance": "OR30x100-0.50_9.dat-50",
+          "candidate_time": 221.65,
+          "control_time": 200.57,
+          "candidate_status": "Optimal",
+          "lost": false
+        }
+      ]
+    },
+    "slack__unit": {
+      "candidate": "slack",
+      "control": "unit",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 4,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [
+        "OR30x100-0.50_7.dat-50"
+      ],
+      "faster": 1,
+      "slower": 3,
+      "common_stats": {
+        "1": {
+          "candidate": 157.39903056774406,
+          "control": 153.69401184282478,
+          "ratio": 1.0241064611463733
+        },
+        "10": {
+          "candidate": 157.6104890838837,
+          "control": 153.8865543090665,
+          "ratio": 1.0241992212479982
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 179.10066423427327,
+          "control": 174.64690351891338,
+          "ratio": 1.025501515489953
+        },
+        "10": {
+          "candidate": 179.54541932018455,
+          "control": 175.06893638041683,
+          "ratio": 1.0255698299899447
+        }
+      },
+      "regressions": [
+        {
+          "instance": "OR30x100-0.50_10.dat-50",
+          "candidate_time": 135.1,
+          "control_time": 134.33,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_5.dat-50",
+          "candidate_time": 122.65,
+          "control_time": 116.32,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_7.dat-50",
+          "candidate_time": 300.0,
+          "control_time": 290.95,
+          "candidate_status": "Time limit reached",
+          "lost": true
+        },
+        {
+          "instance": "OR30x100-0.50_9.dat-50",
+          "candidate_time": 221.65,
+          "control_time": 189.98,
+          "candidate_status": "Optimal",
+          "lost": false
+        }
+      ]
+    },
+    "slack__control": {
+      "candidate": "slack",
+      "control": "control",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 4,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [
+        "OR30x100-0.50_7.dat-50"
+      ],
+      "faster": 2,
+      "slower": 2,
+      "common_stats": {
+        "1": {
+          "candidate": 157.39903056774406,
+          "control": 157.9863264490444,
+          "ratio": 0.9962826157522577
+        },
+        "10": {
+          "candidate": 157.6104890838837,
+          "control": 158.06117930577082,
+          "ratio": 0.997148634320795
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 179.10066423427327,
+          "control": 179.34811105055954,
+          "ratio": 0.9986202987316855
+        },
+        "10": {
+          "candidate": 179.54541932018455,
+          "control": 179.66047719774852,
+          "ratio": 0.9993595815876781
+        }
+      },
+      "regressions": [
+        {
+          "instance": "OR30x100-0.50_6.dat-50",
+          "candidate_time": 167.01,
+          "control_time": 160.62,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_7.dat-50",
+          "candidate_time": 300.0,
+          "control_time": 297.62,
+          "candidate_status": "Time limit reached",
+          "lost": true
+        },
+        {
+          "instance": "OR30x100-0.50_9.dat-50",
+          "candidate_time": 221.65,
+          "control_time": 195.74,
+          "candidate_status": "Optimal",
+          "lost": false
+        }
+      ]
+    },
+    "slack-radial__unit10-radial": {
+      "candidate": "slack-radial",
+      "control": "unit10-radial",
+      "common": [
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 5,
+      "control_solved": 4,
+      "gained": [
+        "OR30x100-0.50_10.dat-50"
+      ],
+      "lost": [],
+      "faster": 2,
+      "slower": 2,
+      "common_stats": {
+        "1": {
+          "candidate": 167.12262557227677,
+          "control": 181.0755272554448,
+          "ratio": 0.9229442990190245
+        },
+        "10": {
+          "candidate": 167.19902703783032,
+          "control": 181.49427404610648,
+          "ratio": 0.9212358236456285
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 160.52406721578214,
+          "control": 200.33281236681057,
+          "ratio": 0.801286945055519
+        },
+        "10": {
+          "candidate": 160.6112674819685,
+          "control": 200.86134517552912,
+          "ratio": 0.7996126250255527
+        }
+      },
+      "regressions": [
+        {
+          "instance": "OR30x100-0.50_5.dat-50",
+          "candidate_time": 134.34,
+          "control_time": 116.63,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_6.dat-50",
+          "candidate_time": 172.88,
+          "control_time": 168.49,
+          "candidate_status": "Optimal",
+          "lost": false
+        }
+      ]
+    },
+    "slack-radial__unit-radial": {
+      "candidate": "slack-radial",
+      "control": "unit-radial",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 5,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [],
+      "faster": 2,
+      "slower": 3,
+      "common_stats": {
+        "1": {
+          "candidate": 160.52406721578214,
+          "control": 166.5332651804547,
+          "ratio": 0.9639159302007259
+        },
+        "10": {
+          "candidate": 160.6112674819685,
+          "control": 166.83648555533165,
+          "ratio": 0.9626867105678839
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 160.52406721578214,
+          "control": 166.5332651804547,
+          "ratio": 0.9639159302007259
+        },
+        "10": {
+          "candidate": 160.6112674819685,
+          "control": 166.83648555533165,
+          "ratio": 0.9626867105678839
+        }
+      },
+      "regressions": [
+        {
+          "instance": "OR30x100-0.50_10.dat-50",
+          "candidate_time": 136.62,
+          "control_time": 129.97,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_5.dat-50",
+          "candidate_time": 134.34,
+          "control_time": 125.67,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_6.dat-50",
+          "candidate_time": 172.88,
+          "control_time": 163.31,
+          "candidate_status": "Optimal",
+          "lost": false
+        }
+      ]
+    },
+    "slack-radial__radial": {
+      "candidate": "slack-radial",
+      "control": "radial",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 5,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [],
+      "faster": 3,
+      "slower": 2,
+      "common_stats": {
+        "1": {
+          "candidate": 160.52406721578214,
+          "control": 178.64796834318403,
+          "ratio": 0.8985496376170047
+        },
+        "10": {
+          "candidate": 160.6112674819685,
+          "control": 179.15751945163035,
+          "ratio": 0.8964807504232662
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 160.52406721578214,
+          "control": 178.64796834318403,
+          "ratio": 0.8985496376170047
+        },
+        "10": {
+          "candidate": 160.6112674819685,
+          "control": 179.15751945163035,
+          "ratio": 0.8964807504232662
+        }
+      },
+      "regressions": [
+        {
+          "instance": "OR30x100-0.50_10.dat-50",
+          "candidate_time": 136.62,
+          "control_time": 131.81,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_5.dat-50",
+          "candidate_time": 134.34,
+          "control_time": 111.52,
+          "candidate_status": "Optimal",
+          "lost": false
+        }
+      ]
+    },
+    "slack-radial__control": {
+      "candidate": "slack-radial",
+      "control": "control",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 5,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [],
+      "faster": 4,
+      "slower": 1,
+      "common_stats": {
+        "1": {
+          "candidate": 160.52406721578214,
+          "control": 179.34811105055954,
+          "ratio": 0.8950418617485703
+        },
+        "10": {
+          "candidate": 160.6112674819685,
+          "control": 179.66047719774852,
+          "ratio": 0.8939710613435978
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 160.52406721578214,
+          "control": 179.34811105055954,
+          "ratio": 0.8950418617485703
+        },
+        "10": {
+          "candidate": 160.6112674819685,
+          "control": 179.66047719774852,
+          "ratio": 0.8939710613435978
+        }
+      },
+      "regressions": [
+        {
+          "instance": "OR30x100-0.50_6.dat-50",
+          "candidate_time": 172.88,
+          "control_time": 160.62,
+          "candidate_status": "Optimal",
+          "lost": false
+        }
+      ]
+    },
+    "unit10__unit": {
+      "candidate": "unit10",
+      "control": "unit",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 5,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [],
+      "faster": 2,
+      "slower": 3,
+      "common_stats": {
+        "1": {
+          "candidate": 175.1076971161755,
+          "control": 174.64690351891338,
+          "ratio": 1.002638429814544
+        },
+        "10": {
+          "candidate": 175.51758102216994,
+          "control": 175.06893638041683,
+          "ratio": 1.0025626741729796
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 175.1076971161755,
+          "control": 174.64690351891338,
+          "ratio": 1.002638429814544
+        },
+        "10": {
+          "candidate": 175.51758102216994,
+          "control": 175.06893638041683,
+          "ratio": 1.0025626741729796
+        }
+      },
+      "regressions": [
+        {
+          "instance": "OR30x100-0.50_5.dat-50",
+          "candidate_time": 121.26,
+          "control_time": 116.32,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_7.dat-50",
+          "candidate_time": 296.27,
+          "control_time": 290.95,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_9.dat-50",
+          "candidate_time": 200.57,
+          "control_time": 189.98,
+          "candidate_status": "Optimal",
+          "lost": false
+        }
+      ]
+    },
+    "unit10-radial__unit-radial": {
+      "candidate": "unit10-radial",
+      "control": "unit-radial",
+      "common": [
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 4,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [
+        "OR30x100-0.50_10.dat-50"
+      ],
+      "faster": 1,
+      "slower": 3,
+      "common_stats": {
+        "1": {
+          "candidate": 181.0755272554448,
+          "control": 177.16949916804825,
+          "ratio": 1.022046842745159
+        },
+        "10": {
+          "candidate": 181.49427404610648,
+          "control": 177.48050009091867,
+          "ratio": 1.0226152955008108
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 200.33281236681057,
+          "control": 166.5332651804547,
+          "ratio": 1.2029597338989952
+        },
+        "10": {
+          "candidate": 200.86134517552912,
+          "control": 166.83648555533165,
+          "ratio": 1.2039413591514014
+        }
+      },
+      "regressions": [
+        {
+          "instance": "OR30x100-0.50_10.dat-50",
+          "candidate_time": 300.0,
+          "control_time": 129.97,
+          "candidate_status": "Time limit reached",
+          "lost": true
+        },
+        {
+          "instance": "OR30x100-0.50_6.dat-50",
+          "candidate_time": 168.49,
+          "control_time": 163.31,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_7.dat-50",
+          "candidate_time": 277.73,
+          "control_time": 269.53,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_9.dat-50",
+          "candidate_time": 196.77,
+          "control_time": 177.97,
+          "candidate_status": "Optimal",
+          "lost": false
+        }
+      ]
+    },
+    "rank__unit": {
+      "candidate": "rank",
+      "control": "unit",
+      "common": [
+        "OR30x100-0.50_10.dat-50",
+        "OR30x100-0.50_5.dat-50",
+        "OR30x100-0.50_6.dat-50",
+        "OR30x100-0.50_7.dat-50",
+        "OR30x100-0.50_9.dat-50"
+      ],
+      "candidate_solved": 5,
+      "control_solved": 5,
+      "gained": [],
+      "lost": [],
+      "faster": 2,
+      "slower": 3,
+      "common_stats": {
+        "1": {
+          "candidate": 182.4223280610814,
+          "control": 174.64690351891338,
+          "ratio": 1.044520826796829
+        },
+        "10": {
+          "candidate": 182.7131935564283,
+          "control": 175.06893638041683,
+          "ratio": 1.0436642692533464
+        }
+      },
+      "capped_stats": {
+        "1": {
+          "candidate": 182.4223280610814,
+          "control": 174.64690351891338,
+          "ratio": 1.044520826796829
+        },
+        "10": {
+          "candidate": 182.7131935564283,
+          "control": 175.06893638041683,
+          "ratio": 1.0436642692533464
+        }
+      },
+      "regressions": [
+        {
+          "instance": "OR30x100-0.50_10.dat-50",
+          "candidate_time": 141.47,
+          "control_time": 134.33,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_5.dat-50",
+          "candidate_time": 141.87,
+          "control_time": 116.32,
+          "candidate_status": "Optimal",
+          "lost": false
+        },
+        {
+          "instance": "OR30x100-0.50_9.dat-50",
+          "candidate_time": 203.17,
+          "control_time": 189.98,
+          "candidate_status": "Optimal",
+          "lost": false
+        }
+      ]
+    }
+  },
+  "records": [
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "control",
+      "time": 141.84,
+      "nodes": 218093.0,
+      "status": "Optimal",
+      "gap_pct": 0.00997,
+      "primal": 26734.7615271,
+      "dual": 26732.0969517,
+      "reference_lower": 26732.1393715,
+      "reference_upper": 26734.7615271,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-control-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": null,
+      "root_bound": 17855.6,
+      "load": [
+        1.07,
+        3.02
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "radial",
+      "time": 131.81,
+      "nodes": 230430.0,
+      "status": "Optimal",
+      "gap_pct": 0.00993,
+      "primal": 26734.7615271,
+      "dual": 26732.1080795,
+      "reference_lower": 26732.1393715,
+      "reference_upper": 26734.7615271,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-radial-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": null,
+      "root_bound": 23670.9,
+      "load": [
+        1.21,
+        2.81
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "rank",
+      "time": 141.47,
+      "nodes": 211263.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "reference_lower": 26732.1393715,
+      "reference_upper": 26734.7615271,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-rank-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "10",
+        "rank_added": "2",
+        "rank_candidates": "155",
+        "rank_certified": "9",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "61",
+        "certified": "10",
+        "iterations": "1592",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.103153",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17855.6,
+      "load": [
+        1.34,
+        2.96
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "slack",
+      "time": 135.1,
+      "nodes": 201715.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897011,
+      "reference_lower": 26732.1393715,
+      "reference_upper": 26734.7615271,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-slack-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "10",
+        "slack_candidates": "637",
+        "slack_certified": "10",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "50",
+        "certified": "10",
+        "iterations": "1533",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.106066",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17855.6,
+      "load": [
+        1.31,
+        2.98
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "slack-radial",
+      "time": 136.62,
+      "nodes": 239928.0,
+      "status": "Optimal",
+      "gap_pct": 0.00993,
+      "primal": 26734.7615271,
+      "dual": 26732.1079543,
+      "reference_lower": 26732.1393715,
+      "reference_upper": 26734.7615271,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-slack-radial-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "10",
+        "slack_candidates": "816",
+        "slack_certified": "19",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "62",
+        "certified": "10",
+        "iterations": "792",
+        "violation": "9058.56",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0724351",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 23670.9,
+      "load": [
+        1.46,
+        2.92
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "unit",
+      "time": 134.33,
+      "nodes": 226355.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "reference_lower": 26732.1393715,
+      "reference_upper": 26734.7615271,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-unit-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "60",
+        "certified": "10",
+        "iterations": "1567",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.106134",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17855.6,
+      "load": [
+        1.42,
+        3.16
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "unit-radial",
+      "time": 129.97,
+      "nodes": 226201.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "reference_lower": 26732.1393715,
+      "reference_upper": 26734.7615271,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-radial-controls-unit-radial-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "15",
+        "unit_added": "15",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "15",
+        "iterations": "1285",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.101024",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 23670.9,
+      "load": [
+        1.01,
+        2.79
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "unit10",
+      "time": 134.21,
+      "nodes": 226355.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "reference_lower": 26732.1393715,
+      "reference_upper": 26734.7615271,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-unit10-unit10-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "58",
+        "certified": "10",
+        "iterations": "1546",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.102665",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17855.6,
+      "load": [
+        1.45,
+        2.84
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "arm": "unit10-radial",
+      "time": 300.0,
+      "nodes": 546189.0,
+      "status": "Time limit reached",
+      "gap_pct": 1.98,
+      "primal": 26734.7615271,
+      "dual": 26204.6064067,
+      "reference_lower": 26732.1393715,
+      "reference_upper": 26734.7615271,
+      "exit_code": 3.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-radial-controls-unit10-radial-s0-300/OR30x100-0.50_10.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "75",
+        "certified": "10",
+        "iterations": "1061",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0933577",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 23670.9,
+      "load": [
+        1.38,
+        3.11
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "control",
+      "time": 139.67,
+      "nodes": 239792.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27393.4369582,
+      "dual": 27390.6979336,
+      "reference_lower": 27390.7010161,
+      "reference_upper": 27393.4369582,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-control-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": null,
+      "root_bound": 18429.9,
+      "load": [
+        1.07,
+        3.02
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "radial",
+      "time": 111.52,
+      "nodes": 214492.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 27393.4369582,
+      "dual": 27390.7019162,
+      "reference_lower": 27390.7010161,
+      "reference_upper": 27393.4369582,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-radial-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": null,
+      "root_bound": 24048.2,
+      "load": [
+        1.21,
+        2.73
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "rank",
+      "time": 141.87,
+      "nodes": 242410.0,
+      "status": "Optimal",
+      "gap_pct": 0.00991,
+      "primal": 27393.4369582,
+      "dual": 27390.7212002,
+      "reference_lower": 27390.7010161,
+      "reference_upper": 27393.4369582,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-rank-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "14",
+        "unit_added": "11",
+        "rank_added": "3",
+        "rank_candidates": "101",
+        "rank_certified": "3",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "63",
+        "certified": "11",
+        "iterations": "1668",
+        "violation": "2",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.107734",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18429.9,
+      "load": [
+        1.34,
+        2.96
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "slack",
+      "time": 122.65,
+      "nodes": 194826.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 27393.4369582,
+      "dual": 27390.7032435,
+      "reference_lower": 27390.7010161,
+      "reference_upper": 27393.4369582,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-slack-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "17",
+        "unit_added": "7",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "10",
+        "slack_candidates": "466",
+        "slack_certified": "18",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "64",
+        "certified": "7",
+        "iterations": "1690",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.113688",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18429.9,
+      "load": [
+        1.31,
+        2.98
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "slack-radial",
+      "time": 134.34,
+      "nodes": 241016.0,
+      "status": "Optimal",
+      "gap_pct": 0.0099,
+      "primal": 27393.4369582,
+      "dual": 27390.7259708,
+      "reference_lower": 27390.7010161,
+      "reference_upper": 27393.4369582,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-slack-radial-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "10",
+        "slack_candidates": "143",
+        "slack_certified": "10",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "43",
+        "certified": "10",
+        "iterations": "669",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0625754",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 24048.2,
+      "load": [
+        1.46,
+        2.92
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "unit",
+      "time": 116.32,
+      "nodes": 199256.0,
+      "status": "Optimal",
+      "gap_pct": 0.00991,
+      "primal": 27393.4369582,
+      "dual": 27390.7218665,
+      "reference_lower": 27390.7010161,
+      "reference_upper": 27393.4369582,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-unit-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "11",
+        "unit_added": "11",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "63",
+        "certified": "11",
+        "iterations": "1668",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.109656",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18429.9,
+      "load": [
+        1.42,
+        2.77
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "unit-radial",
+      "time": 125.67,
+      "nodes": 218946.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 27393.4369582,
+      "dual": 27390.7033914,
+      "reference_lower": 27390.7010161,
+      "reference_upper": 27393.4369582,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-radial-controls-unit-radial-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "20",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "98",
+        "certified": "20",
+        "iterations": "1378",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.101358",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 24048.2,
+      "load": [
+        1.01,
+        2.79
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "unit10",
+      "time": 121.26,
+      "nodes": 206260.0,
+      "status": "Optimal",
+      "gap_pct": 0.00996,
+      "primal": 27393.4369582,
+      "dual": 27390.7095348,
+      "reference_lower": 27390.7010161,
+      "reference_upper": 27393.4369582,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-unit10-unit10-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "54",
+        "certified": "10",
+        "iterations": "1600",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.105222",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18429.9,
+      "load": [
+        1.45,
+        2.79
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "arm": "unit10-radial",
+      "time": 116.63,
+      "nodes": 216634.0,
+      "status": "Optimal",
+      "gap_pct": 0.00994,
+      "primal": 27393.4369582,
+      "dual": 27390.7154066,
+      "reference_lower": 27390.7010161,
+      "reference_upper": 27393.4369582,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-radial-controls-unit10-radial-s0-300/OR30x100-0.50_5.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "49",
+        "certified": "10",
+        "iterations": "781",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0627951",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 24048.2,
+      "load": [
+        1.38,
+        2.81
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "control",
+      "time": 160.62,
+      "nodes": 290494.0,
+      "status": "Optimal",
+      "gap_pct": 0.00997,
+      "primal": 26443.0020662,
+      "dual": 26440.3647867,
+      "reference_lower": 26440.373141,
+      "reference_upper": 26443.0020662,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-control-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": null,
+      "root_bound": 17625.8,
+      "load": [
+        1.07,
+        3.01
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "radial",
+      "time": 206.83,
+      "nodes": 387706.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 26443.0020662,
+      "dual": 26440.3628262,
+      "reference_lower": 26440.373141,
+      "reference_upper": 26443.0020662,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-radial-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": null,
+      "root_bound": 22991.1,
+      "load": [
+        1.21,
+        2.95
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "rank",
+      "time": 170.5,
+      "nodes": 282069.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 26443.0020662,
+      "dual": 26440.3616415,
+      "reference_lower": 26440.373141,
+      "reference_upper": 26443.0020662,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-rank-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "11",
+        "unit_added": "10",
+        "rank_added": "1",
+        "rank_candidates": "214",
+        "rank_certified": "7",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "66",
+        "certified": "10",
+        "iterations": "1602",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.107453",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17625.8,
+      "load": [
+        1.34,
+        2.98
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "slack",
+      "time": 167.01,
+      "nodes": 287833.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 26443.0020662,
+      "dual": 26440.3635523,
+      "reference_lower": 26440.373141,
+      "reference_upper": 26443.0020662,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-slack-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "18",
+        "unit_added": "8",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "10",
+        "slack_candidates": "105",
+        "slack_certified": "10",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "64",
+        "certified": "8",
+        "iterations": "1498",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.114047",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17625.8,
+      "load": [
+        1.31,
+        3.04
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "slack-radial",
+      "time": 172.88,
+      "nodes": 308511.0,
+      "status": "Optimal",
+      "gap_pct": 0.00993,
+      "primal": 26443.0020662,
+      "dual": 26440.377516,
+      "reference_lower": 26440.373141,
+      "reference_upper": 26443.0020662,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-slack-radial-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "10",
+        "slack_candidates": "91",
+        "slack_certified": "10",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "42",
+        "certified": "10",
+        "iterations": "687",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0631445",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 22991.1,
+      "load": [
+        1.46,
+        3.02
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "unit",
+      "time": 187.86,
+      "nodes": 305696.0,
+      "status": "Optimal",
+      "gap_pct": 0.00989,
+      "primal": 26443.0020662,
+      "dual": 26440.3860642,
+      "reference_lower": 26440.373141,
+      "reference_upper": 26443.0020662,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-unit-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "11",
+        "unit_added": "11",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "63",
+        "certified": "11",
+        "iterations": "1671",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.108442",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17625.8,
+      "load": [
+        1.42,
+        3.06
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "unit-radial",
+      "time": 163.31,
+      "nodes": 296694.0,
+      "status": "Optimal",
+      "gap_pct": 0.00991,
+      "primal": 26443.0020662,
+      "dual": 26440.381444,
+      "reference_lower": 26440.373141,
+      "reference_upper": 26443.0020662,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-radial-controls-unit-radial-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "19",
+        "unit_added": "19",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "100",
+        "certified": "19",
+        "iterations": "1362",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.101969",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 22991.1,
+      "load": [
+        1.01,
+        3.1
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "unit10",
+      "time": 170.01,
+      "nodes": 287457.0,
+      "status": "Optimal",
+      "gap_pct": 0.0099,
+      "primal": 26443.0020662,
+      "dual": 26440.3835194,
+      "reference_lower": 26440.373141,
+      "reference_upper": 26443.0020662,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-unit10-unit10-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "50",
+        "certified": "10",
+        "iterations": "1549",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.103032",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 17625.8,
+      "load": [
+        1.45,
+        2.91
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "arm": "unit10-radial",
+      "time": 168.49,
+      "nodes": 308877.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 26443.0020662,
+      "dual": 26440.3578754,
+      "reference_lower": 26440.373141,
+      "reference_upper": 26443.0020662,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-radial-controls-unit10-radial-s0-300/OR30x100-0.50_6.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "75",
+        "certified": "10",
+        "iterations": "1146",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0941195",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 22991.1,
+      "load": [
+        1.38,
+        2.92
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "control",
+      "time": 297.62,
+      "nodes": 530676.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 27127.102853,
+      "dual": 27124.3923506,
+      "reference_lower": 27124.3969451,
+      "reference_upper": 27127.102853,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-control-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": null,
+      "root_bound": 18018.5,
+      "load": [
+        3.02,
+        1.21
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "radial",
+      "time": 289.59,
+      "nodes": 559169.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 27127.102853,
+      "dual": 27124.3935513,
+      "reference_lower": 27124.3969451,
+      "reference_upper": 27127.102853,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-radial-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": null,
+      "root_bound": 23376.2,
+      "load": [
+        2.73,
+        1.42
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "rank",
+      "time": 290.3,
+      "nodes": 515562.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27127.102853,
+      "dual": 27124.3907639,
+      "reference_lower": 27124.3969451,
+      "reference_upper": 27127.102853,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-rank-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "12",
+        "rank_added": "0",
+        "rank_candidates": "396",
+        "rank_certified": "1",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "56",
+        "certified": "12",
+        "iterations": "1453",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.104306",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18018.5,
+      "load": [
+        2.96,
+        1.31
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "slack",
+      "time": 300.0,
+      "nodes": 495708.0,
+      "status": "Time limit reached",
+      "gap_pct": 0.213,
+      "primal": 27127.102853,
+      "dual": 27069.2162255,
+      "reference_lower": 27124.3969451,
+      "reference_upper": 27127.102853,
+      "exit_code": 3.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-slack-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "10",
+        "slack_candidates": "162",
+        "slack_certified": "10",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "36",
+        "certified": "10",
+        "iterations": "978",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0727569",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 18018.5,
+      "load": [
+        2.98,
+        1.46
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "slack-radial",
+      "time": 191.86,
+      "nodes": 293682.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27127.102853,
+      "dual": 27124.3913786,
+      "reference_lower": 27124.3969451,
+      "reference_upper": 27127.102853,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-slack-radial-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "10",
+        "slack_candidates": "81",
+        "slack_certified": "10",
+        "rounds": "1",
+        "probes": "1",
+        "captures": "1",
+        "selector_solves": "24",
+        "certified": "10",
+        "iterations": "371",
+        "violation": "8774.41",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0330765",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 23376.2,
+      "load": [
+        2.92,
+        1.96
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "unit",
+      "time": 290.95,
+      "nodes": 515562.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27127.102853,
+      "dual": 27124.3907639,
+      "reference_lower": 27124.3969451,
+      "reference_upper": 27127.102853,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-unit-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "12",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "56",
+        "certified": "12",
+        "iterations": "1453",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.107129",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18018.5,
+      "load": [
+        2.77,
+        1.34
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "unit-radial",
+      "time": 269.53,
+      "nodes": 524861.0,
+      "status": "Optimal",
+      "gap_pct": 0.00992,
+      "primal": 27127.102853,
+      "dual": 27124.4107279,
+      "reference_lower": 27124.3969451,
+      "reference_upper": 27127.102853,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-radial-controls-unit-radial-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "20",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "49",
+        "certified": "20",
+        "iterations": "720",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0650725",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 23376.2,
+      "load": [
+        2.79,
+        1.38
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "unit10",
+      "time": 296.27,
+      "nodes": 524812.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 27127.102853,
+      "dual": 27124.396543,
+      "reference_lower": 27124.3969451,
+      "reference_upper": 27127.102853,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-unit10-unit10-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "37",
+        "certified": "10",
+        "iterations": "999",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0699121",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 18018.5,
+      "load": [
+        2.79,
+        1.39
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "arm": "unit10-radial",
+      "time": 277.73,
+      "nodes": 535362.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 27127.102853,
+      "dual": 27124.396543,
+      "reference_lower": 27124.3969451,
+      "reference_upper": 27127.102853,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-radial-controls-unit10-radial-s0-300/OR30x100-0.50_7.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "1",
+        "probes": "1",
+        "captures": "1",
+        "selector_solves": "24",
+        "certified": "10",
+        "iterations": "371",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0316271",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 23376.2,
+      "load": [
+        2.81,
+        1.88
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "control",
+      "time": 195.74,
+      "nodes": 322138.0,
+      "status": "Optimal",
+      "gap_pct": 0.00997,
+      "primal": 27632.5769088,
+      "dual": 27629.8213193,
+      "reference_lower": 27629.8217035,
+      "reference_upper": 27632.5769088,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-control-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": null,
+      "root_bound": 18282.0,
+      "load": [
+        3.02,
+        2.12
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "radial",
+      "time": 206.33,
+      "nodes": 401652.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 27632.5769088,
+      "dual": 27629.8181125,
+      "reference_lower": 27629.8217035,
+      "reference_upper": 27632.5769088,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-radial-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": null,
+      "root_bound": 23555.5,
+      "load": [
+        2.81,
+        2.13
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "rank",
+      "time": 203.17,
+      "nodes": 338473.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27632.5769088,
+      "dual": 27629.8145103,
+      "reference_lower": 27629.8217035,
+      "reference_upper": 27632.5769088,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-rank-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "15",
+        "unit_added": "12",
+        "rank_added": "3",
+        "rank_candidates": "108",
+        "rank_certified": "8",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "64",
+        "certified": "12",
+        "iterations": "1661",
+        "violation": "2",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.106564",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18282.0,
+      "load": [
+        2.96,
+        2.1
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "slack",
+      "time": 221.65,
+      "nodes": 352672.0,
+      "status": "Optimal",
+      "gap_pct": 0.00992,
+      "primal": 27632.5769088,
+      "dual": 27629.836735,
+      "reference_lower": 27629.8217035,
+      "reference_upper": 27632.5769088,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-slack-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "18",
+        "unit_added": "8",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "10",
+        "slack_candidates": "604",
+        "slack_certified": "11",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "65",
+        "certified": "8",
+        "iterations": "1553",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.111254",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18282.0,
+      "load": [
+        2.98,
+        2.11
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "slack-radial",
+      "time": 175.03,
+      "nodes": 332518.0,
+      "status": "Optimal",
+      "gap_pct": 0.00994,
+      "primal": 27632.5769088,
+      "dual": 27629.8305308,
+      "reference_lower": 27629.8217035,
+      "reference_upper": 27632.5769088,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-slack-radial-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "10",
+        "slack_candidates": "309",
+        "slack_certified": "10",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "51",
+        "certified": "10",
+        "iterations": "783",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.067849",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 23555.5,
+      "load": [
+        2.92,
+        2.13
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "unit",
+      "time": 189.98,
+      "nodes": 305303.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27632.5769088,
+      "dual": 27629.8144592,
+      "reference_lower": 27629.8217035,
+      "reference_upper": 27632.5769088,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-native-unit-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "12",
+        "unit_added": "12",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "64",
+        "certified": "12",
+        "iterations": "1661",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.106844",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18292.8,
+      "load": [
+        3.16,
+        2.29
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "unit-radial",
+      "time": 177.97,
+      "nodes": 316818.0,
+      "status": "Optimal",
+      "gap_pct": 0.00999,
+      "primal": 27632.5769088,
+      "dual": 27629.8167575,
+      "reference_lower": 27629.8217035,
+      "reference_upper": 27632.5769088,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-radial-controls-unit-radial-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "20",
+        "unit_added": "20",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "67",
+        "certified": "20",
+        "iterations": "1041",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.0912562",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 23555.5,
+      "load": [
+        2.79,
+        2.15
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "unit10",
+      "time": 200.57,
+      "nodes": 331171.0,
+      "status": "Optimal",
+      "gap_pct": 0.01,
+      "primal": 27632.5769088,
+      "dual": 27629.8145103,
+      "reference_lower": 27629.8217035,
+      "reference_upper": 27632.5769088,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-unit10-unit10-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "3",
+        "probes": "3",
+        "captures": "3",
+        "selector_solves": "49",
+        "certified": "10",
+        "iterations": "1520",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.104624",
+        "reason": "bounded conic exchange root rounds completed"
+      },
+      "root_bound": 18292.8,
+      "load": [
+        2.84,
+        2.06
+      ]
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "arm": "unit10-radial",
+      "time": 196.77,
+      "nodes": 377826.0,
+      "status": "Optimal",
+      "gap_pct": 0.00998,
+      "primal": 27632.5769088,
+      "dual": 27629.8204351,
+      "reference_lower": 27629.8217035,
+      "reference_upper": 27632.5769088,
+      "exit_code": 0.0,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-or15-slack-radial-controls-unit10-radial-s0-300/OR30x100-0.50_9.dat-50.log",
+      "diagnostics": {
+        "matched": "1",
+        "added": "10",
+        "unit_added": "10",
+        "rank_added": "0",
+        "rank_candidates": "0",
+        "rank_certified": "0",
+        "slack_added": "0",
+        "slack_candidates": "0",
+        "slack_certified": "0",
+        "rounds": "2",
+        "probes": "2",
+        "captures": "2",
+        "selector_solves": "38",
+        "certified": "10",
+        "iterations": "681",
+        "violation": "1",
+        "source": "annotated-root-joint-primal",
+        "seconds": "0.060349",
+        "reason": "conic exchange root cut allowance reached"
+      },
+      "root_bound": 23555.5,
+      "load": [
+        2.92,
+        2.37
+      ]
+    }
+  ]
+}
