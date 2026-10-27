@@ -87,8 +87,17 @@ int main() {
   check(cglp::certify(d,untrusted,mu,a,y).valid,
         "source public valid and cached profit fields are ignored in favor of recertification");
   untrusted.weights={10.}; untrusted.valid=true;
-  check(!cglp::certify(d,untrusted,mu,a,y).valid,
-        "fake valid source with no strict profit improvement is refused");
+  const auto rescaled=cglp::certify(d,untrusted,mu,a,y);
+  check(rescaled.valid && rescaled.certificate.source.weights.size()==1 &&
+        rescaled.certificate.source.weights[0]<1.,
+        "oversized source hint is legitimately repaired downward before strict profit certification");
+  auto no_gain=d; no_gain.p[0]=.25;
+  // Retained resource1 needs donor weight >=1/3, whose profit cost
+  // exceeds receiver profit1/4 even after legitimate hint rescaling.
+  const auto impossible=conic::certify_slack(no_gain,0,{1},untrusted.weights,0);
+  check(!impossible.valid && impossible.reason.find("strict profit gain")!=std::string::npos &&
+        !cglp::certify(no_gain,untrusted,mu,a,y).valid,
+        "fake valid source with no possible strict profit improvement is refused");
   auto wrong_terms=mu; wrong_terms.pop_back();
   check(!cglp::certify(d,source,wrong_terms,a,y).valid,
         "missing disjunction term cannot certify a common row");
