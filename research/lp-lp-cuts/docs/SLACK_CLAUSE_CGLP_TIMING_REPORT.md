@@ -76,6 +76,28 @@ OR `_5` is also faster with one-row in all seeds (135.24/134.16/121.29s versus 1
 
 No formal significance claim is made. This is a predefined seven-case, three-paired-seed study with trajectory and run-level variation. The promising pb6 result merits a further controlled repeat or a structural hypothesis; the present data do not establish a safe automatic trigger. More cuts are not consistently better, and root-only progress is not substituted for end-to-end performance.
 
+## First delivered source structure
+
+The first successful row is identical between the one-row and three-row profiles whenever either is active. Donor counts below are generation data, independently of time-limit completion. Term count equals donor-count+2; zero means no delivered row. These are retrospective descriptive groups of sources found at the captured point, not a validated automatic policy.
+
+| Instance | Seed0 donors / terms | Seed1 donors / terms | Seed2 donors / terms |
+|---|---:|---:|---:|
+| OR30x100-0.50_10.dat-50 | 0 / 0 | 1 / 3 | 1 / 3 |
+| OR30x100-0.50_5.dat-50 | 1 / 3 | 1 / 3 | 1 / 3 |
+| OR30x100-0.50_6.dat-50 | 1 / 3 | 3 / 5 | 1 / 3 |
+| OR30x100-0.50_7.dat-50 | 1 / 3 | 3 / 5 | 4 / 6 |
+| OR30x100-0.50_9.dat-50 | 3 / 5 | 3 / 5 | 2 / 4 |
+| pb6.dat-50 | 3 / 5 | 2 / 4 | 3 / 5 |
+| sento1.dat-50 | 2 / 4 | 2 / 4 | 1 / 3 |
+
+| First-source group | Pairs / common | One / off solves | Shift1 / shift10 | Gained / lost |
+|---|---:|---:|---:|---:|
+| inactive | 1 / 1 | 1 / 1 | 0.994765 / 0.994765 | 0 / 0 |
+| singleton-donor | 9 / 8 | 9 / 8 | 0.901234 / 0.900341 | 1 / 0 |
+| multiple-donors | 11 / 10 | 10 / 11 | 0.982986 / 0.993359 | 0 / 1 |
+
+The naturally defined singleton-donor group contains OR `_5` in all three seeds and the two active OR `_10` seeds, but also the OR `_6` seed0 regression and sento1 seed2 regression. All pb6 winners instead have multiple donors, as do all three OR `_9` regressions. Donor count alone therefore does not explain or safely select the favorable cases. A further matched repeat of the consistently favorable OR `_5` profile would test reproducibility; an automatic structural trigger needs additional evidence.
+
 ## Delivery, certification and timing
 
 | Arm | Delivered rows | Complete logged terms | Inactive cases | Final captured prefixes / flat | Preparation sum / max s | Module sum / max s |

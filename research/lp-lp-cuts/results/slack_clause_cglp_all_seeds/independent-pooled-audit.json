@@ -2096,6 +2096,328 @@
       "three_reason": "bounded native slack-clause CGLP preparation completed"
     }
   ],
+  "first_source_structure": [
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "donor_count": 0,
+      "term_count": 0,
+      "regime": "inactive"
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "donor_count": 1,
+      "term_count": 3,
+      "regime": "singleton-donor"
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "donor_count": 1,
+      "term_count": 3,
+      "regime": "singleton-donor"
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "donor_count": 1,
+      "term_count": 3,
+      "regime": "singleton-donor"
+    },
+    {
+      "seed": 0,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "donor_count": 3,
+      "term_count": 5,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 0,
+      "instance": "pb6.dat-50",
+      "donor_count": 3,
+      "term_count": 5,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 0,
+      "instance": "sento1.dat-50",
+      "donor_count": 2,
+      "term_count": 4,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "donor_count": 1,
+      "term_count": 3,
+      "regime": "singleton-donor"
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "donor_count": 1,
+      "term_count": 3,
+      "regime": "singleton-donor"
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "donor_count": 3,
+      "term_count": 5,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "donor_count": 3,
+      "term_count": 5,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 1,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "donor_count": 3,
+      "term_count": 5,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 1,
+      "instance": "pb6.dat-50",
+      "donor_count": 2,
+      "term_count": 4,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 1,
+      "instance": "sento1.dat-50",
+      "donor_count": 2,
+      "term_count": 4,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "donor_count": 1,
+      "term_count": 3,
+      "regime": "singleton-donor"
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "donor_count": 1,
+      "term_count": 3,
+      "regime": "singleton-donor"
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "donor_count": 1,
+      "term_count": 3,
+      "regime": "singleton-donor"
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "donor_count": 4,
+      "term_count": 6,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 2,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "donor_count": 2,
+      "term_count": 4,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 2,
+      "instance": "pb6.dat-50",
+      "donor_count": 3,
+      "term_count": 5,
+      "regime": "multiple-donors"
+    },
+    {
+      "seed": 2,
+      "instance": "sento1.dat-50",
+      "donor_count": 1,
+      "term_count": 3,
+      "regime": "singleton-donor"
+    }
+  ],
+  "source_regime_comparisons": {
+    "inactive": {
+      "base": "control",
+      "candidate": "one-row",
+      "pairs": 1,
+      "common": 1,
+      "base_solves": 1,
+      "candidate_solves": 1,
+      "gained": [],
+      "lost": [],
+      "faster": 1,
+      "slower": 0,
+      "ratios": {
+        "1": 0.9947654941373528,
+        "10": 0.9947654941373533
+      },
+      "capped_ratios": {
+        "1": 0.9947654941373528,
+        "10": 0.9947654941373533
+      },
+      "common_pair_ratios": [
+        {
+          "seed": 0,
+          "instance": "OR30x100-0.50_10.dat-50",
+          "ratio": 0.9947654941373534
+        }
+      ]
+    },
+    "singleton-donor": {
+      "base": "control",
+      "candidate": "one-row",
+      "pairs": 9,
+      "common": 8,
+      "base_solves": 8,
+      "candidate_solves": 9,
+      "gained": [
+        [
+          0,
+          "OR30x100-0.50_7.dat-50"
+        ]
+      ],
+      "lost": [],
+      "faster": 6,
+      "slower": 2,
+      "ratios": {
+        "1": 0.9012341078950357,
+        "10": 0.9003407929884775
+      },
+      "capped_ratios": {
+        "1": 0.9107868957707447,
+        "10": 0.9103746579707499
+      },
+      "common_pair_ratios": [
+        {
+          "seed": 0,
+          "instance": "OR30x100-0.50_5.dat-50",
+          "ratio": 0.9600340739689075
+        },
+        {
+          "seed": 0,
+          "instance": "OR30x100-0.50_6.dat-50",
+          "ratio": 1.0714240962345716
+        },
+        {
+          "seed": 1,
+          "instance": "OR30x100-0.50_10.dat-50",
+          "ratio": 0.9348410357259915
+        },
+        {
+          "seed": 1,
+          "instance": "OR30x100-0.50_5.dat-50",
+          "ratio": 0.5856469355683603
+        },
+        {
+          "seed": 2,
+          "instance": "OR30x100-0.50_10.dat-50",
+          "ratio": 0.8575960732670898
+        },
+        {
+          "seed": 2,
+          "instance": "OR30x100-0.50_5.dat-50",
+          "ratio": 0.961474435196195
+        },
+        {
+          "seed": 2,
+          "instance": "OR30x100-0.50_6.dat-50",
+          "ratio": 0.9258334720142009
+        },
+        {
+          "seed": 2,
+          "instance": "sento1.dat-50",
+          "ratio": 1.0133022490400438
+        }
+      ]
+    },
+    "multiple-donors": {
+      "base": "control",
+      "candidate": "one-row",
+      "pairs": 11,
+      "common": 10,
+      "base_solves": 11,
+      "candidate_solves": 10,
+      "gained": [],
+      "lost": [
+        [
+          2,
+          "OR30x100-0.50_7.dat-50"
+        ]
+      ],
+      "faster": 5,
+      "slower": 5,
+      "ratios": {
+        "1": 0.9829860125882031,
+        "10": 0.9933594552348501
+      },
+      "capped_ratios": {
+        "1": 0.9849492578555599,
+        "10": 0.9944539644603461
+      },
+      "common_pair_ratios": [
+        {
+          "seed": 0,
+          "instance": "OR30x100-0.50_9.dat-50",
+          "ratio": 1.0907589907641504
+        },
+        {
+          "seed": 0,
+          "instance": "pb6.dat-50",
+          "ratio": 0.8409714061887974
+        },
+        {
+          "seed": 0,
+          "instance": "sento1.dat-50",
+          "ratio": 1.0924929541378428
+        },
+        {
+          "seed": 1,
+          "instance": "OR30x100-0.50_6.dat-50",
+          "ratio": 0.8763316582914572
+        },
+        {
+          "seed": 1,
+          "instance": "OR30x100-0.50_7.dat-50",
+          "ratio": 1.0725159247129952
+        },
+        {
+          "seed": 1,
+          "instance": "OR30x100-0.50_9.dat-50",
+          "ratio": 1.0321849501359928
+        },
+        {
+          "seed": 1,
+          "instance": "pb6.dat-50",
+          "ratio": 0.8108776266996292
+        },
+        {
+          "seed": 1,
+          "instance": "sento1.dat-50",
+          "ratio": 0.9163174436877947
+        },
+        {
+          "seed": 2,
+          "instance": "OR30x100-0.50_9.dat-50",
+          "ratio": 1.286788617886179
+        },
+        {
+          "seed": 2,
+          "instance": "pb6.dat-50",
+          "ratio": 0.8922558922558923
+        }
+      ]
+    }
+  },
   "main_root_pairing": [
     {
       "seed": 0,

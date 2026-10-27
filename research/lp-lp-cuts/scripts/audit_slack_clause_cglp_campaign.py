@@ -187,6 +187,16 @@ def main():
             prefix_both_empty=not one_rows and not three_rows,
             first_success_presence_mismatch=bool(one_rows) != bool(three_rows), first_success_changed_fields=changed,
             one_reason=one['summary_line'].partition(' reason=')[2], three_reason=three['summary_line'].partition(' reason=')[2]))
+    first_source_structure = []
+    regime_keys = {'inactive': [], 'singleton-donor': [], 'multiple-donors': []}
+    for seed, name in keys:
+        successful = [s for s in by[seed, name, 'one-row']['sources'] if s['appended'] == '1']
+        donor_count = len(successful[0]['donors'].split(',')) if successful else 0
+        regime = 'inactive' if not donor_count else 'singleton-donor' if donor_count == 1 else 'multiple-donors'
+        regime_keys[regime].append((seed, name))
+        first_source_structure.append(dict(seed=seed, instance=name, donor_count=donor_count,
+            term_count=int(successful[0]['terms']) if successful else 0, regime=regime))
+    source_regime_comparisons = {regime: compare('control', 'one-row', selected) for regime, selected in regime_keys.items()}
     mechanism = {}
     for arm in ARMS:
         rows = [r for r in records if r['arm'] == arm]
@@ -213,7 +223,8 @@ def main():
         preflights=sum(z['preflights'] for z in checks.values()), configuration_checks=checks, input_files=len(manifests),
         references={name: references[name] for name in names}, flags=flags,
         comparisons=comparisons, per_seed=per_seed, per_instance=per_instance, mechanism=mechanism,
-        first_success_pairing=pairing, main_root_pairing=roots, records=records,
+        first_success_pairing=pairing, first_source_structure=first_source_structure,
+        source_regime_comparisons=source_regime_comparisons, main_root_pairing=roots, records=records,
         limitations=['Log-level certificate coverage audit; no independent replay of all real-model multipliers from quiet logs.',
                       'Main root values have limited printed precision; auxiliary native first-LP values are not main root bounds.',
                       'Paired three-seed descriptive study, not formal statistical significance; no probe-only/no-row arm.'])
@@ -224,7 +235,7 @@ def main():
     fields = ['added', 'row_limit', 'cglp_calls', 'certified_terms', 'expected_terms', 'selectors', 'clauses', 'probes', 'captures', 'final_capture', 'first_probe_objective', 'last_probe_objective', 'direct_iterations', 'native_iterations', 'native_seconds', 'seconds']
     lines = ['\t'.join(columns + ['cglp_' + f for f in fields])]
     for row in sorted(records, key=lambda r: (r['seed'], r['instance'], ARMS.index(r['arm']))):
-        lines.append('\t'.join(str(row[f]) for f in columns) + '\t' + '\t'.join(row['cglp'].get(f, '') for f in fields))
+        lines.append('\t'.join(str(row[f]) for f in columns) + '\t' + '\t'.join(row['cglp'].get(f, 'NA') for f in fields))
     (out / 'all-cases.tsv').write_text('\n'.join(lines) + '\n')
     write_report(research, output, by, keys, names)
     print(json.dumps({key: output[key] for key in ('scope', 'preflights', 'flags', 'comparisons', 'mechanism')}, indent=2))
@@ -267,6 +278,17 @@ def write_report(research, output, by, keys, names):
         '`pb6.dat-50` is the clearest repeatable one-row subset: 21.47/26.24/23.85s versus 25.53/32.36/26.73s off, improvements of 15.9%, 18.9%, 10.8%. Three-rows instead takes 33.38/26.25/30.62s, and publishes only one row in seed1. This supports the one-row profile on this instance; one retrospectively identified instance and three seeds do not define a general automatic selection rule.', '',
         'OR `_5` is also faster with one-row in all seeds (135.24/134.16/121.29s versus 140.87/229.08/126.15s). The large pooled gain is driven by the slow seed1 control; seeds0/2 improve only about4%. OR `_10` is nominally faster in all seeds, but seed0 publishes no cut and improves only 0.5%, so that row-free move cannot be attributed to a delivered CGLP row. OR `_9` regresses with one-row in all seeds. Sento1 and OR `_6` have mixed directions. None of these models is discarded.', '',
         'No formal significance claim is made. This is a predefined seven-case, three-paired-seed study with trajectory and run-level variation. The promising pb6 result merits a further controlled repeat or a structural hypothesis; the present data do not establish a safe automatic trigger. More cuts are not consistently better, and root-only progress is not substituted for end-to-end performance.', '',
+        '## First delivered source structure', '',
+        'The first successful row is identical between the one-row and three-row profiles whenever either is active. Donor counts below are generation data, independently of time-limit completion. Term count equals donor-count+2; zero means no delivered row. These are retrospective descriptive groups of sources found at the captured point, not a validated automatic policy.', '',
+        '| Instance | Seed0 donors / terms | Seed1 donors / terms | Seed2 donors / terms |', '|---|---:|---:|---:|']
+    source_lookup = {(z['seed'], z['instance']): z for z in output['first_source_structure']}
+    for name in names:
+        cells = [f"{source_lookup[seed, name]['donor_count']} / {source_lookup[seed, name]['term_count']}" for seed in (0, 1, 2)]
+        report.append('| ' + name + ' | ' + ' | '.join(cells) + ' |')
+    report += ['', '| First-source group | Pairs / common | One / off solves | Shift1 / shift10 | Gained / lost |', '|---|---:|---:|---:|---:|']
+    for regime, v in output['source_regime_comparisons'].items():
+        report.append(f"| {regime} | {v['pairs']} / {v['common']} | {v['candidate_solves']} / {v['base_solves']} | {fmt(v['ratios']['1'])} / {fmt(v['ratios']['10'])} | {len(v['gained'])} / {len(v['lost'])} |")
+    report += ['', 'The naturally defined singleton-donor group contains OR `_5` in all three seeds and the two active OR `_10` seeds, but also the OR `_6` seed0 regression and sento1 seed2 regression. All pb6 winners instead have multiple donors, as do all three OR `_9` regressions. Donor count alone therefore does not explain or safely select the favorable cases. A further matched repeat of the consistently favorable OR `_5` profile would test reproducibility; an automatic structural trigger needs additional evidence.', '',
         '## Delivery, certification and timing', '',
         '| Arm | Delivered rows | Complete logged terms | Inactive cases | Final captured prefixes / flat | Preparation sum / max s | Module sum / max s |', '|---|---:|---:|---:|---:|---:|---:|']
     for arm, m in output['mechanism'].items():
