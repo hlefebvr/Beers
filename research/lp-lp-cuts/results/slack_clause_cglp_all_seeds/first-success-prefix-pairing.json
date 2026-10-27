@@ -1,0 +1,233 @@
+[
+  {
+    "seed": 0,
+    "instance": "OR30x100-0.50_10.dat-50",
+    "one_rows": 0,
+    "three_rows": 0,
+    "prefix_both_empty": true,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "no eligible independently certified slack clause in current native pool",
+    "three_reason": "no eligible independently certified slack clause in current native pool"
+  },
+  {
+    "seed": 0,
+    "instance": "OR30x100-0.50_5.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 0,
+    "instance": "OR30x100-0.50_6.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 0,
+    "instance": "OR30x100-0.50_7.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 0,
+    "instance": "OR30x100-0.50_9.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 0,
+    "instance": "pb6.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 0,
+    "instance": "sento1.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 1,
+    "instance": "OR30x100-0.50_10.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 1,
+    "instance": "OR30x100-0.50_5.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 1,
+    "instance": "OR30x100-0.50_6.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 1,
+    "instance": "OR30x100-0.50_7.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 1,
+    "instance": "OR30x100-0.50_9.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 1,
+    "instance": "pb6.dat-50",
+    "one_rows": 1,
+    "three_rows": 1,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "no eligible independently certified slack clause in current native pool"
+  },
+  {
+    "seed": 1,
+    "instance": "sento1.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 2,
+    "instance": "OR30x100-0.50_10.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 2,
+    "instance": "OR30x100-0.50_5.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 2,
+    "instance": "OR30x100-0.50_6.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 2,
+    "instance": "OR30x100-0.50_7.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 2,
+    "instance": "OR30x100-0.50_9.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 2,
+    "instance": "pb6.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  },
+  {
+    "seed": 2,
+    "instance": "sento1.dat-50",
+    "one_rows": 1,
+    "three_rows": 3,
+    "prefix_both_empty": false,
+    "first_success_presence_mismatch": false,
+    "first_success_changed_fields": [],
+    "one_reason": "bounded native slack-clause CGLP preparation completed",
+    "three_reason": "bounded native slack-clause CGLP preparation completed"
+  }
+]
