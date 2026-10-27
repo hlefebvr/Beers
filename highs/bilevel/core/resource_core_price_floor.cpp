@@ -260,6 +260,19 @@ ConsumptionCertificate certify_consumption(const Data& d,const std::vector<int>&
   if(!finite(out.capacity_upper) || !finite(out.price_coefficient)) return refuse("resource core consumption conversion refused");
   out.valid=true; out.reason="outward arbitrary-multiplier consumption upper certificate"; return out;
 }
+NativeFirstLpResult capture_native_first_lp(Highs& target,double wall_cap) {
+  NativeFirstLpResult result;
+  if(!std::isfinite(wall_cap) || wall_cap<=0) { result.reason="no finite native first-LP allowance"; return result; }
+  Stats stats; const Data unused;
+  try {
+    result.valid=probe_point(target,unused,0,{},2,std::min(1.,wall_cap),0,result.point,stats);
+  } catch(const std::exception& error) { result.reason=error.what(); }
+  result.iterations=stats.native_probe_iterations; result.status=stats.native_probe_status;
+  result.requested_seconds=stats.native_probe_requested_seconds; result.seconds=stats.native_probe_seconds;
+  if(result.reason.empty()) result.reason=result.valid?"captured native solved first-root LP before immediate stop":"native first-root LP unavailable";
+  if(!result.valid) result.point.clear();
+  return result;
+}
 bool enabled() { return util::hbs_env_on("HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS",false); }
 int core_limit() {
   const char* p=std::getenv("HBS_RESOURCE_CORE_PRICE_FLOOR_CORES"); if(!p || !*p) return 3;

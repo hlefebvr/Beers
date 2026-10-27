@@ -80,6 +80,18 @@ struct Stats {
   double seconds = 0.;
   std::string reason;
 };
+struct NativeFirstLpResult {
+  bool valid = false;
+  std::vector<double> point;
+  long long iterations = 0;
+  double requested_seconds = 0., seconds = 0.;
+  int status = 0;
+  std::string reason;
+};
+// Shared serial, original-space native first-LP probe. The already validated
+// immediate-stop hook prevents any post-first re-solve, including empty seeds.
+// At most1s per call; native MIP iterations are reported, never direct-LP capped.
+NativeFirstLpResult capture_native_first_lp(Highs& target, double wall_cap = .5);
 bool enabled();
 int core_limit();
 int full_trial_limit();

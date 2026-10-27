@@ -237,6 +237,15 @@ SlackResult separate_slack(const vector_price_bound::Data& data,
                            const std::vector<double>& availability,
                            const std::vector<double>& follower, double wall_cap,
                            int max_cuts = 10, int max_candidates = 10000);
+// Guidance-only clause collection independent of rank activation/reservation.
+// Keeps up to100 independently certified clauses, including NONVIOLATED box
+// rows, from the existing singleton/full/one-deletion algebraic family. No
+// LPs, target mutation, floor premise or cached-valid-flag proof is introduced.
+SlackResult collect_slack_clauses(const vector_price_bound::Data& data,
+                           const std::vector<Certificate>& candidate_directions,
+                           const std::vector<double>& availability,
+                           const std::vector<double>& follower, double wall_cap,
+                           int max_clauses = 100, int max_candidates = 10000);
 // Default-off bounded root preparation. This first implementation refuses
 // integer target primal columns, and preserves types and annotations.
 // Prepare only in a private model clone, extract rows by the original row

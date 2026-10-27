@@ -1,0 +1,3 @@
+Native slack-clause CGLP checkpoint
+
+Validation waits for the complete existing core-probe repeat campaign. Release configure/build, focused and all bilevel cases, ordinary tests and C API precede sealing a private executable/library pin. The actual computed explicit-publisher proof is exported. A seven-case mechanism screen must deliver a new certified row before timing starts. All seven cases run off/one/three rows at seeds 0,1,2, with 300 seconds including preparation, three jobs and one thread. Repeats retain all cases and outcomes. Experimental activation remains off by default; this queue establishes no runtime benefit.

@@ -411,6 +411,11 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
           std::chrono::duration<Real>(std::chrono::steady_clock::now() -
                                      time_start_).count()));
         stamp_phase(prep_phases, "resource core price floors");
+        problem_.add_slack_clause_cglp_root_cuts(std::max(Real(0),
+          options.time_limit() - problem_.construction_time() -
+          std::chrono::duration<Real>(std::chrono::steady_clock::now() -
+                                     time_start_).count()));
+        stamp_phase(prep_phases, "slack clause CGLP cuts");
         problem_.add_conic_exchange_root_cuts(std::max(Real(0),
           options.time_limit() - problem_.construction_time() -
           std::chrono::duration<Real>(std::chrono::steady_clock::now() -

@@ -648,7 +648,7 @@ namespace {
 SlackResult separate_slack_impl(const Data& data, const std::vector<Certificate>& sources,
                            const std::vector<double>& a, const std::vector<double>& y,
                            double wall_cap, int max_cuts, int max_candidates,
-                           const std::vector<double>& caps, bool collect = false) {
+                           const std::vector<double>& caps, bool collect = false, int max_clauses = 100, bool collection_only = false) {
   SlackResult result; const auto start = Clock::now();
   auto finish = [&](const std::string& why) { result.reason=why; result.seconds=elapsed(start); return result; };
   if (!ieee() || std::isnan(wall_cap) || wall_cap <= 0 || max_cuts <= 0 || max_candidates <= 0)
@@ -710,9 +710,11 @@ SlackResult separate_slack_impl(const Data& data, const std::vector<Certificate>
       if (!cut.valid) continue;
       ++result.certified;
       cut.violation=slack_violation(cut,a,y);
-      if (collect && result.candidate_clauses.size()<100) result.candidate_clauses.push_back(cut);
+      if (collect && result.candidate_clauses.size()<size_t(std::min(100,max_clauses))) result.candidate_clauses.push_back(cut);
       if (cut.violation>1e-7 && int(result.cuts.size())<std::min(10,max_cuts))
         result.cuts.push_back(std::move(cut));
+      if (collect && collection_only && result.candidate_clauses.size()>=size_t(std::min(100,max_clauses)))
+        return finish("conic slack guidance collection allowance reached");
       // Preserve the first ordinary rows; rank collection only continues
       // bounded algebraic mining and starts no selector LPs.
       if (int(result.cuts.size())>=std::min(10,max_cuts) &&
@@ -724,6 +726,11 @@ SlackResult separate_slack_impl(const Data& data, const std::vector<Certificate>
 }
 
 }  // namespace
+SlackResult collect_slack_clauses(const Data& data,const std::vector<Certificate>& sources,
+    const std::vector<double>& a,const std::vector<double>& y,double wall_cap,int max_clauses,int max_candidates) {
+  if(max_clauses<=0) { SlackResult result; result.reason="no conic slack guidance collection allowance"; return result; }
+  return separate_slack_impl(data,sources,a,y,wall_cap,10,max_candidates,{},true,std::min(100,max_clauses),true);
+}
 SlackResult separate_slack(const Data& data,const std::vector<Certificate>& sources,
                            const std::vector<double>& a,const std::vector<double>& y,
                            double wall_cap,int max_cuts,int max_candidates) {
