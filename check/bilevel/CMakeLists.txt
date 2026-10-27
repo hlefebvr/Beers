@@ -57,6 +57,34 @@ if(BUILD_BILEVEL)
       --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
       --require [=[conic-exchange-cuts.*added=0.*requires lp-lp]=])
 
+  foreach(_slack_cglp 0 1)
+    set(_slack_cglp_args --forbid "slack-clause-cglp-cuts")
+    if(_slack_cglp STREQUAL "1")
+      set(_slack_cglp_args --require [=[slack-clause-cglp-cuts.*matched=1]=])
+    endif()
+    add_test(NAME "hbs_slack_clause_lp_${_slack_cglp}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_SLACK_CLAUSE_CGLP_CUTS=${_slack_cglp}
+        HBS_CONIC_EXCHANGE_CUTS=0 HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS=0
+        HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
+        HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+        HBS_RADIAL_POLICY_BOUND=0 HBS_OPTIMIZED_RADIAL_BOUND=0
+        HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+        --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_slack_cglp_args})
+  endforeach()
+  add_test(NAME hbs_slack_clause_mip_refusal
+    COMMAND ${CMAKE_COMMAND} -E env HBS_SLACK_CLAUSE_CGLP_CUTS=1
+      HBS_CONIC_EXCHANGE_CUTS=0 HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS=0
+      HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
+      HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+      HBS_RADIAL_POLICY_BOUND=0 HBS_OPTIMIZED_RADIAL_BOUND=0
+      HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0
+      ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+      --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+      --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
+      --require [=[slack-clause-cglp-cuts.*added=0.*requires lp-lp]=])
+
   add_executable(hbs-test-slack-clause-cglp TestSlackClauseCglp.cpp)
   target_link_libraries(hbs-test-slack-clause-cglp PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-slack-clause-cglp PRIVATE cxx_std_17)
