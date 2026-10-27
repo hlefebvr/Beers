@@ -1,0 +1,8 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+    Start 178: hbs_unit_slack_clause_cglp
+1/1 Test #178: hbs_unit_slack_clause_cglp .......   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.01 sec

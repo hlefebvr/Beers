@@ -1,0 +1,1 @@
+Holdout plan prepared before observing seeds3/4/5. Full7case cohort and36 actual-configuration preflights; paired off/one-row,300s includingpreparation,3jobs/thread1. Armorder alternates forseed4. Run only after the separately authorized fresh native-point diagnostic ends; no concurrent builds or optimization. Frozen existing7dde0945a pin, no native code change.

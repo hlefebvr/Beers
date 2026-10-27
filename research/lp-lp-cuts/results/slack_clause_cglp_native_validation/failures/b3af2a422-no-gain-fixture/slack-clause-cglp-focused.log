@@ -1,0 +1,123 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+      Start 202: hbs_radial_deferred_lp-lp_1
+      Start 201: hbs_radial_deferred_lp-lp_0
+      Start 206: hbs_radial_value_cglp_lp_0
+ 1/42 Test #201: hbs_radial_deferred_lp-lp_0 ............   Passed    0.04 sec
+ 2/42 Test #206: hbs_radial_value_cglp_lp_0 .............   Passed    0.04 sec
+      Start 184: hbs_packing_price_mixing_lp_0
+      Start 185: hbs_packing_price_mixing_lp_1
+ 3/42 Test #202: hbs_radial_deferred_lp-lp_1 ............   Passed    0.04 sec
+      Start 173: hbs_conic_exchange_lp_1
+ 4/42 Test #185: hbs_packing_price_mixing_lp_1 ..........   Passed    0.04 sec
+      Start 172: hbs_conic_exchange_lp_0
+ 5/42 Test #184: hbs_packing_price_mixing_lp_0 ..........   Passed    0.04 sec
+      Start 214: hbs_radial_local_policy_lp_1
+ 6/42 Test #173: hbs_conic_exchange_lp_1 ................   Passed    0.04 sec
+      Start 210: hbs_radial_cglp_lp_0
+ 7/42 Test #214: hbs_radial_local_policy_lp_1 ...........   Passed    0.03 sec
+      Start 224: hbs_radial_profit_lp_0
+ 8/42 Test #172: hbs_conic_exchange_lp_0 ................   Passed    0.04 sec
+      Start 225: hbs_radial_profit_lp_1
+ 9/42 Test #210: hbs_radial_cglp_lp_0 ...................   Passed    0.04 sec
+      Start 207: hbs_radial_value_cglp_lp_1
+10/42 Test #207: hbs_radial_value_cglp_lp_1 .............   Passed    0.03 sec
+      Start 203: hbs_radial_deferred_mip-lp_0
+11/42 Test #224: hbs_radial_profit_lp_0 .................   Passed    0.04 sec
+      Start 204: hbs_radial_deferred_mip-lp_1
+12/42 Test #225: hbs_radial_profit_lp_1 .................   Passed    0.04 sec
+      Start 219: hbs_radial_policy_lp-lp_0
+13/42 Test #203: hbs_radial_deferred_mip-lp_0 ...........   Passed    0.03 sec
+      Start 208: hbs_radial_value_cglp_mip_refusal
+14/42 Test #204: hbs_radial_deferred_mip-lp_1 ...........   Passed    0.03 sec
+      Start 186: hbs_packing_price_mixing_mip_refusal
+15/42 Test #219: hbs_radial_policy_lp-lp_0 ..............   Passed    0.04 sec
+      Start 213: hbs_radial_local_policy_lp_0
+16/42 Test #208: hbs_radial_value_cglp_mip_refusal ......   Passed    0.03 sec
+      Start 174: hbs_conic_exchange_mip_refusal
+17/42 Test #186: hbs_packing_price_mixing_mip_refusal ...   Passed    0.03 sec
+      Start 217: hbs_optimized_radial_lp_1
+18/42 Test #213: hbs_radial_local_policy_lp_0 ...........   Passed    0.03 sec
+      Start 218: hbs_optimized_radial_mip
+19/42 Test #174: hbs_conic_exchange_mip_refusal .........   Passed    0.03 sec
+      Start 211: hbs_radial_cglp_lp_1
+20/42 Test #217: hbs_optimized_radial_lp_1 ..............   Passed    0.03 sec
+      Start 216: hbs_optimized_radial_lp_0
+21/42 Test #218: hbs_optimized_radial_mip ...............   Passed    0.03 sec
+      Start 212: hbs_radial_cglp_mip_refusal
+22/42 Test #211: hbs_radial_cglp_lp_1 ...................   Passed    0.03 sec
+      Start 226: hbs_radial_profit_mip_refusal
+23/42 Test #216: hbs_optimized_radial_lp_0 ..............   Passed    0.03 sec
+      Start 221: hbs_radial_policy_mip-lp_0
+24/42 Test #212: hbs_radial_cglp_mip_refusal ............   Passed    0.03 sec
+      Start 220: hbs_radial_policy_lp-lp_1
+25/42 Test #226: hbs_radial_profit_mip_refusal ..........   Passed    0.03 sec
+      Start 222: hbs_radial_policy_mip-lp_1
+26/42 Test #221: hbs_radial_policy_mip-lp_0 .............   Passed    0.03 sec
+      Start 171: hbs_unit_conic_exchange
+27/42 Test #220: hbs_radial_policy_lp-lp_1 ..............   Passed    0.03 sec
+      Start 181: hbs_unit_packing_price_mixing
+28/42 Test #171: hbs_unit_conic_exchange ................   Passed    0.02 sec
+      Start 180: hbs_unit_resource_core_price_floor
+29/42 Test #222: hbs_radial_policy_mip-lp_1 .............   Passed    0.03 sec
+      Start 170: hbs_unit_global_cut_menu
+30/42 Test #181: hbs_unit_packing_price_mixing ..........   Passed    0.01 sec
+      Start 205: hbs_unit_radial_value_cglp
+31/42 Test #170: hbs_unit_global_cut_menu ...............   Passed    0.01 sec
+      Start 223: hbs_unit_radial_policy_bound
+32/42 Test #180: hbs_unit_resource_core_price_floor .....   Passed    0.01 sec
+      Start 215: hbs_unit_optimized_radial
+33/42 Test #205: hbs_unit_radial_value_cglp .............   Passed    0.01 sec
+      Start 183: hbs_unit_packing_cut_policy
+34/42 Test #215: hbs_unit_optimized_radial ..............   Passed    0.01 sec
+      Start 209: hbs_unit_radial_cglp
+35/42 Test #183: hbs_unit_packing_cut_policy ............   Passed    0.00 sec
+      Start 175: hbs_slack_clause_lp_0
+36/42 Test #223: hbs_unit_radial_policy_bound ...........   Passed    0.01 sec
+      Start 176: hbs_slack_clause_lp_1
+37/42 Test #209: hbs_unit_radial_cglp ...................   Passed    0.00 sec
+      Start 177: hbs_slack_clause_mip_refusal
+38/42 Test #177: hbs_slack_clause_mip_refusal ...........   Passed    0.03 sec
+      Start 178: hbs_unit_slack_clause_cglp
+39/42 Test #178: hbs_unit_slack_clause_cglp .............***Failed    0.00 sec
+FAIL: fake valid source with no strict profit improvement is refused
+ok:   toy direction strictly improves profit and increases only resource0
+ok:   positive control is primal feasible at plain slack equality and maximality
+ok:   explicit nonnegative Farkas multipliers certify strict extra separation without an LP
+ok:   valid pure certificate retains actual normalized domain, all multiplier rows and effective source
+ok:   proof payload retains independently repaired weights instead of the original one-third hint
+ok:   all-term MAX coefficients and MIN RHS recover -a0+y0-y1>=-1 with outward enclosure
+ok:   independently known follower optima on all15 allowed leader-grid points satisfy certified row
+ok:   negative transformed leader RHS and resource-face RHS retain their Farkas signs
+ok:   source public valid and cached profit fields are ignored in favor of recertification
+ok:   missing disjunction term cannot certify a common row
+ok:   multiplier vector must include the exact original rows and branch
+ok:   public mathematical certificate refuses even tiny negative multipliers
+ok:   nonfinite multiplier cannot enter an outward certificate
+ok:   mismatched resource capacities refuse before arithmetic
+ok:   unsorted resource coordinates are refused
+ok:   nonbijective leader partner map is refused
+ok:   duplicate original follower row map is refused
+ok:   power-of-two normalization refuses a nonzero coefficient that would underflow away
+ok:   overflowing normalization scale refuses before any LP or false certificate
+ok:   non-nearest rounding is refused and the process rounding environment is restored
+ok:   canonical follower-order budgets do not get permuted again by reversed raw leader partners
+ok:   boxed scoring guidance need not be feasible and never enters the global proof
+ok:   zero wall allowance starts no LP or multiplier work
+ok:   zero direct iteration allowance starts no CGLP
+ok:   actual serial CGLP separates the false point at ordinary slack equality
+ok:   actual LP separation retains the same complete bounded replay payload
+ok:   actual repaired CGLP row retains independently known follower optima
+
+      Start 179: hbs_unit_slack_clause_root
+40/42 Test #179: hbs_unit_slack_clause_root .............   Passed    0.00 sec
+41/42 Test #175: hbs_slack_clause_lp_0 ..................   Passed    0.04 sec
+42/42 Test #176: hbs_slack_clause_lp_1 ..................   Passed    0.04 sec
+
+98% tests passed, 1 tests failed out of 42
+
+Total Test time (real) =   0.37 sec
+
+The following tests FAILED:
+	178 - hbs_unit_slack_clause_cglp (Failed)
+Errors while running CTest
