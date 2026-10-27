@@ -1,0 +1,14 @@
+{
+  "complete": true,
+  "valid_points": 7,
+  "refusals": 0,
+  "total_native_calls": 7,
+  "total_native_iterations": 2166,
+  "total_native_seconds": 0.17460988300000002,
+  "profile": "DECLARED PRIVATE BUILD+SD PROFILE; NOT untouched facade equivalence",
+  "points_sha256": "bf8ea02b6cd995bdd3f54cf3d94a90f6814db981192073ba04cccdd50788211e",
+  "metadata_sha256": "ae2f105454c5fe9fcd92966817cce792a30e0bd99de94c2c1d2409f778f9a9c8",
+  "cpp_sha256": "0e0fb60b8abf6230d83b94e6777df642304d03c767d513590dcd6d7b79366902",
+  "runner_sha256": "f9d94160f728b929697f75e7ae0b624ababfda75bc8ce19855c8a5eaf4f0bc09",
+  "pin_library_sha256": "5f39bb7972ed554119b95a1d262442e3cb86df01d85a15671e42eff9a03c0d1e"
+}

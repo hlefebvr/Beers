@@ -1,0 +1,14 @@
+{
+  "complete": true,
+  "scope": "authorized fresh28LP plus separately authorized old4LP diagnostic; no furtherLPs",
+  "fresh_lp_calls": 28,
+  "fresh_exact_replays": 28,
+  "old_extra_lp_calls": 4,
+  "old_extra_exact_replays": 4,
+  "box_free": true,
+  "no_further_solve_work": true,
+  "hashes": {
+    "fresh-recourse-diagonal-screen.json": "4fcd1f85979ec464c76e08cb3d789f9bcc7bf815ff66f886512d3d3fae276d06",
+    "old-four-affine-diagonal-upper.json": "f419fdb7bdb1797e49eb5d9138bef516826b103fa6de842fefda4d33fe982a65"
+  }
+}

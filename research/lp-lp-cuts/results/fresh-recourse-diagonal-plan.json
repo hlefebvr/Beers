@@ -1,0 +1,14 @@
+{
+  "authorized": "root fresh7*(one diagonal+three affine) before holdout, 2026-10-27",
+  "profile": "DECLARED PRIVATE BUILD+SD PROFILE; NOT untouched facade equivalence",
+  "max_lp_calls": 28,
+  "max_lp_calls_per_case": 4,
+  "seconds_per_case": 10,
+  "solver_threads": 1,
+  "diagonal_seconds": 1.5,
+  "affine_seconds": 2.5,
+  "source_sha256": "ab3fe68b9f4bee131d688d49f042da4c19a000673967e56f3e312fd17633716d",
+  "no_old_screen_edits": true,
+  "self_test": "exact diagonal lower/dualupper and original mapping pass",
+  "optional_old_comparator_lp_budget_not_in_this_run": 4
+}

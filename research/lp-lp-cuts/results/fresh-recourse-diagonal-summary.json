@@ -1,0 +1,163 @@
+{
+  "lp_calls_in_analysis": 0,
+  "input_sha256": {
+    "research/lp-lp-cuts/results/fresh-recourse-diagonal-screen.json": "4fcd1f85979ec464c76e08cb3d789f9bcc7bf815ff66f886512d3d3fae276d06",
+    "research/lp-lp-cuts/results/old-four-affine-diagonal-upper.json": "f419fdb7bdb1797e49eb5d9138bef516826b103fa6de842fefda4d33fe982a65",
+    "research/lp-lp-cuts/results/fresh-recourse-strictness.json": "5cbc113e74935510939cb75a7c0a141994dde8f7904699676b723ecd6845ef45"
+  },
+  "profile": "DECLARED PRIVATE BUILD+SD PROFILE; NOT untouched facade equivalence",
+  "primary_lp_calls": 28,
+  "extra_old_lp_calls": 4,
+  "primary_seconds": 5.258518919348717,
+  "extra_old_seconds": 0.38750579953193665,
+  "records": [
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "actual_private_point_follower_profit": 17855.59527808307,
+      "best_diagonal_feasible_demand": 33139.436827233396,
+      "best_diagonal_exact_upper": "10502306746316977491592066595955875/316912650057057350374175801344",
+      "best_diagonal_upper_display": 33139.4368272334,
+      "diagonal_exact_gap": "3526283963816977729727811471947/696898287454081973172991196020261297061888",
+      "best_affine_receiver": "y53",
+      "best_affine_published_demand": 33178.36639444923,
+      "affine_above_diagonal_upper": true,
+      "best_affine_gain_display": 38.92956721582616,
+      "all_affine_exact_gains": [
+        "789585427964275767931106372455027/20282409603651670423947251286016",
+        "-22186407173621701001/2535301200456458802993406410752",
+        "-97164125140944613083/5070602400912917605986812821504"
+      ],
+      "seconds": 0.9575468599796295,
+      "overrun": false
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "actual_private_point_follower_profit": 18429.944311425086,
+      "best_diagonal_feasible_demand": 33615.675002728036,
+      "best_diagonal_exact_upper": "605566165664374791593/18014398509481984",
+      "best_diagonal_upper_display": 33615.67500272804,
+      "diagonal_exact_gap": "3138581756965875611/633825300114114700748351602688",
+      "best_affine_receiver": "y84",
+      "best_affine_published_demand": 33615.675002728036,
+      "affine_above_diagonal_upper": false,
+      "best_affine_gain_display": -4.789812174354498e-12,
+      "all_affine_exact_gains": [
+        "-3147030283466553/618970019642690137449562112",
+        "-379488017362559971/79228162514264337593543950336",
+        "-164928121029862374249/158456325028528675187087900672"
+      ],
+      "seconds": 0.8235222399234772,
+      "overrun": false
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "actual_private_point_follower_profit": 17625.83829397752,
+      "best_diagonal_feasible_demand": 32980.83111522169,
+      "best_diagonal_exact_upper": "594129834883526786369/18014398509481984",
+      "best_diagonal_upper_display": 32980.8311152217,
+      "diagonal_exact_gap": "231959458483350231477642685792785/44601490397061246283071436545296723011960832",
+      "best_affine_receiver": "y15",
+      "best_affine_published_demand": 32980.831115221685,
+      "affine_above_diagonal_upper": false,
+      "best_affine_gain_display": -9.060025702537608e-12,
+      "all_affine_exact_gains": [
+        "-3299425218403445389183446018979671/178405961588244985132285746181186892047843328",
+        "-417126237848184093837584554263359/22300745198530623141535718272648361505980416",
+        "-404090649368859205932796926937011/44601490397061246283071436545296723011960832"
+      ],
+      "seconds": 0.8217640593647957,
+      "overrun": false
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "actual_private_point_follower_profit": 18018.544732812137,
+      "best_diagonal_feasible_demand": 33680.47787862918,
+      "best_diagonal_exact_upper": "42695077998817889904638574518903599/1267650600228229401496703205376",
+      "best_diagonal_upper_display": 33680.477878629186,
+      "diagonal_exact_gap": "58553289349808794424850781630783/11150372599265311570767859136324180752990208",
+      "best_affine_receiver": "y77",
+      "best_affine_published_demand": 33680.47787862918,
+      "affine_above_diagonal_upper": false,
+      "best_affine_gain_display": -7.043121468764829e-12,
+      "all_affine_exact_gains": [
+        "-2232054289340016241/316912650057057350374175801344",
+        "-4533869411023434043/633825300114114700748351602688",
+        "-1783132842168815643/158456325028528675187087900672"
+      ],
+      "seconds": 0.8231860175728798,
+      "overrun": false
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "actual_private_point_follower_profit": 18281.965657414054,
+      "best_diagonal_feasible_demand": 34066.44842993662,
+      "best_diagonal_exact_upper": "1349511056245412255774882448982873/39614081257132168796771975168",
+      "best_diagonal_upper_display": 34066.44842993663,
+      "diagonal_exact_gap": "14343235187745592753750138643853/2787593149816327892691964784081045188247552",
+      "best_affine_receiver": "y75",
+      "best_affine_published_demand": 34066.44842993662,
+      "affine_above_diagonal_upper": false,
+      "best_affine_gain_display": -5.793925796472498e-12,
+      "all_affine_exact_gains": [
+        "-19857309493625355293/316912650057057350374175801344",
+        "-1836168378394045985/316912650057057350374175801344",
+        "-1834814550044925701/158456325028528675187087900672"
+      ],
+      "seconds": 0.8214759454131126,
+      "overrun": false
+    },
+    {
+      "instance": "pb6.dat-50",
+      "actual_private_point_follower_profit": 528.1085783875407,
+      "best_diagonal_feasible_demand": 773.1360801572573,
+      "best_diagonal_exact_upper": "111420651600093141047/144115188075855872",
+      "best_diagonal_upper_display": 773.1360801572574,
+      "diagonal_exact_gap": "254886093623488927/1267650600228229401496703205376",
+      "best_affine_receiver": "y10",
+      "best_affine_published_demand": 778.3903712641156,
+      "affine_above_diagonal_upper": true,
+      "best_affine_gain_display": 5.254291106858129,
+      "all_affine_exact_gains": [
+        "53284842203060436161536674288531/10141204801825835211973625643008",
+        "-102364233896570319/316912650057057350374175801344",
+        "-67644285599530851/633825300114114700748351602688"
+      ],
+      "seconds": 0.32251928001642227,
+      "overrun": false
+    },
+    {
+      "instance": "sento1.dat-50",
+      "actual_private_point_follower_profit": 891.5382238675952,
+      "best_diagonal_feasible_demand": 1435.7006893498851,
+      "best_diagonal_exact_upper": "454991710150616195582307945631627/316912650057057350374175801344",
+      "best_diagonal_upper_display": 1435.7006893498854,
+      "diagonal_exact_gap": "11254918244903679311083760285843/44601490397061246283071436545296723011960832",
+      "best_affine_receiver": "y13",
+      "best_affine_published_demand": 1435.7006893498847,
+      "affine_above_diagonal_upper": false,
+      "best_affine_gain_display": -5.786958158649579e-13,
+      "all_affine_exact_gains": [
+        "-366792049165389353/633825300114114700748351602688",
+        "-10988933439725241421/633825300114114700748351602688",
+        "-207765977638447091/316912650057057350374175801344"
+      ],
+      "seconds": 0.48140617460012436,
+      "overrun": false
+    }
+  ],
+  "status_counts": {
+    "0": 28
+  },
+  "per_call_seconds_range": [
+    0.018518537282943726,
+    0.2399393767118454
+  ],
+  "simplex_iterations_total": 12335,
+  "simplex_iterations_range": [
+    4,
+    899
+  ],
+  "case_overruns": 0,
+  "affine_positive_count": 2,
+  "fresh_exact_primal_diagonal_family_witnesses": 2
+}
