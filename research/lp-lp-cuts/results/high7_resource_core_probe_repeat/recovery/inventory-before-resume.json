@@ -1,0 +1,72 @@
+{
+  "recorded_at": "2026-10-27T10:10:52.475272+00:00",
+  "pin": "/home/tkleinert/bench-pins/lp-resource-core-probe-42e027105",
+  "plan_sha256": "fbd2f6bd33d2b846af7fa9c4bcebe9b923982668c3c2a4459e1c66f38c42eddd",
+  "completed_logs": {
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-control-s1-300/sento1.dat-50.log": "1677020071db27284016b806244b64a6b4ef52197ad62807ed609b11853fcf81",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-control-s1-300/OR30x100-0.50_6.dat-50.log": "bd436a8606aa1a841b9d4abee9311adc7e949cd27ec2b14813a2568cb584223f",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-control-s1-300/pb6.dat-50.log": "63aa776d1536dcada88b60971c929b9338b08b9cad2e0287e86122e24dc8a26d",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-control-s1-300/OR30x100-0.50_7.dat-50.log": "3770740354e679924ff763e5a09fa47849d991604bbb9a3ae6ae1da9f2630fd5",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-control-s1-300/OR30x100-0.50_9.dat-50.log": "dcbdaa8b9d8b7271f3f544abb8ef93d8818764c69c54ae6e2348a4a189064555",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-control-s1-300/OR30x100-0.50_5.dat-50.log": "cfc9a7a4285cc1d6587d895659c79625100cd33295a27c9b26c15c941d4bd463",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-control-s1-300/OR30x100-0.50_10.dat-50.log": "76cdc2edb1ea0072016cafa7bf75c78a95c5e744fdc17e3746a5b6df79ce9946",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-uniform-floor-s1-300/sento1.dat-50.log": "33e6f81fab2b793de20440c8e2c03a55ed65a1892cfeb76ea0744e74960a3552",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-uniform-floor-s1-300/OR30x100-0.50_6.dat-50.log": "288a3e74a7dcd823bd044aedbb9c29c1ed7fd520bd3917df48181c965b6ad5d4",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-uniform-floor-s1-300/pb6.dat-50.log": "efd116835f0a4e562babfcf85ca5e041e2a5eacb101ec1e6676d40751a1893bd",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-uniform-floor-s1-300/OR30x100-0.50_7.dat-50.log": "f6cca46b50af5ab1022f6b61d5d42b0d99a2274350bebb6b49dd7661cb15af6c",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-uniform-floor-s1-300/OR30x100-0.50_9.dat-50.log": "2b9b878266a6d8defcab59eb7910ca9dad016e042df35f51d6835e7e5ba09f6e",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-uniform-floor-s1-300/OR30x100-0.50_5.dat-50.log": "752bac291cd266e3bff946208796ada2ad79750519d078901b0cb3e18ef95f31",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-uniform-floor-s1-300/OR30x100-0.50_10.dat-50.log": "8b86c779b1111d243ed64fb6b40969b01d52f2330bd545dd3da5e3e73efef0d6",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-sd-s1-300/sento1.dat-50.log": "1e9a371522c9dfef5bf1bd2f294ac8e20cc1a3b1272dee7127a467f9f8e3d759",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-sd-s1-300/OR30x100-0.50_6.dat-50.log": "729afca97f4d8d59dd801a5807c644d5d3d7539a29630defcb72366cda958d89",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-sd-s1-300/pb6.dat-50.log": "719c998e8e14afcc70278eea956b61cc957f5b72b44f61a7bbaba759389002a3",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-sd-s1-300/OR30x100-0.50_7.dat-50.log": "2c15b6e6728650b8f5eaf2b5ab9e547f835e1002999bb5152eee98bd12e41d32",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-sd-s1-300/OR30x100-0.50_9.dat-50.log": "a69d17266ac91a5255a147c69c297fa820751a06a9dda19bf7ea6a12acc648e6",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-sd-s1-300/OR30x100-0.50_5.dat-50.log": "cc4e0010d2942e655170e973e658e051600de063122f0bffcab507fdb0bfa524",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-sd-s1-300/OR30x100-0.50_10.dat-50.log": "8baca4d403c40e6a131c926740b40fe7c527478173e52963a34d420fe6d25297",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-native-s1-300/sento1.dat-50.log": "169b0b35036d739b18b83df74a26a9b0473278e1fb7d8adde6d2fc0c956f3bcc",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-native-s1-300/OR30x100-0.50_6.dat-50.log": "0b78bac677172055627f284712211d4354a7b747066242bb57f31a24278724d1",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-native-s1-300/pb6.dat-50.log": "678762c3437817a5cb6f01edad58d290e7e02395aba4fa0ce119ea9cac748882",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-native-s1-300/OR30x100-0.50_7.dat-50.log": "6053962d27d4319edb6d45a113b32bc89c6a98c23e7ddef5a1a424fd0a4edb6e",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-native-s1-300/OR30x100-0.50_9.dat-50.log": "2029d05499328ae5406d4a24e447c2d8d7e12ef3e7c25aac534d9d3f0af0f572",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-native-s1-300/OR30x100-0.50_5.dat-50.log": "4ec52fb63d5433a0b2b259f5886a1e3b0068fb5ff47cf3bf672274f6c29c9126",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-core-native-s1-300/OR30x100-0.50_10.dat-50.log": "973e03caf2cde8fc44648a4d7de0f1774adaa477dadb34f6bb98f51587bd4191"
+  },
+  "partial_logs": {
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-control-s2-300/OR30x100-0.50_6.dat-50.log": {
+      "saved": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-core-probe-repeat-recovery-20261027/lp-high7-resource-core-probe-repeat-control-s2-300/OR30x100-0.50_6.dat-50.log",
+      "sha256": "e41dbc90ef9471d92c4e258f518fd615667e6fea354d50c8928df1ddcceeadeb"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-control-s2-300/OR30x100-0.50_5.dat-50.log": {
+      "saved": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-core-probe-repeat-recovery-20261027/lp-high7-resource-core-probe-repeat-control-s2-300/OR30x100-0.50_5.dat-50.log",
+      "sha256": "48f9aae3621576f189a83273561cd06802ec4a570c2ec430c5a153aeb7733646"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-resource-core-probe-repeat-control-s2-300/OR30x100-0.50_10.dat-50.log": {
+      "saved": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-core-probe-repeat-recovery-20261027/lp-high7-resource-core-probe-repeat-control-s2-300/OR30x100-0.50_10.dat-50.log",
+      "sha256": "dc333f0dc86ec97e906798100886a1177295f048454f4e5d9991d9f36521ee59"
+    }
+  },
+  "original_params": {
+    "lp-high7-resource-core-probe-repeat-control-s1-300": {
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-core-probe-repeat-recovery-20261027/lp-high7-resource-core-probe-repeat-control-s1-300.params.original.json",
+      "sha256": "c51dd265dbd9da86e79ba3eaa76c0437a19dd4843a537d8b6a02f6a62e03b106"
+    },
+    "lp-high7-resource-core-probe-repeat-uniform-floor-s1-300": {
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-core-probe-repeat-recovery-20261027/lp-high7-resource-core-probe-repeat-uniform-floor-s1-300.params.original.json",
+      "sha256": "64bc38eb19f1457935d4af871f2750abeacf389fa04fe864fbfa887370767cd6"
+    },
+    "lp-high7-resource-core-probe-repeat-core-sd-s1-300": {
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-core-probe-repeat-recovery-20261027/lp-high7-resource-core-probe-repeat-core-sd-s1-300.params.original.json",
+      "sha256": "de3e2909dada225806092441cdbf08bd132434f0f82f3f9ac4c5c3bd133a632e"
+    },
+    "lp-high7-resource-core-probe-repeat-core-native-s1-300": {
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-core-probe-repeat-recovery-20261027/lp-high7-resource-core-probe-repeat-core-native-s1-300.params.original.json",
+      "sha256": "f23b3d9a97c00111ffdad9fea75b61715785225288aedcb355daee79159d3a15"
+    },
+    "lp-high7-resource-core-probe-repeat-control-s2-300": {
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-core-probe-repeat-recovery-20261027/lp-high7-resource-core-probe-repeat-control-s2-300.params.original.json",
+      "sha256": "c1fd9f411ef3982c672900233ea6290e32bfb6a7a6dddff3fa6f121fd87e5783"
+    }
+  },
+  "note": "Original interruption around2026-10-27T05:28UTC; recovery is a separate timing block after downtime. No continuous-session claim."
+}

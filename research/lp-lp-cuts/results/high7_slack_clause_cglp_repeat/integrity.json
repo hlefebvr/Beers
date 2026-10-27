@@ -1,0 +1,9 @@
+{
+  "expected_runs": 6,
+  "completed_runs": 6,
+  "expected_logs": 42,
+  "completed_logs": 42,
+  "preflight_passes": 36,
+  "pin_inputs_unchanged": true,
+  "status_reference_all_pair_flags": 0
+}

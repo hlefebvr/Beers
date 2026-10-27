@@ -1,0 +1,55 @@
+{
+  "audit": {
+    "passed": true,
+    "item_count": 2,
+    "common_rows": 13,
+    "terms": 3,
+    "profit_gain_exact": "5254199565265557/4503599627370496",
+    "resource_changes_exact": [
+      "12009599006321301/4503599627370496",
+      "-65/4503599627370496"
+    ],
+    "term_checks": [
+      {
+        "term": 0,
+        "minimum_coefficient_slack": "0/1",
+        "rhs_slack": "1/18014398509481984"
+      },
+      {
+        "term": 1,
+        "minimum_coefficient_slack": "0/1",
+        "rhs_slack": "1/18014398509481984"
+      },
+      {
+        "term": 2,
+        "minimum_coefficient_slack": "0/1",
+        "rhs_slack": "1/18014398509481984"
+      }
+    ],
+    "canonical_violation_exact": "16888498602639347/72057594037927936",
+    "published_violation_exact": "9507379501711713192875879563263/40564819207303340847894502572032",
+    "positive_tiny_compensation_exact": "0/1",
+    "publication_rhs_safety_slack_exact": "1/40564819207303340847894502572032",
+    "true_follower_grid_points": 61,
+    "normalization_scales": [
+      "2/1",
+      "4/1",
+      "4/1",
+      "1/1",
+      "1/1",
+      "1/1",
+      "1/1",
+      "1/1",
+      "1/1",
+      "1/1",
+      "1/1",
+      "1/1",
+      "1/1"
+    ],
+    "scope": "Exact binary64 payload replay; general raw-instance/KKT binding requires separate native/hash evidence. No optimization calls."
+  },
+  "proof_path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/slack-clause-cglp-native-proof.json",
+  "proof_sha256": "47835e26cbf67a7fcfee3b79f5a44546cd42db6aaefefa9d220d51b15149b0f4",
+  "passed": true,
+  "checker_sha256": "8fb55365730b5bfc3412dda001529246c7b119af0fa057b9b6c38a96f7877e37"
+}

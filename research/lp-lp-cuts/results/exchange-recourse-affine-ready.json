@@ -1,0 +1,47 @@
+{
+  "status": "source ready; numerical path unexecuted",
+  "execute_automatically": false,
+  "native_edits": false,
+  "lp_calls_executed": 0,
+  "scope": "all ten OLD saved OR15 points; no current-root or runtime claim",
+  "scheduler_gate": "root-authorized idle interval after all63 slack-clause CGLP timing, or root all7 mechanism-zero gate",
+  "max_lp_calls": 30,
+  "max_lp_calls_per_point": 3,
+  "seconds_per_point": 10,
+  "solver_threads": 1,
+  "commands": {
+    "solve": [
+      "python3",
+      "research/lp-lp-cuts/scripts/screen_exchange_recourse_affine.py",
+      "--solve",
+      "--output",
+      "research/lp-lp-cuts/results/exchange-recourse-affine-screen.json"
+    ],
+    "replay": [
+      "python3",
+      "-S",
+      "research/lp-lp-cuts/scripts/screen_exchange_recourse_affine.py",
+      "--replay",
+      "research/lp-lp-cuts/results/exchange-recourse-affine-screen.json"
+    ]
+  },
+  "pure_checks": {
+    "AST": true,
+    "analytic_mutation_tests": true,
+    "ten_point_prepare_queue": true,
+    "frozen_21_LP_sources_unchanged": true
+  },
+  "sha256": {
+    "research/lp-lp-cuts/scripts/prototype_exchange_recourse_affine.py": "70407bba9aa6ca7e466eff5fe63e754a847370063e76781cb297e65b79ef0de2",
+    "research/lp-lp-cuts/scripts/screen_exchange_recourse_affine.py": "77fd354b03d8cd726f510dc2c817994cbe6bd5b92378e42810d86fbc9e916352",
+    "research/lp-lp-cuts/docs/exchange_recourse_affine_plan.md": "11dfd673c29083b02a9bf6edca9c1f93a4ff9da4a6c8c5465667a071a8de1343",
+    "research/lp-lp-cuts/results/exchange-recourse-affine-selftest.json": "9b15fc4af4cfdf71dfc3233d800a925fa306a1c08749d826989c9092afbdce4c",
+    "research/lp-lp-cuts/scripts/prototype_exchange_recourse_policy.py": "6e8f8c615d2e4a14793f8fdb68e8e2f56be74444d5f1aca45171b1c79b25b4a0",
+    "research/lp-lp-cuts/scripts/screen_exchange_recourse_policy.py": "72d63d51032afcc7370cc2089d9319c6c761304efd4d59b10122e2534deb5692",
+    "research/lp-lp-cuts/scripts/verify_conic_native_census.py": "662ac8d26a2c842c9eb3ffd91c6a28c0653005c32b327405e1c50fc7d6477155",
+    "research/lp-lp-cuts/scripts/verify_critical_price_exact.py": "3dc07e72b42ee0f712d719b4f211fc147f44016c4b4fb55fa8b695f6189ee61b",
+    "research/lp-lp-cuts/results/or15_root_price_points/points.json": "86828ea56ab46b75050aa55464e9a9d27c7057631ec2fa050e4bf6c0a0a789af",
+    "research/lp-lp-cuts/results/conic_automatic_policy/native-census.json": "25801f4e0c58472869546dea1132873a3c38a5c2dff1bcda91a58bcc311446fc",
+    "research/lp-lp-cuts/results/high7_global_menu/analysis.json": "3b5a481a068a209086eeb79f6d65be593942d19c81909bde618af03840f37ad9"
+  }
+}

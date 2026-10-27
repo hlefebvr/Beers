@@ -1,0 +1,21 @@
+{
+  "head": "b3af2a422685c24f964de5d71b293e950c0d64b1",
+  "native_hashes": {
+    "check/bilevel/CMakeLists.txt": "7157fea449e19013b5e1c2522ba84f1a80ef2e977c3b18978660f77a2791dfd5",
+    "check/bilevel/TestSlackClauseCglp.cpp": "68ba66d399a08cd9d4bbeb8d13bec3b24bfeb0d2f74b5f2ebab56dd8c9736071",
+    "check/bilevel/TestSlackClauseRootCuts.cpp": "7ae61d9c3ece6e7372b7038143e812faa6e8101c4e0d0578a21acad294ddc27a",
+    "cmake/sources.cmake": "6b61bbc898d005e416549f2de1fea4dfd1e17784df3da474e1b0a8746bc79e3b",
+    "highs/bilevel/core/conic_exchange_cuts.cpp": "9e42bd9593cc012e2f438b5a6b9e1632929ae721a5ba1cad4ce114a525661275",
+    "highs/bilevel/core/conic_exchange_cuts.h": "9f38953022eb1f5e61a9d1d98c377e25f61d06efa7adc65ac414fc518cf0b552",
+    "highs/bilevel/core/kkt_reformulation.cpp": "9ebf31ee1d5c72cd5d4cb28ceb4b146b0c368225543040619a41a0bc964685f4",
+    "highs/bilevel/core/kkt_reformulation.h": "d9bb4ce08ef8f7d75afc942b6632104851f97b08ccbd9f82102a6192cd9efd57",
+    "highs/bilevel/core/resource_core_price_floor.cpp": "dfd0aeada1f787fd676ab6b495d98fef5be3dfda727990daeb287ec4a33c5bdc",
+    "highs/bilevel/core/resource_core_price_floor.h": "569159e44d1d615366b3818868e6fd00d2bfbed9033e59b26de6dce6c95b915e",
+    "highs/bilevel/core/slack_clause_cglp.cpp": "f690897b342c8e1c78597700e40d50ee337ba5868451389a64ed3ca81aba6cd3",
+    "highs/bilevel/core/slack_clause_cglp.h": "f20d2aa3e6db83e3f7b9a20c35738059acfdb29faffd5c7f1b4d2984fc0bf1b0",
+    "highs/bilevel/core/slack_clause_root_cuts.cpp": "143798a58277c8bab27ff1b66618192dfef6c62e3c600908b1b41dea0df8e730",
+    "highs/bilevel/core/slack_clause_root_cuts.h": "5928a368f949719f103b9188735a82ba59cf72fcb12a3ff92d7e4857485ae974",
+    "highs/bilevel/core/solver.cpp": "66f529c24fb66a6f0ee108059c998972ce1bc1c7ab8fa6cad012d4a4d5a10c08",
+    "highs/bilevel/docs/solver_options.md": "f89bf2ca910f5b92bb3c709d5a7348e63b09e49200ca48e5f39a9c489a420994"
+  }
+}

@@ -1,0 +1,338 @@
+[
+  {
+    "seed": 0,
+    "instance": "OR30x100-0.50_10.dat-50",
+    "prefix": {
+      "full_floor": "23670.896235300323",
+      "full_uniform_floor": "23670.896235300323",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "993",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 0,
+    "instance": "OR30x100-0.50_5.dat-50",
+    "prefix": {
+      "full_floor": "24048.245756201548",
+      "full_uniform_floor": "24048.245756201548",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "973",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 0,
+    "instance": "OR30x100-0.50_6.dat-50",
+    "prefix": {
+      "full_floor": "22991.093323328907",
+      "full_uniform_floor": "22991.093323328907",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "975",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 0,
+    "instance": "OR30x100-0.50_7.dat-50",
+    "prefix": {
+      "full_floor": "23376.249172718475",
+      "full_uniform_floor": "23376.249172718475",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "966",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 0,
+    "instance": "OR30x100-0.50_9.dat-50",
+    "prefix": {
+      "full_floor": "23555.51782646378",
+      "full_uniform_floor": "23555.51782646378",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "985",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 0,
+    "instance": "pb6.dat-50",
+    "prefix": {
+      "full_floor": "278.15520046193183",
+      "full_uniform_floor": "278.15520046193183",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "657",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 0,
+    "instance": "sento1.dat-50",
+    "prefix": {
+      "full_floor": "528.14806398422934",
+      "full_uniform_floor": "528.14806398422934",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "842",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 1,
+    "instance": "OR30x100-0.50_10.dat-50",
+    "prefix": {
+      "full_floor": "23670.896235300323",
+      "full_uniform_floor": "23670.896235300323",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "993",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 1,
+    "instance": "OR30x100-0.50_5.dat-50",
+    "prefix": {
+      "full_floor": "24048.245756201548",
+      "full_uniform_floor": "24048.245756201548",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "973",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 1,
+    "instance": "OR30x100-0.50_6.dat-50",
+    "prefix": {
+      "full_floor": "22991.093323328907",
+      "full_uniform_floor": "22991.093323328907",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "975",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 1,
+    "instance": "OR30x100-0.50_7.dat-50",
+    "prefix": {
+      "full_floor": "23376.249172718475",
+      "full_uniform_floor": "23376.249172718475",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "966",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 1,
+    "instance": "OR30x100-0.50_9.dat-50",
+    "prefix": {
+      "full_floor": "23555.51782646378",
+      "full_uniform_floor": "23555.51782646378",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "985",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 1,
+    "instance": "pb6.dat-50",
+    "prefix": {
+      "full_floor": "278.15520046193183",
+      "full_uniform_floor": "278.15520046193183",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "657",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 1,
+    "instance": "sento1.dat-50",
+    "prefix": {
+      "full_floor": "528.14806398422934",
+      "full_uniform_floor": "528.14806398422934",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "842",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 2,
+    "instance": "OR30x100-0.50_10.dat-50",
+    "prefix": {
+      "full_floor": "23670.896235300323",
+      "full_uniform_floor": "23670.896235300323",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "993",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 2,
+    "instance": "OR30x100-0.50_5.dat-50",
+    "prefix": {
+      "full_floor": "24048.245756201548",
+      "full_uniform_floor": "24048.245756201548",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "973",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 2,
+    "instance": "OR30x100-0.50_6.dat-50",
+    "prefix": {
+      "full_floor": "22991.093323328907",
+      "full_uniform_floor": "22991.093323328907",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "975",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 2,
+    "instance": "OR30x100-0.50_7.dat-50",
+    "prefix": {
+      "full_floor": "23376.249172718475",
+      "full_uniform_floor": "23376.249172718475",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "966",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 2,
+    "instance": "OR30x100-0.50_9.dat-50",
+    "prefix": {
+      "full_floor": "23555.51782646378",
+      "full_uniform_floor": "23555.51782646378",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "985",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 2,
+    "instance": "pb6.dat-50",
+    "prefix": {
+      "full_floor": "278.15520046193183",
+      "full_uniform_floor": "278.15520046193183",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "657",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  },
+  {
+    "seed": 2,
+    "instance": "sento1.dat-50",
+    "prefix": {
+      "full_floor": "528.14806398422934",
+      "full_uniform_floor": "528.14806398422934",
+      "full_policy_trials": "0",
+      "full_policy_lp_solves": "16",
+      "full_policy_iterations": "842",
+      "full_policy_branches": "16"
+    },
+    "changed": {
+      "core-sd": [],
+      "core-native": []
+    }
+  }
+]

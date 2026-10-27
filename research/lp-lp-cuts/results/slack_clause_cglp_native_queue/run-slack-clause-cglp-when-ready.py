@@ -31,7 +31,14 @@ assert 'libhighs' in ldd and all(str(pin) in line for line in ldd.splitlines() i
 plan=json.loads((c/'high7-slack-clause-cglp-DRAFT-plan.json').read_text());plan['pin']=str(pin)
 (c/'high7-slack-clause-cglp-plan.json').write_text(json.dumps(plan,indent=2)+'\n')
 subprocess.run([str(r/'build/bin/hbs-test-slack-clause-root'),'--export-proof',str(c/'slack-clause-cglp-native-proof.json')],cwd=r,check=True)
+subprocess.run(['python3',str(r/'research/lp-lp-cuts/scripts/audit_slack_clause_native_proof.py'),'--proof',str(c/'slack-clause-cglp-native-proof.json'),'--output',str(c/'slack-clause-cglp-native-proof-audit.json')],cwd=r,check=True)
 print('Validated and sealed',pin,flush=True)
+# Independent bounded research diagnostic, after all prior timing and before the next campaign.
+assert all(hashlib.sha256((r/f).read_bytes()).hexdigest()==h for f,h in json.loads((c/'exchange-recourse-source-freeze.json').read_text()).items())
+with (c/'exchange-recourse-screen.log').open('w') as stream:
+ subprocess.run(['python3',str(r/'research/lp-lp-cuts/scripts/screen_exchange_recourse_policy.py'),'--solve','--output',str(r/'research/lp-lp-cuts/results/exchange-recourse-screen.json')],cwd=r,stdout=stream,stderr=subprocess.STDOUT,check=True,timeout=120)
+ subprocess.run(['python3','-S',str(r/'research/lp-lp-cuts/scripts/screen_exchange_recourse_policy.py'),'--replay',str(r/'research/lp-lp-cuts/results/exchange-recourse-screen.json')],cwd=r,stdout=stream,stderr=subprocess.STDOUT,check=True,timeout=30)
+
 # Require an actual new row before starting a performance comparison.
 from concurrent.futures import ThreadPoolExecutor
 import re,sys
