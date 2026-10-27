@@ -1,0 +1,37 @@
+[
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "exit": 3,
+    "core_rows": 3
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "exit": 3,
+    "core_rows": 3
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "exit": 3,
+    "core_rows": 3
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "exit": 3,
+    "core_rows": 3
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "exit": 3,
+    "core_rows": 3
+  },
+  {
+    "instance": "pb6.dat-50",
+    "exit": 3,
+    "core_rows": 3
+  },
+  {
+    "instance": "sento1.dat-50",
+    "exit": 3,
+    "core_rows": 3
+  }
+]

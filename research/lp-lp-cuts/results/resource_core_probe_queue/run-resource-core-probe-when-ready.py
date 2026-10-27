@@ -51,7 +51,7 @@ def diagnostic(instance):
  cmd=[str(pin/'highs-bilevel'),'-i',str(instance.with_suffix('')),'-r','lp-lp','-t','20','-j','1','--seed','0']
  z=subprocess.run(cmd,env=env,capture_output=True,text=True,timeout=40)
  output=z.stdout+z.stderr;(mechanism/(instance.stem+'.log')).write_text(output)
- counts=re.findall(r'^\[resource-core-probe-price-floor\].*?core_rows=(\d+)',output,re.M)
+ counts=re.findall(r'^\[resource-core-price-floor\].*?core_rows=(\d+)',output,re.M)
  return dict(instance=instance.stem,exit=z.returncode,core_rows=sum(map(int,counts)))
 with ThreadPoolExecutor(max_workers=3) as pool:
  diagnostics=list(pool.map(diagnostic,sorted((c/'instances-high7').glob('*.aux'))))

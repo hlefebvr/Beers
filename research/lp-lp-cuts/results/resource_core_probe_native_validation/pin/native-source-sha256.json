@@ -1,0 +1,9 @@
+{
+  "check/bilevel/TestResourceCorePriceFloor.cpp": "d3783425a09c19dc4146f7d605d4bea4ec1e3c206cf0317e9b81204ae263088f",
+  "highs/bilevel/core/kkt_reformulation.cpp": "c5676da38b43fb845793f350293de0e5dba998599249caabd71bb9e9def02bd3",
+  "highs/bilevel/core/resource_core_price_floor.cpp": "b37226da779261c77f6732a55b0a39d2df3f7445a9c3d594310b8f8433ad6542",
+  "highs/bilevel/core/resource_core_price_floor.h": "38bff865bb5a2ef9acef0cdde990d8a9d60f7e77829c5b9cf3f2b49b3a4b9a04",
+  "highs/bilevel/docs/solver_options.md": "38dc68722a41c2cb628a18da53c75bfff5b054486ec315abc39df7cd30f4e42b",
+  "highs/mip/HighsMipHeuristicHook.h": "0f053534cfba6f0381498f6e1120d5dc630333deca898d34064238173e200ed3",
+  "highs/mip/HighsMipSolverData.cpp": "c3859add0ad34fa0d749700f658d332a0bb9ea7e448921bf0fd10d58562b5cac"
+}

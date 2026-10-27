@@ -1,0 +1,17 @@
+{
+  "audit_utc": "2026-10-27T04:35:39.940734+00:00",
+  "sha256": {
+    "research/lp-lp-cuts/results/slack_clause_hull/screen.json": "358ccd905a484fa46819ee116090f667d4b5097b80c16737e2b523bbdfe998cc",
+    "research/lp-lp-cuts/results/common_slack_rank/fixed-screen.json": "b668a3440c690d15ac6d5b1d844c1887056af57ab9d9c2d8042b790cc67cd2ae",
+    "research/lp-lp-cuts/scripts/prototype_slack_clause_hull.py": "dd1e32654b2513e6d9f792cda0e823ca63092445e0e708aab96f2778d96f23b8",
+    "research/lp-lp-cuts/scripts/analyze_slack_clause_hull.py": "e131e6817778f7c098552060eda9669d565b574b74e89054647e7041f183ba08",
+    "research/lp-lp-cuts/results/slack_clause_hull/queued-run.log": "02ec4546cce85412c700292b77c56ece7005d6db4e6f5cd29960f80048591695"
+  },
+  "zero_lp_replay_observed": {
+    "terms_replayed": 34,
+    "lp_calls": 0,
+    "positive_instrument": true
+  },
+  "independent_analysis_solver_calls": 0,
+  "native_builds_in_audit": 0
+}
