@@ -1,0 +1,1582 @@
+{
+  "cases": 7,
+  "rows": 105,
+  "all_exact_native_certificates_pass": true,
+  "proofs": [
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF0",
+      "row": {
+        "follower_row": "0",
+        "resource_row": "15",
+        "column": "200",
+        "cap": "1.1239436619718313",
+        "high_load_upper": "24392.000000000004",
+        "rhs": "24744"
+      },
+      "exact_strict_high_load": "24392",
+      "rhs": "24744",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF1",
+      "row": {
+        "follower_row": "1",
+        "resource_row": "16",
+        "column": "201",
+        "cap": "1.0417633410672855",
+        "high_load_upper": "25375.000000000004",
+        "rhs": "26133"
+      },
+      "exact_strict_high_load": "25375",
+      "rhs": "26133",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF2",
+      "row": {
+        "follower_row": "2",
+        "resource_row": "17",
+        "column": "202",
+        "cap": "1.0845295055821373",
+        "high_load_upper": "24027.000000000004",
+        "rhs": "24073"
+      },
+      "exact_strict_high_load": "24027",
+      "rhs": "24073",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF3",
+      "row": {
+        "follower_row": "3",
+        "resource_row": "18",
+        "column": "203",
+        "cap": "1.1221122112211224",
+        "high_load_upper": "23699.000000000004",
+        "rhs": "23986"
+      },
+      "exact_strict_high_load": "23699",
+      "rhs": "23986",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF4",
+      "row": {
+        "follower_row": "4",
+        "resource_row": "19",
+        "column": "204",
+        "cap": "1.1872037914691946",
+        "high_load_upper": "22352.000000000004",
+        "rhs": "22537"
+      },
+      "exact_strict_high_load": "22352",
+      "rhs": "22537",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF5",
+      "row": {
+        "follower_row": "5",
+        "resource_row": "20",
+        "column": "205",
+        "cap": "1.0052424639580606",
+        "high_load_upper": "24572.000000000004",
+        "rhs": "24753"
+      },
+      "exact_strict_high_load": "24572",
+      "rhs": "24753",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF6",
+      "row": {
+        "follower_row": "6",
+        "resource_row": "21",
+        "column": "206",
+        "cap": "1.1496815286624207",
+        "high_load_upper": "23242.000000000004",
+        "rhs": "23607"
+      },
+      "exact_strict_high_load": "23242",
+      "rhs": "23607",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF7",
+      "row": {
+        "follower_row": "7",
+        "resource_row": "22",
+        "column": "207",
+        "cap": "1.0976190476190479",
+        "high_load_upper": "25455.000000000004",
+        "rhs": "25730"
+      },
+      "exact_strict_high_load": "25455",
+      "rhs": "25730",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF8",
+      "row": {
+        "follower_row": "8",
+        "resource_row": "23",
+        "column": "208",
+        "cap": "1.0680907877169561",
+        "high_load_upper": "25515.000000000004",
+        "rhs": "26210"
+      },
+      "exact_strict_high_load": "25515",
+      "rhs": "26210",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF9",
+      "row": {
+        "follower_row": "9",
+        "resource_row": "24",
+        "column": "209",
+        "cap": "0.98981900452488703",
+        "high_load_upper": "26892.000000000004",
+        "rhs": "27104"
+      },
+      "exact_strict_high_load": "26892",
+      "rhs": "27104",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF10",
+      "row": {
+        "follower_row": "10",
+        "resource_row": "25",
+        "column": "210",
+        "cap": "1.0191897654584223",
+        "high_load_upper": "25345.000000000004",
+        "rhs": "26177"
+      },
+      "exact_strict_high_load": "25345",
+      "rhs": "26177",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF11",
+      "row": {
+        "follower_row": "11",
+        "resource_row": "26",
+        "column": "211",
+        "cap": "1.1882556131260797",
+        "high_load_upper": "22002.000000000004",
+        "rhs": "22213"
+      },
+      "exact_strict_high_load": "22002",
+      "rhs": "22213",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF12",
+      "row": {
+        "follower_row": "12",
+        "resource_row": "27",
+        "column": "212",
+        "cap": "1.1001177856301534",
+        "high_load_upper": "24615.000000000004",
+        "rhs": "25391"
+      },
+      "exact_strict_high_load": "24615",
+      "rhs": "25391",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF13",
+      "row": {
+        "follower_row": "13",
+        "resource_row": "28",
+        "column": "213",
+        "cap": "0.97865168539325853",
+        "high_load_upper": "26154.000000000004",
+        "rhs": "26596"
+      },
+      "exact_strict_high_load": "26154",
+      "rhs": "26596",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "resource": "KF14",
+      "row": {
+        "follower_row": "14",
+        "resource_row": "29",
+        "column": "214",
+        "cap": "1.0990312163616796",
+        "high_load_upper": "24348.000000000004",
+        "rhs": "24979"
+      },
+      "exact_strict_high_load": "24348",
+      "rhs": "24979",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF0",
+      "row": {
+        "follower_row": "0",
+        "resource_row": "15",
+        "column": "200",
+        "cap": "1.162698412698413",
+        "high_load_upper": "24012.000000000004",
+        "rhs": "24117"
+      },
+      "exact_strict_high_load": "24012",
+      "rhs": "24117",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF1",
+      "row": {
+        "follower_row": "1",
+        "resource_row": "16",
+        "column": "201",
+        "cap": "1.1770972037283625",
+        "high_load_upper": "23649.000000000004",
+        "rhs": "23903"
+      },
+      "exact_strict_high_load": "23649",
+      "rhs": "23903",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF2",
+      "row": {
+        "follower_row": "2",
+        "resource_row": "17",
+        "column": "202",
+        "cap": "1.1198830409356728",
+        "high_load_upper": "24151.000000000004",
+        "rhs": "24550"
+      },
+      "exact_strict_high_load": "24151",
+      "rhs": "24550",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF3",
+      "row": {
+        "follower_row": "3",
+        "resource_row": "18",
+        "column": "203",
+        "cap": "1.0598290598290601",
+        "high_load_upper": "25000.000000000004",
+        "rhs": "25312"
+      },
+      "exact_strict_high_load": "25000",
+      "rhs": "25312",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF4",
+      "row": {
+        "follower_row": "4",
+        "resource_row": "19",
+        "column": "204",
+        "cap": "1.0051759834368532",
+        "high_load_upper": "24957.000000000004",
+        "rhs": "25049"
+      },
+      "exact_strict_high_load": "24957",
+      "rhs": "25049",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF5",
+      "row": {
+        "follower_row": "5",
+        "resource_row": "20",
+        "column": "205",
+        "cap": "1.0992063492063495",
+        "high_load_upper": "25257.000000000004",
+        "rhs": "25539"
+      },
+      "exact_strict_high_load": "25257",
+      "rhs": "25539",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF6",
+      "row": {
+        "follower_row": "6",
+        "resource_row": "21",
+        "column": "206",
+        "cap": "1.1234256926952144",
+        "high_load_upper": "23454.000000000004",
+        "rhs": "24006"
+      },
+      "exact_strict_high_load": "23454",
+      "rhs": "24006",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF7",
+      "row": {
+        "follower_row": "7",
+        "resource_row": "22",
+        "column": "207",
+        "cap": "1.0268292682926832",
+        "high_load_upper": "26358.000000000004",
+        "rhs": "26562"
+      },
+      "exact_strict_high_load": "26358",
+      "rhs": "26562",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF8",
+      "row": {
+        "follower_row": "8",
+        "resource_row": "23",
+        "column": "208",
+        "cap": "1.1653225806451615",
+        "high_load_upper": "24085.000000000004",
+        "rhs": "24166"
+      },
+      "exact_strict_high_load": "24085",
+      "rhs": "24166",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF9",
+      "row": {
+        "follower_row": "9",
+        "resource_row": "24",
+        "column": "209",
+        "cap": "1.1106557377049182",
+        "high_load_upper": "23563.000000000004",
+        "rhs": "23843"
+      },
+      "exact_strict_high_load": "23563",
+      "rhs": "23843",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF10",
+      "row": {
+        "follower_row": "10",
+        "resource_row": "25",
+        "column": "210",
+        "cap": "1.1092636579572448",
+        "high_load_upper": "22255.000000000004",
+        "rhs": "22290"
+      },
+      "exact_strict_high_load": "22255",
+      "rhs": "22290",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF11",
+      "row": {
+        "follower_row": "11",
+        "resource_row": "26",
+        "column": "211",
+        "cap": "1.1079478054567025",
+        "high_load_upper": "24014.000000000004",
+        "rhs": "24774"
+      },
+      "exact_strict_high_load": "24014",
+      "rhs": "24774",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF12",
+      "row": {
+        "follower_row": "12",
+        "resource_row": "27",
+        "column": "212",
+        "cap": "1.1601615074024227",
+        "high_load_upper": "23638.000000000004",
+        "rhs": "24281"
+      },
+      "exact_strict_high_load": "23638",
+      "rhs": "24281",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF13",
+      "row": {
+        "follower_row": "13",
+        "resource_row": "28",
+        "column": "213",
+        "cap": "1.1448818897637798",
+        "high_load_upper": "23280.000000000004",
+        "rhs": "23845"
+      },
+      "exact_strict_high_load": "23280",
+      "rhs": "23845",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "resource": "KF14",
+      "row": {
+        "follower_row": "14",
+        "resource_row": "29",
+        "column": "214",
+        "cap": "1.0653685674547986",
+        "high_load_upper": "26963.000000000004",
+        "rhs": "27023"
+      },
+      "exact_strict_high_load": "26963",
+      "rhs": "27023",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF0",
+      "row": {
+        "follower_row": "0",
+        "resource_row": "15",
+        "column": "200",
+        "cap": "1.0897097625329817",
+        "high_load_upper": "25164.000000000004",
+        "rhs": "25475"
+      },
+      "exact_strict_high_load": "25164",
+      "rhs": "25475",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF1",
+      "row": {
+        "follower_row": "1",
+        "resource_row": "16",
+        "column": "201",
+        "cap": "1.0051347881899875",
+        "high_load_upper": "26710.000000000004",
+        "rhs": "26786"
+      },
+      "exact_strict_high_load": "26710",
+      "rhs": "26786",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF2",
+      "row": {
+        "follower_row": "2",
+        "resource_row": "17",
+        "column": "202",
+        "cap": "0.9546891464699685",
+        "high_load_upper": "26192.000000000004",
+        "rhs": "26419"
+      },
+      "exact_strict_high_load": "26192",
+      "rhs": "26419",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF3",
+      "row": {
+        "follower_row": "3",
+        "resource_row": "18",
+        "column": "203",
+        "cap": "1.1465116279069769",
+        "high_load_upper": "23072.000000000004",
+        "rhs": "23400"
+      },
+      "exact_strict_high_load": "23072",
+      "rhs": "23400",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF4",
+      "row": {
+        "follower_row": "4",
+        "resource_row": "19",
+        "column": "204",
+        "cap": "1.1044600938967137",
+        "high_load_upper": "23852.000000000004",
+        "rhs": "24058"
+      },
+      "exact_strict_high_load": "23852",
+      "rhs": "24058",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF5",
+      "row": {
+        "follower_row": "5",
+        "resource_row": "20",
+        "column": "205",
+        "cap": "1.0328697850821746",
+        "high_load_upper": "26062.000000000004",
+        "rhs": "26386"
+      },
+      "exact_strict_high_load": "26062",
+      "rhs": "26386",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF6",
+      "row": {
+        "follower_row": "6",
+        "resource_row": "21",
+        "column": "206",
+        "cap": "1.1066666666666669",
+        "high_load_upper": "24610.000000000004",
+        "rhs": "24669"
+      },
+      "exact_strict_high_load": "24610",
+      "rhs": "24669",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF7",
+      "row": {
+        "follower_row": "7",
+        "resource_row": "22",
+        "column": "207",
+        "cap": "1.1239316239316242",
+        "high_load_upper": "24328.000000000004",
+        "rhs": "24400"
+      },
+      "exact_strict_high_load": "24328",
+      "rhs": "24400",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF8",
+      "row": {
+        "follower_row": "8",
+        "resource_row": "23",
+        "column": "208",
+        "cap": "1.0475663716814161",
+        "high_load_upper": "23291.000000000004",
+        "rhs": "23998"
+      },
+      "exact_strict_high_load": "23291",
+      "rhs": "23998",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF9",
+      "row": {
+        "follower_row": "9",
+        "resource_row": "24",
+        "column": "209",
+        "cap": "0.97052154195011353",
+        "high_load_upper": "24184.000000000004",
+        "rhs": "25037"
+      },
+      "exact_strict_high_load": "24184",
+      "rhs": "25037",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF10",
+      "row": {
+        "follower_row": "10",
+        "resource_row": "25",
+        "column": "210",
+        "cap": "1.1076023391812868",
+        "high_load_upper": "26400.000000000004",
+        "rhs": "26564"
+      },
+      "exact_strict_high_load": "26400",
+      "rhs": "26564",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF11",
+      "row": {
+        "follower_row": "11",
+        "resource_row": "26",
+        "column": "211",
+        "cap": "1.0336943441636586",
+        "high_load_upper": "24424.000000000004",
+        "rhs": "25116"
+      },
+      "exact_strict_high_load": "24424",
+      "rhs": "25116",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF12",
+      "row": {
+        "follower_row": "12",
+        "resource_row": "27",
+        "column": "212",
+        "cap": "1.0195272353545737",
+        "high_load_upper": "24894.000000000004",
+        "rhs": "25556"
+      },
+      "exact_strict_high_load": "24894",
+      "rhs": "25556",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF13",
+      "row": {
+        "follower_row": "13",
+        "resource_row": "28",
+        "column": "213",
+        "cap": "1.1468531468531471",
+        "high_load_upper": "22541.000000000004",
+        "rhs": "22933"
+      },
+      "exact_strict_high_load": "22541",
+      "rhs": "22933",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "resource": "KF14",
+      "row": {
+        "follower_row": "14",
+        "resource_row": "29",
+        "column": "214",
+        "cap": "1.0919158361018828",
+        "high_load_upper": "24879.000000000004",
+        "rhs": "25244"
+      },
+      "exact_strict_high_load": "24879",
+      "rhs": "25244",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF0",
+      "row": {
+        "follower_row": "0",
+        "resource_row": "15",
+        "column": "200",
+        "cap": "1.1730449251247923",
+        "high_load_upper": "24063.000000000004",
+        "rhs": "24438"
+      },
+      "exact_strict_high_load": "24063",
+      "rhs": "24438",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF1",
+      "row": {
+        "follower_row": "1",
+        "resource_row": "16",
+        "column": "201",
+        "cap": "1.0786516853932586",
+        "high_load_upper": "22304.000000000004",
+        "rhs": "22935"
+      },
+      "exact_strict_high_load": "22304",
+      "rhs": "22935",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF2",
+      "row": {
+        "follower_row": "2",
+        "resource_row": "17",
+        "column": "202",
+        "cap": "1.0308483290488435",
+        "high_load_upper": "24491.000000000004",
+        "rhs": "24974"
+      },
+      "exact_strict_high_load": "24491",
+      "rhs": "24974",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF3",
+      "row": {
+        "follower_row": "3",
+        "resource_row": "18",
+        "column": "203",
+        "cap": "1.1231155778894475",
+        "high_load_upper": "23006.000000000004",
+        "rhs": "23454"
+      },
+      "exact_strict_high_load": "23006",
+      "rhs": "23454",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF4",
+      "row": {
+        "follower_row": "4",
+        "resource_row": "19",
+        "column": "204",
+        "cap": "1.1255474452554746",
+        "high_load_upper": "21926.000000000004",
+        "rhs": "22476"
+      },
+      "exact_strict_high_load": "21926",
+      "rhs": "22476",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF5",
+      "row": {
+        "follower_row": "5",
+        "resource_row": "20",
+        "column": "205",
+        "cap": "1.0928074245939678",
+        "high_load_upper": "25813.000000000004",
+        "rhs": "26163"
+      },
+      "exact_strict_high_load": "25813",
+      "rhs": "26163",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF6",
+      "row": {
+        "follower_row": "6",
+        "resource_row": "21",
+        "column": "206",
+        "cap": "1.0885780885780889",
+        "high_load_upper": "24480.000000000004",
+        "rhs": "24946"
+      },
+      "exact_strict_high_load": "24480",
+      "rhs": "24946",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF7",
+      "row": {
+        "follower_row": "7",
+        "resource_row": "22",
+        "column": "207",
+        "cap": "1.0614152202937253",
+        "high_load_upper": "24007.000000000004",
+        "rhs": "24144"
+      },
+      "exact_strict_high_load": "24007",
+      "rhs": "24144",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF8",
+      "row": {
+        "follower_row": "8",
+        "resource_row": "23",
+        "column": "208",
+        "cap": "1.086440677966102",
+        "high_load_upper": "26480.000000000004",
+        "rhs": "27058"
+      },
+      "exact_strict_high_load": "26480",
+      "rhs": "27058",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF9",
+      "row": {
+        "follower_row": "9",
+        "resource_row": "24",
+        "column": "209",
+        "cap": "1.0249343832021001",
+        "high_load_upper": "23985.000000000004",
+        "rhs": "24617"
+      },
+      "exact_strict_high_load": "23985",
+      "rhs": "24617",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF10",
+      "row": {
+        "follower_row": "10",
+        "resource_row": "25",
+        "column": "210",
+        "cap": "1.0289672544080606",
+        "high_load_upper": "23949.000000000004",
+        "rhs": "24718"
+      },
+      "exact_strict_high_load": "23949",
+      "rhs": "24718",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF11",
+      "row": {
+        "follower_row": "11",
+        "resource_row": "26",
+        "column": "211",
+        "cap": "1.035714285714286",
+        "high_load_upper": "25798.000000000004",
+        "rhs": "25925"
+      },
+      "exact_strict_high_load": "25798",
+      "rhs": "25925",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF12",
+      "row": {
+        "follower_row": "12",
+        "resource_row": "27",
+        "column": "212",
+        "cap": "0.998607242339833",
+        "high_load_upper": "23861.000000000004",
+        "rhs": "24119"
+      },
+      "exact_strict_high_load": "23861",
+      "rhs": "24119",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF13",
+      "row": {
+        "follower_row": "13",
+        "resource_row": "28",
+        "column": "213",
+        "cap": "1.0897908979089792",
+        "high_load_upper": "24173.000000000004",
+        "rhs": "24903"
+      },
+      "exact_strict_high_load": "24173",
+      "rhs": "24903",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "resource": "KF14",
+      "row": {
+        "follower_row": "14",
+        "resource_row": "29",
+        "column": "214",
+        "cap": "1.1510128913443833",
+        "high_load_upper": "22834.000000000004",
+        "rhs": "22895"
+      },
+      "exact_strict_high_load": "22834",
+      "rhs": "22895",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF0",
+      "row": {
+        "follower_row": "0",
+        "resource_row": "15",
+        "column": "200",
+        "cap": "1.0989399293286222",
+        "high_load_upper": "26572.000000000004",
+        "rhs": "26592"
+      },
+      "exact_strict_high_load": "26572",
+      "rhs": "26592",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF1",
+      "row": {
+        "follower_row": "1",
+        "resource_row": "16",
+        "column": "201",
+        "cap": "1.1542776998597477",
+        "high_load_upper": "24963.000000000004",
+        "rhs": "25494"
+      },
+      "exact_strict_high_load": "24963",
+      "rhs": "25494",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF2",
+      "row": {
+        "follower_row": "2",
+        "resource_row": "17",
+        "column": "202",
+        "cap": "1.1751937984496126",
+        "high_load_upper": "25210.000000000004",
+        "rhs": "25829"
+      },
+      "exact_strict_high_load": "25210",
+      "rhs": "25829",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF3",
+      "row": {
+        "follower_row": "3",
+        "resource_row": "18",
+        "column": "203",
+        "cap": "1.1349593495934962",
+        "high_load_upper": "23639.000000000004",
+        "rhs": "23902"
+      },
+      "exact_strict_high_load": "23639",
+      "rhs": "23902",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF4",
+      "row": {
+        "follower_row": "4",
+        "resource_row": "19",
+        "column": "204",
+        "cap": "1.0042149631190729",
+        "high_load_upper": "26160.000000000004",
+        "rhs": "26644"
+      },
+      "exact_strict_high_load": "26160",
+      "rhs": "26644",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF5",
+      "row": {
+        "follower_row": "5",
+        "resource_row": "20",
+        "column": "205",
+        "cap": "1.1278195488721807",
+        "high_load_upper": "26680.000000000004",
+        "rhs": "26944"
+      },
+      "exact_strict_high_load": "26680",
+      "rhs": "26944",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF6",
+      "row": {
+        "follower_row": "6",
+        "resource_row": "21",
+        "column": "206",
+        "cap": "1.1425120772946862",
+        "high_load_upper": "23551.000000000004",
+        "rhs": "23675"
+      },
+      "exact_strict_high_load": "23551",
+      "rhs": "23675",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF7",
+      "row": {
+        "follower_row": "7",
+        "resource_row": "22",
+        "column": "207",
+        "cap": "1.2124542124542126",
+        "high_load_upper": "23292.000000000004",
+        "rhs": "23682"
+      },
+      "exact_strict_high_load": "23292",
+      "rhs": "23682",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF8",
+      "row": {
+        "follower_row": "8",
+        "resource_row": "23",
+        "column": "208",
+        "cap": "1.1692477876106198",
+        "high_load_upper": "25037.000000000004",
+        "rhs": "25358"
+      },
+      "exact_strict_high_load": "25037",
+      "rhs": "25358",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF9",
+      "row": {
+        "follower_row": "9",
+        "resource_row": "24",
+        "column": "209",
+        "cap": "1.041733547351525",
+        "high_load_upper": "27092.000000000004",
+        "rhs": "27204"
+      },
+      "exact_strict_high_load": "27092",
+      "rhs": "27204",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF10",
+      "row": {
+        "follower_row": "10",
+        "resource_row": "25",
+        "column": "210",
+        "cap": "1.122727272727273",
+        "high_load_upper": "22625.000000000004",
+        "rhs": "22982"
+      },
+      "exact_strict_high_load": "22625",
+      "rhs": "22982",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF11",
+      "row": {
+        "follower_row": "11",
+        "resource_row": "26",
+        "column": "211",
+        "cap": "1.1906721536351168",
+        "high_load_upper": "24030.000000000004",
+        "rhs": "24422"
+      },
+      "exact_strict_high_load": "24030",
+      "rhs": "24422",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF12",
+      "row": {
+        "follower_row": "12",
+        "resource_row": "27",
+        "column": "212",
+        "cap": "1.2212389380530975",
+        "high_load_upper": "21981.000000000004",
+        "rhs": "22384"
+      },
+      "exact_strict_high_load": "21981",
+      "rhs": "22384",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF13",
+      "row": {
+        "follower_row": "13",
+        "resource_row": "28",
+        "column": "213",
+        "cap": "1.0645161290322582",
+        "high_load_upper": "24182.000000000004",
+        "rhs": "24510"
+      },
+      "exact_strict_high_load": "24182",
+      "rhs": "24510",
+      "valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "resource": "KF14",
+      "row": {
+        "follower_row": "14",
+        "resource_row": "29",
+        "column": "214",
+        "cap": "1.0733830845771146",
+        "high_load_upper": "25077.000000000004",
+        "rhs": "25827"
+      },
+      "exact_strict_high_load": "25077",
+      "rhs": "25827",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF0",
+      "row": {
+        "follower_row": "0",
+        "resource_row": "15",
+        "column": "80",
+        "cap": "0.098484848484848495",
+        "high_load_upper": "2561.0000000000005",
+        "rhs": "3323"
+      },
+      "exact_strict_high_load": "2561",
+      "rhs": "3323",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF1",
+      "row": {
+        "follower_row": "1",
+        "resource_row": "16",
+        "column": "81",
+        "cap": "0.050321199143468956",
+        "high_load_upper": "4647.0000000000009",
+        "rhs": "4766"
+      },
+      "exact_strict_high_load": "4647",
+      "rhs": "4766",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF2",
+      "row": {
+        "follower_row": "2",
+        "resource_row": "17",
+        "column": "82",
+        "cap": "0.17537313432835824",
+        "high_load_upper": "2422.0000000000005",
+        "rhs": "2590"
+      },
+      "exact_strict_high_load": "2422",
+      "rhs": "2590",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF3",
+      "row": {
+        "follower_row": "3",
+        "resource_row": "18",
+        "column": "83",
+        "cap": "0.11088709677419356",
+        "high_load_upper": "3157.0000000000005",
+        "rhs": "3573"
+      },
+      "exact_strict_high_load": "3157",
+      "rhs": "3573",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF4",
+      "row": {
+        "follower_row": "4",
+        "resource_row": "19",
+        "column": "84",
+        "cap": "0.090909090909090925",
+        "high_load_upper": "2840.0000000000005",
+        "rhs": "2888"
+      },
+      "exact_strict_high_load": "2840",
+      "rhs": "2888",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF5",
+      "row": {
+        "follower_row": "5",
+        "resource_row": "20",
+        "column": "85",
+        "cap": "0.10252365930599371",
+        "high_load_upper": "3366.0000000000005",
+        "rhs": "3578"
+      },
+      "exact_strict_high_load": "3366",
+      "rhs": "3578",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF6",
+      "row": {
+        "follower_row": "6",
+        "resource_row": "21",
+        "column": "86",
+        "cap": "0.11394557823129253",
+        "high_load_upper": "3163.0000000000005",
+        "rhs": "3478"
+      },
+      "exact_strict_high_load": "3163",
+      "rhs": "3478",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF7",
+      "row": {
+        "follower_row": "7",
+        "resource_row": "22",
+        "column": "87",
+        "cap": "0.093471810089020779",
+        "high_load_upper": "3660.0000000000005",
+        "rhs": "4189"
+      },
+      "exact_strict_high_load": "3660",
+      "rhs": "4189",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF8",
+      "row": {
+        "follower_row": "8",
+        "resource_row": "23",
+        "column": "88",
+        "cap": "0.22841225626740949",
+        "high_load_upper": "1696.0000000000002",
+        "rhs": "1748"
+      },
+      "exact_strict_high_load": "1696",
+      "rhs": "1748",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF9",
+      "row": {
+        "follower_row": "9",
+        "resource_row": "24",
+        "column": "89",
+        "cap": "0.24850299401197606",
+        "high_load_upper": "1788.0000000000002",
+        "rhs": "2039"
+      },
+      "exact_strict_high_load": "1788",
+      "rhs": "2039",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF10",
+      "row": {
+        "follower_row": "10",
+        "resource_row": "25",
+        "column": "90",
+        "cap": "0.24485596707818932",
+        "high_load_upper": "1959.0000000000002",
+        "rhs": "2660"
+      },
+      "exact_strict_high_load": "1959",
+      "rhs": "2660",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF11",
+      "row": {
+        "follower_row": "11",
+        "resource_row": "26",
+        "column": "91",
+        "cap": "0.099850968703427731",
+        "high_load_upper": "4175.0000000000009",
+        "rhs": "4645"
+      },
+      "exact_strict_high_load": "4175",
+      "rhs": "4645",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF12",
+      "row": {
+        "follower_row": "12",
+        "resource_row": "27",
+        "column": "92",
+        "cap": "0.087360594795539051",
+        "high_load_upper": "3223.0000000000005",
+        "rhs": "3578"
+      },
+      "exact_strict_high_load": "3223",
+      "rhs": "3578",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF13",
+      "row": {
+        "follower_row": "13",
+        "resource_row": "28",
+        "column": "93",
+        "cap": "0.12166172106824927",
+        "high_load_upper": "3873.0000000000005",
+        "rhs": "4418"
+      },
+      "exact_strict_high_load": "3873",
+      "rhs": "4418",
+      "valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "resource": "KF14",
+      "row": {
+        "follower_row": "14",
+        "resource_row": "29",
+        "column": "94",
+        "cap": "0.25378787878787884",
+        "high_load_upper": "2113.0000000000005",
+        "rhs": "2211"
+      },
+      "exact_strict_high_load": "2113",
+      "rhs": "2211",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF0",
+      "row": {
+        "follower_row": "0",
+        "resource_row": "15",
+        "column": "120",
+        "cap": "0.098484848484848495",
+        "high_load_upper": "5529.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5529",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF1",
+      "row": {
+        "follower_row": "1",
+        "resource_row": "16",
+        "column": "121",
+        "cap": "0.11645101663585954",
+        "high_load_upper": "5694.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5694",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF2",
+      "row": {
+        "follower_row": "2",
+        "resource_row": "17",
+        "column": "122",
+        "cap": "0.20258620689655174",
+        "high_load_upper": "5825.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5825",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF3",
+      "row": {
+        "follower_row": "3",
+        "resource_row": "18",
+        "column": "123",
+        "cap": "0.11088709677419356",
+        "high_load_upper": "5880.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5880",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF4",
+      "row": {
+        "follower_row": "4",
+        "resource_row": "19",
+        "column": "124",
+        "cap": "0.12616822429906543",
+        "high_load_upper": "3908.0000000000005",
+        "rhs": "4000"
+      },
+      "exact_strict_high_load": "3908",
+      "rhs": "4000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF5",
+      "row": {
+        "follower_row": "5",
+        "resource_row": "20",
+        "column": "125",
+        "cap": "0.15354330708661421",
+        "high_load_upper": "5841.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5841",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF6",
+      "row": {
+        "follower_row": "6",
+        "resource_row": "21",
+        "column": "126",
+        "cap": "0.13483146067415733",
+        "high_load_upper": "5861.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5861",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF7",
+      "row": {
+        "follower_row": "7",
+        "resource_row": "22",
+        "column": "127",
+        "cap": "0.093471810089020779",
+        "high_load_upper": "5631.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5631",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF8",
+      "row": {
+        "follower_row": "8",
+        "resource_row": "23",
+        "column": "128",
+        "cap": "0.22841225626740949",
+        "high_load_upper": "5948.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5948",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF9",
+      "row": {
+        "follower_row": "9",
+        "resource_row": "24",
+        "column": "129",
+        "cap": "0.24850299401197606",
+        "high_load_upper": "5821.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5821",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF10",
+      "row": {
+        "follower_row": "10",
+        "resource_row": "25",
+        "column": "130",
+        "cap": "0.24485596707818932",
+        "high_load_upper": "5299.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5299",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF11",
+      "row": {
+        "follower_row": "11",
+        "resource_row": "26",
+        "column": "131",
+        "cap": "0.10209424083769635",
+        "high_load_upper": "5898.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5898",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF12",
+      "row": {
+        "follower_row": "12",
+        "resource_row": "27",
+        "column": "132",
+        "cap": "0.087360594795539051",
+        "high_load_upper": "5931.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5931",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF13",
+      "row": {
+        "follower_row": "13",
+        "resource_row": "28",
+        "column": "133",
+        "cap": "0.12166172106824927",
+        "high_load_upper": "5554.0000000000009",
+        "rhs": "6000"
+      },
+      "exact_strict_high_load": "5554",
+      "rhs": "6000",
+      "valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "resource": "KF14",
+      "row": {
+        "follower_row": "14",
+        "resource_row": "29",
+        "column": "134",
+        "cap": "0.25378787878787884",
+        "high_load_upper": "3954.0000000000005",
+        "rhs": "4000"
+      },
+      "exact_strict_high_load": "3954",
+      "rhs": "4000",
+      "valid": true
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "finalized_runs": 6,
+  "tracked_logs": 42,
+  "live_history_preserved": true,
+  "task_db_runs": 502,
+  "task_db_unique_directories": 459,
+  "live_labels_preserved": true
+}

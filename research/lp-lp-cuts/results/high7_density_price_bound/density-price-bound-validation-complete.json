@@ -1,0 +1,106 @@
+{
+  "head": "abb23f8bda5429d1f15be5f6e678a75143b149b4",
+  "started_utc": "2026-10-28T17:18:09Z",
+  "native_hashes": {
+    "cmake/sources.cmake": "836f8fa4c40e715d8f453190cbd5222a41bb39df99065ef813bb512a50e39caf",
+    "check/bilevel/CMakeLists.txt": "33964f5ec27c1354ec9af11c4931fa91e437c534b2a3fd13b92b6b87101e43e6",
+    "check/bilevel/TestDensityResourcePriceBound.cpp": "c868d793fc20dae2463f81c2c7de2e6f34cb2adb5958c81b369ff41e40a3da14",
+    "highs/bilevel/core/density_resource_price_bound.h": "95ac9a818ddc8df22a5f0ad39506b3acbd6c7ae7a79c006ad2b19a0bdb9b00e3",
+    "highs/bilevel/core/density_resource_price_bound.cpp": "da6a21d2b716a8bc5e56b4e39fed5e40c9fc8015f9b82f855bba57c36d71745c",
+    "highs/bilevel/core/kkt_reformulation.h": "fedd639a78fc08a8472d146fbc3e21a8bca4b531154ba18bc0a1e4dce6d0721f",
+    "highs/bilevel/core/kkt_reformulation.cpp": "5de14ebf5a2898404fbfa2d1d0f4a99cc8077702c5986e1ef83b456916557f89",
+    "highs/bilevel/core/solver.cpp": "6691d3fdace7af6d364b01258de1410c1c1d05f3c8cec320b36f9bb825e947b4"
+  },
+  "steps": [
+    {
+      "step": "configure",
+      "exit": 0,
+      "seconds": 0.6755985394120216,
+      "command": [
+        "cmake",
+        "-S",
+        ".",
+        "-B",
+        "build",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_BILEVEL=ON",
+        "-DBUILD_TESTING=ON"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/configure.log"
+    },
+    {
+      "step": "build",
+      "exit": 0,
+      "seconds": 143.54436891525984,
+      "command": [
+        "cmake",
+        "--build",
+        "build",
+        "-j",
+        "3"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/build.log"
+    },
+    {
+      "step": "focused",
+      "exit": 0,
+      "seconds": 0.11838248372077942,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "density_resource_price",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/focused.log"
+    },
+    {
+      "step": "hbs",
+      "exit": 0,
+      "seconds": 70.98707028478384,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "hbs",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/hbs.log"
+    },
+    {
+      "step": "ordinary",
+      "exit": 0,
+      "seconds": 6.152956187725067,
+      "command": [
+        "build/bin/unit_tests",
+        "[highs_test_mip_solver],[highs_test_presolve],[highs_test_presolve_rules],[presolve-col-sing],[highs_data],[highs_callback],[highs-callback],[highs_user_scale]",
+        "--reporter",
+        "compact"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/ordinary.log"
+    },
+    {
+      "step": "capi",
+      "exit": 0,
+      "seconds": 0.05245824158191681,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^capi_unit_tests$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/capi.log"
+    }
+  ],
+  "ordinary_summary": "Passed all 116 test cases with 2071 assertions.",
+  "hconfig_githash": "abb23f8bd",
+  "complete_utc": "2026-10-28T17:22:09Z",
+  "status": "all validation passed; source unchanged and HConfig matches final HEAD"
+}

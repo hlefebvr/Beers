@@ -1,11 +1,15 @@
 # Frozen density resource-price experiment
 
-The 42-run on/off experiment is running on the immutable executable and
+The 42-run on/off experiment completed on the immutable executable and
 private-library pin
 `/home/tkleinert/bench-pins/lp-density-price-bound-abb23f8bd`, source commit
-`abb23f8bda5429d1f15be5f6e678a75143b149b4`. This archive contains frozen
-setup evidence only. Active timing logs have not been inspected for this
-checkpoint, and no runtime verdict is made.
+`abb23f8bda5429d1f15be5f6e678a75143b149b4`. The
+[independent completed-run audit](audit/README.md) retains every outcome:
+density solves 21/21 against control's 20/21, pooled common-solved timing
+ratios are 0.892750/0.895643 at shifts 1/10, and all reference/pair guards
+pass. The five OR cases improve across seeds, while sento1 regresses on
+all three. This is promising selected-cohort evidence, with a new seed
+holdout required before activation; no family-wide benefit is established.
 
 The frozen cohort has seven 15-resource cases: OR30x100-0.50 variants 5,
 6, 7, 9 and 10, pb6 and sento1, each with the `.dat-50` suffix. The arms
@@ -50,11 +54,11 @@ is retained. Log/cache compression preserves original bytes.
 The [archive manifest](evidence/archive-manifest.json) records source and
 archive SHA-256 and byte counts for every copied file.
 
-The existing pipeline owns completion, analysis and finalization. After all
-42 logs finish, it will copy its standard artifacts into this result
-directory; the frozen `evidence/` namespace avoids conflicts with those
-copies. The subsequent independent audit must include every arm, case and
-seed, all failures and regressions, final main statuses/exit codes/bounds,
-reference intervals, all 105 cross-outcome pairs, and paired timing metrics
-at shifts 1 and 10 with gained/lost solves. There is no seed-zero-only
-conclusion or automatic activation.
+The pipeline completed analysis and finalized all six runs, tracking all
+42 logs. Its standard artifacts are retained alongside the earlier frozen
+`evidence/` namespace. The independent audit includes every arm, case and
+seed, 84 native/CPLEX reference checks, all 105 cross-outcome pairs and
+315 exact certificate checks from enabled timing logs. The full outcome,
+load and paired timing tables retain all regressions. Original generated
+logs preserve their whitespace and bytes. There is no seed-zero-only
+conclusion or activation from this archive.
