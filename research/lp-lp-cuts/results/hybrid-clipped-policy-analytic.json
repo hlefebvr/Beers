@@ -1,0 +1,256 @@
+{
+  "passed": true,
+  "lp_calls": 0,
+  "analytic_data": {
+    "n": 2,
+    "p": [
+      1,
+      1
+    ],
+    "F": [
+      [
+        1,
+        1
+      ]
+    ],
+    "B": [
+      1
+    ],
+    "W": [
+      [
+        1,
+        1
+      ]
+    ],
+    "A": [
+      "1/2"
+    ],
+    "follower_names": [
+      "yB",
+      "yA"
+    ],
+    "gate_partner_names": [
+      "xA",
+      "xB"
+    ]
+  },
+  "selection": {
+    "indices": [
+      1,
+      0
+    ],
+    "names": [
+      "yA",
+      "yB"
+    ],
+    "exact_positive_gains": [
+      "1/8",
+      "1/8"
+    ],
+    "all_exact_pointwise_gains": [
+      "1/8",
+      "1/8"
+    ],
+    "rule": "top at most3 strictly positive exact p_i*(min(a_i,q_i)-q_i*a_i); lexical follower-name ties",
+    "point_for_selection": "exact1-x from original stored point; no clipping"
+  },
+  "strictness_proof": {
+    "q": [
+      "1/2",
+      "1/2"
+    ],
+    "selected": [
+      1,
+      0
+    ],
+    "v": [
+      "0",
+      "0"
+    ],
+    "multipliers": [
+      {
+        "lambda": [
+          "1"
+        ]
+      },
+      {
+        "lambda": [
+          "1"
+        ]
+      },
+      {
+        "lambda": [
+          "1"
+        ]
+      },
+      {
+        "lambda": [
+          "0"
+        ]
+      }
+    ]
+  },
+  "strictness_certificate": {
+    "exact_beta": "1",
+    "binary_beta_down": 1.0,
+    "v_binary64_exact": [
+      "0",
+      "0"
+    ],
+    "q_effective": [
+      "1/2",
+      "1/2"
+    ],
+    "selected": [
+      1,
+      0
+    ],
+    "terms": 4,
+    "expected_terms": 4,
+    "branch_lower_bounds": [
+      "3/2",
+      "1",
+      "1",
+      "1"
+    ],
+    "branch_box_residuals": [
+      [
+        "0",
+        "0"
+      ],
+      [
+        "-1",
+        "0"
+      ],
+      [
+        "0",
+        "-1"
+      ],
+      [
+        "0",
+        "0"
+      ]
+    ],
+    "clipped_nonnegative_multipliers": [
+      [
+        "1"
+      ],
+      [
+        "1"
+      ],
+      [
+        "1"
+      ],
+      [
+        "0"
+      ]
+    ],
+    "guidance_restriction": "fixed feasible q; at most3 clipped coordinates;0<=v_i<=p_i; beta free; nonexhaustive"
+  },
+  "original_row": {
+    "coefficients": {
+      "yB": 1.0,
+      "yA": 1.0
+    },
+    "lower": 1.0,
+    "exact_compensated_lower": "1",
+    "exact_uncompensated_lower": "1",
+    "omitted_positive_coefficients": {},
+    "omission_threshold_exact": "2417851639229259/2417851639229258349412352",
+    "scope": "global original-space unit boxes"
+  },
+  "evaluation": {
+    "exact_stored_follower_profit": "3/4",
+    "exact_required_profit": "1",
+    "exact_original_published_required_profit_at_stored_point": "1",
+    "exact_availability_violation": "1/4",
+    "exact_original_published_violation": "1/4",
+    "exact_original_published_l1_norm": "2",
+    "exact_original_published_normalized_violation": "1/8",
+    "separated_by_more_than_1e_6": true
+  },
+  "entire_diagonal_upper": "3/4",
+  "exact_diagonal_strictness": "1/4",
+  "uniform_comparison": "uniform floor equals1 here; no strictness claim over uniform",
+  "box_without_budget_certificate": {
+    "exact_beta": "-1/2",
+    "binary_beta_down": -0.5,
+    "v_binary64_exact": [
+      "0",
+      "0"
+    ],
+    "q_effective": [
+      "1/2",
+      "1/2"
+    ],
+    "selected": [
+      1,
+      0
+    ],
+    "terms": 4,
+    "expected_terms": 4,
+    "branch_lower_bounds": [
+      "0",
+      "-1/2",
+      "-1/2",
+      "1"
+    ],
+    "branch_box_residuals": [
+      [
+        "0",
+        "0"
+      ],
+      [
+        "-1",
+        "0"
+      ],
+      [
+        "0",
+        "-1"
+      ],
+      [
+        "0",
+        "0"
+      ]
+    ],
+    "clipped_nonnegative_multipliers": [
+      [
+        "1"
+      ],
+      [
+        "1"
+      ],
+      [
+        "1"
+      ],
+      [
+        "0"
+      ]
+    ],
+    "guidance_restriction": "fixed feasible q; at most3 clipped coordinates;0<=v_i<=p_i; beta free; nonexhaustive"
+  },
+  "tiny_omission_original_row": {
+    "coefficients": {
+      "yB": 1.0,
+      "yA": 1.0
+    },
+    "lower": 0.9999999999990905,
+    "exact_compensated_lower": "1099511627775/1099511627776",
+    "exact_uncompensated_lower": "1",
+    "omitted_positive_coefficients": {
+      "xA": "1/1099511627776"
+    },
+    "omission_threshold_exact": "2417851639229259/2417851639229258349412352",
+    "scope": "global original-space unit boxes"
+  },
+  "rejected_bad_proofs": [
+    "cached beta",
+    "published RHS",
+    "infeasible q",
+    "omitted branch",
+    "changed selected K",
+    "duplicate coordinate",
+    "v above profit",
+    "nonbinary v"
+  ]
+}

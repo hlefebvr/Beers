@@ -1,0 +1,36 @@
+{
+  "ready": true,
+  "executed_lp_calls": 0,
+  "pure_analytic_controls_passed": true,
+  "plan_path": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/hybrid-clipped-policy-plan.json",
+  "plan_sha256": "cf904f460e731726ce9930bb7e1951c67bde5824ed65731e6125f77e59bc6ad0",
+  "source_sha256": {
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_hybrid_clipped_policy.py": "2b989a971a21b6b253d6d87d5b0456a56649997849dc4a9d08aa51c9a048be3f",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_exchange_recourse_affine.py": "70407bba9aa6ca7e466eff5fe63e754a847370063e76781cb297e65b79ef0de2",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_exchange_recourse_policy.py": "6e8f8c615d2e4a14793f8fdb68e8e2f56be74444d5f1aca45171b1c79b25b4a0",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/screen_fresh_recourse_diagonal.py": "ab3fe68b9f4bee131d688d49f042da4c19a000673967e56f3e312fd17633716d",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/screen_exchange_recourse_affine.py": "77fd354b03d8cd726f510dc2c817994cbe6bd5b92378e42810d86fbc9e916352",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/screen_exchange_recourse_policy.py": "72d63d51032afcc7370cc2089d9319c6c761304efd4d59b10122e2534deb5692",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/verify_conic_native_census.py": "662ac8d26a2c842c9eb3ffd91c6a28c0653005c32b327405e1c50fc7d6477155",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/verify_critical_price_exact.py": "3dc07e72b42ee0f712d719b4f211fc147f44016c4b4fb55fa8b695f6189ee61b",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/docs/hybrid_clipped_policy_plan.md": "39a896d545116ed06f18297286825cdb2bc831effa2f4f8e63223dadec7118ad"
+  },
+  "input_sha256": {
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/fresh-recourse-diagonal-screen.json": "4fcd1f85979ec464c76e08cb3d789f9bcc7bf815ff66f886512d3d3fae276d06",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/high7_global_menu/analysis.json": "3b5a481a068a209086eeb79f6d65be593942d19c81909bde618af03840f37ad9",
+    "research/lp-lp-cuts/results/conic_automatic_policy/native-census.json": "25801f4e0c58472869546dea1132873a3c38a5c2dff1bcda91a58bcc311446fc",
+    "research/lp-lp-cuts/results/private_native_first_current/COMPLETE.json": "cf2f64797c4f021245e8afdfbee7c9487039b1dd6424128f868a6052533f3330",
+    "research/lp-lp-cuts/results/private_native_first_current/capture-metadata.json": "ae2f105454c5fe9fcd92966817cce792a30e0bd99de94c2c1d2409f778f9a9c8",
+    "research/lp-lp-cuts/results/private_native_first_current/points.json": "bf8ea02b6cd995bdd3f54cf3d94a90f6814db981192073ba04cccdd50788211e"
+  },
+  "selected_case_hashes": {
+    "OR30x100-0.50_10.dat-50": "fdd8ef03a76ee9e9ba9a8b1fc1ce211571c0cc75cb271fb381f1494743758e03",
+    "OR30x100-0.50_5.dat-50": "b27b35eed6e569359d62d263604b6fbe91dafdaeef51eb0e3487383729375e2d",
+    "OR30x100-0.50_6.dat-50": "9aa285b436db769eeb86fcaa49edcf4552fc773bc3ec0f29da9ce322c0574407",
+    "OR30x100-0.50_7.dat-50": "b306aeb08a2c389164a3908e2572dda2f242dcaea77d593c5d527c52ad26bd37",
+    "OR30x100-0.50_9.dat-50": "64a9f4b6d2acc9f595a01fe26c31e9edf3f83f2f0381c0b42ebcc982782fb64b",
+    "pb6.dat-50": "27631a4dfd2ca3f6766204c1934520163c29a5196c9c3219d1dec3c932eaeafb",
+    "sento1.dat-50": "d5d991cb3ce2cec6b5325f33dc8dcfb701854eef2ae09893f962fbd8fdbc4064"
+  },
+  "pure_analytic_controls_object_sha256": "fcb64bc57d8cf740f5c10f22f2b3f84e2c7a3f00e37123db1571cf707047d155"
+}
