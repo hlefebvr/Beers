@@ -1,0 +1,18 @@
+{
+  "plan_sha256": "0fcdd4f1719f5bf8fc1c3f2480732bdf6121172f36fa4f74e016c7c91135b223",
+  "input_manifest_sha256": "60bd7531defbb170e920b76f6a98250b5ce9fccfd5b38dd5c37dd71ffd9d688c",
+  "inventory_sha256": "c675644099640deacb52555630bb775a3063eaba5bbf99bd9a91ed913a5f2886",
+  "profile_review_sha256": "1f48472432f221303fa2d25541182dfb7e9ad45a90ebd057edb0dea06e4680f9",
+  "expected_logs": 1620,
+  "preflight_count": 12,
+  "resource_case_counts": {
+    "1": 270,
+    "2": 90,
+    "4": 90,
+    "5": 90,
+    "9": 90,
+    "15": 90,
+    "29": 90
+  },
+  "started_before_outcomes": true
+}

@@ -1,0 +1,44 @@
+{
+  "status": "SOURCE PLAN ONLY; not implemented, built or executed",
+  "gate": "Implement only after root confirms the first full810 AUTO/NONE immutable pin and runs are frozen; do not change that experiment.",
+  "goal": "Later isolate density cuts on lower-resource and larger packing models to test whether a simpler portfolio can replace objective-price/radial machinery. Keep the existing portfolio if breadth, correctness or runtime evidence fails.",
+  "current_limits": {
+    "native_density_max_items": 128,
+    "shared_packing_detector_min_resources": 2,
+    "automatic_density_min_resources": 3,
+    "native_density_max_resources": 32,
+    "leader_budget_max": 64,
+    "all_OR_applicable": false
+  },
+  "proposed_staged_item_limits": [
+    500,
+    2000
+  ],
+  "minimal_extension": [
+    "Factor structural packing detection into a concrete internal helper with explicit item/resource limits and minimum resource count. Preserve vector_price_bound::detect as the existing minimum2-resource entrypoint with identical defaults.",
+    "Add a density-specific detection entrypoint admitting one positive-capacity resource and explicitly selected500/2000-item limit; retain exact unit gates, zero lower bounds, signs, canonical mappings, zero-sum objective and all existing malformed-data refusals. Other experimental callers remain on their existing entrypoint.",
+    "Add a density-specific original-KKT binding entrypoint that calls the new detector and reuses the same central actual-KKT validator. Do not weaken bind_original_kkt for existing price mixing, core/cap or cover-pair callers.",
+    "Preserve raw/built/actual names, dimensions, row coefficients/RHS, stationarity, nonnegative row/bound duals, full complementarity coverage, actual zero follower lower bounds, continuous target types and supported upper-bound-dual guards. One-resource proof is the same all-optimal-selection strict density theorem.",
+    "Keep the existing128-item pure certify entrypoint as its compatibility default. Add an explicit certification-limit overload or density-specific internal entry for larger native calls; unregistered pair-module pure calls must not silently broaden.",
+    "Do not alter the automatic>=3 release policy in this extension by default. A future explicitly isolated density-only arm can request all supported resource counts; deciding a wider default comes after separate broad evidence.",
+    "Retain32-resource/64-leader-budget limits unless separately reviewed. Larger item support alone does not prove all fullOR cases admissible."
+  ],
+  "scalability": {
+    "current": "For m resource rows and n positive row entries, sorted candidates plus linear trial scans cost O(m*n^2). Binder complementarity lookup also performs repeated linear pair scans.",
+    "membership_trial_upper_bounds_at_m32": {
+      "n500": 8016000,
+      "n2000": 128064000
+    },
+    "minimal_algorithm_option": "Binary-search the first passing candidate in the existing sorted candidate array, then independently recertify that candidate with unchanged interval arithmetic. For nonnegative F and fixed item order, possible-high membership and upward accumulated high load are monotone as represented M increases. Prove this including underflow/overflow/strict ties; final certificate remains mandatory.",
+    "candidate_cost_after_binary_search": "O(m*n*log n) including sorting and full independent interval scans at each binary-search trial; around704000 trial memberships at n2000,m32,11 trials, plus sort/final recertification.",
+    "binder_option_if_measured_needed": "Index actual complementarity row/bound tuples once for read-only lookup while preserving zero-dual/fixed-side shortcuts. Do this only if source-consistent microchecks identify it as material; no branching/annotation semantics change."
+  },
+  "required_later_checks": [
+    "One-resource actual KKT positive case and strict equality/positiveLB/zeroRHS counterexamples; reversed gates and nonprefix resource maps.",
+    "500/2000-item independent known-cap fixtures and exact all-optimal-selection guards; ordinary and mip-lp refusal controls.",
+    "Existing vector/price-mixing/core/cap/cover-pair entrypoints retain old admission limits and one-resource refusals where intended.",
+    "New candidate search matches old ascending exhaustive scan bit-for-bit on small independent fixtures, ties and extreme binary64 inputs; final strict certificate independently checked.",
+    "Focused+full hbs/ordinary/CAPI and actual native delivery proof before a new immutable density-only pin.",
+    "Then compare density-only with AUTO/NONE on the complete prospective lower-resource cohort, retaining refusals, zero deliveries and regressions."
+  ]
+}

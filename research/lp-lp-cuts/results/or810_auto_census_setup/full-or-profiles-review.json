@@ -1,0 +1,219 @@
+{
+  "status": "SOURCE-ONLY review; ready machine-readable profile fragment; no build/solve/default changes",
+  "scope": "Current automatic new packing portfolio versus the same solver with those new packing methods disabled; AUTO is a bundle including cached primal companions, not a cut-only comparison.",
+  "pin": "/home/tkleinert/bench-pins/lp-density-auto-4b8b86f00",
+  "pin_source_head": "4b8b86f005ad15c868cfbbb3ff9316308df6f281",
+  "reviewed_worktree_head": "4ea85834c4981ddd2f877163ff7f351a731979b2",
+  "current_native_files_match_pin_record": true,
+  "reviewed_source_sha256": {
+    "highs/bilevel/core/packing_cut_policy.cpp": "f241309fc59e450fa486853bb01d8ddd15d30554c11378296ba82a190a28be7d",
+    "highs/bilevel/core/vector_price_bound.cpp": "044a23312d7b8300c6481640ae57c2a25fe00646a4d2d66944247b3dd44f2d61",
+    "highs/bilevel/core/vector_price_bound.h": "d48a78d285ed747945920484f5f6adc06cae555c91efad1777a58ac3def5ea3a",
+    "highs/bilevel/core/critical_price_bound.cpp": "677d97f4d47dd43810d1acc84e639d8b2855fa8007f7a613e4f91f633017408a",
+    "highs/bilevel/core/critical_price_bound.h": "21f26e265292de5a04c1124df88beb73b4f6f6af17bb5b7280c6575c61078a24",
+    "highs/bilevel/core/radial_policy_bound.cpp": "5010809516037734933798bf1026d89770365d3648a2d2bc4307d04b5d37402c",
+    "highs/bilevel/core/radial_policy_bound.h": "aed8dec34f5a8fdd0e6d9661684817a6b9ce5dcb06cf47a37306e1b11e784291",
+    "highs/bilevel/core/density_resource_price_bound.cpp": "d8e366dd0819329fdd03c1c8a254ed4cf986c7de510f26e38f485b57064e5a8a",
+    "highs/bilevel/core/density_resource_price_bound.h": "4b0d04f994d7648c36af78a6cfd56b1964ed48949e631ffa8f59fbb9b96bf80e",
+    "highs/bilevel/core/kkt_reformulation.cpp": "45b9b2d68543997e56069d7e4473dc385a8ed3582455eb19e3b2a82f64804697",
+    "highs/bilevel/core/solver.cpp": "6691d3fdace7af6d364b01258de1410c1c1d05f3c8cec320b36f9bb825e947b4",
+    "highs/bilevel/core/packing_price_mixing_cuts.cpp": "e992fcbfaacf45e2908b83f97b2574b4f646e9cde1437bc2ab0b5b0a45584af4"
+  },
+  "cohort": {
+    "count": 810,
+    "seeds": [
+      0
+    ],
+    "time_limit_seconds": 300,
+    "inventory": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/full-or-inventory.json",
+    "resources": {
+      "1": 270,
+      "2": 90,
+      "4": 90,
+      "5": 90,
+      "9": 90,
+      "15": 90,
+      "29": 90
+    },
+    "items": {
+      "100": 270,
+      "250": 270,
+      "500": 270
+    },
+    "note": "Every inventoried case retained, including current detector refusals; coverage and no-work outcomes must be reported, not excluded."
+  },
+  "common": {
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0",
+    "HBS_CONIC_EXCHANGE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SECONDS": "5",
+    "HBS_CONIC_EXCHANGE_ROUNDS": "3",
+    "HBS_CONIC_EXCHANGE_MAXCUTS": "20",
+    "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_GLOBAL_MENU": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_PRIVATE_RANK": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES": "3",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE": "0",
+    "HBS_SLACK_CLAUSE_CGLP_CUTS": "0",
+    "HBS_SLACK_CLAUSE_CGLP_MAXROWS": "3",
+    "HBS_NATIVE_DIAGONAL_POLICY_CUTS": "0",
+    "HBS_NATIVE_DIAGONAL_POLICY_MAXROWS": "1",
+    "HBS_RESOURCE_PRICE_CAP_CUT": "0",
+    "HBS_RESOURCE_PRICE_CAP_MODE": "1"
+  },
+  "unset": [
+    "HBS_CONIC_EXCHANGE_CUTS",
+    "HBS_CONIC_EXCHANGE_GLOBAL_MENU",
+    "HBS_CONIC_EXCHANGE_MAXCUTS",
+    "HBS_CONIC_EXCHANGE_PRIVATE_RANK",
+    "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS",
+    "HBS_CONIC_EXCHANGE_ROUNDS",
+    "HBS_CONIC_EXCHANGE_SECONDS",
+    "HBS_CONIC_EXCHANGE_SLACK_CUTS",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS",
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_DENSITY_RESOURCE_PRICE_BOUND",
+    "HBS_NATIVE_DIAGONAL_POLICY_CUTS",
+    "HBS_NATIVE_DIAGONAL_POLICY_MAXROWS",
+    "HBS_OPTIMIZED_RADIAL_BOUND",
+    "HBS_PACKING_AGGREGATE",
+    "HBS_PACKING_MAXIMALITY_CUTS",
+    "HBS_PACKING_PRECEDENCE",
+    "HBS_PACKING_PRICE_MIXING_CUTS",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS",
+    "HBS_PACKING_STRATEGY_CUTS",
+    "HBS_PLUNGE",
+    "HBS_RADIAL_CGLP_CUTS",
+    "HBS_RADIAL_LOCAL_POLICY",
+    "HBS_RADIAL_POLICY_BOUND",
+    "HBS_RADIAL_POLICY_BOUND_LATE",
+    "HBS_RADIAL_PROFIT_CUT",
+    "HBS_RADIAL_VALUE_CGLP",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE",
+    "HBS_RESOURCE_PRICE_CAP_CUT",
+    "HBS_RESOURCE_PRICE_CAP_MODE",
+    "HBS_RESPONSE_CUTS",
+    "HBS_SLACK_CLAUSE_CGLP_CUTS",
+    "HBS_SLACK_CLAUSE_CGLP_MAXROWS",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING",
+    "HBS_VECTOR_PRICE_WORK_SCALE"
+  ],
+  "variants": {
+    "auto": {},
+    "none": {
+      "HBS_CRITICAL_PRICE_BOUND": "0",
+      "HBS_VECTOR_PRICE_BOUND": "0",
+      "HBS_VECTOR_PRICE_PRIMAL": "0",
+      "HBS_RADIAL_POLICY_BOUND": "0",
+      "HBS_DENSITY_RESOURCE_PRICE_BOUND": "0"
+    }
+  },
+  "off_arm_name": "none",
+  "environment_order": [
+    "copy inherited environment",
+    "remove every unset key",
+    "apply common",
+    "apply variants[arm]"
+  ],
+  "auto_must_remain_unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_RADIAL_POLICY_BOUND",
+    "HBS_DENSITY_RESOURCE_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_WORK_SCALE"
+  ],
+  "automatic_resource_classes": [
+    {
+      "resources": "1",
+      "automatic": [
+        "critical-price whole-problem objective row (strict one-resource detector, <=2000 items; one-budget analytic, multiple budgets may use LP guidance)"
+      ],
+      "density": "not supported by current original-KKT shared detector; automatic minimum also excludes it"
+    },
+    {
+      "resources": "2",
+      "automatic": [
+        "vector-price objective row (default10s, no automatic cached primal)"
+      ],
+      "density": "automatic minimum excludes it"
+    },
+    {
+      "resources": "3",
+      "automatic": [
+        "density original-dual rows when <=128 items and all actual-KKT guards pass"
+      ]
+    },
+    {
+      "resources": "4",
+      "automatic": [
+        "vector-price objective row,30s,work_scale1,noncompact",
+        "cached vector primal through ordinary certification sink",
+        "density rows when <=128 items and actual-KKT guards pass"
+      ]
+    },
+    {
+      "resources": "5",
+      "automatic": [
+        "compact vector-price objective row,60s,work_scale10",
+        "cached vector primal through ordinary certification sink",
+        "density rows when <=128 items and actual-KKT guards pass"
+      ]
+    },
+    {
+      "resources": ">5",
+      "automatic": [
+        "density rows when <=128 items,<=32 resources,<=64 leader budgets and actual-KKT guards pass",
+        "radial policy bound only for one leader budget; <=2000 items,<=64 resources; actual row requires complete certificate and guarded gap closure within existing5s budget"
+      ],
+      "cached_primal": "none from these automatic branches"
+    }
+  ],
+  "no_leak_checks": [
+    "NONE explicitly disables both vector parent and primal; parent0 alone is insufficient if an inherited explicit primal1 survives.",
+    "AUTO unsets vector seconds/compact/work_scale; old high7 common60/0/1 would override automatic4-resource30s and5-resource compact/work10 effort.",
+    "All other experimental packing parent gates remain0 in common, including response/strategy/precedence/aggregate, conic, optimized radial, radial profit/CGLP/value/local/deferred, maximality, price mixing, core/slack/native diagonal and aggregate resource-price cap.",
+    "Conic automatic release profile is kDisabled in pinned source; common parent0 also prevents child or radial-companion activation.",
+    "With NONE parents0 and manual experimental parents0, every new-packing original-data snapshot activation branch is false. No critical/vector/radial/density or cached-vector-primal route remains.",
+    "Unregistered resource_price_cover_pairs source is not compiled or called in this pin and has no gate to disable."
+  ],
+  "legacy_controls_unchanged": [
+    "HBS_STRATEGY_CUTS legacy default-on gated-network cuts are unchanged in both arms, as in the prior high7 control. NONE does not mean all historical solver cuts disabled.",
+    "Native SD/corner/aggregate machinery, complementarity handling, presolve, branching, heuristics and LP backend stay identical between arms.",
+    "Do not use literature preset, -C none, or heuristic/branch-disable flags to create NONE.",
+    "Inherited HBS_PLUNGE is cleared identically by the prior high7 sanitization; its default and other legacy heuristic settings are preserved."
+  ],
+  "mechanism_audit_later": [
+    "Record all method logs and actual added-row counts for every retained case; an AUTO attempt/refusal is not delivery.",
+    "Treat vector-primal cached/registered/submitted counters as companion heuristic activity.",
+    "Do not assert density applicability on250/500-item cases or one-resource cases with this pin.",
+    "Current automatic thresholds/defaults remain frozen for the full810 experiment."
+  ]
+}
