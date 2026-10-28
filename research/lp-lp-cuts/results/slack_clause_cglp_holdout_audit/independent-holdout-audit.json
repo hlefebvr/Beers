@@ -1,0 +1,3938 @@
+{
+  "scope": "42 complete holdout outcomes, 21 paired case/seeds, 2 arms, seeds 3/4/5 only; all 7 cases retained",
+  "pin": "/home/tkleinert/bench-pins/lp-slack-clause-cglp-7dde0945a",
+  "pin_commit": "7dde0945a00d1a29680aae252456e0a80c71087f",
+  "preflights": 36,
+  "preflight_records": [
+    {
+      "arm": "control",
+      "seed": 3,
+      "instance": "weish10.dat-100",
+      "exit": 0,
+      "actual": 2079.5,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s3-weish10.dat-100.txt",
+      "sha256": "e94b6af78a76279369331dfc10cbd6327aaa3df9a2c17051ac94c9ab2db466b9",
+      "expected": 2079.5,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 3,
+      "instance": "interdiction35-6",
+      "exit": 0,
+      "actual": 259.95505618,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s3-interdiction35-6.txt",
+      "sha256": "9adcf2d37a1282ba0db1c4817d243fd0bd4ccfad9efe736a513f9a86b70c1de8",
+      "expected": 259.95505618,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 3,
+      "instance": "K5030W09.KNP",
+      "exit": 0,
+      "actual": 2148.81651376,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s3-K5030W09.KNP.txt",
+      "sha256": "915fb1ef32d9646c77b78025250fce4e2e147776bba77df3fed920d16e753348",
+      "expected": 2148.81651376,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 3,
+      "instance": "2AP05-1",
+      "exit": 0,
+      "actual": -38.8571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s3-2AP05-1.txt",
+      "sha256": "7508ec34e708366ee036625de13446b02fc2ff703e1b933b6576db8d0d0407a3",
+      "expected": -38.8571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 3,
+      "instance": "sorrell3_0_100",
+      "exit": 0,
+      "actual": -256.0,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s3-sorrell3_0_100.txt",
+      "sha256": "bcd3559d7464a7915affc80369ef7ea2e6f270a13c97fd683cc6a568167a7ef3",
+      "expected": -256.0,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 4,
+      "instance": "weish10.dat-100",
+      "exit": 0,
+      "actual": 2079.5,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s4-weish10.dat-100.txt",
+      "sha256": "0f5d1781f1d00ff1d5df08760b0639183c91d390db0df52550e4bace10156a00",
+      "expected": 2079.5,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 4,
+      "instance": "2AP05-1",
+      "exit": 0,
+      "actual": -38.8571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s4-2AP05-1.txt",
+      "sha256": "7e21f37f6330fc223d7e7d89e6173e290154c37abcb7b3d7b67ea339a4d242c2",
+      "expected": -38.8571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 4,
+      "instance": "interdiction35-6",
+      "exit": 0,
+      "actual": 259.95505618,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s4-interdiction35-6.txt",
+      "sha256": "aaacf4c7c4d259a72893843bddab4f0693e70dd50f450e622d685ba1ddc3d10a",
+      "expected": 259.95505618,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 4,
+      "instance": "K5030W09.KNP",
+      "exit": 0,
+      "actual": 2148.81651376,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s4-K5030W09.KNP.txt",
+      "sha256": "126112aa3fe181af700d880b9545afdf25e3567843a1c0686a9c09a68f13ea01",
+      "expected": 2148.81651376,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 4,
+      "instance": "sorrell3_0_100",
+      "exit": 0,
+      "actual": -256.0,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s4-sorrell3_0_100.txt",
+      "sha256": "bcdfa4c1935f3d3cf160be8594a8b81f02163d64d09cbf870c89a8280572d018",
+      "expected": -256.0,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 5,
+      "instance": "2AP05-1",
+      "exit": 0,
+      "actual": -38.8571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s5-2AP05-1.txt",
+      "sha256": "6ccf8999a4b9abda4fcbef693ba9c5b6bd2dcfc2852ca16299c7019debca24a7",
+      "expected": -38.8571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 5,
+      "instance": "weish10.dat-100",
+      "exit": 0,
+      "actual": 2079.5,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s5-weish10.dat-100.txt",
+      "sha256": "d6d3418b005fbc11284f46f2fe22db600063e8995ad471295542a80119c22dc0",
+      "expected": 2079.5,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 4,
+      "instance": "rndgraph-80_3-3-3_002",
+      "exit": 0,
+      "actual": 5.28571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s4-rndgraph-80_3-3-3_002.txt",
+      "sha256": "8ab930438fbbd5923fc47e58f91272c18b7f2da4c360417f1f2f54b89e24ea72",
+      "expected": 5.28571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 5,
+      "instance": "interdiction35-6",
+      "exit": 0,
+      "actual": 259.95505618,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s5-interdiction35-6.txt",
+      "sha256": "b8bf8dbf9b50c55ed54df139a57d53f89fdd0d535974adbdf14e074d7537da47",
+      "expected": 259.95505618,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 5,
+      "instance": "K5030W09.KNP",
+      "exit": 0,
+      "actual": 2148.81651376,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s5-K5030W09.KNP.txt",
+      "sha256": "e028fb37546459c0529ed191e80f1390c4cc457a3875c79c3beb85d5afbd4d2f",
+      "expected": 2148.81651376,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 3,
+      "instance": "rndgraph-80_3-3-3_002",
+      "exit": 0,
+      "actual": 5.28571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s3-rndgraph-80_3-3-3_002.txt",
+      "sha256": "b7e7b849eb48f540fc6d44bcce4d456a16db5552a795310590d27c7fa135ce7f",
+      "expected": 5.28571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 3,
+      "instance": "2AP05-1",
+      "exit": 0,
+      "actual": -38.8571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s3-2AP05-1.txt",
+      "sha256": "ba11aa22d0edf7d1c72a51187e3f8336a44c57a09df98d8ca4aa09603a184f89",
+      "expected": -38.8571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 3,
+      "instance": "weish10.dat-100",
+      "exit": 0,
+      "actual": 2079.5,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s3-weish10.dat-100.txt",
+      "sha256": "e0b62614d3dca19d8bbf098288c3672b38f0f65def7f255655444563d8386905",
+      "expected": 2079.5,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 5,
+      "instance": "sorrell3_0_100",
+      "exit": 0,
+      "actual": -256.0,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s5-sorrell3_0_100.txt",
+      "sha256": "c6bd3262718af06cd7284f741ee9c73adf7e9b8d13d605e4714dec1701b2a1b3",
+      "expected": -256.0,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 3,
+      "instance": "interdiction35-6",
+      "exit": 0,
+      "actual": 259.95505618,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s3-interdiction35-6.txt",
+      "sha256": "ef357ae695677a91fa8f7020397f2a69f5ea68ae90b7ab015437a7b3c0743b16",
+      "expected": 259.95505618,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 3,
+      "instance": "K5030W09.KNP",
+      "exit": 0,
+      "actual": 2148.81651376,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s3-K5030W09.KNP.txt",
+      "sha256": "a5c897178487a3f7afeed2fa93899652f0d26f2911e379e070c8df8e1bf10954",
+      "expected": 2148.81651376,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 3,
+      "instance": "sorrell3_0_100",
+      "exit": 0,
+      "actual": -256.0,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s3-sorrell3_0_100.txt",
+      "sha256": "dc965d961ccb343fe5099edc1bbbdefaf5ad53d8e75cc1f1fd2bbe1b185f5628",
+      "expected": -256.0,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "control",
+      "seed": 5,
+      "instance": "rndgraph-80_3-3-3_002",
+      "exit": 0,
+      "actual": 5.28571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/control-s5-rndgraph-80_3-3-3_002.txt",
+      "sha256": "338832091672ccbca98dbc7fb1c2a97981192736af64f27c6df9e5427bf542f7",
+      "expected": 5.28571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 4,
+      "instance": "weish10.dat-100",
+      "exit": 0,
+      "actual": 2079.5,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s4-weish10.dat-100.txt",
+      "sha256": "3f79e235111af5a6a17c3b6c33c8ceedae6d7890f9c65621a2c8b12d94c5aba2",
+      "expected": 2079.5,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 4,
+      "instance": "2AP05-1",
+      "exit": 0,
+      "actual": -38.8571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s4-2AP05-1.txt",
+      "sha256": "b728596f543d27336c981d723d0ddfc877b2fcdbb3fd442e0885484be1f1151e",
+      "expected": -38.8571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 4,
+      "instance": "interdiction35-6",
+      "exit": 0,
+      "actual": 259.95505618,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s4-interdiction35-6.txt",
+      "sha256": "3fdc3073ab068b98117b75de6dab0209663488b8263bb94266ea38c0c41c07a9",
+      "expected": 259.95505618,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 4,
+      "instance": "K5030W09.KNP",
+      "exit": 0,
+      "actual": 2148.81651376,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s4-K5030W09.KNP.txt",
+      "sha256": "d821a3a8c4be739327ce69b00a95d6167c95563e92b8013b5fdd0be58df68d78",
+      "expected": 2148.81651376,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 4,
+      "instance": "sorrell3_0_100",
+      "exit": 0,
+      "actual": -256.0,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s4-sorrell3_0_100.txt",
+      "sha256": "f95935e91ab18b98fe204a0c44b514965aa91f93106758cacafcf9e5def48511",
+      "expected": -256.0,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 5,
+      "instance": "2AP05-1",
+      "exit": 0,
+      "actual": -38.8571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s5-2AP05-1.txt",
+      "sha256": "ab824d35a29964f763f06f326b9599c188c55a4495b9aa756608a909d473c341",
+      "expected": -38.8571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 5,
+      "instance": "weish10.dat-100",
+      "exit": 0,
+      "actual": 2079.5,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s5-weish10.dat-100.txt",
+      "sha256": "9a99412a4ab0821b683158572b7ed2a7e624e285f7330d4ff475afd2eeffebc7",
+      "expected": 2079.5,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 3,
+      "instance": "rndgraph-80_3-3-3_002",
+      "exit": 0,
+      "actual": 5.28571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s3-rndgraph-80_3-3-3_002.txt",
+      "sha256": "4decc05cc90c9f1a690f34dad061e0732464043a598c18aeaccb92855700233a",
+      "expected": 5.28571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 5,
+      "instance": "interdiction35-6",
+      "exit": 0,
+      "actual": 259.95505618,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s5-interdiction35-6.txt",
+      "sha256": "4f6484f23fb8f15d5e1aa9778a78038da33e6f6da1e99d2a19522b2c8d92b044",
+      "expected": 259.95505618,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 5,
+      "instance": "K5030W09.KNP",
+      "exit": 0,
+      "actual": 2148.81651376,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s5-K5030W09.KNP.txt",
+      "sha256": "2310af9d23985785845fba00f782d1c15bdfcd4caa2ab67aee7f0c51fae20ccb",
+      "expected": 2148.81651376,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 4,
+      "instance": "rndgraph-80_3-3-3_002",
+      "exit": 0,
+      "actual": 5.28571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s4-rndgraph-80_3-3-3_002.txt",
+      "sha256": "4c40f2e701ed9bd42fa25aa7551c9e95165d749f549b84ebea871cc12239fdfd",
+      "expected": 5.28571428571,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 5,
+      "instance": "sorrell3_0_100",
+      "exit": 0,
+      "actual": -256.0,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s5-sorrell3_0_100.txt",
+      "sha256": "ac623b7070cb310482784841a402d104ca352df166843725ad3144e1dc5cfbd1",
+      "expected": -256.0,
+      "logged_status": "Optimal"
+    },
+    {
+      "arm": "one-row",
+      "seed": 5,
+      "instance": "rndgraph-80_3-3-3_002",
+      "exit": 0,
+      "actual": 5.28571428571,
+      "passed": true,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-slack-clause-cglp-holdout-preflight/one-row-s5-rndgraph-80_3-3-3_002.txt",
+      "sha256": "7970482429fa72ecf8a1307de0e051e53d1f193ca3e29f997ec10fed7d52568d",
+      "expected": 5.28571428571,
+      "logged_status": "Optimal"
+    }
+  ],
+  "configuration_checks": {
+    "high7-slack-clause-cglp-holdout": {
+      "preflights": 36,
+      "plan_sha256": "1f17c32ea0016089848c6fefc3aabfdc533faa4bb3d03cd74b82b5e8fd3b6099",
+      "pin_manifest_sha256": "4f633a9c58588cafdb831a6983e8f95e55c3934a5cbe04d8cbe5968ce06c390b",
+      "input_manifest_sha256": "53214a1ab8df4e93e433383054652586411327d30d59dce728063cecb1de06db",
+      "reference_intervals_sha256": "89ea1933e8946c3f2db7c3779d0052461343863fa64e8c8a5b09cda0b3fffcd5",
+      "runner_sha256": "d35eff58be6df4f78ce5c90ef7ca83c9b1eeba1efea6801f99e695d877c58a0c",
+      "verified_pinned_source_files": 16,
+      "runs": [
+        {
+          "run": "lp-high7-slack-clause-cglp-holdout-control-s3-300",
+          "date": "2026-10-27T15:26:11.202327+00:00",
+          "params_sha256": "1fe73c5f12fc0494a65cd31566e1699b9696b4a78f4fe76479d63177ea38385f"
+        },
+        {
+          "run": "lp-high7-slack-clause-cglp-holdout-one-row-s3-300",
+          "date": "2026-10-27T15:33:09.826381+00:00",
+          "params_sha256": "24d6f929d866a7429b8f4fb22de62c5ab252e66284bcba135841a2ed9e8059c9"
+        },
+        {
+          "run": "lp-high7-slack-clause-cglp-holdout-one-row-s4-300",
+          "date": "2026-10-27T15:40:36.588423+00:00",
+          "params_sha256": "17c9c330be47a784de61ab3aa4fb939cb2a6fa4a88d54545feda82d1a2ca4389"
+        },
+        {
+          "run": "lp-high7-slack-clause-cglp-holdout-control-s4-300",
+          "date": "2026-10-27T15:47:36.517033+00:00",
+          "params_sha256": "8aa9d9e1f9e12c91ac262a2c9eb471a82c085ef8bd4d4b8f926086f61f3e746a"
+        },
+        {
+          "run": "lp-high7-slack-clause-cglp-holdout-control-s5-300",
+          "date": "2026-10-27T15:55:08.279527+00:00",
+          "params_sha256": "f67b7480fc4bdf32921960b08653fcf040289c72abf5ded99d7f78bb0bcb93df"
+        },
+        {
+          "run": "lp-high7-slack-clause-cglp-holdout-one-row-s5-300",
+          "date": "2026-10-27T16:02:10.326632+00:00",
+          "params_sha256": "5e03712ba9fdc930be9d3238be82ab54f8228e7ef714babd4c5480e2aa32c797"
+        }
+      ]
+    }
+  },
+  "input_files": 14,
+  "references": {
+    "OR30x100-0.50_10.dat-50": [
+      26732.1393715,
+      26734.7615271
+    ],
+    "OR30x100-0.50_5.dat-50": [
+      27390.7010161,
+      27393.4369582
+    ],
+    "OR30x100-0.50_6.dat-50": [
+      26440.373141,
+      26443.0020662
+    ],
+    "OR30x100-0.50_7.dat-50": [
+      27124.3969451,
+      27127.102853
+    ],
+    "OR30x100-0.50_9.dat-50": [
+      27629.8217035,
+      27632.5769088
+    ],
+    "pb6.dat-50": [
+      667.908277775,
+      667.968889102
+    ],
+    "sento1.dat-50": [
+      1086.80623343,
+      1086.91423061
+    ]
+  },
+  "flags": [],
+  "comparisons": {
+    "control__one-row": {
+      "base": "control",
+      "candidate": "one-row",
+      "pairs": 21,
+      "common": 19,
+      "base_solves": 19,
+      "candidate_solves": 19,
+      "gained": [],
+      "lost": [],
+      "faster": 9,
+      "slower": 10,
+      "ratios": {
+        "1": 0.9797782732926121,
+        "10": 0.978572762493805
+      },
+      "common_shifted_geomeans": {
+        "1": {
+          "control": 119.52667032016262,
+          "one-row": 117.10963465870425
+        },
+        "10": {
+          "control": 121.9798896458411,
+          "one-row": 119.3661975794202
+        }
+      },
+      "capped_ratios": {
+        "1": 0.9816993319060944,
+        "10": 0.9807185004566442
+      },
+      "common_pair_ratios": [
+        {
+          "seed": 3,
+          "instance": "OR30x100-0.50_10.dat-50",
+          "ratio": 1.0680148396013676
+        },
+        {
+          "seed": 3,
+          "instance": "OR30x100-0.50_5.dat-50",
+          "ratio": 1.5032685146876292
+        },
+        {
+          "seed": 3,
+          "instance": "OR30x100-0.50_6.dat-50",
+          "ratio": 1.0824766771644185
+        },
+        {
+          "seed": 3,
+          "instance": "OR30x100-0.50_7.dat-50",
+          "ratio": 1.0074586749092864
+        },
+        {
+          "seed": 3,
+          "instance": "OR30x100-0.50_9.dat-50",
+          "ratio": 0.9778962219783665
+        },
+        {
+          "seed": 3,
+          "instance": "pb6.dat-50",
+          "ratio": 1.0036452004860266
+        },
+        {
+          "seed": 3,
+          "instance": "sento1.dat-50",
+          "ratio": 1.548647699332631
+        },
+        {
+          "seed": 4,
+          "instance": "OR30x100-0.50_10.dat-50",
+          "ratio": 0.5706142391810145
+        },
+        {
+          "seed": 4,
+          "instance": "OR30x100-0.50_5.dat-50",
+          "ratio": 0.7899386826663151
+        },
+        {
+          "seed": 4,
+          "instance": "OR30x100-0.50_6.dat-50",
+          "ratio": 1.089033155576165
+        },
+        {
+          "seed": 4,
+          "instance": "OR30x100-0.50_9.dat-50",
+          "ratio": 0.7329975779477913
+        },
+        {
+          "seed": 4,
+          "instance": "pb6.dat-50",
+          "ratio": 0.9962534059945505
+        },
+        {
+          "seed": 4,
+          "instance": "sento1.dat-50",
+          "ratio": 0.7902549982042381
+        },
+        {
+          "seed": 5,
+          "instance": "OR30x100-0.50_10.dat-50",
+          "ratio": 0.9706693052512545
+        },
+        {
+          "seed": 5,
+          "instance": "OR30x100-0.50_5.dat-50",
+          "ratio": 1.0893501805054153
+        },
+        {
+          "seed": 5,
+          "instance": "OR30x100-0.50_6.dat-50",
+          "ratio": 0.9629502963976289
+        },
+        {
+          "seed": 5,
+          "instance": "OR30x100-0.50_9.dat-50",
+          "ratio": 1.0325100167368262
+        },
+        {
+          "seed": 5,
+          "instance": "pb6.dat-50",
+          "ratio": 1.1588089330024813
+        },
+        {
+          "seed": 5,
+          "instance": "sento1.dat-50",
+          "ratio": 0.7410179640718562
+        }
+      ]
+    }
+  },
+  "per_seed": {
+    "3": {
+      "control__one-row": {
+        "base": "control",
+        "candidate": "one-row",
+        "pairs": 7,
+        "common": 7,
+        "base_solves": 7,
+        "candidate_solves": 7,
+        "gained": [],
+        "lost": [],
+        "faster": 1,
+        "slower": 6,
+        "ratios": {
+          "1": 1.1499960803290452,
+          "10": 1.1492015714579802
+        },
+        "common_shifted_geomeans": {
+          "1": {
+            "control": 124.1541877239375,
+            "one-row": 142.77682923896458
+          },
+          "10": {
+            "control": 126.27420384948672,
+            "one-row": 145.11451349843549
+          }
+        },
+        "capped_ratios": {
+          "1": 1.1499960803290452,
+          "10": 1.1492015714579802
+        },
+        "common_pair_ratios": [
+          {
+            "seed": 3,
+            "instance": "OR30x100-0.50_10.dat-50",
+            "ratio": 1.0680148396013676
+          },
+          {
+            "seed": 3,
+            "instance": "OR30x100-0.50_5.dat-50",
+            "ratio": 1.5032685146876292
+          },
+          {
+            "seed": 3,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "ratio": 1.0824766771644185
+          },
+          {
+            "seed": 3,
+            "instance": "OR30x100-0.50_7.dat-50",
+            "ratio": 1.0074586749092864
+          },
+          {
+            "seed": 3,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "ratio": 0.9778962219783665
+          },
+          {
+            "seed": 3,
+            "instance": "pb6.dat-50",
+            "ratio": 1.0036452004860266
+          },
+          {
+            "seed": 3,
+            "instance": "sento1.dat-50",
+            "ratio": 1.548647699332631
+          }
+        ]
+      }
+    },
+    "4": {
+      "control__one-row": {
+        "base": "control",
+        "candidate": "one-row",
+        "pairs": 7,
+        "common": 6,
+        "base_solves": 6,
+        "candidate_solves": 6,
+        "gained": [],
+        "lost": [],
+        "faster": 5,
+        "slower": 1,
+        "ratios": {
+          "1": 0.8101264619231723,
+          "10": 0.8079165363473991
+        },
+        "common_shifted_geomeans": {
+          "1": {
+            "control": 127.94058836111253,
+            "one-row": 103.64805618535709
+          },
+          "10": {
+            "control": 131.0060713442885,
+            "one-row": 105.84197140095782
+          }
+        },
+        "capped_ratios": {
+          "1": 0.8350329621306851,
+          "10": 0.8344452827417416
+        },
+        "common_pair_ratios": [
+          {
+            "seed": 4,
+            "instance": "OR30x100-0.50_10.dat-50",
+            "ratio": 0.5706142391810145
+          },
+          {
+            "seed": 4,
+            "instance": "OR30x100-0.50_5.dat-50",
+            "ratio": 0.7899386826663151
+          },
+          {
+            "seed": 4,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "ratio": 1.089033155576165
+          },
+          {
+            "seed": 4,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "ratio": 0.7329975779477913
+          },
+          {
+            "seed": 4,
+            "instance": "pb6.dat-50",
+            "ratio": 0.9962534059945505
+          },
+          {
+            "seed": 4,
+            "instance": "sento1.dat-50",
+            "ratio": 0.7902549982042381
+          }
+        ]
+      }
+    },
+    "5": {
+      "control__one-row": {
+        "base": "control",
+        "candidate": "one-row",
+        "pairs": 7,
+        "common": 6,
+        "base_solves": 6,
+        "candidate_solves": 6,
+        "gained": [],
+        "lost": [],
+        "faster": 3,
+        "slower": 3,
+        "ratios": {
+          "1": 0.9827518863098517,
+          "10": 0.9806938306069246
+        },
+        "common_shifted_geomeans": {
+          "1": {
+            "control": 106.81704017753503,
+            "one-row": 104.97464772450776
+          },
+          "10": {
+            "control": 109.00197464451918,
+            "one-row": 106.89756405785238
+          }
+        },
+        "capped_ratios": {
+          "1": 0.9852166190920066,
+          "10": 0.9836228764825753
+        },
+        "common_pair_ratios": [
+          {
+            "seed": 5,
+            "instance": "OR30x100-0.50_10.dat-50",
+            "ratio": 0.9706693052512545
+          },
+          {
+            "seed": 5,
+            "instance": "OR30x100-0.50_5.dat-50",
+            "ratio": 1.0893501805054153
+          },
+          {
+            "seed": 5,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "ratio": 0.9629502963976289
+          },
+          {
+            "seed": 5,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "ratio": 1.0325100167368262
+          },
+          {
+            "seed": 5,
+            "instance": "pb6.dat-50",
+            "ratio": 1.1588089330024813
+          },
+          {
+            "seed": 5,
+            "instance": "sento1.dat-50",
+            "ratio": 0.7410179640718562
+          }
+        ]
+      }
+    }
+  },
+  "per_instance": {
+    "OR30x100-0.50_10.dat-50": {
+      "control__one-row": {
+        "base": "control",
+        "candidate": "one-row",
+        "pairs": 3,
+        "common": 3,
+        "base_solves": 3,
+        "candidate_solves": 3,
+        "gained": [],
+        "lost": [],
+        "faster": 2,
+        "slower": 1,
+        "ratios": {
+          "1": 0.8392641041297831,
+          "10": 0.8376402491239193
+        },
+        "common_shifted_geomeans": {
+          "1": {
+            "control": 171.21839052782923,
+            "one-row": 143.69744913688194
+          },
+          "10": {
+            "control": 171.55545910260338,
+            "one-row": 143.70175750127305
+          }
+        },
+        "capped_ratios": {
+          "1": 0.8392641041297831,
+          "10": 0.8376402491239193
+        },
+        "common_pair_ratios": [
+          {
+            "seed": 3,
+            "instance": "OR30x100-0.50_10.dat-50",
+            "ratio": 1.0680148396013676
+          },
+          {
+            "seed": 4,
+            "instance": "OR30x100-0.50_10.dat-50",
+            "ratio": 0.5706142391810145
+          },
+          {
+            "seed": 5,
+            "instance": "OR30x100-0.50_10.dat-50",
+            "ratio": 0.9706693052512545
+          }
+        ]
+      }
+    },
+    "OR30x100-0.50_5.dat-50": {
+      "control__one-row": {
+        "base": "control",
+        "candidate": "one-row",
+        "pairs": 3,
+        "common": 3,
+        "base_solves": 3,
+        "candidate_solves": 3,
+        "gained": [],
+        "lost": [],
+        "faster": 1,
+        "slower": 2,
+        "ratios": {
+          "1": 1.0896679528244584,
+          "10": 1.090270346055161
+        },
+        "common_shifted_geomeans": {
+          "1": {
+            "control": 130.73064367888708,
+            "one-row": 142.4529928689966
+          },
+          "10": {
+            "control": 130.77559380761875,
+            "one-row": 142.58075191620168
+          }
+        },
+        "capped_ratios": {
+          "1": 1.0896679528244584,
+          "10": 1.090270346055161
+        },
+        "common_pair_ratios": [
+          {
+            "seed": 3,
+            "instance": "OR30x100-0.50_5.dat-50",
+            "ratio": 1.5032685146876292
+          },
+          {
+            "seed": 4,
+            "instance": "OR30x100-0.50_5.dat-50",
+            "ratio": 0.7899386826663151
+          },
+          {
+            "seed": 5,
+            "instance": "OR30x100-0.50_5.dat-50",
+            "ratio": 1.0893501805054153
+          }
+        ]
+      }
+    },
+    "OR30x100-0.50_6.dat-50": {
+      "control__one-row": {
+        "base": "control",
+        "candidate": "one-row",
+        "pairs": 3,
+        "common": 3,
+        "base_solves": 3,
+        "candidate_solves": 3,
+        "gained": [],
+        "lost": [],
+        "faster": 1,
+        "slower": 2,
+        "ratios": {
+          "1": 1.0431735180194972,
+          "10": 1.0432154040696966
+        },
+        "common_shifted_geomeans": {
+          "1": {
+            "control": 172.05837883162783,
+            "one-row": 179.4867443505206
+          },
+          "10": {
+            "control": 172.05961551795957,
+            "one-row": 179.49524132664482
+          }
+        },
+        "capped_ratios": {
+          "1": 1.0431735180194972,
+          "10": 1.0432154040696966
+        },
+        "common_pair_ratios": [
+          {
+            "seed": 3,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "ratio": 1.0824766771644185
+          },
+          {
+            "seed": 4,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "ratio": 1.089033155576165
+          },
+          {
+            "seed": 5,
+            "instance": "OR30x100-0.50_6.dat-50",
+            "ratio": 0.9629502963976289
+          }
+        ]
+      }
+    },
+    "OR30x100-0.50_7.dat-50": {
+      "control__one-row": {
+        "base": "control",
+        "candidate": "one-row",
+        "pairs": 3,
+        "common": 1,
+        "base_solves": 1,
+        "candidate_solves": 1,
+        "gained": [],
+        "lost": [],
+        "faster": 0,
+        "slower": 1,
+        "ratios": {
+          "1": 1.0074586749092862,
+          "10": 1.0074586749092862
+        },
+        "common_shifted_geomeans": {
+          "1": {
+            "control": 297.64,
+            "one-row": 299.8599999999999
+          },
+          "10": {
+            "control": 297.64000000000004,
+            "one-row": 299.85999999999996
+          }
+        },
+        "capped_ratios": {
+          "1": 1.0024800460597114,
+          "10": 1.0024798450486152
+        },
+        "common_pair_ratios": [
+          {
+            "seed": 3,
+            "instance": "OR30x100-0.50_7.dat-50",
+            "ratio": 1.0074586749092864
+          }
+        ]
+      }
+    },
+    "OR30x100-0.50_9.dat-50": {
+      "control__one-row": {
+        "base": "control",
+        "candidate": "one-row",
+        "pairs": 3,
+        "common": 3,
+        "base_solves": 3,
+        "candidate_solves": 3,
+        "gained": [],
+        "lost": [],
+        "faster": 2,
+        "slower": 1,
+        "ratios": {
+          "1": 0.9045083678186339,
+          "10": 0.9041982502399152
+        },
+        "common_shifted_geomeans": {
+          "1": {
+            "control": 214.11279988839502,
+            "one-row": 193.66681915612995
+          },
+          "10": {
+            "control": 214.19233814613142,
+            "one-row": 193.67233736652827
+          }
+        },
+        "capped_ratios": {
+          "1": 0.9045083678186339,
+          "10": 0.9041982502399152
+        },
+        "common_pair_ratios": [
+          {
+            "seed": 3,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "ratio": 0.9778962219783665
+          },
+          {
+            "seed": 4,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "ratio": 0.7329975779477913
+          },
+          {
+            "seed": 5,
+            "instance": "OR30x100-0.50_9.dat-50",
+            "ratio": 1.0325100167368262
+          }
+        ]
+      }
+    },
+    "pb6.dat-50": {
+      "control__one-row": {
+        "base": "control",
+        "candidate": "one-row",
+        "pairs": 3,
+        "common": 3,
+        "base_solves": 3,
+        "candidate_solves": 3,
+        "gained": [],
+        "lost": [],
+        "faster": 1,
+        "slower": 2,
+        "ratios": {
+          "1": 1.0502954503806659,
+          "10": 1.0501456151249866
+        },
+        "common_shifted_geomeans": {
+          "1": {
+            "control": 30.100190978380102,
+            "one-row": 31.614093640181785
+          },
+          "10": {
+            "control": 30.11412100692221,
+            "one-row": 31.624212128762604
+          }
+        },
+        "capped_ratios": {
+          "1": 1.0502954503806659,
+          "10": 1.0501456151249866
+        },
+        "common_pair_ratios": [
+          {
+            "seed": 3,
+            "instance": "pb6.dat-50",
+            "ratio": 1.0036452004860266
+          },
+          {
+            "seed": 4,
+            "instance": "pb6.dat-50",
+            "ratio": 0.9962534059945505
+          },
+          {
+            "seed": 5,
+            "instance": "pb6.dat-50",
+            "ratio": 1.1588089330024813
+          }
+        ]
+      }
+    },
+    "sento1.dat-50": {
+      "control__one-row": {
+        "base": "control",
+        "candidate": "one-row",
+        "pairs": 3,
+        "common": 3,
+        "base_solves": 3,
+        "candidate_solves": 3,
+        "gained": [],
+        "lost": [],
+        "faster": 2,
+        "slower": 1,
+        "ratios": {
+          "1": 0.9685453740260592,
+          "10": 0.9734492568260463
+        },
+        "common_shifted_geomeans": {
+          "1": {
+            "control": 85.24933072619922,
+            "one-row": 82.56784491367785
+          },
+          "10": {
+            "control": 85.25034052760232,
+            "one-row": 82.98688063076186
+          }
+        },
+        "capped_ratios": {
+          "1": 0.9685453740260592,
+          "10": 0.9734492568260463
+        },
+        "common_pair_ratios": [
+          {
+            "seed": 3,
+            "instance": "sento1.dat-50",
+            "ratio": 1.548647699332631
+          },
+          {
+            "seed": 4,
+            "instance": "sento1.dat-50",
+            "ratio": 0.7902549982042381
+          },
+          {
+            "seed": 5,
+            "instance": "sento1.dat-50",
+            "ratio": 0.7410179640718562
+          }
+        ]
+      }
+    }
+  },
+  "mechanism": {
+    "control": {
+      "added": 0,
+      "certified_terms": 0,
+      "expected_terms": 0,
+      "cglp_calls": 0,
+      "cglp_solves": 0,
+      "probes": 0,
+      "captures": 0,
+      "direct_iterations": 0,
+      "native_iterations": 0,
+      "cases": 21,
+      "inactive": 0,
+      "final_capture_cases": 0,
+      "flat_final_captures": 0,
+      "preparation_sum": 0.0,
+      "preparation_max": 0.0,
+      "module_seconds_sum": 0,
+      "module_seconds_max": 0,
+      "native_seconds_sum": 0,
+      "rows_histogram": {}
+    },
+    "one-row": {
+      "added": 19,
+      "certified_terms": 72,
+      "expected_terms": 72,
+      "cglp_calls": 19,
+      "cglp_solves": 19,
+      "probes": 40,
+      "captures": 40,
+      "direct_iterations": 31777,
+      "native_iterations": 11834,
+      "cases": 21,
+      "inactive": 2,
+      "final_capture_cases": 19,
+      "flat_final_captures": 19,
+      "preparation_sum": 2.5,
+      "preparation_max": 0.25,
+      "module_seconds_sum": 2.4631124889999993,
+      "module_seconds_max": 0.25214989,
+      "native_seconds_sum": 0.9977839230000002,
+      "rows_histogram": {
+        "1": 19,
+        "0": 2
+      }
+    }
+  },
+  "source_prefixes": [
+    {
+      "seed": 3,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "51",
+        "resource": "5",
+        "raw_resource_row": "5",
+        "donors": "19,34,67,88",
+        "weights": "0.12493662491632274,1.2708832980562157,0.18182173909841912,0.10436347913239635",
+        "valid": "1",
+        "terms": "6",
+        "expected_terms": "6",
+        "math_violation": "0.11250561585406789",
+        "actual_violation": "0.11250561585406778",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "17855.595278083074",
+      "auxiliary_last_objective": "17855.595278083041"
+    },
+    {
+      "seed": 3,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "84",
+        "resource": "11",
+        "raw_resource_row": "11",
+        "donors": "89",
+        "weights": "1.2951807228915848",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.16885613815351128",
+        "actual_violation": "0.16885613815351128",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "18429.944311425068",
+      "auxiliary_last_objective": "18429.94431142505"
+    },
+    {
+      "seed": 3,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "46",
+        "resource": "8",
+        "raw_resource_row": "8",
+        "donors": "33,55,92",
+        "weights": "0.08533017895657509,0.79954579656889158,0.57184026027372081",
+        "valid": "1",
+        "terms": "5",
+        "expected_terms": "5",
+        "math_violation": "0.12887180119378461",
+        "actual_violation": "0.12887180119378455",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "17625.838293977584",
+      "auxiliary_last_objective": "17625.838293977497"
+    },
+    {
+      "seed": 3,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "47",
+        "resource": "8",
+        "raw_resource_row": "8",
+        "donors": "50",
+        "weights": "1.3053278688524779",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.16783744489406591",
+        "actual_violation": "0.16783744489406588",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "18018.544732812075",
+      "auxiliary_last_objective": "18018.544732811999"
+    },
+    {
+      "seed": 3,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "87",
+        "resource": "9",
+        "raw_resource_row": "9",
+        "donors": "26",
+        "weights": "1.0600667408231521",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.17120424811388926",
+        "actual_violation": "0.1712042480469762",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "18281.965657417964",
+      "auxiliary_last_objective": "18281.965657418008"
+    },
+    {
+      "seed": 3,
+      "instance": "pb6.dat-50",
+      "actual_rows": 0,
+      "source_attempts": 0,
+      "first_delivered_source": null,
+      "reason": "no eligible independently certified slack clause in current native pool",
+      "auxiliary_first_objective": "528.10857838754021",
+      "auxiliary_last_objective": "528.10857838754021"
+    },
+    {
+      "seed": 3,
+      "instance": "sento1.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "56",
+        "resource": "0",
+        "raw_resource_row": "0",
+        "donors": "5",
+        "weights": "5.3650793650794419",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.17282380919494461",
+        "actual_violation": "0.17282380919494458",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "891.53822386760237",
+      "auxiliary_last_objective": "891.5382238676018"
+    },
+    {
+      "seed": 4,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "75",
+        "resource": "7",
+        "raw_resource_row": "7",
+        "donors": "52",
+        "weights": "1.0723404255319304",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.17297051469762753",
+        "actual_violation": "0.1729705146976275",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "17855.595278083023",
+      "auxiliary_last_objective": "17855.595278083154"
+    },
+    {
+      "seed": 4,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "76",
+        "resource": "10",
+        "raw_resource_row": "10",
+        "donors": "7",
+        "weights": "1.4519230769230977",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.15453556939666041",
+        "actual_violation": "0.15453556939666041",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "18429.944311425053",
+      "auxiliary_last_objective": "18429.944311425046"
+    },
+    {
+      "seed": 4,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "91",
+        "resource": "3",
+        "raw_resource_row": "3",
+        "donors": "59",
+        "weights": "1.3018597997138956",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.15925089178829543",
+        "actual_violation": "0.15925089178829541",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "17625.838293977551",
+      "auxiliary_last_objective": "17625.838293977577"
+    },
+    {
+      "seed": 4,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "69",
+        "resource": "5",
+        "raw_resource_row": "5",
+        "donors": "58",
+        "weights": "1.8068965517241637",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.16884282425002389",
+        "actual_violation": "0.16884282425002389",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "18018.544732812043",
+      "auxiliary_last_objective": "18018.544732812035"
+    },
+    {
+      "seed": 4,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "91",
+        "resource": "2",
+        "raw_resource_row": "2",
+        "donors": "52",
+        "weights": "1.7794486215539103",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.17910103172660971",
+        "actual_violation": "0.17910103172660968",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "18281.965657418008",
+      "auxiliary_last_objective": "18281.965657417997"
+    },
+    {
+      "seed": 4,
+      "instance": "pb6.dat-50",
+      "actual_rows": 0,
+      "source_attempts": 0,
+      "first_delivered_source": null,
+      "reason": "no eligible independently certified slack clause in current native pool",
+      "auxiliary_first_objective": "528.10857838754055",
+      "auxiliary_last_objective": "528.10857838754055"
+    },
+    {
+      "seed": 4,
+      "instance": "sento1.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "56",
+        "resource": "6",
+        "raw_resource_row": "6",
+        "donors": "30,49",
+        "weights": "1.9565265448631783,0.035557585180607414",
+        "valid": "1",
+        "terms": "4",
+        "expected_terms": "4",
+        "math_violation": "0.13309789835971447",
+        "actual_violation": "0.13309789835971442",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "891.53822386760157",
+      "auxiliary_last_objective": "891.53822386760282"
+    },
+    {
+      "seed": 5,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "4",
+        "resource": "6",
+        "raw_resource_row": "6",
+        "donors": "67",
+        "weights": "1.2833333333333519",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.17376485132272509",
+        "actual_violation": "0.17376485132272507",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "17855.595278083518",
+      "auxiliary_last_objective": "17855.595278082914"
+    },
+    {
+      "seed": 5,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "68",
+        "resource": "10",
+        "raw_resource_row": "10",
+        "donors": "3,44,62,85",
+        "weights": "0.39455182745691258,0.32223827775534208,0.072163885290664989,0.62184270096079575",
+        "valid": "1",
+        "terms": "6",
+        "expected_terms": "6",
+        "math_violation": "0.10494536100844606",
+        "actual_violation": "0.10494536100844599",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "18429.944311425123",
+      "auxiliary_last_objective": "18429.944311425152"
+    },
+    {
+      "seed": 5,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "34",
+        "resource": "10",
+        "raw_resource_row": "10",
+        "donors": "40",
+        "weights": "1.4599686028257666",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.17243509182106495",
+        "actual_violation": "0.17243509182106495",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "17625.838293977584",
+      "auxiliary_last_objective": "17625.838293977511"
+    },
+    {
+      "seed": 5,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "15",
+        "resource": "3",
+        "raw_resource_row": "3",
+        "donors": "32,71",
+        "weights": "0.37540059530967174,0.94560710662794101",
+        "valid": "1",
+        "terms": "4",
+        "expected_terms": "4",
+        "math_violation": "0.1515959474960285",
+        "actual_violation": "0.15159594749602848",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "18018.544732812068",
+      "auxiliary_last_objective": "18018.544732812028"
+    },
+    {
+      "seed": 5,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "16",
+        "resource": "6",
+        "raw_resource_row": "6",
+        "donors": "20,35,43,46",
+        "weights": "0.3910056969400203,0.082931165625632727,0.68348096475736275,0.25959784608696068",
+        "valid": "1",
+        "terms": "6",
+        "expected_terms": "6",
+        "math_violation": "0.11538516127370764",
+        "actual_violation": "0.1153851612737076",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "18281.96565741799",
+      "auxiliary_last_objective": "18281.965657417993"
+    },
+    {
+      "seed": 5,
+      "instance": "pb6.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "7",
+        "resource": "14",
+        "raw_resource_row": "14",
+        "donors": "12,15,33",
+        "weights": "0.014215778176122337,0.77436689280862869,0.66428820586352322",
+        "valid": "1",
+        "terms": "5",
+        "expected_terms": "5",
+        "math_violation": "0.092404422846055254",
+        "actual_violation": "0.09240442284605474",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "528.10857838754089",
+      "auxiliary_last_objective": "528.10857838754066"
+    },
+    {
+      "seed": 5,
+      "instance": "sento1.dat-50",
+      "actual_rows": 1,
+      "source_attempts": 1,
+      "first_delivered_source": {
+        "attempt": "0",
+        "receiver": "35",
+        "resource": "3",
+        "raw_resource_row": "3",
+        "donors": "23",
+        "weights": "3.5000000000000502",
+        "valid": "1",
+        "terms": "3",
+        "expected_terms": "3",
+        "math_violation": "0.17776581241414657",
+        "actual_violation": "0.17776581241414655",
+        "appended": "1"
+      },
+      "reason": "bounded native slack-clause CGLP preparation completed",
+      "auxiliary_first_objective": "891.53822386760191",
+      "auxiliary_last_objective": "891.5382238676018"
+    }
+  ],
+  "main_root_pairing": [
+    {
+      "seed": 3,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "control": {
+        "root_relaxation_printed": 17855.6,
+        "root_after_separation_printed": 17855.6,
+        "main_bb_initial_bound": 17855.59528
+      },
+      "one-row": {
+        "root_relaxation_printed": 17855.6,
+        "root_after_separation_printed": 17855.6,
+        "main_bb_initial_bound": 17855.59528
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 3,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "control": {
+        "root_relaxation_printed": 18429.9,
+        "root_after_separation_printed": 18429.9,
+        "main_bb_initial_bound": 18429.94431
+      },
+      "one-row": {
+        "root_relaxation_printed": 18429.9,
+        "root_after_separation_printed": 18429.9,
+        "main_bb_initial_bound": 18429.94431
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 3,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "control": {
+        "root_relaxation_printed": 17625.8,
+        "root_after_separation_printed": 17625.8,
+        "main_bb_initial_bound": 17625.83829
+      },
+      "one-row": {
+        "root_relaxation_printed": 17625.8,
+        "root_after_separation_printed": 17625.8,
+        "main_bb_initial_bound": 17625.83829
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 3,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "control": {
+        "root_relaxation_printed": 18018.5,
+        "root_after_separation_printed": 18018.5,
+        "main_bb_initial_bound": 18018.54473
+      },
+      "one-row": {
+        "root_relaxation_printed": 18018.5,
+        "root_after_separation_printed": 18018.5,
+        "main_bb_initial_bound": 18018.54473
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 3,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "control": {
+        "root_relaxation_printed": 18282.0,
+        "root_after_separation_printed": 18292.8,
+        "main_bb_initial_bound": 18292.82087
+      },
+      "one-row": {
+        "root_relaxation_printed": 18282.0,
+        "root_after_separation_printed": 18282.0,
+        "main_bb_initial_bound": 18281.96566
+      },
+      "changed_fields": [
+        "root_after_separation_printed",
+        "main_bb_initial_bound"
+      ]
+    },
+    {
+      "seed": 3,
+      "instance": "pb6.dat-50",
+      "control": {
+        "root_relaxation_printed": 528.109,
+        "root_after_separation_printed": 528.109,
+        "main_bb_initial_bound": 528.1085784
+      },
+      "one-row": {
+        "root_relaxation_printed": 528.109,
+        "root_after_separation_printed": 528.109,
+        "main_bb_initial_bound": 528.1085784
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 3,
+      "instance": "sento1.dat-50",
+      "control": {
+        "root_relaxation_printed": 891.538,
+        "root_after_separation_printed": 891.538,
+        "main_bb_initial_bound": 891.5382239
+      },
+      "one-row": {
+        "root_relaxation_printed": 891.538,
+        "root_after_separation_printed": 891.538,
+        "main_bb_initial_bound": 891.5382239
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 4,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "control": {
+        "root_relaxation_printed": 17855.6,
+        "root_after_separation_printed": 17855.6,
+        "main_bb_initial_bound": 17855.59528
+      },
+      "one-row": {
+        "root_relaxation_printed": 17855.6,
+        "root_after_separation_printed": 17855.6,
+        "main_bb_initial_bound": 17855.59528
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 4,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "control": {
+        "root_relaxation_printed": 18429.9,
+        "root_after_separation_printed": 18429.9,
+        "main_bb_initial_bound": 18429.94431
+      },
+      "one-row": {
+        "root_relaxation_printed": 18429.9,
+        "root_after_separation_printed": 18429.9,
+        "main_bb_initial_bound": 18429.94431
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 4,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "control": {
+        "root_relaxation_printed": 17625.8,
+        "root_after_separation_printed": 17625.8,
+        "main_bb_initial_bound": 17625.83829
+      },
+      "one-row": {
+        "root_relaxation_printed": 17625.8,
+        "root_after_separation_printed": 17625.8,
+        "main_bb_initial_bound": 17625.83829
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 4,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "control": {
+        "root_relaxation_printed": 18018.5,
+        "root_after_separation_printed": 18018.5,
+        "main_bb_initial_bound": 18018.54473
+      },
+      "one-row": {
+        "root_relaxation_printed": 18018.5,
+        "root_after_separation_printed": 18018.5,
+        "main_bb_initial_bound": 18018.54473
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 4,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "control": {
+        "root_relaxation_printed": 18282.0,
+        "root_after_separation_printed": 18282.0,
+        "main_bb_initial_bound": 18281.96566
+      },
+      "one-row": {
+        "root_relaxation_printed": 18282.0,
+        "root_after_separation_printed": 18292.8,
+        "main_bb_initial_bound": 18292.82087
+      },
+      "changed_fields": [
+        "root_after_separation_printed",
+        "main_bb_initial_bound"
+      ]
+    },
+    {
+      "seed": 4,
+      "instance": "pb6.dat-50",
+      "control": {
+        "root_relaxation_printed": 528.109,
+        "root_after_separation_printed": 528.109,
+        "main_bb_initial_bound": 528.1085784
+      },
+      "one-row": {
+        "root_relaxation_printed": 528.109,
+        "root_after_separation_printed": 528.109,
+        "main_bb_initial_bound": 528.1085784
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 4,
+      "instance": "sento1.dat-50",
+      "control": {
+        "root_relaxation_printed": 891.538,
+        "root_after_separation_printed": 891.538,
+        "main_bb_initial_bound": 891.5382239
+      },
+      "one-row": {
+        "root_relaxation_printed": 891.538,
+        "root_after_separation_printed": 891.538,
+        "main_bb_initial_bound": 891.5382239
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 5,
+      "instance": "OR30x100-0.50_10.dat-50",
+      "control": {
+        "root_relaxation_printed": 17855.6,
+        "root_after_separation_printed": 17855.6,
+        "main_bb_initial_bound": 17855.59528
+      },
+      "one-row": {
+        "root_relaxation_printed": 17855.6,
+        "root_after_separation_printed": 17855.6,
+        "main_bb_initial_bound": 17855.59528
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 5,
+      "instance": "OR30x100-0.50_5.dat-50",
+      "control": {
+        "root_relaxation_printed": 18429.9,
+        "root_after_separation_printed": 18429.9,
+        "main_bb_initial_bound": 18429.94431
+      },
+      "one-row": {
+        "root_relaxation_printed": 18429.9,
+        "root_after_separation_printed": 18429.9,
+        "main_bb_initial_bound": 18429.94431
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 5,
+      "instance": "OR30x100-0.50_6.dat-50",
+      "control": {
+        "root_relaxation_printed": 17625.8,
+        "root_after_separation_printed": 17625.8,
+        "main_bb_initial_bound": 17625.83829
+      },
+      "one-row": {
+        "root_relaxation_printed": 17625.8,
+        "root_after_separation_printed": 17625.8,
+        "main_bb_initial_bound": 17625.83829
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 5,
+      "instance": "OR30x100-0.50_7.dat-50",
+      "control": {
+        "root_relaxation_printed": 18018.5,
+        "root_after_separation_printed": 18018.5,
+        "main_bb_initial_bound": 18018.54473
+      },
+      "one-row": {
+        "root_relaxation_printed": 18018.5,
+        "root_after_separation_printed": 18018.5,
+        "main_bb_initial_bound": 18018.54473
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 5,
+      "instance": "OR30x100-0.50_9.dat-50",
+      "control": {
+        "root_relaxation_printed": 18282.0,
+        "root_after_separation_printed": 18282.0,
+        "main_bb_initial_bound": 18281.96566
+      },
+      "one-row": {
+        "root_relaxation_printed": 18282.0,
+        "root_after_separation_printed": 18292.8,
+        "main_bb_initial_bound": 18292.82087
+      },
+      "changed_fields": [
+        "root_after_separation_printed",
+        "main_bb_initial_bound"
+      ]
+    },
+    {
+      "seed": 5,
+      "instance": "pb6.dat-50",
+      "control": {
+        "root_relaxation_printed": 528.109,
+        "root_after_separation_printed": 528.109,
+        "main_bb_initial_bound": 528.1085784
+      },
+      "one-row": {
+        "root_relaxation_printed": 528.109,
+        "root_after_separation_printed": 528.109,
+        "main_bb_initial_bound": 528.1085784
+      },
+      "changed_fields": []
+    },
+    {
+      "seed": 5,
+      "instance": "sento1.dat-50",
+      "control": {
+        "root_relaxation_printed": 891.538,
+        "root_after_separation_printed": 891.538,
+        "main_bb_initial_bound": 891.5382239
+      },
+      "one-row": {
+        "root_relaxation_printed": 891.538,
+        "root_after_separation_printed": 891.538,
+        "main_bb_initial_bound": 891.5382239
+      },
+      "changed_fields": []
+    }
+  ],
+  "records": [
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s3-300",
+      "seed": 3,
+      "arm": "control",
+      "instance": "OR30x100-0.50_10.dat-50",
+      "status": "Optimal",
+      "seconds": 137.47,
+      "preparation": 0.0,
+      "nodes": 221972,
+      "primal": 26734.7615271,
+      "dual": 26732.0969517,
+      "gap_pct": 0.00997,
+      "exit_code": 0,
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528,
+      "main_total_reported_cuts": 150,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s3-300/OR30x100-0.50_10.dat-50.log",
+      "sha256": "feb92f868c03b3f0ca4275ca66668bcefdfef9dbb7eb368a33953b707eada1c1",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s3-300",
+      "seed": 3,
+      "arm": "control",
+      "instance": "OR30x100-0.50_5.dat-50",
+      "status": "Optimal",
+      "seconds": 120.85,
+      "preparation": 0.0,
+      "nodes": 203339,
+      "primal": 27393.4369582,
+      "dual": 27390.7575536,
+      "gap_pct": 0.00978,
+      "exit_code": 0,
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431,
+      "main_total_reported_cuts": 111,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s3-300/OR30x100-0.50_5.dat-50.log",
+      "sha256": "91c8fb05de2ea8abee984cb0d60004aee8695b96c9776bd41fc5d1e99baf6fe2",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s3-300",
+      "seed": 3,
+      "arm": "control",
+      "instance": "OR30x100-0.50_6.dat-50",
+      "status": "Optimal",
+      "seconds": 168.29,
+      "preparation": 0.0,
+      "nodes": 295193,
+      "primal": 26443.0020662,
+      "dual": 26440.3896182,
+      "gap_pct": 0.00988,
+      "exit_code": 0,
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829,
+      "main_total_reported_cuts": 126,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s3-300/OR30x100-0.50_6.dat-50.log",
+      "sha256": "a4ca41772a3c1591fa4d5187f4cb474cd9a72cb37d70d203f4d286b8da8ac0a7",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s3-300",
+      "seed": 3,
+      "arm": "control",
+      "instance": "OR30x100-0.50_7.dat-50",
+      "status": "Optimal",
+      "seconds": 297.64,
+      "preparation": 0.0,
+      "nodes": 525682,
+      "primal": 27127.102853,
+      "dual": 27124.3995729,
+      "gap_pct": 0.00997,
+      "exit_code": 0,
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473,
+      "main_total_reported_cuts": 150,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s3-300/OR30x100-0.50_7.dat-50.log",
+      "sha256": "e5d213fddeb49158919b741279f5bc88121c4e4f4bc202dc5e5d8a40595ff61f",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s3-300",
+      "seed": 3,
+      "arm": "control",
+      "instance": "OR30x100-0.50_9.dat-50",
+      "status": "Optimal",
+      "seconds": 191.37,
+      "preparation": 0.0,
+      "nodes": 317097,
+      "primal": 27632.5769088,
+      "dual": 27629.8206915,
+      "gap_pct": 0.00997,
+      "exit_code": 0,
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18292.8,
+      "main_bb_initial_bound": 18292.82087,
+      "main_total_reported_cuts": 117,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s3-300/OR30x100-0.50_9.dat-50.log",
+      "sha256": "b7ae183d748d8ef7f20f43d5efcf555b1622194de66edd74dd10b992ef368bd0",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s3-300",
+      "seed": 3,
+      "arm": "control",
+      "instance": "pb6.dat-50",
+      "status": "Optimal",
+      "seconds": 32.92,
+      "preparation": 0.0,
+      "nodes": 83859,
+      "primal": 667.968889102,
+      "dual": 667.903645009,
+      "gap_pct": 0.00977,
+      "exit_code": 0,
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784,
+      "main_total_reported_cuts": 66,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s3-300/pb6.dat-50.log",
+      "sha256": "3cd4cda6f7123dd6ae03af5389f3aa8e1b524e8cd95f7088c062b88966e7c90e",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s3-300",
+      "seed": 3,
+      "arm": "control",
+      "instance": "sento1.dat-50",
+      "status": "Optimal",
+      "seconds": 85.41,
+      "preparation": 0.0,
+      "nodes": 153279,
+      "primal": 1086.91423061,
+      "dual": 1086.80884642,
+      "gap_pct": 0.0097,
+      "exit_code": 0,
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239,
+      "main_total_reported_cuts": 53,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s3-300/sento1.dat-50.log",
+      "sha256": "de1aac1c29ed237aaf8790428431e4731d1653192db7b73f349e89e9e6a67cba",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s3-300",
+      "seed": 3,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_10.dat-50",
+      "status": "Optimal",
+      "seconds": 146.82,
+      "preparation": 0.25,
+      "nodes": 231680,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "gap_pct": 0.00999,
+      "exit_code": 0,
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528,
+      "main_total_reported_cuts": 115,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s3-300/OR30x100-0.50_10.dat-50.log",
+      "sha256": "43e565f260b5d08c69ab2958e1d687f651d38f44a238588e965a31cd256b249c",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "6",
+        "expected_terms": "6",
+        "selectors": "21",
+        "algebra_candidates": "221",
+        "clauses": "3",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "3118",
+        "native_iterations": "716",
+        "native_seconds": "0.058456378000000003",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.006933346",
+        "first_probe_objective": "17855.595278083074",
+        "last_probe_objective": "17855.595278083041",
+        "last_violation": "0.11250561585406778",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.25214988999999999"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "51",
+          "resource": "5",
+          "raw_resource_row": "5",
+          "donors": "19,34,67,88",
+          "weights": "0.12493662491632274,1.2708832980562157,0.18182173909841912,0.10436347913239635",
+          "valid": "1",
+          "terms": "6",
+          "expected_terms": "6",
+          "math_violation": "0.11250561585406789",
+          "actual_violation": "0.11250561585406778",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=6 expected_terms=6 selectors=21 algebra_candidates=221 clauses=3 probes=2 captures=2 final_capture=1 direct_iterations=3118 native_iterations=716 native_seconds=0.058456378000000003 native_requested_seconds=1 native_status=17 discovery_seconds=0.006933346 first_probe_objective=17855.595278083074 last_probe_objective=17855.595278083041 last_violation=0.11250561585406778 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.25214988999999999 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=51 resource=5 raw_resource_row=5 donors=19,34,67,88 weights=0.12493662491632274,1.2708832980562157,0.18182173909841912,0.10436347913239635 valid=1 terms=6 expected_terms=6 math_violation=0.11250561585406789 actual_violation=0.11250561585406778 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s3-300",
+      "seed": 3,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_5.dat-50",
+      "status": "Optimal",
+      "seconds": 181.67,
+      "preparation": 0.11,
+      "nodes": 319676,
+      "primal": 27393.4369582,
+      "dual": 27390.7034075,
+      "gap_pct": 0.00998,
+      "exit_code": 0,
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431,
+      "main_total_reported_cuts": 99,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s3-300/OR30x100-0.50_5.dat-50.log",
+      "sha256": "41d29864ba254959bdf1b6ef6696c5277530dde6ac73a17e6ce47dd4169a7fbf",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "19",
+        "algebra_candidates": "191",
+        "clauses": "12",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1416",
+        "native_iterations": "721",
+        "native_seconds": "0.058907663999999998",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0063905389999999998",
+        "first_probe_objective": "18429.944311425068",
+        "last_probe_objective": "18429.94431142505",
+        "last_violation": "0.16885613815351128",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.111107129"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "84",
+          "resource": "11",
+          "raw_resource_row": "11",
+          "donors": "89",
+          "weights": "1.2951807228915848",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.16885613815351128",
+          "actual_violation": "0.16885613815351128",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=19 algebra_candidates=191 clauses=12 probes=2 captures=2 final_capture=1 direct_iterations=1416 native_iterations=721 native_seconds=0.058907663999999998 native_requested_seconds=1 native_status=17 discovery_seconds=0.0063905389999999998 first_probe_objective=18429.944311425068 last_probe_objective=18429.94431142505 last_violation=0.16885613815351128 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.111107129 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=84 resource=11 raw_resource_row=11 donors=89 weights=1.2951807228915848 valid=1 terms=3 expected_terms=3 math_violation=0.16885613815351128 actual_violation=0.16885613815351128 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s3-300",
+      "seed": 3,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_6.dat-50",
+      "status": "Optimal",
+      "seconds": 182.17,
+      "preparation": 0.21,
+      "nodes": 302240,
+      "primal": 26443.0020662,
+      "dual": 26440.3628262,
+      "gap_pct": 0.00998,
+      "exit_code": 0,
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829,
+      "main_total_reported_cuts": 111,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s3-300/OR30x100-0.50_6.dat-50.log",
+      "sha256": "7532ef012fc3681e758b25e8d32c6b73a719be6af99a95afbc201db3ca3b73df",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "5",
+        "expected_terms": "5",
+        "selectors": "21",
+        "algebra_candidates": "211",
+        "clauses": "2",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "2643",
+        "native_iterations": "675",
+        "native_seconds": "0.057382324999999998",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0069161689999999998",
+        "first_probe_objective": "17625.838293977584",
+        "last_probe_objective": "17625.838293977497",
+        "last_violation": "0.12887180119378455",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.21171964300000001"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "46",
+          "resource": "8",
+          "raw_resource_row": "8",
+          "donors": "33,55,92",
+          "weights": "0.08533017895657509,0.79954579656889158,0.57184026027372081",
+          "valid": "1",
+          "terms": "5",
+          "expected_terms": "5",
+          "math_violation": "0.12887180119378461",
+          "actual_violation": "0.12887180119378455",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=5 expected_terms=5 selectors=21 algebra_candidates=211 clauses=2 probes=2 captures=2 final_capture=1 direct_iterations=2643 native_iterations=675 native_seconds=0.057382324999999998 native_requested_seconds=1 native_status=17 discovery_seconds=0.0069161689999999998 first_probe_objective=17625.838293977584 last_probe_objective=17625.838293977497 last_violation=0.12887180119378455 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.21171964300000001 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=46 resource=8 raw_resource_row=8 donors=33,55,92 weights=0.08533017895657509,0.79954579656889158,0.57184026027372081 valid=1 terms=5 expected_terms=5 math_violation=0.12887180119378461 actual_violation=0.12887180119378455 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s3-300",
+      "seed": 3,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_7.dat-50",
+      "status": "Optimal",
+      "seconds": 299.86,
+      "preparation": 0.12,
+      "nodes": 504904,
+      "primal": 27127.102853,
+      "dual": 27124.396543,
+      "gap_pct": 0.00998,
+      "exit_code": 0,
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473,
+      "main_total_reported_cuts": 120,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s3-300/OR30x100-0.50_7.dat-50.log",
+      "sha256": "0de5193589e53a373386f8b4dd0fba58acff0e56b4b5e6541d4e4c68cde6ec60",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "20",
+        "algebra_candidates": "208",
+        "clauses": "12",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1350",
+        "native_iterations": "729",
+        "native_seconds": "0.059306969000000001",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0067039789999999997",
+        "first_probe_objective": "18018.544732812075",
+        "last_probe_objective": "18018.544732811999",
+        "last_violation": "0.16783744489406588",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.113733112"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "47",
+          "resource": "8",
+          "raw_resource_row": "8",
+          "donors": "50",
+          "weights": "1.3053278688524779",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.16783744489406591",
+          "actual_violation": "0.16783744489406588",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=20 algebra_candidates=208 clauses=12 probes=2 captures=2 final_capture=1 direct_iterations=1350 native_iterations=729 native_seconds=0.059306969000000001 native_requested_seconds=1 native_status=17 discovery_seconds=0.0067039789999999997 first_probe_objective=18018.544732812075 last_probe_objective=18018.544732811999 last_violation=0.16783744489406588 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.113733112 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=47 resource=8 raw_resource_row=8 donors=50 weights=1.3053278688524779 valid=1 terms=3 expected_terms=3 math_violation=0.16783744489406591 actual_violation=0.16783744489406588 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s3-300",
+      "seed": 3,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_9.dat-50",
+      "status": "Optimal",
+      "seconds": 187.14,
+      "preparation": 0.12,
+      "nodes": 317666,
+      "primal": 27632.5769088,
+      "dual": 27629.8386086,
+      "gap_pct": 0.00991,
+      "exit_code": 0,
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18282.0,
+      "main_bb_initial_bound": 18281.96566,
+      "main_total_reported_cuts": 112,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s3-300/OR30x100-0.50_9.dat-50.log",
+      "sha256": "b60f096f1d3c8c6bd16efb7984c62fb71097691a4ce9583ad43df8540ef3ef0d",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "20",
+        "algebra_candidates": "190",
+        "clauses": "18",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1573",
+        "native_iterations": "589",
+        "native_seconds": "0.056638309999999997",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0067435660000000003",
+        "first_probe_objective": "18281.965657417964",
+        "last_probe_objective": "18281.965657418008",
+        "last_violation": "0.1712042480469762",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.117689179"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "87",
+          "resource": "9",
+          "raw_resource_row": "9",
+          "donors": "26",
+          "weights": "1.0600667408231521",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.17120424811388926",
+          "actual_violation": "0.1712042480469762",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=20 algebra_candidates=190 clauses=18 probes=2 captures=2 final_capture=1 direct_iterations=1573 native_iterations=589 native_seconds=0.056638309999999997 native_requested_seconds=1 native_status=17 discovery_seconds=0.0067435660000000003 first_probe_objective=18281.965657417964 last_probe_objective=18281.965657418008 last_violation=0.1712042480469762 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.117689179 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=87 resource=9 raw_resource_row=9 donors=26 weights=1.0600667408231521 valid=1 terms=3 expected_terms=3 math_violation=0.17120424811388926 actual_violation=0.1712042480469762 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s3-300",
+      "seed": 3,
+      "arm": "one-row",
+      "instance": "pb6.dat-50",
+      "status": "Optimal",
+      "seconds": 33.04,
+      "preparation": 0.02,
+      "nodes": 83859,
+      "primal": 667.968889102,
+      "dual": 667.903645009,
+      "gap_pct": 0.00977,
+      "exit_code": 0,
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784,
+      "main_total_reported_cuts": 66,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s3-300/pb6.dat-50.log",
+      "sha256": "5c77198e93bd91cde9d4af796208660eaaa723d2ff3ca551dca4a84e8347b5aa",
+      "cglp": {
+        "matched": "1",
+        "added": "0",
+        "row_limit": "1",
+        "cglp_calls": "0",
+        "cglp_solves": "0",
+        "certified_terms": "0",
+        "expected_terms": "0",
+        "selectors": "48",
+        "algebra_candidates": "310",
+        "clauses": "0",
+        "probes": "1",
+        "captures": "1",
+        "final_capture": "0",
+        "direct_iterations": "177",
+        "native_iterations": "102",
+        "native_seconds": "0.0084231319999999998",
+        "native_requested_seconds": "0.5",
+        "native_status": "17",
+        "discovery_seconds": "0.0089188259999999995",
+        "first_probe_objective": "528.10857838754021",
+        "last_probe_objective": "528.10857838754021",
+        "last_violation": "0",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.01772307"
+      },
+      "sources": [],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=0 row_limit=1 cglp_calls=0 cglp_solves=0 certified_terms=0 expected_terms=0 selectors=48 algebra_candidates=310 clauses=0 probes=1 captures=1 final_capture=0 direct_iterations=177 native_iterations=102 native_seconds=0.0084231319999999998 native_requested_seconds=0.5 native_status=17 discovery_seconds=0.0089188259999999995 first_probe_objective=528.10857838754021 last_probe_objective=528.10857838754021 last_violation=0 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.01772307 reason=no eligible independently certified slack clause in current native pool",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s3-300",
+      "seed": 3,
+      "arm": "one-row",
+      "instance": "sento1.dat-50",
+      "status": "Optimal",
+      "seconds": 132.27,
+      "preparation": 0.05,
+      "nodes": 210521,
+      "primal": 1086.91423061,
+      "dual": 1086.80659421,
+      "gap_pct": 0.0099,
+      "exit_code": 0,
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239,
+      "main_total_reported_cuts": 102,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s3-300/sento1.dat-50.log",
+      "sha256": "935cb7fc6fe78a118ac926b993c35ac7545a2688a0191fb44c3f202b08af3568",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "21",
+        "algebra_candidates": "123",
+        "clauses": "26",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "716",
+        "native_iterations": "317",
+        "native_seconds": "0.02809439",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0059107780000000002",
+        "first_probe_objective": "891.53822386760237",
+        "last_probe_objective": "891.5382238676018",
+        "last_violation": "0.17282380919494458",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.050495146999999997"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "56",
+          "resource": "0",
+          "raw_resource_row": "0",
+          "donors": "5",
+          "weights": "5.3650793650794419",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.17282380919494461",
+          "actual_violation": "0.17282380919494458",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=21 algebra_candidates=123 clauses=26 probes=2 captures=2 final_capture=1 direct_iterations=716 native_iterations=317 native_seconds=0.02809439 native_requested_seconds=1 native_status=17 discovery_seconds=0.0059107780000000002 first_probe_objective=891.53822386760237 last_probe_objective=891.5382238676018 last_violation=0.17282380919494458 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.050495146999999997 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=56 resource=0 raw_resource_row=0 donors=5 weights=5.3650793650794419 valid=1 terms=3 expected_terms=3 math_violation=0.17282380919494461 actual_violation=0.17282380919494458 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s4-300",
+      "seed": 4,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_10.dat-50",
+      "status": "Optimal",
+      "seconds": 147.15,
+      "preparation": 0.11,
+      "nodes": 236290,
+      "primal": 26734.7615271,
+      "dual": 26732.1108937,
+      "gap_pct": 0.00991,
+      "exit_code": 0,
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528,
+      "main_total_reported_cuts": 124,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s4-300/OR30x100-0.50_10.dat-50.log",
+      "sha256": "c98f8377951604fb6f4934be5c6a636d766c34c5c56ff9a2b2631221daa34435",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "20",
+        "algebra_candidates": "208",
+        "clauses": "11",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1275",
+        "native_iterations": "825",
+        "native_seconds": "0.060108153999999997",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0065436380000000001",
+        "first_probe_objective": "17855.595278083023",
+        "last_probe_objective": "17855.595278083154",
+        "last_violation": "0.1729705146976275",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.105538981"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "75",
+          "resource": "7",
+          "raw_resource_row": "7",
+          "donors": "52",
+          "weights": "1.0723404255319304",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.17297051469762753",
+          "actual_violation": "0.1729705146976275",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=20 algebra_candidates=208 clauses=11 probes=2 captures=2 final_capture=1 direct_iterations=1275 native_iterations=825 native_seconds=0.060108153999999997 native_requested_seconds=1 native_status=17 discovery_seconds=0.0065436380000000001 first_probe_objective=17855.595278083023 last_probe_objective=17855.595278083154 last_violation=0.1729705146976275 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.105538981 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=75 resource=7 raw_resource_row=7 donors=52 weights=1.0723404255319304 valid=1 terms=3 expected_terms=3 math_violation=0.17297051469762753 actual_violation=0.1729705146976275 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s4-300",
+      "seed": 4,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_5.dat-50",
+      "status": "Optimal",
+      "seconds": 119.81,
+      "preparation": 0.13,
+      "nodes": 210629,
+      "primal": 27393.4369582,
+      "dual": 27390.7227126,
+      "gap_pct": 0.00991,
+      "exit_code": 0,
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431,
+      "main_total_reported_cuts": 111,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s4-300/OR30x100-0.50_5.dat-50.log",
+      "sha256": "f6fbee10415d8ab4f474a0c7a8002f3a1e51724096f6ebe95e15b8c889d5b6a4",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "21",
+        "algebra_candidates": "219",
+        "clauses": "16",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1748",
+        "native_iterations": "780",
+        "native_seconds": "0.060458937000000004",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0071741979999999997",
+        "first_probe_objective": "18429.944311425053",
+        "last_probe_objective": "18429.944311425046",
+        "last_violation": "0.15453556939666041",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.12822176800000001"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "76",
+          "resource": "10",
+          "raw_resource_row": "10",
+          "donors": "7",
+          "weights": "1.4519230769230977",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.15453556939666041",
+          "actual_violation": "0.15453556939666041",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=21 algebra_candidates=219 clauses=16 probes=2 captures=2 final_capture=1 direct_iterations=1748 native_iterations=780 native_seconds=0.060458937000000004 native_requested_seconds=1 native_status=17 discovery_seconds=0.0071741979999999997 first_probe_objective=18429.944311425053 last_probe_objective=18429.944311425046 last_violation=0.15453556939666041 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.12822176800000001 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=76 resource=10 raw_resource_row=10 donors=7 weights=1.4519230769230977 valid=1 terms=3 expected_terms=3 math_violation=0.15453556939666041 actual_violation=0.15453556939666041 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s4-300",
+      "seed": 4,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_6.dat-50",
+      "status": "Optimal",
+      "seconds": 187.88,
+      "preparation": 0.11,
+      "nodes": 327896,
+      "primal": 26443.0020662,
+      "dual": 26440.3637993,
+      "gap_pct": 0.00998,
+      "exit_code": 0,
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829,
+      "main_total_reported_cuts": 135,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s4-300/OR30x100-0.50_6.dat-50.log",
+      "sha256": "85d19e7f556423a9fc72bbe8429cea7a8c26728003dce856f0931c022f27614b",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "22",
+        "algebra_candidates": "252",
+        "clauses": "12",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1346",
+        "native_iterations": "718",
+        "native_seconds": "0.059885906000000003",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0076805880000000003",
+        "first_probe_objective": "17625.838293977551",
+        "last_probe_objective": "17625.838293977577",
+        "last_violation": "0.15925089178829541",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.10894293300000001"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "91",
+          "resource": "3",
+          "raw_resource_row": "3",
+          "donors": "59",
+          "weights": "1.3018597997138956",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.15925089178829543",
+          "actual_violation": "0.15925089178829541",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=22 algebra_candidates=252 clauses=12 probes=2 captures=2 final_capture=1 direct_iterations=1346 native_iterations=718 native_seconds=0.059885906000000003 native_requested_seconds=1 native_status=17 discovery_seconds=0.0076805880000000003 first_probe_objective=17625.838293977551 last_probe_objective=17625.838293977577 last_violation=0.15925089178829541 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.10894293300000001 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=91 resource=3 raw_resource_row=3 donors=59 weights=1.3018597997138956 valid=1 terms=3 expected_terms=3 math_violation=0.15925089178829543 actual_violation=0.15925089178829541 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s4-300",
+      "seed": 4,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_7.dat-50",
+      "status": "Time limit reached",
+      "seconds": 300.0,
+      "preparation": 0.11,
+      "nodes": 481690,
+      "primal": 27127.102853,
+      "dual": 26783.6390978,
+      "gap_pct": 1.27,
+      "exit_code": 3,
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473,
+      "main_total_reported_cuts": 137,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s4-300/OR30x100-0.50_7.dat-50.log",
+      "sha256": "deb84c1cfd4f01b4fe05ef275970c94b64a6158903be5ac8a702d6203235ffd0",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "21",
+        "algebra_candidates": "213",
+        "clauses": "13",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1298",
+        "native_iterations": "800",
+        "native_seconds": "0.061552811999999998",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0069536830000000004",
+        "first_probe_objective": "18018.544732812043",
+        "last_probe_objective": "18018.544732812035",
+        "last_violation": "0.16884282425002389",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.11026214400000001"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "69",
+          "resource": "5",
+          "raw_resource_row": "5",
+          "donors": "58",
+          "weights": "1.8068965517241637",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.16884282425002389",
+          "actual_violation": "0.16884282425002389",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=21 algebra_candidates=213 clauses=13 probes=2 captures=2 final_capture=1 direct_iterations=1298 native_iterations=800 native_seconds=0.061552811999999998 native_requested_seconds=1 native_status=17 discovery_seconds=0.0069536830000000004 first_probe_objective=18018.544732812043 last_probe_objective=18018.544732812035 last_violation=0.16884282425002389 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.11026214400000001 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=69 resource=5 raw_resource_row=5 donors=58 weights=1.8068965517241637 valid=1 terms=3 expected_terms=3 math_violation=0.16884282425002389 actual_violation=0.16884282425002389 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s4-300",
+      "seed": 4,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_9.dat-50",
+      "status": "Optimal",
+      "seconds": 190.66,
+      "preparation": 0.11,
+      "nodes": 323559,
+      "primal": 27632.5769088,
+      "dual": 27629.8188313,
+      "gap_pct": 0.00998,
+      "exit_code": 0,
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18292.8,
+      "main_bb_initial_bound": 18292.82087,
+      "main_total_reported_cuts": 136,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s4-300/OR30x100-0.50_9.dat-50.log",
+      "sha256": "a7b8a380246002fc75272e61a71575a49c5653153b0f1cc8922d6d30e076c2ad",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "20",
+        "algebra_candidates": "208",
+        "clauses": "9",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1335",
+        "native_iterations": "609",
+        "native_seconds": "0.058612985999999999",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0069577509999999999",
+        "first_probe_objective": "18281.965657418008",
+        "last_probe_objective": "18281.965657417997",
+        "last_violation": "0.17910103172660968",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.108929895"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "91",
+          "resource": "2",
+          "raw_resource_row": "2",
+          "donors": "52",
+          "weights": "1.7794486215539103",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.17910103172660971",
+          "actual_violation": "0.17910103172660968",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=20 algebra_candidates=208 clauses=9 probes=2 captures=2 final_capture=1 direct_iterations=1335 native_iterations=609 native_seconds=0.058612985999999999 native_requested_seconds=1 native_status=17 discovery_seconds=0.0069577509999999999 first_probe_objective=18281.965657418008 last_probe_objective=18281.965657417997 last_violation=0.17910103172660968 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.108929895 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=91 resource=2 raw_resource_row=2 donors=52 weights=1.7794486215539103 valid=1 terms=3 expected_terms=3 math_violation=0.17910103172660971 actual_violation=0.17910103172660968 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s4-300",
+      "seed": 4,
+      "arm": "one-row",
+      "instance": "pb6.dat-50",
+      "status": "Optimal",
+      "seconds": 29.25,
+      "preparation": 0.02,
+      "nodes": 82423,
+      "primal": 667.968889102,
+      "dual": 667.904579518,
+      "gap_pct": 0.00963,
+      "exit_code": 0,
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784,
+      "main_total_reported_cuts": 60,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s4-300/pb6.dat-50.log",
+      "sha256": "caaa7a68f6170efdd532dfb91dc32f0dbcbf0907f45cffd9f0314dac387936c2",
+      "cglp": {
+        "matched": "1",
+        "added": "0",
+        "row_limit": "1",
+        "cglp_calls": "0",
+        "cglp_solves": "0",
+        "certified_terms": "0",
+        "expected_terms": "0",
+        "selectors": "48",
+        "algebra_candidates": "345",
+        "clauses": "0",
+        "probes": "1",
+        "captures": "1",
+        "final_capture": "0",
+        "direct_iterations": "193",
+        "native_iterations": "84",
+        "native_seconds": "0.0085556179999999992",
+        "native_requested_seconds": "0.5",
+        "native_status": "17",
+        "discovery_seconds": "0.0088599279999999996",
+        "first_probe_objective": "528.10857838754055",
+        "last_probe_objective": "528.10857838754055",
+        "last_violation": "0",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.017816806000000001"
+      },
+      "sources": [],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=0 row_limit=1 cglp_calls=0 cglp_solves=0 certified_terms=0 expected_terms=0 selectors=48 algebra_candidates=345 clauses=0 probes=1 captures=1 final_capture=0 direct_iterations=193 native_iterations=84 native_seconds=0.0085556179999999992 native_requested_seconds=0.5 native_status=17 discovery_seconds=0.0088599279999999996 first_probe_objective=528.10857838754055 last_probe_objective=528.10857838754055 last_violation=0 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.017816806000000001 reason=no eligible independently certified slack clause in current native pool",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s4-300",
+      "seed": 4,
+      "arm": "one-row",
+      "instance": "sento1.dat-50",
+      "status": "Optimal",
+      "seconds": 66.01,
+      "preparation": 0.07,
+      "nodes": 124856,
+      "primal": 1086.91423061,
+      "dual": 1086.80747717,
+      "gap_pct": 0.00982,
+      "exit_code": 0,
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239,
+      "main_total_reported_cuts": 63,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s4-300/sento1.dat-50.log",
+      "sha256": "646e9a1b8747770e484c9e38b6150a2c9abec8bd08e8ab8761c27ad0688dee33",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "4",
+        "expected_terms": "4",
+        "selectors": "20",
+        "algebra_candidates": "172",
+        "clauses": "14",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1153",
+        "native_iterations": "302",
+        "native_seconds": "0.028158754000000001",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0046551769999999999",
+        "first_probe_objective": "891.53822386760157",
+        "last_probe_objective": "891.53822386760282",
+        "last_violation": "0.13309789835971442",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.065162364"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "56",
+          "resource": "6",
+          "raw_resource_row": "6",
+          "donors": "30,49",
+          "weights": "1.9565265448631783,0.035557585180607414",
+          "valid": "1",
+          "terms": "4",
+          "expected_terms": "4",
+          "math_violation": "0.13309789835971447",
+          "actual_violation": "0.13309789835971442",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=4 expected_terms=4 selectors=20 algebra_candidates=172 clauses=14 probes=2 captures=2 final_capture=1 direct_iterations=1153 native_iterations=302 native_seconds=0.028158754000000001 native_requested_seconds=1 native_status=17 discovery_seconds=0.0046551769999999999 first_probe_objective=891.53822386760157 last_probe_objective=891.53822386760282 last_violation=0.13309789835971442 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.065162364 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=56 resource=6 raw_resource_row=6 donors=30,49 weights=1.9565265448631783,0.035557585180607414 valid=1 terms=4 expected_terms=4 math_violation=0.13309789835971447 actual_violation=0.13309789835971442 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s4-300",
+      "seed": 4,
+      "arm": "control",
+      "instance": "OR30x100-0.50_10.dat-50",
+      "status": "Optimal",
+      "seconds": 257.88,
+      "preparation": 0.0,
+      "nodes": 378668,
+      "primal": 26734.7615271,
+      "dual": 26732.0897972,
+      "gap_pct": 0.00999,
+      "exit_code": 0,
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528,
+      "main_total_reported_cuts": 132,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s4-300/OR30x100-0.50_10.dat-50.log",
+      "sha256": "315ee997b936c148a62f2f85a443e13ce1b8a75a9ae9dec07aae87a60785c86e",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s4-300",
+      "seed": 4,
+      "arm": "control",
+      "instance": "OR30x100-0.50_5.dat-50",
+      "status": "Optimal",
+      "seconds": 151.67,
+      "preparation": 0.0,
+      "nodes": 258981,
+      "primal": 27393.4369582,
+      "dual": 27390.7080201,
+      "gap_pct": 0.00996,
+      "exit_code": 0,
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431,
+      "main_total_reported_cuts": 112,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s4-300/OR30x100-0.50_5.dat-50.log",
+      "sha256": "7b1c84164c29a935e7a29c6fe4828d1fc17c63792396f1f6d9f091a15e0438d2",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s4-300",
+      "seed": 4,
+      "arm": "control",
+      "instance": "OR30x100-0.50_6.dat-50",
+      "status": "Optimal",
+      "seconds": 172.52,
+      "preparation": 0.0,
+      "nodes": 315301,
+      "primal": 26443.0020662,
+      "dual": 26440.3711116,
+      "gap_pct": 0.00995,
+      "exit_code": 0,
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829,
+      "main_total_reported_cuts": 133,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s4-300/OR30x100-0.50_6.dat-50.log",
+      "sha256": "599bfd11f64e72a20c68fc517e817c9cf4bb67a04a1d23addc35aafeba55d3b5",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s4-300",
+      "seed": 4,
+      "arm": "control",
+      "instance": "OR30x100-0.50_7.dat-50",
+      "status": "Time limit reached",
+      "seconds": 300.0,
+      "preparation": 0.0,
+      "nodes": 494055,
+      "primal": 27127.102853,
+      "dual": 27108.6017194,
+      "gap_pct": 0.0682,
+      "exit_code": 3,
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473,
+      "main_total_reported_cuts": 150,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s4-300/OR30x100-0.50_7.dat-50.log",
+      "sha256": "d101f12643f922d93130270d79d9fe8be117fa6c0a14bbf20c4bee82cc0bfa6e",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s4-300",
+      "seed": 4,
+      "arm": "control",
+      "instance": "OR30x100-0.50_9.dat-50",
+      "status": "Optimal",
+      "seconds": 260.11,
+      "preparation": 0.0,
+      "nodes": 415147,
+      "primal": 27632.5769088,
+      "dual": 27629.8140735,
+      "gap_pct": 0.01,
+      "exit_code": 0,
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18282.0,
+      "main_bb_initial_bound": 18281.96566,
+      "main_total_reported_cuts": 131,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s4-300/OR30x100-0.50_9.dat-50.log",
+      "sha256": "cd57414f01601cfa3e83d04188cf8bc4a86bc325663d847ba76d225020147515",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s4-300",
+      "seed": 4,
+      "arm": "control",
+      "instance": "pb6.dat-50",
+      "status": "Optimal",
+      "seconds": 29.36,
+      "preparation": 0.0,
+      "nodes": 82423,
+      "primal": 667.968889102,
+      "dual": 667.904579518,
+      "gap_pct": 0.00963,
+      "exit_code": 0,
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784,
+      "main_total_reported_cuts": 60,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s4-300/pb6.dat-50.log",
+      "sha256": "01e43d15dc445337956c7d41dbc19bb206583c84cb60051050dec52dfd1c8633",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s4-300",
+      "seed": 4,
+      "arm": "control",
+      "instance": "sento1.dat-50",
+      "status": "Optimal",
+      "seconds": 83.53,
+      "preparation": 0.0,
+      "nodes": 148725,
+      "primal": 1086.91423061,
+      "dual": 1086.80656688,
+      "gap_pct": 0.00991,
+      "exit_code": 0,
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239,
+      "main_total_reported_cuts": 75,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s4-300/sento1.dat-50.log",
+      "sha256": "484eb26210b057c13041ebdd316af95041ac70a008064428af720b454b4254e4",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s5-300",
+      "seed": 5,
+      "arm": "control",
+      "instance": "OR30x100-0.50_10.dat-50",
+      "status": "Optimal",
+      "seconds": 141.49,
+      "preparation": 0.0,
+      "nodes": 230480,
+      "primal": 26734.7615271,
+      "dual": 26732.0908941,
+      "gap_pct": 0.00999,
+      "exit_code": 0,
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528,
+      "main_total_reported_cuts": 149,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s5-300/OR30x100-0.50_10.dat-50.log",
+      "sha256": "4144852ec2ddb30ca2bdffb8384ccf6c61ac5ed808391e8d8afcf0dab3c98a35",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s5-300",
+      "seed": 5,
+      "arm": "control",
+      "instance": "OR30x100-0.50_5.dat-50",
+      "status": "Optimal",
+      "seconds": 121.88,
+      "preparation": 0.0,
+      "nodes": 219329,
+      "primal": 27393.4369582,
+      "dual": 27390.7568804,
+      "gap_pct": 0.00978,
+      "exit_code": 0,
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431,
+      "main_total_reported_cuts": 150,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s5-300/OR30x100-0.50_5.dat-50.log",
+      "sha256": "41ad9f73aecb82b6296045b941f0288f4508faa0ae68c6b381d4b06769d6168e",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s5-300",
+      "seed": 5,
+      "arm": "control",
+      "instance": "OR30x100-0.50_6.dat-50",
+      "status": "Optimal",
+      "seconds": 175.44,
+      "preparation": 0.0,
+      "nodes": 301076,
+      "primal": 26443.0020662,
+      "dual": 26440.3670927,
+      "gap_pct": 0.00996,
+      "exit_code": 0,
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829,
+      "main_total_reported_cuts": 125,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s5-300/OR30x100-0.50_6.dat-50.log",
+      "sha256": "10baaa68353f1fbcfb7154f2f4594c8d0999183c60a07e3c3b92b06bf40ece6b",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s5-300",
+      "seed": 5,
+      "arm": "control",
+      "instance": "OR30x100-0.50_7.dat-50",
+      "status": "Time limit reached",
+      "seconds": 300.0,
+      "preparation": 0.0,
+      "nodes": 507247,
+      "primal": 27127.102853,
+      "dual": 26951.0161711,
+      "gap_pct": 0.649,
+      "exit_code": 3,
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473,
+      "main_total_reported_cuts": 133,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s5-300/OR30x100-0.50_7.dat-50.log",
+      "sha256": "f7f3e31027131148363cc91951b73ece3c9e37ca8d6b68842242d1288cfac105",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s5-300",
+      "seed": 5,
+      "arm": "control",
+      "instance": "OR30x100-0.50_9.dat-50",
+      "status": "Optimal",
+      "seconds": 197.17,
+      "preparation": 0.0,
+      "nodes": 338539,
+      "primal": 27632.5769088,
+      "dual": 27629.8386086,
+      "gap_pct": 0.00991,
+      "exit_code": 0,
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18282.0,
+      "main_bb_initial_bound": 18281.96566,
+      "main_total_reported_cuts": 139,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s5-300/OR30x100-0.50_9.dat-50.log",
+      "sha256": "721754e50409e004cc97a5f9c86074b326079a053e430a5080c497360bac51f7",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s5-300",
+      "seed": 5,
+      "arm": "control",
+      "instance": "pb6.dat-50",
+      "status": "Optimal",
+      "seconds": 28.21,
+      "preparation": 0.0,
+      "nodes": 75434,
+      "primal": 667.968889102,
+      "dual": 667.90976808,
+      "gap_pct": 0.00885,
+      "exit_code": 0,
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784,
+      "main_total_reported_cuts": 70,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s5-300/pb6.dat-50.log",
+      "sha256": "c1f2a761910eb0329089ce4296f5d0e97f04604ddc529e85418a143d3249988b",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-control-s5-300",
+      "seed": 5,
+      "arm": "control",
+      "instance": "sento1.dat-50",
+      "status": "Optimal",
+      "seconds": 86.84,
+      "preparation": 0.0,
+      "nodes": 153281,
+      "primal": 1086.91423061,
+      "dual": 1086.80623343,
+      "gap_pct": 0.00994,
+      "exit_code": 0,
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239,
+      "main_total_reported_cuts": 62,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-control-s5-300/sento1.dat-50.log",
+      "sha256": "82d7370c36ec05a0bccfdf62be3d4c8b49d769bb44b74d1b555e81bf7dee9dd4",
+      "cglp": {},
+      "sources": [],
+      "summary_line": "",
+      "source_lines": []
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s5-300",
+      "seed": 5,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_10.dat-50",
+      "status": "Optimal",
+      "seconds": 137.34,
+      "preparation": 0.11,
+      "nodes": 205840,
+      "primal": 26734.7615271,
+      "dual": 26732.1030345,
+      "gap_pct": 0.00994,
+      "exit_code": 0,
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528,
+      "main_total_reported_cuts": 111,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s5-300/OR30x100-0.50_10.dat-50.log",
+      "sha256": "b7e08beba664eac4d41924143e9a2e53416b2e0e65e165158ff71dc50669251e",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "21",
+        "algebra_candidates": "233",
+        "clauses": "18",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1315",
+        "native_iterations": "701",
+        "native_seconds": "0.058560510999999996",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0072444989999999997",
+        "first_probe_objective": "17855.595278083518",
+        "last_probe_objective": "17855.595278082914",
+        "last_violation": "0.17376485132272507",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.105546312"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "4",
+          "resource": "6",
+          "raw_resource_row": "6",
+          "donors": "67",
+          "weights": "1.2833333333333519",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.17376485132272509",
+          "actual_violation": "0.17376485132272507",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=21 algebra_candidates=233 clauses=18 probes=2 captures=2 final_capture=1 direct_iterations=1315 native_iterations=701 native_seconds=0.058560510999999996 native_requested_seconds=1 native_status=17 discovery_seconds=0.0072444989999999997 first_probe_objective=17855.595278083518 last_probe_objective=17855.595278082914 last_violation=0.17376485132272507 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.105546312 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=4 resource=6 raw_resource_row=6 donors=67 weights=1.2833333333333519 valid=1 terms=3 expected_terms=3 math_violation=0.17376485132272509 actual_violation=0.17376485132272507 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s5-300",
+      "seed": 5,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_5.dat-50",
+      "status": "Optimal",
+      "seconds": 132.77,
+      "preparation": 0.23,
+      "nodes": 240227,
+      "primal": 27393.4369582,
+      "dual": 27390.7004643,
+      "gap_pct": 0.00999,
+      "exit_code": 0,
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431,
+      "main_total_reported_cuts": 134,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s5-300/OR30x100-0.50_5.dat-50.log",
+      "sha256": "4fafccfecc1f24d7adacd6009aac3b27ae0de430572331efad1606b79ee1165b",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "6",
+        "expected_terms": "6",
+        "selectors": "22",
+        "algebra_candidates": "254",
+        "clauses": "2",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "2882",
+        "native_iterations": "615",
+        "native_seconds": "0.057603907999999995",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0075744150000000001",
+        "first_probe_objective": "18429.944311425123",
+        "last_probe_objective": "18429.944311425152",
+        "last_violation": "0.10494536100844599",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.231614877"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "68",
+          "resource": "10",
+          "raw_resource_row": "10",
+          "donors": "3,44,62,85",
+          "weights": "0.39455182745691258,0.32223827775534208,0.072163885290664989,0.62184270096079575",
+          "valid": "1",
+          "terms": "6",
+          "expected_terms": "6",
+          "math_violation": "0.10494536100844606",
+          "actual_violation": "0.10494536100844599",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=6 expected_terms=6 selectors=22 algebra_candidates=254 clauses=2 probes=2 captures=2 final_capture=1 direct_iterations=2882 native_iterations=615 native_seconds=0.057603907999999995 native_requested_seconds=1 native_status=17 discovery_seconds=0.0075744150000000001 first_probe_objective=18429.944311425123 last_probe_objective=18429.944311425152 last_violation=0.10494536100844599 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.231614877 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=68 resource=10 raw_resource_row=10 donors=3,44,62,85 weights=0.39455182745691258,0.32223827775534208,0.072163885290664989,0.62184270096079575 valid=1 terms=6 expected_terms=6 math_violation=0.10494536100844606 actual_violation=0.10494536100844599 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s5-300",
+      "seed": 5,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_6.dat-50",
+      "status": "Optimal",
+      "seconds": 168.94,
+      "preparation": 0.12,
+      "nodes": 293629,
+      "primal": 26443.0020662,
+      "dual": 26440.3702054,
+      "gap_pct": 0.00995,
+      "exit_code": 0,
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829,
+      "main_total_reported_cuts": 150,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s5-300/OR30x100-0.50_6.dat-50.log",
+      "sha256": "83b029d3d08e926bc4d1c5d0b4a48fcafa5a19add24ffc1b921e47fe39f024f9",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "22",
+        "algebra_candidates": "270",
+        "clauses": "13",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "1608",
+        "native_iterations": "675",
+        "native_seconds": "0.057684421",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0079659770000000008",
+        "first_probe_objective": "17625.838293977584",
+        "last_probe_objective": "17625.838293977511",
+        "last_violation": "0.17243509182106495",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.120693601"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "34",
+          "resource": "10",
+          "raw_resource_row": "10",
+          "donors": "40",
+          "weights": "1.4599686028257666",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.17243509182106495",
+          "actual_violation": "0.17243509182106495",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=22 algebra_candidates=270 clauses=13 probes=2 captures=2 final_capture=1 direct_iterations=1608 native_iterations=675 native_seconds=0.057684421 native_requested_seconds=1 native_status=17 discovery_seconds=0.0079659770000000008 first_probe_objective=17625.838293977584 last_probe_objective=17625.838293977511 last_violation=0.17243509182106495 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.120693601 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=34 resource=10 raw_resource_row=10 donors=40 weights=1.4599686028257666 valid=1 terms=3 expected_terms=3 math_violation=0.17243509182106495 actual_violation=0.17243509182106495 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s5-300",
+      "seed": 5,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_7.dat-50",
+      "status": "Time limit reached",
+      "seconds": 300.0,
+      "preparation": 0.17,
+      "nodes": 569701,
+      "primal": 27127.102853,
+      "dual": 27120.6500156,
+      "gap_pct": 0.0238,
+      "exit_code": 3,
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473,
+      "main_total_reported_cuts": 93,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s5-300/OR30x100-0.50_7.dat-50.log",
+      "sha256": "6212344a667c5deaa8e11bfb71fff5ca501107ed76da76c397589663dc73e0f4",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "4",
+        "expected_terms": "4",
+        "selectors": "22",
+        "algebra_candidates": "226",
+        "clauses": "21",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "2283",
+        "native_iterations": "779",
+        "native_seconds": "0.059525903000000005",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0078741769999999996",
+        "first_probe_objective": "18018.544732812068",
+        "last_probe_objective": "18018.544732812028",
+        "last_violation": "0.15159594749602848",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.16945632499999999"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "15",
+          "resource": "3",
+          "raw_resource_row": "3",
+          "donors": "32,71",
+          "weights": "0.37540059530967174,0.94560710662794101",
+          "valid": "1",
+          "terms": "4",
+          "expected_terms": "4",
+          "math_violation": "0.1515959474960285",
+          "actual_violation": "0.15159594749602848",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=4 expected_terms=4 selectors=22 algebra_candidates=226 clauses=21 probes=2 captures=2 final_capture=1 direct_iterations=2283 native_iterations=779 native_seconds=0.059525903000000005 native_requested_seconds=1 native_status=17 discovery_seconds=0.0078741769999999996 first_probe_objective=18018.544732812068 last_probe_objective=18018.544732812028 last_violation=0.15159594749602848 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.16945632499999999 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=15 resource=3 raw_resource_row=3 donors=32,71 weights=0.37540059530967174,0.94560710662794101 valid=1 terms=4 expected_terms=4 math_violation=0.1515959474960285 actual_violation=0.15159594749602848 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s5-300",
+      "seed": 5,
+      "arm": "one-row",
+      "instance": "OR30x100-0.50_9.dat-50",
+      "status": "Optimal",
+      "seconds": 203.58,
+      "preparation": 0.23,
+      "nodes": 346857,
+      "primal": 27632.5769088,
+      "dual": 27629.8350209,
+      "gap_pct": 0.00992,
+      "exit_code": 0,
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18292.8,
+      "main_bb_initial_bound": 18292.82087,
+      "main_total_reported_cuts": 150,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s5-300/OR30x100-0.50_9.dat-50.log",
+      "sha256": "0a7426e56c5888c37f351c7d972a74643cb3688d3d1b1cb93d53245b3657a762",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "6",
+        "expected_terms": "6",
+        "selectors": "20",
+        "algebra_candidates": "246",
+        "clauses": "5",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "2734",
+        "native_iterations": "639",
+        "native_seconds": "0.056551842000000005",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0070635020000000001",
+        "first_probe_objective": "18281.96565741799",
+        "last_probe_objective": "18281.965657417993",
+        "last_violation": "0.1153851612737076",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.22554363599999999"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "16",
+          "resource": "6",
+          "raw_resource_row": "6",
+          "donors": "20,35,43,46",
+          "weights": "0.3910056969400203,0.082931165625632727,0.68348096475736275,0.25959784608696068",
+          "valid": "1",
+          "terms": "6",
+          "expected_terms": "6",
+          "math_violation": "0.11538516127370764",
+          "actual_violation": "0.1153851612737076",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=6 expected_terms=6 selectors=20 algebra_candidates=246 clauses=5 probes=2 captures=2 final_capture=1 direct_iterations=2734 native_iterations=639 native_seconds=0.056551842000000005 native_requested_seconds=1 native_status=17 discovery_seconds=0.0070635020000000001 first_probe_objective=18281.96565741799 last_probe_objective=18281.965657417993 last_violation=0.1153851612737076 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.22554363599999999 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=16 resource=6 raw_resource_row=6 donors=20,35,43,46 weights=0.3910056969400203,0.082931165625632727,0.68348096475736275,0.25959784608696068 valid=1 terms=6 expected_terms=6 math_violation=0.11538516127370764 actual_violation=0.1153851612737076 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s5-300",
+      "seed": 5,
+      "arm": "one-row",
+      "instance": "pb6.dat-50",
+      "status": "Optimal",
+      "seconds": 32.69,
+      "preparation": 0.05,
+      "nodes": 83611,
+      "primal": 667.968889102,
+      "dual": 667.905558489,
+      "gap_pct": 0.00948,
+      "exit_code": 0,
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784,
+      "main_total_reported_cuts": 86,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s5-300/pb6.dat-50.log",
+      "sha256": "c04ee111c0a614201095ac9514a4e564fef7e8b4b2fa12a9649480da430b5d3b",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "5",
+        "expected_terms": "5",
+        "selectors": "52",
+        "algebra_candidates": "350",
+        "clauses": "4",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "966",
+        "native_iterations": "200",
+        "native_seconds": "0.016353972000000001",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0093012249999999998",
+        "first_probe_objective": "528.10857838754089",
+        "last_probe_objective": "528.10857838754066",
+        "last_violation": "0.09240442284605474",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.044174933"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "7",
+          "resource": "14",
+          "raw_resource_row": "14",
+          "donors": "12,15,33",
+          "weights": "0.014215778176122337,0.77436689280862869,0.66428820586352322",
+          "valid": "1",
+          "terms": "5",
+          "expected_terms": "5",
+          "math_violation": "0.092404422846055254",
+          "actual_violation": "0.09240442284605474",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=5 expected_terms=5 selectors=52 algebra_candidates=350 clauses=4 probes=2 captures=2 final_capture=1 direct_iterations=966 native_iterations=200 native_seconds=0.016353972000000001 native_requested_seconds=1 native_status=17 discovery_seconds=0.0093012249999999998 first_probe_objective=528.10857838754089 last_probe_objective=528.10857838754066 last_violation=0.09240442284605474 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.044174933 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=7 resource=14 raw_resource_row=14 donors=12,15,33 weights=0.014215778176122337,0.77436689280862869,0.66428820586352322 valid=1 terms=5 expected_terms=5 math_violation=0.092404422846055254 actual_violation=0.09240442284605474 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    },
+    {
+      "run": "lp-high7-slack-clause-cglp-holdout-one-row-s5-300",
+      "seed": 5,
+      "arm": "one-row",
+      "instance": "sento1.dat-50",
+      "status": "Optimal",
+      "seconds": 64.35,
+      "preparation": 0.05,
+      "nodes": 120613,
+      "primal": 1086.91423061,
+      "dual": 1086.80621752,
+      "gap_pct": 0.00994,
+      "exit_code": 0,
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239,
+      "main_total_reported_cuts": 81,
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/lp-high7-slack-clause-cglp-holdout-one-row-s5-300/sento1.dat-50.log",
+      "sha256": "da412a6d1734294be0650ddc972274e8c3f3e0f0463db4e2c54665dbb2d8934a",
+      "cglp": {
+        "matched": "1",
+        "added": "1",
+        "row_limit": "1",
+        "cglp_calls": "1",
+        "cglp_solves": "1",
+        "certified_terms": "3",
+        "expected_terms": "3",
+        "selectors": "25",
+        "algebra_candidates": "183",
+        "clauses": "3",
+        "probes": "2",
+        "captures": "2",
+        "final_capture": "1",
+        "direct_iterations": "648",
+        "native_iterations": "258",
+        "native_seconds": "0.026961031",
+        "native_requested_seconds": "1",
+        "native_status": "17",
+        "discovery_seconds": "0.0065248579999999997",
+        "first_probe_objective": "891.53822386760191",
+        "last_probe_objective": "891.5382238676018",
+        "last_violation": "0.17776581241414655",
+        "unit_added": "0",
+        "slack_added": "0",
+        "rank_added": "0",
+        "radial_added": "0",
+        "seconds": "0.046590744000000003"
+      },
+      "sources": [
+        {
+          "attempt": "0",
+          "receiver": "35",
+          "resource": "3",
+          "raw_resource_row": "3",
+          "donors": "23",
+          "weights": "3.5000000000000502",
+          "valid": "1",
+          "terms": "3",
+          "expected_terms": "3",
+          "math_violation": "0.17776581241414657",
+          "actual_violation": "0.17776581241414655",
+          "appended": "1"
+        }
+      ],
+      "summary_line": "[slack-clause-cglp-cuts] matched=1 added=1 row_limit=1 cglp_calls=1 cglp_solves=1 certified_terms=3 expected_terms=3 selectors=25 algebra_candidates=183 clauses=3 probes=2 captures=2 final_capture=1 direct_iterations=648 native_iterations=258 native_seconds=0.026961031 native_requested_seconds=1 native_status=17 discovery_seconds=0.0065248579999999997 first_probe_objective=891.53822386760191 last_probe_objective=891.5382238676018 last_violation=0.17776581241414655 unit_added=0 slack_added=0 rank_added=0 radial_added=0 seconds=0.046590744000000003 reason=bounded native slack-clause CGLP preparation completed",
+      "source_lines": [
+        "[slack-clause-cglp-source] attempt=0 receiver=35 resource=3 raw_resource_row=3 donors=23 weights=3.5000000000000502 valid=1 terms=3 expected_terms=3 math_violation=0.17776581241414657 actual_violation=0.17776581241414655 appended=1 reason=all-term outward nonnegative Farkas common row certified"
+      ]
+    }
+  ],
+  "limitations": [
+    "Descriptive three-seed holdout, not formal statistical significance; exploratory seeds 0/1/2 are excluded from all holdout statistics.",
+    "Quiet-log certificate/term coverage audit; no independent numerical replay of all real-model Farkas multipliers.",
+    "Preflight raw logs print knob names only; values are bound by frozen plan/runner and independently checked in timing-log footers.",
+    "Main root headings have limited printed precision; auxiliary native captures are not main root bounds.",
+    "Whole preparation/capture/discovery/row package compared; no probe-only/no-row arm isolates installed-row effects."
+  ]
+}

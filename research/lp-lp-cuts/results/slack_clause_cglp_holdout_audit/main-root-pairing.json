@@ -1,0 +1,326 @@
+[
+  {
+    "seed": 3,
+    "instance": "OR30x100-0.50_10.dat-50",
+    "control": {
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528
+    },
+    "one-row": {
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 3,
+    "instance": "OR30x100-0.50_5.dat-50",
+    "control": {
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431
+    },
+    "one-row": {
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 3,
+    "instance": "OR30x100-0.50_6.dat-50",
+    "control": {
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829
+    },
+    "one-row": {
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 3,
+    "instance": "OR30x100-0.50_7.dat-50",
+    "control": {
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473
+    },
+    "one-row": {
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 3,
+    "instance": "OR30x100-0.50_9.dat-50",
+    "control": {
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18292.8,
+      "main_bb_initial_bound": 18292.82087
+    },
+    "one-row": {
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18282.0,
+      "main_bb_initial_bound": 18281.96566
+    },
+    "changed_fields": [
+      "root_after_separation_printed",
+      "main_bb_initial_bound"
+    ]
+  },
+  {
+    "seed": 3,
+    "instance": "pb6.dat-50",
+    "control": {
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784
+    },
+    "one-row": {
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 3,
+    "instance": "sento1.dat-50",
+    "control": {
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239
+    },
+    "one-row": {
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 4,
+    "instance": "OR30x100-0.50_10.dat-50",
+    "control": {
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528
+    },
+    "one-row": {
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 4,
+    "instance": "OR30x100-0.50_5.dat-50",
+    "control": {
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431
+    },
+    "one-row": {
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 4,
+    "instance": "OR30x100-0.50_6.dat-50",
+    "control": {
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829
+    },
+    "one-row": {
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 4,
+    "instance": "OR30x100-0.50_7.dat-50",
+    "control": {
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473
+    },
+    "one-row": {
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 4,
+    "instance": "OR30x100-0.50_9.dat-50",
+    "control": {
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18282.0,
+      "main_bb_initial_bound": 18281.96566
+    },
+    "one-row": {
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18292.8,
+      "main_bb_initial_bound": 18292.82087
+    },
+    "changed_fields": [
+      "root_after_separation_printed",
+      "main_bb_initial_bound"
+    ]
+  },
+  {
+    "seed": 4,
+    "instance": "pb6.dat-50",
+    "control": {
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784
+    },
+    "one-row": {
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 4,
+    "instance": "sento1.dat-50",
+    "control": {
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239
+    },
+    "one-row": {
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 5,
+    "instance": "OR30x100-0.50_10.dat-50",
+    "control": {
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528
+    },
+    "one-row": {
+      "root_relaxation_printed": 17855.6,
+      "root_after_separation_printed": 17855.6,
+      "main_bb_initial_bound": 17855.59528
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 5,
+    "instance": "OR30x100-0.50_5.dat-50",
+    "control": {
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431
+    },
+    "one-row": {
+      "root_relaxation_printed": 18429.9,
+      "root_after_separation_printed": 18429.9,
+      "main_bb_initial_bound": 18429.94431
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 5,
+    "instance": "OR30x100-0.50_6.dat-50",
+    "control": {
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829
+    },
+    "one-row": {
+      "root_relaxation_printed": 17625.8,
+      "root_after_separation_printed": 17625.8,
+      "main_bb_initial_bound": 17625.83829
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 5,
+    "instance": "OR30x100-0.50_7.dat-50",
+    "control": {
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473
+    },
+    "one-row": {
+      "root_relaxation_printed": 18018.5,
+      "root_after_separation_printed": 18018.5,
+      "main_bb_initial_bound": 18018.54473
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 5,
+    "instance": "OR30x100-0.50_9.dat-50",
+    "control": {
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18282.0,
+      "main_bb_initial_bound": 18281.96566
+    },
+    "one-row": {
+      "root_relaxation_printed": 18282.0,
+      "root_after_separation_printed": 18292.8,
+      "main_bb_initial_bound": 18292.82087
+    },
+    "changed_fields": [
+      "root_after_separation_printed",
+      "main_bb_initial_bound"
+    ]
+  },
+  {
+    "seed": 5,
+    "instance": "pb6.dat-50",
+    "control": {
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784
+    },
+    "one-row": {
+      "root_relaxation_printed": 528.109,
+      "root_after_separation_printed": 528.109,
+      "main_bb_initial_bound": 528.1085784
+    },
+    "changed_fields": []
+  },
+  {
+    "seed": 5,
+    "instance": "sento1.dat-50",
+    "control": {
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239
+    },
+    "one-row": {
+      "root_relaxation_printed": 891.538,
+      "root_after_separation_printed": 891.538,
+      "main_bb_initial_bound": 891.5382239
+    },
+    "changed_fields": []
+  }
+]
