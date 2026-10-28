@@ -1,0 +1,29 @@
+{
+  "status": "source-only; root explicit queue after density success",
+  "plan_sha256": "febde920516c6ac7d5e368148e7fb4512a40efc15dce67e465567f593c0ac8fd",
+  "plan_path": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/resource-price-cover-pairs-plan.json",
+  "source_sha256": {
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_density_resource_dual_bound.py": "d92f5c6e2ecc315b78d704a2526859872f65c2210d1964ab197bc233cdcb6d5a",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/screen_fresh_recourse_diagonal.py": "ab3fe68b9f4bee131d688d49f042da4c19a000673967e56f3e312fd17633716d",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/screen_exchange_recourse_affine.py": "77fd354b03d8cd726f510dc2c817994cbe6bd5b92378e42810d86fbc9e916352",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/screen_exchange_recourse_policy.py": "72d63d51032afcc7370cc2089d9319c6c761304efd4d59b10122e2534deb5692",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_exchange_recourse_affine.py": "70407bba9aa6ca7e466eff5fe63e754a847370063e76781cb297e65b79ef0de2",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_exchange_recourse_policy.py": "6e8f8c615d2e4a14793f8fdb68e8e2f56be74444d5f1aca45171b1c79b25b4a0",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/verify_conic_native_census.py": "662ac8d26a2c842c9eb3ffd91c6a28c0653005c32b327405e1c50fc7d6477155",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/verify_critical_price_exact.py": "3dc07e72b42ee0f712d719b4f211fc147f44016c4b4fb55fa8b695f6189ee61b",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/fresh-recourse-diagonal-screen.json": "4fcd1f85979ec464c76e08cb3d789f9bcc7bf815ff66f886512d3d3fae276d06",
+    "research/lp-lp-cuts/results/conic_automatic_policy/native-census.json": "25801f4e0c58472869546dea1132873a3c38a5c2dff1bcda91a58bcc311446fc",
+    "research/lp-lp-cuts/results/private_native_first_current/COMPLETE.json": "cf2f64797c4f021245e8afdfbee7c9487039b1dd6424128f868a6052533f3330",
+    "research/lp-lp-cuts/results/private_native_first_current/capture-metadata.json": "ae2f105454c5fe9fcd92966817cce792a30e0bd99de94c2c1d2409f778f9a9c8",
+    "research/lp-lp-cuts/results/private_native_first_current/points.json": "bf8ea02b6cd995bdd3f54cf3d94a90f6814db981192073ba04cccdd50788211e",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/docs/density_resource_dual_bound.md": "6cd336c58ab96974323db7545809844646348f711e946ca5c92d0374f8d66000",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_resource_price_cover_pairs.py": "3b6124f1e03643dd826a453072402403a0c2409c7e8218df6d7fec342ecbe143",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/docs/resource_price_cover_pairs.md": "07dafb9f3cd075b73bc43be45e0efd9d3212c379799fe63585667e104b94a7ec",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/density-resource-dual-bound-plan.json": "0187ad877710251cf142b3730d726013af244719cb745c113a27c335c480ebc8",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/density-resource-dual-bound-ready.json": "473ec482825cfb7cfa4042a534242d8cf6c0679bce2459ca83093a82227b7724",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/capture_private_native_first.cpp": "0e0fb60b8abf6230d83b94e6777df642304d03c767d513590dcd6d7b79366902",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/run_private_native_first_capture.py": "f9d94160f728b929697f75e7ae0b624ababfda75bc8ce19855c8a5eaf4f0bc09",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/mip/HighsSdRootAggregate.cpp": "f7bf80dd921206d336441d9fb242f10773b44014d065dacfa90346ab7f416215"
+  },
+  "lp_calls": 0
+}
