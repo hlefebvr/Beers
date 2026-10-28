@@ -1,0 +1,10 @@
+{
+  "cmake/sources.cmake": "836f8fa4c40e715d8f453190cbd5222a41bb39df99065ef813bb512a50e39caf",
+  "check/bilevel/CMakeLists.txt": "33964f5ec27c1354ec9af11c4931fa91e437c534b2a3fd13b92b6b87101e43e6",
+  "check/bilevel/TestDensityResourcePriceBound.cpp": "c868d793fc20dae2463f81c2c7de2e6f34cb2adb5958c81b369ff41e40a3da14",
+  "highs/bilevel/core/density_resource_price_bound.h": "95ac9a818ddc8df22a5f0ad39506b3acbd6c7ae7a79c006ad2b19a0bdb9b00e3",
+  "highs/bilevel/core/density_resource_price_bound.cpp": "da6a21d2b716a8bc5e56b4e39fed5e40c9fc8015f9b82f855bba57c36d71745c",
+  "highs/bilevel/core/kkt_reformulation.h": "fedd639a78fc08a8472d146fbc3e21a8bca4b531154ba18bc0a1e4dce6d0721f",
+  "highs/bilevel/core/kkt_reformulation.cpp": "5de14ebf5a2898404fbfa2d1d0f4a99cc8077702c5986e1ef83b456916557f89",
+  "highs/bilevel/core/solver.cpp": "6691d3fdace7af6d364b01258de1410c1c1d05f3c8cec320b36f9bb825e947b4"
+}

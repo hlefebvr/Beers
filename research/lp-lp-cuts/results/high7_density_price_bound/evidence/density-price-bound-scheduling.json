@@ -1,0 +1,6 @@
+{
+  "plan_sha256": "7205ae0db4afe72e2010764c360efaaa8d43e8e3cbd2fda156d8db0fc1ccb0f5",
+  "pipeline_sha256": "d7d18d29dc567c1ca08d261c84aad4a7e11e5b15c872b060962df6154c4c9eac",
+  "frozen_before_first_native_mechanism_and_timing": true,
+  "scope": "42logs; all7,pairedseeds0/1/2; rowwise known bound on/off; no branching/candidates changes"
+}

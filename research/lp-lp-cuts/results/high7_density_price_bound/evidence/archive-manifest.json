@@ -1,0 +1,502 @@
+{
+  "purpose": "Frozen setup evidence only; active density42 timings are not read or analyzed. Pin payloads omitted except its small shell wrapper.",
+  "files": [
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-scheduling.json",
+      "archive": "evidence/density-price-bound-scheduling.json",
+      "source_bytes": 341,
+      "source_sha256": "890d18a01d93c16aa2a34e015bf5102f6cc4b0ae068cea530adc2a2b6584e90e",
+      "archive_sha256": "890d18a01d93c16aa2a34e015bf5102f6cc4b0ae068cea530adc2a2b6584e90e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/run-high7-density-price-bound.py",
+      "archive": "evidence/run-high7-density-price-bound.py",
+      "source_bytes": 7128,
+      "source_sha256": "d7d18d29dc567c1ca08d261c84aad4a7e11e5b15c872b060962df6154c4c9eac",
+      "archive_sha256": "d7d18d29dc567c1ca08d261c84aad4a7e11e5b15c872b060962df6154c4c9eac"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/run-frozen-campaign.py",
+      "archive": "evidence/run-frozen-campaign.py",
+      "source_bytes": 2721,
+      "source_sha256": "d35eff58be6df4f78ce5c90ef7ca83c9b1eeba1efea6801f99e695d877c58a0c",
+      "archive_sha256": "d35eff58be6df4f78ce5c90ef7ca83c9b1eeba1efea6801f99e695d877c58a0c"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-DRAFT-plan.json",
+      "archive": "evidence/high7-density-price-bound-DRAFT-plan.json",
+      "source_bytes": 3921,
+      "source_sha256": "7205ae0db4afe72e2010764c360efaaa8d43e8e3cbd2fda156d8db0fc1ccb0f5",
+      "archive_sha256": "7205ae0db4afe72e2010764c360efaaa8d43e8e3cbd2fda156d8db0fc1ccb0f5"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-plan.json",
+      "archive": "evidence/high7-density-price-bound-plan.json",
+      "source_bytes": 3993,
+      "source_sha256": "ce5e971019dbc21ec0d5a5da47873a2080f747a6207b1ee26d75a39b312a4261",
+      "archive_sha256": "ce5e971019dbc21ec0d5a5da47873a2080f747a6207b1ee26d75a39b312a4261"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-validation-complete.json",
+      "archive": "evidence/density-price-bound-validation-complete.json",
+      "source_bytes": 3620,
+      "source_sha256": "2e808b918d1ad6d66226c091944a27d1c3b7b78223bbf68bade3cc4884c0751a",
+      "archive_sha256": "2e808b918d1ad6d66226c091944a27d1c3b7b78223bbf68bade3cc4884c0751a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-pin.txt",
+      "archive": "evidence/density-price-bound-pin.txt",
+      "source_bytes": 60,
+      "source_sha256": "e52e013cb9631f52f2d093e963d0c77a7a74ae9d23b5a89fd249eba91c013686",
+      "archive_sha256": "e52e013cb9631f52f2d093e963d0c77a7a74ae9d23b5a89fd249eba91c013686"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-menu-input-manifests.json",
+      "archive": "evidence/high7-menu-input-manifests.json",
+      "source_bytes": 1429,
+      "source_sha256": "53214a1ab8df4e93e433383054652586411327d30d59dce728063cecb1de06db",
+      "archive_sha256": "53214a1ab8df4e93e433383054652586411327d30d59dce728063cecb1de06db"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/build-focused.log",
+      "archive": "evidence/validation/build-focused.log.gz",
+      "source_bytes": 79217,
+      "source_sha256": "10502cd50865d1cdec083b58f69604b7f181cfb0c4bf287dbade08d3384ca89d",
+      "archive_sha256": "2a7e80e86495b717decde41c3628f7c84f35efbf1293761dfb7ddce51317bb23"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/build.log",
+      "archive": "evidence/validation/build.log.gz",
+      "source_bytes": 91991,
+      "source_sha256": "221168f9ebfab59bf2e3b6ae5a1d3f8a28dac96c47c2cd096c204ce0361b170f",
+      "archive_sha256": "16aecc5ed69160011b0d916d024714177b793b4267051fd74fb34e1ea7123b1f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/capi.log",
+      "archive": "evidence/validation/capi.log.gz",
+      "source_bytes": 432,
+      "source_sha256": "493dc0945e465ff8c090a1a6a24de6bcf267c51f87452ca275a2e52c6f121480",
+      "archive_sha256": "e67f7d195302ec583645d9f631c304e046c64024657ed24d5764d82fb4c5500a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/configure-focused.log",
+      "archive": "evidence/validation/configure-focused.log.gz",
+      "source_bytes": 1889,
+      "source_sha256": "3aaaaa73481d1be511a916e3c4973e9a1fb959601b39dd4bd25d3b918476e3dd",
+      "archive_sha256": "f5821a14017f85330483b933c2eff78afca2e4efaacb44a280b9bd1d86709f96"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/configure.log",
+      "archive": "evidence/validation/configure.log.gz",
+      "source_bytes": 1889,
+      "source_sha256": "749ac9fa363e0d49d5dfaf4c584aa39cfc6b0131419f08f4f7b161715422dde9",
+      "archive_sha256": "d367a25511d8f53145428b4ce169f43a5a014e692c04cb15276303cdd3f63303"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/focused-initial.log",
+      "archive": "evidence/validation/focused-initial.log.gz",
+      "source_bytes": 848,
+      "source_sha256": "4765be7545869a3b7295ea83d8e9c0e94c3acf5e14daa3af8877e8fd73b201d3",
+      "archive_sha256": "87344198a17dc6dc78da661650d0529b9466cfde19ca8b67d16eaacef0f37324"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/focused.log",
+      "archive": "evidence/validation/focused.log.gz",
+      "source_bytes": 848,
+      "source_sha256": "0d1e1d1d2ad9d882105801d18f94082a5b5e6ae09582fdd38b9cb2c2b2833fc9",
+      "archive_sha256": "b1fcb1bc63ca4fc3c16bee057857dc80d375b2f749b6acd7cce11e82ccead376"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/hbs.log",
+      "archive": "evidence/validation/hbs.log.gz",
+      "source_bytes": 37113,
+      "source_sha256": "f6f41d9e9c7a5f56dec74ff15663c7d2a52041da1388a9f33b576973665c655e",
+      "archive_sha256": "943cdef1866c54910d9c604883c37d8b02737062cf73dbefb1311527469c65ba"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/ordinary.log",
+      "archive": "evidence/validation/ordinary.log.gz",
+      "source_bytes": 49,
+      "source_sha256": "281a4d5971f6f672b52fb70009c80acd7c020444fae4fd857024da1d29c20be2",
+      "archive_sha256": "3b189399438b5d47a6fcadc132e071f45365a45a0a38f3583c2fc00d13f9c6dd"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/run_validation.py",
+      "archive": "evidence/validation/run_validation.py",
+      "source_bytes": 3083,
+      "source_sha256": "63f23ea3ea618fb33da575a338a225f163740260c789ac94c6f025b956eb1ef0",
+      "archive_sha256": "63f23ea3ea618fb33da575a338a225f163740260c789ac94c6f025b956eb1ef0"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-native-validation/status.json",
+      "archive": "evidence/validation/status.json",
+      "source_bytes": 3458,
+      "source_sha256": "eaa41322c1cef402d0e9634e7cce91164b09e5bcfdee2e0fb583508ffbcb6453",
+      "archive_sha256": "eaa41322c1cef402d0e9634e7cce91164b09e5bcfdee2e0fb583508ffbcb6453"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-mechanism/OR30x100-0.50_10.dat-50.log",
+      "archive": "evidence/mechanism/OR30x100-0.50_10.dat-50.log.gz",
+      "source_bytes": 7584,
+      "source_sha256": "b6f7b019ac213393b50d94a44f2308754d297f57f4c0185d36c8d6e8618235bd",
+      "archive_sha256": "9c2dcb8e1fe40e02e3139d5bfda71b47bee20bca2a2e59f5bfcfe2d940ebc312"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-mechanism/OR30x100-0.50_5.dat-50.log",
+      "archive": "evidence/mechanism/OR30x100-0.50_5.dat-50.log.gz",
+      "source_bytes": 8060,
+      "source_sha256": "7d7df76c5bfec0661a154ca77187e87699f6a0bdce984ec5686ab496527a3990",
+      "archive_sha256": "9b1a3b9c19d1f0060b8d72661b7a1d31fa0f4cda299f82afafe4d646b8babd1e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-mechanism/OR30x100-0.50_6.dat-50.log",
+      "archive": "evidence/mechanism/OR30x100-0.50_6.dat-50.log.gz",
+      "source_bytes": 7582,
+      "source_sha256": "e174da2c929e2a85178ca920c53e8593fb7ead2de6408c48dae0b317a4af9490",
+      "archive_sha256": "c933ce4c85608c600878aa08b813a1a7f878e845d5109de77140868e169bd8c4"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-mechanism/OR30x100-0.50_7.dat-50.log",
+      "archive": "evidence/mechanism/OR30x100-0.50_7.dat-50.log.gz",
+      "source_bytes": 7757,
+      "source_sha256": "e62a9077f6488b70aec2ffd3bf2b08ac200796c2b59465f1eb95f5e3fe57a83e",
+      "archive_sha256": "80aac2a64e5f323077bc63fff5e813d54a6213380f41d2bf8d98bd513e51c9ed"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-mechanism/OR30x100-0.50_9.dat-50.log",
+      "archive": "evidence/mechanism/OR30x100-0.50_9.dat-50.log.gz",
+      "source_bytes": 7834,
+      "source_sha256": "b3e5296e3c6cf4acf2610c7ecea6ac32a837273b4e7b992fd2123d3114a587a7",
+      "archive_sha256": "8d045bcce21097348c9de54a1b3a77c7ff6cb6fec65a3fb13d6661e10a7b528e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-mechanism/pb6.dat-50.log",
+      "archive": "evidence/mechanism/pb6.dat-50.log.gz",
+      "source_bytes": 7810,
+      "source_sha256": "ac963ed0aae6eec0a9bf6ea36a0f2b5486e071302d2c00cb8eb490b7ef5c7d44",
+      "archive_sha256": "e330d2c8fc237d2919d50807f13d8fb112e4d9e0a2a42d87eb74b847560b615c"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-mechanism/sento1.dat-50.log",
+      "archive": "evidence/mechanism/sento1.dat-50.log.gz",
+      "source_bytes": 7836,
+      "source_sha256": "4f220fc7a0d38484c92d6719da556bf12aae8cbe45dd112ba268d69e20351c1f",
+      "archive_sha256": "292d4c6db9616715d2cfe0c38662b9072561668e814002dc89391c6fbefac1ff"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-price-bound-mechanism/summary.json",
+      "archive": "evidence/mechanism/summary.json",
+      "source_bytes": 39907,
+      "source_sha256": "9509c14f0fe5d2f4e920a265a6ca78a7c4dd99754ae81bf7cad92f5e7e4c1e30",
+      "archive_sha256": "9509c14f0fe5d2f4e920a265a6ca78a7c4dd99754ae81bf7cad92f5e7e4c1e30"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s0-2AP05-1.txt",
+      "archive": "evidence/preflight/control-s0-2AP05-1.txt.gz",
+      "source_bytes": 5582,
+      "source_sha256": "ba9ecf5a935a92589b78b7c24b1337a74ec3d56a94973fb9d715c468d7037411",
+      "archive_sha256": "106d08d83e1f83d2d1dbedfb8e6850b8b2e1669a29ff8ac9e2cbded636ce9f2a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s0-K5030W09.KNP.txt",
+      "archive": "evidence/preflight/control-s0-K5030W09.KNP.txt.gz",
+      "source_bytes": 4761,
+      "source_sha256": "5659d5b14e590ab2fb4f3662288e974e1cd22e98c25260aada3bb8b6f52d98f9",
+      "archive_sha256": "8362364e6392331c25c14d84d6bbdf7702c8baa5abbe33bfee7e88accd3ef96e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s0-interdiction35-6.txt",
+      "archive": "evidence/preflight/control-s0-interdiction35-6.txt.gz",
+      "source_bytes": 4761,
+      "source_sha256": "cfa4d7da4de9164071af74d049dfa071252ebc015721f69306e4589b2f5c440a",
+      "archive_sha256": "40db14fd5a9cb060d77a0a3ae83a0d24babc03a473fd58041dafc8c5e44eec0e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s0-rndgraph-80_3-3-3_002.txt",
+      "archive": "evidence/preflight/control-s0-rndgraph-80_3-3-3_002.txt.gz",
+      "source_bytes": 5440,
+      "source_sha256": "9b0d5b5cba0d242000232391a02f49a964ca020692ed4487209d00df23e83920",
+      "archive_sha256": "f73b0e4918037614fcd0fc1bf9a87dba35e1693a9f2b321210c07a5094ac594c"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s0-sorrell3_0_100.txt",
+      "archive": "evidence/preflight/control-s0-sorrell3_0_100.txt.gz",
+      "source_bytes": 4755,
+      "source_sha256": "960aa347a4fc6da25becf8148805a9e371161bd2544e0889b9e6494267f94537",
+      "archive_sha256": "c0a14123df93bc5e0dbf94aa4f15d724453f614f97c7f4a75c7636e2a8ea5cfb"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s0-weish10.dat-100.txt",
+      "archive": "evidence/preflight/control-s0-weish10.dat-100.txt.gz",
+      "source_bytes": 4850,
+      "source_sha256": "758a719d97dbebb5e36b976cc65d150d22969a06956646d53e33f959343d266c",
+      "archive_sha256": "cb4bcd55017ce119ac868f0cd075c2dddac0d8cef734742b5e7cee22ec95a51a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s1-2AP05-1.txt",
+      "archive": "evidence/preflight/control-s1-2AP05-1.txt.gz",
+      "source_bytes": 5203,
+      "source_sha256": "fc0b9883ef02203acb121df76c24b61d1fe6c7078cc3cacaaf8bf1fcf389fd11",
+      "archive_sha256": "04290a19abc2595081c6727820d191b366f8209ede5f9aea878dfbd40ba27be1"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s1-K5030W09.KNP.txt",
+      "archive": "evidence/preflight/control-s1-K5030W09.KNP.txt.gz",
+      "source_bytes": 4784,
+      "source_sha256": "20eb7fa0e16bbbef15c7cf36bea3f0ef7274dd490a7f61bc84ff877f3da7583c",
+      "archive_sha256": "f45e5509c353252f647445aa398857b5128e3919536390ea00ba3d4467d93163"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s1-interdiction35-6.txt",
+      "archive": "evidence/preflight/control-s1-interdiction35-6.txt.gz",
+      "source_bytes": 4783,
+      "source_sha256": "fe6a3927d2441ede5987b01f21e6232eff139c857415954cd78ee77ed856eeb6",
+      "archive_sha256": "38b9a32bc4f1c92740a42d96ce3af30a62acde6996ec70e23fd2c3e8b26d5ee2"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s1-rndgraph-80_3-3-3_002.txt",
+      "archive": "evidence/preflight/control-s1-rndgraph-80_3-3-3_002.txt.gz",
+      "source_bytes": 5635,
+      "source_sha256": "536b899ea15d373216b757ad1025570daf92e89592dc553c838f10052d26a98d",
+      "archive_sha256": "5f12bdd540dbc66dadfbb5105fd1992bc4bb766825cbebe58e13a0b71dd1fc92"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s1-sorrell3_0_100.txt",
+      "archive": "evidence/preflight/control-s1-sorrell3_0_100.txt.gz",
+      "source_bytes": 4778,
+      "source_sha256": "734abecfde9bca84daa9ba23eeb2db06a5001a574033a94c86db2f7bd1787b54",
+      "archive_sha256": "c68bd76e74505422efd3664a5d7cd754ecd77a09363109f511b4f45e32e59239"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s1-weish10.dat-100.txt",
+      "archive": "evidence/preflight/control-s1-weish10.dat-100.txt.gz",
+      "source_bytes": 4873,
+      "source_sha256": "4ca272dc2c66f8b7f563d9f76c2abcbf85ab0aa34e7ad926805050b191fc0562",
+      "archive_sha256": "36c4fc4b5b729f5a27a44639ab178a7da18e2218e265a8113d501f03a0100a42"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s2-2AP05-1.txt",
+      "archive": "evidence/preflight/control-s2-2AP05-1.txt.gz",
+      "source_bytes": 5293,
+      "source_sha256": "0d50a9f17578bfab1db666b0f92f31537f557d501f09983f98488d0843b7b7f9",
+      "archive_sha256": "f3745a282b608b3ddd5416bca0040cf5908b4bf3fefda4e4a36182f7c3bc7a9e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s2-K5030W09.KNP.txt",
+      "archive": "evidence/preflight/control-s2-K5030W09.KNP.txt.gz",
+      "source_bytes": 4784,
+      "source_sha256": "404df54c852aed24377e99079927fd7ca7682e906c7c37556c6d47a49ac9af9f",
+      "archive_sha256": "14318001163fd29f52fcf78aee896a812120191206c52c7f839695f65a41b251"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s2-interdiction35-6.txt",
+      "archive": "evidence/preflight/control-s2-interdiction35-6.txt.gz",
+      "source_bytes": 4784,
+      "source_sha256": "fd9c2852cd8aa37a7e682c130bdc3f4d3629fc6525b4e2acaeae3e6ea2ffc06d",
+      "archive_sha256": "d510d70ae9487e112d3e766e7f04e6dac37930e9a740666f9bef6ca2d80c07b9"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s2-rndgraph-80_3-3-3_002.txt",
+      "archive": "evidence/preflight/control-s2-rndgraph-80_3-3-3_002.txt.gz",
+      "source_bytes": 4928,
+      "source_sha256": "960cfe641d7a9e331eafc44217ac9e9e55b98d58b72eaa8583681146a6911da6",
+      "archive_sha256": "d31f2abde657cf3efbf8585db64a0fdaf0904d1114e0ca949a3286e3a2a89e53"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s2-sorrell3_0_100.txt",
+      "archive": "evidence/preflight/control-s2-sorrell3_0_100.txt.gz",
+      "source_bytes": 4778,
+      "source_sha256": "4a6283f943c29f0ca7f4cb30c1bb701f7706f5a939c1835b614aac5d97be7a7e",
+      "archive_sha256": "8f6ae5fd13bf15421a550a170b84077040fcfc9ea0c2ec155623996105f98208"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/control-s2-weish10.dat-100.txt",
+      "archive": "evidence/preflight/control-s2-weish10.dat-100.txt.gz",
+      "source_bytes": 4873,
+      "source_sha256": "3cf983817312a39488774bac89ae7369ee29370257dc468dee97fb69e8ffdaec",
+      "archive_sha256": "ab235aa129d0ba3f7a26371a940501cec36ea145a5cf5331dc2fb508aeb70ac9"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s0-2AP05-1.txt",
+      "archive": "evidence/preflight/density-s0-2AP05-1.txt.gz",
+      "source_bytes": 5782,
+      "source_sha256": "773650aa82e9c812c0a114d11bab1ad77327675f50f178bbd673b48755be3a2e",
+      "archive_sha256": "30dbc27f290e8acf8ba4fdfa649c745ce5c4f7ea78ce2f7ed836d3a3185758f2"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s0-K5030W09.KNP.txt",
+      "archive": "evidence/preflight/density-s0-K5030W09.KNP.txt.gz",
+      "source_bytes": 4970,
+      "source_sha256": "c430b8d7954b9c1f5f14bf9ae5a6946752e78faf38901b40e987c9a7abd404ca",
+      "archive_sha256": "8fa241c749edad70d312812c9e3755680b1e653a617260d66f31245e50e66fbf"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s0-interdiction35-6.txt",
+      "archive": "evidence/preflight/density-s0-interdiction35-6.txt.gz",
+      "source_bytes": 4957,
+      "source_sha256": "a739b964aa8d257cff2baa55702f2467b75708cf35c2638badee2d84cb956753",
+      "archive_sha256": "cfac90e0e2391542f5e639dd0c5ff09a9602244c197eb24cbe4e3c2119a2c401"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s0-rndgraph-80_3-3-3_002.txt",
+      "archive": "evidence/preflight/density-s0-rndgraph-80_3-3-3_002.txt.gz",
+      "source_bytes": 5651,
+      "source_sha256": "5e5fa3219c5baae605a3162c61b023cd650f6cd6a319a0fccd3be045451b3e66",
+      "archive_sha256": "7d5face86e534381690c809fa4907069aaa30042070483a297a2f5dc35005c59"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s0-sorrell3_0_100.txt",
+      "archive": "evidence/preflight/density-s0-sorrell3_0_100.txt.gz",
+      "source_bytes": 4963,
+      "source_sha256": "cfb501e2bf196dd0d97dd9a15bf8dffeb34a488d6f53ebd193bb4dc8fddeedc8",
+      "archive_sha256": "420db0e2b5e6a68751df15b51f83b02390e2e50bf4ba3c32ed18e52a013c9c7d"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s0-weish10.dat-100.txt",
+      "archive": "evidence/preflight/density-s0-weish10.dat-100.txt.gz",
+      "source_bytes": 5059,
+      "source_sha256": "5ed7e5c6b55bbac6774df28a535d9a533dba5999edcde1ce41c71264f2336da8",
+      "archive_sha256": "443aa70f10903987210013a107747c8be626d4d5efb502203adfa3f7c41c8cc6"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s1-2AP05-1.txt",
+      "archive": "evidence/preflight/density-s1-2AP05-1.txt.gz",
+      "source_bytes": 5404,
+      "source_sha256": "03d9faa463b8a970a94d52c7f24647971f803783fe22d6e8b66260de4a6620e1",
+      "archive_sha256": "339549b56c43b53b69f1201e6afa75ee3d044721b9630767f6fb062e4b599ff4"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s1-K5030W09.KNP.txt",
+      "archive": "evidence/preflight/density-s1-K5030W09.KNP.txt.gz",
+      "source_bytes": 4993,
+      "source_sha256": "0bc7dcd37d43485cac9382f73eb48646b4687377727193c65babd6b6db2a6859",
+      "archive_sha256": "5e8ef11dd42b1b734458959bddbc9f0694962a97aa3d161aacb10fad40dae2ae"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s1-interdiction35-6.txt",
+      "archive": "evidence/preflight/density-s1-interdiction35-6.txt.gz",
+      "source_bytes": 4993,
+      "source_sha256": "677b15e123f1086eb36bdfee0fb71fdc81c2c6ce013e45b50cd8173a65ec8033",
+      "archive_sha256": "3b9f2147f7554ab62350e9a8beb129cb8bc18033d4f97e34304556ae380dce63"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s1-rndgraph-80_3-3-3_002.txt",
+      "archive": "evidence/preflight/density-s1-rndgraph-80_3-3-3_002.txt.gz",
+      "source_bytes": 5844,
+      "source_sha256": "b0e6d41a5d9e91ce8e2de67d5d0c731b7b2514c8b24bf972a5702684d19d122a",
+      "archive_sha256": "5fd411457c23c3059fa606bd87a3cbec18e37b9d82b8563e7ef6a9cd1ee71e89"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s1-sorrell3_0_100.txt",
+      "archive": "evidence/preflight/density-s1-sorrell3_0_100.txt.gz",
+      "source_bytes": 4987,
+      "source_sha256": "7942a5e413af4983a1a921dd71c22aca93df6a69f0083981cb212ba79a6b4d61",
+      "archive_sha256": "e4b151a069af1941b901807885bffa3d4d0fbdd0994da07e753bf31bdb312547"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s1-weish10.dat-100.txt",
+      "archive": "evidence/preflight/density-s1-weish10.dat-100.txt.gz",
+      "source_bytes": 5081,
+      "source_sha256": "29d2085c806764fdc18b3fa5ba4cb371e9f80db72a729f684f4b98453a49b6ef",
+      "archive_sha256": "e70b00533f38bc759bb74c9b97d0eb29031b86e305af18a994d62735e309433a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s2-2AP05-1.txt",
+      "archive": "evidence/preflight/density-s2-2AP05-1.txt.gz",
+      "source_bytes": 5492,
+      "source_sha256": "a8857aedc7c39e02a5b4d5d8b5b02b1bc7033f8625771efa284327bae0a10366",
+      "archive_sha256": "ac425690f8f50951bad6ba12644759378f2bf35339b61b7d2b45df09e0efc74a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s2-K5030W09.KNP.txt",
+      "archive": "evidence/preflight/density-s2-K5030W09.KNP.txt.gz",
+      "source_bytes": 4993,
+      "source_sha256": "8e5f4b8989f7be7d25b5f7852efc1a4c9408130eb018de8a6db6aa8901e64ce4",
+      "archive_sha256": "97b384bc951ea8e08615d747305ee1c986bbd348243bfa4286469c9d10079e28"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s2-interdiction35-6.txt",
+      "archive": "evidence/preflight/density-s2-interdiction35-6.txt.gz",
+      "source_bytes": 4993,
+      "source_sha256": "f2f95189e7cc860f4ab85054dea7cdd9ea1510687ac8e6e7dfb7ab29c821d767",
+      "archive_sha256": "bc5c58c10daaee422a175905507a44aabb2398b73187a7dbf5b495c133b113b3"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s2-rndgraph-80_3-3-3_002.txt",
+      "archive": "evidence/preflight/density-s2-rndgraph-80_3-3-3_002.txt.gz",
+      "source_bytes": 5136,
+      "source_sha256": "60ff65793f67a0f4145f02937e7ed18f24b80a8453cb76958ba4ed6ad7a1b998",
+      "archive_sha256": "041db16bd51ec5ee4045cf024791fe282a50c86f89d18d9507596d8d1802a744"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s2-sorrell3_0_100.txt",
+      "archive": "evidence/preflight/density-s2-sorrell3_0_100.txt.gz",
+      "source_bytes": 4986,
+      "source_sha256": "d0950318b81dea9700b32c4c7f3430610dd0affc2651822e6eefa062b350a724",
+      "archive_sha256": "67ebf288b9a0ddedae46a3be147b0f6dc6e46698564c97c055482d6a0e60b07f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/density-s2-weish10.dat-100.txt",
+      "archive": "evidence/preflight/density-s2-weish10.dat-100.txt.gz",
+      "source_bytes": 5082,
+      "source_sha256": "ea31d5fca1b3263de192b3e752baa1a8213415de1e9c01b27e5be2dc795e410d",
+      "archive_sha256": "17b463eac54d13c3e3dc49514ce412222f78d718e676b8cbe962c53481e40d12"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-preflight/summary.json",
+      "archive": "evidence/preflight/summary.json",
+      "source_bytes": 5073,
+      "source_sha256": "bbaa51739e0031f3e167da31d18f9ff76e47fdec4e55a6af42ff4cb9e2fe576a",
+      "archive_sha256": "bbaa51739e0031f3e167da31d18f9ff76e47fdec4e55a6af42ff4cb9e2fe576a"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-price-bound-abb23f8bd/manifest.json",
+      "archive": "evidence/pin/manifest.json",
+      "source_bytes": 724,
+      "source_sha256": "2f8dddddfd9d5ca7f164b537904730aca7c051e8b55652bc92373c545e7a42e5",
+      "archive_sha256": "2f8dddddfd9d5ca7f164b537904730aca7c051e8b55652bc92373c545e7a42e5"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-price-bound-abb23f8bd/source.txt",
+      "archive": "evidence/pin/source.txt",
+      "source_bytes": 341,
+      "source_sha256": "e0731c504af0efc5c796b471d140dcc8e71ff063096c395a01dd0498ff40ec72",
+      "archive_sha256": "e0731c504af0efc5c796b471d140dcc8e71ff063096c395a01dd0498ff40ec72"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-price-bound-abb23f8bd/ldd.txt",
+      "archive": "evidence/pin/ldd.txt",
+      "source_bytes": 554,
+      "source_sha256": "a1c70bda7c7563e6489d5c5215edd617d535fbd64b8b1a5d88804a1db0653a78",
+      "archive_sha256": "a1c70bda7c7563e6489d5c5215edd617d535fbd64b8b1a5d88804a1db0653a78"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-price-bound-abb23f8bd/highs-bilevel.git-commit",
+      "archive": "evidence/pin/highs-bilevel.git-commit",
+      "source_bytes": 41,
+      "source_sha256": "c71a8c5d0ef38a316ebf13e2d5fe24bbf69b5729dcc007516b3ce7af224db3ee",
+      "archive_sha256": "c71a8c5d0ef38a316ebf13e2d5fe24bbf69b5729dcc007516b3ce7af224db3ee"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-price-bound-abb23f8bd/native-source-sha256.json",
+      "archive": "evidence/pin/native-source-sha256.json",
+      "source_bytes": 896,
+      "source_sha256": "6441af28838b563a23c6669d0aae389493537a37aa67057446fd3fcfc456f1bb",
+      "archive_sha256": "6441af28838b563a23c6669d0aae389493537a37aa67057446fd3fcfc456f1bb"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-price-bound-abb23f8bd/CMakeCache.txt",
+      "archive": "evidence/pin/CMakeCache.txt.gz",
+      "source_bytes": 26436,
+      "source_sha256": "4072bdc1fe5ccaa508460dad70488690de0c89c887bb254a3b612f13717bc7db",
+      "archive_sha256": "5fb0e4cb47c845365e5d787567a37815dd056a6946e91ac754a0cda162cabea9"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-price-bound-abb23f8bd/highs-bilevel",
+      "archive": "evidence/pin/highs-bilevel",
+      "source_bytes": 184,
+      "source_sha256": "7c60938e711386dc6a48bb05ae31d1d7d1c1cca50269d0505c7936d7a15cecb6",
+      "archive_sha256": "7c60938e711386dc6a48bb05ae31d1d7d1c1cca50269d0505c7936d7a15cecb6"
+    }
+  ]
+}

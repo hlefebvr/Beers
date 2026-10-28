@@ -1,0 +1,121 @@
+{
+  "common": {
+    "HBS_CRITICAL_PRICE_BOUND": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_VECTOR_PRICE_SECONDS": "60",
+    "HBS_VECTOR_PRICE_BOUND": "0",
+    "HBS_VECTOR_PRICE_PRIMAL": "0",
+    "HBS_VECTOR_PRICE_COMPACT": "0",
+    "HBS_VECTOR_PRICE_WORK_SCALE": "1",
+    "HBS_RADIAL_POLICY_BOUND": "0",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0",
+    "HBS_CONIC_EXCHANGE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SECONDS": "5",
+    "HBS_CONIC_EXCHANGE_ROUNDS": "3",
+    "HBS_CONIC_EXCHANGE_MAXCUTS": "20",
+    "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_GLOBAL_MENU": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_PRIVATE_RANK": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES": "3",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE": "0",
+    "HBS_SLACK_CLAUSE_CGLP_CUTS": "0",
+    "HBS_SLACK_CLAUSE_CGLP_MAXROWS": "3",
+    "HBS_NATIVE_DIAGONAL_POLICY_CUTS": "0",
+    "HBS_NATIVE_DIAGONAL_POLICY_MAXROWS": "1",
+    "HBS_RESOURCE_PRICE_CAP_CUT": "0",
+    "HBS_RESOURCE_PRICE_CAP_MODE": "1",
+    "HBS_DENSITY_RESOURCE_PRICE_BOUND": "0"
+  },
+  "unset": [
+    "HBS_CRITICAL_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_BOUND",
+    "HBS_VECTOR_PRICE_PRIMAL",
+    "HBS_VECTOR_PRICE_COMPACT",
+    "HBS_VECTOR_PRICE_SECONDS",
+    "HBS_VECTOR_PRICE_WORK_SCALE",
+    "HBS_RADIAL_POLICY_BOUND",
+    "HBS_PLUNGE",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS",
+    "HBS_CONIC_EXCHANGE_PRIVATE_RANK",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE",
+    "HBS_SLACK_CLAUSE_CGLP_CUTS",
+    "HBS_SLACK_CLAUSE_CGLP_MAXROWS",
+    "HBS_NATIVE_DIAGONAL_POLICY_CUTS",
+    "HBS_NATIVE_DIAGONAL_POLICY_MAXROWS",
+    "HBS_RESOURCE_PRICE_CAP_CUT",
+    "HBS_RESOURCE_PRICE_CAP_MODE",
+    "HBS_DENSITY_RESOURCE_PRICE_BOUND"
+  ],
+  "variants": {
+    "control": {},
+    "density": {
+      "HBS_DENSITY_RESOURCE_PRICE_BOUND": "1"
+    }
+  },
+  "plan": [
+    [
+      "high7-density-price-bound",
+      "control",
+      "high7",
+      0,
+      3
+    ],
+    [
+      "high7-density-price-bound",
+      "density",
+      "high7",
+      0,
+      3
+    ],
+    [
+      "high7-density-price-bound",
+      "control",
+      "high7",
+      1,
+      3
+    ],
+    [
+      "high7-density-price-bound",
+      "density",
+      "high7",
+      1,
+      3
+    ],
+    [
+      "high7-density-price-bound",
+      "control",
+      "high7",
+      2,
+      3
+    ],
+    [
+      "high7-density-price-bound",
+      "density",
+      "high7",
+      2,
+      3
+    ]
+  ],
+  "verdict_note": "Prospective complete7 cohort, known rowwise density resource price bounds on/off, all105resource cuts15percase, paired seeds0/1/2. 42logs36actual-configpreflights,300s including preparation,3jobs/thread1, immutablebinary/privateSO. All failures and regressions retained; no candidates/column-boundsetter/branch/plungechanges; ordinary row processing only. All higher-resource experimental gates otherwise off. Numericalstrength105/105 beyond aggregatecap, not runtimeevidence. Require enabledactualdelivery15everycase and off0. Allmainobjectives mustrespect independentreferenceintervals and allpairedoutcomes beforetimingverdict."
+}
