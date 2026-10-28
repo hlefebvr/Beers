@@ -1,0 +1,69 @@
+{
+  "source_head": "d34a688054f3c70db940ac388686f73ec1710d77",
+  "configure_exit": 0,
+  "build_exit": 0,
+  "focused_exit": 0,
+  "focused_tests": 5,
+  "binary_sha256": {
+    "build/bin/highs-bilevel": "93e4575d069e5db8feac9434fc66c81463f358f51f97c06514e3e175fcbbb1a8",
+    "build/lib/libhighs.so": "2f7aff90da74f9be7aee28a33dd83aec8e0052109387ce6a65cbf6baadae3d94"
+  },
+  "source_sha256": {
+    "highs/bilevel/core/native_packing_policy_cuts.cpp": "b6e46cbc04e328d7143cf82ae3dd213c3e14df5861b83d4c0f710e663f39614d",
+    "highs/bilevel/core/native_packing_policy_cuts.h": "eb2cd99010be9408f54d8495616128f02b41be84598b0038eac3e7e4f472f00f",
+    "check/bilevel/TestNativePackingPolicyCuts.cpp": "74a020270fb367e758f8827967cfb8512e95422616d43eb543dc170a2964e0d6",
+    "highs/bilevel/core/quantitative_recourse_policy.cpp": "a7f6c038740c7dcd80a2bffda2bdda81ad4a9af6f5ef07a562f2052b8d8a711c",
+    "highs/bilevel/core/quantitative_recourse_policy.h": "56729379644ec78ec7c82a1e192525758d35f3a116b0e7548faf615dc26ccd18",
+    "check/bilevel/TestQuantitativeRecoursePolicy.cpp": "42b5200a4ac29afa1fec5f37008098001d0e4b48064ee091682e627f418af07c",
+    "cmake/sources.cmake": "dfc5569a21fac4df815b8008e7e37aded3f896fdf620eaf6bbe02833c79df3d3",
+    "check/bilevel/CMakeLists.txt": "6aab35615611507a13b6b0edc16e3ada8b307a6220c1b13fb241fdd21c85c379"
+  },
+  "steps": [
+    {
+      "name": "combined-full-hbs",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^hbs_",
+        "--output-on-failure",
+        "--no-tests=error",
+        "-j",
+        "3"
+      ],
+      "exit": 0,
+      "seconds": 25.747287273406982
+    },
+    {
+      "name": "combined-ordinary",
+      "command": [
+        "build/bin/unit_tests",
+        "[highs_test_mip_solver],[highs_test_presolve],[highs_test_presolve_rules],[presolve-col-sing],[highs_data],[highs_callback],[highs-callback],[highs_user_scale]",
+        "--reporter",
+        "compact"
+      ],
+      "exit": 0,
+      "seconds": 6.098051071166992
+    },
+    {
+      "name": "combined-capi",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^capi_unit_tests$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "exit": 0,
+      "seconds": 0.049848079681396484
+    }
+  ],
+  "full_hbs_tests": 233,
+  "ordinary_test_cases": 116,
+  "ordinary_assertions": 2071,
+  "capi_tests": 1,
+  "seven_case_mechanism": "pending root immutable pin; no timing launched"
+}

@@ -81,7 +81,11 @@ Release CMake configuration/build with `-j3` and all4 focused cases pass.
 The first focused invocation preceded completion of the new unit binary:
 its three end-to-end cases passed and the unit was NotRun; the failed log is
 retained. The completed rebuild and subsequent focused run pass. Validation
-records are in `../results/native_diagonal_validation/`. Full bilevel,
-ordinary HiGHS/CAPI and actual seven-case validation remain pending at this
-source checkpoint. Source preparation occurred during the frozen holdout;
+records are in `../results/native_diagonal_validation/`. At source commit
+`e1c1dd899`, all232 bilevel tests,116 selected ordinary HiGHS cases with
+2071 assertions, and CAPI pass. After registering the separate pure quantitative
+recourse primitive, combined source commit `d34a68805` passes5 focused cases,
+all233 bilevel tests, the same116 ordinary cases/2071 assertions, and CAPI.
+The actual seven-case mechanism and runtime
+validation remain pending. Source preparation occurred during the frozen holdout;
 validation began after it completed. No timing campaign was launched here.

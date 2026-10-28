@@ -1,0 +1,51 @@
+{
+  "source_head": "e1c1dd89913adaf0a335612377c58af059a3d2d4",
+  "binary_sha256": "dede66a459e71cbc782a36336774770d72e8608653dccd8b7f9793bc23c0fb00",
+  "steps": [
+    {
+      "name": "full-hbs",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^hbs_",
+        "--output-on-failure",
+        "--no-tests=error",
+        "-j",
+        "3"
+      ],
+      "exit": 0,
+      "seconds": 25.18973660469055
+    },
+    {
+      "name": "ordinary",
+      "command": [
+        "build/bin/unit_tests",
+        "[highs_test_mip_solver],[highs_test_presolve],[highs_test_presolve_rules],[presolve-col-sing],[highs_data],[highs_callback],[highs-callback],[highs_user_scale]",
+        "--reporter",
+        "compact"
+      ],
+      "exit": 0,
+      "seconds": 6.110252618789673
+    },
+    {
+      "name": "capi",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^capi_unit_tests$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "exit": 0,
+      "seconds": 0.05155301094055176
+    }
+  ],
+  "full_hbs_tests": 232,
+  "ordinary_test_cases": 116,
+  "ordinary_assertions": 2071,
+  "capi_tests": 1
+}
