@@ -2,6 +2,7 @@
 #include <bilevel/core/density_resource_price_bound.h>
 #include <bilevel/core/packing_price_mixing_cuts.h>
 #include <bilevel/data/aux_lp.h>
+#include <bilevel/data/env_flag.hpp>
 
 #include <algorithm>
 #include <cfenv>
@@ -82,6 +83,8 @@ void check(HighsStatus status, const char* reason) {
   if (status == HighsStatus::kError) throw std::runtime_error(reason);
 }
 }  // namespace
+
+bool enabled() { return util::hbs_env_on("HBS_DENSITY_RESOURCE_PRICE_BOUND", false); }
 
 Certificate certify(const Data& d) {
   Certificate result;
@@ -166,7 +169,9 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
       ++stats.added;
       ++stats.finite_caps;
       stats.original_columns.push_back(column);
+      stats.follower_rows.push_back(binding.data.follower_row[r]);
       stats.caps.push_back(cap);
+      stats.capacities.push_back(binding.data.b[r]);
       check(target.passRowName(row, row_name(binding.data.follower_row[r])), "density cap row name");
     }
     stats.reason = "global all-optimal-selection density cap rows published";

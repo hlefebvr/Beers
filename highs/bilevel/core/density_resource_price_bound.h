@@ -32,10 +32,13 @@ struct Stats {
   Certificate certificate;
   // Parallel arrays in detected resource order, with actual original KKT
   // columns. Publication adds lambda[column]<=caps[r], coefficient one.
-  std::vector<int> original_columns;
-  std::vector<double> caps;
+  std::vector<int> original_columns, follower_rows;
+  std::vector<double> caps, capacities;
   std::string reason;
 };
+
+// Default-off HBS_DENSITY_RESOURCE_PRICE_BOUND gate.
+bool enabled();
 
 // Ioslovich and Gutman, Algorithmic Operations Research 3 (2008), 51--58,
 // Section 2, Theorem 1 / equations (8)--(9), specialized to unit gates.

@@ -154,6 +154,33 @@ if(BUILD_BILEVEL)
   add_test(NAME hbs_unit_resource_price_cap COMMAND hbs-test-resource-price-cap)
   set_tests_properties(hbs_unit_resource_price_cap PROPERTIES TIMEOUT 120)
 
+  foreach(_density_arm off on)
+    set(_density_enabled 0)
+    set(_density_args --forbid "density-resource-price-bound")
+    if(_density_arm STREQUAL "on")
+      set(_density_enabled 1)
+      set(_density_args --require [=[density-resource-price-bound.*matched=1.*added=2.*finite_caps=2.*lp_solves=0]=])
+    endif()
+    add_test(NAME "hbs_density_resource_price_${_density_arm}"
+      COMMAND ${CMAKE_COMMAND} -E env ${_resource_cap_env}
+        HBS_RESOURCE_PRICE_CAP_CUT=0 HBS_DENSITY_RESOURCE_PRICE_BOUND=${_density_enabled}
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+        --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_density_args})
+  endforeach()
+  add_test(NAME hbs_density_resource_price_mip_refusal
+    COMMAND ${CMAKE_COMMAND} -E env ${_resource_cap_env}
+      HBS_RESOURCE_PRICE_CAP_CUT=0 HBS_DENSITY_RESOURCE_PRICE_BOUND=1
+      ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+      --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+      --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
+      --require [=[density-resource-price-bound.*added=0.*requires lp-lp]=])
+  add_executable(hbs-test-density-resource-price-bound TestDensityResourcePriceBound.cpp)
+  target_link_libraries(hbs-test-density-resource-price-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-density-resource-price-bound PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_density_resource_price_bound COMMAND hbs-test-density-resource-price-bound)
+  set_tests_properties(hbs_unit_density_resource_price_bound PROPERTIES TIMEOUT 120)
+
   add_executable(hbs-test-quantitative-recourse TestQuantitativeRecoursePolicy.cpp)
   target_link_libraries(hbs-test-quantitative-recourse PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-quantitative-recourse PRIVATE cxx_std_17)

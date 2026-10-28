@@ -10,6 +10,8 @@
 // -----------------------------------------------------------------------------
 
 #include <stdexcept>
+#include <iomanip>
+#include <sstream>
 
 #include <bilevel/core/kkt_reformulation.h>
 #include <bilevel/core/critical_price_bound.h>
@@ -25,6 +27,7 @@
 #include <bilevel/core/slack_clause_root_cuts.h>
 #include <bilevel/core/native_packing_policy_cuts.h>
 #include <bilevel/core/resource_price_cap.h>
+#include <bilevel/core/density_resource_price_bound.h>
 #include <bilevel/core/packing_cut_policy.h>
 #include <bilevel/core/conic_exchange_cuts.h>
 
@@ -72,6 +75,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             slack_clause_root_cuts::enabled() ||
             native_packing_policy_cuts::enabled() ||
             resource_price_cap::enabled() ||
+            density_resource_price_bound::enabled() ||
             (relaxation_mode_ == RelaxationMode::LP_LP && conic_policy.has_work()) ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
@@ -1171,6 +1175,44 @@ KktReformulation::add_resource_price_cap_root_cut(Real wall_cap)
         settings.mode = resource_price_cap::guidance_mode();
         return resource_price_cap::add_root_cut(model_,
             *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_density_resource_price_root_cuts(Real wall_cap)
+      {
+        if (!density_resource_price_bound::enabled()) return 0;
+        if (relaxation_mode_ != RelaxationMode::LP_LP) {
+          std::cout << "[density-resource-price-bound] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          return 0;
+        }
+        if (!response_certificate_data_ || !(wall_cap > 0)) {
+          std::cout << "[density-resource-price-bound] matched=0 added=0 reason=no original data or root allowance\n";
+          return 0;
+        }
+        density_resource_price_bound::Settings settings;
+        settings.enabled = true;
+        const auto start = std::chrono::steady_clock::now();
+        const auto stats = density_resource_price_bound::add_root_cuts(model_,
+            *response_certificate_data_, data_, first_dual_var_idx_, settings);
+        std::ostringstream out;
+        out << std::setprecision(17)
+            << "[density-resource-price-bound] matched=" << stats.matched
+            << " added=" << stats.added << " finite_caps=" << stats.finite_caps
+            << " unbounded_before=" << stats.unbounded_before << " lp_solves=0"
+            << " seconds=" << std::chrono::duration<Real>(
+                std::chrono::steady_clock::now() - start).count();
+        if (!stats.caps.empty())
+          out << " caps_min=" << *std::min_element(stats.caps.begin(), stats.caps.end())
+              << " caps_max=" << *std::max_element(stats.caps.begin(), stats.caps.end());
+        out << " reason=" << stats.reason << '\n';
+        for (size_t r = 0; r < stats.caps.size(); ++r)
+          out << "[density-resource-price-bound-row] resource="
+              << data_.ul_num_primal_constraints + stats.follower_rows[r]
+              << " column=" << stats.original_columns[r] << " cap=" << stats.caps[r]
+              << " high_load_upper=" << stats.certificate.resources[r].high_load_upper
+              << " rhs=" << stats.capacities[r] << '\n';
+        std::cout << out.str();
+        return stats.added;
       }
 
 KktReformulation::Count

@@ -84,6 +84,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `strategy_cuts.h` | Strategy-value root cuts for that gated-network structure. |
 | `critical_price_bound.h` | Automatic global objective bounds for one-resource zero-sum packing, using complete scalar-price enumeration and leader-budget dual certificates. |
 | `vector_price_bound.h` | Automatic two-resource packing objective row from a bounded, complete price-box cover; broader resource dimensions remain experimental. |
+| `density_resource_price_bound.h` | Default-off rowwise resource-dual caps from strict density load certificates; preserves every optimal KKT dual selection with no auxiliary solves. |
 | `resource_price_cap.h` | Default-off constant resource-dual cap `b*lambda<=U` from an independently certified full-box packing upper; one optional guidance LP, no incumbent cutoff or column-bound edits. |
 | `radial_policy_bound.h` | Experimental global objective row from a follower-feasible radial availability policy, certified over all linear/fractional leader branches. |
 | **Heuristics** | |

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cfenv>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <vector>
 
@@ -114,6 +115,11 @@ bool stored_rows_match(const Highs& h, int first_row, const density::Stats& stat
 }  // namespace
 
 int main() {
+  unsetenv("HBS_DENSITY_RESOURCE_PRICE_BOUND");
+  check(!density::enabled(), "density resource gate is off when unset");
+  setenv("HBS_DENSITY_RESOURCE_PRICE_BOUND", "1", 1);
+  check(density::enabled(), "density resource gate recognizes explicit opt-in");
+  unsetenv("HBS_DENSITY_RESOURCE_PRICE_BOUND");
   const auto critical = density::certify(data());
   // Independently: high-density item 0 has load 1 < 1.5. The full-box
   // response (1,.5) has value 3.5, so the exact full-box aggregate cap
