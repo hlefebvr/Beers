@@ -1,0 +1,190 @@
+{
+  "scope": "standalone synthetic exact controls only; no official case/model scan",
+  "lp_calls": 0,
+  "native_builds": 0,
+  "case_scans": 0,
+  "positive_example": {
+    "ordered_positive_weight_items": [
+      "y0",
+      "y1"
+    ],
+    "exact_critical_density": "1",
+    "critical_item": "y1",
+    "certificate": {
+      "data_sha256": "8174fb07553f6103f5b7f1be4fda3f696b4421fd140690e8c0c8157b0ce4bbfb",
+      "row_index": 0,
+      "row_name": "resource0",
+      "represented_bound": 1.0,
+      "exact_binary64_bound": "1",
+      "strict_high_items": [
+        "y0"
+      ],
+      "exact_potential_high_capacity": "1",
+      "exact_row_capacity": "3/2",
+      "exact_strict_capacity_margin": "1/2",
+      "scope": "every follower-optimal KKT representation, every unit-box availability; no leader-optimality restriction",
+      "premises": "actual y lower0; genuine y<=1; nonnegative resource/gate/upper dual terms; actual row/lower complementarity; no free/equality duals"
+    }
+  },
+  "positive_example_kkt": {
+    "exact_profit": "7/2",
+    "resource_duals": [
+      "1"
+    ],
+    "exact_dual_objective": "7/2"
+  },
+  "full_box_profit": "7/2",
+  "full_box_value_over_capacity": "7/3",
+  "maximum_item_density": "3",
+  "exact_fractional_roundup_example": {
+    "ordered_positive_weight_items": [
+      "y0"
+    ],
+    "exact_critical_density": "1/3",
+    "critical_item": "y0",
+    "certificate": {
+      "data_sha256": "e7740f84c72bd32848b98c11b336610726258c88af5858e46f19feaa4ed894df",
+      "row_index": 0,
+      "row_name": "resource0",
+      "represented_bound": 0.33333333333333337,
+      "exact_binary64_bound": "3002399751580331/9007199254740992",
+      "strict_high_items": [],
+      "exact_potential_high_capacity": "0",
+      "exact_row_capacity": "1",
+      "exact_strict_capacity_margin": "1",
+      "scope": "every follower-optimal KKT representation, every unit-box availability; no leader-optimality restriction",
+      "premises": "actual y lower0; genuine y<=1; nonnegative resource/gate/upper dual terms; actual row/lower complementarity; no free/equality duals"
+    }
+  },
+  "interval_exact_tie_refusal": {
+    "possible_high_items": [
+      "y0",
+      "y1"
+    ],
+    "load_upper_binary_exact": "4503599627370497/2251799813685248",
+    "rhs_lower_binary_exact": "6755399441055743/4503599627370496",
+    "accepted": false,
+    "note": "conservative interval diagnostic; exact Fraction certificate remains authoritative"
+  },
+  "interval_one_ulp_larger_acceptance": {
+    "possible_high_items": [
+      "y0"
+    ],
+    "load_upper_binary_exact": "4503599627370497/4503599627370496",
+    "rhs_lower_binary_exact": "6755399441055743/4503599627370496",
+    "accepted": true,
+    "note": "conservative interval diagnostic; exact Fraction certificate remains authoritative"
+  },
+  "degenerate_equality_counterexample": {
+    "exact_profit": "3",
+    "resource_duals": [
+      "3"
+    ],
+    "exact_dual_objective": "3"
+  },
+  "zero_rhs_counterexample": {
+    "exact_profit": "0",
+    "resource_duals": [
+      "5"
+    ],
+    "exact_dual_objective": "0"
+  },
+  "nonzero_lower_counterexample": {
+    "exact_profit": "1/2",
+    "resource_duals": [
+      "5"
+    ],
+    "exact_dual_objective": "1/2"
+  },
+  "nonunit_upper_counterexample": {
+    "exact_profit": "9/2",
+    "resource_duals": [
+      "3"
+    ],
+    "exact_dual_objective": "9/2"
+  },
+  "negative_resource_counterexample": {
+    "exact_profit": "1/2",
+    "resource_duals": [
+      "5",
+      "4"
+    ],
+    "exact_dual_objective": "1/2"
+  },
+  "free_dual_counterexample": {
+    "exact_profit": "1/2",
+    "resource_duals": [
+      "5",
+      "-4"
+    ],
+    "exact_dual_objective": "1/2"
+  },
+  "negative_controls": [
+    "equality_high_capacity",
+    "zero_rhs",
+    "actual_positive_lower",
+    "nonunit_upper",
+    "negative_other_resource",
+    "free_other_dual",
+    "nonfinite_price",
+    "negative_price",
+    "fraction_not_binary_bound",
+    "missing_lower_complementarity",
+    "missing_row_complementarity"
+  ],
+  "named_rhs_and_payload_mutation_controls": true,
+  "density_weaker_than_ideal_aggregate_cap_counterexample": {
+    "model": {
+      "p": [
+        3,
+        1
+      ],
+      "F": [
+        [
+          1,
+          1
+        ],
+        [
+          100,
+          100
+        ]
+      ],
+      "b": [
+        "3/2",
+        "1/10"
+      ],
+      "actual_lower": [
+        0,
+        0
+      ],
+      "global_upper": [
+        1,
+        1
+      ],
+      "senses": [
+        "<=",
+        "<="
+      ],
+      "item_names": [
+        "y0",
+        "y1"
+      ],
+      "row_names": [
+        "resource0",
+        "resource1"
+      ]
+    },
+    "kkt": {
+      "exact_profit": "3/1000",
+      "resource_duals": [
+        "0",
+        "3/100"
+      ],
+      "exact_dual_objective": "3/1000"
+    },
+    "target_density_bound": "1",
+    "ideal_aggregate_implied_price_bound": "1/500"
+  },
+  "provenance": "Known single-row continuous-knapsack dual upper bounds; Ioslovich/Gutman2008 Sec2 Thm1 cites Ioslovich/Makarenkov1975; independently proved strict-capacity version here, no novelty claim.",
+  "source_sha256": "d92f5c6e2ecc315b78d704a2526859872f65c2210d1964ab197bc233cdcb6d5a"
+}
