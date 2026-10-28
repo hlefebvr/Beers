@@ -75,6 +75,25 @@ void build(Highs& h,const util::InstanceData& r) {
   for(int j=0;j<4;++j) check(h.addComplementarityRowPair(1+j,4+j)==HighsStatus::kOk,"register resource/gate row pairs");
   for(int j=0;j<2;++j) check(h.addComplementarityPair(2+j,4+r.lb_dual_pos(j),false)==HighsStatus::kOk,"register zero follower lower-bound pairs");
 }
+bool fixture_kkt_point(const Highs& h,const std::vector<double>& point) {
+  auto lp=h.getLp(); lp.a_matrix_.ensureRowwise();
+  if(point.size()!=size_t(lp.num_col_) || lp.bilevel_.pairs.size()!=2 || lp.bilevel_.row_pairs.size()!=4)
+    return false;
+  for(int j=0;j<lp.num_col_;++j)
+    if(!std::isfinite(point[j]) || point[j]<lp.col_lower_[j]-1e-10 || point[j]>lp.col_upper_[j]+1e-10)
+      return false;
+  std::vector<long double> activity(lp.num_row_);
+  for(int r=0;r<lp.num_row_;++r) {
+    for(HighsInt j=lp.a_matrix_.start_[r];j<lp.a_matrix_.start_[r+1];++j)
+      activity[r]+=(long double)lp.a_matrix_.value_[j]*point[lp.a_matrix_.index_[j]];
+    if(activity[r]<lp.row_lower_[r]-1e-10L || activity[r]>lp.row_upper_[r]+1e-10L) return false;
+  }
+  for(const auto& pair:lp.bilevel_.pairs)
+    if(std::abs((point[pair.first]-pair.bound_val)*point[pair.second])>1e-10) return false;
+  for(const auto& pair:lp.bilevel_.row_pairs)
+    if(std::abs((activity[pair.first]-pair.bound_val)*point[pair.second])>1e-10L) return false;
+  return true;
+}
 }
 int main() {
   const auto d=data();
@@ -230,6 +249,48 @@ int main() {
         !uniform_on.core_trace.empty() && uniform_on.core_trace.front().resources==std::vector<int>({0}) &&
         uniform_on.core_trace.front().follower_rows==std::vector<int>({0}) && uniform_on.core_trace.front().dual_columns==std::vector<int>({4}),
         "SD clone guidance obeys its resource budget and records canonical/raw/dual core provenance");
+
+  // A consumption optimum, rather than just cut validity, detects shifted
+  // sparse row starts: max(q0+q1) with q0+.25*q1<=.75 and 0<=q<=1
+  // is1.5. Dense positive resources also exercise the radial policy gate.
+  // The point(.5,1) also satisfies the producer's uniform profit floor.
+  // Interleave raw resource/gate rows while preserving row-ordered COO:
+  // canonical resources{0,1} map to raw follower rows{1,3}/duals{5,7}.
+  auto usage_raw=fixture(); usage_raw.a.clear(); usage_raw.a.add_entry(0,-.75);
+  usage_raw.C=util::SparseMatrix(); usage_raw.D=util::SparseMatrix(); usage_raw.b.clear();
+  usage_raw.C.add_entry(1,1,1.); usage_raw.D.add_entry(2,1,1.); usage_raw.b.add_entry(1,1.);
+  usage_raw.D.add_entry(2,2,1.); usage_raw.D.add_entry(3,2,.25); usage_raw.b.add_entry(2,.75);
+  usage_raw.C.add_entry(0,3,1.); usage_raw.D.add_entry(3,3,1.); usage_raw.b.add_entry(3,1.);
+  usage_raw.D.add_entry(2,4,1.); usage_raw.D.add_entry(3,4,1.); usage_raw.b.add_entry(4,1.125);
+  Highs usage_target; build(usage_target,usage_raw);
+  usage_target.changeColBounds(5,1.,1.); usage_target.changeColBounds(7,0.,0.);
+  // x=(.5,.25), reversed availability=(.75,.5), y=(.625,.5).
+  // Core price0 is1 and item1's gate price is.75; every other dual is0.
+  // This optimal follower has total profit1.125 and obeys both pins.
+  const std::vector<double> usage_optimum{.5,.25,.625,.5,0.,1.,.75,0.,0.,0.};
+  check(fixture_kkt_point(usage_target,usage_optimum),
+        "consumption fixture pins retain a known optimal KKT point in all original rows, boxes and annotations");
+  cuts::Settings usage_settings; usage_settings.max_cores=1;
+  usage_settings.full_policy_trials=0; usage_settings.max_policy_trials=0;
+  const auto usage_stats=cuts::add_root_cuts(usage_target,usage_raw,usage_raw,4,8.,usage_settings);
+  check(fixture_kkt_point(usage_target,usage_optimum),
+        "consumption producer preserves the known KKT point in all final rows, boxes and annotations");
+  check(usage_stats.matched && usage_stats.captures==1 && usage_stats.cores==1 &&
+        usage_stats.usage_lp_solves==1 && usage_stats.usage_fallbacks==0 &&
+        usage_stats.core_trace.size()==1 && usage_stats.core_trace.front().resources==std::vector<int>({0}) &&
+        usage_stats.core_trace.front().follower_rows==std::vector<int>({1}) &&
+        usage_stats.core_trace.front().dual_columns==std::vector<int>({5}),
+        "actual producer selects the forced core with interleaved raw resources and solves its consumption LP");
+  if(usage_stats.core_trace.size()==1) {
+    const auto& trace=usage_stats.core_trace.front();
+    // Uniform radial core demand is minimized at a=(1,.25):
+    // .75*(1+.25)/(1+.25*.25)=15/17, below the witness profit1.5.
+    check(trace.lower>15./17.-1e-10 && trace.lower<=15./17.+1e-10 &&
+          trace.consumption_upper.size()==2 && trace.price_coefficients.size()==2 &&
+          trace.consumption_upper[1]>=1.5 && trace.consumption_upper[1]<1.5+1e-10 &&
+          trace.price_coefficients[1]>=.375 && trace.price_coefficients[1]<.375+1e-10,
+          "actual consumption selector attains independently known upper1.5 rather than the valid but loose box2");
+  }
 
   // Shared-layer instrument with a false LP optimum: u+v=1, uv=0,
   // z>=u,v. First LP(.5,.5,.5) differs from the true optimum1.

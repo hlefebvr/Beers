@@ -415,7 +415,7 @@ Stats add_root_cuts(Highs& target,const util::InstanceData& raw,const util::Inst
       Highs usage; HighsLp model; model.num_col_=n; model.num_row_=int(core.size())+1;
       model.sense_=ObjSense::kMaximize; model.col_cost_.assign(n,0.); model.col_lower_.assign(n,0.); model.col_upper_.assign(n,1.);
       model.row_lower_.assign(model.num_row_,-kHighsInf); model.row_upper_.resize(model.num_row_);
-      model.a_matrix_.format_=MatrixFormat::kRowwise; model.a_matrix_.start_.push_back(0);
+      model.a_matrix_.format_=MatrixFormat::kRowwise; model.a_matrix_.start_.assign(1,0);
       for(size_t j=0;j<core.size();++j) {
         for(const auto& e:d.follower_rows[core[j]]) { model.a_matrix_.index_.push_back(e.column); model.a_matrix_.value_.push_back(e.value); }
         model.a_matrix_.start_.push_back(model.a_matrix_.index_.size()); model.row_upper_[j]=d.b[core[j]];
