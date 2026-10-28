@@ -1,0 +1,252 @@
+[
+  {
+    "path": "preflight/control-s3-2AP05-1.txt",
+    "sha256": "9fc049ba43de2c210429db8b67d0a4a25cd2284bef7b66445e27d0d04e1f2e43",
+    "bytes": 5446
+  },
+  {
+    "path": "preflight/control-s3-K5030W09.KNP.txt",
+    "sha256": "551ef7f92ea86bd42a2c13a3c0758f224cf031d51947b21bf43e6a4fcd57d0e9",
+    "bytes": 4784
+  },
+  {
+    "path": "preflight/control-s3-interdiction35-6.txt",
+    "sha256": "27a4f147e2e145afcaa5ad7e93727e18a27a3cb7c575ca7a1569f5b98b1c27ef",
+    "bytes": 4784
+  },
+  {
+    "path": "preflight/control-s3-rndgraph-80_3-3-3_002.txt",
+    "sha256": "68d1147bcb249859ef48cad5b7928b009414619937a8c6ece103893f501a66fd",
+    "bytes": 4848
+  },
+  {
+    "path": "preflight/control-s3-sorrell3_0_100.txt",
+    "sha256": "679a4a894864d7ad27e1a4565c9732e655ee4e79ff397a26842e932c78906866",
+    "bytes": 4778
+  },
+  {
+    "path": "preflight/control-s3-weish10.dat-100.txt",
+    "sha256": "1c4acfd665b5417f3218df92aa4cd56c7d19ec0095c731b5309bf8a552f51ae9",
+    "bytes": 4873
+  },
+  {
+    "path": "preflight/control-s4-2AP05-1.txt",
+    "sha256": "ed75188a70aeb634877d90a192c8a27662315c0f76a5b33ea597811a6055bb2a",
+    "bytes": 5372
+  },
+  {
+    "path": "preflight/control-s4-K5030W09.KNP.txt",
+    "sha256": "c86af28b3f2121bc1fe643372cf7d47f3b0ff26489dc7771b82a80397f868f8d",
+    "bytes": 4784
+  },
+  {
+    "path": "preflight/control-s4-interdiction35-6.txt",
+    "sha256": "6df22bdba95a9af8a05d07c00ec20beb9722fe79d9a97452081c97712fa40347",
+    "bytes": 4784
+  },
+  {
+    "path": "preflight/control-s4-rndgraph-80_3-3-3_002.txt",
+    "sha256": "6008cb08f977290c95767f85a58042dd122b17ef1c8b622fb4e8b15e14e38772",
+    "bytes": 5000
+  },
+  {
+    "path": "preflight/control-s4-sorrell3_0_100.txt",
+    "sha256": "a81b977da7521aa02061e08b7b0d836bd161f3d8573aaef69a279bac38790037",
+    "bytes": 4778
+  },
+  {
+    "path": "preflight/control-s4-weish10.dat-100.txt",
+    "sha256": "89d9056c5a6fe3c12ff6fc09bfb045762905d32dc0e4796576e62e8bfccd7de9",
+    "bytes": 4873
+  },
+  {
+    "path": "preflight/control-s5-2AP05-1.txt",
+    "sha256": "54c15d9680751c7377d9f9a7b691b4cc7e2ecdf170c7cdfa461a5dc7669e9430",
+    "bytes": 5286
+  },
+  {
+    "path": "preflight/control-s5-K5030W09.KNP.txt",
+    "sha256": "0d8dddd8950e312a1d5ac6ddbe8b95c3140c6997e2da90bacc448f286e762b54",
+    "bytes": 4784
+  },
+  {
+    "path": "preflight/control-s5-interdiction35-6.txt",
+    "sha256": "25c63a157cf2195617edfbaa71f54c5f6d40d0b2fb68132b8cabcc92dab0d25f",
+    "bytes": 4784
+  },
+  {
+    "path": "preflight/control-s5-rndgraph-80_3-3-3_002.txt",
+    "sha256": "e69cc5eb989d9c2dd98e0416da2c2bd19526e169bc93e965b2426c52985fd24f",
+    "bytes": 4846
+  },
+  {
+    "path": "preflight/control-s5-sorrell3_0_100.txt",
+    "sha256": "edd35e14a559c2d33227efd622f2b8c1b77e99c84edf16878d2490dfe6a7ef9d",
+    "bytes": 4778
+  },
+  {
+    "path": "preflight/control-s5-weish10.dat-100.txt",
+    "sha256": "44c954c478d5e9f0754caeb752b69299d0c2535e33e55f0a340248f9000cf7f6",
+    "bytes": 4873
+  },
+  {
+    "path": "preflight/density-s3-2AP05-1.txt",
+    "sha256": "69a2653495ec5da7431db706216a7e327044e97ebb21c0724a5afe086b71b88f",
+    "bytes": 5645
+  },
+  {
+    "path": "preflight/density-s3-K5030W09.KNP.txt",
+    "sha256": "a2a4ea5be7df962e3ddf8d3db85595f44cd5cff4e5cffe44809cab587df93492",
+    "bytes": 4993
+  },
+  {
+    "path": "preflight/density-s3-interdiction35-6.txt",
+    "sha256": "96c7aa1088c7cc6790648dc375eb960749492b76f366fdfc28575b170a2a2bf5",
+    "bytes": 4993
+  },
+  {
+    "path": "preflight/density-s3-rndgraph-80_3-3-3_002.txt",
+    "sha256": "2f3c5afcd33d6e31c80ca116df4cf7923b20564d2147b8a22165cd0e450efcb4",
+    "bytes": 5057
+  },
+  {
+    "path": "preflight/density-s3-sorrell3_0_100.txt",
+    "sha256": "d4f454f43bcf27406a7d31c64c4df422fd2c6bc69ba84089a4760c80be3605a1",
+    "bytes": 4986
+  },
+  {
+    "path": "preflight/density-s3-weish10.dat-100.txt",
+    "sha256": "b16dc840f4ac8b2a461c3cadd07bfbffab90fd7dad4ad24be605ca92858510db",
+    "bytes": 5082
+  },
+  {
+    "path": "preflight/density-s4-2AP05-1.txt",
+    "sha256": "6a0175bec748902131aaeb5a199f824fa0836d60c90882fd83abd54e17244eec",
+    "bytes": 5572
+  },
+  {
+    "path": "preflight/density-s4-K5030W09.KNP.txt",
+    "sha256": "18d9f0bcd9210b595f3b5af6507e82878fcf26a94f9097c22295489647664ad9",
+    "bytes": 4980
+  },
+  {
+    "path": "preflight/density-s4-interdiction35-6.txt",
+    "sha256": "931cdeeb074060b6576b6a5a1a0183b17d2fca188dc6d6652fc8311bb1742635",
+    "bytes": 4992
+  },
+  {
+    "path": "preflight/density-s4-rndgraph-80_3-3-3_002.txt",
+    "sha256": "736498925de716144e245506ee548539b1799ae5df47b7b0d5fcaa70539d5477",
+    "bytes": 5209
+  },
+  {
+    "path": "preflight/density-s4-sorrell3_0_100.txt",
+    "sha256": "8b12f5346d855d78667a82ad7b4cb25abe28bb3942781cd5d070183f0361f768",
+    "bytes": 4974
+  },
+  {
+    "path": "preflight/density-s4-weish10.dat-100.txt",
+    "sha256": "5260782585e6b19d1d212bbbef47b6aefef9c714dfda902feafe5e16443b28c4",
+    "bytes": 5082
+  },
+  {
+    "path": "preflight/density-s5-2AP05-1.txt",
+    "sha256": "51ba597f6fb34ba17e5f33d47c616cbeef8a62fd64eddc24a504b26d5c525de4",
+    "bytes": 5486
+  },
+  {
+    "path": "preflight/density-s5-K5030W09.KNP.txt",
+    "sha256": "83d38ae4c01f8cc6fcd022c5c40e8f198de7e7dd861922b3e5f241263a3b54e0",
+    "bytes": 4993
+  },
+  {
+    "path": "preflight/density-s5-interdiction35-6.txt",
+    "sha256": "3160a0cf3e8412fbecc969085eed4b3e0cd36e2a8f873c13369789e72fa2decb",
+    "bytes": 4993
+  },
+  {
+    "path": "preflight/density-s5-rndgraph-80_3-3-3_002.txt",
+    "sha256": "00a0b18b007c683c4c6aacd78973f799dba5374107e4f92e5ac06c1d08c0021c",
+    "bytes": 5041
+  },
+  {
+    "path": "preflight/density-s5-sorrell3_0_100.txt",
+    "sha256": "dcab50db39b3b1ab45e3a0f470f6709083199181ff67e2d4de1519267700092e",
+    "bytes": 4987
+  },
+  {
+    "path": "preflight/density-s5-weish10.dat-100.txt",
+    "sha256": "bebc69a6df6f211809df09d94bad1f5b38620a54a64d25fbdda98f41ddeeef39",
+    "bytes": 5082
+  },
+  {
+    "path": "preflight/summary.json",
+    "sha256": "bbc211331d54e4b63a893101cd58b652627608a8213e9cf0ba9e18bda2a9e5c5",
+    "bytes": 5073
+  },
+  {
+    "path": "pin/highs-bilevel.git-commit",
+    "sha256": "c71a8c5d0ef38a316ebf13e2d5fe24bbf69b5729dcc007516b3ce7af224db3ee",
+    "bytes": 41
+  },
+  {
+    "path": "pin/ldd.txt",
+    "sha256": "a1c70bda7c7563e6489d5c5215edd617d535fbd64b8b1a5d88804a1db0653a78",
+    "bytes": 554
+  },
+  {
+    "path": "pin/manifest.json",
+    "sha256": "2f8dddddfd9d5ca7f164b537904730aca7c051e8b55652bc92373c545e7a42e5",
+    "bytes": 724
+  },
+  {
+    "path": "pin/source.txt",
+    "sha256": "e0731c504af0efc5c796b471d140dcc8e71ff063096c395a01dd0498ff40ec72",
+    "bytes": 341
+  },
+  {
+    "path": "high7-density-price-bound-holdout-plan.json",
+    "sha256": "2c077d6f4f8b92960e51aaea138f06ba239b2a46aa0996195b5b0774e344c508",
+    "bytes": 4057
+  },
+  {
+    "path": "high7-density-price-bound-holdout-freeze.json",
+    "sha256": "ca28872dfe930bcfbcefb225b4078ba1ed325bba4e02692025f3f5849ad68fbc",
+    "bytes": 232
+  },
+  {
+    "path": "input-manifests.json",
+    "sha256": "53214a1ab8df4e93e433383054652586411327d30d59dce728063cecb1de06db",
+    "bytes": 1429
+  },
+  {
+    "path": "analysis.json",
+    "sha256": "335718e8072f059af5c6d53fff0238c4846843e96574866f75b8c647ea8dcdab",
+    "bytes": 181236
+  },
+  {
+    "path": "integrity.json",
+    "sha256": "fdf07cf4b5f28f2126e7db9316a38ae39a99392262d881870cf0bafdbaa24beb",
+    "bytes": 193
+  },
+  {
+    "path": "density-delivery-table.md",
+    "sha256": "0edc438a46719e88b33d820d34de614cac21e5f322ace383b15d6b6414299111",
+    "bytes": 3520
+  },
+  {
+    "path": "per-instance-table.md",
+    "sha256": "26c8e2d6d96ac725ef06c12216dd821810012ea3c6d4550e474eeb766f5da167",
+    "bytes": 9186
+  },
+  {
+    "path": "run-frozen-campaign.py",
+    "sha256": "d35eff58be6df4f78ce5c90ef7ca83c9b1eeba1efea6801f99e695d877c58a0c",
+    "bytes": 2721
+  },
+  {
+    "path": "run-high7-density-price-bound-holdout.py",
+    "sha256": "a2c928c8b488885e48ebbd7dfedba8a4199e7e9ff921b399cb86f1d517c3b786",
+    "bytes": 2155
+  }
+]

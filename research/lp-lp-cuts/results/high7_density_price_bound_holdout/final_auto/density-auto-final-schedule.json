@@ -1,0 +1,8 @@
+{
+  "pipeline": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/finish-density-auto-after-holdout.py",
+  "sha256": "1757795be3c17314f8f40f3d90ab033ffb0973472c83d03332643d8c9bbd238b",
+  "gate": "holdout42 completed and finalized; idle load",
+  "scheduled_before_holdout_results": true,
+  "scope": "full finalHEAD validation then privatepin and21 five-second default/force/off captures; no timing verdict inferred",
+  "additional_guard": "actual defaults must add no other experimental cut family; before any automatic build/capture"
+}

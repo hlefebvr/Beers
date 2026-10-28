@@ -1,0 +1,5 @@
+{
+  "plan_sha256": "2c077d6f4f8b92960e51aaea138f06ba239b2a46aa0996195b5b0774e344c508",
+  "pin": "/home/tkleinert/bench-pins/lp-density-price-bound-abb23f8bd",
+  "phase": "before any holdout preflight or timing; allcases retained"
+}

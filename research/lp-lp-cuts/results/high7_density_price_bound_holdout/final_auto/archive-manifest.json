@@ -1,0 +1,299 @@
+{
+  "files": [
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-validation-complete.json",
+      "archive": "density-auto-validation-complete.json",
+      "source_bytes": 4736,
+      "source_sha256": "dcf0a44547474a262860cee232c713f8e22a324ae018026e7d6b1a989b236f57",
+      "archive_sha256": "dcf0a44547474a262860cee232c713f8e22a324ae018026e7d6b1a989b236f57"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-pin-sealed.json",
+      "archive": "density-auto-pin-sealed.json",
+      "source_bytes": 192,
+      "source_sha256": "e124396dc28adfce20dc9ced91d35438ea0cf2e358ac37d6772ff8dbb8f1db2f",
+      "archive_sha256": "e124396dc28adfce20dc9ced91d35438ea0cf2e358ac37d6772ff8dbb8f1db2f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-schedule.json",
+      "archive": "density-auto-final-schedule.json",
+      "source_bytes": 546,
+      "source_sha256": "b52b51601b6fd08ad2584740fbe22e696d9e7bbd453b7c60a558bf1496a69122",
+      "archive_sha256": "b52b51601b6fd08ad2584740fbe22e696d9e7bbd453b7c60a558bf1496a69122"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/run-density-auto-validation.py",
+      "archive": "run-density-auto-validation.py",
+      "source_bytes": 5296,
+      "source_sha256": "e12781393e1af47aa4a36bb3e4bd4d3e377cecb54281aadf6ff127edc5f66711",
+      "archive_sha256": "e12781393e1af47aa4a36bb3e4bd4d3e377cecb54281aadf6ff127edc5f66711"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/finish-density-auto-after-holdout.py",
+      "archive": "finish-density-auto-after-holdout.py",
+      "source_bytes": 5876,
+      "source_sha256": "1757795be3c17314f8f40f3d90ab033ffb0973472c83d03332643d8c9bbd238b",
+      "archive_sha256": "1757795be3c17314f8f40f3d90ab033ffb0973472c83d03332643d8c9bbd238b"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/complete.json",
+      "archive": "controller/complete.json",
+      "source_bytes": 3524,
+      "source_sha256": "db4139d8bcc716a370434e4d8143be79955cd81e99464435cee19193e1520064",
+      "archive_sha256": "db4139d8bcc716a370434e4d8143be79955cd81e99464435cee19193e1520064"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/default-OR30x100-0.50_10.dat-50.log",
+      "archive": "controller/mechanism/default-OR30x100-0.50_10.dat-50.log.gz",
+      "source_bytes": 6578,
+      "source_sha256": "fb5d93502401c1197f665d724a62ea947108ad91c31ca943fa555f373fae6293",
+      "archive_sha256": "ddb53b0dfba7d10cf3bc1802a4de77117e7f63b921888b50f0834a075e8b5107"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/default-OR30x100-0.50_5.dat-50.log",
+      "archive": "controller/mechanism/default-OR30x100-0.50_5.dat-50.log.gz",
+      "source_bytes": 7054,
+      "source_sha256": "5774e7670de14e7144e3fa65616801128dadb5ae8843e69806d097297dc1ab0b",
+      "archive_sha256": "4e7ce8137c49b08cd4524e6feccf306373cb456bcffe48d5e2126fddcdcb2124"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/default-OR30x100-0.50_6.dat-50.log",
+      "archive": "controller/mechanism/default-OR30x100-0.50_6.dat-50.log.gz",
+      "source_bytes": 6567,
+      "source_sha256": "1d8d09293cbe95c8ae9ebcdaf190d0e7c3fd9a40854b6d9c9fdfa2b40ac872a3",
+      "archive_sha256": "f72ba0e35d19f475b45baca396a00a7566df0aded2f0470b39db8c5f7ba1635b"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/default-OR30x100-0.50_7.dat-50.log",
+      "archive": "controller/mechanism/default-OR30x100-0.50_7.dat-50.log.gz",
+      "source_bytes": 6751,
+      "source_sha256": "130c3e503becd614598fca45ef271b9e4a8e93551d0f4bda5cb797505a896f9e",
+      "archive_sha256": "b714cae10cb2fc586784402468af5b85b5f79056c57908dad9ae717c7a8ff49e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/default-OR30x100-0.50_9.dat-50.log",
+      "archive": "controller/mechanism/default-OR30x100-0.50_9.dat-50.log.gz",
+      "source_bytes": 6829,
+      "source_sha256": "b25246e6dd15599081c8d923b4598d41bc2b15647f739545e6aaf8acd2432081",
+      "archive_sha256": "913f846e4482f258dd7d890d1efd51152054207e895d5cbf0cd7556e0afa1c22"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/default-pb6.dat-50.log",
+      "archive": "controller/mechanism/default-pb6.dat-50.log.gz",
+      "source_bytes": 6804,
+      "source_sha256": "a304a1dec138375a2252b50d03ac88f8c6669d316743d4cc61adf1cacd0dae5c",
+      "archive_sha256": "b6172c8deb3302a9b33a8ce0c9c0c2f73e50c03d91976c8ea0d4523619163e01"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/default-sento1.dat-50.log",
+      "archive": "controller/mechanism/default-sento1.dat-50.log.gz",
+      "source_bytes": 6830,
+      "source_sha256": "96b8eabe58e56d713efd898320b17a6d8616b34852d3d918ac0656e6cb4704e8",
+      "archive_sha256": "94badaf7c03327af1f4ad47be8ed7f43ab0f2fb588240a3915e8c3cecee11e69"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/force-OR30x100-0.50_10.dat-50.log",
+      "archive": "controller/mechanism/force-OR30x100-0.50_10.dat-50.log.gz",
+      "source_bytes": 6592,
+      "source_sha256": "f92b04b6d8bb074022df33c8767e12c33bd4a16deb648286546c91550688a7c7",
+      "archive_sha256": "2dcbbc6264d9de4ab4dd5291f8b5bf3a5382036b5ed565e6b11a23e8749b37a5"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/force-OR30x100-0.50_5.dat-50.log",
+      "archive": "controller/mechanism/force-OR30x100-0.50_5.dat-50.log.gz",
+      "source_bytes": 7078,
+      "source_sha256": "41aa69c3d42d8d92e727b50362fa2c3b7f44ce4ec572522f287cd4ee3346a11d",
+      "archive_sha256": "98d1fdf86d717461e52e8c536b7dc976de7c849e1e65e9dcf2e5360295d79740"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/force-OR30x100-0.50_6.dat-50.log",
+      "archive": "controller/mechanism/force-OR30x100-0.50_6.dat-50.log.gz",
+      "source_bytes": 6590,
+      "source_sha256": "598c9cfa6016241c2fca4d00acb30ba21d971854d65dcc1a7a74a9bebf62548a",
+      "archive_sha256": "6d72fee5e818c9ddde5b9b6ad0b81df6b0f26fe82d4c20c68b1f9fa42451025e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/force-OR30x100-0.50_7.dat-50.log",
+      "archive": "controller/mechanism/force-OR30x100-0.50_7.dat-50.log.gz",
+      "source_bytes": 6765,
+      "source_sha256": "b80185a029c72b69d17b5c600c09eff52958f07a490129f18f7fecdd772102c5",
+      "archive_sha256": "21eaa06828d184bea1cbe7ba79ee661aed59e323a06655ee8586648d63ae53eb"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/force-OR30x100-0.50_9.dat-50.log",
+      "archive": "controller/mechanism/force-OR30x100-0.50_9.dat-50.log.gz",
+      "source_bytes": 6843,
+      "source_sha256": "b07f6b01c87c35836a7c32f1d0e69f0ad40ee3c99b900a4835f5310e5616125e",
+      "archive_sha256": "e32f2392ee447cb1df535f38d4cd4011e25f8581b65b1b255d6344a8825147e1"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/force-pb6.dat-50.log",
+      "archive": "controller/mechanism/force-pb6.dat-50.log.gz",
+      "source_bytes": 6830,
+      "source_sha256": "6ec83e521cd4b514f6af84d9237ed91f1685601e9330b497a9456b27ff5c1086",
+      "archive_sha256": "70211887119e376e3a4f9376137c6f1dfad6039fefd019ccc31189c8c250c1e3"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/force-sento1.dat-50.log",
+      "archive": "controller/mechanism/force-sento1.dat-50.log.gz",
+      "source_bytes": 6844,
+      "source_sha256": "9da1f33b643ab900c7e492f01bde8614ca04bff749762f41b4090f96608d7b61",
+      "archive_sha256": "f5424ed1667dfaee6b1d575b79b01eb5dc0810d9073846baa0062a99b3b4066f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/off-OR30x100-0.50_10.dat-50.log",
+      "archive": "controller/mechanism/off-OR30x100-0.50_10.dat-50.log.gz",
+      "source_bytes": 3918,
+      "source_sha256": "7ca6b6ce0258b7a724f96ccd037d7f611c1f41598e2351f37fa1c7b8360ab155",
+      "archive_sha256": "77cc0e59c6d4cca81d19428969e497d184e4401e4313f4b27d3c084780eb3e96"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/off-OR30x100-0.50_5.dat-50.log",
+      "archive": "controller/mechanism/off-OR30x100-0.50_5.dat-50.log.gz",
+      "source_bytes": 4517,
+      "source_sha256": "8f2e2ab815f98cbf260c14c10df634bdba278cdbb852cfdfb5d7419527c7dcdf",
+      "archive_sha256": "081af83c525a86b05305e44e504a3e455bd892014f8d2d4bea40ff0df988b829"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/off-OR30x100-0.50_6.dat-50.log",
+      "archive": "controller/mechanism/off-OR30x100-0.50_6.dat-50.log.gz",
+      "source_bytes": 3890,
+      "source_sha256": "0007ad1b5dab89272a106b667f2e1b146ee7b05f67806e4c0c251c524c552f43",
+      "archive_sha256": "dc78315c2c04b06286236152587401edec6c673cc412cc7221ec47fc29f92bc8"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/off-OR30x100-0.50_7.dat-50.log",
+      "archive": "controller/mechanism/off-OR30x100-0.50_7.dat-50.log.gz",
+      "source_bytes": 4251,
+      "source_sha256": "4f4f8e2d61f0af48042942abfcd92dc0c03968c746ba1271f77b4166ddd67c81",
+      "archive_sha256": "26d141eb93b4aabc16349a97ba84e9ee35927aa997b42739861ce6b126526d2a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/off-OR30x100-0.50_9.dat-50.log",
+      "archive": "controller/mechanism/off-OR30x100-0.50_9.dat-50.log.gz",
+      "source_bytes": 4146,
+      "source_sha256": "20f2aaea96c2880af98d113944bc6165b91f43cac88fb705238005539116a93e",
+      "archive_sha256": "eca7986fe56ba1f47f10d8de84eacf646bef2b6164bec36a5dc887fb4fc0b20f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/off-pb6.dat-50.log",
+      "archive": "controller/mechanism/off-pb6.dat-50.log.gz",
+      "source_bytes": 4002,
+      "source_sha256": "9ad78aaee82f7a7ef07247c245d5c085933d03c15ad2a91aa58b7c9038606324",
+      "archive_sha256": "755d4f6a9a9b0292d87733076575a621f9cfabab3a14cba81f3217e8b78a5ee9"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/mechanism/off-sento1.dat-50.log",
+      "archive": "controller/mechanism/off-sento1.dat-50.log.gz",
+      "source_bytes": 4003,
+      "source_sha256": "e6c5ceb7ab1094a96f40e683f68d1d17dca5c528a2176a0f3d325c261a5a9540",
+      "archive_sha256": "a8f4a627575bf68304a166c1e7b85fe20ac9fc50339e7686c2790dcb2667cfa3"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-final-controller/validation.log",
+      "archive": "controller/validation.log.gz",
+      "source_bytes": 104,
+      "source_sha256": "83dd0aea334bc4ae2bee4561ae9fd2015603c86768dd7c8598e8a24849f4882e",
+      "archive_sha256": "706a41d527240b23e56900656081f2ac9dd814bda6e0b15d986cb32754fcd5c6"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/build.log",
+      "archive": "validation/build.log.gz",
+      "source_bytes": 91991,
+      "source_sha256": "c7423dcc10165d746664c938c8b2acfed483f12cb051b872cb7fe4727d12f71c",
+      "archive_sha256": "cc7b97db0eeefbc9e14cae8d13dc82e75491edd8f633a48f6cbae124075e3bc9"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/capi.log",
+      "archive": "validation/capi.log.gz",
+      "source_bytes": 432,
+      "source_sha256": "493dc0945e465ff8c090a1a6a24de6bcf267c51f87452ca275a2e52c6f121480",
+      "archive_sha256": "e67f7d195302ec583645d9f631c304e046c64024657ed24d5764d82fb4c5500a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/configure.log",
+      "archive": "validation/configure.log.gz",
+      "source_bytes": 1889,
+      "source_sha256": "ea3f8d8b481a062fe439685c42f71e6cbe5c0adc940ca83e28c442c303a804db",
+      "archive_sha256": "3e78b89c7706152ba9fd802bbbcee20f3d34d444a5ebae1273d5e50dc379cc4c"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/focused.log",
+      "archive": "validation/focused.log.gz",
+      "source_bytes": 2794,
+      "source_sha256": "581278178764c75e4b755eb51aa07493392eefa56f3a5296da35f8a196868bbb",
+      "archive_sha256": "2aa4c9506e54384359a864dfaea63c95cbbd5f789207beaf6b18f26eaeb8dd3f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/hbs.log",
+      "archive": "validation/hbs.log.gz",
+      "source_bytes": 38396,
+      "source_sha256": "1eb7897233c5ca04d1dce29a7cc1861ea2affcb88524dd26aa7423769d3e27cf",
+      "archive_sha256": "b252cecab011b93518f8cb1fc3751f090157152fb3fbed0008d0d15c0c609ba2"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/ordinary.log",
+      "archive": "validation/ordinary.log.gz",
+      "source_bytes": 49,
+      "source_sha256": "281a4d5971f6f672b52fb70009c80acd7c020444fae4fd857024da1d29c20be2",
+      "archive_sha256": "3b189399438b5d47a6fcadc132e071f45365a45a0a38f3583c2fc00d13f9c6dd"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/status.json",
+      "archive": "validation/status.json",
+      "source_bytes": 4588,
+      "source_sha256": "4b7e3a2fdf289f8ec9cdfac0f96902f04e5d269eee836935582c5159f9eaa93e",
+      "archive_sha256": "4b7e3a2fdf289f8ec9cdfac0f96902f04e5d269eee836935582c5159f9eaa93e"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-auto-4b8b86f00/manifest.json",
+      "archive": "pin/manifest.json",
+      "source_bytes": 724,
+      "source_sha256": "3991f4c36ec29528abe1c39e8000432aa7925d49ece0e928fb2ece57bd602de5",
+      "archive_sha256": "3991f4c36ec29528abe1c39e8000432aa7925d49ece0e928fb2ece57bd602de5"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-auto-4b8b86f00/source.txt",
+      "archive": "pin/source.txt",
+      "source_bytes": 334,
+      "source_sha256": "252935ca5da95c63d6895df39a66802af8ec8c54e1badda47b2b636cdc5a47d7",
+      "archive_sha256": "252935ca5da95c63d6895df39a66802af8ec8c54e1badda47b2b636cdc5a47d7"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-auto-4b8b86f00/ldd.txt",
+      "archive": "pin/ldd.txt",
+      "source_bytes": 547,
+      "source_sha256": "7e3a870a6ef565de7986a845c12bd8588f893e398c28283d6c8add3c49e3b74f",
+      "archive_sha256": "7e3a870a6ef565de7986a845c12bd8588f893e398c28283d6c8add3c49e3b74f"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-auto-4b8b86f00/highs-bilevel.git-commit",
+      "archive": "pin/highs-bilevel.git-commit",
+      "source_bytes": 41,
+      "source_sha256": "2908a9a0c220644078421ab4475d1f451fc04b380ef78883e223d4c394a86d63",
+      "archive_sha256": "2908a9a0c220644078421ab4475d1f451fc04b380ef78883e223d4c394a86d63"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-auto-4b8b86f00/native-source-sha256.json",
+      "archive": "pin/native-source-sha256.json",
+      "source_bytes": 1648,
+      "source_sha256": "a79cee676680cb7cc20586ff74207259181e420036982aef7dc0a5ef04857a26",
+      "archive_sha256": "a79cee676680cb7cc20586ff74207259181e420036982aef7dc0a5ef04857a26"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-auto-4b8b86f00/CMakeCache.txt",
+      "archive": "pin/CMakeCache.txt.gz",
+      "source_bytes": 26436,
+      "source_sha256": "4072bdc1fe5ccaa508460dad70488690de0c89c887bb254a3b612f13717bc7db",
+      "archive_sha256": "5fb0e4cb47c845365e5d787567a37815dd056a6946e91ac754a0cda162cabea9"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-density-auto-4b8b86f00/highs-bilevel",
+      "archive": "pin/highs-bilevel",
+      "source_bytes": 170,
+      "source_sha256": "b3dad47841b2cd722bf21580c6488b6402c3614b101fc52078073096f9efd97c",
+      "archive_sha256": "b3dad47841b2cd722bf21580c6488b6402c3614b101fc52078073096f9efd97c"
+    }
+  ],
+  "binary_payloads_omitted": true
+}

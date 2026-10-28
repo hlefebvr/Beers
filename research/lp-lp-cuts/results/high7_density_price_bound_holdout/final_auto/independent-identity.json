@@ -1,0 +1,1901 @@
+{
+  "capture_outcomes": 21,
+  "default_caps": 105,
+  "forced_caps": 105,
+  "off_rows": 0,
+  "exact_original_pin_identity_and_recertification": true,
+  "other_experimental_families_active": false,
+  "lp_calls": 0,
+  "checks": [
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF0",
+      "cap": "2530896128620885/2251799813685248",
+      "exact_high_capacity": "24392",
+      "rhs": "24744",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF1",
+      "cap": "2345842497319435/2251799813685248",
+      "exact_high_capacity": "25375",
+      "rhs": "26133",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF2",
+      "cap": "2442143338606011/2251799813685248",
+      "exact_high_capacity": "24027",
+      "rhs": "24073",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF3",
+      "cap": "2526772068161665/2251799813685248",
+      "exact_high_capacity": "23699",
+      "rhs": "23986",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF4",
+      "cap": "5346690552873505/4503599627370496",
+      "exact_high_capacity": "22352",
+      "rhs": "22537",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF5",
+      "cap": "4527209586098521/4503599627370496",
+      "exact_high_capacity": "24572",
+      "rhs": "24753",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF6",
+      "cap": "1294426326019705/1125899906842624",
+      "exact_high_capacity": "23242",
+      "rhs": "23607",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF7",
+      "cap": "4943236733851903/4503599627370496",
+      "exact_high_capacity": "25455",
+      "rhs": "25730",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF8",
+      "cap": "4810253273559943/4503599627370496",
+      "exact_high_capacity": "25515",
+      "rhs": "26210",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF9",
+      "cap": "8915496999885033/9007199254740992",
+      "exact_high_capacity": "26892",
+      "rhs": "27104",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF10",
+      "cap": "2295011323969187/2251799813685248",
+      "exact_high_capacity": "25345",
+      "rhs": "26177",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF11",
+      "cap": "5351427536495513/4503599627370496",
+      "exact_high_capacity": "22002",
+      "rhs": "22213",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF12",
+      "cap": "2477245024713807/2251799813685248",
+      "exact_high_capacity": "24615",
+      "rhs": "25391",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF13",
+      "cap": "4407455365662587/4503599627370496",
+      "exact_high_capacity": "26154",
+      "rhs": "26596",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "resource": "KF14",
+      "cap": "4949596576475003/4503599627370496",
+      "exact_high_capacity": "24348",
+      "rhs": "24979",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF0",
+      "cap": "654541017271605/562949953421312",
+      "exact_high_capacity": "24012",
+      "rhs": "24117",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF1",
+      "cap": "2650587264044953/2251799813685248",
+      "exact_high_capacity": "23649",
+      "rhs": "23903",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF2",
+      "cap": "2521752422928217/2251799813685248",
+      "exact_high_capacity": "24151",
+      "rhs": "24550",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF3",
+      "cap": "2386522879461289/2251799813685248",
+      "exact_high_capacity": "25000",
+      "rhs": "25312",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF4",
+      "cap": "282931886527999/281474976710656",
+      "exact_high_capacity": "24957",
+      "rhs": "25049",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF5",
+      "cap": "4950385304688999/4503599627370496",
+      "exact_high_capacity": "25257",
+      "rhs": "25539",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF6",
+      "cap": "5059459531000609/4503599627370496",
+      "exact_high_capacity": "23454",
+      "rhs": "24006",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF7",
+      "cap": "4624427910056047/4503599627370496",
+      "exact_high_capacity": "26358",
+      "rhs": "26562",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF8",
+      "cap": "2624073169979987/2251799813685248",
+      "exact_high_capacity": "24085",
+      "rhs": "24166",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF9",
+      "cap": "5001948766464773/4503599627370496",
+      "exact_high_capacity": "23563",
+      "rhs": "23843",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF10",
+      "cap": "4995679396631881/4503599627370496",
+      "exact_high_capacity": "22255",
+      "rhs": "22290",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF11",
+      "cap": "1247438330950191/1125899906842624",
+      "exact_high_capacity": "24014",
+      "rhs": "24774",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF12",
+      "cap": "653112866553393/562949953421312",
+      "exact_high_capacity": "23638",
+      "rhs": "24281",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF13",
+      "cap": "1289022413030847/1125899906842624",
+      "exact_high_capacity": "23280",
+      "rhs": "23845",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "resource": "KF14",
+      "cap": "2398996741700835/2251799813685248",
+      "exact_high_capacity": "26963",
+      "rhs": "27023",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF0",
+      "cap": "613452060060691/562949953421312",
+      "exact_high_capacity": "25164",
+      "rhs": "25475",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF1",
+      "cap": "2263362328774775/2251799813685248",
+      "exact_high_capacity": "26710",
+      "rhs": "26786",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF2",
+      "cap": "4299537684296807/4503599627370496",
+      "exact_high_capacity": "26192",
+      "rhs": "26419",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF3",
+      "cap": "2581714670108901/2251799813685248",
+      "exact_high_capacity": "23072",
+      "rhs": "23400",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF4",
+      "cap": "4974046067318823/4503599627370496",
+      "exact_high_capacity": "23852",
+      "rhs": "24058",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF5",
+      "cap": "2325815989609163/2251799813685248",
+      "exact_high_capacity": "26062",
+      "rhs": "26386",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF6",
+      "cap": "2491991793811675/2251799813685248",
+      "exact_high_capacity": "24610",
+      "rhs": "24669",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF7",
+      "cap": "5061738042728379/4503599627370496",
+      "exact_high_capacity": "24328",
+      "rhs": "24400",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF8",
+      "cap": "294863720071893/281474976710656",
+      "exact_high_capacity": "23291",
+      "rhs": "23998",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF9",
+      "cap": "8741680909363141/9007199254740992",
+      "exact_high_capacity": "24184",
+      "rhs": "25037",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF10",
+      "cap": "4988197482011533/4503599627370496",
+      "exact_high_capacity": "26400",
+      "rhs": "26564",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF11",
+      "cap": "2327672731595221/2251799813685248",
+      "exact_high_capacity": "24424",
+      "rhs": "25116",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF12",
+      "cap": "2295771238618465/2251799813685248",
+      "exact_high_capacity": "24894",
+      "rhs": "25556",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF13",
+      "cap": "2582483702408257/2251799813685248",
+      "exact_high_capacity": "22541",
+      "rhs": "22933",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "resource": "KF14",
+      "cap": "4917551752588383/4503599627370496",
+      "exact_high_capacity": "24879",
+      "rhs": "25244",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF0",
+      "cap": "2641462343840433/2251799813685248",
+      "exact_high_capacity": "24063",
+      "rhs": "24438",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF1",
+      "cap": "4857815328399637/4503599627370496",
+      "exact_high_capacity": "22304",
+      "rhs": "22935",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF2",
+      "cap": "2321264075289935/2251799813685248",
+      "exact_high_capacity": "24491",
+      "rhs": "24974",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF3",
+      "cap": "5058062898076915/4503599627370496",
+      "exact_high_capacity": "23006",
+      "rhs": "23454",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF4",
+      "cap": "5069015055040369/4503599627370496",
+      "exact_high_capacity": "21926",
+      "rhs": "22476",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF5",
+      "cap": "4921567110189105/4503599627370496",
+      "exact_high_capacity": "25813",
+      "rhs": "26163",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF6",
+      "cap": "38300936516281/35184372088832",
+      "exact_high_capacity": "24480",
+      "rhs": "24946",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF7",
+      "cap": "2390094595300097/2251799813685248",
+      "exact_high_capacity": "24007",
+      "rhs": "24144",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF8",
+      "cap": "2446446916224143/2251799813685248",
+      "exact_high_capacity": "26480",
+      "rhs": "27058",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF9",
+      "cap": "4615894106268187/4503599627370496",
+      "exact_high_capacity": "23985",
+      "rhs": "24617",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF10",
+      "cap": "579257067941073/562949953421312",
+      "exact_high_capacity": "23949",
+      "rhs": "24718",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF11",
+      "cap": "2332221235602579/2251799813685248",
+      "exact_high_capacity": "25798",
+      "rhs": "25925",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF12",
+      "cap": "8994654408982301/9007199254740992",
+      "exact_high_capacity": "23861",
+      "rhs": "24119",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF13",
+      "cap": "4907981881734637/4503599627370496",
+      "exact_high_capacity": "24173",
+      "rhs": "24903",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "resource": "KF14",
+      "cap": "2591850614278601/2251799813685248",
+      "exact_high_capacity": "22834",
+      "rhs": "22895",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF0",
+      "cap": "2474592728113471/2251799813685248",
+      "exact_high_capacity": "26572",
+      "rhs": "26592",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF1",
+      "cap": "5198404618970433/4503599627370496",
+      "exact_high_capacity": "24963",
+      "rhs": "25494",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF2",
+      "cap": "5292602352785793/4503599627370496",
+      "exact_high_capacity": "25210",
+      "rhs": "25829",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF3",
+      "cap": "2555701251954965/2251799813685248",
+      "exact_high_capacity": "23639",
+      "rhs": "23902",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF4",
+      "cap": "4522582133702933/4503599627370496",
+      "exact_high_capacity": "26160",
+      "rhs": "26644",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF5",
+      "cap": "2539623850020957/2251799813685248",
+      "exact_high_capacity": "26680",
+      "rhs": "26944",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF6",
+      "cap": "321588560348165/281474976710656",
+      "exact_high_capacity": "23551",
+      "rhs": "23675",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF7",
+      "cap": "1365102084853145/1125899906842624",
+      "exact_high_capacity": "23292",
+      "rhs": "23682",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF8",
+      "cap": "1316455975146741/1125899906842624",
+      "exact_high_capacity": "25037",
+      "rhs": "25358",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF9",
+      "cap": "4691550815671673/4503599627370496",
+      "exact_high_capacity": "27092",
+      "rhs": "27204",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF10",
+      "cap": "632039265886655/562949953421312",
+      "exact_high_capacity": "22625",
+      "rhs": "22982",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF11",
+      "cap": "2681155333715769/2251799813685248",
+      "exact_high_capacity": "24030",
+      "rhs": "24422",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF12",
+      "cap": "2749985613173135/2251799813685248",
+      "exact_high_capacity": "21981",
+      "rhs": "22384",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF13",
+      "cap": "4794154442039561/4503599627370496",
+      "exact_high_capacity": "24182",
+      "rhs": "24510",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "resource": "KF14",
+      "cap": "4834087659727287/4503599627370496",
+      "exact_high_capacity": "25077",
+      "rhs": "25827",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF0",
+      "cap": "7096581231008055/72057594037927936",
+      "exact_high_capacity": "2561",
+      "rhs": "3323",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF1",
+      "cap": "3626024539381813/72057594037927936",
+      "exact_high_capacity": "4647",
+      "rhs": "4766",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF2",
+      "cap": "6318483059295921/36028797018963968",
+      "exact_high_capacity": "2422",
+      "rhs": "2590",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF3",
+      "cap": "1997564350849817/18014398509481984",
+      "exact_high_capacity": "3157",
+      "rhs": "3573",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF4",
+      "cap": "6550690367084359/72057594037927936",
+      "exact_high_capacity": "2840",
+      "rhs": "2888",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF5",
+      "cap": "7387608221554127/72057594037927936",
+      "exact_high_capacity": "3366",
+      "rhs": "3578",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF6",
+      "cap": "2052661054651859/18014398509481984",
+      "exact_high_capacity": "3163",
+      "rhs": "3478",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF7",
+      "cap": "1683838436346239/18014398509481984",
+      "exact_high_capacity": "3660",
+      "rhs": "4189",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF8",
+      "cap": "8229418817702077/36028797018963968",
+      "exact_high_capacity": "1696",
+      "rhs": "1748",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF9",
+      "cap": "279789497808197/1125899906842624",
+      "exact_high_capacity": "1788",
+      "rhs": "2039",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF10",
+      "cap": "8821865936742207/36028797018963968",
+      "exact_high_capacity": "1959",
+      "rhs": "2660",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF11",
+      "cap": "7195020567125443/72057594037927936",
+      "exact_high_capacity": "4175",
+      "rhs": "4645",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF12",
+      "cap": "6294994274688873/72057594037927936",
+      "exact_high_capacity": "3223",
+      "rhs": "3578",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF13",
+      "cap": "4383325453345765/36028797018963968",
+      "exact_high_capacity": "3873",
+      "rhs": "4418",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "resource": "KF14",
+      "cap": "4571835985360959/18014398509481984",
+      "exact_high_capacity": "2113",
+      "rhs": "2211",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF0",
+      "cap": "7096581231008055/72057594037927936",
+      "exact_high_capacity": "5529",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF1",
+      "cap": "8391180082050759/72057594037927936",
+      "exact_high_capacity": "5694",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF2",
+      "cap": "7298937327117701/36028797018963968",
+      "exact_high_capacity": "5825",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF3",
+      "cap": "1997564350849817/18014398509481984",
+      "exact_high_capacity": "5880",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF4",
+      "cap": "2272844671757073/18014398509481984",
+      "exact_high_capacity": "3908",
+      "rhs": "4000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF5",
+      "cap": "5531980644644075/36028797018963968",
+      "exact_high_capacity": "5841",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF6",
+      "cap": "4857815328399637/36028797018963968",
+      "exact_high_capacity": "5861",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF7",
+      "cap": "1683838436346239/18014398509481984",
+      "exact_high_capacity": "5631",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF8",
+      "cap": "8229418817702077/36028797018963968",
+      "exact_high_capacity": "5948",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF9",
+      "cap": "279789497808197/1125899906842624",
+      "exact_high_capacity": "5821",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF10",
+      "cap": "8821865936742207/36028797018963968",
+      "exact_high_capacity": "5299",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF11",
+      "cap": "7356665359893167/72057594037927936",
+      "exact_high_capacity": "5898",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF12",
+      "cap": "6294994274688873/72057594037927936",
+      "exact_high_capacity": "5931",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF13",
+      "cap": "4383325453345765/36028797018963968",
+      "exact_high_capacity": "5554",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "resource": "KF14",
+      "cap": "4571835985360959/18014398509481984",
+      "exact_high_capacity": "3954",
+      "rhs": "4000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF0",
+      "cap": "2530896128620885/2251799813685248",
+      "exact_high_capacity": "24392",
+      "rhs": "24744",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF1",
+      "cap": "2345842497319435/2251799813685248",
+      "exact_high_capacity": "25375",
+      "rhs": "26133",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF2",
+      "cap": "2442143338606011/2251799813685248",
+      "exact_high_capacity": "24027",
+      "rhs": "24073",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF3",
+      "cap": "2526772068161665/2251799813685248",
+      "exact_high_capacity": "23699",
+      "rhs": "23986",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF4",
+      "cap": "5346690552873505/4503599627370496",
+      "exact_high_capacity": "22352",
+      "rhs": "22537",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF5",
+      "cap": "4527209586098521/4503599627370496",
+      "exact_high_capacity": "24572",
+      "rhs": "24753",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF6",
+      "cap": "1294426326019705/1125899906842624",
+      "exact_high_capacity": "23242",
+      "rhs": "23607",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF7",
+      "cap": "4943236733851903/4503599627370496",
+      "exact_high_capacity": "25455",
+      "rhs": "25730",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF8",
+      "cap": "4810253273559943/4503599627370496",
+      "exact_high_capacity": "25515",
+      "rhs": "26210",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF9",
+      "cap": "8915496999885033/9007199254740992",
+      "exact_high_capacity": "26892",
+      "rhs": "27104",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF10",
+      "cap": "2295011323969187/2251799813685248",
+      "exact_high_capacity": "25345",
+      "rhs": "26177",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF11",
+      "cap": "5351427536495513/4503599627370496",
+      "exact_high_capacity": "22002",
+      "rhs": "22213",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF12",
+      "cap": "2477245024713807/2251799813685248",
+      "exact_high_capacity": "24615",
+      "rhs": "25391",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF13",
+      "cap": "4407455365662587/4503599627370496",
+      "exact_high_capacity": "26154",
+      "rhs": "26596",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "resource": "KF14",
+      "cap": "4949596576475003/4503599627370496",
+      "exact_high_capacity": "24348",
+      "rhs": "24979",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF0",
+      "cap": "654541017271605/562949953421312",
+      "exact_high_capacity": "24012",
+      "rhs": "24117",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF1",
+      "cap": "2650587264044953/2251799813685248",
+      "exact_high_capacity": "23649",
+      "rhs": "23903",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF2",
+      "cap": "2521752422928217/2251799813685248",
+      "exact_high_capacity": "24151",
+      "rhs": "24550",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF3",
+      "cap": "2386522879461289/2251799813685248",
+      "exact_high_capacity": "25000",
+      "rhs": "25312",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF4",
+      "cap": "282931886527999/281474976710656",
+      "exact_high_capacity": "24957",
+      "rhs": "25049",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF5",
+      "cap": "4950385304688999/4503599627370496",
+      "exact_high_capacity": "25257",
+      "rhs": "25539",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF6",
+      "cap": "5059459531000609/4503599627370496",
+      "exact_high_capacity": "23454",
+      "rhs": "24006",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF7",
+      "cap": "4624427910056047/4503599627370496",
+      "exact_high_capacity": "26358",
+      "rhs": "26562",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF8",
+      "cap": "2624073169979987/2251799813685248",
+      "exact_high_capacity": "24085",
+      "rhs": "24166",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF9",
+      "cap": "5001948766464773/4503599627370496",
+      "exact_high_capacity": "23563",
+      "rhs": "23843",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF10",
+      "cap": "4995679396631881/4503599627370496",
+      "exact_high_capacity": "22255",
+      "rhs": "22290",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF11",
+      "cap": "1247438330950191/1125899906842624",
+      "exact_high_capacity": "24014",
+      "rhs": "24774",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF12",
+      "cap": "653112866553393/562949953421312",
+      "exact_high_capacity": "23638",
+      "rhs": "24281",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF13",
+      "cap": "1289022413030847/1125899906842624",
+      "exact_high_capacity": "23280",
+      "rhs": "23845",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "resource": "KF14",
+      "cap": "2398996741700835/2251799813685248",
+      "exact_high_capacity": "26963",
+      "rhs": "27023",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF0",
+      "cap": "613452060060691/562949953421312",
+      "exact_high_capacity": "25164",
+      "rhs": "25475",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF1",
+      "cap": "2263362328774775/2251799813685248",
+      "exact_high_capacity": "26710",
+      "rhs": "26786",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF2",
+      "cap": "4299537684296807/4503599627370496",
+      "exact_high_capacity": "26192",
+      "rhs": "26419",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF3",
+      "cap": "2581714670108901/2251799813685248",
+      "exact_high_capacity": "23072",
+      "rhs": "23400",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF4",
+      "cap": "4974046067318823/4503599627370496",
+      "exact_high_capacity": "23852",
+      "rhs": "24058",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF5",
+      "cap": "2325815989609163/2251799813685248",
+      "exact_high_capacity": "26062",
+      "rhs": "26386",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF6",
+      "cap": "2491991793811675/2251799813685248",
+      "exact_high_capacity": "24610",
+      "rhs": "24669",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF7",
+      "cap": "5061738042728379/4503599627370496",
+      "exact_high_capacity": "24328",
+      "rhs": "24400",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF8",
+      "cap": "294863720071893/281474976710656",
+      "exact_high_capacity": "23291",
+      "rhs": "23998",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF9",
+      "cap": "8741680909363141/9007199254740992",
+      "exact_high_capacity": "24184",
+      "rhs": "25037",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF10",
+      "cap": "4988197482011533/4503599627370496",
+      "exact_high_capacity": "26400",
+      "rhs": "26564",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF11",
+      "cap": "2327672731595221/2251799813685248",
+      "exact_high_capacity": "24424",
+      "rhs": "25116",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF12",
+      "cap": "2295771238618465/2251799813685248",
+      "exact_high_capacity": "24894",
+      "rhs": "25556",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF13",
+      "cap": "2582483702408257/2251799813685248",
+      "exact_high_capacity": "22541",
+      "rhs": "22933",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "resource": "KF14",
+      "cap": "4917551752588383/4503599627370496",
+      "exact_high_capacity": "24879",
+      "rhs": "25244",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF0",
+      "cap": "2641462343840433/2251799813685248",
+      "exact_high_capacity": "24063",
+      "rhs": "24438",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF1",
+      "cap": "4857815328399637/4503599627370496",
+      "exact_high_capacity": "22304",
+      "rhs": "22935",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF2",
+      "cap": "2321264075289935/2251799813685248",
+      "exact_high_capacity": "24491",
+      "rhs": "24974",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF3",
+      "cap": "5058062898076915/4503599627370496",
+      "exact_high_capacity": "23006",
+      "rhs": "23454",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF4",
+      "cap": "5069015055040369/4503599627370496",
+      "exact_high_capacity": "21926",
+      "rhs": "22476",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF5",
+      "cap": "4921567110189105/4503599627370496",
+      "exact_high_capacity": "25813",
+      "rhs": "26163",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF6",
+      "cap": "38300936516281/35184372088832",
+      "exact_high_capacity": "24480",
+      "rhs": "24946",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF7",
+      "cap": "2390094595300097/2251799813685248",
+      "exact_high_capacity": "24007",
+      "rhs": "24144",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF8",
+      "cap": "2446446916224143/2251799813685248",
+      "exact_high_capacity": "26480",
+      "rhs": "27058",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF9",
+      "cap": "4615894106268187/4503599627370496",
+      "exact_high_capacity": "23985",
+      "rhs": "24617",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF10",
+      "cap": "579257067941073/562949953421312",
+      "exact_high_capacity": "23949",
+      "rhs": "24718",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF11",
+      "cap": "2332221235602579/2251799813685248",
+      "exact_high_capacity": "25798",
+      "rhs": "25925",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF12",
+      "cap": "8994654408982301/9007199254740992",
+      "exact_high_capacity": "23861",
+      "rhs": "24119",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF13",
+      "cap": "4907981881734637/4503599627370496",
+      "exact_high_capacity": "24173",
+      "rhs": "24903",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "resource": "KF14",
+      "cap": "2591850614278601/2251799813685248",
+      "exact_high_capacity": "22834",
+      "rhs": "22895",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF0",
+      "cap": "2474592728113471/2251799813685248",
+      "exact_high_capacity": "26572",
+      "rhs": "26592",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF1",
+      "cap": "5198404618970433/4503599627370496",
+      "exact_high_capacity": "24963",
+      "rhs": "25494",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF2",
+      "cap": "5292602352785793/4503599627370496",
+      "exact_high_capacity": "25210",
+      "rhs": "25829",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF3",
+      "cap": "2555701251954965/2251799813685248",
+      "exact_high_capacity": "23639",
+      "rhs": "23902",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF4",
+      "cap": "4522582133702933/4503599627370496",
+      "exact_high_capacity": "26160",
+      "rhs": "26644",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF5",
+      "cap": "2539623850020957/2251799813685248",
+      "exact_high_capacity": "26680",
+      "rhs": "26944",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF6",
+      "cap": "321588560348165/281474976710656",
+      "exact_high_capacity": "23551",
+      "rhs": "23675",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF7",
+      "cap": "1365102084853145/1125899906842624",
+      "exact_high_capacity": "23292",
+      "rhs": "23682",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF8",
+      "cap": "1316455975146741/1125899906842624",
+      "exact_high_capacity": "25037",
+      "rhs": "25358",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF9",
+      "cap": "4691550815671673/4503599627370496",
+      "exact_high_capacity": "27092",
+      "rhs": "27204",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF10",
+      "cap": "632039265886655/562949953421312",
+      "exact_high_capacity": "22625",
+      "rhs": "22982",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF11",
+      "cap": "2681155333715769/2251799813685248",
+      "exact_high_capacity": "24030",
+      "rhs": "24422",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF12",
+      "cap": "2749985613173135/2251799813685248",
+      "exact_high_capacity": "21981",
+      "rhs": "22384",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF13",
+      "cap": "4794154442039561/4503599627370496",
+      "exact_high_capacity": "24182",
+      "rhs": "24510",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "resource": "KF14",
+      "cap": "4834087659727287/4503599627370496",
+      "exact_high_capacity": "25077",
+      "rhs": "25827",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF0",
+      "cap": "7096581231008055/72057594037927936",
+      "exact_high_capacity": "2561",
+      "rhs": "3323",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF1",
+      "cap": "3626024539381813/72057594037927936",
+      "exact_high_capacity": "4647",
+      "rhs": "4766",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF2",
+      "cap": "6318483059295921/36028797018963968",
+      "exact_high_capacity": "2422",
+      "rhs": "2590",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF3",
+      "cap": "1997564350849817/18014398509481984",
+      "exact_high_capacity": "3157",
+      "rhs": "3573",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF4",
+      "cap": "6550690367084359/72057594037927936",
+      "exact_high_capacity": "2840",
+      "rhs": "2888",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF5",
+      "cap": "7387608221554127/72057594037927936",
+      "exact_high_capacity": "3366",
+      "rhs": "3578",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF6",
+      "cap": "2052661054651859/18014398509481984",
+      "exact_high_capacity": "3163",
+      "rhs": "3478",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF7",
+      "cap": "1683838436346239/18014398509481984",
+      "exact_high_capacity": "3660",
+      "rhs": "4189",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF8",
+      "cap": "8229418817702077/36028797018963968",
+      "exact_high_capacity": "1696",
+      "rhs": "1748",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF9",
+      "cap": "279789497808197/1125899906842624",
+      "exact_high_capacity": "1788",
+      "rhs": "2039",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF10",
+      "cap": "8821865936742207/36028797018963968",
+      "exact_high_capacity": "1959",
+      "rhs": "2660",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF11",
+      "cap": "7195020567125443/72057594037927936",
+      "exact_high_capacity": "4175",
+      "rhs": "4645",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF12",
+      "cap": "6294994274688873/72057594037927936",
+      "exact_high_capacity": "3223",
+      "rhs": "3578",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF13",
+      "cap": "4383325453345765/36028797018963968",
+      "exact_high_capacity": "3873",
+      "rhs": "4418",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "resource": "KF14",
+      "cap": "4571835985360959/18014398509481984",
+      "exact_high_capacity": "2113",
+      "rhs": "2211",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF0",
+      "cap": "7096581231008055/72057594037927936",
+      "exact_high_capacity": "5529",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF1",
+      "cap": "8391180082050759/72057594037927936",
+      "exact_high_capacity": "5694",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF2",
+      "cap": "7298937327117701/36028797018963968",
+      "exact_high_capacity": "5825",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF3",
+      "cap": "1997564350849817/18014398509481984",
+      "exact_high_capacity": "5880",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF4",
+      "cap": "2272844671757073/18014398509481984",
+      "exact_high_capacity": "3908",
+      "rhs": "4000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF5",
+      "cap": "5531980644644075/36028797018963968",
+      "exact_high_capacity": "5841",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF6",
+      "cap": "4857815328399637/36028797018963968",
+      "exact_high_capacity": "5861",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF7",
+      "cap": "1683838436346239/18014398509481984",
+      "exact_high_capacity": "5631",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF8",
+      "cap": "8229418817702077/36028797018963968",
+      "exact_high_capacity": "5948",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF9",
+      "cap": "279789497808197/1125899906842624",
+      "exact_high_capacity": "5821",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF10",
+      "cap": "8821865936742207/36028797018963968",
+      "exact_high_capacity": "5299",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF11",
+      "cap": "7356665359893167/72057594037927936",
+      "exact_high_capacity": "5898",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF12",
+      "cap": "6294994274688873/72057594037927936",
+      "exact_high_capacity": "5931",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF13",
+      "cap": "4383325453345765/36028797018963968",
+      "exact_high_capacity": "5554",
+      "rhs": "6000",
+      "identical_and_valid": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "resource": "KF14",
+      "cap": "4571835985360959/18014398509481984",
+      "exact_high_capacity": "3954",
+      "rhs": "4000",
+      "identical_and_valid": true
+    }
+  ]
+}

@@ -1,0 +1,155 @@
+{
+  "head": "4b8b86f005ad15c868cfbbb3ff9316308df6f281",
+  "pin": "/home/tkleinert/bench-pins/lp-density-auto-4b8b86f00",
+  "checks": [
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "default",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "default",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "default",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "default",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "default",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "default",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "default",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "force",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "force",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "force",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "force",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "force",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "force",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "force",
+      "exit": 3,
+      "rows": 15,
+      "identical_to_timing_pin": true
+    },
+    {
+      "instance": "OR30x100-0.50_10.dat-50",
+      "mode": "off",
+      "exit": 3,
+      "rows": 0,
+      "identical_to_timing_pin": false
+    },
+    {
+      "instance": "OR30x100-0.50_5.dat-50",
+      "mode": "off",
+      "exit": 3,
+      "rows": 0,
+      "identical_to_timing_pin": false
+    },
+    {
+      "instance": "OR30x100-0.50_6.dat-50",
+      "mode": "off",
+      "exit": 3,
+      "rows": 0,
+      "identical_to_timing_pin": false
+    },
+    {
+      "instance": "OR30x100-0.50_7.dat-50",
+      "mode": "off",
+      "exit": 3,
+      "rows": 0,
+      "identical_to_timing_pin": false
+    },
+    {
+      "instance": "OR30x100-0.50_9.dat-50",
+      "mode": "off",
+      "exit": 3,
+      "rows": 0,
+      "identical_to_timing_pin": false
+    },
+    {
+      "instance": "pb6.dat-50",
+      "mode": "off",
+      "exit": 3,
+      "rows": 0,
+      "identical_to_timing_pin": false
+    },
+    {
+      "instance": "sento1.dat-50",
+      "mode": "off",
+      "exit": 3,
+      "rows": 0,
+      "identical_to_timing_pin": false
+    }
+  ],
+  "status": "full automatic build/tests pass; all105 default and105 forced caps exactly match certified timing pin; off emits zero rows",
+  "holdout_gate_sha256": "37a40f08d8548dba289b9b0bb35bcf63b359f6d37ee86044ebc6b6da080b9ec1"
+}

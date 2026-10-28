@@ -8,8 +8,10 @@ private-library pin
 density solves 21/21 against control's 20/21, pooled common-solved timing
 ratios are 0.892750/0.895643 at shifts 1/10, and all reference/pair guards
 pass. The five OR cases improve across seeds, while sento1 regresses on
-all three. This is promising selected-cohort evidence, with a new seed
-holdout required before activation; no family-wide benefit is established.
+all three. The [completed seed holdout and six-seed audit](../high7_density_price_bound_holdout/README.md)
+confirms the selected OR benefit and retains all regressions: combined
+OR30/30 versus26/30, common timing ratios0.80427/0.80464; all seven42/42
+versus38/42. Same cases/new seeds do not establish a family-wide benefit.
 
 The frozen cohort has seven 15-resource cases: OR30x100-0.50 variants 5,
 6, 7, 9 and 10, pb6 and sento1, each with the `.dat-50` suffix. The arms
@@ -18,7 +20,7 @@ are control and `HBS_DENSITY_RESOURCE_PRICE_BOUND=1`, paired at seeds 0,
 three concurrent jobs, and one solver thread. The remaining experimental
 families are disabled by the plan. There are no candidate, branch or plunge
 changes. This is known rowwise continuous-knapsack dual-bound machinery;
-the producer remains default off.
+the frozen timing pin keeps the producer default off; the separately validated final implementation uses structural automatic activation for at least three resources.
 
 Before the first mechanism or timing run, the
 [scheduling record](evidence/density-price-bound-scheduling.json) froze the

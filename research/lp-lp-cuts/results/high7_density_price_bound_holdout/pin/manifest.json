@@ -1,0 +1,10 @@
+{
+  "native-source-sha256.json": "6441af28838b563a23c6669d0aae389493537a37aa67057446fd3fcfc456f1bb",
+  "highs-bilevel.real": "93e4575d069e5db8feac9434fc66c81463f358f51f97c06514e3e175fcbbb1a8",
+  "source.txt": "e0731c504af0efc5c796b471d140dcc8e71ff063096c395a01dd0498ff40ec72",
+  "highs-bilevel.git-commit": "c71a8c5d0ef38a316ebf13e2d5fe24bbf69b5729dcc007516b3ce7af224db3ee",
+  "CMakeCache.txt": "4072bdc1fe5ccaa508460dad70488690de0c89c887bb254a3b612f13717bc7db",
+  "highs-bilevel": "7c60938e711386dc6a48bb05ae31d1d7d1c1cca50269d0505c7936d7a15cecb6",
+  "ldd.txt": "a1c70bda7c7563e6489d5c5215edd617d535fbd64b8b1a5d88804a1db0653a78",
+  "libhighs.so.1.15.1": "9863f0297de818f9f74d01dac1fc15c005e46640e007ff735af7e68a7744476d"
+}

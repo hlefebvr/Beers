@@ -1,0 +1,60 @@
+{
+  "all84_raw_reports_reparsed": true,
+  "all_regressions_retained": true,
+  "files": [
+    {
+      "phase": "initial",
+      "file": "audit.json",
+      "sha256": "c881c62361ca72073a37ae21cc0988105de19d2efabbe27b48b125e62db274d9",
+      "byte_identical": true
+    },
+    {
+      "phase": "initial",
+      "file": "all-outcomes.md",
+      "sha256": "32dfd68d54f1e038bb46f9996b5b547e2dd2ae4134588916798c841d09e8667f",
+      "byte_identical": true
+    },
+    {
+      "phase": "initial",
+      "file": "paired-metrics.md",
+      "sha256": "9e859377cdd0c58a76f68c831bb42d5341c4300cf5d32f3a93ad02d4bdb1c4cd",
+      "byte_identical": true
+    },
+    {
+      "phase": "holdout",
+      "file": "audit.json",
+      "sha256": "a66c2ab410bffc8feeb089dabef91539fff3b67ef91a7362309d4f8115962f47",
+      "byte_identical": true
+    },
+    {
+      "phase": "holdout",
+      "file": "all-outcomes.md",
+      "sha256": "6d6b2bd2203e01f1e294937d803d80640a83c6de286b91418dbbee0885648dd6",
+      "byte_identical": true
+    },
+    {
+      "phase": "holdout",
+      "file": "paired-metrics.md",
+      "sha256": "a7d916e89cf6b8118d46cb6b69d5404b41f83b78e6fc8747d23b25dcb168e63d",
+      "byte_identical": true
+    },
+    {
+      "phase": "combined",
+      "file": "combined-audit.json",
+      "sha256": "37d0e897d94fa96350ee241047b468a4fb9e2be71b0d9337f571ef2ba4ebe2f6",
+      "byte_identical": true
+    },
+    {
+      "phase": "combined",
+      "file": "all-paired-metrics.md",
+      "sha256": "ae4b2bd259564a50a7c4c85c7aa2120d281e0e441124bd426a9bb1419f0ceb40",
+      "byte_identical": true
+    },
+    {
+      "phase": "combined",
+      "file": "all-case-seed-outcomes.md",
+      "sha256": "3612652e5a44fc2f235c318237a63514fbfeec9aed7e35eb02b24187a3aa8ee6",
+      "byte_identical": true
+    }
+  ]
+}

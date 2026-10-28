@@ -1,0 +1,113 @@
+{
+  "head": "4b8b86f005ad15c868cfbbb3ff9316308df6f281",
+  "native_hashes": {
+    "cmake/sources.cmake": "836f8fa4c40e715d8f453190cbd5222a41bb39df99065ef813bb512a50e39caf",
+    "check/bilevel/CMakeLists.txt": "7f27731cb67251eeee488842e1a3b6b241af8452b42548db23116b9568aac1af",
+    "check/bilevel/TestDensityResourcePriceBound.cpp": "02411e737db1ed8360d69fc064d2797c0ce17acaa0d935a8ccc91c4a29112903",
+    "check/bilevel/TestResourceCorePriceFloor.cpp": "f0830eeb09961c2582667903275d71172b90b14104508a2b861d9ffb879d80f9",
+    "check/bilevel/reference_optima.txt": "a1bfb0e1761bdbd34defabfbaaa0ae4678187d36cb2260d1174da0a85a0fd9ed",
+    "check/bilevel/instances/experimental-cuts/packing_density_auto_3.mps": "1fd306aeb5e16f97aea7280e2e8a64046edea8f907790a3daa3fc5a62a55000c",
+    "check/bilevel/instances/experimental-cuts/packing_density_auto_3.aux": "40cb263471b34fdc5e43c4ac5153e8f5ed809bd909323bc97f0cf80b074152a3",
+    "highs/bilevel/core/density_resource_price_bound.h": "4b0d04f994d7648c36af78a6cfd56b1964ed48949e631ffa8f59fbb9b96bf80e",
+    "highs/bilevel/core/density_resource_price_bound.cpp": "d8e366dd0819329fdd03c1c8a254ed4cf986c7de510f26e38f485b57064e5a8a",
+    "highs/bilevel/core/kkt_reformulation.h": "fedd639a78fc08a8472d146fbc3e21a8bca4b531154ba18bc0a1e4dce6d0721f",
+    "highs/bilevel/core/kkt_reformulation.cpp": "45b9b2d68543997e56069d7e4473dc385a8ed3582455eb19e3b2a82f64804697",
+    "highs/bilevel/core/solver.cpp": "6691d3fdace7af6d364b01258de1410c1c1d05f3c8cec320b36f9bb825e947b4",
+    "highs/bilevel/core/resource_core_price_floor.h": "569159e44d1d615366b3818868e6fd00d2bfbed9033e59b26de6dce6c95b915e",
+    "highs/bilevel/core/resource_core_price_floor.cpp": "e0d9360ae45337d8dbe6ee35b268ed9c37665626fbedd3ac1129ba72b43b2707"
+  },
+  "gates": {
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-density-price-bound-holdout-controller-complete.txt": "37a40f08d8548dba289b9b0bb35bcf63b359f6d37ee86044ebc6b6da080b9ec1"
+  },
+  "steps": [
+    {
+      "step": "configure",
+      "exit": 0,
+      "seconds": 0.4456832632422447,
+      "command": [
+        "cmake",
+        "-S",
+        ".",
+        "-B",
+        "build",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_BILEVEL=ON",
+        "-DBUILD_TESTING=ON"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/configure.log"
+    },
+    {
+      "step": "build",
+      "exit": 0,
+      "seconds": 143.765048712492,
+      "command": [
+        "cmake",
+        "--build",
+        "build",
+        "-j",
+        "3"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/build.log"
+    },
+    {
+      "step": "focused",
+      "exit": 0,
+      "seconds": 0.5807016119360924,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "density_resource_price|resource_core_price|resource_price_cap",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/focused.log"
+    },
+    {
+      "step": "hbs",
+      "exit": 0,
+      "seconds": 71.01479441672564,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "hbs",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/hbs.log"
+    },
+    {
+      "step": "ordinary",
+      "exit": 0,
+      "seconds": 6.106512069702148,
+      "command": [
+        "build/bin/unit_tests",
+        "[highs_test_mip_solver],[highs_test_presolve],[highs_test_presolve_rules],[presolve-col-sing],[highs_data],[highs_callback],[highs-callback],[highs_user_scale]",
+        "--reporter",
+        "compact"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/ordinary.log"
+    },
+    {
+      "step": "capi",
+      "exit": 0,
+      "seconds": 0.05324912816286087,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^capi_unit_tests$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "log": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-auto-native-validation/capi.log"
+    }
+  ],
+  "started_utc": "2026-10-28T22:49:41Z",
+  "seven_case_auto_force_identity": "pending separate root-owned immutable-pin mechanism",
+  "ordinary_summary": "Passed all 116 test cases with 2071 assertions."
+}

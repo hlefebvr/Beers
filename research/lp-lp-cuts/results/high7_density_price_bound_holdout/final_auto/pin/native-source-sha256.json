@@ -1,0 +1,16 @@
+{
+  "cmake/sources.cmake": "836f8fa4c40e715d8f453190cbd5222a41bb39df99065ef813bb512a50e39caf",
+  "check/bilevel/CMakeLists.txt": "7f27731cb67251eeee488842e1a3b6b241af8452b42548db23116b9568aac1af",
+  "check/bilevel/TestDensityResourcePriceBound.cpp": "02411e737db1ed8360d69fc064d2797c0ce17acaa0d935a8ccc91c4a29112903",
+  "check/bilevel/TestResourceCorePriceFloor.cpp": "f0830eeb09961c2582667903275d71172b90b14104508a2b861d9ffb879d80f9",
+  "check/bilevel/reference_optima.txt": "a1bfb0e1761bdbd34defabfbaaa0ae4678187d36cb2260d1174da0a85a0fd9ed",
+  "check/bilevel/instances/experimental-cuts/packing_density_auto_3.mps": "1fd306aeb5e16f97aea7280e2e8a64046edea8f907790a3daa3fc5a62a55000c",
+  "check/bilevel/instances/experimental-cuts/packing_density_auto_3.aux": "40cb263471b34fdc5e43c4ac5153e8f5ed809bd909323bc97f0cf80b074152a3",
+  "highs/bilevel/core/density_resource_price_bound.h": "4b0d04f994d7648c36af78a6cfd56b1964ed48949e631ffa8f59fbb9b96bf80e",
+  "highs/bilevel/core/density_resource_price_bound.cpp": "d8e366dd0819329fdd03c1c8a254ed4cf986c7de510f26e38f485b57064e5a8a",
+  "highs/bilevel/core/kkt_reformulation.h": "fedd639a78fc08a8472d146fbc3e21a8bca4b531154ba18bc0a1e4dce6d0721f",
+  "highs/bilevel/core/kkt_reformulation.cpp": "45b9b2d68543997e56069d7e4473dc385a8ed3582455eb19e3b2a82f64804697",
+  "highs/bilevel/core/solver.cpp": "6691d3fdace7af6d364b01258de1410c1c1d05f3c8cec320b36f9bb825e947b4",
+  "highs/bilevel/core/resource_core_price_floor.h": "569159e44d1d615366b3818868e6fd00d2bfbed9033e59b26de6dce6c95b915e",
+  "highs/bilevel/core/resource_core_price_floor.cpp": "e0d9360ae45337d8dbe6ee35b268ed9c37665626fbedd3ac1129ba72b43b2707"
+}
