@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cfenv>
+#include <cctype>
+#include <cstdlib>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -84,7 +86,30 @@ void check(HighsStatus status, const char* reason) {
 }
 }  // namespace
 
-bool enabled() { return util::hbs_env_on("HBS_DENSITY_RESOURCE_PRICE_BOUND", false); }
+Activation activation() {
+  const char* value = std::getenv("HBS_DENSITY_RESOURCE_PRICE_BOUND");
+  if (!value || !*value) return Activation::kAutomatic;
+  std::string word(value);
+  std::transform(word.begin(), word.end(), word.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (word == "auto") return Activation::kAutomatic;
+  return util::hbs_env_value_off("HBS_DENSITY_RESOURCE_PRICE_BOUND", value) ?
+      Activation::kOff : Activation::kForce;
+}
+bool enabled() { return activation() != Activation::kOff; }
+bool enabled_for(const util::InstanceData& raw, bool lp_lp) {
+  const auto mode = activation();
+  if (mode == Activation::kOff) return false;
+  if (mode == Activation::kForce) return true;
+  if (!lp_lp) return false;
+  vector_price_bound::Settings settings;
+  settings.max_items = 128;
+  settings.max_resources = 32;
+  settings.max_leader_budgets = 64;
+  Data data;
+  std::string why;
+  return vector_price_bound::detect(raw, data, why, settings) && data.b.size() >= 3;
+}
 
 Certificate certify(const Data& d) {
   Certificate result;
@@ -139,6 +164,13 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
         target, raw, built, first, detect);
     if (!binding.valid) {
       stats.reason = binding.reason;
+      return stats;
+    }
+    // This guard uses the actual binding, so a raw match alone cannot
+    // silently activate automatic publication on a changed KKT model.
+    if (settings.minimum_resources < 1 ||
+        binding.data.b.size() < size_t(settings.minimum_resources)) {
+      stats.reason = "density cap requires the selected minimum resource count";
       return stats;
     }
     stats.matched = true;

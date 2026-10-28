@@ -20,6 +20,9 @@ if(BUILD_BILEVEL)
 
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
+  # Mechanism isolation for the older experimental cut controls only.
+  # General end-to-end cases below retain automatic density coverage.
+  set(_packing_cut_control_env HBS_DENSITY_RESOURCE_PRICE_BOUND=0)
   add_executable(hbs-test-global-cut-menu TestGlobalCutMenu.cpp)
   target_link_libraries(hbs-test-global-cut-menu PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-global-cut-menu PRIVATE cxx_std_17)
@@ -36,7 +39,7 @@ if(BUILD_BILEVEL)
       set(_conic_args --require [=[conic-exchange-cuts.*matched=1]=])
     endif()
     add_test(NAME "hbs_conic_exchange_lp_${_conic}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_CONIC_EXCHANGE_CUTS=${_conic}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_CONIC_EXCHANGE_CUTS=${_conic}
         HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
         HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
         HBS_RADIAL_POLICY_BOUND=0 HBS_OPTIMIZED_RADIAL_BOUND=0
@@ -46,7 +49,7 @@ if(BUILD_BILEVEL)
         --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_conic_args})
   endforeach()
   add_test(NAME hbs_conic_exchange_mip_refusal
-    COMMAND ${CMAKE_COMMAND} -E env HBS_CONIC_EXCHANGE_CUTS=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_CONIC_EXCHANGE_CUTS=1
       HBS_CONIC_EXCHANGE_GLOBAL_MENU=1 HBS_CONIC_EXCHANGE_SLACK_CUTS=1
       HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
       HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -63,7 +66,7 @@ if(BUILD_BILEVEL)
       set(_slack_cglp_args --require [=[slack-clause-cglp-cuts.*matched=1]=])
     endif()
     add_test(NAME "hbs_slack_clause_lp_${_slack_cglp}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_SLACK_CLAUSE_CGLP_CUTS=${_slack_cglp}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_SLACK_CLAUSE_CGLP_CUTS=${_slack_cglp}
         HBS_CONIC_EXCHANGE_CUTS=0 HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS=0
         HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
         HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -74,7 +77,7 @@ if(BUILD_BILEVEL)
         --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_slack_cglp_args})
   endforeach()
   add_test(NAME hbs_slack_clause_mip_refusal
-    COMMAND ${CMAKE_COMMAND} -E env HBS_SLACK_CLAUSE_CGLP_CUTS=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_SLACK_CLAUSE_CGLP_CUTS=1
       HBS_CONIC_EXCHANGE_CUTS=0 HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS=0
       HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
       HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -91,7 +94,7 @@ if(BUILD_BILEVEL)
       set(_native_diagonal_args --require [=[native-diagonal-policy-cuts.*matched=1.*direct_lps=1]=])
     endif()
     add_test(NAME "hbs_native_diagonal_lp_${_native_diagonal}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_NATIVE_DIAGONAL_POLICY_CUTS=${_native_diagonal}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_NATIVE_DIAGONAL_POLICY_CUTS=${_native_diagonal}
         HBS_NATIVE_DIAGONAL_POLICY_MAXROWS=1 HBS_SLACK_CLAUSE_CGLP_CUTS=0
         HBS_CONIC_EXCHANGE_CUTS=0 HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS=0
         HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
@@ -103,7 +106,7 @@ if(BUILD_BILEVEL)
         --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_native_diagonal_args})
   endforeach()
   add_test(NAME hbs_native_diagonal_mip_refusal
-    COMMAND ${CMAKE_COMMAND} -E env HBS_NATIVE_DIAGONAL_POLICY_CUTS=1 HBS_NATIVE_DIAGONAL_POLICY_MAXROWS=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_NATIVE_DIAGONAL_POLICY_CUTS=1 HBS_NATIVE_DIAGONAL_POLICY_MAXROWS=1
       HBS_SLACK_CLAUSE_CGLP_CUTS=0 HBS_CONIC_EXCHANGE_CUTS=0 HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS=0
       HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
       HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -114,6 +117,7 @@ if(BUILD_BILEVEL)
       --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
       --require [=[native-diagonal-policy-cuts.*added=0.*requires lp-lp]=])
   set(_resource_cap_env
+    ${_packing_cut_control_env}
     HBS_NATIVE_DIAGONAL_POLICY_CUTS=0 HBS_SLACK_CLAUSE_CGLP_CUTS=0
     HBS_CONIC_EXCHANGE_CUTS=0 HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS=0
     HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
@@ -154,16 +158,20 @@ if(BUILD_BILEVEL)
   add_test(NAME hbs_unit_resource_price_cap COMMAND hbs-test-resource-price-cap)
   set_tests_properties(hbs_unit_resource_price_cap PROPERTIES TIMEOUT 120)
 
-  foreach(_density_arm off on)
-    set(_density_enabled 0)
+  foreach(_density_arm off on auto default)
+    set(_density_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=0)
     set(_density_args --forbid "density-resource-price-bound")
     if(_density_arm STREQUAL "on")
-      set(_density_enabled 1)
-      set(_density_args --require [=[density-resource-price-bound.*matched=1.*added=2.*finite_caps=2.*lp_solves=0]=])
+      set(_density_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=1)
+      set(_density_args --require [=[density-resource-price-bound.*matched=1.*added=2.*finite_caps=2.*lp_solves=0.*mode=force]=])
+    elseif(_density_arm STREQUAL "auto")
+      set(_density_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=auto)
+    elseif(_density_arm STREQUAL "default")
+      set(_density_flags --unset=HBS_DENSITY_RESOURCE_PRICE_BOUND)
     endif()
     add_test(NAME "hbs_density_resource_price_${_density_arm}"
       COMMAND ${CMAKE_COMMAND} -E env ${_resource_cap_env}
-        HBS_RESOURCE_PRICE_CAP_CUT=0 HBS_DENSITY_RESOURCE_PRICE_BOUND=${_density_enabled}
+        HBS_RESOURCE_PRICE_CAP_CUT=0 ${_density_flags}
         ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
         --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
         --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_density_args})
@@ -175,6 +183,34 @@ if(BUILD_BILEVEL)
       --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
       --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
       --require [=[density-resource-price-bound.*added=0.*requires lp-lp]=])
+  foreach(_density_three_arm default auto off force mip_auto mip_force)
+    set(_density_three_flags --unset=HBS_DENSITY_RESOURCE_PRICE_BOUND)
+    set(_density_three_relaxation lp-lp)
+    set(_density_three_assert --require [=[density-resource-price-bound.*matched=1.*added=3.*finite_caps=3.*lp_solves=0.*mode=auto]=])
+    if(_density_three_arm STREQUAL "auto")
+      set(_density_three_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=auto)
+    elseif(_density_three_arm STREQUAL "off")
+      set(_density_three_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=0)
+      set(_density_three_assert --forbid "density-resource-price-bound")
+    elseif(_density_three_arm STREQUAL "force")
+      set(_density_three_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=1)
+      set(_density_three_assert --require [=[density-resource-price-bound.*matched=1.*added=3.*finite_caps=3.*lp_solves=0.*mode=force]=])
+    elseif(_density_three_arm STREQUAL "mip_auto")
+      set(_density_three_relaxation mip-lp)
+      set(_density_three_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=auto)
+      set(_density_three_assert --forbid "density-resource-price-bound")
+    elseif(_density_three_arm STREQUAL "mip_force")
+      set(_density_three_relaxation mip-lp)
+      set(_density_three_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=1)
+      set(_density_three_assert --require [=[density-resource-price-bound.*added=0.*mode=force.*requires lp-lp]=])
+    endif()
+    add_test(NAME "hbs_density_resource_price_three_${_density_three_arm}"
+      COMMAND ${CMAKE_COMMAND} -E env ${_resource_cap_env}
+        HBS_RESOURCE_PRICE_CAP_CUT=0 ${_density_three_flags}
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/packing_density_auto_3"
+        --time-limit 30 --relaxation ${_density_three_relaxation} --threads 1 --require-optimal ${_density_three_assert})
+  endforeach()
   add_executable(hbs-test-density-resource-price-bound TestDensityResourcePriceBound.cpp)
   target_link_libraries(hbs-test-density-resource-price-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-density-resource-price-bound PRIVATE cxx_std_17)
@@ -229,7 +265,7 @@ if(BUILD_BILEVEL)
       set(_mix_args --require [=[packing-price-mixing-cuts.*matched=1.*added=[1-9]]=])
     endif()
     add_test(NAME "hbs_packing_price_mixing_lp_${_mix}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_PACKING_PRICE_MIXING_CUTS=${_mix}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_PACKING_PRICE_MIXING_CUTS=${_mix}
         HBS_PACKING_MAXIMALITY_CUTS=0 HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0
         HBS_RADIAL_POLICY_BOUND=0 HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0
         HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -238,7 +274,7 @@ if(BUILD_BILEVEL)
         --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_mix_args})
   endforeach()
   add_test(NAME hbs_packing_price_mixing_mip_refusal
-    COMMAND ${CMAKE_COMMAND} -E env HBS_PACKING_PRICE_MIXING_CUTS=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_PACKING_PRICE_MIXING_CUTS=1
       HBS_PACKING_MAXIMALITY_CUTS=0 HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0
       HBS_RADIAL_POLICY_BOUND=0 HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0
       HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -261,7 +297,7 @@ if(BUILD_BILEVEL)
         set(_auto_assert --forbid "vector-price-bound")
       endif()
       add_test(NAME "hbs_packing_auto_${_resources}_${_auto_mode}"
-        COMMAND ${CMAKE_COMMAND} -E env ${_auto_flags}
+        COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} ${_auto_flags}
           HBS_VECTOR_PRICE_SIMPLEX_MIXING=0 HBS_CRITICAL_PRICE_BOUND=0
           HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
           HBS_RADIAL_POLICY_BOUND=0 HBS_OPTIMIZED_RADIAL_BOUND=0
@@ -284,7 +320,7 @@ if(BUILD_BILEVEL)
       set(_rad_auto_assert --forbid "radial-policy-bound")
     endif()
     add_test(NAME "hbs_packing_auto_6_${_rad_auto_mode}"
-      COMMAND ${CMAKE_COMMAND} -E env ${_rad_auto_flags}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} ${_rad_auto_flags}
         HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
         HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
         HBS_RADIAL_POLICY_BOUND_LATE=0 HBS_OPTIMIZED_RADIAL_BOUND=0
@@ -305,7 +341,7 @@ if(BUILD_BILEVEL)
       set(_maximality_args --require [=[packing-maximality-cuts.*matched=1.*added=[1-9]]=])
     endif()
     add_test(NAME "hbs_packing_maximality_lp_${_maximality}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_PACKING_MAXIMALITY_CUTS=${_maximality}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_PACKING_MAXIMALITY_CUTS=${_maximality}
         HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
         HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
         HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -315,7 +351,7 @@ if(BUILD_BILEVEL)
         --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_maximality_args})
   endforeach()
   add_test(NAME hbs_packing_maximality_mip_refusal
-    COMMAND ${CMAKE_COMMAND} -E env HBS_PACKING_MAXIMALITY_CUTS=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_PACKING_MAXIMALITY_CUTS=1
       HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
       HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
       HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -337,7 +373,7 @@ if(BUILD_BILEVEL)
         set(_late_args --require [=[radial-policy-bound.*matched=1.*added=0.*queued=1.*delivery=late]=])
       endif()
       add_test(NAME "hbs_radial_deferred_${_late_mode}_${_late_parent}"
-        COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_POLICY_BOUND=${_late_parent}
+        COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_RADIAL_POLICY_BOUND=${_late_parent}
           HBS_RADIAL_POLICY_BOUND_LATE=1 HBS_RADIAL_VALUE_CGLP=0
           HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
           HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0
@@ -360,7 +396,7 @@ if(BUILD_BILEVEL)
       set(_value_args --require [=[radial-value-cglp.*matched=1.*added=[1-9].*objective_rows=[1-9].*above_floor_rows=[1-9]]=])
     endif()
     add_test(NAME "hbs_radial_value_cglp_lp_${_value}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_VALUE_CGLP=${_value}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_RADIAL_VALUE_CGLP=${_value}
         HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
         HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
         HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -370,7 +406,7 @@ if(BUILD_BILEVEL)
         --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_value_args})
   endforeach()
   add_test(NAME hbs_radial_value_cglp_mip_refusal
-    COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_VALUE_CGLP=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_RADIAL_VALUE_CGLP=1
       HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_LOCAL_POLICY=0
       HBS_OPTIMIZED_RADIAL_BOUND=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
       HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -391,7 +427,7 @@ if(BUILD_BILEVEL)
       set(_cglp_args --require [=[radial-cglp-cuts.*matched=1.*added=[1-9]]=])
     endif()
     add_test(NAME "hbs_radial_cglp_lp_${_cglp}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_CGLP_CUTS=${_cglp}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_RADIAL_CGLP_CUTS=${_cglp}
         HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
         HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
         ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
@@ -400,7 +436,7 @@ if(BUILD_BILEVEL)
         --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_cglp_args})
   endforeach()
   add_test(NAME hbs_radial_cglp_mip_refusal
-    COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_CGLP_CUTS=1 HBS_RADIAL_LOCAL_POLICY=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_RADIAL_CGLP_CUTS=1 HBS_RADIAL_LOCAL_POLICY=1
       HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
       HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
       ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
@@ -415,7 +451,7 @@ if(BUILD_BILEVEL)
       set(_local_args --require [=[radial-cglp-cuts.*local_policy=1.*local_lp_solves=[1-9].*local_candidates=[1-9].*local_cglp_solves=[1-9]]=])
     endif()
     add_test(NAME "hbs_radial_local_policy_lp_${_local_parent}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_CGLP_CUTS=${_local_parent}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_RADIAL_CGLP_CUTS=${_local_parent}
         HBS_RADIAL_LOCAL_POLICY=1 HBS_OPTIMIZED_RADIAL_BOUND=0
         HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
         HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
@@ -436,7 +472,7 @@ if(BUILD_BILEVEL)
       set(_weighted_args --require [=[optimized-radial-bound.*matched=1.*added=1.*certified_trials=[1-9]]=])
     endif()
     add_test(NAME "hbs_optimized_radial_lp_${_weighted}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_OPTIMIZED_RADIAL_BOUND=${_weighted}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_OPTIMIZED_RADIAL_BOUND=${_weighted}
         HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
         HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
         ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
@@ -445,7 +481,7 @@ if(BUILD_BILEVEL)
         --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_weighted_args})
   endforeach()
   add_test(NAME hbs_optimized_radial_mip
-    COMMAND ${CMAKE_COMMAND} -E env HBS_OPTIMIZED_RADIAL_BOUND=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_OPTIMIZED_RADIAL_BOUND=1
       HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_PROFIT_CUT=0 HBS_RADIAL_POLICY_BOUND=0
       HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
       ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
@@ -460,7 +496,7 @@ if(BUILD_BILEVEL)
         set(_radial_args --require [=[radial-policy-bound.*matched=1.*added=1]=])
       endif()
       add_test(NAME "hbs_radial_policy_${_mode}_${_radial}"
-        COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_POLICY_BOUND=${_radial}
+        COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_RADIAL_POLICY_BOUND=${_radial}
           HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
           ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
           --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
@@ -480,7 +516,7 @@ if(BUILD_BILEVEL)
       set(_profit_args --require [=[radial-profit-cut.*matched=1.*added=1]=])
     endif()
     add_test(NAME "hbs_radial_profit_lp_${_profit}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_PROFIT_CUT=${_profit}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_RADIAL_PROFIT_CUT=${_profit}
         HBS_RADIAL_POLICY_BOUND=0 HBS_VECTOR_PRICE_BOUND=0
         HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
         ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
@@ -489,7 +525,7 @@ if(BUILD_BILEVEL)
         --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_profit_args})
   endforeach()
   add_test(NAME hbs_radial_profit_mip_refusal
-    COMMAND ${CMAKE_COMMAND} -E env HBS_RADIAL_PROFIT_CUT=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_RADIAL_PROFIT_CUT=1
       HBS_RADIAL_POLICY_BOUND=0 HBS_VECTOR_PRICE_BOUND=0
       HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
       ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
@@ -510,14 +546,14 @@ if(BUILD_BILEVEL)
         set(_price_env --unset=HBS_CRITICAL_PRICE_BOUND)
       endif()
       add_test(NAME "${_price_test}"
-        COMMAND ${CMAKE_COMMAND} -E env ${_price_env}
+        COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} ${_price_env}
           ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
           --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
           --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/critical_price_twoitems"
           --time-limit 30 --relaxation "${_mode}" --threads 1
           --require-optimal ${_price_args})
       add_test(NAME "hbs_critical_price_multibudget_${_mode}_${_enabled}"
-        COMMAND ${CMAKE_COMMAND} -E env ${_price_env}
+        COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} ${_price_env}
           ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
           --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
           --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/multibudget_price_overlap"
@@ -525,7 +561,7 @@ if(BUILD_BILEVEL)
           --require-optimal ${_price_args})
     endforeach()
     add_test(NAME "hbs_critical_price_${_mode}_auto_refusal"
-      COMMAND ${CMAKE_COMMAND} -E env --unset=HBS_CRITICAL_PRICE_BOUND
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} --unset=HBS_CRITICAL_PRICE_BOUND
         ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
         --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
         --instance "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response"
@@ -550,7 +586,7 @@ if(BUILD_BILEVEL)
         set(_vector_args --require [=[vector-price-bound.*matched=1.*dimensions=2.*added=1]=])
       endif()
       add_test(NAME "hbs_vector_price_${_mode}_${_enabled}"
-        COMMAND ${CMAKE_COMMAND} -E env ${_vector_env}
+        COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} ${_vector_env}
           ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
           --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
           --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/vector_price_tworesources"
@@ -558,7 +594,7 @@ if(BUILD_BILEVEL)
           --require-optimal ${_vector_args})
     endforeach()
     add_test(NAME "hbs_vector_price_${_mode}_auto_refusal"
-      COMMAND ${CMAKE_COMMAND} -E env --unset=HBS_VECTOR_PRICE_BOUND
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} --unset=HBS_VECTOR_PRICE_BOUND
         ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
         --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
         --instance "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response"
@@ -572,7 +608,7 @@ if(BUILD_BILEVEL)
   set_tests_properties(hbs_unit_vector_price_bound PROPERTIES TIMEOUT 120)
   foreach(_mode lp-lp mip-lp)
     add_test(NAME "hbs_vector_price_compact_${_mode}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_VECTOR_PRICE_BOUND=1
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_VECTOR_PRICE_BOUND=1
         HBS_VECTOR_PRICE_COMPACT=1 HBS_VECTOR_PRICE_WORK_SCALE=2 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
         ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
         --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
@@ -593,7 +629,7 @@ if(BUILD_BILEVEL)
         --require [=[^  \* vector-price-primal\s+0\.625\s+]=])
     endif()
     add_test(NAME "hbs_vector_price_primal_lp_${_primal}"
-      COMMAND ${CMAKE_COMMAND} -E env HBS_VECTOR_PRICE_PRIMAL=${_primal}
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_VECTOR_PRICE_PRIMAL=${_primal}
         HBS_VECTOR_PRICE_BOUND=0 HBS_CRITICAL_PRICE_BOUND=0
         ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
         --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
@@ -602,7 +638,7 @@ if(BUILD_BILEVEL)
         --solver-arg=--no-builtin-root-heur ${_primal_args})
   endforeach()
   add_test(NAME hbs_vector_price_primal_mip_refusal
-    COMMAND ${CMAKE_COMMAND} -E env HBS_VECTOR_PRICE_PRIMAL=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} HBS_VECTOR_PRICE_PRIMAL=1
       HBS_VECTOR_PRICE_BOUND=0 HBS_CRITICAL_PRICE_BOUND=0
       ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
       --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"

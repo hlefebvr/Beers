@@ -75,7 +75,8 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             slack_clause_root_cuts::enabled() ||
             native_packing_policy_cuts::enabled() ||
             resource_price_cap::enabled() ||
-            density_resource_price_bound::enabled() ||
+            density_resource_price_bound::enabled_for(
+                data_, relaxation_mode_ == RelaxationMode::LP_LP) ||
             (relaxation_mode_ == RelaxationMode::LP_LP && conic_policy.has_work()) ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
@@ -1180,25 +1181,37 @@ KktReformulation::add_resource_price_cap_root_cut(Real wall_cap)
 KktReformulation::Count
 KktReformulation::add_density_resource_price_root_cuts(Real wall_cap)
       {
-        if (!density_resource_price_bound::enabled()) return 0;
+        const auto mode = density_resource_price_bound::activation();
+        if (mode == density_resource_price_bound::Activation::kOff) return 0;
+        const bool automatic = mode == density_resource_price_bound::Activation::kAutomatic;
         if (relaxation_mode_ != RelaxationMode::LP_LP) {
-          std::cout << "[density-resource-price-bound] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          if (!automatic)
+            std::cout << "[density-resource-price-bound] matched=0 added=0 mode=force reason=requires lp-lp relaxation\n";
           return 0;
         }
         if (!response_certificate_data_ || !(wall_cap > 0)) {
-          std::cout << "[density-resource-price-bound] matched=0 added=0 reason=no original data or root allowance\n";
+          if (!automatic)
+            std::cout << "[density-resource-price-bound] matched=0 added=0 mode=force reason=no original data or root allowance\n";
           return 0;
         }
+        // A canonical unit-gated model has one gate per follower item.
+        // This necessary raw count test keeps one/two-resource paths quiet;
+        // the actual binding below rechecks the detected resource count.
+        if (automatic && response_certificate_data_->ll_num_primal_constraints -
+            response_certificate_data_->ll_num_primal_vars < 3) return 0;
         density_resource_price_bound::Settings settings;
         settings.enabled = true;
+        settings.minimum_resources = automatic ? 3 : 1;
         const auto start = std::chrono::steady_clock::now();
         const auto stats = density_resource_price_bound::add_root_cuts(model_,
             *response_certificate_data_, data_, first_dual_var_idx_, settings);
+        if (automatic && !stats.added) return 0;
         std::ostringstream out;
         out << std::setprecision(17)
             << "[density-resource-price-bound] matched=" << stats.matched
             << " added=" << stats.added << " finite_caps=" << stats.finite_caps
             << " unbounded_before=" << stats.unbounded_before << " lp_solves=0"
+            << " mode=" << (automatic ? "auto" : "force")
             << " seconds=" << std::chrono::duration<Real>(
                 std::chrono::steady_clock::now() - start).count();
         if (!stats.caps.empty())

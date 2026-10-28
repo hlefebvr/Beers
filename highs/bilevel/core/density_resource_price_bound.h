@@ -10,8 +10,9 @@
 class Highs;
 namespace highs::bilevel::core::density_resource_price_bound {
 struct Settings {
-  // Explicit opt-in for direct calls; KKT resolves the environment gate.
+  // Explicit opt-in for direct calls; KKT resolves the activation mode.
   bool enabled = false;
+  int minimum_resources = 1;  // KKT automatic mode requires three.
   int max_items = 128, max_resources = 32, max_leader_budgets = 64;
 };
 struct RowCertificate {
@@ -38,8 +39,15 @@ struct Stats {
   std::string reason;
 };
 
-// Default-off HBS_DENSITY_RESOURCE_PRICE_BOUND gate.
+// Unset/empty/auto: automatic for a strict canonical packing match with at
+// least three resources. Shared boolean off/on words select off/force.
+enum class Activation { kOff, kAutomatic, kForce };
+Activation activation();
 bool enabled();
+// Raw structural prefilter for retaining original data before presolve.
+// Publication still performs its own single raw/built/actual KKT binding.
+// Force retains the original data even for a later visible refusal.
+bool enabled_for(const util::InstanceData& raw, bool lp_lp = true);
 
 // Ioslovich and Gutman, Algorithmic Operations Research 3 (2008), 51--58,
 // Section 2, Theorem 1 / equations (8)--(9), specialized to unit gates.
@@ -53,7 +61,7 @@ Certificate certify(const vector_price_bound::Data& data);
 // Rebinds raw/built/actual original KKT internally, then recertifies. No
 // cached proof input, solves, column-bound changes, or custom propagation.
 // Adds one eager ordinary row per resource; ordinary presolve remaps rows.
-// Direct calls default off through Settings; KKT also requires enabled().
+// Direct calls default off through Settings; KKT resolves activation().
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
                     const util::InstanceData& built, int first_dual_var_idx,
                     const Settings& settings = Settings());

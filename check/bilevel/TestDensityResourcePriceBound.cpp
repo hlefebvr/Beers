@@ -27,14 +27,16 @@ packing::Data data(double capacity = 1.5) {
   d.b = {capacity};
   return d;
 }
-util::InstanceData fixture(double capacity = 1.5, bool reversed = false, double first_profit = 3.) {
+util::InstanceData fixture(double capacity = 1.5, bool reversed = false, double first_profit = 3.,
+                           bool third_resource = false) {
   util::InstanceData r;
   r.num_primal_vars = 4;
   r.ul_num_primal_vars = r.ll_num_primal_vars = 2;
   r.ul_num_primal_constraints = 1;
-  r.ll_num_primal_constraints = 4;
-  r.num_primal_constraints = 5;
-  r.constraint_sense = {'>', '<', '<', '<', '<'};
+  r.ll_num_primal_constraints = third_resource ? 5 : 4;
+  r.num_primal_constraints = 1 + r.ll_num_primal_constraints;
+  r.constraint_sense.assign(r.num_primal_constraints, '<');
+  r.constraint_sense[0] = '>';
   r.primal_vars.resize(4);
   r.A.add_entry(0, 0, -1.);
   r.A.add_entry(1, 0, -2.);
@@ -61,6 +63,11 @@ util::InstanceData fixture(double capacity = 1.5, bool reversed = false, double 
       r.b.add_entry(row, resource == 0 ? capacity : 4.);
     }
   }
+  if (third_resource) {
+    r.D.add_entry(2, 5, 3.);
+    r.D.add_entry(3, 5, 3.);
+    r.b.add_entry(5, 3. * capacity);
+  }
   r.ll_num_var_with_lb = 2;
   return r;
 }
@@ -68,7 +75,7 @@ void build(Highs& h, const util::InstanceData& raw) {
   util::hgs_init(h);
   util::ModelBuilder::hpr(h, raw);
   util::ModelBuilder::dual_lower_level(h, raw, 4);
-  for (int j = 0; j < 4; ++j)
+  for (int j = 0; j < raw.ll_num_primal_constraints; ++j)
     check(h.addComplementarityRowPair(1 + j, 4 + j) == HighsStatus::kOk,
           "register original interleaved follower row pair");
   for (int j = 0; j < 2; ++j)
@@ -115,10 +122,26 @@ bool stored_rows_match(const Highs& h, int first_row, const density::Stats& stat
 }  // namespace
 
 int main() {
+  const auto three_raw = fixture(1.5, false, 3., true);
   unsetenv("HBS_DENSITY_RESOURCE_PRICE_BOUND");
-  check(!density::enabled(), "density resource gate is off when unset");
+  check(density::enabled() && density::activation() == density::Activation::kAutomatic &&
+            density::enabled_for(three_raw) && !density::enabled_for(fixture()) &&
+            !density::enabled_for(three_raw, false),
+        "unset mode automatically selects strict three-resource packing and skips two resources or mip-lp");
+  setenv("HBS_DENSITY_RESOURCE_PRICE_BOUND", "auto", 1);
+  check(density::activation() == density::Activation::kAutomatic && density::enabled_for(three_raw),
+        "explicit auto selects the same structural policy as the default");
+  setenv("HBS_DENSITY_RESOURCE_PRICE_BOUND", "AUTO", 1);
+  check(density::activation() == density::Activation::kAutomatic, "auto mode is case insensitive");
+  setenv("HBS_DENSITY_RESOURCE_PRICE_BOUND", "", 1);
+  check(density::activation() == density::Activation::kAutomatic, "empty mode retains the automatic default");
+  const util::InstanceData nonpacking;
+  check(!density::enabled_for(nonpacking), "ordinary nonpacking data misses the automatic prefilter quietly");
+  setenv("HBS_DENSITY_RESOURCE_PRICE_BOUND", "0", 1);
+  check(!density::enabled() && !density::enabled_for(three_raw), "zero disables automatic density publication");
   setenv("HBS_DENSITY_RESOURCE_PRICE_BOUND", "1", 1);
-  check(density::enabled(), "density resource gate recognizes explicit opt-in");
+  check(density::activation() == density::Activation::kForce && density::enabled_for(fixture()),
+        "one forces the existing supported two-resource class");
   unsetenv("HBS_DENSITY_RESOURCE_PRICE_BOUND");
   const auto critical = density::certify(data());
   // Independently: high-density item 0 has load 1 < 1.5. The full-box
@@ -170,6 +193,40 @@ int main() {
             bound.resource_dual_columns == std::vector<int>({5, 7}),
         "actual KKT binding preserves reversed gates and nonprefix resource indices");
   const auto rows = target.getNumRow(), cols = target.getNumCol();
+  density::Settings automatic;
+  automatic.enabled = true;
+  automatic.minimum_resources = 3;
+  const auto skipped_two = density::add_root_cuts(target, raw, raw, 4, automatic);
+  check(!skipped_two.matched && !skipped_two.added && target.getNumRow() == rows,
+        "automatic minimum is rechecked after actual binding before any two-resource publication");
+  Highs three;
+  build(three, three_raw);
+  const auto three_rows = three.getNumRow();
+  const auto auto_three = density::add_root_cuts(three, three_raw, three_raw, 4, automatic);
+  check(auto_three.matched && auto_three.added == 3 && auto_three.finite_caps == 3 &&
+            auto_three.original_columns == std::vector<int>({5, 7, 8}) &&
+            auto_three.follower_rows == std::vector<int>({1, 3, 4}) &&
+            stored_rows_match(three, three_rows, auto_three),
+        "automatic three-resource fixture publishes all correctly mapped finite caps");
+  Highs force_three;
+  build(force_three, three_raw);
+  density::Settings force;
+  force.enabled = true;
+  const auto forced_three = density::add_root_cuts(force_three, three_raw, three_raw, 4, force);
+  check(forced_three.added == 3 && forced_three.caps == auto_three.caps &&
+            forced_three.original_columns == auto_three.original_columns,
+        "automatic and force modes publish exactly the same three original-dual rows");
+  Highs ordinary;
+  check(!density::add_root_cuts(ordinary, three_raw, three_raw, 4, automatic).matched &&
+            ordinary.getNumRow() == 0 && ordinary.getNumCol() == 0,
+        "an ordinary target without the original KKT prefix is untouched");
+  Highs integer_target;
+  build(integer_target, three_raw);
+  check(integer_target.changeColIntegrality(0, HighsVarType::kInteger) == HighsStatus::kOk,
+        "actual integer-leader instrument is enabled");
+  check(!density::add_root_cuts(integer_target, three_raw, three_raw, 4, automatic).matched &&
+            integer_target.getNumRow() == three_rows,
+        "automatic raw match cannot bypass actual integer-target refusal");
   const auto lower = target.getLp().col_lower_, upper = target.getLp().col_upper_;
   const auto types = target.getLp().integrality_;
   const auto pairs = target.getLp().bilevel_.pairs.size();
