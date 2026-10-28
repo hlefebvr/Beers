@@ -1,0 +1,116 @@
+{
+  "steps": [
+    {
+      "step": "old-control",
+      "exit": 8,
+      "expected_failure": "actual consumption selector attains independently known upper1.5 rather than the valid but loose box2",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^hbs_unit_resource_core_price_floor$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ]
+    },
+    {
+      "step": "fixed-build",
+      "exit": 0,
+      "command": [
+        "cmake",
+        "--build",
+        "build",
+        "--target",
+        "hbs-test-resource-core-price-floor",
+        "-j",
+        "3"
+      ]
+    },
+    {
+      "step": "fixed-control",
+      "exit": 0,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^hbs_unit_resource_core_price_floor$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ]
+    },
+    {
+      "step": "configure",
+      "exit": 0,
+      "command": [
+        "cmake",
+        "-S",
+        ".",
+        "-B",
+        "build",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_BILEVEL=ON",
+        "-DBUILD_TESTING=ON"
+      ]
+    },
+    {
+      "step": "build",
+      "exit": 0,
+      "command": [
+        "cmake",
+        "--build",
+        "build",
+        "-j",
+        "3"
+      ]
+    },
+    {
+      "step": "hbs",
+      "exit": 0,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^hbs_",
+        "--output-on-failure",
+        "--no-tests=error",
+        "-j",
+        "3"
+      ]
+    },
+    {
+      "step": "ordinary",
+      "exit": 0,
+      "command": [
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build/bin/unit_tests",
+        "[highs_test_mip_solver],[highs_test_presolve],[highs_test_presolve_rules],[presolve-col-sing],[highs_data],[highs_callback],[highs-callback],[highs_user_scale]",
+        "--reporter",
+        "compact"
+      ]
+    },
+    {
+      "step": "capi",
+      "exit": 0,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^capi_unit_tests$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ]
+    },
+    {
+      "step": "diff-check",
+      "exit": 0,
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ]
+    }
+  ]
+}

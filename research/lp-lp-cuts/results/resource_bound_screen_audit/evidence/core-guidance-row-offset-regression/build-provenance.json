@@ -1,0 +1,10 @@
+{
+  "configured_build_base_head": "4a5f5a007aaa13d0321a5659ccf962144b967da0",
+  "hconfig_githash": "4a5f5a007",
+  "source_sha256": {
+    "highs/bilevel/core/resource_core_price_floor.cpp": "e0d9360ae45337d8dbe6ee35b268ed9c37665626fbedd3ac1129ba72b43b2707",
+    "check/bilevel/TestResourceCorePriceFloor.cpp": "f0830eeb09961c2582667903275d71172b90b14104508a2b861d9ffb879d80f9"
+  },
+  "patch_sha256": "18e3370360c8db4c8361f6235f5419f1ad0dd803ae903c35addd8e5140b4037e",
+  "note": "CI built configured base HEAD with exactly this core source diff; commit after CI. Final HEAD configure/rebuild required before a performance pin."
+}

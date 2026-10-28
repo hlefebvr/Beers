@@ -1,0 +1,417 @@
+{
+  "files": [
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller/complete.json",
+      "archive": "evidence/competitive-resource-cap-controller/complete.json",
+      "source_sha256": "26eeccbc6b79234f3def8c039f72c9f07136ce0a5beb00d11a1b89143864d08f",
+      "archive_sha256": "26eeccbc6b79234f3def8c039f72c9f07136ce0a5beb00d11a1b89143864d08f",
+      "source_bytes": 1036
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller/replay.log",
+      "archive": "evidence/competitive-resource-cap-controller/replay.log.gz",
+      "source_sha256": "306b668c7cda52eb610c4896e1d10388e3c6cb1905567e3a0761c4ba928422ad",
+      "archive_sha256": "3264e1b4b0cd3209d5c164ee797bc26cdce4c87bb5d200796405a07543b4d73d",
+      "source_bytes": 150
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller/scheduled.json",
+      "archive": "evidence/competitive-resource-cap-controller/scheduled.json",
+      "source_sha256": "43cf9d4ef4aa9eab3c1ad54c1afd726f1a22e43c41a4e52ebd7d9626daef74dc",
+      "archive_sha256": "43cf9d4ef4aa9eab3c1ad54c1afd726f1a22e43c41a4e52ebd7d9626daef74dc",
+      "source_bytes": 668
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller/solve.log",
+      "archive": "evidence/competitive-resource-cap-controller/solve.log.gz",
+      "source_sha256": "77e1eb3506941fad95ecb86f2040a4992d23cfde44463de0673ac2d113f9f3af",
+      "archive_sha256": "d123a475410d5b70215f40ab804d213379f756253436a86a0b6bc5d1fb1af889",
+      "source_bytes": 60
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller/status.json",
+      "archive": "evidence/competitive-resource-cap-controller/status.json",
+      "source_sha256": "64cad74851ea616f00613c3a93b83bc51a8b8cf24f87ad0a017b089d546b4017",
+      "archive_sha256": "64cad74851ea616f00613c3a93b83bc51a8b8cf24f87ad0a017b089d546b4017",
+      "source_bytes": 782
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-resource-bound-controller/complete.json",
+      "archive": "evidence/density-resource-bound-controller/complete.json",
+      "source_sha256": "9b5f2244962927de0e319c5f1e08542234b95836b000855fafae7dc715df2237",
+      "archive_sha256": "9b5f2244962927de0e319c5f1e08542234b95836b000855fafae7dc715df2237",
+      "source_bytes": 1060
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-resource-bound-controller/replay.log",
+      "archive": "evidence/density-resource-bound-controller/replay.log.gz",
+      "source_sha256": "2710608dfc8d68c1f7505daec06e93e5fc17e5e48e87fe8f45b7dd61f871e3b7",
+      "archive_sha256": "d2743131719942efd6c2dc34a8b7fbfb1de5257b03781a807016c23f2dd80b07",
+      "source_bytes": 67
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-resource-bound-controller/scan.log",
+      "archive": "evidence/density-resource-bound-controller/scan.log.gz",
+      "source_sha256": "19f89897a0aca6f478e8930e5468c6105298a696101c7de15134dccc55877bcb",
+      "archive_sha256": "47f3f9204e2593c7c7222e0f7fdaf50b84013c3584c43ef1e550372185e177e4",
+      "source_bytes": 313
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-resource-bound-controller/scheduled.json",
+      "archive": "evidence/density-resource-bound-controller/scheduled.json",
+      "source_sha256": "1545fad527e1ba592278e1ae1f83ac2b8237c7148783ebdf0c51a1049a406b6a",
+      "archive_sha256": "1545fad527e1ba592278e1ae1f83ac2b8237c7148783ebdf0c51a1049a406b6a",
+      "source_bytes": 645
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-resource-bound-controller/status.json",
+      "archive": "evidence/density-resource-bound-controller/status.json",
+      "source_sha256": "58fdcd12c5a72302dbc403c7d8419fcc01784cf62c0ce831a933cedf1fd5b7cf",
+      "archive_sha256": "58fdcd12c5a72302dbc403c7d8419fcc01784cf62c0ce831a933cedf1fd5b7cf",
+      "source_bytes": 803
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller-initial-failed-control/failed.json",
+      "archive": "evidence/competitive-resource-cap-controller-initial-failed-control/failed.json",
+      "source_sha256": "4c855fe962679be1baf8b57a6d6d01f8968b182ede7c6ff8b59511e303e998c8",
+      "archive_sha256": "4c855fe962679be1baf8b57a6d6d01f8968b182ede7c6ff8b59511e303e998c8",
+      "source_bytes": 92
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller-initial-failed-control/scheduled.json",
+      "archive": "evidence/competitive-resource-cap-controller-initial-failed-control/scheduled.json",
+      "source_sha256": "43cf9d4ef4aa9eab3c1ad54c1afd726f1a22e43c41a4e52ebd7d9626daef74dc",
+      "archive_sha256": "43cf9d4ef4aa9eab3c1ad54c1afd726f1a22e43c41a4e52ebd7d9626daef74dc",
+      "source_bytes": 668
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-resource-bound-controller-initial-failed-control/failed.json",
+      "archive": "evidence/density-resource-bound-controller-initial-failed-control/failed.json",
+      "source_sha256": "f009085f769ff590c4fd654c695fef9a8254b139c31c50250a388b964196adf9",
+      "archive_sha256": "f009085f769ff590c4fd654c695fef9a8254b139c31c50250a388b964196adf9",
+      "source_bytes": 93
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-resource-bound-controller-initial-failed-control/scheduled.json",
+      "archive": "evidence/density-resource-bound-controller-initial-failed-control/scheduled.json",
+      "source_sha256": "1545fad527e1ba592278e1ae1f83ac2b8237c7148783ebdf0c51a1049a406b6a",
+      "archive_sha256": "1545fad527e1ba592278e1ae1f83ac2b8237c7148783ebdf0c51a1049a406b6a",
+      "source_bytes": 645
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller-schema-adapter-before-compute/failed.json",
+      "archive": "evidence/competitive-resource-cap-controller-schema-adapter-before-compute/failed.json",
+      "source_sha256": "dead439cfdf10a5123cb6019fe5f90de9ed5ac11290b5c0d26bcb7883a5d95c8",
+      "archive_sha256": "dead439cfdf10a5123cb6019fe5f90de9ed5ac11290b5c0d26bcb7883a5d95c8",
+      "source_bytes": 351
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller-schema-adapter-before-compute/scheduled.json",
+      "archive": "evidence/competitive-resource-cap-controller-schema-adapter-before-compute/scheduled.json",
+      "source_sha256": "43cf9d4ef4aa9eab3c1ad54c1afd726f1a22e43c41a4e52ebd7d9626daef74dc",
+      "archive_sha256": "43cf9d4ef4aa9eab3c1ad54c1afd726f1a22e43c41a4e52ebd7d9626daef74dc",
+      "source_bytes": 668
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller-schema-adapter-before-compute/solve.log",
+      "archive": "evidence/competitive-resource-cap-controller-schema-adapter-before-compute/solve.log.gz",
+      "source_sha256": "3f033a4b9ffc948939772e83c10516ca3a005e904f6ff82986f43cf36e482d12",
+      "archive_sha256": "fdab5be8009c897914302121e6539187f47aa6cd7b52144a393b1a9c3ff9d93a",
+      "source_bytes": 1258
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/competitive-resource-cap-controller-schema-adapter-before-compute/status.json",
+      "archive": "evidence/competitive-resource-cap-controller-schema-adapter-before-compute/status.json",
+      "source_sha256": "de3ce634d1a89f66bd35cc7dafd3d96c550e2883d9334d13ed354e9a10a1944d",
+      "archive_sha256": "de3ce634d1a89f66bd35cc7dafd3d96c550e2883d9334d13ed354e9a10a1944d",
+      "source_bytes": 308
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-resource-bound-controller-schema-adapter-before-compute/failed.json",
+      "archive": "evidence/density-resource-bound-controller-schema-adapter-before-compute/failed.json",
+      "source_sha256": "f009085f769ff590c4fd654c695fef9a8254b139c31c50250a388b964196adf9",
+      "archive_sha256": "f009085f769ff590c4fd654c695fef9a8254b139c31c50250a388b964196adf9",
+      "source_bytes": 93
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/density-resource-bound-controller-schema-adapter-before-compute/scheduled.json",
+      "archive": "evidence/density-resource-bound-controller-schema-adapter-before-compute/scheduled.json",
+      "source_sha256": "1545fad527e1ba592278e1ae1f83ac2b8237c7148783ebdf0c51a1049a406b6a",
+      "archive_sha256": "1545fad527e1ba592278e1ae1f83ac2b8237c7148783ebdf0c51a1049a406b6a",
+      "source_bytes": 645
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/before.patch",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/before.patch.gz",
+      "source_sha256": "3e6af75d0794086ef2a44dd1c1adb89c5271227abc236e229f12282e0557cbf0",
+      "archive_sha256": "626280814fbb6e378e948e9680bc1a78f40c2629a577554b05d70c37931c0343",
+      "source_bytes": 5393
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/build-provenance.json",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/build-provenance.json",
+      "source_sha256": "0626b6027f907ba5852162bfea1baf281d62633f47ba23955bcca47b3df6f93e",
+      "archive_sha256": "0626b6027f907ba5852162bfea1baf281d62633f47ba23955bcca47b3df6f93e",
+      "source_bytes": 628
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/build.log",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/build.log.gz",
+      "source_sha256": "a0c906580b3a289bc886ec24565b841acb032bf8f21849c2a80963f6f6ad40fc",
+      "archive_sha256": "3fc71f799472987582e8eb4b06173b825d2f2f35fdf0e9e1a27cf67b2b116704",
+      "source_bytes": 91623
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/capi.log",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/capi.log.gz",
+      "source_sha256": "bf50edfe9c93d1763bb3bc7b8c88b7a6b8e2be8d03641611e276668c497f1c79",
+      "archive_sha256": "30dd59df5d4ece5f9d310886e2f1090feb9676625f84f0adbe60a387eb10b541",
+      "source_bytes": 432
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/complete.json",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/complete.json",
+      "source_sha256": "541a711c2bc00dc32b039102f658c515cdc6c6fc1cc3cd04bd3f88f8f19c5064",
+      "archive_sha256": "541a711c2bc00dc32b039102f658c515cdc6c6fc1cc3cd04bd3f88f8f19c5064",
+      "source_bytes": 3251
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/configure.log",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/configure.log.gz",
+      "source_sha256": "e4ab3dbbf01f9c95f379fa1ab6983c082d083dc7ee7655ff64b3ed96146bf185",
+      "archive_sha256": "8bcbb96e519fc971c486dcbb8eccbc930f60fa2b8ac3af6d32c8137f2d523553",
+      "source_bytes": 1889
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/diff-check.log",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/diff-check.log.gz",
+      "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "archive_sha256": "9ceffb7310338057cfe71a4ae1e2c98d2c485d81cdef906532a801f457a38d64",
+      "source_bytes": 0
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/fixed-build.log",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/fixed-build.log.gz",
+      "source_sha256": "53629893867a4d56fb5d171cee93b0ac6589977b99440da1e39abeb725c282c6",
+      "archive_sha256": "fc4d85cf814e8ebe87848fff390359f58cdbddb22f7d386eaec7be3fa59953d7",
+      "source_bytes": 308
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/fixed-control.log",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/fixed-control.log.gz",
+      "source_sha256": "be8acbe8156a628337a183e8cf7778a9c2c4ef2bd1c3ab6d2fed2e6054da84b3",
+      "archive_sha256": "57b5d99471bcaf2fb87cdefd2a5dc1f8eac511acadf1fba0d4f3e7775ab80360",
+      "source_bytes": 459
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/fixed-trace.log",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/fixed-trace.log.gz",
+      "source_sha256": "2d5094306af34642dcbffd80c3a02af510d80a7ad58f0248b5bd9325827bd37a",
+      "archive_sha256": "6c872f0acd550dfaeed60034b29913eca9113d155ca1195cc6b2431a58424950",
+      "source_bytes": 18526
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/hbs.log",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/hbs.log.gz",
+      "source_sha256": "de92db8edb60b68422b7fd5a4381d2781ae33c03741771a126c602f45876b829",
+      "archive_sha256": "d7a8aaf37657e0c1c6dae429412e10d51b037b626f015a9af020b4371f2f5e64",
+      "source_bytes": 36487
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/old-control.log",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/old-control.log.gz",
+      "source_sha256": "b20472f2ebca612c681bd7ada5f77e6d8fc9a0a5cffb53333ffb3eac2df099c6",
+      "archive_sha256": "9aeecbb6683ccff2bc700caff0da23a78e8aa9fd30476681b0bf1ea17cc94718",
+      "source_bytes": 19102
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/ordinary.log",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/ordinary.log.gz",
+      "source_sha256": "281a4d5971f6f672b52fb70009c80acd7c020444fae4fd857024da1d29c20be2",
+      "archive_sha256": "3b189399438b5d47a6fcadc132e071f45365a45a0a38f3583c2fc00d13f9c6dd",
+      "source_bytes": 49
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/ready.json",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/ready.json",
+      "source_sha256": "88e6909eb32802afa3b8970e069dd979d7c853869139d20186e7d50ffbbafc38",
+      "archive_sha256": "88e6909eb32802afa3b8970e069dd979d7c853869139d20186e7d50ffbbafc38",
+      "source_bytes": 538
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/source-head.txt",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/source-head.txt",
+      "source_sha256": "d196b532aa552525f361f73fd3da59533bb42d253fb7f4d00a50127f984383af",
+      "archive_sha256": "d196b532aa552525f361f73fd3da59533bb42d253fb7f4d00a50127f984383af",
+      "source_bytes": 41
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/status.json",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/status.json",
+      "source_sha256": "f49460f0b7c8724ad9372156bd82e83c4abcc68ad14c17df3338b9e3e0d6424d",
+      "archive_sha256": "f49460f0b7c8724ad9372156bd82e83c4abcc68ad14c17df3338b9e3e0d6424d",
+      "source_bytes": 2363
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/validated.patch",
+      "archive": "evidence/core-guidance-row-offset-regression-v2/validated.patch.gz",
+      "source_sha256": "18e3370360c8db4c8361f6235f5419f1ad0dd803ae903c35addd8e5140b4037e",
+      "archive_sha256": "ac13ae088f8ade6acec52ac97a9cbc65b17590eac62b898dbcad33c16b59d906",
+      "source_bytes": 6550
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-initial-failed-control/before.patch",
+      "archive": "evidence/core-guidance-row-offset-regression-initial-failed-control/before.patch.gz",
+      "source_sha256": "179815519aee2b3bf67dd4c27a191a5672b668f4401762febd8efcfd6f834840",
+      "archive_sha256": "0855b6b0e0550aa87f2622a1077f5e652f3e2085b9919d0acfd554ff6a2bb8d1",
+      "source_bytes": 5137
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-initial-failed-control/failed.json",
+      "archive": "evidence/core-guidance-row-offset-regression-initial-failed-control/failed.json",
+      "source_sha256": "ed923c4e0416fd63526da777c21ca6fa8e9abc5b44565958aa2278fe6bfc376d",
+      "archive_sha256": "ed923c4e0416fd63526da777c21ca6fa8e9abc5b44565958aa2278fe6bfc376d",
+      "source_bytes": 651
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-initial-failed-control/old-build.log",
+      "archive": "evidence/core-guidance-row-offset-regression-initial-failed-control/old-build.log.gz",
+      "source_sha256": "2a9eb1b05924e4b8cbce9d391b88205688bf2dc73653898cf950859c5addfce9",
+      "archive_sha256": "b1519bb956c6593cdb67704e922bf3dd2cc3d74ea373c17d2be5f2b70ccbdfe3",
+      "source_bytes": 280
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-initial-failed-control/old-control.log",
+      "archive": "evidence/core-guidance-row-offset-regression-initial-failed-control/old-control.log.gz",
+      "source_sha256": "95320a77ccbf12c61fdf68279006629966f4eb7c34f074db5f6c94e4c6e5fb2d",
+      "archive_sha256": "784b25bb14639a94418582c6bdbec2aaa49f3936f17495fbe21e7111c2ae9e24",
+      "source_bytes": 18643
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-initial-failed-control/status.json",
+      "archive": "evidence/core-guidance-row-offset-regression-initial-failed-control/status.json",
+      "source_sha256": "437e39fd64a45bfc9515d6059f898a47bf9285c33f6964c25648ef30ef07d4ca",
+      "archive_sha256": "437e39fd64a45bfc9515d6059f898a47bf9285c33f6964c25648ef30ef07d4ca",
+      "source_bytes": 511
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/before.patch",
+      "archive": "evidence/core-guidance-row-offset-regression/before.patch.gz",
+      "source_sha256": "3e6af75d0794086ef2a44dd1c1adb89c5271227abc236e229f12282e0557cbf0",
+      "archive_sha256": "626280814fbb6e378e948e9680bc1a78f40c2629a577554b05d70c37931c0343",
+      "source_bytes": 5393
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/build-provenance.json",
+      "archive": "evidence/core-guidance-row-offset-regression/build-provenance.json",
+      "source_sha256": "0626b6027f907ba5852162bfea1baf281d62633f47ba23955bcca47b3df6f93e",
+      "archive_sha256": "0626b6027f907ba5852162bfea1baf281d62633f47ba23955bcca47b3df6f93e",
+      "source_bytes": 628
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/build.log",
+      "archive": "evidence/core-guidance-row-offset-regression/build.log.gz",
+      "source_sha256": "a0c906580b3a289bc886ec24565b841acb032bf8f21849c2a80963f6f6ad40fc",
+      "archive_sha256": "3fc71f799472987582e8eb4b06173b825d2f2f35fdf0e9e1a27cf67b2b116704",
+      "source_bytes": 91623
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/capi.log",
+      "archive": "evidence/core-guidance-row-offset-regression/capi.log.gz",
+      "source_sha256": "bf50edfe9c93d1763bb3bc7b8c88b7a6b8e2be8d03641611e276668c497f1c79",
+      "archive_sha256": "30dd59df5d4ece5f9d310886e2f1090feb9676625f84f0adbe60a387eb10b541",
+      "source_bytes": 432
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/complete.json",
+      "archive": "evidence/core-guidance-row-offset-regression/complete.json",
+      "source_sha256": "3d7dd3130610b178a70ce38ca13256698d8c8cb5523db9d98beb6a2807f04468",
+      "archive_sha256": "3d7dd3130610b178a70ce38ca13256698d8c8cb5523db9d98beb6a2807f04468",
+      "source_bytes": 3570
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/configure.log",
+      "archive": "evidence/core-guidance-row-offset-regression/configure.log.gz",
+      "source_sha256": "e4ab3dbbf01f9c95f379fa1ab6983c082d083dc7ee7655ff64b3ed96146bf185",
+      "archive_sha256": "8bcbb96e519fc971c486dcbb8eccbc930f60fa2b8ac3af6d32c8137f2d523553",
+      "source_bytes": 1889
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/diff-check.log",
+      "archive": "evidence/core-guidance-row-offset-regression/diff-check.log.gz",
+      "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "archive_sha256": "9ceffb7310338057cfe71a4ae1e2c98d2c485d81cdef906532a801f457a38d64",
+      "source_bytes": 0
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/fixed-build.log",
+      "archive": "evidence/core-guidance-row-offset-regression/fixed-build.log.gz",
+      "source_sha256": "53629893867a4d56fb5d171cee93b0ac6589977b99440da1e39abeb725c282c6",
+      "archive_sha256": "fc4d85cf814e8ebe87848fff390359f58cdbddb22f7d386eaec7be3fa59953d7",
+      "source_bytes": 308
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/fixed-control.log",
+      "archive": "evidence/core-guidance-row-offset-regression/fixed-control.log.gz",
+      "source_sha256": "be8acbe8156a628337a183e8cf7778a9c2c4ef2bd1c3ab6d2fed2e6054da84b3",
+      "archive_sha256": "57b5d99471bcaf2fb87cdefd2a5dc1f8eac511acadf1fba0d4f3e7775ab80360",
+      "source_bytes": 459
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/fixed-trace.log",
+      "archive": "evidence/core-guidance-row-offset-regression/fixed-trace.log.gz",
+      "source_sha256": "2d5094306af34642dcbffd80c3a02af510d80a7ad58f0248b5bd9325827bd37a",
+      "archive_sha256": "6c872f0acd550dfaeed60034b29913eca9113d155ca1195cc6b2431a58424950",
+      "source_bytes": 18526
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/hbs.log",
+      "archive": "evidence/core-guidance-row-offset-regression/hbs.log.gz",
+      "source_sha256": "de92db8edb60b68422b7fd5a4381d2781ae33c03741771a126c602f45876b829",
+      "archive_sha256": "d7a8aaf37657e0c1c6dae429412e10d51b037b626f015a9af020b4371f2f5e64",
+      "source_bytes": 36487
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/old-control.log",
+      "archive": "evidence/core-guidance-row-offset-regression/old-control.log.gz",
+      "source_sha256": "b20472f2ebca612c681bd7ada5f77e6d8fc9a0a5cffb53333ffb3eac2df099c6",
+      "archive_sha256": "9aeecbb6683ccff2bc700caff0da23a78e8aa9fd30476681b0bf1ea17cc94718",
+      "source_bytes": 19102
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/ordinary.log",
+      "archive": "evidence/core-guidance-row-offset-regression/ordinary.log.gz",
+      "source_sha256": "281a4d5971f6f672b52fb70009c80acd7c020444fae4fd857024da1d29c20be2",
+      "archive_sha256": "3b189399438b5d47a6fcadc132e071f45365a45a0a38f3583c2fc00d13f9c6dd",
+      "source_bytes": 49
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/ready.json",
+      "archive": "evidence/core-guidance-row-offset-regression/ready.json",
+      "source_sha256": "88e6909eb32802afa3b8970e069dd979d7c853869139d20186e7d50ffbbafc38",
+      "archive_sha256": "88e6909eb32802afa3b8970e069dd979d7c853869139d20186e7d50ffbbafc38",
+      "source_bytes": 538
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/source-head.txt",
+      "archive": "evidence/core-guidance-row-offset-regression/source-head.txt",
+      "source_sha256": "d196b532aa552525f361f73fd3da59533bb42d253fb7f4d00a50127f984383af",
+      "archive_sha256": "d196b532aa552525f361f73fd3da59533bb42d253fb7f4d00a50127f984383af",
+      "source_bytes": 41
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/status.json",
+      "archive": "evidence/core-guidance-row-offset-regression/status.json",
+      "source_sha256": "f49460f0b7c8724ad9372156bd82e83c4abcc68ad14c17df3338b9e3e0d6424d",
+      "archive_sha256": "f49460f0b7c8724ad9372156bd82e83c4abcc68ad14c17df3338b9e3e0d6424d",
+      "source_bytes": 2363
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression/validated.patch",
+      "archive": "evidence/core-guidance-row-offset-regression/validated.patch.gz",
+      "source_sha256": "18e3370360c8db4c8361f6235f5419f1ad0dd803ae903c35addd8e5140b4037e",
+      "archive_sha256": "ac13ae088f8ade6acec52ac97a9cbc65b17590eac62b898dbcad33c16b59d906",
+      "source_bytes": 6550
+    }
+  ]
+}

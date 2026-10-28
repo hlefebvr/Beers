@@ -1,0 +1,8 @@
+{
+  "sha256": {
+    "highs/bilevel/core/resource_core_price_floor.cpp": "dfd0aeada1f787fd676ab6b495d98fef5be3dfda727990daeb287ec4a33c5bdc",
+    "check/bilevel/TestResourceCorePriceFloor.cpp": "f0830eeb09961c2582667903275d71172b90b14104508a2b861d9ffb879d80f9"
+  },
+  "original_failed_attempt": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression",
+  "timing_complete_marker": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-controller-complete.txt"
+}

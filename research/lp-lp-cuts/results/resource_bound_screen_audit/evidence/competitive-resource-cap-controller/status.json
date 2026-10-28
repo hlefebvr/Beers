@@ -1,0 +1,24 @@
+{
+  "steps": [
+    {
+      "step": "solve",
+      "exit": 0,
+      "command": [
+        "python3",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_competitive_resource_cap.py",
+        "--solve"
+      ]
+    },
+    {
+      "step": "replay",
+      "exit": 0,
+      "command": [
+        "python3",
+        "-S",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_competitive_resource_cap.py",
+        "--replay",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/competitive-resource-cap-screen.json"
+      ]
+    }
+  ]
+}

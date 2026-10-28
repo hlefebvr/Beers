@@ -1,0 +1,25 @@
+{
+  "steps": [
+    {
+      "step": "scan",
+      "exit": 0,
+      "command": [
+        "python3",
+        "-S",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_density_resource_dual_bound.py",
+        "--scan"
+      ]
+    },
+    {
+      "step": "replay",
+      "exit": 0,
+      "command": [
+        "python3",
+        "-S",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_density_resource_dual_bound.py",
+        "--replay",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/density-resource-dual-bound-screen.json"
+      ]
+    }
+  ]
+}

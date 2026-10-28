@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "step": "old-build",
+      "exit": 0,
+      "command": [
+        "cmake",
+        "--build",
+        "build",
+        "--target",
+        "hbs-test-resource-core-price-floor",
+        "-j",
+        "3"
+      ]
+    },
+    {
+      "step": "old-control",
+      "exit": 8,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^hbs_unit_resource_core_price_floor$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ]
+    }
+  ]
+}

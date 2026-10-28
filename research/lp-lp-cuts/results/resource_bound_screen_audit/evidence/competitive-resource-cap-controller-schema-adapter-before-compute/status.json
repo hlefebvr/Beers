@@ -1,0 +1,13 @@
+{
+  "steps": [
+    {
+      "step": "solve",
+      "exit": 1,
+      "command": [
+        "python3",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_competitive_resource_cap.py",
+        "--solve"
+      ]
+    }
+  ]
+}

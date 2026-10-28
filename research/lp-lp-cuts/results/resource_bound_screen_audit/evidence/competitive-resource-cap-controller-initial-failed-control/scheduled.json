@@ -1,0 +1,11 @@
+{
+  "sha256": {
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_competitive_resource_cap.py": "323a358a1ad53a6d10799d2b72d19311295219295a5bb7960e92616868d36b7e",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/competitive-resource-cap-ready.json": "0c4e98b47bc7b89dea5562cd6bed75d311e413cb52aac980f693e0d2710351ab"
+  },
+  "gates": [
+    "CAP84 completed",
+    "core corrected focused and full validation passed"
+  ],
+  "scope": "at most fourteen sequential LPs; no native solve/build or benchmark"
+}

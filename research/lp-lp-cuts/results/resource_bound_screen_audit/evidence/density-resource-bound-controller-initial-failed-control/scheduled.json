@@ -1,0 +1,8 @@
+{
+  "sha256": {
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_density_resource_dual_bound.py": "d92f5c6e2ecc315b78d704a2526859872f65c2210d1964ab197bc233cdcb6d5a",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/density-resource-dual-bound-ready.json": "473ec482825cfb7cfa4042a534242d8cf6c0679bce2459ca83093a82227b7724"
+  },
+  "gate": "competitive resource cap complete after CAP84 and core validation",
+  "scope": "seven exact raw rebindings; zero LP/native solves/builds"
+}

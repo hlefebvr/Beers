@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "step": "scan",
+      "exit": 0,
+      "command": [
+        "python3",
+        "-S",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_density_resource_dual_bound.py",
+        "--scan"
+      ]
+    },
+    {
+      "step": "replay",
+      "exit": 0,
+      "command": [
+        "python3",
+        "-S",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_density_resource_dual_bound.py",
+        "--replay",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/density-resource-dual-bound-screen.json"
+      ]
+    }
+  ],
+  "result": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/density-resource-dual-bound-screen.json",
+  "sha256": "251cfd9c56faff451b0620b9701f316d09be77b4d2445b878df83694171b5c34"
+}

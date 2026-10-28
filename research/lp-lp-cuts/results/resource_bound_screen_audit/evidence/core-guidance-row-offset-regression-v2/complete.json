@@ -1,0 +1,126 @@
+{
+  "steps": [
+    {
+      "step": "old-control",
+      "exit": 8,
+      "expected_failure": "actual consumption selector attains independently known upper1.5 rather than the valid but loose box2",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^hbs_unit_resource_core_price_floor$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ]
+    },
+    {
+      "step": "fixed-build",
+      "exit": 0,
+      "command": [
+        "cmake",
+        "--build",
+        "build",
+        "--target",
+        "hbs-test-resource-core-price-floor",
+        "-j",
+        "3"
+      ]
+    },
+    {
+      "step": "fixed-control",
+      "exit": 0,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^hbs_unit_resource_core_price_floor$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ]
+    },
+    {
+      "step": "configure",
+      "exit": 0,
+      "command": [
+        "cmake",
+        "-S",
+        ".",
+        "-B",
+        "build",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_BILEVEL=ON",
+        "-DBUILD_TESTING=ON"
+      ]
+    },
+    {
+      "step": "build",
+      "exit": 0,
+      "command": [
+        "cmake",
+        "--build",
+        "build",
+        "-j",
+        "3"
+      ]
+    },
+    {
+      "step": "hbs",
+      "exit": 0,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^hbs_",
+        "--output-on-failure",
+        "--no-tests=error",
+        "-j",
+        "3"
+      ]
+    },
+    {
+      "step": "ordinary",
+      "exit": 0,
+      "command": [
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build/bin/unit_tests",
+        "[highs_test_mip_solver],[highs_test_presolve],[highs_test_presolve_rules],[presolve-col-sing],[highs_data],[highs_callback],[highs-callback],[highs_user_scale]",
+        "--reporter",
+        "compact"
+      ]
+    },
+    {
+      "step": "capi",
+      "exit": 0,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "build",
+        "-R",
+        "^capi_unit_tests$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ]
+    },
+    {
+      "step": "diff-check",
+      "exit": 0,
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ]
+    }
+  ],
+  "source_sha256": {
+    "highs/bilevel/core/resource_core_price_floor.cpp": "e0d9360ae45337d8dbe6ee35b268ed9c37665626fbedd3ac1129ba72b43b2707",
+    "check/bilevel/TestResourceCorePriceFloor.cpp": "f0830eeb09961c2582667903275d71172b90b14104508a2b861d9ffb879d80f9"
+  },
+  "status": "meaningful OLD consumption control fails; fixed focused and full suites pass; no new timing",
+  "source_head": "e096c3bea71acf3d8a00920405f003ae96ac02cd",
+  "configured_build_base_head": "4a5f5a007aaa13d0321a5659ccf962144b967da0",
+  "build_provenance": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression-v2/build-provenance.json",
+  "original_failed_attempt_preserved": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/core-guidance-row-offset-regression",
+  "pin_requirement": "Reconfigure/rebuild at final source HEAD before any performance pin."
+}
