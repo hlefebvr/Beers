@@ -113,6 +113,47 @@ if(BUILD_BILEVEL)
       --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
       --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
       --require [=[native-diagonal-policy-cuts.*added=0.*requires lp-lp]=])
+  set(_resource_cap_env
+    HBS_NATIVE_DIAGONAL_POLICY_CUTS=0 HBS_SLACK_CLAUSE_CGLP_CUTS=0
+    HBS_CONIC_EXCHANGE_CUTS=0 HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS=0
+    HBS_PACKING_PRICE_MIXING_CUTS=0 HBS_PACKING_MAXIMALITY_CUTS=0
+    HBS_VECTOR_PRICE_BOUND=0 HBS_VECTOR_PRICE_PRIMAL=0 HBS_CRITICAL_PRICE_BOUND=0
+    HBS_RADIAL_POLICY_BOUND=0 HBS_OPTIMIZED_RADIAL_BOUND=0
+    HBS_RADIAL_VALUE_CGLP=0 HBS_RADIAL_CGLP_CUTS=0 HBS_RADIAL_PROFIT_CUT=0
+    HBS_RESPONSE_CUTS=0 HBS_PACKING_STRATEGY_CUTS=0
+    HBS_PACKING_PRECEDENCE=0 HBS_PACKING_AGGREGATE=0)
+  foreach(_resource_cap_arm off box lp)
+    set(_resource_cap_enabled 1)
+    set(_resource_cap_mode 1)
+    if(_resource_cap_arm STREQUAL "off")
+      set(_resource_cap_enabled 0)
+      set(_resource_cap_args --forbid "resource-price-cap")
+    elseif(_resource_cap_arm STREQUAL "box")
+      set(_resource_cap_mode 0)
+      set(_resource_cap_args --require [=[resource-price-cap.*matched=1.*added=1.*mode=0.*lp_solves=0]=])
+    else()
+      set(_resource_cap_args --require [=[resource-price-cap.*matched=1.*added=1.*mode=1.*lp_solves=1]=])
+    endif()
+    add_test(NAME "hbs_resource_price_cap_${_resource_cap_arm}"
+      COMMAND ${CMAKE_COMMAND} -E env ${_resource_cap_env}
+        HBS_RESOURCE_PRICE_CAP_CUT=${_resource_cap_enabled} HBS_RESOURCE_PRICE_CAP_MODE=${_resource_cap_mode}
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+        --time-limit 30 --relaxation lp-lp --threads 1 --require-optimal ${_resource_cap_args})
+  endforeach()
+  add_test(NAME hbs_resource_price_cap_mip_refusal
+    COMMAND ${CMAKE_COMMAND} -E env ${_resource_cap_env}
+      HBS_RESOURCE_PRICE_CAP_CUT=1 HBS_RESOURCE_PRICE_CAP_MODE=1
+      ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+      --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+      --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
+      --require [=[resource-price-cap.*added=0.*requires lp-lp]=])
+  add_executable(hbs-test-resource-price-cap TestResourcePriceCap.cpp)
+  target_link_libraries(hbs-test-resource-price-cap PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-resource-price-cap PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_resource_price_cap COMMAND hbs-test-resource-price-cap)
+  set_tests_properties(hbs_unit_resource_price_cap PROPERTIES TIMEOUT 120)
+
   add_executable(hbs-test-quantitative-recourse TestQuantitativeRecoursePolicy.cpp)
   target_link_libraries(hbs-test-quantitative-recourse PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-quantitative-recourse PRIVATE cxx_std_17)

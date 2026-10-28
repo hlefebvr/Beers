@@ -24,6 +24,7 @@
 #include <bilevel/core/resource_core_price_floor.h>
 #include <bilevel/core/slack_clause_root_cuts.h>
 #include <bilevel/core/native_packing_policy_cuts.h>
+#include <bilevel/core/resource_price_cap.h>
 #include <bilevel/core/packing_cut_policy.h>
 #include <bilevel/core/conic_exchange_cuts.h>
 
@@ -70,6 +71,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             resource_core_price_floor::enabled() ||
             slack_clause_root_cuts::enabled() ||
             native_packing_policy_cuts::enabled() ||
+            resource_price_cap::enabled() ||
             (relaxation_mode_ == RelaxationMode::LP_LP && conic_policy.has_work()) ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
@@ -1153,6 +1155,21 @@ KktReformulation::add_native_diagonal_policy_root_cuts(Real wall_cap)
         }
         if (!response_certificate_data_) return 0;
         return native_packing_policy_cuts::add_root_cuts(model_,
+            *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_resource_price_cap_root_cut(Real wall_cap)
+      {
+        if (!resource_price_cap::enabled()) return 0;
+        if (relaxation_mode_ != RelaxationMode::LP_LP) {
+          std::cout << "[resource-price-cap] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          return 0;
+        }
+        if (!response_certificate_data_) return 0;
+        resource_price_cap::Settings settings;
+        settings.mode = resource_price_cap::guidance_mode();
+        return resource_price_cap::add_root_cut(model_,
             *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings).added;
       }
 
