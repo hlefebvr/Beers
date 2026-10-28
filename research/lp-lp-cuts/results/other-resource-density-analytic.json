@@ -1,0 +1,91 @@
+{
+  "lp_calls": 0,
+  "official_case_scans": 0,
+  "model": {
+    "p": [
+      3,
+      2,
+      1
+    ],
+    "F": [
+      [
+        1,
+        1,
+        1
+      ],
+      [
+        1,
+        1,
+        "1/8"
+      ]
+    ],
+    "b": [
+      "3/2",
+      "7/8"
+    ],
+    "actual_lower": [
+      0,
+      0,
+      0
+    ],
+    "global_upper": [
+      1,
+      1,
+      1
+    ],
+    "senses": [
+      "<=",
+      "<="
+    ],
+    "item_names": [
+      "y0",
+      "y1",
+      "y2"
+    ],
+    "row_names": [
+      "resource0",
+      "resource1"
+    ]
+  },
+  "row_only_bound": "2",
+  "stronger_upper": {
+    "M": "1",
+    "H": [
+      0,
+      1
+    ],
+    "other_rows": [
+      1
+    ],
+    "prices": [
+      "1"
+    ],
+    "exact_load_upper": "7/8",
+    "exact_margin": "5/8"
+  },
+  "attained_KKT": {
+    "exact_profit": "5/2",
+    "resource_duals": [
+      "1",
+      "0"
+    ],
+    "exact_dual_objective": "5/2"
+  },
+  "omitted_target_maximum": "7/4",
+  "omitted_target_primal": [
+    "3/4",
+    "0",
+    "1"
+  ],
+  "equality_deficit_refusal_KKT": {
+    "exact_profit": "4",
+    "resource_duals": [
+      "2",
+      "0"
+    ],
+    "exact_dual_objective": "4"
+  },
+  "negative_controls": 7,
+  "zero_target_weight_control": true,
+  "scope": "cube-wide ALL follower-optimal KKT; attainment not promised for true leader budget"
+}
