@@ -46,18 +46,24 @@ util::InstanceData fixture(bool binary = false, double first_capacity = 1.,
     r.primal_vars.add_entry(i, 0., 1., binary ? 'B' : 'C', "x" + std::to_string(i));
     r.primal_vars.add_entry(2 + i, 0., kHighsInf, 'C', "y" + std::to_string(i));
     r.C.add_entry(1 - i, 1 + 2 * i, 1.);
-    r.D.add_entry(2 + i, 1 + 2 * i, 1.);
-    r.b.add_entry(1 + 2 * i, 1.);
     r.du.add_entry(2 + i, i == 0 ? 3. : 1.);
     r.dl.add_entry(2 + i, i == 0 ? 3. : 1.);
     r.ll_var_with_lb_idxs.push_back(2 + i);
   }
-  for (int s = 0; s < 2; ++s) {
-    const int resource = permuted_resources ? 1 - s : s;
-    const int row = 2 + 2 * s;
-    r.D.add_entry(2, row, resource == 0 ? 1. : 2.);
-    r.D.add_entry(3, row, 1.);
-    r.b.add_entry(row, resource == 0 ? first_capacity : 2.);
+  // ModelBuilder requires row-ordered COO entries and ascending sparse RHS.
+  // Keep the intended gate/resource interleaving while constructing that order.
+  for (int local_row = 0; local_row < 4; ++local_row) {
+    const int row = local_row + 1;
+    if (local_row % 2 == 0) {
+      r.D.add_entry(2 + local_row / 2, row, 1.);
+      r.b.add_entry(row, 1.);
+    } else {
+      const int slot = local_row / 2;
+      const int resource = permuted_resources ? 1 - slot : slot;
+      r.D.add_entry(2, row, resource == 0 ? 1. : 2.);
+      r.D.add_entry(3, row, 1.);
+      r.b.add_entry(row, resource == 0 ? first_capacity : 2.);
+    }
   }
   r.ll_num_var_with_lb = 2;
   return r;
