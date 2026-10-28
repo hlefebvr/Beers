@@ -1,0 +1,86 @@
+{
+  "logs": 63,
+  "preflights": 54,
+  "comparisons": {
+    "pooled:control__one-row": {
+      "base": "control",
+      "candidate": "one-row",
+      "pairs": 21,
+      "common": 21,
+      "base_solves": 21,
+      "candidate_solves": 21,
+      "gained": [],
+      "lost": [],
+      "faster": 13,
+      "slower": 8,
+      "common_ratios": {
+        "1": 0.9781406360967194,
+        "10": 0.9782778514498692
+      },
+      "capped_all_ratios": {
+        "1": 0.9781406360967194,
+        "10": 0.9782778514498692
+      }
+    },
+    "pooled:control__three-rows": {
+      "base": "control",
+      "candidate": "three-rows",
+      "pairs": 21,
+      "common": 19,
+      "base_solves": 21,
+      "candidate_solves": 19,
+      "gained": [],
+      "lost": [
+        [
+          0,
+          "OR30x100-0.50_7.dat-50"
+        ],
+        [
+          1,
+          "OR30x100-0.50_7.dat-50"
+        ]
+      ],
+      "faster": 8,
+      "slower": 11,
+      "common_ratios": {
+        "1": 1.0357541749848427,
+        "10": 1.0354014666242857
+      },
+      "capped_all_ratios": {
+        "1": 1.0364639387901642,
+        "10": 1.036110591078007
+      }
+    },
+    "pooled:one-row__three-rows": {
+      "base": "one-row",
+      "candidate": "three-rows",
+      "pairs": 21,
+      "common": 19,
+      "base_solves": 21,
+      "candidate_solves": 19,
+      "gained": [],
+      "lost": [
+        [
+          0,
+          "OR30x100-0.50_7.dat-50"
+        ],
+        [
+          1,
+          "OR30x100-0.50_7.dat-50"
+        ]
+      ],
+      "faster": 5,
+      "slower": 14,
+      "common_ratios": {
+        "1": 1.063874767696659,
+        "10": 1.0636057603996851
+      },
+      "capped_all_ratios": {
+        "1": 1.0596267045260326,
+        "10": 1.0591168853944983
+      }
+    }
+  },
+  "hybrid_diagonal_gains": 0,
+  "hybrid_uniform_gains": 7
+}
