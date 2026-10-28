@@ -159,6 +159,13 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
       stats.reason = "density cap unit coefficient would be dropped";
       return stats;
     }
+    double infinite_bound = 0.;
+    check(target.getOptionValue("infinite_bound", infinite_bound), "density cap backend infinity read");
+    for (const auto& resource : proof.resources)
+      if (!(resource.cap < infinite_bound)) {
+        stats.reason = "density cap RHS would become backend infinity";
+        return stats;
+      }
     stats.certificate = proof;
     for (size_t r = 0; r < proof.resources.size(); ++r) {
       const HighsInt column = binding.resource_dual_columns[r];

@@ -27,7 +27,7 @@ packing::Data data(double capacity = 1.5) {
   d.b = {capacity};
   return d;
 }
-util::InstanceData fixture(double capacity = 1.5, bool reversed = false) {
+util::InstanceData fixture(double capacity = 1.5, bool reversed = false, double first_profit = 3.) {
   util::InstanceData r;
   r.num_primal_vars = 4;
   r.ul_num_primal_vars = r.ll_num_primal_vars = 2;
@@ -45,8 +45,8 @@ util::InstanceData fixture(double capacity = 1.5, bool reversed = false) {
     r.primal_vars.add_entry(i, 0., 1., 'C', "x" + std::to_string(i));
     r.primal_vars.add_entry(2 + i, 0., kHighsInf, 'C', "y" + std::to_string(i));
     r.C.add_entry(1 - i, 1 + 2 * i, 1.);
-    r.du.add_entry(2 + i, i == 0 ? 3. : 1.);
-    r.dl.add_entry(2 + i, i == 0 ? 3. : 1.);
+    r.du.add_entry(2 + i, i == 0 ? first_profit : 1.);
+    r.dl.add_entry(2 + i, i == 0 ? first_profit : 1.);
     r.ll_var_with_lb_idxs.push_back(2 + i);
   }
   for (int local = 0; local < 4; ++local) {
@@ -255,6 +255,16 @@ int main() {
   check(feasible_kkt(zero, unsafe), "zero resource RHS permits genuine arbitrarily high optimal resource prices");
   check(density::add_root_cuts(zero, zero_raw, zero_raw, 4, on).added == 0,
         "zero resource RHS refuses publication");
+  const auto huge_raw = fixture(1., false, 1e17);
+  Highs huge;
+  build(huge, huge_raw);
+  check(huge.setOptionValue("infinite_bound", 1e15) == HighsStatus::kOk,
+        "backend infinity instrument accepts its supported finite threshold");
+  const auto huge_rows = huge.getNumRow();
+  const auto refused_huge = density::add_root_cuts(huge, huge_raw, huge_raw, 4, on);
+  check(refused_huge.matched && refused_huge.added == 0 && huge.getNumRow() == huge_rows &&
+            refused_huge.reason == "density cap RHS would become backend infinity",
+        "finite mathematical cap that becomes backend infinity refuses before publishing any rows");
   Highs stale;
   build(stale, raw);
   check(!density::add_root_cuts(stale, raw, reversed_raw, 4, on).matched,
