@@ -10,7 +10,7 @@
 class Highs;
 namespace highs::bilevel::core::density_resource_price_bound {
 struct Settings {
-  // Explicit opt-in only. No environment option or solver registration here.
+  // Explicit opt-in for direct calls; KKT resolves the environment gate.
   bool enabled = false;
   int max_items = 128, max_resources = 32, max_leader_budgets = 64;
 };
@@ -53,7 +53,7 @@ Certificate certify(const vector_price_bound::Data& data);
 // Rebinds raw/built/actual original KKT internally, then recertifies. No
 // cached proof input, solves, column-bound changes, or custom propagation.
 // Adds one eager ordinary row per resource; ordinary presolve remaps rows.
-// Default off through explicit Settings; no solver integration is registered.
+// Direct calls default off through Settings; KKT also requires enabled().
 Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
                     const util::InstanceData& built, int first_dual_var_idx,
                     const Settings& settings = Settings());
