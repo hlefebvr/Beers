@@ -141,6 +141,7 @@ bool append(Highs& h,const Data& d,int nx,Certificate proof,const std::vector<do
   check(h.passRowName(row,"native_diagonal_policy_"+std::to_string(serial)),"native diagonal policy name");
   if(h.getNumRow()!=row+1) return false;
   published.certificate=std::move(proof); published.original_columns=std::move(index);
+  published.source_availability=a; published.source_follower=y;
   published.coefficients=std::move(value); published.lower=lower; return true;
 }
 Certificate solve_policy(const Data& d,const std::vector<double>& a,double wall,long long iterations,Stats& stats) {
@@ -150,7 +151,7 @@ Certificate solve_policy(const Data& d,const std::vector<double>& a,double wall,
   lp.col_lower_.assign(lp.num_col_,0.); lp.col_upper_.assign(lp.num_col_,1.); lp.col_cost_.resize(lp.num_col_);
   for(int i=0;i<d.item_count;++i) { lp.col_cost_[i]=-d.p[i]*a[i]; if(!finite(lp.col_cost_[i])) { result.reason="nonfinite diagonal guidance objective"; return result; } }
   lp.row_lower_.assign(lp.num_row_,-kHighsInf); lp.row_upper_=d.b;
-  lp.a_matrix_.format_=MatrixFormat::kRowwise; lp.a_matrix_.start_.push_back(0);
+  lp.a_matrix_.format_=MatrixFormat::kRowwise; lp.a_matrix_.start_.assign(1,0);
   for(const auto& row:d.follower_rows) {
     for(const auto& e:row) { lp.a_matrix_.index_.push_back(e.column); lp.a_matrix_.value_.push_back(e.value); }
     lp.a_matrix_.start_.push_back(lp.a_matrix_.index_.size());

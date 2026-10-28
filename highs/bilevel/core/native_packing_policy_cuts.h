@@ -22,6 +22,9 @@ struct Certificate {
 };
 struct PublishedCut {
   Certificate certificate;
+  // Captured source point in follower order, retained separately from the
+  // represented p_i*q_i coefficients in certificate.availability.
+  std::vector<double> source_availability, source_follower;
   std::vector<int> original_columns;
   std::vector<double> coefficients;
   double lower=0.;

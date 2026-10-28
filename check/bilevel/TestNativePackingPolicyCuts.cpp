@@ -4,6 +4,7 @@
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/data/model_builder.h>
 #include <algorithm>
+#include <array>
 #include <cfenv>
 #include <cmath>
 #include <cstdlib>
@@ -67,6 +68,34 @@ bool follower_grid(const policy::PublishedCut& cut,int& count) {
     ++count;
   }
   return true;
+}
+bool optimal_native_policy(const policy::PublishedCut& cut) {
+  if(cut.source_availability.size()!=2 || cut.source_follower.size()!=2 ||
+      cut.certificate.q.size()!=2) return false;
+  // Enumerate the vertices of the TRUE fixture policy polytope directly.
+  // This deliberately uses neither another LP builder nor the returned
+  // resource rows: a shifted sparse-matrix start must change the answer.
+  const std::array<std::array<long double,3>,6> rows{{
+    {{-1,0,0}},{{0,-1,0}},{{1,0,1}},{{0,1,1}},{{3,1,4}},{{1,3,3}}
+  }};
+  const long double c0=1.5L*cut.source_availability[0],c1=cut.source_availability[1];
+  if(!(c0+c1>0)) return false;
+  auto feasible=[&](long double q0,long double q1) {
+    for(const auto& r:rows) if(r[0]*q0+r[1]*q1>r[2]+1e-12L) return false;
+    return true;
+  };
+  long double optimum=0;
+  for(size_t i=0;i<rows.size();++i) for(size_t j=i+1;j<rows.size();++j) {
+    const auto& r=rows[i]; const auto& s=rows[j];
+    const long double det=r[0]*s[1]-r[1]*s[0];
+    if(det==0) continue;
+    const long double q0=(r[2]*s[1]-r[1]*s[2])/det;
+    const long double q1=(r[0]*s[2]-r[2]*s[0])/det;
+    if(feasible(q0,q1)) optimum=std::max(optimum,c0*q0+c1*q1);
+  }
+  const auto& q=cut.certificate.q;
+  const long double actual=c0*q[0]+c1*q[1];
+  return feasible(q[0],q[1]) && std::abs(actual-optimum)<=1e-9L;
 }
 }
 int main() {
@@ -141,6 +170,8 @@ int main() {
           "published row retains all19 independently known optimal followers on allowed quarter-grid");
     check(one.data.p==d.p && cut.certificate.q.size()==2 && cut.certificate.availability.size()==2,
           "proof payload retains canonical raw packing data, feasible q and actual mapped row");
+    check(cut.source_availability==a && cut.source_follower==y,
+          "published payload retains the actual availability and follower source point");
   }
   Highs tiny_c_target; build(tiny_c_target,raw);
   const auto tiny_c=policy::add_policy_cut(tiny_c_target,raw,raw,4,{1e-12,.5},a,{0.,0.},5.);
@@ -182,11 +213,16 @@ int main() {
         native.final_capture==1 && native.last_probe_objective>native.first_probe_objective+.1 &&
         stored_row_matches(native_target,native.published[0]),
         "actual native FIRST producer publishes a row and recaptures a stronger first-LP objective");
+  check(native.published.size()==1 && optimal_native_policy(native.published[0]),
+        "native selected policy maximizes source availability demand over independently enumerated true packing vertices");
   Highs few_target; build(few_target,raw); policy::Settings few_settings; few_settings.max_rows=3;
   const auto few=policy::add_root_cuts(few_target,raw,raw,4,5.,few_settings);
-  check(few.added>=1 && few.added<=3 && few.direct_lps<=3 && few.probes<=4 &&
+  check(few.added>=2 && few.added<=3 && few.direct_lps<=3 && few.probes<=4 &&
         few.simplex_iterations<=200000 && few.published.size()==size_t(few.added),
-        "few-row native producer delivers original rows within all direct-LP and capture caps");
+        "few-row native producer exercises later-source guidance within all direct-LP and capture caps");
+  for(const auto& cut:few.published)
+    check(optimal_native_policy(cut),
+          "every native policy maximizes its retained source demand over the true two-resource packing polytope");
   if(!few.published.empty() && !native.published.empty())
     check(few.published[0].original_columns==native.published[0].original_columns &&
           few.published[0].coefficients==native.published[0].coefficients &&
