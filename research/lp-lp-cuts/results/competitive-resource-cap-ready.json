@@ -1,0 +1,32 @@
+{
+  "status": "source-only ready; requires CAP84 and full core guidance regression markers",
+  "plan_path": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/competitive-resource-cap-plan.json",
+  "plan_sha256": "156fb0057c4c4c4e6ca4868fea22dc53b048e5da7e3cf694218bc7bc85fd4820",
+  "source_sha256": {
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_competitive_resource_cap.py": "323a358a1ad53a6d10799d2b72d19311295219295a5bb7960e92616868d36b7e",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/screen_fresh_recourse_diagonal.py": "ab3fe68b9f4bee131d688d49f042da4c19a000673967e56f3e312fd17633716d",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/screen_exchange_recourse_affine.py": "77fd354b03d8cd726f510dc2c817994cbe6bd5b92378e42810d86fbc9e916352",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/screen_exchange_recourse_policy.py": "72d63d51032afcc7370cc2089d9319c6c761304efd4d59b10122e2534deb5692",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_exchange_recourse_affine.py": "70407bba9aa6ca7e466eff5fe63e754a847370063e76781cb297e65b79ef0de2",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/prototype_exchange_recourse_policy.py": "6e8f8c615d2e4a14793f8fdb68e8e2f56be74444d5f1aca45171b1c79b25b4a0",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/verify_conic_native_census.py": "662ac8d26a2c842c9eb3ffd91c6a28c0653005c32b327405e1c50fc7d6477155",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/verify_critical_price_exact.py": "3dc07e72b42ee0f712d719b4f211fc147f44016c4b4fb55fa8b695f6189ee61b",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/fresh-recourse-diagonal-screen.json": "4fcd1f85979ec464c76e08cb3d789f9bcc7bf815ff66f886512d3d3fae276d06",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/native_diagonal_bugged_guidance_audit/audit.json": "a0fa5be9ce7d15af084e3f0ff26380ede8a5d16cced9ac96cee898c1458c721b",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/docs/competitive_resource_cap_plan.md": "50b22ce2265d8ef4fc74e52680b426c4a187251b5e61b7fc6205fbe8e3edc5b4",
+    "research/lp-lp-cuts/results/conic_automatic_policy/native-census.json": "25801f4e0c58472869546dea1132873a3c38a5c2dff1bcda91a58bcc311446fc",
+    "research/lp-lp-cuts/results/private_native_first_current/COMPLETE.json": "cf2f64797c4f021245e8afdfbee7c9487039b1dd6424128f868a6052533f3330",
+    "research/lp-lp-cuts/results/private_native_first_current/capture-metadata.json": "ae2f105454c5fe9fcd92966817cce792a30e0bd99de94c2c1d2409f778f9a9c8",
+    "research/lp-lp-cuts/results/private_native_first_current/points.json": "bf8ea02b6cd995bdd3f54cf3d94a90f6814db981192073ba04cccdd50788211e"
+  },
+  "lp_calls": 0,
+  "pure_controls": {
+    "lp_calls": 0,
+    "competitive_upper": "1/2",
+    "all_followers_full_box_value": "1",
+    "worse_feasible_kkt_resource_cost": "1",
+    "optimal_kkt_resource_cost": "0",
+    "negative_controls": 7,
+    "named_mapping_and_zero_budget_controls": true
+  }
+}
