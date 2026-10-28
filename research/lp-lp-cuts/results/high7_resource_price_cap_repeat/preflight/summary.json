@@ -1,0 +1,386 @@
+[
+  {
+    "arm": "box",
+    "seed": 1,
+    "instance": "weish10.dat-100",
+    "exit": 0,
+    "actual": 2079.5,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 1,
+    "instance": "interdiction35-6",
+    "exit": 0,
+    "actual": 259.95505618,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 1,
+    "instance": "K5030W09.KNP",
+    "exit": 0,
+    "actual": 2148.81651376,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 1,
+    "instance": "2AP05-1",
+    "exit": 0,
+    "actual": -38.8571428571,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 1,
+    "instance": "sorrell3_0_100",
+    "exit": 0,
+    "actual": -256.0,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 2,
+    "instance": "weish10.dat-100",
+    "exit": 0,
+    "actual": 2079.5,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 2,
+    "instance": "2AP05-1",
+    "exit": 0,
+    "actual": -38.8571428571,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 2,
+    "instance": "interdiction35-6",
+    "exit": 0,
+    "actual": 259.95505618,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 2,
+    "instance": "K5030W09.KNP",
+    "exit": 0,
+    "actual": 2148.81651376,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 2,
+    "instance": "sorrell3_0_100",
+    "exit": 0,
+    "actual": -256.0,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 1,
+    "instance": "2AP05-1",
+    "exit": 0,
+    "actual": -38.8571428571,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 1,
+    "instance": "weish10.dat-100",
+    "exit": 0,
+    "actual": 2079.5,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 1,
+    "instance": "rndgraph-80_3-3-3_002",
+    "exit": 0,
+    "actual": 5.28571428571,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 1,
+    "instance": "interdiction35-6",
+    "exit": 0,
+    "actual": 259.95505618,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 1,
+    "instance": "K5030W09.KNP",
+    "exit": 0,
+    "actual": 2148.81651376,
+    "passed": true
+  },
+  {
+    "arm": "box",
+    "seed": 2,
+    "instance": "rndgraph-80_3-3-3_002",
+    "exit": 0,
+    "actual": 5.28571428571,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 1,
+    "instance": "sorrell3_0_100",
+    "exit": 0,
+    "actual": -256.0,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 2,
+    "instance": "weish10.dat-100",
+    "exit": 0,
+    "actual": 2079.5,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 2,
+    "instance": "2AP05-1",
+    "exit": 0,
+    "actual": -38.8571428571,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 2,
+    "instance": "interdiction35-6",
+    "exit": 0,
+    "actual": 259.95505618,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 2,
+    "instance": "K5030W09.KNP",
+    "exit": 0,
+    "actual": 2148.81651376,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 2,
+    "instance": "sorrell3_0_100",
+    "exit": 0,
+    "actual": -256.0,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 1,
+    "instance": "rndgraph-80_3-3-3_002",
+    "exit": 0,
+    "actual": 5.28571428571,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 1,
+    "instance": "weish10.dat-100",
+    "exit": 0,
+    "actual": 2079.5,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 1,
+    "instance": "2AP05-1",
+    "exit": 0,
+    "actual": -38.8571428571,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 1,
+    "instance": "interdiction35-6",
+    "exit": 0,
+    "actual": 259.95505618,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 1,
+    "instance": "K5030W09.KNP",
+    "exit": 0,
+    "actual": 2148.81651376,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 1,
+    "instance": "sorrell3_0_100",
+    "exit": 0,
+    "actual": -256.0,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 2,
+    "instance": "2AP05-1",
+    "exit": 0,
+    "actual": -38.8571428571,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 2,
+    "instance": "weish10.dat-100",
+    "exit": 0,
+    "actual": 2079.5,
+    "passed": true
+  },
+  {
+    "arm": "control",
+    "seed": 2,
+    "instance": "rndgraph-80_3-3-3_002",
+    "exit": 0,
+    "actual": 5.28571428571,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 2,
+    "instance": "interdiction35-6",
+    "exit": 0,
+    "actual": 259.95505618,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 2,
+    "instance": "K5030W09.KNP",
+    "exit": 0,
+    "actual": 2148.81651376,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 2,
+    "instance": "sorrell3_0_100",
+    "exit": 0,
+    "actual": -256.0,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 1,
+    "instance": "2AP05-1",
+    "exit": 0,
+    "actual": -38.8571428571,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 1,
+    "instance": "weish10.dat-100",
+    "exit": 0,
+    "actual": 2079.5,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 1,
+    "instance": "rndgraph-80_3-3-3_002",
+    "exit": 0,
+    "actual": 5.28571428571,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 1,
+    "instance": "interdiction35-6",
+    "exit": 0,
+    "actual": 259.95505618,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 1,
+    "instance": "K5030W09.KNP",
+    "exit": 0,
+    "actual": 2148.81651376,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 1,
+    "instance": "sorrell3_0_100",
+    "exit": 0,
+    "actual": -256.0,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 2,
+    "instance": "2AP05-1",
+    "exit": 0,
+    "actual": -38.8571428571,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 2,
+    "instance": "weish10.dat-100",
+    "exit": 0,
+    "actual": 2079.5,
+    "passed": true
+  },
+  {
+    "arm": "native-policy",
+    "seed": 2,
+    "instance": "rndgraph-80_3-3-3_002",
+    "exit": 0,
+    "actual": 5.28571428571,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 2,
+    "instance": "interdiction35-6",
+    "exit": 0,
+    "actual": 259.95505618,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 2,
+    "instance": "K5030W09.KNP",
+    "exit": 0,
+    "actual": 2148.81651376,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 2,
+    "instance": "sorrell3_0_100",
+    "exit": 0,
+    "actual": -256.0,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 1,
+    "instance": "rndgraph-80_3-3-3_002",
+    "exit": 0,
+    "actual": 5.28571428571,
+    "passed": true
+  },
+  {
+    "arm": "packing-upper",
+    "seed": 2,
+    "instance": "rndgraph-80_3-3-3_002",
+    "exit": 0,
+    "actual": 5.28571428571,
+    "passed": true
+  }
+]

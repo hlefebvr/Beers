@@ -1,0 +1,15 @@
+{
+  "check/bilevel/CMakeLists.txt": "7eea705ecffbf13e9e6d19414a32d444c8e125d3dec9ff5e193498478d0a875c",
+  "check/bilevel/TestNativePackingPolicyCuts.cpp": "e22d7ff6922dd82da830a5dbc22385905af97952721bb45450884c5adc463dcc",
+  "check/bilevel/TestResourcePriceCap.cpp": "7b83995a4ac7d73a8de876810c43b2e67089ef41257838fac113e38643047725",
+  "cmake/sources.cmake": "db5b89a423d37d7b231fe8de6abe996d07ac5d7705cbe83d5ff76c72927bfb70",
+  "highs/bilevel/README.md": "b73fa258e683cf93388146a61c273e66e4ec41ba2f05d32e6a593dfe7d2a07f4",
+  "highs/bilevel/core/kkt_reformulation.cpp": "315115ca3084c5ee60ab5f99001d439cd5f807a8b3c65d9f55bc2c33f148dda3",
+  "highs/bilevel/core/kkt_reformulation.h": "a28066d5013c3820fa82cf80b43d415ff2a1f5e16ab453e5150e668f320e6e47",
+  "highs/bilevel/core/native_packing_policy_cuts.cpp": "f7b9a8f0ae39564ef767e0a56ddaac321b803851b61d9283d9ed1ee47178cb1a",
+  "highs/bilevel/core/native_packing_policy_cuts.h": "51e886d44068d725fbd14963822bf53fdd0d8048d8cf8b2f6439092d99f6f747",
+  "highs/bilevel/core/resource_price_cap.cpp": "807f0cecd97a4608fe6e71ebf838e224ea9e5788d376e94dcdb6aaa7e4347c96",
+  "highs/bilevel/core/resource_price_cap.h": "c6870595a5a4c3b647d284c65d7de5ef9470cb18548b2165e97c4ccfb7a2924d",
+  "highs/bilevel/core/solver.cpp": "1c4da98194180fc3cf6bbeb861e48d3c780eec6f01807d161ef56ed592b6da5e",
+  "highs/bilevel/docs/solver_options.md": "b96c90c8914c33544660fc6dc4525e0d40608a30e6904650d6ae3cf4944e63dc"
+}

@@ -1,8 +1,12 @@
 # One constant cap on canonical packing resource prices
 
-Source-only checkpoint: no build, LP or timing run has been performed for
-this module. The existing native-diagonal campaign uses its separate
-immutable pin. Validation waits for that campaign and root coordination.
+Validated experimental checkpoint, 2026-10-28: Release build and focused,
+full bilevel, ordinary HiGHS and C API checks passed. The immutable
+`7777ad968` executable/private-library pin passed all 72 actual-configuration
+known-objective preflights and all 14 seven-case mechanism checks. The
+four-arm, three-seed timing campaign is still running; seed zero alone
+does not support a benchmark verdict. Frozen evidence is archived in
+[the campaign record](../results/high7_resource_price_cap/README.md).
 
 This is a cheap specialization of familiar strong/weak duality and
 weighted Slater certificates, not a new mathematical cut family. It tests
@@ -81,7 +85,9 @@ or incumbent cannot replace this upward certificate.
 `HBS_RESOURCE_PRICE_CAP_CUT=1` enables the default-off LP-LP control.
 `HBS_RESOURCE_PRICE_CAP_MODE=0` publishes the box upper without an LP;
 mode one, the default, tries one serial native packing LP. Off/box/LP give
-three matched arms. Invalid mode input restores one.
+three cap settings. The frozen timing plan adds a corrected native-guided
+diagonal one-row control, giving four matched arms. Invalid mode input
+restores one.
 
 The shared original-KKT binder verifies unchanged raw/built follower
 coefficients and senses, canonical follower-item order, reversed gate
@@ -128,7 +134,7 @@ an isolated, outward-certified, one-LP/two-second specialization. The
 earlier negative Slater apply/row measurements do not establish a benefit
 for this simpler specialization.
 
-Written, unrun tests include pure upper/residual/permutation/poison checks;
+Validated tests include pure upper/residual/permutation/poison checks;
 full floating-environment restoration; canonical interleaved resource and
 reversed gate mapping; an actual tiny-capacity omission; positive actual
 lower-bound, stale binding and integer-target refusals; default-off and
@@ -140,5 +146,19 @@ after adding the actual stored row. It clears annotations only on that
 private test clone. Registered end-to-end controls cover off/box/LP
 publication and MIP-LP refusal against independent reference optima.
 
-Build, focused checks, full bilevel/ordinary/CAPI validation, an immutable
-pin, actual seven-case mechanism checks and any timing remain pending.
+The optional packing guidance LP and the native diagonal guidance LP both
+had a sparse-row-offset construction bug: appending an initial zero to the
+backend's existing `start_{0}` shifted rows and dropped the last row. The
+corrected builders initialize that vector explicitly. Both fixes and a live
+guidance regression precede this pin and every CAP preflight/timing run.
+Independent certification had kept the earlier cuts valid, but those
+measurements describe bugged guidance and remain separately labelled.
+The corrected native one-row control was added to the frozen plan before
+the first CAP preflight/timing run. The related core-consumption builder's
+regression and repair are deferred until this timing campaign completes.
+
+The current validation selected 52 focused tests and 238 registered `hbs`
+tests, plus 116 ordinary HiGHS cases (2071 assertions) and one C API test;
+all passed. All seven packing-upper and seven native-policy mechanism
+checks installed exactly one requested row. The full paired timing audit,
+including all failures and regressions, remains pending.

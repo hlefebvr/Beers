@@ -1,0 +1,100 @@
+[
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "variant": "packing-upper",
+    "exit": 3,
+    "cap_rows": 1,
+    "native_rows": 0
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "variant": "packing-upper",
+    "exit": 3,
+    "cap_rows": 1,
+    "native_rows": 0
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "variant": "packing-upper",
+    "exit": 3,
+    "cap_rows": 1,
+    "native_rows": 0
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "variant": "packing-upper",
+    "exit": 3,
+    "cap_rows": 1,
+    "native_rows": 0
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "variant": "packing-upper",
+    "exit": 3,
+    "cap_rows": 1,
+    "native_rows": 0
+  },
+  {
+    "instance": "pb6.dat-50",
+    "variant": "packing-upper",
+    "exit": 3,
+    "cap_rows": 1,
+    "native_rows": 0
+  },
+  {
+    "instance": "sento1.dat-50",
+    "variant": "packing-upper",
+    "exit": 3,
+    "cap_rows": 1,
+    "native_rows": 0
+  },
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "variant": "native-policy",
+    "exit": 3,
+    "cap_rows": 0,
+    "native_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "variant": "native-policy",
+    "exit": 3,
+    "cap_rows": 0,
+    "native_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "variant": "native-policy",
+    "exit": 3,
+    "cap_rows": 0,
+    "native_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "variant": "native-policy",
+    "exit": 3,
+    "cap_rows": 0,
+    "native_rows": 1
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "variant": "native-policy",
+    "exit": 3,
+    "cap_rows": 0,
+    "native_rows": 1
+  },
+  {
+    "instance": "pb6.dat-50",
+    "variant": "native-policy",
+    "exit": 3,
+    "cap_rows": 0,
+    "native_rows": 1
+  },
+  {
+    "instance": "sento1.dat-50",
+    "variant": "native-policy",
+    "exit": 3,
+    "cap_rows": 0,
+    "native_rows": 1
+  }
+]

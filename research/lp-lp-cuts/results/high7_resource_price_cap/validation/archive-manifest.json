@@ -1,0 +1,628 @@
+{
+  "purpose": "Frozen CAP validation, mechanism and repeat preflight evidence; no timing verdict.",
+  "files": [
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-ready.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/resource-price-cap-ready.json",
+      "source_bytes": 1688,
+      "source_sha256": "2cc10367f3becb5972e14817e1278274fba3edbc39d881194347e88e52d33261",
+      "archive_sha256": "2cc10367f3becb5972e14817e1278274fba3edbc39d881194347e88e52d33261"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-validation-summary.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/resource-price-cap-validation-summary.json",
+      "source_bytes": 399,
+      "source_sha256": "db2da565dfda2de8b67ac562eb676f3a6425c3cd8f21026bdb9632d7d0ac55fc",
+      "archive_sha256": "db2da565dfda2de8b67ac562eb676f3a6425c3cd8f21026bdb9632d7d0ac55fc"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/validate-resource-price-cap-once-idle.py",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/validate-resource-price-cap-once-idle.py",
+      "source_bytes": 2369,
+      "source_sha256": "c0e7d9c9adfba354118c62c4d7939a4b6a139565e12ba1882f957d9063339045",
+      "archive_sha256": "c0e7d9c9adfba354118c62c4d7939a4b6a139565e12ba1882f957d9063339045"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/run-resource-price-cap-when-ready.py",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/run-resource-price-cap-when-ready.py",
+      "source_bytes": 4624,
+      "source_sha256": "78995d017f24d41e5d0b27fede32be35ee680a14940a79f55aaade9e19dd759f",
+      "archive_sha256": "78995d017f24d41e5d0b27fede32be35ee680a14940a79f55aaade9e19dd759f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/run-high7-resource-price-cap.py",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/run-high7-resource-price-cap.py",
+      "source_bytes": 1761,
+      "source_sha256": "eaf332bdb2b59f78f04d1c006804203d4256bbff3885236d6ef160e7cd4d5eda",
+      "archive_sha256": "eaf332bdb2b59f78f04d1c006804203d4256bbff3885236d6ef160e7cd4d5eda"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/run-high7-resource-price-cap-repeat.py",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/run-high7-resource-price-cap-repeat.py",
+      "source_bytes": 2050,
+      "source_sha256": "98529819b9cfcf3627bbeb6fd66e004f6d708475f284b4b822061ec28d0f51cf",
+      "archive_sha256": "98529819b9cfcf3627bbeb6fd66e004f6d708475f284b4b822061ec28d0f51cf"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-DRAFT-plan.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/high7-resource-price-cap-DRAFT-plan.json",
+      "source_bytes": 3987,
+      "source_sha256": "73fc1a57c9d74ab63652a092727b56a3d0f5fa3fc41744ca4605101a7d90e245",
+      "archive_sha256": "73fc1a57c9d74ab63652a092727b56a3d0f5fa3fc41744ca4605101a7d90e245"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-DRAFT-plan.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/high7-resource-price-cap-repeat-DRAFT-plan.json",
+      "source_bytes": 4435,
+      "source_sha256": "9c339dabd741c9473f606b09bbc2f87e4a5d11646f95e5ac02c716ac79af7983",
+      "archive_sha256": "9c339dabd741c9473f606b09bbc2f87e4a5d11646f95e5ac02c716ac79af7983"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-configure.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/resource-price-cap-configure.log.gz",
+      "source_bytes": 1889,
+      "source_sha256": "3a8ae16caea0ab7a5ee177e4ea59f139c7aea8985e36e687ab1cb5293eeb3122",
+      "archive_sha256": "6bd75c6b016557cecb5cda8ef42308ce80acc81cd9b1bca7a5c0db71078aa909"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-build.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/resource-price-cap-build.log.gz",
+      "source_bytes": 91623,
+      "source_sha256": "a5bf8d26e10582f2d57a253eae4e0a824ecd8068b4f28a60195da406c1dad64b",
+      "archive_sha256": "59470ff24eb391f6d49a9c20d9c89ebdf4330a3c4b50bdb38b4f56fbde5b6cc5"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-focused.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/resource-price-cap-focused.log.gz",
+      "source_bytes": 6751,
+      "source_sha256": "5c8102af5e1c176f6d075e7175b1385f8c43623cbdb05cbdccab24dc622d3878",
+      "archive_sha256": "26c1ef58d088ef6c92adef662d78fc8aedc084b512399568910bd7760285caa9"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-hbs.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/resource-price-cap-hbs.log.gz",
+      "source_bytes": 36487,
+      "source_sha256": "71dfaa827afd990aa7ea2a87ad85fe4f9b0e436393ebe14a710a19773bc54b63",
+      "archive_sha256": "dd754be1ec2b9f90e55a7621364ccc5cc37623a0ee2b9c7cf63a24fe777366ff"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-ordinary.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/resource-price-cap-ordinary.log.gz",
+      "source_bytes": 49,
+      "source_sha256": "281a4d5971f6f672b52fb70009c80acd7c020444fae4fd857024da1d29c20be2",
+      "archive_sha256": "3b189399438b5d47a6fcadc132e071f45365a45a0a38f3583c2fc00d13f9c6dd"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-capi.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/validation/resource-price-cap-capi.log.gz",
+      "source_bytes": 432,
+      "source_sha256": "bf50edfe9c93d1763bb3bc7b8c88b7a6b8e2be8d03641611e276668c497f1c79",
+      "archive_sha256": "30dd59df5d4ece5f9d310886e2f1090feb9676625f84f0adbe60a387eb10b541"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/native-policy/OR30x100-0.50_10.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/native-policy/OR30x100-0.50_10.dat-50.log.gz",
+      "source_bytes": 6273,
+      "source_sha256": "1c6078a63eedca59b329f3ff3e17bb76bb740c0c19a6da622786fde39af5814b",
+      "archive_sha256": "fda9cac77f333d3549cc0f4e8857f9b245fa32b934c5d3b39151fd7e7ad482c3"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/native-policy/OR30x100-0.50_5.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/native-policy/OR30x100-0.50_5.dat-50.log.gz",
+      "source_bytes": 6293,
+      "source_sha256": "923d7a01f8b699d6594408cf3a6cf353f7e5fd17dfbcd7c0be93042600e3c7d4",
+      "archive_sha256": "88b04a3cdd2583fa4111dd6c89fd3bca653533b968ed3ac44b5ad1a165fc7c79"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/native-policy/OR30x100-0.50_6.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/native-policy/OR30x100-0.50_6.dat-50.log.gz",
+      "source_bytes": 6271,
+      "source_sha256": "a9f3ba294a10d24a2c50858f2ad0c98752481bacefaa86d67d150f4fe5ba27c3",
+      "archive_sha256": "bb02e41fd202024f047566f93f0e398abe347dc0f2e403b7c50f5aa0d35d5396"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/native-policy/OR30x100-0.50_7.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/native-policy/OR30x100-0.50_7.dat-50.log.gz",
+      "source_bytes": 5720,
+      "source_sha256": "b29191943fb78a53490cbc17851ce979cb30e2bf0d917599081db12efdae0f3d",
+      "archive_sha256": "7d23f77be2d440532d04bd6684fe3577f2c447dbecf3b9b70d7554ab01b9ac61"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/native-policy/OR30x100-0.50_9.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/native-policy/OR30x100-0.50_9.dat-50.log.gz",
+      "source_bytes": 5902,
+      "source_sha256": "e8c2321818d57c3d9622ba947b2944fd7c6d1bd95b80c5ce44b11e91ec8358b4",
+      "archive_sha256": "3f1a6537994fc1083494881c8a4e515b9126d6124407e3f3dc9f4de1ebebfe00"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/native-policy/pb6.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/native-policy/pb6.dat-50.log.gz",
+      "source_bytes": 5872,
+      "source_sha256": "b4e26d51a587fa55e9891dc638bb979fc53294d750f5ec47b3bc89b4fcf32223",
+      "archive_sha256": "57ddf078b5c7e5e03bcd512db2d3e2e7191ce9542c626dbf60e92f7389b48d08"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/native-policy/sento1.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/native-policy/sento1.dat-50.log.gz",
+      "source_bytes": 5618,
+      "source_sha256": "08558ff4917bcf4087c7638dbe1171c972d9a476ad5d612ab8fcb9cbec203144",
+      "archive_sha256": "7c0fd68dc6f5164c69a5909bb62e19b74b3a510c82a2fb369f34a07855e8006c"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/packing-upper/OR30x100-0.50_10.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/packing-upper/OR30x100-0.50_10.dat-50.log.gz",
+      "source_bytes": 5505,
+      "source_sha256": "9867a080941df82e8e292f9a8aa337247179c9f2420885d7e8b24afd422b1582",
+      "archive_sha256": "c7c173a6661e89dce0b27c25852fd8be58ac4db219070df529a74592b57f58ad"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/packing-upper/OR30x100-0.50_5.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/packing-upper/OR30x100-0.50_5.dat-50.log.gz",
+      "source_bytes": 5489,
+      "source_sha256": "386928bbeca57354e716b0d5c89197dee728fad5a6d97360c78f6a7fae3b9bf6",
+      "archive_sha256": "71f09fbf605c250a50b9dead219c98ab71554a67ed05adb12d4b1f455445f82a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/packing-upper/OR30x100-0.50_6.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/packing-upper/OR30x100-0.50_6.dat-50.log.gz",
+      "source_bytes": 5501,
+      "source_sha256": "db618a86b06251c18d12d23060c9400b421f5a7d03f60977d97326a86ead0322",
+      "archive_sha256": "f7954d3689fa3af5d39f74f49cf31bf8a57f70955bc6d05dcc7e65e1a9e20791"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/packing-upper/OR30x100-0.50_7.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/packing-upper/OR30x100-0.50_7.dat-50.log.gz",
+      "source_bytes": 5567,
+      "source_sha256": "84ada4e28fde58c15d4e8b404c3a97873779264c33fcc543a31935d06c567cfd",
+      "archive_sha256": "e1fa26d04feed86a3e8225d0fe13f0245d9107582a340260d33ca265547065c9"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/packing-upper/OR30x100-0.50_9.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/packing-upper/OR30x100-0.50_9.dat-50.log.gz",
+      "source_bytes": 5762,
+      "source_sha256": "4b4955e97b5db3c1f7aca9925761cdea6518ce960247999f16005de297188f8a",
+      "archive_sha256": "66d15a541677c71f03b4c1d7caea2c2c8d83df3382559117270de555c860f36b"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/packing-upper/pb6.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/packing-upper/pb6.dat-50.log.gz",
+      "source_bytes": 5632,
+      "source_sha256": "360b3c8741126e126f352baf1fb1937a909a0c79d52be3ef0da237abe8e8bf61",
+      "archive_sha256": "e7275d76dfac0d8e0fea95af473bb2a060736c104aa98ed2381674bce384576e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/packing-upper/sento1.dat-50.log",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/packing-upper/sento1.dat-50.log.gz",
+      "source_bytes": 5638,
+      "source_sha256": "b7f7bb757bfff5953e0d5dbb6670bb63ffd39813565b58442f5b6ec17ab09a33",
+      "archive_sha256": "62a2189f06f34a41121977236312b47dc67402f6a159534c7551aa86d9c895c8"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/resource-price-cap-mechanism/summary.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/mechanism/summary.json",
+      "source_bytes": 1895,
+      "source_sha256": "87ffeb661ff2bf5f081e7234eaaaf387c6adc976f0dddd7eec7c78068ad86a83",
+      "archive_sha256": "87ffeb661ff2bf5f081e7234eaaaf387c6adc976f0dddd7eec7c78068ad86a83"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-resource-price-cap-7777ad968/native-source-sha256.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/pin/native-source-sha256.json",
+      "source_bytes": 1437,
+      "source_sha256": "3853dfa8ff184de024ad49ea46ee0cb50f345e42bb0ea5dd67cc756a29718d74",
+      "archive_sha256": "3853dfa8ff184de024ad49ea46ee0cb50f345e42bb0ea5dd67cc756a29718d74"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-resource-price-cap-7777ad968/CMakeCache.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap/pin/CMakeCache.txt",
+      "source_bytes": 26436,
+      "source_sha256": "4072bdc1fe5ccaa508460dad70488690de0c89c887bb254a3b612f13717bc7db",
+      "archive_sha256": "4072bdc1fe5ccaa508460dad70488690de0c89c887bb254a3b612f13717bc7db"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-resource-price-cap-7777ad968/native-source-sha256.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/pin/native-source-sha256.json",
+      "source_bytes": 1437,
+      "source_sha256": "3853dfa8ff184de024ad49ea46ee0cb50f345e42bb0ea5dd67cc756a29718d74",
+      "archive_sha256": "3853dfa8ff184de024ad49ea46ee0cb50f345e42bb0ea5dd67cc756a29718d74"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-resource-price-cap-7777ad968/CMakeCache.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/pin/CMakeCache.txt",
+      "source_bytes": 26436,
+      "source_sha256": "4072bdc1fe5ccaa508460dad70488690de0c89c887bb254a3b612f13717bc7db",
+      "archive_sha256": "4072bdc1fe5ccaa508460dad70488690de0c89c887bb254a3b612f13717bc7db"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-plan.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/high7-resource-price-cap-repeat-plan.json",
+      "source_bytes": 4506,
+      "source_sha256": "c9c5b7abaca42308b5ed76c41b29c16229bc0acf1dc894d5355ae5a0484ece68",
+      "archive_sha256": "c9c5b7abaca42308b5ed76c41b29c16229bc0acf1dc894d5355ae5a0484ece68"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/run-frozen-campaign.py",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/run-frozen-campaign.py",
+      "source_bytes": 2721,
+      "source_sha256": "d35eff58be6df4f78ce5c90ef7ca83c9b1eeba1efea6801f99e695d877c58a0c",
+      "archive_sha256": "d35eff58be6df4f78ce5c90ef7ca83c9b1eeba1efea6801f99e695d877c58a0c"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-menu-input-manifests.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/input-manifests.json",
+      "source_bytes": 1429,
+      "source_sha256": "53214a1ab8df4e93e433383054652586411327d30d59dce728063cecb1de06db",
+      "archive_sha256": "53214a1ab8df4e93e433383054652586411327d30d59dce728063cecb1de06db"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-resource-price-cap-7777ad968/manifest.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/pin/manifest.json",
+      "source_bytes": 724,
+      "source_sha256": "a8ea45765a63c0ad04392c6ef7ab8b716a8b72cc65f04b856d1c74169e53ff8b",
+      "archive_sha256": "a8ea45765a63c0ad04392c6ef7ab8b716a8b72cc65f04b856d1c74169e53ff8b"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-resource-price-cap-7777ad968/source.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/pin/source.txt",
+      "source_bytes": 393,
+      "source_sha256": "5b97cc8d8c88470eef574f4b01464640a1df1b36c26670bb41dca17929ec7de8",
+      "archive_sha256": "5b97cc8d8c88470eef574f4b01464640a1df1b36c26670bb41dca17929ec7de8"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-resource-price-cap-7777ad968/ldd.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/pin/ldd.txt",
+      "source_bytes": 553,
+      "source_sha256": "94f8ea99d3f26d11e2e21bf19bb84df173a4c0afd34b22263f199ad5729eb2c4",
+      "archive_sha256": "94f8ea99d3f26d11e2e21bf19bb84df173a4c0afd34b22263f199ad5729eb2c4"
+    },
+    {
+      "source": "/home/tkleinert/bench-pins/lp-resource-price-cap-7777ad968/highs-bilevel.git-commit",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/pin/highs-bilevel.git-commit",
+      "source_bytes": 41,
+      "source_sha256": "f3c235326ab57cb7832178cb73dd38f8299464bf5ed96ce6c3c9f1bdacfc91f4",
+      "archive_sha256": "f3c235326ab57cb7832178cb73dd38f8299464bf5ed96ce6c3c9f1bdacfc91f4"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s1-2AP05-1.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s1-2AP05-1.txt",
+      "source_bytes": 5436,
+      "source_sha256": "3d325497e50750b5a777f6097e4eac5e0b9d160d3729ec5e171a9580b18e819c",
+      "archive_sha256": "3d325497e50750b5a777f6097e4eac5e0b9d160d3729ec5e171a9580b18e819c"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s1-K5030W09.KNP.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s1-K5030W09.KNP.txt",
+      "source_bytes": 5025,
+      "source_sha256": "aa343e40c695102516314e011efd34b120b549e598574b36275323f9e20f706f",
+      "archive_sha256": "aa343e40c695102516314e011efd34b120b549e598574b36275323f9e20f706f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s1-interdiction35-6.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s1-interdiction35-6.txt",
+      "source_bytes": 5024,
+      "source_sha256": "3121b249cc8136d3d9af52c08a5f6f0367711d745900914ca7931222db057ac4",
+      "archive_sha256": "3121b249cc8136d3d9af52c08a5f6f0367711d745900914ca7931222db057ac4"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s1-rndgraph-80_3-3-3_002.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s1-rndgraph-80_3-3-3_002.txt",
+      "source_bytes": 5876,
+      "source_sha256": "0fa85f11df272da5e0779f1d9a6d2176e260a6edeccf19ad4bd3bb15a14e93b7",
+      "archive_sha256": "0fa85f11df272da5e0779f1d9a6d2176e260a6edeccf19ad4bd3bb15a14e93b7"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s1-sorrell3_0_100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s1-sorrell3_0_100.txt",
+      "source_bytes": 5007,
+      "source_sha256": "c27926b1ec2a04f4a160bb52321250d6b3baebc7651baeafce13526ece2c6ed3",
+      "archive_sha256": "c27926b1ec2a04f4a160bb52321250d6b3baebc7651baeafce13526ece2c6ed3"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s1-weish10.dat-100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s1-weish10.dat-100.txt",
+      "source_bytes": 5114,
+      "source_sha256": "b312b182a3fd96fae454fb1a7fca376459e59f3ebdfa66f76fd60064d2a92ce5",
+      "archive_sha256": "b312b182a3fd96fae454fb1a7fca376459e59f3ebdfa66f76fd60064d2a92ce5"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s2-2AP05-1.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s2-2AP05-1.txt",
+      "source_bytes": 5525,
+      "source_sha256": "4b8d38b02c598d293e721d8e5467cfa97aec0d9aaa592dcacc16c9627c68ae76",
+      "archive_sha256": "4b8d38b02c598d293e721d8e5467cfa97aec0d9aaa592dcacc16c9627c68ae76"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s2-K5030W09.KNP.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s2-K5030W09.KNP.txt",
+      "source_bytes": 5025,
+      "source_sha256": "3da01dc022ac0abf3758a12ccb7bc806ce403e2e581cef3a33f3f69270f32d65",
+      "archive_sha256": "3da01dc022ac0abf3758a12ccb7bc806ce403e2e581cef3a33f3f69270f32d65"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s2-interdiction35-6.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s2-interdiction35-6.txt",
+      "source_bytes": 5025,
+      "source_sha256": "79f91e83f82a53722abf28ebd57a1ce1be85d8d2c52bd08fc34cf57b4e2866e5",
+      "archive_sha256": "79f91e83f82a53722abf28ebd57a1ce1be85d8d2c52bd08fc34cf57b4e2866e5"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s2-rndgraph-80_3-3-3_002.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s2-rndgraph-80_3-3-3_002.txt",
+      "source_bytes": 5169,
+      "source_sha256": "1bf698d0fe74e6a1c16d07890e0e655fd390777035879ee98eb75db5960a6538",
+      "archive_sha256": "1bf698d0fe74e6a1c16d07890e0e655fd390777035879ee98eb75db5960a6538"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s2-sorrell3_0_100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s2-sorrell3_0_100.txt",
+      "source_bytes": 5006,
+      "source_sha256": "77b1cd216753ba38f2de2baf1be730bf44fd2928cb0b5b4133ee1774dee1bc6f",
+      "archive_sha256": "77b1cd216753ba38f2de2baf1be730bf44fd2928cb0b5b4133ee1774dee1bc6f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/box-s2-weish10.dat-100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/box-s2-weish10.dat-100.txt",
+      "source_bytes": 5114,
+      "source_sha256": "e7f5137900576141facdefa6ce5f23c3d6e15143bcf5c3eb9435ca8cbc4baf17",
+      "archive_sha256": "e7f5137900576141facdefa6ce5f23c3d6e15143bcf5c3eb9435ca8cbc4baf17"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s1-2AP05-1.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s1-2AP05-1.txt",
+      "source_bytes": 5170,
+      "source_sha256": "9504827c0333f06a0daa97efd5878a215fa5ced0c4785067597e8d13726b269e",
+      "archive_sha256": "9504827c0333f06a0daa97efd5878a215fa5ced0c4785067597e8d13726b269e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s1-K5030W09.KNP.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s1-K5030W09.KNP.txt",
+      "source_bytes": 4750,
+      "source_sha256": "3a429d21ce9f33bb7831512bbae32f845a3d8631d5d643a1dc442c62340d49e3",
+      "archive_sha256": "3a429d21ce9f33bb7831512bbae32f845a3d8631d5d643a1dc442c62340d49e3"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s1-interdiction35-6.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s1-interdiction35-6.txt",
+      "source_bytes": 4750,
+      "source_sha256": "658369db21b763e55a906bf807540a1ba032ded8bbfa065c770e26860232b436",
+      "archive_sha256": "658369db21b763e55a906bf807540a1ba032ded8bbfa065c770e26860232b436"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s1-rndgraph-80_3-3-3_002.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s1-rndgraph-80_3-3-3_002.txt",
+      "source_bytes": 5601,
+      "source_sha256": "eb9077ccc2c9d71187e0746b635e0ef02fcb2e953174c5116631bf36ed372e2e",
+      "archive_sha256": "eb9077ccc2c9d71187e0746b635e0ef02fcb2e953174c5116631bf36ed372e2e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s1-sorrell3_0_100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s1-sorrell3_0_100.txt",
+      "source_bytes": 4744,
+      "source_sha256": "bf96f8faefb6818fe4bc6318db4e8c342754369e89868d632f835725f883ae59",
+      "archive_sha256": "bf96f8faefb6818fe4bc6318db4e8c342754369e89868d632f835725f883ae59"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s1-weish10.dat-100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s1-weish10.dat-100.txt",
+      "source_bytes": 4839,
+      "source_sha256": "09a7716417b03bec026235f59acf9d1e253d500c9e260c063f24436eaf1b2a5f",
+      "archive_sha256": "09a7716417b03bec026235f59acf9d1e253d500c9e260c063f24436eaf1b2a5f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s2-2AP05-1.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s2-2AP05-1.txt",
+      "source_bytes": 5259,
+      "source_sha256": "646c733598b69f4f1daa00bc670f1d448755159006da0f2c44f7ee4d314c441a",
+      "archive_sha256": "646c733598b69f4f1daa00bc670f1d448755159006da0f2c44f7ee4d314c441a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s2-K5030W09.KNP.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s2-K5030W09.KNP.txt",
+      "source_bytes": 4750,
+      "source_sha256": "914b13a785f236277829ecd13713deed7c61931bda6542a440ab4d26c6e1d41f",
+      "archive_sha256": "914b13a785f236277829ecd13713deed7c61931bda6542a440ab4d26c6e1d41f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s2-interdiction35-6.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s2-interdiction35-6.txt",
+      "source_bytes": 4750,
+      "source_sha256": "5c71db5d4c62caea2a1341413ac3b6a35facb13d5b83e1e8276b69c4a2c86502",
+      "archive_sha256": "5c71db5d4c62caea2a1341413ac3b6a35facb13d5b83e1e8276b69c4a2c86502"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s2-rndgraph-80_3-3-3_002.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s2-rndgraph-80_3-3-3_002.txt",
+      "source_bytes": 4893,
+      "source_sha256": "9f98012061ca00dcd1aadf1afd29c1ffd41895721ad71cc5fb957446360880ab",
+      "archive_sha256": "9f98012061ca00dcd1aadf1afd29c1ffd41895721ad71cc5fb957446360880ab"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s2-sorrell3_0_100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s2-sorrell3_0_100.txt",
+      "source_bytes": 4744,
+      "source_sha256": "8e7b8f7c88400a9e07372b339f70fbe0cb8e7ad298a3df3c4e58ca92ad14b42f",
+      "archive_sha256": "8e7b8f7c88400a9e07372b339f70fbe0cb8e7ad298a3df3c4e58ca92ad14b42f"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/control-s2-weish10.dat-100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/control-s2-weish10.dat-100.txt",
+      "source_bytes": 4839,
+      "source_sha256": "328704689b5e90bc18ba6ee8053accfdaa1135cfde1403d99fa72719c1e66494",
+      "archive_sha256": "328704689b5e90bc18ba6ee8053accfdaa1135cfde1403d99fa72719c1e66494"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s1-2AP05-1.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s1-2AP05-1.txt",
+      "source_bytes": 5571,
+      "source_sha256": "ad7f6463115ce8130f0bb6ea9d68105c9f7ec8d4f7c36d806d87864be70e5cc8",
+      "archive_sha256": "ad7f6463115ce8130f0bb6ea9d68105c9f7ec8d4f7c36d806d87864be70e5cc8"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s1-K5030W09.KNP.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s1-K5030W09.KNP.txt",
+      "source_bytes": 5147,
+      "source_sha256": "f37bd35f290ccbbc4db7f30fe8c50d864a96dbc7c91551b89b445d74a2fb5afd",
+      "archive_sha256": "f37bd35f290ccbbc4db7f30fe8c50d864a96dbc7c91551b89b445d74a2fb5afd"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s1-interdiction35-6.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s1-interdiction35-6.txt",
+      "source_bytes": 5160,
+      "source_sha256": "64fb36db36e7c4bfd07ef3d6d41867d19820978ee786ef19ffaa4420c4370a4b",
+      "archive_sha256": "64fb36db36e7c4bfd07ef3d6d41867d19820978ee786ef19ffaa4420c4370a4b"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s1-rndgraph-80_3-3-3_002.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s1-rndgraph-80_3-3-3_002.txt",
+      "source_bytes": 6011,
+      "source_sha256": "c062299c83b5fe0e899279505dcc2a3fe49afc03572ae5fcada76c0a16ab83cd",
+      "archive_sha256": "c062299c83b5fe0e899279505dcc2a3fe49afc03572ae5fcada76c0a16ab83cd"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s1-sorrell3_0_100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s1-sorrell3_0_100.txt",
+      "source_bytes": 5142,
+      "source_sha256": "132779bcf5979289bb993a258e3ff35e7213ba1f972309ffb809c97d83e39cb9",
+      "archive_sha256": "132779bcf5979289bb993a258e3ff35e7213ba1f972309ffb809c97d83e39cb9"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s1-weish10.dat-100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s1-weish10.dat-100.txt",
+      "source_bytes": 5249,
+      "source_sha256": "6873865589e548c6a718418dff55370ca13cfa3f6f313c0615e02ea7f9d13b64",
+      "archive_sha256": "6873865589e548c6a718418dff55370ca13cfa3f6f313c0615e02ea7f9d13b64"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s2-2AP05-1.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s2-2AP05-1.txt",
+      "source_bytes": 5660,
+      "source_sha256": "45cbf7997d26f7fbca3d1491bdf32f5526de5e43e1733d2b2ab74443df2fcfa2",
+      "archive_sha256": "45cbf7997d26f7fbca3d1491bdf32f5526de5e43e1733d2b2ab74443df2fcfa2"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s2-K5030W09.KNP.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s2-K5030W09.KNP.txt",
+      "source_bytes": 5160,
+      "source_sha256": "3aa7e2cf1f60404bf0f41f9ebfd9017f9acaf6aef03b4ad14d8cb94c3e6a7588",
+      "archive_sha256": "3aa7e2cf1f60404bf0f41f9ebfd9017f9acaf6aef03b4ad14d8cb94c3e6a7588"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s2-interdiction35-6.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s2-interdiction35-6.txt",
+      "source_bytes": 5160,
+      "source_sha256": "a393ee1d7b48343ba0da0b3cb1007a3dc55e85381c0f8d6e6e038ef4fd3e9879",
+      "archive_sha256": "a393ee1d7b48343ba0da0b3cb1007a3dc55e85381c0f8d6e6e038ef4fd3e9879"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s2-rndgraph-80_3-3-3_002.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s2-rndgraph-80_3-3-3_002.txt",
+      "source_bytes": 5304,
+      "source_sha256": "3ba9294c69fa11fd77215001bb3283690916b96101bfd3f94bc3ce3284437c74",
+      "archive_sha256": "3ba9294c69fa11fd77215001bb3283690916b96101bfd3f94bc3ce3284437c74"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s2-sorrell3_0_100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s2-sorrell3_0_100.txt",
+      "source_bytes": 5154,
+      "source_sha256": "1c5f0686184bfc42206647c930dfa9d4cfea2a784a434c0fce09ca4980d76c75",
+      "archive_sha256": "1c5f0686184bfc42206647c930dfa9d4cfea2a784a434c0fce09ca4980d76c75"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/native-policy-s2-weish10.dat-100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/native-policy-s2-weish10.dat-100.txt",
+      "source_bytes": 5249,
+      "source_sha256": "78c90a21004820c89c10f07eedb78287adecec40a9d05b3ba6d31c1ca7085679",
+      "archive_sha256": "78c90a21004820c89c10f07eedb78287adecec40a9d05b3ba6d31c1ca7085679"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s1-2AP05-1.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s1-2AP05-1.txt",
+      "source_bytes": 5436,
+      "source_sha256": "85f447885e29f1aeb2ec84ca0fd9393ad18c82ff245327e0128f5d2d22603f21",
+      "archive_sha256": "85f447885e29f1aeb2ec84ca0fd9393ad18c82ff245327e0128f5d2d22603f21"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s1-K5030W09.KNP.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s1-K5030W09.KNP.txt",
+      "source_bytes": 5025,
+      "source_sha256": "ac438567b4537782fed0292e36910d515a16ceb825df5c9b855dce6fea6d015c",
+      "archive_sha256": "ac438567b4537782fed0292e36910d515a16ceb825df5c9b855dce6fea6d015c"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s1-interdiction35-6.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s1-interdiction35-6.txt",
+      "source_bytes": 5025,
+      "source_sha256": "91833867103bd1153d25056896cdb2abdb4ec526f7c705b47a395aadbc80f817",
+      "archive_sha256": "91833867103bd1153d25056896cdb2abdb4ec526f7c705b47a395aadbc80f817"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s1-rndgraph-80_3-3-3_002.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s1-rndgraph-80_3-3-3_002.txt",
+      "source_bytes": 5876,
+      "source_sha256": "5cba55b309eb2176214efd84995007a0d138955b9e5e2cf71f635e0d90cf2a29",
+      "archive_sha256": "5cba55b309eb2176214efd84995007a0d138955b9e5e2cf71f635e0d90cf2a29"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s1-sorrell3_0_100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s1-sorrell3_0_100.txt",
+      "source_bytes": 5019,
+      "source_sha256": "214e9de5d24a4008b6b8eb35743d914a05f3fcf07e2cf4ba409765567c477c2a",
+      "archive_sha256": "214e9de5d24a4008b6b8eb35743d914a05f3fcf07e2cf4ba409765567c477c2a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s1-weish10.dat-100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s1-weish10.dat-100.txt",
+      "source_bytes": 5114,
+      "source_sha256": "b3b54477475d591e60daf5c241d19f52880a13dc25a8253a984cf807cf3a791e",
+      "archive_sha256": "b3b54477475d591e60daf5c241d19f52880a13dc25a8253a984cf807cf3a791e"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s2-2AP05-1.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s2-2AP05-1.txt",
+      "source_bytes": 5512,
+      "source_sha256": "b8e6aedc5ccce804742af1582cb105b5b3400fc7b59221a03bc39338d4c4c143",
+      "archive_sha256": "b8e6aedc5ccce804742af1582cb105b5b3400fc7b59221a03bc39338d4c4c143"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s2-K5030W09.KNP.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s2-K5030W09.KNP.txt",
+      "source_bytes": 5024,
+      "source_sha256": "ea5bc463abfccbfc6ca3b01eb4c6871add5681c6ae79c330651a9ecb76d59e5a",
+      "archive_sha256": "ea5bc463abfccbfc6ca3b01eb4c6871add5681c6ae79c330651a9ecb76d59e5a"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s2-interdiction35-6.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s2-interdiction35-6.txt",
+      "source_bytes": 5025,
+      "source_sha256": "2a063fd650aaec9c1b02bb85dfd6181ea377480d41daf7f74dd03b9e5a3dffbf",
+      "archive_sha256": "2a063fd650aaec9c1b02bb85dfd6181ea377480d41daf7f74dd03b9e5a3dffbf"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s2-rndgraph-80_3-3-3_002.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s2-rndgraph-80_3-3-3_002.txt",
+      "source_bytes": 5169,
+      "source_sha256": "252890e6952094f490cb95149142809f66555df968be0f1df9625acc77a099c1",
+      "archive_sha256": "252890e6952094f490cb95149142809f66555df968be0f1df9625acc77a099c1"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s2-sorrell3_0_100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s2-sorrell3_0_100.txt",
+      "source_bytes": 5007,
+      "source_sha256": "ea50ba02f53e48cd59c68653f1b03f223a101c12fa33458d7294f9922bee3fc4",
+      "archive_sha256": "ea50ba02f53e48cd59c68653f1b03f223a101c12fa33458d7294f9922bee3fc4"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/packing-upper-s2-weish10.dat-100.txt",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/packing-upper-s2-weish10.dat-100.txt",
+      "source_bytes": 5114,
+      "source_sha256": "71093fe3c8e5ad51f1baff60e64b847a3d7da6ab7de7596e6aacf89e8d092b34",
+      "archive_sha256": "71093fe3c8e5ad51f1baff60e64b847a3d7da6ab7de7596e6aacf89e8d092b34"
+    },
+    {
+      "source": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/high7-resource-price-cap-repeat-preflight/summary.json",
+      "archive": "research/lp-lp-cuts/results/high7_resource_price_cap_repeat/preflight/summary.json",
+      "source_bytes": 6859,
+      "source_sha256": "07e7cbe284c602cc6ddc3334213ca555e33023bd61027d600d054e9131f3d5e8",
+      "archive_sha256": "07e7cbe284c602cc6ddc3334213ca555e33023bd61027d600d054e9131f3d5e8"
+    }
+  ]
+}
