@@ -31,7 +31,8 @@ struct Stats {
   int added = 0, finite_caps = 0, unbounded_before = 0;
   Certificate certificate;
   // Parallel arrays in detected resource order, with actual original KKT
-  // columns. Publication adds lambda[column]<=caps[r], coefficient one.
+  // columns and follower-local row indices. Publication adds
+  // lambda[column]<=caps[r], coefficient one.
   std::vector<int> original_columns, follower_rows;
   std::vector<double> caps, capacities;
   std::string reason;

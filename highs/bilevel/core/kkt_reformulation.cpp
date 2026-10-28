@@ -1206,8 +1206,8 @@ KktReformulation::add_density_resource_price_root_cuts(Real wall_cap)
               << " caps_max=" << *std::max_element(stats.caps.begin(), stats.caps.end());
         out << " reason=" << stats.reason << '\n';
         for (size_t r = 0; r < stats.caps.size(); ++r)
-          out << "[density-resource-price-bound-row] resource="
-              << data_.ul_num_primal_constraints + stats.follower_rows[r]
+          out << "[density-resource-price-bound-row] follower_row=" << stats.follower_rows[r]
+              << " resource_row=" << data_.ul_num_primal_constraints + stats.follower_rows[r]
               << " column=" << stats.original_columns[r] << " cap=" << stats.caps[r]
               << " high_load_upper=" << stats.certificate.resources[r].high_load_upper
               << " rhs=" << stats.capacities[r] << '\n';
