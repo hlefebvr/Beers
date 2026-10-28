@@ -1,0 +1,100 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+      Start 176: hbs_slack_clause_lp_1
+      Start 175: hbs_slack_clause_lp_0
+      Start 207: hbs_radial_deferred_lp-lp_1
+ 1/47 Test #207: hbs_radial_deferred_lp-lp_1 ............   Passed    0.04 sec
+      Start 206: hbs_radial_deferred_lp-lp_0
+ 2/47 Test #175: hbs_slack_clause_lp_0 ..................   Passed    0.04 sec
+      Start 211: hbs_radial_value_cglp_lp_0
+ 3/47 Test #176: hbs_slack_clause_lp_1 ..................   Passed    0.04 sec
+      Start 189: hbs_packing_price_mixing_lp_0
+ 4/47 Test #206: hbs_radial_deferred_lp-lp_0 ............   Passed    0.04 sec
+ 5/47 Test #211: hbs_radial_value_cglp_lp_0 .............   Passed    0.04 sec
+      Start 190: hbs_packing_price_mixing_lp_1
+      Start 173: hbs_conic_exchange_lp_1
+ 6/47 Test #189: hbs_packing_price_mixing_lp_0 ..........   Passed    0.04 sec
+      Start 172: hbs_conic_exchange_lp_0
+ 7/47 Test #190: hbs_packing_price_mixing_lp_1 ..........   Passed    0.04 sec
+      Start 177: hbs_slack_clause_mip_refusal
+ 8/47 Test #172: hbs_conic_exchange_lp_0 ................   Passed    0.04 sec
+      Start 215: hbs_radial_cglp_lp_0
+ 9/47 Test #173: hbs_conic_exchange_lp_1 ................   Passed    0.04 sec
+      Start 219: hbs_radial_local_policy_lp_1
+10/47 Test #177: hbs_slack_clause_mip_refusal ...........   Passed    0.03 sec
+      Start 230: hbs_radial_profit_lp_1
+11/47 Test #219: hbs_radial_local_policy_lp_1 ...........   Passed    0.03 sec
+      Start 229: hbs_radial_profit_lp_0
+12/47 Test #215: hbs_radial_cglp_lp_0 ...................   Passed    0.04 sec
+      Start 212: hbs_radial_value_cglp_lp_1
+13/47 Test #230: hbs_radial_profit_lp_1 .................   Passed    0.04 sec
+      Start 224: hbs_radial_policy_lp-lp_0
+14/47 Test #212: hbs_radial_value_cglp_lp_1 .............   Passed    0.03 sec
+      Start 208: hbs_radial_deferred_mip-lp_0
+15/47 Test #229: hbs_radial_profit_lp_0 .................   Passed    0.04 sec
+      Start 209: hbs_radial_deferred_mip-lp_1
+16/47 Test #208: hbs_radial_deferred_mip-lp_0 ...........   Passed    0.03 sec
+      Start 213: hbs_radial_value_cglp_mip_refusal
+17/47 Test #209: hbs_radial_deferred_mip-lp_1 ...........   Passed    0.03 sec
+      Start 191: hbs_packing_price_mixing_mip_refusal
+18/47 Test #224: hbs_radial_policy_lp-lp_0 ..............   Passed    0.04 sec
+      Start 218: hbs_radial_local_policy_lp_0
+19/47 Test #213: hbs_radial_value_cglp_mip_refusal ......   Passed    0.03 sec
+      Start 174: hbs_conic_exchange_mip_refusal
+20/47 Test #191: hbs_packing_price_mixing_mip_refusal ...   Passed    0.03 sec
+      Start 222: hbs_optimized_radial_lp_1
+21/47 Test #218: hbs_radial_local_policy_lp_0 ...........   Passed    0.03 sec
+      Start 179: hbs_native_diagonal_lp_1
+22/47 Test #174: hbs_conic_exchange_mip_refusal .........   Passed    0.03 sec
+      Start 223: hbs_optimized_radial_mip
+23/47 Test #222: hbs_optimized_radial_lp_1 ..............   Passed    0.03 sec
+      Start 216: hbs_radial_cglp_lp_1
+24/47 Test #179: hbs_native_diagonal_lp_1 ...............   Passed    0.04 sec
+      Start 178: hbs_native_diagonal_lp_0
+25/47 Test #223: hbs_optimized_radial_mip ...............   Passed    0.03 sec
+      Start 221: hbs_optimized_radial_lp_0
+26/47 Test #216: hbs_radial_cglp_lp_1 ...................   Passed    0.03 sec
+      Start 217: hbs_radial_cglp_mip_refusal
+27/47 Test #221: hbs_optimized_radial_lp_0 ..............   Passed    0.03 sec
+      Start 231: hbs_radial_profit_mip_refusal
+28/47 Test #217: hbs_radial_cglp_mip_refusal ............   Passed    0.03 sec
+      Start 226: hbs_radial_policy_mip-lp_0
+29/47 Test #178: hbs_native_diagonal_lp_0 ...............   Passed    0.04 sec
+      Start 225: hbs_radial_policy_lp-lp_1
+30/47 Test #231: hbs_radial_profit_mip_refusal ..........   Passed    0.03 sec
+      Start 227: hbs_radial_policy_mip-lp_1
+31/47 Test #226: hbs_radial_policy_mip-lp_0 .............   Passed    0.03 sec
+32/47 Test #225: hbs_radial_policy_lp-lp_1 ..............   Passed    0.03 sec
+      Start 171: hbs_unit_conic_exchange
+      Start 180: hbs_native_diagonal_mip_refusal
+33/47 Test #227: hbs_radial_policy_mip-lp_1 .............   Passed    0.03 sec
+      Start 185: hbs_unit_resource_core_price_floor
+34/47 Test #171: hbs_unit_conic_exchange ................   Passed    0.02 sec
+      Start 186: hbs_unit_packing_price_mixing
+35/47 Test #180: hbs_native_diagonal_mip_refusal ........   Passed    0.03 sec
+      Start 170: hbs_unit_global_cut_menu
+36/47 Test #185: hbs_unit_resource_core_price_floor .....   Passed    0.01 sec
+      Start 228: hbs_unit_radial_policy_bound
+37/47 Test #186: hbs_unit_packing_price_mixing ..........   Passed    0.01 sec
+      Start 210: hbs_unit_radial_value_cglp
+38/47 Test #170: hbs_unit_global_cut_menu ...............   Passed    0.01 sec
+      Start 181: hbs_unit_quantitative_recourse
+39/47 Test #181: hbs_unit_quantitative_recourse .........   Passed    0.00 sec
+      Start 184: hbs_unit_slack_clause_root
+40/47 Test #228: hbs_unit_radial_policy_bound ...........   Passed    0.01 sec
+      Start 220: hbs_unit_optimized_radial
+41/47 Test #210: hbs_unit_radial_value_cglp .............   Passed    0.01 sec
+      Start 182: hbs_unit_native_packing_policy
+42/47 Test #184: hbs_unit_slack_clause_root .............   Passed    0.00 sec
+      Start 188: hbs_unit_packing_cut_policy
+43/47 Test #220: hbs_unit_optimized_radial ..............   Passed    0.01 sec
+      Start 214: hbs_unit_radial_cglp
+44/47 Test #188: hbs_unit_packing_cut_policy ............   Passed    0.00 sec
+      Start 183: hbs_unit_slack_clause_cglp
+45/47 Test #182: hbs_unit_native_packing_policy .........   Passed    0.01 sec
+46/47 Test #183: hbs_unit_slack_clause_cglp .............   Passed    0.00 sec
+47/47 Test #214: hbs_unit_radial_cglp ...................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 47
+
+Total Test time (real) =   0.42 sec

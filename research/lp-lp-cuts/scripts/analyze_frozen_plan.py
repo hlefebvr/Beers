@@ -4,7 +4,7 @@ import argparse,hashlib,itertools,json,math,re
 from pathlib import Path
 import analyze_lungo_native as audit
 
-TAGS={'slack_cglp':'slack-clause-cglp-cuts','core':'resource-core-price-floor','private':'conic-private-rank','radial':'radial-policy-bound','optimized':'optimized-radial-bound','cglp':'radial-cglp-cuts','value':'radial-value-cglp','maximality':'packing-maximality-cuts','price_mixing':'packing-price-mixing-cuts','conic':'conic-exchange-cuts','menu_prepare':'conic-global-menu-prepare','menu':'conic-global-menu'}
+TAGS={'native_policy':'native-diagonal-policy-cuts','slack_cglp':'slack-clause-cglp-cuts','core':'resource-core-price-floor','private':'conic-private-rank','radial':'radial-policy-bound','optimized':'optimized-radial-bound','cglp':'radial-cglp-cuts','value':'radial-value-cglp','maximality':'packing-maximality-cuts','price_mixing':'packing-price-mixing-cuts','conic':'conic-exchange-cuts','menu_prepare':'conic-global-menu-prepare','menu':'conic-global-menu'}
 
 def diagnostic_rows(text,tag):
     """Keep free-form refusal reasons and all numeric fields without losing inf."""
@@ -71,7 +71,7 @@ def main():
         lo=[r['dual'] for r in rs if r.get('dual') is not None and math.isfinite(r['dual'])];hi=[r['primal'] for r in rs if r.get('primal') is not None and math.isfinite(r['primal'])]
         if lo and hi:audit.REFERENCES[n]=(max(lo),min(hi))
     parse=audit.load_parser(e);runs={};groups={};total=0
-    table=['# Complete frozen-plan timing table','','Times include preparation and certification. All planned cases and regressions are retained.','','| Run | Instance | Status | Seconds | Gap (%) | Critical price | Vector price | Radial | Optimized | Leader CGLP | Value CGLP | Maximality | Price mixing | Slack CGLP | Conic exchange | Conic rank | Conic slack | Floor-capped rows | Common slack rank rows | Menu prepared | First menu event rows | First menu depth | Objective rows | Late queued | Late pooled | Late delivered |','|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+    table=['# Complete frozen-plan timing table','','Times include preparation and certification. All planned cases and regressions are retained.','','| Run | Instance | Status | Seconds | Gap (%) | Critical price | Vector price | Radial | Optimized | Leader CGLP | Value CGLP | Maximality | Price mixing | Slack CGLP | Native diagonal | Conic exchange | Conic rank | Conic slack | Floor-capped rows | Common slack rank rows | Menu prepared | First menu event rows | First menu depth | Objective rows | Late queued | Late pooled | Late delivered |','|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     table[-1]='|'+'|'.join(['---']*3+['---:']*(len(table[-2].split('|'))-5))+'|'
     for family,arm,subset,seed,jobs in plan['plan']:
         name=f'lp-{family}-{arm}-s{seed}-300';directory=e/'results'/name;names=sorted(f.stem for f in (c/('instances-'+subset)).glob('*.aux'));assert names and {f.stem for f in directory.glob('*.log')}==set(names)
@@ -88,6 +88,7 @@ def main():
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_RANK_THREE_CUTS')=='0':assert not r['conic_rank_added']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_GLOBAL_MENU')=='0':assert not r['menu_registered'] and not r['menu_first_event_rows']
             if params['env_knobs'].get('HBS_CONIC_EXCHANGE_GLOBAL_MENU')=='1':assert r['menu_main_added']==0
+            if params['env_knobs'].get('HBS_NATIVE_DIAGONAL_POLICY_CUTS')=='0':assert not r['native_policy_added']
             if params['env_knobs'].get('HBS_SLACK_CLAUSE_CGLP_CUTS')=='0':assert not r['slack_cglp_added']
             if params['env_knobs'].get('HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS')=='0':assert not r['core_added']
             if params['env_knobs'].get('HBS_RESOURCE_CORE_PRICE_FLOOR_CORES')=='0':assert not r['core_reduced_rows']
@@ -100,7 +101,7 @@ def main():
             if arm=='control':assert not any(r[k] for k in legacy)
             if arm=='control':assert not any(r[k+'_added'] for k in TAGS) and not r['vector_price_added'] and not r['radial_queued'] and not r['deferred_floor_attempts']
             gap='—' if r['gap_pct'] is None else f"{r['gap_pct']:.6g}"
-            table.append(f"| {name} | {n} | {r['status']} | {r['time']:.2f} | {gap} | {r['critical_price_added']} | {r['vector_price_added']} | {r['radial_added']} | {r['optimized_added']} | {r['cglp_added']} | {r['value_added']} | {r['maximality_added']} | {r['price_mixing_added']} | {r['slack_cglp_added']} | {r['conic_added']} | {r['conic_rank_added']} | {r['conic_slack_added']} | {r['conic_floor_cap_added']} | {r['conic_slack_rank_added']} | {r['menu_prepared']} | {r['menu_first_event_rows']} | {r['menu_first_depth']} | {r['value_objective_rows']} | {r['radial_queued']} | {r['deferred_floor_pooled']} | {r['deferred_floor_delivered']} |")
+            table.append(f"| {name} | {n} | {r['status']} | {r['time']:.2f} | {gap} | {r['critical_price_added']} | {r['vector_price_added']} | {r['radial_added']} | {r['optimized_added']} | {r['cglp_added']} | {r['value_added']} | {r['maximality_added']} | {r['price_mixing_added']} | {r['slack_cglp_added']} | {r['native_policy_added']} | {r['conic_added']} | {r['conic_rank_added']} | {r['conic_slack_added']} | {r['conic_floor_cap_added']} | {r['conic_slack_rank_added']} | {r['menu_prepared']} | {r['menu_first_event_rows']} | {r['menu_first_depth']} | {r['value_objective_rows']} | {r['radial_queued']} | {r['deferred_floor_pooled']} | {r['deferred_floor_delivered']} |")
         runs[name]=run;groups.setdefault((family,subset,seed,jobs),[]).append(name);total+=len(names)
     pairs={}
     for names_in_group in groups.values():

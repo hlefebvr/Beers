@@ -1,0 +1,2 @@
+# Preserve raw known-objective preflight output byte for byte.
+*.txt -whitespace

@@ -1,0 +1,115 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         20 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_CONIC_EXCHANGE_CUTS, HBS_CONIC_EXCHANGE_GLOBAL_MENU, HBS_CONIC_EXCHANGE_MAXCUTS, HBS_CONIC_EXCHANGE_PRIVATE_RANK, HBS_CONIC_EXCHANGE_RANK_THREE_CUTS, HBS_CONIC_EXCHANGE_ROUNDS, HBS_CONIC_EXCHANGE_SECONDS, HBS_CONIC_EXCHANGE_SLACK_CUTS, HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP, HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS, HBS_CRITICAL_PRICE_BOUND, HBS_NATIVE_DIAGONAL_POLICY_CUTS, HBS_NATIVE_DIAGONAL_POLICY_MAXROWS, HBS_OPTIMIZED_RADIAL_BOUND, HBS_PACKING_AGGREGATE, HBS_PACKING_MAXIMALITY_CUTS, HBS_PACKING_PRECEDENCE, HBS_PACKING_PRICE_MIXING_CUTS, HBS_PACKING_PRICE_MIXING_ROUNDS, HBS_PACKING_STRATEGY_CUTS, HBS_RADIAL_CGLP_CUTS, HBS_RADIAL_LOCAL_POLICY, HBS_RADIAL_POLICY_BOUND, HBS_RADIAL_POLICY_BOUND_LATE, HBS_RADIAL_PROFIT_CUT, HBS_RADIAL_VALUE_CGLP, HBS_RESOURCE_CORE_PRICE_FLOOR_CORES, HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS, HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS, HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE, HBS_RESPONSE_CUTS, HBS_SLACK_CLAUSE_CGLP_CUTS, HBS_SLACK_CLAUSE_CGLP_MAXROWS, HBS_VECTOR_PRICE_BOUND, HBS_VECTOR_PRICE_COMPACT, HBS_VECTOR_PRICE_PRIMAL, HBS_VECTOR_PRICE_SECONDS, HBS_VECTOR_PRICE_SIMPLEX_MIXING, HBS_VECTOR_PRICE_WORK_SCALE
+
+Instance
+  File               /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-high7/OR30x100-0.50_6.dat-50.mps.gz
+  Upper level        100 vars (100 cont, 0 int, 0 bin), 15 rows
+  Lower level        100 vars (100 cont, 0 int, 0 bin), 115 rows
+0.00s / 0.00s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dominated bnds   100 (lb 0, ub 100)
+    Pairs removed    100
+0.00s / 0.00s total
+
+Single-level Reformulation
+  Model              230 rows, 515 cols, 5000 nonzeros, 215 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 1e+03]   cost [4e+02, 1e+03]
+                     bound  [1e+00, 1e+03]   rhs  [1e+00, 3e+04]
+  SD template        100 links, compl forms on, protected
+[native-diagonal-policy-cuts] matched=1 added=3 row_limit=3 direct_lps=3 direct_iterations=14 probes=4 captures=4 final_capture=1 native_iterations=1601 native_seconds=0.13316272500000001 native_requested_seconds=2 native_status=17 first_probe_objective=17625.838293977518 last_probe_objective=17625.838293976318 source_nonzeros=142 last_violation=13870.413303215475 seconds=0.13497384000000001 reason=bounded native diagonal preparation completed
+  Presolve           233 rows, 415 cols, 5342 nonzeros, 215 compl. pairs (0.01s)
+  Compl. presolve    100 column (100 kept), 115 row (115 kept) (0.00s)
+  SD root block      100 links after remap: EF: aggregated row derived; 3 corner rows appended [remap 0.00s, probe 0.00s, EF 0.02s]
+
+Root
+  Relaxation         17625.8 (406 dual simplex iterations, 0.01s)
+  Heuristics                objective   time(s)
+    Completion            33104.52563    0.0011
+    Polish                28638.34938    0.0029
+    PADM                  29443.53472    0.0060
+    Completion (alt)      35443.91815    0.0005
+    Polish (alt)                   --    0.0017
+    PADM (alt)            28721.89104    0.0035
+  * DVS (seeded)          27575.07238    0.0236
+    CLNS                           --    0.0414
+  Separation         5 rounds, 12 cuts in LP model, objective 17625.8 (0.01s)
+  Compl. probe       2 sides decided (0.42s)
+0.52s / 0.69s total
+
+Branch-and-bound
+[padm-node] run 1: improved incumbent to 26754.3 (0.017171s, pool 0.017171/1s)
+[padm-node] run 2: improved incumbent to 26565 (0.0253694s, pool 0.0425404/1s)
+[padm-node] run 5: improved incumbent to 26476.3 (0.0213252s, pool 0.0944679/1s)
+[padm-node] run 11: improved incumbent to 26443 (0.0192242s, pool 0.167977/1s)
+[node-heur] no improvement in 8 consecutive node passes -- disabling node heuristics for the rest of the solve
+    Time    Nodes    Open     Incumbent         Bound       Follower      Gap
+  W   0s        0       1   27575.07238   17625.83829   -27575.07238   36.08%
+  T   2s    2,607     449   26974.47999   18205.11565   -26974.47999   32.51%
+  T   2s    2,660     449   26951.42293   18205.11565   -26951.42293   32.45%
+  A   4s    5,529   1,352   26754.27265   19624.58568   -26754.27265   26.65%
+  A   4s    5,600   1,020   26564.95431   19624.58568   -26564.95431   26.13%
+  A   4s    5,861   1,015   26476.33447   19624.58568   -26476.33447   25.88%
+  A   5s    6,897   1,377   26443.00207   20244.07692   -26443.00207   23.44%
+     20s   31,795   6,984   26443.00207   23096.88845   -26443.00207   12.65%
+19.31s / 20.00s total
+
+Solving report
+  Status             Time limit reached
+  Primal bound       26443.0020662
+  Dual bound         23096.8884527
+  Gap                12.65% (tolerance: 0.01%)
+  P-D integral       3.94901651314
+  Solution status    feasible
+                     26443.0020662 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             20.00s total
+    Preparation      0.14s
+    Presolve         0.01s
+    Root             0.48s
+    Branch & bound   19.36s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              31795
+  Repair LPs         0
+  LP iterations      295082
+  Synthetic ticks    4866390690
+                     0 (strong br.)
+                     532 (separation)
+                     1003 (heuristics)
+  Cuts               120
+                     120 Complementarity (387 calls)
+                       120 intersection (root, pooled)
+  Heuristics         26
+    Completion       1
+    Polish           1
+    PADM             1
+    Completion (alt) 1
+    Polish (alt)     1
+    PADM (alt)       1
+    DVS (seeded)     1
+    PADM (nodes)     19

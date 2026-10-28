@@ -1,0 +1,963 @@
+[  1%] Built target hbs-test-sd-rootagg-delivery
+[  1%] Built target hbs-test-sd-cert-refusal
+[  1%] Building CXX object extern/CMakeFiles/highs_extras.dir/HighsExtrasApi.cpp.o
+[  2%] Building CXX object extern/CMakeFiles/highs_extras.dir/HighsExtrasExternalDeps.cpp.o
+[  2%] Linking CXX shared library ../lib/libhighs_extras.so
+[  2%] Built target highs_extras
+[  2%] Building CXX object highs/CMakeFiles/highs.dir/interfaces/highs_c_api.cpp.o
+[  3%] Building CXX object highs/CMakeFiles/highs.dir/io/Filereader.cpp.o
+[  3%] Building CXX object highs/CMakeFiles/highs.dir/io/FilereaderLp.cpp.o
+[  3%] Building CXX object highs/CMakeFiles/highs.dir/io/FilereaderMps.cpp.o
+[  3%] Building CXX object highs/CMakeFiles/highs.dir/io/HighsIO.cpp.o
+[  4%] Building CXX object highs/CMakeFiles/highs.dir/io/HMpsFF.cpp.o
+[  4%] Building CXX object highs/CMakeFiles/highs.dir/io/HMPSIO.cpp.o
+[  4%] Building CXX object highs/CMakeFiles/highs.dir/io/LoadOptions.cpp.o
+[  4%] Building CXX object highs/CMakeFiles/highs.dir/io/filereaderlp/reader.cpp.o
+[  5%] Building CXX object highs/CMakeFiles/highs.dir/ipm/IpxWrapper.cpp.o
+[  5%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/Highs.cpp.o
+[  5%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsCallback.cpp.o
+[  5%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsDebug.cpp.o
+[  5%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsIis.cpp.o
+[  6%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsInfo.cpp.o
+[  6%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsInfoDebug.cpp.o
+[  6%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsDeprecated.cpp.o
+[  6%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsInterface.cpp.o
+[  7%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsLp.cpp.o
+[  7%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsLpUtils.cpp.o
+[  7%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsModelUtils.cpp.o
+[  7%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsOptions.cpp.o
+[  8%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsRanging.cpp.o
+[  8%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsRunData.cpp.o
+[  8%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsSolution.cpp.o
+[  8%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsSolutionDebug.cpp.o
+[  8%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsSolve.cpp.o
+[  9%] Building CXX object highs/CMakeFiles/highs.dir/lp_data/HighsStatus.cpp.o
+[  9%] Building CXX object highs/CMakeFiles/highs.dir/lp_iface/HighsLpBackend.cpp.o
+[  9%] Building CXX object highs/CMakeFiles/highs.dir/lp_iface/LpSolverFactory.cpp.o
+[  9%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsCliqueTable.cpp.o
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:50:20: warning: no previous declaration for ‘const string& lp_iface_highs::toggleString(LpToggle)’ [-Wmissing-declarations]
+   50 | const std::string& toggleString(LpToggle toggle) {
+      |                    ^~~~~~~~~~~~
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:54:18: warning: no previous declaration for ‘LpSolutionStatus lp_iface_highs::solutionStatusFromHighs(HighsInt)’ [-Wmissing-declarations]
+   54 | LpSolutionStatus solutionStatusFromHighs(HighsInt status) {
+      |                  ^~~~~~~~~~~~~~~~~~~~~~~
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:61:10: warning: no previous declaration for ‘ObjSense lp_iface_highs::senseToHighs(LpSense)’ [-Wmissing-declarations]
+   61 | ObjSense senseToHighs(LpSense sense) {
+      |          ^~~~~~~~~~~~
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:66:9: warning: no previous declaration for ‘LpSense lp_iface_highs::senseFromHighs(ObjSense)’ [-Wmissing-declarations]
+   66 | LpSense senseFromHighs(ObjSense sense) {
+      |         ^~~~~~~~~~~~~~
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:71:10: warning: no previous declaration for ‘HighsInt lp_iface_highs::countToHighs(LpCount)’ [-Wmissing-declarations]
+   71 | HighsInt countToHighs(LpCount count) {
+      |          ^~~~~~~~~~~~
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:79:6: warning: no previous declaration for ‘bool lp_iface_highs::boundsValid(const HighsLp&)’ [-Wmissing-declarations]
+   79 | bool boundsValid(const HighsLp& lp) {
+      |      ^~~~~~~~~~~
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:88:6: warning: no previous declaration for ‘bool lp_iface_highs::hasNonContinuous(const HighsLp&)’ [-Wmissing-declarations]
+   88 | bool hasNonContinuous(const HighsLp& lp) {
+      |      ^~~~~~~~~~~~~~~~
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:94:6: warning: no previous declaration for ‘void lp_iface_highs::prepareDense(LpIndex, LpSparseVector&)’ [-Wmissing-declarations]
+   94 | void prepareDense(LpIndex dim, LpSparseVector& v) {
+      |      ^~~~~~~~~~~~
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:102:6: warning: no previous declaration for ‘void lp_iface_highs::copySparse(const HVector&, LpIndex, double, LpSparseVector&)’ [-Wmissing-declarations]
+  102 | void copySparse(const HVector& from, LpIndex dim, double sign,
+      |      ^~~~~~~~~~
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:120:6: warning: no previous declaration for ‘void lp_iface_highs::takeIndices(std::vector<int>&&, std::vector<int>&, std::true_type)’ [-Wmissing-declarations]
+  120 | void takeIndices(std::vector<LpIndex>&& from, std::vector<HighsInt>& to,
+      |      ^~~~~~~~~~~
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/lp_iface/HighsLpBackend.cpp:124:6: warning: no previous declaration for ‘void lp_iface_highs::takeIndices(std::vector<int>&&, std::vector<int>&, std::false_type)’ [-Wmissing-declarations]
+  124 | void takeIndices(std::vector<LpIndex>&& from, std::vector<HighsInt>& to,
+      |      ^~~~~~~~~~~
+[  9%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsConflictPool.cpp.o
+[  9%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsCutGeneration.cpp.o
+[ 10%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsCutPool.cpp.o
+[ 10%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsCutSafety.cpp.o
+[ 10%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsDebugSol.cpp.o
+[ 10%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsDomain.cpp.o
+[ 11%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsDynamicRowMatrix.cpp.o
+[ 11%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsFeasibilityJump.cpp.o
+[ 11%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsGFkSolve.cpp.o
+[ 11%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsImplications.cpp.o
+[ 11%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsLpAggregator.cpp.o
+[ 12%] Building CXX object highs/CMakeFiles/highs.dir/util/HighsNodeLpTrace.cpp.o
+[ 12%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsLpRelaxation.cpp.o
+[ 12%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsMipSolver.cpp.o
+[ 12%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsMipSolverData.cpp.o
+[ 13%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsMipWorker.cpp.o
+[ 13%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsTreeSearchDriver.cpp.o
+[ 13%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsModkSeparator.cpp.o
+[ 13%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsNodeQueue.cpp.o
+[ 14%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsObjectiveFunction.cpp.o
+[ 14%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsPathSeparator.cpp.o
+[ 14%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsPrimalHeuristics.cpp.o
+[ 14%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsRootPrimal.cpp.o
+[ 14%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsPseudocost.cpp.o
+[ 15%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsRedcostFixing.cpp.o
+[ 15%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsSearch.cpp.o
+[ 15%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsSeparation.cpp.o
+[ 15%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsSeparator.cpp.o
+[ 16%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsTableauSeparator.cpp.o
+[ 16%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsComplementarityBranching.cpp.o
+[ 16%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsComplementarityCuts.cpp.o
+[ 16%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsGlobalCutMenu.cpp.o
+[ 17%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsLambdaCleanup.cpp.o
+[ 17%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsLambdaProbe.cpp.o
+[ 17%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsSdRootAggregate.cpp.o
+[ 17%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsSdCapBoundCuts.cpp.o
+[ 17%] Building CXX object highs/CMakeFiles/highs.dir/mip/HighsTransformedLp.cpp.o
+[ 18%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/bilevel_greedy.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/bilevel_greedy.h:44,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/bilevel_greedy.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/bilevel_greedy.h:44,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/bilevel_greedy.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 18%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/bilevel_rounding.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/bilevel_rounding.h:45,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/bilevel_rounding.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/bilevel_rounding.h:45,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/bilevel_rounding.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 18%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/dual_vertex_search.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/dual_vertex_search.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/dual_vertex_search.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 19%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/dual_bound_provider.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/gated_network_structure.h:29,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/dual_bound_provider.h:28,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/dual_bound_provider.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/gated_network_structure.h:29,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/dual_bound_provider.h:28,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/dual_bound_provider.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 19%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/gated_network_structure.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/gated_network_structure.h:29,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/gated_network_structure.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/gated_network_structure.h:29,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/gated_network_structure.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 19%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/heuristic_manager.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/bilevel_greedy.h:44,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/heuristic_manager.h:46,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/heuristic_manager.cpp:13:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/bilevel_greedy.h:44,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/heuristic_manager.h:46,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/heuristic_manager.cpp:13:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 19%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/kkt_heuristics.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.cpp:15:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.h:45: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   45 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.h:46: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   46 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.cpp:15:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.h:48: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   48 | #pragma clang diagnostic pop
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.h:60,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.cpp:15:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:37: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   37 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:38: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   38 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:41: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   41 | #pragma clang diagnostic pop
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:47,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.h:60,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.cpp:15:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:47,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.h:60,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_heuristics.cpp:15:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 20%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/sd_exact_row.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/gated_network_structure.h:29,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/sd_exact_row.h:33,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/sd_exact_row.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/gated_network_structure.h:29,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/sd_exact_row.h:33,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/sd_exact_row.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 20%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/kkt_reformulation.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.cpp:14:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:37: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   37 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:38: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   38 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.cpp:14:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:41: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   41 | #pragma clang diagnostic pop
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:47,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.cpp:14:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:47,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.cpp:14:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 20%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/lambda_bound_derivation.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/lambda_bound_derivation.h:50,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/lambda_bound_derivation.cpp:10:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/lambda_bound_derivation.h:50,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/lambda_bound_derivation.cpp:10:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 20%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/ll_presolve.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/dual_column_facts.hpp:41,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/ll_presolve.h:58,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/ll_presolve.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/dual_column_facts.hpp:41,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/ll_presolve.h:58,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/ll_presolve.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 20%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/slater_dual_bounds.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/slater_dual_bounds.h:38,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/slater_dual_bounds.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/slater_dual_bounds.h:38,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/slater_dual_bounds.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 21%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/follower_unboundedness.cpp.o
+[ 21%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/solver.cpp.o
+[ 21%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/strategy_cuts.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/solver.h:29,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/solver.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:37: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   37 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:38: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   38 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/solver.h:29,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/solver.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:41: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   41 | #pragma clang diagnostic pop
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:47,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/solver.h:29,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/solver.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/strategy_cuts.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/strategy_cuts.cpp:10:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:47,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/solver.h:29,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/solver.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/strategy_cuts.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/strategy_cuts.cpp:10:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 21%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/response_cuts.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/response_cuts.cpp:16:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/response_cuts.cpp:16:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 22%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/critical_price_bound.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/critical_price_bound.cpp:16:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/critical_price_bound.cpp:16:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 22%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/vector_price_bound.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/vector_price_bound.cpp:10:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 22%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/optimized_radial_bound.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/optimized_radial_bound.cpp:7:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/optimized_radial_bound.cpp:7:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 22%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/radial_policy_bound.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/radial_policy_bound.cpp:7:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/radial_policy_bound.cpp:7:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 23%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/radial_profit_cut.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/radial_profit_cut.cpp:6:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/radial_profit_cut.cpp:6:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 23%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/radial_cglp_cuts.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/radial_cglp_cuts.cpp:6:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/radial_cglp_cuts.cpp:6:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 23%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/radial_value_cglp.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/radial_value_cglp.cpp:7:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/radial_value_cglp.cpp:7:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 23%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/packing_maximality_cuts.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/packing_maximality_cuts.cpp:5:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/packing_maximality_cuts.cpp:5:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 23%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/slack_clause_cglp.cpp.o
+[ 24%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/slack_clause_root_cuts.cpp.o
+[ 24%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/native_packing_policy_cuts.cpp.o
+[ 24%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/quantitative_recourse_policy.cpp.o
+[ 24%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/resource_core_price_floor.cpp.o
+[ 25%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/packing_price_mixing_cuts.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/packing_price_mixing_cuts.cpp:19:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/packing_price_mixing_cuts.cpp:19:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 25%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/conic_exchange_cuts.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/conic_exchange_cuts.cpp:6:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/conic_exchange_cuts.cpp:6:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 25%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/packing_strategy_cuts.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/packing_strategy_cuts.cpp:14:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/packing_strategy_cuts.cpp:14:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 26%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/ul_presolve.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/ul_presolve.h:39,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/ul_presolve.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/ul_presolve.h:39,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/ul_presolve.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 26%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/data/aux_lp.cpp.o
+[ 26%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/data/highs_model_ops.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 26%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/data/instance_loader.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.cpp:11:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 26%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/data/model_builder.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/dual_column_facts.hpp:41,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/model_builder.h:25,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/model_builder.cpp:10:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/dual_column_facts.hpp:41,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/model_builder.h:25,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/model_builder.cpp:10:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 26%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/data/solution_handler.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/solution_handler.h:21,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/solution_handler.cpp:10:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/solution_handler.h:21,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/solution_handler.cpp:10:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 27%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/padm/padm_heuristic.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/dual_column_facts.hpp:41,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/model_builder.h:25,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/padm/padm_reformulation.h:31,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/padm/padm_heuristic.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/padm/padm_heuristic.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/dual_column_facts.hpp:41,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/model_builder.h:25,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/padm/padm_reformulation.h:31,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/padm/padm_heuristic.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/padm/padm_heuristic.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 27%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/padm/padm_reformulation.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/dual_column_facts.hpp:41,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/model_builder.h:25,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/padm/padm_reformulation.h:31,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/padm/padm_reformulation.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/dual_column_facts.hpp:41,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/model_builder.h:25,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/padm/padm_reformulation.h:31,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/padm/padm_reformulation.cpp:12:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[ 27%] Building CXX object highs/CMakeFiles/highs.dir/model/HighsHessian.cpp.o
+[ 27%] Building CXX object highs/CMakeFiles/highs.dir/model/HighsHessianUtils.cpp.o
+[ 28%] Building CXX object highs/CMakeFiles/highs.dir/model/HighsModel.cpp.o
+[ 28%] Building CXX object highs/CMakeFiles/highs.dir/parallel/HighsTaskExecutor.cpp.o
+[ 28%] Building CXX object highs/CMakeFiles/highs.dir/pdlp/CupdlpWrapper.cpp.o
+[ 28%] Building CXX object highs/CMakeFiles/highs.dir/pdlp/HiPdlpWrapper.cpp.o
+[ 29%] Building CXX object highs/CMakeFiles/highs.dir/pdlp/hipdlp/linalg.cc.o
+[ 29%] Building CXX object highs/CMakeFiles/highs.dir/pdlp/hipdlp/logger.cc.o
+[ 29%] Building CXX object highs/CMakeFiles/highs.dir/pdlp/hipdlp/pdhg.cc.o
+[ 29%] Building CXX object highs/CMakeFiles/highs.dir/pdlp/hipdlp/restart.cc.o
+[ 29%] Building CXX object highs/CMakeFiles/highs.dir/pdlp/hipdlp/scaling.cc.o
+[ 30%] Building CXX object highs/CMakeFiles/highs.dir/presolve/HighsPostsolveStack.cpp.o
+[ 30%] Building CXX object highs/CMakeFiles/highs.dir/presolve/HighsSymmetry.cpp.o
+[ 30%] Building CXX object highs/CMakeFiles/highs.dir/presolve/HPresolve.cpp.o
+[ 30%] Building CXX object highs/CMakeFiles/highs.dir/presolve/HPresolveAnalysis.cpp.o
+[ 31%] Building CXX object highs/CMakeFiles/highs.dir/presolve/HPresolveTest.cpp.o
+[ 31%] Building CXX object highs/CMakeFiles/highs.dir/presolve/ICrash.cpp.o
+[ 31%] Building CXX object highs/CMakeFiles/highs.dir/presolve/ICrashUtil.cpp.o
+[ 31%] Building CXX object highs/CMakeFiles/highs.dir/presolve/ICrashX.cpp.o
+[ 32%] Building CXX object highs/CMakeFiles/highs.dir/presolve/PresolveComponent.cpp.o
+[ 32%] Building CXX object highs/CMakeFiles/highs.dir/qpsolver/a_asm.cpp.o
+[ 32%] Building CXX object highs/CMakeFiles/highs.dir/qpsolver/a_quass.cpp.o
+[ 32%] Building CXX object highs/CMakeFiles/highs.dir/qpsolver/basis.cpp.o
+[ 32%] Building CXX object highs/CMakeFiles/highs.dir/qpsolver/perturbation.cpp.o
+[ 33%] Building CXX object highs/CMakeFiles/highs.dir/qpsolver/quass.cpp.o
+[ 33%] Building CXX object highs/CMakeFiles/highs.dir/qpsolver/ratiotest.cpp.o
+[ 33%] Building CXX object highs/CMakeFiles/highs.dir/qpsolver/scaling.cpp.o
+[ 33%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HEkk.cpp.o
+[ 34%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HEkkControl.cpp.o
+[ 34%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HEkkDebug.cpp.o
+[ 34%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HEkkDual.cpp.o
+[ 34%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HEkkDualMulti.cpp.o
+[ 35%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HEkkDualRHS.cpp.o
+[ 35%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HEkkDualRow.cpp.o
+[ 35%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HEkkInterface.cpp.o
+[ 35%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HEkkPrimal.cpp.o
+[ 35%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HighsSimplexAnalysis.cpp.o
+[ 36%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HSimplex.cpp.o
+[ 36%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HSimplexDebug.cpp.o
+[ 36%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HSimplexNla.cpp.o
+[ 36%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HSimplexNlaDebug.cpp.o
+[ 37%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HSimplexNlaFreeze.cpp.o
+[ 37%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HSimplexNlaProductForm.cpp.o
+[ 37%] Building CXX object highs/CMakeFiles/highs.dir/simplex/HSimplexReport.cpp.o
+[ 37%] Building CXX object highs/CMakeFiles/highs.dir/test_kkt/KktCh2.cpp.o
+[ 38%] Building CXX object highs/CMakeFiles/highs.dir/test_kkt/DevKkt.cpp.o
+[ 38%] Building CXX object highs/CMakeFiles/highs.dir/util/HFactor.cpp.o
+[ 38%] Building CXX object highs/CMakeFiles/highs.dir/util/HFactorDebug.cpp.o
+[ 38%] Building CXX object highs/CMakeFiles/highs.dir/util/HFactorExtend.cpp.o
+[ 39%] Building CXX object highs/CMakeFiles/highs.dir/util/HFactorRefactor.cpp.o
+[ 39%] Building CXX object highs/CMakeFiles/highs.dir/util/HFactorUtils.cpp.o
+[ 39%] Building CXX object highs/CMakeFiles/highs.dir/util/HighsHash.cpp.o
+[ 39%] Building CXX object highs/CMakeFiles/highs.dir/util/HighsLinearSumBounds.cpp.o
+[ 40%] Building CXX object highs/CMakeFiles/highs.dir/util/HighsMatrixPic.cpp.o
+[ 40%] Building CXX object highs/CMakeFiles/highs.dir/util/HighsMatrixUtils.cpp.o
+[ 40%] Building CXX object highs/CMakeFiles/highs.dir/util/HighsSort.cpp.o
+[ 40%] Building CXX object highs/CMakeFiles/highs.dir/util/HighsSparseMatrix.cpp.o
+[ 41%] Building CXX object highs/CMakeFiles/highs.dir/util/HighsUtils.cpp.o
+[ 41%] Building CXX object highs/CMakeFiles/highs.dir/util/HSet.cpp.o
+[ 41%] Building CXX object highs/CMakeFiles/highs.dir/util/HVectorBase.cpp.o
+[ 42%] Building CXX object highs/CMakeFiles/highs.dir/HighsExternalApi.cpp.o
+[ 42%] Building CXX object highs/CMakeFiles/highs.dir/HighsExternalDeps.cpp.o
+[ 42%] Building C object highs/CMakeFiles/highs.dir/pdlp/cupdlp/cupdlp_cs.c.o
+[ 42%] Building C object highs/CMakeFiles/highs.dir/pdlp/cupdlp/cupdlp_linalg.c.o
+[ 42%] Building C object highs/CMakeFiles/highs.dir/pdlp/cupdlp/cupdlp_proj.c.o
+[ 43%] Building C object highs/CMakeFiles/highs.dir/pdlp/cupdlp/cupdlp_restart.c.o
+[ 43%] Building C object highs/CMakeFiles/highs.dir/pdlp/cupdlp/cupdlp_scaling.c.o
+[ 43%] Building C object highs/CMakeFiles/highs.dir/pdlp/cupdlp/cupdlp_solver.c.o
+[ 43%] Building C object highs/CMakeFiles/highs.dir/pdlp/cupdlp/cupdlp_step.c.o
+[ 44%] Building C object highs/CMakeFiles/highs.dir/pdlp/cupdlp/cupdlp_utils.c.o
+[ 44%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/basiclu_kernel.cc.o
+[ 44%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/basiclu_wrapper.cc.o
+[ 44%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/basis.cc.o
+[ 45%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/conjugate_residuals.cc.o
+[ 45%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/control.cc.o
+[ 45%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/crossover.cc.o
+[ 45%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/diagonal_precond.cc.o
+[ 45%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/forrest_tomlin.cc.o
+[ 46%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/guess_basis.cc.o
+[ 46%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/indexed_vector.cc.o
+[ 46%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/info.cc.o
+[ 46%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/ipm.cc.o
+[ 47%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/ipx_c.cc.o
+[ 47%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/iterate.cc.o
+[ 47%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/kkt_solver_basis.cc.o
+[ 47%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/kkt_solver_diag.cc.o
+[ 48%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/kkt_solver.cc.o
+[ 48%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/linear_operator.cc.o
+[ 48%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/lp_solver.cc.o
+[ 48%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/lu_factorization.cc.o
+[ 48%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/lu_update.cc.o
+[ 49%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/maxvolume.cc.o
+[ 49%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/model.cc.o
+[ 49%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/normal_matrix.cc.o
+[ 49%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/sparse_matrix.cc.o
+[ 50%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/sparse_utils.cc.o
+[ 50%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/splitted_normal_matrix.cc.o
+[ 50%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/starting_basis.cc.o
+[ 50%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/symbolic_invert.cc.o
+[ 50%] Building CXX object highs/CMakeFiles/highs.dir/ipm/ipx/utils.cc.o
+[ 50%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/basiclu_factorize.c.o
+[ 50%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/basiclu_get_factors.c.o
+[ 50%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/basiclu_initialize.c.o
+[ 51%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/basiclu_object.c.o
+[ 51%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/basiclu_solve_dense.c.o
+[ 51%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/basiclu_solve_for_update.c.o
+[ 51%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/basiclu_solve_sparse.c.o
+[ 52%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/basiclu_update.c.o
+[ 52%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_build_factors.c.o
+[ 52%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_condest.c.o
+[ 52%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_dfs.c.o
+[ 53%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_factorize_bump.c.o
+[ 53%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_file.c.o
+[ 53%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_garbage_perm.c.o
+[ 53%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_initialize.c.o
+[ 54%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_internal.c.o
+[ 54%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_markowitz.c.o
+[ 54%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_matrix_norm.c.o
+[ 54%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_pivot.c.o
+[ 54%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_residual_test.c.o
+[ 55%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_setup_bump.c.o
+[ 55%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_singletons.c.o
+[ 55%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_solve_dense.c.o
+[ 55%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_solve_for_update.c.o
+[ 56%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_solve_sparse.c.o
+[ 56%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_solve_symbolic.c.o
+[ 56%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_solve_triangular.c.o
+[ 56%] Building C object highs/CMakeFiles/highs.dir/ipm/basiclu/lu_update.c.o
+[ 57%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/ipm/IpmData.cpp.o
+[ 57%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/ipm/FactorHiGHSSolver.cpp.o
+[ 57%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/ipm/Control.cpp.o
+[ 57%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/ipm/Iterate.cpp.o
+[ 57%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/ipm/KktMatrix.cpp.o
+[ 58%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/ipm/Model.cpp.o
+[ 58%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/ipm/PreProcess.cpp.o
+[ 58%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/ipm/Refine.cpp.o
+[ 58%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/ipm/Solver.cpp.o
+[ 59%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/Analyse.cpp.o
+[ 59%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/CallAndTimeBlas.cpp.o
+[ 59%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/CliqueStack.cpp.o
+[ 59%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/DataCollector.cpp.o
+[ 60%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/DenseFactHybrid.cpp.o
+[ 60%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/DenseFactKernel.cpp.o
+[ 60%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/DgemmParallel.cpp.o
+[ 60%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/FactorHiGHS.cpp.o
+[ 60%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/Factorise.cpp.o
+[ 61%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/FormatHandler.cpp.o
+[ 61%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/HybridHybridFormatHandler.cpp.o
+[ 61%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/HybridSolveHandler.cpp.o
+[ 61%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/KrylovMethodsIpm.cpp.o
+[ 62%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/Numeric.cpp.o
+[ 62%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/SolveHandler.cpp.o
+[ 62%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/Swaps.cpp.o
+[ 62%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/factorhighs/Symbolic.cpp.o
+[ 63%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/auxiliary/Auxiliary.cpp.o
+[ 63%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/auxiliary/KrylovMethods.cpp.o
+[ 63%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/auxiliary/Logger.cpp.o
+[ 63%] Building CXX object highs/CMakeFiles/highs.dir/ipm/hipo/auxiliary/VectorOperations.cpp.o
+[ 63%] Linking CXX shared library ../lib/libhighs.so
+[ 66%] Built target highs
+[ 66%] Building CXX object app/CMakeFiles/highs-node-lp-replay.dir/RunNodeLpReplay.cpp.o
+[ 66%] Building CXX object app/CMakeFiles/highs-bin.dir/RunHighs.cpp.o
+[ 67%] Building CXX object app/CMakeFiles/highs-bilevel-bin.dir/RunHighsBilevel.cpp.o
+[ 67%] Linking CXX executable ../bin/highs-node-lp-replay
+[ 67%] Built target highs-node-lp-replay
+[ 68%] Building CXX object examples/CMakeFiles/call_highs_from_cpp.dir/call_highs_from_cpp.cpp.o
+[ 68%] Linking CXX executable ../bin/call_highs_from_cpp
+[ 68%] Linking CXX executable ../bin/highs-bilevel
+[ 68%] Built target call_highs_from_cpp
+[ 68%] Building CXX object examples/CMakeFiles/bilevel_user_heuristic.dir/bilevel_user_heuristic.cpp.o
+[ 68%] Built target highs-bilevel-bin
+[ 68%] Building C object examples/CMakeFiles/call_highs_from_c_minimal.dir/call_highs_from_c_minimal.c.o
+[ 68%] Linking C executable ../bin/call_highs_from_c_minimal
+[ 68%] Built target call_highs_from_c_minimal
+[ 69%] Linking CXX executable ../bin/highs
+[ 69%] Building CXX object check/CMakeFiles/unit_tests.dir/TestAlienBasis.cpp.o
+[ 69%] Linking CXX executable ../bin/bilevel_user_heuristic
+[ 69%] Built target highs-bin
+[ 69%] Building C object check/CMakeFiles/capi_unit_tests.dir/TestCAPI.c.o
+[ 69%] Linking C executable ../bin/capi_unit_tests
+[ 69%] Building CXX object check/CMakeFiles/unit_tests.dir/TestAuxiliarySolve.cpp.o
+[ 69%] Built target capi_unit_tests
+[ 69%] Building CXX object check/bilevel/CMakeFiles/hbs-test-global-cut-menu.dir/TestGlobalCutMenu.cpp.o
+[ 69%] Built target bilevel_user_heuristic
+[ 70%] Building CXX object check/bilevel/CMakeFiles/hbs-test-conic-exchange.dir/TestConicExchangeCuts.cpp.o
+[ 71%] Building CXX object check/CMakeFiles/unit_tests.dir/TestBasis.cpp.o
+[ 71%] Building CXX object check/CMakeFiles/unit_tests.dir/TestBasisSolves.cpp.o
+[ 71%] Linking CXX executable ../../bin/hbs-test-global-cut-menu
+[ 71%] Linking CXX executable ../../bin/hbs-test-conic-exchange
+[ 71%] Building CXX object check/CMakeFiles/unit_tests.dir/TestCallbacks.cpp.o
+[ 71%] Built target hbs-test-global-cut-menu
+[ 71%] Linking CXX executable ../../bin/hbs-test-quantitative-recourse
+[ 71%] Built target hbs-test-quantitative-recourse
+[ 71%] Building CXX object check/bilevel/CMakeFiles/hbs-test-native-packing-policy.dir/TestNativePackingPolicyCuts.cpp.o
+[ 71%] Building CXX object check/CMakeFiles/unit_tests.dir/TestCheckSolution.cpp.o
+[ 71%] Built target hbs-test-conic-exchange
+[ 71%] Linking CXX executable ../../bin/hbs-test-slack-clause-cglp
+[ 71%] Building CXX object check/CMakeFiles/unit_tests.dir/TestCrossover.cpp.o
+[ 71%] Linking CXX executable ../../bin/hbs-test-native-packing-policy
+[ 71%] Built target hbs-test-slack-clause-cglp
+[ 71%] Building CXX object check/bilevel/CMakeFiles/hbs-test-slack-clause-root.dir/TestSlackClauseRootCuts.cpp.o
+[ 71%] Built target hbs-test-native-packing-policy
+[ 72%] Building CXX object check/bilevel/CMakeFiles/hbs-test-resource-core-price-floor.dir/TestResourceCorePriceFloor.cpp.o
+[ 73%] Building CXX object check/CMakeFiles/unit_tests.dir/TestDualize.cpp.o
+[ 74%] Linking CXX executable ../../bin/hbs-test-slack-clause-root
+[ 74%] Building CXX object check/CMakeFiles/unit_tests.dir/TestEkk.cpp.o
+[ 74%] Linking CXX executable ../../bin/hbs-test-resource-core-price-floor
+[ 74%] Built target hbs-test-slack-clause-root
+[ 74%] Building CXX object check/bilevel/CMakeFiles/hbs-test-packing-price-mixing.dir/TestPackingPriceMixingCuts.cpp.o
+[ 74%] Building CXX object check/CMakeFiles/unit_tests.dir/TestFactor.cpp.o
+[ 74%] Built target hbs-test-resource-core-price-floor
+[ 74%] Linking CXX executable ../../bin/hbs-test-vector-price-simplex-mixing
+[ 74%] Built target hbs-test-vector-price-simplex-mixing
+[ 74%] Linking CXX executable ../../bin/hbs-test-packing-cut-policy
+[ 75%] Linking CXX executable ../../bin/hbs-test-packing-price-mixing
+[ 75%] Building CXX object check/CMakeFiles/unit_tests.dir/TestFilereader.cpp.o
+[ 75%] Built target hbs-test-packing-cut-policy
+[ 75%] Building CXX object check/bilevel/CMakeFiles/hbs-test-packing-maximality.dir/TestPackingMaximalityCuts.cpp.o
+[ 75%] Built target hbs-test-packing-price-mixing
+[ 75%] Building CXX object check/bilevel/CMakeFiles/hbs-test-deferred-floor.dir/TestDeferredObjectiveFloor.cpp.o
+[ 76%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsCDouble.cpp.o
+[ 76%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsExternalDeps.cpp.o
+[ 76%] Linking CXX executable ../../bin/hbs-test-packing-maximality
+[ 76%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsGFkSolve.cpp.o
+[ 76%] Built target hbs-test-packing-maximality
+[ 76%] Building CXX object check/bilevel/CMakeFiles/hbs-test-radial-value-cglp.dir/TestRadialValueCglpCuts.cpp.o
+[ 76%] Linking CXX executable ../../bin/hbs-test-deferred-floor
+[ 76%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsHash.cpp.o
+[ 77%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsHessian.cpp.o
+[ 77%] Built target hbs-test-deferred-floor
+[ 77%] Linking CXX executable ../../bin/hbs-test-radial-cglp
+[ 77%] Built target hbs-test-radial-cglp
+[ 77%] Linking CXX executable ../../bin/hbs-test-optimized-radial
+[ 77%] Built target hbs-test-optimized-radial
+[ 78%] Building CXX object check/bilevel/CMakeFiles/hbs-test-radial-policy-bound.dir/TestRadialPolicyBound.cpp.o
+[ 78%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsIntegers.cpp.o
+[ 78%] Linking CXX executable ../../bin/hbs-test-radial-value-cglp
+[ 78%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsModel.cpp.o
+[ 78%] Built target hbs-test-radial-value-cglp
+[ 78%] Building CXX object check/bilevel/CMakeFiles/hbs-test-critical-price-bound.dir/TestCriticalPriceBound.cpp.o
+[ 78%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsParallel.cpp.o
+[ 78%] Linking CXX executable ../../bin/hbs-test-radial-policy-bound
+[ 78%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsRbTree.cpp.o
+[ 78%] Built target hbs-test-radial-policy-bound
+[ 78%] Building CXX object check/bilevel/CMakeFiles/hbs-test-vector-price-bound.dir/TestVectorPriceBound.cpp.o
+[ 78%] Linking CXX executable ../../bin/hbs-test-critical-price-bound
+[ 79%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsSparseMatrix.cpp.o
+[ 79%] Built target hbs-test-critical-price-bound
+[ 79%] Building CXX object check/bilevel/CMakeFiles/hbs-test-packing-aggregate.dir/TestPackingAggregateCuts.cpp.o
+[ 79%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHighsVersion.cpp.o
+[ 80%] Linking CXX executable ../../bin/hbs-test-vector-price-bound
+[ 80%] Building CXX object check/CMakeFiles/unit_tests.dir/TestHSet.cpp.o
+[ 80%] Built target hbs-test-vector-price-bound
+[ 80%] Building CXX object check/bilevel/CMakeFiles/hbs-test-packing-cuts.dir/TestPackingStrategyCuts.cpp.o
+[ 80%] Building CXX object check/CMakeFiles/unit_tests.dir/TestICrash.cpp.o
+[ 81%] Linking CXX executable ../../bin/hbs-test-packing-aggregate
+[ 82%] Building CXX object check/CMakeFiles/unit_tests.dir/TestIis.cpp.o
+[ 82%] Built target hbs-test-packing-aggregate
+[ 82%] Building CXX object check/bilevel/CMakeFiles/hbs-test-response-cuts.dir/TestResponseCuts.cpp.o
+[ 83%] Linking CXX executable ../../bin/hbs-test-packing-cuts
+[ 83%] Built target hbs-test-packing-cuts
+[ 84%] Building CXX object check/bilevel/CMakeFiles/hbs-test-heuristic-budget.dir/TestHeuristicBudget.cpp.o
+[ 84%] Building CXX object check/CMakeFiles/unit_tests.dir/TestInfo.cpp.o
+[ 84%] Linking CXX executable ../../bin/hbs-test-response-cuts
+[ 84%] Building CXX object check/CMakeFiles/unit_tests.dir/TestIO.cpp.o
+[ 84%] Built target hbs-test-response-cuts
+[ 85%] Building CXX object check/bilevel/CMakeFiles/hbs-test-rounding-budget.dir/TestRoundingBudget.cpp.o
+[ 85%] Linking CXX executable ../../bin/hbs-test-heuristic-budget
+[ 85%] Building CXX object check/CMakeFiles/unit_tests.dir/TestIpm.cpp.o
+[ 85%] Built target hbs-test-heuristic-budget
+[ 85%] Building CXX object check/bilevel/CMakeFiles/hbs-test-follower-unboundedness.dir/TestFollowerUnboundedness.cpp.o
+[ 85%] Linking CXX executable ../../bin/hbs-test-rounding-budget
+[ 86%] Building CXX object check/CMakeFiles/unit_tests.dir/TestIpx.cpp.o
+[ 86%] Built target hbs-test-rounding-budget
+[ 86%] Building CXX object check/bilevel/CMakeFiles/hbs-test-follower-unboundedness-fast.dir/TestFollowerUnboundednessArithmetic.cpp.o
+[ 86%] Building CXX object check/CMakeFiles/unit_tests.dir/TestLogging.cpp.o
+[ 86%] Building CXX object check/bilevel/CMakeFiles/hbs-test-follower-unboundedness-fast.dir/__/__/highs/bilevel/core/follower_unboundedness.cpp.o
+[ 87%] Linking CXX executable ../../bin/hbs-test-follower-unboundedness
+[ 87%] Building CXX object check/CMakeFiles/unit_tests.dir/TestLPFileFormat.cpp.o
+[ 87%] Linking CXX executable ../../bin/hbs-test-follower-unboundedness-fast
+[ 87%] Built target hbs-test-follower-unboundedness-fast
+[ 88%] Building CXX object check/bilevel/CMakeFiles/hbs-test-follower-unboundedness-finite.dir/TestFollowerUnboundednessArithmetic.cpp.o
+[ 88%] Built target hbs-test-follower-unboundedness
+[ 89%] Building CXX object check/bilevel/CMakeFiles/hbs-test-ll-presolve.dir/TestLLPresolve.cpp.o
+[ 89%] Building CXX object check/CMakeFiles/unit_tests.dir/TestLpModification.cpp.o
+[ 89%] Building CXX object check/bilevel/CMakeFiles/hbs-test-follower-unboundedness-finite.dir/__/__/highs/bilevel/core/follower_unboundedness.cpp.o
+[ 89%] Linking CXX executable ../../bin/hbs-test-follower-unboundedness-finite
+[ 89%] Built target hbs-test-follower-unboundedness-finite
+[ 89%] Building CXX object check/bilevel/CMakeFiles/hbs-test-sd-bound.dir/TestSdBound.cpp.o
+[ 89%] Linking CXX executable ../../bin/hbs-test-ll-presolve
+[ 89%] Building CXX object check/CMakeFiles/unit_tests.dir/TestLpOrientation.cpp.o
+[ 89%] Built target hbs-test-ll-presolve
+[ 89%] Building CXX object check/bilevel/CMakeFiles/hbs-test-cut-validity.dir/TestCutValidity.cpp.o
+[ 90%] Building CXX object check/CMakeFiles/unit_tests.dir/TestLpSolverInterface.cpp.o
+[ 90%] Linking CXX executable ../../bin/hbs-test-sd-bound
+[ 90%] Built target hbs-test-sd-bound
+[ 91%] Building CXX object check/bilevel/CMakeFiles/hbs-test-sd-bruteforce.dir/TestSdBruteForce.cpp.o
+[ 92%] Linking CXX executable ../../bin/hbs-test-cut-validity
+[ 92%] Linking CXX executable ../../bin/hbs-test-sd-bruteforce
+[ 92%] Built target hbs-test-cut-validity
+[ 92%] Building CXX object check/bilevel/CMakeFiles/hbs-test-user-heur.dir/TestUserHeuristics.cpp.o
+[ 92%] Built target hbs-test-sd-bruteforce
+[ 93%] Building CXX object check/bilevel/CMakeFiles/hbs-test-node-lp-trace.dir/TestNodeLpTrace.cpp.o
+[ 93%] Building CXX object check/CMakeFiles/unit_tests.dir/TestLpSolvers.cpp.o
+[ 93%] Building CXX object check/CMakeFiles/unit_tests.dir/TestLpValidation.cpp.o
+[ 93%] Linking CXX executable ../../bin/hbs-test-user-heur
+[ 94%] Building CXX object check/CMakeFiles/unit_tests.dir/TestMipSolver.cpp.o
+[ 94%] Built target hbs-test-user-heur
+[ 94%] Building CXX object check/bilevel/CMakeFiles/hbs-test-lambda-sparse.dir/TestLambdaCleanupSparse.cpp.o
+[ 94%] Linking CXX executable ../../bin/hbs-test-node-lp-trace
+[ 94%] Building CXX object check/CMakeFiles/unit_tests.dir/TestModelProperties.cpp.o
+[ 94%] Linking CXX executable ../../bin/hbs-test-lambda-sparse
+[ 94%] Built target hbs-test-node-lp-trace
+[ 95%] Building CXX object check/bilevel/CMakeFiles/hbs-test-compl-branching.dir/TestComplementarityBranching.cpp.o
+[ 95%] Building CXX object check/CMakeFiles/unit_tests.dir/TestMultiObjective.cpp.o
+[ 95%] Built target hbs-test-lambda-sparse
+[ 95%] Building CXX object check/bilevel/CMakeFiles/hbs-test-compl-check-consistency.dir/TestComplCheckConsistency.cpp.o
+[ 95%] Building CXX object check/CMakeFiles/unit_tests.dir/TestNames.cpp.o
+[ 96%] Building CXX object check/CMakeFiles/unit_tests.dir/TestOptions.cpp.o
+[ 96%] Linking CXX executable ../../bin/hbs-test-compl-check-consistency
+[ 96%] Building CXX object check/CMakeFiles/unit_tests.dir/TestPdlp.cpp.o
+[ 96%] Built target hbs-test-compl-check-consistency
+[ 96%] Building CXX object check/CMakeFiles/unit_tests.dir/TestPdlpHi.cpp.o
+[ 96%] Building CXX object check/CMakeFiles/unit_tests.dir/TestPresolve.cpp.o
+[ 96%] Building CXX object check/CMakeFiles/unit_tests.dir/TestPresolveRules.cpp.o
+[ 97%] Building CXX object check/CMakeFiles/unit_tests.dir/TestQpSolver.cpp.o
+[ 97%] Building CXX object check/CMakeFiles/unit_tests.dir/TestRanging.cpp.o
+[ 97%] Building CXX object check/CMakeFiles/unit_tests.dir/TestRays.cpp.o
+[ 97%] Building CXX object check/CMakeFiles/unit_tests.dir/TestRunData.cpp.o
+[ 97%] Linking CXX executable ../../bin/hbs-test-compl-branching
+[ 98%] Building CXX object check/CMakeFiles/unit_tests.dir/TestSemiVariables.cpp.o
+[ 98%] Building CXX object check/CMakeFiles/unit_tests.dir/TestSetup.cpp.o
+[ 98%] Building CXX object check/CMakeFiles/unit_tests.dir/TestSort.cpp.o
+[ 98%] Built target hbs-test-compl-branching
+[ 98%] Building CXX object check/CMakeFiles/unit_tests.dir/TestSpecialLps.cpp.o
+[ 98%] Building CXX object check/CMakeFiles/unit_tests.dir/TestTspSolver.cpp.o
+[ 98%] Building CXX object check/CMakeFiles/unit_tests.dir/TestUserScale.cpp.o
+[ 98%] Building CXX object check/CMakeFiles/unit_tests.dir/Avgas.cpp.o
+[ 99%] Linking CXX executable ../bin/unit_tests
+[100%] Built target unit_tests

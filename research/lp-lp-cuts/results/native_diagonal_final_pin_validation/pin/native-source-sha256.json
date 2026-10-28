@@ -1,0 +1,14 @@
+{
+  "check/bilevel/CMakeLists.txt": "6aab35615611507a13b6b0edc16e3ada8b307a6220c1b13fb241fdd21c85c379",
+  "check/bilevel/TestNativePackingPolicyCuts.cpp": "74a020270fb367e758f8827967cfb8512e95422616d43eb543dc170a2964e0d6",
+  "check/bilevel/TestQuantitativeRecoursePolicy.cpp": "42b5200a4ac29afa1fec5f37008098001d0e4b48064ee091682e627f418af07c",
+  "cmake/sources.cmake": "dfc5569a21fac4df815b8008e7e37aded3f896fdf620eaf6bbe02833c79df3d3",
+  "highs/bilevel/core/kkt_reformulation.cpp": "39e1796eaaad61879f705434b68c87fcdb0278a6883608751c8b0f0943814583",
+  "highs/bilevel/core/kkt_reformulation.h": "5cfdf06225878e03d707aadcc7741fb03ed0ecc12bdc3519d00036ef7a96c9c3",
+  "highs/bilevel/core/native_packing_policy_cuts.cpp": "b6e46cbc04e328d7143cf82ae3dd213c3e14df5861b83d4c0f710e663f39614d",
+  "highs/bilevel/core/native_packing_policy_cuts.h": "eb2cd99010be9408f54d8495616128f02b41be84598b0038eac3e7e4f472f00f",
+  "highs/bilevel/core/quantitative_recourse_policy.cpp": "a7f6c038740c7dcd80a2bffda2bdda81ad4a9af6f5ef07a562f2052b8d8a711c",
+  "highs/bilevel/core/quantitative_recourse_policy.h": "56729379644ec78ec7c82a1e192525758d35f3a116b0e7548faf615dc26ccd18",
+  "highs/bilevel/core/solver.cpp": "d26bbf1357279fa91208eb2cc168ef1e44b7bb97d90e3e8f7911f3dde4255d73",
+  "highs/bilevel/docs/solver_options.md": "535a32fa8d9776e04efde0a0c714553ce1230e7198a63cef9e0c9dc6d9f0cf7f"
+}
