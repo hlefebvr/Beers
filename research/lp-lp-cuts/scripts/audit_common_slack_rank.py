@@ -91,13 +91,14 @@ def main():
                 record.update(frozen.new_diagnostics(text))
                 previous = saved['runs'][run]['records'][case]
                 # Later private-delivery diagnostics are absent from this frozen schema.
-                assert all(record[k] == 0 for k in record if k.startswith(('private_', 'core_', 'slack_cglp_', 'native_policy_')))
-                comparable = {k: v for k, v in record.items() if not k.startswith(('private_', 'core_', 'slack_cglp_', 'native_policy_'))}
+                assert all(record[k] == 0 for k in record if k.startswith(('private_', 'core_', 'slack_cglp_', 'native_policy_', 'resource_cap_')))
+                comparable = {k: v for k, v in record.items() if not k.startswith(('private_', 'core_', 'slack_cglp_', 'native_policy_', 'resource_cap_'))}
                 assert comparable['new_diagnostics'].get('private', []) == []
                 assert comparable['new_diagnostics'].get('core', []) == []
                 assert comparable['new_diagnostics'].get('slack_cglp', []) == []
                 assert comparable['new_diagnostics'].get('native_policy', []) == []
-                comparable['new_diagnostics'] = {k: v for k, v in comparable['new_diagnostics'].items() if k not in {'private', 'core', 'slack_cglp', 'native_policy'}}
+                assert comparable['new_diagnostics'].get('resource_cap', []) == []
+                comparable['new_diagnostics'] = {k: v for k, v in comparable['new_diagnostics'].items() if k not in {'private', 'core', 'slack_cglp', 'native_policy', 'resource_cap'}}
                 assert all(comparable[k] == previous[k] for k in comparable), (run, case)
                 assert record['conic_floor_cap_added'] == record['menu_registered'] == 0
                 assert record['conic_rank_added'] == 0
