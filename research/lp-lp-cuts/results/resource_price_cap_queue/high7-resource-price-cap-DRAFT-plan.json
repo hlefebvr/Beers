@@ -67,6 +67,10 @@
   ],
   "variants": {
     "control": {},
+    "native-policy": {
+      "HBS_NATIVE_DIAGONAL_POLICY_CUTS": "1",
+      "HBS_NATIVE_DIAGONAL_POLICY_MAXROWS": "1"
+    },
     "box": {
       "HBS_RESOURCE_PRICE_CAP_CUT": "1",
       "HBS_RESOURCE_PRICE_CAP_MODE": "0"
@@ -86,6 +90,13 @@
     ],
     [
       "high7-resource-price-cap",
+      "native-policy",
+      "high7",
+      0,
+      3
+    ],
+    [
+      "high7-resource-price-cap",
       "box",
       "high7",
       0,
@@ -99,5 +110,6 @@
       3
     ]
   ],
-  "verdict_note": "One globally valid resource-price simplex row from weak/strong duality. All seven canonical cases, off versus box upper versus packing-LP upper; no incumbent cutoff or primal injection. At most one row and one LP, all preparation inside300s; jobs3/thread1. Paired seeds0/1/2, all63 logs and54 actual-configuration preflights, all regressions retained. Native diagonal/conic/radial/resource-core parents stay off. No new branching policy or novelty claim. Validation waits previous63 timing plus bounded hybrid phase completion."
+  "verdict_note": "Four single-cut arms, complete7cohort, paired seeds0/1/2: off, corrected native-guided diagonal one row, resource-price box cap one row, resource-price packing-LP cap one row. 84logs72actualPF,300s includingallprep,3jobs/thread1, immutablebinary/privateSO. All failures/regressions retained. No candidates/branching/plunge changes. Weak/strongdualitycap ischeapSlaterspecialization, no noveltyclaim.",
+  "amendment_before_first_cap_timing": "Added a corrected native-policy one-cut control after sparse-row-offset bug was found. Previous native63 profiles remain separately labelled bugged-guidance with valid certified rows. No CAP timing/preflight had run; previous CAP focused test failed before pin."
 }

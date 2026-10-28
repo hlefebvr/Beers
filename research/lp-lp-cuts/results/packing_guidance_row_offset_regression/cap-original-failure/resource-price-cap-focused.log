@@ -1,0 +1,208 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+      Start 176: hbs_slack_clause_lp_1
+      Start 175: hbs_slack_clause_lp_0
+      Start 212: hbs_radial_deferred_lp-lp_1
+ 1/52 Test #175: hbs_slack_clause_lp_0 ..................   Passed    0.04 sec
+ 2/52 Test #212: hbs_radial_deferred_lp-lp_1 ............   Passed    0.04 sec
+      Start 211: hbs_radial_deferred_lp-lp_0
+      Start 216: hbs_radial_value_cglp_lp_0
+ 3/52 Test #176: hbs_slack_clause_lp_1 ..................   Passed    0.04 sec
+      Start 194: hbs_packing_price_mixing_lp_0
+ 4/52 Test #216: hbs_radial_value_cglp_lp_0 .............   Passed    0.04 sec
+      Start 195: hbs_packing_price_mixing_lp_1
+ 5/52 Test #211: hbs_radial_deferred_lp-lp_0 ............   Passed    0.04 sec
+      Start 173: hbs_conic_exchange_lp_1
+ 6/52 Test #194: hbs_packing_price_mixing_lp_0 ..........   Passed    0.04 sec
+      Start 172: hbs_conic_exchange_lp_0
+ 7/52 Test #195: hbs_packing_price_mixing_lp_1 ..........   Passed    0.04 sec
+      Start 177: hbs_slack_clause_mip_refusal
+ 8/52 Test #173: hbs_conic_exchange_lp_1 ................   Passed    0.04 sec
+      Start 220: hbs_radial_cglp_lp_0
+ 9/52 Test #172: hbs_conic_exchange_lp_0 ................   Passed    0.04 sec
+      Start 224: hbs_radial_local_policy_lp_1
+10/52 Test #177: hbs_slack_clause_mip_refusal ...........   Passed    0.03 sec
+      Start 235: hbs_radial_profit_lp_1
+11/52 Test #224: hbs_radial_local_policy_lp_1 ...........   Passed    0.03 sec
+      Start 234: hbs_radial_profit_lp_0
+12/52 Test #220: hbs_radial_cglp_lp_0 ...................   Passed    0.04 sec
+      Start 179: hbs_native_diagonal_lp_1
+13/52 Test #235: hbs_radial_profit_lp_1 .................   Passed    0.04 sec
+      Start 178: hbs_native_diagonal_lp_0
+14/52 Test #234: hbs_radial_profit_lp_0 .................   Passed    0.04 sec
+      Start 229: hbs_radial_policy_lp-lp_0
+15/52 Test #179: hbs_native_diagonal_lp_1 ...............   Passed    0.04 sec
+      Start 217: hbs_radial_value_cglp_lp_1
+16/52 Test #178: hbs_native_diagonal_lp_0 ...............   Passed    0.04 sec
+      Start 214: hbs_radial_deferred_mip-lp_1
+17/52 Test #217: hbs_radial_value_cglp_lp_1 .............   Passed    0.03 sec
+      Start 213: hbs_radial_deferred_mip-lp_0
+18/52 Test #229: hbs_radial_policy_lp-lp_0 ..............   Passed    0.04 sec
+      Start 218: hbs_radial_value_cglp_mip_refusal
+19/52 Test #214: hbs_radial_deferred_mip-lp_1 ...........   Passed    0.03 sec
+      Start 196: hbs_packing_price_mixing_mip_refusal
+20/52 Test #213: hbs_radial_deferred_mip-lp_0 ...........   Passed    0.03 sec
+      Start 223: hbs_radial_local_policy_lp_0
+21/52 Test #218: hbs_radial_value_cglp_mip_refusal ......   Passed    0.03 sec
+      Start 174: hbs_conic_exchange_mip_refusal
+22/52 Test #196: hbs_packing_price_mixing_mip_refusal ...   Passed    0.03 sec
+      Start 227: hbs_optimized_radial_lp_1
+23/52 Test #223: hbs_radial_local_policy_lp_0 ...........   Passed    0.03 sec
+      Start 228: hbs_optimized_radial_mip
+24/52 Test #174: hbs_conic_exchange_mip_refusal .........   Passed    0.03 sec
+      Start 221: hbs_radial_cglp_lp_1
+25/52 Test #227: hbs_optimized_radial_lp_1 ..............   Passed    0.03 sec
+      Start 226: hbs_optimized_radial_lp_0
+26/52 Test #228: hbs_optimized_radial_mip ...............   Passed    0.03 sec
+      Start 222: hbs_radial_cglp_mip_refusal
+27/52 Test #221: hbs_radial_cglp_lp_1 ...................   Passed    0.03 sec
+      Start 180: hbs_native_diagonal_mip_refusal
+28/52 Test #226: hbs_optimized_radial_lp_0 ..............   Passed    0.03 sec
+      Start 236: hbs_radial_profit_mip_refusal
+29/52 Test #222: hbs_radial_cglp_mip_refusal ............   Passed    0.03 sec
+      Start 231: hbs_radial_policy_mip-lp_0
+30/52 Test #180: hbs_native_diagonal_mip_refusal ........   Passed    0.03 sec
+      Start 230: hbs_radial_policy_lp-lp_1
+31/52 Test #236: hbs_radial_profit_mip_refusal ..........   Passed    0.03 sec
+      Start 232: hbs_radial_policy_mip-lp_1
+32/52 Test #231: hbs_radial_policy_mip-lp_0 .............   Passed    0.03 sec
+      Start 171: hbs_unit_conic_exchange
+33/52 Test #230: hbs_radial_policy_lp-lp_1 ..............   Passed    0.03 sec
+      Start 190: hbs_unit_resource_core_price_floor
+34/52 Test #171: hbs_unit_conic_exchange ................   Passed    0.02 sec
+      Start 191: hbs_unit_packing_price_mixing
+35/52 Test #232: hbs_radial_policy_mip-lp_1 .............   Passed    0.03 sec
+      Start 170: hbs_unit_global_cut_menu
+36/52 Test #190: hbs_unit_resource_core_price_floor .....   Passed    0.01 sec
+      Start 233: hbs_unit_radial_policy_bound
+37/52 Test #170: hbs_unit_global_cut_menu ...............   Passed    0.01 sec
+      Start 215: hbs_unit_radial_value_cglp
+38/52 Test #233: hbs_unit_radial_policy_bound ...........   Passed    0.01 sec
+      Start 186: hbs_unit_quantitative_recourse
+39/52 Test #191: hbs_unit_packing_price_mixing ..........   Passed    0.01 sec
+      Start 187: hbs_unit_native_packing_policy
+40/52 Test #215: hbs_unit_radial_value_cglp .............   Passed    0.01 sec
+      Start 225: hbs_unit_optimized_radial
+41/52 Test #186: hbs_unit_quantitative_recourse .........   Passed    0.00 sec
+      Start 189: hbs_unit_slack_clause_root
+42/52 Test #189: hbs_unit_slack_clause_root .............   Passed    0.00 sec
+      Start 193: hbs_unit_packing_cut_policy
+43/52 Test #225: hbs_unit_optimized_radial ..............   Passed    0.01 sec
+      Start 219: hbs_unit_radial_cglp
+44/52 Test #187: hbs_unit_native_packing_policy .........   Passed    0.01 sec
+      Start 188: hbs_unit_slack_clause_cglp
+45/52 Test #188: hbs_unit_slack_clause_cglp .............   Passed    0.00 sec
+      Start 181: hbs_resource_price_cap_off
+46/52 Test #193: hbs_unit_packing_cut_policy ............   Passed    0.00 sec
+      Start 182: hbs_resource_price_cap_box
+47/52 Test #219: hbs_unit_radial_cglp ...................   Passed    0.00 sec
+      Start 183: hbs_resource_price_cap_lp
+48/52 Test #183: hbs_resource_price_cap_lp ..............   Passed    0.03 sec
+      Start 184: hbs_resource_price_cap_mip_refusal
+49/52 Test #182: hbs_resource_price_cap_box .............   Passed    0.03 sec
+      Start 185: hbs_unit_resource_price_cap
+50/52 Test #185: hbs_unit_resource_price_cap ............***Failed    0.00 sec
+ok:   independent weak-dual arithmetic certifies box four and tight full-box three
+ok:   positive item residuals compensate arbitrary non-dual-feasible prices
+ok:   upper certificates preserve independently enumerated feasible full-box responses
+ok:   permuted resource rows and matching prices preserve the same certified upper
+ok:   cached validity upper and residual payload cannot enter the pure proof boundary
+ok:   negative nonfinite and malformed price guidance refuses
+ok:   noncanonical unsorted resource coordinates refuse
+ok:   nonpositive resource capacity refuses
+ok:   unsupported rounding refuses and restores the full floating environment
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register genuine zero lower-bound pair
+ok:   register genuine zero lower-bound pair
+ok:   strict binding detects asymmetric reversed gates and interleaved resource duals
+ok:   default-off control does no binding LP or mutation
+[resource-price-cap] matched=0 added=0 mode=1 lp_solves=0 simplex_iterations=0 lp_status=0 upper=inf omitted_tiny=0 unbounded_before=0 finite_implied=0 seconds=3.5449999999999999e-06 source= reason=no resource cap work allowance or unsupported mode
+[resource-price-cap] matched=0 added=0 mode=1 lp_solves=0 simplex_iterations=0 lp_status=0 upper=inf omitted_tiny=0 unbounded_before=0 finite_implied=0 seconds=2.0900000000000001e-07 source= reason=no resource cap work allowance or unsupported mode
+ok:   zero wall or LP iteration allowance refuses before any binding or mutation
+[resource-price-cap-explicit] matched=1 added=0 mode=-1 lp_solves=0 simplex_iterations=0 lp_status=0 upper=inf omitted_tiny=0 unbounded_before=0 finite_implied=0 seconds=1.3172e-05 source=explicit-prices reason=resource cap requires finite nonnegative price guidance
+ok:   explicit publisher independently refuses poisoned price guidance
+ok:   resource-bound instrument accepts its private ordinary LP
+ok:   resource-bound instrument completes its private ordinary LP
+ok:   uncapped ordinary relaxation exposes a genuinely unbounded resource-dual instrument
+[resource-price-cap-explicit] matched=1 added=1 mode=-1 lp_solves=0 simplex_iterations=0 lp_status=0 upper=3.0000000000000004 omitted_tiny=0 unbounded_before=2 finite_implied=2 seconds=1.6534000000000001e-05 source=explicit-prices reason=global resource cap published
+ok:   actual publisher adds one constant resource-price cap at the canonical original dual indices
+ok:   publication changes only one row and leaves bounds types and complementarity annotations intact
+ok:   resource-bound instrument accepts its private ordinary LP
+ok:   resource-bound instrument completes its private ordinary LP
+ok:   the actual stored row converts the formerly unbounded resource-dual LP direction into a finite bound
+ok:   stored row retains independently constructed full optimal KKT points across resource gate and lower-dual ties
+[resource-price-cap] matched=1 added=0 mode=1 lp_solves=0 simplex_iterations=0 lp_status=0 upper=inf omitted_tiny=0 unbounded_before=0 finite_implied=0 seconds=9.8570000000000007e-06 source= reason=resource cap already published
+ok:   an already published row refuses before a second guidance LP
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register genuine zero lower-bound pair
+ok:   register genuine zero lower-bound pair
+[resource-price-cap-explicit] matched=1 added=1 mode=-1 lp_solves=0 simplex_iterations=0 lp_status=0 upper=3.0000000000000004 omitted_tiny=0 unbounded_before=2 finite_implied=2 seconds=1.2208000000000001e-05 source=explicit-prices reason=global resource cap published
+ok:   resource row permutation maps each unequal capacity to its own actual KKT dual
+ok:   register original interleaved follower row pair
+ok:   register original FAIL: one bounded serial packing LP supplies prices for an independently recertified tighter global cap
+interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register genuine zero lower-bound pair
+ok:   register genuine zero lower-bound pair
+[resource-price-cap-explicit] matched=1 added=1 mode=-1 lp_solves=0 simplex_iterations=0 lp_status=0 upper=4.0000000000000018 omitted_tiny=1 unbounded_before=2 finite_implied=1 seconds=1.1027e-05 source=explicit-prices reason=global resource cap published
+ok:   actual backend row safely omits positive tiny capacity only in the weakening direction
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register genuine zero lower-bound pair
+ok:   register genuine zero lower-bound pair
+ok:   positive-lower-bound counterexample is a true optimal KKT selection that the proposed cap would cut
+[resource-price-cap] matched=0 added=0 mode=1 lp_solves=0 simplex_iterations=0 lp_status=0 upper=inf omitted_tiny=0 unbounded_before=0 finite_implied=0 seconds=4.1899999999999997e-06 source= reason=price mixing requires actual zero follower lower bounds and built upper boxes
+ok:   positive actual follower lower bound refuses before LP because its negative SD term invalidates an all-dual cap
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register genuine zero lower-bound pair
+ok:   register genuine zero lower-bound pair
+[resource-price-cap] matched=0 added=0 mode=1 lp_solves=0 simplex_iterations=0 lp_status=0 upper=inf omitted_tiny=0 unbounded_before=0 finite_implied=0 seconds=3.0180000000000002e-06 source= reason=price mixing raw/built coefficients or objective changed
+ok:   stale raw versus built capacities refuse
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register genuine zero lower-bound pair
+ok:   register genuine zero lower-bound pair
+[resource-price-cap] matched=0 added=0 mode=1 lp_solves=0 simplex_iterations=0 lp_status=0 upper=inf omitted_tiny=0 unbounded_before=0 finite_implied=0 seconds=3.4599999999999999e-06 source= reason=price mixing requires continuous target KKT columns
+ok:   integer leader target refuses before any packing guidance LP
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register genuine zero lower-bound pair
+ok:   register genuine zero lower-bound pair
+[resource-price-cap] matched=1 added=1 mode=0 lp_solves=0 simplex_iterations=0 lp_status=0 upper=4.0000000000000018 omitted_tiny=0 unbounded_before=2 finite_implied=2 seconds=1.1983e-05 source=box reason=global resource cap published
+ok:   box mode publishes the independently valid price-zero cap without a guidance LP
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register original interleaved follower row pair
+ok:   register genuine zero lower-bound pair
+ok:   register genuine zero lower-bound pair
+[resource-price-cap] matched=1 added=1 mode=1 lp_solves=1 simplex_iterations=0 lp_status=7 upper=4.0000000000000018 omitted_tiny=0 unbounded_before=2 finite_implied=2 seconds=0.000129014 source=box-fallback reason=global resource cap published
+ok:   box guidance mode is explicit
+ok:   unsupported guidance mode restores one-LP default
+
+51/52 Test #181: hbs_resource_price_cap_off .............   Passed    0.04 sec
+52/52 Test #184: hbs_resource_price_cap_mip_refusal .....   Passed    0.03 sec
+
+98% tests passed, 1 tests failed out of 52
+
+Total Test time (real) =   0.46 sec
+
+The following tests FAILED:
+	185 - hbs_unit_resource_price_cap (Failed)
+Errors while running CTest

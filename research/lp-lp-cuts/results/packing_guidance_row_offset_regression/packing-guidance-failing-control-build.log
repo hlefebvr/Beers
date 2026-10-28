@@ -1,0 +1,37 @@
+[  0%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/kkt_reformulation.cpp.o
+[  0%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/native_packing_policy_cuts.cpp.o
+[  1%] Building CXX object highs/CMakeFiles/highs.dir/bilevel/core/resource_price_cap.cpp.o
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.cpp:14:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:37: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   37 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:38: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   38 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.cpp:14:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:41: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   41 | #pragma clang diagnostic pop
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:47,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.cpp:14:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:22: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   22 | #pragma clang diagnostic push
+      | 
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:23: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   23 | #pragma clang diagnostic ignored "-Wunused-parameter"
+      | 
+In file included from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/instance_loader.h:30,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.h:47,
+                 from /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/core/kkt_reformulation.cpp:14:
+/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/highs/bilevel/data/highs_model_ops.h:26: warning: ignoring ‘#pragma clang diagnostic’ [-Wunknown-pragmas]
+   26 | #pragma clang diagnostic pop
+      | 
+[  3%] Linking CXX shared library ../lib/libhighs.so
+[100%] Built target highs
+[100%] Building CXX object check/bilevel/CMakeFiles/hbs-test-native-packing-policy.dir/TestNativePackingPolicyCuts.cpp.o
+[100%] Linking CXX executable ../../bin/hbs-test-native-packing-policy
+[100%] Built target hbs-test-native-packing-policy
+[100%] Built target highs
+[100%] Linking CXX executable ../../bin/hbs-test-resource-price-cap
+[100%] Built target hbs-test-resource-price-cap

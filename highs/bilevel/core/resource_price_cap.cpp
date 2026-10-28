@@ -174,7 +174,7 @@ bool lp_prices(const Data& d, double wall, const Settings& s,
   lp.row_lower_.assign(lp.num_row_, -kHighsInf);
   lp.row_upper_ = d.b;
   lp.a_matrix_.format_ = MatrixFormat::kRowwise;
-  lp.a_matrix_.start_.push_back(0);
+  lp.a_matrix_.start_.assign(1, 0);
   for (const auto& row : d.follower_rows) {
     for (const auto& e : row) {
       lp.a_matrix_.index_.push_back(e.column);

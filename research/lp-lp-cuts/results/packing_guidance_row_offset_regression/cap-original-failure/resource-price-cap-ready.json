@@ -1,0 +1,16 @@
+{
+  "head": "f1739f3b7a155e65a962a9ea276f307247430e96",
+  "native_hashes": {
+    "check/bilevel/CMakeLists.txt": "7eea705ecffbf13e9e6d19414a32d444c8e125d3dec9ff5e193498478d0a875c",
+    "check/bilevel/TestResourcePriceCap.cpp": "7b83995a4ac7d73a8de876810c43b2e67089ef41257838fac113e38643047725",
+    "cmake/sources.cmake": "db5b89a423d37d7b231fe8de6abe996d07ac5d7705cbe83d5ff76c72927bfb70",
+    "highs/bilevel/README.md": "b73fa258e683cf93388146a61c273e66e4ec41ba2f05d32e6a593dfe7d2a07f4",
+    "highs/bilevel/core/kkt_reformulation.cpp": "315115ca3084c5ee60ab5f99001d439cd5f807a8b3c65d9f55bc2c33f148dda3",
+    "highs/bilevel/core/kkt_reformulation.h": "a28066d5013c3820fa82cf80b43d415ff2a1f5e16ab453e5150e668f320e6e47",
+    "highs/bilevel/core/resource_price_cap.cpp": "79537d50552f5629071276892fa77ed0ec9fb5cfbbb4d3906a32b34c833e1b7e",
+    "highs/bilevel/core/resource_price_cap.h": "c6870595a5a4c3b647d284c65d7de5ef9470cb18548b2165e97c4ccfb7a2924d",
+    "highs/bilevel/core/solver.cpp": "1c4da98194180fc3cf6bbeb861e48d3c780eec6f01807d161ef56ed592b6da5e",
+    "highs/bilevel/docs/solver_options.md": "b96c90c8914c33544660fc6dc4525e0d40608a30e6904650d6ae3cf4944e63dc"
+  },
+  "validation_status": "independent source review passed; unbuilt pending native timing and hybrid phase"
+}

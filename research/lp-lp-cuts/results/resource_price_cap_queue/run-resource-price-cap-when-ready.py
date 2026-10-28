@@ -36,20 +36,24 @@ import re,sys
 sys.path.insert(0,str(r/'research/lp-lp-cuts/scripts'))
 from analyze_frozen_plan import diagnostic_rows
 mechanism=c/'resource-price-cap-mechanism';mechanism.mkdir(exist_ok=True)
-def diagnostic(instance):
+def diagnostic(task):
+ variant,instance=task
  env=os.environ.copy()
  for key in plan.get('unset',[]):env.pop(key,None)
- env.update(plan['common']);env.update(plan['variants']['packing-upper'])
+ env.update(plan['common']);env.update(plan['variants'][variant])
  cmd=[str(pin/'highs-bilevel'),'-i',str(instance.with_suffix('')),'-r','lp-lp','-t','20','-j','1','--seed','0']
  z=subprocess.run(cmd,env=env,capture_output=True,text=True,timeout=40)
- output=z.stdout+z.stderr;(mechanism/(instance.stem+'.log')).write_text(output)
- counts=[row.get('added','0') for row in diagnostic_rows(output,'resource-price-cap')]
- return dict(instance=instance.stem,exit=z.returncode,cap_rows=sum(map(int,counts)))
-with ThreadPoolExecutor(max_workers=3) as pool:
- diagnostics=list(pool.map(diagnostic,sorted((c/'instances-high7').glob('*.aux'))))
+ output=z.stdout+z.stderr;folder=mechanism/variant;folder.mkdir(exist_ok=True)
+ (folder/(instance.stem+'.log')).write_text(output)
+ caps=sum(int(row.get('added','0')) for row in diagnostic_rows(output,'resource-price-cap'))
+ native=sum(int(row.get('added','0')) for row in diagnostic_rows(output,'native-diagonal-policy-cuts'))
+ return dict(instance=instance.stem,variant=variant,exit=z.returncode,cap_rows=caps,native_rows=native)
+tasks=[(variant,instance) for variant in ['packing-upper','native-policy'] for instance in sorted((c/'instances-high7').glob('*.aux'))]
+with ThreadPoolExecutor(max_workers=3) as pool:diagnostics=list(pool.map(diagnostic,tasks))
 (mechanism/'summary.json').write_text(json.dumps(diagnostics,indent=2)+'\n')
-assert len(diagnostics)==7 and all(x['exit'] in [0,3] for x in diagnostics)
-if not any(x['cap_rows'] for x in diagnostics):
- raise SystemExit('No certified resource-price cap row published on the seven-case mechanism screen; timing not launched.')
-print('Actual resource-price cap delivery confirmed on',sum(x['cap_rows']>0 for x in diagnostics),'cases',flush=True)
+assert len(diagnostics)==14 and all(x['exit'] in [0,3] for x in diagnostics)
+for variant,field in [('packing-upper','cap_rows'),('native-policy','native_rows')]:
+ rows=[x for x in diagnostics if x['variant']==variant]
+ assert len(rows)==7 and any(x[field] for x in rows),(variant,'no actual new row')
+print('Actual cap and corrected native-policy delivery checked on all14 cases',flush=True)
 subprocess.run(['python3',str(c/'run-high7-resource-price-cap.py')],cwd=c,check=True)

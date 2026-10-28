@@ -1,0 +1,17 @@
+{
+  "source_head": "f1739f3b7a155e65a962a9ea276f307247430e96",
+  "steps": [
+    {
+      "step": "configure",
+      "exit": 0
+    },
+    {
+      "step": "build",
+      "exit": 0
+    },
+    {
+      "step": "focused",
+      "exit": 8
+    }
+  ]
+}

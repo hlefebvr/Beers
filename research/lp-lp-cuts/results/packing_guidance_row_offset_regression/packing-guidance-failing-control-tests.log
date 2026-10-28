@@ -1,0 +1,94 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build
+    Start 185: hbs_unit_resource_price_cap
+1/2 Test #185: hbs_unit_resource_price_cap ......   Passed    0.00 sec
+    Start 187: hbs_unit_native_packing_policy
+2/2 Test #187: hbs_unit_native_packing_policy ...***Failed    0.01 sec
+ok:   independent outward arithmetic certifies a feasible represented diagonal policy
+ok:   infeasible finite guidance is scaled downward and rechecked instead of trusted
+ok:   represented profit coefficient rounds down from certified policy profit
+ok:   represented profit coefficient rounds down from certified policy profit
+ok:   negative/nonfinite/malformed policy guidance refuses
+ok:   unsorted raw resource coordinates refuse before arithmetic
+ok:   positive profit product underflow safely yields a zero coefficient
+ok:   non-nearest arithmetic refuses and full process floating environment is restored
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register genuine lower-bound pairs
+ok:   register genuine lower-bound pairs
+ok:   strict original binding detects reversed gates and asymmetric follower-order budgets
+ok:   default-off control does no binding, LP, probe or mutation
+[native-diagonal-policy-cuts] matched=0 added=0 row_limit=0 direct_lps=0 direct_iterations=0 probes=0 captures=0 final_capture=0 native_iterations=0 native_seconds=0 native_requested_seconds=0 native_status=0 first_probe_objective=nan last_probe_objective=nan source_nonzeros=0 last_violation=0 seconds=6.3900000000000004e-07 reason=no native diagonal root allowance
+ok:   zero row budget returns before binding/probe/LP/mutation
+[native-diagonal-policy-explicit] matched=0 added=0 row_limit=1 direct_lps=0 direct_iterations=0 probes=0 captures=0 final_capture=0 native_iterations=0 native_seconds=0 native_requested_seconds=0 native_status=0 first_probe_objective=nan last_probe_objective=nan source_nonzeros=0 last_violation=0 seconds=3.6699999999999999e-07 reason=no diagonal explicit allowance
+ok:   zero explicit wall allowance returns before binding or certificate work
+[native-diagonal-policy-cuts] matched=0 added=0 row_limit=1 direct_lps=0 direct_iterations=0 probes=0 captures=0 final_capture=0 native_iterations=0 native_seconds=0 native_requested_seconds=0 native_status=0 first_probe_objective=nan last_probe_objective=nan source_nonzeros=0 last_violation=0 seconds=1.1600000000000001e-07 reason=no native diagonal root allowance
+ok:   zero direct iteration budget returns before any native probe
+[native-diagonal-policy-explicit] matched=1 added=1 row_limit=1 direct_lps=0 direct_iterations=0 probes=0 captures=0 final_capture=0 native_iterations=0 native_seconds=0 native_requested_seconds=0 native_status=0 first_probe_objective=nan last_probe_objective=nan source_nonzeros=2 last_violation=0.72916666666666552 seconds=2.1474000000000001e-05 reason=explicit diagonal row published
+ok:   explicit publisher recertifies and adds one violated diagonal policy row without an LP
+ok:   publication leaves columns, variable types and complementarity annotations untouched
+ok:   asymmetric policy coefficients map to reversed raw leader partners exactly once
+ok:   published row retains all19 independently known optimal followers on allowed quarter-grid
+ok:   proof payload retains canonical raw packing data, feasible q and actual mapped row
+ok:   published payload retains the actual availability and follower source point
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register genuine lower-bound pairs
+ok:   register genuine lower-bound pairs
+[native-diagonal-policy-explicit] matched=1 added=1 row_limit=1 direct_lps=0 direct_iterations=0 probes=0 captures=0 final_capture=0 native_iterations=0 native_seconds=0 native_requested_seconds=0 native_status=0 first_probe_objective=nan last_probe_objective=nan source_nonzeros=2 last_violation=0.49999999999999983 seconds=1.471e-05 reason=explicit diagonal row published
+ok:   tiny availability case reaches actual row publication
+ok:   actual backend row omits tiny availability on both sides using the represented payload
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row paFAIL: every native policy maximizes its retained source demand over the true two-resource packing polytope
+irs
+ok:   register genuine lower-bound pairs
+ok:   register genuine lower-bound pairs
+[native-diagonal-policy-explicit] matched=1 added=1 row_limit=1 direct_lps=0 direct_iterations=0 probes=0 captures=0 final_capture=0 native_iterations=0 native_seconds=0 native_requested_seconds=0 native_status=0 first_probe_objective=nan last_probe_objective=nan source_nonzeros=2 last_violation=0.49999999989999983 seconds=1.2632999999999999e-05 reason=explicit diagonal row published
+ok:   tiny follower-profit case reaches actual row publication
+ok:   actual backend row omits tiny positive follower profit and compensates RHS with raw unit bound
+[native-diagonal-policy-explicit] matched=0 added=0 row_limit=1 direct_lps=0 direct_iterations=0 probes=0 captures=0 final_capture=0 native_iterations=0 native_seconds=0 native_requested_seconds=0 native_status=0 first_probe_objective=nan last_probe_objective=nan source_nonzeros=0 last_violation=0 seconds=2.7099999999999999e-06 reason=price mixing raw/built coefficients or objective changed
+ok:   raw/built capacity mismatch refuses instead of using a stale packing certificate
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register genuine lower-bound pairs
+ok:   register genuine lower-bound pairs
+[native-diagonal-policy-explicit] matched=0 added=0 row_limit=1 direct_lps=0 direct_iterations=0 probes=0 captures=0 final_capture=0 native_iterations=0 native_seconds=0 native_requested_seconds=0 native_status=0 first_probe_objective=nan last_probe_objective=nan source_nonzeros=0 last_violation=0 seconds=4.1289999999999998e-06 reason=price mixing requires continuous target KKT columns
+ok:   strict proof boundary refuses integer leader models
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register genuine lower-bound pairs
+ok:   register genuine lower-bound pairs
+[native-diagonal-policy-cuts] matched=1 added=1 row_limit=1 direct_lps=1 direct_iterations=0 probes=2 captures=2 final_capture=1 native_iterations=2 native_seconds=0.001498259 native_requested_seconds=1 native_status=17 first_probe_objective=0 last_probe_objective=0.42857142857142849 source_nonzeros=1 last_violation=0.99999999999999956 seconds=0.001659261 reason=bounded native diagonal preparation completed
+ok:   actual native FIRST producer publishes a row and recaptures a stronger first-LP objective
+ok:   native selected policy maximizes source availability demand over independently enumerated true packing vertices
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register original row pairs
+ok:   register genuine lower-bound pairs
+ok:   register genuine lower-bound pairs
+[native-diagonal-policy-cuts] matched=1 added=2 row_limit=3 direct_lps=3 direct_iterations=2 probes=3 captures=3 final_capture=1 native_iterations=4 native_seconds=0.001535738 native_requested_seconds=1.5 native_status=17 first_probe_objective=0 last_probe_objective=0.52941176470588203 source_nonzeros=5 last_violation=9.5301370961475827e-17 seconds=0.0018965989999999999 reason=native diagonal policy row unviolated or duplicate
+ok:   few-row native producer delivers original rows within all direct-LP and capture caps
+ok:   every native policy maximizes its retained source demand over the true two-resource packing polytope
+ok:   one-row and few-row producers preserve the identical first-row prefix
+ok:   zero configured row cap is accepted
+ok:   invalid configured row cap restores default1
+
+
+50% tests passed, 1 tests failed out of 2
+
+Total Test time (real) =   0.02 sec
+
+The following tests FAILED:
+	187 - hbs_unit_native_packing_policy (Failed)
+Errors while running CTest
