@@ -23,6 +23,7 @@
 #include <bilevel/core/packing_price_mixing_cuts.h>
 #include <bilevel/core/resource_core_price_floor.h>
 #include <bilevel/core/slack_clause_root_cuts.h>
+#include <bilevel/core/native_packing_policy_cuts.h>
 #include <bilevel/core/packing_cut_policy.h>
 #include <bilevel/core/conic_exchange_cuts.h>
 
@@ -68,6 +69,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             packing_price_mixing_cuts::enabled() ||
             resource_core_price_floor::enabled() ||
             slack_clause_root_cuts::enabled() ||
+            native_packing_policy_cuts::enabled() ||
             (relaxation_mode_ == RelaxationMode::LP_LP && conic_policy.has_work()) ||
             (util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) &&
              critical_price_bound::detect(data_).valid))
@@ -1135,6 +1137,22 @@ KktReformulation::add_slack_clause_cglp_root_cuts(Real wall_cap)
         slack_clause_root_cuts::Settings settings;
         settings.max_rows = slack_clause_root_cuts::root_row_limit();
         return slack_clause_root_cuts::add_root_cuts(model_,
+            *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_native_diagonal_policy_root_cuts(Real wall_cap)
+      {
+        if (!native_packing_policy_cuts::enabled()) return 0;
+        native_packing_policy_cuts::Settings settings;
+        settings.max_rows = native_packing_policy_cuts::root_row_limit();
+        if (settings.max_rows == 0) return 0;
+        if (relaxation_mode_ != RelaxationMode::LP_LP) {
+          std::cout << "[native-diagonal-policy-cuts] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          return 0;
+        }
+        if (!response_certificate_data_) return 0;
+        return native_packing_policy_cuts::add_root_cuts(model_,
             *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings).added;
       }
 

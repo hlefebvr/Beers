@@ -438,6 +438,7 @@ set(highs_sources
     bilevel/core/packing_maximality_cuts.cpp
     bilevel/core/slack_clause_cglp.cpp
     bilevel/core/slack_clause_root_cuts.cpp
+    bilevel/core/native_packing_policy_cuts.cpp
     bilevel/core/resource_core_price_floor.cpp
     bilevel/core/packing_price_mixing_cuts.cpp
     bilevel/core/packing_cut_policy.cpp
@@ -628,6 +629,7 @@ set(highs_headers
     bilevel/core/packing_maximality_cuts.h
     bilevel/core/slack_clause_cglp.h
     bilevel/core/slack_clause_root_cuts.h
+    bilevel/core/native_packing_policy_cuts.h
     bilevel/core/resource_core_price_floor.h
     bilevel/core/packing_price_mixing_cuts.h
     bilevel/core/packing_cut_policy.h

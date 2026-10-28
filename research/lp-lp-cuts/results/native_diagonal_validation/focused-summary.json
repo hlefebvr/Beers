@@ -1,0 +1,37 @@
+{
+  "configure_exit": 0,
+  "build_first_exit": 0,
+  "build_tests_exit": 0,
+  "initial_focused_exit": 8,
+  "initial_focused_note": "Premature invocation before new unit executable existed; three E2E pass, unit NotRun. Retained log.",
+  "focused_second_exit": 0,
+  "focused_second_tests": 4,
+  "unit_second_exit": 0,
+  "native_one_row": {
+    "added": 1,
+    "direct_lps": 1,
+    "first_probe_objective": 0,
+    "last_probe_objective": 0.4285714285714285
+  },
+  "native_three_row_cap": {
+    "added": 2,
+    "direct_lps": 3,
+    "first_probe_objective": 0,
+    "last_probe_objective": 0.529411764705882
+  },
+  "e2e_enabled_exit": 0,
+  "e2e_enabled_added": 0,
+  "full_suites": "pending",
+  "seven_case_mechanism": "pending root immutable pin",
+  "timing": "not launched",
+  "source_sha256": {
+    "highs/bilevel/core/native_packing_policy_cuts.cpp": "b6e46cbc04e328d7143cf82ae3dd213c3e14df5861b83d4c0f710e663f39614d",
+    "highs/bilevel/core/native_packing_policy_cuts.h": "eb2cd99010be9408f54d8495616128f02b41be84598b0038eac3e7e4f472f00f",
+    "check/bilevel/TestNativePackingPolicyCuts.cpp": "74a020270fb367e758f8827967cfb8512e95422616d43eb543dc170a2964e0d6",
+    "cmake/sources.cmake": "2e36f84421a9cf64f3918fba11dc23189389a87a5e81468218627dd12386a309",
+    "check/bilevel/CMakeLists.txt": "f55acd42df5f9f9e296fa613088e71e25c954479c85b23ccfed3af878c8f8a38",
+    "highs/bilevel/core/kkt_reformulation.cpp": "39e1796eaaad61879f705434b68c87fcdb0278a6883608751c8b0f0943814583",
+    "highs/bilevel/core/kkt_reformulation.h": "5cfdf06225878e03d707aadcc7741fb03ed0ecc12bdc3519d00036ef7a96c9c3",
+    "highs/bilevel/core/solver.cpp": "d26bbf1357279fa91208eb2cc168ef1e44b7bb97d90e3e8f7911f3dde4255d73"
+  }
+}
