@@ -4,9 +4,11 @@ Validated experimental checkpoint, 2026-10-28: Release build and focused,
 full bilevel, ordinary HiGHS and C API checks passed. The immutable
 `7777ad968` executable/private-library pin passed all 72 actual-configuration
 known-objective preflights and all 14 seven-case mechanism checks. The
-four-arm, three-seed timing campaign is still running; seed zero alone
-does not support a benchmark verdict. Frozen evidence is archived in
-[the campaign record](../results/high7_resource_price_cap/README.md).
+four-arm, three-seed campaign completed all 84 timing logs. Its
+[independent audit](../results/high7_resource_price_cap_audit/README.md)
+found no reference or pairwise bound-consistency flags, but mixed timing
+and no clear CAP benefit. The feature remains default off. Frozen evidence
+is archived in [the campaign record](../results/high7_resource_price_cap/README.md).
 
 This is a cheap specialization of familiar strong/weak duality and
 weighted Slater certificates, not a new mathematical cut family. It tests
@@ -155,10 +157,14 @@ Independent certification had kept the earlier cuts valid, but those
 measurements describe bugged guidance and remain separately labelled.
 The corrected native one-row control was added to the frozen plan before
 the first CAP preflight/timing run. The related core-consumption builder's
-regression and repair are deferred until this timing campaign completes.
+regression and repair were scheduled separately after this timing campaign;
+that producer is disabled in every CAP arm.
 
 The current validation selected 52 focused tests and 238 registered `hbs`
 tests, plus 116 ordinary HiGHS cases (2071 assertions) and one C API test;
 all passed. All seven packing-upper and seven native-policy mechanism
-checks installed exactly one requested row. The full paired timing audit,
-including all failures and regressions, remains pending.
+checks installed exactly one requested row. The full timing audit retains
+all outcomes and all regressions. Control, corrected native and packing-upper
+each solve 20/21 observations, box 18/21. Pooled common-solved packing-upper/
+control ratios are 1.01900 and 1.01803 at shifts 1 and 10; a seed-zero OR7
+solve gain is offset by a seed-two loss. No activation follows.

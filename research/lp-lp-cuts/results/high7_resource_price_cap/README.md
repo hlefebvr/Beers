@@ -62,15 +62,16 @@ validation, mechanism and repeat-preflight files.
 Raw preflight output and CMake cache whitespace are preserved byte for byte;
 the generated evidence therefore retains its original trailing whitespace.
 
-## Result status at archival checkpoint
+## Completed result audit
 
-Seed zero has 28 complete logs and was finalized by its controller. Its
-existing analysis, integrity record and full per-instance table are retained.
-Seeds one and two are still running. There is no benchmark verdict from
-seed zero. The final independent audit must retain all 84 outcomes, check
-statuses, exit codes, objectives/bounds, independent reference intervals,
-all paired-arm guards at each seed, and report gained/lost solves and common
-solved shifted geometric means at shifts 1 and 10. It must include seed zero.
+Seed zero has 28 complete finalized logs and seeds one/two have 56 complete
+finalized logs. All controller analyses, integrity records and per-instance
+tables are retained. The [independent combined audit](../high7_resource_price_cap_audit/README.md)
+includes every outcome, 168 reference-interval checks and all 462 cross-arm/
+seed bound-consistency pairs, with no flags. Control, corrected native and
+packing-upper solve 20/21 observations each; box solves 18/21. Timing is
+mixed across seeds and provides no clear CAP benefit. Default-off status
+remains appropriate; no seed-zero-only verdict or activation is made.
 
 Raw timing logs, parameters and provenance live in the evaluation repository
 under `results/lp-high7-resource-price-cap-*-s0-300` and
