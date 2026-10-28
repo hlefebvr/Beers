@@ -113,6 +113,12 @@ if(BUILD_BILEVEL)
       --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
       --time-limit 30 --relaxation mip-lp --threads 1 --require-optimal
       --require [=[native-diagonal-policy-cuts.*added=0.*requires lp-lp]=])
+  add_executable(hbs-test-quantitative-recourse TestQuantitativeRecoursePolicy.cpp)
+  target_link_libraries(hbs-test-quantitative-recourse PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-quantitative-recourse PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_quantitative_recourse COMMAND hbs-test-quantitative-recourse)
+  set_tests_properties(hbs_unit_quantitative_recourse PROPERTIES TIMEOUT 120)
+
   add_executable(hbs-test-native-packing-policy TestNativePackingPolicyCuts.cpp)
   target_link_libraries(hbs-test-native-packing-policy PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-native-packing-policy PRIVATE cxx_std_17)
