@@ -118,6 +118,35 @@ class AnalysisControls(unittest.TestCase):
             self.assertIsNone(nan['primal'])
             self.assertEqual(nan['nonfinite_numeric_provenance']['primal']['sqlite_value_repr'], 'nan')
 
+    def test_explicit_invalid_tag_excludes_all_endpoints_but_retains_provenance(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/'runs.db'
+            db = reference_database(path)
+            for i, tags, objective in [(1, 'baseline, invalid', 20.),
+                                       (2, 'INVALID,old', 30.),
+                                       (3, 'invalidated-experiment', 10.)]:
+                db.execute('INSERT INTO runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                           (i, 'ref'+str(i), 'ref'+str(i), 'date', 'hash', 'highs-bilevel',
+                            'pin', 'instances', '["-r","lp-lp"]', '{}', tags, 'results',
+                            'Historical curation remains available', 300, 3, 1))
+                db.execute('INSERT INTO instance_results VALUES(?,?,?,?,?,?,?)',
+                           (i, 'x', 'Optimal', objective, objective, 2., 0.))
+            db.commit()
+            db.close()
+            report = references.collect({'records': [{'stem': 'x'}]}, [path])
+            self.assertEqual([r['label'] for r in report['references']['x']], ['ref3'])
+            self.assertEqual(len(report['rejected']), 2)
+            self.assertEqual(report['invalid_tagged_evidence']['run_labels'], ['ref1', 'ref2'])
+            self.assertEqual(report['invalid_tagged_evidence']['rejected_rows'], 2)
+            for row in report['rejected']:
+                self.assertIn('explicitly tagged invalid', row['rejection'])
+                self.assertEqual(row['notes'], 'Historical curation remains available')
+                self.assertEqual(row['database'], str(path))
+                self.assertIsNotNone(row['primal'])
+                self.assertIsNotNone(row['dual'])
+            self.assertEqual(report['missing_any_evidence'], [])
+            self.assertFalse(report['finalization_blocked'])
+
     def test_unavailable_and_bad_schema_databases_keep_coverage(self):
         with tempfile.TemporaryDirectory() as d:
             missing, empty = Path(d)/'missing.db', Path(d)/'empty.db'

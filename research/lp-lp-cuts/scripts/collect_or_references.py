@@ -16,6 +16,11 @@ def finite(x):
     return isinstance(x, (int, float)) and math.isfinite(x)
 
 
+def invalid_tagged(tags):
+    """Honor the existing exact curation tag, never infer validity from timing."""
+    return isinstance(tags, str) and 'invalid' in {v.strip().casefold() for v in tags.split(',')}
+
+
 def lp_lp(arguments):
     try:
         args = json.loads(arguments or '[]')
@@ -64,6 +69,8 @@ def collect(inventory, databases, excluded_prefix='lp-or810-auto-census-'):
                     reason = None
                     if v['dirname'].startswith(excluded_prefix):
                         reason = 'current campaign excluded from independent recorded references'
+                    elif invalid_tagged(v['tags']):
+                        reason = 'recorded run explicitly tagged invalid; endpoints retained as rejected provenance, not a reference interval'
                     elif not lp_lp(v['solver_args']):
                         reason = 'explicit LP-LP relaxation metadata absent or incompatible'
                     elif v['status'] not in ('Optimal', 'Time limit reached'):
@@ -84,12 +91,16 @@ def collect(inventory, databases, excluded_prefix='lp-or810-auto-census-'):
         coverage[n] = {'rows': len(values), 'finite_lower': any(finite(r['dual']) for r in values),
                        'finite_upper': any(finite(r['primal']) for r in values),
                        'cplex_rows': sum(r['solver'] == 'sos1_kkt' for r in values)}
+    invalid_rows = [r for r in rejected if invalid_tagged(r.get('tags'))]
     return {'references': rows, 'coverage': coverage, 'sources': sources, 'rejected': rejected,
+            'invalid_tagged_evidence': {'rejected_rows': len(invalid_rows),
+                'run_labels': sorted({r['label'] for r in invalid_rows}),
+                'policy': 'Existing exact invalid curation tag excludes every endpoint from reference envelopes; full row, notes, tags and source database remain in rejected evidence. No outcome-based reference filtering.'},
             'collection_errors': errors, 'finalization_blocked': bool(errors),
             'missing_any_evidence': [n for n, v in coverage.items() if not v['rows']],
             'missing_lower': [n for n, v in coverage.items() if not v['finite_lower']],
             'missing_upper': [n for n, v in coverage.items() if not v['finite_upper']],
-            'qualification': 'Recorded evidence only; no new CPLEX solves. No cplex-baseline tag in one DB does not establish absence elsewhere.'}
+            'qualification': 'Recorded evidence only; no new CPLEX solves. Explicitly invalid-tagged runs remain in rejected evidence and cannot certify interval endpoints. No cplex-baseline tag in one DB does not establish absence elsewhere.'}
 
 
 def main():

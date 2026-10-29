@@ -44,7 +44,11 @@ live authoritative database and the task's full database copy using SQLite
 relaxation metadata. It retains rejected rows with reasons, source run/config
 metadata, CPLEX baseline-tag lookup results separately for each database, and
 all coverage holes. Current campaign rows are excluded from recorded reference
-evidence. Absence of a CPLEX baseline tag in the task copy does not prove
+evidence. Runs carrying the existing exact `invalid` curation tag have every
+endpoint excluded from reference envelopes; their complete rows, original
+endpoints, notes, tags and source databases remain in rejected provenance.
+This uses recorded validity curation, not observed performance or whether an
+endpoint agrees with the new run. Absence of a CPLEX baseline tag in the task copy does not prove
 absence in the live database or elsewhere. There are no new CPLEX solves.
 The initial 35-case previously audited interval file supplements the collected
 rows; it never substitutes for all-810 coverage reporting. Historical databases
