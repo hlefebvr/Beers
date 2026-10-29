@@ -736,8 +736,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // the log reported a successful append.  A failed append must be a
     // complete no-op instead, so the same-shaped M3 rule as passModel above
     // applies: presolvedModel is only overwritten on success.
+    const HighsInt rows_before = h.getNumRow();
     if (h.addRow(blo, kHighsInf, (HighsInt)bi.size(), bi.data(), bv.data()) !=
-        HighsStatus::kOk) {
+            HighsStatus::kOk ||
+        h.getNumRow() != rows_before + 1) {
       highsLogUser(log_options, HighsLogType::kWarning,
                    "[sd-root-agg] REFUSED to append the degenerate LINEAR "
                    "lin_sd: addRow rejected the row (%d nonzeros) against the "
@@ -1049,20 +1051,28 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       reportRoot(verdict + "; rows not appended (passModel failed)");
       return 0;
     }
-    // Same delivery guard and same return check as the degenerate path.  The
-    // rows here are derived from the presolved model directly, so a stale
-    // index is not expected -- but `nnew` is what gets handed to
-    // appendCutsToModel, and counting an append that addRow rejected would
-    // desynchronise origRowIndex for every subsequent row (the very review
-    // finding C2 hazard the registration below exists to avoid).  So count
-    // only what actually landed, and never count a row we refused.
+    // Delivery is transactional over this copy. addRow may return kWarning
+    // AFTER appending a row whose small coefficients have been discarded.
+    // That is not a certified weakening: a dropped coefficient on a free
+    // dual column cannot be paid for by any finite RHS shift. Continuing to
+    // append other rows and then adopting h would silently install that
+    // truncated row while omitting it from the postsolve row count. Refuse
+    // the entire copy on any non-kOk status or unexpected row-count change;
+    // only a fully accepted batch reaches the model/postsolve/domain commit.
     HighsInt appended_agg = 0;
     if (have_agg_row &&
         sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
-                                    agg_inds, "the aggregated EF-LP row") &&
-        h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
-                 agg_inds.data(), agg_vals.data()) == HighsStatus::kOk)
+                                    agg_inds, "the aggregated EF-LP row")) {
+      const HighsInt rows_before = h.getNumRow();
+      if (h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
+                   agg_inds.data(), agg_vals.data()) != HighsStatus::kOk ||
+          h.getNumRow() != rows_before + 1) {
+        reportRoot("SD row batch REFUSED: aggregate append changed or rejected "
+                   "the certified row; temporary model discarded");
+        return 0;
+      }
       appended_agg = 1;
+    }
     // HBS_SD_ROOT_AGG_ONLY_FAM: 0 (default) all families; 12 = classic
     // McCormick corners only; f = that family alone (isolation).
     const int only_fam = (int)envFrac("HBS_SD_ROOT_AGG_ONLY_FAM", 0.0);
@@ -1073,18 +1083,28 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       if (!sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
                                        cr.inds, "an SD corner row"))
         continue;
+      const HighsInt rows_before = h.getNumRow();
       if (h.addRow(cr.rhs, kHighsInf, (HighsInt)cr.inds.size(), cr.inds.data(),
-                   cr.vals.data()) != HighsStatus::kOk) {
+                   cr.vals.data()) != HighsStatus::kOk ||
+          h.getNumRow() != rows_before + 1) {
         highsLogUser(log_options, HighsLogType::kWarning,
                      "[sd-root-agg] REFUSED an SD corner row (family %d, %d "
-                     "nonzeros): addRow rejected it; not counted.\n",
+                     "nonzeros): addRow changed or rejected it; the entire "
+                     "temporary model is discarded.\n",
                      (int)cr.family, (int)cr.inds.size());
-        continue;
+        reportRoot("SD row batch REFUSED by corner append; temporary model "
+                   "discarded");
+        return 0;
       }
       ++appended_corners;
     }
     have_agg_row = appended_agg != 0;
     nnew = appended_agg + appended_corners;
+    if (h.getNumRow() != mipdata.presolvedModel.num_row_ + nnew) {
+      reportRoot("SD row batch REFUSED: actual and registered row counts "
+                 "differ; temporary model discarded");
+      return 0;
+    }
     // Adopt the model only if something actually landed.  With every append
     // refused, h.getLp() is just a copy of what we already have, and both the
     // stack registration and the propagation rebuild below would be pure

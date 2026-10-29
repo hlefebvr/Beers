@@ -1342,6 +1342,11 @@ if(BUILD_BILEVEL)
             "${HBS_INSTANCE_ROOT}/synthetic/synth_nolink"
             "$<TARGET_FILE:highs-bilevel-bin>" "-1.0"
   )
+  add_executable(hbs-test-sd-rootagg-warning TestSdRootAggWarning.cpp)
+  target_compile_features(hbs-test-sd-rootagg-warning PRIVATE cxx_std_17)
+  target_link_libraries(hbs-test-sd-rootagg-warning PRIVATE ${PROJECT_NAMESPACE}::highs)
+  set_target_properties(hbs-test-sd-rootagg-warning PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME hbs_unit_sd_rootagg_warning COMMAND hbs-test-sd-rootagg-warning)
   # End-to-end twin: the same instance through the ordinary reference-optimum
   # driver.  Catches a wrong optimum / false Infeasible from a row delivered
   # onto the wrong columns, which is the in-range variant of the same defect.
