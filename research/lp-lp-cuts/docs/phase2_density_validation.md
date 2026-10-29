@@ -69,12 +69,13 @@ not a new empirical performance comparison.
 After success, root must create a new immutable executable/private-library
 pin from this exact build, copy the certificate's source hashes, force and
 verify private library resolution, and run actual-profile preflights. Before
-the frozen pilot, perform native mechanism checks on its selected cases:
-packing-only actual-KKT admission/publication, independently checked caps,
-force versus off, and new versus old automatic cap identity on shared eligible
-cases. Keep every structural refusal/zero delivery as an outcome; it can
-reject universal replacement. The validation runner does not create the pin,
-run these OR probes or launch timing. The [frozen pilot plan](../results/phase2_density_pilot/README.md)
+the frozen pilot, confirm the one-resource/known-large native controls and a
+manageable old/new automatic cap-identity control on shared eligible inputs.
+Capture actual packing-only admission/publication for all selected cases
+from the timing logs; a separate81-case probe sweep is unnecessary. Keep
+every structural refusal/zero delivery as an outcome; it can reject universal
+replacement. The validation runner does not create the pin, run OR probes or
+launch timing. The [frozen pilot plan](../results/phase2_density_pilot/README.md)
 continues to govern the later matched NONE/AUTO/DENSITY-ONLY experiment.
 
 The runner's pure controls execute no solver/build and can run during timing:
