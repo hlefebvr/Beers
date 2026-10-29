@@ -71,15 +71,52 @@ util::InstanceData fixture(double capacity = 1.5, bool reversed = false, double 
   r.ll_num_var_with_lb = 2;
   return r;
 }
+// One nonprefix resource between gates, with reversed leader partners.
+// For even n and capacity n/2+.5, critical density is independently one:
+// n/2 profit-three items have load n/2 < b; all n items have load n > b.
+util::InstanceData larger_fixture(int n, int resources = 1,
+                                 double capacity = -1.) {
+  util::InstanceData r;
+  r.num_primal_vars = 2 * n;
+  r.ul_num_primal_vars = r.ll_num_primal_vars = n;
+  r.ul_num_primal_constraints = 1;
+  r.ll_num_primal_constraints = n + resources;
+  r.num_primal_constraints = 1 + r.ll_num_primal_constraints;
+  r.constraint_sense.assign(r.num_primal_constraints, '<');
+  r.constraint_sense[0] = '>';
+  r.primal_vars.resize(2 * n);
+  r.a.add_entry(0, -n / 2.);
+  for (int i = 0; i < n; ++i) {
+    r.primal_vars.add_entry(i, 0., 1., 'C', "x" + std::to_string(i));
+    r.primal_vars.add_entry(n + i, 0., kHighsInf, 'C', "y" + std::to_string(i));
+    r.A.add_entry(i, 0, -1.);
+    const int row = 1 + (i == 0 ? 0 : i + 1);
+    r.C.add_entry(n - 1 - i, row, 1.);
+    r.D.add_entry(n + i, row, 1.);
+    r.b.add_entry(row, 1.);
+    r.du.add_entry(n + i, i < n / 2 ? 3. : 1.);
+    r.dl.add_entry(n + i, i < n / 2 ? 3. : 1.);
+    r.ll_var_with_lb_idxs.push_back(n + i);
+    for (int resource = 0; resource < resources; ++resource)
+      r.D.add_entry(n + i, resource == 0 ? 2 : 1 + n + resource, 1.);
+  }
+  for (int resource = 0; resource < resources; ++resource)
+    r.b.add_entry(resource == 0 ? 2 : 1 + n + resource,
+                  capacity < 0 ? n / 2. + .5 : capacity);
+  r.ll_num_var_with_lb = n;
+  return r;
+}
 void build(Highs& h, const util::InstanceData& raw) {
   util::hgs_init(h);
   util::ModelBuilder::hpr(h, raw);
-  util::ModelBuilder::dual_lower_level(h, raw, 4);
+  const int first = raw.num_primal_vars;
+  const int n = raw.ll_num_primal_vars;
+  util::ModelBuilder::dual_lower_level(h, raw, first);
   for (int j = 0; j < raw.ll_num_primal_constraints; ++j)
-    check(h.addComplementarityRowPair(1 + j, 4 + j) == HighsStatus::kOk,
+    check(h.addComplementarityRowPair(raw.ul_num_primal_constraints + j, first + j) == HighsStatus::kOk,
           "register original interleaved follower row pair");
-  for (int j = 0; j < 2; ++j)
-    check(h.addComplementarityPair(2 + j, 4 + raw.lb_dual_pos(j), false) == HighsStatus::kOk,
+  for (int j = 0; j < n; ++j)
+    check(h.addComplementarityPair(raw.ul_num_primal_vars + j, first + raw.lb_dual_pos(j), false) == HighsStatus::kOk,
           "register genuine zero lower-bound pair");
 }
 bool feasible_kkt(const Highs& h, const std::vector<double>& point) {
@@ -143,6 +180,166 @@ int main() {
   check(density::activation() == density::Activation::kForce && density::enabled_for(fixture()),
         "one forces the existing supported two-resource class");
   unsetenv("HBS_DENSITY_RESOURCE_PRICE_BOUND");
+  packing::Settings detection;
+  const auto single_raw = larger_fixture(2);
+  packing::Data single_data;
+  std::string refusal;
+  check(!packing::detect(single_raw, single_data, refusal, detection) &&
+            packing::detect_density_packing(single_raw, single_data, refusal, detection),
+        "density-only detector admits one resource while legacy detector still refuses");
+  auto malformed = single_raw;
+  malformed.ll_num_primal_constraints = std::numeric_limits<int>::min();
+  check(!packing::detect(malformed, single_data, refusal, detection) &&
+            !packing::detect_density_packing(malformed, single_data, refusal, detection),
+        "malformed negative dimensions refuse without subtraction overflow");
+  const auto too_many_resources = larger_fixture(2, 33);
+  check(!packing::detect_density_packing(too_many_resources, single_data, refusal, detection),
+        "density-specific detector retains the hard32-resource allowance");
+  check(!packing::detect_density_packing(larger_fixture(2001), single_data, refusal, detection),
+        "density-specific detector retains the hard2000-item allowance");
+  const auto one_item_raw = larger_fixture(1);
+  Highs one_item;
+  build(one_item, one_item_raw);
+  check(binding::bind_density_original_kkt(one_item, one_item_raw, one_item_raw, 2, detection).valid &&
+            !binding::bind_original_kkt(one_item, one_item_raw, one_item_raw, 2, detection).valid,
+        "one-item one-resource actual KKT is admitted only by density binding");
+  Highs single;
+  build(single, single_raw);
+  const auto single_binding = binding::bind_density_original_kkt(single, single_raw, single_raw, 4, detection);
+  check(single_binding.valid && single_binding.data.leader_column == std::vector<int>({1, 0}) &&
+            single_binding.data.follower_row == std::vector<int>({1}) &&
+            single_binding.resource_dual_columns == std::vector<int>({5}) &&
+            !binding::bind_original_kkt(single, single_raw, single_raw, 4, detection).valid,
+        "density actual KKT admits one nonprefix resource with reversed gates; legacy binding still refuses");
+  density::Settings extended;
+  extended.enabled = true;
+  extended.max_items = 2000;
+  const int single_rows = single.getNumRow();
+  const auto single_added = density::add_root_cuts(single, single_raw, single_raw, 4, extended);
+  check(single_added.added == 1 && single_added.original_columns == std::vector<int>({5}) &&
+            stored_rows_match(single, single_rows, single_added),
+        "one-resource density publishes at its actual original dual column");
+  for (double capacity : {1., 0.}) {
+    const auto guarded_raw = larger_fixture(2, 1, capacity);
+    Highs guarded;
+    build(guarded, guarded_raw);
+    std::vector<double> point(guarded.getNumCol(), 0.);
+    point[2] = capacity;
+    point[5] = capacity == 1. ? 3. : 17.;
+    point[4 + guarded_raw.lb_dual_pos(0)] = point[5] - 3.;
+    point[4 + guarded_raw.lb_dual_pos(1)] = point[5] - 1.;
+    check(feasible_kkt(guarded, point), "one-resource strict-equality/zero-RHS counterexample is actual optimal KKT");
+    const auto result = density::add_root_cuts(guarded, guarded_raw, guarded_raw, 4, extended);
+    check(capacity == 0. ? result.added == 0 :
+              result.added == 1 && result.caps[0] >= 3. && feasible_kkt(guarded, point),
+          "one-resource strict capacity equality retains price three; zero RHS refuses");
+  }
+  const auto lb_raw = larger_fixture(2, 1, 1.);
+  Highs lb_guard;
+  build(lb_guard, lb_raw);
+  lb_guard.changeColBounds(2, 1., kHighsInf);
+  lb_guard.clearComplementarityData();
+  for (int r = 0; r < 3; ++r) lb_guard.addComplementarityRowPair(1 + r, 4 + r);
+  for (int j = 0; j < 2; ++j)
+    lb_guard.addComplementarityPair(2 + j, 4 + lb_raw.lb_dual_pos(j), false);
+  std::vector<double> lb_point(lb_guard.getNumCol(), 0.);
+  lb_point[2] = 1.; lb_point[5] = 17.;
+  lb_point[4 + lb_raw.lb_dual_pos(0)] = 14.;
+  lb_point[4 + lb_raw.lb_dual_pos(1)] = 16.;
+  check(feasible_kkt(lb_guard, lb_point) &&
+            !density::add_root_cuts(lb_guard, lb_raw, lb_raw, 4, extended).matched,
+        "one-resource positive actual follower lower bound has unbounded prices and refuses");
+  for (int n : {500, 2000}) {
+    const auto large_raw = larger_fixture(n);
+    packing::Data large_data;
+    check(packing::detect_density_packing(large_raw, large_data, refusal, detection),
+          "large one-resource canonical fixture is structurally admitted");
+    check(!density::certify(large_data).valid &&
+              !density::certify(large_data, n - 1).valid &&
+              !density::certify(large_data, 2001).valid,
+          "compatibility128, explicit smaller allowance and out-of-range allowance refuse");
+    const auto certificate = density::certify(large_data, n);
+    check(certificate.valid && certificate.resources[0].cap >= 1. &&
+              certificate.resources[0].cap < 1. + 1e-12 &&
+              certificate.resources[0].possibly_high_items == n / 2 &&
+              certificate.resources[0].high_load_upper < n / 2. + .5,
+          "500/2000-item cap matches independently known critical density one");
+    Highs large;
+    build(large, large_raw);
+    const int before = large.getNumRow(), first = 2 * n;
+    std::vector<double> point(large.getNumCol(), 0.);
+    point[first + 1] = 1.;
+    for (int i = 0; i < n; ++i) {
+      point[n + i] = i < n / 2 ? 1. : i == n / 2 ? .5 : 0.;
+      if (i < n / 2) point[first + (i == 0 ? 0 : i + 1)] = 2.;
+    }
+    check(feasible_kkt(large, point), "independent large fixture has an actual optimal KKT selection at price one");
+    const auto delivered_large = density::add_root_cuts(large, large_raw, large_raw, first, extended);
+    check(delivered_large.added == 1 && delivered_large.caps[0] == certificate.resources[0].cap &&
+              delivered_large.original_columns == std::vector<int>({first + 1}) &&
+              stored_rows_match(large, before, delivered_large) && feasible_kkt(large, point),
+          "500/2000-item native publication retains the known optimal selection");
+    const auto three_large = larger_fixture(n, 3);
+    check(!density::enabled_for(three_large), "automatic density policy still refuses more than128 items");
+    Highs auto_large;
+    build(auto_large, three_large);
+    density::Settings auto_settings;
+    auto_settings.enabled = true;
+    auto_settings.minimum_resources = 3;
+    check(!density::add_root_cuts(auto_large, three_large, three_large, first, auto_settings).added,
+          "automatic native settings retain128-item limit even with three resources");
+  }
+  // Padding leaves the mathematical instance identical while switching to
+  // the large-row search. Compare every represented proof field against
+  // the legacy exhaustive path, including ties and extreme binary64 ratios.
+  for (double profit : {1., 3., 1e-280, 1e29, std::numeric_limits<double>::denorm_min()})
+    for (double weight : {1., 2., 1e-280, 1e29, std::numeric_limits<double>::denorm_min()})
+      for (double capacity : {weight, 1.5 * weight, 3. * weight}) {
+        auto small = data(capacity);
+        small.p = {profit, profit};
+        small.follower_rows[0] = {{0, weight}, {1, weight}};
+        auto padded = small;
+        padded.item_count = 129;
+        padded.p.resize(129, 1.);
+        const auto exhaustive = density::certify(small);
+        const auto searched = density::certify(padded, 129);
+        bool equal = exhaustive.valid == searched.valid;
+        if (equal && exhaustive.valid) {
+          const auto& a = exhaustive.resources[0];
+          const auto& b = searched.resources[0];
+          equal = a.cap == b.cap && a.high_load_upper == b.high_load_upper &&
+                  a.possibly_high_items == b.possibly_high_items;
+        }
+        check(equal, "large candidate search is bit-identical to exhaustive certificate on ties/extreme ratios");
+      }
+  for (int capacity = 1; capacity <= 65; ++capacity) {
+    packing::Data small;
+    small.item_count = 16;
+    small.b = {static_cast<double>(capacity)};
+    small.follower_rows.resize(1);
+    for (int i = 0; i < 16; ++i) {
+      small.p.push_back(1. + (i * 7) % 19);
+      small.follower_rows[0].push_back({i, static_cast<double>(1 << (i % 3))});
+    }
+    auto padded = small;
+    padded.item_count = 129;
+    padded.p.resize(129, 1.);
+    const auto exhaustive = density::certify(small);
+    const auto searched = density::certify(padded, 129);
+    check(exhaustive.valid && searched.valid &&
+              exhaustive.resources[0].cap == searched.resources[0].cap &&
+              exhaustive.resources[0].high_load_upper == searched.resources[0].high_load_upper &&
+              exhaustive.resources[0].possibly_high_items == searched.resources[0].possibly_high_items,
+          "binary search matches old exhaustive scan at every capacity across many distinct/tied densities");
+  }
+  auto zero_weight = data();
+  zero_weight.follower_rows[0][0].value = 0.;
+  auto padded_zero_weight = zero_weight;
+  padded_zero_weight.item_count = 129;
+  padded_zero_weight.p.resize(129, 1.);
+  check(density::certify(zero_weight).resources[0].cap ==
+            density::certify(padded_zero_weight, 129).resources[0].cap,
+        "zero resource coefficients preserve exhaustive/large-search identity");
   const auto critical = density::certify(data());
   // Independently: high-density item 0 has load 1 < 1.5. The full-box
   // response (1,.5) has value 3.5, so the exact full-box aggregate cap

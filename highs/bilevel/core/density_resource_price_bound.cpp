@@ -35,8 +35,9 @@ bool ieee() {
          std::fegetround() == FE_TONEAREST;
 #endif
 }
-bool valid_data(const Data& d) {
-  if (d.item_count <= 0 || d.item_count > 128 ||
+bool valid_data(const Data& d, int max_items) {
+  if (max_items <= 0 || max_items > 2000 ||
+      d.item_count <= 0 || d.item_count > max_items ||
       d.p.size() != size_t(d.item_count) || d.follower_rows.empty() ||
       d.follower_rows.size() > 32 || d.b.size() != d.follower_rows.size())
     return false;
@@ -111,9 +112,11 @@ bool enabled_for(const util::InstanceData& raw, bool lp_lp) {
   return vector_price_bound::detect(raw, data, why, settings) && data.b.size() >= 3;
 }
 
-Certificate certify(const Data& d) {
+Certificate certify(const Data& d) { return certify(d, 128); }
+
+Certificate certify(const Data& d, int max_items) {
   Certificate result;
-  if (!ieee() || !valid_data(d)) {
+  if (!ieee() || !valid_data(d, max_items)) {
     result.reason = "density cap requires supported arithmetic and positive-capacity nonnegative packing";
     return result;
   }
@@ -128,11 +131,38 @@ Certificate certify(const Data& d) {
     candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
     RowCertificate proof;
     bool valid = false;
-    for (double candidate : candidates)
-      if (certify_row(d, r, candidate, proof)) {
-        valid = true;
-        break;
+    // Keep the legacy <=128-item scan byte-for-byte in its arithmetic.
+    // For larger rows search the first passing candidate. With nonnegative
+    // coefficients and fixed item order, rounded products are monotone;
+    // conservative high membership and upward accumulated load can only
+    // decrease. Strict ties and underflow retain uncertain items. The cap=0
+    // special case also includes every positive-profit item. Product overflow
+    // could turn a passing trial into refusal, so first establish finite
+    // product-lowers at the largest candidate, otherwise use the old scan.
+    bool monotone = d.item_count > 128;
+    if (monotone)
+      for (const auto& e : d.follower_rows[r])
+        if (e.value > 0 && !std::isfinite(lo(
+            static_cast<long double>(candidates.back()) * e.value)))
+          monotone = false;
+    if (monotone) {
+      size_t begin = 0, end = candidates.size();
+      while (begin < end) {
+        const size_t middle = begin + (end - begin) / 2;
+        RowCertificate trial;
+        if (certify_row(d, r, candidates[middle], trial)) end = middle;
+        else begin = middle + 1;
       }
+      // Search/order never supplies the proof: recertify independently.
+      valid = begin < candidates.size() &&
+          certify_row(d, r, candidates[begin], proof);
+    } else {
+      for (double candidate : candidates)
+        if (certify_row(d, r, candidate, proof)) {
+          valid = true;
+          break;
+        }
+    }
     if (!valid) {
       result.resources.clear();
       result.reason = "density cap has no finite represented strict high-load certificate";
@@ -157,10 +187,10 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
       return stats;
     }
     vector_price_bound::Settings detect;
-    detect.max_items = std::min(128, settings.max_items);
+    detect.max_items = std::min(2000, settings.max_items);
     detect.max_resources = std::min(32, settings.max_resources);
     detect.max_leader_budgets = std::min(64, settings.max_leader_budgets);
-    const auto binding = packing_price_mixing_cuts::bind_original_kkt(
+    const auto binding = packing_price_mixing_cuts::bind_density_original_kkt(
         target, raw, built, first, detect);
     if (!binding.valid) {
       stats.reason = binding.reason;
@@ -174,7 +204,7 @@ Stats add_root_cuts(Highs& target, const util::InstanceData& raw,
       return stats;
     }
     stats.matched = true;
-    const auto proof = certify(binding.data);
+    const auto proof = certify(binding.data, detect.max_items);
     if (!proof.valid || proof.resources.size() != binding.resource_dual_columns.size()) {
       stats.reason = proof.reason;
       return stats;

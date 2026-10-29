@@ -23,6 +23,13 @@ KktBinding bind_original_kkt(
     const vector_price_bound::Settings& detection_settings =
         vector_price_bound::Settings());
 
+// Density-specific admission (one resource, bounded larger item count).
+// Reuses the exact same actual-KKT validator as bind_original_kkt().
+KktBinding bind_density_original_kkt(
+    const Highs& target, const util::InstanceData& raw,
+    const util::InstanceData& built, int first_dual_var_idx,
+    const vector_price_bound::Settings& detection_settings);
+
 struct Settings {
   double time_limit = 10.;
   double seed_time_limit = 1.;

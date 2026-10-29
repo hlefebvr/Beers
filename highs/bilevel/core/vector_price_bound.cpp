@@ -847,8 +847,10 @@ class Search {
 
 }  // namespace
 
-bool detect(const util::InstanceData& instance, Data& data, std::string& refusal,
-            const Settings& settings) {
+namespace {
+bool detect_packing(const util::InstanceData& instance, Data& data,
+                    std::string& refusal, const Settings& settings,
+                    int minimum_resources) {
   data = Data();
   auto reject = [&](const std::string& why) { refusal = why; return false; };
 #if defined(__FAST_MATH__) || \
@@ -869,7 +871,7 @@ bool detect(const util::InstanceData& instance, Data& data, std::string& refusal
       n > (std::numeric_limits<int>::max() - 1) / 5 ||
       instance.ul_num_primal_vars != n ||
       instance.num_primal_vars != 2 * n || instance.primal_vars.size() != 2 * n ||
-      l < 0 || l > settings.max_leader_budgets || m <= n+1 ||
+      l < 0 || l > settings.max_leader_budgets || m < n + minimum_resources ||
       m-n > settings.max_resources || instance.num_primal_constraints != l + m ||
       instance.constraint_sense.size() != size_t(l + m))
     return reject("packing search requires equally many leader/follower items and resource rows");
@@ -959,6 +961,22 @@ bool detect(const util::InstanceData& instance, Data& data, std::string& refusal
   data = std::move(candidate);
   refusal.clear();
   return true;
+}
+
+}  // namespace
+
+bool detect(const util::InstanceData& instance, Data& data, std::string& refusal,
+            const Settings& settings) {
+  return detect_packing(instance, data, refusal, settings, 2);
+}
+
+bool detect_density_packing(const util::InstanceData& instance, Data& data,
+                            std::string& refusal, const Settings& settings) {
+  Settings bounded = settings;
+  bounded.max_items = std::min(2000, settings.max_items);
+  bounded.max_resources = std::min(32, settings.max_resources);
+  bounded.max_leader_budgets = std::min(64, settings.max_leader_budgets);
+  return detect_packing(instance, data, refusal, bounded, 1);
 }
 
 Result compute_bound(const Data& data, const Settings& options) {

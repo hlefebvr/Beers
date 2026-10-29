@@ -40,7 +40,8 @@ struct Stats {
 };
 
 // Unset/empty/auto: automatic for a strict canonical packing match with at
-// least three resources. Shared boolean off/on words select off/force.
+// least three resources and at most 128 items. Force admits one resource
+// and at most 2000 items. Shared boolean off/on words select off/force.
 enum class Activation { kOff, kAutomatic, kForce };
 Activation activation();
 bool enabled();
@@ -57,6 +58,9 @@ bool enabled_for(const util::InstanceData& raw, bool lp_lp = true);
 // This pure helper validates the represented data and independently checks
 // the strict certificate; ratios/order only generate candidate caps.
 Certificate certify(const vector_price_bound::Data& data);
+// Explicit larger allowance, 1..2000. The compatibility entry above remains
+// limited to 128 items, including callers from experimental pair modules.
+Certificate certify(const vector_price_bound::Data& data, int max_items);
 
 // Rebinds raw/built/actual original KKT internally, then recertifies. No
 // cached proof input, solves, column-bound changes, or custom propagation.

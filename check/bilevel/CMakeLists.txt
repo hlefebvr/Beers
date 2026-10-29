@@ -211,6 +211,28 @@ if(BUILD_BILEVEL)
         --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/packing_density_auto_3"
         --time-limit 30 --relaxation ${_density_three_relaxation} --threads 1 --require-optimal ${_density_three_assert})
   endforeach()
+  foreach(_density_single_arm force auto off mip_force)
+    set(_density_single_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=1)
+    set(_density_single_relaxation lp-lp)
+    set(_density_single_assert --require [=[density-resource-price-bound.*matched=1.*added=1.*finite_caps=1.*lp_solves=0.*mode=force]=])
+    if(_density_single_arm STREQUAL "auto")
+      set(_density_single_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=auto)
+      set(_density_single_assert --forbid "density-resource-price-bound")
+    elseif(_density_single_arm STREQUAL "off")
+      set(_density_single_flags HBS_DENSITY_RESOURCE_PRICE_BOUND=0)
+      set(_density_single_assert --forbid "density-resource-price-bound")
+    elseif(_density_single_arm STREQUAL "mip_force")
+      set(_density_single_relaxation mip-lp)
+      set(_density_single_assert --require [=[density-resource-price-bound.*added=0.*mode=force.*requires lp-lp]=])
+    endif()
+    add_test(NAME "hbs_density_resource_price_one_${_density_single_arm}"
+      COMMAND ${CMAKE_COMMAND} -E env ${_resource_cap_env}
+        HBS_RESOURCE_PRICE_CAP_CUT=0 ${_density_single_flags}
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/packing_density_one_resource"
+        --time-limit 30 --relaxation ${_density_single_relaxation} --threads 1
+        --require-optimal ${_density_single_assert})
+  endforeach()
   add_executable(hbs-test-density-resource-price-bound TestDensityResourcePriceBound.cpp)
   target_link_libraries(hbs-test-density-resource-price-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-density-resource-price-bound PRIVATE cxx_std_17)

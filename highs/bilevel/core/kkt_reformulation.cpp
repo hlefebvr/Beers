@@ -1202,6 +1202,7 @@ KktReformulation::add_density_resource_price_root_cuts(Real wall_cap)
         density_resource_price_bound::Settings settings;
         settings.enabled = true;
         settings.minimum_resources = automatic ? 3 : 1;
+        settings.max_items = automatic ? 128 : 2000;
         const auto start = std::chrono::steady_clock::now();
         const auto stats = density_resource_price_bound::add_root_cuts(model_,
             *response_certificate_data_, data_, first_dual_var_idx_, settings);

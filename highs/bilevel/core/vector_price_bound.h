@@ -61,6 +61,12 @@ struct Settings {
 bool detect(const util::InstanceData& instance, Data& data, std::string& refusal,
             const Settings& settings = Settings());
 
+// Density-only structural entry: same canonical checks, admitting one
+// resource, capped at 2000 items / 32 resources / 64 leader budgets.
+// Other consumers retain detect()'s minimum of two resources.
+bool detect_density_packing(const util::InstanceData& instance, Data& data,
+                            std::string& refusal, const Settings& settings);
+
 enum class Status {
   kUnsupported,
   kOptimal,

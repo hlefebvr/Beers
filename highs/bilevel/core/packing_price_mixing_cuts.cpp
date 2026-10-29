@@ -308,14 +308,18 @@ bool append(Highs& target, const Data& data, int nx, const std::vector<int>& pri
 }
 }
 
-KktBinding bind_original_kkt(
+namespace {
+KktBinding bind_original_kkt_impl(
     const Highs& target, const util::InstanceData& raw,
     const util::InstanceData& built, int first,
-    const vector_price_bound::Settings& detection_settings) {
+    const vector_price_bound::Settings& detection_settings, bool density) {
   KktBinding result;
   Data data;
   std::vector<int> resource_columns;
-  if (!vector_price_bound::detect(raw,data,result.reason,detection_settings) ||
+  const bool detected = density
+      ? vector_price_bound::detect_density_packing(raw,data,result.reason,detection_settings)
+      : vector_price_bound::detect(raw,data,result.reason,detection_settings);
+  if (!detected ||
       !bind_kkt(target,raw,built,first,data,resource_columns,result.reason))
     return result;
   result.data=std::move(data);
@@ -323,6 +327,22 @@ KktBinding bind_original_kkt(
   result.valid=true;
   result.reason="verified canonical original packing KKT binding";
   return result;
+}
+
+}  // namespace
+
+KktBinding bind_original_kkt(
+    const Highs& target, const util::InstanceData& raw,
+    const util::InstanceData& built, int first,
+    const vector_price_bound::Settings& detection_settings) {
+  return bind_original_kkt_impl(target,raw,built,first,detection_settings,false);
+}
+
+KktBinding bind_density_original_kkt(
+    const Highs& target, const util::InstanceData& raw,
+    const util::InstanceData& built, int first,
+    const vector_price_bound::Settings& detection_settings) {
+  return bind_original_kkt_impl(target,raw,built,first,detection_settings,true);
 }
 
 bool enabled() { return util::hbs_env_on("HBS_PACKING_PRICE_MIXING_CUTS",false); }
