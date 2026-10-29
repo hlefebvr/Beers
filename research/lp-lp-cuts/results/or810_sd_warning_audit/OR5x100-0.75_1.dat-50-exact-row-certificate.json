@@ -1,0 +1,26 @@
+{
+  "instance": "OR5x100-0.75_1.dat-50",
+  "method": "Exact Fraction reconstruction from 3 binding leader rows; no LP solves",
+  "model_sha256": "f0ff74c6535ef4506d5d79432fb88366b5d73f05fbcf8eaf666710762c068a70",
+  "none_solution_sha256": "e5d06f7fc2f5dbcb6624a204dcd28e7c7030c2d67851ce1cf7b4cd0b27da5a40",
+  "fractional_leader": {
+    "x9": "434366847/451154812",
+    "x30": "192666227/451154812",
+    "x97": "253840093/451154812"
+  },
+  "leader_dual_certificate": [
+    "100029671/225577406",
+    "36715209/112788703",
+    "88509083/225577406"
+  ],
+  "exact_feasible_objective": "2789531163159/225577406",
+  "objective_decimal": 12366.181580964718,
+  "independent_relaxed_lower_equals_feasible_objective": true,
+  "all_206_linear_rows_exactly_feasible": true,
+  "all_502_variable_bounds_exactly_feasible": true,
+  "follower_response_componentwise_maximum": true,
+  "vector_row_dump_rhs": "61830907904809/5000000000",
+  "vector_row_exact_slack": "1645427273/563943515000000000",
+  "vector_row_exact_slack_decimal": 2.91771645428e-09,
+  "scope": "Exact dumped decimal model; MPS exporter rounds row RHS, but positive slack ~2.9e-9 exceeds its last-place rounding."
+}
