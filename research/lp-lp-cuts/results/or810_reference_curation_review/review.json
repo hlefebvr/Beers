@@ -1,0 +1,3790 @@
+{
+  "reviewed_utc": "2026-10-29T09:54:28.419979+00:00",
+  "scope": "Read-only existing-reference and history investigation; no solves, builds, ingestion, publication, original audit edits or audit rerun.",
+  "original_artifact_sha256": {
+    "recorded-references.json": "08d34bd9d2abea7a40a26e53efff6a4753b222e7af05f2116a766dd265046134",
+    "flags.json": "8953f472b563ffda4a809f2b512c19b40eec1f029e9e9820bf6b448ebe4f663b",
+    "integrity.json": "4918484991ca6dff6d9928a7881b90d3fc4a108d5a11d9b6bf394bee0ac593de",
+    "finalization-review.json": "a8667a74df833842c32557b7d5c106e1e724ee926561068661fbd60fb15d4543"
+  },
+  "cause": "Reference collector did not honor exact invalid curation tag already recorded on three July2026 historical runs. This is a reference eligibility bug, not mixed relaxation; LP-LP metadata is explicit.",
+  "rule": "Reject every endpoint from every exact invalid-tagged run, retain complete rejected rows and metadata; no outcome/timing-based reference selection.",
+  "known_invalid_run_labels": [
+    "basis-invariance-retest-sample",
+    "ctg-paper-baseline-curated",
+    "ctg-paper-baseline-node-throughput-fixed",
+    "ctg-paper-defaults-R-node-throughput-fixed",
+    "fbbt-bridge-off",
+    "fbbt-bridge-on-stats",
+    "rbi-full434-on",
+    "row-basis-invariance-full434",
+    "row-basis-invariance-nonzero-off",
+    "row-basis-invariance-stripped30"
+  ],
+  "invalid_rows_originally_accepted": 246,
+  "cases": {
+    "OR10x100-0.50_1.dat-50": {
+      "original_conflicting_reference_lower": 26853.1163738,
+      "corrected_reference_lower": 25413.4392398,
+      "corrected_reference_upper": 25413.4392398,
+      "already_invalid_reference_rows": [
+        {
+          "label": "ctg-paper-baseline-node-throughput-fixed",
+          "dirname": "ctg-paper-baseline-node-throughput-fixed",
+          "date": "2026-07-25T22:44:48.630993+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\", \"-C\", \"none\", \"-P\", \"improve\"]",
+          "env_knobs": "{\"HBS_LAZY_SD\": \"1\", \"HIGHS_SD_PROJ_CUTS\": \"1\", \"HIGHS_PRODUCT_CUTS\": \"0\", \"HBS_STRATCUTS\": \"0\", \"HIGHS_COMPL_PROBE\": \"0\", \"HIGHS_COMPL_REDCOST\": \"0\", \"HIGHS_COMPL_PROP\": \"0\", \"HBS_GREEDY\": \"0\", \"HBS_ROUND\": \"0\", \"HBS_FJ\": \"0\", \"HBS_PADM_NODE\": \"0\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-baseline-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. air03-0.900000 claimed 1.07993e+06 vs known primal 756092. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Time limit reached",
+          "primal": 26860.6031665,
+          "dual": 2052.06847936,
+          "time_s": 600.0,
+          "gap_pct": 92.36,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "ctg-paper-defaults-R-node-throughput-fixed",
+          "dirname": "ctg-paper-defaults-R-node-throughput-fixed",
+          "date": "2026-07-27T02:55:41.827250+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-defaults-R-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-30-20-20-2 claimed 38.5495 vs known primal 38.5066. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Time limit reached",
+          "primal": 25413.4392398,
+          "dual": 11043.8352139,
+          "time_s": 600.0,
+          "gap_pct": 56.54,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-off",
+          "dirname": "fbbt-bridge-off",
+          "date": "2026-07-25T21:32:53.030734+00:00",
+          "git_commit": "a48837ea1881c0473a2068355d6aea14fc02f8f7",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-off",
+          "notes": "INVALID (tagged 2026-09-25): 38 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 8,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Optimal",
+          "primal": 26853.1163738,
+          "dual": 26850.5001581,
+          "time_s": 1.16,
+          "gap_pct": 0.00974,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-on-stats",
+          "dirname": "fbbt-bridge-on-stats",
+          "date": "2026-07-25T21:54:58.228941+00:00",
+          "git_commit": "a0e5d9750d51b0ea886d896b70354ec559216331",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_BRANCH_FBBT_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-on-stats",
+          "notes": "INVALID (tagged 2026-09-25): 37 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 4,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Optimal",
+          "primal": 26853.1163738,
+          "dual": 26853.1163738,
+          "time_s": 0.72,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "rbi-full434-on",
+          "dirname": "rbi-full434-on",
+          "date": "2026-07-26T16:37:53.450184+00:00",
+          "git_commit": "c528b1962333a432ec7099cabdaf850b7f7ace84",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/rbi-full434-on",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. rndgraph-25_2-2-2_015 claimed 21 vs known primal 19. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Time limit reached",
+          "primal": 25413.4392398,
+          "dual": 961.0,
+          "time_s": 30.0,
+          "gap_pct": 96.22,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "row-basis-invariance-full434",
+          "dirname": "row-basis-invariance-full434",
+          "date": "2026-07-26T08:55:22.789606+00:00",
+          "git_commit": "fa24a6cfcaa221a090e9c21c273c8b83c613f386",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\", \"HBS_BRANCH_FBBT_BRIDGE\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/row-basis-invariance-full434",
+          "notes": "INVALID (tagged 2026-09-25): 34 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Optimal",
+          "primal": 26853.1163738,
+          "dual": 26853.1163738,
+          "time_s": 0.64,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "ctg-paper-baseline-node-throughput-fixed",
+          "dirname": "ctg-paper-baseline-node-throughput-fixed",
+          "date": "2026-07-25T22:44:48.630993+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\", \"-C\", \"none\", \"-P\", \"improve\"]",
+          "env_knobs": "{\"HBS_LAZY_SD\": \"1\", \"HIGHS_SD_PROJ_CUTS\": \"1\", \"HIGHS_PRODUCT_CUTS\": \"0\", \"HBS_STRATCUTS\": \"0\", \"HIGHS_COMPL_PROBE\": \"0\", \"HIGHS_COMPL_REDCOST\": \"0\", \"HIGHS_COMPL_PROP\": \"0\", \"HBS_GREEDY\": \"0\", \"HBS_ROUND\": \"0\", \"HBS_FJ\": \"0\", \"HBS_PADM_NODE\": \"0\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-baseline-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. air03-0.900000 claimed 1.07993e+06 vs known primal 756092. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Time limit reached",
+          "primal": 26860.6031665,
+          "dual": 2052.06847936,
+          "time_s": 600.0,
+          "gap_pct": 92.36,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "ctg-paper-defaults-R-node-throughput-fixed",
+          "dirname": "ctg-paper-defaults-R-node-throughput-fixed",
+          "date": "2026-07-27T02:55:41.827250+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-defaults-R-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-30-20-20-2 claimed 38.5495 vs known primal 38.5066. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Time limit reached",
+          "primal": 25413.4392398,
+          "dual": 11043.8352139,
+          "time_s": 600.0,
+          "gap_pct": 56.54,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-off",
+          "dirname": "fbbt-bridge-off",
+          "date": "2026-07-25T21:32:53.030734+00:00",
+          "git_commit": "a48837ea1881c0473a2068355d6aea14fc02f8f7",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-off",
+          "notes": "INVALID (tagged 2026-09-25): 38 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 8,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Optimal",
+          "primal": 26853.1163738,
+          "dual": 26850.5001581,
+          "time_s": 1.16,
+          "gap_pct": 0.00974,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-on-stats",
+          "dirname": "fbbt-bridge-on-stats",
+          "date": "2026-07-25T21:54:58.228941+00:00",
+          "git_commit": "a0e5d9750d51b0ea886d896b70354ec559216331",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_BRANCH_FBBT_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-on-stats",
+          "notes": "INVALID (tagged 2026-09-25): 37 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 4,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Optimal",
+          "primal": 26853.1163738,
+          "dual": 26853.1163738,
+          "time_s": 0.72,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "rbi-full434-on",
+          "dirname": "rbi-full434-on",
+          "date": "2026-07-26T16:37:53.450184+00:00",
+          "git_commit": "c528b1962333a432ec7099cabdaf850b7f7ace84",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/rbi-full434-on",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. rndgraph-25_2-2-2_015 claimed 21 vs known primal 19. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Time limit reached",
+          "primal": 25413.4392398,
+          "dual": 961.0,
+          "time_s": 30.0,
+          "gap_pct": 96.22,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "row-basis-invariance-full434",
+          "dirname": "row-basis-invariance-full434",
+          "date": "2026-07-26T08:55:22.789606+00:00",
+          "git_commit": "fa24a6cfcaa221a090e9c21c273c8b83c613f386",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\", \"HBS_BRANCH_FBBT_BRIDGE\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/row-basis-invariance-full434",
+          "notes": "INVALID (tagged 2026-09-25): 34 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR10x100-0.50_1.dat-50",
+          "status": "Optimal",
+          "primal": 26853.1163738,
+          "dual": 26853.1163738,
+          "time_s": 0.64,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        }
+      ],
+      "new_run_endpoints": {
+        "lp-or810-auto-census-none-s0-300": {
+          "status": "Optimal",
+          "primal": 25413.4392398,
+          "dual": 25413.1057388
+        },
+        "lp-or810-auto-census-auto-s0-300": {
+          "status": "Optimal",
+          "primal": 25413.4392398,
+          "dual": 25410.9339296
+        }
+      }
+    },
+    "OR30x250-0.25_9.dat-0": {
+      "original_conflicting_reference_lower": 49242.8273592,
+      "corrected_reference_lower": 35793.318984,
+      "corrected_reference_upper": 48270.0065043,
+      "already_invalid_reference_rows": [
+        {
+          "label": "ctg-paper-baseline-node-throughput-fixed",
+          "dirname": "ctg-paper-baseline-node-throughput-fixed",
+          "date": "2026-07-25T22:44:48.630993+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\", \"-C\", \"none\", \"-P\", \"improve\"]",
+          "env_knobs": "{\"HBS_LAZY_SD\": \"1\", \"HIGHS_SD_PROJ_CUTS\": \"1\", \"HIGHS_PRODUCT_CUTS\": \"0\", \"HBS_STRATCUTS\": \"0\", \"HIGHS_COMPL_PROBE\": \"0\", \"HIGHS_COMPL_REDCOST\": \"0\", \"HIGHS_COMPL_PROP\": \"0\", \"HBS_GREEDY\": \"0\", \"HBS_ROUND\": \"0\", \"HBS_FJ\": \"0\", \"HBS_PADM_NODE\": \"0\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-baseline-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. air03-0.900000 claimed 1.07993e+06 vs known primal 756092. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Time limit reached",
+          "primal": null,
+          "dual": 1834.0,
+          "time_s": 600.0,
+          "gap_pct": null,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "ctg-paper-defaults-R-node-throughput-fixed",
+          "dirname": "ctg-paper-defaults-R-node-throughput-fixed",
+          "date": "2026-07-27T02:55:41.827250+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-defaults-R-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-30-20-20-2 claimed 38.5495 vs known primal 38.5066. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Time limit reached",
+          "primal": null,
+          "dual": 14258.1655739,
+          "time_s": 600.01,
+          "gap_pct": null,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-off",
+          "dirname": "fbbt-bridge-off",
+          "date": "2026-07-25T21:32:53.030734+00:00",
+          "git_commit": "a48837ea1881c0473a2068355d6aea14fc02f8f7",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-off",
+          "notes": "INVALID (tagged 2026-09-25): 38 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 8,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Optimal",
+          "primal": 49242.8273592,
+          "dual": 49242.8273592,
+          "time_s": 8.82,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-on-stats",
+          "dirname": "fbbt-bridge-on-stats",
+          "date": "2026-07-25T21:54:58.228941+00:00",
+          "git_commit": "a0e5d9750d51b0ea886d896b70354ec559216331",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_BRANCH_FBBT_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-on-stats",
+          "notes": "INVALID (tagged 2026-09-25): 37 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 4,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Optimal",
+          "primal": 49242.8273592,
+          "dual": 49242.8273592,
+          "time_s": 7.87,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "rbi-full434-on",
+          "dirname": "rbi-full434-on",
+          "date": "2026-07-26T16:37:53.450184+00:00",
+          "git_commit": "c528b1962333a432ec7099cabdaf850b7f7ace84",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/rbi-full434-on",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. rndgraph-25_2-2-2_015 claimed 21 vs known primal 19. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Time limit reached",
+          "primal": null,
+          "dual": 0.0,
+          "time_s": 30.01,
+          "gap_pct": null,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "row-basis-invariance-full434",
+          "dirname": "row-basis-invariance-full434",
+          "date": "2026-07-26T08:55:22.789606+00:00",
+          "git_commit": "fa24a6cfcaa221a090e9c21c273c8b83c613f386",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\", \"HBS_BRANCH_FBBT_BRIDGE\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/row-basis-invariance-full434",
+          "notes": "INVALID (tagged 2026-09-25): 34 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Optimal",
+          "primal": 49242.8273592,
+          "dual": 49242.8273592,
+          "time_s": 7.36,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "ctg-paper-baseline-node-throughput-fixed",
+          "dirname": "ctg-paper-baseline-node-throughput-fixed",
+          "date": "2026-07-25T22:44:48.630993+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\", \"-C\", \"none\", \"-P\", \"improve\"]",
+          "env_knobs": "{\"HBS_LAZY_SD\": \"1\", \"HIGHS_SD_PROJ_CUTS\": \"1\", \"HIGHS_PRODUCT_CUTS\": \"0\", \"HBS_STRATCUTS\": \"0\", \"HIGHS_COMPL_PROBE\": \"0\", \"HIGHS_COMPL_REDCOST\": \"0\", \"HIGHS_COMPL_PROP\": \"0\", \"HBS_GREEDY\": \"0\", \"HBS_ROUND\": \"0\", \"HBS_FJ\": \"0\", \"HBS_PADM_NODE\": \"0\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-baseline-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. air03-0.900000 claimed 1.07993e+06 vs known primal 756092. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Time limit reached",
+          "primal": null,
+          "dual": 1834.0,
+          "time_s": 600.0,
+          "gap_pct": null,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "ctg-paper-defaults-R-node-throughput-fixed",
+          "dirname": "ctg-paper-defaults-R-node-throughput-fixed",
+          "date": "2026-07-27T02:55:41.827250+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-defaults-R-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-30-20-20-2 claimed 38.5495 vs known primal 38.5066. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Time limit reached",
+          "primal": null,
+          "dual": 14258.1655739,
+          "time_s": 600.01,
+          "gap_pct": null,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-off",
+          "dirname": "fbbt-bridge-off",
+          "date": "2026-07-25T21:32:53.030734+00:00",
+          "git_commit": "a48837ea1881c0473a2068355d6aea14fc02f8f7",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-off",
+          "notes": "INVALID (tagged 2026-09-25): 38 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 8,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Optimal",
+          "primal": 49242.8273592,
+          "dual": 49242.8273592,
+          "time_s": 8.82,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-on-stats",
+          "dirname": "fbbt-bridge-on-stats",
+          "date": "2026-07-25T21:54:58.228941+00:00",
+          "git_commit": "a0e5d9750d51b0ea886d896b70354ec559216331",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_BRANCH_FBBT_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-on-stats",
+          "notes": "INVALID (tagged 2026-09-25): 37 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 4,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Optimal",
+          "primal": 49242.8273592,
+          "dual": 49242.8273592,
+          "time_s": 7.87,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "rbi-full434-on",
+          "dirname": "rbi-full434-on",
+          "date": "2026-07-26T16:37:53.450184+00:00",
+          "git_commit": "c528b1962333a432ec7099cabdaf850b7f7ace84",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/rbi-full434-on",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. rndgraph-25_2-2-2_015 claimed 21 vs known primal 19. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Time limit reached",
+          "primal": null,
+          "dual": 0.0,
+          "time_s": 30.01,
+          "gap_pct": null,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "row-basis-invariance-full434",
+          "dirname": "row-basis-invariance-full434",
+          "date": "2026-07-26T08:55:22.789606+00:00",
+          "git_commit": "fa24a6cfcaa221a090e9c21c273c8b83c613f386",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\", \"HBS_BRANCH_FBBT_BRIDGE\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/row-basis-invariance-full434",
+          "notes": "INVALID (tagged 2026-09-25): 34 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR30x250-0.25_9.dat-0",
+          "status": "Optimal",
+          "primal": 49242.8273592,
+          "dual": 49242.8273592,
+          "time_s": 7.36,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        }
+      ],
+      "new_run_endpoints": {
+        "lp-or810-auto-census-none-s0-300": {
+          "status": "Time limit reached",
+          "primal": 48336.2482311,
+          "dual": 34362.7195141
+        },
+        "lp-or810-auto-census-auto-s0-300": {
+          "status": "Time limit reached",
+          "primal": 48336.2482311,
+          "dual": 34362.7195141
+        }
+      }
+    },
+    "OR5x100-0.50_3.dat-50": {
+      "original_conflicting_reference_lower": 27763.2913953,
+      "corrected_reference_lower": 27725.1412654,
+      "corrected_reference_upper": 27725.141265,
+      "already_invalid_reference_rows": [
+        {
+          "label": "ctg-paper-baseline-node-throughput-fixed",
+          "dirname": "ctg-paper-baseline-node-throughput-fixed",
+          "date": "2026-07-25T22:44:48.630993+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\", \"-C\", \"none\", \"-P\", \"improve\"]",
+          "env_knobs": "{\"HBS_LAZY_SD\": \"1\", \"HIGHS_SD_PROJ_CUTS\": \"1\", \"HIGHS_PRODUCT_CUTS\": \"0\", \"HBS_STRATCUTS\": \"0\", \"HIGHS_COMPL_PROBE\": \"0\", \"HIGHS_COMPL_REDCOST\": \"0\", \"HIGHS_COMPL_PROP\": \"0\", \"HBS_GREEDY\": \"0\", \"HBS_ROUND\": \"0\", \"HBS_FJ\": \"0\", \"HBS_PADM_NODE\": \"0\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-baseline-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. air03-0.900000 claimed 1.07993e+06 vs known primal 756092. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Time limit reached",
+          "primal": 28118.9173279,
+          "dual": 2304.0,
+          "time_s": 600.0,
+          "gap_pct": 91.81,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "ctg-paper-defaults-R-node-throughput-fixed",
+          "dirname": "ctg-paper-defaults-R-node-throughput-fixed",
+          "date": "2026-07-27T02:55:41.827250+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-defaults-R-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-30-20-20-2 claimed 38.5495 vs known primal 38.5066. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Time limit reached",
+          "primal": 27725.1412654,
+          "dual": 12952.1250162,
+          "time_s": 600.0,
+          "gap_pct": 53.28,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-off",
+          "dirname": "fbbt-bridge-off",
+          "date": "2026-07-25T21:32:53.030734+00:00",
+          "git_commit": "a48837ea1881c0473a2068355d6aea14fc02f8f7",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-off",
+          "notes": "INVALID (tagged 2026-09-25): 38 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 8,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Optimal",
+          "primal": 27763.2913953,
+          "dual": 27763.2913953,
+          "time_s": 1.21,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-on-stats",
+          "dirname": "fbbt-bridge-on-stats",
+          "date": "2026-07-25T21:54:58.228941+00:00",
+          "git_commit": "a0e5d9750d51b0ea886d896b70354ec559216331",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_BRANCH_FBBT_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-on-stats",
+          "notes": "INVALID (tagged 2026-09-25): 37 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 4,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Optimal",
+          "primal": 27763.2913953,
+          "dual": 27763.1323695,
+          "time_s": 0.78,
+          "gap_pct": 0.000573,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "rbi-full434-on",
+          "dirname": "rbi-full434-on",
+          "date": "2026-07-26T16:37:53.450184+00:00",
+          "git_commit": "c528b1962333a432ec7099cabdaf850b7f7ace84",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/rbi-full434-on",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. rndgraph-25_2-2-2_015 claimed 21 vs known primal 19. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Time limit reached",
+          "primal": 27725.1412654,
+          "dual": 14222.4779042,
+          "time_s": 30.0,
+          "gap_pct": 48.7,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "row-basis-invariance-full434",
+          "dirname": "row-basis-invariance-full434",
+          "date": "2026-07-26T08:55:22.789606+00:00",
+          "git_commit": "fa24a6cfcaa221a090e9c21c273c8b83c613f386",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\", \"HBS_BRANCH_FBBT_BRIDGE\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/row-basis-invariance-full434",
+          "notes": "INVALID (tagged 2026-09-25): 34 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Optimal",
+          "primal": 27763.2913953,
+          "dual": 27763.1323695,
+          "time_s": 0.68,
+          "gap_pct": 0.000573,
+          "database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "ctg-paper-baseline-node-throughput-fixed",
+          "dirname": "ctg-paper-baseline-node-throughput-fixed",
+          "date": "2026-07-25T22:44:48.630993+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\", \"-C\", \"none\", \"-P\", \"improve\"]",
+          "env_knobs": "{\"HBS_LAZY_SD\": \"1\", \"HIGHS_SD_PROJ_CUTS\": \"1\", \"HIGHS_PRODUCT_CUTS\": \"0\", \"HBS_STRATCUTS\": \"0\", \"HIGHS_COMPL_PROBE\": \"0\", \"HIGHS_COMPL_REDCOST\": \"0\", \"HIGHS_COMPL_PROP\": \"0\", \"HBS_GREEDY\": \"0\", \"HBS_ROUND\": \"0\", \"HBS_FJ\": \"0\", \"HBS_PADM_NODE\": \"0\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-baseline-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. air03-0.900000 claimed 1.07993e+06 vs known primal 756092. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Time limit reached",
+          "primal": 28118.9173279,
+          "dual": 2304.0,
+          "time_s": 600.0,
+          "gap_pct": 91.81,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "ctg-paper-defaults-R-node-throughput-fixed",
+          "dirname": "ctg-paper-defaults-R-node-throughput-fixed",
+          "date": "2026-07-27T02:55:41.827250+00:00",
+          "git_commit": "7ad43dbc2b3b2d7ba4a8d3c435238ac71ef8e4d5",
+          "solver": "highs-bilevel",
+          "solver_path": "/tmp/claude-1002/-home-tkleinert-repositories-highs-bilevel/547de41b-56ff-492e-9aa6-d5a5543138e5/scratchpad/worktrees/wt-node-throughput/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"600\", \"-j\", \"1\", \"-R\", \"-I\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/ctg-paper-defaults-R-node-throughput-fixed",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-30-20-20-2 claimed 38.5495 vs known primal 38.5066. Do not use its objectives or solved counts.",
+          "time_limit": 600,
+          "jobs": 3,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Time limit reached",
+          "primal": 27725.1412654,
+          "dual": 12952.1250162,
+          "time_s": 600.0,
+          "gap_pct": 53.28,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-off",
+          "dirname": "fbbt-bridge-off",
+          "date": "2026-07-25T21:32:53.030734+00:00",
+          "git_commit": "a48837ea1881c0473a2068355d6aea14fc02f8f7",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-off",
+          "notes": "INVALID (tagged 2026-09-25): 38 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 8,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Optimal",
+          "primal": 27763.2913953,
+          "dual": 27763.2913953,
+          "time_s": 1.21,
+          "gap_pct": 0.0,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "fbbt-bridge-on-stats",
+          "dirname": "fbbt-bridge-on-stats",
+          "date": "2026-07-25T21:54:58.228941+00:00",
+          "git_commit": "a0e5d9750d51b0ea886d896b70354ec559216331",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_BRANCH_FBBT_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/fbbt-bridge-on-stats",
+          "notes": "INVALID (tagged 2026-09-25): 37 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 4,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Optimal",
+          "primal": 27763.2913953,
+          "dual": 27763.1323695,
+          "time_s": 0.78,
+          "gap_pct": 0.000573,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "rbi-full434-on",
+          "dirname": "rbi-full434-on",
+          "date": "2026-07-26T16:37:53.450184+00:00",
+          "git_commit": "c528b1962333a432ec7099cabdaf850b7f7ace84",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_BRANCH_FBBT_BRIDGE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/rbi-full434-on",
+          "notes": "INVALID (tagged 2026-09-25): 1 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. rndgraph-25_2-2-2_015 claimed 21 vs known primal 19. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Time limit reached",
+          "primal": 27725.1412654,
+          "dual": 14222.4779042,
+          "time_s": 30.0,
+          "gap_pct": 48.7,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        },
+        {
+          "label": "row-basis-invariance-full434",
+          "dirname": "row-basis-invariance-full434",
+          "date": "2026-07-26T08:55:22.789606+00:00",
+          "git_commit": "fa24a6cfcaa221a090e9c21c273c8b83c613f386",
+          "solver": "highs-bilevel",
+          "solver_path": "/home/tkleinert/repositories/highs-bilevel/.claude/worktrees/basis-invariance-closing/build/bin/highs-bilevel",
+          "instance_dir": "/home/tkleinert/repositories/bobilib/curated-test-set",
+          "solver_args": "[\"-r\", \"lp-lp\", \"-V\", \"-t\", \"30\"]",
+          "env_knobs": "{\"HBS_ROW_BASIS_INVARIANCE\": \"1\", \"HBS_ROW_BASIS_INVARIANCE_STATS\": \"1\", \"HBS_BRANCH_FBBT_BRIDGE\": \"1\"}",
+          "tags": "invalid",
+          "results_dir": "/home/tkleinert/repositories/bilevel-benchmarks/results/row-basis-invariance-full434",
+          "notes": "INVALID (tagged 2026-09-25): 34 instance(s) reported Optimal with an objective contradicted by the six clean 2026-09 reference runs (worse than a known feasible primal, or beyond a proven dual bound), e.g. general30-30-10-20-20-8 claimed 475 vs known primal 448; weish11.dat-100 claimed 2848.73 vs known primal 2791.62; general30-30-30-20-20-1 claimed -31.0564 vs known primal -34.5725. Do not use its objectives or solved counts.",
+          "time_limit": 30,
+          "jobs": 1,
+          "solver_threads": null,
+          "instance": "OR5x100-0.50_3.dat-50",
+          "status": "Optimal",
+          "primal": 27763.2913953,
+          "dual": 27763.1323695,
+          "time_s": 0.68,
+          "gap_pct": 0.000573,
+          "database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+          "membership_evidence": "exact instance name; historical input hashes unavailable in DB"
+        }
+      ],
+      "new_run_endpoints": {
+        "lp-or810-auto-census-none-s0-300": {
+          "status": "Optimal",
+          "primal": 27725.1412654,
+          "dual": 27725.1412654
+        },
+        "lp-or810-auto-census-auto-s0-300": {
+          "status": "Optimal",
+          "primal": 27725.1412654,
+          "dual": 27723.3831434
+        }
+      }
+    }
+  },
+  "remaining_reference_interval_conflicts_after_existing_invalid_curation_and_supplement": [],
+  "all810_new_status_soundness_issues_unresolved": "Two AUTO Optimal/Infeasible flips remain independent of this reference fix. Do not finalize or treat them as cured.",
+  "database_history": {
+    "live_database": "/home/tkleinert/repositories/bilevel-benchmarks/results/runs.db",
+    "task_database": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree/results/runs.db",
+    "live_label_count": 282,
+    "task_label_count": 508,
+    "result_columns_compared": [
+      "instance",
+      "status",
+      "primal",
+      "dual",
+      "time_s",
+      "nodes",
+      "gap_pct",
+      "root_gap_pct",
+      "root_share_pct",
+      "primal_src",
+      "primal_by",
+      "repair_lps",
+      "root_sep_rounds",
+      "root_sep_cuts",
+      "lp_iterations"
+    ],
+    "schema_result_columns_identical": true,
+    "missing_live_labels": [],
+    "missing_or_changed_full_instance_result_fingerprints": {
+      "aggcorner-r270": {
+        "live": "f217575929aa4547e53507f02726fe689c27339ea0155d1f9f418777a9df7c16",
+        "task": "4af1a53b620833cb989f2adc3088815345e45ed1415242ccf935bfe67f8535bd"
+      },
+      "allfix-300": {
+        "live": "2efefeb41b023ecb7e12887c1a24819396a493763fe0e89a55a0f0cfe680a802",
+        "task": "46bc9113bb088b5f484f72b4d09218374afc0a699781f70fcf0bbf832f3f2f9a"
+      },
+      "back-probe-300": {
+        "live": "102ef4e97eda8660c4dd5fbd3be48bb4405ca7545b9e94bb4ed77a421a9610e6",
+        "task": "5ecc4279a6ad8da2b0fff5fada874b1ffdda95929136e9706a4e4eb22b136677"
+      },
+      "boundpairs-300": {
+        "live": "fe1462505f2b46dba11fb6cf4c998a1363a78cfb8f6c164fbb55cda3c93d9234",
+        "task": "161cfb4e181153e67cb6a80d259051fc63c0800f562c713785bc597722d62c18"
+      },
+      "boundpairs-fbbt-300": {
+        "live": "4b4a0fa3b63bf905e97997ed63a363d8ddd9abd978de96753dd0d31856b8c33c",
+        "task": "681188e927ba02420425442134ef0e1b7ea00e141bc02c7c1640f7ebdae74cf6"
+      },
+      "boundpairs-fbbt-dualpairs-300": {
+        "live": "2020b2ab3e6d1df8654f136a7dd6e7daa0c7bcaa56d6cb49adec0f29a07a16ba",
+        "task": "9ef88b3799260341dea2a8e2be0b4a03b6d08755a5b9c0a033e5087132480d05"
+      },
+      "boundstall-k1-300": {
+        "live": "339ae7c4386b4df5003068957897d91e3a84856ce555e539d7d646843ee6d563",
+        "task": "5e5ed77b84cd3b983504516e1a2d1ef37b80a7480e2511cad700a2805a71690d"
+      },
+      "boundstall-rootcap30-300": {
+        "live": "92a2266b25b0705e92d24e8f0e55fe0c63b20af59c57969e97d2cc0ecde563d8",
+        "task": "d17f7d612c84b951cebdb25a9f96f5f68184af2ab6d2979a4220615589f69022"
+      },
+      "boundstall2-defaults-300": {
+        "live": "bbea3c7334575da8ad6b4fb6c18709a529708212ff782f125687d46ec775342b",
+        "task": "a434f006c7fc0be9a4bc239e0bd15732c067186c159d6f1568fd3c5e8c6b3814"
+      },
+      "boundstall2-rootcap30-300": {
+        "live": "229c887df6b7b7b5fb1c07f61fa9e2cf036124bb16689c0dd3f251a0af878ed3",
+        "task": "550b41440fdb1f806f9595749bf457e8bc53b573b1985b94c5d86dcc31bdbc8a"
+      },
+      "c1d-absorb-300": {
+        "live": "4c9aedc73da3b75af4fc530e509b6b18ccb889ce7e371143ea64941a67117dbf",
+        "task": "dabab0a8e6836c29a8b123049fb99540d4b627f600fb1681bbd8083c4d5a3ef3"
+      },
+      "c1d-dombound-300": {
+        "live": "1223d7dde1d9fbc084e92e9d2e8bd79e51cf377574c7d916ec4324102a9a5742",
+        "task": "7f344ffc0c8b06002680c4d98c608594979284bb5e8d5e0a8d75ba3ce16768ba"
+      },
+      "c1d-lbside-v2-300": {
+        "live": "606bca602d74f6e7eee69afba1da2e46517dd38dc31112cb42c7e7cec4286f43",
+        "task": "ec2ef5e50a6a19bbf785ebb5d19d2ba4df2c18fadc2a90ee2d03735065ed2ee1"
+      },
+      "c5-redundancy-300": {
+        "live": "65b984bd192bd3842e6eb0a827b8c344c1a9a2d043aaf437b81c79160346a447",
+        "task": "d3f2d389e29b36094cd0530b5aaa0755400676458422e842f7f930b9d88c625f"
+      },
+      "c6-auxcorners-nosep-r270": {
+        "live": "1862c50142e96bdb4ead841a6e7f23fe26b1be7047bfa198f536962bc1f5b6ac",
+        "task": "521a49bb4b2fcde3a8ad18f12bbaa4ae41e524cea4b92cef346e6a8f93f487c9"
+      },
+      "cleanup-85-300": {
+        "live": "d4ceff20b8c9f6ef86d89fe2113e5a6cb783b6c0e07f5fb79dd0f5fd4791cdbf",
+        "task": "7a737667416819150d007b0391be311951006db1f353e97b02b861a5286af105"
+      },
+      "cleanup-freeze-300": {
+        "live": "7ee29006a791c11675dd59e80691f4a8581762c2f4b1abc9746f1efa50448579",
+        "task": "2f4a027a41860fe8f93d3f3f2adb2bb5e84276b2810ba8f6b73207a813d45972"
+      },
+      "cleanup-merged-300": {
+        "live": "c293b48520561d8344694898011d343111d2e894f24f297562dc4c88f3c84927",
+        "task": "531aa95f3d1fef17f32eba3a4d889f6f2bd0eebc41ed6534d6b646a0020730ac"
+      },
+      "cleanupstack-300": {
+        "live": "057755077dd06312e2a4bb5a05383f6950ef51dceb44c83f65e53e63e43c7595",
+        "task": "aa90f10938b1dfa7de46a36f8fcc0ff80224457d042a748c4b98261a4e383417"
+      },
+      "cleanupstack2-300": {
+        "live": "1505344a110ae6ffd5d23669bfe3dfeceb192446d587875ae9cc461463c86875",
+        "task": "2d87d899984d66db4564fb5639b5abcf23da0f28a9435a16701a186fc441f26c"
+      },
+      "closedform-guard-300": {
+        "live": "0f4287a1b2b928c6823343b595d335c103f04aba1e8bd97d13aa87217ea78a46",
+        "task": "e8c9ab9ba97fe475123bb973f46218d0ddde704c5f87a88995d56a0f7d935014"
+      },
+      "complcorner-r270": {
+        "live": "be128584e9051661354c8de7a7abb52768b71781ca2b3b42fcd368bc14c5a161",
+        "task": "6e40154e3b506e5f3c575b76f3022891242888cfe06de9035104dc6f4ab68e8f"
+      },
+      "corner-buildtime-300": {
+        "live": "9b89015a99d6682cfbda274e5190d0eebf1c0dc8ff84e90774a8bbf6de5f90b2",
+        "task": "68d6d066ad81941b16b9013fb205d115d4486cf2b1baa9e546788b3781e91c95"
+      },
+      "cornersep-r270": {
+        "live": "7b70ac8a604c96ac160be811b23025b5a35d13e1c34adc18f7724176e8b205e4",
+        "task": "53ef14377fcf530538bc603451fdcdb88b170fa87b5cd8d1bf6d71b74ea41ae4"
+      },
+      "costaware-177": {
+        "live": "942116a192aaa5e44ee2d1d5c99fcb60f5ce9c7afc4a7cb74500adc3bd87d25a",
+        "task": "e5e2c39f8bbec0a7783fa632a65f90e8e15a4f997189e3e24ab1cf609543267e"
+      },
+      "dualpin-300": {
+        "live": "ec5bff2295b1b60b1d6332651d8db0a86e8c740c89c3322ce072b596b4f13b88",
+        "task": "dd7bb69eaa2485703347fc340c0d374e3a9ce21b58e80bc7e924b66f7153a579"
+      },
+      "emptyd-300": {
+        "live": "f14add2c1020039f609d45809d66386c1184e6a075da4d5bf4aba5fe75090a06",
+        "task": "da185158fd581ba0a214e0162bed40ad29bb07bfbc230f09c9b20f02bb47bef4"
+      },
+      "globonly-300": {
+        "live": "f16be35051ed31a4c555c54bffeb167566aed977786e5fb69d03014b5658ebb8",
+        "task": "e76e9c3165a64150635729ea37371ecfba07bf42565c1c0adcb4a250b083b568"
+      },
+      "hb-padm1-300": {
+        "live": "fce16b740a82397d834c41f4a8b9cac3ae370460cb6f3c1598617801afa2e4a8",
+        "task": "b32e1ea159f4932a4d0c57fd000264a23f642b22c50cd284ac6b95d3eaeac796"
+      },
+      "heur-split-300": {
+        "live": "708c009274edb606626f8fc02fe15d7b8f5ef13b0910eb8b93c6c93fd83100b7",
+        "task": "82d68fc835453ba1aa292ca414d8ff1d6b68dc88408f1bbc26152e37be031a89"
+      },
+      "heurhook-300": {
+        "live": "04ad85aaa3b4169f5f45a29616518623ffd5ce79b78bfe5006f9cde06a9a0d11",
+        "task": "928ba9dabbd035bf16433e72d0cd4c74f914a46cfd1b9d8f8a808bba408021e1"
+      },
+      "heurhook-rootcap30-300": {
+        "live": "69fad2353c9ed537b41c1f13a7985f16ed084fa41a1de4de5e79434fc1d7c0a9",
+        "task": "15b439376c1ddd9884954cd0616c67cb0b82213810605ccc064b618b7ab3c34c"
+      },
+      "inject-accept-300": {
+        "live": "0667f45059fe8261be43977a77b8426139a776e46e17bd88fda48b8f730109bc",
+        "task": "9f264e04710a09b96c9adc6f8d60073a52b58a66ec4127583c5b1e104793a548"
+      },
+      "lambdacleanup-off-300": {
+        "live": "72b3bc227fa62c46120fa469a01a3f6f6929ca488cd9269551cdcec5cfb446a4",
+        "task": "e164c287c81083671b5057ec7269dea9c62bb81c4e8acb21af91d898ba9cf49f"
+      },
+      "lambdacleanup-on-300": {
+        "live": "a5d156ca55cebea4584f07ad457d95f5cb503c78b403a66f92cc16585c458ac9",
+        "task": "ea497732b31d03ec5e994096c052ce8e3799b9bf37ea058948d749cf81e6d2bd"
+      },
+      "latentfixes-300": {
+        "live": "823d5f8de7922e9a5ed96c0ecd1d1efcb597dd685753bb8c2a33214ff91e260d",
+        "task": "70ff6043cc62ca102bd92d1c3c891e98566dab4dd258543a8f83108c6a8537ac"
+      },
+      "lazysd-r270": {
+        "live": "d97b33205e72f4d7e113e0cbd16ced28061da65b9dc65bb5f02d7268449ca9e1",
+        "task": "6a86fe86ca73490a5f97a364be29353a63091ea62618893f8551a4b868f7fa00"
+      },
+      "lb-shift-300": {
+        "live": "7e134729edf6d08c936d9fb996c96e4e5e5877c1cdc99e735e4816ebb85fc787",
+        "task": "1bf05248cbcd43d27c4294df4c2d82915d42e09609c42ab2c6f1b20df805174e"
+      },
+      "lcrank-product-300": {
+        "live": "819e6c9b192d5a765d9a038c29f80124f3e9b5f3569ed4f39e68d9bbfc36ddab",
+        "task": "52c095bdf04d1f6c53930244cfafc4f889d65c0fcc75cb92af35835a4ba28160"
+      },
+      "lcw-product-uniform-300": {
+        "live": "00a487542017132af31956e4525250c7228aea37f4a03bb41080c6f1ffb984d7",
+        "task": "4d6a2dab6cd3f6b0d433bf862b5637b6ee131ebf8b389689eb3fadfcaa9b00d1"
+      },
+      "lcw-veto-uniform-300": {
+        "live": "6c94a98d06c105fb736c9918a3980cecda60fddb69f50bb8c819c9523eccbeb1",
+        "task": "c41a06881f3850f1d674d3a424b1897da53f8ae532e20802c86f061c33e24080"
+      },
+      "leanresolve-300": {
+        "live": "97effc9c4bb6758ed02df3b90786d823bc48deb6b5425624819a145e307a92b2",
+        "task": "0ef7e75e6d50929e61cb8c8afbb94a4462e574cfcb9de0915b08815c0f20cec8"
+      },
+      "levctl-60:lev": {
+        "live": "a9e05710eaf81b95f9633d9517b6471d5da50a7dbce23d6b1cf3d8326b6d69b5",
+        "task": "c980d389aa4a54dfd781248e0c32d7fa560471ce723dde55278b1ea5b1fe03ba"
+      },
+      "leverage-300": {
+        "live": "71b232a3ba85a7ae27a49bbee64214b59c865ba553b55fb5e21982977dbfff94",
+        "task": "0785034fd676a822826480acde4fd6ad3cefd90896af9955207442ff9745f03e"
+      },
+      "leverage03-300": {
+        "live": "2e75e0742838b7ec6ccbbb3a92fdbd22f9b90b50034ec76a2952f0366ebf4b2c",
+        "task": "b9b07d3a59561db013b63290b8225eff29753e8281a92321f02da5c42a9543fd"
+      },
+      "localcut-300": {
+        "live": "1035a35bd5ccd95fcc306f44c9d53e3655560ac2fd353daca57d185fda728592",
+        "task": "bdb25e4f138e6a40a4d7ccd39bfc9b6f224e6d8d5354e05d44e516df51f44052"
+      },
+      "localcut-floor-300": {
+        "live": "b552d30b7db1cb066f7f8a67546da50b74613f4d49e1d49e3e3d6a7061da37c0",
+        "task": "ea710db7929c4654381c2b82a2780326cfebad2d8f9f4c0fa9d4b41314ebb60a"
+      },
+      "logstack-300": {
+        "live": "d6416e3d7b8d8fdebc9799b188905407208dd7e5f8ca50c8431f8a07b2012e39",
+        "task": "500304e549df0a06ed6e83f4474db7ae63a7a2e566a0c67f5a52938c88dc1454"
+      },
+      "lpall-off-300": {
+        "live": "ddef21e5a3c64dbbcfc17aaaab8d31f3073f75342780dcc3087b05b1d9a1b1a3",
+        "task": "c6046b49a5685e29919c988cdb7d757fe8574e9558049aa10e0316f3a9969bf2"
+      },
+      "minscore-300": {
+        "live": "01b945d8d2426ddc14f7f6e6d1e120f22a81a68ea186abcdb08d8c88e17a8b86",
+        "task": "d14e550764b48f508b66f70f86a3d2480f723823f06b2dc47feb754062030d94"
+      },
+      "newloss-fix-300": {
+        "live": "e2702cd989fb2158960d2c69c3d31fe696a1b0c9a82bd5ae8ab1ecff89e027c4",
+        "task": "eaf1304bed2328ab904e79ad1481c7751db8a98029f2d2e1814e0ccdd2473c52"
+      },
+      "padm-dualbounds-300": {
+        "live": "79c39c75559db13e39c23e07aa06ab3478b48d1aa96058ddc211f20b40850eef",
+        "task": "22ddcc8462feca73dd0f933e14cde80d584d220d272c76c6930934e743da6c4d"
+      },
+      "pairrestart-m3only-300": {
+        "live": "653603b208918081ed07de1509afe7affea635d2a56b0edfa169fe76557b4222",
+        "task": "6b98e5f3d4cd6e0c046168470039391e9a0966ae0dcf07d9b77db919f7f11e5a"
+      },
+      "parprereq-ptree-300": {
+        "live": "70dda05d07908d91d1742b853244bc2e0f48e21dc765a00d9cf56480be32e4c9",
+        "task": "e3eb1217512879e4ef2720a3a3fc34cdee2a12d682842c9f958417dfb5580436"
+      },
+      "parprereq-ptree-probe4-300": {
+        "live": "9486507490c4e8b2f940a9446bcebc8485b2a94d14779f08e7a1bccfab4cbccd",
+        "task": "2a9893c1c326937a52bb3d66474a89f9741ae0370ff10c2180f418f418b7d1eb"
+      },
+      "perffronts-300": {
+        "live": "176ae51defe4f42078e051cc9a4d5110ca3e7eac61419a23cc7086197b773714",
+        "task": "56abd900e1f1aef2fd7720919683b95d886232d8d2c23fe58071075307937ecb"
+      },
+      "postreview-300": {
+        "live": "7ab517b26df224c0867d429773c33dc75f9c5f26b623fc44865595595153347d",
+        "task": "e916c5d2fcfa207e5d855fe99a4f3a09e3681cc80d958eeaaf8a20b6a12cbeb1"
+      },
+      "prescan-300": {
+        "live": "e1ba828ba8306c63c83fb25f8d52169f78bcc3e895bfef427244eac4c0d72040",
+        "task": "9909b776ca53832ab2f6939feaa40421d1b1150ae4919004bd5afd5ea23c6271"
+      },
+      "presolve-perf-300": {
+        "live": "f7bfe3232609a86fdffd0e666584d01662189465bdc320b8147610dde299d2b0",
+        "task": "8215321609d123b6c8a06d06414265152ed57da7f7274f7a4be243c3234d84a6"
+      },
+      "presolve-round2-300": {
+        "live": "ca60f68328ee371543b11d5cf57efdb3d07a59b39b2fbbde03f5aa502d7e3f24",
+        "task": "59f3d66782fc0cdb72f01296dd2921e1e7566173f5d55ca60befbd6f6d4a5f92"
+      },
+      "probe-capout-300": {
+        "live": "ee717da5f6576a5131f849da243bc6a8962629ef40a1bf8334dfcbeadbc2d360",
+        "task": "30fdddad2f2e19c4cb02ef8c3dd75aad0722afe99e93fb9f90ab37022837ee6d"
+      },
+      "probe-eff-300": {
+        "live": "920d1be4e3278cb39bab8abff8469dc03c852ef6fa9e618f6db4711e7fc642e4",
+        "task": "358bbc77722e9eaebf1d81e6db1f866feaaee0a4cbc0820450f299f491d4965d"
+      },
+      "probe-iter200-300": {
+        "live": "dfac04d5da171967972a130727717665e18fd807aa23b9f0e53f6143d84a3b8c",
+        "task": "f9be8af5e09d5e91138ffdb309a749a56207b658712d72bb14f70622c91e0608"
+      },
+      "probe-tip-300": {
+        "live": "5f7418f33b9b1092e1f527ebacc37921d48c520c55f3e5b1d401e5342a768d89",
+        "task": "3f8c03ee6b64d44df1ecff6a5e1a60ce8b7d3aa012fbcf1191cf28b3767b8b36"
+      },
+      "pwork-j1-300": {
+        "live": "50b4b6a5d94d6e87de826d99541b9c9fea6994761e8401d2da622ff5295d21c6",
+        "task": "72fbb365a5957dab628fb8b7240b1f1a7428d211c7989b5b07b03ed27ed53f05"
+      },
+      "pwork-j4-esp-bgprobe": {
+        "live": "fa7f8981240b822417fd2662a190316ebe0ae6a0d08d676e61a9c332d51719c0",
+        "task": "c8760ef0a58b1744e20f244c2a5cc8b6b7fa2cf2d4b9642098fa0efe9e823818"
+      },
+      "pwork-j4-esp-norace": {
+        "live": "aaa61262ce74c6aeec95380f7b3588216afadbd7ea9be65310a5108cb52f4653",
+        "task": "19bea8f7f3bb4dc1f6ec0e1742ec56b62ffbf35f90047f2df3c7147c197810c1"
+      },
+      "pwork-j4-espresso": {
+        "live": "7cfeb9bb30e3bd69ddc22a2b72061be7b5cb4aff6ed4afac13de8b3dc3811b50",
+        "task": "12bb9e5c6d6eeeff32a5a7f60b78b0829118bd4e21da4ae5493a7a35192956a5"
+      },
+      "repair-tuning-300": {
+        "live": "3afe33e93ac042b41d58bee907b05232e73b618b0e82ab0d8690d7cf47e53856",
+        "task": "b2e7aee87192769bde623cd1a96e861bb5468075566b2e1de6e64bc1fa31cef5"
+      },
+      "residentlp-off-300": {
+        "live": "46bbb2ba66db083d1b1904b05871470fb4a04af8f47616458286ee904a7efa9d",
+        "task": "31c01823566b1013687e733cdf1a832ada89b2ad2c85488d1375a24be2c2d129"
+      },
+      "review-cleanup-300": {
+        "live": "8115e9a87380dc1ccd1cd0381700771cdc977372b7b7b4ff6522917cb9d807c9",
+        "task": "2f70ab2a55de93f4b558e79eb9c4805fcb592f15e04793b025dbe7501a6313da"
+      },
+      "root-primal-300": {
+        "live": "20bacd410e9f0a2e9908712bc46b1e52246ab7803ab36202edf778c30d25d978",
+        "task": "aa5a47ca17938249dbe4b7d372d9e6a22f71a29d5962b5ac1c057e2210e82344"
+      },
+      "rootcap30-300": {
+        "live": "1d14b0dee8ad556f52ac954837c441c710f376e7335030f36addb63628961aff",
+        "task": "66695cfcb8ddc1656c06af96d59b4c74c7b52f8606b0b2174cd68a805c7735fc"
+      },
+      "rootcuts-300": {
+        "live": "5ae62e8b1535fe227608aa504f1f64926b927e6fb3d84f0ddf38ca8ba4d69e63",
+        "task": "18ddc0e9b4fad71342985aaa96f4439cd453feeffcec96c6f409ddb10e06e96f"
+      },
+      "rootdefault-300": {
+        "live": "e7d8e12e0cd37c7a93c83a25fa14ebab6128a9cd72225c41339803d152ab4e00",
+        "task": "5675e66114523f719b5e32f6a8257ae27ca634287e7689a036a564cae20eb49f"
+      },
+      "rootnobpc-300": {
+        "live": "52d86c1162e1dbd8be6175183d514ef8490ba4fe0993fa1d084d08483b86fa2b",
+        "task": "79a7ea01f2831795af360c35815e9ed53160ea18950efc3a7bbeda4cbdf85958"
+      },
+      "rootprimal-300": {
+        "live": "5d6f9f0d63c0d8066ed6fd0990876fa385d8c78b1922725e54acec277231caae",
+        "task": "d04c2b289d5a21bc8358b61b5791696f3f49681b2e21dcf2fc8b66ca8a87ffea"
+      },
+      "rootprimal-ctrl:base": {
+        "live": "909fa258abff8bb5b083e92efeeb7b8f79e1c24e258a2c1753720ce55febaf78",
+        "task": "3b02617f766f647cbcd0b8d5ee52856c66744c5ef3a621a62183fcb55249dfaa"
+      },
+      "rootprimal-ctrl:rootprimal": {
+        "live": "9feccfdd3f077dfd06a64d6052d64a8eb521d204c733bb56ae9106b3b11e0b6e",
+        "task": "81d0393f54d2aec714bdc18a69211f17d8b1edf6128bc383a55b7da30e2623f0"
+      },
+      "rootrace-pd2-j4-300": {
+        "live": "988a1e8cf06bf5fc36986a9d5a219a851ac116574eba8c97cb6f0f51e1fba019",
+        "task": "e2363b7139e32837265bbee5dceee03c38de4248b95b6413c69fb91280d7f707"
+      },
+      "rootsep-nolp-r270": {
+        "live": "2e6d05653b834cad0914288cce70cbc215f7ac7cb0e92ddac411ec18a0dfdada",
+        "task": "79d3803dd64da696dcd02694f3a7be24ff71ba417e3848e1688c1959f723a18a"
+      },
+      "rpb-lean-espresso": {
+        "live": "058815ce7abba11c9820977ce21cc68bdc55cd326b9872382577d05d2a38bc3a",
+        "task": "d43c19aeb7bb05b18558edc24c170d2198754f317b63f3ee508aba4eca2ba579"
+      },
+      "rpb-mid-espresso": {
+        "live": "a0125b3417d8ecf6c8718d6b1393e8e8c65a3e3bdefb42ef6f83b45fb20d75cd",
+        "task": "a3eca9c5fb564e8d1b99445f7f85effe32dbbd5371a79d28e951d79b97f9bffb"
+      },
+      "sdagg-C-434": {
+        "live": "f5fce5ba65e5d9d9452521c61093d8a126b7f6b5e52f4a38da93c0f364ace4ab",
+        "task": "8cc979d6ba3d1f45e7dc18ff91f7fc51e1559e4031d78f73119188e273c736b9"
+      },
+      "sdagg-root-300": {
+        "live": "ce30cb48fd3d2bc9141e3357bbd71d229b50275fe2bfb5845fa622fbc3db08c6",
+        "task": "3f7dde0ef2029ae879c36e812b1d3ef4444c2734974823e8b9410b42a5cb2f4f"
+      },
+      "sdagg-root2-300": {
+        "live": "2423f1f011b3875860bc799385665c48be949a5ddf21682d15544dda4a02844c",
+        "task": "486cbaebfacbb987cf8a58f96feb25ce4fd47fa127ed4e502a2529841516f2ea"
+      },
+      "sdagg-root3-300": {
+        "live": "341196602ffcd6417dfe8ce45cdaf0b8f2d3693ab8c8ab96a23c59b3c847c621",
+        "task": "8f84b50b4c375fe4d7b2832b75631ac46b544d0e34e15ea65034ab562278ab51"
+      },
+      "sdagg-root4-300": {
+        "live": "cb36bfa416c8a96e128aaa1d6f51536ca9755ea88d49ad6297b4ec5a0ff72ce9",
+        "task": "63f171b0a96f104c8b22b0e1352df707e0e45a6d2292b5fcf84744872b5dbb33"
+      },
+      "sdagg-root5-300": {
+        "live": "f2b71dd40dae1d9dbbcfe33afe119ee164cc62e23209438c166d8aee35fade47",
+        "task": "da5d9b8c6243391b879ce3c59a7e5abdaa05e9d68036cb0324494749f3c545ed"
+      },
+      "slater-apply-300": {
+        "live": "481cf2eaaaddf58e5a797e297b1bd46266262a20af1a482c865118e367b90111",
+        "task": "046099fdc3da90c55c727bac16e429fcda3dde47ae5b409d5741876f952dc918"
+      },
+      "slater-row-300": {
+        "live": "7d54cb16868e6326195e1d761f32bc92639729f7255473d60469c977304b9a19",
+        "task": "bcc41b6a61c846b96fd5d9116235d2fe0557662a55afad1f2821f69c41c4b3b5"
+      },
+      "smoke-pairrestart:base": {
+        "live": "bc18ad2a45fe23b66ce4055bc5197d7fb375c9123d32d3dbf74cc7981beb6636",
+        "task": "6992a331f6bca5927ec7c0e155c4b2731e6d61265430f2e09d0137907c87d77e"
+      },
+      "smoke-pairrestart:m3": {
+        "live": "83856ee8451d2be19274189567f2665d4b32a7b99eb1f51c7fe4b449ac0b7e04",
+        "task": "49be77bf12f88931b98a0e4bb25568046a4c3a28671c03f820e4e46dd4483054"
+      },
+      "stallcap-300": {
+        "live": "50ce6620673de48c455aa6b36462c1a52b1fd5a61ef60de5bf9601ecce93927f",
+        "task": "d9ac827150fe275afacfa09b67892a8f732c9dda71d45a456b16908634b2e07c"
+      },
+      "sweep2-defaults-300": {
+        "live": "7d05c8a7411580b3df9daa2c2548e51ce1df4182e5924bd4dd11f5bc6150a5f2",
+        "task": "64d7a58c64383fe98d95de8b12ac507b3eeaae5b8717393fb4c079749db2fdc1"
+      },
+      "usersol-repair-300": {
+        "live": "93572b51b09572f1598d61911b2377ff93f978801fd2157db08baf97d88b8995",
+        "task": "5005963e033310e050e6f0b8b94d0145f9cfd23cda56342886ffbf9f1671cb09"
+      }
+    },
+    "rows_in_live": 87656,
+    "rows_in_task": 89276,
+    "changed_field_counts": {
+      "root_share_pct": 425,
+      "root_gap_pct": 373
+    },
+    "maximum_absolute_field_difference": {
+      "root_share_pct": 2.842170943040401e-14,
+      "root_gap_pct": 424.1071428333334
+    },
+    "material_difference_definition": "absolute difference >1e-6 or nonnumeric change",
+    "material_differences": [
+      {
+        "label": "logstack-300",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "logstack-300",
+        "instance": "T1-6-3",
+        "column": "root_gap_pct",
+        "live": 2.4912869186058995,
+        "task": 0.0
+      },
+      {
+        "label": "logstack-300",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8571428333334,
+        "task": 18.75
+      },
+      {
+        "label": "logstack-300",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9778868922057,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "logstack-300",
+        "instance": "rndgraph-25_2-2-2_015",
+        "column": "root_gap_pct",
+        "live": 10.526315789473685,
+        "task": 0.0
+      },
+      {
+        "label": "logstack-300",
+        "instance": "rndgraph-25_1-3-3_005",
+        "column": "root_gap_pct",
+        "live": 133.33333333333334,
+        "task": 4.166666666666667
+      },
+      {
+        "label": "logstack-300",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "logstack-300",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "logstack-300",
+        "instance": "rndgraph-25_3-3-3_001",
+        "column": "root_gap_pct",
+        "live": 26.666666666666668,
+        "task": 0.0
+      },
+      {
+        "label": "logstack-300",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "logstack-300",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge500-6",
+        "column": "root_gap_pct",
+        "live": 0.37003228996100823,
+        "task": 0.37002025297746477
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-30-10-20-20-8",
+        "column": "root_gap_pct",
+        "live": 10.853282605887497,
+        "task": 10.853291534455442
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge700-9",
+        "column": "root_gap_pct",
+        "live": 0.02226194566104495,
+        "task": 0.02228027221716519
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "2AP05-16",
+        "column": "root_gap_pct",
+        "live": 6.258918918918927,
+        "task": 6.258890459459455
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-20-20-20-20-3",
+        "column": "root_gap_pct",
+        "live": 4.219796218025619,
+        "task": 4.21980670662232
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general20-30-10-20-20-8",
+        "column": "root_gap_pct",
+        "live": 0.8420999046849373,
+        "task": 0.8421034413862939
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "interdiction45-1",
+        "column": "root_gap_pct",
+        "live": 0.9638122101758538,
+        "task": 0.9638151698915985
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "bmilplib_360_4",
+        "column": "root_gap_pct",
+        "live": 0.2980579802787348,
+        "task": 0.2980846396048433
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-20-10-20-20-10",
+        "column": "root_gap_pct",
+        "live": 38.602205540486594,
+        "task": 38.602175561070474
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "2AP05-15",
+        "column": "root_gap_pct",
+        "live": 14.589516129032264,
+        "task": 14.589442822580645
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-30-10-20-20-2",
+        "column": "root_gap_pct",
+        "live": 0.7004898491733678,
+        "task": 0.7004911970300519
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "eil33-2_0_100",
+        "column": "root_gap_pct",
+        "live": 0.6751317653958713,
+        "task": 0.6751291045839797
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge1000-8",
+        "column": "root_gap_pct",
+        "live": 0.36109126075361986,
+        "task": 0.3610564875570842
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge900-9",
+        "column": "root_gap_pct",
+        "live": 0.13161741278232658,
+        "task": 0.1316051510433034
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-30-30-20-20-9",
+        "column": "root_gap_pct",
+        "live": 133.93209580838325,
+        "task": 133.93213568862274
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge1000-1",
+        "column": "root_gap_pct",
+        "live": 2.0534136856144185,
+        "task": 2.053421668629511
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-30-20-20-20-8",
+        "column": "root_gap_pct",
+        "live": 13.1080380076265,
+        "task": 13.10804031824249
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge600-7",
+        "column": "root_gap_pct",
+        "live": 0.5133140076013138,
+        "task": 0.5133495068648136
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge600-10",
+        "column": "root_gap_pct",
+        "live": 0.9061127680457678,
+        "task": 0.906093080405658
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge500-4",
+        "column": "root_gap_pct",
+        "live": 0.05910832585798421,
+        "task": 0.05914055693368332
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "2AP05-20",
+        "column": "root_gap_pct",
+        "live": 31.16880952380953,
+        "task": 31.168831166666667
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-30-10-20-20-9",
+        "column": "root_gap_pct",
+        "live": 0.03299617053956169,
+        "task": 0.033004052405028315
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general20-30-20-20-20-8",
+        "column": "root_gap_pct",
+        "live": 0.7308728856382738,
+        "task": 0.7308820631544382
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "2AP05-9",
+        "column": "root_gap_pct",
+        "live": 11.686686746934743,
+        "task": 11.686746981874505
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge900-6",
+        "column": "root_gap_pct",
+        "live": 0.010169993410363853,
+        "task": 0.010198270824906533
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "2AP05-19",
+        "column": "root_gap_pct",
+        "live": 3.487165354254701,
+        "task": 3.4870641101602113
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-20-10-20-20-5",
+        "column": "root_gap_pct",
+        "live": 22.027080114597336,
+        "task": 22.027102171752723
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "T1-6-3",
+        "column": "root_gap_pct",
+        "live": 2.4912559698515313,
+        "task": 0.0
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "bmilplib_460_1",
+        "column": "root_gap_pct",
+        "live": 0.7969098068786561,
+        "task": 0.7969298543612103
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8566666666666,
+        "task": 18.75
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-30-30-20-20-2",
+        "column": "root_gap_pct",
+        "live": 0.11147608347994711,
+        "task": 0.11155069411581942
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-30-20-20-20-2",
+        "column": "root_gap_pct",
+        "live": 0.7294849056098199,
+        "task": 0.7294683661193544
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge800-6",
+        "column": "root_gap_pct",
+        "live": 0.25785594930983025,
+        "task": 0.25782843828871504
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general30-30-20-20-20-3",
+        "column": "root_gap_pct",
+        "live": 10.254776262049841,
+        "task": 10.254741721896314
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9770270273408,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge700-7",
+        "column": "root_gap_pct",
+        "live": 0.16418130714102944,
+        "task": 0.16415545516497468
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "bmilplib_210_2",
+        "column": "root_gap_pct",
+        "live": 0.17811027271512167,
+        "task": 0.17812552637619464
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "rndgraph-25_2-2-2_015",
+        "column": "root_gap_pct",
+        "live": 10.526315789473685,
+        "task": 0.0
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "rndgraph-25_1-3-3_005",
+        "column": "root_gap_pct",
+        "live": 133.33333333333334,
+        "task": 4.166666666666667
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge500-7",
+        "column": "root_gap_pct",
+        "live": 0.43368944312330066,
+        "task": 0.43366263586253734
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general20-20-10-20-20-4",
+        "column": "root_gap_pct",
+        "live": 2.0603151826398745,
+        "task": 2.060338357264344
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "2AP05-22",
+        "column": "root_gap_pct",
+        "live": 10.121538461538456,
+        "task": 10.121457480769235
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general20-20-20-20-20-10",
+        "column": "root_gap_pct",
+        "live": 1.1415657667457142,
+        "task": 1.1414865830763707
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge500-2",
+        "column": "root_gap_pct",
+        "live": 0.4063618505236047,
+        "task": 0.4063589742425906
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge1000-3",
+        "column": "root_gap_pct",
+        "live": 0.6853954641841962,
+        "task": 0.6854145187629147
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "weish11.dat-50",
+        "column": "root_gap_pct",
+        "live": 0.10759823972655379,
+        "task": 0.10760341992361615
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "2AP05-7",
+        "column": "root_gap_pct",
+        "live": 45.72653846153845,
+        "task": 45.72649573076923
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general20-20-20-20-20-4",
+        "column": "root_gap_pct",
+        "live": 0.8279657253240283,
+        "task": 0.8279797794562229
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge500-1",
+        "column": "root_gap_pct",
+        "live": 1.1793932709592514,
+        "task": 1.1793942820499128
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "rndgraph-25_3-3-3_001",
+        "column": "root_gap_pct",
+        "live": 26.666666666666668,
+        "task": 0.0
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "bmilplib_160_4",
+        "column": "root_gap_pct",
+        "live": 0.16823793041848903,
+        "task": 0.1682265785586595
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "xuLarge800-5",
+        "column": "root_gap_pct",
+        "live": 0.03091552982442311,
+        "task": 0.03090071223683919
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "general20-30-10-20-20-3",
+        "column": "root_gap_pct",
+        "live": 6.464648351461162,
+        "task": 6.464636656955672
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "parprereq-ptree-300",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge500-6",
+        "column": "root_gap_pct",
+        "live": 0.37003228996100823,
+        "task": 0.37002025297746477
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-30-10-20-20-8",
+        "column": "root_gap_pct",
+        "live": 10.853282605887497,
+        "task": 10.853291534455442
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge700-9",
+        "column": "root_gap_pct",
+        "live": 0.02226194566104495,
+        "task": 0.02228027221716519
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "2AP05-16",
+        "column": "root_gap_pct",
+        "live": 6.258918918918927,
+        "task": 6.258890459459455
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-20-20-20-20-3",
+        "column": "root_gap_pct",
+        "live": 4.219796218025619,
+        "task": 4.21980670662232
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general20-30-10-20-20-8",
+        "column": "root_gap_pct",
+        "live": 0.8420999046849373,
+        "task": 0.8421034413862939
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "interdiction45-1",
+        "column": "root_gap_pct",
+        "live": 0.9638122101758538,
+        "task": 0.9638151698915985
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "bmilplib_360_4",
+        "column": "root_gap_pct",
+        "live": 0.2980579802787348,
+        "task": 0.2980846396048433
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-20-10-20-20-10",
+        "column": "root_gap_pct",
+        "live": 38.602205540486594,
+        "task": 38.602175561070474
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "2AP05-15",
+        "column": "root_gap_pct",
+        "live": 14.589516129032264,
+        "task": 14.589442822580645
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-30-10-20-20-2",
+        "column": "root_gap_pct",
+        "live": 0.7004898491733678,
+        "task": 0.7004911970300519
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "eil33-2_0_100",
+        "column": "root_gap_pct",
+        "live": 0.6751317653958713,
+        "task": 0.6751291045839797
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge1000-8",
+        "column": "root_gap_pct",
+        "live": 0.36109126075361986,
+        "task": 0.3610564875570842
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge900-9",
+        "column": "root_gap_pct",
+        "live": 0.13161741278232658,
+        "task": 0.1316051510433034
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-30-30-20-20-9",
+        "column": "root_gap_pct",
+        "live": 133.93209580838325,
+        "task": 133.93213568862274
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge1000-1",
+        "column": "root_gap_pct",
+        "live": 2.0534136856144185,
+        "task": 2.053421668629511
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-30-20-20-20-8",
+        "column": "root_gap_pct",
+        "live": 13.1080380076265,
+        "task": 13.10804031824249
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge600-7",
+        "column": "root_gap_pct",
+        "live": 0.5133140076013138,
+        "task": 0.5133495068648136
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge600-10",
+        "column": "root_gap_pct",
+        "live": 0.9061127680457678,
+        "task": 0.906093080405658
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge500-4",
+        "column": "root_gap_pct",
+        "live": 0.05910832585798421,
+        "task": 0.05914055693368332
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "2AP05-20",
+        "column": "root_gap_pct",
+        "live": 31.16880952380953,
+        "task": 31.168831166666667
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-30-10-20-20-9",
+        "column": "root_gap_pct",
+        "live": 0.03299617053956169,
+        "task": 0.033004052405028315
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general20-30-20-20-20-8",
+        "column": "root_gap_pct",
+        "live": 0.7308728856382738,
+        "task": 0.7308820631544382
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "2AP05-9",
+        "column": "root_gap_pct",
+        "live": 11.686686746934743,
+        "task": 11.686746981874505
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge900-6",
+        "column": "root_gap_pct",
+        "live": 0.010169993410363853,
+        "task": 0.010198270824906533
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "2AP05-19",
+        "column": "root_gap_pct",
+        "live": 3.487165354254701,
+        "task": 3.4870641101602113
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-20-10-20-20-5",
+        "column": "root_gap_pct",
+        "live": 22.027080114597336,
+        "task": 22.027102171752723
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "T1-6-3",
+        "column": "root_gap_pct",
+        "live": 2.4912559698515313,
+        "task": 0.0
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "bmilplib_460_1",
+        "column": "root_gap_pct",
+        "live": 0.7969098068786561,
+        "task": 0.7969298543612103
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8566666666666,
+        "task": 18.75
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-30-30-20-20-2",
+        "column": "root_gap_pct",
+        "live": 0.11147608347994711,
+        "task": 0.11155069411581942
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-30-20-20-20-2",
+        "column": "root_gap_pct",
+        "live": 0.7294849056098199,
+        "task": 0.7294683661193544
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge800-6",
+        "column": "root_gap_pct",
+        "live": 0.25785594930983025,
+        "task": 0.25782843828871504
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general30-30-20-20-20-3",
+        "column": "root_gap_pct",
+        "live": 10.254776262049841,
+        "task": 10.254741721896314
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9770270273408,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge700-7",
+        "column": "root_gap_pct",
+        "live": 0.16418130714102944,
+        "task": 0.16415545516497468
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "bmilplib_210_2",
+        "column": "root_gap_pct",
+        "live": 0.17811027271512167,
+        "task": 0.17812552637619464
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "rndgraph-25_2-2-2_015",
+        "column": "root_gap_pct",
+        "live": 10.526315789473685,
+        "task": 0.0
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "rndgraph-25_1-3-3_005",
+        "column": "root_gap_pct",
+        "live": 133.33333333333334,
+        "task": 4.166666666666667
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge500-7",
+        "column": "root_gap_pct",
+        "live": 0.43368944312330066,
+        "task": 0.43366263586253734
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general20-20-10-20-20-4",
+        "column": "root_gap_pct",
+        "live": 2.0603151826398745,
+        "task": 2.060338357264344
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "2AP05-22",
+        "column": "root_gap_pct",
+        "live": 10.121538461538456,
+        "task": 10.121457480769235
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general20-20-20-20-20-10",
+        "column": "root_gap_pct",
+        "live": 1.1415657667457142,
+        "task": 1.1414865830763707
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge500-2",
+        "column": "root_gap_pct",
+        "live": 0.4063618505236047,
+        "task": 0.4063589742425906
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge1000-3",
+        "column": "root_gap_pct",
+        "live": 0.6853954641841962,
+        "task": 0.6854145187629147
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "weish11.dat-50",
+        "column": "root_gap_pct",
+        "live": 0.10759823972655379,
+        "task": 0.10760341992361615
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "2AP05-7",
+        "column": "root_gap_pct",
+        "live": 45.72653846153845,
+        "task": 45.72649573076923
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general20-20-20-20-20-4",
+        "column": "root_gap_pct",
+        "live": 0.8279657253240283,
+        "task": 0.8279797794562229
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge500-1",
+        "column": "root_gap_pct",
+        "live": 1.1793932709592514,
+        "task": 1.1793942820499128
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "rndgraph-25_3-3-3_001",
+        "column": "root_gap_pct",
+        "live": 26.666666666666668,
+        "task": 0.0
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "bmilplib_160_4",
+        "column": "root_gap_pct",
+        "live": 0.16823793041848903,
+        "task": 0.1682265785586595
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "xuLarge800-5",
+        "column": "root_gap_pct",
+        "live": 0.03091552982442311,
+        "task": 0.03090071223683919
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "general20-30-10-20-20-3",
+        "column": "root_gap_pct",
+        "live": 6.464648351461162,
+        "task": 6.464636656955672
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "parprereq-ptree-probe4-300",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge500-6",
+        "column": "root_gap_pct",
+        "live": 0.37003228996100823,
+        "task": 0.37002025297746477
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-30-10-20-20-8",
+        "column": "root_gap_pct",
+        "live": 10.853282605887497,
+        "task": 10.853291534455442
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge700-9",
+        "column": "root_gap_pct",
+        "live": 0.02226194566104495,
+        "task": 0.02228027221716519
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "2AP05-16",
+        "column": "root_gap_pct",
+        "live": 6.258918918918927,
+        "task": 6.258890459459455
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-20-20-20-20-3",
+        "column": "root_gap_pct",
+        "live": 4.219796218025619,
+        "task": 4.21980670662232
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general20-30-10-20-20-8",
+        "column": "root_gap_pct",
+        "live": 0.8420999046849373,
+        "task": 0.8421034413862939
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "interdiction45-1",
+        "column": "root_gap_pct",
+        "live": 0.9638122101758538,
+        "task": 0.9638151698915985
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "bmilplib_360_4",
+        "column": "root_gap_pct",
+        "live": 0.2980579802787348,
+        "task": 0.2980846396048433
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-20-10-20-20-10",
+        "column": "root_gap_pct",
+        "live": 38.602205540486594,
+        "task": 38.602175561070474
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "2AP05-15",
+        "column": "root_gap_pct",
+        "live": 14.589516129032264,
+        "task": 14.589442822580645
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-30-10-20-20-2",
+        "column": "root_gap_pct",
+        "live": 0.7004898491733678,
+        "task": 0.7004911970300519
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "eil33-2_0_100",
+        "column": "root_gap_pct",
+        "live": 0.6751317653958713,
+        "task": 0.6751291045839797
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge1000-8",
+        "column": "root_gap_pct",
+        "live": 0.36109126075361986,
+        "task": 0.3610564875570842
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge900-9",
+        "column": "root_gap_pct",
+        "live": 0.13161741278232658,
+        "task": 0.1316051510433034
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-30-30-20-20-9",
+        "column": "root_gap_pct",
+        "live": 133.93209580838325,
+        "task": 133.93213568862274
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge1000-1",
+        "column": "root_gap_pct",
+        "live": 2.0534136856144185,
+        "task": 2.053421668629511
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-30-20-20-20-8",
+        "column": "root_gap_pct",
+        "live": 13.1080380076265,
+        "task": 13.10804031824249
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge600-7",
+        "column": "root_gap_pct",
+        "live": 0.5133140076013138,
+        "task": 0.5133495068648136
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge600-10",
+        "column": "root_gap_pct",
+        "live": 0.9061127680457678,
+        "task": 0.906093080405658
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge500-4",
+        "column": "root_gap_pct",
+        "live": 0.05910832585798421,
+        "task": 0.05914055693368332
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "2AP05-20",
+        "column": "root_gap_pct",
+        "live": 31.16880952380953,
+        "task": 31.168831166666667
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-30-10-20-20-9",
+        "column": "root_gap_pct",
+        "live": 0.03299617053956169,
+        "task": 0.033004052405028315
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general20-30-20-20-20-8",
+        "column": "root_gap_pct",
+        "live": 0.7308728856382738,
+        "task": 0.7308820631544382
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "2AP05-9",
+        "column": "root_gap_pct",
+        "live": 11.686686746934743,
+        "task": 11.686746981874505
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge900-6",
+        "column": "root_gap_pct",
+        "live": 0.010169993410363853,
+        "task": 0.010198270824906533
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "2AP05-19",
+        "column": "root_gap_pct",
+        "live": 3.487165354254701,
+        "task": 3.4870641101602113
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-20-10-20-20-5",
+        "column": "root_gap_pct",
+        "live": 22.027080114597336,
+        "task": 22.027102171752723
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "T1-6-3",
+        "column": "root_gap_pct",
+        "live": 2.4912559698515313,
+        "task": 0.0
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "bmilplib_460_1",
+        "column": "root_gap_pct",
+        "live": 0.7969098068786561,
+        "task": 0.7969298543612103
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8566666666666,
+        "task": 18.75
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-30-30-20-20-2",
+        "column": "root_gap_pct",
+        "live": 0.11147608347994711,
+        "task": 0.11155069411581942
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-30-20-20-20-2",
+        "column": "root_gap_pct",
+        "live": 0.7294849056098199,
+        "task": 0.7294683661193544
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge800-6",
+        "column": "root_gap_pct",
+        "live": 0.25785594930983025,
+        "task": 0.25782843828871504
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general30-30-20-20-20-3",
+        "column": "root_gap_pct",
+        "live": 10.254776262049841,
+        "task": 10.254741721896314
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9770270273408,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge700-7",
+        "column": "root_gap_pct",
+        "live": 0.16418130714102944,
+        "task": 0.16415545516497468
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "bmilplib_210_2",
+        "column": "root_gap_pct",
+        "live": 0.17811027271512167,
+        "task": 0.17812552637619464
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "rndgraph-25_2-2-2_015",
+        "column": "root_gap_pct",
+        "live": 10.526315789473685,
+        "task": 0.0
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "rndgraph-25_1-3-3_005",
+        "column": "root_gap_pct",
+        "live": 133.33333333333334,
+        "task": 4.166666666666667
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge500-7",
+        "column": "root_gap_pct",
+        "live": 0.43368944312330066,
+        "task": 0.43366263586253734
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general20-20-10-20-20-4",
+        "column": "root_gap_pct",
+        "live": 2.0603151826398745,
+        "task": 2.060338357264344
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "2AP05-22",
+        "column": "root_gap_pct",
+        "live": 10.121538461538456,
+        "task": 10.121457480769235
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general20-20-20-20-20-10",
+        "column": "root_gap_pct",
+        "live": 1.1415657667457142,
+        "task": 1.1414865830763707
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge500-2",
+        "column": "root_gap_pct",
+        "live": 0.4063618505236047,
+        "task": 0.4063589742425906
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge1000-3",
+        "column": "root_gap_pct",
+        "live": 0.6853954641841962,
+        "task": 0.6854145187629147
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "weish11.dat-50",
+        "column": "root_gap_pct",
+        "live": 0.10759823972655379,
+        "task": 0.10760341992361615
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "2AP05-7",
+        "column": "root_gap_pct",
+        "live": 45.72653846153845,
+        "task": 45.72649573076923
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general20-20-20-20-20-4",
+        "column": "root_gap_pct",
+        "live": 0.8279657253240283,
+        "task": 0.8279797794562229
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge500-1",
+        "column": "root_gap_pct",
+        "live": 1.1793932709592514,
+        "task": 1.1793942820499128
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "rndgraph-25_3-3-3_001",
+        "column": "root_gap_pct",
+        "live": 26.666666666666668,
+        "task": 0.0
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "bmilplib_160_4",
+        "column": "root_gap_pct",
+        "live": 0.16823793041848903,
+        "task": 0.1682265785586595
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "xuLarge800-5",
+        "column": "root_gap_pct",
+        "live": 0.03091552982442311,
+        "task": 0.03090071223683919
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "general20-30-10-20-20-3",
+        "column": "root_gap_pct",
+        "live": 6.464648351461162,
+        "task": 6.464636656955672
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "back-probe-300",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "T1-6-3",
+        "column": "root_gap_pct",
+        "live": 2.4912869186058995,
+        "task": 0.0
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8571428333334,
+        "task": 18.75
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9778868922057,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "rndgraph-25_2-2-2_015",
+        "column": "root_gap_pct",
+        "live": 10.526315789473685,
+        "task": 0.0
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "rndgraph-25_1-3-3_005",
+        "column": "root_gap_pct",
+        "live": 133.33333333333334,
+        "task": 4.166666666666667
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "rndgraph-25_3-3-3_001",
+        "column": "root_gap_pct",
+        "live": 26.666666666666668,
+        "task": 0.0
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "rootrace-pd2-j4-300",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "T1-6-3",
+        "column": "root_gap_pct",
+        "live": 2.4912869186058995,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8571428333334,
+        "task": 18.75
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9778868922057,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "rndgraph-25_2-2-2_015",
+        "column": "root_gap_pct",
+        "live": 10.526315789473685,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "rndgraph-25_1-3-3_005",
+        "column": "root_gap_pct",
+        "live": 133.33333333333334,
+        "task": 4.166666666666667
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "rndgraph-25_3-3-3_001",
+        "column": "root_gap_pct",
+        "live": 26.666666666666668,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j1-300",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "pwork-j4-espresso",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "pwork-j4-espresso",
+        "instance": "T1-6-3",
+        "column": "root_gap_pct",
+        "live": 2.4912869186058995,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j4-espresso",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8571428333334,
+        "task": 18.75
+      },
+      {
+        "label": "pwork-j4-espresso",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9778868922057,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "pwork-j4-espresso",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j4-espresso",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "pwork-j4-espresso",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j4-espresso",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "2AP05-17",
+        "column": "root_gap_pct",
+        "live": 7.142857142857143,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "mod010-0.100000",
+        "column": "root_gap_pct",
+        "live": 0.020381900867498512,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge700-9",
+        "column": "root_gap_pct",
+        "live": 0.02228027221716519,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "plusBCPIns_15_9_4",
+        "column": "root_gap_pct",
+        "live": 16.666666666666668,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge1000-10",
+        "column": "root_gap_pct",
+        "live": 0.6999978128409152,
+        "task": 0.6970166420451684
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "plusBCPIns_8_7_1",
+        "column": "root_gap_pct",
+        "live": 33.333333333333336,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "bmilplib_360_4",
+        "column": "root_gap_pct",
+        "live": 0.2980846396048433,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "plusBCPIns_8_7_3",
+        "column": "root_gap_pct",
+        "live": 33.333333333333336,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "eil33-2_0_100",
+        "column": "root_gap_pct",
+        "live": 0.6742706971018897,
+        "task": 0.225674564767942
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge1000-8",
+        "column": "root_gap_pct",
+        "live": 0.34595233235963946,
+        "task": 0.32641445551000725
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "normalClique40-90-8",
+        "column": "root_gap_pct",
+        "live": 2.5,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge900-9",
+        "column": "root_gap_pct",
+        "live": 0.1316051510433034,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge1000-1",
+        "column": "root_gap_pct",
+        "live": 2.053421668629511,
+        "task": 1.9978605096591329
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge600-7",
+        "column": "root_gap_pct",
+        "live": 0.5133495068648136,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "interKP-100-100-5-3",
+        "column": "root_gap_pct",
+        "live": 0.00017531684523793573,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge600-10",
+        "column": "root_gap_pct",
+        "live": 0.906093080405658,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "2AP05-20",
+        "column": "root_gap_pct",
+        "live": 7.142857142857143,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge900-6",
+        "column": "root_gap_pct",
+        "live": 0.010198270824906533,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "air04-0.100000",
+        "column": "root_gap_pct",
+        "live": 0.13240441883420712,
+        "task": 0.10003287908799857
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "bmilplib_460_1",
+        "column": "root_gap_pct",
+        "live": 0.7969298543612103,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8571428333334,
+        "task": 18.75
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge800-6",
+        "column": "root_gap_pct",
+        "live": 0.25782843828871504,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "2AP05-8",
+        "column": "root_gap_pct",
+        "live": 10.112359550561798,
+        "task": 7.66087844943821
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9778868922057,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge700-7",
+        "column": "root_gap_pct",
+        "live": 0.16415545516497468,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "rndgraph-25_2-2-2_015",
+        "column": "root_gap_pct",
+        "live": 10.526315789473685,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "rndgraph-25_1-3-3_005",
+        "column": "root_gap_pct",
+        "live": 133.33333333333334,
+        "task": 4.166666666666667
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge500-7",
+        "column": "root_gap_pct",
+        "live": 0.43366263586253734,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge500-2",
+        "column": "root_gap_pct",
+        "live": 0.4063589742425906,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge1000-3",
+        "column": "root_gap_pct",
+        "live": 0.670650050817633,
+        "task": 0.46470816388956226
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge900-5",
+        "column": "root_gap_pct",
+        "live": 0.0016114562955174096,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge500-1",
+        "column": "root_gap_pct",
+        "live": 0.8785309675576891,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "rndgraph-25_3-3-3_001",
+        "column": "root_gap_pct",
+        "live": 26.666666666666668,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "xuLarge800-5",
+        "column": "root_gap_pct",
+        "live": 0.028779135800889283,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "root-primal-300",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "pwork-j4-esp-norace",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "pwork-j4-esp-norace",
+        "instance": "T1-6-3",
+        "column": "root_gap_pct",
+        "live": 2.4912869186058995,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j4-esp-norace",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8571428333334,
+        "task": 18.75
+      },
+      {
+        "label": "pwork-j4-esp-norace",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9778868922057,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "pwork-j4-esp-norace",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j4-esp-norace",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "pwork-j4-esp-norace",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j4-esp-norace",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge500-6",
+        "column": "root_gap_pct",
+        "live": 0.006177626491704344,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge1000-10",
+        "column": "root_gap_pct",
+        "live": 0.6999978128409152,
+        "task": 0.6970166420451684
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "bmilplib_360_4",
+        "column": "root_gap_pct",
+        "live": 0.2980846396048433,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "plusBCPIns_8_7_3",
+        "column": "root_gap_pct",
+        "live": 33.333333333333336,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "eil33-2_0_100",
+        "column": "root_gap_pct",
+        "live": 0.6742706971018897,
+        "task": 0.39242428329307216
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge1000-8",
+        "column": "root_gap_pct",
+        "live": 0.3610564875570842,
+        "task": 0.32641445551000725
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "normalClique40-90-8",
+        "column": "root_gap_pct",
+        "live": 2.5,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge900-9",
+        "column": "root_gap_pct",
+        "live": 0.1316051510433034,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge1000-1",
+        "column": "root_gap_pct",
+        "live": 2.053421668629511,
+        "task": 1.9978605096591329
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge600-7",
+        "column": "root_gap_pct",
+        "live": 0.5133495068648136,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge600-10",
+        "column": "root_gap_pct",
+        "live": 0.906093080405658,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge1000-6",
+        "column": "root_gap_pct",
+        "live": 0.00035262891955991927,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge900-6",
+        "column": "root_gap_pct",
+        "live": 0.010198270824906533,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "air04-0.100000",
+        "column": "root_gap_pct",
+        "live": 0.13240441883420712,
+        "task": 0.10003287908799857
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "bmilplib_460_1",
+        "column": "root_gap_pct",
+        "live": 0.7969298543612103,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8571428333334,
+        "task": 18.75
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge800-6",
+        "column": "root_gap_pct",
+        "live": 0.25782843828871504,
+        "task": 0.11995204600117888
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9778868922057,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "bmilplib_210_2",
+        "column": "root_gap_pct",
+        "live": 0.17812552637619464,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge500-7",
+        "column": "root_gap_pct",
+        "live": 0.43366263586253734,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge500-2",
+        "column": "root_gap_pct",
+        "live": 0.4063589742425906,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge1000-3",
+        "column": "root_gap_pct",
+        "live": 0.670650050817633,
+        "task": 0.46470816388956226
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge900-5",
+        "column": "root_gap_pct",
+        "live": 0.0016114562955174096,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge500-1",
+        "column": "root_gap_pct",
+        "live": 1.0312750613639043,
+        "task": 0.8785309675576891
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "xuLarge800-5",
+        "column": "root_gap_pct",
+        "live": 0.028779135800889283,
+        "task": 0.011988795026580746
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-lean-espresso",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge700-9",
+        "column": "root_gap_pct",
+        "live": 0.02228027221716519,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge1000-10",
+        "column": "root_gap_pct",
+        "live": 0.6999978128409152,
+        "task": 0.6970166420451684
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "bmilplib_360_4",
+        "column": "root_gap_pct",
+        "live": 0.2980846396048433,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "plusBCPIns_8_7_3",
+        "column": "root_gap_pct",
+        "live": 33.333333333333336,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "eil33-2_0_100",
+        "column": "root_gap_pct",
+        "live": 0.6742706971018897,
+        "task": 0.31149928651262554
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge1000-8",
+        "column": "root_gap_pct",
+        "live": 0.3610564875570842,
+        "task": 0.32641445551000725
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "normalClique40-90-8",
+        "column": "root_gap_pct",
+        "live": 2.5,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge900-9",
+        "column": "root_gap_pct",
+        "live": 0.1316051510433034,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge1000-1",
+        "column": "root_gap_pct",
+        "live": 2.053421668629511,
+        "task": 1.9978605096591329
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge600-7",
+        "column": "root_gap_pct",
+        "live": 0.5133495068648136,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge600-10",
+        "column": "root_gap_pct",
+        "live": 0.906093080405658,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge1000-6",
+        "column": "root_gap_pct",
+        "live": 0.00035262891955991927,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge900-6",
+        "column": "root_gap_pct",
+        "live": 0.010198270824906533,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "air04-0.100000",
+        "column": "root_gap_pct",
+        "live": 0.13240441883420712,
+        "task": 0.10003287908799857
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "bmilplib_460_1",
+        "column": "root_gap_pct",
+        "live": 0.7969298543612103,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8571428333334,
+        "task": 18.75
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge800-6",
+        "column": "root_gap_pct",
+        "live": 0.25782843828871504,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9778868922057,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge700-7",
+        "column": "root_gap_pct",
+        "live": 0.16415545516497468,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge500-7",
+        "column": "root_gap_pct",
+        "live": 0.43366263586253734,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge500-2",
+        "column": "root_gap_pct",
+        "live": 0.4063589742425906,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge1000-3",
+        "column": "root_gap_pct",
+        "live": 0.670650050817633,
+        "task": 0.46470816388956226
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge900-5",
+        "column": "root_gap_pct",
+        "live": 0.0016114562955174096,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge500-1",
+        "column": "root_gap_pct",
+        "live": 0.8785309675576891,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "xuLarge800-5",
+        "column": "root_gap_pct",
+        "live": 0.028779135800889283,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "rpb-mid-espresso",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      },
+      {
+        "label": "pwork-j4-esp-bgprobe",
+        "instance": "rndgraph-50_1-3-3_002",
+        "column": "root_gap_pct",
+        "live": 55.55555555555556,
+        "task": 0.6944444444444444
+      },
+      {
+        "label": "pwork-j4-esp-bgprobe",
+        "instance": "T1-6-3",
+        "column": "root_gap_pct",
+        "live": 2.4912869186058995,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j4-esp-bgprobe",
+        "instance": "rndgraph-80_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 442.8571428333334,
+        "task": 18.75
+      },
+      {
+        "label": "pwork-j4-esp-bgprobe",
+        "instance": "rndgraph-80_3-3-3_002",
+        "column": "root_gap_pct",
+        "live": 286.9778868922057,
+        "task": 31.250000000106414
+      },
+      {
+        "label": "pwork-j4-esp-bgprobe",
+        "instance": "rndgraph-50_1-3-3_007",
+        "column": "root_gap_pct",
+        "live": 208.7248322147651,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j4-esp-bgprobe",
+        "instance": "rndgraph-50_1-3-3_012",
+        "column": "root_gap_pct",
+        "live": 52.173913043522376,
+        "task": 0.7246376855364449
+      },
+      {
+        "label": "pwork-j4-esp-bgprobe",
+        "instance": "tree-80_2-2-2_002",
+        "column": "root_gap_pct",
+        "live": 20.634920634920636,
+        "task": 0.0
+      },
+      {
+        "label": "pwork-j4-esp-bgprobe",
+        "instance": "tree-50_1-5-5_007",
+        "column": "root_gap_pct",
+        "live": 41.666666666666664,
+        "task": 8.333333333333334
+      }
+    ],
+    "difference_examples": {
+      "root_share_pct": [
+        {
+          "label": "aggcorner-r270",
+          "instance": "neos-933966_0_100",
+          "live": 22.573228031590528,
+          "task": 22.57322803159052
+        },
+        {
+          "label": "allfix-300",
+          "instance": "neos-631710_0_100",
+          "live": 90.0243309002433,
+          "task": 90.02433090024333
+        },
+        {
+          "label": "boundpairs-300",
+          "instance": "xuLarge700-1",
+          "live": 38.53211009174312,
+          "task": 38.532110091743114
+        },
+        {
+          "label": "boundpairs-fbbt-300",
+          "instance": "ex9_50_50",
+          "live": 34.2730916378211,
+          "task": 34.273091637821096
+        }
+      ],
+      "root_gap_pct": [
+        {
+          "label": "logstack-300",
+          "instance": "rndgraph-50_1-3-3_002",
+          "live": 55.55555555555556,
+          "task": 0.6944444444444444
+        },
+        {
+          "label": "logstack-300",
+          "instance": "air04-0.100000",
+          "live": 0.1315778511083707,
+          "task": 0.131577849311319
+        },
+        {
+          "label": "logstack-300",
+          "instance": "OR10x100-0.50_1.dat-50",
+          "live": 5.111952569432009,
+          "task": 5.111952589106631
+        },
+        {
+          "label": "logstack-300",
+          "instance": "T1-6-3",
+          "live": 2.4912869186058995,
+          "task": 0.0
+        }
+      ]
+    },
+    "changed_run_aggregate_labels": [
+      "logstack-300",
+      "parprereq-ptree-300",
+      "parprereq-ptree-probe4-300",
+      "back-probe-300",
+      "rootrace-pd2-j4-300",
+      "pwork-j1-300",
+      "pwork-j4-espresso",
+      "root-primal-300",
+      "pwork-j4-esp-bgprobe",
+      "pwork-j4-esp-norace",
+      "rpb-lean-espresso",
+      "rpb-mid-espresso"
+    ],
+    "explanation": "Current source parser a2ed4edd8 (2026-09-27) reads root incumbent from node-zero tree row rather than stale heuristic table. Task DB reflects this definition on affected NEW-format logs; canonical DB retains older derived root-gap statistics. Current source files match between repos; no core solve-result field differs. Float evaluation order also causes sub-1e-12 root-share differences.",
+    "preservation_action_required": "Before export, explicitly reconcile/restore canonical historical root/statistic columns and eval_json against full backups, or separately review a declared historical parser refresh. Do not silently replace published history from this experiment."
+  }
+}
