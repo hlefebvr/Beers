@@ -113,6 +113,8 @@ def execute(args, plan, prospective):
     run_names = {arm: 'lp-'+plan['family']+'-'+arm+'-s0-300' for arm in plan['arm_order']}
     if args.stage == 'density':
         require((c/'paired-campaign-complete.txt').read_text().strip() == 'complete', 'Corrected paired campaign incomplete')
+        require((c/'paired-analysis-ready.txt').is_file() and not (c/'paired-REVIEW-REQUIRED.txt').exists(),
+                'Corrected paired postprocess is not clear/ready')
         previous = read(c/'execution-freeze.json')
         require(previous.get('pin') == str(pin) and
                 previous.get('prospective_plan_sha256') == digest(args.metadata/'plan.json'),
@@ -123,6 +125,9 @@ def execute(args, plan, prospective):
         require(review.get('audit_clear') is True and review.get('proceed_density_only') is True
                 and review.get('paired_runs') == [run_names[a] for a in ['none', 'auto']]
                 and review.get('paired_freeze_sha256') == digest(c/'execution-freeze.json'), 'Corrected paired root audit is not clear/current')
+        require({'paired-audit/'+name for name in ('analysis.json', 'integrity.json', 'flags.json',
+                'postprocess-complete.json', 'archive-manifest.json')} <= set(review['artifacts_sha256']),
+                'Root review must bind the complete authoritative paired audit and archive manifest')
         for basename in ['flags.json', 'integrity.json', 'analysis.json']:
             require(basename in {Path(n).name for n in review['artifacts_sha256']}, 'Paired audit lacks '+basename)
         for name in review['artifacts_sha256']:
@@ -130,8 +135,17 @@ def execute(args, plan, prospective):
                 require(read(c/name) == [], 'Corrected paired audit flags remain')
             elif Path(name).name == 'integrity.json':
                 integrity = read(c/name)
-                require(integrity.get('finalization_allowed') is True and integrity.get('completed_logs') == 1620,
+                require(integrity.get('finalization_allowed') is True and integrity.get('completed_logs') == 1620
+                        and integrity.get('retained_records') == 1620 and integrity.get('paired_cases_checked') == 810
+                        and integrity.get('preflight_passes') == 12 and integrity.get('status_reference_all_pair_flags') == 0,
                         'Corrected paired audit is incomplete/blocked')
+        post = read(c/'paired-audit/postprocess-complete.json')
+        archived = post.get('archive', {})
+        archive_path = c/'paired-audit/corrected-paired-or810-evidence.tar.gz'
+        require(post.get('audit_clear') is True and archived.get('complete_1620_log_archive') is True
+                and archived.get('logs') == 1620 and archived.get('path') == str(archive_path)
+                and archive_path.is_file() and digest(archive_path) == archived.get('sha256'),
+                'Complete unchanged corrected paired evidence archive is required before density timing')
     arms = plan['stage_arms'][args.stage]
     for arm in arms:
         require(not (Path(plan['evaluation'])/'results'/run_names[arm]).exists(), 'Fresh corrected result name required')

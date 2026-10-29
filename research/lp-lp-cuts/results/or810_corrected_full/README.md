@@ -112,8 +112,16 @@ child campaign with `reviewed_by: "root"`, timezone-bearing `reviewed_utc`,
 two exact result names in NONE/AUTO order, and `paired_freeze_sha256` equal
 to the hash of `execution-freeze.json`. Its `artifacts_sha256` maps child-relative
 paths to the complete paired `analysis.json`, `integrity.json`, `flags.json`
-and any additional reviewed evidence. Flags must be empty, and integrity must
-have `finalization_allowed: true` and `completed_logs: 1620`.
+and any additional reviewed evidence. The five authoritative artifact paths
+`paired-audit/analysis.json`, `paired-audit/integrity.json`,
+`paired-audit/flags.json`, `paired-audit/postprocess-complete.json` and
+`paired-audit/archive-manifest.json` are mandatory. Flags must be empty,
+integrity must retain all 1,620 records/logs, 810 pair checks and twelve
+preflights, and postprocess must report a clear, complete 1,620-log archive
+whose bytes still match its hash. `paired-analysis-ready.txt` must exist with
+no `paired-REVIEW-REQUIRED.txt`. The read-only
+[postprocessor](../../docs/or810_corrected_analysis.md) creates these audit
+artifacts after the timing/idle gate and stops for this root review.
 
 The explicit `--stage density ... --execute` invocation then requires the
 same pin, native certificate, prospective plan and physical input hashes,
