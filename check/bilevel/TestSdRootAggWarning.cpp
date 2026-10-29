@@ -104,7 +104,7 @@ int main() {
   options.output_flag = false;
   options.log_to_console = false;
   options.setLogOptions();
-  HighsCallback callback;
+  HighsCallback callback(nullptr);
   HighsSolution solution;
   HighsMipSolver solver(callback, options, base, solution);
   solver.mipdata_ = std::make_unique<HighsMipSolverData>(solver);
