@@ -30,8 +30,9 @@ invocation performs the following sequential work, using a fresh build named
 `build-density-phase2-<HEAD9>` in this task's solver worktree:
 
 1. Require no actual solver/benchmark/compiler/build processes and initial
-   one-minute load at most1.5. Configure Release with bilevel and testing on,
-   verify CMake's source path, and build with three jobs.
+   one-minute load at most1.5. Configure Release with bilevel, testing and
+   `ALL_TESTS=ON`, which registers the ordinary and C API targets in a fresh
+   fast build. Verify CMake's source path and build with three jobs.
 2. Discover focused tests through CTest JSON, requiring the native density
    unit, all one-resource force/auto/off/mip controls and all three-resource
    automatic/force/off/mip controls. Run the focused density, resource-cap,

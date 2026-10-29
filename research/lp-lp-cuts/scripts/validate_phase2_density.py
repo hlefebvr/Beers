@@ -159,7 +159,7 @@ def main(argv=None):
     try:
         stage('configure', ['cmake', '-S', str(repo), '-B', str(build),
                             '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_BILEVEL=ON',
-                            '-DBUILD_TESTING=ON'])
+                            '-DBUILD_TESTING=ON', '-DALL_TESTS=ON'])
         cache = (build/'CMakeCache.txt').read_text()
         require('CMAKE_HOME_DIRECTORY:INTERNAL='+str(repo)+'\n' in cache,
                 'CMake source directory mismatch')
