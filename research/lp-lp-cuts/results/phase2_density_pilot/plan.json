@@ -1,0 +1,69 @@
+{
+  "status": "DEFERRED PROSPECTIVE SOURCE PLAN; not authorized by this artifact to launch or change defaults",
+  "selection_frozen_at_utc": "2026-10-29 03:17:29 UTC",
+  "gate": "Wait for the first complete immutable OR810 AUTO/NONE experiment to finish and be analyzed. Then validate the force-only extension before preparing a separate immutable executable/private-library pin. No default or method removal now.",
+  "new_validated_pin": null,
+  "selection": "selection.json",
+  "selection_sha256": "276ef15017f5ff71bfedf43f8edcc3e17567be9d9241ecbb048f7176a653932a",
+  "selected_instances_sha256": "970820e4157e2409099442c5415b1db1dd73fce45150e75cb16b1cc4ea76c85e",
+  "source_environment_plan": "../or810_auto_census_setup/or810-auto-census-plan.json",
+  "source_environment_plan_sha256": "0fcdd4f1719f5bf8fc1c3f2480732bdf6121172f36fa4f74e016c7c91135b223",
+  "environment_order": [
+    "Copy inherited environment, remove every key in source_environment_plan.unset, apply source_environment_plan.common, then apply the arm overrides below.",
+    "AUTO leaves automatic parent flags and automatic seconds/compact/work_scale flags unset, preserving the current full automatic portfolio including cached vector primals.",
+    "All three arms use the same new validated pin, common settings, input hashes and exact selected names; no old-pin timing is substituted for a matched arm."
+  ],
+  "arms": {
+    "none": {
+      "HBS_CRITICAL_PRICE_BOUND": "0",
+      "HBS_VECTOR_PRICE_BOUND": "0",
+      "HBS_VECTOR_PRICE_PRIMAL": "0",
+      "HBS_RADIAL_POLICY_BOUND": "0",
+      "HBS_DENSITY_RESOURCE_PRICE_BOUND": "0"
+    },
+    "auto": {},
+    "density_only": {
+      "HBS_CRITICAL_PRICE_BOUND": "0",
+      "HBS_VECTOR_PRICE_BOUND": "0",
+      "HBS_VECTOR_PRICE_PRIMAL": "0",
+      "HBS_RADIAL_POLICY_BOUND": "0",
+      "HBS_DENSITY_RESOURCE_PRICE_BOUND": "1"
+    }
+  },
+  "matched_configuration": {
+    "relaxation": "lp-lp",
+    "seed": 0,
+    "seconds_per_instance_including_preparation": 300,
+    "jobs": 3,
+    "solver_threads": 1,
+    "scheduling": "Sequential configurations; no simultaneous arms or competing builds/solves.",
+    "legacy_network_strategy_cuts_branching_and_other_heuristics": "identical in all arms"
+  },
+  "schedule": [
+    {"cohort": "lower_resources", "cases": 54, "resource_maximum": 5, "arm_order": ["none", "auto", "density_only"], "expected_logs": 162},
+    {"cohort": "higher_controls", "cases": 27, "resource_minimum": 9, "arm_order": ["none", "auto", "density_only"], "expected_logs": 81, "gate": "Run only if the complete lower-resource pilot has not already rejected universal replacement."}
+  ],
+  "maximum_pilot_cases": 81,
+  "maximum_expected_logs": 243,
+  "native_validation_before_timing": [
+    "Build and run focused/full hbs plus applicable ordinary/CAPI checks in the changed worktree, with one-resource force/auto/off and mip-lp refusal controls.",
+    "Independently check all-optimal-KKT strict certificates, zero/positive-lower-bound guards, nonprefix mappings, 500/2000 item fixtures, and large candidate search against the old exhaustive arithmetic.",
+    "Verify AUTO remains at least 3 resources and at most 128 items, legacy detector/binder callers retain a minimum of 2, and legacy cap vectors match bit-for-bit.",
+    "Preflight the actual three arm environments with known objectives, verify private executable/library resolution and hashes, and capture real density rows at their original mapped dual columns."
+  ],
+  "reporting": [
+    "Keep every selected case in its assigned arm and cohort, including refusal, no-work, timeout, numerical failure, crash and regression. Check expected names, complete footers and actual processes before analysis.",
+    "Report all 81 if completed, lower 54 and higher 27 separately, then resource/item/leader-budget/rho strata; do not present the unweighted pilot average as an 810-case population estimate. The pilot intentionally samples one per generator cell, not proportional to resource class.",
+    "Audit objective/status disagreements and primal-beats-proven-dual checks against available independent references; internal three-arm agreement is not independent correctness proof.",
+    "Report density binding/delivery coverage and resource-row identity, non-density producer/cached-primal diagnostics, solved counts, gained/lost names, common-solved shifted geometric means at shifts 1 and 10, and timeout bound/gap descriptions."
+  ],
+  "predeclared_replacement_rejection_rules": [
+    "Any unresolved certificate, objective, infeasibility or status soundness failure stops replacement consideration; diagnose before additional performance claims.",
+    "Any selected canonical case without valid complete force-density binding/publication rejects the claim that this implementation universally replaces the portfolio. Retain that case and its refusal reason.",
+    "Any density-only lost solve against matched AUTO, confirmed on an idle machine by controlled alternating paired-seed repeats of both configurations from the same pin, rejects universal replacement. Gains elsewhere do not erase the lost case.",
+    "A density-only/AUTO common-solved runtime ratio of at least 1.10 at BOTH shifts 1 and 10 in either predeclared lower-54 or higher-27 cohort with at least 10 common solved cases is a material-regression trigger. Confirm using controlled repeats before concluding that the effect is reproducible; unresolved noise leaves replacement unproven.",
+    "Pilot outcomes may reject replacement early, never prove it. If all pilot gates pass, require a separate matched complete 810-case three-arm experiment, correctness/coverage review and explicit decision before deleting older methods or widening AUTO defaults."
+  ],
+  "selection_and_policy_separation": "Generator filenames identify frozen input strata and hash ranking only. Solver activation uses mathematical structure and mode, never instance names, file sizes, previous runtimes or observed outcomes.",
+  "current_experiment_untouched": true
+}

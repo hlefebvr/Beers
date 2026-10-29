@@ -1,0 +1,15 @@
+{
+  "status": "SOURCE METADATA/DOCUMENTATION FREEZE ONLY; no solver or campaign run",
+  "selection_frozen_at_utc": "2026-10-29 03:17:29 UTC",
+  "files_sha256": {
+    "README.md": "55afd38ef420ca10ffe235c547e7b70cec4e4eb457679fd534fae53ae4fc3368",
+    "freeze_selection.py": "4c3d4a992f8757f3a0d407a00bddde04420d422359c08b74c9324b7ac0abbd60",
+    "plan.json": "415cb7bb8b6fa456c70070fa048c355290243e95bb65a57f953f0b1d34557128",
+    "selected-instances.txt": "970820e4157e2409099442c5415b1db1dd73fce45150e75cb16b1cc4ea76c85e",
+    "selection.json": "276ef15017f5ff71bfedf43f8edcc3e17567be9d9241ecbb048f7176a653932a",
+    "source-review.md": "4d247276922e6ba021ebe65fc63cc0f5828ffbc657fdcadede7e2ee4c67d07eb"
+  },
+  "native_validation_pending": true,
+  "new_pin_pending": true,
+  "first_OR810_completion_and_analysis_gate": true
+}
