@@ -90,23 +90,37 @@ util::InstanceData larger_fixture(int n, int resources = 1,
     r.primal_vars.add_entry(i, 0., 1., 'C', "x" + std::to_string(i));
     r.primal_vars.add_entry(n + i, 0., kHighsInf, 'C', "y" + std::to_string(i));
     r.A.add_entry(i, 0, -1.);
-    const int row = 1 + (i == 0 ? 0 : i + 1);
-    r.C.add_entry(n - 1 - i, row, 1.);
-    r.D.add_entry(n + i, row, 1.);
-    r.b.add_entry(row, 1.);
     r.du.add_entry(n + i, i < n / 2 ? 3. : 1.);
     r.dl.add_entry(n + i, i < n / 2 ? 3. : 1.);
     r.ll_var_with_lb_idxs.push_back(n + i);
-    for (int resource = 0; resource < resources; ++resource)
-      r.D.add_entry(n + i, resource == 0 ? 2 : 1 + n + resource, 1.);
   }
-  for (int resource = 0; resource < resources; ++resource)
-    r.b.add_entry(resource == 0 ? 2 : 1 + n + resource,
-                  capacity < 0 ? n / 2. + .5 : capacity);
+  // ModelBuilder consumes row-ordered COO and ascending sparse RHS. Preserve
+  // the interleaved resource/gate layout without the former per-item
+  // rows1,2,3,2 ordering, which aborted before the density producer ran.
+  for (int row = 1; row <= n + resources; ++row) {
+    if (row == 1 || (row >= 3 && row <= n + 1)) {
+      const int item = row == 1 ? 0 : row - 2;
+      r.C.add_entry(n - 1 - item, row, 1.);
+      r.D.add_entry(n + item, row, 1.);
+      r.b.add_entry(row, 1.);
+    } else {
+      for (int item = 0; item < n; ++item)
+        r.D.add_entry(n + item, row, 1.);
+      r.b.add_entry(row, capacity < 0 ? n / 2. + .5 : capacity);
+    }
+  }
   r.ll_num_var_with_lb = n;
   return r;
 }
 void build(Highs& h, const util::InstanceData& raw) {
+  bool ordered = true;
+  for (int j = 1; j < raw.C.num_nonzeros(); ++j)
+    if (raw.C.row(j) < raw.C.row(j - 1)) ordered = false;
+  for (int j = 1; j < raw.D.num_nonzeros(); ++j)
+    if (raw.D.row(j) < raw.D.row(j - 1)) ordered = false;
+  for (int j = 1; j < raw.b.num_nonzeros(); ++j)
+    if (raw.b.index(j) <= raw.b.index(j - 1)) ordered = false;
+  check(ordered, "actual KKT fixture triplets and sparse RHS obey ModelBuilder row order");
   util::hgs_init(h);
   util::ModelBuilder::hpr(h, raw);
   const int first = raw.num_primal_vars;
