@@ -53,7 +53,7 @@
   ],
   "reporting": [
     "Keep every selected case in its assigned arm and cohort, including refusal, no-work, timeout, numerical failure, crash and regression. Check expected names, complete footers and actual processes before analysis.",
-    "Report all 81 if completed, lower 54 and higher 27 separately, then resource/item/leader-budget/rho strata; do not present the unweighted pilot average as an 810-case population estimate. The pilot intentionally samples one per generator cell, not proportional to resource class.",
+    "Report all 81 if completed, lower 54 and higher 27 separately, then resource/item/leader-budget/rho strata. Every generator cell has ten replicas, so one per cell gives a proportionate 10% stratified pilot: one-resource cases are 27/81 versus 270/810, other resource classes are 9/81 versus 90/810, and lower-resource cases are 54/81 versus 540/810. Pilot estimates may describe the population but are not measured results for all 810 cases. One replica per cell cannot establish universal coverage or noninferiority; pilot success still requires the complete 810-case comparison.",
     "Audit objective/status disagreements and primal-beats-proven-dual checks against available independent references; internal three-arm agreement is not independent correctness proof.",
     "Report density binding/delivery coverage and resource-row identity, non-density producer/cached-primal diagnostics, solved counts, gained/lost names, common-solved shifted geometric means at shifts 1 and 10, and timeout bound/gap descriptions."
   ],

@@ -37,8 +37,13 @@ The 54 lower-resource cases can run first. A confirmed lost solve, material
 runtime regression, unsupported coverage or soundness issue can reject
 universal replacement before spending on the 27 higher controls or a larger
 matrix. All selected refusals, zero deliveries and failures remain visible.
-Report both cohorts and all structural strata separately. The cell-balanced
-pilot is not a proportional sample of the 810-instance population.
+Report both cohorts and all structural strata separately. Because every cell
+contains ten replicas, selecting one per cell gives a proportionate 10%
+stratified pilot: one-resource cases are 27/81 versus 270/810, every other
+resource class is 9/81 versus 90/810, and lower-resource cases are 54/81 versus
+540/810. Pilot estimates may describe the population, but they are not measured
+results for all 810 cases. One replica per cell cannot establish universal
+coverage or noninferiority.
 
 Pilot success requires a later complete 810-case matched comparison before any
 older method is deleted. [The frozen rejection rules](plan.json) cannot turn
