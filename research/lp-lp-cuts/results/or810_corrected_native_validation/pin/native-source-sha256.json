@@ -1,0 +1,23 @@
+{
+  "cmake/sources.cmake": "836f8fa4c40e715d8f453190cbd5222a41bb39df99065ef813bb512a50e39caf",
+  "check/bilevel/CMakeLists.txt": "572881107ea2dcb27989663af0cea08c47eb775d316c6acf405bf96d7b4b0c61",
+  "check/bilevel/TestDensityResourcePriceBound.cpp": "16cb3bf7a3c1008b1639ed912ffa799723349b45dbb50199e42437d5a0a83f53",
+  "check/bilevel/reference_optima.txt": "2489cd492401fad39df27ef23c92f6ef0ccaf869d89f0d7f090e2a4fa8f38203",
+  "highs/bilevel/core/density_resource_price_bound.h": "85ee93faaafd0548ab48343d07e4220758cfa4f667e7e32315382d4a521b8d94",
+  "highs/bilevel/core/density_resource_price_bound.cpp": "4aeae81bf6037b59eef55c22fc420896b6f6cc1b93581b6fee4c80b17fbcd67c",
+  "highs/bilevel/core/resource_core_price_floor.h": "569159e44d1d615366b3818868e6fd00d2bfbed9033e59b26de6dce6c95b915e",
+  "highs/bilevel/core/resource_core_price_floor.cpp": "e0d9360ae45337d8dbe6ee35b268ed9c37665626fbedd3ac1129ba72b43b2707",
+  "highs/bilevel/core/packing_price_mixing_cuts.h": "f85e7dbf3da63b7f5b828695cf27ca8eabe376b96d962a1eb6f63c13e8f91e9a",
+  "highs/bilevel/core/packing_price_mixing_cuts.cpp": "54f4263d4ec6115a97b03d7b1f7982a899ab84714293ca5c1e794c885537e926",
+  "highs/bilevel/core/vector_price_bound.h": "bf8fc9cd3f1feb36c000e35bba02f2eafbe83a420b1431e2f4e28e4ffaa5870d",
+  "highs/bilevel/core/vector_price_bound.cpp": "93913db67062cb0e940350cc8fa5b872eea24bc0a26c60e6c9bbba9c38a65fbf",
+  "highs/bilevel/core/kkt_reformulation.h": "fedd639a78fc08a8472d146fbc3e21a8bca4b531154ba18bc0a1e4dce6d0721f",
+  "highs/bilevel/core/kkt_reformulation.cpp": "9d3a6c525f8f14adaa3f19f884c1181fb35e0c348b72a73bb9ed6359d44f5312",
+  "highs/bilevel/core/solver.cpp": "6691d3fdace7af6d364b01258de1410c1c1d05f3c8cec320b36f9bb825e947b4",
+  "check/bilevel/instances/experimental-cuts/packing_density_one_resource.aux": "150223bf680d5919ec5265e6276bced75e449663910cc6e0e05b0ae0932f877d",
+  "check/bilevel/instances/experimental-cuts/packing_density_one_resource.mps": "1cf3ee2873f0ed59210ee2291fe0d22dc3a04f363cfc07719b519948ec54fabe",
+  "check/bilevel/instances/experimental-cuts/packing_density_auto_3.aux": "40cb263471b34fdc5e43c4ac5153e8f5ed809bd909323bc97f0cf80b074152a3",
+  "check/bilevel/instances/experimental-cuts/packing_density_auto_3.mps": "1fd306aeb5e16f97aea7280e2e8a64046edea8f907790a3daa3fc5a62a55000c",
+  "highs/mip/HighsSdRootAggregate.cpp": "7ad565d075960284fe80ac7f2baf6a43a5bd6ea946cf7eeb8fcfb351644f34ee",
+  "check/bilevel/TestSdRootAggWarning.cpp": "efede18feeb8a323bd31394e6a467e4992ba50f596018d0821f37ae605a07799"
+}

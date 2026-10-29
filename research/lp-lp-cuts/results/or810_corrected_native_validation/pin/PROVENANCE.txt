@@ -1,0 +1,5 @@
+Corrected OR810 matched three-arm pin
+source=/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree
+build=/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-sd-repair-f408ba96e
+commit=f408ba96e0ec0f5cd60dd5718908a9388c5f1a65
+255 hbs;116 ordinary/2071 assertions;CAPI1 passed. SD warning rollback and exact original failures checked. Force one/500-item actual publication passed.

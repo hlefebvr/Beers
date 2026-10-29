@@ -1,0 +1,54 @@
+Internal ctest changing into directory: /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-sd-repair-f408ba96e
+Test project /home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-sd-repair-f408ba96e
+      Start  15: hbs_resource_price_cap_off
+ 1/24 Test  #15: hbs_resource_price_cap_off ...................   Passed    0.04 sec
+      Start  16: hbs_resource_price_cap_box
+ 2/24 Test  #16: hbs_resource_price_cap_box ...................   Passed    0.03 sec
+      Start  17: hbs_resource_price_cap_lp
+ 3/24 Test  #17: hbs_resource_price_cap_lp ....................   Passed    0.03 sec
+      Start  18: hbs_resource_price_cap_mip_refusal
+ 4/24 Test  #18: hbs_resource_price_cap_mip_refusal ...........   Passed    0.03 sec
+      Start  19: hbs_unit_resource_price_cap
+ 5/24 Test  #19: hbs_unit_resource_price_cap ..................   Passed    0.00 sec
+      Start  20: hbs_density_resource_price_off
+ 6/24 Test  #20: hbs_density_resource_price_off ...............   Passed    0.04 sec
+      Start  21: hbs_density_resource_price_on
+ 7/24 Test  #21: hbs_density_resource_price_on ................   Passed    0.04 sec
+      Start  22: hbs_density_resource_price_auto
+ 8/24 Test  #22: hbs_density_resource_price_auto ..............   Passed    0.04 sec
+      Start  23: hbs_density_resource_price_default
+ 9/24 Test  #23: hbs_density_resource_price_default ...........   Passed    0.05 sec
+      Start  24: hbs_density_resource_price_mip_refusal
+10/24 Test  #24: hbs_density_resource_price_mip_refusal .......   Passed    0.03 sec
+      Start  25: hbs_density_resource_price_three_default
+11/24 Test  #25: hbs_density_resource_price_three_default .....   Passed    0.04 sec
+      Start  26: hbs_density_resource_price_three_auto
+12/24 Test  #26: hbs_density_resource_price_three_auto ........   Passed    0.03 sec
+      Start  27: hbs_density_resource_price_three_off
+13/24 Test  #27: hbs_density_resource_price_three_off .........   Passed    0.05 sec
+      Start  28: hbs_density_resource_price_three_force
+14/24 Test  #28: hbs_density_resource_price_three_force .......   Passed    0.04 sec
+      Start  29: hbs_density_resource_price_three_mip_auto
+15/24 Test  #29: hbs_density_resource_price_three_mip_auto ....   Passed    0.03 sec
+      Start  30: hbs_density_resource_price_three_mip_force
+16/24 Test  #30: hbs_density_resource_price_three_mip_force ...   Passed    0.03 sec
+      Start  31: hbs_density_resource_price_one_force
+17/24 Test  #31: hbs_density_resource_price_one_force .........   Passed    0.03 sec
+      Start  32: hbs_density_resource_price_one_auto
+18/24 Test  #32: hbs_density_resource_price_one_auto ..........   Passed    0.03 sec
+      Start  33: hbs_density_resource_price_one_off
+19/24 Test  #33: hbs_density_resource_price_one_off ...........   Passed    0.02 sec
+      Start  34: hbs_density_resource_price_one_mip_force
+20/24 Test  #34: hbs_density_resource_price_one_mip_force .....   Passed    0.02 sec
+      Start  35: hbs_unit_density_resource_price_bound
+21/24 Test  #35: hbs_unit_density_resource_price_bound ........   Passed    0.03 sec
+      Start  40: hbs_unit_resource_core_price_floor
+22/24 Test  #40: hbs_unit_resource_core_price_floor ...........   Passed    0.01 sec
+      Start  43: hbs_unit_packing_cut_policy
+23/24 Test  #43: hbs_unit_packing_cut_policy ..................   Passed    0.00 sec
+      Start 203: hbs_unit_sd_rootagg_warning
+24/24 Test #203: hbs_unit_sd_rootagg_warning ..................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 24
+
+Total Test time (real) =   0.72 sec

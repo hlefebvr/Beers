@@ -1,0 +1,149 @@
+[
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "mode": "default",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "mode": "default",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "mode": "default",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "mode": "default",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "mode": "default",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "pb6.dat-50",
+    "mode": "default",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "sento1.dat-50",
+    "mode": "default",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "mode": "force",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "mode": "force",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "mode": "force",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "mode": "force",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "mode": "force",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "pb6.dat-50",
+    "mode": "force",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "sento1.dat-50",
+    "mode": "force",
+    "rows": 15,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_10.dat-50",
+    "mode": "off",
+    "rows": 0,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_5.dat-50",
+    "mode": "off",
+    "rows": 0,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_6.dat-50",
+    "mode": "off",
+    "rows": 0,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_7.dat-50",
+    "mode": "off",
+    "rows": 0,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x100-0.50_9.dat-50",
+    "mode": "off",
+    "rows": 0,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "pb6.dat-50",
+    "mode": "off",
+    "rows": 0,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "sento1.dat-50",
+    "mode": "off",
+    "rows": 0,
+    "exit": 3,
+    "passed": true
+  }
+]

@@ -1,0 +1,131 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         5 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_CONIC_EXCHANGE_CUTS, HBS_CONIC_EXCHANGE_GLOBAL_MENU, HBS_CONIC_EXCHANGE_MAXCUTS, HBS_CONIC_EXCHANGE_PRIVATE_RANK, HBS_CONIC_EXCHANGE_RANK_THREE_CUTS, HBS_CONIC_EXCHANGE_ROUNDS, HBS_CONIC_EXCHANGE_SECONDS, HBS_CONIC_EXCHANGE_SLACK_CUTS, HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP, HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS, HBS_CRITICAL_PRICE_BOUND, HBS_DENSITY_RESOURCE_PRICE_BOUND, HBS_NATIVE_DIAGONAL_POLICY_CUTS, HBS_NATIVE_DIAGONAL_POLICY_MAXROWS, HBS_OPTIMIZED_RADIAL_BOUND, HBS_PACKING_AGGREGATE, HBS_PACKING_MAXIMALITY_CUTS, HBS_PACKING_PRECEDENCE, HBS_PACKING_PRICE_MIXING_CUTS, HBS_PACKING_PRICE_MIXING_ROUNDS, HBS_PACKING_STRATEGY_CUTS, HBS_RADIAL_CGLP_CUTS, HBS_RADIAL_LOCAL_POLICY, HBS_RADIAL_POLICY_BOUND, HBS_RADIAL_POLICY_BOUND_LATE, HBS_RADIAL_PROFIT_CUT, HBS_RADIAL_VALUE_CGLP, HBS_RESOURCE_CORE_PRICE_FLOOR_CORES, HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS, HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS, HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE, HBS_RESOURCE_PRICE_CAP_CUT, HBS_RESOURCE_PRICE_CAP_MODE, HBS_RESPONSE_CUTS, HBS_SLACK_CLAUSE_CGLP_CUTS, HBS_SLACK_CLAUSE_CGLP_MAXROWS, HBS_VECTOR_PRICE_BOUND, HBS_VECTOR_PRICE_PRIMAL, HBS_VECTOR_PRICE_SIMPLEX_MIXING
+
+Instance
+  File               /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or810/OR30x500-0.25_1.dat-0.mps.gz
+  Upper level        500 vars (500 cont, 0 int, 0 bin), 1 rows
+  Lower level        500 vars (500 cont, 0 int, 0 bin), 529 rows
+0.01s / 0.01s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dominated bnds   500 (lb 0, ub 500)
+    Pairs removed    500
+0.00s / 0.01s total
+
+Single-level Reformulation
+  Model              1030 rows, 2529 cols, 32000 nonzeros, 1029 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 1e+03]   cost [4e+02, 1e+03]
+                     bound  [1e+00, 1e+03]   rhs  [1e+00, 6e+04]
+  SD template        500 links, compl forms on, protected
+[density-resource-price-bound] matched=1 added=29 finite_caps=29 unbounded_before=29 lp_solves=0 mode=force seconds=0.0098053759999999993 caps_min=1.4591381872213969 caps_max=1.6339434276206326 reason=global all-optimal-selection density cap rows published
+[density-resource-price-bound-row] follower_row=0 resource_row=1 column=1000 cap=1.6186440677966103 high_load_upper=59601.000000000007 rhs=59624
+[density-resource-price-bound-row] follower_row=1 resource_row=2 column=1001 cap=1.5742296918767509 high_load_upper=61908.000000000007 rhs=61938
+[density-resource-price-bound-row] follower_row=2 resource_row=3 column=1002 cap=1.5961538461538465 high_load_upper=61920.000000000007 rhs=62150
+[density-resource-price-bound-row] follower_row=3 resource_row=4 column=1003 cap=1.4591381872213969 high_load_upper=61970.000000000007 rhs=62191
+[density-resource-price-bound-row] follower_row=4 resource_row=5 column=1004 cap=1.5789473684210529 high_load_upper=62237.000000000007 rhs=62556
+[density-resource-price-bound-row] follower_row=5 resource_row=6 column=1005 cap=1.4613636363636366 high_load_upper=63918.000000000007 rhs=63965
+[density-resource-price-bound-row] follower_row=6 resource_row=7 column=1006 cap=1.4911764705882355 high_load_upper=63092.000000000007 rhs=63239
+[density-resource-price-bound-row] follower_row=7 resource_row=8 column=1007 cap=1.5337423312883438 high_load_upper=63469.000000000007 rhs=63946
+[density-resource-price-bound-row] follower_row=8 resource_row=9 column=1008 cap=1.5897435897435899 high_load_upper=58180.000000000007 rhs=58284
+[density-resource-price-bound-row] follower_row=9 resource_row=10 column=1009 cap=1.5143884892086332 high_load_upper=61766.000000000007 rhs=61877
+[density-resource-price-bound-row] follower_row=10 resource_row=11 column=1010 cap=1.5271903323262843 high_load_upper=64107.000000000007 rhs=64125
+[density-resource-price-bound-row] follower_row=11 resource_row=12 column=1011 cap=1.5355191256830603 high_load_upper=63347.000000000007 rhs=63612
+[density-resource-price-bound-row] follower_row=12 resource_row=13 column=1012 cap=1.4831081081081083 high_load_upper=63592.000000000007 rhs=64164
+[density-resource-price-bound-row] follower_row=13 resource_row=14 column=1013 cap=1.5395033860045149 high_load_upper=59828.000000000007 rhs=59842
+[density-resource-price-bound-row] follower_row=14 resource_row=15 column=1014 cap=1.5188834154351398 high_load_upper=61563.000000000007 rhs=62027
+[density-resource-price-bound-row] follower_row=15 resource_row=16 column=1015 cap=1.5522648083623696 high_load_upper=63427.000000000007 rhs=63966
+[density-resource-price-bound-row] follower_row=16 resource_row=17 column=1016 cap=1.5628227194492257 high_load_upper=61595.000000000007 rhs=61999
+[density-resource-price-bound-row] follower_row=17 resource_row=18 column=1017 cap=1.5691609977324266 high_load_upper=60497.000000000007 rhs=60601
+[density-resource-price-bound-row] follower_row=18 resource_row=19 column=1018 cap=1.5653594771241832 high_load_upper=61982.000000000007 rhs=62381
+[density-resource-price-bound-row] follower_row=19 resource_row=20 column=1019 cap=1.4766536964980548 high_load_upper=63799.000000000007 rhs=64029
+[density-resource-price-bound-row] follower_row=20 resource_row=21 column=1020 cap=1.5507614213197971 high_load_upper=62557.000000000007 rhs=62563
+[density-resource-price-bound-row] follower_row=21 resource_row=22 column=1021 cap=1.5204359673024526 high_load_upper=61722.000000000007 rhs=61843
+[density-resource-price-bound-row] follower_row=22 resource_row=23 column=1022 cap=1.5417406749555953 high_load_upper=63763.000000000007 rhs=64095
+[density-resource-price-bound-row] follower_row=23 resource_row=24 column=1023 cap=1.5141843971631208 high_load_upper=63883.000000000007 rhs=64085
+[density-resource-price-bound-row] follower_row=24 resource_row=25 column=1024 cap=1.5294117647058825 high_load_upper=61763.000000000007 rhs=61978
+[density-resource-price-bound-row] follower_row=25 resource_row=26 column=1025 cap=1.5071090047393367 high_load_upper=63565.000000000007 rhs=64143
+[density-resource-price-bound-row] follower_row=26 resource_row=27 column=1026 cap=1.6339434276206326 high_load_upper=58303.000000000007 rhs=58472
+[density-resource-price-bound-row] follower_row=27 resource_row=28 column=1027 cap=1.5079136690647483 high_load_upper=61713.000000000007 rhs=62139
+[density-resource-price-bound-row] follower_row=28 resource_row=29 column=1028 cap=1.6209150326797388 high_load_upper=60704.000000000007 rhs=60820
+  Presolve           1030 rows, 2029 cols, 31500 nonzeros, 1029 compl. pairs (0.02s)
+  Compl. presolve    500 column (500 kept), 529 row (529 kept), 500 member ubs committed (0.00s)
+  SD root block      500 links after remap: EF: aggregated row derived; 3 corner rows appended [remap 0.00s, probe 0.01s, EF 0.27s]
+0.32s / 0.32s total
+
+Root
+  Relaxation         67761.7 (890 dual simplex iterations, 0.07s)
+  Heuristics                objective   time(s)
+    Completion            113084.5513    0.0081
+    Polish                108730.6475    0.0295
+    PADM                  109674.2645    0.0667
+    Completion (alt)      116798.9939    0.0044
+    Polish (alt)                   --    0.0112
+  * PADM (alt)            96547.48628    0.1469
+    CLNS                           --    0.3383
+  Separation         5 rounds, 6 cuts in LP model, objective 67761.7 (0.05s)
+  Compl. probe       0 sides decided (1.40s)
+2.13s / 2.45s total
+
+Branch-and-bound
+    Time   Nodes   Open     Incumbent         Bound       Follower      Gap
+  A   2s       0      1   96547.48628   67761.67319   -96547.48628   29.82%
+      5s     481    479   96547.48628   67761.67319   -96547.48628   29.82%
+2.55s / 5.00s total
+
+Solving report
+  Status             Time limit reached
+  Primal bound       96547.486284
+  Dual bound         67761.6731855
+  Gap                29.82% (tolerance: 0.01%)
+  P-D integral       1.29330895083
+  Solution status    feasible
+                     96547.486284 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             5.00s total
+    Preparation      0.02s
+    Presolve         0.02s
+    Root             1.79s
+    Branch & bound   2.89s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              481
+  Repair LPs         0
+  LP iterations      9889
+  Synthetic ticks    840320650
+                     0 (strong br.)
+                     28 (separation)
+                     1370 (heuristics)
+  Cuts               103
+                     103 Complementarity (6 calls)
+                       103 intersection (root, pooled)
+  Heuristics         6
+    Completion       1
+    Polish           1
+    PADM             1
+    Completion (alt) 1
+    Polish (alt)     1
+    PADM (alt)       1

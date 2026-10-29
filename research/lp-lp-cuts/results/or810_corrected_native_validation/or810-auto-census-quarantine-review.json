@@ -1,0 +1,14 @@
+{
+  "reviewed_by": "root",
+  "reviewed_utc": "2026-10-29T13:15:34.977936+00:00",
+  "original_results_quarantined": true,
+  "authorize_corrected_validation": true,
+  "known_failure": "sd-aggregate-delivery",
+  "artifacts_sha256": {
+    "or810-auto-census-original-audit-quarantined/flags.json": "8953f472b563ffda4a809f2b512c19b40eec1f029e9e9820bf6b448ebe4f663b",
+    "or810-auto-census-original-audit-quarantined/integrity.json": "4918484991ca6dff6d9928a7881b90d3fc4a108d5a11d9b6bf394bee0ac593de",
+    "or810-auto-census-original-audit-quarantined/postprocess-complete.json": "0e89620727e502a16112643f0c1ae5bc3d0a8c8b9751995231d40ffecd516c54",
+    "or810-auto-census-original-audit-quarantined/or810-auto-census-evidence.tar.gz": "b336898ba2401d07936e5d0994c7c59dba2c6b16172a299360c977efe422f80e"
+  },
+  "diagnosis": "Warning-returning addRow appends truncated aggregate; entire staged SD batch now discarded before adoption. Original two AUTO infeasibility statuses are false; retain original flags and records. Invalid historical reference tags independently corrected. Fresh matched corrected-kernel measurements required."
+}

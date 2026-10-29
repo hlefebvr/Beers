@@ -1,0 +1,105 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         5 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_CONIC_EXCHANGE_CUTS, HBS_CONIC_EXCHANGE_GLOBAL_MENU, HBS_CONIC_EXCHANGE_MAXCUTS, HBS_CONIC_EXCHANGE_PRIVATE_RANK, HBS_CONIC_EXCHANGE_RANK_THREE_CUTS, HBS_CONIC_EXCHANGE_ROUNDS, HBS_CONIC_EXCHANGE_SECONDS, HBS_CONIC_EXCHANGE_SLACK_CUTS, HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP, HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS, HBS_CRITICAL_PRICE_BOUND, HBS_DENSITY_RESOURCE_PRICE_BOUND, HBS_NATIVE_DIAGONAL_POLICY_CUTS, HBS_NATIVE_DIAGONAL_POLICY_MAXROWS, HBS_OPTIMIZED_RADIAL_BOUND, HBS_PACKING_AGGREGATE, HBS_PACKING_MAXIMALITY_CUTS, HBS_PACKING_PRECEDENCE, HBS_PACKING_PRICE_MIXING_CUTS, HBS_PACKING_PRICE_MIXING_ROUNDS, HBS_PACKING_STRATEGY_CUTS, HBS_RADIAL_CGLP_CUTS, HBS_RADIAL_LOCAL_POLICY, HBS_RADIAL_POLICY_BOUND, HBS_RADIAL_POLICY_BOUND_LATE, HBS_RADIAL_PROFIT_CUT, HBS_RADIAL_VALUE_CGLP, HBS_RESOURCE_CORE_PRICE_FLOOR_CORES, HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS, HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS, HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE, HBS_RESOURCE_PRICE_CAP_CUT, HBS_RESOURCE_PRICE_CAP_MODE, HBS_RESPONSE_CUTS, HBS_SLACK_CLAUSE_CGLP_CUTS, HBS_SLACK_CLAUSE_CGLP_MAXROWS, HBS_VECTOR_PRICE_BOUND, HBS_VECTOR_PRICE_PRIMAL, HBS_VECTOR_PRICE_SIMPLEX_MIXING
+
+Instance
+  File               /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or810/OR10x100-0.25_1.dat-100.mps.gz
+  Upper level        100 vars (100 cont, 0 int, 0 bin), 9 rows
+  Lower level        100 vars (100 cont, 0 int, 0 bin), 101 rows
+0.00s / 0.00s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dominated bnds   100 (lb 0, ub 100)
+    Pairs removed    100
+0.00s / 0.00s total
+
+Single-level Reformulation
+  Model              210 rows, 501 cols, 1600 nonzeros, 201 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 1e+03]   cost [3e+02, 1e+03]
+                     bound  [1e+00, 1e+03]   rhs  [1e+00, 1e+04]
+  SD template        100 links, compl forms on, protected
+[density-resource-price-bound] matched=1 added=1 finite_caps=1 unbounded_before=1 lp_solves=0 mode=force seconds=0.00056264900000000003 caps_min=1.8907216494845362 caps_max=1.8907216494845362 reason=global all-optimal-selection density cap rows published
+[density-resource-price-bound-row] follower_row=0 resource_row=9 column=200 cap=1.8907216494845362 high_load_upper=10508.000000000002 rhs=10960
+  Presolve           163 rows, 354 cols, 1406 nonzeros, 154 compl. pairs (0.00s)
+  Compl. presolve    100 column (100 kept), 101 row (54 kept), 100 member ubs committed (0.00s)
+  SD root block      100 links after remap: EF: aggregated row derived; 3 corner rows appended [remap 0.00s, probe 0.00s, EF 0.01s]
+0.01s / 0.01s total
+
+Root
+  Relaxation         19785.4 (104 dual simplex iterations, 0.00s)
+  Heuristics                objective   time(s)
+    Completion            26917.18872    0.0004
+    Polish                25423.74448    0.0020
+  * PADM                  24946.05507    0.0038
+    Completion (alt)      26679.11596    0.0003
+    Polish (alt)                   --    0.0008
+    PADM (alt)            25925.54299    0.0056
+    DVS (seeded)                   --    0.0592
+    CLNS                           --    0.0391
+  Separation         12 rounds, 27 cuts in LP model, objective 22330.2 (0.01s)
+  Compl. probe       15 sides decided (0.05s)
+0.17s / 0.19s total
+
+Branch-and-bound
+    Time   Nodes   Open     Incumbent         Bound       Follower      Gap
+  A   0s       0      1   24946.05507   22330.24967   -24946.05507   10.49%
+      0s      59      0   24946.05507   24946.05507   -24946.05507    0.00%
+0.02s / 0.20s total
+
+Solving report
+  Status             Optimal
+  Primal bound       24946.055075
+  Dual bound         24946.055075
+  Gap                0% (tolerance: 0.01%)
+  P-D integral       0.017384089516
+  Solution status    feasible
+                     24946.055075 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             0.20s total
+    Preparation      0.00s
+    Presolve         0.00s
+    Root             0.13s
+    Branch & bound   0.06s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              59
+  Repair LPs         0
+  LP iterations      1581
+  Synthetic ticks    2267370
+                     0 (strong br.)
+                     89 (separation)
+                     636 (heuristics)
+  Cuts               318
+                     318 Complementarity (12 calls)
+                       318 intersection (root, pooled)
+  Heuristics         7
+    Completion       1
+    Polish           1
+    PADM             1
+    Completion (alt) 1
+    Polish (alt)     1
+    PADM (alt)       1
+    DVS (seeded)     1

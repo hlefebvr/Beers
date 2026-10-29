@@ -1,0 +1,30 @@
+[
+  {
+    "instance": "OR5x100-0.75_1.dat-50",
+    "arm": "none",
+    "exit": 0,
+    "primal": 12366.181581,
+    "passed": true
+  },
+  {
+    "instance": "OR5x100-0.75_1.dat-50",
+    "arm": "auto",
+    "exit": 0,
+    "primal": 12366.181581,
+    "passed": true
+  },
+  {
+    "instance": "OR30x500-0.75_5.dat-0",
+    "arm": "none",
+    "exit": 0,
+    "primal": 46638.4984424,
+    "passed": true
+  },
+  {
+    "instance": "OR30x500-0.75_5.dat-0",
+    "arm": "auto",
+    "exit": 0,
+    "primal": 46638.4984424,
+    "passed": true
+  }
+]

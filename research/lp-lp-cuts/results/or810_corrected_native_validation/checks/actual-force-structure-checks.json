@@ -1,0 +1,20 @@
+[
+  {
+    "instance": "OR10x100-0.25_1.dat-100",
+    "rows": 1,
+    "exit": 0,
+    "passed": true
+  },
+  {
+    "instance": "OR5x500-0.25_1.dat-0",
+    "rows": 4,
+    "exit": 3,
+    "passed": true
+  },
+  {
+    "instance": "OR30x500-0.25_1.dat-0",
+    "rows": 29,
+    "exit": 3,
+    "passed": true
+  }
+]
