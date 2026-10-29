@@ -99,10 +99,21 @@ def parse_case(directory, name, parser):
 
 
 def compare(left, right, names):
-    # Limit dictionary view to the predefined subgroup, never outcome-filter it.
-    def view(run):
-        return {**run, 'records': {n: run['records'][n] for n in names}}
-    result = audit.analyze(view(left), view(right), names, 1e-4)
+    # Sanitize timing only in copied metric views. Raw records/statuses/bounds
+    # stay intact, and audit.analyze still checks cross-bounds for every name.
+    metric_flags = []
+    def view(run, label):
+        records = {}
+        for n in names:
+            record = run['records'][n]
+            t = record.get('time')
+            valid = finite(t) and t >= 0
+            records[n] = {**record, 'time': t if valid else None}
+            if not valid:
+                metric_flags.append(f'{n}: {label} invalid/missing solver time {t!r}; omitted from timing metrics only')
+        return {**run, 'records': records}
+    result = audit.analyze(view(left, 'none'), view(right, 'auto'), names, 1e-4)
+    result['pair_flags'].extend(metric_flags)
     common = result['common_solved']
     result['faster'] = sum(right['records'][n]['time'] < left['records'][n]['time'] for n in common)
     result['slower'] = sum(right['records'][n]['time'] > left['records'][n]['time'] for n in common)
@@ -215,6 +226,9 @@ def main():
     check(flags, len(pf) == freeze['preflight_count'] == 12 and all(v.get('passed') for v in pf), '12 actual-profile preflight passes required')
     references = json.loads(a.references.read_text())
     refs = references['references']
+    flags.extend('reference collection stage: ' + json.dumps(error, sort_keys=True)
+                 for error in references.get('collection_errors', []))
+    check(flags, not references.get('finalization_blocked'), 'reference collection stage blocks finalization')
     initial = json.loads((c/'or35-reference-intervals.json').read_text())
     for n, rows in initial.items():
         if n in refs:

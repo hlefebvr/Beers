@@ -17,6 +17,51 @@ import tarfile
 import time
 
 from analyze_or810_plan import digest, write
+from collect_or_references import collect
+
+
+def python_entrypoint(words):
+    """Find an actual Python script/module, ignoring interpreter flags and -c."""
+    i = 1
+    while i < len(words) and words[i]:
+        word = words[i]
+        if word == '--':
+            return words[i+1] if i+1 < len(words) else None
+        if word in ('-c', '-') or word.startswith('-c'):
+            return None
+        if word == '-m':
+            return words[i+1] if i+1 < len(words) else None
+        if word in ('-W', '-X', '--check-hash-based-pycs'):
+            i += 2
+        elif word.startswith('-'):
+            i += 1
+        else:
+            return word
+    return None
+
+
+def ensure_reference_report(campaign, path, stage):
+    """A failed collector must not prevent full log analysis and archival."""
+    inventory = json.loads((campaign/'full-or-inventory.json').read_text())
+    names = {r['stem'] for r in inventory['records']}
+    try:
+        report = json.loads(path.read_text())
+        if not isinstance(report.get('references'), dict) or set(report['references']) != names:
+            raise ValueError('reference report does not retain every inventory name')
+        if not all(isinstance(v, list) for v in report['references'].values()):
+            raise ValueError('reference rows must be lists')
+        if not isinstance(report.get('collection_errors', []), list):
+            raise ValueError('reference collection errors must be a list')
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        report = collect(inventory, [])
+        report['collection_errors'].append({'stage': 'collector output', 'error': f'{type(error).__name__}: {error}'})
+    if stage['exit_code'] and not report.get('collection_errors'):
+        report.setdefault('collection_errors', []).append({'stage': 'collector process', **stage})
+    if report.get('finalization_blocked') and not report.get('collection_errors'):
+        report.setdefault('collection_errors', []).append({'stage': 'collector output', 'error': 'collector explicitly blocked finalization'})
+    report['finalization_blocked'] = bool(report.get('collection_errors'))
+    write(path, report)
+    return report
 
 
 def active_measurement_processes(proc=Path('/proc')):
@@ -32,8 +77,9 @@ def active_measurement_processes(proc=Path('/proc')):
             executable = Path(words[0]).name
             # A shell containing a command string is not an actual solver.
             benchmark = executable.startswith(('highs-bilevel', 'sos1_kkt'))
-            python_runner = executable.startswith('python') and len(words) > 1 and Path(words[1]).name in (
-                'run_benchmark.py', 'run-frozen-campaign.py')
+            entrypoint = python_entrypoint(words) if executable.startswith('python') else None
+            python_runner = entrypoint is not None and Path(entrypoint).name in (
+                'run_benchmark.py', 'run-frozen-campaign.py', 'run_benchmark', 'run-frozen-campaign')
             build = executable in ('cmake', 'ninja', 'make', 'gmake', 'cc1', 'cc1plus', 'clang', 'clang++', 'g++', 'gcc')
             if benchmark or python_runner or build:
                 active.append({'pid': int(path.name), 'executable': words[0], 'arguments': words[1:]})
@@ -167,14 +213,26 @@ def main():
     results = []
     for i, command in enumerate(commands):
         with (output/f'stage-{i}.txt').open('w') as log:
-            result = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT)
-        results.append({'command': command, 'exit_code': result.returncode})
-        if result.returncode and i == 0:
-            break
+            try:
+                result = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+                stage = {'command': command, 'exit_code': result.returncode}
+            except OSError as error:
+                stage = {'command': command, 'exit_code': 1, 'error': f'{type(error).__name__}: {error}'}
+                log.write(json.dumps(stage)+'\n')
+        results.append(stage)
+        if i == 0:
+            ensure_reference_report(c, refs, stage)
     plan = json.loads((c/'or810-auto-census-plan.json').read_text())
     run_names = [f'lp-{f}-{arm}-s{s}-300' for f, arm, sub, s, j in plan['plan']]
+    try:
+        database = database_plan(c, run_names)
+    except (sqlite3.Error, OSError, ValueError, TypeError) as error:
+        database = {'error': f'{type(error).__name__}: {error}', 'review_required': True}
+    database_review = bool(database.get('error') or database.get('missing_or_different_live_history')
+                          or database.get('changed_or_missing_live_result_fingerprints')
+                          or not database.get('pending_exactly_requested_campaign'))
     finalization = {'controller_never_publishes': True, 'stages': results,
-                    'database': database_plan(c, run_names),
+                    'database': database, 'database_review_required': database_review,
                     'comparators': {run_names[0]: run_names[1], run_names[1]: run_names[0]},
                     'required_review': 'Root must review complete flags, references, regressions, mechanism coverage and archive before finalization. A soundness flag stops finalization; do not drop cases or override validity checks.',
                     'size_policy': 'Archive all logs. If either run exceeds finalize_run.py 20 MiB guard, record the deliberate all-810-log size exception before --force; this option also rewrites existing provenance. Do not use generic finalize_frozen_plan.py control-arm assumptions.',
@@ -191,7 +249,7 @@ def main():
         write(output/'archive-error.json', archive_info)
     integrity_path = output/'integrity.json'
     integrity = json.loads(integrity_path.read_text()) if integrity_path.exists() else {}
-    clear = all(r['exit_code'] == 0 for r in results) and len(results) == 2 and integrity.get('finalization_allowed') is True and archive_info.get('complete_1620_log_archive') is True
+    clear = all(r['exit_code'] == 0 for r in results) and len(results) == 2 and integrity.get('finalization_allowed') is True and archive_info.get('complete_1620_log_archive') is True and not database_review
     write(output/'postprocess-complete.json', {'audit_clear': clear, 'archive': archive_info,
           'requires_root_review': True, 'finalized': False})
     if not clear:
