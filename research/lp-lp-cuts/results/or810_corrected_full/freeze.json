@@ -1,0 +1,12 @@
+{
+  "prepared_utc": "2026-10-29T10:02:08.189435+00:00",
+  "plan_sha256": "143fab1e28c16f8c124ce68d75a262d6669f8c8a798d86104347a5476c8fb0a3",
+  "original_plan_sha256": "0fcdd4f1719f5bf8fc1c3f2480732bdf6121172f36fa4f74e016c7c91135b223",
+  "inventory_sha256": "c675644099640deacb52555630bb775a3063eaba5bbf99bd9a91ed913a5f2886",
+  "input_manifest_sha256": "60bd7531defbb170e920b76f6a98250b5ce9fccfd5b38dd5c37dd71ffd9d688c",
+  "source_inputs_are_same_frozen_physical_files": true,
+  "prospective_for_corrected_pin": true,
+  "original_outcomes_known": "Original full810 audit exposed SDdeliverybug; all810cases retained without outcome selection. No corrected-pin outcome exists.",
+  "pin_frozen": false,
+  "no_campaign_started": true
+}
