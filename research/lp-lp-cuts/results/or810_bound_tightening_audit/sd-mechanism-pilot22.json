@@ -1,0 +1,273 @@
+{
+  "cases": 22,
+  "records": [
+    {
+      "auto_gap_pct": 0.363,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR10x100-0.25_1.dat-50",
+      "items": 100,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (5, 100)"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 2.73,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR10x250-0.25_1.dat-50",
+      "items": 250,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (5, 250)"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 6.35,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR10x500-0.25_1.dat-50",
+      "items": 500,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (5, 500)"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 0.00172,
+      "auto_sd_refused": true,
+      "auto_status": "Optimal",
+      "density_only_sd_refused": false,
+      "instance": "OR10x500-0.75_3.dat-50",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 39.67,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": true,
+      "instance": "OR30x100-0.25_3.dat-50",
+      "items": 100,
+      "reasons": [
+        "AUTO SD refusal",
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 28.85,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": true,
+      "instance": "OR30x250-0.25_10.dat-0",
+      "items": 250,
+      "reasons": [
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 30.15,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": true,
+      "instance": "OR30x250-0.25_4.dat-50",
+      "items": 250,
+      "reasons": [
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 47.02,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR30x250-0.25_8.dat-50",
+      "items": 250,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 28.91,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": true,
+      "instance": "OR30x250-0.25_9.dat-0",
+      "items": 250,
+      "reasons": [
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 100.0,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR30x500-0.25_1.dat-50",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 100.0,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR30x500-0.25_10.dat-0",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 100.0,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR30x500-0.25_3.dat-50",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 30.61,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": true,
+      "instance": "OR30x500-0.25_5.dat-50",
+      "items": 500,
+      "reasons": [
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 100.0,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR30x500-0.25_6.dat-0",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 100.0,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR30x500-0.25_7.dat-50",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 0.0,
+      "auto_sd_refused": false,
+      "auto_status": "Optimal",
+      "density_only_sd_refused": true,
+      "instance": "OR30x500-0.50_1.dat-0",
+      "items": 500,
+      "reasons": [
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 0.0,
+      "auto_sd_refused": true,
+      "auto_status": "Optimal",
+      "density_only_sd_refused": false,
+      "instance": "OR30x500-0.75_5.dat-0",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 0.48,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR5x100-0.25_10.dat-0",
+      "items": 100,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (4, 100)"
+      ],
+      "resources": 4
+    },
+    {
+      "auto_gap_pct": 0.0,
+      "auto_sd_refused": true,
+      "auto_status": "Optimal",
+      "density_only_sd_refused": false,
+      "instance": "OR5x100-0.75_1.dat-50",
+      "items": 100,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 2
+    },
+    {
+      "auto_gap_pct": 0.0,
+      "auto_sd_refused": true,
+      "auto_status": "Optimal",
+      "density_only_sd_refused": false,
+      "instance": "OR5x100-0.75_3.dat-50",
+      "items": 100,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 2
+    },
+    {
+      "auto_gap_pct": 0.547,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR5x250-0.25_1.dat-0",
+      "items": 250,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (4, 250)"
+      ],
+      "resources": 4
+    },
+    {
+      "auto_gap_pct": 4.97,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "instance": "OR5x500-0.25_1.dat-0",
+      "items": 500,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (4, 500)"
+      ],
+      "resources": 4
+    }
+  ],
+  "scope": "post-baseline diagnostic cohort, not a population performance estimate or launch authorization",
+  "selection": "union all AUTO and DENSITY-ONLY SD refusals, plus lexical unresolved representative of each4/5-resource item-size cell",
+  "source_audit_sha256": "bdcbef3cd3b8b4e6303d582190a504ce850b7b421c1f34921ea84bf69597133f"
+}

@@ -81,6 +81,14 @@ coverage gaps, the newly identified delivery failures, solved refusal
 controls, and root PADM budget allocation. A smaller mechanism-only first
 screen can use the union of refusal cases before launching the full pilot.
 
+The [22-case mechanism pilot](sd-mechanism-pilot22.json) is the 16-case union
+of AUTO and DENSITY-ONLY refusals plus one lexically selected unresolved
+case in each of the six 4/5-resource item-size cells. This retains solved
+refusal regression controls and ordinary vector-path controls. It omits
+the root-PADM cases because changing their budget is a separate experiment.
+It is a source-bound proposal, not a launched campaign or a full-population
+performance claim; the 34-case cohort remains available for broader diagnosis.
+
 The two root-only timeouts remain a separate mechanism: their existing logs
 attribute nearly all time to PADM, not to the initial LP relaxation. A
 stronger cut changing that trajectory is distinct from an explicit heuristic
