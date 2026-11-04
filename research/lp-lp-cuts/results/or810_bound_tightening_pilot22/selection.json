@@ -1,0 +1,363 @@
+{
+  "cases": 22,
+  "records": [
+    {
+      "auto_gap_pct": 0.363,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "9d49c5b7b4b955259f39a808053b59d98028064acdb15b701d7fd39345f8c16b",
+        ".mps.gz": "b6e90cde1163245f68332d3823bcdcf68124d272ce4f3c8b099c0d858167a97f"
+      },
+      "instance": "OR10x100-0.25_1.dat-50",
+      "items": 100,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (5, 100)"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 2.73,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "e0015d77097c49880b73a4559f82fd879cd247cd3b831419d7bd92e5de8f5042",
+        ".mps.gz": "4f62aa2b2aa5f27b9a29e7d898c5553e0ec1994d923b60b5976ff60831ff7bad"
+      },
+      "instance": "OR10x250-0.25_1.dat-50",
+      "items": 250,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (5, 250)"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 6.35,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "b3a1609db124dab01c415e98f3033aa67f5ea1d9e5563b575091874bf0f99f39",
+        ".mps.gz": "095c81f2c3cb82f8ad795b7821d4f4b51c6ac5edc0fe80e62403ad00bb2efdc4"
+      },
+      "instance": "OR10x500-0.25_1.dat-50",
+      "items": 500,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (5, 500)"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 0.00172,
+      "auto_sd_refused": true,
+      "auto_status": "Optimal",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "f6bf027c5d6974553965b5961d04c9bfe7a3fa96d69d6a04ef932669dad54959",
+        ".mps.gz": "e006fa5bd3d9656d1dad214174677bd6c212b24302566f94a0a75b09f67ea3b6"
+      },
+      "instance": "OR10x500-0.75_3.dat-50",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 39.67,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": true,
+      "input_hashes": {
+        ".aux": "7d42c986f16fd6a51fa3b3e9516b39f208384d2cd38612b49a2688e2b607499b",
+        ".mps.gz": "2c8793786b01ab365fa4c3ff6c1dc7ffc4e95032e60a5ac259ab79e4b8f21aa1"
+      },
+      "instance": "OR30x100-0.25_3.dat-50",
+      "items": 100,
+      "reasons": [
+        "AUTO SD refusal",
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 28.85,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": true,
+      "input_hashes": {
+        ".aux": "564bf8d4884fdee0fa2845d127442abc5509cea7d358b52809af0ca21b792c8c",
+        ".mps.gz": "f5483bd7314b5e6a5e8f0695385217239dd12d10ad859fb1a87fbdb19b3343f1"
+      },
+      "instance": "OR30x250-0.25_10.dat-0",
+      "items": 250,
+      "reasons": [
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 30.15,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": true,
+      "input_hashes": {
+        ".aux": "41a14c0632488c68628073a0883c0a10ecc6675ff5263f693d91f5bbff24104b",
+        ".mps.gz": "2fcbf5849595081c4f9bba8ccfc94784c3ba681ebfca984082522735a9e4bef8"
+      },
+      "instance": "OR30x250-0.25_4.dat-50",
+      "items": 250,
+      "reasons": [
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 47.02,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "ddb834f392b63db6722eb4c59fc91fdb79f4916969a5226e03fcc5e0a76edb70",
+        ".mps.gz": "59833882d81f21bc753b37d37fe34f3fb9461b7fa61f06c98e1dce4912b03014"
+      },
+      "instance": "OR30x250-0.25_8.dat-50",
+      "items": 250,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 28.91,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": true,
+      "input_hashes": {
+        ".aux": "afd853ade28a31d8c31b3e3828fce49a1b55193702c51e7d4e12d4a4e52aa9bc",
+        ".mps.gz": "c520fa172aa2bf3f98004f256ebef879316a3891be4d66cd5186cdac029b8358"
+      },
+      "instance": "OR30x250-0.25_9.dat-0",
+      "items": 250,
+      "reasons": [
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 100.0,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "1bbd0833f1f30fe99eec994d96e768fed03b1bbf353de7a2dde2f6979d36e3a2",
+        ".mps.gz": "8ce8effe17823bea762fba8879f6f1da064e8c6ce9f5332589858106d44251bb"
+      },
+      "instance": "OR30x500-0.25_1.dat-50",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 100.0,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "9d42ca8d3943acdc796c0d0d0ec0844d03a2268a89ccf9cda3d0a6c4fa719811",
+        ".mps.gz": "653a6f30829f005ea8cffca0a252bf6c198d46058a74fa64022a19a0e29954d5"
+      },
+      "instance": "OR30x500-0.25_10.dat-0",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 100.0,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "6f484b0faf76ec105708bd53befcb8afb332b857cb763a4d08d8f0b97ff38ba5",
+        ".mps.gz": "9919255894beacce651f0297180c9bc8977421df4626363ee1135e7436426991"
+      },
+      "instance": "OR30x500-0.25_3.dat-50",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 30.61,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": true,
+      "input_hashes": {
+        ".aux": "b293e59e20c7b29e822e6f8d964296f3cedcebc0d5c100a55753732a2be328ef",
+        ".mps.gz": "89907266c172b0af6d7f0d442e7f7f43d24b46fd50b30266b967db69b789301c"
+      },
+      "instance": "OR30x500-0.25_5.dat-50",
+      "items": 500,
+      "reasons": [
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 100.0,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "5bb983d63cb9c940ba5d511957edd4fdfe0421a7bedbea636c8e764d9dce44fe",
+        ".mps.gz": "8624389480ba8f8533ded3dd44bdb5b6fb7179855b3ee896105b104eb6306e8d"
+      },
+      "instance": "OR30x500-0.25_6.dat-0",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 100.0,
+      "auto_sd_refused": true,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "e6565060db6dcab072d389179f78afbda290867f452a591656f36c6120984eaf",
+        ".mps.gz": "29fd82ae8f50cf6821f095a76446a6b1dcca98afb6a8c9610aa3798c62e7ca66"
+      },
+      "instance": "OR30x500-0.25_7.dat-50",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 15
+    },
+    {
+      "auto_gap_pct": 0.0,
+      "auto_sd_refused": false,
+      "auto_status": "Optimal",
+      "density_only_sd_refused": true,
+      "input_hashes": {
+        ".aux": "dda77fd27b70918294eeaad0186905f885d1282ad1aa8ac819e0dba51963bcf0",
+        ".mps.gz": "43b5c57c382abbec6d2d52b9570d6179c5193a92317c58806f73a912ebaf0844"
+      },
+      "instance": "OR30x500-0.50_1.dat-0",
+      "items": 500,
+      "reasons": [
+        "DENSITY-ONLY SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 0.0,
+      "auto_sd_refused": true,
+      "auto_status": "Optimal",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "c44e0810822a13b49abbe8e25092e6558d43b7dffa3ed99cbee316711c21642c",
+        ".mps.gz": "87b0585bd682de13b7a10eb6bd42421fd1a58bcb543903223ef75d56cf99f2ea"
+      },
+      "instance": "OR30x500-0.75_5.dat-0",
+      "items": 500,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 29
+    },
+    {
+      "auto_gap_pct": 0.48,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "ca19a6558f11e55ee2f04c7411ec7b1ea848a2264993ab3fb405f7e5abafb0eb",
+        ".mps.gz": "43a1f0717152319823ba0e196a0c063b0bfef1124ffb2e4dc9aef91d90d389f2"
+      },
+      "instance": "OR5x100-0.25_10.dat-0",
+      "items": 100,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (4, 100)"
+      ],
+      "resources": 4
+    },
+    {
+      "auto_gap_pct": 0.0,
+      "auto_sd_refused": true,
+      "auto_status": "Optimal",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "25b3ae1a1f4196f36b0dfd40f238183339846f556479f22fc6bbc89584f9bbd0",
+        ".mps.gz": "ab8ab2f4c5a4187dd6e4f30e068ad3acef8480bf774c1552ddb8616acd1eb755"
+      },
+      "instance": "OR5x100-0.75_1.dat-50",
+      "items": 100,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 2
+    },
+    {
+      "auto_gap_pct": 0.0,
+      "auto_sd_refused": true,
+      "auto_status": "Optimal",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "67d8ea8c0c0319d57505afa8871744bd6e6f7f2ef7d257803baa3b6217c96b2a",
+        ".mps.gz": "198566de0205cc9b16135e17cd0559239cccce8f14ca795e31847e2be4334167"
+      },
+      "instance": "OR5x100-0.75_3.dat-50",
+      "items": 100,
+      "reasons": [
+        "AUTO SD refusal"
+      ],
+      "resources": 2
+    },
+    {
+      "auto_gap_pct": 0.547,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "780092b83342de5783fe6d46b37d25c125be66c052ca87de473c29ff157c4a55",
+        ".mps.gz": "40ffa367f48170df6457dc80dec853895e21894019fd69388774905523532939"
+      },
+      "instance": "OR5x250-0.25_1.dat-0",
+      "items": 250,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (4, 250)"
+      ],
+      "resources": 4
+    },
+    {
+      "auto_gap_pct": 4.97,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "292c8fb0492c4575081f946510774c19109de7aa6aae9e282e42ac35eb871ace",
+        ".mps.gz": "26287e4e44848a33d8602899799e04e82efa045e0075a11ec617bd2e6497b1ef"
+      },
+      "instance": "OR5x500-0.25_1.dat-0",
+      "items": 500,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (4, 500)"
+      ],
+      "resources": 4
+    }
+  ],
+  "scope": "post-baseline diagnostic cohort, not a population performance estimate or launch authorization",
+  "selection": "union all AUTO and DENSITY-ONLY SD refusals, plus lexical unresolved representative of each4/5-resource item-size cell",
+  "source_audit_sha256": "bdcbef3cd3b8b4e6303d582190a504ce850b7b421c1f34921ea84bf69597133f",
+  "source_selection_path": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/or810_bound_tightening_audit/sd-mechanism-pilot22.json",
+  "source_selection_sha256": "5edb86770d94c09791119fc19b3d2218b8a07246ded9fd15d2e1fa0d6d0ddbb9"
+}
