@@ -1,6 +1,40 @@
 {
   "date_gap_note": "NONE/AUTO started2026-10-29; DENSITY-ONLY started2026-11-04. Same native pin/input hashes/settings, six calendar days apart; comparison is descriptive. Controlled confirmation2026-11-04 uses jobs1, not population jobs3.",
   "final_archive_sha256_verified": "89093a9ccf3be209880c973c3134088c0411f3e3664e7f5f5d996d0b4ceb9e28",
+  "independent_density_exact_replay": {
+    "executed_script": {
+      "original_path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/verify-or810-density-exact.py",
+      "retained_copy": "verify-or810-density-exact.executed.py",
+      "sha256": "edf035d95bf4335c1681f60db6d7b7cb92c163d869dce1119ffa4d22fbda69a1"
+    },
+    "parser_dependency": {
+      "repository_path": "research/lp-lp-cuts/scripts/verify_critical_price_exact.py",
+      "sha256": "3dc07e72b42ee0f712d719b4f211fc147f44016c4b4fb55fa8b695f6189ee61b"
+    },
+    "proof": {
+      "all_exact_strict_deficits_pass": true,
+      "bytes": 2069241,
+      "caps": 6030,
+      "instances": 810,
+      "original_path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-density-exact-replay.json",
+      "rejected_zero_cap_control": true,
+      "retained_copy": "density-exact-replay.json",
+      "sha256": "5519f9327007b5fd219d26b788db0a8631208f03361e485e3dbfb7e604e29f48"
+    },
+    "reusable_verifier": {
+      "changes": "Only CLI campaign/output paths and repository derivation from script location; certificate computation byte-identical to executed script",
+      "full_replay_rerun": false,
+      "path": "verify-or810-density-exact.py",
+      "sha256": "340feef9be2d6615faedeb83db590d1e11297e191aba9b4e59bf3dfb68559a7b",
+      "validation": [
+        "AST parsing of both scripts",
+        "byte-for-byte equality of model/certificate computation",
+        "proof count and fraction-inequality sanity checks",
+        "CLI --help check"
+      ]
+    },
+    "scope": "Independent exact replay of raw structural hypotheses, input hashes, original resource-row/native column mapping, and all6030 published cap strict-deficit certificates. This does not independently certify all810 global optimum values or performance effects."
+  },
   "pin": "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e",
   "reference_qualification": "Recorded historical intervals are not independent full-population CPLEX proof. Exact-name historical membership; input hashes unavailable for historical rows; duplicated DB copies do not add independent evidence.",
   "report_scope": "Source report and extracted summaries only; raw campaign evidence retained separately; evaluation publication is a separate operation",
@@ -38,6 +72,10 @@
       "bytes": 862,
       "sha256": "37392c871ef78c96f0e15a859a80e4904c58a118d667a5990c593ece6eadf693"
     },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-density-exact-replay.json": {
+      "bytes": 2069241,
+      "sha256": "5519f9327007b5fd219d26b788db0a8631208f03361e485e3dbfb7e604e29f48"
+    },
     "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-input-manifests.json": {
       "bytes": 167312,
       "sha256": "60bd7531defbb170e920b76f6a98250b5ce9fccfd5b38dd5c37dd71ffd9d688c"
@@ -53,6 +91,10 @@
     "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/sd-repair-native-validation-complete.json": {
       "bytes": 5251,
       "sha256": "ad21cc84aca8c38844adb88fe7a4d8b547aab69467214e80f0c469bcd0ab677b"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/verify-or810-density-exact.py": {
+      "bytes": 3744,
+      "sha256": "edf035d95bf4335c1681f60db6d7b7cb92c163d869dce1119ffa4d22fbda69a1"
     }
   }
 }

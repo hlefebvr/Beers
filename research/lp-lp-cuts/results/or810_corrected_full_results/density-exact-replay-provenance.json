@@ -1,0 +1,34 @@
+{
+  "executed_script": {
+    "original_path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/verify-or810-density-exact.py",
+    "retained_copy": "verify-or810-density-exact.executed.py",
+    "sha256": "edf035d95bf4335c1681f60db6d7b7cb92c163d869dce1119ffa4d22fbda69a1"
+  },
+  "parser_dependency": {
+    "repository_path": "research/lp-lp-cuts/scripts/verify_critical_price_exact.py",
+    "sha256": "3dc07e72b42ee0f712d719b4f211fc147f44016c4b4fb55fa8b695f6189ee61b"
+  },
+  "proof": {
+    "all_exact_strict_deficits_pass": true,
+    "bytes": 2069241,
+    "caps": 6030,
+    "instances": 810,
+    "original_path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-density-exact-replay.json",
+    "rejected_zero_cap_control": true,
+    "retained_copy": "density-exact-replay.json",
+    "sha256": "5519f9327007b5fd219d26b788db0a8631208f03361e485e3dbfb7e604e29f48"
+  },
+  "reusable_verifier": {
+    "changes": "Only CLI campaign/output paths and repository derivation from script location; certificate computation byte-identical to executed script",
+    "full_replay_rerun": false,
+    "path": "verify-or810-density-exact.py",
+    "sha256": "340feef9be2d6615faedeb83db590d1e11297e191aba9b4e59bf3dfb68559a7b",
+    "validation": [
+      "AST parsing of both scripts",
+      "byte-for-byte equality of model/certificate computation",
+      "proof count and fraction-inequality sanity checks",
+      "CLI --help check"
+    ]
+  },
+  "scope": "Independent exact replay of raw structural hypotheses, input hashes, original resource-row/native column mapping, and all6030 published cap strict-deficit certificates. This does not independently certify all810 global optimum values or performance effects."
+}

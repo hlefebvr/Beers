@@ -670,6 +670,15 @@
     "new_combo_experiment": false,
     "policy_widening": false
   },
+  "independent_density_exact_replay": {
+    "all_exact_strict_deficits_pass": true,
+    "caps": 6030,
+    "executed_script_sha256": "edf035d95bf4335c1681f60db6d7b7cb92c163d869dce1119ffa4d22fbda69a1",
+    "instances": 810,
+    "proof_sha256": "5519f9327007b5fd219d26b788db0a8631208f03361e485e3dbfb7e604e29f48",
+    "rejected_zero_cap_control": true,
+    "scope": "Independent exact replay of raw structural hypotheses, input hashes, original resource-row/native column mapping, and all6030 published cap strict-deficit certificates. This does not independently certify all810 global optimum values or performance effects."
+  },
   "integrity": {
     "completed_logs": 2430,
     "completed_pairs": 3,
