@@ -1,0 +1,21 @@
+{
+  "scope": "every follower-optimal KKT representation, every unit-box availability; no leader-optimality restriction",
+  "cases": 15,
+  "rows": 186,
+  "improved_rows": 186,
+  "elapsed_guidance_and_certification_s": 37.79942708462477,
+  "lp_calls": 1291,
+  "min_improvement_pct": 8.62791419782134,
+  "median_improvement_pct": 18.450552112297544,
+  "max_improvement_pct": 36.97471182476778,
+  "exact_trial_certificates_replayed": 603,
+  "native_solves": 0,
+  "native_model_changes": 0,
+  "performance_claim": false,
+  "source_sha256": "293652e1164c28a757d5b06797af3c1e08a04bd127ad80a5302c298735acd8f9",
+  "files_sha256": {
+    "screen.json": "ca8c31d364c79a575ca44e55fef132cb126464ab5e65b3a386a0b1e7f3095568",
+    "screen.plan.json": "23277360dcd1a5302796ae16399d6db074ac8b509cf0bb90445e1c670d2c1bad",
+    "caps.csv": "3dcf400d580f0d226908be1c6b629dc92114de6c15df48ed084dbc4824192026"
+  }
+}

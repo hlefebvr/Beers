@@ -1347,6 +1347,10 @@ if(BUILD_BILEVEL)
   target_link_libraries(hbs-test-sd-rootagg-warning PRIVATE ${PROJECT_NAMESPACE}::highs)
   set_target_properties(hbs-test-sd-rootagg-warning PROPERTIES UNITY_BUILD OFF)
   add_test(NAME hbs_unit_sd_rootagg_warning COMMAND hbs-test-sd-rootagg-warning)
+  add_executable(hbs-test-sd-rootagg-scaling TestSdRootAggScaling.cpp)
+  target_link_libraries(hbs-test-sd-rootagg-scaling PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-sd-rootagg-scaling PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_sd_rootagg_scaling COMMAND hbs-test-sd-rootagg-scaling)
   # End-to-end twin: the same instance through the ordinary reference-optimum
   # driver.  Catches a wrong optimum / false Infeasible from a row delivered
   # onto the wrong columns, which is the in-range variant of the same defect.

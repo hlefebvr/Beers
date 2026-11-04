@@ -1,0 +1,30 @@
+{
+  "selected": [
+    "OR5x100-0.25_10.dat-0",
+    "OR5x250-0.25_1.dat-0",
+    "OR5x500-0.25_1.dat-0",
+    "OR10x100-0.25_1.dat-50",
+    "OR10x250-0.25_1.dat-50",
+    "OR10x500-0.25_1.dat-50",
+    "OR10x100-0.25_1.dat-0",
+    "OR10x250-0.25_1.dat-0",
+    "OR10x500-0.25_1.dat-0",
+    "OR30x100-0.25_1.dat-50",
+    "OR30x250-0.25_1.dat-50",
+    "OR30x500-0.25_1.dat-50",
+    "OR30x100-0.25_1.dat-0",
+    "OR30x250-0.25_1.dat-0",
+    "OR30x500-0.25_1.dat-0"
+  ],
+  "selection": "first lexical AUTO timeout in every resource/item cell; all rows retained",
+  "input_directory": "/home/tkleinert/repositories/bobilib/interdiction/multidimensional-knapsack-interdiction/or",
+  "timeout_csv": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/or810_corrected_full_results/auto-unsolved-gaps.csv",
+  "timeout_csv_sha256": "3bd48d78025362df5232b96a5e52aabd0429eb9f61971a5cb9c228d4cf059a2f",
+  "script_sha256": "293652e1164c28a757d5b06797af3c1e08a04bd127ad80a5302c298735acd8f9",
+  "max_seconds": 120.0,
+  "lp_seconds": 1.0,
+  "threads": 1,
+  "scope": "every follower-optimal KKT representation, every unit-box availability; no leader-optimality restriction",
+  "native_runs": 0,
+  "results": []
+}

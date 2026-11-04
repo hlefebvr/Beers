@@ -66,4 +66,12 @@ bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl);
 /// selector.  Returns the number of rows appended.
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata);
 
+/// Prepare an exactly equivalent positive power-of-two multiple of a >= row
+/// when small coefficients would otherwise be dropped by addRow. Changes
+/// neither argument on refusal. Every nonzero coefficient must survive and
+/// round-trip exactly; finite sides must stay below the backend thresholds.
+bool sdRootAggExactScaleRow(double small_matrix_value, double large_matrix_value,
+                           double infinite_bound, std::vector<double>& values,
+                           double& rhs, int& exponent);
+
 #endif

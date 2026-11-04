@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <limits>
 #include <set>
 #include <type_traits>
 #include <vector>
@@ -30,7 +31,72 @@
 static_assert(std::is_same<LpIndex, HighsInt>::value,
               "HighsSdRootAggregate passes HighsInt index arrays as LpIndex");
 
+bool sdRootAggExactScaleRow(double small, double large, double infinity,
+                           std::vector<double>& values, double& rhs,
+                           int& exponent) {
+  exponent = 0;
+  if (!std::numeric_limits<double>::is_iec559 || !std::isfinite(small) ||
+      small < 0 || !std::isfinite(large) || !(large > small) ||
+      !std::isfinite(infinity) || infinity <= 0 || !std::isfinite(rhs) ||
+      !(std::abs(rhs) < infinity))
+    return false;
+  double smallest = std::numeric_limits<double>::infinity();
+  for (double a : values) {
+    if (!std::isfinite(a)) return false;
+    if (a != 0) smallest = std::min(smallest, std::abs(a));
+  }
+  int power = 0;
+  if (smallest <= small && small > 0) {
+    power = std::max(0, std::ilogb(small) - std::ilogb(smallest));
+    while (std::scalbn(smallest, power) <= small) ++power;
+  }
+  // Multiplication by 2^power is exact only if no information is lost.
+  // Checking the inverse also covers subnormals and implementation limits.
+  std::vector<double> scaled;
+  scaled.reserve(values.size());
+  for (double a : values) {
+    const double b = std::scalbn(a, power);
+    if (!std::isfinite(b) || !(std::abs(b) < large) ||
+        (a != 0 && !(std::abs(b) > small)) ||
+        std::scalbn(b, -power) != a)
+      return false;
+    scaled.push_back(b);
+  }
+  const double side = std::scalbn(rhs, power);
+  if (!std::isfinite(side) || !(std::abs(side) < infinity) ||
+      std::scalbn(side, -power) != rhs)
+    return false;
+  values.swap(scaled);
+  rhs = side;
+  exponent = power;
+  return true;
+}
+
 namespace {
+
+HighsStatus appendSdRow(Highs& h, double rhs,
+                        const std::vector<HighsInt>& indices,
+                        const std::vector<double>& values,
+                        const HighsLogOptions& log_options) {
+  if (!highs::bilevel::util::hbs_env_on("HBS_SD_ROOT_AGG_EXACT_SCALE", false))
+    return h.addRow(rhs, kHighsInf, (HighsInt)indices.size(), indices.data(),
+                    values.data());
+  double small = 0, large = 0, infinity = 0;
+  if (h.getOptionValue("small_matrix_value", small) != HighsStatus::kOk ||
+      h.getOptionValue("large_matrix_value", large) != HighsStatus::kOk ||
+      h.getOptionValue("infinite_bound", infinity) != HighsStatus::kOk)
+    return HighsStatus::kError;
+  auto scaled = values;
+  int exponent = 0;
+  if (!sdRootAggExactScaleRow(small, large, infinity, scaled, rhs, exponent))
+    return HighsStatus::kError;
+  if (exponent > 0)
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] exact delivery scaling: exponent=%d nnz=%d\n",
+                 exponent, (int)indices.size());
+  return h.addRow(rhs, kHighsInf, (HighsInt)indices.size(), indices.data(),
+                  scaled.data());
+}
 
 // REPORTING.  Everything tagged [sd-root-agg] that is NOT behind an HBS_*
 // environment gate fires on the DEFAULT path -- the SD root block is
@@ -737,7 +803,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // complete no-op instead, so the same-shaped M3 rule as passModel above
     // applies: presolvedModel is only overwritten on success.
     const HighsInt rows_before = h.getNumRow();
-    if (h.addRow(blo, kHighsInf, (HighsInt)bi.size(), bi.data(), bv.data()) !=
+    if (appendSdRow(h, blo, bi, bv, log_options) !=
             HighsStatus::kOk ||
         h.getNumRow() != rows_before + 1) {
       highsLogUser(log_options, HighsLogType::kWarning,
@@ -1064,8 +1130,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
                                     agg_inds, "the aggregated EF-LP row")) {
       const HighsInt rows_before = h.getNumRow();
-      if (h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
-                   agg_inds.data(), agg_vals.data()) != HighsStatus::kOk ||
+      if (appendSdRow(h, agg_rhs, agg_inds, agg_vals, log_options) != HighsStatus::kOk ||
           h.getNumRow() != rows_before + 1) {
         reportRoot("SD row batch REFUSED: aggregate append changed or rejected "
                    "the certified row; temporary model discarded");
@@ -1084,8 +1149,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                                        cr.inds, "an SD corner row"))
         continue;
       const HighsInt rows_before = h.getNumRow();
-      if (h.addRow(cr.rhs, kHighsInf, (HighsInt)cr.inds.size(), cr.inds.data(),
-                   cr.vals.data()) != HighsStatus::kOk ||
+      if (appendSdRow(h, cr.rhs, cr.inds, cr.vals, log_options) != HighsStatus::kOk ||
           h.getNumRow() != rows_before + 1) {
         highsLogUser(log_options, HighsLogType::kWarning,
                      "[sd-root-agg] REFUSED an SD corner row (family %d, %d "
