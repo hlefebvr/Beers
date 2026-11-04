@@ -1,6 +1,6 @@
 # Corrected complete OR810: final portfolio and density-only results
 
-Keep full AUTO and its current automatic admission. Forced density caps are useful and cheap, but do not replace the existing portfolio: NONE/AUTO/DENSITY-ONLY solve 624/650/631 of 810 cases. DENSITY gains 7 solves and loses 0 against NONE; against AUTO it gains 0 and loses 19. No method deletion, automatic widening, new combination experiment, or further research campaign is part of this decision.
+Keep full AUTO and its current automatic admission. Forced density caps are useful and cheap, but do not replace the existing portfolio: NONE/AUTO/DENSITY-ONLY solve 624/650/631 of 810 cases. DENSITY gains 7 solves and loses 0 against NONE; against AUTO it gains 0 and loses 19. The existing methods and automatic admission remain in place.
 
 ## Complete three-arm comparison
 
@@ -55,7 +55,7 @@ Two postselected negative-replacement cases were confirmed on November 4 on the 
 
 All four DENSITY repeat incumbents equal AUTO's reported incumbents at printed precision; the remaining difference is proof progress. The resource 4 AUTO arm also prepares a cached primal, so its advantage cannot be attributed solely to a vector row. [Controlled-repeat analysis](controlled-repeat-analysis.json) preserves every parsed record, diagnostics and log hash; [freeze](controlled-repeat-freeze.json), [parameters](controlled-repeat-parameters.json), and [seed 1 preflights](controlled-repeat-seed1-preflight.json) preserve the actual matched settings. The selected cases confirm that removing the older machinery is unsupported.
 
-Expanded forced coverage gives two new resource 2 and three new resource 5 solves over NONE; it gives no additional solve in the expanded resource 9/15/29 cohorts. Some higher-resource and larger-model times improve, others regress. DENSITY versus AUTO also removes portfolio components, so the data do not establish how AUTO plus widened density would behave. Current automatic admission stays unchanged; no combination experiment or widening is authorized by this report.
+Expanded forced coverage gives two new resource 2 and three new resource 5 solves over NONE; it gives no additional solve in the expanded resource 9/15/29 cohorts. Some higher-resource and larger-model times improve, others regress. DENSITY versus AUTO also removes portfolio components, so the data do not establish how AUTO plus widened density would behave. Automatic admission stays unchanged because that combined configuration was not measured.
 
 ## Correctness, references and evidence
 
@@ -77,4 +77,4 @@ All 810 cases have historical finite reference intervals; 642 have at least one 
 
 The [complete postprocess record](postprocess-complete.json) reports a clear 2430-log archive, 56349398 bytes, SHA-256 `89093a9ccf3be209880c973c3134088c0411f3e3664e7f5f5d996d0b4ceb9e28`. The archive hash was independently checked while writing this report. [Archive manifest](archive-manifest.json) and [provenance](provenance.json) identify original paths and hashes, prospective plan/input bindings, exact analyses, native validation and quarantine review. The earlier archive `source.txt` filename expectation was repaired in bookkeeping without changing the sealed native pin, logs, measurements or flags.
 
-This new folder records completed source results only. Existing prospective, paired, validation and quarantined reports remain intact. Complete raw result retention, canonical/task history reconciliation, evaluation ingestion and publication are owned by the separate evaluation workflow; this report does not publish or change dashboard state.
+[Evaluation finalization](evaluation-finalization.json) records the committed 4058 quiet logs, nine parameter/provenance records, complete history reconciliation, and the 517-run/93334-instance static export. All 282 canonical historical runs and 226 task-only histories are preserved. The canonical database remains unchanged. Implementation and results are pushed on the dedicated branches in [solver PR48](https://github.com/thkleinert/highs-bilevel/pull/48) and [evaluation PR4](https://github.com/thkleinert/highs-bilevel-evaluation/pull/4). Existing prospective, paired, validation and quarantined reports remain intact.

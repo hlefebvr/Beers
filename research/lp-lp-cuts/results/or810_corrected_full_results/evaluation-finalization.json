@@ -1,0 +1,31 @@
+{
+  "completed_utc": "2026-11-04T14:31:00.945452+00:00",
+  "decision": "retain full AUTO; no method deletion or automatic admission change",
+  "evaluation_branch": "docs/lp-response-results",
+  "evaluation_commit": "9ba393da226a9929571d68f99f5bb1c636abc2c7",
+  "code_pr": "https://github.com/thkleinert/highs-bilevel/pull/48",
+  "evaluation_pr": "https://github.com/thkleinert/highs-bilevel-evaluation/pull/4",
+  "committed_logs": 4058,
+  "committed_params": 9,
+  "committed_provenance": 9,
+  "primary_records": 2430,
+  "controlled_repeat_records": 8,
+  "canonical_historical_runs_preserved": 282,
+  "task_only_histories_preserved": 226,
+  "final_runs": 517,
+  "final_instance_rows": 93334,
+  "canonical_all_stored_fields_and_ids_preserved": true,
+  "canonical_database_unmodified": true,
+  "all_other_472_api_labels_unchanged": true,
+  "only_9_target_curation_entries_added": true,
+  "no_integration_branch_merged": true,
+  "primary_archive_sha256": "89093a9ccf3be209880c973c3134088c0411f3e3664e7f5f5d996d0b4ceb9e28",
+  "exact_cap_replay_sha256": "5519f9327007b5fd219d26b788db0a8631208f03361e485e3dbfb7e604e29f48",
+  "audit_source_hashes": {
+    "candidate-review.json": "0b89713ec4149d2a4d307d23aa153c2dfb7e5bf959a7434d4406d0d5f88ce3b0",
+    "before-logical.json": "721b174daddbe6af287627a911bf4258f2e0d4998e739e0730134803748fc68b",
+    "after-logical.json": "37c1c0b03a6bd31d713f52e9d499272e7d303bc9794768a854ce3562d25d18cd",
+    "target-files.json": "0710be72e38cb991a91352f5a08f70760ee197b9df4ceb1b2675924a428300ff",
+    "installed-task-only.json": "3127273303d928bd11a8297c7503b7032f7dec475bd53ae7ca40b33e699ed211"
+  }
+}

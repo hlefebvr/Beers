@@ -1,5 +1,5 @@
 {
-  "README.md": "5792d240b0b6f91561279a36335ce0c7c86883a8689fa894e111ef604c2d8194",
+  "README.md": "d253360b81756401ab4cdec29cfd6aa77362c71a263d64b239386a8fdc8188c5",
   "archive-manifest.json": "dd6ee5ec8a62280cdbf14b03f3f2d66dff08347ee21ee0b6dffcdc823dbbeca8",
   "comparisons.csv": "c2a5b873398c3a9919cfd57ce646e10274b3845db7ff8685d6ebe3d7cbf8ea3f",
   "controlled-repeat-analysis.json": "1949dbba5de1bfba45e2f054b9e16c9222b112606aee0bb2512735b5357ef83f",
@@ -8,6 +8,7 @@
   "controlled-repeat-seed1-preflight.json": "65eaeaae57bceff10a423929554749337362b9fe1d0154d6b08b4accc04395b9",
   "density-exact-replay-provenance.json": "0d5754bc09e4cce0f7902c65d456e56cd1980c2ec182d2ef615034a9cd5e949a",
   "density-exact-replay.json": "5519f9327007b5fd219d26b788db0a8631208f03361e485e3dbfb7e604e29f48",
+  "evaluation-finalization.json": "88c2201403c5bb89500e61ce94296fb6cb22970dc7f9c397e04eb1216aecc5af",
   "execution-freeze.json": "ad4f4bc6892480e251059643731746a097492b06b1ac16a580300d780a49780a",
   "integrity.json": "f66563b7f07a04b52c60cbfb6f2ff76ab4fe517028e60e2e4613a89aa947bf82",
   "per-instance.csv": "83e8e0419affd8d33a14c09c7e56f04459fcf707fc345880fd791425c28de70e",
