@@ -1,0 +1,18 @@
+{
+  "pid": 1937164,
+  "command": [
+    "/usr/bin/python3",
+    "-B",
+    "-u",
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/scripts/run_or810_corrected_full.py",
+    "--stage",
+    "density",
+    "--pin",
+    "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e",
+    "--validation",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/sd-repair-native-validation-complete.json",
+    "--execute"
+  ],
+  "started_utc": "2026-11-04T08:01:09.771291+00:00",
+  "script_sha256": "d90d8e19a53e304d77544c41ed635d3a89361abdb27e9eff69b18e5565a53062"
+}

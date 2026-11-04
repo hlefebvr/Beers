@@ -1,0 +1,20 @@
+{
+  "reviewed_by": "root",
+  "reviewed_utc": "2026-11-04T08:01:09.708074+00:00",
+  "audit_clear": true,
+  "proceed_density_only": true,
+  "paired_runs": [
+    "lp-or810-corrected-full-none-s0-300",
+    "lp-or810-corrected-full-auto-s0-300"
+  ],
+  "paired_freeze_sha256": "ad4f4bc6892480e251059643731746a097492b06b1ac16a580300d780a49780a",
+  "artifacts_sha256": {
+    "paired-audit/analysis.json": "c2c7731731c221bd0b012b24462b4a0d74b2472ecf2768c4f967b4e03d65359c",
+    "paired-audit/integrity.json": "489f6a2b68634ae03cdbc9abaa9f3e6f9839875c91ff50c74625c5a46fce5919",
+    "paired-audit/flags.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "paired-audit/postprocess-complete.json": "41dd9b005721f77276c976aed10fd8850bdccab2d561ed40f5fa4b005c3f33dd",
+    "paired-audit/archive-manifest.json": "13e760ae2a48a4e65f2034cb0d7079d39a397e71d3654ff5952d0d267de2a9c4",
+    "paired-audit/audit-review.json": "946b2a6966e43213e53d24b8744491d160b98755724c2fa6bf54afe471d26abb"
+  },
+  "notes": "All1620complete,810paired checks,12PF,zero objective/status/reference flags; all810 have reference endpoints. Independent review agrees no correctness blocker. Both original failures Optimal in both arms. AUTO650vsNONE624 gains26/loss0; common624 ratios0.579711/0.552623. rho=.75 regression retained. Same-pin full810 density-only launch tests replacement; no method deletion approved."
+}

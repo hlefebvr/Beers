@@ -1,0 +1,15 @@
+{
+  "audit_clear": true,
+  "archive": {
+    "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-corrected-full/paired-audit/corrected-paired-or810-evidence.tar.gz",
+    "sha256": "a1ca44a67cf9e0d5dea7fd0c02ab6c0faab66748fe4d5b53dbe61aa25b52b504",
+    "bytes": 19921435,
+    "logs": 1620,
+    "complete_1620_log_archive": true,
+    "raw_log_bytes": 11259027
+  },
+  "requires_root_review": true,
+  "density_only_started": false,
+  "finalized": false,
+  "archive_repair": "Preserved original missing-metadata error separately; archived actual immutable pin PROVENANCE/HConfig layout. Integrity/reference analyses unchanged."
+}

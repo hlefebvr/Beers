@@ -1,0 +1,93 @@
+{
+  "cases": 810,
+  "seed": 0,
+  "time_limit": 300,
+  "jobs": 3,
+  "threads": 1,
+  "none_solved": 624,
+  "auto_solved": 650,
+  "gained": 26,
+  "lost": 0,
+  "common_solved": 624,
+  "common_time_ratio_shift1": 0.579711,
+  "common_time_ratio_shift10": 0.552623,
+  "by_resources": [
+    {
+      "resources": 1,
+      "cases": 270,
+      "none_solved": 270,
+      "auto_solved": 270,
+      "gained": 0,
+      "ratio_shift1": 0.642089,
+      "ratio_shift10": 0.610082
+    },
+    {
+      "resources": 2,
+      "cases": 90,
+      "none_solved": 80,
+      "auto_solved": 90,
+      "gained": 10,
+      "ratio_shift1": 0.352958,
+      "ratio_shift10": 0.316258
+    },
+    {
+      "resources": 4,
+      "cases": 90,
+      "none_solved": 60,
+      "auto_solved": 69,
+      "gained": 9,
+      "ratio_shift1": 0.747002,
+      "ratio_shift10": 0.665638
+    },
+    {
+      "resources": 5,
+      "cases": 90,
+      "none_solved": 55,
+      "auto_solved": 61,
+      "gained": 6,
+      "ratio_shift1": 0.63901,
+      "ratio_shift10": 0.498086
+    },
+    {
+      "resources": 9,
+      "cases": 90,
+      "none_solved": 60,
+      "auto_solved": 60,
+      "gained": 0,
+      "ratio_shift1": 0.314858,
+      "ratio_shift10": 0.239555
+    },
+    {
+      "resources": 15,
+      "cases": 90,
+      "none_solved": 39,
+      "auto_solved": 40,
+      "gained": 1,
+      "ratio_shift1": 0.932452,
+      "ratio_shift10": 0.900348
+    },
+    {
+      "resources": 29,
+      "cases": 90,
+      "none_solved": 60,
+      "auto_solved": 60,
+      "gained": 0,
+      "ratio_shift1": 0.329424,
+      "ratio_shift10": 0.266488
+    }
+  ],
+  "scope": "Full AUTO bundle includes cached vector primals. Packing-only results pending. Single-seed descriptive timings.",
+  "notable_regression": {
+    "rho": 0.75,
+    "common": 270,
+    "ratio_shift1": 1.978856,
+    "ratio_shift10": 2.33235
+  },
+  "independent_reference_limits": {
+    "historical_bounds_cases": 810,
+    "historical_optimal_cases": 642,
+    "interval_only_cases": 168,
+    "sos1_kkt_cases": 61,
+    "historical_input_hashes_available": false
+  }
+}
