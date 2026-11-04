@@ -152,7 +152,7 @@ class CorrectedControls(unittest.TestCase):
             execution['validation_sha256'] = controller.digest(validation)
             for name in ('manifest.json', 'native-source-sha256.json'):
                 save(pin/name, {})
-            for name in ('highs-bilevel.git-commit', 'source.txt', 'CMakeCache.txt', 'ldd.txt'):
+            for name in ('highs-bilevel.git-commit', 'PROVENANCE.txt', 'HConfig.h', 'ldd.txt'):
                 (pin/name).write_text('synthetic')
             result = controller.archive(c, parent, meta, out, plan, execution, validation)
             self.assertTrue(result['complete_1620_log_archive'])
@@ -160,6 +160,8 @@ class CorrectedControls(unittest.TestCase):
                 members = tar.getnames()
                 self.assertEqual(sum(n.startswith('results/') and n.endswith('.log') for n in members), 1620)
                 self.assertTrue(any(n.startswith('quarantined-original/') for n in members))
+                self.assertIn('pin-metadata/PROVENANCE.txt', members)
+                self.assertIn('pin-metadata/HConfig.h', members)
                 self.assertFalse(any(n.endswith(('.db', '.so', '.real')) for n in members))
 
 

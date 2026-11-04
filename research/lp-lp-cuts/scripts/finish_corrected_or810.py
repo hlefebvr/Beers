@@ -128,9 +128,17 @@ def archive(campaign, solver_repo, prospective_dir, output, plan, execution, val
     if digest(validation) != execution['validation_sha256']:
         raise ValueError('Native validation certificate changed')
     entries.append((validation, 'pin-metadata/native-validation.json'))
-    for name in ('manifest.json', 'native-source-sha256.json', 'highs-bilevel.git-commit',
-                 'source.txt', 'CMakeCache.txt', 'ldd.txt'):
+    for name in ('manifest.json', 'native-source-sha256.json', 'highs-bilevel.git-commit', 'ldd.txt'):
         entries.append((pin/name, 'pin-metadata/'+name))
+    # Pins made by the manual validation route carry PROVENANCE/HConfig;
+    # bench.sh pins carry source/CMakeCache. Preserve the actual sealed layout
+    # without adding files to, or changing the manifest of, an immutable pin.
+    for alternatives in (('source.txt', 'PROVENANCE.txt'), ('CMakeCache.txt', 'HConfig.h')):
+        present = [name for name in alternatives if (pin/name).is_file()]
+        if not present:
+            raise ValueError('Pinned provenance missing: '+', '.join(alternatives))
+        for name in present:
+            entries.append((pin/name, 'pin-metadata/'+name))
     commit = (pin/'highs-bilevel.git-commit').read_text().strip()
     source_dir = output/'frozen-native-source'
     for name, expected in json.loads((pin/'native-source-sha256.json').read_text()).items():
