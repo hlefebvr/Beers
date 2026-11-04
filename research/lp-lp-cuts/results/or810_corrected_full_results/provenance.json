@@ -1,0 +1,58 @@
+{
+  "date_gap_note": "NONE/AUTO started2026-10-29; DENSITY-ONLY started2026-11-04. Same native pin/input hashes/settings, six calendar days apart; comparison is descriptive. Controlled confirmation2026-11-04 uses jobs1, not population jobs3.",
+  "final_archive_sha256_verified": "89093a9ccf3be209880c973c3134088c0411f3e3664e7f5f5d996d0b4ceb9e28",
+  "pin": "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e",
+  "reference_qualification": "Recorded historical intervals are not independent full-population CPLEX proof. Exact-name historical membership; input hashes unavailable for historical rows; duplicated DB copies do not add independent evidence.",
+  "report_scope": "Source report and extracted summaries only; raw campaign evidence retained separately; evaluation publication is a separate operation",
+  "source_commit": "f408ba96e0ec0f5cd60dd5718908a9388c5f1a65",
+  "source_files": {
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/or810_corrected_full/freeze.json": {
+      "bytes": 731,
+      "sha256": "d61eb1c3c3482bdf753b67db5c2ec2bc4019d67e395d37bb539f0029a1d95a25"
+    },
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/or810_corrected_full/plan.json": {
+      "bytes": 5272,
+      "sha256": "143fab1e28c16f8c124ce68d75a262d6669f8c8a798d86104347a5476c8fb0a3"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/full-or-inventory.json": {
+      "bytes": 1263540,
+      "sha256": "c675644099640deacb52555630bb775a3063eaba5bbf99bd9a91ed913a5f2886"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-auto-census-quarantine-review.json": {
+      "bytes": 1128,
+      "sha256": "ca06cd2845a82d26f99a7a72ea40475c60737f0b8b3d7fe8cd59c78099fa565c"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-corrected-full/final-audit/analysis.json": {
+      "bytes": 106101755,
+      "sha256": "b3072fb3b9d5c54cdc53d5db0e41fabb2820663bd507918deda245d188ad2ec2"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-corrected-full/final-audit/archive-manifest.json": {
+      "bytes": 528140,
+      "sha256": "dd6ee5ec8a62280cdbf14b03f3f2d66dff08347ee21ee0b6dffcdc823dbbeca8"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-corrected-full/final-audit/integrity.json": {
+      "bytes": 477,
+      "sha256": "f66563b7f07a04b52c60cbfb6f2ff76ab4fe517028e60e2e4613a89aa947bf82"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-corrected-full/final-audit/postprocess-complete.json": {
+      "bytes": 862,
+      "sha256": "37392c871ef78c96f0e15a859a80e4904c58a118d667a5990c593ece6eadf693"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-input-manifests.json": {
+      "bytes": 167312,
+      "sha256": "60bd7531defbb170e920b76f6a98250b5ce9fccfd5b38dd5c37dd71ffd9d688c"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-replacement-confirm/analysis.json": {
+      "bytes": 46933,
+      "sha256": "1949dbba5de1bfba45e2f054b9e16c9222b112606aee0bb2512735b5357ef83f"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-replacement-confirm/freeze.json": {
+      "bytes": 1816,
+      "sha256": "2160a2aa32210ab9c92ce1a88d74edbbf168e9d32723de06838e66e22998aa31"
+    },
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/sd-repair-native-validation-complete.json": {
+      "bytes": 5251,
+      "sha256": "ad21cc84aca8c38844adb88fe7a4d8b547aab69467214e80f0c469bcd0ab677b"
+    }
+  }
+}

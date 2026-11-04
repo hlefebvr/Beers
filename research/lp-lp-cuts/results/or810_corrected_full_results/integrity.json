@@ -1,0 +1,21 @@
+{
+  "expected_runs": 3,
+  "completed_runs": 3,
+  "expected_logs": 2430,
+  "retained_records": 2430,
+  "completed_logs": 2430,
+  "expected_pairs": 3,
+  "completed_pairs": 3,
+  "unique_cases_checked": 810,
+  "pair_case_checks": 2430,
+  "preflight_passes": 18,
+  "status_reference_all_pair_flags": 0,
+  "flags": [],
+  "finalization_allowed": true,
+  "reference_coverage": {
+    "names_with_rows": 810,
+    "missing_any": [],
+    "missing_lower": [],
+    "missing_upper": []
+  }
+}

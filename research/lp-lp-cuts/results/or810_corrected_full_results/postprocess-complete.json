@@ -1,0 +1,22 @@
+{
+  "audit_clear": true,
+  "archive": {
+    "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-corrected-full/final-audit/corrected-three-arm-or810-evidence.tar.gz",
+    "sha256": "89093a9ccf3be209880c973c3134088c0411f3e3664e7f5f5d996d0b4ceb9e28",
+    "bytes": 56349398,
+    "logs": 2430,
+    "complete_2430_log_archive": true,
+    "raw_log_bytes": 17909269,
+    "temporary_paired_assembly": {
+      "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-corrected-full/final-audit/corrected-paired-or810-evidence.tar.gz",
+      "sha256": "a0481837659e82cb2e01c69231369ddce9bf75dd1523eaa849d733065e1bcfc6",
+      "bytes": 22430968,
+      "logs": 1620,
+      "complete_1620_log_archive": true,
+      "raw_log_bytes": 11259027
+    }
+  },
+  "requires_root_review": true,
+  "no_method_deleted": true,
+  "finalized": false
+}

@@ -1,0 +1,41 @@
+{
+  "purpose": "Postselected confirmation of two AUTO-solved/DENSITY-timeout cases; not a population speed estimate",
+  "cases": [
+    "OR5x500-0.25_9.dat-50",
+    "OR5x100-0.25_1.dat-0"
+  ],
+  "sequence": [
+    [
+      "auto",
+      0
+    ],
+    [
+      "density_only",
+      0
+    ],
+    [
+      "density_only",
+      1
+    ],
+    [
+      "auto",
+      1
+    ]
+  ],
+  "pin": "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e",
+  "source_commit": "f408ba96e0ec0f5cd60dd5718908a9388c5f1a65",
+  "manifest_sha256": "0698d24251169bdd2e0c9c5f0b8ba95ef97f2083f8871fdf0af3d3f1a5ccd7bd",
+  "validation_sha256": "ad21cc84aca8c38844adb88fe7a4d8b547aab69467214e80f0c469bcd0ab677b",
+  "ldd": "\tlinux-vdso.so.1 (0x00007ffe4a1f5000)\n\tlibhighs.so.1 => /home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e/libhighs.so.1 (0x00007efff5a1a000)\n\tlibstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007efff57df000)\n\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007efff57bf000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007efff5596000)\n\tlibz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007efff5578000)\n\tlibm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007efff5491000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007efff6226000)\n",
+  "input_hashes": {
+    "OR5x500-0.25_9.dat-50.aux": "cfd0de5f37af310f651bf26944a1d88a4c51acfc3dbfcf8e56c279b61ef8fd8b",
+    "OR5x500-0.25_9.dat-50.mps.gz": "51d98f5ea73991cb2a50385c5fe992ec08bc13b4e4b0e0277afec87d698d23da",
+    "OR5x100-0.25_1.dat-0.aux": "97bab5fc9c7fac51a48f9d60bef62a72012961613dd880808ab70369845a1445",
+    "OR5x100-0.25_1.dat-0.mps.gz": "6140f3372ad1b05d6ad1a5c717ffdeacf6f29286829b04961c96fc141cd7c10b"
+  },
+  "seconds": 300,
+  "jobs": 1,
+  "threads": 1,
+  "relaxation": "lp-lp",
+  "started_utc": "2026-11-04T13:46:17.705334+00:00"
+}
