@@ -1,0 +1,74 @@
+{
+  "lp_calls": 0,
+  "native_solves": 0,
+  "builds": 0,
+  "official_case_scans": 0,
+  "p": [
+    "3",
+    "2",
+    "1"
+  ],
+  "F": [
+    [
+      "1",
+      "1",
+      "1"
+    ]
+  ],
+  "b": [
+    "3/2"
+  ],
+  "leader_budget": "x0+x1+x2<=1/4",
+  "density_resource_cap": "2",
+  "x": [
+    "1/4",
+    "0",
+    "0"
+  ],
+  "y": [
+    "3/4",
+    "1/4",
+    "1/2"
+  ],
+  "lambda": [
+    "2"
+  ],
+  "eta": [
+    "1",
+    "0",
+    "0"
+  ],
+  "nu": [
+    "0",
+    "0",
+    "1"
+  ],
+  "sd_z": [
+    "3/4",
+    "0",
+    "0"
+  ],
+  "exact_relaxation_point_objective": "13/4",
+  "exact_true_optimum": "15/4",
+  "exact_sd_activity": "0",
+  "all_64_native_corner_aggregates_pass": true,
+  "mixed_row": "lambda_resource+y_low_profit<=2",
+  "exact_mixed_activity": "5/2",
+  "exact_violation": "1/2",
+  "true_KKT": {
+    "exact_profit": "15/4",
+    "resource_duals": [
+      "2"
+    ],
+    "exact_dual_objective": "15/4"
+  },
+  "positive_y_cube_KKT": {
+    "exact_profit": "2",
+    "resource_duals": [
+      "1"
+    ],
+    "exact_dual_objective": "2"
+  },
+  "scope": "Specified raw-box KKT relaxation, all individual pair hulls and FULL native SD EF OE1/OE2/C1/C2 families; not full facade/root equivalence, and no scalar critical-price floor included",
+  "novelty": "Elementary disjunctive convexification; no novelty claim"
+}

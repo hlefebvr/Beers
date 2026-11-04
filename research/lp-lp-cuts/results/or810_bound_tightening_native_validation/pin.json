@@ -1,0 +1,7 @@
+{
+  "pin": "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f",
+  "source_commit": "e51f7f84f386073d33cde653963e311486f19104",
+  "manifest_sha256": "0cc211773f68f6ddd50cbd62fa0203e6c9c8dd9c4e2824543c6f648f449d0437",
+  "validation_sha256": "496c53209914446f61978498b33c0b326c8edca9a6395b568b907591272cef43",
+  "ldd": "\tlinux-vdso.so.1 (0x00007ffe00307000)\n\tlibhighs.so.1 => /home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/libhighs.so.1 (0x00007f5cfc80b000)\n\tlibstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007f5cfc5d0000)\n\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007f5cfc5b0000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f5cfc387000)\n\tlibz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007f5cfc369000)\n\tlibm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f5cfc282000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007f5cfd020000)\n"
+}
