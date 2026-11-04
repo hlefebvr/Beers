@@ -81,6 +81,7 @@ HighsLp fixture() {
 }  // namespace
 
 int main() {
+  EnvGuard scale_off("HBS_SD_ROOT_AGG_EXACT_SCALE", "0");
   EnvGuard ef("HBS_SD_AGGREGATE_EF", "0");
   EnvGuard enabled("HBS_SD_AGGREGATE_ROWS", "1");
   EnvGuard mix("HBS_SD_GATE_MIX", "1");
@@ -126,5 +127,39 @@ int main() {
         "failed delivery registers no postsolve rows");
   check(data.ARvalue_.empty() && data.maxAbsRowCoef.empty(),
         "failed delivery does not rebuild propagation for uncommitted rows");
+  {
+    EnvGuard scale_on("HBS_SD_ROOT_AGG_EXACT_SCALE", "1");
+    HighsMipSolver scaled_solver(callback, options, base, solution);
+    scaled_solver.mipdata_ = std::make_unique<HighsMipSolverData>(scaled_solver);
+    auto& scaled_data = *scaled_solver.mipdata_;
+    scaled_data.presolvedModel = base;
+    scaled_data.feastol = 1e-6;
+    scaled_data.postSolveStack.initializeIndexMaps(0, 2);
+    scaled_solver.model_ = &scaled_data.presolvedModel;
+    const HighsInt added_scaled = addSdRootAggregateModelRows(scaled_data);
+    check(added_scaled > 0 && scaled_data.presolvedModel.num_row_ == added_scaled,
+          "enabled exact scaling reaches actual SD append and preserves the whole batch");
+    check(scaled_data.postSolveStack.getNumRowIndex() == added_scaled &&
+              scaled_data.maxAbsRowCoef.size() == size_t(added_scaled),
+          "scaled delivery registers actual rows and rebuilds propagation");
+    auto lp = scaled_data.presolvedModel;
+    lp.a_matrix_.ensureRowwise();
+    bool feasible = true, tiny_survived = false;
+    for (HighsInt r = 0; r < lp.num_row_; ++r) {
+      double activity = 0;
+      for (HighsInt k = lp.a_matrix_.start_[r]; k < lp.a_matrix_.start_[r + 1]; ++k) {
+        if (lp.a_matrix_.index_[k] == 0) {
+          activity += lp.a_matrix_.value_[k] * 2e9;
+          tiny_survived |= lp.a_matrix_.value_[k] > 1e-9 && lp.a_matrix_.value_[k] < 1e-7;
+        }
+      }
+      feasible &= activity >= lp.row_lower_[r] - 1e-9;
+    }
+    check(feasible && tiny_survived,
+          "actual scaled SD rows retain the tiny term and the original feasible reference point");
+    check(lp.col_lower_ == base.col_lower_ && lp.col_upper_ == base.col_upper_ &&
+              lp.col_cost_ == base.col_cost_ && lp.integrality_ == base.integrality_,
+          "scaled delivery preserves column boxes, objective and types");
+  }
   return failures ? 1 : 0;
 }

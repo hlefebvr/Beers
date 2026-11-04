@@ -358,6 +358,7 @@ namespace highs::bilevel
       Count add_native_diagonal_policy_root_cuts(Real wall_cap = kHighsInf);
       Count add_resource_price_cap_root_cut(Real wall_cap = kHighsInf);
       Count add_density_resource_price_root_cuts(Real wall_cap = kHighsInf);
+      Count add_other_resource_density_price_root_cuts(Real wall_cap = kHighsInf);
       Count add_conic_exchange_root_cuts(Real wall_cap = kHighsInf);
       Count add_response_root_cuts(Real bnb_time_limit, Count threads,
                                    Real wall_cap = kHighsInf);

@@ -23,6 +23,24 @@ if(BUILD_BILEVEL)
   # Mechanism isolation for the older experimental cut controls only.
   # General end-to-end cases below retain automatic density coverage.
   set(_packing_cut_control_env HBS_DENSITY_RESOURCE_PRICE_BOUND=0)
+  add_executable(hbs-test-other-resource-density-price-bound TestOtherResourceDensityPriceBound.cpp)
+  target_link_libraries(hbs-test-other-resource-density-price-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-other-resource-density-price-bound PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_other_resource_density_price_bound COMMAND hbs-test-other-resource-density-price-bound)
+  set_tests_properties(hbs_unit_other_resource_density_price_bound PROPERTIES TIMEOUT 60)
+  foreach(_other_density_mode lp-lp mip-lp)
+    set(_other_density_require [=[other-resource-density-price-bound.*matched=1]=])
+    if(_other_density_mode STREQUAL "mip-lp")
+      set(_other_density_require [=[other-resource-density-price-bound.*added=0.*requires lp-lp]=])
+    endif()
+    add_test(NAME "hbs_other_resource_density_${_other_density_mode}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_OTHER_RESOURCE_DENSITY_PRICE_BOUND=1
+        HBS_SD_ROOT_AGG_EXACT_SCALE=1
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+        --time-limit 30 --relaxation ${_other_density_mode} --threads 1 --require-optimal
+        --require "${_other_density_require}")
+  endforeach()
   add_executable(hbs-test-global-cut-menu TestGlobalCutMenu.cpp)
   target_link_libraries(hbs-test-global-cut-menu PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-global-cut-menu PRIVATE cxx_std_17)

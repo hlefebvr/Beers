@@ -94,8 +94,25 @@ HighsStatus appendSdRow(Highs& h, double rhs,
     highsLogUser(log_options, HighsLogType::kInfo,
                  "[sd-root-agg] exact delivery scaling: exponent=%d nnz=%d\n",
                  exponent, (int)indices.size());
-  return h.addRow(rhs, kHighsInf, (HighsInt)indices.size(), indices.data(),
-                  scaled.data());
+  const HighsInt row = h.getNumRow();
+  const auto status = h.addRow(rhs, kHighsInf, (HighsInt)indices.size(),
+                               indices.data(), scaled.data());
+  if (status != HighsStatus::kOk || h.getNumRow() != row + 1) return HighsStatus::kError;
+  // Check the stored row as well as the API status. The caller discards
+  // this entire model copy if the backend changed any prepared coefficient.
+  HighsInt rows = 0, nnz = 0, start = 0;
+  double lower = 0, upper = 0;
+  if (h.getRows(row, row, rows, &lower, &upper, nnz, nullptr, nullptr, nullptr) !=
+          HighsStatus::kOk || rows != 1 || nnz != (HighsInt)indices.size() ||
+      lower != rhs || upper != kHighsInf)
+    return HighsStatus::kError;
+  std::vector<HighsInt> stored_indices(nnz);
+  std::vector<double> stored_values(nnz);
+  if (h.getRows(row, row, rows, &lower, &upper, nnz, &start,
+                 stored_indices.data(), stored_values.data()) != HighsStatus::kOk)
+    return HighsStatus::kError;
+  return stored_indices == indices && stored_values == scaled ?
+      HighsStatus::kOk : HighsStatus::kError;
 }
 
 // REPORTING.  Everything tagged [sd-root-agg] that is NOT behind an HBS_*
