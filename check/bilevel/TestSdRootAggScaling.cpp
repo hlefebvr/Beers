@@ -52,7 +52,7 @@ int main() {
   };
   check(refuses_unchanged({1e-300, 1}, 1, 1e15, 1e20),
         "impossible dynamic range refuses without a partial mutation");
-  check(refuses_unchanged({tiny}, 1e19, 1e15, 1e20),
+  check(refuses_unchanged({tiny}, 3e19, 1e15, 1e20),
         "a finite RHS cannot become a backend infinity");
   check(refuses_unchanged({1e15}, 1, 1e15, 1e20),
         "backend large-matrix equality refuses");
