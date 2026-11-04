@@ -78,3 +78,24 @@ All 810 cases have historical finite reference intervals; 642 have at least one 
 The [complete postprocess record](postprocess-complete.json) reports a clear 2430-log archive, 56349398 bytes, SHA-256 `89093a9ccf3be209880c973c3134088c0411f3e3664e7f5f5d996d0b4ceb9e28`. The archive hash was independently checked while writing this report. [Archive manifest](archive-manifest.json) and [provenance](provenance.json) identify original paths and hashes, prospective plan/input bindings, exact analyses, native validation and quarantine review. The earlier archive `source.txt` filename expectation was repaired in bookkeeping without changing the sealed native pin, logs, measurements or flags.
 
 [Evaluation finalization](evaluation-finalization.json) records the committed 4058 quiet logs, nine parameter/provenance records, complete history reconciliation, and the 517-run/93334-instance static export. All 282 canonical historical runs and 226 task-only histories are preserved. The canonical database remains unchanged. Implementation and results are pushed on the dedicated branches in [solver PR48](https://github.com/thkleinert/highs-bilevel/pull/48) and [evaluation PR4](https://github.com/thkleinert/highs-bilevel-evaluation/pull/4). Existing prospective, paired, validation and quarantined reports remain intact.
+
+
+## AUTO exit gaps on the 160 timeouts
+
+The [complete timeout table](auto-unsolved-gaps.csv) retains final primal/dual bounds, gaps, nodes, phase times, producer rows and packing-only comparison gaps for every timeout. [Summary](auto-unsolved-gap-summary.json): mean gap 20.2224%, median 24.87%, range 0.0149–100%; 13 of 160 are at most 1%, and 42 are at most 5%. All 160 have feasible incumbents. Gaps use the final printed solver report, with stopping tolerance 0.01%.
+
+| Resources | Timeouts | Median gap | Maximum gap |
+|---:|---:|---:|---:|
+|4|21|1.95%|5.15%|
+|5|29|3.11%|7.32%|
+|9|30|28.08%|29.96%|
+|15|50|27.935%|100%|
+|29|30|28.485%|100%|
+
+All 1/2-resource cases solve. Of the timeouts, 140 have rho 0.25 and 20 have rho 0.50; none have rho 0.75. Fifty unresolved 4/5-resource cases receive vector objective rows but their price searches stop before completing coverage: 49 reach preparation limits and one reports a guarded auxiliary-solve rejection. Individual resource-dual caps do not close the joint complementarity relaxation. Eighty unresolved 250/500-item high-resource cases receive none of these new producer rows: density AUTO is limited to 128 items, and radial rows require their guarded certificate to close the gap. Ordinary SD/complementarity machinery still runs.
+
+Five 500-item cases retain dual bound 0 and 100% gap under current AUTO. The widened packing-only arm reduces those five gaps to 28.96–30.76%, but does not solve them. This identifies a coverage limitation and motivates a future controlled full-AUTO-plus-large-density experiment, rather than treating packing-only as a replacement.
+
+An illustrative 9-resource case, OR10x100-0.25_1.dat-0, has incumbent 18871.58234 by 3 seconds. After 635783 nodes at 300 seconds its lower bound is 14302.40507, leaving 24.21% gap. Proof progress is slow despite a good incumbent. Among 21 timeouts with historical optimal status evidence, AUTO's incumbents differ from the historical feasible upper bounds by at most 0.005657%; this does not independently certify all other optima.
+
+Two 29-resource cases, OR30x250-0.25_2.dat-0 and OR30x250-0.25_4.dat-0, use 299.8 seconds at the root and process 0 tree nodes. Their logs attribute nearly all of this time to PADM. The documented heuristic pool is soft and checked between engines; under deterministic effort budgeting its 15 second nominal pool is not a 15 second hard wall stop. This is a separate budget-allocation problem to investigate, not a cut-validity failure.

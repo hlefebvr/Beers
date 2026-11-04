@@ -1,0 +1,67 @@
+{
+  "scope": "AUTO timeouts only, 300 seconds, seed0; printed final native gaps",
+  "overall": {
+    "count": 160,
+    "min": 0.0149,
+    "median": 24.869999999999997,
+    "mean": 20.222418125,
+    "max": 100.0
+  },
+  "by_resources": {
+    "4": {
+      "count": 21,
+      "min": 0.48,
+      "median": 1.95,
+      "mean": 2.853,
+      "max": 5.15
+    },
+    "5": {
+      "count": 29,
+      "min": 0.0149,
+      "median": 3.11,
+      "mean": 3.5070310344827584,
+      "max": 7.32
+    },
+    "9": {
+      "count": 30,
+      "min": 23.33,
+      "median": 28.08,
+      "mean": 27.221333333333334,
+      "max": 29.96
+    },
+    "15": {
+      "count": 50,
+      "min": 3.17,
+      "median": 27.935000000000002,
+      "mean": 25.4308,
+      "max": 100.0
+    },
+    "29": {
+      "count": 30,
+      "min": 24.38,
+      "median": 28.485,
+      "mean": 32.85966666666667,
+      "max": 100.0
+    }
+  },
+  "at_most_gap_pct": {
+    "0.1": 1,
+    "1": 13,
+    "5": 42,
+    "10": 67,
+    "20": 70,
+    "50": 155
+  },
+  "all_have_finite_incumbents": true,
+  "no_new_producer_rows": 80,
+  "zero_dual_bound": 5,
+  "zero_tree_nodes": [
+    "OR30x250-0.25_4.dat-0",
+    "OR30x250-0.25_2.dat-0"
+  ],
+  "rho_counts": {
+    "0.25": 140,
+    "0.50": 20,
+    "0.75": 0
+  }
+}
