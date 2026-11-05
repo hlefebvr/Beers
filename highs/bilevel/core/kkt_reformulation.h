@@ -721,6 +721,10 @@ namespace highs::bilevel
         runHeuristics(HighsMipHeuristicCallPoint call_point,
                       const HighsCallbackOutput& data_out,
                       HighsCallbackInput& data_in) override;
+        bool responseIntersectionEnabled() const override;
+        bool responseFreeSet(const std::vector<double>& original_point,
+                             double wall_cap,
+                             HighsPackingResponseFreeSet& result) override;
       };
       HeurHookAdapter heur_hook_;
 

@@ -38,6 +38,26 @@
 
 #include "lp_data/HighsCallback.h"
 
+#include <string>
+#include <vector>
+
+// A caller-certified open bilevel-free polyhedron in ORIGINAL model
+// columns. Each facet is index/value * x < upper. Every feasible point of
+// the caller's original bilevel model must lie outside its interior.
+// The root separator maps these forms; a reporting objective is no proof.
+struct HighsPackingResponseFacet {
+  std::vector<HighsInt> index;
+  std::vector<double> value;
+  double upper = 0.;
+};
+struct HighsPackingResponseFreeSet {
+  std::vector<HighsPackingResponseFacet> facets;
+  std::vector<double> response;
+  HighsInt published_num_col = -1;
+  double lower_profit = 0., response_seconds = 0.;
+  std::string reason;
+};
+
 // The solver-chosen call points, mirroring where evaluateRootNode runs the
 // native heuristics (see HighsMipSolverData::evaluateRootNode /
 // rootSeparationRound):
@@ -69,6 +89,17 @@ class HighsMipHeuristicHook {
   // hook stops with Interrupt even when no first-point seed was published;
   // this is a stop request, never a solved/feasibility certificate.
   virtual bool stopAfterFirstRootLp() const { return false; }
+
+  // Optional packing-specific ROOT cut service, separate from candidate
+  // injection. Default false leaves ordinary MIP and existing hooks inert.
+  // The callback must independently certify raw follower feasibility and
+  // every original-space facet; wall_cap includes its complete work.
+  virtual bool responseIntersectionEnabled() const { return false; }
+  virtual bool responseFreeSet(const std::vector<double>&,
+                               double,
+                               HighsPackingResponseFreeSet&) {
+    return false;
+  }
 
   // data_out carries the published seed(s) and search state (bounds,
   // synthetic_ticks for deterministic budgeting); data_in is the injection

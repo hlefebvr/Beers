@@ -405,6 +405,8 @@ set(highs_sources
     mip/HighsTableauSeparator.cpp
     mip/HighsComplementarityBranching.cpp
     mip/HighsComplementarityCuts.cpp
+    mip/HighsPackingResponseIntersectionCuts.cpp
+    mip/HighsPackingResponseSeparator.cpp
     mip/HighsGlobalCutMenu.cpp
     mip/HighsLambdaCleanup.cpp
     mip/HighsLambdaProbe.cpp
@@ -443,6 +445,7 @@ set(highs_sources
     bilevel/core/density_resource_price_bound.cpp
     bilevel/core/other_resource_density_price_bound.cpp
     bilevel/core/packing_resource_response_cuts.cpp
+    bilevel/core/packing_response_intersection.cpp
     bilevel/core/resource_price_cap.cpp
     bilevel/core/resource_core_price_floor.cpp
     bilevel/core/packing_price_mixing_cuts.cpp
@@ -599,6 +602,8 @@ set(highs_headers
     mip/HighsTableauSeparator.h
     mip/HighsComplementarityBranching.h
     mip/HighsComplementarityCuts.h
+    mip/HighsPackingResponseIntersectionCuts.h
+    mip/HighsPackingResponseSeparator.h
     mip/HighsGlobalCutMenu.h
     lp_data/HighsGlobalCutMenu.h
     mip/HighsAuxiliarySolve.h
@@ -639,6 +644,7 @@ set(highs_headers
     bilevel/core/density_resource_price_bound.h
     bilevel/core/other_resource_density_price_bound.h
     bilevel/core/packing_resource_response_cuts.h
+    bilevel/core/packing_response_intersection.h
     bilevel/core/resource_price_cap.h
     bilevel/core/resource_core_price_floor.h
     bilevel/core/packing_price_mixing_cuts.h

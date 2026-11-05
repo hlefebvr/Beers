@@ -43,6 +43,7 @@
 #include <bilevel/data/highs_model_ops.h>
 #include <bilevel/core/bilevel_greedy.h>
 #include <bilevel/core/bilevel_rounding.h>
+#include <bilevel/core/packing_response_intersection.h>
 #include <bilevel/padm/padm_reformulation.h>
 #include <bilevel/padm/padm_heuristic.h>
 #include "bilevel/core/det_effort.hpp"
@@ -4551,6 +4552,49 @@ namespace highs::bilevel
       // header now only forward-declares KktHeuristics (for the friend
       // declaration), so its inline bodies could no longer construct the
       // complete type.  Here both types are complete.
+
+      bool
+      KktReformulation::HeurHookAdapter::responseIntersectionEnabled() const
+      {
+        return owner && owner->relaxation_mode_ == RelaxationMode::LP_LP &&
+            owner->response_certificate_data_ &&
+            util::hbs_env_on("HBS_PACKING_RESPONSE_INTERSECTION_CUTS", false);
+      }
+
+      bool
+      KktReformulation::HeurHookAdapter::responseFreeSet(
+          const std::vector<double>& original_point, double wall_cap,
+          HighsPackingResponseFreeSet& result)
+      {
+        result = HighsPackingResponseFreeSet();
+        if (!responseIntersectionEnabled() || !(wall_cap > 0) ||
+            original_point.size() != size_t(owner->model_.getNumCol()))
+          return false;
+        try {
+          const auto proof = packing_response_intersection::produce(
+              *owner->response_certificate_data_, original_point, wall_cap);
+          result.reason = proof.reason;
+          result.response_seconds = proof.seconds;
+          result.lower_profit = proof.lower_profit;
+          result.published_num_col = owner->model_.getNumCol();
+          if (!proof.valid) return false;
+          result.response = proof.response;
+          for (const auto& facet : proof.facets) {
+            HighsPackingResponseFacet mapped;
+            mapped.index.assign(facet.index.begin(), facet.index.end());
+            mapped.value = facet.value;
+            mapped.upper = facet.upper;
+            result.facets.push_back(std::move(mapped));
+          }
+          return !result.facets.empty();
+        } catch (const std::exception& error) {
+          result.reason = error.what();
+          return false;
+        } catch (...) {
+          result.reason = "packing response provider exception";
+          return false;
+        }
+      }
 
       void
       KktReformulation::HeurHookAdapter::runHeuristics(

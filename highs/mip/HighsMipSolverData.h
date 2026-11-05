@@ -168,6 +168,10 @@ struct HighsMipSolverData {
   // after a plunge completes and reads 0 for the entire first plunge.
   // Written serially before workers start; workers only read.
   bool root_eval_active_ = false;
+  // Shared solve-wide budget for the opt-in response separator. Keeping it
+  // here, rather than per separator object, prevents a restart refreshing it.
+  HighsInt packing_response_cut_calls_ = 0;
+  double packing_response_cut_seconds_ = 0.;
   // Deferred scalar delivery is opt-in metadata, never an environment read.
   // Snapshot remains on orig_model_; rows are rebuilt per presolve epoch.
   HighsInt deferred_floor_attempt_epoch_ = -1;

@@ -27,6 +27,8 @@
 #include "mip/HighsComplementarityCuts.h"
 #include "mip/HighsSdCapBoundCuts.h"
 #include "mip/HighsGlobalCutMenu.h"
+#include "mip/HighsMipHeuristicHook.h"
+#include "mip/HighsPackingResponseSeparator.h"
 
 // TEMPORARY INSTRUMENTATION (HBS_DEPTHSTAT=1): where in the tree do node
 // separation rounds happen, and where do they actually lift the node LP
@@ -113,6 +115,10 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
              mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
   }
+  if (compl_mode && !mipsolver.submip && mipsolver.options_mip_->threads == 1 &&
+      mipsolver.callback_ && mipsolver.callback_->mip_heuristic_hook &&
+      mipsolver.callback_->mip_heuristic_hook->responseIntersectionEnabled())
+    separators.emplace_back(new HighsPackingResponseSeparator(mipsolver));
   // Lazy capacity-bound tightening of the exact-SD McCormick rows: fires
   // only once an incumbent exists and re-fires on each improvement, so it
   // is inert until the primal side delivers. Self-gating on the published

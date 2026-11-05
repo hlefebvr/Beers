@@ -61,6 +61,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
         // Resolve automatic families before optimality-based presolve. Their
         // ordinary misses add neither a raw-data copy nor auxiliary work.
         if (util::hbs_env_on("HBS_RESPONSE_CUTS", false) ||
+            util::hbs_env_on("HBS_PACKING_RESPONSE_INTERSECTION_CUTS", false) ||
             util::hbs_env_on("HBS_PACKING_STRATEGY_CUTS", false) ||
             util::hbs_env_on("HBS_PACKING_PRECEDENCE", false) ||
             util::hbs_env_on("HBS_PACKING_AGGREGATE", false) ||
