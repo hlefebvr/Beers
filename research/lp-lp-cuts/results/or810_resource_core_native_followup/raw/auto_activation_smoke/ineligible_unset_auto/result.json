@@ -1,0 +1,9 @@
+{
+  "tag": "ineligible_unset_auto",
+  "returncode": 3,
+  "elapsed_seconds": 30.01285294443369,
+  "log_sha256": "d9b54087721a98fbe05bed8a5093d07c4554a3a362f5cc05a5425ae1f15892a6",
+  "status": "Time limit reached",
+  "root_relaxation": "45137.3",
+  "policy_diagnostics": []
+}

@@ -29,6 +29,37 @@ struct PriceRootPolicy {
 // Higher-resource automatic cached-primal use is restricted to LP-LP.
 PriceRootPolicy resolve_price(const util::InstanceData& raw, bool lp_lp);
 
+enum class ResourceCoreActivation { kAutomatic, kOff, kManual };
+
+// Unset/auto selects the provisional structural profile. All other values
+// retain the shared boolean parser's manual ON/OFF behavior.
+ResourceCoreActivation resource_core_activation();
+
+struct ResourceCoreRootPolicy {
+  bool enabled = false;
+  bool automatic = false;
+  bool matched = false;
+  int items = 0;
+  int resources = 0;
+  int budgets = 0;
+  int max_cores = 3;
+  int max_rows = 10;
+  int full_policy_trials = 8;
+  int probe_mode = 0;
+  // Keep the measured outer allowance; the producer independently caps its
+  // one full-resource search at three seconds, leaving publication reserve.
+  double seconds = 10.0;
+  double leader_ratio_upper = 0.0;
+  double max_resource_ratio_upper = 0.0;
+  std::string reason;
+};
+
+// Explicit OFF returns before any raw matrix parsing or child parsing.
+// Explicit ON retains legacy manual child settings and detailed producer
+// refusals. Automatic misses are silent and perform no auxiliary solves.
+ResourceCoreRootPolicy resolve_resource_core(const util::InstanceData& raw,
+                                           bool lp_lp);
+
 enum class ConicAutomaticProfile { kDisabled, kUnitOnly, kSlackRadial };
 
 // Release policy is deliberately held off until the complete eligible-class

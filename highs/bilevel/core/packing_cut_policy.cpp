@@ -1,14 +1,40 @@
 #include <bilevel/core/packing_cut_policy.h>
 
 #include <bilevel/core/conic_exchange_cuts.h>
+#include <bilevel/core/resource_core_price_floor.h>
 #include <bilevel/core/vector_price_bound.h>
 #include <bilevel/data/env_flag.hpp>
+#include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstdlib>
+#include <limits>
 
 namespace highs::bilevel::core::packing_cut_policy {
 namespace {
 constexpr const char* kParent = "HBS_VECTOR_PRICE_BOUND";
 constexpr const char* kPrimal = "HBS_VECTOR_PRICE_PRIMAL";
+constexpr const char* kResourceCore = "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS";
+
+bool at_most_one_third(const vector_price_bound::Row& row, double capacity,
+                      double& ratio_upper) {
+  const long double infinity = std::numeric_limits<long double>::infinity();
+  long double sum_lower = 0.;
+  for (const auto& entry : row) {
+    // The strict detector already requires positive finite coefficients and
+    // round-to-nearest IEEE arithmetic. Keep threshold admission conservative
+    // rather than rounding a borderline ratio into the automatic class.
+    if (sum_lower == 0.) sum_lower = entry.value;
+    else sum_lower = std::nextafter(sum_lower + entry.value, -infinity);
+  }
+  if (!(sum_lower > 0.) || !std::isfinite(sum_lower)) return false;
+  const long double ratio = std::nextafter((long double)capacity / sum_lower,
+                                           infinity);
+  ratio_upper = std::nextafter(static_cast<double>(ratio),
+                              std::numeric_limits<double>::infinity());
+  const long double triple_upper = std::nextafter(3.L * capacity, infinity);
+  return std::isfinite(ratio_upper) && triple_upper <= sum_lower;
+}
 }
 
 PriceRootPolicy resolve_price(const util::InstanceData& raw, bool lp_lp) {
@@ -96,6 +122,86 @@ PriceRootPolicy resolve_price(const util::InstanceData& raw, bool lp_lp) {
       !std::getenv("HBS_VECTOR_PRICE_COMPACT"))
     policy.compact_fallback_work_scale = std::getenv("HBS_VECTOR_PRICE_WORK_SCALE")
         ? policy.work_scale : 10;
+  return policy;
+}
+
+ResourceCoreActivation resource_core_activation() {
+  const char* value = std::getenv(kResourceCore);
+  if (!value) return ResourceCoreActivation::kAutomatic;
+  std::string word(value);
+  std::transform(word.begin(), word.end(), word.begin(),
+      [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (word == "auto") return ResourceCoreActivation::kAutomatic;
+  return util::hbs_env_on(kResourceCore, false) ?
+      ResourceCoreActivation::kManual : ResourceCoreActivation::kOff;
+}
+
+ResourceCoreRootPolicy resolve_resource_core(const util::InstanceData& raw,
+                                           bool lp_lp) {
+  ResourceCoreRootPolicy policy;
+  const auto activation = resource_core_activation();
+  if (activation == ResourceCoreActivation::kOff) {
+    policy.reason = "explicit resource-core parent disabled";
+    return policy;
+  }
+  if (activation == ResourceCoreActivation::kManual) {
+    policy.enabled = true;
+    policy.max_cores = resource_core_price_floor::core_limit();
+    policy.full_policy_trials = resource_core_price_floor::full_trial_limit();
+    policy.probe_mode = resource_core_price_floor::probe_mode();
+    policy.reason = "explicit resource-core activation; legacy manual children";
+    return policy;
+  }
+  if (!lp_lp) {
+    policy.reason = "automatic resource-core floor requires lp-lp";
+    return policy;
+  }
+  const int n = raw.ll_num_primal_vars;
+  if (n <= 0 || n > 500 || raw.ul_num_primal_vars != n ||
+      raw.num_primal_vars != 2*n || raw.ul_num_primal_constraints != 1 ||
+      raw.ll_num_primal_constraints < n ||
+      raw.ll_num_primal_constraints-n < 6 ||
+      raw.ll_num_primal_constraints-n > 32) {
+    policy.reason = "automatic resource-core dimension class refused";
+    return policy;
+  }
+  vector_price_bound::Settings detection;
+  detection.max_items = 500;
+  detection.max_resources = 32;
+  detection.max_leader_budgets = 1;
+  vector_price_bound::Data data;
+  std::string refusal;
+  policy.matched = vector_price_bound::detect(raw, data, refusal, detection);
+  if (!policy.matched) {
+    policy.reason = "automatic resource-core structure refused: " + refusal;
+    return policy;
+  }
+  policy.items = data.item_count;
+  policy.resources = int(data.follower_rows.size());
+  policy.budgets = int(data.leader_rows.size());
+  if (policy.budgets != 1 || policy.resources < 6 || policy.resources > 32 ||
+      !at_most_one_third(data.leader_rows[0], data.d[0],
+                         policy.leader_ratio_upper)) {
+    policy.reason = "automatic resource-core leader capacity class refused";
+    return policy;
+  }
+  for (size_t r = 0; r < data.follower_rows.size(); ++r) {
+    double ratio = 0.;
+    if (data.follower_rows[r].size() != size_t(n) ||
+        !at_most_one_third(data.follower_rows[r], data.b[r], ratio)) {
+      policy.reason = "automatic resource-core dense resource capacity class refused";
+      return policy;
+    }
+    policy.max_resource_ratio_upper = std::max(policy.max_resource_ratio_upper, ratio);
+  }
+  policy.enabled = policy.automatic = true;
+  policy.max_cores = 0;
+  policy.max_rows = 1;
+  // Child knobs remain manual controls. Automatic activation is exactly the
+  // provisional full-only profile, even if a manual child is inherited.
+  policy.full_policy_trials = 8;
+  policy.probe_mode = 0;
+  policy.reason = "PROVISIONAL automatic full-only tight-capacity single-budget packing floor";
   return policy;
 }
 

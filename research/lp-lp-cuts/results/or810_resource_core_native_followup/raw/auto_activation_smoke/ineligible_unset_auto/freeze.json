@@ -1,0 +1,25 @@
+{
+  "tag": "ineligible_unset_auto",
+  "instance": "OR30x250-0.50_7.dat-50",
+  "flags": {},
+  "binary": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104/bin/highs-bilevel",
+  "binary_sha256": "8a9b4c2610407dda10fb21637fc9a032cd3c5199b18982e470a0a126a0c2d130",
+  "seconds": 30,
+  "seed": 0,
+  "threads": 1,
+  "input_mps_sha256": "a427b9975097164aac7eb5d7e8c6137a2edc1383b25d21afff787c2c9e21f74b",
+  "aux_sha256": "4543c9459909e1836eeff1d119571430d197636da82a85dacd2824b719607936",
+  "cmd": [
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104/bin/highs-bilevel",
+    "-i",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or810/OR30x250-0.50_7.dat-50",
+    "-r",
+    "lp-lp",
+    "-t",
+    "30",
+    "-j",
+    "1",
+    "--seed",
+    "0"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "tag": "eligible_explicit_manual",
+  "returncode": 3,
+  "elapsed_seconds": 30.013156667351723,
+  "log_sha256": "b084c5aab2a2f3421699a10aa20ff0b7778f6533b628652a17c8ce9475a17fdb",
+  "status": "Time limit reached",
+  "root_relaxation": "14930.1",
+  "policy_diagnostics": [
+    "[resource-core-price-floor] matched=1 added=4 activation=manual provisional=0 full_rows=1 core_rows=3 reduced_added=3 cores=3 core_attempts=3 full_policy_trials=5 full_policy_lp_solves=35 full_policy_iterations=6289 final_capture=1 fallback_cores=1 probe_mode=0 configured_full_trials=8 full_policy_branches=30 full_uniform_floor=13644.859481553609 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=0 last_probe_resource_cost=4591.365068709677 full_floor=14930.10197248638 best_core_floor=19895.497430268151 policy_lp_solves=66 usage_lp_solves=83 usage_fallbacks=0 probes=4 captures=4 first_probe_objective=14930.101972486378 last_probe_objective=14930.101972486378 last_violation=2974.4950250454508 signed_penalties=0 inflated_tiny=0 iterations=8091 seconds=3.076583426 reason=bounded resource core price floors completed"
+  ]
+}

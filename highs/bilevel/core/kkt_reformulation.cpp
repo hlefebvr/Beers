@@ -58,6 +58,8 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             data_, relaxation_mode_ == RelaxationMode::LP_LP);
         const auto conic_policy = packing_cut_policy::resolve_conic(
             data_, relaxation_mode_ == RelaxationMode::LP_LP);
+        const auto resource_core_policy = packing_cut_policy::resolve_resource_core(
+            data_, relaxation_mode_ == RelaxationMode::LP_LP);
         // Resolve automatic families before optimality-based presolve. Their
         // ordinary misses add neither a raw-data copy nor auxiliary work.
         if (util::hbs_env_on("HBS_RESPONSE_CUTS", false) ||
@@ -74,7 +76,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             radial_value_cglp::enabled() ||
             packing_maximality_cuts::enabled() ||
             packing_price_mixing_cuts::enabled() ||
-            resource_core_price_floor::enabled() ||
+            resource_core_policy.enabled ||
             slack_clause_root_cuts::enabled() ||
             native_packing_policy_cuts::enabled() ||
             resource_price_cap::enabled() ||
@@ -1129,16 +1131,38 @@ KktReformulation::add_packing_price_mixing_root_cuts(Real wall_cap)
 KktReformulation::Count
 KktReformulation::add_resource_core_price_root_cuts(Real wall_cap)
       {
-        if (!resource_core_price_floor::enabled()) return 0;
+        if (packing_cut_policy::resource_core_activation() ==
+            packing_cut_policy::ResourceCoreActivation::kOff) return 0;
         if (relaxation_mode_ != RelaxationMode::LP_LP) {
-          std::cout << "[resource-core-price-floor] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          if (resource_core_price_floor::enabled())
+            std::cout << "[resource-core-price-floor] matched=0 added=0 reason=requires lp-lp relaxation\n";
           return 0;
         }
         if (!response_certificate_data_) return 0;
+        const auto policy = packing_cut_policy::resolve_resource_core(
+            *response_certificate_data_, true);
+        if (!policy.enabled) return 0;
+        if (policy.automatic) {
+          std::ostringstream out;
+          out << std::setprecision(17)
+              << "[packing-resource-floor-policy] activation=auto provisional=1"
+              << " items=" << policy.items << " resources=" << policy.resources
+              << " leader_budgets=" << policy.budgets
+              << " leader_ratio_upper=" << policy.leader_ratio_upper
+              << " max_resource_ratio_upper=" << policy.max_resource_ratio_upper
+              << " cores=" << policy.max_cores << " rows=" << policy.max_rows
+              << " outer_seconds=" << policy.seconds << " full_policy_seconds=3"
+              << " reason=" << policy.reason << '\n';
+          std::cout << out.str();
+        }
         resource_core_price_floor::Settings settings;
-        settings.max_cores = resource_core_price_floor::core_limit();
-        settings.full_policy_trials = resource_core_price_floor::full_trial_limit();
-        settings.probe_mode = resource_core_price_floor::probe_mode();
+        settings.activation_override = settings.activate = true;
+        settings.automatic = policy.automatic;
+        settings.time_limit = policy.seconds;
+        settings.max_cores = policy.max_cores;
+        settings.max_rows = policy.max_rows;
+        settings.full_policy_trials = policy.full_policy_trials;
+        settings.probe_mode = policy.probe_mode;
         // Reduced-core guarantees are conditional on their price penalties;
         // they must never populate radial_certified_floor_ or another global floor.
         return resource_core_price_floor::add_root_cuts(model_,

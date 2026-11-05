@@ -1,0 +1,12 @@
+{
+  "tag": "eligible_unset_auto",
+  "returncode": 3,
+  "elapsed_seconds": 30.011892467737198,
+  "log_sha256": "926a30aa38ab6ff1cacf463d91dcb87962d08b5c49b23fa381b5b15aa4be508c",
+  "status": "Time limit reached",
+  "root_relaxation": "14930.1",
+  "policy_diagnostics": [
+    "[packing-resource-floor-policy] activation=auto provisional=1 items=100 resources=29 leader_budgets=1 leader_ratio_upper=0.25000464278418488 max_resource_ratio_upper=0.25001054362953906 cores=0 rows=1 outer_seconds=10 full_policy_seconds=3 reason=PROVISIONAL automatic full-only tight-capacity single-budget packing floor",
+    "[resource-core-price-floor] matched=1 added=1 activation=auto provisional=1 full_rows=1 core_rows=0 reduced_added=0 cores=0 core_attempts=0 full_policy_trials=5 full_policy_lp_solves=35 full_policy_iterations=6290 final_capture=0 fallback_cores=0 probe_mode=0 configured_full_trials=8 full_policy_branches=30 full_uniform_floor=13644.859481553609 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=nan last_probe_resource_cost=nan full_floor=14930.10197248638 best_core_floor=0 policy_lp_solves=35 usage_lp_solves=0 usage_fallbacks=0 probes=0 captures=0 first_probe_objective=nan last_probe_objective=nan last_violation=0 signed_penalties=0 inflated_tiny=0 iterations=6290 seconds=3.0019849590000001 reason=bounded resource core price floors completed"
+  ]
+}

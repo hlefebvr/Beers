@@ -8,6 +8,10 @@
 class Highs;
 namespace highs::bilevel::core::resource_core_price_floor {
 struct Settings {
+  // Resolved KKT policy. Direct callers retain the explicit manual gate.
+  bool activation_override = false;
+  bool activate = false;
+  bool automatic = false;
   double time_limit = 10.;
   double probe_time_limit = .5;
   int max_cores = 3;
@@ -92,6 +96,8 @@ struct NativeFirstLpResult {
 // immediate-stop hook prevents any post-first re-solve, including empty seeds.
 // At most1s per call; native MIP iterations are reported, never direct-LP capped.
 NativeFirstLpResult capture_native_first_lp(Highs& target, double wall_cap = .5);
+// Explicit manual activation only; automatic admission belongs to the raw
+// packing policy and is passed through Settings by KktReformulation.
 bool enabled();
 int core_limit();
 int full_trial_limit();

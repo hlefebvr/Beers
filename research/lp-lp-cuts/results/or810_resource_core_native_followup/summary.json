@@ -1,6 +1,6 @@
 {
   "scope": "targeted native LP-LP resource-core price-floor follow-up; 300s per run",
-  "pin": "lp-or810-intersection-c6ea100c4 for baseline/c6 runs; one separate local build with max_items raised from250 to500 for the zero-bound OR30x500 arm",
+  "pin": "lp-or810-intersection-c6ea100c4 for baseline/c6 runs; separate local build with max_items raised from250 to500 for the zero-bound OR30x500 arms",
   "runs": [
     {
       "tag": "or10x250_q25_hard",
@@ -295,6 +295,61 @@
         "dual": 0.0,
         "gap_pct": 100.0,
         "nodes": 102218.0
+      }
+    },
+    {
+      "tag": "or30x500_zero_onebudget_all",
+      "instance": "OR30x500-0.25_10.dat-0",
+      "source_commit": "3a34bb3e6 plus max_items=500 edit",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104/bin/highs-bilevel",
+      "input_mps_sha256": "653a6f30829f005ea8cffca0a252bf6c198d46058a74fa64022a19a0e29954d5",
+      "aux_sha256": "9d42ca8d3943acdc796c0d0d0ec0844d03a2268a89ccf9cda3d0a6c4fa719811",
+      "log_sha256": "1388358e5037ea04a7e30ec46cffa6f83514535634c060807cc2a4e77b73e31f",
+      "status": "Time limit reached",
+      "primal": "97084.9348688",
+      "dual": "69781.0711322",
+      "root": "69781.1",
+      "nodes": "83028",
+      "resource_core": "[resource-core-price-floor] matched=1 added=4 full_rows=1 core_rows=3 reduced_added=3 cores=3 core_attempts=3 full_policy_trials=3 full_policy_lp_solves=33 full_policy_iterations=9439 final_capture=1 fallback_cores=1 probe_mode=0 configured_full_trials=8 full_policy_branches=30 full_uniform_floor=69781.07113215432 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=0 last_probe_resource_cost=29412.254115598014 full_floor=69781.07113215432 best_core_floor=102600.15263499683 policy_lp_solves=64 usage_lp_solves=83 usage_fallbacks=0 probes=4 captures=4 first_probe_objective=69781.071132154306 last_probe_objective=69781.071132154306 last_violation=22325.819180624469 signed_penalties=0 inflated_tiny=0 iterations=17689 seconds=4.3202692259999997 reason=bounded resource core price floors completed",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 97096.6162718,
+        "dual": 0.0,
+        "gap_pct": 100.0,
+        "nodes": 75981.0
+      }
+    },
+    {
+      "tag": "or30x500_zero_onebudget_full",
+      "instance": "OR30x500-0.25_10.dat-0",
+      "source_commit": "3a34bb3e6 plus max_items=500 edit",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1",
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES": "0"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104/bin/highs-bilevel",
+      "input_mps_sha256": "653a6f30829f005ea8cffca0a252bf6c198d46058a74fa64022a19a0e29954d5",
+      "aux_sha256": "9d42ca8d3943acdc796c0d0d0ec0844d03a2268a89ccf9cda3d0a6c4fa719811",
+      "log_sha256": "aa1725b0ead2f3151b5d25a1ee847a0e526104a17fc6f2a82fbd008f2ea8e1c2",
+      "status": "Time limit reached",
+      "primal": "96845.1601703",
+      "dual": "69781.0711322",
+      "root": "69781.1",
+      "nodes": "80648",
+      "resource_core": "[resource-core-price-floor] matched=1 added=1 full_rows=1 core_rows=0 reduced_added=0 cores=0 core_attempts=0 full_policy_trials=3 full_policy_lp_solves=33 full_policy_iterations=9439 final_capture=0 fallback_cores=0 probe_mode=0 configured_full_trials=8 full_policy_branches=30 full_uniform_floor=69781.07113215432 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=nan last_probe_resource_cost=nan full_floor=69781.07113215432 best_core_floor=0 policy_lp_solves=33 usage_lp_solves=0 usage_fallbacks=0 probes=0 captures=0 first_probe_objective=nan last_probe_objective=nan last_violation=0 signed_penalties=0 inflated_tiny=0 iterations=9439 seconds=3.2085938189999998 reason=bounded resource core price floors completed",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 97096.6162718,
+        "dual": 0.0,
+        "gap_pct": 100.0,
+        "nodes": 75981.0
       }
     }
   ]

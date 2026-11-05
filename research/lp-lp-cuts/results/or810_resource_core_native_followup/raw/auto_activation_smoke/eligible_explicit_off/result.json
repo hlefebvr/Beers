@@ -1,0 +1,9 @@
+{
+  "tag": "eligible_explicit_off",
+  "returncode": 3,
+  "elapsed_seconds": 30.014512471854687,
+  "log_sha256": "680d0f83671f4d997232588f23216390a2879b32ab68c376c13ab037027a29d3",
+  "status": "Time limit reached",
+  "root_relaxation": "13044.2",
+  "policy_diagnostics": []
+}

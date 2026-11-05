@@ -1,0 +1,118 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         300 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_RESOURCE_CORE_PRICE_FLOOR_CORES, HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS
+
+Instance
+  File               /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or810/OR30x500-0.25_10.dat-0.mps.gz
+  Upper level        500 vars (500 cont, 0 int, 0 bin), 1 rows
+  Lower level        500 vars (500 cont, 0 int, 0 bin), 529 rows
+0.01s / 0.01s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dominated bnds   500 (lb 0, ub 500)
+    Pairs removed    500
+0.00s / 0.01s total
+
+Single-level Reformulation
+  Model              1030 rows, 2529 cols, 32000 nonzeros, 1029 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 1e+03]   cost [4e+02, 1e+03]
+                     bound  [1e+00, 1e+03]   rhs  [1e+00, 7e+04]
+  SD template        500 links, compl forms on, protected
+[radial-policy-bound] matched=1 branches=30/30 added=0 queued=0 delivery=early automatic_exact=1 automatic_companion=0 upper=97059.5 lower=69781.1 lp_solves=72 iterations=10831 seconds=0.298071 reason=automatic radial certificate does not close guarded continuous-leader gap
+[resource-core-price-floor] matched=1 added=1 full_rows=1 core_rows=0 reduced_added=0 cores=0 core_attempts=0 full_policy_trials=3 full_policy_lp_solves=33 full_policy_iterations=9439 final_capture=0 fallback_cores=0 probe_mode=0 configured_full_trials=8 full_policy_branches=30 full_uniform_floor=69781.07113215432 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=nan last_probe_resource_cost=nan full_floor=69781.07113215432 best_core_floor=0 policy_lp_solves=33 usage_lp_solves=0 usage_fallbacks=0 probes=0 captures=0 first_probe_objective=nan last_probe_objective=nan last_violation=0 signed_penalties=0 inflated_tiny=0 iterations=9439 seconds=3.2085938189999998 reason=bounded resource core price floors completed
+  Presolve           1031 rows, 2029 cols, 32000 nonzeros, 1029 compl. pairs (0.01s)
+  Compl. presolve    500 column (500 kept), 529 row (529 kept) (0.00s)
+  SD root block      500 links after remap: EF: no aggregated row; 3 corner rows appended [remap 0.00s, probe 0.01s, EF 0.24s]
+3.78s / 3.79s total
+
+Root
+  Relaxation         69781.1 (635 dual simplex iterations, 0.04s)
+  Heuristics                objective   time(s)
+    Completion            113644.6592    0.0081
+    Polish                108820.9213    0.0288
+    PADM                  100271.0651    0.7123
+    Completion (alt)      118092.4669    0.0045
+    Polish (alt)                   --    0.0118
+  * PADM (alt)            97096.61627    0.1136
+    CLNS                           --    0.3356
+  Separation         5 rounds, 10 cuts in LP model, objective 69781.1 (0.03s)
+  Compl. probe       0 sides decided (0.53s)
+1.82s / 5.61s total
+
+Branch-and-bound
+[padm-node] run 1: improved incumbent to 97072.2 (0.388062s, pool 0.388062/15s)
+[padm-node] run 2: improved incumbent to 97040.6 (0.54006s, pool 0.928122/15s)
+[padm-node] run 3: improved incumbent to 97024.3 (0.45955s, pool 1.38767/15s)
+[padm-node] run 7: improved incumbent to 96993.2 (0.435876s, pool 5.11522/15s)
+[padm-node] run 8: improved incumbent to 96903.6 (0.307744s, pool 5.42296/15s)
+[padm-node] run 9: improved incumbent to 96863.8 (0.267704s, pool 5.69067/15s)
+[padm-node] run 10: improved incumbent to 96845.2 (0.330938s, pool 6.0216/15s)
+    Time    Nodes     Open     Incumbent         Bound       Follower      Gap
+  A   5s        0        1   97096.61627   69781.07113   -97096.61627   28.13%
+  A  10s      692      686   97072.19864   69781.07113   -97072.19864   28.11%
+  A  10s      692      686    97040.5933   69781.07113    -97040.5933   28.09%
+  A  10s      692      686   97024.33181   69781.07113   -97024.33181   28.08%
+  A  14s    1,012    1,004   96993.20092   69781.07113   -96993.20092   28.06%
+  A  14s    1,012    1,002   96903.63419   69781.07113   -96903.63419   27.99%
+  A  15s    1,012    1,001   96863.83305   69781.07113   -96863.83305   27.96%
+  A  15s    1,012    1,001   96845.16017   69781.07113   -96845.16017   27.95%
+    300s   80,648   80,115   96845.16017   69781.07113   -96845.16017   27.95%
+294.39s / 300.00s total
+
+Solving report
+  Status             Time limit reached
+  Primal bound       96845.1601703
+  Dual bound         69781.0711322
+  Gap                27.95% (tolerance: 0.01%)
+  P-D integral       82.5380550507
+  Solution status    feasible
+                     96845.1601703 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             300.00s total
+    Preparation      3.52s
+    Presolve         0.01s
+    Root             1.48s
+    Branch & bound   294.73s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              80648
+  Repair LPs         0
+  LP iterations      1080512
+  Synthetic ticks    90704725375
+                     0 (strong br.)
+                     135 (separation)
+                     1781 (heuristics)
+  Cuts               149
+                     149 Complementarity (269 calls)
+                       149 intersection (root, pooled)
+  Heuristics         16
+    Completion       1
+    Polish           1
+    PADM             1
+    Completion (alt) 1
+    Polish (alt)     1
+    PADM (alt)       1
+    PADM (nodes)     10

@@ -1,6 +1,8 @@
 #include <bilevel/core/resource_core_price_floor.h>
 #include <bilevel/core/optimized_radial_bound.h>
 #include <bilevel/core/packing_price_mixing_cuts.h>
+#include <bilevel/core/packing_cut_policy.h>
+#include <bilevel/data/aux_lp.h>
 #include <bilevel/data/env_flag.hpp>
 #include <Highs.h>
 #include "mip/HighsAuxiliarySolve.h"
@@ -273,7 +275,10 @@ NativeFirstLpResult capture_native_first_lp(Highs& target,double wall_cap) {
   if(!result.valid) result.point.clear();
   return result;
 }
-bool enabled() { return util::hbs_env_on("HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS",false); }
+bool enabled() {
+  return packing_cut_policy::resource_core_activation() ==
+      packing_cut_policy::ResourceCoreActivation::kManual;
+}
 int core_limit() {
   const char* p=std::getenv("HBS_RESOURCE_CORE_PRICE_FLOOR_CORES"); if(!p || !*p) return 3;
   char* end=nullptr; const long count=std::strtol(p,&end,10);
@@ -291,7 +296,9 @@ int probe_mode() {
 }
 Stats add_root_cuts(Highs& target,const util::InstanceData& raw,const util::InstanceData& built,
     int first,double wall_cap,const Settings& settings) {
-  Stats stats; stats.probe_mode=settings.probe_mode; stats.enabled=enabled(); if(!stats.enabled) return stats;
+  Stats stats; stats.probe_mode=settings.probe_mode;
+  stats.enabled=settings.activation_override ? settings.activate : enabled();
+  if(!stats.enabled) return stats;
   const auto start=Clock::now();
   auto finish=[&](const std::string& why) {
     stats.reason=why; stats.seconds=elapsed(start);
@@ -306,6 +313,8 @@ Stats add_root_cuts(Highs& target,const util::InstanceData& raw,const util::Inst
     }
     std::ostringstream summary; summary << std::setprecision(17);
     summary << "[resource-core-price-floor] matched=" << stats.matched << " added=" << stats.added
+      << " activation=" << (settings.automatic?"auto":"manual")
+      << " provisional=" << int(settings.automatic)
       << " full_rows=" << stats.full_rows << " core_rows=" << stats.core_rows << " reduced_added=" << stats.core_rows
       << " cores=" << stats.cores << " core_attempts=" << stats.cores
       << " full_policy_trials=" << stats.full_policy_trials << " full_policy_lp_solves=" << stats.full_policy_lp_solves
@@ -327,6 +336,11 @@ Stats add_root_cuts(Highs& target,const util::InstanceData& raw,const util::Inst
       << " inflated_tiny=" << stats.inflated_tiny << " iterations=" << stats.simplex_iterations
       << " seconds=" << stats.seconds << " reason=" << why << '\n'; std::cout << summary.str(); return stats;
   };
+  if(settings.automatic && (settings.max_cores!=0 || settings.max_rows!=1 ||
+      settings.probe_mode!=0 || settings.full_policy_trials!=8))
+    return finish("provisional automatic resource-core profile must be full-only");
+  if(settings.automatic && util::aux_lp_backend(target)!=LpBackendKind::kHiGHS)
+    return finish("provisional automatic resource-core profile requires native HiGHS auxiliary backend");
   if(!ieee() || !std::isfinite(settings.time_limit) || settings.time_limit<=0 || std::isnan(wall_cap) || wall_cap<=0 ||
      !std::isfinite(settings.probe_time_limit) || settings.probe_time_limit<=0 || settings.max_cores<0 || settings.max_cores>3 ||
      settings.max_rows<=0 || settings.max_policy_trials<0 || settings.full_policy_trials<0 || settings.full_policy_trials>8 ||

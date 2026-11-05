@@ -19,22 +19,23 @@ process is active.
   reduced cores but still lagged the flag-off control. A near-solved OR5x250
   case gained only4.63 dual units.
 - The cut is still default off and requires a manual environment flag. A
-  one-budget / many-resource / low-capacity-ratio auto gate is only a proposal;
-  the small one-seed cohort does not justify enabling it.
+  provisional automatic path has now been implemented on this branch: an
+  unset flag admits only one-budget, many-resource, low-capacity-ratio models
+  and adds the full floor only. A30-second smoke confirms eligible
+  activation, multi-budget exclusion and explicit0 disable. Full eligible
+  on/off runs and repeat seeds remain outstanding.
 
 See [`README.md`](README.md) for matched data, controls and raw log links.
 
 ## Resume plan
 
 1. Recheck quota after reset, then continue with the same GPT-6.1-Sol agent.
-2. Investigate an automatic profitability gate using raw structure and
-   pre-existing objective bounds; do not key on filenames.
-3. Consider a second zero-dual OR29x500 sample and a same-structure repeat
-   seed to measure reproducibility. The500-item change is built and exercised
-   once, not broadly validated.
-4. Only after matched samples, decide whether the default AUTO path should
-   enable the full-only producer for a detected subset. Keep reduced cores
-   optional unless they add measured bound value.
+2. Run paired 300s off/on comparisons over the full eligible structural
+   class, including500-item cases; repeat seeds on the strongest cases.
+3. Check the eligible OR810 inventory and one-third ratio boundary, including
+   explicit disable/force controls.
+4. Review whether any additional solved instances result; current evidence
+   is significant bound tightening but no additional solves.
 5. Continue investigating bound tightening for the remaining OR timeouts.
 
 No merge has been performed.
