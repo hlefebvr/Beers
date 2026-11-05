@@ -29,6 +29,7 @@
 #include <bilevel/core/resource_price_cap.h>
 #include <bilevel/core/density_resource_price_bound.h>
 #include <bilevel/core/other_resource_density_price_bound.h>
+#include <bilevel/core/packing_resource_response_cuts.h>
 #include <bilevel/core/packing_cut_policy.h>
 #include <bilevel/core/conic_exchange_cuts.h>
 
@@ -77,6 +78,7 @@ KktReformulation::KktReformulation(std::string mps_filename, std::string aux_fil
             native_packing_policy_cuts::enabled() ||
             resource_price_cap::enabled() ||
             other_resource_density_price_bound::enabled() ||
+            packing_resource_response_cuts::enabled() ||
             density_resource_price_bound::enabled_for(
                 data_, relaxation_mode_ == RelaxationMode::LP_LP) ||
             (relaxation_mode_ == RelaxationMode::LP_LP && conic_policy.has_work()) ||
@@ -1178,6 +1180,36 @@ KktReformulation::add_resource_price_cap_root_cut(Real wall_cap)
         settings.mode = resource_price_cap::guidance_mode();
         return resource_price_cap::add_root_cut(model_,
             *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings).added;
+      }
+
+KktReformulation::Count
+KktReformulation::add_packing_resource_response_root_cuts(Real wall_cap)
+      {
+        if (!packing_resource_response_cuts::enabled()) return 0;
+        if (relaxation_mode_ != RelaxationMode::LP_LP) {
+          std::cout << "[packing-resource-response-cuts] matched=0 added=0 reason=requires lp-lp relaxation\n";
+          return 0;
+        }
+        if (!response_certificate_data_) return 0;
+        packing_resource_response_cuts::Settings settings;
+        settings.enabled = true;
+        const auto stats = packing_resource_response_cuts::add_root_cuts(
+            model_, *response_certificate_data_, data_, first_dual_var_idx_, wall_cap, settings);
+        std::ostringstream out;
+        out << std::setprecision(17)
+            << "[packing-resource-response-cuts] matched=" << stats.matched
+            << " added=" << stats.added << " omitted_tiny=" << stats.omitted_tiny
+            << " lp_solves=0 seconds=" << stats.seconds << " reason=" << stats.reason << '\n';
+        for (const auto& row : stats.rows) {
+          const auto& proof = stats.certificate.items[row.item];
+          out << "[packing-resource-response-row] item=" << row.item
+              << " follower_column=" << row.follower_column
+              << " resource_upper=" << proof.resource_upper
+              << " response_coefficient=" << proof.response_coefficient
+              << " rhs=" << row.rhs << " nnz=" << row.columns.size() << '\n';
+        }
+        std::cout << out.str();
+        return stats.added;
       }
 
 KktReformulation::Count

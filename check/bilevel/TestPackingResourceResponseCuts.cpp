@@ -67,19 +67,28 @@ void build(Highs& h, const util::InstanceData& raw) {
     check(h.addComplementarityPair(2 + i, 4 + raw.lb_dual_pos(i), false) == HighsStatus::kOk,
           "register genuine lower complementarity");
 }
-bool linear_feasible(const Highs& h, const std::vector<double>& point) {
+bool linear_feasible(const Highs& h, const std::vector<double>& point,
+                     bool check_pairs = false) {
   auto lp = h.getLp();
   lp.a_matrix_.ensureRowwise();
   if (point.size() != size_t(lp.num_col_)) return false;
   for (int i = 0; i < lp.num_col_; ++i)
     if (point[i] < lp.col_lower_[i] - 1e-12 || point[i] > lp.col_upper_[i] + 1e-12)
       return false;
+  std::vector<double> activity(lp.num_row_, 0.);
   for (int r = 0; r < lp.num_row_; ++r) {
-    double activity = 0.;
     for (auto k = lp.a_matrix_.start_[r]; k < lp.a_matrix_.start_[r + 1]; ++k)
-      activity += lp.a_matrix_.value_[k] * point[lp.a_matrix_.index_[k]];
-    if (activity < lp.row_lower_[r] - 1e-12 || activity > lp.row_upper_[r] + 1e-12)
+      activity[r] += lp.a_matrix_.value_[k] * point[lp.a_matrix_.index_[k]];
+    if (activity[r] < lp.row_lower_[r] - 1e-12 || activity[r] > lp.row_upper_[r] + 1e-12)
       return false;
+  }
+  if (check_pairs) {
+    for (const auto& pair : lp.bilevel_.pairs)
+      if (std::abs((point[pair.first] - pair.bound_val) * point[pair.second]) > 1e-12)
+        return false;
+    for (const auto& pair : lp.bilevel_.row_pairs)
+      if (std::abs((activity[pair.first] - pair.bound_val) * point[pair.second]) > 1e-12)
+        return false;
   }
   return true;
 }
@@ -121,12 +130,13 @@ int main() {
   std::vector<double> valid(h.getNumCol(), 0.);
   valid[1] = .5; valid[2] = .5; valid[3] = 1.;
   valid[4] = 2.; valid[5] = 1.;
-  check(linear_feasible(h, valid), "attained exact positive-y KKT witness is linearly feasible");
+  check(linear_feasible(h, valid, true), "attained exact witness satisfies actual KKT rows and all complementarity");
   std::vector<double> witness(h.getNumCol(), 0.);
   witness[0] = .5; witness[2] = 1.; witness[3] = .5;
   witness[4] = 1.25; witness[5] = .875; witness[7] = .875;
   witness[4 + raw.lb_dual_pos(1)] = .75;
-  check(linear_feasible(h, witness), "strictness point satisfies actual KKT linear rows");
+  check(linear_feasible(h, witness) && !linear_feasible(h, witness, true),
+        "strictness point satisfies actual KKT linear rows while violating lower complementarity");
   check(!response::add_root_cuts(h, raw, raw, 4).enabled && h.getNumRow() == rows,
         "default direct-call setting does no work or mutation");
   response::Settings settings;
@@ -135,7 +145,7 @@ int main() {
   check(added.matched && added.added == 1 && h.getNumRow() == rows + 1 &&
             added.resource_columns == std::vector<int>({5, 7}),
         "one actual all-resource row uses nonprefix dual mapping");
-  check(linear_feasible(h, valid) && !linear_feasible(h, witness),
+  check(linear_feasible(h, valid, true) && !linear_feasible(h, witness),
         "actual published row retains a KKT point and cuts the pair-hull-feasible relaxation point");
   auto lp = h.getLp();
   lp.a_matrix_.ensureRowwise();

@@ -442,6 +442,7 @@ set(highs_sources
     bilevel/core/quantitative_recourse_policy.cpp
     bilevel/core/density_resource_price_bound.cpp
     bilevel/core/other_resource_density_price_bound.cpp
+    bilevel/core/packing_resource_response_cuts.cpp
     bilevel/core/resource_price_cap.cpp
     bilevel/core/resource_core_price_floor.cpp
     bilevel/core/packing_price_mixing_cuts.cpp
@@ -637,6 +638,7 @@ set(highs_headers
     bilevel/core/quantitative_recourse_policy.h
     bilevel/core/density_resource_price_bound.h
     bilevel/core/other_resource_density_price_bound.h
+    bilevel/core/packing_resource_response_cuts.h
     bilevel/core/resource_price_cap.h
     bilevel/core/resource_core_price_floor.h
     bilevel/core/packing_price_mixing_cuts.h

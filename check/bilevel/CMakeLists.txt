@@ -23,6 +23,24 @@ if(BUILD_BILEVEL)
   # Mechanism isolation for the older experimental cut controls only.
   # General end-to-end cases below retain automatic density coverage.
   set(_packing_cut_control_env HBS_DENSITY_RESOURCE_PRICE_BOUND=0)
+  add_executable(hbs-test-packing-resource-response TestPackingResourceResponseCuts.cpp)
+  target_link_libraries(hbs-test-packing-resource-response PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-packing-resource-response PRIVATE cxx_std_17)
+  add_test(NAME hbs_unit_packing_resource_response COMMAND hbs-test-packing-resource-response)
+  set_tests_properties(hbs_unit_packing_resource_response PROPERTIES TIMEOUT 60)
+  foreach(_response_mode lp-lp mip-lp)
+    set(_response_require [=[packing-resource-response-cuts.*matched=1]=])
+    if(_response_mode STREQUAL "mip-lp")
+      set(_response_require [=[packing-resource-response-cuts.*added=0.*requires lp-lp]=])
+    endif()
+    add_test(NAME "hbs_packing_resource_response_${_response_mode}"
+      COMMAND ${CMAKE_COMMAND} -E env HBS_PACKING_RESOURCE_RESPONSE_CUTS=1
+        HBS_SD_ROOT_AGG_EXACT_SCALE=1
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}" --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/experimental-cuts/radial_policy_tworesources"
+        --time-limit 30 --relaxation ${_response_mode} --threads 1 --require-optimal
+        --require "${_response_require}")
+  endforeach()
   add_executable(hbs-test-other-resource-density-price-bound TestOtherResourceDensityPriceBound.cpp)
   target_link_libraries(hbs-test-other-resource-density-price-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-other-resource-density-price-bound PRIVATE cxx_std_17)

@@ -426,6 +426,11 @@ HiGHSBilevelSolver::add_root_cuts(const Options& options,
           std::chrono::duration<Real>(std::chrono::steady_clock::now() -
                                      time_start_).count()));
         stamp_phase(prep_phases, "other-resource density price bounds");
+        problem_.add_packing_resource_response_root_cuts(std::max(Real(0),
+          options.time_limit() - problem_.construction_time() -
+          std::chrono::duration<Real>(std::chrono::steady_clock::now() -
+                                     time_start_).count()));
+        stamp_phase(prep_phases, "resource price response cuts");
         problem_.add_slack_clause_cglp_root_cuts(std::max(Real(0),
           options.time_limit() - problem_.construction_time() -
           std::chrono::duration<Real>(std::chrono::steady_clock::now() -
