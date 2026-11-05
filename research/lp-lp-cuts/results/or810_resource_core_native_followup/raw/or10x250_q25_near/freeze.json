@@ -1,0 +1,27 @@
+{
+  "instance": "OR10x250-0.25_1.dat-50",
+  "input_mps_sha256": "4f62aa2b2aa5f27b9a29e7d898c5553e0ec1994d923b60b5976ff60831ff7bad",
+  "aux_sha256": "e0015d77097c49880b73a4559f82fd879cd247cd3b831419d7bd92e5de8f5042",
+  "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+  "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+  "flags": {
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1"
+  },
+  "seconds": 300,
+  "seed": 0,
+  "threads": 1,
+  "cmd": [
+    "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4/highs-bilevel",
+    "-i",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or810/OR10x250-0.25_1.dat-50",
+    "-r",
+    "lp-lp",
+    "-t",
+    "300",
+    "-j",
+    "1",
+    "--seed",
+    "0"
+  ],
+  "started_utc": "2026-11-05T16:28:02Z"
+}

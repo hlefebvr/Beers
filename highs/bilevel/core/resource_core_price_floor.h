@@ -18,7 +18,7 @@ struct Settings {
   int probe_mode = 0;
   int max_lp_solves = 200;
   long long max_simplex_iterations = 200000;
-  int max_items = 250;
+  int max_items = 500;
   int max_resources = 32;
   int max_leader_budgets = 64;
 };

@@ -1,0 +1,301 @@
+{
+  "scope": "targeted native LP-LP resource-core price-floor follow-up; 300s per run",
+  "pin": "lp-or810-intersection-c6ea100c4 for baseline/c6 runs; one separate local build with max_items raised from250 to500 for the zero-bound OR30x500 arm",
+  "runs": [
+    {
+      "tag": "or10x250_q25_hard",
+      "instance": "OR10x250-0.25_1.dat-0",
+      "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+      "input_mps_sha256": "4303aa8986fc3d15c16dbe93938422ebd4daca0309917853ce3be15cda9c5221",
+      "aux_sha256": "7233209af9953a795f0a6a883db34f1a7d5919760274662daf80ab27bc0ab801",
+      "log_sha256": "f9a413d78b417a73a433b69a6b0fd826d1cfcb8df8dece1394e3672704200040",
+      "status": "Time limit reached",
+      "primal": "48215.3806284",
+      "dual": "39264.8165976",
+      "root": "39264.8",
+      "nodes": "318382",
+      "resource_core": "[resource-core-price-floor] matched=1 added=4 full_rows=1 core_rows=3 reduced_added=3 cores=3 core_attempts=3 full_policy_trials=8 full_policy_lp_solves=18 full_policy_iterations=6704 final_capture=1 fallback_cores=1 probe_mode=0 configured_full_trials=8 full_policy_branches=10 full_uniform_floor=35236.919339126063 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=0 last_probe_resource_cost=13053.971750140036 full_floor=39264.816597565819 best_core_floor=52184.021140131379 policy_lp_solves=49 usage_lp_solves=23 usage_fallbacks=0 probes=4 captures=4 first_probe_objective=39264.816597565812 last_probe_objective=39264.816597565812 last_violation=7152.2659591900801 signed_penalties=0 inflated_tiny=0 iterations=10332 seconds=2.6512569780000002 reason=bounded resource core price floors completed",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 48205.7593831,
+        "dual": 34941.2117109,
+        "gap_pct": 27.52,
+        "nodes": 260010.0
+      }
+    },
+    {
+      "tag": "or10x250_q25_near",
+      "instance": "OR10x250-0.25_1.dat-50",
+      "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+      "input_mps_sha256": "4f62aa2b2aa5f27b9a29e7d898c5553e0ec1994d923b60b5976ff60831ff7bad",
+      "aux_sha256": "e0015d77097c49880b73a4559f82fd879cd247cd3b831419d7bd92e5de8f5042",
+      "log_sha256": "c20ead28b0e762f707b12a271bd9add9f27510c5df1c2e43ecb1dfbebd53990d",
+      "status": "Time limit reached",
+      "primal": "50345.5698974",
+      "dual": "48974.2226812",
+      "root": "48974.2",
+      "nodes": "284843",
+      "resource_core": "[resource-core-price-floor] matched=1 added=3 full_rows=1 core_rows=2 reduced_added=2 cores=3 core_attempts=3 full_policy_trials=8 full_policy_lp_solves=14 full_policy_iterations=11420 final_capture=0 fallback_cores=1 probe_mode=0 configured_full_trials=8 full_policy_branches=6 full_uniform_floor=36940.088638470297 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=0 last_probe_resource_cost=9846.2291641586417 full_floor=41526.861832193004 best_core_floor=55447.068238094485 policy_lp_solves=45 usage_lp_solves=11 usage_fallbacks=0 probes=3 captures=3 first_probe_objective=48974.222681216153 last_probe_objective=48974.222681216153 last_violation=-2190.554704780589 signed_penalties=0 inflated_tiny=0 iterations=22024 seconds=2.2892946850000002 reason=resource core compensated row unviolated or delivery refused",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 50345.5698974,
+        "dual": 48969.5889865,
+        "gap_pct": 2.73,
+        "nodes": 265374.0
+      }
+    },
+    {
+      "tag": "or30x100_all",
+      "instance": "OR30x100-0.25_1.dat-0",
+      "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+      "input_mps_sha256": "13e87571711734feb2f857d7c0a3829874cddfd9ddf65fe0372a25c6c815f89d",
+      "aux_sha256": "65b3732ab72535f202e08bc06efdf63ceaab79319edc201b82419d525388d11e",
+      "log_sha256": "79ffece950474bd59ea457dad403c70905c08f0f9360d64f420b3577607fc141",
+      "status": "Time limit reached",
+      "primal": "18022.1833402",
+      "dual": "14930.1019725",
+      "root": "14930.1",
+      "nodes": "403307",
+      "resource_core": "[resource-core-price-floor] matched=1 added=4 full_rows=1 core_rows=3 reduced_added=3 cores=3 core_attempts=3 full_policy_trials=5 full_policy_lp_solves=35 full_policy_iterations=6288 final_capture=1 fallback_cores=1 probe_mode=0 configured_full_trials=8 full_policy_branches=30 full_uniform_floor=13644.859481553609 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=0 last_probe_resource_cost=4591.365068709677 full_floor=14930.10197248638 best_core_floor=19895.497430268151 policy_lp_solves=66 usage_lp_solves=83 usage_fallbacks=0 probes=4 captures=4 first_probe_objective=14930.101972486378 last_probe_objective=14930.101972486378 last_violation=2974.4950250454508 signed_penalties=0 inflated_tiny=0 iterations=8090 seconds=3.076644736 reason=bounded resource core price floors completed",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 17748.2554503,
+        "dual": 13277.5528326,
+        "gap_pct": 25.19,
+        "nodes": 349686.0
+      }
+    },
+    {
+      "tag": "or30x100_full",
+      "instance": "OR30x100-0.25_1.dat-0",
+      "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1",
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES": "0"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+      "input_mps_sha256": "13e87571711734feb2f857d7c0a3829874cddfd9ddf65fe0372a25c6c815f89d",
+      "aux_sha256": "65b3732ab72535f202e08bc06efdf63ceaab79319edc201b82419d525388d11e",
+      "log_sha256": "0905350871614151150b979d7074bf20b35fdeca34312a3560811296096639cd",
+      "status": "Time limit reached",
+      "primal": "17736.7673372",
+      "dual": "14930.1019725",
+      "root": "14930.1",
+      "nodes": "400560",
+      "resource_core": "[resource-core-price-floor] matched=1 added=1 full_rows=1 core_rows=0 reduced_added=0 cores=0 core_attempts=0 full_policy_trials=5 full_policy_lp_solves=35 full_policy_iterations=6289 final_capture=0 fallback_cores=0 probe_mode=0 configured_full_trials=8 full_policy_branches=30 full_uniform_floor=13644.859481553609 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=nan last_probe_resource_cost=nan full_floor=14930.10197248638 best_core_floor=0 policy_lp_solves=35 usage_lp_solves=0 usage_fallbacks=0 probes=0 captures=0 first_probe_objective=nan last_probe_objective=nan last_violation=0 signed_penalties=0 inflated_tiny=0 iterations=6289 seconds=3.0019000450000002 reason=bounded resource core price floors completed",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 17748.2554503,
+        "dual": 13277.5528326,
+        "gap_pct": 25.19,
+        "nodes": 349686.0
+      }
+    },
+    {
+      "tag": "or30x100_off",
+      "instance": "OR30x100-0.25_1.dat-0",
+      "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+      "flags": {},
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+      "input_mps_sha256": "13e87571711734feb2f857d7c0a3829874cddfd9ddf65fe0372a25c6c815f89d",
+      "aux_sha256": "65b3732ab72535f202e08bc06efdf63ceaab79319edc201b82419d525388d11e",
+      "log_sha256": "4c1050912df36f309cacbfbcd60c88e95c6d6f076990416997713b30af5eb652",
+      "status": "Time limit reached",
+      "primal": "17748.2554503",
+      "dual": "13278.4882684",
+      "root": "13044.2",
+      "nodes": "353438",
+      "resource_core": null,
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 17748.2554503,
+        "dual": 13277.5528326,
+        "gap_pct": 25.19,
+        "nodes": 349686.0
+      }
+    },
+    {
+      "tag": "or30x250_half_all",
+      "instance": "OR30x250-0.50_7.dat-50",
+      "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+      "input_mps_sha256": "a427b9975097164aac7eb5d7e8c6137a2edc1383b25d21afff787c2c9e21f74b",
+      "aux_sha256": "4543c9459909e1836eeff1d119571430d197636da82a85dacd2824b719607936",
+      "log_sha256": "69f9c072712a8f82607cf3d659ed73ca6466d00db89c5b83e271bca4aa176527",
+      "status": "Time limit reached",
+      "primal": "66797.3870661",
+      "dual": "59806.0153332",
+      "root": "59549.9",
+      "nodes": "243575",
+      "resource_core": "[resource-core-price-floor] matched=1 added=4 full_rows=1 core_rows=3 reduced_added=3 cores=3 core_attempts=3 full_policy_trials=4 full_policy_lp_solves=20 full_policy_iterations=10107 final_capture=1 fallback_cores=1 probe_mode=0 configured_full_trials=8 full_policy_branches=16 full_uniform_floor=59549.904186853622 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=0 last_probe_resource_cost=11404.396611330803 full_floor=59549.904186853622 best_core_floor=66155.091176903545 policy_lp_solves=51 usage_lp_solves=41 usage_fallbacks=0 probes=4 captures=4 first_probe_objective=59549.904186853615 last_probe_objective=59549.904186853615 last_violation=5364.4842947065099 signed_penalties=0 inflated_tiny=0 iterations=18406 seconds=4.4933396930000002 reason=bounded resource core price floors completed",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 66797.3870661,
+        "dual": 64680.2878128,
+        "gap_pct": 3.17,
+        "nodes": 122014.0
+      }
+    },
+    {
+      "tag": "or30x250_half_full",
+      "instance": "OR30x250-0.50_7.dat-50",
+      "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1",
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES": "0"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+      "input_mps_sha256": "a427b9975097164aac7eb5d7e8c6137a2edc1383b25d21afff787c2c9e21f74b",
+      "aux_sha256": "4543c9459909e1836eeff1d119571430d197636da82a85dacd2824b719607936",
+      "log_sha256": "dacad13ee50eb21e01c326c48913fba3699d3862fff59c0f1a065bab2a873657",
+      "status": "Time limit reached",
+      "primal": "66797.3870661",
+      "dual": "60993.2543681",
+      "root": "59549.9",
+      "nodes": "241497",
+      "resource_core": "[resource-core-price-floor] matched=1 added=1 full_rows=1 core_rows=0 reduced_added=0 cores=0 core_attempts=0 full_policy_trials=4 full_policy_lp_solves=20 full_policy_iterations=10112 final_capture=0 fallback_cores=0 probe_mode=0 configured_full_trials=8 full_policy_branches=16 full_uniform_floor=59549.904186853622 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=nan last_probe_resource_cost=nan full_floor=59549.904186853622 best_core_floor=0 policy_lp_solves=20 usage_lp_solves=0 usage_fallbacks=0 probes=0 captures=0 first_probe_objective=nan last_probe_objective=nan last_violation=0 signed_penalties=0 inflated_tiny=0 iterations=10112 seconds=3.0043731880000002 reason=bounded resource core price floors completed",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 66797.3870661,
+        "dual": 64680.2878128,
+        "gap_pct": 3.17,
+        "nodes": 122014.0
+      }
+    },
+    {
+      "tag": "or30x250_half_off",
+      "instance": "OR30x250-0.50_7.dat-50",
+      "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+      "flags": {},
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+      "input_mps_sha256": "a427b9975097164aac7eb5d7e8c6137a2edc1383b25d21afff787c2c9e21f74b",
+      "aux_sha256": "4543c9459909e1836eeff1d119571430d197636da82a85dacd2824b719607936",
+      "log_sha256": "341108a2fb33d314f6884bb0e6505ce1bb7e3845e80e1ecacfa9eed8f27ebfdd",
+      "status": "Time limit reached",
+      "primal": "66797.3870661",
+      "dual": "64691.2309818",
+      "root": "45137.3",
+      "nodes": "122387",
+      "resource_core": null,
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 66797.3870661,
+        "dual": 64680.2878128,
+        "gap_pct": 3.17,
+        "nodes": 122014.0
+      }
+    },
+    {
+      "tag": "or30x250_q25",
+      "instance": "OR30x250-0.25_1.dat-0",
+      "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+      "input_mps_sha256": "ae7a34427ebb775c13b4ca6015e13a9888c89fbf942a9bdbf07e14d917158517",
+      "aux_sha256": "41d3ab6b73c9167fb789ac8002414cf7f8b3f31e3f50ba201fe743c76b4cd109",
+      "log_sha256": "72b384ba3a3bff64709fedc1c53c945c4907fdfa492d6a6d6d416c7843b0e31f",
+      "status": "Time limit reached",
+      "primal": "46383.0779861",
+      "dual": "33930.4965442",
+      "root": "33930.5",
+      "nodes": "162863",
+      "resource_core": "[resource-core-price-floor] matched=1 added=4 full_rows=1 core_rows=3 reduced_added=3 cores=3 core_attempts=3 full_policy_trials=3 full_policy_lp_solves=33 full_policy_iterations=10148 final_capture=1 fallback_cores=1 probe_mode=0 configured_full_trials=8 full_policy_branches=30 full_uniform_floor=33930.496544189569 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=0 last_probe_resource_cost=15448.204501011278 full_floor=33930.496544189569 best_core_floor=51705.656761490136 policy_lp_solves=64 usage_lp_solves=83 usage_fallbacks=0 probes=4 captures=4 first_probe_objective=33930.496544189562 last_probe_objective=33930.496544189562 last_violation=10875.112335855772 signed_penalties=0 inflated_tiny=0 iterations=14541 seconds=3.3258507800000001 reason=bounded resource core price floors completed",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 46438.6887094,
+        "dual": 33239.246171,
+        "gap_pct": 28.42,
+        "nodes": 130207.0
+      }
+    },
+    {
+      "tag": "or30x500_q25_cap250",
+      "instance": "OR30x500-0.25_1.dat-0",
+      "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+      "input_mps_sha256": "4916671b9d81244de6b8de9683c32d2eb7005f216c99b4b9808a072e91554aa8",
+      "aux_sha256": "42f014f9675a9fe29c8111b8c7e9baf5b19b67545f3adb922242d3fdcf09dcef",
+      "log_sha256": "70f33a3651a3fe57d78e28db3be59c2170afcc23a85821214da02d69d9f3a968",
+      "status": "Time limit reached",
+      "primal": "96653.4806967",
+      "dual": "67787.7995532",
+      "root": "67761.7",
+      "nodes": "73159",
+      "resource_core": "[resource-core-price-floor] matched=0 added=0 full_rows=0 core_rows=0 reduced_added=0 cores=0 core_attempts=0 full_policy_trials=0 full_policy_lp_solves=0 full_policy_iterations=0 final_capture=0 fallback_cores=0 probe_mode=0 configured_full_trials=8 full_policy_branches=0 full_uniform_floor=0 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=nan last_probe_resource_cost=nan full_floor=0 best_core_floor=0 policy_lp_solves=0 usage_lp_solves=0 usage_fallbacks=0 probes=0 captures=0 first_probe_objective=nan last_probe_objective=nan last_violation=0 signed_penalties=0 inflated_tiny=0 iterations=0 seconds=1.356e-06 reason=packing search requires equally many leader/follower items and resource rows",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 96653.4806967,
+        "dual": 67787.7995532,
+        "gap_pct": 29.87,
+        "nodes": 72434.0
+      }
+    },
+    {
+      "tag": "or30x500_zero_cap500",
+      "instance": "OR30x500-0.25_1.dat-50",
+      "source_commit": "3a34bb3e6 plus uncommitted max_items=500 edit",
+      "flags": {
+        "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1"
+      },
+      "seconds": 300,
+      "seed": 0,
+      "pin": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104/bin/highs-bilevel",
+      "input_mps_sha256": "8ce8effe17823bea762fba8879f6f1da064e8c6ce9f5332589858106d44251bb",
+      "aux_sha256": "1bbd0833f1f30fe99eec994d96e768fed03b1bbf353de7a2dde2f6979d36e3a2",
+      "log_sha256": "4c6798ca025790e2db30928e95e019d9346bfc20748cad19645c01f2857742b0",
+      "status": "Time limit reached",
+      "primal": "99824.3266439",
+      "dual": "73339.9665849",
+      "root": "73340",
+      "nodes": "102509",
+      "resource_core": "[resource-core-price-floor] matched=1 added=4 full_rows=1 core_rows=3 reduced_added=3 cores=3 core_attempts=3 full_policy_trials=3 full_policy_lp_solves=19 full_policy_iterations=6387 final_capture=1 fallback_cores=1 probe_mode=0 configured_full_trials=8 full_policy_branches=16 full_uniform_floor=73339.966584881084 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=0 last_probe_resource_cost=38407.479866390328 full_floor=73339.966584881084 best_core_floor=111069.58709874404 policy_lp_solves=41 usage_lp_solves=41 usage_fallbacks=0 probes=4 captures=4 first_probe_objective=73339.966584881069 last_probe_objective=73339.966584881069 last_violation=14237.43249459218 signed_penalties=0 inflated_tiny=0 iterations=28109 seconds=7.8569514150000002 reason=bounded resource core price floors completed",
+      "corrected_full_auto_seed0_300": {
+        "status": "Time limit reached",
+        "primal": 99722.0491786,
+        "dual": 0.0,
+        "gap_pct": 100.0,
+        "nodes": 102218.0
+      }
+    }
+  ]
+}

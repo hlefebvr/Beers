@@ -1,0 +1,25 @@
+{
+  "instance": "OR30x100-0.25_1.dat-0",
+  "input_mps_sha256": "13e87571711734feb2f857d7c0a3829874cddfd9ddf65fe0372a25c6c815f89d",
+  "aux_sha256": "65b3732ab72535f202e08bc06efdf63ceaab79319edc201b82419d525388d11e",
+  "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+  "source_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+  "flags": {},
+  "seconds": 300,
+  "seed": 0,
+  "threads": 1,
+  "cmd": [
+    "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4/highs-bilevel",
+    "-i",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or810/OR30x100-0.25_1.dat-0",
+    "-r",
+    "lp-lp",
+    "-t",
+    "300",
+    "-j",
+    "1",
+    "--seed",
+    "0"
+  ],
+  "started_utc": "2026-11-05T15:39:23Z"
+}

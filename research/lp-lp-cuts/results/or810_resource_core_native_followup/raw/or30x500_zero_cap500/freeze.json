@@ -1,0 +1,29 @@
+{
+  "instance": "OR30x500-0.25_1.dat-50",
+  "input_mps_sha256": "8ce8effe17823bea762fba8879f6f1da064e8c6ce9f5332589858106d44251bb",
+  "aux_sha256": "1bbd0833f1f30fe99eec994d96e768fed03b1bbf353de7a2dde2f6979d36e3a2",
+  "binary": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104/bin/highs-bilevel",
+  "binary_sha256": "8a9b4c2610407dda10fb21637fc9a032cd3c5199b18982e470a0a126a0c2d130",
+  "source_commit": "3a34bb3e6 plus uncommitted max_items=500 edit",
+  "header_sha256": "000c42aef8cc55f4ed49d6c9ce809bb648de4e61d933650f212b99b83eb268bd",
+  "flags": {
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "1"
+  },
+  "seconds": 300,
+  "seed": 0,
+  "threads": 1,
+  "cmd": [
+    "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104/bin/highs-bilevel",
+    "-i",
+    "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or810/OR30x500-0.25_1.dat-50",
+    "-r",
+    "lp-lp",
+    "-t",
+    "300",
+    "-j",
+    "1",
+    "--seed",
+    "0"
+  ],
+  "started_utc": "2026-11-05T16:36:56Z"
+}
