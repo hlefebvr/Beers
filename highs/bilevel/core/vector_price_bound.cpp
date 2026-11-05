@@ -1244,9 +1244,12 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
     if (retry.time_limit > 0 && retry.max_splits >= 0 &&
         retry.max_lp_solves > 0 && retry.max_simplex_iterations > 0) {
       stats.compact_retry = true;
+      const double original_seconds = std::chrono::duration<double>(Clock::now()-cover_start).count();
       const Result retried = compute_bound(data, retry);
       const std::string original_reason = bound.message;
       const double original_lower = bound.lower_bound;
+      const int original_lps = bound.lp_solves;
+      const long long original_iterations = bound.simplex_iterations;
       bound = combine_independent_covers(bound, retried);
       bound.message = "compact retry after auxiliary failure: " + retried.message;
       std::ostringstream retry_log;
@@ -1254,7 +1257,11 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
           << "[vector-price-compact-retry] attempted=1 remaining=" << retry.time_limit
           << " original_lower=" << original_lower << " retry_lower=" << retried.lower_bound
           << " combined_lower=" << bound.lower_bound << " upper=" << bound.upper_bound
+          << " original_seconds=" << original_seconds
           << " retry_seconds=" << retried.elapsed_seconds
+          << " original_lps=" << original_lps << " retry_lps=" << retried.lp_solves
+          << " original_iterations=" << original_iterations
+          << " retry_iterations=" << retried.simplex_iterations
           << " original_reason=" << original_reason << '\n';
       std::cout << retry_log.str();
     }
