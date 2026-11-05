@@ -234,6 +234,11 @@ frequency yet.
 
 ## Concrete next measurement route
 
+An [audited node-shadow design](or810_node_domain_shadow_design.md) now
+identifies the missing passive resource/certificate registration and objective
+transfer contract. It adds no instrumentation or solver behavior; the
+implementation is deferred rather than inferring identities from names.
+
 No hard OR10/OR30 branch-node snapshots were found in the task campaign or
 evaluation archive. The only existing node-LP traces there are two OR5x100
 correctness diagnostics. The general `HBS_NODE_LP_TRACE` stream already
