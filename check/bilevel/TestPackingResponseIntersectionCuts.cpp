@@ -4,7 +4,9 @@
 
 #include <cfenv>
 #include <cmath>
+#include <iostream>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "TestUtil.hpp"
@@ -78,23 +80,31 @@ struct NativeHook : HighsMipHeuristicHook {
 void native_generation_control() {
   NativeHook hook;
   Highs native;
-  bool pooled = false;
+  struct NativeLog {
+    bool pooled = false;
+    std::string text;
+  } log;
   check(native.setOptionValue("output_flag", true) == HighsStatus::kOk &&
             native.setOptionValue("log_to_console", false) == HighsStatus::kOk &&
             native.setOptionValue("threads", 1) == HighsStatus::kOk &&
             native.setOptionValue("parallel", "off") == HighsStatus::kOk &&
             native.setOptionValue("presolve", "off") == HighsStatus::kOk &&
-            native.setOptionValue("mip_complementarity_root_cuts", false) == HighsStatus::kOk &&
+            // The root loop needs its complementarity trigger. Disable the
+            // legacy separator through frequency, without disabling the loop.
+            native.setOptionValue("mip_complementarity_root_cuts", true) == HighsStatus::kOk &&
+            native.setOptionValue("mip_complementarity_cut_frequency", 0) == HighsStatus::kOk &&
             native.setOptionValue("mip_heuristic_effort", 0.) == HighsStatus::kOk &&
             native.setOptionValue("time_limit", 10.) == HighsStatus::kOk,
         "configure bounded actual native basis-generation control");
   check(native.setCallback([](int type, const std::string& message,
                               const HighsCallbackOutput*, HighsCallbackInput*, void* data) {
-          if (type == kCallbackLogging &&
-              message.find("[packing-response-intersection]") != std::string::npos &&
+          if (type != kCallbackLogging) return;
+          auto& log = *static_cast<NativeLog*>(data);
+          log.text += message;
+          if (message.find("[packing-response-intersection]") != std::string::npos &&
               message.find("pooled=1") != std::string::npos)
-            *static_cast<bool*>(data) = true;
-        }, &pooled) == HighsStatus::kOk &&
+            log.pooled = true;
+        }, &log) == HighsStatus::kOk &&
             native.startCallback(kCallbackLogging) == HighsStatus::kOk,
         "actual pool instrumentation is enabled");
   HighsLp lp;
@@ -112,8 +122,17 @@ void native_generation_control() {
             native.addComplementarityPair(0, 1, false) == HighsStatus::kOk &&
             native.setMipHeuristicHook(&hook) == HighsStatus::kOk,
         "register actual complementarity model and free-set provider");
-  check(native.run() != HighsStatus::kError && native.getModelStatus() == HighsModelStatus::kOptimal &&
-            std::abs(native.getObjectiveValue() - 1.) < 1e-8 && hook.responses > 0 && pooled,
+  const auto status = native.run();
+  const bool valid = status != HighsStatus::kError &&
+      native.getModelStatus() == HighsModelStatus::kOptimal &&
+      std::abs(native.getObjectiveValue() - 1.) < 1e-8 && hook.responses > 0 && log.pooled;
+  if (!valid)
+    std::cerr << "Native response control: return=" << int(status)
+              << " model=" << int(native.getModelStatus())
+              << " objective=" << native.getObjectiveValue()
+              << " responses=" << hook.responses << " pooled=" << log.pooled
+              << '\n' << log.text;
+  check(valid,
         "actual native full-cone basis generation pools a live cut and proves objective one");
 }
 }  // namespace
