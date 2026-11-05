@@ -40,7 +40,8 @@ double elapsed(Clock::time_point start) {
   return std::chrono::duration<double>(Clock::now() - start).count();
 }
 struct Interval {
-  long double lower = 0., upper = 0.;
+  long double lower, upper;
+  Interval(long double lo = 0., long double hi = 0.) : lower(lo), upper(hi) {}
 };
 Interval exact(double x) { return {(long double)x, (long double)x}; }
 bool zero(Interval x) { return x.lower == 0 && x.upper == 0; }
@@ -72,7 +73,8 @@ Interval scale(Interval a, int exponent) {
           std::isfinite(upper) && std::ldexp(upper, -exponent) == a.upper ? upper : up(upper)};
 }
 struct Bounds {
-  long double lower = -linf, upper = linf;
+  long double lower, upper;
+  Bounds(long double lo = -linf, long double hi = linf) : lower(lo), upper(hi) {}
 };
 long double bound_lower(double x) { return x <= -kHighsInf ? -linf : (long double)x; }
 long double bound_upper(double x) { return x >= kHighsInf ? linf : (long double)x; }

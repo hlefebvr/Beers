@@ -26,7 +26,10 @@ namespace ic = highs_packing_response_ic;
 constexpr long double infinity = std::numeric_limits<long double>::infinity();
 long double down(long double v) { return std::nextafter(v, -infinity); }
 long double up(long double v) { return std::nextafter(v, infinity); }
-struct Interval { long double lower = 0., upper = 0.; };
+struct Interval {
+  long double lower, upper;
+  Interval(long double lo = 0., long double hi = 0.) : lower(lo), upper(hi) {}
+};
 Interval multiply(double a, double b) {
   if (a == 0 || b == 0) return {};
   if (a == 1) return {b, b};
