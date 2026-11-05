@@ -212,6 +212,22 @@ int main() {
                           {{std::numeric_limits<double>::infinity()}, {0.}}, settings).valid,
         "nonfinite equality multiplier refuses");
 
+  // Every input bound and the free-set threshold are below the native
+  // infinity threshold. Coefficient normalization nevertheless expands
+  // the final RHS to about 2.536e20, which the LP interface cannot accept.
+  auto huge = box;
+  huge.num_col_ = 3;
+  huge.col_cost_.assign(3, 0.);
+  huge.col_lower_.assign(3, 9e19);
+  huge.col_upper_.assign(3, 9.3e19);
+  const std::vector<ic::Facet> huge_facets = {{{0, 1, 2}, {.1, .1, .1}, 2.75e19}};
+  const auto huge_cut = ic::certify_cut(huge, {lower, lower, lower}, {}, huge_facets,
+                                       {{}}, settings);
+  check(!huge_cut.valid && std::isfinite(huge_cut.rhs) &&
+            huge_cut.rhs >= kLpInfiniteBound &&
+            huge_cut.reason == "response IC structural RHS reaches native infinity threshold",
+        "finite normalized RHS at native infinity scale refuses before pooling");
+
   auto tiny = box;
   tiny.col_upper_ = {1., 1.};
   const double epsilon = 1e-10;

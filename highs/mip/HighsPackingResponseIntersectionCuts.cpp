@@ -317,6 +317,11 @@ Cut certify_cut(const HighsLp& input,
   cut.rhs = lower_double(delivered_rhs);
   if (cut.index.empty() || !finite(cut.rhs) || max_abs > settings.max_dynamism * min_abs)
     return finish("response IC expansion is empty, nonfinite or ill-conditioned");
+  // The LP interface fixes its native infinity threshold independently of
+  // IEEE infinity. A finite certified row can cross that threshold after
+  // coefficient normalization, and must not be pooled for later delivery.
+  if (!(std::abs(cut.rhs) < kLpInfiniteBound))
+    return finish("response IC structural RHS reaches native infinity threshold");
   if (!(elapsed(start) < settings.time_limit)) return finish("response IC expansion deadline");
   cut.valid = true;
   return finish("outside-free-set branches independently repaired over global LP boxes");
