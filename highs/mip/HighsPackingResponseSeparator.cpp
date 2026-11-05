@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "lp_data/HighsCallback.h"
+#include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/LpSolverInterface.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsCutSense.h"
