@@ -10,10 +10,26 @@ ALL-KKT rowwise density caps M_s imply S_i<=sum_s F_si*M_s. Strong
 duality and nonnegative upper-bound/gate terms also give
 b'lambda<=p'y<=P=sum_i p_i at every follower-optimal KKT selection,
 because actual follower lower bounds are zero and genuine availability
-is at most one. Therefore any nonnegative represented theta gives
+is at most one. The profit upper is strengthened without an auxiliary LP:
+arbitrary nonnegative represented prices pi independently certify
 
 ```
-S_i <= U_i(theta) = theta*P + sum_s M_s*max(0,F_si-theta*b_s).
+Q(pi)=b'pi+sum_i max(0,p_i-F[:,i]'pi).
+```
+
+Starting from P, the implementation tries each single-resource price
+pi_r=M_r and the three fixed average vectors pi_s=c*M_s/k with
+c in {1/2,1,2} and k the resource count. It retains the smallest valid
+upper Q. Dot products F'pi round down before residuals; products, positive
+residuals, sums and Q round up. Finite guide values choose certificates;
+they are not assumed optimal. The chosen price vector is re-evaluated
+independently. Thus b'lambda<=p'y<=Q remains valid for every optimal
+follower KKT selection and every availability, without an incumbent.
+
+Any nonnegative represented theta then gives
+
+```
+S_i <= U_i(theta) = theta*Q + sum_s M_s*max(0,F_si-theta*b_s).
 ```
 
 The implementation takes the smaller independently certified upper over
@@ -23,12 +39,12 @@ and evaluates the chosen guide independently again. This is a weak-dual
 support certificate, not an LP-solve claim. Neither an incumbent nor a
 leader feasibility witness is needed: the unit-box profit P is valid
 for every optimal follower KKT selection, not just global bilevel optima.
-The original separate-cap upper, chosen theta, resulting aggregate upper
-and P remain in the returned certificate for independent replay.
+The original separate-cap upper, chosen theta, resulting aggregate upper,
+P, Q and profit-price vector remain in the returned certificate for replay.
 
 For example, p=(3,1), five copies of resource row (1,1), all capacities
 3/2, have individual density caps M_s=1. The old separate-cap item upper
-is5, while P=4 and theta=2/3 certify U_i=8/3. The source unit test
+is5, while P=4, Q=7/2 and theta=2/3 certify U_i=7/3. The source unit test
 requires this strict improvement without making a numerical LP call.
 
 Write U_i for this improved independent upper on S_i.

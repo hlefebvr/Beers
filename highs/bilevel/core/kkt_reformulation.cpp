@@ -1200,7 +1200,17 @@ KktReformulation::add_packing_resource_response_root_cuts(Real wall_cap)
             << "[packing-resource-response-cuts] matched=" << stats.matched
             << " added=" << stats.added << " omitted_tiny=" << stats.omitted_tiny
             << " profit_box_upper=" << stats.certificate.profit_box_upper
+            << " profit_upper=" << stats.certificate.profit_upper
             << " lp_solves=0 seconds=" << stats.seconds << " reason=" << stats.reason << '\n';
+        if (stats.added) {
+          out << "[packing-resource-response-profit] profit_box_upper=" << stats.certificate.profit_box_upper
+              << " profit_upper=" << stats.certificate.profit_upper << " prices=";
+          for (size_t r = 0; r < stats.certificate.profit_prices.size(); ++r) {
+            if (r) out << ',';
+            out << stats.certificate.profit_prices[r];
+          }
+          out << '\n';
+        }
         for (const auto& row : stats.rows) {
           const auto& proof = stats.certificate.items[row.item];
           out << "[packing-resource-response-row] item=" << row.item

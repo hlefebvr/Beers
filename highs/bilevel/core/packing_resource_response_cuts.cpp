@@ -45,6 +45,27 @@ void check_status(HighsStatus status, const char* why) {
 std::string row_name(int item) {
   return "packing_resource_response_" + std::to_string(item);
 }
+double profit_upper(const Data& d, const std::vector<double>& prices) {
+  if (prices.size() != d.b.size()) return inf;
+  std::vector<long double> loads_lower(d.item_count, 0.);
+  long double upper = 0.;
+  for (size_t r = 0; r < d.b.size(); ++r) {
+    if (!finite(prices[r]) || prices[r] < 0) return inf;
+    if (prices[r] == 0) continue;
+    upper = hi(upper + hi((long double)d.b[r] * prices[r]));
+    for (const auto& e : d.follower_rows[r])
+      if (e.value > 0)
+        loads_lower[e.column] =
+            lo(loads_lower[e.column] + lo((long double)e.value * prices[r]));
+  }
+  for (int i = 0; i < d.item_count; ++i) {
+    const long double residual = hi((long double)d.p[i] - loads_lower[i]);
+    if (!std::isfinite(loads_lower[i]) || !std::isfinite(residual)) return inf;
+    if (residual > 0) upper = hi(upper + residual);
+  }
+  const double represented = up(upper);
+  return finite(represented) && represented >= 0 ? represented : inf;
+}
 double support_upper(const std::vector<double>& coefficients,
                      const std::vector<double>& capacities,
                      const density_resource_price_bound::Certificate& density,
@@ -85,11 +106,38 @@ Certificate certify(const Data& d, int max_items) {
   // terms gives b'lambda<=p'y. Unit availability gives p'y<=sum p_i.
   // This aggregate holds for ALL optimal KKT selections, without an
   // incumbent, leader-budget certificate, or objective cutoff.
-  long double profit_upper = 0.;
-  for (double p : d.p) profit_upper = hi(profit_upper + p);
-  out.profit_box_upper = up(profit_upper);
+  long double profit_sum_upper = 0.;
+  for (double p : d.p) profit_sum_upper = hi(profit_sum_upper + p);
+  out.profit_box_upper = up(profit_sum_upper);
   if (!finite(out.profit_box_upper) || out.profit_box_upper < 0) {
     out.reason = "packing response unit-box profit upper cannot be represented";
+    return out;
+  }
+  out.profit_upper = out.profit_box_upper;
+  out.profit_prices.assign(d.b.size(), 0.);
+  auto try_prices = [&](const std::vector<double>& prices) {
+    const double candidate = profit_upper(d, prices);
+    if (candidate < out.profit_upper) {
+      out.profit_upper = candidate;
+      out.profit_prices = prices;
+    }
+  };
+  // Arbitrary nonnegative prices are guidance only. Their independently
+  // enclosed weak-dual upper, not any optimization status, proves Q.
+  for (size_t r = 0; r < d.b.size(); ++r) {
+    std::vector<double> prices(d.b.size(), 0.);
+    prices[r] = out.density.resources[r].cap;
+    try_prices(prices);
+  }
+  for (double scale : {.5, 1., 2.}) {
+    std::vector<double> prices(d.b.size(), 0.);
+    for (size_t r = 0; r < d.b.size(); ++r)
+      prices[r] = static_cast<double>((long double)scale * out.density.resources[r].cap / d.b.size());
+    try_prices(prices);
+  }
+  if (out.profit_upper < out.profit_box_upper &&
+      profit_upper(d, out.profit_prices) > out.profit_upper) {
+    out.reason = "packing response full-box profit recertification failed";
     return out;
   }
   std::vector<long double> upper(d.item_count, 0.);
@@ -122,7 +170,7 @@ Certificate certify(const Data& d, int max_items) {
     candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
     for (double theta : candidates) {
       const double candidate = support_upper(coefficients[i], d.b, out.density,
-                                             out.profit_box_upper, theta);
+                                             out.profit_upper, theta);
       if (candidate < item.resource_upper) {
         item.resource_upper = candidate;
         item.support_price = theta;
@@ -131,7 +179,7 @@ Certificate certify(const Data& d, int max_items) {
     // The chosen represented guide is independently evaluated once more;
     // candidate ordering and rounded breakpoints never establish validity.
     if (item.support_price > 0 &&
-        support_upper(coefficients[i], d.b, out.density, out.profit_box_upper,
+        support_upper(coefficients[i], d.b, out.density, out.profit_upper,
                       item.support_price) > item.resource_upper) {
       out.reason = "packing response aggregate support recertification failed";
       return out;

@@ -114,11 +114,14 @@ int main() {
   repeated.b.assign(5, 1.5);
   const auto aggregate = response::certify(repeated);
   check(aggregate.valid && aggregate.profit_box_upper >= 4. &&
+            aggregate.profit_upper < 3.50000000001 &&
+            2.L * aggregate.profit_upper >= 7.L &&
+            aggregate.profit_prices.size() == 5 &&
             aggregate.items[1].resource_box_upper >= 5. &&
-            aggregate.items[1].resource_upper < 3. &&
-            3.L * aggregate.items[1].resource_upper >= 8.L &&
+            aggregate.items[1].resource_upper < 2.5 &&
+            3.L * aggregate.items[1].resource_upper >= 7.L &&
             aggregate.items[1].support_price > 0.,
-        "ALL-KKT unit-profit aggregate strictly tightens five independent price caps from five to eight thirds");
+        "ALL-KKT weak-dual profit upper tightens five independent item price caps from five to seven thirds");
   check(aggregate.items[1].resource_upper <= aggregate.items[1].resource_box_upper &&
             aggregate.items[1].rhs >= aggregate.items[1].resource_upper &&
             (long double)aggregate.items[1].rhs >=

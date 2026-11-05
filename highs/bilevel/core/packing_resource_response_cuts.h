@@ -21,7 +21,8 @@ struct ItemCertificate {
 };
 struct Certificate {
   bool valid = false;
-  double profit_box_upper = 0.;
+  double profit_box_upper = 0., profit_upper = 0.;
+  std::vector<double> profit_prices;
   density_resource_price_bound::Certificate density;
   std::vector<ItemCertificate> items;
   std::string reason;
@@ -48,8 +49,10 @@ bool enabled();
 // Independently recomputes rowwise ALL-KKT resource caps M. For item i,
 // S_i=sum F_si*lambda_s and U_i an independent upper on S_i. Start with
 // sum F_si*M_s and tighten using the ALL-KKT aggregate b'lambda<=p'y
-// <=P=sum p_i. Any theta>=0 certifies
-// U_i(theta)=theta*P+sum M_s*max(0,F_si-theta*b_s).
+// <=Q, where Q starts at P=sum p_i and is independently tightened by
+// weak-dual full-box profit certificates from single-cap and fixed average
+// price guidance. Any theta>=0 certifies
+// U_i(theta)=theta*Q+sum M_s*max(0,F_si-theta*b_s).
 // Outward arithmetic certifies arbitrary represented theta guidance;
 // rounded F_si/b_s breakpoints only choose candidates. Positive follower y_i
 // implies S_i<=p_i by lower complementarity and stationarity; zero y_i
