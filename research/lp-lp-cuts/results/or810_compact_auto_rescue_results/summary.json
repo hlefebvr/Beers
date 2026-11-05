@@ -1,0 +1,83 @@
+{
+  "instance": "OR5x100-0.25_10.dat-0",
+  "input_hashes": {
+    ".mps.gz": "43a1f0717152319823ba0e196a0c063b0bfef1124ffb2e4dc9aef91d90d389f2",
+    ".aux": "ca19a6558f11e55ee2f04c7411ec7b1ea848a2264993ab3fb405f7e5abafb0eb"
+  },
+  "pin": "/home/tkleinert/bench-pins/lp-or810-intersection-c6ea100c4",
+  "native_commit": "c6ea100c45805d98c177a7a5d3e22f0bb569aa39",
+  "validation_sha256": "2750031e01ea11a6550d3f7755cf1b8719dc6775a83b0f3ae748cbb844cc41f3",
+  "pin_manifest_sha256": "2ea0f13d5f6871066a44ea8e51d5312b1a6ce15babb3d577ac3bb55204e95029",
+  "execution_profile": "default AUTO; no HBS/HIGHS_COMPL variables inherited",
+  "feature": "Automatic original vector-price cover retries with a compact cover only after a certified auxiliary-solve/status/residual failure; the root intersection feature was unset/default off.",
+  "baseline_full_census_auto": {
+    "status": "Time limit reached",
+    "primal": 20685.3495252,
+    "dual": 20586.0688631,
+    "gap_pct": 0.48,
+    "time": 300.0,
+    "analysis_sha256": "b3072fb3b9d5c54cdc53d5db0e41fabb2820663bd507918deda245d188ad2ec2"
+  },
+  "same-case_confirmed_controls": [
+    {
+      "seed": 0,
+      "status": "Time limit reached",
+      "time": 300.0,
+      "primal": 20685.3495252,
+      "dual": 20586.0688631,
+      "gap_pct": 0.48,
+      "nodes": 941399.0,
+      "native_pin": "/home/tkleinert/bench-pins/lp-or810-mixed-3647ab0a2/highs-bilevel"
+    },
+    {
+      "seed": 1,
+      "status": "Time limit reached",
+      "time": 300.0,
+      "primal": 20685.3495252,
+      "dual": 20586.0688631,
+      "gap_pct": 0.48,
+      "nodes": 978948.0,
+      "native_pin": "/home/tkleinert/bench-pins/lp-or810-mixed-3647ab0a2/highs-bilevel"
+    }
+  ],
+  "compact_retry_runs": [
+    {
+      "seed": 0,
+      "returncode": 0,
+      "elapsed_seconds": 22.81599321216345,
+      "status": "Optimal",
+      "primal": "20685.3495252",
+      "dual": "20683.2840492",
+      "nodes": "1",
+      "retry_lines": [
+        "[vector-price-compact-retry] attempted=1 remaining=18.628036041999998 original_lower=20586.06886305521 retry_lower=20683.284049242327 combined_lower=20683.284049242327 upper=20685.349525152444 original_seconds=11.371963978 retry_seconds=11.423025995 original_lps=8076 retry_lps=16733 original_iterations=553972 retry_iterations=689516 original_reason=HiGHS rejected auxiliary solve",
+        "[vector-price-bound] matched=1 dimensions=4 added=1 compact=0 compact_retry=1 simplex_mixing=0 relax_cols=204 relax_rows=201 mixing_rows=0 mixing_generated=0 mixing_skipped=0 max_boxes=5000 max_lps=20000 lower=20683.3 upper=20685.349525152444 witness=6c3fa31441c166e5 lp_solves=24809 splits=11210 seconds=22.7951 reason=compact retry after auxiliary failure: resource price gap closed"
+      ],
+      "output_sha256": "2ee97b4bbf2624ee50ed4e84c16c5481e619d927d7c0a5f2781feb7e7de33d5b"
+    },
+    {
+      "seed": 1,
+      "returncode": 0,
+      "elapsed_seconds": 22.703635565936565,
+      "status": "Optimal",
+      "primal": "20685.3495252",
+      "dual": "20683.2840492",
+      "nodes": "1",
+      "retry_lines": [
+        "[vector-price-compact-retry] attempted=1 remaining=18.637082493999998 original_lower=20586.06886305521 retry_lower=20683.284049242327 combined_lower=20683.284049242327 upper=20685.349525152444 original_seconds=11.362917526 retry_seconds=11.319565094 original_lps=8076 retry_lps=16733 original_iterations=553972 retry_iterations=689516 original_reason=HiGHS rejected auxiliary solve",
+        "[vector-price-bound] matched=1 dimensions=4 added=1 compact=0 compact_retry=1 simplex_mixing=0 relax_cols=204 relax_rows=201 mixing_rows=0 mixing_generated=0 mixing_skipped=0 max_boxes=5000 max_lps=20000 lower=20683.3 upper=20685.349525152444 witness=6c3fa31441c166e5 lp_solves=24809 splits=11210 seconds=22.6826 reason=compact retry after auxiliary failure: resource price gap closed"
+      ],
+      "output_sha256": "c16ed8c30e372e9fe21c38797968a52bc1f01374762b52ead40c4ba17c9a8e09"
+    }
+  ],
+  "broader_trigger_audit": {
+    "or5_family_cases": 270,
+    "baseline_original_vector_auxiliary_failures": 1,
+    "failure_case": "OR5x100-0.25_10.dat-0",
+    "baseline_statuses": {
+      "Optimal": 249,
+      "Time limit reached": 21
+    },
+    "source": "full-census per-instance vector_price_summary, independently recounted; all other OR5 cases have no original auxiliary-failure reason"
+  }
+}
