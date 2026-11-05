@@ -1,0 +1,125 @@
+{
+  "baseline_analysis": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-corrected-full/final-audit/analysis.json",
+  "baseline_analysis_sha256": "b3072fb3b9d5c54cdc53d5db0e41fabb2820663bd507918deda245d188ad2ec2",
+  "campaign": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-price-mixing-confirm",
+  "common": {
+    "HBS_CONIC_EXCHANGE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_GLOBAL_MENU": "0",
+    "HBS_CONIC_EXCHANGE_MAXCUTS": "20",
+    "HBS_CONIC_EXCHANGE_PRIVATE_RANK": "0",
+    "HBS_CONIC_EXCHANGE_RANK_THREE_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_ROUNDS": "3",
+    "HBS_CONIC_EXCHANGE_SECONDS": "5",
+    "HBS_CONIC_EXCHANGE_SLACK_CUTS": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_FLOOR_CAP": "0",
+    "HBS_CONIC_EXCHANGE_SLACK_RANK_THREE_CUTS": "0",
+    "HBS_NATIVE_DIAGONAL_POLICY_CUTS": "0",
+    "HBS_NATIVE_DIAGONAL_POLICY_MAXROWS": "1",
+    "HBS_OPTIMIZED_RADIAL_BOUND": "0",
+    "HBS_OTHER_RESOURCE_DENSITY_PRICE_BOUND": "0",
+    "HBS_PACKING_AGGREGATE": "0",
+    "HBS_PACKING_MAXIMALITY_CUTS": "0",
+    "HBS_PACKING_PRECEDENCE": "0",
+    "HBS_PACKING_PRICE_MIXING_CUTS": "0",
+    "HBS_PACKING_PRICE_MIXING_ROUNDS": "10",
+    "HBS_PACKING_RESOURCE_RESPONSE_CUTS": "0",
+    "HBS_PACKING_STRATEGY_CUTS": "0",
+    "HBS_RADIAL_CGLP_CUTS": "0",
+    "HBS_RADIAL_LOCAL_POLICY": "0",
+    "HBS_RADIAL_POLICY_BOUND_LATE": "0",
+    "HBS_RADIAL_PROFIT_CUT": "0",
+    "HBS_RADIAL_VALUE_CGLP": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CORES": "3",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_FULL_TRIALS": "0",
+    "HBS_RESOURCE_CORE_PRICE_FLOOR_PROBE_MODE": "0",
+    "HBS_RESOURCE_PRICE_CAP_CUT": "0",
+    "HBS_RESOURCE_PRICE_CAP_MODE": "1",
+    "HBS_RESPONSE_CUTS": "0",
+    "HBS_SD_ROOT_AGG_EXACT_SCALE": "0",
+    "HBS_SLACK_CLAUSE_CGLP_CUTS": "0",
+    "HBS_SLACK_CLAUSE_CGLP_MAXROWS": "3",
+    "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0"
+  },
+  "created_utc": "2026-11-05T09:36:31.153570+00:00",
+  "evaluation": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/evaluation-worktree",
+  "expected_native_commit": "3647ab0a2100924f1528895bdd457d62baf26b4c",
+  "expected_pin": "/home/tkleinert/bench-pins/lp-or810-mixed-3647ab0a2",
+  "jobs": 1,
+  "pilot_analysis": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-price-mixing-pilot6/audit/analysis.json",
+  "pilot_analysis_sha256": "54b417015970b94d45ac6622057d32f997bba4fd789c0e06c165c8a91d281c4f",
+  "preflight_expected": 36,
+  "preflight_profiles": [
+    "control",
+    "mixing",
+    "compact_only"
+  ],
+  "preflight_seeds": [
+    0,
+    1
+  ],
+  "profiles": {
+    "compact_only": {
+      "HBS_VECTOR_PRICE_COMPACT": "1",
+      "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0",
+      "HBS_VECTOR_PRICE_WORK_SCALE": "10"
+    },
+    "control": {
+      "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "0"
+    },
+    "mixing": {
+      "HBS_VECTOR_PRICE_COMPACT": "1",
+      "HBS_VECTOR_PRICE_SIMPLEX_MIXING": "1",
+      "HBS_VECTOR_PRICE_WORK_SCALE": "10"
+    }
+  },
+  "publication": "none",
+  "qualification": "Postselected singlecase samepin controlledconfirmation; 4matched300s runs pairedbyseed and2compact-only60s diagnostics excludedfromtimingcomparisons; bundleincludesauxiliaryboundandcachedprimal companions.",
+  "runs": [
+    {
+      "primary": true,
+      "profile": "control",
+      "seconds": 300,
+      "seed": 0
+    },
+    {
+      "primary": true,
+      "profile": "mixing",
+      "seconds": 300,
+      "seed": 0
+    },
+    {
+      "primary": true,
+      "profile": "mixing",
+      "seconds": 300,
+      "seed": 1
+    },
+    {
+      "primary": true,
+      "profile": "control",
+      "seconds": 300,
+      "seed": 1
+    },
+    {
+      "primary": false,
+      "profile": "compact_only",
+      "seconds": 60,
+      "seed": 0
+    },
+    {
+      "primary": false,
+      "profile": "compact_only",
+      "seconds": 60,
+      "seed": 1
+    }
+  ],
+  "schema_version": 1,
+  "selection_sha256": "879ad7426c30b5afd66a0822c6c69212e32b0c4a697af62b0b645ef03b822624",
+  "solver_repo": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree",
+  "solver_threads": 1,
+  "source_input_manifest": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-input-manifests.json",
+  "source_input_manifest_sha256": "60bd7531defbb170e920b76f6a98250b5ce9fccfd5b38dd5c37dd71ffd9d688c",
+  "source_instances": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or810",
+  "source_profile_plan": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/or810_price_mixing_pilot6/plan.json",
+  "source_profile_plan_sha256": "88fd17d8bc1d06f60004bd595bb779cbae6688d56e650d33184a0f92c63861c8"
+}

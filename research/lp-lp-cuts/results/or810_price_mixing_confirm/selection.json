@@ -1,0 +1,26 @@
+{
+  "cases": 1,
+  "records": [
+    {
+      "auto_gap_pct": 0.48,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "ca19a6558f11e55ee2f04c7411ec7b1ea848a2264993ab3fb405f7e5abafb0eb",
+        ".mps.gz": "43a1f0717152319823ba0e196a0c063b0bfef1124ffb2e4dc9aef91d90d389f2"
+      },
+      "instance": "OR5x100-0.25_10.dat-0",
+      "items": 100,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (4, 100)"
+      ],
+      "resources": 4
+    }
+  ],
+  "scope": "post-baseline diagnostic cohort, not a population performance estimate or launch authorization",
+  "selection": "Postselected woncase for same-pin causal confirmation; no population claim",
+  "source_audit_sha256": "bdcbef3cd3b8b4e6303d582190a504ce850b7b421c1f34921ea84bf69597133f",
+  "source_selection_path": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/or810_bound_tightening_audit/sd-mechanism-pilot22.json",
+  "source_selection_sha256": "5edb86770d94c09791119fc19b3d2218b8a07246ded9fd15d2e1fa0d6d0ddbb9"
+}
