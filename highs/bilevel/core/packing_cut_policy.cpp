@@ -89,6 +89,13 @@ PriceRootPolicy resolve_price(const util::InstanceData& raw, bool lp_lp) {
     if (std::getenv("HBS_VECTOR_PRICE_WORK_SCALE"))
       policy.work_scale = vector_price_bound::root_work_scale();
   }
+  // A failed original auxiliary LP can be retried independently with the
+  // compact cover inside the SAME wall allowance. Explicit compact values
+  // (including 0 or invalid values) retain control of the formulation.
+  if (policy.automatic && lp_lp && policy.resources == 4 && !policy.compact &&
+      !std::getenv("HBS_VECTOR_PRICE_COMPACT"))
+    policy.compact_fallback_work_scale = std::getenv("HBS_VECTOR_PRICE_WORK_SCALE")
+        ? policy.work_scale : 10;
   return policy;
 }
 

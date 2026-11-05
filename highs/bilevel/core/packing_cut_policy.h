@@ -12,6 +12,8 @@ struct PriceRootPolicy {
   bool row = false;
   bool primal = false;
   bool compact = false;
+  // Nonzero only for automatic four-resource original-mode preparation.
+  int compact_fallback_work_scale = 0;
   double seconds = 10.0;
   int work_scale = 1;
   bool matched = false;

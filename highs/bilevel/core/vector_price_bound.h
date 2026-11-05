@@ -41,6 +41,11 @@ struct Settings {
   double time_limit = 10.0;
   double relative_gap = 1e-4;
   bool compact_relaxation = false;
+  // add_root_bound only: retry an original auxiliary numerical failure with
+  // a fresh compact cover, sharing the initial wall allowance. Zero is off;
+  // 1..10 selects cumulative work ceilings as multiples of default Settings.
+  // Resolved only by the automatic four-resource KKT policy by default.
+  int compact_fallback_work_scale = 0;
   // Competitive-simplex item planes, rebuilt for each covered price box.
   // Requires compact_relaxation; never supplies a main-MIP upper bound.
   bool simplex_mixing = false;
@@ -99,6 +104,9 @@ struct Result {
   double max_lp_primal_residual = 0;
   double max_lp_dual_residual = 0;
   double max_witness_duality_gap = 0;
+  // Distinguishes actual auxiliary solve/status/residual failures from other
+  // numerical certificate refusals. Only the former admit compact retry.
+  bool auxiliary_failure = false;
 };
 
 // Bounded spatial search on follower resource prices for supported structure.
@@ -108,6 +116,11 @@ struct Result {
 // conservative floating-point guards; this is not rational arithmetic.
 Result compute_bound(const Data& data, const Settings& settings = Settings());
 
+// Combine independently certified complete covers of the SAME Data: retain
+// the stronger global lower bound and the best feasible upper/witness. This
+// performs no proof validation; callers must use genuine compute_bound results.
+Result combine_independent_covers(const Result& first, const Result& second);
+
 struct Stats {
   bool enabled = false;
   bool matched = false;
@@ -116,6 +129,7 @@ struct Stats {
   int lp_solves = 0;
   int splits = 0;
   bool compact_relaxation = false;
+  bool compact_retry = false;
   bool simplex_mixing = false;
   int relaxation_columns = 0;
   int relaxation_rows = 0;

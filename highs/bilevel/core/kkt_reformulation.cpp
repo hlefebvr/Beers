@@ -989,6 +989,7 @@ KktReformulation::add_vector_price_root_bound(Real wall_cap)
         settings.activate_primal = policy.primal;
         settings.time_limit = policy.seconds;
         settings.compact_relaxation = policy.compact;
+        settings.compact_fallback_work_scale = policy.compact_fallback_work_scale;
         settings.simplex_mixing = vector_price_bound::simplex_mixing_enabled();
         const int work_scale = policy.work_scale;
         settings.max_boxes *= work_scale;

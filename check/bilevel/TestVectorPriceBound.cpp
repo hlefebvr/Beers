@@ -164,6 +164,29 @@ int main() {
   } else {
     check(false, "interruption control requires a live open root cover");
   }
+  const auto combined_forward = price::combine_independent_covers(root, compact_solved);
+  const auto combined_reverse = price::combine_independent_covers(compact_solved, root);
+  for (const auto* combined : {&combined_forward, &combined_reverse})
+    check(safe_lower(*combined, optimum) &&
+          combined->lower_bound == std::max(root.lower_bound, compact_solved.lower_bound) &&
+          combined->upper_bound == std::min(root.upper_bound, compact_solved.upper_bound) &&
+          combined->has_incumbent &&
+          ((root.upper_bound <= compact_solved.upper_bound && combined->x == root.x &&
+            combined->y == root.y && combined->pi == root.pi && combined->q == root.q) ||
+           (compact_solved.upper_bound <= root.upper_bound && combined->x == compact_solved.x &&
+            combined->y == compact_solved.y && combined->pi == compact_solved.pi &&
+            combined->q == compact_solved.q)) &&
+          combined->lp_solves == root.lp_solves + compact_solved.lp_solves &&
+          combined->simplex_iterations == root.simplex_iterations + compact_solved.simplex_iterations &&
+          combined->splits == root.splits + compact_solved.splits,
+          "independent complete covers retain the strongest bound and best feasible witness with cumulative work");
+  auto no_witness = root;
+  no_witness.has_incumbent = false;
+  const auto retained = price::combine_independent_covers(compact_solved, no_witness);
+  check(retained.has_incumbent && retained.x == compact_solved.x &&
+        retained.y == compact_solved.y && safe_lower(retained, optimum),
+        "an interrupted retry with no witness preserves the earlier valid primal candidate");
+
   price::Settings zero_time = full; zero_time.time_limit = 0.;
   const auto timed = price::compute_bound(data, zero_time);
   check(safe_lower(timed, optimum) && timed.lower_bound == 0. &&

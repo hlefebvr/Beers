@@ -102,19 +102,19 @@ int main() {
           "strict detector recognizes synthetic "+std::to_string(resources)+" resource packing with mapped gates");
     check(snapshot(raw) == before, "policy preserves all raw coefficients, bounds, types, names and sizes");
     if (resources == 2)
-      check(p.row && !p.primal && !p.compact && p.automatic && p.seconds == 10. && p.work_scale == 1,
+      check(p.row && !p.primal && !p.compact && p.automatic && p.seconds == 10. && p.work_scale == 1 && p.compact_fallback_work_scale == 0,
             "two-resource automatic row-only policy is preserved");
     if (resources == 4)
-      check(p.row && p.primal && !p.compact && p.automatic && p.seconds == 30. && p.work_scale == 1,
-            "four-resource automatic LP-LP policy uses original price and cached primal at30s");
+      check(p.row && p.primal && !p.compact && p.automatic && p.seconds == 30. && p.work_scale == 1 && p.compact_fallback_work_scale == 10,
+            "four-resource automatic LP-LP policy uses original price at30s and bounded compact failure rescue");
     if (resources == 5)
-      check(p.row && p.primal && p.compact && p.automatic && p.seconds == 60. && p.work_scale == 10,
+      check(p.row && p.primal && p.compact && p.automatic && p.seconds == 60. && p.work_scale == 10 && p.compact_fallback_work_scale == 0,
             "five-resource automatic LP-LP policy uses compact price and cached primal at60s/work10");
     if (resources == 15)
       check(!p.row && !p.primal && !p.automatic,
             "experimental fifteen-resource class remains automatic-off");
     const auto mip = policy::resolve_price(raw, false);
-    check(mip.matched && mip.row == (resources == 2) && !mip.primal,
+    check(mip.matched && mip.row == (resources == 2) && !mip.primal && mip.compact_fallback_work_scale == 0,
           "MIP-LP preserves only existing two-resource automatic lower-bound activation");
   }
 
@@ -135,7 +135,7 @@ int main() {
         "explicit primal-only ablation retains legacy effort instead of higher-resource automatic settings");
   clear(); setenv(names[0], "1", 1);
   p = policy::resolve_price(five, true);
-  check(p.row && !p.primal && !p.automatic && !p.compact && p.seconds == 10. && p.work_scale == 1,
+  check(p.row && !p.primal && !p.automatic && !p.compact && p.seconds == 10. && p.work_scale == 1 && p.compact_fallback_work_scale == 0,
         "explicit parent-on remains legacy row-only when primal is unset");
   const auto manual_mip = policy::resolve_price(five, false);
   check(manual_mip.row && !manual_mip.primal && !manual_mip.automatic,
@@ -174,6 +174,20 @@ int main() {
   setenv(names[3], "off", 1);
   p = policy::resolve_price(five, true);
   check(p.seconds == 0., "explicit zero child allowance remains zero for the producer's no-work guard");
+
+  clear();
+  setenv(names[2], "0", 1);
+  p = policy::resolve_price(four, true);
+  check(!p.compact && p.compact_fallback_work_scale == 0,
+        "explicit compact-off forbids an automatic formulation retry");
+  setenv(names[2], "bad", 1);
+  p = policy::resolve_price(four, true);
+  check(!p.compact && p.compact_fallback_work_scale == 0,
+        "explicit invalid compact value preserves its off-parser semantics without retry");
+  clear(); setenv(names[4], "3", 1);
+  p = policy::resolve_price(four, true);
+  check(!p.compact && p.work_scale == 3 && p.compact_fallback_work_scale == 3,
+        "explicit work scale also caps the automatic failure rescue");
 
   clear();
   auto invalid = packing(5); invalid.cu.add_entry(0, 1.);

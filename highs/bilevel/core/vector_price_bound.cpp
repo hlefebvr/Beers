@@ -401,9 +401,14 @@ class Search {
       fail(Status::kTimeLimit, "auxiliary LP reached the shared time limit");
     if (h.getModelStatus() == HighsModelStatus::kIterationLimit)
       fail(Status::kSearchLimit, "auxiliary LP iteration allowance reached");
-    check(status, "auxiliary solve");
-    if (h.getModelStatus() != HighsModelStatus::kOptimal)
+    if (status == HighsStatus::kError) {
+      r.auxiliary_failure = true;
+      fail(Status::kNumerical, "HiGHS rejected auxiliary solve");
+    }
+    if (h.getModelStatus() != HighsModelStatus::kOptimal) {
+      r.auxiliary_failure = true;
       fail(Status::kNumerical, "auxiliary packing LP is not optimal");
+    }
     const auto& info = h.getInfo();
     r.max_lp_primal_residual = std::max(r.max_lp_primal_residual,
                                       info.max_primal_infeasibility);
@@ -413,8 +418,10 @@ class Search {
         !std::isfinite(info.max_dual_infeasibility) ||
         info.max_primal_infeasibility > 1e-6 ||
         info.max_dual_infeasibility > 1e-6 ||
-        !h.getSolution().value_valid || !h.getSolution().dual_valid)
+        !h.getSolution().value_valid || !h.getSolution().dual_valid) {
+      r.auxiliary_failure = true;
       fail(Status::kNumerical, "auxiliary packing LP residual check failed");
+    }
   }
   double tolerance() const {
     return o.relative_gap * std::max(1.0, std::abs(r.upper_bound));
@@ -1026,6 +1033,39 @@ Result compute_bound(const Data& data, const Settings& options) {
 }
 
 
+Result combine_independent_covers(const Result& first, const Result& second) {
+  Result combined = second;
+  combined.upper_bound = std::min(first.upper_bound, second.upper_bound);
+  // Capping only weakens an independently valid lower bound. Keep the same
+  // guard used by each individual search if represented bounds nearly meet.
+  combined.lower_bound = std::min(combined.upper_bound,
+      std::max(first.lower_bound, second.lower_bound));
+  const Result* witness = nullptr;
+  if (first.has_incumbent) witness = &first;
+  if (second.has_incumbent &&
+      (!witness || second.upper_bound < witness->upper_bound)) witness = &second;
+  combined.has_incumbent = witness != nullptr;
+  if (witness) {
+    combined.x = witness->x; combined.y = witness->y;
+    combined.pi = witness->pi; combined.q = witness->q;
+    combined.primal_objective = witness->primal_objective;
+  }
+  combined.lp_solves += first.lp_solves;
+  combined.simplex_iterations += first.simplex_iterations;
+  combined.splits += first.splits;
+  combined.primal_calls += first.primal_calls;
+  combined.elapsed_seconds += first.elapsed_seconds;
+  combined.mixing_rows_generated += first.mixing_rows_generated;
+  combined.mixing_boxes_skipped += first.mixing_boxes_skipped;
+  combined.max_lp_primal_residual = std::max(first.max_lp_primal_residual,
+      second.max_lp_primal_residual);
+  combined.max_lp_dual_residual = std::max(first.max_lp_dual_residual,
+      second.max_lp_dual_residual);
+  combined.max_witness_duality_gap = std::max(first.max_witness_duality_gap,
+      second.max_witness_duality_gap);
+  return combined;
+}
+
 bool enabled_for(const util::InstanceData& raw) {
   if (std::getenv("HBS_VECTOR_PRICE_BOUND"))
     return util::hbs_env_on("HBS_VECTOR_PRICE_BOUND", false);
@@ -1148,6 +1188,7 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
     std::cout << "[vector-price-bound] matched=" << stats.matched
               << " dimensions=" << stats.price_dimensions << " added=" << stats.added
               << " compact=" << stats.compact_relaxation
+              << " compact_retry=" << stats.compact_retry
               << " simplex_mixing=" << stats.simplex_mixing
               << " relax_cols=" << stats.relaxation_columns
               << " relax_rows=" << stats.relaxation_rows
@@ -1178,7 +1219,46 @@ Stats add_root_bound(Highs& target, const util::InstanceData& raw,
   Settings limited = settings;
   limited.time_limit = std::min({limited.time_limit, requested_seconds,
       wall_cap-std::chrono::duration<double>(Clock::now()-start).count()});
-  const Result bound = compute_bound(data, limited);
+  const auto cover_start = Clock::now();
+  Result bound = compute_bound(data, limited);
+  if (settings.compact_fallback_work_scale >= 1 &&
+      settings.compact_fallback_work_scale <= 10 && !limited.compact_relaxation &&
+      !limited.simplex_mixing && bound.status == Status::kNumerical &&
+      bound.auxiliary_failure) {
+    Settings retry = limited;
+    retry.time_limit = std::min(
+        limited.time_limit-std::chrono::duration<double>(Clock::now()-cover_start).count(),
+        wall_cap-std::chrono::duration<double>(Clock::now()-start).count());
+    retry.compact_relaxation = true;
+    retry.compact_fallback_work_scale = 0;
+    const Settings defaults;
+    const int scale = settings.compact_fallback_work_scale;
+    // The two searches share cumulative work ceilings as well as one wall
+    // deadline. A caller's larger explicit ceilings are never multiplied.
+    retry.max_boxes = std::max(limited.max_boxes, defaults.max_boxes*scale);
+    retry.max_splits = std::max(limited.max_splits, defaults.max_splits*scale)-bound.splits;
+    retry.max_lp_solves = std::max(limited.max_lp_solves, defaults.max_lp_solves*scale)-bound.lp_solves;
+    retry.max_simplex_iterations = int(std::max<long long>(0,
+        std::max(limited.max_simplex_iterations, defaults.max_simplex_iterations*scale)-
+        bound.simplex_iterations));
+    if (retry.time_limit > 0 && retry.max_splits >= 0 &&
+        retry.max_lp_solves > 0 && retry.max_simplex_iterations > 0) {
+      stats.compact_retry = true;
+      const Result retried = compute_bound(data, retry);
+      const std::string original_reason = bound.message;
+      const double original_lower = bound.lower_bound;
+      bound = combine_independent_covers(bound, retried);
+      bound.message = "compact retry after auxiliary failure: " + retried.message;
+      std::ostringstream retry_log;
+      retry_log << std::setprecision(17)
+          << "[vector-price-compact-retry] attempted=1 remaining=" << retry.time_limit
+          << " original_lower=" << original_lower << " retry_lower=" << retried.lower_bound
+          << " combined_lower=" << bound.lower_bound << " upper=" << bound.upper_bound
+          << " retry_seconds=" << retried.elapsed_seconds
+          << " original_reason=" << original_reason << '\n';
+      std::cout << retry_log.str();
+    }
+  }
   stats.lp_solves = bound.lp_solves;
   stats.splits = bound.splits;
   stats.relaxation_columns = bound.relaxation_columns;
