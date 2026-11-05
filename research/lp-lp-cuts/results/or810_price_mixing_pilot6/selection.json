@@ -1,0 +1,106 @@
+{
+  "cases": 6,
+  "records": [
+    {
+      "auto_gap_pct": 0.363,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "9d49c5b7b4b955259f39a808053b59d98028064acdb15b701d7fd39345f8c16b",
+        ".mps.gz": "b6e90cde1163245f68332d3823bcdcf68124d272ce4f3c8b099c0d858167a97f"
+      },
+      "instance": "OR10x100-0.25_1.dat-50",
+      "items": 100,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (5, 100)"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 2.73,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "e0015d77097c49880b73a4559f82fd879cd247cd3b831419d7bd92e5de8f5042",
+        ".mps.gz": "4f62aa2b2aa5f27b9a29e7d898c5553e0ec1994d923b60b5976ff60831ff7bad"
+      },
+      "instance": "OR10x250-0.25_1.dat-50",
+      "items": 250,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (5, 250)"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 6.35,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "b3a1609db124dab01c415e98f3033aa67f5ea1d9e5563b575091874bf0f99f39",
+        ".mps.gz": "095c81f2c3cb82f8ad795b7821d4f4b51c6ac5edc0fe80e62403ad00bb2efdc4"
+      },
+      "instance": "OR10x500-0.25_1.dat-50",
+      "items": 500,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (5, 500)"
+      ],
+      "resources": 5
+    },
+    {
+      "auto_gap_pct": 0.48,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "ca19a6558f11e55ee2f04c7411ec7b1ea848a2264993ab3fb405f7e5abafb0eb",
+        ".mps.gz": "43a1f0717152319823ba0e196a0c063b0bfef1124ffb2e4dc9aef91d90d389f2"
+      },
+      "instance": "OR5x100-0.25_10.dat-0",
+      "items": 100,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (4, 100)"
+      ],
+      "resources": 4
+    },
+    {
+      "auto_gap_pct": 0.547,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "780092b83342de5783fe6d46b37d25c125be66c052ca87de473c29ff157c4a55",
+        ".mps.gz": "40ffa367f48170df6457dc80dec853895e21894019fd69388774905523532939"
+      },
+      "instance": "OR5x250-0.25_1.dat-0",
+      "items": 250,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (4, 250)"
+      ],
+      "resources": 4
+    },
+    {
+      "auto_gap_pct": 4.97,
+      "auto_sd_refused": false,
+      "auto_status": "Time limit reached",
+      "density_only_sd_refused": false,
+      "input_hashes": {
+        ".aux": "292c8fb0492c4575081f946510774c19109de7aa6aae9e282e42ac35eb871ace",
+        ".mps.gz": "26287e4e44848a33d8602899799e04e82efa045e0075a11ec617bd2e6497b1ef"
+      },
+      "instance": "OR5x500-0.25_1.dat-0",
+      "items": 500,
+      "reasons": [
+        "lexical unresolved representative of resource/item cell (4, 500)"
+      ],
+      "resources": 4
+    }
+  ],
+  "scope": "post-baseline diagnostic cohort, not a population performance estimate or launch authorization",
+  "selection": "Frozen lexical unresolved r4/5 x100/250/500 controls from prior22; no new outcome selection",
+  "source_audit_sha256": "bdcbef3cd3b8b4e6303d582190a504ce850b7b421c1f34921ea84bf69597133f",
+  "source_selection_path": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/research/lp-lp-cuts/results/or810_bound_tightening_audit/sd-mechanism-pilot22.json",
+  "source_selection_sha256": "5edb86770d94c09791119fc19b3d2218b8a07246ded9fd15d2e1fa0d6d0ddbb9"
+}
