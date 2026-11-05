@@ -109,6 +109,21 @@ int main() {
   check(item.rhs >= item.resource_upper &&
             (long double)item.rhs >= 1.L + item.response_coefficient,
         "represented RHS independently encloses both disjunctive branches");
+  auto repeated = d;
+  repeated.follower_rows.assign(5, d.follower_rows[0]);
+  repeated.b.assign(5, 1.5);
+  const auto aggregate = response::certify(repeated);
+  check(aggregate.valid && aggregate.profit_box_upper >= 4. &&
+            aggregate.items[1].resource_box_upper >= 5. &&
+            aggregate.items[1].resource_upper < 3. &&
+            3.L * aggregate.items[1].resource_upper >= 8.L &&
+            aggregate.items[1].support_price > 0.,
+        "ALL-KKT unit-profit aggregate strictly tightens five independent price caps from five to eight thirds");
+  check(aggregate.items[1].resource_upper <= aggregate.items[1].resource_box_upper &&
+            aggregate.items[1].rhs >= aggregate.items[1].resource_upper &&
+            (long double)aggregate.items[1].rhs >=
+                1.L + aggregate.items[1].response_coefficient,
+        "aggregate strengthening retains independently enclosed response branches");
   // With p=1, U=2, this point satisfies y+nu/U<=1 and stationarity
   // S+eta-nu=p, but violates S+(U-p)y<=U.
   const double y = .5, s = 1.75, eta = 0., nu = .75;

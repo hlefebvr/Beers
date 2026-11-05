@@ -1199,12 +1199,15 @@ KktReformulation::add_packing_resource_response_root_cuts(Real wall_cap)
         out << std::setprecision(17)
             << "[packing-resource-response-cuts] matched=" << stats.matched
             << " added=" << stats.added << " omitted_tiny=" << stats.omitted_tiny
+            << " profit_box_upper=" << stats.certificate.profit_box_upper
             << " lp_solves=0 seconds=" << stats.seconds << " reason=" << stats.reason << '\n';
         for (const auto& row : stats.rows) {
           const auto& proof = stats.certificate.items[row.item];
           out << "[packing-resource-response-row] item=" << row.item
               << " follower_column=" << row.follower_column
+              << " resource_box_upper=" << proof.resource_box_upper
               << " resource_upper=" << proof.resource_upper
+              << " support_price=" << proof.support_price
               << " response_coefficient=" << proof.response_coefficient
               << " rhs=" << row.rhs << " nnz=" << row.columns.size() << '\n';
         }

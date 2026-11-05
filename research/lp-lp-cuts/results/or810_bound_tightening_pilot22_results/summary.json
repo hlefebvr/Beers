@@ -1,0 +1,2407 @@
+{
+  "arm_order": [
+    "old_none",
+    "old_auto",
+    "old_density_only",
+    "expanded",
+    "scaled",
+    "other"
+  ],
+  "arms": {
+    "expanded": {
+      "density_caps": 315,
+      "optimal": 5,
+      "other_cap_ratio": {
+        "count": 0,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "other_caps": 0,
+      "other_lp_solves": 0,
+      "other_seconds": 0.0,
+      "sd_refusal_cases": [
+        "OR30x100-0.25_3.dat-50",
+        "OR30x250-0.25_10.dat-0",
+        "OR30x250-0.25_4.dat-50",
+        "OR30x250-0.25_9.dat-0",
+        "OR30x500-0.25_5.dat-50"
+      ],
+      "sd_scaled_cases": [],
+      "timeout_gap_pct": {
+        "count": 17,
+        "max": 90.49,
+        "mean": 28.021941176470587,
+        "median": 29.95,
+        "min": 0.36
+      },
+      "timeouts": 17
+    },
+    "old_auto": {
+      "density_caps": 24,
+      "optimal": 5,
+      "other_cap_ratio": {
+        "count": 0,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "other_caps": 0,
+      "other_lp_solves": 0,
+      "other_seconds": 0.0,
+      "sd_refusal_cases": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x100-0.25_3.dat-50",
+        "OR30x250-0.25_8.dat-50",
+        "OR30x500-0.25_1.dat-50",
+        "OR30x500-0.25_10.dat-0",
+        "OR30x500-0.25_3.dat-50",
+        "OR30x500-0.25_6.dat-0",
+        "OR30x500-0.25_7.dat-50",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "sd_scaled_cases": [],
+      "timeout_gap_pct": {
+        "count": 17,
+        "max": 100.0,
+        "mean": 42.391176470588235,
+        "median": 30.15,
+        "min": 0.363
+      },
+      "timeouts": 17
+    },
+    "old_density_only": {
+      "density_caps": 315,
+      "optimal": 5,
+      "other_cap_ratio": {
+        "count": 0,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "other_caps": 0,
+      "other_lp_solves": 0,
+      "other_seconds": 0.0,
+      "sd_refusal_cases": [
+        "OR30x100-0.25_3.dat-50",
+        "OR30x250-0.25_10.dat-0",
+        "OR30x250-0.25_4.dat-50",
+        "OR30x250-0.25_9.dat-0",
+        "OR30x500-0.25_5.dat-50",
+        "OR30x500-0.50_1.dat-0"
+      ],
+      "sd_scaled_cases": [],
+      "timeout_gap_pct": {
+        "count": 17,
+        "max": 90.33,
+        "mean": 34.66882352941177,
+        "median": 29.95,
+        "min": 8.7
+      },
+      "timeouts": 17
+    },
+    "old_none": {
+      "density_caps": 0,
+      "optimal": 5,
+      "other_cap_ratio": {
+        "count": 0,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "other_caps": 0,
+      "other_lp_solves": 0,
+      "other_seconds": 0.0,
+      "sd_refusal_cases": [
+        "OR30x250-0.25_8.dat-50",
+        "OR30x500-0.25_1.dat-50",
+        "OR30x500-0.25_10.dat-0",
+        "OR30x500-0.25_3.dat-50",
+        "OR30x500-0.25_6.dat-0",
+        "OR30x500-0.25_7.dat-50"
+      ],
+      "sd_scaled_cases": [],
+      "timeout_gap_pct": {
+        "count": 17,
+        "max": 100.0,
+        "mean": 48.53235294117647,
+        "median": 29.1,
+        "min": 9.21
+      },
+      "timeouts": 17
+    },
+    "other": {
+      "density_caps": 315,
+      "optimal": 5,
+      "other_cap_ratio": {
+        "count": 313,
+        "max": 0.9957513222925519,
+        "mean": 0.8492667861861952,
+        "median": 0.8322097104416496,
+        "min": 0.6391139876727187
+      },
+      "other_caps": 313,
+      "other_lp_solves": 1786,
+      "other_seconds": 1.970106708,
+      "sd_refusal_cases": [],
+      "sd_scaled_cases": [
+        "OR30x500-0.25_5.dat-50"
+      ],
+      "timeout_gap_pct": {
+        "count": 17,
+        "max": 30.74,
+        "mean": 20.141823529411763,
+        "median": 28.92,
+        "min": 0.363
+      },
+      "timeouts": 17
+    },
+    "scaled": {
+      "density_caps": 315,
+      "optimal": 5,
+      "other_cap_ratio": {
+        "count": 0,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "min": null
+      },
+      "other_caps": 0,
+      "other_lp_solves": 0,
+      "other_seconds": 0.0,
+      "sd_refusal_cases": [],
+      "sd_scaled_cases": [
+        "OR30x100-0.25_3.dat-50",
+        "OR30x250-0.25_10.dat-0",
+        "OR30x250-0.25_4.dat-50",
+        "OR30x250-0.25_9.dat-0",
+        "OR30x500-0.25_5.dat-50"
+      ],
+      "timeout_gap_pct": {
+        "count": 17,
+        "max": 30.76,
+        "mean": 20.135058823529413,
+        "median": 28.96,
+        "min": 0.362
+      },
+      "timeouts": 17
+    }
+  },
+  "comparisons": {
+    "expanded__other": {
+      "auto_all_case_capped_sgm": {
+        "1": 87.22252139552018,
+        "10": 133.30724870991605
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 30.74,
+        "mean": 15.564214545454545,
+        "median": 17.335,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.02,
+        "mean": 231.91136363636363,
+        "median": 300.0,
+        "min": 0.03
+      },
+      "base": {
+        "common_shift1": 0.2847072618010884,
+        "common_shift10": 0.30682495980410174,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.35963884593448725,
+        "common_shift10": 0.39800776260678816,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 1.2971818292126684,
+      "common_shift1_candidate_over_base": 1.2631881732112265,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 1,
+      "expected_instances": 22,
+      "faster": 0,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 0.17999999999999972,
+        "mean": -6.089181818181818,
+        "median": 0.0,
+        "min": -59.86
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.363,
+          "none": 0.36
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 2.73
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.35,
+          "none": 6.33
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.00172
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 28.32,
+          "none": 39.68
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 28.87,
+          "none": 53.5
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 30.23,
+          "none": 42.51
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 30.0,
+          "none": 29.95
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 28.92,
+          "none": 54.98
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.72,
+          "none": 30.76
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.27,
+          "none": 29.44
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 30.13
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 30.63,
+          "none": 90.49
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 29.13,
+          "none": 28.96
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.74,
+          "none": 30.56
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 0.48
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.528,
+          "none": 0.523
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 5.0,
+          "none": 4.99
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 86.09318056927766,
+        "10": 133.02066276786655
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 90.49,
+        "mean": 21.653396363636364,
+        "median": 17.645,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.0,
+        "mean": 231.88863636363635,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": true,
+      "same_recorded_solver_path": true,
+      "slower": 4,
+      "status_flips": {}
+    },
+    "expanded__scaled": {
+      "auto_all_case_capped_sgm": {
+        "1": 86.09193489506217,
+        "10": 133.02061643700398
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 30.76,
+        "mean": 15.558987272727272,
+        "median": 17.315,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.01,
+        "mean": 231.8890909090909,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "base": {
+        "common_shift1": 0.2847072618010884,
+        "common_shift10": 0.30682495980410174,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.2846264142964803,
+        "common_shift10": 0.30681026888597174,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 0.9999521195467951,
+      "common_shift1_candidate_over_base": 0.9997160328679476,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 3,
+      "expected_instances": 22,
+      "faster": 1,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 0.03000000000000025,
+        "mean": -6.094409090909091,
+        "median": 0.0,
+        "min": -59.78999999999999
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.362,
+          "none": 0.36
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 2.73
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.36,
+          "none": 6.33
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.00172
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 28.27,
+          "none": 39.68
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 28.35,
+          "none": 53.5
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 30.18,
+          "none": 42.51
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 29.95,
+          "none": 29.95
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 29.61,
+          "none": 54.98
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.76,
+          "none": 30.76
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.44,
+          "none": 29.44
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 30.13
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 30.7,
+          "none": 90.49
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 28.96,
+          "none": 28.96
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.56,
+          "none": 30.56
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 0.48
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.524,
+          "none": 0.523
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 4.93,
+          "none": 4.99
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 86.09318056927766,
+        "10": 133.02066276786655
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 90.49,
+        "mean": 21.653396363636364,
+        "median": 17.645,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.0,
+        "mean": 231.88863636363635,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": true,
+      "same_recorded_solver_path": true,
+      "slower": 1,
+      "status_flips": {}
+    },
+    "old_auto__expanded": {
+      "auto_all_case_capped_sgm": {
+        "1": 86.09318056927766,
+        "10": 133.02066276786655
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 90.49,
+        "mean": 21.653396363636364,
+        "median": 17.645,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.0,
+        "mean": 231.88863636363635,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "base": {
+        "common_shift1": 0.2797407215885024,
+        "common_shift10": 0.3009450483803935,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.2847072618010884,
+        "common_shift10": 0.30682495980410174,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 1.0195381564021484,
+      "common_shift1_candidate_over_base": 1.017754083797252,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 1,
+      "expected_instances": 22,
+      "faster": 2,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 59.879999999999995,
+        "mean": -11.1035,
+        "median": 0.0,
+        "min": -71.03999999999999
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.36,
+          "none": 0.363
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 2.73
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.33,
+          "none": 6.35
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.00172
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 39.68,
+          "none": 39.67
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 53.5,
+          "none": 28.85
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 42.51,
+          "none": 30.15
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 29.95,
+          "none": 47.02
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 54.98,
+          "none": 28.91
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.76,
+          "none": 100.0
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.44,
+          "none": 100.0
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 100.0
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 90.49,
+          "none": 30.61
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 28.96,
+          "none": 100.0
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.56,
+          "none": 100.0
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 0.48
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.523,
+          "none": 0.547
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 4.99,
+          "none": 4.97
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 86.01654490415677,
+        "10": 133.00211516706494
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 100.0,
+        "mean": 32.756896363636365,
+        "median": 17.6,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.02,
+        "mean": 231.8881818181818,
+        "median": 300.0,
+        "min": 0.03
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": false,
+      "same_recorded_solver_path": false,
+      "slower": 2,
+      "status_flips": {}
+    },
+    "old_auto__other": {
+      "auto_all_case_capped_sgm": {
+        "1": 87.22252139552018,
+        "10": 133.30724870991605
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 30.74,
+        "mean": 15.564214545454545,
+        "median": 17.335,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.02,
+        "mean": 231.91136363636363,
+        "median": 300.0,
+        "min": 0.03
+      },
+      "base": {
+        "common_shift1": 0.2797407215885024,
+        "common_shift10": 0.3009450483803935,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.35963884593448725,
+        "common_shift10": 0.39800776260678816,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 1.3225263706738506,
+      "common_shift1_candidate_over_base": 1.2856149218901163,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 2,
+      "expected_instances": 22,
+      "faster": 0,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 0.08000000000000185,
+        "mean": -17.192681818181818,
+        "median": 0.0,
+        "min": -70.87
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.363,
+          "none": 0.363
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 2.73
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.35,
+          "none": 6.35
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.00172
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 28.32,
+          "none": 39.67
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 28.87,
+          "none": 28.85
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 30.23,
+          "none": 30.15
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 30.0,
+          "none": 47.02
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 28.92,
+          "none": 28.91
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.72,
+          "none": 100.0
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.27,
+          "none": 100.0
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 100.0
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 30.63,
+          "none": 30.61
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 29.13,
+          "none": 100.0
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.74,
+          "none": 100.0
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 0.48
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.528,
+          "none": 0.547
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 5.0,
+          "none": 4.97
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 86.01654490415677,
+        "10": 133.00211516706494
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 100.0,
+        "mean": 32.756896363636365,
+        "median": 17.6,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.02,
+        "mean": 231.8881818181818,
+        "median": 300.0,
+        "min": 0.03
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": false,
+      "same_recorded_solver_path": false,
+      "slower": 3,
+      "status_flips": {}
+    },
+    "old_auto__scaled": {
+      "auto_all_case_capped_sgm": {
+        "1": 86.09193489506217,
+        "10": 133.02061643700398
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 30.76,
+        "mean": 15.558987272727272,
+        "median": 17.315,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.01,
+        "mean": 231.8890909090909,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "base": {
+        "common_shift1": 0.2797407215885024,
+        "common_shift10": 0.3009450483803935,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.2846264142964803,
+        "common_shift10": 0.30681026888597174,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 1.0194893404531602,
+      "common_shift1_candidate_over_base": 1.0174650750889416,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 1,
+      "expected_instances": 22,
+      "faster": 2,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 0.6999999999999993,
+        "mean": -17.19790909090909,
+        "median": -0.0005000000000000004,
+        "min": -71.03999999999999
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.362,
+          "none": 0.363
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 2.73
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.36,
+          "none": 6.35
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.00172
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 28.27,
+          "none": 39.67
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 28.35,
+          "none": 28.85
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 30.18,
+          "none": 30.15
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 29.95,
+          "none": 47.02
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 29.61,
+          "none": 28.91
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.76,
+          "none": 100.0
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.44,
+          "none": 100.0
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 100.0
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 30.7,
+          "none": 30.61
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 28.96,
+          "none": 100.0
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.56,
+          "none": 100.0
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 0.48
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.524,
+          "none": 0.547
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 4.93,
+          "none": 4.97
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 86.01654490415677,
+        "10": 133.00211516706494
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 100.0,
+        "mean": 32.756896363636365,
+        "median": 17.6,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.02,
+        "mean": 231.8881818181818,
+        "median": 300.0,
+        "min": 0.03
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": false,
+      "same_recorded_solver_path": false,
+      "slower": 2,
+      "status_flips": {}
+    },
+    "old_density_only__expanded": {
+      "auto_all_case_capped_sgm": {
+        "1": 86.09318056927766,
+        "10": 133.02066276786655
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 90.49,
+        "mean": 21.653396363636364,
+        "median": 17.645,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.0,
+        "mean": 231.88863636363635,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "base": {
+        "common_shift1": 2.3728107077556007,
+        "common_shift10": 8.034490880756081,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.2847072618010884,
+        "common_shift10": 0.30682495980410174,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 0.03818847570528677,
+      "common_shift1_candidate_over_base": 0.1199873470186705,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 1,
+      "expected_instances": 22,
+      "faster": 3,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 0.1599999999999966,
+        "mean": -5.136779090909092,
+        "median": 0.0,
+        "min": -23.82
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.36,
+          "none": 15.45
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 26.55
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.33,
+          "none": 29.02
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.0045
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 39.68,
+          "none": 39.67
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 53.5,
+          "none": 53.5
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 42.51,
+          "none": 42.47
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 29.95,
+          "none": 29.95
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 54.98,
+          "none": 54.98
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.76,
+          "none": 30.76
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.44,
+          "none": 29.44
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 30.13
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 90.49,
+          "none": 90.33
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 28.96,
+          "none": 28.96
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.56,
+          "none": 30.56
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.00936
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 8.7
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.523,
+          "none": 21.64
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 4.99,
+          "none": 27.26
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 107.45612983631919,
+        "10": 152.41318497452505
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 90.33,
+        "mean": 26.790175454545455,
+        "median": 28.990000000000002,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.01,
+        "mean": 239.04545454545453,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": false,
+      "same_recorded_solver_path": false,
+      "slower": 1,
+      "status_flips": {}
+    },
+    "old_density_only__other": {
+      "auto_all_case_capped_sgm": {
+        "1": 87.22252139552018,
+        "10": 133.30724870991605
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 30.74,
+        "mean": 15.564214545454545,
+        "median": 17.335,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.02,
+        "mean": 231.91136363636363,
+        "median": 300.0,
+        "min": 0.03
+      },
+      "base": {
+        "common_shift1": 2.3728107077556007,
+        "common_shift10": 8.034490880756081,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.35963884593448725,
+        "common_shift10": 0.39800776260678816,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 0.04953739677022744,
+      "common_shift1_candidate_over_base": 0.15156659768897587,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 0,
+      "expected_instances": 22,
+      "faster": 3,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 0.17999999999999972,
+        "mean": -11.22596090909091,
+        "median": -4.195,
+        "min": -59.7
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.363,
+          "none": 15.45
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 26.55
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.35,
+          "none": 29.02
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.0045
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 28.32,
+          "none": 39.67
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 28.87,
+          "none": 53.5
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 30.23,
+          "none": 42.47
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 30.0,
+          "none": 29.95
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 28.92,
+          "none": 54.98
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.72,
+          "none": 30.76
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.27,
+          "none": 29.44
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 30.13
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 30.63,
+          "none": 90.33
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 29.13,
+          "none": 28.96
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.74,
+          "none": 30.56
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.00936
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 8.7
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.528,
+          "none": 21.64
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 5.0,
+          "none": 27.26
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 107.45612983631919,
+        "10": 152.41318497452505
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 90.33,
+        "mean": 26.790175454545455,
+        "median": 28.990000000000002,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.01,
+        "mean": 239.04545454545453,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": false,
+      "same_recorded_solver_path": false,
+      "slower": 2,
+      "status_flips": {}
+    },
+    "old_density_only__scaled": {
+      "auto_all_case_capped_sgm": {
+        "1": 86.09193489506217,
+        "10": 133.02061643700398
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 30.76,
+        "mean": 15.558987272727272,
+        "median": 17.315,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.01,
+        "mean": 231.8890909090909,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "base": {
+        "common_shift1": 2.3728107077556007,
+        "common_shift10": 8.034490880756081,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.2846264142964803,
+        "common_shift10": 0.30681026888597174,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 0.0381866472237628,
+      "common_shift1_candidate_over_base": 0.11995327455585504,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 1,
+      "expected_instances": 22,
+      "faster": 3,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 0.0,
+        "mean": -11.231188181818181,
+        "median": -4.114679999999999,
+        "min": -59.629999999999995
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.362,
+          "none": 15.45
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 26.55
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.36,
+          "none": 29.02
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.0045
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 28.27,
+          "none": 39.67
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 28.35,
+          "none": 53.5
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 30.18,
+          "none": 42.47
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 29.95,
+          "none": 29.95
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 29.61,
+          "none": 54.98
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.76,
+          "none": 30.76
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.44,
+          "none": 29.44
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 30.13
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 30.7,
+          "none": 90.33
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 28.96,
+          "none": 28.96
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.56,
+          "none": 30.56
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.00936
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 8.7
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.524,
+          "none": 21.64
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 4.93,
+          "none": 27.26
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 107.45612983631919,
+        "10": 152.41318497452505
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 90.33,
+        "mean": 26.790175454545455,
+        "median": 28.990000000000002,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.01,
+        "mean": 239.04545454545453,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": false,
+      "same_recorded_solver_path": false,
+      "slower": 1,
+      "status_flips": {}
+    },
+    "old_none__expanded": {
+      "auto_all_case_capped_sgm": {
+        "1": 86.09318056927766,
+        "10": 133.02066276786655
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 90.49,
+        "mean": 21.653396363636364,
+        "median": 17.645,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.0,
+        "mean": 231.88863636363635,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "base": {
+        "common_shift1": 0.8167106113065723,
+        "common_shift10": 1.5712571858424234,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.2847072618010884,
+        "common_shift10": 0.30682495980410174,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 0.19527354437497688,
+      "common_shift1_candidate_over_base": 0.3486023786878613,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 1,
+      "expected_instances": 22,
+      "faster": 3,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 59.879999999999995,
+        "mean": -15.848876363636364,
+        "median": -12.440000000000001,
+        "min": -71.03999999999999
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.36,
+          "none": 16.51
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 26.58
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.33,
+          "none": 29.1
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.0
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 39.68,
+          "none": 28.34
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 53.5,
+          "none": 28.85
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 42.51,
+          "none": 30.15
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 29.95,
+          "none": 47.01
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 54.98,
+          "none": 28.91
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.76,
+          "none": 100.0
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.44,
+          "none": 100.0
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 100.0
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 90.49,
+          "none": 30.61
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 28.96,
+          "none": 100.0
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.56,
+          "none": 100.0
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 9.21
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.523,
+          "none": 22.26
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 4.99,
+          "none": 27.52
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 93.22898403065012,
+        "10": 136.8319356308467
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 100.0,
+        "mean": 37.502272727272725,
+        "median": 28.595,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.03,
+        "mean": 232.27545454545455,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": false,
+      "same_recorded_solver_path": false,
+      "slower": 1,
+      "status_flips": {}
+    },
+    "old_none__other": {
+      "auto_all_case_capped_sgm": {
+        "1": 87.22252139552018,
+        "10": 133.30724870991605
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 30.74,
+        "mean": 15.564214545454545,
+        "median": 17.335,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.02,
+        "mean": 231.91136363636363,
+        "median": 300.0,
+        "min": 0.03
+      },
+      "base": {
+        "common_shift1": 0.8167106113065723,
+        "common_shift10": 1.5712571858424234,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.35963884593448725,
+        "common_shift10": 0.39800776260678816,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 0.2533052934891737,
+      "common_shift1_candidate_over_base": 0.4403504019118077,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 0,
+      "expected_instances": 22,
+      "faster": 3,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 0.08000000000000185,
+        "mean": -21.93805818181818,
+        "median": -12.438500000000001,
+        "min": -70.87
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.363,
+          "none": 16.51
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 26.58
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.35,
+          "none": 29.1
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.0
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 28.32,
+          "none": 28.34
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 28.87,
+          "none": 28.85
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 30.23,
+          "none": 30.15
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 30.0,
+          "none": 47.01
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 28.92,
+          "none": 28.91
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.72,
+          "none": 100.0
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.27,
+          "none": 100.0
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 100.0
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 30.63,
+          "none": 30.61
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 29.13,
+          "none": 100.0
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.74,
+          "none": 100.0
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 9.21
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.528,
+          "none": 22.26
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 5.0,
+          "none": 27.52
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 93.22898403065012,
+        "10": 136.8319356308467
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 100.0,
+        "mean": 37.502272727272725,
+        "median": 28.595,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.03,
+        "mean": 232.27545454545455,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": false,
+      "same_recorded_solver_path": false,
+      "slower": 2,
+      "status_flips": {}
+    },
+    "old_none__scaled": {
+      "auto_all_case_capped_sgm": {
+        "1": 86.09193489506217,
+        "10": 133.02061643700398
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 30.76,
+        "mean": 15.558987272727272,
+        "median": 17.315,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.01,
+        "mean": 231.8890909090909,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "base": {
+        "common_shift1": 0.8167106113065723,
+        "common_shift10": 1.5712571858424234,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.2846264142964803,
+        "common_shift10": 0.30681026888597174,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 0.19526419458917327,
+      "common_shift1_candidate_over_base": 0.34850338707015865,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 1,
+      "expected_instances": 22,
+      "faster": 3,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 0.6999999999999993,
+        "mean": -21.943285454545453,
+        "median": -12.439000000000002,
+        "min": -71.03999999999999
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.362,
+          "none": 16.51
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 26.58
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.36,
+          "none": 29.1
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.0
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 28.27,
+          "none": 28.34
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 28.35,
+          "none": 28.85
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 30.18,
+          "none": 30.15
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 29.95,
+          "none": 47.01
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 29.61,
+          "none": 28.91
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.76,
+          "none": 100.0
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.44,
+          "none": 100.0
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 100.0
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 30.7,
+          "none": 30.61
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 28.96,
+          "none": 100.0
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.56,
+          "none": 100.0
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 9.21
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.524,
+          "none": 22.26
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 4.93,
+          "none": 27.52
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 93.22898403065012,
+        "10": 136.8319356308467
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 100.0,
+        "mean": 37.502272727272725,
+        "median": 28.595,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.03,
+        "mean": 232.27545454545455,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-sd-repair-f408ba96e/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": false,
+      "same_recorded_solver_path": false,
+      "slower": 1,
+      "status_flips": {}
+    },
+    "scaled__other": {
+      "auto_all_case_capped_sgm": {
+        "1": 87.22252139552018,
+        "10": 133.30724870991605
+      },
+      "auto_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 30.74,
+        "mean": 15.564214545454545,
+        "median": 17.335,
+        "min": 0.0
+      },
+      "auto_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.02,
+        "mean": 231.91136363636363,
+        "median": 300.0,
+        "min": 0.03
+      },
+      "base": {
+        "common_shift1": 0.2846264142964803,
+        "common_shift10": 0.30681026888597174,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "candidate": {
+        "common_shift1": 0.35963884593448725,
+        "common_shift10": 0.39800776260678816,
+        "complete": 22,
+        "solved": 5,
+        "status_counts": {
+          "Optimal": 5,
+          "Time limit reached": 17
+        }
+      },
+      "common_shift10_candidate_over_base": 1.297243941840521,
+      "common_shift1_candidate_over_base": 1.263546979023073,
+      "common_solved": [
+        "OR10x500-0.75_3.dat-50",
+        "OR30x500-0.50_1.dat-0",
+        "OR30x500-0.75_5.dat-0",
+        "OR5x100-0.75_1.dat-50",
+        "OR5x100-0.75_3.dat-50"
+      ],
+      "equal": 1,
+      "expected_instances": 22,
+      "faster": 0,
+      "gained_solves": [],
+      "gap_delta_statistics": {
+        "finite_count": 22,
+        "max": 0.5199999999999996,
+        "mean": 0.0052272727272725805,
+        "median": 0.0,
+        "min": -0.6899999999999977
+      },
+      "gap_pairs": {
+        "OR10x100-0.25_1.dat-50": {
+          "auto": 0.363,
+          "none": 0.362
+        },
+        "OR10x250-0.25_1.dat-50": {
+          "auto": 2.73,
+          "none": 2.73
+        },
+        "OR10x500-0.25_1.dat-50": {
+          "auto": 6.35,
+          "none": 6.36
+        },
+        "OR10x500-0.75_3.dat-50": {
+          "auto": 0.00172,
+          "none": 0.00172
+        },
+        "OR30x100-0.25_3.dat-50": {
+          "auto": 28.32,
+          "none": 28.27
+        },
+        "OR30x250-0.25_10.dat-0": {
+          "auto": 28.87,
+          "none": 28.35
+        },
+        "OR30x250-0.25_4.dat-50": {
+          "auto": 30.23,
+          "none": 30.18
+        },
+        "OR30x250-0.25_8.dat-50": {
+          "auto": 30.0,
+          "none": 29.95
+        },
+        "OR30x250-0.25_9.dat-0": {
+          "auto": 28.92,
+          "none": 29.61
+        },
+        "OR30x500-0.25_1.dat-50": {
+          "auto": 30.72,
+          "none": 30.76
+        },
+        "OR30x500-0.25_10.dat-0": {
+          "auto": 29.27,
+          "none": 29.44
+        },
+        "OR30x500-0.25_3.dat-50": {
+          "auto": 30.13,
+          "none": 30.13
+        },
+        "OR30x500-0.25_5.dat-50": {
+          "auto": 30.63,
+          "none": 30.7
+        },
+        "OR30x500-0.25_6.dat-0": {
+          "auto": 29.13,
+          "none": 28.96
+        },
+        "OR30x500-0.25_7.dat-50": {
+          "auto": 30.74,
+          "none": 30.56
+        },
+        "OR30x500-0.50_1.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR30x500-0.75_5.dat-0": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.25_10.dat-0": {
+          "auto": 0.48,
+          "none": 0.48
+        },
+        "OR5x100-0.75_1.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x100-0.75_3.dat-50": {
+          "auto": 0.0,
+          "none": 0.0
+        },
+        "OR5x250-0.25_1.dat-0": {
+          "auto": 0.528,
+          "none": 0.524
+        },
+        "OR5x500-0.25_1.dat-0": {
+          "auto": 5.0,
+          "none": 4.93
+        }
+      },
+      "lost_solves": [],
+      "none_all_case_capped_sgm": {
+        "1": 86.09193489506217,
+        "10": 133.02061643700398
+      },
+      "none_all_case_gap_statistics": {
+        "finite_count": 22,
+        "max": 30.76,
+        "mean": 15.558987272727272,
+        "median": 17.315,
+        "min": 0.0
+      },
+      "none_all_case_time_statistics": {
+        "finite_count": 22,
+        "max": 300.01,
+        "mean": 231.8890909090909,
+        "median": 300.0,
+        "min": 0.02
+      },
+      "pair_flags": [],
+      "paired_names_checked": 22,
+      "pin_identity_note": "Commit/path agreement does not replace executable and library hash verification.",
+      "recorded_solver_paths": {
+        "base": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ],
+        "candidate": [
+          "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f/highs-bilevel"
+        ]
+      },
+      "same_recorded_commit": true,
+      "same_recorded_solver_path": true,
+      "slower": 4,
+      "status_flips": {}
+    }
+  },
+  "selection_qualification": "Post-baseline diagnostic selection; old subsets differ in native pin/date and do not isolate changes. Three new arms share one pin and run sequentially. No new baseline or population estimate."
+}

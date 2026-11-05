@@ -1,0 +1,111 @@
+{
+  "status": "passed",
+  "source_commit": "e51f7f84f386073d33cde653963e311486f19104",
+  "native_hashes": {
+    "check/bilevel/CMakeLists.txt": "1d30b2141b68fca12db17b3c8125df059235d92209c23650bdeb9c0bc524ed07",
+    "check/bilevel/TestDensityResourcePriceBound.cpp": "16cb3bf7a3c1008b1639ed912ffa799723349b45dbb50199e42437d5a0a83f53",
+    "check/bilevel/TestOtherResourceDensityPriceBound.cpp": "f795a16c4d56e8edcb58b5fdf305b4a3d4da6d2916d85f0c1a24398b0af787c2",
+    "check/bilevel/TestSdRootAggScaling.cpp": "8d492514caf633f59b317a057a32a26c896abfd706ea5b620383b800d210062d",
+    "check/bilevel/TestSdRootAggWarning.cpp": "f156f7b4919ee5fb61b9c6eacf35873994071615ed0751c49aaf7e7a5c9a6335",
+    "check/bilevel/reference_optima.txt": "2489cd492401fad39df27ef23c92f6ef0ccaf869d89f0d7f090e2a4fa8f38203",
+    "cmake/sources.cmake": "af40d9fe9d2bf429ad5fc35f5880d0d521ff2632f1ee9457fd11a2273e75a15e",
+    "highs/bilevel/core/density_resource_price_bound.cpp": "4aeae81bf6037b59eef55c22fc420896b6f6cc1b93581b6fee4c80b17fbcd67c",
+    "highs/bilevel/core/density_resource_price_bound.h": "85ee93faaafd0548ab48343d07e4220758cfa4f667e7e32315382d4a521b8d94",
+    "highs/bilevel/core/kkt_reformulation.cpp": "12179dac63d223cad0c6c33a26c8415b8604710b2c543e215c94c9116e73af05",
+    "highs/bilevel/core/kkt_reformulation.h": "6f3f904bb86857333361958f0cdbf9b89cdde95af045056e5fed5156311a78ec",
+    "highs/bilevel/core/other_resource_density_price_bound.cpp": "a8240b61539b5e11e71ab9069f5eda69f74fcf09c075fd9511af52f41b56e092",
+    "highs/bilevel/core/other_resource_density_price_bound.h": "8a3f0eacda0893625ac5fb87f2a14ba574136de3e684c5853d17ed5aa8581c6d",
+    "highs/bilevel/core/packing_price_mixing_cuts.cpp": "54f4263d4ec6115a97b03d7b1f7982a899ab84714293ca5c1e794c885537e926",
+    "highs/bilevel/core/packing_price_mixing_cuts.h": "f85e7dbf3da63b7f5b828695cf27ca8eabe376b96d962a1eb6f63c13e8f91e9a",
+    "highs/bilevel/core/resource_core_price_floor.cpp": "e0d9360ae45337d8dbe6ee35b268ed9c37665626fbedd3ac1129ba72b43b2707",
+    "highs/bilevel/core/resource_core_price_floor.h": "569159e44d1d615366b3818868e6fd00d2bfbed9033e59b26de6dce6c95b915e",
+    "highs/bilevel/core/solver.cpp": "0dffbd7dc53f79dd8ea38d4975dea5d327110beebf8b31bcc9a9bdb04e5ac9c6",
+    "highs/bilevel/core/vector_price_bound.cpp": "93913db67062cb0e940350cc8fa5b872eea24bc0a26c60e6c9bbba9c38a65fbf",
+    "highs/bilevel/core/vector_price_bound.h": "bf8fc9cd3f1feb36c000e35bba02f2eafbe83a420b1431e2f4e28e4ffaa5870d",
+    "highs/mip/HighsSdRootAggregate.cpp": "37b74d704dad21b115f0078c7aba3fe54aa9e40ac90108e1a9546c11c56a75ea",
+    "highs/mip/HighsSdRootAggregate.h": "ec19c2f04090714785fcae7ba9f80a0aaa86727cf19dc11c2af2a24b52c9a182"
+  },
+  "checks": {
+    "hbs": true,
+    "hbs_scaled": true,
+    "ordinary": true,
+    "capi": true,
+    "mip_lp": true,
+    "density_force": true,
+    "auto_equivalence": true,
+    "other_resource_caps": true,
+    "sd_exact_scaling": true
+  },
+  "steps": [
+    {
+      "name": "hbs",
+      "exit": 0,
+      "seconds": 67.71574509888887,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104",
+        "-R",
+        "^hbs_",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "environment": {}
+    },
+    {
+      "name": "hbs_scaled",
+      "exit": 0,
+      "seconds": 71.09480529278517,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104",
+        "-R",
+        "^hbs_",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "environment": {
+        "HBS_SD_ROOT_AGG_EXACT_SCALE": "1"
+      }
+    },
+    {
+      "name": "ordinary",
+      "exit": 0,
+      "seconds": 6.138336583971977,
+      "command": [
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104/bin/unit_tests",
+        "[highs_test_mip_solver],[highs_test_presolve],[highs_test_presolve_rules],[presolve-col-sing],[highs_data],[highs_callback],[highs-callback],[highs_user_scale]",
+        "--reporter",
+        "compact"
+      ],
+      "environment": {}
+    },
+    {
+      "name": "capi",
+      "exit": 0,
+      "seconds": 0.0465792715549469,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104",
+        "-R",
+        "^capi_unit_tests$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "environment": {}
+    }
+  ],
+  "build": "/home/tkleinert/Documents/Codex/2026-10-23/please-work-on-finding-new-cutting/solver-worktree/build-or810-tightening-20261104",
+  "hbs_count": 259,
+  "hbs_scaled_count": 259,
+  "hconfig_githash": "e51f7f84f",
+  "completed_utc": "2026-11-04T23:45:23.243910+00:00",
+  "evidence_sha256": {
+    "ordinary.log": "281a4d5971f6f672b52fb70009c80acd7c020444fae4fd857024da1d29c20be2",
+    "hbs.log": "8b452fb4ce66e6dcb0ef0bf89ac2979fdd43e5a0654a621b3d97465fdd3e3dd0",
+    "capi.log": "b58af1102ce075ebd43718ca3ffe5ab4f949430ba293ce20f6716f2cd9668ab4",
+    "hbs_scaled.log": "c097a5a993715f6efbf902a4114b14bb3ace0cd21c9e29766b20241d6599c595"
+  }
+}

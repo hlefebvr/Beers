@@ -1,0 +1,11 @@
+{
+  "created_utc": "2026-11-05T01:21:19.839929+00:00",
+  "audit_clear": true,
+  "archive": {
+    "path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-bound-tightening-pilot22/audit/or810-bound-tightening-pilot22-evidence.tar.gz",
+    "sha256": "9ef0ce74a88c8c672b28af9b59b65b536af5587dd5e5bc54cda96f0a293b2ce9",
+    "bytes": 1238773,
+    "logs": 66,
+    "complete_66_log_archive": true
+  }
+}

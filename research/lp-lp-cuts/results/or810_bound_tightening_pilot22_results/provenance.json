@@ -1,0 +1,20 @@
+{
+  "all_132_new_and_old_logs_rehashed": true,
+  "analysis_path": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-bound-tightening-pilot22/audit/analysis.json",
+  "analysis_sha256": "7858c87ea554e85fb247706ae2529ad4241bb82090156f7076996193544a5c44",
+  "archive_logs_verified": 66,
+  "archive_manifest_hashes_verified": 137,
+  "archive_members_verified": 138,
+  "archive_sha256": "9ef0ce74a88c8c672b28af9b59b65b536af5587dd5e5bc54cda96f0a293b2ce9",
+  "campaign": "/home/tkleinert/bench-campaigns/lp-response-lungo-20261023/or810-bound-tightening-pilot22",
+  "created_utc": "2026-11-05T04:08:50.177217+00:00",
+  "native_commit": "e51f7f84f386073d33cde653963e311486f19104",
+  "native_pin": "/home/tkleinert/bench-pins/lp-or810-tightening-e51f7f84f",
+  "no_native_solves_builds_database_or_dashboard_changes": true,
+  "pin_manifest_sha256": "0cc211773f68f6ddd50cbd62fa0203e6c9c8dd9c4e2824543c6f648f449d0437",
+  "proof_replay_script_sha256": "73c7e3ac53ec6a5912b5feb7f5353fb6b6af0282d05f278e94c4fa27fbff4e66",
+  "proof_sha256": "1354a48496d36fff83733ae413ef846916d90557cee9c12c93856f0214dc3f39",
+  "proof_supplement_note": "313 exact native cap certificates were replayed after the sealed 66-log archive; proof JSON is a separate hash-bound supplement. Original archive unchanged.",
+  "source_script_sha256": "1a6f982d221e5885fdfb2b9f44f5925847542e5f32ff88ecd447921bffa828a8",
+  "validation_sha256": "496c53209914446f61978498b33c0b326c8edca9a6395b568b907591272cef43"
+}

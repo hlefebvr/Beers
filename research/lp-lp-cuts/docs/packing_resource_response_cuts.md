@@ -6,7 +6,32 @@ It does not change automatic density admission. This is disjunctive
 convexification of existing KKT implications; no novelty claim is made.
 
 For an item i write S_i=sum_s F_si*lambda_s. Independently certified
-ALL-KKT rowwise density caps M_s imply S_i<=U_i=sum_s F_si*M_s.
+ALL-KKT rowwise density caps M_s imply S_i<=sum_s F_si*M_s. Strong
+duality and nonnegative upper-bound/gate terms also give
+b'lambda<=p'y<=P=sum_i p_i at every follower-optimal KKT selection,
+because actual follower lower bounds are zero and genuine availability
+is at most one. Therefore any nonnegative represented theta gives
+
+```
+S_i <= U_i(theta) = theta*P + sum_s M_s*max(0,F_si-theta*b_s).
+```
+
+The implementation takes the smaller independently certified upper over
+the separate-cap sum and represented breakpoint guides F_si/b_s. It
+rounds theta*b_s down before subtracting, residuals/products/sums up,
+and evaluates the chosen guide independently again. This is a weak-dual
+support certificate, not an LP-solve claim. Neither an incumbent nor a
+leader feasibility witness is needed: the unit-box profit P is valid
+for every optimal follower KKT selection, not just global bilevel optima.
+The original separate-cap upper, chosen theta, resulting aggregate upper
+and P remain in the returned certificate for independent replay.
+
+For example, p=(3,1), five copies of resource row (1,1), all capacities
+3/2, have individual density caps M_s=1. The old separate-cap item upper
+is5, while P=4 and theta=2/3 certify U_i=8/3. The source unit test
+requires this strict improvement without making a numerical LP call.
+
+Write U_i for this improved independent upper on S_i.
 Nonnegative stationarity contributions and actual lower complementarity
 give y_i>0 => S_i<=p_i. Genuine unit gates give 0<=y_i<=1. Therefore
 

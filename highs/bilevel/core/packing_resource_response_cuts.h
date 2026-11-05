@@ -16,10 +16,12 @@ struct Settings {
 struct ItemCertificate {
   int item = -1;
   bool active = false;
-  double resource_upper = 0., response_coefficient = 0., rhs = 0.;
+  double resource_box_upper = 0., resource_upper = 0., support_price = 0.;
+  double response_coefficient = 0., rhs = 0.;
 };
 struct Certificate {
   bool valid = false;
+  double profit_box_upper = 0.;
   density_resource_price_bound::Certificate density;
   std::vector<ItemCertificate> items;
   std::string reason;
@@ -44,7 +46,12 @@ struct Stats {
 bool enabled();
 
 // Independently recomputes rowwise ALL-KKT resource caps M. For item i,
-// S_i=sum F_si*lambda_s and U_i>=sum F_si*M_s. Positive follower y_i
+// S_i=sum F_si*lambda_s and U_i an independent upper on S_i. Start with
+// sum F_si*M_s and tighten using the ALL-KKT aggregate b'lambda<=p'y
+// <=P=sum p_i. Any theta>=0 certifies
+// U_i(theta)=theta*P+sum M_s*max(0,F_si-theta*b_s).
+// Outward arithmetic certifies arbitrary represented theta guidance;
+// rounded F_si/b_s breakpoints only choose candidates. Positive follower y_i
 // implies S_i<=p_i by lower complementarity and stationarity; zero y_i
 // implies S_i<=U_i. Thus S_i+B_i*y_i<=R_i for B_i>=0 and
 // R_i>=max(U_i,p_i+B_i), provided the genuine gate gives y_i<=1.

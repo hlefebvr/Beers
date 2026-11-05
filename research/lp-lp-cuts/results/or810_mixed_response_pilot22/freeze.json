@@ -1,0 +1,9 @@
+{
+  "created_utc": "2026-11-05T04:11:59.355120+00:00",
+  "files_sha256": {
+    "README.md": "bef2788868fb79728c0d48e609d357ca677a60f614340528420a1ff48102fbdd",
+    "plan.json": "a8b6d86021cc1bb1c33aabfe503c9e9cefc1ce3abb46305d1875f685ba445793",
+    "selected-instances.txt": "aec7d82bd6162126ab3895696579519a7755fe1509ac3865a7cce5f01ccc68ff",
+    "selection.json": "2f2bf60795d57143d22d5bc862c0e5cd0b53c0fc442b26aa3164115e56fb1d3d"
+  }
+}

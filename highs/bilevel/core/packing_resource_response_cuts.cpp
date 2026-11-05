@@ -18,6 +18,7 @@ using Data = vector_price_bound::Data;
 using Clock = std::chrono::steady_clock;
 constexpr double inf = std::numeric_limits<double>::infinity();
 constexpr long double linf = std::numeric_limits<long double>::infinity();
+long double lo(long double v) { return std::nextafter(v, -linf); }
 long double hi(long double v) { return std::nextafter(v, linf); }
 double up(long double v) {
   return v == 0 ? 0. : std::nextafter(static_cast<double>(v), inf);
@@ -44,6 +45,27 @@ void check_status(HighsStatus status, const char* why) {
 std::string row_name(int item) {
   return "packing_resource_response_" + std::to_string(item);
 }
+double support_upper(const std::vector<double>& coefficients,
+                     const std::vector<double>& capacities,
+                     const density_resource_price_bound::Certificate& density,
+                     double profit_upper, double theta) {
+  if (!finite(theta) || theta < 0) return inf;
+  long double upper = theta == 0 ? 0. : hi((long double)theta * profit_upper);
+  for (size_t r = 0; r < capacities.size(); ++r) {
+    const double cap = density.resources[r].cap;
+    // Zero item coefficients or zero caps contribute exactly zero. The
+    // remaining residual requires a LOWER enclosure of theta*b_s.
+    if (coefficients[r] == 0 || cap == 0) continue;
+    const long double product_lower = theta == 0 ? 0. :
+        std::max(0.L, lo((long double)theta * capacities[r]));
+    const long double residual_upper = hi((long double)coefficients[r] - product_lower);
+    if (!std::isfinite(product_lower) || !std::isfinite(residual_upper)) return inf;
+    if (residual_upper > 0)
+      upper = hi(upper + hi((long double)cap * residual_upper));
+  }
+  const double represented = up(upper);
+  return finite(represented) && represented >= 0 ? represented : inf;
+}
 }  // namespace
 
 bool enabled() { return util::hbs_env_on("HBS_PACKING_RESOURCE_RESPONSE_CUTS", false); }
@@ -59,21 +81,59 @@ Certificate certify(const Data& d, int max_items) {
     out.reason = out.density.reason;
     return out;
   }
+  // Strong duality with genuine zero lower bounds and nonnegative upper
+  // terms gives b'lambda<=p'y. Unit availability gives p'y<=sum p_i.
+  // This aggregate holds for ALL optimal KKT selections, without an
+  // incumbent, leader-budget certificate, or objective cutoff.
+  long double profit_upper = 0.;
+  for (double p : d.p) profit_upper = hi(profit_upper + p);
+  out.profit_box_upper = up(profit_upper);
+  if (!finite(out.profit_box_upper) || out.profit_box_upper < 0) {
+    out.reason = "packing response unit-box profit upper cannot be represented";
+    return out;
+  }
   std::vector<long double> upper(d.item_count, 0.);
+  std::vector<std::vector<double>> coefficients(d.item_count,
+                                               std::vector<double>(d.b.size(), 0.));
   for (size_t r = 0; r < d.b.size(); ++r) {
     const double cap = out.density.resources[r].cap;
-    if (cap == 0) continue;
     for (const auto& e : d.follower_rows[r]) {
       if (e.value == 0) continue;
-      upper[e.column] = hi(upper[e.column] + hi((long double)e.value * cap));
+      coefficients[e.column][r] = e.value;
+      if (cap > 0)
+        upper[e.column] = hi(upper[e.column] + hi((long double)e.value * cap));
     }
   }
   for (int i = 0; i < d.item_count; ++i) {
     ItemCertificate item;
     item.item = i;
-    item.resource_upper = up(upper[i]);
-    if (!finite(item.resource_upper) || item.resource_upper < 0) {
+    item.resource_box_upper = item.resource_upper = up(upper[i]);
+    if (!finite(item.resource_box_upper) || item.resource_box_upper < 0) {
       out.reason = "packing response resource upper is not finitely representable";
+      return out;
+    }
+    std::vector<double> candidates;
+    for (size_t r = 0; r < d.b.size(); ++r) {
+      if (coefficients[i][r] == 0) continue;
+      const double theta = up(hi((long double)coefficients[i][r] / d.b[r]));
+      if (finite(theta)) candidates.push_back(theta);
+    }
+    std::sort(candidates.begin(), candidates.end());
+    candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+    for (double theta : candidates) {
+      const double candidate = support_upper(coefficients[i], d.b, out.density,
+                                             out.profit_box_upper, theta);
+      if (candidate < item.resource_upper) {
+        item.resource_upper = candidate;
+        item.support_price = theta;
+      }
+    }
+    // The chosen represented guide is independently evaluated once more;
+    // candidate ordering and rounded breakpoints never establish validity.
+    if (item.support_price > 0 &&
+        support_upper(coefficients[i], d.b, out.density, out.profit_box_upper,
+                      item.support_price) > item.resource_upper) {
+      out.reason = "packing response aggregate support recertification failed";
       return out;
     }
     if (item.resource_upper > d.p[i]) {
