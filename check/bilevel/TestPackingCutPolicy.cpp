@@ -182,8 +182,8 @@ int main() {
         "explicit compact-off forbids an automatic formulation retry");
   setenv(names[2], "bad", 1);
   p = policy::resolve_price(four, true);
-  check(!p.compact && p.compact_fallback_work_scale == 0,
-        "explicit invalid compact value preserves its off-parser semantics without retry");
+  check(p.compact && p.compact_fallback_work_scale == 0,
+        "explicit non-false compact value preserves its on-parser semantics without retry");
   clear(); setenv(names[4], "3", 1);
   p = policy::resolve_price(four, true);
   check(!p.compact && p.work_scale == 3 && p.compact_fallback_work_scale == 3,
