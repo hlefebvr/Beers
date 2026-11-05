@@ -1220,6 +1220,10 @@ namespace
         line = std::regex_replace(line, std::regex(R"(\b[0-9]+s\b)"), "Ts");
         line = std::regex_replace(line, std::regex(R"(\([0-9]+\.[0-9]+\))"), "(T)");
         line = std::regex_replace(line, std::regex(R"((\s)[0-9]+\.[0-9]{4}$)"), "$1T");
+        // Experimental preparation diagnostics also report wall seconds in
+        // scientific notation. They must not turn a no-op heuristic into a
+        // behavioral difference; all non-timing fields remain compared.
+        line = std::regex_replace(line, std::regex(R"((\bseconds=)[-+0-9.eE]+)"), "$1T");
         lines.push_back(line);
       }
     return lines;

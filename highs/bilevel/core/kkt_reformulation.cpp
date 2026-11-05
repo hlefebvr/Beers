@@ -959,6 +959,13 @@ KktReformulation::add_critical_price_root_bound(Real wall_cap)
       {
         if (!util::hbs_env_on("HBS_CRITICAL_PRICE_BOUND", true) ||
             !response_certificate_data_) return 0;
+        // Another active family may have retained a raw snapshot even on a
+        // model outside the scalar-price class. Automatic misses stay quiet;
+        // explicit requests retain their diagnostic refusal.
+        const char* setting = std::getenv("HBS_CRITICAL_PRICE_BOUND");
+        if ((!setting || !*setting) &&
+            !critical_price_bound::detect(*response_certificate_data_).valid)
+          return 0;
         return critical_price_bound::add_root_bound(model_,
             *response_certificate_data_, std::min(Real(10), wall_cap)).added;
       }

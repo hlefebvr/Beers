@@ -625,6 +625,15 @@ if(BUILD_BILEVEL)
         --instance "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response"
         --time-limit 30 --relaxation "${_mode}" --threads 1
         --require-optimal --forbid "critical-price-bound")
+    add_test(NAME "hbs_critical_price_${_mode}_auto_refusal_mixed_snapshot"
+      COMMAND ${CMAKE_COMMAND} -E env ${_packing_cut_control_env} --unset=HBS_CRITICAL_PRICE_BOUND
+        HBS_PACKING_RESOURCE_RESPONSE_CUTS=1
+        ${Python3_EXECUTABLE} "${HBS_SCRIPT}"
+        --kkt-solver "$<TARGET_FILE:highs-bilevel-bin>"
+        --instance "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response"
+        --time-limit 30 --relaxation "${_mode}" --threads 1
+        --require-optimal --forbid "critical-price-bound"
+        --require "packing-resource-response-cuts")
   endforeach()
 
   add_executable(hbs-test-critical-price-bound TestCriticalPriceBound.cpp)
