@@ -1,0 +1,137 @@
+
+
+HiGHS Bilevel Solver (version 1.0) using HiGHS 1.15.1.
+(c) Thomas Kleinert
+
+Configuration
+  Relaxation         lp-lp
+  Time limit         300 s
+  Follower check     on, 1 work s cap
+  Threads            1
+  Determinism        backend work budgets, serial scheduling (requested 1 threads)
+  Root LP            Dual simplex
+  Memory stop        live check
+  Branching          max-product
+  Compl. cuts        root, freq 1
+  Strong duality     root aggregation (permanent model rows)
+  PADM               objective-cut improvement, scale-aware penalty, 200 iters, primal seed
+                     nodes every 50, min depth 0
+  Env knobs          HBS_RESOURCE_CORE_PRICE_FLOOR_CORES, HBS_RESOURCE_CORE_PRICE_FLOOR_CUTS
+
+Instance
+  File               /home/tkleinert/bench-campaigns/lp-response-lungo-20261023/instances-or810/OR30x100-0.25_1.dat-0.mps.gz
+  Upper level        100 vars (100 cont, 0 int, 0 bin), 1 rows
+  Lower level        100 vars (100 cont, 0 int, 0 bin), 129 rows
+0.00s / 0.00s total
+
+Bilevel Presolve
+  Upper level        no reductions
+  Lower level
+    Unboundedness    bypassed: all original follower variables boxed
+    Check time       0.00s
+    Dominated bnds   100 (lb 0, ub 100)
+    Pairs removed    100
+0.00s / 0.00s total
+
+Single-level Reformulation
+  Model              230 rows, 529 cols, 6400 nonzeros, 229 compl. pairs (0.00s)
+  Coefficients       matrix [1e+00, 1e+03]   cost [5e+02, 1e+03]
+                     bound  [1e+00, 1e+03]   rhs  [1e+00, 1e+04]
+  SD template        100 links, compl forms on, protected
+[radial-policy-bound] matched=1 branches=30/30 added=0 queued=0 delivery=early automatic_exact=1 automatic_companion=0 upper=17736.8 lower=13644.9 lp_solves=64 iterations=2464 seconds=0.0339318 reason=automatic radial certificate does not close guarded continuous-leader gap
+[resource-core-price-floor] matched=1 added=1 full_rows=1 core_rows=0 reduced_added=0 cores=0 core_attempts=0 full_policy_trials=5 full_policy_lp_solves=35 full_policy_iterations=6289 final_capture=0 fallback_cores=0 probe_mode=0 configured_full_trials=8 full_policy_branches=30 full_uniform_floor=13644.859481553609 probe_source=plain-original-kkt-lp native_probe_calls=0 native_probe_captures=0 native_probe_iterations=0 native_probe_seconds=0 native_probe_requested_seconds=0 native_probe_status=0 first_probe_resource_cost=nan last_probe_resource_cost=nan full_floor=14930.10197248638 best_core_floor=0 policy_lp_solves=35 usage_lp_solves=0 usage_fallbacks=0 probes=0 captures=0 first_probe_objective=nan last_probe_objective=nan last_violation=0 signed_penalties=0 inflated_tiny=0 iterations=6289 seconds=3.0019000450000002 reason=bounded resource core price floors completed
+[density-resource-price-bound] matched=1 added=29 finite_caps=29 unbounded_before=29 lp_solves=0 mode=auto seconds=0.0048407759999999998 caps_min=1.2385661310259581 caps_max=1.9730848861283645 reason=global all-optimal-selection density cap rows published
+[density-resource-price-bound-row] follower_row=0 resource_row=1 column=200 cap=1.5361445783132532 high_load_upper=11980.000000000002 rhs=12368
+[density-resource-price-bound-row] follower_row=1 resource_row=2 column=201 cap=1.6589595375722546 high_load_upper=11697.000000000002 rhs=11967
+[density-resource-price-bound-row] follower_row=2 resource_row=3 column=202 cap=1.5865384615384617 high_load_upper=12290.000000000002 rhs=12333
+[density-resource-price-bound-row] follower_row=3 resource_row=4 column=203 cap=1.4186369958275384 high_load_upper=13436.000000000002 rhs=14077
+[density-resource-price-bound-row] follower_row=4 resource_row=5 column=204 cap=1.5571776155717765 high_load_upper=11956.000000000002 rhs=12087
+[density-resource-price-bound-row] follower_row=5 resource_row=6 column=205 cap=1.6632911392405065 high_load_upper=12126.000000000002 rhs=12191
+[density-resource-price-bound-row] follower_row=6 resource_row=7 column=206 cap=1.5442073170731709 high_load_upper=11774.000000000002 rhs=12139
+[density-resource-price-bound-row] follower_row=7 resource_row=8 column=207 cap=1.4191063174114025 high_load_upper=12759.000000000002 rhs=13052
+[density-resource-price-bound-row] follower_row=8 resource_row=9 column=208 cap=1.2385661310259581 high_load_upper=13158.000000000002 rhs=13502
+[density-resource-price-bound-row] follower_row=9 resource_row=10 column=209 cap=1.7528409090909094 high_load_upper=10996.000000000002 rhs=11204
+[density-resource-price-bound-row] follower_row=10 resource_row=11 column=210 cap=1.3093709884467268 high_load_upper=12952.000000000002 rhs=13012
+[density-resource-price-bound-row] follower_row=11 resource_row=12 column=211 cap=1.4896331738437003 high_load_upper=12763.000000000002 rhs=13055
+[density-resource-price-bound-row] follower_row=12 resource_row=13 column=212 cap=1.6357012750455375 high_load_upper=10302.000000000002 rhs=10782
+[density-resource-price-bound-row] follower_row=13 resource_row=14 column=213 cap=1.5555555555555558 high_load_upper=12598.000000000002 rhs=12919
+[density-resource-price-bound-row] follower_row=14 resource_row=15 column=214 cap=1.6712062256809341 high_load_upper=11604.000000000002 rhs=12040
+[density-resource-price-bound-row] follower_row=15 resource_row=16 column=215 cap=1.4455284552845531 high_load_upper=12168.000000000002 rhs=12659
+[density-resource-price-bound-row] follower_row=16 resource_row=17 column=216 cap=1.3696682464454979 high_load_upper=13464.000000000002 rhs=13677
+[density-resource-price-bound-row] follower_row=17 resource_row=18 column=217 cap=1.9730848861283645 high_load_upper=11358.000000000002 rhs=11709
+[density-resource-price-bound-row] follower_row=18 resource_row=19 column=218 cap=1.6397515527950313 high_load_upper=11760.000000000002 rhs=11856
+[density-resource-price-bound-row] follower_row=19 resource_row=20 column=219 cap=1.5612903225806454 high_load_upper=12240.000000000002 rhs=12392
+[density-resource-price-bound-row] follower_row=20 resource_row=21 column=220 cap=1.5800000000000003 high_load_upper=12153.000000000002 rhs=12559
+[density-resource-price-bound-row] follower_row=21 resource_row=22 column=221 cap=1.5197368421052633 high_load_upper=13046.000000000002 rhs=13215
+[density-resource-price-bound-row] follower_row=22 resource_row=23 column=222 cap=1.5503875968992251 high_load_upper=12872.000000000002 rhs=13048
+[density-resource-price-bound-row] follower_row=23 resource_row=24 column=223 cap=1.9014373716632447 high_load_upper=10484.000000000002 rhs=10940
+[density-resource-price-bound-row] follower_row=24 resource_row=25 column=224 cap=1.6586021505376347 high_load_upper=11981.000000000002 rhs=12338
+[density-resource-price-bound-row] follower_row=25 resource_row=26 column=225 cap=1.6045112781954889 high_load_upper=11639.000000000002 rhs=12102
+[density-resource-price-bound-row] follower_row=26 resource_row=27 column=226 cap=1.3293963254593177 high_load_upper=12385.000000000002 rhs=12513
+[density-resource-price-bound-row] follower_row=27 resource_row=28 column=227 cap=1.6320939334637967 high_load_upper=11903.000000000002 rhs=11911
+[density-resource-price-bound-row] follower_row=28 resource_row=29 column=228 cap=1.4414556962025318 high_load_upper=12692.000000000002 rhs=13080
+  Presolve           231 rows, 429 cols, 6400 nonzeros, 229 compl. pairs (0.01s)
+  Compl. presolve    100 column (100 kept), 129 row (129 kept), 100 member ubs committed (0.00s)
+  SD root block      100 links after remap: EF: no aggregated row; 3 corner rows appended [remap 0.00s, probe 0.00s, EF 0.01s]
+3.07s / 3.07s total
+
+Root
+  Relaxation         14930.1 (142 dual simplex iterations, 0.00s)
+  Heuristics                objective   time(s)
+    Completion            21861.43725    0.0020
+    Polish                21033.36432    0.0031
+    PADM                  18338.30823    0.0084
+    Completion (alt)      22626.54171    0.0007
+    Polish (alt)                   --    0.0019
+  * PADM (alt)            17736.76734    0.0118
+    DVS (seeded)                   --    0.0402
+    CLNS                           --    0.0665
+  Separation         5 rounds, 9 cuts in LP model, objective 14930.1 (0.01s)
+  Compl. probe       0 sides decided (0.05s)
+0.20s / 3.27s total
+
+Branch-and-bound
+[node-heur] no improvement in 8 consecutive node passes -- disabling node heuristics for the rest of the solve
+    Time     Nodes      Open     Incumbent         Bound       Follower      Gap
+  A   3s         0         1   17736.76734   14930.10197   -17736.76734   15.82%
+    300s   400,560   159,392   17736.76734   14930.10197   -17736.76734   15.82%
+296.73s / 300.00s total
+
+Solving report
+  Status             Time limit reached
+  Primal bound       17736.7673372
+  Dual bound         14930.1019725
+  Gap                15.82% (tolerance: 0.01%)
+  P-D integral       46.9751415132
+  Solution status    feasible
+                     17736.7673372 (objective)
+                     0 (bound viol.)
+                     0 (int. viol.)
+                     0 (row viol.)
+                     0 (compl. viol., max 0)
+  Timing             300.00s total
+    Preparation      3.04s
+    Presolve         0.01s
+    Root             0.14s
+    Branch & bound   296.80s
+    Postsolve        0.00s
+  Max sub-MIP depth  0
+  Nodes              400560
+  Repair LPs         0
+  LP iterations      7545634
+  Synthetic ticks    157273568825
+                     0 (strong br.)
+                     165 (separation)
+                     1486 (heuristics)
+  Cuts               150
+                     150 Complementarity (4392 calls)
+                       150 intersection (root, pooled)
+  Heuristics         15
+    Completion       1
+    Polish           1
+    PADM             1
+    Completion (alt) 1
+    Polish (alt)     1
+    PADM (alt)       1
+    DVS (seeded)     1
+    PADM (nodes)     8
