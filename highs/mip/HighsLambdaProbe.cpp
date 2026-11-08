@@ -24,6 +24,12 @@ bool lambdaProbeEnabled() {
   return on;
 }
 
+double lambdaProbeDeepShare() {
+  static const double share = highs::bilevel::util::hbs_env_double(
+      "HBS_LAMBDA_PROBE_DEEP_SHARE", HighsLambdaProbeWorker::kDeepShare);
+  return share;
+}
+
 // HBS_LAMBDA_PROBE_STATS: process totals of the probe's decisions, printed
 // at exit, with the wall time spent in lambdaProbeNode after the incremental
 // skip (diagnostic only; no decision reads a clock).  Print-only; the
@@ -255,9 +261,9 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   // the pin and backtracked its consequences.
   std::vector<HighsInt> topin;
   localdom.setPropagateRoundLimit(1);
-  static const int surv_mode = [] { const char* e = std::getenv("HBS_LAMBDA_PROBE_SURVIVOR_SKIP"); return e ? std::atoi(e) : 3; }();
-  static const int surv_age = [] { const char* e = std::getenv("HBS_LAMBDA_PROBE_SURVIVOR_AGE"); return e ? std::max(1, std::min(250, std::atoi(e))) : 250; }();
-  static const double minwork = [] { const char* e = std::getenv("HBS_LAMBDA_PROBE_SURVIVOR_MINWORK"); return e ? std::atof(e) : 128.0; }();
+  static const int surv_mode = (int)highs::bilevel::util::hbs_env_double("HBS_LAMBDA_PROBE_SURVIVOR_SKIP", 3.0);
+  static const int surv_age = std::max(1, std::min(250, (int)highs::bilevel::util::hbs_env_double("HBS_LAMBDA_PROBE_SURVIVOR_AGE", 250.0)));
+  static const double minwork = highs::bilevel::util::hbs_env_double("HBS_LAMBDA_PROBE_SURVIVOR_MINWORK", 128.0);
   bool desc = false;
   if (surv_mode > 0) {
     if (worker.surv_mark.size() != (size_t)np) {

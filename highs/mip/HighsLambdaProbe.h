@@ -63,6 +63,8 @@ struct HighsMipSolverData;
 // False iff HBS_LAMBDA_PROBE is set to an off value (cached; one value per
 // process).
 bool lambdaProbeEnabled();
+// Share of node-LP work allotted to cheap deep probing (default 0.1).
+double lambdaProbeDeepShare();
 
 // Shared structure (mipdata), rebuilt by runSetup after every (re)presolve.
 struct HighsLambdaProbe {
@@ -171,7 +173,7 @@ struct HighsLambdaProbeWorker {
   bool deepWanted() const {
     const double lp = meanLpWork();
     if (lp <= 0.0) return false;
-    return deep_spent < kDeepShare * kWorkPerTick * lp_ticks_all ||
+    return deep_spent < lambdaProbeDeepShare() * kWorkPerTick * lp_ticks_all ||
            deep_hits * kDeepLpsPerHit * lp >= deep_work;
   }
   int64_t deep_n = 0;

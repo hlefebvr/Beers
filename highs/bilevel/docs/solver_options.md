@@ -863,3 +863,5 @@ path, and that path is deleted.
 `HBS_PIN_FACE_START` controls face-LP starts on the selected LP backend: default 1 starts from the node basis after a search jump or large face change, with a bounded primal solve and warm dual fallback; 0 always uses the previous face basis.
 
 `HBS_FACE_CANON_SALT` changes the deterministic objective weights (default 0); `HBS_FACE_CANON_STATS` prints face-strategy diagnostics.
+
+`HBS_LAMBDA_PROBE_DEEP_SHARE` sets the cheap deep-probing work share; its default is 0.1 (0.05 restores the earlier share).
