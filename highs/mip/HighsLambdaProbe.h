@@ -167,7 +167,7 @@ struct HighsLambdaProbeWorker {
   // OR / general / interKP nodes by under 3 % on the dev set.
   double deep_work = 0.0, deep_hits = 0.0, deep_spent = 0.0;
   static constexpr double kDeepDecay = 0.9998, kDeepLpsPerHit = 8.0,
-                          kDeepShare = 0.05, kDeepExploreLps = 1.0;
+                          kDeepShare = 0.1, kDeepExploreLps = 1.0;
   bool deepWanted() const {
     const double lp = meanLpWork();
     if (lp <= 0.0) return false;
