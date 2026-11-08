@@ -21,6 +21,20 @@ if(BUILD_BILEVEL)
   set(HBS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(HBS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
+  # Native dual-simplex gates (HEkk proof noise, HEkkDual same-state skip):
+  # both knobs are read once per process, so one registration per setting.
+  add_executable(hbs-test-ekk-gates TestEkkGates.cpp)
+  target_link_libraries(hbs-test-ekk-gates PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-ekk-gates PRIVATE cxx_std_17)
+  target_compile_definitions(hbs-test-ekk-gates PRIVATE
+    HBS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
+  add_test(NAME hbs_unit_ekk_gates COMMAND hbs-test-ekk-gates)
+  add_test(NAME hbs_unit_ekk_gates_noise_off COMMAND hbs-test-ekk-gates)
+  set_tests_properties(hbs_unit_ekk_gates_noise_off PROPERTIES
+    ENVIRONMENT "HBS_EKK_PROOF_BASIC_NOISE=0")
+  add_test(NAME hbs_unit_ekk_gates_samestate_off COMMAND hbs-test-ekk-gates)
+  set_tests_properties(hbs_unit_ekk_gates_samestate_off PROPERTIES
+    ENVIRONMENT "HBS_EKK_OBJBOUND_SAMESTATE=0")
   add_executable(hbs-test-heuristic-budget TestHeuristicBudget.cpp)
   target_link_libraries(hbs-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-heuristic-budget PRIVATE cxx_std_17)

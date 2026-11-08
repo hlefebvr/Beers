@@ -226,6 +226,32 @@ void HEkk::recordPersistCheck(const char* what, const double error,
 // Diagnostic accumulators (HBS_NODE_PROFILE) live in the shared
 // HighsNodeProfile instance; see util/HighsNodeProfile.h.
 static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
+// Basic-column noise in the dual-ray proof (HBS_EKK_PROOF_BASIC_NOISE,
+// default on).  The proof row is y^T A with y = e_p^T B^-1, so every basic
+// column other than the leaving one has an exactly zero coefficient; what the
+// product carries there is cancellation noise, the residual of the BTRAN.  On
+// a basic column with an infinite bound that noise alone (1e-10..3e-8 against
+// proof entries of 1e2..1e4, eil33-2 CLNS search LPs) pushes sumInf past
+// small_matrix_value and refutes a proof whose gap is 1e3..1e6: the row is
+// made taboo, the next row is tried, and one infeasible LP took up to ~8000
+// failed proofs (each a full A^T y product plus a rebuild).
+// With the gate, a proof refuted ONLY through such entries (basic, not
+// leaving, infinite bound in the entry's direction, |v| <= small_matrix_value
+// x max(1, max |proof entry|)) is not accepted as is: the ray is refined once
+// (y += B^-T (e_p - B^T y), which removes exactly those residuals) and the
+// refined ray must pass the reference criterion, or fail it only through
+// basic noise of mass at most small_matrix_value x its gap (a certificate
+// for every point whose noise columns stay below 1e9 in magnitude; see the
+// end of proofOfPrimalInfeasibility).  Finite-bound entries are never set
+// aside.  Any other refutation stands as before.
+static bool proofBasicNoiseEnabled() {
+  static const bool enabled = [] {
+    const char* value = std::getenv("HBS_EKK_PROOF_BASIC_NOISE");
+    return !value || std::atoi(value) != 0;
+  }();
+  return enabled;
+}
+
 // The infeasibility proof's column-wise row maxima detect nonfinite entries
 // with std::isfinite, which finite-math builds may fold away; those builds
 // keep the original row-wise path.
@@ -5540,175 +5566,249 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
     simplex_nla_.reportArray("Row e_p.1", lp.num_col_, &row_ep, true);
   }
 
-  // Refine row_ep by removing relatively small values
-  double row_ep_scale = 0;
-  // if (use_refinement) refineArray(row_ep, row_ep_scale,
-  // refinement_tolerance);
-  // Determine the maximum absolute value in row_ep
-  HighsCDouble proof_lower = 0.0;
-  const HighsInt max_num_basic_proof_report = 25;
-  const HighsInt max_num_zeroed_report = 25;
-  HighsInt num_zeroed_for_small_report = 0;
-  double max_zeroed_for_small_value = 0;
-  HighsInt num_zeroed_for_lb_report = 0;
-  double max_zeroed_for_lb_value = 0;
-  HighsInt num_zeroed_for_ub_report = 0;
-  double max_zeroed_for_ub_value = 0;
-  for (HighsInt iX = 0; iX < row_ep.count; iX++) {
-    HighsInt iRow = row_ep.index[iX];
-    // Give row_ep the sign of the leaving row - as is done in
-    // getDualRayInterface.
-    const double row_ep_value = row_ep.array[iRow];
-    assert(row_ep_value);
-    if (std::abs(row_ep_value * proofRowMax(iRow)) <=
-        options_->small_matrix_value) {
-      if (debug_proof_report) {
-        const double abs_row_ep_value = std::abs(row_ep_value);
-        if (num_zeroed_for_small_report < max_num_zeroed_report &&
-            max_zeroed_for_small_value < abs_row_ep_value) {
-          printf(
-              "Zeroed row_ep.array[%6d] = %11.4g due to being small in "
-              "contribution\n",
-              (int)iRow, row_ep_value);
-          num_zeroed_for_small_report++;
-          max_zeroed_for_small_value = abs_row_ep_value;
-        }
-      }
-      row_ep.array[iRow] = 0.0;
-      continue;
-    }
-
-    row_ep.array[iRow] *= move_out;
-
-    // make sure infinite sides are not used
-    double rowBound;
-    if (row_ep.array[iRow] > 0) {
-      rowBound = lp.row_lower_[iRow];
-      if (highs_isInfinity(-rowBound)) {
-        // row lower bound is infinite
+  // HBS_EKK_PROOF_BASIC_NOISE: the multipliers as passed in, kept so that a
+  // proof refuted only by noise on basic columns can be re-assessed from a
+  // refined ray (below).
+  const bool noise_gate =
+      proofBasicNoiseEnabled() && row_out >= 0 && row_out < lp.num_row_;
+  std::vector<std::pair<HighsInt, double>> ep_in;
+  if (noise_gate) {
+    ep_in.reserve(row_ep.count);
+    for (HighsInt iX = 0; iX < row_ep.count; iX++)
+      ep_in.emplace_back(row_ep.index[iX], row_ep.array[row_ep.index[iX]]);
+  }
+  // One assessment of the multipliers in ep (which it filters and signs in
+  // place): kProved by the reference criterion, kRefuted, or kNoiseOnly --
+  // proved only once the noise allowance sets entries aside.
+  enum ProofVerdict { kRefuted = 0, kProved = 1, kNoiseOnly = 2 };
+  auto assess = [&](HVector& ep, const bool allow_noise, double& noise_mass,
+                    double& proof_gap) -> ProofVerdict {
+    // Refine ep by removing relatively small values
+    double row_ep_scale = 0;
+    // if (use_refinement) refineArray(ep, row_ep_scale,
+    // refinement_tolerance);
+    // Determine the maximum absolute value in ep
+    HighsCDouble proof_lower = 0.0;
+    const HighsInt max_num_basic_proof_report = 25;
+    const HighsInt max_num_zeroed_report = 25;
+    HighsInt num_zeroed_for_small_report = 0;
+    double max_zeroed_for_small_value = 0;
+    HighsInt num_zeroed_for_lb_report = 0;
+    double max_zeroed_for_lb_value = 0;
+    HighsInt num_zeroed_for_ub_report = 0;
+    double max_zeroed_for_ub_value = 0;
+    for (HighsInt iX = 0; iX < ep.count; iX++) {
+      HighsInt iRow = ep.index[iX];
+      // Give ep the sign of the leaving row - as is done in
+      // getDualRayInterface.
+      const double row_ep_value = ep.array[iRow];
+      assert(row_ep_value);
+      if (std::abs(row_ep_value * proofRowMax(iRow)) <=
+          options_->small_matrix_value) {
         if (debug_proof_report) {
           const double abs_row_ep_value = std::abs(row_ep_value);
-          if (num_zeroed_for_lb_report < max_num_zeroed_report &&
-              max_zeroed_for_lb_value < abs_row_ep_value) {
+          if (num_zeroed_for_small_report < max_num_zeroed_report &&
+              max_zeroed_for_small_value < abs_row_ep_value) {
             printf(
-                "Zeroed row_ep.array[%6d] = %11.4g due to infinite lower "
-                "bound\n",
+                "Zeroed row_ep.array[%6d] = %11.4g due to being small in "
+                "contribution\n",
                 (int)iRow, row_ep_value);
-            num_zeroed_for_lb_report++;
-            max_zeroed_for_lb_value = abs_row_ep_value;
+            num_zeroed_for_small_report++;
+            max_zeroed_for_small_value = abs_row_ep_value;
           }
         }
-        row_ep.array[iRow] = 0.0;
+        ep.array[iRow] = 0.0;
         continue;
       }
 
+      ep.array[iRow] *= move_out;
+
+      // make sure infinite sides are not used
+      double rowBound;
+      if (ep.array[iRow] > 0) {
+        rowBound = lp.row_lower_[iRow];
+        if (highs_isInfinity(-rowBound)) {
+          // row lower bound is infinite
+          if (debug_proof_report) {
+            const double abs_row_ep_value = std::abs(row_ep_value);
+            if (num_zeroed_for_lb_report < max_num_zeroed_report &&
+                max_zeroed_for_lb_value < abs_row_ep_value) {
+              printf(
+                  "Zeroed row_ep.array[%6d] = %11.4g due to infinite lower "
+                  "bound\n",
+                  (int)iRow, row_ep_value);
+              num_zeroed_for_lb_report++;
+              max_zeroed_for_lb_value = abs_row_ep_value;
+            }
+          }
+          ep.array[iRow] = 0.0;
+          continue;
+        }
+
+      } else {
+        rowBound = lp.row_upper_[iRow];
+        if (highs_isInfinity(rowBound)) {
+          // row upper bound is infinite
+          if (debug_proof_report) {
+            const double abs_row_ep_value = std::abs(row_ep_value);
+            if (num_zeroed_for_ub_report < max_num_zeroed_report &&
+                max_zeroed_for_ub_value < abs_row_ep_value) {
+              printf(
+                  "Zeroed row_ep.array[%6d] = %11.4g due to infinite upper "
+                  "bound\n",
+                  (int)iRow, row_ep_value);
+              num_zeroed_for_ub_report++;
+              max_zeroed_for_ub_value = abs_row_ep_value;
+            }
+          }
+          ep.array[iRow] = 0.0;
+          continue;
+        }
+      }
+      // add up lower bound of proof constraint
+      proof_lower += ep.array[iRow] * rowBound;
+    }
+    // Form the proof constraint coefficients
+    proof_value_.clear();
+    proof_index_.clear();
+    vector<double>& proof_value = this->proof_value_;
+    vector<HighsInt>& proof_index = this->proof_index_;
+    if (use_row_wise_matrix) {
+      this->ar_matrix_.productTransposeQuad(proof_value, proof_index, ep,
+                                            debug_product_report);
     } else {
-      rowBound = lp.row_upper_[iRow];
-      if (highs_isInfinity(rowBound)) {
-        // row upper bound is infinite
-        if (debug_proof_report) {
-          const double abs_row_ep_value = std::abs(row_ep_value);
-          if (num_zeroed_for_ub_report < max_num_zeroed_report &&
-              max_zeroed_for_ub_value < abs_row_ep_value) {
-            printf(
-                "Zeroed row_ep.array[%6d] = %11.4g due to infinite upper "
-                "bound\n",
-                (int)iRow, row_ep_value);
-            num_zeroed_for_ub_report++;
-            max_zeroed_for_ub_value = abs_row_ep_value;
-          }
+      lp.a_matrix_.productTransposeQuad(proof_value, proof_index, ep,
+                                        debug_product_report);
+    }
+
+    HighsInt proof_num_nz = proof_index.size();
+    if (debug_rows_report) {
+      simplex_nla_.reportArray("Row e_p", lp.num_col_, &ep, true);
+      simplex_nla_.reportVector("Proof", proof_num_nz, proof_value, proof_index,
+                                true);
+    }
+    if (debug_proof_report) {
+      printf(
+          "HEkk::proofOfPrimalInfeasibility row_ep.count = %d; proof_num_nz = "
+          "%d; row_ep_scale = %g\n",
+          (int)ep.count, (int)proof_num_nz, row_ep_scale);
+      HighsInt num_basic_proof_report = 0;
+      double max_basic_proof_value = 0;
+      for (HighsInt i = 0; i < proof_num_nz; ++i) {
+        const HighsInt iCol = proof_index[i];
+        const double value = proof_value[i];
+        const double abs_value = std::abs(value);
+        if (!basis_.nonbasicFlag_[iCol] && max_basic_proof_value < abs_value &&
+            num_basic_proof_report < max_num_basic_proof_report) {
+          printf("Proof entry %6d (Column %6d) is basic with value %11.4g\n",
+                 (int)i, (int)iCol, value);
+          max_basic_proof_value = abs_value;
+          num_basic_proof_report++;
         }
-        row_ep.array[iRow] = 0.0;
-        continue;
       }
     }
-    // add up lower bound of proof constraint
-    proof_lower += row_ep.array[iRow] * rowBound;
-  }
-  // Form the proof constraint coefficients
-  proof_value_.clear();
-  proof_index_.clear();
-  vector<double>& proof_value = this->proof_value_;
-  vector<HighsInt>& proof_index = this->proof_index_;
-  if (use_row_wise_matrix) {
-    this->ar_matrix_.productTransposeQuad(proof_value, proof_index, row_ep,
-                                          debug_product_report);
-  } else {
-    lp.a_matrix_.productTransposeQuad(proof_value, proof_index, row_ep,
-                                      debug_product_report);
-  }
-
-  HighsInt proof_num_nz = proof_index.size();
-  if (debug_rows_report) {
-    simplex_nla_.reportArray("Row e_p", lp.num_col_, &row_ep, true);
-    simplex_nla_.reportVector("Proof", proof_num_nz, proof_value, proof_index,
-                              true);
-  }
-  if (debug_proof_report) {
-    printf(
-        "HEkk::proofOfPrimalInfeasibility row_ep.count = %d; proof_num_nz = "
-        "%d; row_ep_scale = %g\n",
-        (int)row_ep.count, (int)proof_num_nz, row_ep_scale);
-    HighsInt num_basic_proof_report = 0;
-    double max_basic_proof_value = 0;
+    // Noise allowance (HBS_EKK_PROOF_BASIC_NOISE): entries on basic columns
+    // other than the leaving one whose bound in the direction of the entry is
+    // infinite and whose magnitude is noise-sized relative to the proof.  They
+    // are only set aside here; a proof that needs them set aside is not
+    // accepted from this ray (kNoiseOnly, see below).
+    double basic_noise = -1.0;  // < 0: nothing is set aside
+    HighsInt leaving_var = -1;
+    if (allow_noise) {
+      double proof_max = 0.0;
+      for (HighsInt i = 0; i < proof_num_nz; ++i)
+        proof_max = std::max(proof_max, std::abs(proof_value[i]));
+      if (std::isfinite(proof_max)) {
+        basic_noise = options_->small_matrix_value * std::max(1.0, proof_max);
+        leaving_var = basis_.basicIndex_[row_out];
+      }
+    }
+    HighsCDouble implied_upper = 0.0;
+    HighsCDouble sumInf = 0.0;
+    HighsCDouble noise_inf = 0.0;
     for (HighsInt i = 0; i < proof_num_nz; ++i) {
       const HighsInt iCol = proof_index[i];
       const double value = proof_value[i];
-      const double abs_value = std::abs(value);
-      if (!basis_.nonbasicFlag_[iCol] && max_basic_proof_value < abs_value &&
-          num_basic_proof_report < max_num_basic_proof_report) {
-        printf("Proof entry %6d (Column %6d) is basic with value %11.4g\n",
-               (int)i, (int)iCol, value);
-        max_basic_proof_value = abs_value;
-        num_basic_proof_report++;
-      }
-    }
-  }
-  HighsCDouble implied_upper = 0.0;
-  HighsCDouble sumInf = 0.0;
-  for (HighsInt i = 0; i < proof_num_nz; ++i) {
-    const HighsInt iCol = proof_index[i];
-    const double value = proof_value[i];
-    if (value > 0) {
-      if (highs_isInfinity(lp.col_upper_[iCol])) {
-        sumInf += value;
-        if (sumInf > options_->small_matrix_value) break;
-        continue;
-        // Commented out unreachable code
-        //        if (value <= options_->small_matrix_value) continue;
-      }
-      implied_upper += value * lp.col_upper_[iCol];
-    } else {
-      if (highs_isInfinity(-lp.col_lower_[iCol])) {
-        sumInf += -value;
+      const bool use_upper = value > 0;
+      const double bound = use_upper ? lp.col_upper_[iCol] : lp.col_lower_[iCol];
+      if (highs_isInfinity(use_upper ? bound : -bound)) {
+        if (basic_noise >= 0 && !basis_.nonbasicFlag_[iCol] &&
+            iCol != leaving_var && std::abs(value) <= basic_noise) {
+          noise_inf += std::abs(value);
+          continue;
+        }
+        sumInf += std::abs(value);
         if (sumInf > options_->small_matrix_value) break;
         continue;
       }
-      implied_upper += value * lp.col_lower_[iCol];
+      implied_upper += value * bound;
     }
+    bool infinite_implied_upper = sumInf > options_->small_matrix_value;
+    const double gap = double(proof_lower - implied_upper);
+    const bool gap_ok = gap > options_->primal_feasibility_tolerance;
+    ProofVerdict verdict = kRefuted;
+    if (!infinite_implied_upper && gap_ok)
+      // The reference criterion counts the set-aside entries as well.
+      verdict = double(sumInf + noise_inf) > options_->small_matrix_value
+                    ? kNoiseOnly
+                    : kProved;
+    noise_mass = double(noise_inf);
+    proof_gap = gap;
+    const bool proof_of_primal_infeasibility = verdict == kProved;
+    const double local_report = false;
+    if (!proof_of_primal_infeasibility && local_report) {
+      printf(
+          "HEkk::proofOfPrimalInfeasibility: row %6d; gap = %11.4g (%s); "
+          "sumInf = %11.4g (%s) so proof is %s\n",
+          (int)row_out, gap, highsBoolToString(gap_ok).c_str(), (double)sumInf,
+          highsBoolToString(infinite_implied_upper).c_str(),
+          highsBoolToString(proof_of_primal_infeasibility).c_str());
+    }
+    if (debug_proof_report) {
+      printf("HEkk::proofOfPrimalInfeasibility has %sfinite implied upper bound",
+             infinite_implied_upper ? "in" : "");
+      if (!infinite_implied_upper) printf(" and gap = %g", gap);
+      printf(" so proof is %s\n",
+             proof_of_primal_infeasibility ? "true" : "false");
+    }
+    return verdict;
+  };
+  double noise_mass = 0, proof_gap = 0;
+  ProofVerdict verdict = assess(row_ep, noise_gate, noise_mass, proof_gap);
+  if (verdict == kNoiseOnly) {
+    // The set-aside entries are e_p^T B^-1 a_j for basic j != leaving, zero
+    // in exact arithmetic: they are the residual of the BTRAN that produced
+    // the ray.  Rather than trust that (an inaccurate ray, or one passed in
+    // from elsewhere, can be wrong in any entry), refine the ray once from
+    // the multipliers as passed in -- y += B^-T (e_p - B^T y), which removes
+    // exactly those residuals -- and assess the refined ray afresh.  It is
+    // accepted if it meets the reference criterion, or if every entry that
+    // still violates it is again basic noise and that noise mass D is at
+    // most small_matrix_value x the refined gap G.  The certificate then
+    // reads: for every point within the column bounds that satisfies the
+    // rows, sum over those columns of |r_j| |x_j| >= G, so some column has
+    // |x_j| >= G / D >= 1 / small_matrix_value = 1e9.  That bound is in
+    // units of x, independent of the ray's scale; the reference criterion
+    // (D <= 1e-9 absolute with G > 1e-7) excludes only |x_j| < 100 in the
+    // worst case.  The refinement cannot do better than rounding relative
+    // to the summands: on enigma's node LPs proof entries reach 7e7 and the
+    // refined noise stays at 2e-9..7e-9 against gaps of 400..2600.
+    row_ep.clear();
+    for (const auto& e : ep_in) {
+      row_ep.array[e.first] = e.second;
+      row_ep.index[row_ep.count++] = e.first;
+    }
+    unitBtranIterativeRefinement(row_out, row_ep);
+    verdict = assess(row_ep, true, noise_mass, proof_gap);
+    if (verdict == kNoiseOnly &&
+        noise_mass <= options_->small_matrix_value * proof_gap)
+      verdict = kProved;
+    if (verdict == kProved)
+      ++proof_noise_verified_;
+    else
+      ++proof_noise_refused_;
   }
-  bool infinite_implied_upper = sumInf > options_->small_matrix_value;
-  const double gap = double(proof_lower - implied_upper);
-  const bool gap_ok = gap > options_->primal_feasibility_tolerance;
-  const bool proof_of_primal_infeasibility = !infinite_implied_upper && gap_ok;
-
-  const double local_report = false;
-  if (!proof_of_primal_infeasibility && local_report) {
-    printf(
-        "HEkk::proofOfPrimalInfeasibility: row %6d; gap = %11.4g (%s); "
-        "sumInf = %11.4g (%s) so proof is %s\n",
-        (int)row_out, gap, highsBoolToString(gap_ok).c_str(), (double)sumInf,
-        highsBoolToString(infinite_implied_upper).c_str(),
-        highsBoolToString(proof_of_primal_infeasibility).c_str());
-  }
-  if (debug_proof_report) {
-    printf("HEkk::proofOfPrimalInfeasibility has %sfinite implied upper bound",
-           infinite_implied_upper ? "in" : "");
-    if (!infinite_implied_upper) printf(" and gap = %g", gap);
-    printf(" so proof is %s\n",
-           proof_of_primal_infeasibility ? "true" : "false");
-  }
-  return proof_of_primal_infeasibility;
+  return verdict == kProved;
 }
 
 double HEkk::getValueScale(const HighsInt count,

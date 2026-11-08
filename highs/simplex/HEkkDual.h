@@ -452,6 +452,10 @@ class HEkkDual {
   // density-based throttle let them overshoot by up to ~1/row_ap_density
   // wasted pivots before the exact check ran.
   HighsInt exact_obj_bound_misses_ = 0;
+  // Iteration count and updated dual objective of the last refuted check
+  // (-1: none this solve); an unchanged state is not re-checked.
+  HighsInt last_miss_iteration_ = -1;
+  double last_miss_dual_objective_ = 0;
   // Lifetime is this dual solve only; passed solely to its immediate confirmed
   // ObjectiveBound return, before any further pivots, restores or LP changes.
   HighsSimplexCutoffPrice exact_cutoff_price_;
