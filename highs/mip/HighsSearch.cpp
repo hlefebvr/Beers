@@ -2265,8 +2265,7 @@ HighsSearch::NodeResult HighsSearch::dive(int64_t nodeLim) {
     if (result != NodeResult::kOpen) return result;
 
     // Possibly publish this node's LP point to the user-solution callback
-    // (external heuristic re-seeding, HIGHS_USERSOL_NODE_FREQ cadence with
-    // an optional HIGHS_USERSOL_MIN_DEPTH gate)
+    // (external heuristic re-seeding, HIGHS_USERSOL_NODE_FREQ cadence)
     if (!mipsolver.submip)
       mipsolver.mipdata_->possiblyQueryExternalSolutionAtNode(
           getCurrentDepth());

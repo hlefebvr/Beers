@@ -4439,7 +4439,7 @@ namespace highs::bilevel
               ? Real(u.sched.node_start) : builtin_start;
             if (clock < start)
               continue;   // warm-up
-            // shallower nodes neither fire nor count (as padm_node_min_depth)
+            // shallower nodes neither fire nor count
             if (data_out->mip_node_depth < u.sched.node_min_depth)
               continue;
             const long long freq = std::max(1, u.sched.node_freq);

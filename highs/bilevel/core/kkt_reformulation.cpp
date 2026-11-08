@@ -1001,8 +1001,7 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
         install_greedy(opts);
 
         // the fork publishes the node LP point at every K-th evaluated open
-        // node when this is set (read in the fork's runSetup), optionally
-        // gated to nodes at or below a minimum depth
+        // node when this is set (read in the fork's runSetup)
         if (opts.mode != 0 && opts.node_freq > 0)
           setenv("HIGHS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);
@@ -1028,9 +1027,6 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
             setenv("HIGHS_USERSOL_NODE_FREQ",
                    std::to_string(heur_.user_node_pub_freq_).c_str(), 1);
           }
-        if (opts.mode != 0 && opts.node_min_depth > 0)
-          setenv("HIGHS_USERSOL_MIN_DEPTH",
-                 std::to_string(opts.node_min_depth).c_str(), 1);
         // First-class invocation: the MIP core drives the heuristics
         // through the HighsMipHeuristicHook at its native call points
         // (first root LP before separation, per incumbent-less separation

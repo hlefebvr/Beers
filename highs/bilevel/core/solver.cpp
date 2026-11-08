@@ -362,7 +362,6 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
           padm_opts.threads         = configured_threads();
           padm_opts.seed_primal     = options.padm_seed_primal();
           padm_opts.node_freq       = options.padm_node_freq();
-          padm_opts.node_min_depth  = options.padm_node_min_depth();
           problem_.set_builtin_root_heuristics(
             options.builtin_root_heuristics());
           problem_.setup_root_heuristics(padm_opts);
@@ -542,9 +541,7 @@ HiGHSBilevelSolver::print_config_banner(const Options& options, RelaxationMode r
             std::cout << lg::log_row_cont(
               options.padm_node_freq() == 0
                   ? std::string("root only")
-                  : ("nodes every " + std::to_string(options.padm_node_freq())
-                     + ", min depth "
-                     + std::to_string(options.padm_node_min_depth())));
+                  : ("nodes every " + std::to_string(options.padm_node_freq())));
           }
 
         // Overrides: HBS_*/HIGHS_*/PADM_* knobs set for this run (HBS_VERBOSE

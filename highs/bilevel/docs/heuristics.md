@@ -51,8 +51,7 @@ counts those publications -- the heuristic fires on every `node_freq`-th one. *U
 otherwise the kNode user heuristics own it: K = the smallest `node_freq` among them, and
 `node_freq` counts evaluated open nodes -- each heuristic fires once at least `node_freq`
 nodes have passed since its last fire (so `node_freq` 3 and 6 fire every 3rd and 6th node).
-Either way the publisher also applies `HIGHS_USERSOL_MIN_DEPTH` (set by `padm_node_min_depth`),
-and under the parallel tree only the main thread's dives publish, so there `node_freq`
+Either way, under the parallel tree only the main thread's dives publish, so there `node_freq`
 effectively counts publications. The user-owned cadence's `HIGHS_USERSOL_NODE_FREQ` is
 restored to its previous value (or unset) when the solve returns.
 

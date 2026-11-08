@@ -195,7 +195,6 @@ main(int argc, char** argv)
   // standalone PADM opens its alternation
   bool        padm_seed_primal = true;
   int         padm_node_freq = 50;     // node-level PADM every K-th open node (0=off)
-  int         padm_node_min_depth = 0; // nodes shallower than this neither fire nor count
   RelaxationMode relaxation = RelaxationMode::LP_LP;
   // HiGHS presolve for the main KKT model; "off" restores the
   // original-column-space debugging route (HIGHS_COMPL_CUT_CHECK_SOL,
@@ -493,9 +492,6 @@ main(int argc, char** argv)
     padm_seed_primal = std::string(ps) != "dual";
   padm_node_freq =
     highs::bilevel::util::hbs_env_int("HBS_PADM_NODE", padm_node_freq);
-  padm_node_min_depth =
-    highs::bilevel::util::hbs_env_int("HBS_PADM_NODE_DEPTH",
-                                      padm_node_min_depth);
 
   // Expose -V to the deeper layers (HiGHS MIP core) that have no access to the
   // Options object -- currently the "Src:" legend gate. Unset otherwise so a
@@ -540,7 +536,6 @@ main(int argc, char** argv)
         .padm_penalty(padm_penalty)
         .padm_seed_primal(padm_seed_primal)
         .padm_node_freq(padm_node_freq)
-        .padm_node_min_depth(padm_node_min_depth)
         .presolve(presolve)
         .threads(threads)
         .parallel_tree(parallel_tree)
