@@ -557,8 +557,10 @@ KktReformulation::sd_exact_gates_pass() implements that override.
 
 ## Oracle validity note (from lambda_bound_oracle.hpp, LambdaBoundOracle)
 
-CapacityBoundProvider registers with the oracle whenever HBS_SD_CAPBOUND is
-set, and it is documented OPTIMALITY-VALID, NOT GLOBALLY VALID. Registration
+Validity is each source's own claim: the eager CapacityBoundProvider
+(HBS_SD_CAPBOUND, removed in R56) registered OPTIMALITY-VALID, NOT GLOBALLY
+VALID bounds here, and a consumer that needs global validity must qualify the
+sources itself. Registration
 order is irrelevant (min is commutative), which is what lets the closed form
 register during build_model() and a structural provider register later
 inside enable_sd_exact_mode() without any ordering contract between them.

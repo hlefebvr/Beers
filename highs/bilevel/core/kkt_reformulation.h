@@ -224,15 +224,6 @@ namespace highs::bilevel
       //     complementarity is only sound when this holds too.
       // (full rationale: docs/sd_capacity_bound.md)
       // ---------------------------------------------------------------------
-      // HBS_SD_CAPBOUND=<Z>, parsed once and shared by the two call sites that
-      // must agree on it: enable_sd_exact_mode(), which selects the capacity
-      // provider, and derive_dual_facts(), which must know BEFORE
-      // apply_dominated that a later dual-bound write may be only
-      // optimality-valid.
-      // Non-positive / unset / unparseable => the experiment is off.
-      static double
-      capbound_experiment_Z();
-
       void
       enable_sd_exact_mode();
 
@@ -241,7 +232,7 @@ namespace highs::bilevel
       // valid reachability M; the separator re-derives the sharper
       // phi-aware bound whenever the incumbent improves and adds a stronger
       // row, which is what makes this work WITHOUT knowing an incumbent at
-      // build time (the limitation of the eager HBS_SD_CAPBOUND knob).
+      // build time.
       //
       // HBS_SD_CAPBOUND_LAZY=0 disables; default on (see below).
       void

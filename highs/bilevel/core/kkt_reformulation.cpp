@@ -87,19 +87,13 @@ KktReformulation::derive_dual_facts()
         // afterwards -- on the gated-network family they land on C1.d's own
         // witness rows -- and that is safe because their certificates
         // re-derive on the follower LP C1.d reduces (which has the SAME
-        // feasible set: the dropped ub was redundant).  The one configuration
-        // with no such re-derivation is HBS_SD_CAPBOUND=<Z>, the
-        // OPTIMALITY-valid capacity provider, and C1.d stands down there
-        // rather than compose two independent "SOME optimal ..." claims.
-        // (full statement of the invariant, and why a re-check cannot replace
-        //  the stand-down: ll_presolve.hpp apply_dominated)
+        // feasible set: the dropped ub was redundant).
+        // (full statement of the invariant: ll_presolve.hpp apply_dominated)
         // The witness ubs' validity class (stamped by the closed form above)
         // decides whether a finite witness ub needs the absorption argument
         // at all.  No stamp when the closed form never ran, which correctly
         // means "no representative-valid ub exists".
-        ll_presolve_.apply_dominated(dual_facts_, data_,
-                                     /*witness_ubs_final=*/
-                                     !(capbound_experiment_Z() > 0.0));
+        ll_presolve_.apply_dominated(dual_facts_, data_);
         // Audit only, off by default and OUTSIDE apply_dominated's loop:
         // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
         // witness lambda whose committed ub is only REPRESENTATIVE-valid.
@@ -248,8 +242,7 @@ bool
 KktReformulation::sd_exact_gates_pass()
       {
         if (!sd_exact_static_gates_pass()) return false;
-        // == select_reachability_provider(consensus())->certified(), and also
-        // == select_capacity_provider(...)->certified() for any usable Z.
+        // == select_reachability_provider(consensus())->certified().
         return consensus().ok;
       }
 
@@ -398,13 +391,6 @@ KktReformulation::report_c1d_absorption()
                        "valid witness bound outside the proof's guards\n";
       }
 
-double
-KktReformulation::capbound_experiment_Z()
-      {
-        const char* z = std::getenv("HBS_SD_CAPBOUND");
-        return z ? std::atof(z) : -1.0;
-      }
-
 void
 KktReformulation::publish_follower_free_duals()
       {
@@ -430,29 +416,17 @@ void
 KktReformulation::enable_sd_exact_mode()
       {
         if (!sd_exact_static_gates_pass()) return;
-        // HBS_SD_CAPBOUND=<Z>: EXPERIMENT KNOB ONLY -- build the STATIC
-        // McCormick rows with the capacity bound at a supplied incumbent Z
-        // instead of the reachability bound (derivation:
-        // dual_bound_provider.hpp).  Z MUST be a genuine upper bound on the
-        // optimum -- an undershoot silently removes it.  Unset (default)
-        // keeps the globally-valid reachability bound; the real tightening
-        // is the lazy HighsSdCapBoundCuts path.
-        // (measurements + why lazy beats eager: docs/sd_capacity_bound.md)
-        const double capbound_Z = capbound_experiment_Z();
+        // The STATIC McCormick rows use the reachability bound; the capacity
+        // bound tightens them lazily (HighsSdCapBoundCuts, from the real
+        // incumbent; docs/sd_capacity_bound.md).
         std::shared_ptr<const ::highs::bilevel::core::DualBoundProvider>
           provider =
-            capbound_Z > 0.0
-              ? ::highs::bilevel::core::select_capacity_provider(consensus(),
-                                                                 capbound_Z)
-              : ::highs::bilevel::core::select_reachability_provider(consensus());
+            ::highs::bilevel::core::select_reachability_provider(consensus());
         if (!provider->certified()) return;
         // Register the structural source with the single oracle, so the
         // column bounds add_exact_sd_row commits are the min over BOTH
         // mechanisms rather than the structural one alone.
         lambda_oracle_.add(provider);
-        if (capbound_Z > 0.0)
-          std::cout << "[sd-capbound] capacity bound active at Z=" << capbound_Z
-                    << "\n";
         const sd_exact::SdRowSpec spec =
           sd_exact::build_sd_row_spec(data_, consensus());
         if (!spec.ok) return;  // spec cannot describe the whole lower level
@@ -527,10 +501,9 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
             out.u_col  = HighsInt(lk.u_col);
             out.h_col  = HighsInt(first_dual_var_idx_ + r);
             out.y_col  = HighsInt(lk.x_col);
-            // The M ACTUALLY installed in the static row, which under the
-            // eager HBS_SD_CAPBOUND knob is already tighter than reach[v].
-            // Publishing reach[v] would let the separator emit a row weaker
-            // than the model already has.
+            // The M ACTUALLY installed in the static row (lk.M), falling back
+            // to reach[v] only when none was recorded, so the separator never
+            // emits a row weaker than the model already has.
             out.m_installed = (lk.M > Real(0)) ? double(lk.M) : reach[v];
             out.outdeg  = double(outdeg);
             out.node_w  = (v < S.node_w.size()) ? S.node_w[v] : 1.0;
