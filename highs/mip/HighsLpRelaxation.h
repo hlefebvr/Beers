@@ -328,6 +328,20 @@ class HighsLpRelaxation {
   int64_t face_sig_nnz_ = -1;
   std::vector<double> face_col_lower_, face_col_upper_, face_row_lower_,
       face_row_upper_;
+  // R22 rule trial (HBS_FACE_CANON=trial): one-bound-change lookahead on a
+  // private native copy of the node LP, warm dual simplex from the node
+  // basis.  Never touches the node LP or its basis.  lookaheadBegin copies
+  // the current node LP (false if it is not Optimal with a basis);
+  // lookaheadChild imposes one bound (kLower: lower = max(lower, val),
+  // kUpper: upper = min(upper, val); is_row: index is a MODEL row) and
+  // returns 0 (Optimal, obj = child objective), 1 (infeasible) or -1
+  // (anything else), restoring the bound afterwards.
+  bool lookaheadBegin(double& obj0);
+  int lookaheadChild(bool is_row, HighsInt index, HighsBoundType bt,
+                     double val, double& obj, long long& iters);
+  std::unique_ptr<Highs> la_lp_;
+  HighsBasis la_basis_;
+  std::vector<HighsInt> la_rowmap_;
   // Zero-copy view of A, column-wise (model rows, then cut rows, in each
   // column), with the same validity as ModelView.
   struct MatrixView {

@@ -622,6 +622,17 @@ struct HighsMipSolverData {
   // Rebuilt by complementarityRootProbe (per restart, in the CURRENT index
   // space); empty when the probe did not run.
   std::vector<HighsInt> compl_leverage_pairs_;
+  // HBS_FACE_CANON=auto decision of this solve: -1 undecided, 0 off, 1 on,
+  // 2 rule trial running (HBS_FACE_CANON=trial; HighsComplementarityBranching.cpp).
+  int face_canon_auto_state_ = -1;
+  // Rule trial tallies: branching nodes seen, nodes where the two rules
+  // picked different pairs and both were evaluated, face wins, and the sum
+  // of log(face score / default score) over those nodes.
+  int face_trial_nodes_ = 0, face_trial_diff_ = 0, face_trial_wins_ = 0;
+  double face_trial_logsum_ = 0.0;
+  long long face_trial_iters_ = 0;
+  long long face_trial_viol_face_ = 0, face_trial_viol_raw_ = 0;
+  bool face_trial_pending_ = false;
 
   // HBS_NODE_PROFILE diagnostic: cumulative wall time in the per-node entry
   // FBBT propagation (localdom.propagate() at evaluateNode entry -- the dense
