@@ -174,7 +174,9 @@ struct HighsLambdaProbeWorker {
     return deep_spent < kDeepShare * kWorkPerTick * lp_ticks_all ||
            deep_hits * kDeepLpsPerHit * lp >= deep_work;
   }
+  int64_t deep_n = 0;
   void recordDeep(double w, bool refuted) {
+    ++deep_n;
     deep_work = kDeepDecay * deep_work + w;
     deep_hits = kDeepDecay * deep_hits + (refuted ? 1.0 : 0.0);
     deep_spent += w;
@@ -183,6 +185,10 @@ struct HighsLambdaProbeWorker {
   // set by a pin round: the next evaluateNode call is the node's
   // re-evaluation
   bool reeval_pending = false;
+  bool in_reeval = false;
+  std::vector<HighsDomainChange> surv_stack;
+  std::vector<uint8_t> surv_mark;
+  std::vector<HighsInt> surv_marked;
 };
 
 // Probe the node in `localdom` (LP point `sol`, node start position

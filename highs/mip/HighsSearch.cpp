@@ -1007,6 +1007,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                       mipsolver.mipdata_->numComplementarityPairs() > 0;
   const bool lprobe_reeval = lprobe && lambdaProbeWorker_.reeval_pending;
   lambdaProbeWorker_.reeval_pending = false;
+  lambdaProbeWorker_.in_reeval = lprobe_reeval;
   if (parent != nullptr && !parent->branchingdecision.isRow && !lprobe_reeval &&
       !tight_retry) {
     int64_t inferences = domchgstack.size() - (currnode.domgchgStackPos + 1);
