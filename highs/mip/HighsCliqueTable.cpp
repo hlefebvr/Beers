@@ -704,15 +704,17 @@ void HighsCliqueTable::addClique(const HighsMipSolver& mipsolver,
         if (globaldom.infeasible()) return false;
 
         if (!mipsolver.mipdata_->nodequeue.empty()) {
-          const auto& v1Nodes =
+          const auto v1Nodes =
               cliquevars[i].val == 1
-                  ? mipsolver.mipdata_->nodequeue.getUpNodes(cliquevars[i].col)
-                  : mipsolver.mipdata_->nodequeue.getDownNodes(
+                  ? mipsolver.mipdata_->nodequeue.sortedUpNodes(
+                        cliquevars[i].col)
+                  : mipsolver.mipdata_->nodequeue.sortedDownNodes(
                         cliquevars[i].col);
-          const auto& v2Nodes =
+          const auto v2Nodes =
               cliquevars[j].val == 1
-                  ? mipsolver.mipdata_->nodequeue.getUpNodes(cliquevars[j].col)
-                  : mipsolver.mipdata_->nodequeue.getDownNodes(
+                  ? mipsolver.mipdata_->nodequeue.sortedUpNodes(
+                        cliquevars[j].col)
+                  : mipsolver.mipdata_->nodequeue.sortedDownNodes(
                         cliquevars[j].col);
 
           if (!v1Nodes.empty() && !v2Nodes.empty()) {
@@ -727,14 +729,14 @@ void HighsCliqueTable::addClique(const HighsMipSolver& mipsolver,
             // itV1 will point to the first node where v1 is fixed to val and
             // endV1 to the end of the range of such nodes. Same for
             // itV2/endV2 with v2.
-            auto itV1 = v1Nodes.lower_bound(std::make_pair(
-                static_cast<double>(cliquevars[i].val), kHighsIInf));
-            auto endV1 = v1Nodes.upper_bound(std::make_pair(
-                static_cast<double>(cliquevars[i].val), kHighsIInf));
-            auto itV2 = v2Nodes.lower_bound(std::make_pair(
-                static_cast<double>(cliquevars[j].val), kHighsIInf));
-            auto endV2 = v2Nodes.upper_bound(std::make_pair(
-                static_cast<double>(cliquevars[j].val), kHighsIInf));
+            const std::pair<double, int64_t> keyV1(
+                static_cast<double>(cliquevars[i].val), kHighsIInf);
+            auto itV1 = std::lower_bound(v1Nodes.begin(), v1Nodes.end(), keyV1);
+            auto endV1 = std::upper_bound(v1Nodes.begin(), v1Nodes.end(), keyV1);
+            const std::pair<double, int64_t> keyV2(
+                static_cast<double>(cliquevars[j].val), kHighsIInf);
+            auto itV2 = std::lower_bound(v2Nodes.begin(), v2Nodes.end(), keyV2);
+            auto endV2 = std::upper_bound(v2Nodes.begin(), v2Nodes.end(), keyV2);
 
             if (itV1 != endV1 && itV2 != endV2 &&
                 (itV1->second <= std::prev(endV2)->second ||
