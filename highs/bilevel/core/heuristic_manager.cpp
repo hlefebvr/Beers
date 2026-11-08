@@ -36,12 +36,8 @@ HeuristicManager::heur_pool_size(const HighsCallbackOutput* d) const
         if (pool_k <= Real(0))
           return Real(0);   // per-heuristic fractions, no pool at all
         const Real root_work = heur_clock(d);
-        const bool pool_full =
-          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_POOL_FULL", false);
-        const Real ceiling = pool_full
-          ? padm_opts_.bnb_time_limit - root_work
-          : std::min(pool_k * root_work,
-                     padm_opts_.bnb_time_limit - root_work);
+        const Real ceiling = std::min(pool_k * root_work,
+                                      padm_opts_.bnb_time_limit - root_work);
         return std::max(Real(2), ceiling);
       }
 
