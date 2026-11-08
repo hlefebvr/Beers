@@ -1082,6 +1082,8 @@ double solveWithPoint(const ComplModel& m, const std::string& policy,
   Highs h;
   h.setOptionValue("output_flag", false);
   h.setOptionValue("presolve", "off");
+  if (const char* backend = std::getenv("HBS_TEST_LP_BACKEND"))
+    REQUIRE(h.setOptionValue("lp_backend", std::string(backend)) == HighsStatus::kOk);
   REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
           HighsStatus::kOk);
   REQUIRE(h.setOptionValue("mip_complementarity_branching_point", point) ==
@@ -1249,5 +1251,22 @@ TEST_CASE("compl-branching-point-fallback", "[compl_branching]") {
                     expected) <= tol);
   REQUIRE(pointStats().prepares > 0);
   REQUIRE(pointStats().points == 0);
+  REQUIRE(pointPolicyStats().strategy_calls == 0);
+}
+
+// A real auxiliary LP stopped before simplex work must fall back to the node
+// point and still solve the independently enumerated model.
+TEST_CASE("compl-branching-point-iteration-fallback", "[.face_iteration_fallback]") {
+  registerTestPolicies();
+  registerTestStrategies();
+  const ComplModel m = buildFaceModel(3);
+  const double expected = enumerateOptimum(m);
+  pointStats() = PointStats();
+  pointPolicyStats() = PointPolicyStats();
+  REQUIRE(std::fabs(solveWithPoint(m, "test-point-recording", "test-wrap-face") - expected)
+          <= 1e-6 * (1.0 + std::fabs(expected)));
+  REQUIRE(pointStats().prepares > 0);
+  REQUIRE(pointStats().points == 0);
+  REQUIRE(pointPolicyStats().calls > 0);
   REQUIRE(pointPolicyStats().strategy_calls == 0);
 }
