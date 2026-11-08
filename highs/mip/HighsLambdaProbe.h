@@ -183,6 +183,8 @@ struct HighsLambdaProbeWorker {
   // set by a pin round: the next evaluateNode call is the node's
   // re-evaluation
   bool reeval_pending = false;
+  std::vector<HighsInt> open_pairs;
+  bool open_pairs_valid = false;
 };
 
 // Probe the node in `localdom` (LP point `sol`, node start position

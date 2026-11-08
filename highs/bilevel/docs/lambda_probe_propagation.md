@@ -78,6 +78,23 @@ rows, inside and outside the probe, and by plain MIPs.
 `HBS_PROP_ROW_SKIP_SHADOW=1` evaluates the test without skipping and counts
 entries it would have skipped that the full computation accepted.
 
+### `HBS_PROP_ROW_SKIP_REL`: the relative-improvement clause (R38)
+
+For a continuous column with two finite bounds `adjustedUb` / `adjustedLb`
+accept a candidate only if it improves the bound by at least 30 % of the
+range: `(ub - bound) / (ub - lb) >= 0.3` (upper) or
+`(bound - lb) / (ub - lb) >= 0.3` (lower).  The candidate sits
+`slack / |a_j|` from the opposite bound, so a move above `0.7 (ub - lb)`
+leaves less than 30 %.  The clause skips an entry when the margin-reduced
+slack `s` (the same `s` as above) satisfies `s > |a_j| epsilon` (no snap to
+the opposite bound) and `s > 0.7 (1 + 1e-9) |a_j| (ub - lb)`: the true
+relative improvement is then below `0.3 - 7e-10`, far outside the rounding
+of the double quotient that `adjustedUb/Lb` compare against 0.3.  Integral
+columns and columns with an infinite bound keep the range test only.  On
+OR10x250-0.50_2.dat-50 (seed 0) it cut the probe's entries that reach the
+HighsCDouble path from 17.4M to 12.5M; the shadow (which evaluates the whole
+test) found 0 mismatches in 1.12G tests over the R38 instances.
+
 ### `HBS_PROP_FUSED_CAPACITY`: capacity threshold in the propagation scan
 
 After `propagateRowUpper/Lower`, `propagate()` called
@@ -92,6 +109,23 @@ are unchanged.
 
 `HBS_PROP_FUSED_CAPACITY_SHADOW=1` recomputes after every fused scan, keeps
 the recomputed value and counts bitwise differences.
+
+### `HBS_PROP_ROW_BOTH`: both sides of a row in one scan (R38)
+
+The dual-block rows are mostly equalities (stationarity), and a queued
+equality usually propagates both sides: `propagate()` then read the row
+twice, once per side.  `propagateRowBoth` reads it once and runs both sides'
+per-entry code on the same column bounds.  The deductions of a scan are only
+applied after the whole round's scan, so neither side sees the other's
+output; the upper side writes to `boundchgs[0, nup)`, the lower side to
+`boundchgs[Rlen, Rlen + nlo)`, moved down to `nup` afterwards, which is
+where `propagateRowLower` would have written them.  The capacity threshold
+is requested exactly when the separate upper call would have requested it
+(at most one infinite contribution on the minimal-activity side) and is the
+same expression over the same entries in the same order.  The activity
+renormalizations and side conditions are evaluated in the original order.
+Rows with more than one infinite contribution on a side, and every row while
+a shadow runs, keep the separate calls.
 
 ### `HBS_LAMBDA_PROBE_DUAL_FIRST`: activity-free candidate pre-filter
 
