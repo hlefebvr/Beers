@@ -143,7 +143,7 @@ PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
 	// per-iteration floor (iteration_floor_ticks), as charge_solve books it.
 	const double cap = tick_clamp > 0.0
 	  ? tick_clamp : std::numeric_limits<double>::infinity();
-	const double ticks0 = m.cumulativeSyntheticTick();
+	const double ticks0 = padm_work(m);
 	const double per_iter = iteration_floor_ticks(m);
 	Highs* mp = &m;
 	const std::atomic<bool>* flag = stop_flag_;
@@ -155,7 +155,7 @@ PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
 	    const double iters = data_out
 	      ? double(std::max<HighsInt>(0, data_out->simplex_iteration_count))
 	      : 0.0;
-	    const double used = std::max(mp->cumulativeSyntheticTick() - ticks0,
+	    const double used = std::max(padm_work(*mp) - ticks0,
 					 per_iter * iters);
 	    if (used > cap
 		|| (flag && flag->load(std::memory_order_relaxed)))
@@ -189,7 +189,7 @@ void
 PadmReformulation::charge_solve(const Highs& m, double ticks0,
 				const char* block, double wall_secs)
       {
-	const double native = m.cumulativeSyntheticTick() - ticks0;
+	const double native = padm_work(m) - ticks0;
 	const HighsInt it = std::max<HighsInt>(0, m.getInfo().simplex_iteration_count);
 	const double floor = iteration_floor_ticks(m) * double(it);
 	floor_ticks_ += std::max(0.0, floor - native);
@@ -245,7 +245,7 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	// re-solve warm from, so seed the previous iterate as a MIP start --
 	// see impose_integrality.  An infeasible seed (e.g. cut off by a new
 	// objective cut) is silently discarded by HiGHS, never accepted.
-	const double ticks0 = model_1st_.cumulativeSyntheticTick();
+	const double ticks0 = padm_work(model_1st_);
 	const auto wall0 = std::chrono::steady_clock::now();
 	try
 	  {
@@ -302,7 +302,7 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 					  Real(model_2nd_.getRunTime()) + Real(time_limit), false);
 	const bool clamp_2nd = tick_clamp > 0.0 || stop_flag_;
 	if (clamp_2nd) arm_tick_clamp(model_2nd_, tick_clamp);
-	const double ticks0 = model_2nd_.cumulativeSyntheticTick();
+	const double ticks0 = padm_work(model_2nd_);
 	const auto wall0 = std::chrono::steady_clock::now();
 	try
 	  {

@@ -488,8 +488,15 @@ bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp
     const char* e = std::getenv("HBS_FACE_CANON_DTOL");
     return e ? std::atof(e) : 1e-7;
   }();
+  const auto& glb = mipsolver.model_->col_lower_;
+  const auto& gub = mipsolver.model_->col_upper_;
+  auto dir = [&](HighsInt j) {
+    if (j >= (HighsInt)glb.size() || glb[j] > -kHighsInf) return 1.0;
+    if (gub[j] < kHighsInf) return -1.0;
+    return 0.0;
+  };
   std::vector<double> cost(ncol, 0.0);
-  for (HighsInt j = 0; j < ncol; ++j) cost[j] = eps * faceCanonHash(j, 0);
+  for (HighsInt j = 0; j < ncol; ++j) cost[j] = eps * dir(j) * faceCanonHash(j, 0);
   const auto& pairs = mipsolver.model_->bilevel_.pairs;
   const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
   const bool dual_only = mode == 2;
@@ -500,7 +507,7 @@ bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp
       continue;
     if (!dual_only)
       cost[p.first] += (p.at_upper ? -1.0 : 1.0) * faceCanonHash(k, 1);
-    if (!primal_only) cost[p.second] += faceCanonHash(k, 2);
+    if (!primal_only) cost[p.second] += dir(p.second) * faceCanonHash(k, 2);
   }
   for (size_t k = 0; k < row_pairs.size(); ++k) {
     const auto& p = row_pairs[k];
@@ -514,7 +521,7 @@ bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp
         if (mipdata.ARindex_[q] < ncol)
           cost[mipdata.ARindex_[q]] += w * mipdata.ARvalue_[q];
     }
-    if (!primal_only) cost[p.second] += faceCanonHash(k, 4);
+    if (!primal_only) cost[p.second] += dir(p.second) * faceCanonHash(k, 4);
   }
   return lp.faceOptimum(cost, dtol, out, faceCanonStats().lp);
 }
