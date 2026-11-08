@@ -483,8 +483,6 @@ main(int argc, char** argv)
   // plumbing in benchmark scripts.
   if (const char* pm = std::getenv("HBS_PADM"))
     padm_mode = parse_padm_mode(pm, padm_mode);
-  padm_penalty =
-    highs::bilevel::util::hbs_env_double("HBS_PADM_PENALTY", padm_penalty);
   // boolean/integer knobs go through hbs_env_on/hbs_env_int so "off"/"on"
   // words and "=0" behave consistently (defaulting to the CLI value when
   // the variable is unset)
