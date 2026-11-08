@@ -1212,23 +1212,6 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     candidates.push_back(makeCandidate(localdom, i, pairval, pin_flipped));
   }
 
-  // ---- Rejected leaf: pairs violated in the original space --------------
-  // evaluateNode kept this node open because its LP point passed the
-  // presolved test but failed the original-space check (issue #36), and it
-  // already filtered rejectedLeafPairs_ to branchable pairs
-  // (filterBranchableRejectedPairs).  The presolved test finds no candidate
-  // here, so branch on those pairs instead.
-  if (candidates.empty() && !rejectedLeafPairs_.empty()) {
-    for (HighsInt i : rejectedLeafPairs_) {
-      if (i < 0 || i >= numpairs) continue;
-      const auto pairval = mipdata.complementarityPairValue(i, sol, &localdom);
-      if (!rejectedPairBranchable(localdom, pairval)) continue;
-      candidates.push_back(makeCandidate(localdom, i, pairval, false));
-      candidates.back().no_pseudocost = true;
-    }
-    if (!candidates.empty()) ++mipdata.rejected_leaves_branched_;
-    rejectedLeafPairs_.clear();
-  }
   // A canonical point whose violated pairs are all already resolved in this
   // node (no tightening child) must not turn a branching node into an
   // all-fixed prune: fall back to the raw vertex's candidates.
@@ -1258,6 +1241,24 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   }
   if (solp != &rawsol)
     state.point_strategy->outcome(HighsComplBranchPointOutcome::kUsed);
+
+  // ---- Rejected leaf: pairs violated in the original space --------------
+  // evaluateNode kept this node open because its LP point passed the
+  // presolved test but failed the original-space check (issue #36), and it
+  // already filtered rejectedLeafPairs_ to branchable pairs
+  // (filterBranchableRejectedPairs).  The presolved test finds no candidate
+  // here, so branch on those pairs instead.
+  if (candidates.empty() && !rejectedLeafPairs_.empty()) {
+    for (HighsInt i : rejectedLeafPairs_) {
+      if (i < 0 || i >= numpairs) continue;
+      const auto pairval = mipdata.complementarityPairValue(i, rawsol, &localdom);
+      if (!rejectedPairBranchable(localdom, pairval)) continue;
+      candidates.push_back(makeCandidate(localdom, i, pairval, false));
+      candidates.back().no_pseudocost = true;
+    }
+    if (!candidates.empty()) ++mipdata.rejected_leaves_branched_;
+    rejectedLeafPairs_.clear();
+  }
 
   // ---- Probe-promoted open pairs ----------------------------------------
   // Offered only when there is a violated candidate (a promotion reorders a
