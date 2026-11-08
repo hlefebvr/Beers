@@ -17,8 +17,7 @@ namespace highs::bilevel::core
 HeuristicManager::Real
 HeuristicManager::heur_pool_left() const
       {
-        return heur_all_ ? heur_pool_
-                         : std::max(Real(0), heur_pool_ - heur_spent_);
+        return std::max(Real(0), heur_pool_ - heur_spent_);
       }
 
 HeuristicManager::Real

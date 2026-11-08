@@ -979,12 +979,6 @@ namespace highs::bilevel
             stop_ = true;   // the time is up; a point cannot buy more
             return;
           }
-        // Attribution mode (HBS_HEUR_ALL): the WALL still stops the chain
-        // -- that branch is above and deliberately ahead of this one --
-        // but the soft pool no longer does, so every engine below runs and
-        // HBS_HEUR_ATTR can say what each of them was worth.
-        if (m_.heur_all_)
-          return;
         if (!(m_.heur_pool_ > Real(0)))
           return;                      // no pool: no stop
         if (m_.heur_spent_ < m_.heur_pool_)
