@@ -930,7 +930,7 @@ M12, the SD plain-LP probe:
 |---|---|---|
 | `Highs probe` | factory instance | factory |
 | `applyRelaxationSolverOptions`, neutral part: `output_flag` off, `random_seed` = the MIP's, `primal_feasibility_tolerance` = `mip_feasibility_tolerance`, `dual_feasibility_tolerance` = a tenth of it | `HighsLpRelaxation::relaxationSettings` through `configure()` | the inherited MIP settings reach every backend |
-| `applyRelaxationSolverOptions`, HiGHS part: `simplex_scale_strategy` (and `HIGHS_MIP_LP_NO_SCALING`), `simplex_dual_edge_weight_strategy` (`HBS_NODE_EDGEWT`), `dual_simplex_cost_perturbation_multiplier` (`HBS_NODE_NO_PERTURB`), `simplex_freeze_random_vectors`, `simplex_carry_densities`, `simplex_carry_dse_weights`, `simplex_price_strategy`, `simplex_update_limit` | `HighsLpRelaxation::applyRelaxationTuning` through `from()` | HiGHS tuning with no neutral meaning; path and performance only |
+| `applyRelaxationSolverOptions`, HiGHS part: `simplex_scale_strategy` (and `HIGHS_MIP_LP_NO_SCALING`), `simplex_dual_edge_weight_strategy`, `dual_simplex_cost_perturbation_multiplier`, `simplex_freeze_random_vectors`, `simplex_carry_densities`, `simplex_carry_dse_weights`, `simplex_price_strategy`, `simplex_update_limit` | `HighsLpRelaxation::applyRelaxationTuning` through `from()` | HiGHS tuning with no neutral meaning; path and performance only |
 | `output_flag = false` (again) | in `relaxationSettings` | neutral meaning |
 | `solver`, `presolve` not written (HiGHS: `choose`, `choose`) | `kDefault` (unchanged) | the backend's own choice, as before |
 | `runAuxiliary` | `LpSettings::threads = kSerial` | neutral meaning |

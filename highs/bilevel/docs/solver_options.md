@@ -534,16 +534,12 @@ cuts cost what they save.
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
-| `HBS_CUT_LIMIT` | `-C node`/`both` (`effective_limit`'s non-root arm, `:2519`) | 3 runs (`candsel-sweep`, `=5`), all under the then-default node separation; those runs carry no notes | sweep left no recorded verdict | int, **default 0 (off)** | Overrides `mip_complementarity_cut_limit` (`:2444`) |
-| `HBS_CUT_DEPTH` | `-C node`/`both` | never set in any of the 157 recorded runs | no measurement recorded | int, **default 0 (off)** | Hard depth cutoff for node cuts (`:2369`) |
-| `HBS_CUT_DEPTH_STEP` | `-C node`/`both` | never set in any of the 157 recorded runs | no measurement recorded | int, **default 0 (off)** | Decaying per-node accepted-cut cap (`:2457`) |
 | `HBS_CUT_MINSCORE` | `-C node`/`both` (`selectNodeCuts`, `:1788`) | 5 runs, all `=2` — which is the CURRENT default (they are the certification runs `minscore-300`, `localcut-floor-300`, `bpc-abc-300`) | **POSITIVE when node cuts ran:** `localcut-floor-300` — the floor survives on the corrected `[cutuse]` signal at 0.9939 (plusBCPIns 0.849, 2AP05 0.926, general30 0.983). Moot on today's default, which never enters the node pass. **In-code comment at `HighsComplementarityCuts.cpp:463` is stale**: it says "0 = off (default)" while `:475` returns **2** when unset | `0`/`1`/`2`, **default 2** | Add-time efficacy floor mode |
 | `HBS_CUT_MINSCORE_DEPTH` | `-C node`/`both` | 5 runs, all `=8` (= the default) | part of the floor certification above; not isolated | int, **default 8** | Depth below which the score floor is not applied (`:487`) |
 | `HBS_CUT_MINSCORE_F0` | `-C node`/`both` | 5 runs, all `=0.5` (= the default) | part of the floor certification above; not isolated | float, **default 0.5** | Initial/only floor factor, used by both floor modes (`:495`) |
 | `HBS_CUT_MINSCORE_LOW` | `-C node`/`both` **AND** `HBS_CUT_MINSCORE=1` (default is 2) | **never** — doubly off-default | no measurement recorded | int, **default 20** | Starvation-guard divisor `n/low_div`, read only inside the `nodeCutMinScore()==1` branch (`:1818`) |
 | `HBS_CUTUSE_WINDOW` | detector runs on the default path, but **both consumers are inert there** (one kills node cut generation, already off; the other shortens the plunge limit only at `max_num_workers > 1`) | 1 run (`nodecutoff-177`, `=1`) | **the mechanism carries a negative:** the `[cutuse]` detector was found to be judging node cuts on a structurally impossible signal; with the signal corrected the latch fires 16 → 5 (`localcut-300`), i.e. cost-blind-harmful cuts stay on. The detector has no cost term | int, **default 50** | Rounds before the detector latches `cutuse_phase_` (`HighsSeparation.cpp:239`) |
 | `HBS_CUTUSE_MINFRAC` | same as `HBS_CUTUSE_WINDOW` | 4 runs (`nodecutoff-177` `=1.0`, `gaudit-cutuse` `=0` ×3) | same as `HBS_CUTUSE_WINDOW` | float, **default 0.15** | Improving-round fraction below which `cutuse_phase_` latches to 2 (`HighsSeparation.cpp:243`) |
-| `HBS_CCUT_NO_BTRAN_REUSE` | both passes | never set in any of the 157 recorded runs | pure A/B of a settled optimization; documented as producing **bit-identical coefficients** | set/unset (presence-test) | Disables the `getBasisInverseRow`→`getReducedRow` BTRAN reuse (`:2129`, `:2142`, `:2155`) |
 | `HBS_CUT_DIAG` | counters fire on both passes; print-only | never set in any of the 157 recorded runs | print-only | unset / set / `2` for per-cut `[cutrow]` lines | `[cutdiag]` exit summary (`:277`, `:2241`) |
 | `HBS_CANDSTAT` | `-C node`/`both` — **every increment is `!atRoot`** | never set in any of the 157 recorded runs | print-only, and under today's default it prints an all-zero line | set/unset (presence-test) | `[candstat]` candidate accounting (`:343`) |
 | `HBS_FLOORSTAT` | `-C node`/`both` — incremented only inside `selectNodeCuts` | never set in any of the 157 recorded runs | print-only; nothing prints under today's default | set/unset (presence-test) | `[floorstat]` score-floor accounting (`:501`) |
@@ -613,8 +609,6 @@ code guards them.
 | `HBS_NODE_LP_FAST` | default path | never set in `runs.db` under this name; its **predecessor** `HBS_NO_RESIDENT_LP` (same lane, inverted sense) was set in 2 runs | **POSITIVE:** `residentlp-off-300` — identical 274/54/105 and 328 solved, geo 0.80 vs 0.78, i.e. the LP-path work is worth ~2.5% geomean on its own | `0` routes node re-solves back through `optimizeLp`, **default 1** | The `optimizeLpNodeResolve` fast lane (`HighsLpRelaxation.cpp:1637`) |
 | `HBS_EKK_PERSIST_CHECK` | any persistence reuse (primal reuse, solve-error cache, row-wise repartition) | diagnostic | instrument only; adds the work it was meant to save | nonzero enables, **unset/0 = off** | Reconstruct reused persistent quantities in scratch storage without refreshing production caches. Reject nonfinite comparisons; every remaining reuse is exact and compared bytewise (including signed zero). Failures are counted in replay `_ekk` lines, printed to stderr (first 20) and summarised at exit as `[HBS_EKK_PERSIST_CHECK] N checks, F failures, max error E` |
 | `HBS_EKK_PERSIST_CHECK_CORRUPT` | `HBS_EKK_PERSIST_CHECK` comparisons | tests only (`hbs_ekk_persist_integration`) | failing control for the instrument | nonzero enables, **unset/0 = off** | Adds 1 to each reused value before the check compares it, so every check must fail; proves the comparisons are live. Never changes the values the solver uses |
-| `HBS_NODE_EDGEWT` | default path | never set in any of the 157 recorded runs | no measurement recorded; **self-labelled EXPERIMENT** and passes an unvalidated `atoi` straight into `setOptionValue` — a non-numeric value reads as 0 (Dantzig), not "unset" | int, **unset = use `simplex_dual_edge_weight_strategy` (−1)** | Override of the node-LP dual edge-weight strategy (`HighsLpRelaxation.cpp:229`) |
-| `HBS_NODE_NO_PERTURB` | default path | never set in any of the 157 recorded runs | pure A/B ablation | `1` zeroes the node LP's cost perturbation | Node-LP-only `dual_simplex_cost_perturbation_multiplier` (`HighsLpRelaxation.cpp:239`) |
 | `HBS_COUPLING_STATS` | default path | never set in any of the 157 recorded runs | print-only | set/unset (presence-test) | Per-node-LP Schur-border coupling histograms at exit (`HighsLpRelaxation.cpp:1433`) |
 | `HBS_FBBT_INFMARK` | default path | 2 runs, both `=0` (`bpc-abc-300:fbbtoff`, `bpc-abc-nomin-300:fbbtoff`) | **POSITIVE net, with a named trade-off:** `allfix-300` — the FBBT infinity-removal fix takes 348 → 351 solved (all four TL → Optimal, including beating CPLEX 2.5x on neos-2978193-inde), but "C eats most of B's interKP win — 14 interKP regress 1.2-2.7x" | `0` restores the pre-fix delta-sign guard, **default 1** | Infinity-removal mark in `updateActivityLb/UbChange` (`HighsDomain.cpp:88`, use sites `:1632`/`:1686`/`:1809`/`:1866`) |
 | `HIGHS_COMPL_PROP_DYN` | default path | never set in any of the 157 recorded runs | no measurement recorded; the default IS the live constant | float, **default 1e8** | Row max/min-coefficient dynamism ceiling above which the row-pair certificate is refused (`HighsDomain.cpp:3107`) |
@@ -684,13 +678,12 @@ parser and routed the behaviour-relevant traps through it; entries below are
 annotated FIXED or LEFT accordingly.  The remaining presence-tested knobs are
 print-only, where the `X=0`-enables trap is harmless.
 
-**Presence-tested, so `X=0` still ENABLES the feature** -- 23 knobs:
+**Presence-tested, so `X=0` still ENABLES the feature** -- 21 knobs:
 `HBS_CUT_DIAG`, `HBS_CANDSTAT`, `HBS_DEPTHSTAT` (both sites), `HBS_FLOORSTAT`,
 `HIGHS_COMPL_GLOBAL_STATS`, `HIGHS_COMPL_ANALYTICS`, `HBS_DBGSOL_LPSCAN`,
-`HBS_CCUT_NO_BTRAN_REUSE`, `HBS_PROBE_TRACE`, `HBS_SD_CAPBOUND_DEBUG`,
+`HBS_PROBE_TRACE`, `HBS_SD_CAPBOUND_DEBUG`,
 `HBS_SD_ROOT_AGG_DEBUG`, `HBS_LAMBDA_CLEANUP_STATS`,
 `HBS_VERBOSE`, `HBS_C1D_ABSORB_STATS`, `HIGHS_MIP_LP_NO_SCALING`,
-`HBS_NODE_EDGEWT`,
 `HBS_COUPLING_STATS`, `HBS_PROBING_TRACE`, `HBS_NODE_PROFILE`.
 
 All remaining ones are print-only, so the trap is harmless there.  **FIXED
@@ -727,7 +720,6 @@ whose non-numeric arm warns and keeps the default:
 
 * `HBS_GREEDY_COUPLING_MAX` (raw `atof` read a typo as `0.0`, silently
   disabling greedy on every instance carrying a coupling row).
-* `HBS_NODE_EDGEWT` (raw `atoi` read non-numeric as 0 = Dantzig, not "unset").
 * `HBS_CUT_ROOT_LIMIT` (non-numeric input read as 0, disabling root cuts).
 
 (`HBS_GREEDY_PRICE_K`'s "on-word reads as 0" trap resolved differently: the
