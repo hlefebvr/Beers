@@ -319,15 +319,6 @@ namespace highs::bilevel::core
       // Dual-vertex search (HBS_DVS, default off): built lazily.
       std::unique_ptr<DualVertexSearch> dvs_;
 
-      // node-level rounding re-fires (Dive origin), padm_run_node-style
-      // budgeting plus a sigma dedup across fires
-      bool  round_nodes_enabled_ = false;
-      Real  round_node_secs_ = Real(0);
-      Count round_node_runs_ = Count(0);
-      Count round_node_seen_ = Count(0);
-      Count round_node_backoff_ = Count(1);
-      Count round_node_nonimp_ = Count(0);
-      std::unordered_set<std::string> round_node_sigmas_;
 
       // Shared hard-stop for ALL node heuristics (padm/round-node): after
       // node_heur_dry_max_ CONSECUTIVE Dive callbacks in which at least one
@@ -418,7 +409,7 @@ namespace highs::bilevel::core
       // Sum of the per-engine wall accumulators, i.e. total node-heur
       // wall so far.  Cheap to recompute from the existing *_secs_ members.
       Real node_heur_wall() const
-      { return padm_node_secs_ + round_node_secs_; }
+      { return padm_node_secs_; }
       bool node_heur_pool_exhausted() const;
 
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter

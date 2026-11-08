@@ -17,7 +17,7 @@ a hard-wired switch over four call points:
 | `kFirstRootLp` | `RootHeuristicPass::run()`: greedy → *check* → DVS-rootlp → PADM → *check* → alt-seed pass → *check* → join PADM lanes → DVS-seeded → `inject_best` | ONE soft pool (`HBS_HEUR_POOL_FRAC`=5 % of `-t`), checked **between** engines; latch = over pool **and** good point in hand, or wall deadline; `stopped_at_bound_` short-circuit. Once per solve. |
 | `kRootSepaRound` | greedy only, while no incumbent | same pool, face dedup |
 | `kRootDone` | second pass iff seed moved and no incumbent; DVS-nopoint | same pool |
-| `kNode` | warm-up 5 s → `padm_run_node`, `round_run_node` via `node_heur_scaffold` | per-engine wall pool (5 %), shared node pool (2 %), exponential backoff on dry runs, global dry-streak kill switch |
+| `kNode` | warm-up 5 s → `padm_run_node` via `node_heur_scaffold` | per-engine wall pool (5 %), shared node pool (2 %), exponential backoff on dry runs, global dry-streak kill switch |
 
 Certification is already sound: `trySolution` → `certifyUserSolution` checks bounds, rows,
 integrality **and complementarity** on the full KKT vector, with dual re-derivation at fixed
@@ -121,7 +121,7 @@ Rules (decided):
 **`kRootDone` second pass** — same slots, if the pass re-runs (seed moved, no incumbent).
 **`kRootSepaRound`** — opt-in only (bit not in default mask); runs after greedy-sepa, skipped
 once the pool is spent.
-**`kNode`** — after `padm_run_node`/`round_run_node`, through `node_heur_scaffold` with
+**`kNode`** — after `padm_run_node`, through `node_heur_scaffold` with
 per-method counters (secs, runs, seen, backoff, nonimp); counts toward the shared node pool and
 the dry-streak kill switch; respects warm-up, `node_freq`, `node_min_depth`.
 
@@ -171,8 +171,8 @@ New option `Options::builtin_root_heuristics(bool)`, default `true`; CLI `--no-b
 | sepa-round greedy lane, `kRootDone` re-run, DVS-nopoint | `KktHeuristics` |
 | CLNS (complementarity RINS) and the root λ-overlay | `highs/mip/HighsRootPrimal.cpp` |
 
-Untouched: vanilla HiGHS heuristics (RINS, RENS, ziRound, shifting, FJ, …), node PADM / node
-rounding (own knobs: `padm_node_freq(0)`, `HBS_ROUND_NODES`), and user heuristics.
+Untouched: vanilla HiGHS heuristics (RINS, RENS, ziRound, shifting, FJ, …), node PADM (own knob:
+`padm_node_freq(0)`), and user heuristics (node rounding, `HBS_ROUND_NODES`, was removed in R56).
 
 Plumbing: CLNS and the overlay read the static `root_primal_config()` (env-only). The option
 must reach them without env mutation → a HiGHS option record (`mip_bilevel_root_heuristics`,

@@ -1960,8 +1960,8 @@ namespace highs::bilevel
           std::cout << "[padm-node-debug] node query, published size="
                     << data_out->mip_solution.size() << "\n";
         stratcut_diag("node", data_out);
-        // Warm-up gate for ALL node heuristics (PADM re-solve / rounding
-        // polish): hold off until the search has run past
+        // Warm-up gate for the node heuristics (PADM re-solve, user kNode
+        // heuristics): hold off until the search has run past
         // HBS_NODE_HEUR_START (default 5s). Easy instances finish inside
         // the warm-up and never pay; only genuinely hard instances, still
         // running after it, get node-level heuristic effort.
@@ -1973,7 +1973,6 @@ namespace highs::bilevel
             r_.heur_.node_heur_ran_this_call_ = false;
             r_.heur_.node_heur_improved_this_call_ = false;
             padm_run_node(data_out, data_in);
-            round_run_node(data_out, data_in);
             // Hard-stop bookkeeping: only genuine RUNS (past each
             // heuristic's budget/backoff/dedup guards) count toward the
             // dry streak; a callback where both were skipped is not a
@@ -2069,68 +2068,6 @@ namespace highs::bilevel
           }
         // outcome < 0: engine aborted; pool already charged by invoke, no
         // cadence bookkeeping.
-      }
-
-      void
-      KktHeuristics::round_run_node(const HighsCallbackOutput* data_out,
-                     HighsCallbackInput* data_in)
-      {
-        node_heur_scaffold(
-          r_.heur_.rounding_enabled_ && r_.heur_.round_nodes_enabled_, data_out,
-          "[round-node]", r_.heur_.round_node_secs_, r_.heur_.round_node_runs_,
-          r_.heur_.round_node_seen_, r_.heur_.round_node_backoff_, r_.heur_.round_node_nonimp_,
-          [&] {
-            ensure_rounding();
-            // sigma dedup BEFORE paying the LP (decode-only, engine thread ok)
-            const std::string key =
-              r_.heur_.rounding_->decode_key(data_out->mip_solution);
-            return r_.heur_.round_node_sigmas_.insert(key).second;
-          },
-          [&](Real pool, Real& injected_obj) -> int {
-            Real cap = Real(1);
-            if (const char* s = std::getenv("HBS_ROUND_NODE_SECS"))
-              cap = Real(std::atof(s));
-            cap = std::max(Real(0.1),
-              std::min(cap, std::min(pool - r_.heur_.round_node_secs_,
-                r_.heur_.bnb_time_left(data_out))));
-
-            const auto t0 = std::chrono::steady_clock::now();
-            // fresh thread: aux solves must not run on the engine thread
-            // (thread-local scheduler mismatch; see polish_candidate)
-            auto fut = std::async(std::launch::async,
-              [this, data_out, cap, wall_left = r_.heur_.wall_left(data_out)]
-              { return r_.heur_.rounding_->run(data_out->mip_solution, cap,
-                                      /*kkt_consistent=*/true, wall_left); });
-            bool found = false;
-            try { found = fut.get(); }
-            catch (const std::exception&) {}
-            const Real secs = det_effort()
-              ? Real(r_.heur_.rounding_->effort_used() / det_ticks_per_sec())
-              : std::chrono::duration<Real>(
-                  std::chrono::steady_clock::now() - t0).count();
-            r_.heur_.round_node_secs_ += secs;
-            ++r_.heur_.round_node_runs_;
-
-            const Real ub = data_out->mip_primal_bound;
-            const bool have_ub = std::fabs(ub) < Real(1e30);
-            const bool improved = found
-              && (!have_ub
-                  || r_.heur_.rounding_->best_obj()
-                       < ub - Real(1e-6) * std::max(Real(1), std::fabs(ub)));
-            bool injected = false;
-            if (improved)
-              {
-                const RealVector& full = r_.heur_.rounding_->best_full();
-                // the real verdict, not "recorded": a point the gate turns
-                // down must not be counted as an injection (it drives the
-                // dry-run backoff below)
-                data_in->user_solution_source = kSolutionSourceBilevelPolish;
-                injected = data_in->trySolution(HighsInt(full.size()),
-                                                full.data());
-              }
-            injected_obj = r_.heur_.rounding_->best_obj();
-            return injected ? 1 : 0;
-          });
       }
 
       bool
@@ -3542,8 +3479,6 @@ namespace highs::bilevel
           rows.push_back({h.name, 1});
         if (r_.heur_.padm_node_runs_)
           rows.push_back({"padm-node", (long long)r_.heur_.padm_node_runs_});
-        if (r_.heur_.round_node_runs_)
-          rows.push_back({"round-node", (long long)r_.heur_.round_node_runs_});
         for (const HeuristicManager::UserHeuristic& u : r_.heur_.user_heuristics_)
           if (u.node_runs)
             rows.push_back({u.name + " (nodes)", (long long)u.node_runs});

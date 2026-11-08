@@ -1029,11 +1029,8 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
 
         // the fork publishes the node LP point at every K-th evaluated open
         // node when this is set (read in the fork's runSetup), optionally
-        // gated to nodes at or below a minimum depth; node-level rounding
-        // consumes the same publications, so it keeps them on when PADM is
-        // disabled
-        if ((opts.mode != 0 || heur_.round_nodes_enabled_) &&
-            opts.node_freq > 0)
+        // gated to nodes at or below a minimum depth
+        if (opts.mode != 0 && opts.node_freq > 0)
           setenv("HIGHS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);
         else if (heur_.has_user(unsigned(HeuristicCallPoint::kNode)))

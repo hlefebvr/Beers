@@ -503,17 +503,6 @@ namespace highs::bilevel
                          const std::function<bool()>& prepare,
                          const std::function<int(Real, Real&)>& invoke);
 
-      // Node-level rounding: decode sigma from the published node LP point
-      // (argmin -- branching has already pinned many pair sides at nodes,
-      // so the decode is well supported there) and polish against the
-      // GLOBAL model; a feasible polish below the incumbent is a global
-      // improvement (the node point is only the sigma source, so no
-      // subtree-validity concern).  Budgeted like padm_run_node: cumulative
-      // wall pool, exponential backoff after dry runs, and a sigma dedup so
-      // revisiting the same face never pays a second LP.
-      void
-      round_run_node(const HighsCallbackOutput* data_out,
-                     HighsCallbackInput* data_in);
 
       // A candidate is only worth OFFERING if it is integral on the KKT
       // model's integer columns (SD-exact binarized leader, MIP-LP integer

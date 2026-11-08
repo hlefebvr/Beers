@@ -338,8 +338,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         }
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
-        // warm LP per root point.  HBS_ROUND=0 opts out; HBS_ROUND_NODES=0
-        // keeps the root run but disables the node re-fires.
+        // warm LP per root point.  HBS_ROUND=0 opts out.
         rounding_enabled_ = ::highs::bilevel::util::hbs_env_on("HBS_ROUND", true);
         // The two rounding lanes did OPPOSITE jobs and the 434 attribution
         // sweep separated them cleanly.  Only ONE is left:
@@ -355,15 +354,8 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         //                each found candidate's own complementarity pattern.
         //                45.4 s, and it STAYS ON -- see the polish asymmetry
         //                at its call site.
-        // Node re-fires default OFF.  HBS_ROUND_NODES=1 restores them.
-        round_nodes_enabled_ =
-          rounding_enabled_ &&
-          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_NODES", false);
-
-        if (opts.mode != 0 && !round_nodes_enabled_ &&
-            rounding_enabled_ && ::highs::bilevel::util::hbs_verbose())
-          std::cout << "[round-node] off by default (HBS_ROUND_NODES=1 "
-                       "enables)\n";
+        // The node re-fires of the rounding polish were retired in the
+        // 2026-07-30 node-heuristic sweep (HBS_ROUND_NODES, removed in R56).
       }
 
 } // namespace highs::bilevel::core
