@@ -324,7 +324,10 @@ class HighsLpRelaxation {
     double ticks = 0.0;
   };
   bool faceCanonicalPoint(const std::vector<double>& cost, double dtol,
-                          std::vector<double>& out, FaceCanonStats& stats);
+                          std::vector<double>& out, FaceCanonStats& stats,
+                           HighsInt depth);
+  HighsInt face_prev_depth_ = -1;
+  bool face_start_off_ = false;
   std::unique_ptr<Highs> face_lp_;
   std::vector<std::pair<HighsInt, HighsInt>> face_sig_rows_;
   int64_t face_sig_nnz_ = -1;

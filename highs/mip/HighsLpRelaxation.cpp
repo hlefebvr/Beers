@@ -215,7 +215,7 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
 bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
                                            double dtol,
                                            std::vector<double>& out,
-                                           FaceCanonStats& stats) {
+                                           FaceCanonStats& stats, HighsInt depth) {
   ++stats.calls;
   const LpSolveResult& r = lpsolver->lastResult();
   if (r.status != LpStatus::kOptimal || !lpsolver->primalValuesValid() ||
@@ -240,6 +240,7 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
   std::vector<double>& cu = face_col_upper_;
   std::vector<double>& rl = face_row_lower_;
   std::vector<double>& ru = face_row_upper_;
+  const auto old_cl = cl, old_cu = cu, old_rl = rl, old_ru = ru;
   cl.assign(m.col_lower, m.col_lower + ncol);
   cu.assign(m.col_upper, m.col_upper + ncol);
   rl.assign(m.row_lower, m.row_lower + nrow);
@@ -292,6 +293,18 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
     h.setOptionValue("simplex_iteration_limit", 20000);
   }
   Highs& h = *face_lp_;
+  HighsInt edits = 0;
+  if (old_cl.size() == cl.size() && old_rl.size() == rl.size()) {
+    for (HighsInt j = 0; j < ncol; ++j) edits += old_cl[j] != cl[j] || old_cu[j] != cu[j];
+    for (HighsInt i = 0; i < nrow; ++i) edits += old_rl[i] != rl[i] || old_ru[i] != ru[i];
+  }
+  static const int start_rule = [] { const char* e = std::getenv("HBS_PIN_FACE_START"); return e ? std::atoi(e) : 1; }();
+  const bool jump = depth >= 0 && face_prev_depth_ >= 0 && depth != face_prev_depth_ + 1;
+  face_prev_depth_ = depth;
+  const bool node_start = start_rule == 1 && !face_start_off_ && !rebuild &&
+                          (jump || 4 * edits > ncol + nrow);
+  HighsBasis previous_basis;
+  if (node_start) previous_basis = h.getBasis();
   bool ok = false;
   bool ready = false;
   if (rebuild) {
@@ -328,12 +341,31 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
             h.changeRowsBounds(0, nrow - 1, rl.data(), ru.data()) !=
                 HighsStatus::kError;
   }
+  if (ready && node_start) {
+    LpBasis lb; lpsolver->getBasis(lb);
+    HighsBasis hb; HighsLpBackend::toHighsBasis(lb, hb);
+    hb.scattered_dual_edge_weight.clear(); hb.dse_generation = -1;
+    if (h.setBasis(hb) != HighsStatus::kError) {
+      h.setOptionValue("simplex_strategy", (HighsInt)kSimplexStrategyPrimal);
+      h.setOptionValue("simplex_iteration_limit", (HighsInt)1000);
+    }
+  }
   if (ready) {
     stats.setup_seconds += std::chrono::duration<double>(
                                std::chrono::steady_clock::now() - t0)
                                .count();
     h.run();
     stats.iters += h.getInfo().simplex_iteration_count;
+    if (node_start && h.getModelStatus() != HighsModelStatus::kOptimal) {
+      face_start_off_ = true;
+      h.setOptionValue("simplex_strategy", (HighsInt)kSimplexStrategyDual);
+      h.setOptionValue("simplex_iteration_limit", (HighsInt)20000);
+      if (h.setBasis(previous_basis) != HighsStatus::kError) {
+        h.run();
+        stats.iters += h.getInfo().simplex_iteration_count;
+      }
+    }
+    if (node_start) h.setOptionValue("simplex_iteration_limit", (HighsInt)20000);
     if (h.getModelStatus() == HighsModelStatus::kOptimal) {
       const std::vector<double>& z = h.getSolution().col_value;
       double obj1 = 0.0;
