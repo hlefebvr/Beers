@@ -27,6 +27,24 @@
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 
+// The input is nonzero. Keep a portable implementation for compilers that
+// do not expose the GCC/Clang intrinsic, including MSVC.
+static constexpr int cleanupTrailingZerosPortable(uint64_t value) {
+  return (value & uint64_t{1}) ? 0 : 1 + cleanupTrailingZerosPortable(value >> 1);
+}
+static_assert(cleanupTrailingZerosPortable(uint64_t{1}) == 0, "low bit");
+static_assert(cleanupTrailingZerosPortable(uint64_t{1} << 37) == 37, "middle bit");
+static_assert(cleanupTrailingZerosPortable(uint64_t{1} << 63) == 63, "high bit");
+
+static int cleanupTrailingZeros(uint64_t value) {
+  assert(value != 0);
+#if defined(__GNUC__) || defined(__clang__)
+  return __builtin_ctzll(value);
+#else
+  return cleanupTrailingZerosPortable(value);
+#endif
+}
+
 // Simplex iterations of the solve that just returned: a failed solve reports
 // -1, which must not be summed into the counters.
 static int64_t lastRunIters(const LpSolveResult& result) {
@@ -372,7 +390,7 @@ static void pairValuesIncremental(
       pre[b] = s;
       uint64_t m = mask[b];
       while (m) {
-        const HighsInt k = (b << 6) + (HighsInt)__builtin_ctzll(m);
+        const HighsInt k = (b << 6) + (HighsInt)cleanupTrailingZeros(m);
         s += a[k] * val[slot[k]];
         m &= m - 1;
       }
