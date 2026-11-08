@@ -147,8 +147,10 @@ PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
 	const double per_iter = iteration_floor_ticks(m);
 	Highs* mp = &m;
 	const std::atomic<bool>* flag = stop_flag_;
+        ClampObservation* seen = &clamp_seen_;
+        *seen = ClampObservation();
 	m.setCallback(
-	  [mp, cap, ticks0, per_iter, flag](int, const std::string&,
+	  [mp, cap, ticks0, per_iter, flag, seen](int, const std::string&,
 				const HighsCallbackOutput* data_out,
 				HighsCallbackInput* data_in, void*)
 	  {
@@ -157,6 +159,8 @@ PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
 	      : 0.0;
 	    const double used = std::max(padm_work(*mp) - ticks0,
 					 per_iter * iters);
+	    seen->iterations = iters;
+            seen->work = used;
 	    if (used > cap
 		|| (flag && flag->load(std::memory_order_relaxed)))
 	      data_in->user_interrupt = true;
@@ -187,20 +191,28 @@ PadmReformulation::iteration_floor_ticks(const Highs& m)
 
 void
 PadmReformulation::charge_solve(const Highs& m, double ticks0,
-				const char* block, double wall_secs)
+                                const char* block, double wall_secs,
+                                bool clamped, double tick_clamp)
       {
-	const double native = padm_work(m) - ticks0;
-	const HighsInt it = std::max<HighsInt>(0, m.getInfo().simplex_iteration_count);
-	const double floor = iteration_floor_ticks(m) * double(it);
-	floor_ticks_ += std::max(0.0, floor - native);
-	static const bool trace = std::getenv("HBS_PADM_SUBSOLVE_TRACE") != nullptr;
-	if (trace)
-	  std::fprintf(stderr,
-		       "[padm-sub] %s m=%d n=%d nz=%d status=%d it=%d wall=%.4f "
-		       "native=%.4g floor=%.4g\n", block,
-		       int(m.getLp().num_row_), int(m.getLp().num_col_),
-		       int(m.getLp().a_matrix_.numNz()), int(m.getModelStatus()),
-		       int(it), wall_secs, native, floor);
+        const double factor = padm_work(m) - ticks0;
+        const double it = double(std::max<HighsInt>(0, m.getInfo().simplex_iteration_count));
+        const double floor = iteration_floor_ticks(m) * it;
+        const double work = std::max(factor, floor);
+        floor_ticks_ += work - factor;
+        if (std::getenv("HBS_PADM_SUBSOLVE_TRACE"))
+          std::fprintf(stderr,
+              "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
+              "update=%.17g build=%.17g floor=%.17g work=%.17g clamp=%.17g "
+              "cb_it=%.17g cb_work=%.17g time_limit=%.17g run_time0=%.17g "
+              "wall=%.17g inst=%p total=%.17g\n", block,
+              int(m.getLp().num_row_), int(m.getLp().num_col_),
+              (long long)m.getLp().a_matrix_.numNz(), int(m.getModelStatus()), it,
+              m.cumulativeSyntheticTick() - trace_update0_,
+              (m.cumulativeBuildSyntheticTick() - trace_build0_) / kBuildTicksPerPolicyTick,
+              floor, work, clamped ? tick_clamp : 0.0,
+              clamped ? clamp_seen_.iterations : -1.0,
+              clamped ? clamp_seen_.work : -1.0, trace_time_limit_, trace_run_time0_,
+              wall_secs, static_cast<const void*>(this), synthetic_ticks());
       }
 
 void
@@ -245,6 +257,10 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	// re-solve warm from, so seed the previous iterate as a MIP start --
 	// see impose_integrality.  An infeasible seed (e.g. cut off by a new
 	// objective cut) is silently discarded by HiGHS, never accepted.
+	trace_update0_ = model_1st_.cumulativeSyntheticTick();
+	trace_build0_ = model_1st_.cumulativeBuildSyntheticTick();
+	trace_run_time0_ = model_1st_.getRunTime();
+	trace_time_limit_ = time_limit;
 	const double ticks0 = padm_work(model_1st_);
 	const auto wall0 = std::chrono::steady_clock::now();
 	try
@@ -266,7 +282,8 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	if (!mip_1st_)
 	  charge_solve(model_1st_, ticks0, "1st",
 		       std::chrono::duration<double>(
-			 std::chrono::steady_clock::now() - wall0).count());
+			 std::chrono::steady_clock::now() - wall0).count(),
+                       clamp_1st, tick_clamp);
 	if (mip_1st_
 	    && ::highs::bilevel::util::hgs_status_or(model_1st_, MIPSolverExitCode::NUMERIC)
 		 == MIPSolverExitCode::OPTIMAL)
@@ -302,6 +319,10 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 					  Real(model_2nd_.getRunTime()) + Real(time_limit), false);
 	const bool clamp_2nd = tick_clamp > 0.0 || stop_flag_;
 	if (clamp_2nd) arm_tick_clamp(model_2nd_, tick_clamp);
+	trace_update0_ = model_2nd_.cumulativeSyntheticTick();
+	trace_build0_ = model_2nd_.cumulativeBuildSyntheticTick();
+	trace_run_time0_ = model_2nd_.getRunTime();
+	trace_time_limit_ = time_limit;
 	const double ticks0 = padm_work(model_2nd_);
 	const auto wall0 = std::chrono::steady_clock::now();
 	try
@@ -319,7 +340,8 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	  ++clamp_hits_;
 	charge_solve(model_2nd_, ticks0, "2nd",
 		     std::chrono::duration<double>(
-		       std::chrono::steady_clock::now() - wall0).count());
+		       std::chrono::steady_clock::now() - wall0).count(),
+                     clamp_2nd, tick_clamp);
 	if (ipm_pending_2nd_)
 	  {
 	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);

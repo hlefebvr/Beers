@@ -141,7 +141,7 @@ namespace highs::bilevel
       /// max(native, floor).
       void
       charge_solve(const Highs& m, double ticks0, const char* block,
-		   double wall_secs);
+		   double wall_secs, bool clamped, double tick_clamp);
 
       /**
        *  @brief  Solve the 1st model.
@@ -519,6 +519,10 @@ namespace highs::bilevel
       bool ipm_pending_2nd_ = false; //< Solve the 2nd model's first solve by barrier
       const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
       long long clamp_hits_ = 0;                     //< see clamp_hits
+      struct ClampObservation { double iterations = -1.0; double work = -1.0; };
+      ClampObservation clamp_seen_;
+      double trace_update0_ = 0.0, trace_build0_ = 0.0;
+      double trace_run_time0_ = 0.0, trace_time_limit_ = 0.0;
       bool quiet_ = false;           //< see set_quiet
       double floor_ticks_ = 0.0;     //< iteration-floor work above native ticks (charge_solve)
       //@}
