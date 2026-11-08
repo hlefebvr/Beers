@@ -255,3 +255,40 @@ raw log-to-log comparison unreliable (see docs/determinism.md):
   Instances where the probe owns the budget will trade like this whenever
   anything hands them an earlier incumbent; the lever is the probe's budget
   share (docs/compl_probe.md), not this path.
+
+## Candidate-preferring weights (`HBS_LAMBDA_CLEANUP_NONCAND_W`, R13 2026-10-20)
+
+Uniform weights give every pair with a nonzero partner weight 1, whether or
+not the node LP violates it.  The min-gap face is rarely a point: its
+residual gap can sit on violated pairs (the branching candidates) or on
+pairs the raw node LP already satisfies, at equal cost.  Which one the
+solver returns is pivot history.  When all of it sits on satisfied pairs,
+every candidate's cleaned dual is 0 and the product rank silently falls back
+to the raw pick -- and on air04 raw branching needs 3-8k nodes against
+~300 with the cleanup.
+
+The warm pinlp cleanup lane (cost edits -> primal phase 2 from the previous
+vertex) lands there far more often than the native perturbed dual simplex:
+42-50% of air04 calls vs 28-34% native, 19% of ic97 calls vs 1.5%.  The
+native solver did not pick better vertices by any per-call property R13
+could find (mass, support, pick agreement); its random cost perturbation
+simply avoided that fallback more often (native unperturbed: air04 1630
+nodes).  Weighting the satisfied pairs 1.1 (default) removes the tie:
+all-zero calls drop to 13-15% on air04 and 0.1-0.2% on ic97, in both arms.
+
+Seeds 0-4, `-t 120` (ic97 `-t 600`), medians (nodes, B&B s):
+
+| instance | native w=1 | pinlp w=1 | pinlp w=1.1 | native w=1.1 |
+|---|---|---|---|---|
+| air04-0.100000 | 391, 11.7 | 1065, 17.2 | 167, 3.9 | 203, 4.2 |
+| air05-0.100000 | 671, 5.8 | 439, 4.8 | 207, 3.4 | 229, 3.3 |
+| eilB101_0_100 | 586, 15.5 | 1018, 14.8 | 749, 11.9 | 886, 15.1 |
+| ic97_potential_0_100 (solved / 5) | 3 | 2 | 4 | 4 |
+
+Neutral within seed noise on enigma-0.5, 2AP05-1, general30-30-10-20-20-2,
+xuLarge1000-1, OR5x250-0.25_2.dat-50 and ex9_0_100.  Rejected on the way:
+lane perturbation variants (`HBS_PIN_CLEANUP_PERTURB=2` on all sizes,
+`HBS_PIN_PERTURB_ZEROCOST=0`, dual method), the min-mass secondary
+(`HBS_PIN_CLEANUP_SECONDARY=1/3`), a native-like (1+r_j)-weighted face
+objective and handing every engine optimum to the native solver: air04
+801-1270 median nodes, none near native.

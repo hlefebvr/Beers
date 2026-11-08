@@ -355,6 +355,16 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
     // HEkk::initialiseControl).  Performance only.
     highs_lp->setHighsOptionValue("simplex_carry_densities", true);
     highs_lp->setHighsOptionValue("simplex_carry_dse_weights", true);
+    // Diagnostic knob (R13, HBS_LAMBDA_CLEANUP_NATIVE_PERTURB=<multiplier>):
+    // the native cleanup solver's dual cost perturbation multiplier
+    // (0 = unperturbed); changes the returned vertex, not for production.
+    if (const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NATIVE_PERTURB"))
+      highs_lp->setHighsOptionValue("dual_simplex_cost_perturbation_multiplier",
+                                    std::atof(e));
+    // Diagnostic knob (R13, HBS_LAMBDA_CLEANUP_NATIVE_SEED=<k>): the native
+    // cleanup solver's random seed (its perturbation's random vector).
+    if (const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NATIVE_SEED"))
+      highs_lp->setHighsOptionValue("random_seed", HighsInt(std::atoi(e)));
   }
 
   const HighsLp& full = *mipdata.mipsolver.model_;
@@ -588,7 +598,24 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       // Pairs with a ~zero partner get weight 0: they are free to absorb
       // dual mass, which is exactly what lets the gap reach 0 when possible.
       if (s <= feastol) continue;
-      w[pair_dual_col[i]] += uniform_w ? 1.0 : s;
+      // Pairs the node solution does NOT violate (raw dual <= feastol, so
+      // not branching candidates) weigh HBS_LAMBDA_CLEANUP_NONCAND_W
+      // (default 1.1; 1 = the old uniform objective).  The min-gap face is
+      // usually not a point, and with equal weights its residual gap could
+      // sit on candidates or on these satisfied pairs at no cost difference
+      // -- the solver's pivot history decided.  Where all of it lands on
+      // satisfied pairs, every candidate's cleaned dual is zero and the
+      // product rank falls back to the raw pick (R13: the warm pinlp lane did that on 42-50%
+      // of air04 calls vs 28-34% native, ic97 19% vs 1.5%; air04 nodes
+      // 1065 vs 391).  The tie-break keeps the residual on candidates; gap
+      // zero still means every weighted dual is zero, so the overlay and
+      // prune contracts are unchanged.
+      static const double noncand_w = [] {
+        const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NONCAND_W");
+        return e ? std::atof(e) : 1.1;
+      }();
+      const double f = pv[i].violation > feastol ? 1.0 : noncand_w;
+      w[pair_dual_col[i]] += (uniform_w ? 1.0 : s) * f;
     }
     if (fast) {
       sc.idx.clear();
