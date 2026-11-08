@@ -381,8 +381,6 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
   return ok;
 }
 
-}
-
 void HighsLpRelaxation::getCutPool(HighsInt& num_col, HighsInt& num_cut,
                                    std::vector<double>& cut_lower,
                                    std::vector<double>& cut_upper,

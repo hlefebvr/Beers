@@ -854,4 +854,4 @@ at 300s. -R was later kept as an accepted no-op, and is now REJECTED as an
 invalid option (removed with -X).  Since 2026-09 the block is UNCONDITIONAL: --no-initial-vis (-X) opted back out to the lazy
 path, and that path is deleted.
 
-`HBS_PADM_PRICING_FLOOR` sets the PADM per-iteration pricing work floor; the default is 0.5 ticks per matrix nonzero.
+`HBS_PADM_TICKS_PER_NZ` sets the PADM per-iteration pricing work floor; the default is 0.5 ticks per matrix nonzero.
