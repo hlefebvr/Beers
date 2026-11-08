@@ -358,6 +358,15 @@ std::string complementarityBranchingCheckOptions(const HighsOptions& options) {
                  "using mip_complementarity_branching_rule = %d (%s)\n",
                  options.mip_complementarity_branching_policy.c_str(),
                  (int)options.mip_complementarity_branching_rule, name.c_str());
+  bool unknown_point = false;
+  const std::string point =
+      complementarityBranchingPointName(options, &unknown_point);
+  if (unknown_point)
+    highsLogUser(options.log_options, HighsLogType::kWarning,
+                 "Unknown mip_complementarity_branching_point \"%s\"; using "
+                 "\"%s\"\n",
+                 options.mip_complementarity_branching_point.c_str(),
+                 point.c_str());
   return name;
 }
 
@@ -424,7 +433,9 @@ HighsComplBranchCandidate makeCandidate(
 }
 
 
-// ---- R20 face canonicalisation helpers (HBS_FACE_CANON) -----------------
+// ---- Branching-point strategies (HighsComplementarityBranching.h) ---------
+// R20 face canonicalisation: the minimiser of a hashed generic pair-gap
+// objective over the node LP's optimal face, used for branching only.
 struct FaceCanonCounters {
   HighsLpRelaxation::FaceCanonStats lp;
   long long viol_face = 0, resolved = 0, incumbents = 0, prunes = 0,
@@ -446,60 +457,9 @@ FaceCanonCounters& faceCanonStats() {
   static FaceCanonCounters c;
   return c;
 }
-// HBS_FACE_CANON=auto (default): decided once, at the first tree branching (see
-// complementarityBranch): mode 2 without the cleanup ranking when the model
-// has inequality lower-level rows (row pairs), no free columns (no
-// equality-row duals), at least HBS_FACE_CANON_AUTO_MINCAND (30) violated
-// pairs at that node (R20), at least HBS_FACE_CANON_AUTO_MINDENSE (2)
-// coupled follower rows, and a canonical point of that node with at least
-// HBS_FACE_CANON_AUTO_RATIO (1.05) x the vertex's violated pairs (R22);
-// off otherwise.  MINDENSE=0 RATIO=0 is the R20 selector.
-bool faceCanonTrial() {
-  static const bool a = [] {
-    const char* e = std::getenv("HBS_FACE_CANON");
-    return e != nullptr && std::strcmp(e, "trial") == 0;
-  }();
-  return a;
-}
-bool faceCanonAuto() {
-  // Default since the efe0803e9 campaigns (espresso/lungo, 4 arms, 0 wrong
-  // results): lungo total 0.971x of the vertex rule, OR (mdki) 0.835x, no
-  // other family moves by more than 0.2%; HBS_FACE_CANON=0 restores the
-  // vertex rule.
-  static const bool a = [] {
-    const char* e = std::getenv("HBS_FACE_CANON");
-    return e == nullptr || std::strcmp(e, "auto") == 0;
-  }();
-  return a || faceCanonTrial();
-}
-// HBS_FACE_TRIAL_RULE (with HBS_FACE_CANON=trial): 0 "facetree" (default):
-// the face rule branches from the first node; after HBS_FACE_TRIAL_NODES
-// face nodes it stays on iff the canonical points carried at least
-// HBS_FACE_TRIAL_RATIO x as many violated pairs as the raw vertices of the
-// same nodes.  1 "count": the same statistic on the default tree (the trial
-// nodes branch by the default rule).  2 "lookahead": child-bound scores of
-// the two picks on the default tree.
-int faceTrialRule() {
-  static const int r = [] {
-    const char* e = std::getenv("HBS_FACE_TRIAL_RULE");
-    if (e == nullptr || std::strcmp(e, "facetree") == 0) return 0;
-    if (std::strcmp(e, "count") == 0) return 1;
-    return 2;
-  }();
-  return r;
-}
 int faceTrialEnvInt(const char* name, int dflt) {
   const char* e = std::getenv(name);
   return e ? std::atoi(e) : dflt;
-}
-int faceCanonMode(const HighsMipSolverData* mipdata = nullptr) {
-  if (faceCanonAuto())
-    return mipdata && mipdata->face_canon_auto_state_ > 0 ? 2 : 0;
-  static const int mode = [] {
-    const char* e = std::getenv("HBS_FACE_CANON");
-    return e ? std::atoi(e) : 0;
-  }();
-  return mode;
 }
 // Deterministic weight in [1, 2) from an index and a purpose.
 double faceCanonHash(uint64_t a, uint64_t b) {
@@ -510,11 +470,14 @@ double faceCanonHash(uint64_t a, uint64_t b) {
   return 1.0 + (double)(h >> 11) * (1.0 / 9007199254740992.0);
 }
 // Generic pair-gap objective: sum over pairs of w_s * residual + w_l * dual,
-// plus an eps-generic term on every column so the face optimum is unique.
-bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsLpRelaxation& lp,
-                    std::vector<double>& out) {
+// plus an eps-generic term on every column, minimised over the node LP's
+// optimal face.  `mode`: 1 both sides, 2 dual sides only, 3 primal sides
+// only.  The generic weights make ties on the face unlikely; they do not
+// guarantee a unique minimiser (face identification from approximate duals
+// and the LP tolerances decide the rest; docs: branching_policies.md).
+bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp,
+                    HighsInt ncol, int mode, std::vector<double>& out) {
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
-  const HighsInt ncol = (HighsInt)lp.colValues().size();
   static const double eps = [] {
     const char* e = std::getenv("HBS_FACE_CANON_EPS");
     return e ? std::atof(e) : 1e-3;
@@ -527,9 +490,8 @@ bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsLpRelaxation& lp,
   for (HighsInt j = 0; j < ncol; ++j) cost[j] = eps * faceCanonHash(j, 0);
   const auto& pairs = mipsolver.model_->bilevel_.pairs;
   const auto& row_pairs = mipsolver.model_->bilevel_.row_pairs;
-  // Mode 1: both sides; 2: dual sides only; 3: primal sides only.
-  const bool dual_only = faceCanonMode() == 2;
-  const bool primal_only = faceCanonMode() == 3;
+  const bool dual_only = mode == 2;
+  const bool primal_only = mode == 3;
   for (size_t k = 0; k < pairs.size(); ++k) {
     const auto& p = pairs[k];
     if (p.first < 0 || p.second < 0 || p.first >= ncol || p.second >= ncol)
@@ -552,7 +514,438 @@ bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsLpRelaxation& lp,
     }
     if (!primal_only) cost[p.second] += faceCanonHash(k, 4);
   }
-  return lp.faceCanonicalPoint(cost, dtol, out, faceCanonStats().lp);
+  return lp.faceOptimum(cost, dtol, out, faceCanonStats().lp);
+}
+
+HighsInt countViolatedPairs(const HighsMipSolverData& mipdata,
+                            const std::vector<double>& x,
+                            const HighsDomain& localdom) {
+  HighsInt n = 0;
+  for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
+    const auto pv = mipdata.complementarityPairValue(i, x, &localdom);
+    n += pv.valid && pv.violation > mipdata.feastol;
+  }
+  return n;
+}
+
+// "node": the node LP point, no auxiliary LP.
+class NodePointStrategy : public ComplementarityBranchingPointStrategy {
+ public:
+  const char* name() const override { return "node"; }
+  HighsComplBranchPoint prepare(const HighsComplBranchPointContext&) override {
+    return HighsComplBranchPoint();
+  }
+};
+
+// "face" and "auto".
+//
+// "face": the face-canonical point at every pair-branching node with an
+// Optimal node LP outside heuristic dives, up to HBS_FACE_CANON_MAXDEPTH and
+// within the HBS_FACE_CANON_SHARE work gate, dual-side objective, cleanup
+// skipped while the point is used (what "auto" does once it is on).  The
+// legacy forced values HBS_FACE_CANON=1|2|3 (with the option empty) keep
+// their own settings: that face objective mode and the cleanup of
+// HBS_FACE_CANON_NOCLEANUP (unset: run; 0 or 1: skip; 2: run unranked).
+//
+// "auto": decided once per solve at the first tree branching (the selector
+// below); on: as "face"; off: as "node".  HBS_FACE_CANON=trial adds the
+// face-tree trial: on for HBS_FACE_TRIAL_NODES branching nodes, kept iff the
+// canonical points carried >= HBS_FACE_TRIAL_RATIO x the node points'
+// violated pairs.
+class FaceCanonicalStrategy : public ComplementarityBranchingPointStrategy {
+ public:
+  FaceCanonicalStrategy(bool auto_select, int mode,
+                        HighsComplBranchPoint::Cleanup cleanup)
+      : auto_select_(auto_select), mode_(mode), cleanup_(cleanup) {}
+  const char* name() const override { return auto_select_ ? "auto" : "face"; }
+  HighsComplBranchPoint prepare(const HighsComplBranchPointContext& ctx) override;
+  void outcome(HighsComplBranchPointOutcome o) override {
+    FaceCanonCounters& c = faceCanonStats();
+    switch (o) {
+      case HighsComplBranchPointOutcome::kUsed: ++c.used; break;
+      case HighsComplBranchPointOutcome::kFallback: ++c.fallback; break;
+      case HighsComplBranchPointOutcome::kIncumbent: ++c.incumbents; break;
+      case HighsComplBranchPointOutcome::kPruned: ++c.prunes; break;
+    }
+  }
+
+ private:
+  void decide(const HighsComplBranchPointContext& ctx);
+  bool auto_select_;
+  int mode_;
+  HighsComplBranchPoint::Cleanup cleanup_;
+  std::vector<double> point_;
+};
+
+bool faceCanonTrialEnv() {
+  static const bool a = [] {
+    const char* e = std::getenv("HBS_FACE_CANON");
+    return e != nullptr && std::strcmp(e, "trial") == 0;
+  }();
+  return a;
+}
+
+// The "auto" selector: on when the model has inequality lower-level rows
+// (row pairs), no free columns (no equality-row duals), at least
+// HBS_FACE_CANON_AUTO_MINCAND (30) violated pairs at the first tree
+// branching (R20), at least HBS_FACE_CANON_AUTO_MINDENSE (2) coupled
+// follower rows, and a canonical point of that node with at least
+// HBS_FACE_CANON_AUTO_RATIO (1.05) x the node point's violated pairs (R22);
+// off otherwise.  MINDENSE=0 RATIO=0 is the R20 selector.
+void FaceCanonicalStrategy::decide(const HighsComplBranchPointContext& ctx) {
+  const HighsMipSolver& mipsolver = ctx.mipsolver;
+  const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+  HighsComplBranchPointSolveState& ss = ctx.solve_state;
+  static const HighsInt mincand = [] {
+    const char* e = std::getenv("HBS_FACE_CANON_AUTO_MINCAND");
+    return e ? (HighsInt)std::atoi(e) : (HighsInt)30;
+  }();
+  const auto& glb = mipsolver.model_->col_lower_;
+  const auto& gub = mipsolver.model_->col_upper_;
+  HighsInt nfree = 0;
+  for (size_t j = 0; j < glb.size(); ++j)
+    nfree += glb[j] == -kHighsInf && gub[j] == kHighsInf;
+  const HighsInt nviol = countViolatedPairs(mipdata, ctx.node_point, ctx.localdom);
+  bool on = !mipsolver.model_->bilevel_.row_pairs.empty() && nfree == 0 &&
+            nviol >= mincand;
+  // R22 face-excess test: the canonical point of the root face against the
+  // node point.  Where the face objective (minimum generic dual mass)
+  // RESOLVES pairs of the vertex, the face rule ranks a near-complementary
+  // point and loses (interKP); where it exposes more violated pairs than
+  // the vertex (OR) it wins.  HBS_FACE_CANON_AUTO_RATIO (default 1.05,
+  // 0 = test off, the R20 selector): on requires nviol(face) >= ratio *
+  // nviol(vertex).
+  static const double ratio = [] {
+    const char* e = std::getenv("HBS_FACE_CANON_AUTO_RATIO");
+    return e ? std::atof(e) : 1.05;
+  }();
+  // Coupled follower rows: lower-level inequality rows (row pairs) with
+  // at least 3 nonzeros, i.e. not a single-item linking row.  With one
+  // such row (knapsack interdiction: one follower knapsack) the face rule
+  // loses (R22); HBS_FACE_CANON_AUTO_MINDENSE (default 2, 0 = test off).
+  static const HighsInt mindense = [] {
+    const char* e = std::getenv("HBS_FACE_CANON_AUTO_MINDENSE");
+    return e ? (HighsInt)std::atoi(e) : (HighsInt)2;
+  }();
+  HighsInt ndense = 0;
+  for (const auto& rp : mipsolver.model_->bilevel_.row_pairs) {
+    const HighsInt r = rp.first;
+    if (r >= 0 && r + 1 < (HighsInt)mipdata.ARstart_.size() &&
+        mipdata.ARstart_[r + 1] - mipdata.ARstart_[r] >= 3)
+      ++ndense;
+  }
+  if (ndense < mindense) on = false;
+  HighsInt nviol_face = -1;
+  if (on || std::getenv("HBS_FACE_CANON_AUTO_PROBE")) {
+    std::vector<double> fs;
+    if (faceCanonPoint(mipsolver, *ctx.lp, (HighsInt)ctx.node_point.size(),
+                       mode_, fs))
+      nviol_face = countViolatedPairs(mipdata, fs, ctx.localdom);
+  }
+  // Refined selector (ratio > 0): face excess >= ratio: on; else, with
+  // HBS_FACE_CANON_AUTO_TRIAL_RATIO > 0 and face excess >= that: a
+  // face-tree trial (on for HBS_FACE_TRIAL_NODES nodes, kept iff the
+  // trial nodes' canonical points carry >= HBS_FACE_TRIAL_RATIO x the
+  // vertices' violated pairs); else off.
+  static const double trial_ratio = [] {
+    const char* e = std::getenv("HBS_FACE_CANON_AUTO_TRIAL_RATIO");
+    return e ? std::atof(e) : 0.0;
+  }();
+  bool pending = on && faceCanonTrialEnv();
+  if (on && ratio > 0.0) {
+    const double rr = nviol_face >= 0 ? (double)nviol_face / nviol : 0.0;
+    if (rr < ratio) {
+      pending = trial_ratio > 0.0 && rr >= trial_ratio;
+      on = pending;
+    }
+  }
+  ss.decision = on ? 1 : 0;
+  ss.trial_pending = pending;
+  highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+               "Face-canonical branching (%s): %s (row pairs %d, free "
+               "columns %d, coupled follower rows %d, violated pairs at "
+               "first branching %d, at its canonical point %d)\n",
+               faceCanonTrialEnv() ? "trial" : "auto",
+               on ? (pending || faceCanonTrialEnv() ? "trial" : "on") : "off",
+               (int)mipsolver.model_->bilevel_.row_pairs.size(), (int)nfree,
+               (int)ndense, (int)nviol, (int)nviol_face);
+}
+
+HighsComplBranchPoint FaceCanonicalStrategy::prepare(
+    const HighsComplBranchPointContext& ctx) {
+  HighsComplBranchPoint bp;
+  if (ctx.lp == nullptr) return bp;
+  const HighsMipSolver& mipsolver = ctx.mipsolver;
+  const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+  HighsComplBranchPointSolveState& ss = ctx.solve_state;
+  const bool lp_optimal = ctx.lp->optimal();
+  if (auto_select_ && ss.decision < 0 && !ctx.in_heuristic && lp_optimal)
+    decide(ctx);
+  if (auto_select_ && ss.decision <= 0) return bp;
+  static const int fc_maxdepth = [] {
+    const char* e = std::getenv("HBS_FACE_CANON_MAXDEPTH");
+    return e ? std::atoi(e) : 1 << 30;
+  }();
+  if (ctx.in_heuristic || (int)ctx.depth > fc_maxdepth || !lp_optimal)
+    return bp;
+  // Work gate (HBS_FACE_CANON_SHARE, 0 = none): face-LP ticks stay within
+  // a share of this relaxation's node-LP work.
+  static const double fc_share = [] {
+    const char* e = std::getenv("HBS_FACE_CANON_SHARE");
+    return e ? std::atof(e) : 0.0;
+  }();
+  FaceCanonCounters& fcs = faceCanonStats();
+  fcs.node_ticks = ctx.lp->effort();
+  const bool fc_open =
+      !(fc_share > 0.0) || fcs.lp.ticks <= fc_share * ctx.lp->effort();
+  if (!fc_open) {
+    ++fcs.gated;
+    return bp;
+  }
+  if (!faceCanonPoint(mipsolver, *ctx.lp, (HighsInt)ctx.node_point.size(),
+                      mode_, point_))
+    return bp;
+  HighsInt nviol = 0, nraw = 0, nsym = 0;
+  for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
+    const auto pv = mipdata.complementarityPairValue(i, point_, &ctx.localdom);
+    const bool vf = pv.valid && pv.violation > mipdata.feastol;
+    const auto pr =
+        mipdata.complementarityPairValue(i, ctx.node_point, &ctx.localdom);
+    const bool vr = pr.valid && pr.violation > mipdata.feastol;
+    nviol += vf;
+    nraw += vr;
+    nsym += vf != vr;
+  }
+  fcs.viol_raw += nraw;
+  fcs.symdiff += nsym;
+  fcs.setdiff_calls += nsym > 0;
+  fcs.viol_face += nviol;
+  if (ss.trial_pending) {
+    static const int tn = faceTrialEnvInt("HBS_FACE_TRIAL_NODES", 20);
+    static const double tr = [] {
+      const char* e = std::getenv("HBS_FACE_TRIAL_RATIO");
+      return e ? std::atof(e) : 1.1;
+    }();
+    static const bool tdiag = std::getenv("HBS_FACE_TRIAL_DIAG") != nullptr;
+    ++ss.trial_nodes;
+    ss.trial_point_violated += nviol;
+    ss.trial_node_violated += nraw;
+    if (tdiag)
+      std::fprintf(stderr, "[face-trial] node %d depth %d viol vertex %d face %d\n",
+                   ss.trial_nodes, (int)ctx.depth, (int)nraw, (int)nviol);
+    if (!tdiag && ss.trial_nodes >= tn) {
+      ss.trial_pending = false;
+      const bool keep = ss.trial_node_violated > 0 &&
+                        ss.trial_point_violated >= tr * ss.trial_node_violated;
+      if (!keep) ss.decision = 0;
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                   "Face-canonical branching (trial): %s after %d nodes "
+                   "(violated pairs: canonical points %lld, vertices %lld, "
+                   "ratio %.3f, threshold %.3f)\n",
+                   keep ? "kept on" : "off", ss.trial_nodes,
+                   ss.trial_point_violated, ss.trial_node_violated,
+                   ss.trial_node_violated > 0
+                       ? (double)ss.trial_point_violated / ss.trial_node_violated
+                       : 0.0,
+                   tr);
+    }
+  }
+  bp.point = &point_;
+  bp.cleanup = cleanup_;
+  if (nviol == 0) {
+    ++fcs.resolved;
+    bp.resolves_all = true;
+  }
+  return bp;
+}
+
+// The legacy environment switch HBS_FACE_CANON (consulted when
+// mip_complementarity_branching_point is empty): unset or "auto" -> auto,
+// "trial" -> auto (with the trial), else its integer value: 0 node, k != 0
+// face with objective mode k.
+int faceCanonEnvMode() {
+  static const int mode = [] {
+    const char* e = std::getenv("HBS_FACE_CANON");
+    if (e == nullptr || std::strcmp(e, "auto") == 0 ||
+        std::strcmp(e, "trial") == 0)
+      return -1;
+    return std::atoi(e);
+  }();
+  return mode;
+}
+
+std::unique_ptr<ComplementarityBranchingPointStrategy> makeFaceStrategy() {
+  const int env_mode = faceCanonEnvMode();
+  if (env_mode > 0) {
+    // Legacy forced mode: its objective, cleanup per HBS_FACE_CANON_NOCLEANUP
+    // (unset: run, 0 or 1: skip, 2: run unranked).
+    static const int nocleanup = [] {
+      const char* e = std::getenv("HBS_FACE_CANON_NOCLEANUP");
+      return e ? std::max(1, std::atoi(e)) : 0;
+    }();
+    const HighsComplBranchPoint::Cleanup cleanup =
+        nocleanup == 0   ? HighsComplBranchPoint::Cleanup::kRun
+        : nocleanup == 1 ? HighsComplBranchPoint::Cleanup::kSkip
+                         : HighsComplBranchPoint::Cleanup::kRunUnranked;
+    return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+        new FaceCanonicalStrategy(false, env_mode, cleanup));
+  }
+  return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+      new FaceCanonicalStrategy(false, 2,
+                                HighsComplBranchPoint::Cleanup::kSkip));
+}
+
+}  // namespace
+
+// ===========================================================================
+// Branching-point strategy registry.
+// ===========================================================================
+
+namespace {
+
+struct PointRegistryEntry {
+  std::string description;
+  ComplementarityBranchingPointRegistry::Factory factory;
+};
+
+struct PointRegistry {
+  std::mutex mutex;
+  std::map<std::string, PointRegistryEntry> entries;
+};
+
+PointRegistry& pointRegistry() {
+  static PointRegistry* reg = [] {
+    PointRegistry* r = new PointRegistry();
+    r->entries["node"] = {"the node LP point (no auxiliary LP)", [] {
+      return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+          new NodePointStrategy());
+    }};
+    r->entries["face"] = {
+        "the face-canonical point of the node LP's optimal face at every "
+        "pair-branching node (lambda-cleanup skipped while it is used)",
+        makeFaceStrategy};
+    r->entries["auto"] = {
+        "decides once per solve between node and face (HBS_FACE_CANON "
+        "selector rules)",
+        [] {
+          return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+              new FaceCanonicalStrategy(true, 2,
+                                        HighsComplBranchPoint::Cleanup::kSkip));
+        }};
+    return r;
+  }();
+  return *reg;
+}
+
+}  // namespace
+
+bool ComplementarityBranchingPointRegistry::registerStrategy(
+    const std::string& name, const std::string& description, Factory factory) {
+  const std::string key = registryKey(name);
+  if (key.empty() || !factory) return false;
+  PointRegistry& reg = pointRegistry();
+  std::lock_guard<std::mutex> lock(reg.mutex);
+  if (reg.entries.count(key)) return false;
+  PointRegistryEntry entry;
+  entry.description = description;
+  entry.factory = std::move(factory);
+  reg.entries[key] = std::move(entry);
+  return true;
+}
+
+bool ComplementarityBranchingPointRegistry::contains(const std::string& name) {
+  PointRegistry& reg = pointRegistry();
+  std::lock_guard<std::mutex> lock(reg.mutex);
+  return reg.entries.count(registryKey(name)) != 0;
+}
+
+std::unique_ptr<ComplementarityBranchingPointStrategy>
+ComplementarityBranchingPointRegistry::create(const std::string& name) {
+  Factory factory;
+  {
+    PointRegistry& reg = pointRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    auto it = reg.entries.find(registryKey(name));
+    if (it == reg.entries.end()) return nullptr;
+    factory = it->second.factory;
+  }
+  return factory();
+}
+
+std::vector<std::string> ComplementarityBranchingPointRegistry::names() {
+  PointRegistry& reg = pointRegistry();
+  std::lock_guard<std::mutex> lock(reg.mutex);
+  std::vector<std::string> out;
+  for (const auto& e : reg.entries) out.push_back(e.first);
+  return out;
+}
+
+std::string ComplementarityBranchingPointRegistry::description(
+    const std::string& name) {
+  PointRegistry& reg = pointRegistry();
+  std::lock_guard<std::mutex> lock(reg.mutex);
+  auto it = reg.entries.find(registryKey(name));
+  return it == reg.entries.end() ? std::string() : it->second.description;
+}
+
+std::string complementarityBranchingPointName(const HighsOptions& options,
+                                              bool* unknown) {
+  if (unknown) *unknown = false;
+  const std::string& name = options.mip_complementarity_branching_point;
+  if (!name.empty()) {
+    if (ComplementarityBranchingPointRegistry::contains(name))
+      return registryKey(name);
+    if (unknown) *unknown = true;
+  }
+  const int env_mode = faceCanonEnvMode();
+  return env_mode < 0 ? "auto" : env_mode == 0 ? "node" : "face";
+}
+
+namespace {
+
+std::unique_ptr<ComplementarityBranchingPointStrategy> createConfiguredStrategy(
+    const HighsOptions& options) {
+  const std::string name = complementarityBranchingPointName(options);
+  std::unique_ptr<ComplementarityBranchingPointStrategy> strategy =
+      ComplementarityBranchingPointRegistry::create(name);
+  if (!strategy) {
+    static std::once_flag warned;
+    std::call_once(warned, [&] {
+      highsLogUser(options.log_options, HighsLogType::kWarning,
+                   "Complementarity branching point strategy \"%s\": factory "
+                   "returned no strategy; using \"node\"\n",
+                   name.c_str());
+    });
+    strategy = ComplementarityBranchingPointRegistry::create("node");
+  }
+  assert(strategy);
+  return strategy;
+}
+
+// The engine's LP service for the strategy: the node relaxation.
+class NodeRelaxationPointLp : public HighsComplBranchPointLp {
+ public:
+  explicit NodeRelaxationPointLp(HighsLpRelaxation& lp) : lp_(lp) {}
+  bool optimal() const override {
+    return lp_.getStatus() == HighsLpRelaxation::Status::kOptimal;
+  }
+  double effort() const override { return lp_.effort(); }
+  bool faceOptimum(const std::vector<double>& cost, double dual_tolerance,
+                   std::vector<double>& out,
+                   HighsLpRelaxation::FaceCanonStats& stats) override {
+    return lp_.faceCanonicalPoint(cost, dual_tolerance, out, stats);
+  }
+
+ private:
+  HighsLpRelaxation& lp_;
+};
+
+// An engine-usable strategy point: one finite value per column.
+bool usableBranchPoint(const std::vector<double>* point, size_t ncol) {
+  if (point == nullptr || point->size() != ncol) return false;
+  for (double v : *point)
+    if (!std::isfinite(v)) return false;
+  return true;
 }
 
 }  // namespace
@@ -596,182 +989,61 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   if (rawsol.empty()) return false;
   HighsMipSolverData& mipdata = *mipsolver.mipdata_;
 
-  // ---- Engine pre-selection step: face canonicalisation (R20) -----------
-  // HBS_FACE_CANON=1: replace the node vertex, FOR BRANCHING ONLY, by the
-  // unique optimum of a generic pair-gap objective over the node LP's
-  // optimal face (HighsLpRelaxation::faceCanonicalPoint).  The candidate
-  // set, cleanup input, scores and branching points then read a point
-  // that is a function of the face, not of the vertex the LP engine
-  // returned.  A canonical point that resolves every pair is a
-  // gap-zero incumbent at the node bound (addIncumbent re-certifies it),
-  // and the node is pruned.
-  std::vector<double> facesol;
+  if (!complBranching_)
+    complBranching_ = std::make_shared<HighsComplBranchingState>();
+  HighsComplBranchingState& state = *complBranching_;
+
+  // ---- Branching-point strategy (HighsComplementarityBranching.h) --------
+  // The strategy proposes the point the candidates are built from: the node
+  // LP point (strategy "node", or nothing proposed) or another point of the
+  // node LP's optimal face ("face", "auto": the minimiser of a generic
+  // pair-gap objective over the face, a function of the face rather than of
+  // the vertex the LP engine returned).  The engine owns everything else: a
+  // point that resolves every pair is a gap-zero incumbent candidate at the
+  // node bound (addIncumbent re-certifies it in the original space) and may
+  // prune the node by bound; otherwise the node point is used.
+  if (!state.point_strategy)
+    state.point_strategy = createConfiguredStrategy(*mipsolver.options_mip_);
+  HighsComplBranchPoint bpoint;
+  {
+    NodeRelaxationPointLp point_lp(*lp);
+    const HighsComplBranchPointContext pctx{
+        mipsolver, rawsol,       localdom, (HighsInt)getCurrentDepth(),
+        inheuristic, &point_lp, mipdata.compl_branch_point_};
+    bpoint = state.point_strategy->prepare(pctx);
+  }
   const std::vector<double>* solp = &rawsol;
-  static const int fc_maxdepth = [] {
-    const char* e = std::getenv("HBS_FACE_CANON_MAXDEPTH");
-    return e ? std::atoi(e) : 1 << 30;
-  }();
-  if (faceCanonMode() != 0 && !inheuristic &&
-  if (faceCanonAuto() && mipdata.face_canon_auto_state_ < 0 && !inheuristic &&
-      lp->getStatus() == HighsLpRelaxation::Status::kOptimal) {
-    static const HighsInt mincand = [] {
-      const char* e = std::getenv("HBS_FACE_CANON_AUTO_MINCAND");
-      return e ? (HighsInt)std::atoi(e) : (HighsInt)30;
-    }();
-    const auto& glb = mipsolver.model_->col_lower_;
-    const auto& gub = mipsolver.model_->col_upper_;
-    HighsInt nfree = 0;
-    for (size_t j = 0; j < glb.size(); ++j)
-      nfree += glb[j] == -kHighsInf && gub[j] == kHighsInf;
-    HighsInt nviol = 0;
-    for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
-      const auto pv = mipdata.complementarityPairValue(i, rawsol, &localdom);
-      nviol += pv.valid && pv.violation > mipdata.feastol;
-    }
-    bool on = !mipsolver.model_->bilevel_.row_pairs.empty() && nfree == 0 &&
-              nviol >= mincand;
-    // R22 face-excess test: the canonical point of the root face against the
-    // raw vertex.  Where the face objective (minimum generic dual mass)
-    // RESOLVES pairs of the vertex, the face rule ranks a near-complementary
-    // point and loses (interKP); where it exposes more violated pairs than
-    // the vertex (OR) it wins.  HBS_FACE_CANON_AUTO_RATIO (default 1.05,
-    // 0 = test off, the R20 selector): on requires nviol(face) >= ratio *
-    // nviol(vertex).
-    static const double ratio = [] {
-      const char* e = std::getenv("HBS_FACE_CANON_AUTO_RATIO");
-      return e ? std::atof(e) : 1.05;
-    }();
-    // Coupled follower rows: lower-level inequality rows (row pairs) with
-    // at least 3 nonzeros, i.e. not a single-item linking row.  With one
-    // such row (knapsack interdiction: one follower knapsack) the face rule
-    // loses (R22); HBS_FACE_CANON_AUTO_MINDENSE (default 2, 0 = test off).
-    static const HighsInt mindense = [] {
-      const char* e = std::getenv("HBS_FACE_CANON_AUTO_MINDENSE");
-      return e ? (HighsInt)std::atoi(e) : (HighsInt)2;
-    }();
-    HighsInt ndense = 0;
-    for (const auto& rp : mipsolver.model_->bilevel_.row_pairs) {
-      const HighsInt r = rp.first;
-      if (r >= 0 && r + 1 < (HighsInt)mipdata.ARstart_.size() &&
-          mipdata.ARstart_[r + 1] - mipdata.ARstart_[r] >= 3)
-        ++ndense;
-    }
-    if (ndense < mindense) on = false;
-    HighsInt nviol_face = -1;
-    if (on || std::getenv("HBS_FACE_CANON_AUTO_PROBE")) {
-      mipdata.face_canon_auto_state_ = 1;  // mode 2 for faceCanonPoint
-      std::vector<double> fs;
-      if (faceCanonPoint(mipsolver, *lp, fs)) {
-        nviol_face = 0;
-        for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
-          const auto pv = mipdata.complementarityPairValue(i, fs, &localdom);
-          nviol_face += pv.valid && pv.violation > mipdata.feastol;
+  if (usableBranchPoint(bpoint.point, rawsol.size())) {
+    const std::vector<double>& facesol = *bpoint.point;
+    if (bpoint.resolves_all) {
+      if (lp->getFractionalIntegers().empty() &&
+          mipdata.complementarityFeasible(facesol)) {
+        double cutoffbnd = getCutoffBound();
+        if (addIncumbent(facesol, lp->getObjective(),
+                         kSolutionSourceBilevelLambdaOverlay))
+          state.point_strategy->outcome(
+              HighsComplBranchPointOutcome::kIncumbent);
+        if (getUpperLimit() < cutoffbnd) lp->setObjectiveLimit(getUpperLimit());
+        if (lp->unscaledDualFeasible(lp->getStatus()) &&
+            lp->getObjective() >= getUpperLimit()) {
+          state.point_strategy->outcome(HighsComplBranchPointOutcome::kPruned);
+          addBoundExceedingConflict();
+          mipdata.debugSolution.nodePruned(localdom);
+          treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
+          currnode.opensubtrees = 0;
+          result = NodeResult::kBoundExceeding;
+          return true;
         }
       }
-    }
-    // Refined selector (ratio > 0): face excess >= ratio: on; else, with
-    // HBS_FACE_CANON_AUTO_TRIAL_RATIO > 0 and face excess >= that: a
-    // face-tree trial (on for HBS_FACE_TRIAL_NODES nodes, kept iff the
-    // trial nodes' canonical points carry >= HBS_FACE_TRIAL_RATIO x the
-    // vertices' violated pairs); else off.
-    static const double trial_ratio = [] {
-      const char* e = std::getenv("HBS_FACE_CANON_AUTO_TRIAL_RATIO");
-      return e ? std::atof(e) : 0.0;
-    }();
-    bool pending = on && faceCanonTrial() && faceTrialRule() == 0;
-    if (on && ratio > 0.0) {
-      const double rr = nviol_face >= 0 ? (double)nviol_face / nviol : 0.0;
-      if (rr < ratio) {
-        pending = trial_ratio > 0.0 && rr >= trial_ratio;
-        on = pending;
-      }
-    }
-    mipdata.face_canon_auto_state_ =
-        on ? (faceCanonTrial() && faceTrialRule() != 0 ? 2 : 1) : 0;
-    mipdata.face_trial_pending_ = pending;
-    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "Face-canonical branching (%s): %s (row pairs %d, free "
-                 "columns %d, coupled follower rows %d, violated pairs at "
-                 "first branching %d, at its canonical point %d)\n",
-                 faceCanonTrial() ? "trial" : "auto",
-                 on ? (pending || faceCanonTrial() ? "trial" : "on") : "off",
-                 (int)mipsolver.model_->bilevel_.row_pairs.size(), (int)nfree,
-                 (int)ndense, (int)nviol, (int)nviol_face);
-  }
-  // Rule trial (state 2): the node branches by the default rule; the face
-  // pick is computed and compared after the selection below.
-  const bool fc_trial = mipdata.face_canon_auto_state_ == 2 && !inheuristic &&
-                        lp->getStatus() == HighsLpRelaxation::Status::kOptimal;
-  if (faceCanonMode(&mipdata) != 0 && !inheuristic &&
-      mipdata.face_canon_auto_state_ != 2 &&
-      (int)getCurrentDepth() <= fc_maxdepth &&
-      lp->getStatus() == HighsLpRelaxation::Status::kOptimal) {
-    if (faceCanonPoint(mipsolver, *lp, facesol)) {
-      HighsInt nviol = 0;
-      for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
-        const auto pv = mipdata.complementarityPairValue(i, facesol, &localdom);
-        if (pv.valid && pv.violation > mipdata.feastol) ++nviol;
-      }
-      faceCanonStats().viol_face += nviol;
-      if (mipdata.face_trial_pending_) {
-        static const int tn = faceTrialEnvInt("HBS_FACE_TRIAL_NODES", 20);
-        static const double tr = [] {
-          const char* e = std::getenv("HBS_FACE_TRIAL_RATIO");
-          return e ? std::atof(e) : 1.1;
-        }();
-        static const bool tdiag = std::getenv("HBS_FACE_TRIAL_DIAG") != nullptr;
-        ++mipdata.face_trial_nodes_;
-        mipdata.face_trial_viol_face_ += nviol;
-        mipdata.face_trial_viol_raw_ += nraw;
-        if (tdiag)
-          std::fprintf(stderr, "[face-trial] node %d depth %d viol vertex %d face %d\n",
-                       mipdata.face_trial_nodes_, (int)getCurrentDepth(), (int)nraw,
-                       (int)nviol);
-        if (!tdiag && mipdata.face_trial_nodes_ >= tn) {
-          mipdata.face_trial_pending_ = false;
-          const bool keep = mipdata.face_trial_viol_raw_ > 0 &&
-                            mipdata.face_trial_viol_face_ >=
-                                tr * mipdata.face_trial_viol_raw_;
-          if (!keep) mipdata.face_canon_auto_state_ = 0;
-          highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                       "Face-canonical branching (trial): %s after %d nodes "
-                       "(violated pairs: canonical points %lld, vertices %lld, "
-                       "ratio %.3f, threshold %.3f)\n",
-                       keep ? "kept on" : "off", mipdata.face_trial_nodes_,
-                       mipdata.face_trial_viol_face_, mipdata.face_trial_viol_raw_,
-                       mipdata.face_trial_viol_raw_ > 0
-                           ? (double)mipdata.face_trial_viol_face_ /
-                                 mipdata.face_trial_viol_raw_
-                           : 0.0,
-                       tr);
-        }
-      }
-      if (nviol == 0) {
-        ++faceCanonStats().resolved;
-        if (lp->getFractionalIntegers().empty() &&
-            mipdata.complementarityFeasible(facesol)) {
-          double cutoffbnd = getCutoffBound();
-          if (addIncumbent(facesol, lp->getObjective(),
-                           kSolutionSourceBilevelLambdaOverlay))
-            ++faceCanonStats().incumbents;
-          if (getUpperLimit() < cutoffbnd) lp->setObjectiveLimit(getUpperLimit());
-          if (lp->unscaledDualFeasible(lp->getStatus()) &&
-              lp->getObjective() >= getUpperLimit()) {
-            ++faceCanonStats().prunes;
-            addBoundExceedingConflict();
-            mipdata.debugSolution.nodePruned(localdom);
-            treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
-            currnode.opensubtrees = 0;
-            result = NodeResult::kBoundExceeding;
-            return true;
-          }
-        }
-        // Not prunable: branch on the raw vertex as before.
-      } else {
-        solp = &facesol;
-      }
+      // Not prunable: branch on the node point.
+    } else {
+      solp = &facesol;
     }
   }
+  // The cleanup behaviour the strategy chose for its point; the node point
+  // always gets the ordinary cleanup.
+  const HighsComplBranchPoint::Cleanup point_cleanup =
+      solp != &rawsol ? bpoint.cleanup : HighsComplBranchPoint::Cleanup::kRun;
   const auto& sol = *solp;
 
   // ---- Engine pre-selection step: lambda-cleanup ------------------------
@@ -785,7 +1057,8 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
   std::vector<double> lc_dual, lc_float;
   bool lc_ok = false;
-  if (lambdaCleanupEnabled() && lc.built) {
+  if (lambdaCleanupEnabled() && lc.built &&
+      point_cleanup != HighsComplBranchPoint::Cleanup::kSkip) {
     const HighsLambdaCleanup::Result lc_res =
         lc.run(mipdata, localdom, sol, lambdaCleanupWorker_, lc_dual, lc_float);
     if (lc_res == HighsLambdaCleanup::Result::kInfeasiblePrune) {
@@ -853,9 +1126,6 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     }
   }
 
-  if (!complBranching_)
-    complBranching_ = std::make_shared<HighsComplBranchingState>();
-  HighsComplBranchingState& state = *complBranching_;
   if (!state.policy)
     state.policy = createConfiguredPolicy(*mipsolver.options_mip_);
   std::vector<HighsComplBranchCandidate>& candidates = state.candidates;
@@ -953,7 +1223,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // node (no tightening child) must not turn a branching node into an
   // all-fixed prune: fall back to the raw vertex's candidates.
   if (candidates.empty() && solp != &rawsol) {
-    ++faceCanonStats().fallback;
+    state.point_strategy->outcome(HighsComplBranchPointOutcome::kFallback);
     lc_ok = false;
     solp = &rawsol;
     for (HighsInt i = 0; i < numpairs; ++i) {
@@ -976,7 +1246,8 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
       candidates.push_back(makeCandidate(localdom, i, pairval, pin_flipped));
     }
   }
-  if (solp != &rawsol) ++faceCanonStats().used;
+  if (solp != &rawsol)
+    state.point_strategy->outcome(HighsComplBranchPointOutcome::kUsed);
 
   // ---- Probe-promoted open pairs ----------------------------------------
   // Offered only when there is a violated candidate (a promotion reorders a
@@ -1001,10 +1272,15 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   HighsComplBranchSelection sel;
   if (!candidates.empty()) {
     HighsComplBranchContext ctx(candidates, promoted, feastol);
-    ctx.cleaned_dual = lc_ok ? &lc_dual : nullptr;
+    ctx.cleaned_dual =
+        lc_ok && point_cleanup != HighsComplBranchPoint::Cleanup::kRunUnranked
+            ? &lc_dual
+            : nullptr;
     ctx.pseudocost = &pseudocost;
     ctx.localdom = &localdom;
     ctx.depth = localdom.getBranchDepth();
+    ctx.point = solp;
+    ctx.strategy_point = solp != &rawsol;
     sel = state.policy->select(ctx);
     if (sel.cleanup_changed_pick) ++lc.picks_changed_;
     const bool sel_ok =
@@ -1031,12 +1307,6 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
       : sel.source == HighsComplBranchSelection::Source::kViolated
           ? &candidates[sel.index]
           : &promoted[sel.index];
-
-  // ---- R22 rule trial on the default tree (diagnostic) -------------------
-  // HBS_FACE_CANON=trial with HBS_FACE_TRIAL_RULE=count or lookahead: the
-  // node branches by the default pick and faceRuleTrial measures the face
-  // rule beside it (see there).  Both were rejected as selectors (R22).
-  if (fc_trial && pick != nullptr) faceRuleTrial(pick);
 
   // S2 DIAGNOSTIC (HBS_S2_SHADOW): compare the branching inputs of this
   // node's vertex with those of the shadow native vertex of the same LP
@@ -1147,172 +1417,6 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   currnode.compl_sibling_branching_point = no_pc ? 0.0 : pv.dual;
   currnode.other_child_lb = childLb;
   return false;
-}
-
-void HighsSearch::faceRuleTrial(const HighsComplBranchCandidate* defpick) {
-  HighsMipSolverData& mipdata = *mipsolver.mipdata_;
-  // HBS_FACE_TRIAL_DIAG=1: print every trial node and never decide (the
-  // whole solve then follows the default rule).
-  static const bool diag = std::getenv("HBS_FACE_TRIAL_DIAG") != nullptr;
-  // HBS_FACE_TRIAL_RULE=count: the number of violated pairs at the
-  // canonical point against the number at the raw vertex, summed over the
-  // trial nodes: on iff sum(face) >= HBS_FACE_TRIAL_RATIO (1.1) x
-  // sum(vertex).  =lookahead: where the face pick (canonical point, face
-  // duals rank) differs from the default pick, each pick's two children
-  // are solved on a private copy of the node LP and scored by the product
-  // of the capped child-bound gains; after HBS_FACE_TRIAL_DIFF differing
-  // nodes (or HBS_FACE_TRIAL_NODES) the rule with the larger mean log score
-  // wins.  R22 measured the lookahead ANTI-correlated with tree size on
-  // interKP (the face picks score higher and grow the tree 7x).
-  static const bool lookahead = faceTrialRule() == 2;
-  static const double count_ratio = [] {
-    const char* e = std::getenv("HBS_FACE_TRIAL_RATIO");
-    return e ? std::atof(e) : 1.1;
-  }();
-  static const int max_nodes =
-      faceTrialEnvInt("HBS_FACE_TRIAL_NODES", lookahead ? 100 : 20);
-  static const int need_diff = faceTrialEnvInt("HBS_FACE_TRIAL_DIFF", 20);
-  HighsComplBranchingState& state = *complBranching_;
-  const double feastol = mipdata.feastol;
-  ++mipdata.face_trial_nodes_;
-  std::vector<double> facesol;
-  if (!lookahead && faceCanonPoint(mipsolver, *lp, facesol)) {
-    HighsInt nf = 0, nr = 0;
-    for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
-      const auto pf = mipdata.complementarityPairValue(i, facesol, &localdom);
-      nf += pf.valid && pf.violation > feastol;
-      const auto pr = mipdata.complementarityPairValue(i, lp->colValues(), &localdom);
-      nr += pr.valid && pr.violation > feastol;
-    }
-    ++mipdata.face_trial_diff_;
-    mipdata.face_trial_viol_face_ += nf;
-    mipdata.face_trial_viol_raw_ += nr;
-    if (diag)
-      std::fprintf(stderr, "[face-trial] node %d depth %d viol vertex %d face %d\n",
-                   mipdata.face_trial_nodes_, (int)getCurrentDepth(), (int)nr,
-                   (int)nf);
-  } else if (lookahead && faceCanonPoint(mipsolver, *lp, facesol)) {
-    const HighsInt numpairs = mipdata.numComplementarityPairs();
-    std::vector<HighsComplBranchCandidate> fc;
-    for (HighsInt i = 0; i < numpairs; ++i) {
-      auto pv = mipdata.complementarityPairValue(i, facesol, &localdom);
-      if (!pv.valid || pv.violation <= feastol) continue;
-      bool pin_flipped = false;
-      if (!primalChildTightens(localdom, pv)) {
-        if (pv.is_row) continue;
-        const bool flipped_tightens =
-            pv.col_boundtype == HighsBoundType::kUpper
-                ? localdom.col_lower_[pv.primal_col] < pv.col_boundval
-                : localdom.col_upper_[pv.primal_col] > pv.col_boundval;
-        if (!flipped_tightens) continue;
-        pv.col_boundtype = pv.col_boundtype == HighsBoundType::kUpper
-                               ? HighsBoundType::kLower
-                               : HighsBoundType::kUpper;
-        pin_flipped = true;
-      }
-      fc.push_back(makeCandidate(localdom, i, pv, pin_flipped));
-    }
-    const HighsComplBranchCandidate* facepick = nullptr;
-    if (!fc.empty()) {
-      HighsComplBranchContext ctx(fc, state.promoted, feastol);
-      ctx.cleaned_dual = nullptr;
-      ctx.pseudocost = &pseudocost;
-      ctx.localdom = &localdom;
-      ctx.depth = localdom.getBranchDepth();
-      const HighsComplBranchSelection fsel = state.policy->select(ctx);
-      if (fsel.source == HighsComplBranchSelection::Source::kViolated &&
-          fsel.index >= 0 && fsel.index < (HighsInt)fc.size())
-        facepick = &fc[fsel.index];
-      else if (fsel.source == HighsComplBranchSelection::Source::kPromoted &&
-               fsel.index >= 0 && fsel.index < (HighsInt)state.promoted.size())
-        facepick = &state.promoted[fsel.index];
-    }
-    double obj0 = 0.0;
-    if (facepick != nullptr && facepick->pair_index != defpick->pair_index &&
-        lp->lookaheadBegin(obj0)) {
-      const double cutoff = getCutoffBound();
-      const double nodeobj = lp->getObjective();
-      // Gains are capped at the node's distance to the cutoff (an
-      // infeasible or cut-off child gains exactly that much).
-      const double cap = cutoff < kHighsInf
-                             ? std::max(cutoff - nodeobj, 0.0)
-                             : 1e3 * (1.0 + std::fabs(nodeobj));
-      const double eps = 1e-6 * (1.0 + std::fabs(obj0));
-      long long it = 0;
-      auto gain = [&](bool is_row, HighsInt idx, HighsBoundType bt, double v,
-                      bool& ok) {
-        double obj = 0.0;
-        const int r = lp->lookaheadChild(is_row, idx, bt, v, obj, it);
-        if (r < 0) {
-          ok = false;
-          return 0.0;
-        }
-        const double g = r == 1 ? cap : std::min(cap, obj - obj0);
-        return std::max(g, eps);
-      };
-      auto score = [&](const HighsComplBranchCandidate& c, bool& ok,
-                       double& ga, double& gb) {
-        const auto& pv = c.value;
-        ga = pv.is_row ? gain(true, pv.row, pv.row_boundtype, pv.row_boundval, ok)
-                       : gain(false, pv.primal_col, pv.col_boundtype,
-                              pv.col_boundval, ok);
-        gb = gain(false, pv.dual_col, HighsBoundType::kUpper, 0.0, ok);
-        return ga * gb;
-      };
-      bool ok = true;
-      double da, db, fa, fb;
-      const double sd = score(*defpick, ok, da, db);
-      const double sf = score(*facepick, ok, fa, fb);
-      mipdata.face_trial_iters_ += it;
-      if (ok) {
-        ++mipdata.face_trial_diff_;
-        mipdata.face_trial_wins_ += sf > sd;
-        mipdata.face_trial_logsum_ += std::log(sf / sd);
-      }
-      if (diag)
-        std::fprintf(stderr,
-                     "[face-trial] node %d depth %d ok %d def %d (%.4g, %.4g) "
-                     "face %d (%.4g, %.4g) cap %.4g it %lld\n",
-                     mipdata.face_trial_nodes_, (int)getCurrentDepth(), (int)ok,
-                     (int)defpick->pair_index, da, db, (int)facepick->pair_index,
-                     fa, fb, cap, it);
-    }
-  }
-  if (diag) return;
-  if (!lookahead) {
-    if (mipdata.face_trial_nodes_ < max_nodes) return;
-    const bool on = mipdata.face_trial_viol_raw_ > 0 &&
-                    mipdata.face_trial_viol_face_ >=
-                        count_ratio * mipdata.face_trial_viol_raw_;
-    mipdata.face_canon_auto_state_ = on ? 1 : 0;
-    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "Face-canonical branching (trial): %s after %d nodes "
-                 "(violated pairs: canonical point %lld, vertex %lld, ratio "
-                 "%.3f, threshold %.3f)\n",
-                 on ? "on" : "off", mipdata.face_trial_nodes_,
-                 mipdata.face_trial_viol_face_, mipdata.face_trial_viol_raw_,
-                 mipdata.face_trial_viol_raw_ > 0
-                     ? (double)mipdata.face_trial_viol_face_ /
-                           mipdata.face_trial_viol_raw_
-                     : 0.0,
-                 count_ratio);
-    return;
-  }
-  if (mipdata.face_trial_diff_ >= need_diff ||
-      mipdata.face_trial_nodes_ >= max_nodes) {
-    const bool on = mipdata.face_trial_diff_ > 0 && mipdata.face_trial_logsum_ > 0.0;
-    mipdata.face_canon_auto_state_ = on ? 1 : 0;
-    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "Face-canonical branching (trial): %s after %d nodes (%d "
-                 "differing picks, face wins %d, mean log score ratio %.3f, "
-                 "%lld lookahead iterations)\n",
-                 on ? "on" : "off", mipdata.face_trial_nodes_,
-                 mipdata.face_trial_diff_, mipdata.face_trial_wins_,
-                 mipdata.face_trial_diff_ > 0
-                     ? mipdata.face_trial_logsum_ / mipdata.face_trial_diff_
-                     : 0.0,
-                 mipdata.face_trial_iters_);
-  }
 }
 
 bool HighsSearch::openComplementaritySibling(NodeData& currnode) {

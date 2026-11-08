@@ -353,11 +353,17 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
           ++stats.check_calls;
           if (h.getModelStatus() == HighsModelStatus::kOptimal) {
             const std::vector<double>& z2 = h.getSolution().col_value;
-            double md = 0.0;
-            for (HighsInt j = 0; j < ncol; ++j)
+            double md = 0.0, o1 = 0.0, o2 = 0.0;
+            for (HighsInt j = 0; j < ncol; ++j) {
               md = std::max(md, std::fabs(z2[j] - out[j]) /
                                     (1.0 + std::fabs(out[j])));
+              o1 += cost[j] * out[j];
+              o2 += cost[j] * z2[j];
+            }
             stats.check_maxdiff = std::max(stats.check_maxdiff, md);
+            stats.check_maxobjdiff =
+                std::max(stats.check_maxobjdiff,
+                         std::fabs(o2 - o1) / (1.0 + std::fabs(o1)));
             if (md > 1e-6) ++stats.check_diff;
           }
           h.setBasis(keep);
@@ -375,84 +381,6 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
   return ok;
 }
 
-bool HighsLpRelaxation::lookaheadBegin(double& obj0) {
-  const LpSolveResult& r = lpsolver->lastResult();
-  if (r.status != LpStatus::kOptimal || !lpsolver->basisValid()) return false;
-  if (!la_lp_) {
-    la_lp_.reset(new Highs());
-    Highs& h = *la_lp_;
-    h.setOptionValue("output_flag", false);
-    h.setOptionValue("presolve", "off");
-    h.setOptionValue("solver", "simplex");
-    h.setOptionValue("threads", 1);
-    h.setOptionValue("random_seed", 0);
-    h.setOptionValue("simplex_strategy", (HighsInt)kSimplexStrategyDual);
-    h.setOptionValue("simplex_iteration_limit", 20000);
-  }
-  Highs& h = *la_lp_;
-  HighsLp hlp;
-  exportLp(hlp);
-  if (h.passModel(std::move(hlp)) == HighsStatus::kError) return false;
-  LpBasis lb;
-  lpsolver->getBasis(lb);
-  HighsLpBackend::toHighsBasis(lb, la_basis_);
-  la_basis_.scattered_dual_edge_weight.clear();
-  la_basis_.dse_generation = -1;
-  if (h.setBasis(la_basis_) == HighsStatus::kError) return false;
-  h.run();
-  if (h.getModelStatus() != HighsModelStatus::kOptimal) return false;
-  obj0 = h.getInfo().objective_function_value;
-  la_basis_ = h.getBasis();
-  la_rowmap_.assign(mipsolver.numRow(), -1);
-  for (HighsInt i = 0; i < (HighsInt)lprows.size(); ++i)
-    if (lprows[i].origin == LpRow::Origin::kModel && lprows[i].index >= 0 &&
-        lprows[i].index < (HighsInt)la_rowmap_.size())
-      la_rowmap_[lprows[i].index] = i;
-  return true;
-}
-
-int HighsLpRelaxation::lookaheadChild(bool is_row, HighsInt index,
-                                      HighsBoundType bt, double val,
-                                      double& obj, long long& iters) {
-  if (!la_lp_) return -1;
-  Highs& h = *la_lp_;
-  const HighsLp& lp = h.getLp();
-  HighsInt k = index;
-  if (is_row) {
-    if (index < 0 || index >= (HighsInt)la_rowmap_.size()) return -1;
-    k = la_rowmap_[index];
-    if (k < 0) return -1;
-  } else if (k < 0 || k >= lp.num_col_) {
-    return -1;
-  }
-  const double lo = is_row ? lp.row_lower_[k] : lp.col_lower_[k];
-  const double up = is_row ? lp.row_upper_[k] : lp.col_upper_[k];
-  double nlo = lo, nup = up;
-  if (bt == HighsBoundType::kLower)
-    nlo = std::max(lo, val);
-  else
-    nup = std::min(up, val);
-  if (nlo > nup) nlo = nup;  // tolerance-level crossing: clamp
-  if (is_row)
-    h.changeRowBounds(k, nlo, nup);
-  else
-    h.changeColBounds(k, nlo, nup);
-  h.setBasis(la_basis_);
-  h.run();
-  iters += h.getInfo().simplex_iteration_count;
-  int res = -1;
-  const HighsModelStatus ms = h.getModelStatus();
-  if (ms == HighsModelStatus::kOptimal) {
-    obj = h.getInfo().objective_function_value;
-    res = 0;
-  } else if (ms == HighsModelStatus::kInfeasible) {
-    res = 1;
-  }
-  if (is_row)
-    h.changeRowBounds(k, lo, up);
-  else
-    h.changeColBounds(k, lo, up);
-  return res;
 }
 
 void HighsLpRelaxation::getCutPool(HighsInt& num_col, HighsInt& num_cut,

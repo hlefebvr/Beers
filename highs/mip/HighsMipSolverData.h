@@ -113,6 +113,23 @@ enum MipSolutionSource : int {
   kSolutionSourceCount
 };
 
+// Per-solve state of the complementarity branching-point strategy
+// (mip/HighsComplementarityBranching.h, ComplementarityBranchingPointStrategy).
+// Written only by the strategy; shared by every search (worker, dive) of one
+// solve and kept across restarts, so a decision taken once holds for the
+// whole solve.
+struct HighsComplBranchPointSolveState {
+  // Strategy-defined decision, -1 undecided.  The built-in "auto" strategy:
+  // 0 node point, 1 face-canonical point.
+  int decision = -1;
+  // The built-in "auto" strategy's trial (HBS_FACE_CANON=trial): still
+  // running, branching nodes seen, and the violated pairs at the canonical
+  // points and at the node points of those nodes.
+  bool trial_pending = false;
+  int trial_nodes = 0;
+  long long trial_point_violated = 0, trial_node_violated = 0;
+};
+
 struct HighsMipSolverData {
   HighsMipSolver& mipsolver;
 
@@ -622,17 +639,10 @@ struct HighsMipSolverData {
   // Rebuilt by complementarityRootProbe (per restart, in the CURRENT index
   // space); empty when the probe did not run.
   std::vector<HighsInt> compl_leverage_pairs_;
-  // HBS_FACE_CANON=auto decision of this solve: -1 undecided, 0 off, 1 on,
-  // 2 rule trial running (HBS_FACE_CANON=trial; HighsComplementarityBranching.cpp).
-  int face_canon_auto_state_ = -1;
-  // Rule trial tallies: branching nodes seen, nodes where the two rules
-  // picked different pairs and both were evaluated, face wins, and the sum
-  // of log(face score / default score) over those nodes.
-  int face_trial_nodes_ = 0, face_trial_diff_ = 0, face_trial_wins_ = 0;
-  double face_trial_logsum_ = 0.0;
-  long long face_trial_iters_ = 0;
-  long long face_trial_viol_face_ = 0, face_trial_viol_raw_ = 0;
-  bool face_trial_pending_ = false;
+  // The complementarity branching-point strategy's per-solve state (the
+  // "auto" face-canonical decision and its trial; see
+  // HighsComplementarityBranching.h).
+  HighsComplBranchPointSolveState compl_branch_point_;
 
   // HBS_NODE_PROFILE diagnostic: cumulative wall time in the per-node entry
   // FBBT propagation (localdom.propagate() at evaluateNode entry -- the dense
