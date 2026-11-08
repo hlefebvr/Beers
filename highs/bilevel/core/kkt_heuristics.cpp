@@ -4037,8 +4037,6 @@ namespace highs::bilevel
             m.user_greedy_.reset(
               new GreedyHeuristic(r_.model_, r_.data_, r_.greedy_dom_shift()));
             m.user_greedy_->set_hpr_fallback(false);
-            // and never the corner seed: the response must be at x
-            m.user_greedy_->set_single_seed(true);
             // and never the EFFECTIVE bounds (adopt_effective_bounds): they
             // are consequences of the whole KKT model, leader rows included,
             // valid only where a bilevel-feasible point exists.  At another

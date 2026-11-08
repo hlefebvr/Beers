@@ -122,11 +122,6 @@ namespace highs::bilevel
         /// respond to exactly the leader it is handed (the user heuristics'
         /// follower_response), which turns it off.  Default on.
         void set_hpr_fallback(bool on) { hpr_fallback_ = on; }
-        /// Only the supplied leader is ever completed: the all-lower-bound
-        /// corner seed (HBS_GREEDY_COMPLETION_CORNER) is never tried, so the
-        /// answer is always the response at THAT leader.  For the user
-        /// heuristics' follower_response.  Default off.
-        void set_single_seed(bool on) { single_seed_ = on; }
         /// DETERMINISTIC budget of the next run(), in simplex ticks summed
         /// over every LP it solves (0 = none, the default): each solve is
         /// interrupted once the run's ticks reach it (a simplex-interrupt
@@ -384,7 +379,6 @@ namespace highs::bilevel
         std::vector<Real>  sel_cost_;           // its TRUE objective (see there)
         Real               gate_tol_ = Real(1e-6);
         bool               hpr_fallback_ = true;
-        bool               single_seed_ = false;
         double             tick_budget_ = 0.0;
         mutable double     ticks_run_ = 0.0;
         // One solve of `m` with `time_limit` (seconds, this solve) under the

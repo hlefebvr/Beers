@@ -348,28 +348,17 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
           const auto t0 = std::chrono::steady_clock::now();
           const bool dbg = ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false);
 
-          // Up to two seeds: the supplied leader point (relaxation/node
-          // completion -- the general primitive), and the all-lb corner (no
-          // interdiction).  The corner was a SWEEP seed and the sweep is
-          // gone, so it is off by default; see `completion_corner` below for
-          // why a completion does not want it.
+          // One seed: the supplied leader point (relaxation/node completion
+          // -- the general primitive).  The all-lb corner was a SWEEP seed and
+          // the sweep is gone; see below for why a completion does not want
+          // it (its revert knobs HBS_GREEDY_COMPLETION_CORNER and
+          // HBS_GREEDY_CORNER_FIRST were removed in R56).
           std::vector<Real> seed_relax(data_.ul_num_primal_vars, Real(0));
-          std::vector<Real> seed_lb(data_.ul_num_primal_vars, Real(0));
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
             {
               Real val = (v < Index(leader0.size())) ? leader0[v] : Real(0);
               if (is_integer_[v]) val = std::round(val);
               seed_relax[v] = std::min(ub_[v], std::max(lb_[v], val));
-              // A free leader column has no "all-lb corner": pinning it to
-              // -inf is not an unlucky seed, it is a malformed model.
-              // solve_follower sets lb = ub = seed, and HiGHS rejects
-              // `upper <= -infinite_bound` with kError, which hgs_check turns
-              // into a throw -- unwinding out of run() and taking the SECOND
-              // (finite, clamped) seed with it.  On satellites2-40_0_100 that
-              // discarded a completion that could not have failed: 961 free
-              // leader columns, 0 upper-level constraints.  Fall back to the
-              // relaxation value where the corner does not exist.
-              seed_lb[v] = (lb_[v] > -Real(1e29)) ? lb_[v] : seed_relax[v];
             }
 
           // SEED ORDER.  seed_relax -- the supplied leader, i.e. the root LP
@@ -402,17 +391,11 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
           // 400s on a -t 300 run).  The cap stays; only the ORDER changes, so
           // the seed that is feasible by construction is served first.
           //
-          // The corner keeps its turn wherever it still runs
-          // (HBS_GREEDY_COMPLETION_CORNER=1) -- it just no longer pre-empts
-          // the principled seed.  HBS_GREEDY_CORNER_FIRST=1 restores the old
-          // order.
-          // MEASURED: the reorder ALONE is INERT on the three targets -- every
-          // seed still reports TIME_LIMIT.  It is kept because serving the
+          // MEASURED: the reorder ALONE was INERT on the three targets --
+          // every seed still reported TIME_LIMIT.  Serving the
           // feasible-by-construction seed first is right on its own terms, and
-          // because it is what makes the budget change below reach that seed.
-          const bool corner_first =
-            ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_CORNER_FIRST",
-                                               false);
+          // it is what makes the budget change below reach that seed.
+          //
           // THE CORNER IS NOT A COMPLETION SEED.  Every argument for it was an
           // argument about the now-deleted SWEEP: it was "the proven start
           // from which bound moves ADD interdictions one at a time; the
@@ -436,23 +419,9 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
           // finding nothing).  With one seed there is nothing to split: the
           // even split below stays exactly as it was, and `left / 1` is the
           // whole cap.  One fix, not two knobs fighting.
-          //
-          // HBS_GREEDY_COMPLETION_CORNER=1 puts the corner back in COMPLETION.
-          const bool completion_corner =
-            ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_COMPLETION_CORNER",
-                                               false);
-          const std::vector<Real>* seeds_relax_first[] =
-            {&seed_relax, &seed_lb};
-          const std::vector<Real>* seeds_corner_first[] =
-            {&seed_lb, &seed_relax};
-          const bool drop_corner = !completion_corner || single_seed_;
-          // corner_first only has anything to order when the corner runs at all
-          const std::vector<Real>* const* seeds =
-            (corner_first && !drop_corner) ? seeds_corner_first
-                                           : seeds_relax_first;
-          const int n_seeds = drop_corner ? 1 : 2;
+          const std::vector<Real>* seeds[] = {&seed_relax};
           Attempt a;
-          try_ready_seeds(seeds, n_seeds, t0, time_cap, dbg, a);
+          try_ready_seeds(seeds, 1, t0, time_cap, dbg, a);
           try_hpr_fallback(incumbent, time_cap, t0, dbg, seed_relax, a);
           return finish(a, incumbent, time_cap, t0, dbg);
         }
