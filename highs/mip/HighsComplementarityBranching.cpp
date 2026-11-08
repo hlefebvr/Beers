@@ -446,7 +446,7 @@ FaceCanonCounters& faceCanonStats() {
   static FaceCanonCounters c;
   return c;
 }
-// HBS_FACE_CANON=auto: decided once, at the first tree branching (see
+// HBS_FACE_CANON=auto (default): decided once, at the first tree branching (see
 // complementarityBranch): mode 2 without the cleanup ranking when the model
 // has inequality lower-level rows (row pairs), no free columns (no
 // equality-row duals), at least HBS_FACE_CANON_AUTO_MINCAND (30) violated
@@ -462,9 +462,13 @@ bool faceCanonTrial() {
   return a;
 }
 bool faceCanonAuto() {
+  // Default since the efe0803e9 campaigns (espresso/lungo, 4 arms, 0 wrong
+  // results): lungo total 0.971x of the vertex rule, OR (mdki) 0.835x, no
+  // other family moves by more than 0.2%; HBS_FACE_CANON=0 restores the
+  // vertex rule.
   static const bool a = [] {
     const char* e = std::getenv("HBS_FACE_CANON");
-    return e != nullptr && std::strcmp(e, "auto") == 0;
+    return e == nullptr || std::strcmp(e, "auto") == 0;
   }();
   return a || faceCanonTrial();
 }
