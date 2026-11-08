@@ -183,8 +183,8 @@ namespace highs::bilevel
        *      bounds, duality-fixed opposite sides, elastic lambda 0-pins,
        *      C1.d dominated ubs (LLPresolve::apply_dual_side/apply_dominated);
        *    * FINITE upper bounds -- the closed-form singleton bounds
-       *      (derive_and_apply_lambda_bounds), the SD-exact/capacity-bound
-       *      M_v column bounds, the optional Slater bounds.
+       *      (derive_and_apply_lambda_bounds) and the SD-exact M_v column
+       *      bounds.
        *  Each of them says the host keeps ONE dual representative and drops
        *  the others.  Left free, the alternation converges to whichever
        *  representative its own LP lands on, and a candidate carrying a

@@ -3282,7 +3282,7 @@ namespace highs::bilevel
             const Index n_duals = r_.data_.num_ll_duals();
             // split the misses by cause: a column LL presolve PINNED to 0 vs
             // any other dual-block tightening (the closed form,
-            // the SD-exact/capacity M_v, Slater).  Both are adopted by
+            // the SD-exact M_v).  Both are adopted by
             // apply_padm_dual_bounds; the split says which source was biting.
             std::vector<char> is_pin(n_duals, 0);
             for (Index k : r_.ll_presolve_.pinned_dual_ids())

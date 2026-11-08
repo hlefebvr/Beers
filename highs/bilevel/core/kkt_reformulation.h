@@ -60,7 +60,6 @@
 #include <bilevel/core/ul_presolve.h>
 #include <bilevel/core/heuristic_manager.h>
 #include <bilevel/core/sd_exact_row.h>
-#include <bilevel/core/slater_dual_bounds.h>
 #include <bilevel/core/strategy_cuts.h>
 #include <bilevel/core/dual_bound_provider.h>
 #include <bilevel/core/lambda_bound_derivation.h>
@@ -498,17 +497,6 @@ namespace highs::bilevel
 
     public:
 
-      // ---------------------------------------------------------------------
-      // Slater-type aggregate dual bound -- pipeline extracted to
-      // core/slater_dual_bounds.hpp (free functions over slater::Inputs);
-      // the derivation and every measured verdict live there.  This
-      // forwarder owns the two cache contracts (ensure_c_rows, build_d_rows)
-      // and is the ONLY caller.
-      // ---------------------------------------------------------------------
-      Real
-      compute_slater_dual_bounds(bool apply, bool add_row, Count threads,
-                                Real time_budget);
-
     private:
 
       // Register complementarity conditions with HiGHS for native branching.
@@ -741,7 +729,7 @@ namespace highs::bilevel
       // The bilevel presolve's per-dual-column facts (LOCAL dual ids; see
       // derive_dual_facts).  Final once build_model has created the dual
       // block from it; NOT updated by later writers on the built model
-      // (enable_sd_exact_mode, Slater caps), so read the model, not this,
+      // (enable_sd_exact_mode), so read the model, not this,
       // for a column's live box.
       ::highs::bilevel::util::DualColumnFacts dual_facts_;
       // The single place that answers "tightest certified ub on lambda_r"
@@ -772,8 +760,6 @@ namespace highs::bilevel
 
       RelaxationMode relaxation_mode_;
 
-      // Wall cap handed to each Slater aux LP (hpr / cc / screen).
-      // <= 0 means no cap, which is what it was before 2026-09-11.
 
     }; // class KktReformulation
   } // namespace core

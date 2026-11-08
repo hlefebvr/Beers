@@ -83,8 +83,7 @@ KktReformulation::derive_dual_facts()
         // longer absorb mu.
         //
         // It is NOT last overall, and does not need to be.  enable_sd_exact_mode
-        // (build_model, on the built model) and the opt-in Slater caps still
-        // write LL-row dual ubs
+        // (build_model, on the built model) still writes LL-row dual ubs
         // afterwards -- on the gated-network family they land on C1.d's own
         // witness rows -- and that is safe because their certificates
         // re-derive on the follower LP C1.d reduces (which has the SAME
@@ -217,15 +216,10 @@ KktReformulation::build_model()
 
         // NOTE the SD template is deliberately NOT installed here, even
         // though it is model content and reads these dual facts.
-        // prepare_sd_corners snapshots the dual columns' bounds, and the
-        // LAST writer of those bounds is the Slater pipeline
-        // (HBS_SLATER=apply|row, compute_slater_dual_bounds), which solves
-        // LPs and therefore runs after configure().  Installing the template
-        // here would snapshot +inf for every dual whose only finite ub comes
-        // from the Slater cap, which silently flips the template to
-        // "unprotected" and costs the HPresolve template veto and the
-        // root-separation rounds that key on it.  The install stays in the
-        // solver's root-cut phase, after every dual-bound writer.
+        // prepare_sd_corners snapshots the dual columns' bounds, so the
+        // install stays in the solver's root-cut phase, after every
+        // dual-bound writer (the Slater pipeline, HBS_SLATER, was one that
+        // ran after configure() until R56).
       }
 
 const gated_network::Consensus&
@@ -1412,21 +1406,6 @@ KktReformulation::model_is_mip() const
         for (const HighsVarType vt : lp.integrality_)
           if (vt != HighsVarType::kContinuous) return true;
         return false;
-      }
-
-KktReformulation::Real
-KktReformulation::compute_slater_dual_bounds(bool apply, bool add_row, Count threads,
-                                Real time_budget)
-      {
-        ensure_c_rows();
-        const std::vector<SparseVector> D_rows = build_d_rows();
-        const slater::Inputs in{model_,
-                                data_,
-                                first_dual_var_idx_,
-                                C_rows_for_primal_var_idxs_,
-                                D_rows,
-                                time_budget};
-        return slater::compute(in, apply, add_row, threads);
       }
 
 bool

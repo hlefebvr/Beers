@@ -346,9 +346,8 @@ namespace highs::bilevel
       //
       // WHAT MAY STILL RUN AFTER THIS (`witness_ubs_final`).  C1.d is NOT the
       // last dual-bound mutation, and does not need to be.  add_exact_sd_row
-      // commits h_r <= M_col on LL rows of the BUILT model, and the opt-in
-      // Slater/CC caps write later still -- writers the facts table never
-      // sees, so their bounds carry no class there.  The invariant
+      // commits h_r <= M_col on LL rows of the BUILT model -- a writer the
+      // facts table never sees, so its bounds carry no class there.  The invariant
       // that is actually required is narrower:
       //   every LATER ub committed on a C1.d WITNESS lambda must be certified
       //   by an argument that survives C1.d's own reduction.

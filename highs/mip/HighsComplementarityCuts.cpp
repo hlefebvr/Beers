@@ -246,8 +246,7 @@ static constexpr HighsInt kGlobalizeMinAttempts = 50;
 // Bound-product cuts (s/s_ub + l/l_ub <= 1 from finite globally valid
 // bounds on BOTH pair sides): 0 disables.  The bounds appear dynamically --
 // cutoff-driven redcost tightening flips l bounds from inf to finite on
-// incumbent improvements (Slater bounds, when applied, provide them
-// statically) -- so the cuts are emitted from the separator whenever a
+// incumbent improvements -- so the cuts are emitted from the separator whenever a
 // violated pair has both bounds, and re-emitted when a bound improves.
 static bool bpcEnabled() {
   static bool v = [] {

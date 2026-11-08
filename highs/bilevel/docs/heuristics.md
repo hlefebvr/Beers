@@ -532,8 +532,7 @@ heuristics run:
   C1.d dominated bounds, BOTH sides (`apply_dominated`);
 * FINITE upper bounds: `derive_and_apply_lambda_bounds` (closed form),
   `add_exact_sd_row`'s
-  oracle/capacity `M_v` column bound, `compute_slater_dual_bounds` under
-  `HBS_SLATER=apply`.
+  oracle `M_v` column bound.
 
 Each says the model keeps ONE dual representative and drops the others. Left
 free, the alternation converges to whichever one its own LP lands on, and the

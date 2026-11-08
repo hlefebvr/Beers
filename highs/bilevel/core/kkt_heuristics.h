@@ -138,8 +138,7 @@ namespace highs::bilevel
       //     0-pins; apply_dominated: C1.d dominated ubs), and
       //   * FINITE upper bounds -- derive_and_apply_lambda_bounds' closed
       //     form,
-      //     add_exact_sd_row's oracle/capacity M_v column bound, and
-      //     compute_slater_dual_bounds under HBS_SLATER=apply.
+      //     and add_exact_sd_row's oracle M_v column bound.
       //     (The stationarity-FBBT ubs -- C3 -- are now committed inside
       //     HPresolve, on the PRESOLVED model, so model_ no longer carries
       //     them and this copy does not see them; step 4 of the presolve
