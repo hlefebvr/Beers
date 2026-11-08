@@ -280,7 +280,8 @@ void proofCases(bool gate) {
   // sized terms that no refinement removes.  The first coefficient taken
   // below makes that exceed 1e-9 absolute: the reference criterion refutes
   // the exact BTRAN ray.  The gap is 1e9, so a noise mass <= 1e-9 x gap
-  // certifies that no point with |x0|, |x3| < 1e9 is feasible: accepted.
+  // only excludes bounded-magnitude points, so it does not establish
+  // infeasibility for these free columns: the proof must still be refused.
   {
     bool found = false;
     for (int k = 0; k < 256 && !found; ++k) {
@@ -309,13 +310,47 @@ void proofCases(bool gate) {
       check(solveStatus(lp) == HighsModelStatus::kInfeasible,
             "case 5 LP is infeasible");
       const HighsInt v0 = f.ekk.proof_noise_verified_;
-      check(f.prove(y, 1, p) == gate,
-            gate ? "case 5 accepted by the noise mass bound"
-                 : "case 5 refused by the reference criterion");
-      check(f.ekk.proof_noise_verified_ == v0 + (gate ? 1 : 0),
-            "case 5 verification counter");
+      const HighsInt refused0 = f.ekk.proof_noise_refused_;
+      check(!f.prove(y, 1, p),
+            "case 5 residual noise refused after refinement");
+      check(f.ekk.proof_noise_verified_ == v0 &&
+                f.ekk.proof_noise_refused_ == refused0 + (gate ? 1 : 0),
+            "case 5 refusal counter");
     }
     check(found, "case 5 found coefficients whose rounding exceeds 1e-9");
+  }
+  // (6) An exactly FEASIBLE LP with large basic values.  This is the
+  // adversarial control for the former relative noise-mass/gap allowance.
+  // x1 = x2 = 0, and (x0, x3) = (2^31, 0) satisfies every row exactly:
+  // multiplying a stored binary coefficient by 2^31 is an exact exponent
+  // shift.  This feasibility oracle does not depend on a solver status.
+  // Nevertheless, rounding in a genuine BTRAN ray and its refinement
+  // left a positive apparent gap and basic infinite-bound noise.  The
+  // relative-mass rule accepted it; the reference criterion refuses it.
+  {
+    const double a0 = 1e9 / 3.0, d0 = 1e9 / 7.0;
+    const double b1 = 0.7 + 0.001 * 11, b2 = 0.3;
+    const double e1 = 0.11, e2 = 0.9;
+    const double magnitude = std::ldexp(1.0, 31);
+    const HighsLp lp = makeLp(
+        {-kInf, 0, 0, -kInf}, {kInf, 0, 0, kInf},
+        {std::ldexp(a0, 31), std::ldexp(b1, 31), std::ldexp(b2, 31)},
+        {kInf, std::ldexp(b1, 31), std::ldexp(b2, 31)},
+        {{a0, b1, b2}, {1e9, 0, 0}, {1e9, 0, 0}, {d0, e1, e2}});
+    check(magnitude == 2147483648.0 &&
+              a0 * magnitude == lp.row_lower_[0] &&
+              b1 * magnitude == lp.row_lower_[1] &&
+              b2 * magnitude == lp.row_lower_[2],
+          "case 6 independent exact power-of-two feasible point");
+    EkkFixture f(lp, basisOf({kB, kU, kU, kB}, {kB, kL, kL}));
+    check(f.ok, "case 6 basis factored");
+    const HighsInt p = f.position(lp.num_col_);
+    check(p >= 0, "case 6 leaving logical is basic");
+    const std::vector<double> y = f.ray(p);
+    const HighsInt v0 = f.ekk.proof_noise_verified_;
+    check(!f.prove(y, 1, p), "case 6 feasible large-basic LP REFUSED");
+    check(f.ekk.proof_noise_verified_ == v0,
+          "case 6 no false verification");
   }
 }
 

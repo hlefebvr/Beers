@@ -239,11 +239,10 @@ static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
 // leaving, infinite bound in the entry's direction, |v| <= small_matrix_value
 // x max(1, max |proof entry|)) is not accepted as is: the ray is refined once
 // (y += B^-T (e_p - B^T y), which removes exactly those residuals) and the
-// refined ray must pass the reference criterion, or fail it only through
-// basic noise of mass at most small_matrix_value x its gap (a certificate
-// for every point whose noise columns stay below 1e9 in magnitude; see the
-// end of proofOfPrimalInfeasibility).  Finite-bound entries are never set
-// aside.  Any other refutation stands as before.
+// refined ray must pass the reference criterion.  Residual basic noise is
+// not accepted from a relative mass/gap bound: the affected columns can be
+// unbounded, and a feasible point can need a large value there.  Finite-bound
+// entries are never set aside.  Any other refutation stands as before.
 static bool proofBasicNoiseEnabled() {
   static const bool enabled = [] {
     const char* value = std::getenv("HBS_EKK_PROOF_BASIC_NOISE");
@@ -5782,17 +5781,12 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
     // from elsewhere, can be wrong in any entry), refine the ray once from
     // the multipliers as passed in -- y += B^-T (e_p - B^T y), which removes
     // exactly those residuals -- and assess the refined ray afresh.  It is
-    // accepted if it meets the reference criterion, or if every entry that
-    // still violates it is again basic noise and that noise mass D is at
-    // most small_matrix_value x the refined gap G.  The certificate then
-    // reads: for every point within the column bounds that satisfies the
-    // rows, sum over those columns of |r_j| |x_j| >= G, so some column has
-    // |x_j| >= G / D >= 1 / small_matrix_value = 1e9.  That bound is in
-    // units of x, independent of the ray's scale; the reference criterion
-    // (D <= 1e-9 absolute with G > 1e-7) excludes only |x_j| < 100 in the
-    // worst case.  The refinement cannot do better than rounding relative
-    // to the summands: on enigma's node LPs proof entries reach 7e7 and the
-    // refined noise stays at 2e-9..7e-9 against gaps of 400..2600.
+    // accepted only if it meets the reference criterion.  A remaining
+    // kNoiseOnly verdict is a refusal, even if its mass is small relative
+    // to the gap: no magnitude bound is known for the ignored columns.
+    // The former relative-mass extension accepted a feasible LP with a
+    // basic variable equal to 2^31 (TestEkkGates case 6).  Refinement keeps
+    // its benefit when it removes the objection; it cannot waive one.
     row_ep.clear();
     for (const auto& e : ep_in) {
       row_ep.array[e.first] = e.second;
@@ -5800,9 +5794,6 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
     }
     unitBtranIterativeRefinement(row_out, row_ep);
     verdict = assess(row_ep, true, noise_mass, proof_gap);
-    if (verdict == kNoiseOnly &&
-        noise_mass <= options_->small_matrix_value * proof_gap)
-      verdict = kProved;
     if (verdict == kProved)
       ++proof_noise_verified_;
     else

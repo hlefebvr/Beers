@@ -214,10 +214,13 @@ acceptance; the objective-bound change skips only a previously refuted check:
   makes the row taboo and rebuilds, so one infeasible LP ran thousands of rounds. A proof
   refuted only through such noise-sized entries (`small_matrix_value * max(1, max |proof
   entry|)`, infinite bound in the entry's direction; finite-bound entries always count) is
-  re-assessed from a once-refined ray: it must then meet the reference criterion, or fail
-  it only through basic noise of mass at most `small_matrix_value` x its gap, which
-  certifies infeasibility for every point whose noise columns stay below 1e9 in
-  magnitude. Anything else still refutes the proof (audit item 6, A4 2026-10-23).
+  re-assessed from a once-refined ray: it must then meet the reference criterion.
+  Remaining basic noise still refutes the proof. This deliberately differs from donor
+  `1cec87538`, whose relative noise-mass/gap allowance accepted an exactly feasible
+  LP with a free basic variable equal to 2^31. That rule only excluded points of
+  bounded magnitude, which does not establish infeasibility for unbounded columns.
+  `hbs_unit_ekk_gates` retains the large-basic feasible control and cases where genuine
+  refinement succeeds; the residual-noise case is now refused.
 - `HBS_EKK_OBJBOUND_SAMESTATE` (default on). After a refuted exact objective-bound check,
   a recheck at the same iteration count and the same updated dual objective is skipped:
   its result is known. Those rounds re-entered the check up to 61 times per iteration.
