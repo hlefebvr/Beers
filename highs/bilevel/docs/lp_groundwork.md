@@ -202,8 +202,9 @@ Free-format MPS parsing, unrelated to bilevel except that large instances made i
 
 ## 9. Dual phase 2 on refuted infeasibility proofs — `HEkk.cpp`, `HEkkDual.{h,cpp}`
 
-Two behaviours that changed nothing about results but cost seconds on one degenerate LP
-family (eil33-2 complementarity-RINS search LPs, R8 2026-10-20):
+Two changes motivated by repeated work on a degenerate LP family (eil33-2
+complementarity-RINS search LPs, R8 2026-10-20). The proof rule changes numerical
+acceptance; the objective-bound change skips only a previously refuted check:
 
 - `HBS_EKK_PROOF_BASIC_NOISE` (default on). A possibly-dual-unbounded step is accepted
   only with a proof of primal infeasibility, y^T A x >= y^T b with y = e_p^T B^-1. Every
