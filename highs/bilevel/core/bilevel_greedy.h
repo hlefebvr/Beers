@@ -139,15 +139,6 @@ namespace highs::bilevel
         Count sel_ok() const { return sel_ok_; }
         Count sel_fallback() const { return sel_fallback_; }
 
-        /// A full primal point (x AND y, in the KKT model's column order) to
-        /// warm-start the FIRST follower solve from.  The caller has one: the
-        /// root LP point the hook publishes carries the follower coordinates
-        /// as well as the leader ones, and it satisfies the lower-level rows
-        /// at its own x, so at seed_relax it is a feasible point of the
-        /// follower LP rather than a guess.  Ignored once the first solve has
-        /// happened -- from then on the model's own basis is strictly better,
-        /// and setSolution would destroy it.
-        void set_warm_point(const std::vector<Real>& xy);
 
         // From a leader point `leader0` (values over the UL columns -- e.g. the
         // relaxation/node point, or all zero at the root): complete it to the
@@ -416,10 +407,6 @@ namespace highs::bilevel
         IntValue foll_presolve_mode_ = IntValue(1);
         /// what the option is actually set to right now on foll_
         bool foll_presolve_on_ = false;
-        /// HBS_GREEDY_FOLL_WARMSTART
-        bool warm_enabled_ = false;   // matches the ctor and the doc
-        /// full primal point for the first solve (see set_warm_point)
-        std::vector<Real> warm_xy_;
         /// C1.d commits, as handed over (see DomShift).  extract_duals
         /// aggregates the duals; the LP itself is left alone.
         std::vector<DomShift> dom_shift_;

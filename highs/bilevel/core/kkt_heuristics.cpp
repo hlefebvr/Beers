@@ -2862,15 +2862,6 @@ namespace highs::bilevel
         std::vector<Real> leader(r_.data_.ul_num_primal_vars, Real(0));
         for (Index v = 0; v < r_.data_.ul_num_primal_vars; ++v)
           leader[v] = data_out->mip_solution[v];
-        // The published point carries the FOLLOWER coordinates too, and they
-        // satisfy the lower-level rows at this very leader -- so they are a
-        // feasible starting point for the follower LP, not a guess.  Hand
-        // them over for the (cold) first follower solve; the engine ignores
-        // them afterwards (see BilevelGreedy::set_warm_point).
-        r_.heur_.greedy_->set_warm_point(std::vector<Real>(
-          data_out->mip_solution.begin(),
-          data_out->mip_solution.begin() + r_.data_.num_primal_vars));
-
         // BUDGET.  The COMPLETION is UNCAPPED: bounded by the wall deadline
         // (and the effort left) and by nothing else.  It is one follower LP
         // at one seed, so it cannot expand to fill a budget -- and a follower
