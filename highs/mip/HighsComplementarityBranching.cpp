@@ -443,7 +443,7 @@ struct FaceCanonCounters {
   long long viol_face = 0, resolved = 0, incumbents = 0, prunes = 0,
             fallback = 0, used = 0;
   ~FaceCanonCounters() {
-    if (lp.calls == 0) return;
+    if (lp.calls == 0 || !std::getenv("HBS_FACE_CANON_STATS")) return;
     std::fprintf(stdout,
                  "[face-canon] calls %lld ok %lld iters %lld fail_status %lld "
                  "fail_obj %lld seconds %.3f setup %.3f rebuilds %lld viol_face %lld used %lld "
@@ -465,6 +465,11 @@ int faceTrialEnvInt(const char* name, int dflt) {
 }
 // Deterministic weight in [1, 2) from an index and a purpose.
 double faceCanonHash(uint64_t a, uint64_t b) {
+  static const uint64_t salt = [] {
+    const char* e = std::getenv("HBS_FACE_CANON_SALT");
+    return e ? (uint64_t)std::atoll(e) : (uint64_t)0;
+  }();
+  b += salt * 0xD1B54A32D192ED03ull;
   uint64_t h = a * 0x9E3779B97F4A7C15ull ^ (b + 0x632BE59BD9B4E019ull);
   h ^= h >> 31;
   h *= 0xBF58476D1CE4E5B9ull;
@@ -477,8 +482,29 @@ double faceCanonHash(uint64_t a, uint64_t b) {
 // only.  The generic weights make ties on the face unlikely; they do not
 // guarantee a unique minimiser (face identification from approximate duals
 // and the LP tolerances decide the rest; docs: branching_policies.md).
+struct FaceCostCache {
+  const void* mipdata = nullptr;
+  HighsInt restarts = -1, ncol = -1;
+  int mode = -1;
+  size_t pairs = 0, row_pairs = 0, ar = 0;
+  std::vector<double> cost;
+  bool matches(const HighsMipSolver& ms, HighsInt n, int md) const {
+    const HighsMipSolverData& d = *ms.mipdata_;
+    return mipdata == &d && restarts == d.numRestarts && ncol == n && mode == md &&
+           pairs == ms.model_->bilevel_.pairs.size() &&
+           row_pairs == ms.model_->bilevel_.row_pairs.size() &&
+           ar == d.ARindex_.size() && cost.size() == (size_t)n;
+  }
+  void key(const HighsMipSolver& ms, HighsInt n, int md) {
+    const HighsMipSolverData& d = *ms.mipdata_;
+    mipdata = &d; restarts = d.numRestarts; ncol = n; mode = md;
+    pairs = ms.model_->bilevel_.pairs.size();
+    row_pairs = ms.model_->bilevel_.row_pairs.size(); ar = d.ARindex_.size();
+  }
+};
 bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp,
-                    HighsInt ncol, int mode, std::vector<double>& out) {
+                    HighsInt ncol, int mode, std::vector<double>& out,
+                    FaceCostCache* cache = nullptr) {
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
   static const double eps = [] {
     const char* e = std::getenv("HBS_FACE_CANON_EPS");
@@ -488,6 +514,8 @@ bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp
     const char* e = std::getenv("HBS_FACE_CANON_DTOL");
     return e ? std::atof(e) : 1e-7;
   }();
+  if (cache && cache->matches(mipsolver, ncol, mode))
+    return lp.faceOptimum(cache->cost, dtol, out, faceCanonStats().lp);
   const auto& glb = mipsolver.model_->col_lower_;
   const auto& gub = mipsolver.model_->col_upper_;
   auto dir = [&](HighsInt j) {
@@ -522,6 +550,11 @@ bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp
           cost[mipdata.ARindex_[q]] += w * mipdata.ARvalue_[q];
     }
     if (!primal_only) cost[p.second] += dir(p.second) * faceCanonHash(k, 4);
+  }
+  if (cache) {
+    cache->key(mipsolver, ncol, mode);
+    cache->cost = std::move(cost);
+    return lp.faceOptimum(cache->cost, dtol, out, faceCanonStats().lp);
   }
   return lp.faceOptimum(cost, dtol, out, faceCanonStats().lp);
 }
@@ -584,6 +617,8 @@ class FaceCanonicalStrategy : public ComplementarityBranchingPointStrategy {
   int mode_;
   HighsComplBranchPoint::Cleanup cleanup_;
   std::vector<double> point_;
+  FaceCostCache cost_cache_;
+  bool decided_point_ = false;
 };
 
 bool faceCanonTrialEnv() {
@@ -645,11 +680,13 @@ void FaceCanonicalStrategy::decide(const HighsComplBranchPointContext& ctx) {
   }
   if (ndense < mindense) on = false;
   HighsInt nviol_face = -1;
+  decided_point_ = false;
   if (on || std::getenv("HBS_FACE_CANON_AUTO_PROBE")) {
-    std::vector<double> fs;
     if (faceCanonPoint(mipsolver, *ctx.lp, (HighsInt)ctx.node_point.size(),
-                       mode_, fs))
-      nviol_face = countViolatedPairs(mipdata, fs, ctx.localdom);
+                       mode_, point_, &cost_cache_)) {
+      nviol_face = countViolatedPairs(mipdata, point_, ctx.localdom);
+      decided_point_ = true;
+    }
   }
   // Refined selector (ratio > 0): face excess >= ratio: on; else, with
   // HBS_FACE_CANON_AUTO_TRIAL_RATIO > 0 and face excess >= that: a
@@ -688,8 +725,11 @@ HighsComplBranchPoint FaceCanonicalStrategy::prepare(
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
   HighsComplBranchPointSolveState& ss = ctx.solve_state;
   const bool lp_optimal = ctx.lp->optimal();
-  if (auto_select_ && ss.decision < 0 && !ctx.in_heuristic && lp_optimal)
+  bool decided_here = false;
+  if (auto_select_ && ss.decision < 0 && !ctx.in_heuristic && lp_optimal) {
     decide(ctx);
+    decided_here = decided_point_;
+  }
   if (auto_select_ && ss.decision <= 0) return bp;
   static const int fc_maxdepth = [] {
     const char* e = std::getenv("HBS_FACE_CANON_MAXDEPTH");
@@ -711,24 +751,28 @@ HighsComplBranchPoint FaceCanonicalStrategy::prepare(
     ++fcs.gated;
     return bp;
   }
-  if (!faceCanonPoint(mipsolver, *ctx.lp, (HighsInt)ctx.node_point.size(),
-                      mode_, point_))
+  if (!decided_here &&
+      !faceCanonPoint(mipsolver, *ctx.lp, (HighsInt)ctx.node_point.size(),
+                      mode_, point_, &cost_cache_))
     return bp;
+  static const bool full_count = std::getenv("HBS_FACE_CANON_STATS") != nullptr;
   HighsInt nviol = 0, nraw = 0, nsym = 0;
-  for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
-    const auto pv = mipdata.complementarityPairValue(i, point_, &ctx.localdom);
-    const bool vf = pv.valid && pv.violation > mipdata.feastol;
-    const auto pr =
-        mipdata.complementarityPairValue(i, ctx.node_point, &ctx.localdom);
-    const bool vr = pr.valid && pr.violation > mipdata.feastol;
-    nviol += vf;
-    nraw += vr;
-    nsym += vf != vr;
+  if (full_count || ss.trial_pending) {
+    for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
+      const auto pv = mipdata.complementarityPairValue(i, point_, &ctx.localdom);
+      const bool vf = pv.valid && pv.violation > mipdata.feastol;
+      const auto pr = mipdata.complementarityPairValue(i, ctx.node_point, &ctx.localdom);
+      const bool vr = pr.valid && pr.violation > mipdata.feastol;
+      nviol += vf; nraw += vr; nsym += vf != vr;
+    }
+    fcs.viol_raw += nraw; fcs.symdiff += nsym;
+    fcs.setdiff_calls += nsym > 0; fcs.viol_face += nviol;
+  } else {
+    for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
+      const auto pv = mipdata.complementarityPairValue(i, point_, &ctx.localdom);
+      if (pv.valid && pv.violation > mipdata.feastol) { nviol = 1; break; }
+    }
   }
-  fcs.viol_raw += nraw;
-  fcs.symdiff += nsym;
-  fcs.setdiff_calls += nsym > 0;
-  fcs.viol_face += nviol;
   if (ss.trial_pending) {
     static const int tn = faceTrialEnvInt("HBS_FACE_TRIAL_NODES", 20);
     static const double tr = [] {

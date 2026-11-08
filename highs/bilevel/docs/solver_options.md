@@ -860,4 +860,6 @@ path, and that path is deleted.
 
 `HBS_LAMBDA_PROBE_SURVIVOR_SKIP` defaults to 3: skip costly deep survivors from an ancestor, with an age limit of 250 and mean-work gate of 128. Set it to 0 to disable; `_SURVIVOR_AGE` and `_SURVIVOR_MINWORK` override those gates.
 
-`HBS_PIN_FACE_START` controls generic native face-LP starts: default 1 starts from the node basis after a search jump or large face change, with a bounded primal solve and warm dual fallback; 0 always uses the previous face basis.
+`HBS_PIN_FACE_START` controls face-LP starts on the selected LP backend: default 1 starts from the node basis after a search jump or large face change, with a bounded primal solve and warm dual fallback; 0 always uses the previous face basis.
+
+`HBS_FACE_CANON_SALT` changes the deterministic objective weights (default 0); `HBS_FACE_CANON_STATS` prints face-strategy diagnostics.

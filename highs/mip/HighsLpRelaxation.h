@@ -329,6 +329,9 @@ class HighsLpRelaxation {
   HighsInt face_prev_depth_ = -1;
   bool face_start_off_ = false;
   std::unique_ptr<LpSolverInterface> face_lp_;
+  std::vector<LpIndex> face_edit_index_, face_redit_index_;
+  std::vector<double> face_edit_lower_, face_edit_upper_;
+  std::vector<double> face_redit_lower_, face_redit_upper_;
   std::vector<std::pair<HighsInt, HighsInt>> face_sig_rows_;
   int64_t face_sig_nnz_ = -1;
   std::vector<double> face_col_lower_, face_col_upper_, face_row_lower_,

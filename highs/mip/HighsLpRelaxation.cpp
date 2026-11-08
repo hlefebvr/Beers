@@ -327,17 +327,33 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
       }
     }
   } else {
-    const double* old_cl = face.colLowerData();
-    const double* old_cu = face.colUpperData();
-    const double* old_rl = face.rowLowerData();
-    const double* old_ru = face.rowUpperData();
-    for (HighsInt j = 0; j < ncol; ++j) edits += old_cl[j] != cl[j] || old_cu[j] != cu[j];
-    for (HighsInt i = 0; i < nrow; ++i) edits += old_rl[i] != rl[i] || old_ru[i] != ru[i];
+    // Collect sparse bound edits before changing the LP so the start rule
+    // can compare their count with the face size and save the old basis.
+    for (int pass = 0; pass < 2; ++pass) {
+      const HighsInt dim = pass == 0 ? ncol : nrow;
+      const double* lo0 = pass == 0 ? face.colLowerData() : face.rowLowerData();
+      const double* up0 = pass == 0 ? face.colUpperData() : face.rowUpperData();
+      const auto& lo = pass == 0 ? cl : rl;
+      const auto& up = pass == 0 ? cu : ru;
+      auto& ix = pass == 0 ? face_edit_index_ : face_redit_index_;
+      auto& el = pass == 0 ? face_edit_lower_ : face_redit_lower_;
+      auto& eu = pass == 0 ? face_edit_upper_ : face_redit_upper_;
+      ix.clear(); el.clear(); eu.clear();
+      for (HighsInt k = 0; k < dim; ++k)
+        if (lo[k] != lo0[k] || up[k] != up0[k]) {
+          ix.push_back((LpIndex)k); el.push_back(lo[k]); eu.push_back(up[k]);
+        }
+    }
+    edits = (HighsInt)(face_edit_index_.size() + face_redit_index_.size());
     node_start = start_rule == 1 && !face_start_off_ && lpsolver->basisValid() &&
                  (jump || 4 * (int64_t)edits > (int64_t)ncol + nrow);
     if (node_start) face.getBasis(previous_basis);
-    ready = (ncol == 0 || face.changeColBoundsRange(0, ncol - 1, cl.data(), cu.data()) != LpReturn::kError) &&
-            (nrow == 0 || face.changeRowBoundsRange(0, nrow - 1, rl.data(), ru.data()) != LpReturn::kError);
+    ready = (face_edit_index_.empty() ||
+             face.changeColBounds((LpIndex)face_edit_index_.size(), face_edit_index_.data(),
+                                  face_edit_lower_.data(), face_edit_upper_.data()) != LpReturn::kError) &&
+            (face_redit_index_.empty() ||
+             face.changeRowBounds((LpIndex)face_redit_index_.size(), face_redit_index_.data(),
+                                  face_redit_lower_.data(), face_redit_upper_.data()) != LpReturn::kError);
   }
   bool ok = false;
   if (ready) {
@@ -355,7 +371,13 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
       request.work_deadline = face.effort() + std::max(0.0, work_deadline_ - lpsolver->effort());
     if (node_start) {
       LpBasis basis;
-      if (lpsolver->getBasis(basis) != LpReturn::kError && face.setBasis(basis) != LpReturn::kError) {
+      basis.valid = true;
+      basis.exact = true;
+      basis.col_status.resize(ncol);
+      basis.row_status.resize(nrow);
+      for (HighsInt j = 0; j < ncol; ++j) basis.col_status[j] = lpsolver->colBasisStatus(j);
+      for (HighsInt i = 0; i < nrow; ++i) basis.row_status[i] = lpsolver->rowBasisStatus(i);
+      if (face.setBasis(basis) != LpReturn::kError) {
         request.method = LpMethod::kPrimalSimplex;
         request.iteration_limit = std::min<LpCount>(iteration_limit, 1000);
       } else node_start = false;
