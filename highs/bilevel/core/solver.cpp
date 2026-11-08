@@ -360,7 +360,6 @@ HiGHSBilevelSolver::setup_heuristics(const Options& options,
           padm_opts.bnb_time_limit  = options.time_limit();
           padm_opts.nominal_time_limit = options.time_limit();
           padm_opts.threads         = configured_threads();
-          padm_opts.ipm_init        = options.padm_ipm_init();
           padm_opts.seed_primal     = options.padm_seed_primal();
           padm_opts.node_freq       = options.padm_node_freq();
           padm_opts.node_min_depth  = options.padm_node_min_depth();

@@ -92,7 +92,6 @@ namespace highs::bilevel::core
         //< with machine load; in deterministic mode the two are equal.
         Real  nominal_time_limit = Real(3600);
         Count threads         = Count(1);
-        bool  ipm_init        = false;    //< barrier for each model's first solve
         bool  seed_primal     = false;    //< seed root (x,y), open with the 2nd problem
         int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = root only)
         int   node_min_depth  = 0;        //< nodes shallower than this neither fire nor count

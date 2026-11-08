@@ -92,7 +92,6 @@ namespace highs::bilevel
       Real          objective_cut_rel_eps()        const { return objective_cut_rel_eps_; }
       Count         stalled_penalty_jump()         const { return stalled_penalty_jump_; }
       bool          compute_hpr_bound()            const { return compute_hpr_bound_; }
-      bool          ipm_init()                     const { return ipm_init_; }
       /// Suppress the run's std::cout progress lines.  The root heuristics
       /// normally swallow them through a CoutSilencer on the calling
       /// thread; a run on another thread (the root PADM lanes) must not
@@ -108,8 +107,7 @@ namespace highs::bilevel
       /// finishes and is only then judged against the budget, changing its
       /// result.  A MIP
       /// 1st block cannot be tick-clamped (PadmReformulation::solve_1st)
-      /// and keeps its wall time limit, and a barrier solve (ipm_init,
-      /// PADM_IPM_INIT) counts no ticks, so neither is bounded by it.
+      /// and keeps its wall time limit, so it is not bounded by it.
       bool          clamp_every_solve()            const { return clamp_every_solve_; }
       /// Multiplier on the remaining budget that clamp_every_solve() grants
       /// each block solve: a solve is interrupted once it has spent
@@ -194,8 +192,6 @@ namespace highs::bilevel
       Options& compute_hpr_bound(bool compute_hpr_bound)
       { compute_hpr_bound_ = compute_hpr_bound; return *this; }
 
-      Options& ipm_init(bool ipm_init)
-      { ipm_init_ = ipm_init; return *this; }
 
       Options& quiet(bool quiet)
       { quiet_ = quiet; return *this; }
@@ -232,7 +228,6 @@ namespace highs::bilevel
 	objective_cut_rel_eps_        = Real(1e-2);
 	stalled_penalty_jump_         = IntValue(3);
 	compute_hpr_bound_            = true;
-	ipm_init_                     = false;
 	quiet_                        = false;
 	clamp_every_solve_            = false;
 	clamp_factor_                 = 1.0;
@@ -294,7 +289,6 @@ namespace highs::bilevel
 
       /// Solve each model's first (cold) solve by barrier; the crossover
       /// basis then warm-starts the primal-simplex re-solves.
-      bool ipm_init_;
 
       /// No std::cout output (see quiet()).
       bool quiet_;

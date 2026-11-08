@@ -2424,7 +2424,6 @@ namespace highs::bilevel
           .initial_penalty_param(penalty0)
           .terminate_first_feasible(r_.heur_.padm_opts_.mode == 1)
           .objective_cut(r_.heur_.padm_opts_.mode == 3)
-          .ipm_init(r_.heur_.padm_opts_.ipm_init)
           // bounding is the B&B host's job
           .compute_hpr_bound(false)
           .probe_tick_limit(probe_ticks)

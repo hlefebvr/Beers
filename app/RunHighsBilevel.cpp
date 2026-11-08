@@ -191,7 +191,6 @@ main(int argc, char** argv)
   // (mode sweeps: docs/heuristics.md)
   int         padm_mode = 3;
   double      padm_penalty = 0.0;  // 0 = scale-aware default
-  bool        padm_ipm_init = false;
   // primal seed (root x,y first, exact LL duals second) matches how the
   // standalone PADM opens its alternation
   bool        padm_seed_primal = true;
@@ -490,8 +489,6 @@ main(int argc, char** argv)
   // boolean/integer knobs go through hbs_env_on/hbs_env_int so "off"/"on"
   // words and "=0" behave consistently (defaulting to the CLI value when
   // the variable is unset)
-  padm_ipm_init =
-    highs::bilevel::util::hbs_env_on("HBS_PADM_IPM", padm_ipm_init);
   if (const char* ps = std::getenv("HBS_PADM_SEED"))
     padm_seed_primal = std::string(ps) != "dual";
   padm_node_freq =
@@ -541,7 +538,6 @@ main(int argc, char** argv)
         .complementarity_node_cuts(complementarity_node_cuts)
         .padm_mode(padm_mode)
         .padm_penalty(padm_penalty)
-        .padm_ipm_init(padm_ipm_init)
         .padm_seed_primal(padm_seed_primal)
         .padm_node_freq(padm_node_freq)
         .padm_node_min_depth(padm_node_min_depth)

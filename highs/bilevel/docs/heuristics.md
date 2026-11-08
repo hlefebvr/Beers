@@ -236,7 +236,7 @@ Mechanism:
   lane's completion.  **A lane's result is a function of its tick budget
   only; the wall cap is a safety net at 2x the budget and a lane it cuts
   contributes nothing.**  MIP 1st blocks (certified integer leader
-  columns) and IPM init (`HBS_PADM_IPM` / `PADM_IPM_INIT`) count no ticks;
+  columns) count no ticks;
   such a lane is bounded by the wall safety net only; if it completes on
   its own its point is kept (deterministic), if the net cuts it the point
   is dropped (rndgraph-80_1-3-3_007, a binary SD-exact leader: the lane

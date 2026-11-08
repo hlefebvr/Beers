@@ -79,23 +79,6 @@ PadmReformulation::build_models()
 
 	build_2nd();
 
-	// experiment: barrier for the cold initial solves (PADM_IPM_INIT=1);
-	// use_primal_simplex() switches back to simplex for the warm re-solves.
-	//
-	// IPM-init knob semantics (single-sourced here and in use_ipm_init):
-	// PADM_IPM_INIT is the PERMANENT build-time switch (both models start
-	// on barrier); options.ipm_init()/HBS_PADM_IPM instead routes through
-	// use_ipm_init(), whose first-solve-only ipm_pending flags WIN from
-	// the first solve onward (solve_1st/solve_2nd force LP_METHOD back to
-	// primal simplex after that first barrier solve).  Both env gates are
-	// parsed by hbs_env_on, so "=0"/"off" DISABLES them (a bare presence
-	// test used to treat "=0" as enabled).
-	if (::highs::bilevel::util::hbs_env_on("PADM_IPM_INIT", false))
-	  {
-	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
-	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
-	  }
-
 	// diagnostics: enable solver logging via environment variable --
 	// never on a quiet instance (set_quiet), whose output stays off
 	if (quiet_)
@@ -174,12 +157,6 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
 	// a real solve supersedes an externally seeded 1st-block solution
 	seeded_1st_.clear();
-	if (ipm_pending_1st_)
-	  {
-	    // cold first solve by barrier (crossover yields the basis the
-	    // primal-simplex re-solves warm-start from)
-	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
-	  }
 	// Highs reads time_limit against the model's CUMULATIVE run clock
 	// (determinism.md, #27), and this model persists across solves and
 	// node-PADM runs: a bare per-solve limit refuses every solve once
@@ -214,11 +191,6 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	    && ::highs::bilevel::util::hgs_status_or(model_1st_, MIPSolverExitCode::NUMERIC)
 		 == MIPSolverExitCode::OPTIMAL)
 	  mip_start_1st_ = model_1st_.getSolution().col_value;
-	if (ipm_pending_1st_)
-	  {
-	    ::highs::bilevel::util::hgs_param(model_1st_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
-	    ipm_pending_1st_ = false;
-	  }
 
 	// NUMERIC, not a throw: an unmappable sub-solve status must not
 	// unwind past padm_root_giveup and take a standing incumbent with
@@ -236,10 +208,6 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	if (time_limit <= kMinSolveSecs) return MIPSolverExitCode::TIME_LIMIT;
 	// a real solve supersedes an externally seeded 2nd-block solution
 	seeded_2nd_.clear();
-	if (ipm_pending_2nd_)
-	  {
-	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(3), false);
-	  }
 	// see solve_1st: the limit is offset by the cumulative run clock
 	::highs::bilevel::util::hgs_param(model_2nd_, util::SolverRealParam::TIME_LIMIT,
 					  Real(model_2nd_.getRunTime()) + Real(time_limit), false);
@@ -258,11 +226,6 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	if (tick_clamp > 0.0 && !stop_requested()
 	    && model_2nd_.getModelStatus() == HighsModelStatus::kInterrupt)
 	  ++clamp_hits_;
-	if (ipm_pending_2nd_)
-	  {
-	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
-	    ipm_pending_2nd_ = false;
-	  }
 
 	// NUMERIC, not a throw: an unmappable sub-solve status must not
 	// unwind past padm_root_giveup and take a standing incumbent with
@@ -271,13 +234,6 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	// See backlog 3.11.
 	return ::highs::bilevel::util::hgs_status_or(
 	  model_2nd_, MIPSolverExitCode::NUMERIC);
-      }
-
-void
-PadmReformulation::use_ipm_init()
-      {
-	ipm_pending_1st_ = true;
-	ipm_pending_2nd_ = true;
       }
 
 void
