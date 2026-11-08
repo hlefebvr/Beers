@@ -419,6 +419,7 @@ that gate has never removed anything in practice.
 |---|---|---|---|---|---|
 | `HBS_DETERMINISTIC` | bilevel driver and budgets | historical measurements below predate the completed policy | Backend-local repeatability; no cross-backend budget calibration or new performance claim | `0` uses wall budgets and existing parallel paths, **default 1** | Serial algorithm scheduling after thread/parallel overrides; backend work caps and pools independent of preparation/phase wall time. Fixed build/backend/seed/settings repeat before the global hard wall deadline binds. User callbacks must themselves be deterministic. Optional `HBS_SLATER` refuses this mode. [Contract and history](determinism.md) |
 | `HBS_TICKS_PER_SEC` | deterministic budgets | historical HEkk calibration | That calibration does not apply to the pristine upstream public-API proxy; cross-backend comparability is deferred | finite positive float, **default 2.1e8** | Policy work units per nominal budget second. Specialized HiGHS and CPLEX retain existing units; pristine upstream has backend-local admissions/iteration/poll charges. |
+| `HBS_PADM_TICKS_PER_NZ` | every PADM LP block solve (root, lanes, nodes) | T1 (2026-10-19): nw04-0.100000 node PADM 165 s wall charged 0.33 effort-s before, effort/wall 1.0-1.3 after; panel trees unchanged (drayage, neos-1337307, cap6000, xuLarge1000-1, bmilplib_410_10, general30, interKP) | **default 0.5**; `0` = native ticks only (pre-2026-10-19 charge) | non-negative float | Work floor per simplex iteration of a PADM block, in synthetic ticks per matrix nonzero. Each block solve is charged max(native ticks, iterations x floor), in `synthetic_ticks()` and in the per-solve tick clamp. Native ticks leave PRICE/CHUZC free, which is nearly all the work on a wide block. MIP 1st blocks stay uncharged. [Determinism](determinism.md) |
 
 ### Root complementarity probe internals (`mip/HighsMipSolverData.cpp`, `ProbeEnvConfig`)
 
@@ -700,6 +701,7 @@ so the first four rows below tune the LIVE DEFAULT path.
 | `PADM_DUAL_RESOLVE` | PADM sub-solves run (`-P` != `off`, i.e. the default) | never set in any of the 157 recorded runs | no measurement recorded | set/unset | Use dual simplex for warm re-solves (default: primal from warm basis) |
 | `PADM_IPM_INIT` | PADM sub-solves run | never set in any of the 157 recorded runs | duplicates what `HBS_PADM_IPM` reaches through the CLI option — two independent env gates for one effect; keep one | set/unset | Barrier for the cold initial solves; warm re-solves stay simplex |
 | `PADM_SOLVER_LOG` | PADM sub-solves run | never set in any of the 157 recorded runs | print-only | set/unset | Enable solver logging in the PADM sub-solves. **Since 2026-09-14 this is the ONLY route to it** -- `-V` no longer forwards verbosity to the PADM blocks. Applied in `build_models()`, after `configure_models()` has set the flag off, so it still overrides. Expect a full HiGHS banner per ADM iteration per block: ~60 banners on a 20 s 2AP05-13 run, tens of thousands on a 600 s run with node-level PADM. Not on the root PADM lanes (`HBS_PADM_LANES`): a lane instance is quiet (`PadmReformulation::set_quiet`), skips the `[padm-debug]` dump and keeps both models' output off, since it runs off the MIP thread and must not write `std::cout` |
+| `HBS_PADM_SUBSOLVE_TRACE` | PADM LP block solves | T1 2026-10-19 | print-only | set/unset | One stderr `[padm-sub]` line per LP block solve: block size, status, iterations, wall, native ticks and the iteration floor charged |
 
 ## Appendix A -- parsing traps (reported 2026-09-10; most fixed 2026-09-20)
 
@@ -851,3 +853,5 @@ solved and ~1.3x faster than the lazy separator over 434 curated instances
 at 300s. -R was later kept as an accepted no-op, and is now REJECTED as an
 invalid option (removed with -X).  Since 2026-09 the block is UNCONDITIONAL: --no-initial-vis (-X) opted back out to the lazy
 path, and that path is deleted.
+
+`HBS_PADM_PRICING_FLOOR` sets the PADM per-iteration pricing work floor; the default is 0.5 ticks per matrix nonzero.

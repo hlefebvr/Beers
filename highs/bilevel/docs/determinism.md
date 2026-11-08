@@ -116,6 +116,12 @@ caller's time limit.
 
 max_iteration(20) bounds the alternations, but the time limit is frequently the binding stop: simply removing it cost interdiction45-3 +24% time and +72% nodes. Deterministic mode therefore replaces it with an equivalent budget -- the same seconds converted to synthetic ticks, which is what PADM then stops on.
 
+## PADM block solves: per-iteration work floor (T1, 2026-10-19)
+
+Native ticks count factor solves only; PRICE and CHUZC are free. A PADM block whose basis is tiny and whose rows are long is therefore almost uncharged: nw04-0.100000's 1st block (37 rows, 87482 columns, 724k nonzeros) charged 2950 ticks per primal iteration against 1.65 ms of wall (3.5e5 ticks at the 2.1e8/s policy rate). A node PADM run with a 14.5 s budget let one block LP run 109618 iterations (165 s wall, charged 0.33 s), because the terminator reads the budget only between block solves. With `HBS_PIN_NODE_LP=1` that one run cost 64% of the B&B wall and left 1025 nodes against 3056 with native node LPs.
+
+Each LP block solve is now charged max(native ticks, iterations x `HBS_PADM_TICKS_PER_NZ` x nnz(A)), default 0.5 ticks per nonzero, which is the low end of the measured 0.47-1.55 over the PADM blocks of 16 instances. The per-solve clamp uses the same measure, and node PADM clamps every block solve to the run's remaining budget (`clamp_every_solve`). After the fix, node PADM effort tracks wall within 1.0-1.3x on nw04. Two parts of the work remain uncharged. A MIP 1st block (imposed integrality) solves its LPs on internal instances the outer counter never sees. Some primal solves have a per-iteration cost the nonzero count does not explain: neos-1337307_0_100 had one block LP at 531 us/iteration against 128 us normally, charged 2.0 effort-s for 12.9 s wall.
+
 ## Flat nominal pool charge: dead end (from kkt_reformulation.h, padm_run_node)
 
 A flat nominal charge per node-PADM run was tried first and was badly wrong: real node-PADM runs cost ~5e-4 s, so charging 1 s each drained the 15 s pool after a handful of runs (10 runs -> 6) and changed the search far more than the nondeterminism it was meant to remove. ticks_used() is measured, proportional to real cost, and reproducible.
