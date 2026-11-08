@@ -469,6 +469,14 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
   return true;
 }
 
+static bool cleanupBackoff() {
+  static const bool on = [] {
+    const char* e = std::getenv("HBS_LAMBDA_CLEANUP_BACKOFF");
+    return !e || std::atoi(e) != 0;
+  }();
+  return on;
+}
+
 HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     const HighsMipSolverData& mipdata, const HighsDomain& localdom,
     const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
@@ -489,6 +497,10 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     if (pv[i].valid && pv[i].violation > feastol) ++num_violated;
   }
   if (num_violated == 0) return Result::kFallback;
+  if (cleanupBackoff() && worker.skip_left > 0) {
+    --worker.skip_left;
+    return Result::kFallback;
+  }
 
   ++calls_;
   pairs_violated_ += num_violated;
@@ -737,6 +749,17 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   solve(LpStart::kWarm, result);
   lp_iters_ += lastRunIters(result);
   LpReturn run_status = LpReturn::kOk;
+  if (cleanupBackoff() && !worker.clamp &&
+      (result.status == LpStatus::kIterationLimit ||
+       result.status == LpStatus::kTimeLimit)) {
+    worker.futile_streak = std::min(worker.futile_streak + 1, 10);
+    worker.skip_left = ((int64_t)1 << worker.futile_streak) - 1;
+    ++fallbacks_;
+    ++fallback_iterlimit_;
+    time_ += mipdata.mipsolver.timer_.read() - t0;
+    return Result::kFallback;
+  }
+  if (result.status == LpStatus::kOptimal) worker.futile_streak = 0;
   if (result.status != LpStatus::kOptimal) {
     // The persistent warm basis degrades under the stream of exact ub=0
     // fixings (observed as kUnknown verdicts on a 106-column LP that is

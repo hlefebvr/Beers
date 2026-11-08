@@ -855,3 +855,5 @@ invalid option (removed with -X).  Since 2026-09 the block is UNCONDITIONAL: --n
 path, and that path is deleted.
 
 `HBS_PADM_TICKS_PER_NZ` sets the PADM per-iteration pricing work floor; the default is 0.5 ticks per matrix nonzero.
+
+`HBS_LAMBDA_CLEANUP_BACKOFF` defaults to 1. A time- or iteration-limited warm cleanup skips its cold retry and exponentially backs off subsequent calls; 0 disables this policy.
