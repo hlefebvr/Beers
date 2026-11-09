@@ -35,6 +35,12 @@ if(BUILD_BILEVEL)
   add_test(NAME hbs_unit_ekk_gates_samestate_off COMMAND hbs-test-ekk-gates)
   set_tests_properties(hbs_unit_ekk_gates_samestate_off PROPERTIES
     ENVIRONMENT "HBS_EKK_OBJBOUND_SAMESTATE=0")
+  add_executable(hbs-test-recovery-budget TestRecoveryBudget.cpp)
+  target_link_libraries(hbs-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(hbs-test-recovery-budget PRIVATE cxx_std_17)
+  target_compile_definitions(hbs-test-recovery-budget PRIVATE
+    HBS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
+  add_test(NAME hbs_unit_recovery_budget COMMAND hbs-test-recovery-budget)
   add_executable(hbs-test-heuristic-budget TestHeuristicBudget.cpp)
   target_link_libraries(hbs-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(hbs-test-heuristic-budget PRIVATE cxx_std_17)
