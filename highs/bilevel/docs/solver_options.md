@@ -654,6 +654,17 @@ so the first four rows below tune the LIVE DEFAULT path.
 
 ## Removed options
 
+The retired experiment cleanup also removes the C++ interfaces
+`core::Options::padm_ipm_init` / `padm_node_min_depth`,
+`padm::Options::ipm_init`, `PadmReformulation::use_ipm_init`,
+`BilevelGreedy::set_warm_point` /
+`set_single_seed`, `KktReformulation::compute_slater_dual_bounds`, and
+`CapacityBoundProvider` / `select_capacity_provider`. Callers should remove
+these opt-in settings; PADM uses simplex initialization, node publications
+have no global minimum-depth filter, greedy completion uses the supplied
+leader seed, and static SD bounds use the reachability provider. User
+heuristics retain their individual `node_min_depth` schedule.
+
 | Removed | When | Why |
 |---|---|---|
 | `HBS_PADM_LOCAL`, `HBS_PADM_NODE_PATTERN`, `PADM_LOCAL` (and with them `PadmReformulation::set_trust_region` / `apply_incumbent_pattern`, `Options::local_improvement` / `trust_region_radius` / `recover_localization`) | 2026-08-10 | **Improvement-round localization: measured to add nothing.** The options' own docs had been asking for a full-set benchmark; it was finally run on 188 instances (95 mixed-integer + 69 interdiction + 24 assignment-interdiction), root node only (`mip_max_nodes=1`, `-t 120` so the root cap stays realistic), comparing the root-PADM objective against `HBS_PADM_LOCAL=0` on plain `origin/bilevel` (no restart ladder, so localization is the only variable). **Pattern (`2`) was byte-identical to plain on 188/188 -- every single instance.** Not approximately a no-op: literally one. Since an identical root point cannot change the tree, this also retires the old unsubstantiated "the localizations only pay off inside the B&B" claim. **Box (`1`) was net negative: 1 better against 15 worse** (172/188 identical), worst on interdiction (0 better / 8 worse). An earlier run of the same A/B *with* a restart ladder active credited the box with 4 wins; those were the ladder's own seed diversity, not the box -- removing the confound removed the wins. That is the expected outcome: in a KKT reformulation the complementarity pattern *is* the decision, so fixing the decisive pairs leaves only near-degenerate slack to search, and restricting the neighbourhood while simultaneously demanding a strictly better objective pushes on the very reason an improvement round already struggles to move. The recovery machinery (expand x10 twice, then drop) was the tell. Removing them also makes the eps-optimality certificate unconditional -- nothing can shrink the 1st model any more, so its feasible set is the HPR plus the objective cut by construction -- and frees the portfolio's fourth worker slot for the seed axis, the one measured to relocate the search |

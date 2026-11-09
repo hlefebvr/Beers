@@ -287,9 +287,6 @@ namespace highs::bilevel
       /// Disable when a branch-and-bound host provides the bounding.
       bool compute_hpr_bound_;
 
-      /// Solve each model's first (cold) solve by barrier; the crossover
-      /// basis then warm-starts the primal-simplex re-solves.
-
       /// No std::cout output (see quiet()).
       bool quiet_;
 
