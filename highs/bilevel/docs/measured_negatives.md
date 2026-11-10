@@ -170,6 +170,13 @@ the 300 s gap was 1.94 / 1.38 / 5.76x base on 3 of 5 seeds (ALL minus the floor 
 geomean). It moved no OR, interKP or control result. A pricing charge must track wall
 on wide blocks without exceeding it on ordinary ones; a fixed per-nonzero floor does not
 (`~/benchmarks/pin-node-lp-20261018/reports/R89-policy-bisect.md`, docs/determinism.md).
+Why the floor was wrong: it charged every iteration as if PRICE touched all of A at a
+fixed 0.5 ticks per nonzero, but row-wise PRICE touches only the support rows, so a
+hyper-sparse block was billed for work it never did, and the 0.5 itself is above the
+measured 0.25-0.31 policy ticks per visited entry. R95 replaced it with a count of the
+entries PRICE, CHUZC and CHUZR actually visit (HEkk scan work, x 0.25); see
+docs/determinism.md, "PADM block solves: PRICE/CHUZC/CHUZR scan work", and
+`~/benchmarks/pin-node-lp-20261018/reports/R95-padm-ticks.md`.
 
 ---
 

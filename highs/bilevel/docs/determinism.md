@@ -116,11 +116,33 @@ caller's time limit.
 
 max_iteration(20) bounds the alternations, but the time limit is frequently the binding stop: simply removing it cost interdiction45-3 +24% time and +72% nodes. Deterministic mode therefore replaces it with an equivalent budget -- the same seconds converted to synthetic ticks, which is what PADM then stops on.
 
-## PADM block solves: per-iteration work floor (T1 2026-10-19, dropped R89)
+## PADM block solves: PRICE/CHUZC/CHUZR scan work (R95, 2026-11-10)
 
-Native ticks count factor solves only; PRICE and CHUZC are free, so a wide PADM block is almost uncharged: nw04-0.100000's 1st block (37 rows, 87482 columns, 724k nonzeros) charged 2950 ticks per primal iteration against 1.65 ms of wall, and with `HBS_PIN_NODE_LP=1` one node-PADM run let a block LP run 109618 iterations (165 s wall, charged 0.33 s). T1 therefore charged each block solve max(factor work, iterations x 0.5 x nnz(A)).
+Native ticks count factor solves only; PRICE and CHUZC are free, so a wide PADM block was almost uncharged: nw04-0.100000's 1st block (37 rows, 87482 columns, 724k nonzeros) charged 2950 ticks per primal iteration against 1.65 ms of wall (Mac), and with `HBS_PIN_NODE_LP=1` one node-PADM run let a block LP run 109618 iterations (165 s wall, charged 0.33 s).
 
-R89 (`~/benchmarks/pin-node-lp-20261018/reports/R89-policy-bisect.md`) removed the floor again: PADM work is the factor work (update ticks plus factor-build ticks / 64), in `synthetic_ticks()` and in the per-solve clamp alike. On the native node-LP tree the floor cost more than it saved. The root PADM of nursesched-sprint02_0_100 has a 1st block (3523 x 10250, 211k nonzeros) whose 5454-iteration solve was charged 5.75e8 floor ticks against 1.9e8 native and 3.4e8 wall-equivalent, so the first-alternation probe clamp (7.85e8) interrupted it, root PADM returned nothing instead of the optimum 1089.5, and the run needed 1375 nodes / 81 s instead of 1 node (seeds 0-2: 8-81x B&B). On nw04-0.100000 the floor drained the node-PADM pool (2 successful node runs instead of 18 on seed 0) and lost the base incumbent (gap 1.94 / 1.38 / 5.76x on 3 of 5 seeds). The runaway it was built for did not occur with native node LPs (nw04 NONE 3010 nodes, gap 1.41 % on seed 0). Uncharged work therefore includes PRICE/CHUZC again, besides a MIP 1st block (imposed integrality, solved on internal instances the outer counter never sees) and primal solves whose per-iteration cost the factor work does not explain (neos-1337307_0_100: one block LP at 531 us/iteration against 128 us normally). A pricing measure that tracks wall on wide blocks without overcharging the sprint02 block (0.30 wall-ticks per nonzero per iteration there, below the 0.47-1.55 T1 measured elsewhere) is an open item; see measured_negatives.md.
+**Measure.** HEkk keeps a third monotone counter, `cumulative_scan_work_` (`Highs::cumulativeScanWork()`), of the matrix and vector entries the simplex kernels visit, charged once per kernel call from counts the call already holds (no timer, no per-entry increment):
+
+- PRICE (`tableauRowPrice`, `fullPrice`, `computeDualPrice`, the phase-1 feasibility-change PRICE, the dual exact-bound checks and the sliced PRICE, summed after the join): column-wise every matrix entry plus two passes over the columns; row-wise the support rows' entries (partition prefix) plus support and result counts (`HEkk::priceScanWork`).
+- Dual simplex: CHUZR (the infeasibility list, or every row), CHUZC pack/possible/final (pack and work counts), the dual update (pack count), the primal and edge-weight update (2 x column count).
+- Primal simplex: the full CHUZC scan (nonbasic free set plus every variable; it also runs as the check of hyper-sparse CHUZC), CHUZR (2 x column count), the update (column count + 3 x (row_ap + row_ep counts)), computePrimal (one pass over the variables).
+
+The counter feeds no reinversion decision and no existing budget: `cumulativeSyntheticTick()` and the build ticks are unchanged, so plain HiGHS and every other tick consumer (MIP effort measures, LP backend work stops, lambda probe, DVS, polish, greedy, cleanup, the CPLEX conversion) behave bitwise as before (9 MIPLIB/netlib models, `threads=1`: identical status, objective, nodes, LP iterations and synthetic ticks). Only PADM reads it: `padm_work = update + build / 64 + 0.25 x scan`, in `synthetic_ticks()` and in the per-solve clamp alike.
+
+**Calibration (0.25 policy ticks per entry).** Every PADM block solve of seven instances (nw04-0.1, nursesched-sprint02, mod010-0.5, cap6000-0.9, OR10x500-0.50_2-50, interKP-300-100-2-2, neos-1337307; metalgearray, `-t 120`, `HBS_PADM_SUBSOLVE_TRACE`):
+
+| block | m x n | scan / factor | ns per entry | work/wall, factor only | work/wall, w = 0.25 |
+|---|---|---|---|---|---|
+| nw04 1st | 37 x 87482 | 568 | 1.23 (pure scan) | 1.4e6 | 2.05e8 |
+| mod010 1st | 147 x 2655 | 1.9 | ~1.9 | 2.0e8 | 2.9e8 |
+| sprint02 1st | 3523 x 10250 | 2.5 | ~2.0 | 1.3e8 | 2.1e8 |
+| OR10x500 1st | 511 x 1000 | 1.1 | ~1.3 | 3.8e8 | 4.5e8 |
+| typical 2nd blocks | | 0.08-0.5 | | 3.3e7-5.6e8 | +2-13 % |
+
+At the policy rate (`det_ticks_per_sec()` = 2.1e8) the scan-bound nw04 block costs 0.26 ticks per entry; the Mac figures in T1/R89 give 0.28 (nw04) and 0.31 (sprint02). Over all blocks the work/wall log-sd falls from 1.71 (factor only) to 0.91 and is flat for 0.25-0.5. One constant, 0.25, is used.
+
+**Effect** (R95 report: `~/benchmarks/pin-node-lp-20261018/reports/R95-padm-ticks.md`; seeds 0-4, both launch orders, same L3 group, `-t 300`). The clamp now stops the wide nw04 block (largest single node-PADM solve 15 s instead of 28 s; PADM block wall per 300 s run 18-28 s instead of 20-71 s, against a 6 s node pool), and the honest charge moves the two instances whose PADM success relied on uncharged work: nursesched-sprint02's root first-alternation probe clamp (0.25 x cap, 7.85e8) now interrupts the 1st block (15450 iterations here, 4.1 s with the 2nd block; base passes with 11 % to spare only because the factor measure counts 4.9e8 of its 8.3e8), so B&B is 5.2x the branch before (8 of 10 runs worse), and nw04's 300 s gap is 1.13x (2 of 5 seeds lose the 16595.3 incumbent that the over-budget node runs found). mod010, cap6000, OR10x500 and interKP are unchanged (nodes 1.000-1.002, same primal on 10/10). Diagnostics with the existing knobs (same binary): `HBS_PADM_PROBE=0.4` restores the branch-before result on sprint02 exactly (nodes 1/1/286/1/176 on seeds 0-4, B&B 0.195x of the honest default) and leaves OR10x500 and interKP identical; `HBS_NODE_HEUR_POOL_FRAC=0.05` recovers nw04 only partly (gap 0.95x, 1 of 5 seeds). nw04's honest-default gap also varies across panels for the same binary and seed (seed 2: 1.42 vs 1.93), so its cost is 1.13-1.5x. Whether the PADM budgets that were tuned while scan work was free (probe 0.25 x cap, node pool 2 %) should be re-sized is an open owner decision; the measure itself is not tuned to them.
+
+The T1 per-iteration floor (2026-10-19, max(factor work, iterations x 0.5 x nnz(A))) that preceded this was dropped by R89 because a fixed per-nonzero charge overcharged ordinary blocks (sprint02's 211k-nonzero 1st block: 5.75e8 charged against 3.4e8 wall-equivalent); see measured_negatives.md.
 
 ## Flat nominal pool charge: dead end (from kkt_reformulation.h, padm_run_node)
 
@@ -397,8 +419,9 @@ budget). Before the fix it ran to the deadline.
   auxiliary LPs is 0.3-3% of their work, and no single solve reaches 0.13x.
   The tree LP's share is 1.4-4.3% (ic97_potential 11%). Only PADM's 1st
   block on neos-1337307_0_100 is heavy: 8 of 24 solves, up to 327x.
-- PRICE/CHUZC work is not counted either. nw04-0.100000 (87k columns) spent
-  24 s of wall in node PADM for 1 s charged at `-t 120`, before and after
-  this fix.
+- PRICE/CHUZC work was not counted either (nw04-0.100000, 87k columns: 24 s
+  of node-PADM wall for 1 s charged at `-t 120`). PADM counts it since R95
+  ("PADM block solves: PRICE/CHUZC/CHUZR scan work" above); the other
+  tick-stopped auxiliary LPs still read `cumulativeSyntheticTick()` alone.
 - A MIP 1st block (`mip-lp` with certified integrality) still cannot be
   tick-clamped. In deterministic mode only the global deadline bounds it.
