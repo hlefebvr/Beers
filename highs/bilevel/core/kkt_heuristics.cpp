@@ -2447,8 +2447,24 @@ namespace highs::bilevel
           : 0.0;
 
         // Progress probe: abort a run that has closed ZERO ADM alternations.
-        // A quarter of what PADM is about to be given, AND an absolute
-        // ceiling -- the fraction alone is the wrong shape.
+        // 0.4 of what PADM is about to be given, AND an absolute ceiling --
+        // the fraction alone is the wrong shape.
+        //
+        // The fraction was 0.25 while PADM work counted only factor ticks.
+        // Since R95 the measure also charges PRICE/CHUZC/CHUZR scan work
+        // (padm_reformulation.cpp), so a policy second is a wall second on
+        // scan-heavy blocks too, and 0.25 no longer bought the wall the
+        // probe was sized for: nursesched-sprint02_0_100's first
+        // alternation (a 3523 x 10250 1st block, 15450 iterations) was cut
+        // and root PADM lost 1089.5 / 1090.5 (B&B 5.2x).  Panel R95 round 2
+        // (-t 300, seeds 0-4, both orders, fractions 0.25/0.33/0.4/0.5):
+        // 0.33 restores 3 of 4 sprint02 seeds, 0.4 all of them (nodes
+        // 1/1/286/1/176, the branch before), and on every espresso
+        // instance whose root probe fires (air04-0.1, co-100, irp,
+        // mushroom-best, neos-950242, nexp-150-20-8-5,
+        // nursesched-medium-hint03, supportcase6, plus jarama) 0.4 changes
+        // no incumbent (B&B 0.98-1.01, nodes 0.97-1.01); the dead runs pay
+        // 1.0-2.0 s more wall.  (docs/determinism.md)
         //
         // The question the probe asks is "has the first alternation closed",
         // i.e. have two block LPs been solved.  That is a property of the
@@ -2466,7 +2482,7 @@ namespace highs::bilevel
         // it, so on every instance whose old probe was under 10 s this is
         // bit-identical.  HBS_PADM_PROBE=0 disarms the probe;
         // HBS_PADM_PROBE_MAX=0 drops the ceiling.
-        Real probe_frac = Real(0.25);
+        Real probe_frac = Real(0.4);
         if (const char* pf = std::getenv("HBS_PADM_PROBE"))
           probe_frac = Real(std::atof(pf));
         Real probe_max = Real(10);

@@ -178,6 +178,16 @@ entries PRICE, CHUZC and CHUZR actually visit (HEkk scan work, x 0.25); see
 docs/determinism.md, "PADM block solves: PRICE/CHUZC/CHUZR scan work", and
 `~/benchmarks/pin-node-lp-20261018/reports/R95-padm-ticks.md`.
 
+**The honest PADM measure costs nw04-0.100000 gap; accepted (R95).** With scan work charged,
+node PADM on nw04 (37 x 87482 1st block) spends what its 2 % node pool (6 s at `-t 300`)
+allows, 18-28 s of block wall per run instead of 20-71 s, and the clamp stops its largest
+solve at 15 s. The over-budget node runs were what found the 16595.3 incumbent, so the 300 s
+gap is 1.13x the branch before seed-paired (2 of 5 seeds lose it) and up to 1.5x across
+panels: the same binary and seed gave 1.42 and 1.93 % on seed 2 in different panels (within
+a panel both launch orders agree), so treat nw04 deltas below ~1.5x as noise. A 5 % pool
+(`HBS_NODE_HEUR_POOL_FRAC=0.05`) recovered 1 of 5 seeds (gap 0.95x). The pool stays at 2 %:
+the cost is the budget binding as written, not a measurement error.
+
 ---
 
 ### Node LP matrix bookkeeping
