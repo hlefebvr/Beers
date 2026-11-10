@@ -196,8 +196,8 @@ void HighsNodeQueue::link_domchgs(int64_t node) {
     // Row-based domain changes (complementarity "row-active" branching,
     // see HighsDomainChange::column) store a ROW index in .column, not a
     // column index. The per-column key sides are sized to numCol
-    // and exist purely for column-bound-indexed queries (numNodesUp/Down,
-    // sortedUpNodes/DownNodes) -- indexing them with a row index is an
+    // and exist purely for column-bound-indexed queries (numNodesUp/Down)
+    // -- indexing them with a row index is an
     // out-of-bounds heap write once the row index reaches/exceeds numCol,
     // which row-heavy instances do routinely. There is no row-indexed
     // equivalent of this structure, so row-based changes are simply not
@@ -272,15 +272,6 @@ int64_t HighsNodeQueue::countBelow(const std::vector<BoundKey>& keys,
   int64_t n = 0;
   for (const BoundKey& k : keys) n += k.val < val;
   return n;
-}
-
-std::vector<std::pair<double, int64_t>> HighsNodeQueue::sortedKeys(
-    const std::vector<BoundKey>& keys) {
-  std::vector<std::pair<double, int64_t>> sorted;
-  sorted.reserve(keys.size());
-  for (const BoundKey& k : keys) sorted.emplace_back(k.val, k.node);
-  std::sort(sorted.begin(), sorted.end());
-  return sorted;
 }
 
 double HighsNodeQueue::link(int64_t node) {

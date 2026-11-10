@@ -38,8 +38,10 @@ class HighsNodeQueue {
   // (hundreds to thousands per node on wide models).  No query depends on
   // the order of the keys: the global-bound prune collects node ids into an
   // ordered set, the counts are sizes, the extreme keys break value ties by
-  // node as the ordered set did (this only shows for the sign of zero), and
-  // sortedUpNodes / sortedDownNodes sort.  Per side the queue also keeps a
+  // node as the ordered set did (this only shows for the sign of zero).
+  // (The clique table's node prune, the one reader of the per-column node
+  // sets in order, probed an empty range by construction and is gone.)
+  // Per side the queue also keeps a
   // bound on the value at the prune end (lower side: >= every value, upper
   // side: <= every value; exact after a scan, widened by inserts, left
   // alone by erases) for the per-round prune's exit test, and the exact key
@@ -157,8 +159,6 @@ class HighsNodeQueue {
   // number of keys whose value is above (below) val
   static int64_t countAbove(const std::vector<BoundKey>& keys, double val);
   static int64_t countBelow(const std::vector<BoundKey>& keys, double val);
-  static std::vector<std::pair<double, int64_t>> sortedKeys(
-      const std::vector<BoundKey>& keys);
 
   double link(int64_t node);
 
@@ -197,16 +197,6 @@ class HighsNodeQueue {
   int64_t numNodesDown(HighsInt col, double val) const {
     assert(numCol > col);
     return countBelow(colUpperKeys[col], val);
-  }
-
-  // the (bound value, node) keys of the open nodes with a lower (upper) bound
-  // on col, in ascending order
-  std::vector<std::pair<double, int64_t>> sortedUpNodes(HighsInt col) const {
-    return sortedKeys(colLowerKeys[col]);
-  }
-
-  std::vector<std::pair<double, int64_t>> sortedDownNodes(HighsInt col) const {
-    return sortedKeys(colUpperKeys[col]);
   }
 
   double pruneInfeasibleNodes(HighsDomain& globaldomain, double feastol);
