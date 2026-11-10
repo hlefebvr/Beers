@@ -59,14 +59,17 @@ do not generalize here.
 
 **λ-cleanup share is the noise floor.** Varying it gives 10 better / 11 worse — not a lever.
 
-**A cleanup weight of 1.1 on satisfied pairs is a trade, not a tie-break (R89, now
-1.01).** R13 weighted the pairs the node LP already satisfies 1.1 in the λ-cleanup
-objective so the min-gap residual lands on branching candidates (air04, ic97). At 1.1 the
-cleanup accepts up to 10 % more total gap for that, cleaned points zero fewer pairs, and on
-pg5_34_50_50 the 300 s gap was 1.05-1.13x that of weight 1 on 8/8 seeds (100k-node dual
-bound -12388..-12400 vs -12361 on seeds 0-2). 1.01 restores pg5 (-12363) and keeps the ic97
-gain (seed 0 63 s vs 99 s at 1.1); 1.001 loses most of the ic97 gain, 1.03 already costs pg5
-(`lambda_cleanup.md`, R89 report).
+**A cleanup weight of 1.1 on satisfied pairs is a trade, not a tie-break (R89 / R92; 1.1
+kept, pg5 is its accepted cost).** R13 weighted the pairs the node LP already satisfies 1.1
+in the λ-cleanup objective so the min-gap residual lands on branching candidates (air04,
+ic97). At 1.1 the cleanup accepts up to 10 % more total gap for that, cleaned points zero
+fewer pairs, and on pg5_34_50_50 the 300 s gap is 1.10x that of weight 1 on 8/8 seeds
+(100k-node dual bound -12388..-12400 vs -12361 on seeds 0-2). 1.01 restores pg5 (1.01, 7/8
+seeds) and keeps the air04/air05-0.1 gains (0.54 / 0.65), but gives back ic97 (0.75 vs 0.58)
+and nursesched-sprint02 (1.24 vs 0.87); 1.001 loses most of the ic97 gain, 1.03 already costs
+pg5. The owner kept 1.1 (2026-11-10): the two settings trade one instance class for another
+and 1.1 carries the campaign-scale measurement base (`lambda_cleanup.md`, R89 and R92
+reports).
 
 ### Probing and propagation
 

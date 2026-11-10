@@ -273,7 +273,7 @@ vertex) lands there far more often than the native perturbed dual simplex:
 native solver did not pick better vertices by any per-call property R13
 could find (mass, support, pick agreement); its random cost perturbation
 simply avoided that fallback more often (native unperturbed: air04 1630
-nodes).  Weighting the satisfied pairs 1.1 (R13's default) removes the tie:
+nodes).  Weighting the satisfied pairs 1.1 (default) removes the tie:
 all-zero calls drop to 13-15% on air04 and 0.1-0.2% on ic97, in both arms.
 
 Seeds 0-4, `-t 120` (ic97 `-t 600`), medians (nodes, B&B s):
@@ -293,7 +293,7 @@ lane perturbation variants (`HBS_PIN_CLEANUP_PERTURB=2` on all sizes,
 objective and handing every engine optimum to the native solver: air04
 801-1270 median nodes, none near native.
 
-### R89: the weight is a tie-break, default 1.01
+### R89 / R92: the weight is a trade; 1.1 kept
 
 A weight w on the satisfied pairs does more than order equal-gap optima: the
 cleanup LP may return a point with up to (w - 1) more total gap if that moves
@@ -310,5 +310,25 @@ gain the weight was introduced for stays at 1.01:
 | ic97_potential_0_100 B&B s / nodes | not solved in 300 s (175948 nodes) | 150.1 / 174506 | 63.5 / 76108 | 82.3 / 94072 | 98.8 / 110424 |
 
 (Bundle of PR #53 with the PADM floor dropped, except the last column; node counts are deterministic, B&B seconds single runs.)
-The default is 1.01; the fixed bundle's multi-seed numbers are in
-`~/benchmarks/pin-node-lp-20261018/reports/R89-policy-bisect.md`.
+
+R92 re-measured the three settings seed-paired against the base (300 s,
+B&B time or gap at the limit, 5-8 seeds):
+
+| instance | w = 1 | w = 1.01 | w = 1.1 |
+|---|---|---|---|
+| air04-0.1 | 1.16 | 0.54 (5/5 better) | 0.55 |
+| air05-0.1 | 1.11 | 0.65 (5/5 better) | 0.64 |
+| pg5_34_50_50 (gap) | 1.00 | 1.01 (7/8 worse) | 1.10 (8/8 worse) |
+| nursesched-sprint02 | 1.00 | 1.24 | 0.87 |
+| ic97_potential | 0.96 | 0.75 | 0.58 |
+| eilB101 | 1.09 | 1.24 | 1.24 |
+| lseu-0.9 | 1.06 | 1.18 | 1.26 |
+
+Weight 1 gives up the air gains the weight exists for; 1.01 keeps them but
+gives back ic97 and sprint02; 1.1 buys those two at a 10 % pg5 gap on every
+seed.  **The default stays 1.1** (owner decision 2026-11-10): it has the
+campaign-scale measurement base (every pin campaign since R13, the PR #53
+lungo numbers), and pg5's gap is the one seed-robust cost, recorded in
+`measured_negatives.md`.  Multi-seed tables:
+`~/benchmarks/pin-node-lp-20261018/reports/R89-policy-bisect.md` and
+`R92-review-PR53.md`.
