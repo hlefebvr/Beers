@@ -35,11 +35,29 @@ namespace
 // are about equal.  (measurement: docs/determinism.md)
 constexpr double kBuildTicksPerPolicyTick = 64.0;
 
+// Policy ticks per PRICE/CHUZC/CHUZR entry visited (HEkk::cumulativeScanWork).
+// The factor ticks leave PRICE and CHUZC free, which on a short, wide block
+// is nearly all the work: nw04-0.100000's 1st block (37 x 87482, 724k
+// nonzeros) charged 1.4e6 factor ticks per second of wall, so a node-PADM
+// solve ran 109618 iterations (165 s) on a 14.5 s budget.  Charging the
+// entries the kernels visit measures that work instead of guessing it per
+// iteration: R95 timed every PADM block solve on seven instances
+// (metalgearray, -t 120); the purely scan-bound nw04 block costs 1.23 ns
+// per entry, i.e. 0.26 policy ticks at det_ticks_per_sec() = 2.1e8, and
+// 0.25 puts that block at 2.05e8 work per wall second, the policy rate.
+// Over all blocks the work/wall spread is flat for 0.25-0.5 (log-sd 0.91
+// against 1.71 without the term).  Ordinary blocks get +2-50 % (scan/factor
+// 0.1-1.9 x 0.25); the sprint02 root 1st block is charged 2.3e8 per wall
+// second, about the Mac wall equivalent R89 measured, below its probe clamp.
+// (measurement: docs/determinism.md)
+constexpr double kPolicyTicksPerScanEntry = 0.25;
+
 double
 padm_work(const Highs& m)
 {
   return m.cumulativeSyntheticTick()
-    + m.cumulativeBuildSyntheticTick() / kBuildTicksPerPolicyTick;
+    + m.cumulativeBuildSyntheticTick() / kBuildTicksPerPolicyTick
+    + m.cumulativeScanWork() * kPolicyTicksPerScanEntry;
 }
 } // namespace
 
@@ -139,8 +157,8 @@ void
 PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
       {
 	// tick_clamp <= 0: no tick cap, only the stop flag (set_stop_flag).
-	// THIS solve's work is its factor work since the arm (padm_work), as
-	// trace_solve reports it.
+	// THIS solve's work is its factor and scan work since the arm
+	// (padm_work), as trace_solve reports it.
 	const double ticks0 = padm_work(m);
 	const double stop_tick = tick_clamp > 0.0
 	  ? ticks0 + tick_clamp
@@ -173,21 +191,23 @@ PadmReformulation::trace_solve(const Highs& m, double ticks0,
                                bool clamped, double tick_clamp) const
       {
         // HBS_PADM_SUBSOLVE_TRACE: one line per LP block solve.  A solve's
-        // work is its factor work (update ticks + build ticks / 64), the
-        // measure synthetic_ticks() and the clamp both use.  (A per-iteration
-        // pricing floor on top was measured and dropped, R89:
-        // docs/measured_negatives.md.)
+        // work is update ticks + build ticks / 64 + scan entries x 0.25
+        // (padm_work), the measure synthetic_ticks() and the clamp both use;
+        // update, build (already / 64) and scan (raw entries) are printed
+        // apart.  (A per-iteration pricing floor in place of the scan term
+        // was measured and dropped, R89: docs/measured_negatives.md.)
         if (!std::getenv("HBS_PADM_SUBSOLVE_TRACE")) return;
         const double it = double(std::max<HighsInt>(0, m.getInfo().simplex_iteration_count));
         std::fprintf(stderr,
             "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
-            "update=%.17g build=%.17g work=%.17g clamp=%.17g "
+            "update=%.17g build=%.17g scan=%.17g work=%.17g clamp=%.17g "
             "cb_it=%.17g cb_work=%.17g time_limit=%.17g run_time0=%.17g "
             "wall=%.17g inst=%p total=%.17g\n", block,
             int(m.getLp().num_row_), int(m.getLp().num_col_),
             (long long)m.getLp().a_matrix_.numNz(), int(m.getModelStatus()), it,
             m.cumulativeSyntheticTick() - trace_update0_,
             (m.cumulativeBuildSyntheticTick() - trace_build0_) / kBuildTicksPerPolicyTick,
+            m.cumulativeScanWork() - trace_scan0_,
             padm_work(m) - ticks0, clamped ? tick_clamp : 0.0,
             clamped ? clamp_seen_.iterations : -1.0,
             clamped ? clamp_seen_.work : -1.0, trace_time_limit_, trace_run_time0_,
@@ -238,6 +258,7 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	// objective cut) is silently discarded by HiGHS, never accepted.
 	trace_update0_ = model_1st_.cumulativeSyntheticTick();
 	trace_build0_ = model_1st_.cumulativeBuildSyntheticTick();
+	trace_scan0_ = model_1st_.cumulativeScanWork();
 	trace_run_time0_ = model_1st_.getRunTime();
 	trace_time_limit_ = time_limit;
 	const double ticks0 = padm_work(model_1st_);
@@ -300,6 +321,7 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	if (clamp_2nd) arm_tick_clamp(model_2nd_, tick_clamp);
 	trace_update0_ = model_2nd_.cumulativeSyntheticTick();
 	trace_build0_ = model_2nd_.cumulativeBuildSyntheticTick();
+	trace_scan0_ = model_2nd_.cumulativeScanWork();
 	trace_run_time0_ = model_2nd_.getRunTime();
 	trace_time_limit_ = time_limit;
 	const double ticks0 = padm_work(model_2nd_);

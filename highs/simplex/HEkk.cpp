@@ -3590,12 +3590,39 @@ void HEkk::tableauRowPrice(const bool quad_precision, const HVector& row_ep,
     for (HighsInt iCol = 0; iCol < solver_num_col; iCol++)
       row_ap.array[iCol] *= nonbasicFlag[iCol];
   }
+  addScanWork(priceScanWork(use_col_price,
+                            use_col_price ? lp_.a_matrix_ : ar_matrix_,
+                            row_ep, row_ap));
   // Update the record of average row_ap density
   const double local_row_ap_density = (double)row_ap.count / solver_num_col;
   updateOperationResultDensity(local_row_ap_density, info_.row_ap_density);
   if (analysis_.analyse_simplex_summary_data)
     analysis_.operationRecordAfter(kSimplexNlaPriceAp, row_ap);
   analysis_.simplexTimerStop(PriceClock);
+}
+
+double HEkk::priceScanWork(const bool col_price,
+                           const HighsSparseMatrix& matrix,
+                           const HVector& column, const HVector& result) {
+  // Column-wise: the dot products over every column, then the pass that
+  // zeroes the basic components.
+  if (col_price) return double(matrix.numNz()) + 2.0 * double(matrix.num_col_);
+  // Row-wise: the support rows' entries (the nonbasic prefix of a
+  // partitioned matrix), the support itself and the result's nonzeros.  A
+  // count outside [0, num_row] means a dense column: every row.
+  const HighsInt num_row = matrix.num_row_;
+  if (column.count < 0 || column.count > num_row)
+    return double(matrix.numNz()) + double(num_row) +
+           double(std::max<HighsInt>(0, result.count));
+  const bool partitioned = matrix.format_ == MatrixFormat::kRowwisePartitioned;
+  double entries = double(column.count) + double(std::max<HighsInt>(0, result.count));
+  for (HighsInt ix = 0; ix < column.count; ix++) {
+    const HighsInt iRow = column.index[ix];
+    const HighsInt to_iEl =
+        partitioned ? matrix.p_end_[iRow] : matrix.start_[iRow + 1];
+    entries += double(to_iEl - matrix.start_[iRow]);
+  }
+  return entries;
 }
 
 void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
@@ -3608,6 +3635,7 @@ void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
   }
   const bool quad_precision = false;
   lp_.a_matrix_.priceByColumn(quad_precision, full_row, full_col);
+  addScanWork(priceScanWork(true, lp_.a_matrix_, full_col, full_row));
   if (analysis_.analyse_simplex_summary_data)
     analysis_.operationRecordAfter(kSimplexNlaPriceFull, full_row);
   analysis_.simplexTimerStop(PriceFullClock);
@@ -3728,6 +3756,7 @@ void HEkk::computePrimalFull() {
     if (basis_.nonbasicFlag_[i] && info_.workValue_[i] != 0)
       lp_.a_matrix_.collectAj(primal_col, i, info_.workValue_[i]);
   }
+  addScanWork(double(num_col) + double(num_row));
   const double input_density = info_.primal_col_density;
   double local_primal_col_density = -1;
   // It's possible that the buffer has no nonzeros, so performing
@@ -4005,6 +4034,8 @@ void HEkk::computeDualPrice(const HVector& dual_col, HVector& dual_row) {
                                         dual_col);
     }
   }
+  addScanWork(priceScanWork(!use_row, use_row ? ar_matrix_ : lp_.a_matrix_,
+                            dual_col, dual_row));
   analysis_.simplexTimerStop(PriceFullClock);
   if (trace) {
     if (column_nnz == 0) {

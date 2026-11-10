@@ -19,14 +19,22 @@ the node pools are sized from -t minus the wall preparation time,
 docs/determinism.md) and on the final tree.
 
 Mode `measure`: every PADM LP block solve (root and node, HBS_PADM_SUBSOLVE_TRACE)
-is charged ONE measure, its factor work update + build/64, by the clamp
-callback and by synthetic_ticks() alike: build work is never dropped,
-nothing is counted twice, the callback's last reading is at most the
-post-solve charge, synthetic_ticks() grows by exactly the charged work, and
-the iteration count is per solve, not cumulative over the persistent model.
+is charged ONE measure, update + build/64 + 0.25 x scan entries (PRICE,
+CHUZC and CHUZR work, HEkk::cumulativeScanWork), by the clamp callback and
+by synthetic_ticks() alike: build and scan work are never dropped, nothing
+is counted twice, the callback's last reading is at most the post-solve
+charge, synthetic_ticks() grows by exactly the charged work, and the
+iteration count is per solve, not cumulative over the persistent model.
 An INVERT-dominated solve (build/64 above the update ticks) must occur.
-(A per-iteration pricing floor on top of the factor work was measured and
-dropped in R89: docs/measured_negatives.md.)
+
+Mode `scan`: on mod010-0.500000, whose 1st PADM block is wide (147 x 2655),
+a pricing-dominated block solve (scan term above the factor work) must
+occur and be charged.  The control arm then sets the policy rate so that
+the root PADM's first-alternation probe clamp falls between that 1st block
+solve's factor work and its full work: the factor-only measure would let
+it finish, the scan term must stop it, within one iteration of the clamp.
+(R95, replacing T1's per-iteration pricing floor that R89 dropped:
+docs/measured_negatives.md.)
 
 Mode `wall`: wall mode (HBS_DETERMINISTIC=0) node PADM with and without an
 incumbent: no tick clamp, the same charged measure, and every block solve's
@@ -43,6 +51,8 @@ import sys
 
 SAFETY_FACTOR = 5.0
 SLACK = 1.05
+# policy ticks per scan entry (kPolicyTicksPerScanEntry, padm_reformulation.cpp)
+SCAN_WEIGHT = 0.25
 
 solver = instance = None
 
@@ -65,10 +75,10 @@ RUN_RE = re.compile(r'^\[padm-node-dbg\] run=(\d+) incumbent=(\d) clamp=(\S+)x '
                     r'iters=(\d+) limit=(\w+) ', re.M)
 
 
-def solve(extra_env, extra_args, nodes, time_limit=120):
+def solve(extra_env, extra_args, nodes, time_limit=120, inst=None, need_runs=True):
     env = dict(os.environ, HBS_DETERMINISTIC='1', HBS_PADM_DEBUG='1')
     env.update(extra_env)
-    run = subprocess.run([solver, '-i', str(instance), '-r', 'lp-lp',
+    run = subprocess.run([solver, '-i', str(inst or instance), '-r', 'lp-lp',
                           '-t', str(time_limit), '-j', '1',
                           '--highs-option', f'mip_max_nodes={nodes}', '-V']
                          + extra_args, env=env, text=True, stdout=subprocess.PIPE,
@@ -80,7 +90,7 @@ def solve(extra_env, extra_args, nodes, time_limit=120):
     runs = [dict(run=int(n), inc=inc == '1', factor=float(c), hits=int(h),
                  budget=float(b), used=float(u), iters=int(it), limit=lim)
             for n, inc, c, h, b, u, it, lim in RUN_RE.findall(run.stdout)]
-    assert runs, ('no node-PADM run', run.stdout)
+    assert runs or not need_runs, ('no node-PADM run', run.stdout)
     return runs, run.stdout
 
 
@@ -94,6 +104,14 @@ def subsolves(log):
     return out
 
 
+def clamp_step(s):
+    # One iteration's work (the solve's mean), its whole INVERT work and a
+    # rebuild's scans: the full PRICE of computeDual (every entry and
+    # column) and computePrimal, twice for the rebuild after the interrupt.
+    return (s['build'] + (s['update'] + SCAN_WEIGHT * s['scan']) / s['it']
+            + SCAN_WEIGHT * 2 * (s['nz'] + s['m'] + s['n']))
+
+
 def close(a, b, rel=1e-9, abs_=1e-6):
     return abs(a - b) <= max(abs_, rel * max(abs(a), abs(b)))
 
@@ -105,7 +123,8 @@ def check_measure(subs, label, per_solve_iterations=False):
     per_inst_its = {}
     for s in subs:
         factor = s['update'] + s['build']
-        assert close(s['work'], factor), (label, 'work is not the factor work', s)
+        charged = factor + SCAN_WEIGHT * s['scan']
+        assert close(s['work'], charged), (label, 'work is not factor + scan work', s)
         if s['cb_it'] >= 0:
             # the callback's last reading is this solve's measure, at most
             # one iteration (or the final refactorization) short
@@ -113,9 +132,9 @@ def check_measure(subs, label, per_solve_iterations=False):
             assert s['cb_work'] <= s['work'] * (1 + 1e-12) + 1e-6, (label, 'cb work', s)
         if s['clamp'] > 0 and s['status'] == K_INTERRUPT and s['it'] > 0:
             # stopped by the clamp: overshoot of at most the last iteration
-            # plus a refactorization (bounded generously by the solve's mean
-            # iteration and its whole build work)
-            step = s['build'] + s['update'] / s['it']
+            # plus a rebuild (bounded generously by the solve's mean
+            # iteration, its whole build work and two full PRICE passes)
+            step = clamp_step(s)
             assert s['work'] <= s['clamp'] + step + 1e-6, (label, 'clamp overshoot', s)
         prev = last_total.get(s['inst'])
         if prev is not None and s['total'] + 1e-6 >= prev:
@@ -148,6 +167,49 @@ def measure_mode():
     inv = [s for s in subs if s['build'] > s['update']]
     assert inv, ('no INVERT-dominated block solve', subs)
     print('PADM measure: %d solves, %d INVERT-dominated' % (len(subs), len(inv)))
+
+
+def factor(s):
+    return s['update'] + s['build']
+
+
+def scan_mode():
+    wide = instance.parent / 'mod010-0.500000'
+    rate = 1e8
+    trace = dict(EVERY_NODE_ENV, HBS_TICKS_PER_SEC=str(int(rate)))
+    _, log = solve(trace, [], 300, 60, inst=wide)
+    subs = subsolves(log)
+    check_measure(subs, 'scan')
+    priced = [s for s in subs if s['it'] > 0 and SCAN_WEIGHT * s['scan'] > factor(s)]
+    assert priced, ('no pricing-dominated block solve', subs)
+    # Root PADM: the 2nd block first, then the 1st block under the probe
+    # clamp (the probe's remainder).  Neither binds at this rate.
+    r2, r1 = subs[0], subs[1]
+    assert r2['block'] == '2nd' and r1['block'] == '1st', subs[:2]
+    assert r2['status'] != K_INTERRUPT and r1['status'] != K_INTERRUPT, subs[:2]
+    assert r1['clamp'] > 0 and r1['scan'] > 0, r1
+    probe = r1['clamp'] + r2['work']  # proportional to the rate
+    # Control: put the 1st block's clamp midway between its factor work and
+    # its full work.  Everything before that solve is rate-independent.
+    target = r2['work'] + 0.5 * (factor(r1) + r1['work'])
+    ctl_rate = rate * target / probe
+    _, log = solve(dict(trace, HBS_TICKS_PER_SEC=str(int(ctl_rate))), [], 1, 60,
+                   inst=wide, need_runs=False)
+    ctl = subsolves(log)
+    check_measure(ctl, 'scan control')
+    c2, c1 = ctl[0], ctl[1]
+    assert c2['block'] == '2nd' and c1['block'] == '1st', ctl[:2]
+    assert close(c2['work'], r2['work']) and c2['it'] == r2['it'], (c2, r2)
+    # the factor-only measure would have let the whole solve finish ...
+    assert c1['clamp'] > factor(r1), ('clamp not above the factor work', c1, r1)
+    # ... the scan term stopped it, within one iteration of the clamp
+    assert c1['status'] == K_INTERRUPT and c1['it'] < r1['it'], (c1, r1)
+    assert c1['clamp'] <= c1['work'] <= c1['clamp'] + clamp_step(c1) + 1e-6, \
+        ('overshoot', c1)
+    print('PADM scan work: %d solves, %d pricing-dominated; control rate %.4g '
+          'stopped the 1st block at %d of %d iterations (work %.6g, clamp %.6g, '
+          'factor-only full solve %.6g)' % (len(subs), len(priced), ctl_rate,
+          c1['it'], r1['it'], c1['work'], c1['clamp'], factor(r1)))
 
 
 def wall_mode():
@@ -260,4 +322,4 @@ if __name__ == '__main__':
     mode, solver, instances = sys.argv[1:4]
     instance = pathlib.Path(instances) / 'benchmark-pure-integer' / 'neos-1337307_0_100'
     {'budget': budget_mode, 'load': load_mode, 'measure': measure_mode,
-     'wall': wall_mode}[mode]()
+     'scan': scan_mode, 'wall': wall_mode}[mode]()

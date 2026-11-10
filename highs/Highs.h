@@ -1493,6 +1493,11 @@ class Highs {
   double cumulativeBuildSyntheticTick() const {
     return ekk_instance_.cumulativeBuildSyntheticTick();
   }
+  // Cumulative PRICE/CHUZC/CHUZR work in entries visited (see
+  // HEkk::cumulative_scan_work_); not part of either value above.
+  double cumulativeScanWork() const {
+    return ekk_instance_.cumulativeScanWork();
+  }
   const HighsSimplexStats& getSimplexStats() const {
     return ekk_instance_.getSimplexStats();
   }
