@@ -612,7 +612,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       if (s <= feastol) continue;
       // Pairs the node solution does NOT violate (raw dual <= feastol, so
       // not branching candidates) weigh HBS_LAMBDA_CLEANUP_NONCAND_W
-      // (default 1.1; 1 = the old uniform objective).  The min-gap face is
+      // (default 1.01; 1 = the old uniform objective).  The min-gap face is
       // usually not a point, and with equal weights its residual gap could
       // sit on candidates or on these satisfied pairs at no cost difference
       // -- the solver's pivot history decided.  Where all of it lands on
@@ -621,10 +621,15 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       // of air04 calls vs 28-34% native, ic97 19% vs 1.5%; air04 nodes
       // 1065 vs 391).  The tie-break keeps the residual on candidates; gap
       // zero still means every weighted dual is zero, so the overlay and
-      // prune contracts are unchanged.
+      // prune contracts are unchanged.  The weight must stay a TIE-BREAK:
+      // R13's 1.1 also traded total gap for candidate mass (a cleaned
+      // point with up to 10 % more total gap could win), which zeroed fewer pairs and
+      // cost pg5_34_50_50 ~1.12x gap at 300 s on every seed; 1.01 keeps
+      // that trade within 1 %, restores pg5 and keeps the ic97 gain (R89,
+      // docs/lambda_cleanup.md).
       static const double noncand_w = [] {
         const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NONCAND_W");
-        return e ? std::atof(e) : 1.1;
+        return e ? std::atof(e) : 1.01;
       }();
       const double f = pv[i].violation > feastol ? 1.0 : noncand_w;
       w[pair_dual_col[i]] += (uniform_w ? 1.0 : s) * f;

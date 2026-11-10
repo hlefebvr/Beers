@@ -273,7 +273,7 @@ vertex) lands there far more often than the native perturbed dual simplex:
 native solver did not pick better vertices by any per-call property R13
 could find (mass, support, pick agreement); its random cost perturbation
 simply avoided that fallback more often (native unperturbed: air04 1630
-nodes).  Weighting the satisfied pairs 1.1 (default) removes the tie:
+nodes).  Weighting the satisfied pairs 1.1 (R13's default) removes the tie:
 all-zero calls drop to 13-15% on air04 and 0.1-0.2% on ic97, in both arms.
 
 Seeds 0-4, `-t 120` (ic97 `-t 600`), medians (nodes, B&B s):
@@ -292,3 +292,23 @@ lane perturbation variants (`HBS_PIN_CLEANUP_PERTURB=2` on all sizes,
 (`HBS_PIN_CLEANUP_SECONDARY=1/3`), a native-like (1+r_j)-weighted face
 objective and handing every engine optimum to the native solver: air04
 801-1270 median nodes, none near native.
+
+### R89: the weight is a tie-break, default 1.01
+
+A weight w on the satisfied pairs does more than order equal-gap optima: the
+cleanup LP may return a point with up to (w - 1) more total gap if that moves
+dual mass onto candidates.  At 1.1 that trade is large enough to change the
+branching on pg5_34_50_50 (native node LPs, 24 row pairs, 600 column pairs):
+cleaned points zero fewer pairs (960k vs 1060k over 100k nodes on seed 0),
+the 100k-node dual bound falls from -12361 (w = 1) to -12388..-12400 on
+seeds 0-2, and the 300 s gap is 1.05-1.13x that of w = 1 on all 8 seeds.  The
+gain the weight was introduced for stays at 1.01:
+
+| seed 0 | w = 1 | w = 1.001 | w = 1.01 | w = 1.03 | w = 1.1 (PR head) |
+|---|---|---|---|---|---|
+| pg5 dual bound at 100k nodes | -12361.2 | -12361.2 | -12363.7 | -12365.2 | -12399.4 |
+| ic97_potential_0_100 B&B s / nodes | not solved in 300 s (175948 nodes) | 150.1 / 174506 | 63.5 / 76108 | 82.3 / 94072 | 98.8 / 110424 |
+
+(Bundle of PR #53 with the PADM floor dropped, except the last column; node counts are deterministic, B&B seconds single runs.)
+The default is 1.01; the fixed bundle's multi-seed numbers are in
+`~/benchmarks/pin-node-lp-20261018/reports/R89-policy-bisect.md`.
