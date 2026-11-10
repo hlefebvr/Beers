@@ -59,6 +59,15 @@ do not generalize here.
 
 **λ-cleanup share is the noise floor.** Varying it gives 10 better / 11 worse — not a lever.
 
+**A cleanup weight of 1.1 on satisfied pairs is a trade, not a tie-break (R89, now
+1.01).** R13 weighted the pairs the node LP already satisfies 1.1 in the λ-cleanup
+objective so the min-gap residual lands on branching candidates (air04, ic97). At 1.1 the
+cleanup accepts up to 10 % more total gap for that, cleaned points zero fewer pairs, and on
+pg5_34_50_50 the 300 s gap was 1.05-1.13x that of weight 1 on 8/8 seeds (100k-node dual
+bound -12388..-12400 vs -12361 on seeds 0-2). 1.01 restores pg5 (-12363) and keeps the ic97
+gain (seed 0 63 s vs 99 s at 1.1); 1.001 loses most of the ic97 gain, 1.03 already costs pg5
+(`lambda_cleanup.md`, R89 report).
+
 ### Probing and propagation
 
 **The probe dual-side LP skip has no sound win under the SD block.** It was worth ~14–16% on
@@ -143,6 +152,21 @@ matters) and IPM initialization is uniformly much worse. Four further in-loop me
 measured at exactly zero. Anything built here must be funded from *idle* budget: attempts cost
 milliseconds on the small family but seconds on large instances, where an unbounded restart
 ladder added ~18% total wall-clock re-deriving the identical point.
+
+**A per-iteration pricing floor on PADM block work loses on the native node-LP tree
+(R89, dropped).** T1 (2026-10-19) charged every PADM LP block solve max(factor work,
+iterations x 0.5 x nnz(A)) because native ticks leave PRICE/CHUZC free and a wide block
+(nw04-0.100000, 37 x 87482) ran 165 s on a 14.5 s node budget under `HBS_PIN_NODE_LP=1`.
+Shipped in PR #53 without the pin engine, the floor overcharged ordinary blocks: the
+nursesched-sprint02_0_100 root PADM 1st block (211k nonzeros) costs 0.30 wall-ticks per
+nonzero per iteration, the floor charged 0.5, the first-alternation probe clamp interrupted
+the solve, root PADM lost the optimum it finds in base, and the run took 1375 nodes / 81 s
+instead of 1 node / 0 s (seeds 0-2 8-81x; ALL minus the floor = base on every seed). On
+nw04 the floor drained the node-PADM pool (2 successful runs instead of 18 on seed 0) and
+the 300 s gap was 1.94 / 1.38 / 5.76x base on 3 of 5 seeds (ALL minus the floor 0.96x
+geomean). It moved no OR, interKP or control result. A pricing charge must track wall
+on wide blocks without exceeding it on ordinary ones; a fixed per-nonzero floor does not
+(`~/benchmarks/pin-node-lp-20261018/reports/R89-policy-bisect.md`, docs/determinism.md).
 
 ---
 
