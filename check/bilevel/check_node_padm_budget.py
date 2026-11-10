@@ -19,15 +19,14 @@ the node pools are sized from -t minus the wall preparation time,
 docs/determinism.md) and on the final tree.
 
 Mode `measure`: every PADM LP block solve (root and node, HBS_PADM_SUBSOLVE_TRACE)
-is charged ONE measure, max(update + build/64, iterations x pricing floor),
-by the clamp callback and by synthetic_ticks() alike: the charged work is
-that maximum (build work never dropped, nothing counted twice), the
-callback's last reading agrees with the post-solve charge within the last
-iteration, synthetic_ticks() grows by exactly the charged work, and the
-iteration count is per solve, not cumulative over the persistent model.
-Both mechanisms must occur: an INVERT-dominated solve (build/64 above the
-update ticks and the floor) and a pricing-dominated one (floor above both).
-A control with HBS_PADM_TICKS_PER_NZ=0 charges the factor work alone.
+is charged ONE measure, its factor work update + build/64, by the clamp
+callback and by synthetic_ticks() alike: build work is never dropped,
+nothing is counted twice, the callback's last reading is at most the
+post-solve charge, synthetic_ticks() grows by exactly the charged work, and
+the iteration count is per solve, not cumulative over the persistent model.
+An INVERT-dominated solve (build/64 above the update ticks) must occur.
+(A per-iteration pricing floor on top of the factor work was measured and
+dropped in R89: docs/measured_negatives.md.)
 
 Mode `wall`: wall mode (HBS_DETERMINISTIC=0) node PADM with and without an
 incumbent: no tick clamp, the same charged measure, and every block solve's
@@ -106,20 +105,17 @@ def check_measure(subs, label, per_solve_iterations=False):
     per_inst_its = {}
     for s in subs:
         factor = s['update'] + s['build']
-        assert close(s['work'], max(factor, s['floor'])), (label, 'not max', s)
-        assert s['work'] >= factor - 1e-6, (label, 'build/update work dropped', s)
+        assert close(s['work'], factor), (label, 'work is not the factor work', s)
         if s['cb_it'] >= 0:
             # the callback's last reading is this solve's measure, at most
             # one iteration (or the final refactorization) short
             assert s['cb_it'] <= s['it'] <= s['cb_it'] + 1, (label, 'iterations', s)
             assert s['cb_work'] <= s['work'] * (1 + 1e-12) + 1e-6, (label, 'cb work', s)
-            if s['it'] == s['cb_it'] and s['floor'] >= factor:
-                assert close(s['cb_work'], s['work']), (label, 'cb != charge', s)
         if s['clamp'] > 0 and s['status'] == K_INTERRUPT and s['it'] > 0:
-            # stopped by the clamp: overshoot of at most one iteration's floor
-            # or one refactorization (bounded generously by the solve's own
-            # largest per-iteration term)
-            step = max(s['floor'] / s['it'], s['build'], s['update'] / s['it'])
+            # stopped by the clamp: overshoot of at most the last iteration
+            # plus a refactorization (bounded generously by the solve's mean
+            # iteration and its whole build work)
+            step = s['build'] + s['update'] / s['it']
             assert s['work'] <= s['clamp'] + step + 1e-6, (label, 'clamp overshoot', s)
         prev = last_total.get(s['inst'])
         if prev is not None and s['total'] + 1e-6 >= prev:
@@ -149,16 +145,9 @@ def measure_mode():
     _, log = solve(EVERY_NODE_ENV, [], 300, 60)
     subs = subsolves(log)
     check_measure(subs, 'default', per_solve_iterations=True)
-    inv = [s for s in subs if s['build'] > s['update'] and s['build'] > s['floor']]
-    wide = [s for s in subs if s['floor'] > s['update'] + s['build']]
+    inv = [s for s in subs if s['build'] > s['update']]
     assert inv, ('no INVERT-dominated block solve', subs)
-    assert wide, ('no pricing-dominated block solve', subs)
-    _, log0 = solve(dict(EVERY_NODE_ENV, HBS_PADM_TICKS_PER_NZ='0'), [], 300, 60)
-    subs0 = subsolves(log0)
-    check_measure(subs0, 'floor off')
-    assert all(s['floor'] == 0 for s in subs0), subs0
-    print('PADM measure: %d solves, %d INVERT-dominated, %d pricing-dominated; '
-          'control %d solves' % (len(subs), len(inv), len(wide), len(subs0)))
+    print('PADM measure: %d solves, %d INVERT-dominated' % (len(subs), len(inv)))
 
 
 def wall_mode():

@@ -139,29 +139,27 @@ void
 PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
       {
 	// tick_clamp <= 0: no tick cap, only the stop flag (set_stop_flag).
-	// THIS solve's work is the larger of its native ticks and the
-	// per-iteration floor (iteration_floor_ticks), as charge_solve books it.
-	const double cap = tick_clamp > 0.0
-	  ? tick_clamp : std::numeric_limits<double>::infinity();
+	// THIS solve's work is its factor work since the arm (padm_work), as
+	// trace_solve reports it.
 	const double ticks0 = padm_work(m);
-	const double per_iter = iteration_floor_ticks(m);
+	const double stop_tick = tick_clamp > 0.0
+	  ? ticks0 + tick_clamp
+	  : std::numeric_limits<double>::infinity();
 	Highs* mp = &m;
 	const std::atomic<bool>* flag = stop_flag_;
         ClampObservation* seen = &clamp_seen_;
         *seen = ClampObservation();
 	m.setCallback(
-	  [mp, cap, ticks0, per_iter, flag, seen](int, const std::string&,
+	  [mp, stop_tick, ticks0, flag, seen](int, const std::string&,
 				const HighsCallbackOutput* data_out,
 				HighsCallbackInput* data_in, void*)
 	  {
-	    const double iters = data_out
+	    const double work = padm_work(*mp);
+	    seen->iterations = data_out
 	      ? double(std::max<HighsInt>(0, data_out->simplex_iteration_count))
 	      : 0.0;
-	    const double used = std::max(padm_work(*mp) - ticks0,
-					 per_iter * iters);
-	    seen->iterations = iters;
-            seen->work = used;
-	    if (used > cap
+            seen->work = work - ticks0;
+	    if (work > stop_tick
 		|| (flag && flag->load(std::memory_order_relaxed)))
 	      data_in->user_interrupt = true;
 	  },
@@ -169,50 +167,31 @@ PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
 	m.startCallback(kCallbackSimplexInterrupt);
       }
 
-double
-PadmReformulation::iteration_floor_ticks(const Highs& m)
-      {
-	// Native ticks count factor solves (FTRAN/BTRAN/update) only; PRICE
-	// and CHUZC are free.  On a wide block that is nearly all the work:
-	// nw04-0.100000's 1st block (37 rows, 87482 columns, 724k nonzeros)
-	// charged 2950 ticks per primal iteration against 1.65 ms of wall
-	// (3.5e5 ticks at the 2.1e8/s policy rate), so a node PADM run's
-	// 14.5 s tick budget let one LP run 109618 iterations (165 s wall).
-	// Measured over the PADM blocks of 16 instances, wall per iteration
-	// is 0.47-1.55 ticks per matrix nonzero wherever the matrix term
-	// dominates; 0.5 per nonzero is the conservative floor.
-	// HBS_PADM_TICKS_PER_NZ overrides (0 = native ticks only).
-	static const double per_nz = []() {
-	  const char* e = std::getenv("HBS_PADM_TICKS_PER_NZ");
-	  return e ? std::max(0.0, std::atof(e)) : 0.5;
-	}();
-	return per_nz * double(m.getLp().a_matrix_.numNz());
-      }
-
 void
-PadmReformulation::charge_solve(const Highs& m, double ticks0,
-                                const char* block, double wall_secs,
-                                bool clamped, double tick_clamp)
+PadmReformulation::trace_solve(const Highs& m, double ticks0,
+                               const char* block, double wall_secs,
+                               bool clamped, double tick_clamp) const
       {
-        const double factor = padm_work(m) - ticks0;
+        // HBS_PADM_SUBSOLVE_TRACE: one line per LP block solve.  A solve's
+        // work is its factor work (update ticks + build ticks / 64), the
+        // measure synthetic_ticks() and the clamp both use.  (A per-iteration
+        // pricing floor on top was measured and dropped, R89:
+        // docs/measured_negatives.md.)
+        if (!std::getenv("HBS_PADM_SUBSOLVE_TRACE")) return;
         const double it = double(std::max<HighsInt>(0, m.getInfo().simplex_iteration_count));
-        const double floor = iteration_floor_ticks(m) * it;
-        const double work = std::max(factor, floor);
-        floor_ticks_ += work - factor;
-        if (std::getenv("HBS_PADM_SUBSOLVE_TRACE"))
-          std::fprintf(stderr,
-              "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
-              "update=%.17g build=%.17g floor=%.17g work=%.17g clamp=%.17g "
-              "cb_it=%.17g cb_work=%.17g time_limit=%.17g run_time0=%.17g "
-              "wall=%.17g inst=%p total=%.17g\n", block,
-              int(m.getLp().num_row_), int(m.getLp().num_col_),
-              (long long)m.getLp().a_matrix_.numNz(), int(m.getModelStatus()), it,
-              m.cumulativeSyntheticTick() - trace_update0_,
-              (m.cumulativeBuildSyntheticTick() - trace_build0_) / kBuildTicksPerPolicyTick,
-              floor, work, clamped ? tick_clamp : 0.0,
-              clamped ? clamp_seen_.iterations : -1.0,
-              clamped ? clamp_seen_.work : -1.0, trace_time_limit_, trace_run_time0_,
-              wall_secs, static_cast<const void*>(this), synthetic_ticks());
+        std::fprintf(stderr,
+            "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
+            "update=%.17g build=%.17g work=%.17g clamp=%.17g "
+            "cb_it=%.17g cb_work=%.17g time_limit=%.17g run_time0=%.17g "
+            "wall=%.17g inst=%p total=%.17g\n", block,
+            int(m.getLp().num_row_), int(m.getLp().num_col_),
+            (long long)m.getLp().a_matrix_.numNz(), int(m.getModelStatus()), it,
+            m.cumulativeSyntheticTick() - trace_update0_,
+            (m.cumulativeBuildSyntheticTick() - trace_build0_) / kBuildTicksPerPolicyTick,
+            padm_work(m) - ticks0, clamped ? tick_clamp : 0.0,
+            clamped ? clamp_seen_.iterations : -1.0,
+            clamped ? clamp_seen_.work : -1.0, trace_time_limit_, trace_run_time0_,
+            wall_secs, static_cast<const void*>(this), synthetic_ticks());
       }
 
 void
@@ -280,7 +259,7 @@ PadmReformulation::solve_1st(Real time_limit, double tick_clamp)
 	  ++clamp_hits_;
 	// LP only: a MIP block's work is invisible here (see clamp_1st)
 	if (!mip_1st_)
-	  charge_solve(model_1st_, ticks0, "1st",
+	  trace_solve(model_1st_, ticks0, "1st",
 		       std::chrono::duration<double>(
 			 std::chrono::steady_clock::now() - wall0).count(),
                        clamp_1st, tick_clamp);
@@ -338,7 +317,7 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 	if (tick_clamp > 0.0 && !stop_requested()
 	    && model_2nd_.getModelStatus() == HighsModelStatus::kInterrupt)
 	  ++clamp_hits_;
-	charge_solve(model_2nd_, ticks0, "2nd",
+	trace_solve(model_2nd_, ticks0, "2nd",
 		     std::chrono::duration<double>(
 		       std::chrono::steady_clock::now() - wall0).count(),
                      clamp_2nd, tick_clamp);
@@ -810,7 +789,7 @@ PadmReformulation::impose_integrality(const std::vector<Index>& cols)
 double
 PadmReformulation::synthetic_ticks() const
       {
-        return padm_work(model_1st_) + padm_work(model_2nd_) + floor_ticks_;
+        return padm_work(model_1st_) + padm_work(model_2nd_);
       }
 
 void

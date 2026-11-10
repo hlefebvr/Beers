@@ -118,8 +118,8 @@ namespace highs::bilevel
        *  plus INVERT work, as synthetic_ticks()) are accumulated per simplex
        *  iteration and refactorization, and the interrupt is evaluated
        *  in HEkk::bailout() once per iteration, so this stop is exactly
-       *  reproducible.  A solve's work is max(native ticks, iterations x
-       *  iteration_floor_ticks), the same measure charge_solve books.  The resulting kInterrupt maps to TIME_LIMIT in
+       *  reproducible.  A solve's work is its factor work (padm_work), the same measure
+       *  synthetic_ticks() books.  The resulting kInterrupt maps to TIME_LIMIT in
        *  hgs_status.
        */
       void
@@ -128,20 +128,11 @@ namespace highs::bilevel
       void
       disarm_tick_clamp(Highs& m);
 
-      /// Work floor of one simplex iteration of @p m in synthetic ticks
-      /// (HBS_PADM_TICKS_PER_NZ per matrix nonzero, default 0.5): native
-      /// ticks leave PRICE/CHUZC uncharged, which on a wide block is
-      /// nearly all of an iteration's work.
-      static double
-      iteration_floor_ticks(const Highs& m);
-
-      /// Book a finished LP sub-solve of @p m: the iteration floor's excess
-      /// over the native ticks it accrued since @p ticks0 goes to
-      /// floor_ticks_, so synthetic_ticks() charges each solve
-      /// max(native, floor).
+      /// HBS_PADM_SUBSOLVE_TRACE line for a finished LP sub-solve of @p m
+      /// (work since @p ticks0, clamp, wall); print-only.
       void
-      charge_solve(const Highs& m, double ticks0, const char* block,
-		   double wall_secs, bool clamped, double tick_clamp);
+      trace_solve(const Highs& m, double ticks0, const char* block,
+		  double wall_secs, bool clamped, double tick_clamp) const;
 
       /**
        *  @brief  Solve the 1st model.
@@ -524,7 +515,6 @@ namespace highs::bilevel
       double trace_update0_ = 0.0, trace_build0_ = 0.0;
       double trace_run_time0_ = 0.0, trace_time_limit_ = 0.0;
       bool quiet_ = false;           //< see set_quiet
-      double floor_ticks_ = 0.0;     //< iteration-floor work above native ticks (charge_solve)
       //@}
 
       /** @name  Scalar algorithmic data. */

@@ -3186,11 +3186,7 @@ namespace highs::bilevel
               .terminate_first_feasible(false)
               .objective_cut(false)
               .compute_hpr_bound(false)
-              .strong_duality_error_tol(Real(1e-8))
-              // the terminator reads the tick budget only between block
-              // solves; without a per-solve clamp one long LP outruns it
-              // (nw04-0.100000: 109618 iterations, 165 s, budget 14.5 s)
-              .clamp_every_solve(true);
+              .strong_duality_error_tol(Real(1e-8));
             if (r_.heur_.padm_opts_.seed_primal)
               padm.warmstart_1st(node_primals);
             else
