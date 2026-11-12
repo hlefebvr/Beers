@@ -481,6 +481,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
   std::vector<double> lc_dual, lc_float;
   bool lc_ok = false;
+  const std::vector<HighsMipSolverData::ComplementarityPairValue>* lc_pv = nullptr;
   if (lambdaCleanupEnabled() && lc.built) {
     const HighsLambdaCleanup::Result lc_res =
         lc.run(mipdata, localdom, sol, lambdaCleanupWorker_, lc_dual, lc_float);
@@ -505,6 +506,8 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
       return true;
     }
     lc_ok = lc_res == HighsLambdaCleanup::Result::kCleaned;
+    if (lambdaCleanupSharePairValues())
+      lc_pv = lambdaCleanupPairValues(lambdaCleanupWorker_, sol);
     if (lc_ok && lp->getFractionalIntegers().empty() &&
         lp->unscaledPrimalFeasible(lp->getStatus())) {
       // Gap-zero incumbent hunt: if the cleaned duals resolve every pair,
@@ -519,6 +522,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
           overlay[mc] = lc_float[c];
       }
       if (mipdata.complementarityFeasible(overlay)) {
+        lc_pv = nullptr;
         ++lc.gapzero_nodes_;
         ++lc.incumbent_attempts_;
         double cutoffbnd = getCutoffBound();
@@ -566,12 +570,18 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // branch() and a feasible subtree is lost.
   const double feastol = mipdata.feastol;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
+  // With the cleanup's pair values, its per-pair flags of the test below
+  // skip the pairs that cannot become candidates without reading them.
+  const uint8_t* const lc_cand =
+      lc_pv ? lambdaCleanupCandidateFlags(lambdaCleanupWorker_, sol) : nullptr;
   for (HighsInt i = 0; i < numpairs; ++i) {
+    if (lc_cand && !lc_cand[i]) continue;
     // Clamped against the local domain: this is a branching decision, so
     // the question is what is still open in THIS node.  Without it a node
     // LP that is only scaled-optimal reports violations of pairs the node
     // has already resolved -- see the comment on the no-op guard below.
-    auto pairval = mipdata.complementarityPairValue(i, sol, &localdom);
+    auto pairval = lc_pv ? (*lc_pv)[i]
+                         : mipdata.complementarityPairValue(i, sol, &localdom);
     // A pair is a branching candidate only if it fails the same per-part
     // test the leaf check uses; the product is used only for scoring.
     if (!pairval.valid || pairval.violation <= feastol) continue;

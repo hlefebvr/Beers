@@ -86,12 +86,17 @@ static bool lambdaProbeDualFirst() {
   return on;
 }
 
-// True when pair i is certainly not a candidate, judged without its primal
+// When pair i is certainly not a candidate, judged without its primal
 // residual: the same values complementarityPairValue (clamped to localdom)
-// would report, for indices that function accepts.  False means "evaluate".
-static bool dualSideRulesOut(const HighsLp& model, HighsInt i,
-                             const std::vector<double>& sol,
-                             const HighsDomain& localdom, double feastol) {
+// would report, for indices that function accepts.  kEvaluate means
+// "evaluate"; kRuledOutTight is a rule a tighter domain keeps true (primal
+// side at its bound, dual column's upper bound at most feastol),
+// kRuledOutDual one on the LP point's dual value.
+enum DualSideVerdict { kEvaluate = 0, kRuledOutTight, kRuledOutDual };
+static DualSideVerdict dualSideRulesOut(const HighsLp& model, HighsInt i,
+                                        const std::vector<double>& sol,
+                                        const HighsDomain& localdom,
+                                        double feastol) {
   const auto& pairs = model.bilevel_.pairs;
   const HighsInt numcol = (HighsInt)sol.size();
   HighsInt dc;
@@ -99,26 +104,26 @@ static bool dualSideRulesOut(const HighsLp& model, HighsInt i,
     const auto& p = pairs[i];
     if (p.first < 0 || p.second < 0 || p.first >= numcol ||
         p.second >= numcol || p.first >= (HighsInt)localdom.col_lower_.size())
-      return false;
+      return kEvaluate;
     if (p.at_upper ? localdom.col_lower_[p.first] >= p.bound_val
                    : localdom.col_upper_[p.first] <= p.bound_val)
-      return true;
+      return kRuledOutTight;
     dc = p.second;
   } else {
     const auto& p = model.bilevel_.row_pairs[i - pairs.size()];
     if (p.first < 0 || p.second < 0 || p.second >= numcol ||
         p.first >= (HighsInt)localdom.row_lower_.size())
-      return false;
+      return kEvaluate;
     if (p.at_upper ? p.bound_val <= localdom.row_lower_[p.first]
                    : p.bound_val >= localdom.row_upper_[p.first])
-      return true;
+      return kRuledOutTight;
     dc = p.second;
   }
-  if (dc >= (HighsInt)localdom.col_lower_.size()) return false;
-  if (localdom.col_upper_[dc] <= feastol) return true;
+  if (dc >= (HighsInt)localdom.col_lower_.size()) return kEvaluate;
+  if (localdom.col_upper_[dc] <= feastol) return kRuledOutTight;
   const double dual = std::max(localdom.col_lower_[dc],
                                std::min(sol[dc], localdom.col_upper_[dc]));
-  return std::fabs(dual) <= feastol;
+  return std::fabs(dual) <= feastol ? kRuledOutDual : kEvaluate;
 }
 
 // The pin of pair i: its primal member at the reference bound (the
@@ -189,10 +194,32 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   const HighsInt np = md.numComplementarityPairs();
   std::vector<std::pair<HighsInt, HighsInt>> cand;  // (pair, dual column)
   const bool dual_first = lambdaProbeDualFirst();
-  for (HighsInt i = 0; i < np; ++i) {
-    if (dual_first && dualSideRulesOut(model, i, sol, localdom, feastol)) {
-      if (stats) stats->prefiltered.fetch_add(1, std::memory_order_relaxed);
-      continue;
+  // R68: a node whose domain is the last scan's plus later (tightening)
+  // stack entries skips the pairs that scan ruled out by a tightness rule:
+  // they are ruled out here again, so the candidates and their order are
+  // those of the full scan.
+  const bool scan_open = dual_first && worker.open_pairs_valid &&
+                         localdom.stackWatchIntact();
+  const HighsInt nscan =
+      scan_open ? (HighsInt)worker.open_pairs.size() : np;
+  int64_t prefiltered = np - nscan;
+  HighsInt nopen = 0;
+  if (!scan_open) worker.open_pairs.clear();
+  for (HighsInt k = 0; k < nscan; ++k) {
+    const HighsInt i = scan_open ? worker.open_pairs[k] : k;
+    if (dual_first) {
+      const DualSideVerdict v =
+          dualSideRulesOut(model, i, sol, localdom, feastol);
+      if (v != kRuledOutTight) {
+        if (scan_open)
+          worker.open_pairs[nopen++] = i;  // compacted in place (nopen <= k)
+        else
+          worker.open_pairs.push_back(i);
+      }
+      if (v != kEvaluate) {
+        ++prefiltered;
+        continue;
+      }
     }
     const auto pv = md.complementarityPairValue(i, sol, &localdom);
     if (!pv.valid || pv.dual_col < 0) continue;
@@ -215,6 +242,12 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     }
     cand.emplace_back(i, pv.dual_col);
   }
+  if (scan_open) worker.open_pairs.resize(nopen);
+  if (dual_first) {
+    worker.open_pairs_valid = true;
+    localdom.watchStack();
+  }
+  if (stats) stats->prefiltered.fetch_add(prefiltered, std::memory_order_relaxed);
 
   const int64_t w0 = localdom.getPropWork();
   double explore_work = 0.0;

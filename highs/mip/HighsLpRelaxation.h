@@ -92,6 +92,11 @@ class HighsLpRelaxation {
   std::vector<std::pair<HighsInt, double>> fractionalints;
   std::vector<double> dualproofvals;
   std::vector<HighsInt> dualproofinds;
+  // resolveLp's objective sum (R47): the columns with a nonzero cost and
+  // the costs they were taken from (rebuilt when the costs change).
+  std::vector<HighsInt> objNonzeroCols_;
+  std::vector<double> objCostCopy_;
+  HighsCDouble lpObjectiveSum(const std::vector<double>& col_value);
   std::vector<double> dualproofbuffer;
   std::vector<double> colLbBuffer;
   std::vector<double> colUbBuffer;

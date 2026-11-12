@@ -979,8 +979,9 @@ if(BUILD_BILEVEL)
       "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
   set_tests_properties(hbs_ekk_ar_position_integration PROPERTIES TIMEOUT 600)
 
-  # The probe-propagation speedups (row range pre-test, fused capacity
-  # threshold, lambda-probe dual-first scan) keep full solves bit-identical,
+  # The probe-propagation speedups (row range pre-test and its relative
+  # clause, two-sided row scan, fused capacity threshold, lambda-probe
+  # dual-first scan) keep full solves bit-identical,
   # in lp-lp, mip-lp and a plain MIP, and their shadows find no mismatch.
   if(TARGET highs-bin)
     add_test(NAME hbs_lambda_probe_propagation_identity

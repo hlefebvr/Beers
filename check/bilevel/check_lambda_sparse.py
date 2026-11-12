@@ -21,13 +21,16 @@ def field(output, pattern):
     return matches[-1]
 
 
-def run(binary, instance, threads, fast, deterministic=None, backend="highs"):
+def run(binary, instance, threads, fast, deterministic=None, backend="highs",
+        incremental="1", check="1"):
     env = dict(os.environ)
     if deterministic is not None:
         env["HBS_DETERMINISTIC"] = deterministic
     env.pop("HBS_NODE_LP_TRACE", None)
     env["HBS_LAMBDA_CLEANUP_STATS"] = "1"
     env["HBS_LAMBDA_CLEANUP_FASTLANE"] = fast
+    env["HBS_LAMBDA_CLEANUP_PV_INCR"] = incremental
+    env["HBS_LAMBDA_CLEANUP_PV_CHECK"] = check
     proc = subprocess.run(
         [binary, "-i", instance, "-r", "lp-lp", "-j", str(threads), "-t", "60",
          "--lp-backend", backend],
@@ -88,6 +91,9 @@ def main():
         control = run(args.solver, args.instance, 1, "0", backend=args.backend)
         sparse = run(args.solver, args.instance, 1, "true", backend=args.backend)
         assert sparse == control, (control, sparse)
+        full_pass = run(args.solver, args.instance, 1, "true",
+                        backend=args.backend, incremental="0", check="0")
+        assert sparse == full_pass, (sparse, full_pass)
     print("PASS: lambda sparse updates retain validated outcomes")
 
 

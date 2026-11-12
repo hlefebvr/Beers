@@ -13,6 +13,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
+#include <mutex>
+#include <string>
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 #include "bilevel/data/env_flag.hpp"
 #include "lp_iface/HighsLpBackend.h"
@@ -20,6 +26,24 @@
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
+
+// The input is nonzero. Keep a portable implementation for compilers that
+// do not expose the GCC/Clang intrinsic, including MSVC.
+static constexpr int cleanupTrailingZerosPortable(uint64_t value) {
+  return (value & uint64_t{1}) ? 0 : 1 + cleanupTrailingZerosPortable(value >> 1);
+}
+static_assert(cleanupTrailingZerosPortable(uint64_t{1}) == 0, "low bit");
+static_assert(cleanupTrailingZerosPortable(uint64_t{1} << 37) == 37, "middle bit");
+static_assert(cleanupTrailingZerosPortable(uint64_t{1} << 63) == 63, "high bit");
+
+static int cleanupTrailingZeros(uint64_t value) {
+  assert(value != 0);
+#if defined(__GNUC__) || defined(__clang__)
+  return __builtin_ctzll(value);
+#else
+  return cleanupTrailingZerosPortable(value);
+#endif
+}
 
 // Simplex iterations of the solve that just returned: a failed solve reports
 // -1, which must not be summed into the counters.
@@ -62,6 +86,15 @@ bool lambdaCleanupEnabled() {
   return on;
 }
 
+// HBS_LAMBDA_CLEANUP_SHARE_PV (R26, DEFAULT ON): the branching candidate
+// loop reads the pair values run() computed at the same point and domain
+// instead of evaluating every pair again (bitwise the same values).
+bool lambdaCleanupSharePairValues() {
+  static const bool on = highs::bilevel::util::hbs_env_on(
+      "HBS_LAMBDA_CLEANUP_SHARE_PV", true);
+  return on;
+}
+
 bool lambdaCleanupFastLane() {
   static const bool on = highs::bilevel::util::hbs_env_on(
       "HBS_LAMBDA_CLEANUP_FASTLANE", true);
@@ -71,8 +104,14 @@ bool lambdaCleanupFastLane() {
 // Preserve signed zeros too: sparse updates must not silently retain a
 // different zero representation than the full-vector update would install.
 // NaNs compare unequal and are sent through the normal API validation.
-static bool sameCleanupValue(const double a, const double b) {
-  return a == b && (a != 0.0 || std::signbit(a) == std::signbit(b));
+// Branch-free form (R40): equal non-NaN doubles with the same sign of zero
+// are exactly the bit-identical non-NaN ones (the per-element branches of
+// a == b && (a != 0 || ...) mispredicted on mixed zero / nonzero vectors).
+static inline bool sameCleanupValue(const double a, const double b) {
+  uint64_t x, y;
+  std::memcpy(&x, &a, sizeof x);
+  std::memcpy(&y, &b, sizeof y);
+  return (x == y) & (a == a);
 }
 
 // DEFAULT ON.  HBS_USERSOL_DUAL_REPAIR=0 restores the plain discard of a
@@ -94,7 +133,428 @@ struct HighsLambdaCleanupWorker::Scratch {
   std::vector<double> zeros, w, vals;
   std::vector<LpIndex> idx;
   std::vector<double> v1, v2;
+  // pv holds the pair values of the last run() call at pv_sol (see
+  // lambdaCleanupPairValues)
+  bool pv_filled = false;
+  const std::vector<double>* pv_sol = nullptr;
+  // HBS_LAMBDA_CLEANUP_PV_INCR (R34): pv persists across calls and only
+  // the pairs with a changed input are re-evaluated.  The inputs of a pair
+  // value are the clamped values of its columns (and of its row's support
+  // for a row pair) and, for a row pair, its row's local bounds; a pair
+  // whose inputs are all bitwise unchanged keeps its value, the others are
+  // re-evaluated by complementarityPairValue (a row pair's activity sum only
+  // when a support value changed), so pv is bitwise that of a full pass.
+  int64_t inc_gen = -1;
+  size_t inc_ncol = 0;
+  bool inc_valid = false;
+  std::vector<HighsInt> inc_cols;       // referenced columns
+  std::vector<double> inc_colval;       // their clamped values, last call
+  std::vector<HighsInt> inc_col_start;  // column -> 2 * pair + (1: row support)
+  std::vector<HighsInt> inc_col_ref;
+  std::vector<uint8_t> inc_summed;      // row pair r is summed (cacheable)
+  std::vector<double> inc_rowlo, inc_rowup;  // row pair's clamp bounds
+  std::vector<double> act;              // activity per row pair
+  // R78 anchored activity sums (bitwise): per summed row pair r, its row's
+  // entries are in 64-entry blocks; rp_mask has a bit per entry whose
+  // clamped value is nonzero, rp_pre[b] the sum of the nonzero terms before
+  // block b (in row order, from +0.0), rp_minchg the first entry changed
+  // since the last sum.  A sum restarts at the first changed block's anchor
+  // and adds only the nonzero terms: a zero term adds +-0.0 to a sum that
+  // started at +0.0, which leaves it bitwise unchanged (the sum is never
+  // -0.0), so this is the full row-order sum bit for bit.
+  std::vector<HighsInt> inc_col_pos;  // per ref: entry in its row, or -1
+  std::vector<HighsInt> rp_start;     // per row pair: first entry slot
+  std::vector<HighsInt> rp_slot;      // per entry: index into inc_colval
+  std::vector<HighsInt> rp_wstart;    // per row pair: first block
+  std::vector<uint64_t> rp_mask;
+  std::vector<double> rp_pre;
+  std::vector<HighsInt> rp_minchg;
+  // R78: inc_cols as runs of consecutive columns (first index, length), and
+  // the cleanup columns as runs of consecutive model columns (first
+  // cleanup column, length; built per structure generation), for the
+  // two-at-a-time compare passes.
+  std::vector<std::pair<HighsInt, HighsInt>> inc_runs;
+  int64_t fc_runs_gen = -1;
+  std::vector<std::pair<HighsInt, HighsInt>> fc_runs;
+  std::vector<uint8_t> dirty;           // per pair: 1 value, 2 activity
+  std::vector<HighsInt> dirty_list;
+  std::vector<HighsInt> uncached;       // pairs evaluated on every call
+  // R42: what the incremental pass maintains for run()'s per-call update.
+  // viol[i] = pair i violated (valid, violation > feastol) at the last
+  // evaluation, num_viol their count.  wdirty / wdirty_list: pairs
+  // re-evaluated since the last weight pass (their value may have
+  // changed); w_full: the next weight pass recomputes every weight (no
+  // incremental history, or the LP's applied costs were reset).
+  std::vector<uint8_t> viol;
+  // R78: cand[i] = pair i passes the branching loop's candidate test
+  // (valid and !(violation <= feastol)), kept with viol by the incremental
+  // pass; cand_ok when the last pass maintained it (PV_INCR).
+  std::vector<uint8_t> cand;
+  bool cand_ok = false;
+  int64_t num_viol = 0;
+  double viol_tol = -1.0;
+  std::vector<uint8_t> wdirty;
+  std::vector<HighsInt> wdirty_list;
+  bool w_full = true;
+  // Pairs of each cleanup column (ascending), for the incremental weight
+  // pass: a column's weight is re-summed over its pairs in the same order
+  // as the full pass, so it is bitwise the full pass's value.
+  int64_t colpairs_gen = -1;
+  std::vector<HighsInt> colpairs_start, colpairs;
+  std::vector<uint8_t> wcol_mark;
+  std::vector<HighsInt> wcols;
+  // R42 incremental row update: the mutable rows (fixed support or row
+  // pair), the distinct model columns of their fixed entries with the
+  // rows using each (rows ascending), the node-solution value of each such
+  // column and the local row bounds of each row-pair row at the last
+  // sparse row update (bit compared), and whether applied_rl / applied_ru
+  // hold that update's values for every mutable row (rows_valid).
+  int64_t rows_gen = -1;
+  std::vector<HighsInt> mut_rows;
+  std::vector<HighsInt> fix_cols, fix_start, fix_rows;
+  std::vector<double> fix_val;
+  std::vector<double> rp_lo, rp_up;  // by mutable-row slot
+  std::vector<HighsInt> mut_slot;    // row -> mutable-row slot, -1 constant
+  std::vector<uint8_t> row_mark;
+  std::vector<HighsInt> row_dirty;
+  bool rows_valid = false;
 };
+
+// HBS_LAMBDA_CLEANUP_PV_INCR=1 (R34, default on): incremental row-pair
+// activities in run()'s pair pass (see Scratch).  HBS_LAMBDA_CLEANUP_PV_CHECK=1
+// (diagnostic) recomputes every pair in full and aborts on any bit difference.
+static bool lambdaCleanupPvIncr() {
+  static const bool on = highs::bilevel::util::hbs_env_on(
+      "HBS_LAMBDA_CLEANUP_PV_INCR", true);
+  return on;
+}
+
+static bool sameBits(double a, double b) {
+  return std::memcmp(&a, &b, sizeof(double)) == 0;
+}
+
+// Fill sc.pv for every pair at (sol, localdom), incrementally (see Scratch).
+static void pairValuesIncremental(
+    const HighsMipSolverData& mipdata, const HighsLambdaCleanup& lc,
+    const HighsDomain& localdom, const std::vector<double>& sol,
+    const double feastol, HighsLambdaCleanupWorker::Scratch& sc) {
+  const HighsLp& model = *mipdata.mipsolver.model_;
+  const auto& pairs = model.bilevel_.pairs;
+  const auto& row_pairs = model.bilevel_.row_pairs;
+  const HighsInt ncp = (HighsInt)pairs.size();
+  const HighsInt num_rp = (HighsInt)row_pairs.size();
+  const HighsInt numpairs = ncp + num_rp;
+  const HighsInt numcol = (HighsInt)sol.size();
+  const size_t clampcols = localdom.col_lower_.size();
+  const size_t clamprows = localdom.row_lower_.size();
+  auto rowLo = [&](HighsInt row) {
+    return (size_t)row < clamprows ? localdom.row_lower_[row] : -kHighsInf;
+  };
+  auto rowUp = [&](HighsInt row) {
+    return (size_t)row < clamprows ? localdom.row_upper_[row] : kHighsInf;
+  };
+  if (sc.inc_gen != lc.generation || sc.inc_ncol != sol.size() ||
+      sc.pv.size() != (size_t)numpairs || sc.viol_tol != feastol) {
+    sc.inc_gen = lc.generation;
+    sc.inc_ncol = sol.size();
+    sc.inc_valid = false;
+    sc.pv.assign(numpairs, HighsMipSolverData::ComplementarityPairValue());
+    sc.inc_summed.assign(num_rp, 0);
+    sc.uncached.clear();
+    std::vector<HighsInt> pos(numcol, -1), count;
+    sc.inc_cols.clear();
+    std::vector<std::pair<HighsInt, HighsInt>> refs;  // (column, ref)
+    std::vector<HighsInt> refpos;  // entry in the row (row refs), else -1
+    // The referenced columns are kept in ascending order (R78), so the
+    // per-call scan reads the solution and the bounds in address order;
+    // which pairs a change marks does not depend on the order.
+    auto ref = [&](HighsInt c, HighsInt r, HighsInt p = -1) {
+      pos[c] = 0;
+      refs.emplace_back(c, r);
+      refpos.push_back(p);
+    };
+    sc.rp_start.assign(num_rp + 1, 0);
+    sc.rp_wstart.assign(num_rp + 1, 0);
+    sc.rp_slot.clear();
+    for (HighsInt i = 0; i < ncp; ++i) {
+      const auto& pr = pairs[i];
+      if (pr.first < 0 || pr.second < 0 || pr.first >= numcol ||
+          pr.second >= numcol) {
+        sc.uncached.push_back(i);
+        continue;
+      }
+      ref(pr.first, 2 * i);
+      ref(pr.second, 2 * i);
+    }
+    for (HighsInt r = 0; r < num_rp; ++r) {
+      const auto& pr = row_pairs[r];
+      const HighsInt row = pr.first, i = ncp + r;
+      if (row < 0 || pr.second < 0 || pr.second >= numcol ||
+          row + 1 >= (HighsInt)mipdata.ARstart_.size()) {
+        sc.uncached.push_back(i);
+        continue;
+      }
+      sc.inc_summed[r] = 1;
+      ref(pr.second, 2 * i);
+      const HighsInt k0 = mipdata.ARstart_[row];
+      for (HighsInt k = k0; k < mipdata.ARstart_[row + 1]; ++k)
+        ref(mipdata.ARindex_[k], 2 * i + 1, k - k0);
+    }
+    sc.inc_runs.clear();
+    for (HighsInt c = 0; c < numcol; ++c) {
+      if (pos[c] < 0) continue;
+      pos[c] = (HighsInt)sc.inc_cols.size();
+      if (!sc.inc_cols.empty() && sc.inc_cols.back() == c - 1)
+        ++sc.inc_runs.back().second;
+      else
+        sc.inc_runs.emplace_back(pos[c], 1);
+      sc.inc_cols.push_back(c);
+    }
+    // Entry slots and blocks per row pair (empty for an unsummed one).
+    for (HighsInt r = 0; r < num_rp; ++r) {
+      HighsInt len = 0;
+      if (sc.inc_summed[r]) {
+        const HighsInt row = row_pairs[r].first;
+        len = mipdata.ARstart_[row + 1] - mipdata.ARstart_[row];
+        for (HighsInt k = mipdata.ARstart_[row]; k < mipdata.ARstart_[row + 1];
+             ++k)
+          sc.rp_slot.push_back(pos[mipdata.ARindex_[k]]);
+      }
+      sc.rp_start[r + 1] = sc.rp_start[r] + len;
+      sc.rp_wstart[r + 1] = sc.rp_wstart[r] + (len + 63) / 64;
+    }
+    sc.rp_mask.assign(sc.rp_wstart[num_rp], 0);
+    sc.rp_pre.assign(sc.rp_wstart[num_rp], 0.0);
+    sc.rp_minchg.assign(num_rp, 0);
+    const size_t ns = sc.inc_cols.size();
+    sc.inc_col_start.assign(ns + 1, 0);
+    for (const auto& cr : refs) ++sc.inc_col_start[pos[cr.first] + 1];
+    for (size_t j = 0; j < ns; ++j) sc.inc_col_start[j + 1] += sc.inc_col_start[j];
+    sc.inc_col_ref.assign(refs.size(), 0);
+    sc.inc_col_pos.assign(refs.size(), -1);
+    std::vector<HighsInt> fill(sc.inc_col_start.begin(), sc.inc_col_start.end() - 1);
+    for (size_t k = 0; k < refs.size(); ++k) {
+      const HighsInt at = fill[pos[refs[k].first]]++;
+      sc.inc_col_ref[at] = refs[k].second;
+      sc.inc_col_pos[at] = refpos[k];
+    }
+    sc.inc_colval.assign(ns, 0.0);
+    sc.inc_rowlo.assign(num_rp, 0.0);
+    sc.inc_rowup.assign(num_rp, 0.0);
+    sc.act.assign(num_rp, 0.0);
+    sc.dirty.assign(numpairs, 0);
+    sc.viol.assign(numpairs, 0);
+    sc.cand.assign(numpairs, 0);
+    sc.num_viol = 0;
+    sc.viol_tol = feastol;
+    sc.wdirty.assign(numpairs, 0);
+    sc.wdirty_list.clear();
+    sc.w_full = true;
+  }
+  // Record pair i's (re-)evaluated value: violated flag, count, and the
+  // weight pass's dirty mark.
+  auto noteEval = [&](HighsInt i) {
+    const uint8_t v = sc.pv[i].valid && sc.pv[i].violation > feastol;
+    sc.num_viol += (int64_t)v - (int64_t)sc.viol[i];
+    sc.viol[i] = v;
+    sc.cand[i] = sc.pv[i].valid && !(sc.pv[i].violation <= feastol);
+    if (!sc.wdirty[i]) {
+      sc.wdirty[i] = 1;
+      sc.wdirty_list.push_back(i);
+    }
+  };
+  auto evalPair = [&](HighsInt i) {
+    if (i < ncp) {
+      sc.pv[i] = mipdata.complementarityPairValue(i, sol, &localdom);
+      return;
+    }
+    const HighsInt r = i - ncp;
+    if (!sc.inc_summed[r]) {
+      sc.pv[i] = mipdata.complementarityPairValue(i, sol, &localdom);
+      return;
+    }
+    sc.pv[i] = mipdata.complementarityPairValue(i, sol, &localdom, &sc.act[r]);
+  };
+  // Row pair r's activity from its first changed block on (see Scratch).
+  auto anchoredActivity = [&](HighsInt r) {
+    const HighsInt row = row_pairs[r].first;
+    const double* const a = mipdata.ARvalue_.data() + mipdata.ARstart_[row];
+    const HighsInt* const slot = sc.rp_slot.data() + sc.rp_start[r];
+    const double* const val = sc.inc_colval.data();
+    uint64_t* const mask = sc.rp_mask.data() + sc.rp_wstart[r];
+    double* const pre = sc.rp_pre.data() + sc.rp_wstart[r];
+    const HighsInt nw = sc.rp_wstart[r + 1] - sc.rp_wstart[r];
+    HighsInt b = sc.rp_minchg[r] >> 6;
+    double s = b < nw ? pre[b] : 0.0;
+    for (; b < nw; ++b) {
+      pre[b] = s;
+      uint64_t m = mask[b];
+      while (m) {
+        const HighsInt k = (b << 6) + (HighsInt)cleanupTrailingZeros(m);
+        s += a[k] * val[slot[k]];
+        m &= m - 1;
+      }
+    }
+    sc.rp_minchg[r] = sc.rp_start[r + 1] - sc.rp_start[r];
+    return s;
+  };
+  for (HighsInt i : sc.uncached) {
+    sc.pv[i] = mipdata.complementarityPairValue(i, sol, &localdom);
+    noteEval(i);
+  }
+  if (!sc.inc_valid) {
+    for (size_t j = 0; j < sc.inc_cols.size(); ++j) {
+      const HighsInt c = sc.inc_cols[j];
+      double v = sol[c];
+      if ((size_t)c < clampcols)
+        v = std::max(localdom.col_lower_[c], std::min(v, localdom.col_upper_[c]));
+      sc.inc_colval[j] = v;
+    }
+    for (HighsInt r = 0; r < num_rp; ++r) {
+      if (!sc.inc_summed[r]) continue;
+      const HighsInt row = row_pairs[r].first;
+      sc.inc_rowlo[r] = rowLo(row);
+      sc.inc_rowup[r] = rowUp(row);
+      const HighsInt e0 = sc.rp_start[r], len = sc.rp_start[r + 1] - e0;
+      uint64_t* const mask = sc.rp_mask.data() + sc.rp_wstart[r];
+      for (HighsInt w = sc.rp_wstart[r]; w < sc.rp_wstart[r + 1]; ++w)
+        sc.rp_mask[w] = 0;
+      for (HighsInt k = 0; k < len; ++k)
+        if (sc.inc_colval[sc.rp_slot[e0 + k]] != 0.0)
+          mask[k >> 6] |= uint64_t{1} << (k & 63);
+      sc.rp_minchg[r] = 0;
+      sc.act[r] = anchoredActivity(r);
+    }
+    for (HighsInt i = 0; i < ncp; ++i)
+      evalPair(i);
+    for (HighsInt r = 0; r < num_rp; ++r)
+      if (sc.inc_summed[r]) evalPair(ncp + r);
+    sc.inc_valid = true;
+    // Every pair holds a fresh value: count afresh, full weight pass next.
+    sc.num_viol = 0;
+    for (HighsInt i = 0; i < numpairs; ++i) {
+      sc.viol[i] = sc.pv[i].valid && sc.pv[i].violation > feastol;
+      sc.cand[i] = sc.pv[i].valid && !(sc.pv[i].violation <= feastol);
+      sc.num_viol += sc.viol[i];
+    }
+    sc.w_full = true;
+  } else {
+    sc.dirty_list.clear();
+    auto mark = [&](HighsInt i, uint8_t what) {
+      if (!sc.dirty[i]) sc.dirty_list.push_back(i);
+      sc.dirty[i] |= what;
+    };
+    // One referenced column: re-read its clamped value, and on a bitwise
+    // change record it and mark the pairs reading it.
+    auto scanCol = [&](size_t j) {
+      const HighsInt c = sc.inc_cols[j];
+      double v = sol[c];
+      if ((size_t)c < clampcols)
+        v = std::max(localdom.col_lower_[c], std::min(v, localdom.col_upper_[c]));
+      if (sameBits(v, sc.inc_colval[j])) return;
+      sc.inc_colval[j] = v;
+      for (HighsInt k = sc.inc_col_start[j]; k < sc.inc_col_start[j + 1]; ++k) {
+        const HighsInt rf = sc.inc_col_ref[k];
+        if (rf & 1) {
+          // A row-support entry: its nonzero bit and the row's first change.
+          const HighsInt r = (rf >> 1) - ncp, p = sc.inc_col_pos[k];
+          uint64_t& w = sc.rp_mask[sc.rp_wstart[r] + (p >> 6)];
+          const uint64_t bit = uint64_t{1} << (p & 63);
+          w = v != 0.0 ? (w | bit) : (w & ~bit);
+          sc.rp_minchg[r] = std::min(sc.rp_minchg[r], p);
+        }
+        mark(rf >> 1, (rf & 1) ? 2 : 1);
+      }
+    };
+    // Columns in ascending order, two at a time inside a run of consecutive
+    // columns below the clamp size: the pair's clamped values are computed
+    // with MINPD / MAXPD (min(up, v) and max(m, lo) return the same operand
+    // as std::min(v, up) and std::max(lo, m) for every input, NaNs and
+    // signed zeros included), and a pair whose two values are bitwise the
+    // cached ones is skipped; any other pair goes through scanCol.
+    for (const auto& run : sc.inc_runs) {
+      size_t j = (size_t)run.first;
+      const size_t jend = j + (size_t)run.second;
+#if defined(__SSE2__)
+      const size_t c0 = (size_t)sc.inc_cols[j];
+      if (c0 + (size_t)run.second <= clampcols) {
+        const double* const xs = sol.data() + c0;
+        const double* const lo = localdom.col_lower_.data() + c0;
+        const double* const up = localdom.col_upper_.data() + c0;
+        const double* const cv = sc.inc_colval.data() + j;
+        for (size_t d = 0; j + 2 <= jend; j += 2, d += 2) {
+          const __m128d m = _mm_min_pd(_mm_loadu_pd(up + d), _mm_loadu_pd(xs + d));
+          const __m128d v = _mm_max_pd(m, _mm_loadu_pd(lo + d));
+          const __m128i eq = _mm_cmpeq_epi32(
+              _mm_castpd_si128(v),
+              _mm_loadu_si128(reinterpret_cast<const __m128i*>(cv + d)));
+          if (_mm_movemask_epi8(eq) == 0xFFFF) continue;
+          scanCol(j);
+          scanCol(j + 1);
+        }
+      }
+#endif
+      for (; j < jend; ++j) scanCol(j);
+    }
+    for (HighsInt r = 0; r < num_rp; ++r) {
+      if (!sc.inc_summed[r]) continue;
+      const HighsInt row = row_pairs[r].first;
+      const double lo = rowLo(row), up = rowUp(row);
+      if (sameBits(lo, sc.inc_rowlo[r]) && sameBits(up, sc.inc_rowup[r])) continue;
+      sc.inc_rowlo[r] = lo;
+      sc.inc_rowup[r] = up;
+      mark(ncp + r, 1);
+    }
+    for (HighsInt i : sc.dirty_list) {
+      if ((sc.dirty[i] & 2) && i >= ncp)
+        sc.act[i - ncp] = anchoredActivity(i - ncp);
+      sc.dirty[i] = 0;
+      evalPair(i);
+      noteEval(i);
+    }
+  }
+  // PV_CHECK=2: the failing control -- perturb one cached value by one ulp
+  // first, so a live check must abort.
+  static const int check = std::getenv("HBS_LAMBDA_CLEANUP_PV_CHECK")
+                               ? std::atoi(std::getenv("HBS_LAMBDA_CLEANUP_PV_CHECK"))
+                               : 0;
+  if (check == 0) return;
+  if (check == 2 && numpairs > 0)
+    sc.pv[0].violation = std::nextafter(sc.pv[0].violation, kHighsInf);
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    const auto ref = mipdata.complementarityPairValue(i, sol, &localdom);
+    const auto& v = sc.pv[i];
+    if (ref.valid != v.valid || ref.is_row != v.is_row ||
+        ref.primal_col != v.primal_col || ref.row != v.row ||
+        ref.dual_col != v.dual_col || !sameBits(ref.primal, v.primal) ||
+        !sameBits(ref.dual, v.dual) || !sameBits(ref.violation, v.violation) ||
+        !sameBits(ref.col_value, v.col_value) ||
+        !sameBits(ref.col_boundval, v.col_boundval) ||
+        ref.col_boundtype != v.col_boundtype ||
+        !sameBits(ref.row_activity, v.row_activity) ||
+        !sameBits(ref.row_boundval, v.row_boundval) ||
+        ref.row_boundtype != v.row_boundtype) {
+      std::fprintf(stderr, "HBS_LAMBDA_CLEANUP_PV_CHECK mismatch pair %d\n", (int)i);
+      std::abort();
+    }
+  }
+}
+
+const std::vector<HighsMipSolverData::ComplementarityPairValue>*
+lambdaCleanupPairValues(const HighsLambdaCleanupWorker& worker,
+                        const std::vector<double>& sol) {
+  const HighsLambdaCleanupWorker::Scratch* sc = worker.scratch.get();
+  return sc && sc->pv_filled && sc->pv_sol == &sol ? &sc->pv : nullptr;
+}
+
+const uint8_t* lambdaCleanupCandidateFlags(
+    const HighsLambdaCleanupWorker& worker, const std::vector<double>& sol) {
+  const HighsLambdaCleanupWorker::Scratch* sc = worker.scratch.get();
+  return sc && sc->pv_filled && sc->pv_sol == &sol && sc->cand_ok &&
+                 sc->cand.size() == sc->pv.size()
+             ? sc->cand.data()
+             : nullptr;
+}
 
 HighsLambdaCleanupWorker::HighsLambdaCleanupWorker() : scratch(new Scratch()) {}
 HighsLambdaCleanupWorker::~HighsLambdaCleanupWorker() = default;
@@ -444,6 +904,7 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
     model.col_lower[c] = full.col_lower_[lc.float_cols[c]];
     model.col_upper[c] = full.col_upper_[lc.float_cols[c]];
   }
+  if (worker.scratch) { worker.scratch->w_full = true; worker.scratch->rows_valid = false; }
   if (!elastic) {
     worker.applied_lb = model.col_lower;
     worker.applied_ub = model.col_upper;
@@ -463,22 +924,37 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     const HighsMipSolverData& mipdata, const HighsDomain& localdom,
     const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
     std::vector<double>& cleaned_dual, std::vector<double>& cleaned_float) {
+  worker.scratch->pv_filled = false;
+  worker.scratch->cand_ok = false;
   if (!built) return Result::kFallback;
   const double feastol = mipdata.feastol;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
   const double t0 = mipdata.mipsolver.timer_.read();
+  static const bool stats_on = std::getenv("HBS_LAMBDA_CLEANUP_STATS") != nullptr;
 
   // Pair values with the same local-domain clamp the branching loop uses, so
   // the weights describe what is still open in THIS node.
   std::vector<HighsMipSolverData::ComplementarityPairValue>& pv =
       worker.scratch->pv;
-  pv.assign(numpairs, HighsMipSolverData::ComplementarityPairValue());
   HighsInt num_violated = 0;
-  for (HighsInt i = 0; i < numpairs; ++i) {
-    pv[i] = mipdata.complementarityPairValue(i, sol, &localdom);
-    if (pv[i].valid && pv[i].violation > feastol) ++num_violated;
+  if (!lambdaCleanupPvIncr())
+    pv.assign(numpairs, HighsMipSolverData::ComplementarityPairValue());
+  if (lambdaCleanupPvIncr()) {
+    pairValuesIncremental(mipdata, *this, localdom, sol, feastol,
+                          *worker.scratch);
+    num_violated = (HighsInt)worker.scratch->num_viol;
+    worker.scratch->cand_ok = true;
+  } else {
+    for (HighsInt i = 0; i < numpairs; ++i) {
+      pv[i] = mipdata.complementarityPairValue(i, sol, &localdom);
+      if (pv[i].valid && pv[i].violation > feastol) ++num_violated;
+    }
+    worker.scratch->w_full = true;
   }
+  worker.scratch->pv_filled = true;
+  worker.scratch->pv_sol = &sol;
   if (num_violated == 0) return Result::kFallback;
+  if (stats_on) pass_time_ += mipdata.mipsolver.timer_.read() - t0;
 
   ++calls_;
   pairs_violated_ += num_violated;
@@ -522,27 +998,61 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // prune verdict below must never be derived from that.
   bool lp_desc_ok = true;
   {
-    std::vector<double>& lb = worker.scratch->lb;
-    std::vector<double>& ub = worker.scratch->ub;
-    lb.resize(n);
-    ub.resize(n);
-    for (HighsInt c = 0; c < n; ++c) {
-      lb[c] = localdom.col_lower_[float_cols[c]];
-      ub[c] = localdom.col_upper_[float_cols[c]];
-    }
     if (fast) {
       sc.idx.clear();
       sc.v1.clear();
       sc.v2.clear();
-      for (HighsInt c = 0; c < n; ++c) {
-        if (sameCleanupValue(lb[c], worker.applied_lb[c]) &&
-            sameCleanupValue(ub[c], worker.applied_ub[c]))
-          continue;
+      // One pass: read the node's bound and compare it with the applied
+      // one (R40; the gather into scratch arrays was a second pass).
+      const double* const dl = localdom.col_lower_.data();
+      const double* const du = localdom.col_upper_.data();
+      double* const al = worker.applied_lb.data();
+      double* const au = worker.applied_ub.data();
+      const HighsInt* const fc = float_cols.data();
+      auto boundCol = [&](HighsInt c) {
+        const double l = dl[fc[c]], u = du[fc[c]];
+        if (sameCleanupValue(l, al[c]) & sameCleanupValue(u, au[c])) return;
         sc.idx.push_back((LpIndex)c);
-        sc.v1.push_back(lb[c]);
-        sc.v2.push_back(ub[c]);
-        worker.applied_lb[c] = lb[c];
-        worker.applied_ub[c] = ub[c];
+        sc.v1.push_back(l);
+        sc.v2.push_back(u);
+        al[c] = l;
+        au[c] = u;
+      };
+      // R78: runs of cleanup columns over consecutive model columns,
+      // compared two at a time (bitwise equal and not NaN, the scalar
+      // test); a pair with any difference goes through boundCol in
+      // ascending order, so the edit list is the scalar loop's.
+      if (sc.fc_runs_gen != generation) {
+        sc.fc_runs_gen = generation;
+        sc.fc_runs.clear();
+        for (HighsInt c = 0; c < n; ++c) {
+          if (c > 0 && fc[c] == fc[c - 1] + 1)
+            ++sc.fc_runs.back().second;
+          else
+            sc.fc_runs.emplace_back(c, 1);
+        }
+      }
+      for (const auto& run : sc.fc_runs) {
+        HighsInt c = run.first;
+        const HighsInt cend = c + run.second;
+#if defined(__SSE2__)
+        const double* const l0 = dl + fc[c];
+        const double* const u0 = du + fc[c];
+        for (HighsInt d = 0; c + 2 <= cend; c += 2, d += 2) {
+          const __m128d l = _mm_loadu_pd(l0 + d), u = _mm_loadu_pd(u0 + d);
+          const __m128i eq = _mm_and_si128(
+              _mm_cmpeq_epi32(_mm_castpd_si128(l),
+                              _mm_loadu_si128(reinterpret_cast<const __m128i*>(al + c))),
+              _mm_cmpeq_epi32(_mm_castpd_si128(u),
+                              _mm_loadu_si128(reinterpret_cast<const __m128i*>(au + c))));
+          const __m128d ord = _mm_and_pd(_mm_cmpord_pd(l, l), _mm_cmpord_pd(u, u));
+          if ((_mm_movemask_epi8(eq) == 0xFFFF) & (_mm_movemask_pd(ord) == 3))
+            continue;
+          boundCol(c);
+          boundCol(c + 1);
+        }
+#endif
+        for (; c < cend; ++c) boundCol(c);
       }
       if (profile) {
         bounds_changed_ += (int64_t)sc.idx.size();
@@ -553,6 +1063,14 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
                                          sc.v1.data(), sc.v2.data()) !=
                       LpReturn::kError;
     } else {
+      std::vector<double>& lb = worker.scratch->lb;
+      std::vector<double>& ub = worker.scratch->ub;
+      lb.resize(n);
+      ub.resize(n);
+      for (HighsInt c = 0; c < n; ++c) {
+        lb[c] = localdom.col_lower_[float_cols[c]];
+        ub[c] = localdom.col_upper_[float_cols[c]];
+      }
       lp_desc_ok &= lp.changeColBoundsRange(0, n - 1, lb.data(), ub.data()) !=
                     LpReturn::kError;
     }
@@ -581,23 +1099,86 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   }();
   {
     std::vector<double>& w = worker.scratch->w;
-    w.assign(n, 0.0);
-    for (HighsInt i = 0; i < numpairs; ++i) {
-      if (!pv[i].valid || pair_dual_col[i] < 0) continue;
+    // Incremental weight pass (R42, bitwise): with the fast lane and the
+    // incremental pair values, w and applied_cost hold the previous pass's
+    // weights, and only the columns of pairs re-evaluated since then can
+    // change.  Each such column is re-summed over its own pairs in
+    // ascending order -- the additions the full pass makes to it, in the
+    // same order -- and the changed ones are sent in ascending column
+    // order, as the full compare sends them.
+    const bool w_inc = fast && lambdaCleanupPvIncr() && !sc.w_full &&
+                       w.size() == (size_t)n &&
+                       worker.applied_cost.size() == (size_t)n;
+    auto weightTerm = [&](HighsInt i) {
       const double s = std::fabs(pv[i].primal);
-      // Pairs with a ~zero partner get weight 0: they are free to absorb
-      // dual mass, which is exactly what lets the gap reach 0 when possible.
-      if (s <= feastol) continue;
-      w[pair_dual_col[i]] += uniform_w ? 1.0 : s;
+      const double add = uniform_w ? 1.0 : s;
+      return s <= feastol ? 0.0 : add;
+    };
+    if (w_inc) {
+      if (sc.colpairs_gen != generation) {
+        sc.colpairs_gen = generation;
+        sc.colpairs_start.assign(n + 1, 0);
+        for (HighsInt i = 0; i < numpairs; ++i)
+          if (pair_dual_col[i] >= 0) ++sc.colpairs_start[pair_dual_col[i] + 1];
+        for (HighsInt c = 0; c < n; ++c)
+          sc.colpairs_start[c + 1] += sc.colpairs_start[c];
+        sc.colpairs.assign(sc.colpairs_start[n], 0);
+        std::vector<HighsInt> fill(sc.colpairs_start.begin(),
+                                   sc.colpairs_start.end() - 1);
+        for (HighsInt i = 0; i < numpairs; ++i)
+          if (pair_dual_col[i] >= 0) sc.colpairs[fill[pair_dual_col[i]]++] = i;
+        sc.wcol_mark.assign(n, 0);
+      }
+      sc.wcols.clear();
+      for (HighsInt i : sc.wdirty_list) {
+        sc.wdirty[i] = 0;
+        const HighsInt c = pair_dual_col[i];
+        if (c < 0 || sc.wcol_mark[c]) continue;
+        sc.wcol_mark[c] = 1;
+        sc.wcols.push_back(c);
+      }
+      sc.wdirty_list.clear();
+      std::sort(sc.wcols.begin(), sc.wcols.end());
+      for (HighsInt c : sc.wcols) {
+        sc.wcol_mark[c] = 0;
+        double sum = 0.0;
+        const HighsInt k1 = sc.colpairs_start[c + 1];
+        for (HighsInt k = sc.colpairs_start[c]; k < k1; ++k) {
+          const HighsInt i = sc.colpairs[k];
+          if (pv[i].valid) sum += weightTerm(i);
+        }
+        w[c] = sum;
+      }
+    } else {
+      w.assign(n, 0.0);
+      for (HighsInt i : sc.wdirty_list) sc.wdirty[i] = 0;
+      sc.wdirty_list.clear();
+      sc.w_full = !fast;
+      double* const wd = w.data();
+      for (HighsInt i = 0; i < numpairs; ++i) {
+        if (!pv[i].valid || pair_dual_col[i] < 0) continue;
+        const double s = std::fabs(pv[i].primal);
+        // Pairs with a ~zero partner get weight 0: they are free to absorb
+        // dual mass, which is exactly what lets the gap reach 0 when possible.
+        // Added as +0.0 instead of skipped (R40, branch-free): w holds sums
+        // of positive terms from +0.0, never -0.0, so x + 0.0 == x bitwise.
+        const double add = uniform_w ? 1.0 : s;
+        wd[pair_dual_col[i]] += s <= feastol ? 0.0 : add;
+      }
     }
     if (fast) {
       sc.idx.clear();
       sc.v1.clear();
-      for (HighsInt c = 0; c < n; ++c) {
-        if (sameCleanupValue(w[c], worker.applied_cost[c])) continue;
+      auto sendCost = [&](HighsInt c) {
+        if (sameCleanupValue(w[c], worker.applied_cost[c])) return;
         sc.idx.push_back((LpIndex)c);
         sc.v1.push_back(w[c]);
         worker.applied_cost[c] = w[c];
+      };
+      if (w_inc) {
+        for (HighsInt c : sc.wcols) sendCost(c);
+      } else {
+        for (HighsInt c = 0; c < n; ++c) sendCost(c);
       }
       if (profile) {
         costs_changed_ += (int64_t)sc.idx.size();
@@ -637,6 +1218,69 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // restore them after a full-widen solve).  Only the per-call update
   // (neither flag) uses the fast lane's skip-unchanged path; the re-check
   // writes every row it touches and keeps the applied caches in step.
+  // One row's per-call sides (bit for bit what every update path sends).
+  auto rowSides = [&](size_t r, bool full_widen, double& rl, double& ru) {
+    const Row& row = rows[r];
+    double shift = 0.0;
+    // Guarded for the same reason complementarityPairValue guards: the
+    // codebase treats a short node solution as reachable, and this indexes
+    // it by MODEL column.  Practically unreachable (the relaxation carries
+    // numCol columns), but it is a read off the end if it ever is.
+    for (const auto& e : row.fixed_entries)
+      if (e.first >= 0 && e.first < (HighsInt)sol.size())
+        shift += e.second * sol[e.first];
+    const double tol = feastol * (full_widen ? 1.0 : row.widen);
+    rl = row.is_row_pair ? localdom.row_lower_[row.model_row] : row.lower;
+    ru = row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
+    if (rl != -kHighsInf) rl -= shift + tol;
+    if (ru != kHighsInf) ru -= shift - tol;
+  };
+  // Incremental sparse row update (R42, bitwise): a mutable row's sides
+  // depend only on the node-solution values of its fixed entries and, for
+  // a row-pair row, its local row bounds.  With applied_rl / applied_ru
+  // holding the last sparse update's sides (rows_valid), only the rows
+  // with a bitwise changed input are recomputed and compared, in
+  // ascending row order as the full loop sends them.  The column lists are
+  // built once per structure generation.
+  auto rowInputs = [&]() {
+    if (sc.rows_gen == generation) return;
+    sc.rows_gen = generation;
+    sc.rows_valid = false;
+    sc.mut_rows.clear();
+    sc.mut_slot.assign(rows.size(), -1);
+    std::vector<std::pair<HighsInt, HighsInt>> refs;  // (column, row)
+    for (size_t r = 0; r < rows.size(); ++r) {
+      const Row& row = rows[r];
+      if (!row.is_row_pair && row.fixed_entries.empty()) continue;
+      sc.mut_slot[r] = (HighsInt)sc.mut_rows.size();
+      sc.mut_rows.push_back((HighsInt)r);
+      for (const auto& e : row.fixed_entries)
+        if (e.first >= 0) refs.emplace_back(e.first, (HighsInt)r);
+    }
+    std::sort(refs.begin(), refs.end());
+    refs.erase(std::unique(refs.begin(), refs.end()), refs.end());
+    sc.fix_cols.clear();
+    sc.fix_start.assign(1, 0);
+    sc.fix_rows.clear();
+    for (size_t k = 0; k < refs.size(); ++k) {
+      if (k == 0 || refs[k].first != refs[k - 1].first) {
+        if (k > 0) sc.fix_start.push_back((HighsInt)sc.fix_rows.size());
+        sc.fix_cols.push_back(refs[k].first);
+      }
+      sc.fix_rows.push_back(refs[k].second);
+    }
+    if (!refs.empty()) sc.fix_start.push_back((HighsInt)sc.fix_rows.size());
+    sc.fix_val.assign(sc.fix_cols.size(), 0.0);
+    sc.rp_lo.assign(sc.mut_rows.size(), 0.0);
+    sc.rp_up.assign(sc.mut_rows.size(), 0.0);
+    sc.row_mark.assign(rows.size(), 0);
+    sc.row_dirty.clear();
+  };
+  // The inputs a mutable row's sides read: column values (absent past the
+  // end of sol, as rowSides skips them) and a row pair's local bounds.
+  auto fixValue = [&](HighsInt c) {
+    return c < (HighsInt)sol.size() ? sol[c] : 0.0;
+  };
   auto setRowBounds = [&](bool full_widen, bool all_rows) {
     const bool sparse = fast && !full_widen && !all_rows;
     if (sparse) {
@@ -646,40 +1290,78 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     }
     bool desc_ok = true;
     int64_t mutable_rows = 0;
-    for (size_t r = 0; r < rows.size(); ++r) {
-      const Row& row = rows[r];
-      const bool constant_row = !row.is_row_pair && row.fixed_entries.empty();
-      if (constant_row && !full_widen && !all_rows) continue;
-      if (!constant_row) ++mutable_rows;
-      double shift = 0.0;
-      // Guarded for the same reason complementarityPairValue guards: the
-      // codebase treats a short node solution as reachable, and this indexes
-      // it by MODEL column.  Practically unreachable (the relaxation carries
-      // numCol columns), but it is a read off the end if it ever is.
-      for (const auto& e : row.fixed_entries)
-        if (e.first >= 0 && e.first < (HighsInt)sol.size())
-          shift += e.second * sol[e.first];
-      const double tol = feastol * (full_widen ? 1.0 : row.widen);
-      double rl =
-          row.is_row_pair ? localdom.row_lower_[row.model_row] : row.lower;
-      double ru =
-          row.is_row_pair ? localdom.row_upper_[row.model_row] : row.upper;
-      if (rl != -kHighsInf) rl -= shift + tol;
-      if (ru != kHighsInf) ru -= shift - tol;
-      const LpIndex ri = (LpIndex)r;
-      if (sparse) {
-        if (sameCleanupValue(rl, worker.applied_rl[r]) &&
-            sameCleanupValue(ru, worker.applied_ru[r]))
-          continue;
-        sc.idx.push_back(ri);
-        sc.v1.push_back(rl);
-        sc.v2.push_back(ru);
+    auto sendSparse = [&](size_t r) {
+      double rl, ru;
+      rowSides(r, false, rl, ru);
+      if (sameCleanupValue(rl, worker.applied_rl[r]) &
+          sameCleanupValue(ru, worker.applied_ru[r]))
+        return;
+      sc.idx.push_back((LpIndex)r);
+      sc.v1.push_back(rl);
+      sc.v2.push_back(ru);
+      worker.applied_rl[r] = rl;
+      worker.applied_ru[r] = ru;
+    };
+    if (sparse) {
+      rowInputs();
+      mutable_rows = (int64_t)sc.mut_rows.size();
+      if (sc.rows_valid) {
+        sc.row_dirty.clear();
+        auto markRow = [&](HighsInt r) {
+          if (sc.row_mark[r]) return;
+          sc.row_mark[r] = 1;
+          sc.row_dirty.push_back(r);
+        };
+        for (size_t j = 0; j < sc.fix_cols.size(); ++j) {
+          const double v = fixValue(sc.fix_cols[j]);
+          if (sameBits(v, sc.fix_val[j])) continue;
+          sc.fix_val[j] = v;
+          for (HighsInt k = sc.fix_start[j]; k < sc.fix_start[j + 1]; ++k)
+            markRow(sc.fix_rows[k]);
+        }
+        for (size_t t = 0; t < sc.mut_rows.size(); ++t) {
+          const Row& row = rows[sc.mut_rows[t]];
+          if (!row.is_row_pair) continue;
+          const double lo = localdom.row_lower_[row.model_row];
+          const double up = localdom.row_upper_[row.model_row];
+          if (sameBits(lo, sc.rp_lo[t]) && sameBits(up, sc.rp_up[t])) continue;
+          sc.rp_lo[t] = lo;
+          sc.rp_up[t] = up;
+          markRow(sc.mut_rows[t]);
+        }
+        std::sort(sc.row_dirty.begin(), sc.row_dirty.end());
+        for (HighsInt r : sc.row_dirty) {
+          sc.row_mark[r] = 0;
+          sendSparse((size_t)r);
+        }
       } else {
-        desc_ok &= lp.changeRowBounds(1, &ri, &rl, &ru) != LpReturn::kError;
+        for (HighsInt r : sc.mut_rows) sendSparse((size_t)r);
+        for (size_t j = 0; j < sc.fix_cols.size(); ++j)
+          sc.fix_val[j] = fixValue(sc.fix_cols[j]);
+        for (size_t t = 0; t < sc.mut_rows.size(); ++t) {
+          const Row& row = rows[sc.mut_rows[t]];
+          if (!row.is_row_pair) continue;
+          sc.rp_lo[t] = localdom.row_lower_[row.model_row];
+          sc.rp_up[t] = localdom.row_upper_[row.model_row];
+        }
+        sc.rows_valid = true;
       }
-      if (fast) {
-        worker.applied_rl[r] = rl;
-        worker.applied_ru[r] = ru;
+    } else {
+      // Full rewrites (non-fast lane, full-widening re-check, restore):
+      // the next sparse update starts over.
+      sc.rows_valid = false;
+      for (size_t r = 0; r < rows.size(); ++r) {
+        const Row& row = rows[r];
+        const bool constant_row = !row.is_row_pair && row.fixed_entries.empty();
+        if (constant_row && !full_widen && !all_rows) continue;
+        double rl, ru;
+        rowSides(r, full_widen, rl, ru);
+        const LpIndex ri = (LpIndex)r;
+        desc_ok &= lp.changeRowBounds(1, &ri, &rl, &ru) != LpReturn::kError;
+        if (fast) {
+          worker.applied_rl[r] = rl;
+          worker.applied_ru[r] = ru;
+        }
       }
     }
     if (sparse) {
@@ -795,6 +1477,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
           // Force the next sparse call to restore every row freed here.
           worker.applied_rl[r] = -kLpInf;
           worker.applied_ru[r] = kLpInf;
+          sc.rows_valid = false;
         } else {
           has_pure_dual_row = true;
         }
@@ -824,6 +1507,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
                            LpReturn::kError;
                 worker.applied_rl[r] = -kLpInf;
                 worker.applied_ru[r] = kLpInf;
+                sc.rows_valid = false;
               }
             recheck_infeasible = false;
             if (desc_ok) {
@@ -861,6 +1545,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     return Result::kFallback;
   }
 
+  const double t_extract = stats_on ? mipdata.mipsolver.timer_.read() : 0.0;
   cleaned_float = lp.colValues();
   cleaned_dual.resize(numpairs);
   for (HighsInt i = 0; i < numpairs; ++i) {
@@ -870,7 +1555,11 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         std::fabs(cleaned_dual[i]) <= feastol)
       ++pairs_zeroed_;
   }
-  time_ += mipdata.mipsolver.timer_.read() - t0;
+  {
+    const double t_end = mipdata.mipsolver.timer_.read();
+    if (stats_on) extract_time_ += t_end - t_extract;
+    time_ += t_end - t0;
+  }
   return Result::kCleaned;
 }
 

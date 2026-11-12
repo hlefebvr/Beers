@@ -10,6 +10,8 @@
  */
 #include "util/HighsSort.h"
 
+#include <algorithm>
+#include <utility>
 #include <cstddef>
 
 using std::vector;
@@ -319,11 +321,52 @@ bool increasingSetOk(const vector<double>& set, const double set_entry_lower,
   return true;
 }
 
+// Sorts the set entries ascending together with their data.  Sets whose
+// entries are distinct (every set a caller can use: create() rejects
+// repeated entries) have exactly one sorted order, so an already strictly
+// increasing set is only copied, and any other set is ordered by std::sort
+// of (entry, position) pairs -- the same result as the heap sort below,
+// which still serves sets with repeated entries so their data order is
+// unchanged.  Changing column bounds sorts twice (Highs::changeColsBounds
+// and changeColBoundsInterface); the second call takes the copy path.
+static bool sortSetFast(const HighsInt num_entries, vector<HighsInt>& set,
+                        vector<HighsInt>& perm) {
+  bool increasing = true;
+  for (HighsInt ix = 1; ix < num_entries && increasing; ix++)
+    increasing = set[ix - 1] < set[ix];
+  perm.clear();
+  if (increasing) return true;
+  vector<std::pair<HighsInt, HighsInt>> key(num_entries);
+  for (HighsInt ix = 0; ix < num_entries; ix++) key[ix] = {set[ix], ix};
+  std::sort(key.begin(), key.end());
+  for (HighsInt ix = 1; ix < num_entries; ix++)
+    if (key[ix - 1].first == key[ix].first) return false;
+  perm.resize(num_entries);
+  for (HighsInt ix = 0; ix < num_entries; ix++) {
+    set[ix] = key[ix].first;
+    perm[ix] = key[ix].second;
+  }
+  return true;
+}
+
 void sortSetData(const HighsInt num_entries, vector<HighsInt>& set,
                  const double* data0, const double* data1, const double* data2,
                  double* sorted_data0, double* sorted_data1,
                  double* sorted_data2) {
   if (num_entries <= 0) return;
+  {
+    vector<HighsInt> fast_perm;
+    if (sortSetFast(num_entries, set, fast_perm)) {
+      const bool identity = fast_perm.empty();
+      for (HighsInt ix = 0; ix < num_entries; ix++) {
+        const HighsInt from = identity ? ix : fast_perm[ix];
+        if (data0 != NULL) sorted_data0[ix] = data0[from];
+        if (data1 != NULL) sorted_data1[ix] = data1[from];
+        if (data2 != NULL) sorted_data2[ix] = data2[from];
+      }
+      return;
+    }
+  }
   vector<HighsInt> sort_set_vec(1 + num_entries);
   vector<HighsInt> perm_vec(1 + num_entries);
 
@@ -346,6 +389,16 @@ void sortSetData(const HighsInt num_entries, vector<HighsInt>& set,
 void sortSetData(const HighsInt num_entries, vector<HighsInt>& set,
                  const HighsVarType* data0, HighsVarType* sorted_data0) {
   if (num_entries <= 0) return;
+  {
+    vector<HighsInt> fast_perm;
+    if (sortSetFast(num_entries, set, fast_perm)) {
+      const bool identity = fast_perm.empty();
+      for (HighsInt ix = 0; ix < num_entries; ix++)
+        if (data0 != NULL)
+          sorted_data0[ix] = data0[identity ? ix : fast_perm[ix]];
+      return;
+    }
+  }
   vector<HighsInt> sort_set_vec(1 + num_entries);
   vector<HighsInt> perm_vec(1 + num_entries);
 

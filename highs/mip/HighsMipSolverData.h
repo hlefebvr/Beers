@@ -1055,7 +1055,16 @@ struct HighsMipSolverData {
   // the same argument that makes integer branching safe on a bad point.
   ComplementarityPairValue complementarityPairValue(
       HighsInt index, const std::vector<double>& colvalue,
-      const HighsDomain* clampdom = nullptr) const;
+      const HighsDomain* clampdom = nullptr,
+      const double* row_activity = nullptr) const;
+  // The row-pair activity sum of complementarityPairValue (before the row
+  // clamp): sum_k a_k * colVal(col_k) in row order.  `row_activity` above
+  // passes a value computed by this function for the same (row, colvalue,
+  // clampdom), e.g. cached because no input of the sum changed (R34,
+  // HBS_LAMBDA_CLEANUP_PV_INCR); the result is then bitwise the same.
+  double complementarityRowActivity(HighsInt row,
+                                    const std::vector<double>& colvalue,
+                                    const HighsDomain* clampdom) const;
   // True when no pair is violated by more than feastol.  Optionally reports
   // the number of violated pairs and the largest violation over all pairs (the
   // display line's #Viol / MaxViol); requesting either forces a full sweep,
@@ -1063,6 +1072,10 @@ struct HighsMipSolverData {
   bool complementarityFeasible(const std::vector<double>& colvalue,
                                HighsInt* num_violated = nullptr,
                                double* max_violation = nullptr) const;
+  // complementarityFeasible's verdict when no count is requested (R78):
+  // the same pair tests, with a row pair's activity sum skipped when its
+  // dual alone already rules out a violation.
+  bool complementarityVerdict(const std::vector<double>& colvalue) const;
   // Separation-gate variant of the violated-pair test, canonical for the
   // "should we cut on this LP solution" question (HighsSeparation::separate
   // and the root-separation loop): a pair is violated when BOTH members
@@ -1217,5 +1230,20 @@ struct HighsMipSolverData {
   const HighsLpRelaxation& getLp() const { return lps[0]; }
   const HighsPseudocost& getPseudoCost() const { return pseudocosts[0]; }
 };
+
+// HBS_LAMBDA_CLEANUP_SHARE_PV (R26): the clamped pair values the last
+// HighsLambdaCleanup::run call on `worker` computed at the node solution
+// `sol` (same vector object) and its local domain, or nullptr.  The caller
+// guarantees the local domain did not change since that call.
+const std::vector<HighsMipSolverData::ComplementarityPairValue>*
+lambdaCleanupPairValues(const HighsLambdaCleanupWorker& worker,
+                        const std::vector<double>& sol);
+bool lambdaCleanupSharePairValues();
+// R78: for the pair values lambdaCleanupPairValues returns, one byte per
+// pair, nonzero exactly when the pair passes the branching loop's candidate
+// test (valid and !(violation <= feastol), feastol = mipdata.feastol), or
+// nullptr when the last run() did not maintain the flags.
+const uint8_t* lambdaCleanupCandidateFlags(
+    const HighsLambdaCleanupWorker& worker, const std::vector<double>& sol);
 
 #endif

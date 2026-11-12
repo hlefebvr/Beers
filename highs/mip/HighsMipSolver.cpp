@@ -817,6 +817,8 @@ if (!submip && lambdaCleanupEnabled() &&
               << " lp-iters=" << lc.lp_iters_ << " time=" << lc.time_
               << "s update-time=" << lc.update_time_
               << "s solve-time=" << lc.solve_time_
+              << "s pass-time=" << lc.pass_time_
+              << "s extract-time=" << lc.extract_time_
               << "s solve-calls=" << lc.solve_calls_
               << " sparse-calls=" << lc.sparse_calls_
               << " bounds-changed/skipped=" << lc.bounds_changed_ << "/" << lc.bounds_skipped_

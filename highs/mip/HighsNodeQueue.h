@@ -10,6 +10,7 @@
 #define HIGHS_NODE_QUEUE_H_
 
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -27,122 +28,40 @@ class HighsLpRelaxation;
 
 class HighsNodeQueue {
  public:
-  template <int S>
-  struct ChunkWithSize {
-    ChunkWithSize* next;
-    typename std::aligned_storage<S, alignof(std::max_align_t)>::type storage;
+  // Open nodes by the bound one of their stacked domain changes puts on a
+  // column side (lower side: a lower bound on the column, upper side: an
+  // upper bound), one key per node and side -- a queued stack holds only the
+  // last change of each column side.  A side keeps its keys unordered: an
+  // insert is a push, an erase a swap-remove that fixes the moved key's
+  // link, where an ordered (value, node) set paid a red-black-tree search
+  // over nodes scattered on the heap for every key of every queued node
+  // (hundreds to thousands per node on wide models).  No query depends on
+  // the order of the keys: the global-bound prune collects node ids into an
+  // ordered set, the counts are sizes, the extreme keys break value ties by
+  // node as the ordered set did (this only shows for the sign of zero).
+  // (The clique table's node prune, the one reader of the per-column node
+  // sets in order, probed an empty range by construction and is gone.)
+  // Per side the queue also keeps a
+  // bound on the value at the prune end (lower side: >= every value, upper
+  // side: <= every value; exact after a scan, widened by inserts, left
+  // alone by erases) for the per-round prune's exit test, and the exact key
+  // at the other end, which the global-bound deduction reads, rescanned
+  // only after the key that held it was erased.
+  struct BoundKey {
+    double val;
+    int64_t node;
+    HighsInt link;  // index of the domain change in the node's stack
   };
-
-  using Chunk =
-      ChunkWithSize<4096 - offsetof(ChunkWithSize<sizeof(void*)>, storage)>;
-
-  struct AllocatorState {
-    void* freeListHead = nullptr;
-    char* currChunkStart = nullptr;
-    char* currChunkEnd = nullptr;
-    Chunk* chunkListHead = nullptr;
-
-    AllocatorState() = default;
-    AllocatorState(const AllocatorState&) = delete;
-    AllocatorState(AllocatorState&& other)
-        : freeListHead(other.freeListHead),
-          currChunkStart(other.currChunkStart),
-          currChunkEnd(other.currChunkEnd),
-          chunkListHead(other.chunkListHead) {
-      other.chunkListHead = nullptr;
-    }
-
-    AllocatorState& operator=(const AllocatorState&) = delete;
-
-    AllocatorState& operator=(AllocatorState&& other) {
-      freeListHead = other.freeListHead;
-      currChunkStart = other.currChunkStart;
-      currChunkEnd = other.currChunkEnd;
-      chunkListHead = other.chunkListHead;
-
-      other.chunkListHead = nullptr;
-      return *this;
-    }
-
-    ~AllocatorState() {
-      while (chunkListHead) {
-        Chunk* delChunk = chunkListHead;
-        chunkListHead = delChunk->next;
-        delete delChunk;
-      }
-    }
+  struct ExtremeKey {
+    double val = 0.0;
+    int64_t node = -1;
+    bool valid = false;
   };
-
-  template <typename T>
-  class NodesetAllocator {
-    union FreelistNode {
-      FreelistNode* next;
-      typename std::aligned_storage<sizeof(T), alignof(T)>::type storage;
-    };
-
-   public:
-    AllocatorState* state;
-    using value_type = T;
-    using size_type = std::size_t;
-    using propagate_on_container_move_assignment = std::true_type;
-
-    NodesetAllocator(AllocatorState* state) : state(state) {}
-    NodesetAllocator(const NodesetAllocator& other) noexcept = default;
-    template <typename U>
-    NodesetAllocator(const NodesetAllocator<U>& other) noexcept
-        : state(other.state) {}
-    NodesetAllocator(NodesetAllocator&& other) noexcept = default;
-    NodesetAllocator& operator=(const NodesetAllocator&) noexcept = default;
-    NodesetAllocator& operator=(NodesetAllocator&& other) noexcept = default;
-    ~NodesetAllocator() noexcept = default;
-
-    T* allocate(size_type n) {
-      if (n == 1) {
-        T* ptr = reinterpret_cast<T*>(state->freeListHead);
-        if (ptr) {
-          state->freeListHead =
-              reinterpret_cast<FreelistNode*>(state->freeListHead)->next;
-        } else {
-          ptr = reinterpret_cast<T*>(state->currChunkStart);
-          if (!ptr || state->currChunkStart + sizeof(FreelistNode) >
-                          state->currChunkEnd) {
-            auto newChunk = new Chunk;
-            newChunk->next = state->chunkListHead;
-            state->chunkListHead = newChunk;
-            state->currChunkStart = reinterpret_cast<char*>(&newChunk->storage);
-            state->currChunkEnd =
-                state->currChunkStart + sizeof(newChunk->storage);
-            ptr = reinterpret_cast<T*>(state->currChunkStart);
-            state->currChunkStart += sizeof(FreelistNode);
-          } else {
-            state->currChunkStart += sizeof(FreelistNode);
-          }
-        }
-        return ptr;
-      }
-
-      return static_cast<T*>(::operator new(n * sizeof(T)));
-    }
-
-    void deallocate(T* ptr, size_type n) noexcept {
-      if (n == 1) {
-        FreelistNode* node = reinterpret_cast<FreelistNode*>(ptr);
-        node->next = reinterpret_cast<FreelistNode*>(state->freeListHead);
-        state->freeListHead = node;
-      } else {
-        ::operator delete(ptr);
-      }
-    }
-  };
-
-  using NodeSet = std::set<std::pair<double, int64_t>,
-                           std::less<std::pair<double, int64_t>>,
-                           NodesetAllocator<std::pair<double, int64_t>>>;
 
   struct OpenNode {
     std::vector<HighsDomainChange> domchgstack;
     std::vector<HighsInt> branchings;
-    std::vector<NodeSet::iterator> domchglinks;
+    std::vector<HighsInt> domchglinks;  // position of each key in its side
     double lower_bound;
     double estimate;
     HighsInt depth;
@@ -185,22 +104,21 @@ class HighsNodeQueue {
   class NodeHybridEstimRbTree;
   class SuboptimalNodeRbTree;
 
-  std::unique_ptr<AllocatorState> allocatorState;
   std::vector<OpenNode> nodes;
   // Total length of the domchgstacks of the linked nodes (see estimatedBytes).
   int64_t numDomchgs = 0;
   std::priority_queue<int64_t, std::vector<int64_t>, std::greater<int64_t>>
       freeslots;
 
-  struct GlobalOperatorDelete {
-    template <typename T>
-    void operator()(T* x) const {
-      ::operator delete(x);
-    }
-  };
-  using NodeSetArray = std::unique_ptr<NodeSet, GlobalOperatorDelete>;
-  NodeSetArray colLowerNodesPtr;
-  NodeSetArray colUpperNodesPtr;
+  // per column: the keys of its lower and upper side
+  std::vector<std::vector<BoundKey>> colLowerKeys;
+  std::vector<std::vector<BoundKey>> colUpperKeys;
+  // per column: >= every lower-side value / <= every upper-side value
+  std::vector<double> colLowerKeyMax;
+  std::vector<double> colUpperKeyMin;
+  // per column: the smallest lower-side / largest upper-side (value, node)
+  std::vector<ExtremeKey> colLowerMinKey;
+  std::vector<ExtremeKey> colUpperMaxKey;
   int64_t lowerRoot = -1;
   int64_t lowerMin = -1;
   int64_t hybridEstimRoot = -1;
@@ -227,6 +145,21 @@ class HighsNodeQueue {
 
   void unlink_domchgs(int64_t node);
 
+  // insert (val, node) for the node's domain change `link` into a side
+  void linkKey(std::vector<BoundKey>& keys, double& pruneEnd,
+               ExtremeKey& extreme, bool upperSide, double val, int64_t node,
+               HighsInt link);
+  void unlinkKey(std::vector<BoundKey>& keys, double& pruneEnd,
+                 ExtremeKey& extreme, bool upperSide, HighsInt pos);
+
+  // the value of the smallest (upperSide: largest) (val, node) key of a
+  // non-empty side
+  static double extremeKeyValue(const std::vector<BoundKey>& keys,
+                                ExtremeKey& extreme, bool upperSide);
+  // number of keys whose value is above (below) val
+  static int64_t countAbove(const std::vector<BoundKey>& keys, double val);
+  static int64_t countBelow(const std::vector<BoundKey>& keys, double val);
+
   double link(int64_t node);
 
   void unlink(int64_t node);
@@ -248,36 +181,22 @@ class HighsNodeQueue {
 
   OpenNode&& popBestBoundNode();
 
-  int64_t numNodesUp(HighsInt col) const {
-    return colLowerNodesPtr.get()[col].size();
-  }
+  int64_t numNodesUp(HighsInt col) const { return colLowerKeys[col].size(); }
 
   int64_t numNodesDown(HighsInt col) const {
-    return colUpperNodesPtr.get()[col].size();
+    return colUpperKeys[col].size();
   }
 
+  // open nodes whose lower bound on col is above val
   int64_t numNodesUp(HighsInt col, double val) const {
     assert(numCol > col);
-    auto colLowerNodes = colLowerNodesPtr.get();
-    auto it = colLowerNodes[col].upper_bound(std::make_pair(val, kHighsIInf));
-    if (it == colLowerNodes[col].begin()) return colLowerNodes[col].size();
-    return std::distance(it, colLowerNodes[col].end());
+    return countAbove(colLowerKeys[col], val);
   }
 
+  // open nodes whose upper bound on col is below val
   int64_t numNodesDown(HighsInt col, double val) const {
     assert(numCol > col);
-    auto colUpperNodes = colUpperNodesPtr.get();
-    auto it = colUpperNodes[col].lower_bound(std::make_pair(val, -1));
-    if (it == colUpperNodes[col].end()) return colUpperNodes[col].size();
-    return std::distance(colUpperNodes[col].begin(), it);
-  }
-
-  const NodeSet& getUpNodes(HighsInt col) const {
-    return colLowerNodesPtr.get()[col];
-  }
-
-  const NodeSet& getDownNodes(HighsInt col) const {
-    return colUpperNodesPtr.get()[col];
+    return countBelow(colUpperKeys[col], val);
   }
 
   double pruneInfeasibleNodes(HighsDomain& globaldomain, double feastol);
@@ -293,11 +212,14 @@ class HighsNodeQueue {
   int64_t numNodes() const { return nodes.size() - freeslots.size(); }
 
   // Estimated heap bytes held by the open nodes: per stored domain change a
-  // HighsDomainChange (16), its NodeSet iterator (8) and the red-black-tree
-  // entry that link_domchgs() allocates (48), plus one
-  // OpenNode slot and its vector headers per node.  Measured with massif on a
-  // 112k-node tree (tree-25_3-3-3_002); the estimate depends only on queue
-  // contents, so a limit on it is deterministic.
+  // HighsDomainChange (16), its link (8) and the red-black-tree entry that
+  // link_domchgs() allocated (48) when the keys lived in ordered sets, plus
+  // one OpenNode slot and its vector headers per node.  Measured with massif
+  // on a 112k-node tree (tree-25_3-3-3_002).  A key now takes a 24-byte slot
+  // of its side's vector and a 4-byte link; the estimate is kept as
+  // measured so mip_max_tree_memory stops at the same queue as before.
+  // This deterministic logical-content proxy is not an allocation or RSS
+  // upper bound: vector capacity and allocator overhead are excluded.
   double estimatedBytes() const {
     constexpr double kBytesPerDomchg = 72.0;
     constexpr double kBytesPerNode = double(sizeof(OpenNode)) + 48.0;
@@ -311,17 +233,5 @@ class HighsNodeQueue {
 
   bool empty() const { return numActiveNodes() == 0; }
 };
-
-template <typename T, typename U>
-bool operator==(const HighsNodeQueue::NodesetAllocator<T>&,
-                const HighsNodeQueue::NodesetAllocator<U>&) {
-  return true;
-}
-
-template <typename T, typename U>
-bool operator!=(const HighsNodeQueue::NodesetAllocator<T>&,
-                const HighsNodeQueue::NodesetAllocator<U>&) {
-  return false;
-}
 
 #endif

@@ -18,6 +18,7 @@
 
 #include "bilevel/data/env_flag.hpp"
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -2689,6 +2690,40 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   return lpsolver->lastResult();
 }
 
+// sum_i x_i c_i as resolveLp always took it (a HighsCDouble from 0 over
+// the columns in order), over the nonzero-cost columns only (R47: on the
+// KKT models most columns are dual columns without cost, and the sum is
+// a serial dependency chain).  Skipping a term x_i * 0 = +-0 (x_i finite)
+// leaves the sum unchanged bit for bit while its high part is finite:
+// two_sum(+-0, hi) returns hi (never -0: it starts at +0, and +0 + -0 is
+// +0) with error +0, and lo + (+0) == lo (lo is never -0 either).  A non-
+// finite value, or a non-finite result (an overflow is absorbing), takes
+// the full sum instead.
+HighsCDouble HighsLpRelaxation::lpObjectiveSum(
+    const std::vector<double>& col_value) {
+  const HighsInt num_col = mipsolver.numCol();
+  const double* cost = mipsolver.colCost();
+  if (objCostCopy_.size() != size_t(num_col) ||
+      (num_col > 0 && std::memcmp(objCostCopy_.data(), cost,
+                                  sizeof(double) * size_t(num_col)) != 0)) {
+    objCostCopy_.assign(cost, cost + num_col);
+    objNonzeroCols_.clear();
+    for (HighsInt i = 0; i != num_col; ++i)
+      if (!(cost[i] == 0.0)) objNonzeroCols_.push_back(i);
+  }
+  const double* x = col_value.data();
+  bool finite = true;
+  for (HighsInt i = 0; i != num_col; ++i) finite &= (x[i] - x[i] == 0.0);
+  HighsCDouble sum = 0;
+  if (finite) {
+    for (HighsInt i : objNonzeroCols_) sum += x[i] * cost[i];
+    if (std::isfinite(double(sum))) return sum;
+    sum = 0;
+  }
+  for (HighsInt i = 0; i != num_col; ++i) sum += x[i] * cost[i];
+  return sum;
+}
+
 HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
   fractionalints.clear();
 
@@ -2720,8 +2755,17 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
       case Status::kUnscaledDualFeasible:
       case Status::kUnscaledPrimalFeasible:
       case Status::kOptimal: {
-        HighsHashTable<HighsInt, std::pair<double, int>> fracints(
-            maxNumFractional);
+        // Built at the first fractional column (R47: a continuous model
+        // never needs it); the same capacity, so the same iteration order.
+        std::unique_ptr<HighsHashTable<HighsInt, std::pair<double, int>>>
+            fracints_table;
+        auto fracints = [&]() -> HighsHashTable<HighsInt, std::pair<double, int>>& {
+          if (!fracints_table)
+            fracints_table.reset(
+                new HighsHashTable<HighsInt, std::pair<double, int>>(
+                    maxNumFractional));
+          return *fracints_table;
+        };
         const Solution sol = getSolution();
         ModelView lp = getModelView();
         const MatrixView matrix = getMatrixView();
@@ -2741,6 +2785,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
         static const std::vector<HighsInt> kNoScanCols;
         const std::vector<HighsInt>& scan_cols =
             side_thread_mode_ ? kNoScanCols : mipsolver.mipdata_->integral_cols;
+        const bool lp_has_cuts = lp.num_row > mipsolver.numRow();
         for (HighsInt i : scan_cols) {
           // for the fractionality we assume that LP bounds are not violated
           // bounds that are violated by the unscaled LP are indicated by the
@@ -2796,18 +2841,24 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
               col = mipsolver.mipdata_->symmetries.getBranchingColumn(
                   lp.col_lower, lp.col_upper, col);
 
-            auto& pair = fracints[col];
+            auto& pair = fracints()[col];
             pair.first += val;
             pair.second += 1;
           } else {
-            if (lpsolver->colBasisStatus(i) == LpBasisStatus::kBasic)
-              continue;
+            // Resets the age of tight cut rows only: nothing to do on an
+            // LP without cuts.  The three skip tests below have no side
+            // effect, so the cheap ones go first (R40: the basis status
+            // is a call into the backend per integral column per node).
+            if (!lp_has_cuts) continue;
 
             const double glb = globaldom.col_lower_[i];
             const double gub = globaldom.col_upper_[i];
 
             if (std::min(gub - sol.col_value[i], sol.col_value[i] - glb) <=
                 mipsolver.mipdata_->feastol)
+              continue;
+
+            if (lpsolver->colBasisStatus(i) == LpBasisStatus::kBasic)
               continue;
 
             const HighsInt colStart = matrix.start[i];
@@ -2838,8 +2889,9 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
           }
         }
 
-        maxNumFractional =
-            std::max((HighsInt)fracints.size(), maxNumFractional);
+        maxNumFractional = std::max(
+            fracints_table ? (HighsInt)fracints_table->size() : HighsInt{0},
+            maxNumFractional);
 
         if (domain && !domain->getChangedCols().empty()) {
           // printf("resolving due to fixings of substituted columns\n");
@@ -2847,10 +2899,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
           continue;
         }
 
-        for (const auto& it : fracints) {
-          fractionalints.emplace_back(
-              it.key(), it.value().first / (double)it.value().second);
-        }
+        if (fracints_table)
+          for (const auto& it : *fracints_table) {
+            fractionalints.emplace_back(
+                it.key(), it.value().first / (double)it.value().second);
+          }
 
         if (roundable && !fractionalints.empty() && !side_thread_mode_) {
           std::vector<double> roundsol = sol.col_value;
@@ -2904,8 +2957,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
           objsum = 0;
         }
 
-        for (HighsInt i = 0; i != mipsolver.numCol(); ++i)
-          objsum += sol.col_value[i] * mipsolver.colCost(i);
+        objsum = lpObjectiveSum(sol.col_value);
 
         // Repair: the unscaled point misses primal feasibility, but nothing is
         // left to branch on, so try clamping it back inside the bounds and

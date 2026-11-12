@@ -246,6 +246,10 @@ struct HighsLambdaCleanup {
   // Their sum excludes construction, scoring, and result extraction.
   HighsRelaxedStat<double> update_time_ = 0.0;
   HighsRelaxedStat<double> solve_time_ = 0.0;
+  // R34: the pair-value pass of the calls that solve, and the result
+  // extraction after an Optimal solve (cleaned_float / cleaned_dual).
+  HighsRelaxedStat<double> pass_time_ = 0.0;
+  HighsRelaxedStat<double> extract_time_ = 0.0;
   HighsRelaxedStat<int64_t> solve_calls_ = 0;
   HighsRelaxedStat<int64_t> sparse_calls_ = 0;
   // Entries submitted / left unchanged by the sparse main-call updates.
