@@ -156,6 +156,26 @@ measured at exactly zero. Anything built here must be funded from *idle* budget:
 milliseconds on the small family but seconds on large instances, where an unbounded restart
 ladder added ~18% total wall-clock re-deriving the identical point.
 
+**Greedy completion seeds: the all-lb corner is not a completion seed, and the cap is not
+split.** The greedy completion (`bilevel_greedy.cpp`, `BilevelGreedy::run`) once tried two
+ready seeds, the all-lb corner first and then the supplied leader (the root LP optimum), with
+the cap split evenly over the seeds still to try. That cost incumbents. The corner is an
+arbitrary point: nothing makes its follower LP feasible, so its half of the budget bought a
+refutation of one leader, while the supplied leader comes from a solved LP over all the
+primal rows, so a completion exists there by construction. On supportcase6_0_100,
+eilA101-2_0_100 and tbfp-network_0_100 (no upper-level rows, so any follower-optimal y is
+bilevel feasible and the completion cannot legitimately fail) the trace was one follower
+INFEASIBLE (the corner) and then TIME_LIMIT (the supplied leader, starved by the split), and
+all three solves ended with no incumbent. Putting the supplied leader first alone was inert
+(every seed still timed out); giving each seed the whole remaining cap fixed the starvation
+but doubled the worst case (neos-5049753-cuanza_0_100: greedy-root 42.4 s -> 84.4 s, still
+nothing). Uncapping the follower solve is not an option either: without the per-solve budget
+greedy ran past the solver time limit (cuanza and jarama still inside greedy at 400 s on a
+`-t 300` run). Every argument for the corner was an argument for the deleted bound-move sweep,
+whose hill climb started there; a completion is one follower LP with no moves. So the
+completion has one seed, the supplied leader, with the whole cap; the HPR fallback seed
+(`try_hpr_fallback`) is solved for and runs only when that seed found nothing.
+
 **A per-iteration pricing floor on PADM block work loses on the native node-LP tree
 (R89, dropped).** T1 (2026-10-19) charged every PADM LP block solve max(factor work,
 iterations x 0.5 x nnz(A)) because native ticks leave PRICE/CHUZC free and a wide block

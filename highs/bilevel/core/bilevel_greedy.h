@@ -224,12 +224,12 @@ namespace highs::bilevel
 
         // run()'s phases.  Each carries the measured rationale for its own
         // gates.  The two seed phases are separate because their seeds differ
-        // in KIND, not count: try_ready_seeds consumes seeds already in hand,
-        // try_hpr_fallback solves an LP to produce one and only runs if those
+        // in KIND: try_ready_seed consumes the seed already in hand,
+        // try_hpr_fallback solves an LP to produce one and only runs if that
         // failed.
         void
-        try_ready_seeds(const std::vector<Real>* const* seeds, int n_seeds,
-                  TimePoint t0, Real time_cap, bool dbg, Attempt& a);
+        try_ready_seed(const std::vector<Real>& seed, TimePoint t0,
+                       Real time_cap, bool dbg, Attempt& a);
 
         void
         try_hpr_fallback(Real incumbent, Real time_cap, TimePoint t0, bool dbg,

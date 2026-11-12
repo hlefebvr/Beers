@@ -117,60 +117,35 @@ BilevelGreedy::set_wall_deadline(Real secs_left)
 // attempt a phase reads and which it writes.
 // ---------------------------------------------------------------------------
 
-// The seeds already in hand -- a copy of the supplied leader, and the all-lb
-// corner read off the bounds -- each under its share of what is left of the
-// cap, keeping the best completion found.  Contrast try_hpr_fallback, whose
-// seed has to be SOLVED for.
+// The completion seed already in hand (the supplied leader), under what is
+// left of the cap, keeping the completion if it beats the best so far.
+// Contrast try_hpr_fallback, whose seed has to be SOLVED for.
 void
-BilevelGreedy::try_ready_seeds(const std::vector<Real>* const* seeds, int n_seeds,
-                         TimePoint t0, Real time_cap, bool dbg, Attempt& a)
+BilevelGreedy::try_ready_seed(const std::vector<Real>& seed, TimePoint t0,
+                              Real time_cap, bool dbg, Attempt& a)
         {
-          for (int si = 0; si < n_seeds; ++si)
+          std::vector<Real> l, f;
+          Real F;
+          const Real left = time_cap - Real(effort_secs(ticks_run_, t0));
+          if (left <= Real(0)) return;
+          if (dbg)
+            std::cerr << "[greedy-dbg] time_cap=" << time_cap
+                      << " left=" << left << "\n";
+          if (search_from(seed, l, f, F, left, dbg) && F < a.best_F)
             {
-              const std::vector<Real>* seed = seeds[si];
-              std::vector<Real> l, f;
-              Real F;
-              const Real left = time_cap - Real(effort_secs(ticks_run_, t0));
-              if (left <= Real(0)) break;
-              // Split what is left evenly over the seeds still to try, rather
-              // than letting the first one spend everything.  seed_lb runs
-              // first and can be a dead end -- on satellites2-40_0_100 its
-              // follower LP is INFEASIBLE at every leader the sweep reaches,
-              // and an unsplit budget let it burn the whole cap rejecting
-              // leaders so seed_relax, the completion that the zero-UL-row
-              // structure guarantees, was never attempted at all.
-              // The split is the ONE thing that bounds this: the sweep's many
-              // candidate moves are exactly the runaway it guards, and the
-              // worst case it bounds is n_seeds * cap.  It is NOT relaxed for
-              // the completion -- the starvation it used to cause there is
-              // fixed at the source above, by not running a second completion
-              // seed at all, so `left / (n_seeds - si)` is `left / 1` and the
-              // single principled seed gets the whole cap with no doubling.
-              const Real remaining = left / Real(n_seeds - si);
-              if (dbg)
-                std::cerr << "[greedy-dbg] n_seeds=" << n_seeds << " si=" << si
-                          << " time_cap=" << time_cap << " left=" << left
-                          << " remaining=" << remaining << "\n";
-              if (search_from(*seed, l, f, F, remaining, dbg) &&
-                  F < a.best_F)
-                {
-                  a.best_F = F;
-                  a.best_leader = l;
-                  a.best_foll = f;
-                  a.have_feasible = true;
-                  take_pending_duals();
-                }
-              if (a.have_feasible && a.best_F <= target_)
-                break;
+              a.best_F = F;
+              a.best_leader = l;
+              a.best_foll = f;
+              a.have_feasible = true;
+              take_pending_duals();
             }
-
         }
 
 // One more attempt, with a seed this function PAYS for: hpr_leader solves an
 // LP over the whole high-point relaxation to get a plain FEASIBILITY point,
 // a different vertex of the same polyhedron than the upper-objective-optimal
 // leader this engine is handed.  Hence a fallback and not another entry in
-// the seed list above: it runs only when the free seeds found nothing, only
+// the seed above: it runs only when that seed found nothing, only
 // with coupling rows, and it takes what is left of the cap rather than a
 // share of it.  Gates and the measurements behind them are inside.
 void
@@ -349,10 +324,11 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
           const bool dbg = ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false);
 
           // One seed: the supplied leader point (relaxation/node completion
-          // -- the general primitive).  The all-lb corner was a SWEEP seed and
-          // the sweep is gone; see below for why a completion does not want
-          // it (its revert knobs HBS_GREEDY_COMPLETION_CORNER and
-          // HBS_GREEDY_CORNER_FIRST were removed in R56).
+          // -- the general primitive), clamped and rounded.  It comes from a
+          // solved LP over all the primal rows, so a follower completion
+          // exists there by construction, and it gets the whole cap.  Why
+          // the all-lb corner is not a second seed, and why the cap is not
+          // split: docs/measured_negatives.md, "Greedy completion seeds".
           std::vector<Real> seed_relax(data_.ul_num_primal_vars, Real(0));
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
             {
@@ -361,67 +337,8 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
               seed_relax[v] = std::min(ub_[v], std::max(lb_[v], val));
             }
 
-          // SEED ORDER.  seed_relax -- the supplied leader, i.e. the root LP
-          // optimum the hook publishes (firstlpsol, postsolved to original
-          // space) -- goes FIRST.  It used to go second, behind the all-lb
-          // corner, and that cost incumbents:
-          //
-          //   * the corner is an ARBITRARY point.  Nothing makes its follower
-          //     LP feasible, and when it is not, its half of the budget buys
-          //     a refutation of one leader.  seed_relax by contrast comes
-          //     from a solved LP over all the primal rows, so a follower
-          //     completion exists there by construction.
-          //   * the budget is split evenly over the seeds still to try
-          //     (`left / (n_seeds - si)` below), so running the corner first
-          //     hands it half of a cap whose floor is 1s.  On a large model
-          //     half of that does not fit ONE follower LP, and seed_relax --
-          //     the seed that was going to work -- times out.
-          //
-          // Measured on supportcase6_0_100 / eilA101-2_0_100 / tbfp-network_0_100
-          // (zero upper-level rows, so ANY follower-optimal y is bilevel
-          // feasible, i.e. the completion cannot legitimately fail): the trace
-          // is one `follower status 2` (INFEASIBLE -- the corner) followed by
-          // `status 8` (TIME_LIMIT -- seed_relax starved).  All three report
-          // `greedy-root --` and the solve ends with no incumbent at all.
-          //
-          // NOT the fix that was first considered: uncapping the completion's
-          // solve.  The per-solve budget exists because without it greedy ran
-          // past the whole solver time limit (see solve_follower_on: cuanza
-          // and jarama still inside greedy when the harness killed them at
-          // 400s on a -t 300 run).  The cap stays; only the ORDER changes, so
-          // the seed that is feasible by construction is served first.
-          //
-          // MEASURED: the reorder ALONE was INERT on the three targets --
-          // every seed still reported TIME_LIMIT.  Serving the
-          // feasible-by-construction seed first is right on its own terms, and
-          // it is what makes the budget change below reach that seed.
-          //
-          // THE CORNER IS NOT A COMPLETION SEED.  Every argument for it was an
-          // argument about the now-deleted SWEEP: it was "the proven start
-          // from which bound moves ADD interdictions one at a time; the
-          // relaxation point is often budget-saturated and single moves cannot
-          // escape it".  That is a hill-climb argument and there is no hill
-          // climb left to cash it in.  A COMPLETION is ONE follower LP with no
-          // moves at all, so at that leader the corner is just an arbitrary
-          // point -- and, unlike
-          // seed_relax, nothing makes its follower LP feasible (seed_relax came
-          // out of a solved LP over all the primal rows, so a completion exists
-          // there by construction).  Running it buys at best a duplicate and at
-          // worst a refutation of one arbitrary leader, paid for out of the
-          // same cap the principled seed needs.
-          //
-          // Dropping it also retires the doubling that the previous attempt at
-          // this introduced.  The cap used to be split evenly over the seeds
-          // still to try, which starved seed_relax on large models; handing
-          // each completion seed the WHOLE remaining cap fixed the starvation
-          // but doubled the worst case, and that cost real wall clock
-          // (neos-5049753-cuanza_0_100: greedy-root 42.43s -> 84.35s, still
-          // finding nothing).  With one seed there is nothing to split: the
-          // even split below stays exactly as it was, and `left / 1` is the
-          // whole cap.  One fix, not two knobs fighting.
-          const std::vector<Real>* seeds[] = {&seed_relax};
           Attempt a;
-          try_ready_seeds(seeds, 1, t0, time_cap, dbg, a);
+          try_ready_seed(seed_relax, t0, time_cap, dbg, a);
           try_hpr_fallback(incumbent, time_cap, t0, dbg, seed_relax, a);
           return finish(a, incumbent, time_cap, t0, dbg);
         }
