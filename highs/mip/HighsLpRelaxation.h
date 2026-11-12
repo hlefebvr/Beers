@@ -353,7 +353,12 @@ class HighsLpRelaxation {
   std::vector<LpIndex> face_edit_index_, face_redit_index_;
   std::vector<double> face_edit_lower_, face_edit_upper_;
   std::vector<double> face_redit_lower_, face_redit_upper_;
+  // Rebuild signature of the face LP: each row's origin and cut-pool slot,
+  // the slot's occupancy generation (a recycled slot holds another cut), the
+  // restart count (model rows change) and the total nonzero count.
   std::vector<std::pair<HighsInt, HighsInt>> face_sig_rows_;
+  std::vector<uint32_t> face_sig_gen_;
+  HighsInt face_sig_restarts_ = -1;
   int64_t face_sig_nnz_ = -1;
   std::vector<double> face_col_lower_, face_col_upper_, face_row_lower_,
       face_row_upper_;

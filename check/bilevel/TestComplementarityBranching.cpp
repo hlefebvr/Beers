@@ -1266,3 +1266,69 @@ TEST_CASE("compl-branching-point-iteration-fallback", "[.face_iteration_fallback
   REQUIRE(pointPolicyStats().calls > 0);
   REQUIRE(pointPolicyStats().strategy_calls == 0);
 }
+
+// The face LP is warm across calls; a cost that changes between two calls
+// on the same node (the face cost cache re-keys after a restart or a pair
+// or row count change) must reach it.  At every node the strategy minimises
+// c_i and then -c_i over buildFaceModel(3)'s gadgets (b_i + c_i = 1, both
+// zero-cost, so the face holds both orientations): where c_i is not fixed
+// the second point is strictly better for the second cost.  A face LP that
+// kept the cost of its last rebuild returns the first point again, at every
+// node.
+namespace {
+struct CostFlipStats {
+  int pairs = 0, flipped = 0;
+};
+CostFlipStats& costFlipStats() {
+  static CostFlipStats s;
+  return s;
+}
+class CostFlipStrategy : public ComplementarityBranchingPointStrategy {
+ public:
+  const char* name() const override { return "test-point-cost-flip"; }
+  HighsComplBranchPoint prepare(
+      const HighsComplBranchPointContext& ctx) override {
+    const HighsInt ncol = (HighsInt)ctx.node_point.size();
+    const HighsInt n = 3, base = ncol - 1 - 3 * n;  // gadgets, then t
+    if (ctx.lp == nullptr || base < 0) return HighsComplBranchPoint();
+    std::vector<double> c1(ncol, 0.0), c2(ncol, 0.0), p1, p2;
+    for (HighsInt i = 0; i < n; ++i) {
+      c1[base + 3 * i + 2] = 1.0;
+      c2[base + 3 * i + 2] = -1.0;
+    }
+    if (ctx.lp->faceOptimum(c1, 1e-7, p1) && ctx.lp->faceOptimum(c2, 1e-7, p2)) {
+      CostFlipStats& st = costFlipStats();
+      ++st.pairs;
+      double v1 = 0.0, v2 = 0.0;
+      for (HighsInt j = 0; j < ncol; ++j) {
+        v1 += c2[j] * p1[j];
+        v2 += c2[j] * p2[j];
+      }
+      if (v2 < v1 - 1e-6) ++st.flipped;
+    }
+    return HighsComplBranchPoint();  // node point: the tree is "node"'s
+  }
+};
+}  // namespace
+
+TEST_CASE("compl-branching-point-face-cost-change", "[compl_branching]") {
+  registerTestPolicies();
+  static bool done = [] {
+    ComplementarityBranchingPointRegistry::registerStrategy(
+        "test-point-cost-flip", "test", [] {
+          return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+              new CostFlipStrategy());
+        });
+    return true;
+  }();
+  (void)done;
+  const ComplModel m = buildFaceModel(3);
+  const double expected = enumerateOptimum(m);
+  costFlipStats() = CostFlipStats();
+  REQUIRE(std::fabs(solveWithPoint(m, "max-product", "test-point-cost-flip") -
+                    expected) <= 1e-6 * (1.0 + std::fabs(expected)));
+  const CostFlipStats st = costFlipStats();
+  INFO("pairs=" << st.pairs << " flipped=" << st.flipped);
+  REQUIRE(st.pairs > 0);
+  REQUIRE(st.flipped > 0);
+}

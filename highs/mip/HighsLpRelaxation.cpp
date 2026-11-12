@@ -283,8 +283,15 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
     }
   }
   LpSolverInterface& face = *face_lp_;
+  auto slotGeneration = [&](const LpRow& lr) -> uint32_t {
+    return lr.origin == LpRow::Origin::kCutPool
+               ? mipsolver.mipdata_->cutpools[lr.cutpoolindex].getSlotGeneration(lr.index)
+               : 0;
+  };
   bool rebuild = face.numCols() != ncol || face.numRows() != nrow ||
                  face_sig_rows_.size() != (size_t)nrow ||
+                 face_sig_gen_.size() != (size_t)nrow ||
+                 face_sig_restarts_ != mipsolver.mipdata_->numRestarts ||
                  face_sig_nnz_ != (int64_t)lpsolver->numNonzeros() ||
                  face.lastResult().status != LpStatus::kOptimal;
   if (!rebuild)
@@ -292,7 +299,10 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
       const LpRow& lr = lprows[i];
       const auto& sg = face_sig_rows_[i];
       if (sg.first != (lr.origin == LpRow::Origin::kModel ? lr.index : -1 - lr.index) ||
-          sg.second != lr.cutpoolindex) { rebuild = true; break; }
+          sg.second != lr.cutpoolindex || face_sig_gen_[i] != slotGeneration(lr)) {
+        rebuild = true;
+        break;
+      }
     }
   const bool first = face_prev_depth_ < 0 && rebuild;
   const bool jump = depth >= 0 && face_prev_depth_ >= 0 && depth != face_prev_depth_ + 1;
@@ -312,10 +322,14 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
     hlp.row_lower_ = rl;
     hlp.row_upper_ = ru;
     face_sig_rows_.resize(nrow);
-    for (HighsInt i = 0; i < nrow; ++i)
+    face_sig_gen_.resize(nrow);
+    for (HighsInt i = 0; i < nrow; ++i) {
       face_sig_rows_[i] = {lprows[i].origin == LpRow::Origin::kModel
                                ? lprows[i].index : -1 - lprows[i].index,
                            lprows[i].cutpoolindex};
+      face_sig_gen_[i] = slotGeneration(lprows[i]);
+    }
+    face_sig_restarts_ = mipsolver.mipdata_->numRestarts;
     face_sig_nnz_ = (int64_t)lpsolver->numNonzeros();
     if (HighsLpBackend::loadHighsLpInto(face, std::move(hlp)) != LpReturn::kError) {
       if (first) {
@@ -354,6 +368,11 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
             (face_redit_index_.empty() ||
              face.changeRowBounds((LpIndex)face_redit_index_.size(), face_redit_index_.data(),
                                   face_redit_lower_.data(), face_redit_upper_.data()) != LpReturn::kError);
+    // The caller's cost changes when its cache re-keys (restart, pair or
+    // row counts): the warm LP must solve the current objective.
+    if (ready && ncol > 0 &&
+        !std::equal(cost.begin(), cost.end(), face.colCostData()))
+      ready = face.changeColCostsRange(0, (LpIndex)ncol - 1, cost.data()) != LpReturn::kError;
   }
   bool ok = false;
   if (ready) {
