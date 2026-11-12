@@ -813,16 +813,6 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
     // HEkk::initialiseControl).  Performance only.
     highs_lp->setHighsOptionValue("simplex_carry_densities", true);
     highs_lp->setHighsOptionValue("simplex_carry_dse_weights", true);
-    // Diagnostic knob (R13, HBS_LAMBDA_CLEANUP_NATIVE_PERTURB=<multiplier>):
-    // the native cleanup solver's dual cost perturbation multiplier
-    // (0 = unperturbed); changes the returned vertex, not for production.
-    if (const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NATIVE_PERTURB"))
-      highs_lp->setHighsOptionValue("dual_simplex_cost_perturbation_multiplier",
-                                    std::atof(e));
-    // Diagnostic knob (R13, HBS_LAMBDA_CLEANUP_NATIVE_SEED=<k>): the native
-    // cleanup solver's random seed (its perturbation's random vector).
-    if (const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NATIVE_SEED"))
-      highs_lp->setHighsOptionValue("random_seed", HighsInt(std::atoi(e)));
   }
 
   const HighsLp& full = *mipdata.mipsolver.model_;

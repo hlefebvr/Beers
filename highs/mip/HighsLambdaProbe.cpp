@@ -24,12 +24,6 @@ bool lambdaProbeEnabled() {
   return on;
 }
 
-double lambdaProbeDeepShare() {
-  static const double share = highs::bilevel::util::hbs_env_double(
-      "HBS_LAMBDA_PROBE_DEEP_SHARE", HighsLambdaProbeWorker::kDeepShare);
-  return share;
-}
-
 // HBS_LAMBDA_PROBE_STATS: process totals of the probe's decisions, printed
 // at exit, with the wall time spent in lambdaProbeNode after the incremental
 // skip (diagnostic only; no decision reads a clock).  Print-only; the
@@ -259,12 +253,11 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   double explore_work = 0.0;
   // A probe propagates one round; a survivor continues to the fixpoint
   // while the deep gate is open, or within the exploring allowance.
-  bool no_deep = false;
   auto deepNow = [&]() {
-    return !no_deep && (worker.deepWanted() ||
+    return worker.deepWanted() ||
            (exploring &&
             explore_work <
-                HighsLambdaProbeWorker::kDeepExploreLps * worker.meanLpWork()));
+                HighsLambdaProbeWorker::kDeepExploreLps * worker.meanLpWork());
   };
   // Tentatively apply chg, propagate, undo; true when the propagation proved
   // the domain infeasible.
@@ -294,11 +287,10 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   // the pin and backtracked its consequences.
   std::vector<HighsInt> topin;
   localdom.setPropagateRoundLimit(1);
-  static const int surv_mode = (int)highs::bilevel::util::hbs_env_double("HBS_LAMBDA_PROBE_SURVIVOR_SKIP", 3.0);
-  static const int surv_age = std::max(1, std::min(250, (int)highs::bilevel::util::hbs_env_double("HBS_LAMBDA_PROBE_SURVIVOR_AGE", 250.0)));
-  static const double minwork = highs::bilevel::util::hbs_env_double("HBS_LAMBDA_PROBE_SURVIVOR_MINWORK", 128.0);
+  constexpr int surv_age = HighsLambdaProbeWorker::kSurvivorMaxAge;
+  constexpr double minwork = HighsLambdaProbeWorker::kSurvivorMinDeepWork;
   bool desc = false;
-  if (surv_mode > 0) {
+  {
     if (worker.surv_mark.size() != (size_t)np) {
       worker.surv_mark.assign(np, 0); worker.surv_marked.clear(); worker.surv_stack.clear();
     }
@@ -311,14 +303,14 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     }
     if (!desc) { for (HighsInt i : worker.surv_marked) worker.surv_mark[i] = 0; worker.surv_marked.clear(); }
   }
-  const bool costly = surv_mode >= 2 && worker.deep_n > 0 && worker.deep_spent >= minwork * double(worker.deep_n);
+  const bool costly = worker.deep_n > 0 && worker.deep_spent >= minwork * double(worker.deep_n);
   std::vector<std::pair<HighsInt, uint8_t>> next;
   for (const auto& c : cand) {
     const double ew0 = explore_work;
     const uint8_t mark = desc ? worker.surv_mark[c.first] : 0;
     if (mark && worker.in_reeval) { next.emplace_back(c.first, mark); continue; }
     const bool shallow_only = mark && costly && int(mark) <= surv_age;
-    if (shallow_only && surv_mode >= 3) { next.emplace_back(c.first, uint8_t(mark + 1)); continue; }
+    if (shallow_only) { next.emplace_back(c.first, uint8_t(mark + 1)); continue; }
     const HighsInt dc = c.second;
     // Tier 1 first: lambda_i <= 0 already crosses a row of lambda_i's own
     // column at the current activities -- the infeasibility the bound change
@@ -328,15 +320,12 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
       topin.push_back(c.first);
     } else {
       if (stats) stats->shallow.fetch_add(1, std::memory_order_relaxed);
-      no_deep = shallow_only;
       const bool ref = refuted(HighsDomainChange(0.0, dc, HighsBoundType::kUpper));
-      no_deep = false;
       if (ref) {
         if (stats) stats->refuted.fetch_add(1, std::memory_order_relaxed);
         topin.push_back(c.first);
-      } else if (surv_mode > 0) {
+      } else {
         if (explore_work > ew0) next.emplace_back(c.first, 1);
-        else if (shallow_only) next.emplace_back(c.first, uint8_t(mark + 1));
       }
     }
   }
@@ -358,7 +347,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     ++nfix;
   }
 
-  if (surv_mode > 0) {
+  {
     for (HighsInt i : worker.surv_marked) worker.surv_mark[i] = 0;
     worker.surv_marked.clear();
     if (!localdom.infeasible()) {
