@@ -343,6 +343,10 @@ class HighsLpRelaxation {
   bool faceCanonicalPoint(const std::vector<double>& cost, double dtol,
                           std::vector<double>& out, FaceCanonStats& stats,
                            HighsInt depth);
+
+ private:
+  // faceCanonicalPoint's own LP (a copy of the node LP with face bounds) and
+  // its warm-start state.
   HighsInt face_prev_depth_ = -1;
   bool face_start_off_ = false;
   std::unique_ptr<LpSolverInterface> face_lp_;
@@ -353,6 +357,8 @@ class HighsLpRelaxation {
   int64_t face_sig_nnz_ = -1;
   std::vector<double> face_col_lower_, face_col_upper_, face_row_lower_,
       face_row_upper_;
+
+ public:
   // Zero-copy view of A, column-wise (model rows, then cut rows, in each
   // column), with the same validity as ModelView.
   struct MatrixView {

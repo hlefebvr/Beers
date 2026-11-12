@@ -20,6 +20,7 @@
 class LpSolverInterface;
 class HighsDomain;
 struct HighsMipSolverData;
+struct HighsComplementarityPairValue;
 
 // A statistics counter the parallel tree's workers bump concurrently (they
 // share one HighsLambdaCleanup through mipdata): relaxed atomic adds, read
@@ -419,5 +420,18 @@ struct HighsLambdaCleanup {
     return "the duals were re-derived";
   }
 };
+
+// The clamped pair values the last HighsLambdaCleanup::run call on `worker`
+// computed at the node solution `sol` (same vector object) and its local
+// domain, or nullptr.  The caller guarantees the local domain did not change
+// since that call.
+const std::vector<HighsComplementarityPairValue>* lambdaCleanupPairValues(
+    const HighsLambdaCleanupWorker& worker, const std::vector<double>& sol);
+// For the pair values lambdaCleanupPairValues returns, one byte per pair,
+// nonzero exactly when the pair passes the branching loop's candidate test
+// (valid and !(violation <= feastol), feastol = mipdata.feastol), or nullptr
+// when the last run() did not maintain the flags.
+const uint8_t* lambdaCleanupCandidateFlags(
+    const HighsLambdaCleanupWorker& worker, const std::vector<double>& sol);
 
 #endif
