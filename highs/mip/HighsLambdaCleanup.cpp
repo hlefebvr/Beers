@@ -1110,8 +1110,11 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // (default 1.1; 1 = the old uniform objective): the min-gap face is
     // usually not a point, and with equal weights its residual gap could
     // sit on candidates or on satisfied pairs at no cost difference.  The
-    // weight keeps the residual on candidates (R13 / R89 / R92, owner
-    // decision 2026-11-10: 1.1 kept, pg5 accepted; docs/lambda_cleanup.md).
+    // weight keeps the residual on candidates.  W > 1 is a trade: the
+    // cleaned point may carry up to (W - 1) more total gap; at 1.1 that buys
+    // air04 / air05 / ic97 and costs pg5 a ~1.1x gap on every seed (owner
+    // decision 2026-11-10: 1.1 kept, pg5 the recorded cost;
+    // docs/lambda_cleanup.md).
     static const double noncand_w = [] {
       const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NONCAND_W");
       return e ? std::atof(e) : 1.1;
@@ -1126,6 +1129,12 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     const bool w_inc = fast && lambdaCleanupPvIncr() && !sc.w_full &&
                        w.size() == (size_t)n &&
                        worker.applied_cost.size() == (size_t)n;
+    // Pair i's term of its dual column's weight; both passes add it, so
+    // they stay bitwise equal.  Pairs with a ~zero partner get weight 0:
+    // they are free to absorb dual mass, which is exactly what lets the gap
+    // reach 0 when possible.  Added as +0.0 instead of skipped (branch-free):
+    // w holds sums of positive terms from +0.0, never -0.0, so x + 0.0 == x
+    // bitwise.
     auto weightTerm = [&](HighsInt i) {
       const double s = std::fabs(pv[i].primal);
       const double f = pv[i].violation > feastol ? 1.0 : noncand_w;
@@ -1175,14 +1184,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       double* const wd = w.data();
       for (HighsInt i = 0; i < numpairs; ++i) {
         if (!pv[i].valid || pair_dual_col[i] < 0) continue;
-        const double s = std::fabs(pv[i].primal);
-        // Pairs with a ~zero partner get weight 0: they are free to absorb
-        // dual mass, which is exactly what lets the gap reach 0 when possible.
-        // Added as +0.0 instead of skipped (R40, branch-free): w holds sums
-        // of positive terms from +0.0, never -0.0, so x + 0.0 == x bitwise.
-        const double f = pv[i].violation > feastol ? 1.0 : noncand_w;
-        const double add = (uniform_w ? 1.0 : s) * f;
-        wd[pair_dual_col[i]] += s <= feastol ? 0.0 : add;
+        wd[pair_dual_col[i]] += weightTerm(i);
       }
     }
     if (fast) {
