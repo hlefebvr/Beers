@@ -109,8 +109,6 @@ struct HighsLambdaCleanupWorker {
   // cumulative work (LpSolverInterface::effort(), simplex ticks on HiGHS)
   // passes it (a stopped solve falls back to the raw values, as an
   // iteration-limit out does).  The tree search never sets it.
-  int futile_streak = 0;
-  int64_t skip_left = 0;
   bool clamp = false;
   double stop_tick = 1e300;
   // The clamp's BUDGET, in work units of whichever LP is current.  stop_tick
@@ -120,6 +118,14 @@ struct HighsLambdaCleanupWorker {
   // retired count on top of the budget, exactly in the huge-cold-solve case
   // the clamp exists for.  Kept so the rebuild can re-derive stop_tick.
   double tick_budget = 0.0;
+  // Backoff (HBS_LAMBDA_CLEANUP_BACKOFF, default on; unclamped workers):
+  // a warm solve that stops at its iteration or time limit is a futile
+  // call; after k consecutive ones (k <= 10) the next 2^k - 1 calls skip the
+  // LP and fall back to the raw values.  An Optimal solve resets the
+  // streak, and a new LP structure generation (restart) resets both.
+  int futile_streak = 0;
+  int64_t skip_left = 0;
+  int64_t backoff_generation = -1;
   // Work of LPs this worker has already discarded (rebuilds).
   double ticks_retired = 0.0;
   // Work of every cleanup LP this worker has solved.
@@ -249,8 +255,9 @@ struct HighsLambdaCleanup {
   // Their sum excludes construction, scoring, and result extraction.
   HighsRelaxedStat<double> update_time_ = 0.0;
   HighsRelaxedStat<double> solve_time_ = 0.0;
-  // R34: the pair-value pass of the calls that solve, and the result
-  // extraction after an Optimal solve (cleaned_float / cleaned_dual).
+  // The pair-value pass of the calls that reach the LP (neither all pairs
+  // satisfied nor skipped by the backoff), and the result extraction after
+  // an Optimal solve (cleaned_float / cleaned_dual).
   HighsRelaxedStat<double> pass_time_ = 0.0;
   HighsRelaxedStat<double> extract_time_ = 0.0;
   HighsRelaxedStat<int64_t> solve_calls_ = 0;
@@ -265,6 +272,10 @@ struct HighsLambdaCleanup {
   HighsRelaxedStat<int64_t> fallbacks_ = 0;
   HighsRelaxedStat<int64_t> fallback_infeasible_ = 0;
   HighsRelaxedStat<int64_t> fallback_iterlimit_ = 0;
+  HighsRelaxedStat<int64_t> fallback_timelimit_ = 0;
+  // Calls the backoff skipped (see HighsLambdaCleanupWorker::futile_streak);
+  // not in calls_ or fallbacks_.
+  HighsRelaxedStat<int64_t> backoff_skips_ = 0;
   // run() refused or failed outright (kError): the LP could not be set up,
   // or a solve failed -- never expected.
   HighsRelaxedStat<int64_t> fallback_error_ = 0;

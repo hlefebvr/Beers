@@ -846,7 +846,9 @@ if (!submip && lambdaCleanupEnabled() &&
               << " fallbacks=" << lc.fallbacks_ << " (infeas="
               << lc.fallback_infeasible_
               << " iterlim=" << lc.fallback_iterlimit_
+              << " timelim=" << lc.fallback_timelimit_
               << " error=" << lc.fallback_error_ << ")"
+              << " backoff-skips=" << lc.backoff_skips_
               << " refused=" << lc.refused_
               << " infeas-prunes=" << lc.infeas_prunes_
               << " prune-rechecks=" << lc.prune_rechecks_

@@ -955,12 +955,22 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   worker.scratch->pv_filled = true;
   worker.scratch->pv_sol = &sol;
   if (num_violated == 0) return Result::kFallback;
-  if (stats_on) pass_time_ += mipdata.mipsolver.timer_.read() - t0;
 
+  // Backoff (see HighsLambdaCleanupWorker::futile_streak): the skip comes
+  // after the pair pass, which keeps the pair values and the incremental
+  // mirrors current for the branching loop and the next call.  The state
+  // belongs to the LP structure of one generation, so a restart clears it.
+  if (worker.backoff_generation != generation) {
+    worker.backoff_generation = generation;
+    worker.futile_streak = 0;
+    worker.skip_left = 0;
+  }
   if (cleanupBackoff() && worker.skip_left > 0) {
     --worker.skip_left;
+    ++backoff_skips_;
     return Result::kFallback;
   }
+  if (stats_on) pass_time_ += mipdata.mipsolver.timer_.read() - t0;
 
   ++calls_;
   pairs_violated_ += num_violated;
@@ -982,7 +992,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // HBS_LAMBDA_CLEANUP_FASTLANE: send only the entries that changed since
   // the last call, through the interface's set-form edits (every backend).
   const bool fast = lambdaCleanupFastLane();
-  static const bool profile = std::getenv("HBS_LAMBDA_CLEANUP_STATS") != nullptr;
+  const bool profile = stats_on;
   HighsLambdaCleanupWorker::Scratch& sc = *worker.scratch;
   if (profile && fast) ++sparse_calls_;
   // Every solve is the backend's full solve with its final status checks
@@ -1419,7 +1429,10 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     worker.futile_streak = std::min(worker.futile_streak + 1, 10);
     worker.skip_left = ((int64_t)1 << worker.futile_streak) - 1;
     ++fallbacks_;
-    ++fallback_iterlimit_;
+    if (result.status == LpStatus::kTimeLimit)
+      ++fallback_timelimit_;
+    else
+      ++fallback_iterlimit_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
     return Result::kFallback;
   }
@@ -1573,6 +1586,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       ++fallback_infeasible_;
     else if (st_real == LpStatus::kIterationLimit)
       ++fallback_iterlimit_;
+    else if (st_real == LpStatus::kTimeLimit)
+      ++fallback_timelimit_;
     time_ += mipdata.mipsolver.timer_.read() - t0;
     return Result::kFallback;
   }
