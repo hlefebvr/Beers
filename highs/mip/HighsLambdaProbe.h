@@ -167,8 +167,8 @@ struct HighsLambdaProbeWorker {
   // from 0.05 with the cleanup-weight / backoff / survivor bundle, a
   // constant since, no knob): the eight-seed bisect of that bundle showed
   // no robust effect of the raise alone on any probe-on instance; measured
-  // with the PR #49 node-LP engine only.  Earlier, 0.02 instead of 0.05 moved OR / general / interKP nodes
-  // by under 3 % on the dev set.
+  // with the PR #49 node-LP engine only.  Earlier, 0.02 instead of 0.05
+  // moved OR / general / interKP nodes by under 3 % on the dev set.
   double deep_work = 0.0, deep_hits = 0.0, deep_spent = 0.0;
   static constexpr double kDeepDecay = 0.9998, kDeepLpsPerHit = 8.0,
                           kDeepShare = 0.1, kDeepExploreLps = 1.0;

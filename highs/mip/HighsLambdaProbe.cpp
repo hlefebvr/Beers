@@ -143,6 +143,62 @@ static HighsDomainChange primalPin(const HighsLp& model, HighsInt i) {
       /*isRow=*/true);
 }
 
+// Survivor skip (see HighsLambdaProbeWorker::kSurvivorMaxAge).  Keeps the
+// marks only when the node with domain-change stack `stack` descends from
+// the node that set them (its stack extends theirs) and clears them
+// otherwise; returns whether it descends.
+static bool survivorPrepare(HighsLambdaProbeWorker& worker, HighsInt np,
+                            const std::vector<HighsDomainChange>& stack) {
+  if (worker.surv_mark.size() != (size_t)np) {
+    worker.surv_mark.assign(np, 0);
+    worker.surv_marked.clear();
+    worker.surv_stack.clear();
+  }
+  bool desc = false;
+  if (!worker.surv_marked.empty() &&
+      stack.size() >= worker.surv_stack.size()) {
+    desc = true;
+    for (size_t q = 0; q < worker.surv_stack.size(); ++q) {
+      const HighsDomainChange& a = worker.surv_stack[q];
+      const HighsDomainChange& b = stack[q];
+      if (a.column != b.column || a.boundval != b.boundval ||
+          a.boundtype != b.boundtype || a.isRow != b.isRow) {
+        desc = false;
+        break;
+      }
+    }
+  }
+  if (!desc) {
+    for (HighsInt i : worker.surv_marked) worker.surv_mark[i] = 0;
+    worker.surv_marked.clear();
+  }
+  return desc;
+}
+
+// Deep probing is costly here: the mean deep work per deep probe is at
+// least kSurvivorMinDeepWork.
+static bool survivorsCostly(const HighsLambdaProbeWorker& worker) {
+  return worker.deep_n > 0 &&
+         worker.deep_spent >= HighsLambdaProbeWorker::kSurvivorMinDeepWork *
+                                  double(worker.deep_n);
+}
+
+// Replaces the marks by `next` and records the stack they belong to, unless
+// the node's probes left the domain infeasible (then no mark survives).
+static void survivorCommit(
+    HighsLambdaProbeWorker& worker,
+    const std::vector<std::pair<HighsInt, uint8_t>>& next,
+    const std::vector<HighsDomainChange>& stack, bool infeasible) {
+  for (HighsInt i : worker.surv_marked) worker.surv_mark[i] = 0;
+  worker.surv_marked.clear();
+  if (infeasible) return;
+  for (const auto& e : next) {
+    worker.surv_mark[e.first] = e.second;
+    worker.surv_marked.push_back(e.first);
+  }
+  worker.surv_stack.assign(stack.begin(), stack.end());
+}
+
 HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
                          HighsDomain& localdom, const std::vector<double>& sol,
                          HighsInt node_pos) {
@@ -247,7 +303,8 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     worker.open_pairs_valid = true;
     localdom.watchStack();
   }
-  if (stats) stats->prefiltered.fetch_add(prefiltered, std::memory_order_relaxed);
+  if (stats)
+    stats->prefiltered.fetch_add(prefiltered, std::memory_order_relaxed);
 
   const int64_t w0 = localdom.getPropWork();
   double explore_work = 0.0;
@@ -287,30 +344,23 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   // the pin and backtracked its consequences.
   std::vector<HighsInt> topin;
   localdom.setPropagateRoundLimit(1);
-  constexpr int surv_age = HighsLambdaProbeWorker::kSurvivorMaxAge;
-  constexpr double minwork = HighsLambdaProbeWorker::kSurvivorMinDeepWork;
-  bool desc = false;
-  {
-    if (worker.surv_mark.size() != (size_t)np) {
-      worker.surv_mark.assign(np, 0); worker.surv_marked.clear(); worker.surv_stack.clear();
-    }
-    if (!worker.surv_marked.empty() && stack.size() >= worker.surv_stack.size()) {
-      desc = true;
-      for (size_t q = 0; q < worker.surv_stack.size(); ++q) {
-        const auto& a = worker.surv_stack[q]; const auto& b = stack[q];
-        if (a.column != b.column || a.boundval != b.boundval || a.boundtype != b.boundtype || a.isRow != b.isRow) { desc = false; break; }
-      }
-    }
-    if (!desc) { for (HighsInt i : worker.surv_marked) worker.surv_mark[i] = 0; worker.surv_marked.clear(); }
-  }
-  const bool costly = worker.deep_n > 0 && worker.deep_spent >= minwork * double(worker.deep_n);
+  const bool desc = survivorPrepare(worker, np, stack);
+  const bool costly = survivorsCostly(worker);
+  // The survivor marks for the descendants of this node.
   std::vector<std::pair<HighsInt, uint8_t>> next;
   for (const auto& c : cand) {
     const double ew0 = explore_work;
     const uint8_t mark = desc ? worker.surv_mark[c.first] : 0;
-    if (mark && worker.in_reeval) { next.emplace_back(c.first, mark); continue; }
-    const bool shallow_only = mark && costly && int(mark) <= surv_age;
-    if (shallow_only) { next.emplace_back(c.first, uint8_t(mark + 1)); continue; }
+    if (mark && worker.in_reeval) {
+      next.emplace_back(c.first, mark);
+      continue;
+    }
+    if (mark && costly &&
+        int(mark) <= HighsLambdaProbeWorker::kSurvivorMaxAge) {
+      // a costly survivor: not probed here, aged by one
+      next.emplace_back(c.first, uint8_t(mark + 1));
+      continue;
+    }
     const HighsInt dc = c.second;
     // Tier 1 first: lambda_i <= 0 already crosses a row of lambda_i's own
     // column at the current activities -- the infeasibility the bound change
@@ -320,12 +370,14 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
       topin.push_back(c.first);
     } else {
       if (stats) stats->shallow.fetch_add(1, std::memory_order_relaxed);
-      const bool ref = refuted(HighsDomainChange(0.0, dc, HighsBoundType::kUpper));
+      const bool ref =
+          refuted(HighsDomainChange(0.0, dc, HighsBoundType::kUpper));
       if (ref) {
         if (stats) stats->refuted.fetch_add(1, std::memory_order_relaxed);
         topin.push_back(c.first);
-      } else {
-        if (explore_work > ew0) next.emplace_back(c.first, 1);
+      } else if (explore_work > ew0) {
+        // survived a deep probe: a new survivor
+        next.emplace_back(c.first, 1);
       }
     }
   }
@@ -347,14 +399,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     ++nfix;
   }
 
-  {
-    for (HighsInt i : worker.surv_marked) worker.surv_mark[i] = 0;
-    worker.surv_marked.clear();
-    if (!localdom.infeasible()) {
-      for (const auto& e : next) { worker.surv_mark[e.first] = e.second; worker.surv_marked.push_back(e.first); }
-      worker.surv_stack.assign(stack.begin(), stack.end());
-    }
-  }
+  survivorCommit(worker, next, stack, localdom.infeasible());
   worker.recordYield(gated, nfix);
   worker.probe_n = HighsLambdaProbeWorker::kYieldDecay * worker.probe_n +
                    (double)cand.size();
