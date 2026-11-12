@@ -117,11 +117,25 @@ enum MipSolutionSource : int {
 // (mip/HighsComplementarityBranching.h, ComplementarityBranchingPointStrategy).
 // Written only by the strategy; shared by every search (worker, dive) of one
 // solve and kept across restarts, so a decision taken once holds for the
-// whole solve.
+// whole solve.  The searches of the parallel tree (the default at -j >= 2)
+// run concurrently: a strategy reads and writes this state only while
+// holding `mutex`.
 struct HighsComplBranchPointSolveState {
+  std::mutex mutex;
   // Strategy-defined decision, -1 undecided.  The built-in "auto" strategy:
   // 0 node point, 1 face-canonical point.
   int decision = -1;
+};
+
+// Engine-side statistics of the branching-point strategies of one solve:
+// the face LPs (HighsLpRelaxation::faceCanonicalPoint) and what the engine
+// did with the strategy points.  Each search tallies a node locally and
+// adds it here under `mutex`; printed at the end of the solve when
+// HBS_FACE_CANON_STATS is set.
+struct HighsComplBranchPointStats {
+  std::mutex mutex;
+  HighsLpRelaxation::FaceCanonStats lp;
+  long long used = 0, fallback = 0, incumbents = 0, prunes = 0, resolved = 0;
 };
 
 struct HighsMipSolverData {
@@ -631,9 +645,10 @@ struct HighsMipSolverData {
   // space); empty when the probe did not run.
   std::vector<HighsInt> compl_leverage_pairs_;
   // The complementarity branching-point strategy's per-solve state (the
-  // "auto" face-canonical decision and its trial; see
-  // HighsComplementarityBranching.h).
+  // "auto" face-canonical decision; see HighsComplementarityBranching.h)
+  // and the engine's statistics of the strategy points.
   HighsComplBranchPointSolveState compl_branch_point_;
+  HighsComplBranchPointStats compl_branch_point_stats_;
 
   // HBS_NODE_PROFILE diagnostic: cumulative wall time in the per-node entry
   // FBBT propagation (localdom.propagate() at evaluateNode entry -- the dense

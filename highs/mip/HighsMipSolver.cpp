@@ -803,6 +803,23 @@ if (!submip && std::getenv("HBS_NODE_PROFILE") && mipdata_->node_eval_count_) {
               << "  infeas-prune=" << mipdata_->compl_prop_infeas_
               << " calls\n";
 }
+// HBS_FACE_CANON_STATS: the branching-point strategies' face LPs and what
+// the engine did with their points, summed over the searches of this solve.
+if (!submip && std::getenv("HBS_FACE_CANON_STATS")) {
+  HighsComplBranchPointStats& fs = mipdata_->compl_branch_point_stats_;
+  std::lock_guard<std::mutex> lock(fs.mutex);
+  if (fs.lp.calls > 0)
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[face-canon] calls %lld ok %lld iters %lld fail_status %lld "
+                 "fail_obj %lld seconds %.3f setup %.3f rebuilds %lld used "
+                 "%lld resolved %lld incumbents %lld prunes %lld fallback "
+                 "%lld check %lld diff %lld maxdiff %.3g\n",
+                 fs.lp.calls, fs.lp.ok, fs.lp.iters, fs.lp.fail_status,
+                 fs.lp.fail_obj, fs.lp.seconds, fs.lp.setup_seconds,
+                 fs.lp.rebuilds, fs.used, fs.resolved, fs.incumbents,
+                 fs.prunes, fs.fallback, fs.lp.check_calls, fs.lp.check_diff,
+                 fs.lp.check_maxdiff);
+}
 // Gated like every other diagnostic in cleanupSolve(): now that the feature
 // is default-ON this would otherwise write to stdout on every solve of a
 // pair-carrying model, ignoring output_flag/log_options -- a behaviour

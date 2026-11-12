@@ -945,8 +945,7 @@ class BadPointStrategy : public ComplementarityBranchingPointStrategy {
       bp.resolves_all = true;  // false claim: the node point is violated
     } else {
       std::vector<double> cost(ctx.node_point.size(), -1.0);
-      HighsLpRelaxation::FaceCanonStats stats;
-      if (ctx.lp == nullptr || !ctx.lp->faceOptimum(cost, 1e-7, point_, stats))
+      if (ctx.lp == nullptr || !ctx.lp->faceOptimum(cost, 1e-7, point_))
         return bp;  // failed aux solve: no point
       ++pointStats().points;
     }

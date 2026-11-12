@@ -381,14 +381,17 @@ class HighsComplBranchPointLp {
   // The minimiser of `cost` over the node LP's optimal face (see
   // HighsLpRelaxation::faceCanonicalPoint): false, `out` untouched, unless
   // the face LP solved Optimal and kept the node objective within tolerance.
+  // The engine keeps the face-LP statistics.
   virtual bool faceOptimum(const std::vector<double>& cost,
-                           double dual_tolerance, std::vector<double>& out,
-                           HighsLpRelaxation::FaceCanonStats& stats) = 0;
+                           double dual_tolerance,
+                           std::vector<double>& out) = 0;
 };
 
 // What a strategy sees.  Model data is read through mipsolver (pairs,
 // bounds, rows), read-only; solve_state is the strategy's own per-solve
-// record (HighsMipSolverData::compl_branch_point_).
+// record (HighsMipSolverData::compl_branch_point_), shared by the concurrent
+// searches of the parallel tree: hold solve_state.mutex while reading or
+// writing it.
 struct HighsComplBranchPointContext {
   const HighsMipSolver& mipsolver;
   // The node LP's column values.

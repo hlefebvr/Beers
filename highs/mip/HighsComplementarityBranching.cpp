@@ -439,27 +439,6 @@ HighsComplBranchCandidate makeCandidate(
 // ---- Branching-point strategies (HighsComplementarityBranching.h) ---------
 // Face canonicalisation: the minimiser of a hashed generic dual-side
 // objective over the node LP's optimal face, used for branching only.
-struct FaceCanonCounters {
-  HighsLpRelaxation::FaceCanonStats lp;
-  long long viol_face = 0, resolved = 0, incumbents = 0, prunes = 0,
-            fallback = 0, used = 0;
-  ~FaceCanonCounters() {
-    if (lp.calls == 0 || !std::getenv("HBS_FACE_CANON_STATS")) return;
-    std::fprintf(stdout,
-                 "[face-canon] calls %lld ok %lld iters %lld fail_status %lld "
-                 "fail_obj %lld seconds %.3f setup %.3f rebuilds %lld viol_face %lld used %lld "
-                 "resolved %lld incumbents %lld prunes %lld fallback %lld "
-                 "check %lld diff %lld maxdiff %.3g\n",
-                 lp.calls, lp.ok, lp.iters, lp.fail_status, lp.fail_obj,
-                 lp.seconds, lp.setup_seconds, lp.rebuilds, viol_face, used, resolved, incumbents, prunes,
-                 fallback, lp.check_calls, lp.check_diff, lp.check_maxdiff);
-    std::fflush(stdout);
-  }
-};
-FaceCanonCounters& faceCanonStats() {
-  static FaceCanonCounters c;
-  return c;
-}
 // Face objective constants (R20, measured as one setting; no knob):
 // generic column weight and the dual tolerance that identifies the face.
 constexpr double kFaceCanonEps = 1e-3;
@@ -505,8 +484,7 @@ bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp
                     FaceCostCache& cache) {
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
   if (cache.matches(mipsolver, ncol))
-    return lp.faceOptimum(cache.cost, kFaceCanonDualTol, out,
-                          faceCanonStats().lp);
+    return lp.faceOptimum(cache.cost, kFaceCanonDualTol, out);
   const auto& glb = mipsolver.model_->col_lower_;
   const auto& gub = mipsolver.model_->col_upper_;
   auto dir = [&](HighsInt j) {
@@ -535,8 +513,7 @@ bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp
   }
   cache.key(mipsolver, ncol);
   cache.cost = std::move(cost);
-  return lp.faceOptimum(cache.cost, kFaceCanonDualTol, out,
-                        faceCanonStats().lp);
+  return lp.faceOptimum(cache.cost, kFaceCanonDualTol, out);
 }
 
 HighsInt countViolatedPairs(const HighsMipSolverData& mipdata,
@@ -566,24 +543,20 @@ class NodePointStrategy : public ComplementarityBranchingPointStrategy {
 // skipped while the point is used (what "auto" does once it is on).
 //
 // "auto": decided once per solve at the first tree branching (the selector
-// below); on: as "face"; off: as "node".
+// below); on: as "face"; off: as "node".  The decision is taken under the
+// solve state's mutex by the first search that reaches an eligible
+// branching node: at -j 1 and in the parallel tree's serial pre-phase that
+// node is fixed; when worker searches race for it, which node decides
+// depends on timing, as does the async tree itself.
 class FaceCanonicalStrategy : public ComplementarityBranchingPointStrategy {
  public:
   explicit FaceCanonicalStrategy(bool auto_select)
       : auto_select_(auto_select) {}
   const char* name() const override { return auto_select_ ? "auto" : "face"; }
   HighsComplBranchPoint prepare(const HighsComplBranchPointContext& ctx) override;
-  void outcome(HighsComplBranchPointOutcome o) override {
-    FaceCanonCounters& c = faceCanonStats();
-    switch (o) {
-      case HighsComplBranchPointOutcome::kUsed: ++c.used; break;
-      case HighsComplBranchPointOutcome::kFallback: ++c.fallback; break;
-      case HighsComplBranchPointOutcome::kIncumbent: ++c.incumbents; break;
-      case HighsComplBranchPointOutcome::kPruned: ++c.prunes; break;
-    }
-  }
 
  private:
+  // Called with ctx.solve_state.mutex held.
   void decide(const HighsComplBranchPointContext& ctx);
   bool auto_select_;
   std::vector<double> point_;
@@ -659,34 +632,36 @@ HighsComplBranchPoint FaceCanonicalStrategy::prepare(
   HighsComplBranchPointSolveState& ss = ctx.solve_state;
   const bool lp_optimal = ctx.lp->optimal();
   bool decided_here = false;
-  if (auto_select_ && ss.decision < 0 && !ctx.in_heuristic && lp_optimal) {
-    decide(ctx);
-    decided_here = decided_point_;
+  if (auto_select_) {
+    int decision;
+    {
+      std::lock_guard<std::mutex> lock(ss.mutex);
+      if (ss.decision < 0 && !ctx.in_heuristic && lp_optimal) {
+        decide(ctx);
+        decided_here = decided_point_;
+      }
+      decision = ss.decision;
+    }
+    if (decision <= 0) return bp;
   }
-  if (auto_select_ && ss.decision <= 0) return bp;
   if (ctx.in_heuristic || !lp_optimal) return bp;
   if (!decided_here &&
       !faceCanonPoint(mipsolver, *ctx.lp, (HighsInt)ctx.node_point.size(),
                       point_, cost_cache_))
     return bp;
-  // Only "is any pair violated" decides; HBS_FACE_CANON_STATS counts them
-  // all for its summary line.
-  static const bool full_count = std::getenv("HBS_FACE_CANON_STATS") != nullptr;
-  HighsInt nviol = 0;
+  // Early exit: only "is any pair violated" decides.  This repeats part of
+  // the engine's candidate scan, one extra O(pairs) pass per node.
+  bool any_violated = false;
   for (HighsInt i = 0; i < mipdata.numComplementarityPairs(); ++i) {
     const auto pv = mipdata.complementarityPairValue(i, point_, &ctx.localdom);
     if (pv.valid && pv.violation > mipdata.feastol) {
-      ++nviol;
-      if (!full_count) break;
+      any_violated = true;
+      break;
     }
   }
-  faceCanonStats().viol_face += nviol;
   bp.point = &point_;
   bp.cleanup = HighsComplBranchPoint::Cleanup::kSkip;
-  if (nviol == 0) {
-    ++faceCanonStats().resolved;
-    bp.resolves_all = true;
-  }
+  bp.resolves_all = !any_violated;
   return bp;
 }
 
@@ -831,23 +806,67 @@ std::unique_ptr<ComplementarityBranchingPointStrategy> createConfiguredStrategy(
   return strategy;
 }
 
-// The engine's LP service for the strategy: the node relaxation.
+// The engine's LP service for the strategy: the node relaxation.  The
+// face-LP statistics go to `stats` (the node's tally, below).
 class NodeRelaxationPointLp : public HighsComplBranchPointLp {
  public:
-  explicit NodeRelaxationPointLp(HighsLpRelaxation& lp, HighsInt depth) : lp_(lp), depth_(depth) {}
+  NodeRelaxationPointLp(HighsLpRelaxation& lp, HighsInt depth,
+                        HighsLpRelaxation::FaceCanonStats& stats)
+      : lp_(lp), depth_(depth), stats_(stats) {}
   bool optimal() const override {
     return lp_.getStatus() == HighsLpRelaxation::Status::kOptimal;
   }
   double effort() const override { return lp_.effort(); }
   bool faceOptimum(const std::vector<double>& cost, double dual_tolerance,
-                   std::vector<double>& out,
-                   HighsLpRelaxation::FaceCanonStats& stats) override {
-    return lp_.faceCanonicalPoint(cost, dual_tolerance, out, stats, depth_);
+                   std::vector<double>& out) override {
+    return lp_.faceCanonicalPoint(cost, dual_tolerance, out, stats_, depth_);
   }
 
  private:
   HighsLpRelaxation& lp_;
   HighsInt depth_;
+  HighsLpRelaxation::FaceCanonStats& stats_;
+};
+
+// One node's branching-point statistics, added to the solve's
+// (HighsMipSolverData::compl_branch_point_stats_) once, under its mutex,
+// when the node leaves complementarityBranch; outcome() also forwards each
+// outcome to the strategy.
+class BranchPointTally {
+ public:
+  BranchPointTally(HighsComplBranchPointStats& sink,
+                   ComplementarityBranchingPointStrategy& strategy)
+      : sink_(sink), strategy_(strategy) {}
+  ~BranchPointTally() {
+    if (lp.calls == 0 && used_ + fallback_ + incumbents_ + prunes_ +
+                                 resolved_ ==
+                             0)
+      return;
+    std::lock_guard<std::mutex> lock(sink_.mutex);
+    sink_.lp.add(lp);
+    sink_.used += used_;
+    sink_.fallback += fallback_;
+    sink_.incumbents += incumbents_;
+    sink_.prunes += prunes_;
+    sink_.resolved += resolved_;
+  }
+  void outcome(HighsComplBranchPointOutcome o) {
+    switch (o) {
+      case HighsComplBranchPointOutcome::kUsed: ++used_; break;
+      case HighsComplBranchPointOutcome::kFallback: ++fallback_; break;
+      case HighsComplBranchPointOutcome::kIncumbent: ++incumbents_; break;
+      case HighsComplBranchPointOutcome::kPruned: ++prunes_; break;
+    }
+    strategy_.outcome(o);
+  }
+  void resolved() { ++resolved_; }
+  HighsLpRelaxation::FaceCanonStats lp;
+
+ private:
+  HighsComplBranchPointStats& sink_;
+  ComplementarityBranchingPointStrategy& strategy_;
+  long long used_ = 0, fallback_ = 0, incumbents_ = 0, prunes_ = 0,
+            resolved_ = 0;
 };
 
 // An engine-usable strategy point: one finite value per column.
@@ -914,9 +933,11 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // prune the node by bound; otherwise the node point is used.
   if (!state.point_strategy)
     state.point_strategy = createConfiguredStrategy(*mipsolver.options_mip_);
+  BranchPointTally point_tally(mipdata.compl_branch_point_stats_,
+                               *state.point_strategy);
   HighsComplBranchPoint bpoint;
   {
-    NodeRelaxationPointLp point_lp(*lp, getCurrentDepth());
+    NodeRelaxationPointLp point_lp(*lp, getCurrentDepth(), point_tally.lp);
     const HighsComplBranchPointContext pctx{
         mipsolver, rawsol,       localdom, (HighsInt)getCurrentDepth(),
         inheuristic, &point_lp, mipdata.compl_branch_point_};
@@ -926,17 +947,18 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   if (usableBranchPoint(bpoint.point, rawsol.size())) {
     const std::vector<double>& facesol = *bpoint.point;
     if (bpoint.resolves_all) {
+      point_tally.resolved();
       if (lp->getFractionalIntegers().empty() &&
           mipdata.complementarityFeasible(facesol)) {
         double cutoffbnd = getCutoffBound();
         if (addIncumbent(facesol, lp->getObjective(),
                          kSolutionSourceBilevelLambdaOverlay))
-          state.point_strategy->outcome(
+          point_tally.outcome(
               HighsComplBranchPointOutcome::kIncumbent);
         if (getUpperLimit() < cutoffbnd) lp->setObjectiveLimit(getUpperLimit());
         if (lp->unscaledDualFeasible(lp->getStatus()) &&
             lp->getObjective() >= getUpperLimit()) {
-          state.point_strategy->outcome(HighsComplBranchPointOutcome::kPruned);
+          point_tally.outcome(HighsComplBranchPointOutcome::kPruned);
           addBoundExceedingConflict();
           mipdata.debugSolution.nodePruned(localdom);
           treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
@@ -1128,7 +1150,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // node (no tightening child) must not turn a branching node into an
   // all-fixed prune: fall back to the raw vertex's candidates.
   if (candidates.empty() && solp != &rawsol) {
-    state.point_strategy->outcome(HighsComplBranchPointOutcome::kFallback);
+    point_tally.outcome(HighsComplBranchPointOutcome::kFallback);
     lc_ok = false;
     solp = &rawsol;
     for (HighsInt i = 0; i < numpairs; ++i) {
@@ -1152,7 +1174,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     }
   }
   if (solp != &rawsol)
-    state.point_strategy->outcome(HighsComplBranchPointOutcome::kUsed);
+    point_tally.outcome(HighsComplBranchPointOutcome::kUsed);
 
   // ---- Rejected leaf: pairs violated in the original space --------------
   // evaluateNode kept this node open because its LP point passed the
