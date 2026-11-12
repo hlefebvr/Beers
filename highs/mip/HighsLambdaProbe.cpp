@@ -33,7 +33,8 @@ bool lambdaProbeEnabled() {
 namespace {
 struct LambdaProbeStats {
   std::atomic<int64_t> evals{0}, probed{0}, cand{0}, tier1{0}, shallow{0},
-      deep{0}, refuted{0}, pins{0}, work{0}, nanos{0}, prefiltered{0};
+      deep{0}, refuted{0}, pins{0}, work{0}, nanos{0}, prefiltered{0},
+      survivor_skips{0};
   std::atomic<uint64_t> fingerprint{1469598103934665603ull};
   void mix(uint64_t v) {
     uint64_t h = fingerprint.load(std::memory_order_relaxed);
@@ -44,13 +45,15 @@ struct LambdaProbeStats {
     fprintf(stderr,
             "[lambda-probe-stats] evals %lld probed %lld candidates %lld "
             "tier1 %lld shallow %lld deep %lld refuted %lld pins %lld work "
-            "%lld fingerprint %016llx time %.3f prefiltered %lld\n",
+            "%lld fingerprint %016llx time %.3f prefiltered %lld "
+            "survivor-skips %lld\n",
             (long long)evals.load(), (long long)probed.load(),
             (long long)cand.load(), (long long)tier1.load(),
             (long long)shallow.load(), (long long)deep.load(),
             (long long)refuted.load(), (long long)pins.load(),
             (long long)work.load(), (unsigned long long)fingerprint.load(),
-            1e-9 * (double)nanos.load(), (long long)prefiltered.load());
+            1e-9 * (double)nanos.load(), (long long)prefiltered.load(),
+            (long long)survivor_skips.load());
   }
 };
 LambdaProbeStats* lambdaProbeStats() {
@@ -358,6 +361,8 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     if (mark && costly &&
         int(mark) <= HighsLambdaProbeWorker::kSurvivorMaxAge) {
       // a costly survivor: not probed here, aged by one
+      if (stats)
+        stats->survivor_skips.fetch_add(1, std::memory_order_relaxed);
       next.emplace_back(c.first, uint8_t(mark + 1));
       continue;
     }

@@ -506,7 +506,12 @@ namespace highs::bilevel
       bool models_built_ = false;    //< build_models() already ran (persistent reuse)
       const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
       long long clamp_hits_ = 0;                     //< see clamp_hits
-      struct ClampObservation { double iterations = -1.0; double work = -1.0; };
+      struct ClampObservation
+      {
+        double iterations = -1.0;
+        double work = -1.0;
+        double max_step = 0.0;  //< largest work increment between readings
+      };
       ClampObservation clamp_seen_;  //< written only while tracing
       /// Counters at the start of the traced solve (filled only while
       /// HBS_PADM_SUBSOLVE_TRACE is set; see begin_trace).

@@ -130,12 +130,19 @@ def check_measure(subs, label, per_solve_iterations=False):
             # one iteration (or the final refactorization) short
             assert s['cb_it'] <= s['it'] <= s['cb_it'] + 1, (label, 'iterations', s)
             assert s['cb_work'] <= s['work'] * (1 + 1e-12) + 1e-6, (label, 'cb work', s)
+            assert s['cb_max_step'] >= 0, (label, 'cb max step', s)
         if s['clamp'] > 0 and s['status'] == K_INTERRUPT and s['it'] > 0:
             # stopped by the clamp: overshoot of at most the last iteration
             # plus a rebuild (bounded generously by the solve's mean
             # iteration, its whole build work and two full PRICE passes)
             step = clamp_step(s)
             assert s['work'] <= s['clamp'] + step + 1e-6, (label, 'clamp overshoot', s)
+            # tight part: the reading before the interrupting one was at
+            # most the clamp, so the interrupting reading exceeds it by at
+            # most the largest single-callback increment
+            if s['cb_it'] >= 0:
+                assert s['cb_work'] <= s['clamp'] + s['cb_max_step'] + 1e-6, \
+                    (label, 'callback overshoot above one step', s)
         prev = last_total.get(s['inst'])
         if prev is not None and s['total'] + 1e-6 >= prev:
             # same live instance: synthetic_ticks() grew by exactly the

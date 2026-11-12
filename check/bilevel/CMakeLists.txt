@@ -811,6 +811,20 @@ if(BUILD_BILEVEL)
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
       wall "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
 
+  # Default search policies fire where they were measured to fire
+  # (check_policy_gates.py): the "auto" face selector turns on once
+  # (OR10x100-0.50_10.dat-50), the root dense-cut rule refuses cuts
+  # (bmilplib_410_8), anchored long-row lookups equal full scans
+  # (nexp-150-20-8-5_0_100, HBS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
+  # skip skips (general20-20-20-20-20-2), and root PADM finds the optimum of
+  # nursesched-sprint02_0_100 on seed 0.
+  foreach(_mode IN ITEMS face dense anchor survivor root-padm)
+    add_test(NAME "hbs_policy_gate_${_mode}"
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_policy_gates.py"
+        ${_mode} "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+    set_tests_properties("hbs_policy_gate_${_mode}" PROPERTIES TIMEOUT 300)
+  endforeach()
+
   # ---------------------------------------------------------------------------
   # User-defined bilevel heuristics (highs/bilevel/core/bilevel_heuristic.h,
   # HiGHSBilevelSolver::add_heuristic; design record

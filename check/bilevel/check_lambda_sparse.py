@@ -2,6 +2,11 @@
 """Require cleanup sparse updates to fire without changing a finished search.
 
 Single-threaded OFF/ON controls compare both the tree and cleanup trajectories.
+The incremental pair values (HBS_LAMBDA_CLEANUP_PV_INCR, default on) must equal
+the full pass at the default and at a non-default candidate weight
+(HBS_LAMBDA_CLEANUP_NONCAND_W=1.3, which both weight passes read), and the
+check that compares them (HBS_LAMBDA_CLEANUP_PV_CHECK=1) must abort on its
+failing control (PV_CHECK=2 perturbs one cached value by one ulp).
 The optional parallel control checks a known optimum and auxiliary errors rather
 than demanding deterministic node counts between worker schedules.
 """
@@ -21,8 +26,7 @@ def field(output, pattern):
     return matches[-1]
 
 
-def run(binary, instance, threads, fast, deterministic=None, backend="highs",
-        incremental="1", check="1"):
+def solver_env(fast, deterministic, incremental, check, noncand_w):
     env = dict(os.environ)
     if deterministic is not None:
         env["HBS_DETERMINISTIC"] = deterministic
@@ -31,6 +35,30 @@ def run(binary, instance, threads, fast, deterministic=None, backend="highs",
     env["HBS_LAMBDA_CLEANUP_FASTLANE"] = fast
     env["HBS_LAMBDA_CLEANUP_PV_INCR"] = incremental
     env["HBS_LAMBDA_CLEANUP_PV_CHECK"] = check
+    if noncand_w is None:
+        env.pop("HBS_LAMBDA_CLEANUP_NONCAND_W", None)
+    else:
+        env["HBS_LAMBDA_CLEANUP_NONCAND_W"] = noncand_w
+    return env
+
+
+def expect_check_abort(binary, instance, backend="highs"):
+    """PV_CHECK=2 must make a live check abort: the check is not vacuous."""
+    env = solver_env("true", None, "1", "2", None)
+    proc = subprocess.run(
+        [binary, "-i", instance, "-r", "lp-lp", "-j", "1", "-t", "60",
+         "--lp-backend", backend],
+        env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        timeout=100,
+    )
+    assert proc.returncode != 0, f"PV_CHECK=2 did not abort\n{proc.stdout}"
+    assert "HBS_LAMBDA_CLEANUP_PV_CHECK mismatch" in proc.stdout, proc.stdout
+    print("PV_CHECK=2 failing control aborted as required")
+
+
+def run(binary, instance, threads, fast, deterministic=None, backend="highs",
+        incremental="1", check="1", noncand_w=None):
+    env = solver_env(fast, deterministic, incremental, check, noncand_w)
     proc = subprocess.run(
         [binary, "-i", instance, "-r", "lp-lp", "-j", str(threads), "-t", "60",
          "--lp-backend", backend],
@@ -94,6 +122,14 @@ def main():
         full_pass = run(args.solver, args.instance, 1, "true",
                         backend=args.backend, incremental="0", check="0")
         assert sparse == full_pass, (sparse, full_pass)
+        # the two weight passes at a non-default candidate weight
+        weighted = run(args.solver, args.instance, 1, "true",
+                       backend=args.backend, noncand_w="1.3")
+        weighted_full = run(args.solver, args.instance, 1, "true",
+                            backend=args.backend, incremental="0", check="0",
+                            noncand_w="1.3")
+        assert weighted == weighted_full, (weighted, weighted_full)
+        expect_check_abort(args.solver, args.instance, backend=args.backend)
     print("PASS: lambda sparse updates retain validated outcomes")
 
 

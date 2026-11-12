@@ -181,7 +181,11 @@ PadmReformulation::arm_tick_clamp(Highs& m, double tick_clamp)
 		seen->iterations = data_out
 		  ? double(std::max<HighsInt>(0, data_out->simplex_iteration_count))
 		  : 0.0;
-		seen->work = work - ticks0;
+		// largest increment between two readings (the first from 0)
+		const double w = work - ticks0;
+		seen->max_step = std::max(seen->max_step,
+					  w - std::max(seen->work, 0.0));
+		seen->work = w;
 	      }
 	    if (work > stop_tick
 		|| (flag && flag->load(std::memory_order_relaxed)))
@@ -207,7 +211,8 @@ PadmReformulation::trace_solve(const Highs& m, double ticks0,
 	std::fprintf(stderr,
 	    "[padm-sub] %s m=%d n=%d nz=%lld status=%d it=%.17g "
 	    "update=%.17g build=%.17g scan=%.17g work=%.17g clamp=%.17g "
-	    "cb_it=%.17g cb_work=%.17g time_limit=%.17g run_time0=%.17g "
+	    "cb_it=%.17g cb_work=%.17g cb_max_step=%.17g time_limit=%.17g "
+	    "run_time0=%.17g "
 	    "wall=%.17g inst=%p total=%.17g\n", block,
 	    int(m.getLp().num_row_), int(m.getLp().num_col_),
 	    (long long)m.getLp().a_matrix_.numNz(), int(m.getModelStatus()), it,
@@ -216,7 +221,8 @@ PadmReformulation::trace_solve(const Highs& m, double ticks0,
 	    m.cumulativeScanWork() - trace_start_.scan,
 	    padm_work(m) - ticks0, clamped ? tick_clamp : 0.0,
 	    clamped ? clamp_seen_.iterations : -1.0,
-	    clamped ? clamp_seen_.work : -1.0, trace_start_.time_limit, trace_start_.run_time,
+	    clamped ? clamp_seen_.work : -1.0,
+	    clamped ? clamp_seen_.max_step : -1.0, trace_start_.time_limit, trace_start_.run_time,
 	    wall_secs, static_cast<const void*>(this), synthetic_ticks());
       }
 

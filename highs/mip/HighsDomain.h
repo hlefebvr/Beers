@@ -580,6 +580,9 @@ class HighsDomain {
   bool anchoredRowScan(HighsInt row, bool propRowBoth,
                        HighsDomainChange* boundchgs, HighsInt& nup,
                        HighsInt& nlo);
+  // HBS_PROP_ROW_ANCHOR_SHADOW: the lookup against a full scan of the row
+  void anchoredRowShadowCheck(HighsInt row, bool upscan, bool loscan,
+                              double cap, HighsInt ucol, HighsInt lcol) const;
   bool anchoredRowLookup(HighsInt row, const AnchoredRow& a, bool upscan,
                          bool loscan, double& cap, HighsInt& ucol,
                          double& uval, HighsInt& lcol, double& lval) const;
