@@ -435,6 +435,68 @@ HighsComplBranchCandidate makeCandidate(
   return c;
 }
 
+// Candidate construction for one pair (both candidate loops of
+// complementarityBranch): appends pair i's candidate to `out` when it fails
+// the leaf test and its children strictly tighten the local domain.
+void tryAddCandidate(const HighsDomain& localdom, HighsInt i,
+                     HighsMipSolverData::ComplementarityPairValue pairval,
+                     double feastol,
+                     std::vector<HighsComplBranchCandidate>& out) {
+  // A pair is a branching candidate only if it fails the same per-part
+  // test the leaf check uses; the product is used only for scoring.
+  if (!pairval.valid || pairval.violation <= feastol) return;
+  // ... and only if its primal-tight child would actually tighten the
+  // local domain.  CONTRACT: without this guard a non-tightening child
+  // still lands on the domain stack (changeBound accepts it for reason
+  // kBranching) and dive() reads it as progress -- an infinite no-op
+  // dive.  Also covers the one case the clamp of the pair value does not:
+  // a column pair whose primal side has a NEGATIVE lower bound.
+  // (hang history + measurements: docs/propagation_hardening.md)
+  //
+  // Indexing localdom directly is safe: a `valid` pair value has already
+  // established `primal_col < colvalue.size()` and `row + 1 <
+  // ARstart_.size()`, and HighsDomain's bound arrays are copies of the
+  // model's, so they are exactly numCol / numRow.
+  bool pin_flipped = false;
+  if (pairval.is_row) {
+    assert(pairval.row < (HighsInt)localdom.row_lower_.size());
+    assert(pairval.row < (HighsInt)localdom.row_upper_.size());
+    if (!primalChildTightens(localdom, pairval)) return;
+  } else {
+    assert(pairval.primal_col < (HighsInt)localdom.col_upper_.size());
+    // No-op guard, side-aware: the primal-tight child pins the column
+    // AT the pair's reference bound (col_boundval/col_boundtype), so
+    // it only tightens when the local domain is not already there.
+    if (!primalChildTightens(localdom, pairval)) {
+      // Backlog 2.4, the REAL fix.  This guard's own scenario is a
+      // primal side that can sit BELOW its reference bound (the pair
+      // is violated with the pin side already at the reference), and
+      // there the standard one-sided pin never enforced s == 0 in the
+      // first place: with the pin side at the reference, s = 0 means
+      // the column is FIXED there, i.e. the OTHER side must rise to
+      // the reference.  So flip the pin to the side that tightens.
+      // The dichotomy is unchanged -- {column fixed at the reference}
+      // union {lambda = 0} still covers every pair-feasible point --
+      // and both children strictly tighten, so this candidate goes
+      // through the ordinary pair-branch machinery (the reverted
+      // repair's mistake was inventing a NEW exit instead).  If the
+      // flipped side is ALSO at the reference the column is fixed
+      // there, the clamped residual is 0 and the pair was never a
+      // candidate, so this branch is complete.
+      const bool flipped_tightens =
+          pairval.col_boundtype == HighsBoundType::kUpper
+              ? localdom.col_lower_[pairval.primal_col] < pairval.col_boundval
+              : localdom.col_upper_[pairval.primal_col] >
+                    pairval.col_boundval;
+      if (!flipped_tightens) return;
+      pairval.col_boundtype = pairval.col_boundtype == HighsBoundType::kUpper
+                                  ? HighsBoundType::kLower
+                                  : HighsBoundType::kUpper;
+      pin_flipped = true;
+    }
+  }
+  out.push_back(makeCandidate(localdom, i, pairval, pin_flipped));
+}
 
 // ---- Branching-point strategies (HighsComplementarityBranching.h) ---------
 // Face canonicalisation: the minimiser of a hashed generic dual-side
@@ -1087,63 +1149,11 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     // Clamped against the local domain: this is a branching decision, so
     // the question is what is still open in THIS node.  Without it a node
     // LP that is only scaled-optimal reports violations of pairs the node
-    // has already resolved -- see the comment on the no-op guard below.
-    auto pairval = lc_pv ? (*lc_pv)[i]
-                         : mipdata.complementarityPairValue(i, sol, &localdom);
-    // A pair is a branching candidate only if it fails the same per-part
-    // test the leaf check uses; the product is used only for scoring.
-    if (!pairval.valid || pairval.violation <= feastol) continue;
-    // ... and only if its primal-tight child would actually tighten the
-    // local domain.  CONTRACT: without this guard a non-tightening child
-    // still lands on the domain stack (changeBound accepts it for reason
-    // kBranching) and dive() reads it as progress -- an infinite no-op
-    // dive.  Also covers the one case the clamp above does not: a column
-    // pair whose primal side has a NEGATIVE lower bound.
-    // (hang history + measurements: docs/propagation_hardening.md)
-    //
-    // Indexing localdom directly is safe: a `valid` pair value has already
-    // established `primal_col < colvalue.size()` and `row + 1 <
-    // ARstart_.size()`, and HighsDomain's bound arrays are copies of the
-    // model's, so they are exactly numCol / numRow.
-    bool pin_flipped = false;
-    if (pairval.is_row) {
-      assert(pairval.row < (HighsInt)localdom.row_lower_.size());
-      assert(pairval.row < (HighsInt)localdom.row_upper_.size());
-      if (!primalChildTightens(localdom, pairval)) continue;
-    } else {
-      assert(pairval.primal_col < (HighsInt)localdom.col_upper_.size());
-      // No-op guard, side-aware: the primal-tight child pins the column
-      // AT the pair's reference bound (col_boundval/col_boundtype), so
-      // it only tightens when the local domain is not already there.
-      if (!primalChildTightens(localdom, pairval)) {
-        // Backlog 2.4, the REAL fix.  This guard's own scenario is a
-        // primal side that can sit BELOW its reference bound (the pair
-        // is violated with the pin side already at the reference), and
-        // there the standard one-sided pin never enforced s == 0 in the
-        // first place: with the pin side at the reference, s = 0 means
-        // the column is FIXED there, i.e. the OTHER side must rise to
-        // the reference.  So flip the pin to the side that tightens.
-        // The dichotomy is unchanged -- {column fixed at the reference}
-        // union {lambda = 0} still covers every pair-feasible point --
-        // and both children strictly tighten, so this candidate goes
-        // through the ordinary pair-branch machinery (the reverted
-        // repair's mistake was inventing a NEW exit instead).  If the
-        // flipped side is ALSO at the reference the column is fixed
-        // there, the clamped residual is 0 and the pair was never a
-        // candidate, so this branch is complete.
-        const bool flipped_tightens =
-            pairval.col_boundtype == HighsBoundType::kUpper
-                ? localdom.col_lower_[pairval.primal_col] < pairval.col_boundval
-                : localdom.col_upper_[pairval.primal_col] >
-                      pairval.col_boundval;
-        if (!flipped_tightens) continue;
-        pairval.col_boundtype = pairval.col_boundtype == HighsBoundType::kUpper
-                                    ? HighsBoundType::kLower
-                                    : HighsBoundType::kUpper;
-        pin_flipped = true;
-      }
-    }
-    candidates.push_back(makeCandidate(localdom, i, pairval, pin_flipped));
+    // has already resolved -- see the no-op guard in tryAddCandidate.
+    tryAddCandidate(localdom, i,
+                    lc_pv ? (*lc_pv)[i]
+                          : mipdata.complementarityPairValue(i, sol, &localdom),
+                    feastol, candidates);
   }
 
   // A canonical point whose violated pairs are all already resolved in this
@@ -1153,25 +1163,10 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     point_tally.outcome(HighsComplBranchPointOutcome::kFallback);
     lc_ok = false;
     solp = &rawsol;
-    for (HighsInt i = 0; i < numpairs; ++i) {
-      auto pairval = mipdata.complementarityPairValue(i, rawsol, &localdom);
-      if (!pairval.valid || pairval.violation <= feastol) continue;
-      bool pin_flipped = false;
-      if (!primalChildTightens(localdom, pairval)) {
-        if (pairval.is_row) continue;
-        const bool flipped_tightens =
-            pairval.col_boundtype == HighsBoundType::kUpper
-                ? localdom.col_lower_[pairval.primal_col] < pairval.col_boundval
-                : localdom.col_upper_[pairval.primal_col] >
-                      pairval.col_boundval;
-        if (!flipped_tightens) continue;
-        pairval.col_boundtype = pairval.col_boundtype == HighsBoundType::kUpper
-                                    ? HighsBoundType::kLower
-                                    : HighsBoundType::kUpper;
-        pin_flipped = true;
-      }
-      candidates.push_back(makeCandidate(localdom, i, pairval, pin_flipped));
-    }
+    for (HighsInt i = 0; i < numpairs; ++i)
+      tryAddCandidate(localdom, i,
+                      mipdata.complementarityPairValue(i, rawsol, &localdom),
+                      feastol, candidates);
   }
   if (solp != &rawsol)
     point_tally.outcome(HighsComplBranchPointOutcome::kUsed);
