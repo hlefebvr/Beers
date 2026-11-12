@@ -59,6 +59,18 @@ do not generalize here.
 
 **λ-cleanup share is the noise floor.** Varying it gives 10 better / 11 worse — not a lever.
 
+**A cleanup weight of 1.1 on satisfied pairs is a trade, not a tie-break (R89 / R92; 1.1
+kept, pg5 is its accepted cost).** R13 weighted the pairs the node LP already satisfies 1.1
+in the λ-cleanup objective so the min-gap residual lands on branching candidates (air04,
+ic97). At 1.1 the cleanup accepts up to 10 % more total gap for that, cleaned points zero
+fewer pairs, and on pg5_34_50_50 the 300 s gap is 1.10x that of weight 1 on 8/8 seeds
+(100k-node dual bound -12388..-12400 vs -12361 on seeds 0-2). 1.01 restores pg5 (1.01, 7/8
+seeds) and keeps the air04/air05-0.1 gains (0.54 / 0.65), but gives back ic97 (0.75 vs 0.58)
+and nursesched-sprint02 (1.24 vs 0.87); 1.001 loses most of the ic97 gain, 1.03 already costs
+pg5. The owner kept 1.1 (2026-11-10): the two settings trade one instance class for another
+and 1.1 carries the campaign-scale measurement base (`lambda_cleanup.md`, R89 and R92
+reports).
+
 ### Probing and propagation
 
 **The probe dual-side LP skip has no sound win under the SD block.** It was worth ~14–16% on
@@ -143,6 +155,38 @@ matters) and IPM initialization is uniformly much worse. Four further in-loop me
 measured at exactly zero. Anything built here must be funded from *idle* budget: attempts cost
 milliseconds on the small family but seconds on large instances, where an unbounded restart
 ladder added ~18% total wall-clock re-deriving the identical point.
+
+**A per-iteration pricing floor on PADM block work loses on the native node-LP tree
+(R89, dropped).** T1 (2026-10-19) charged every PADM LP block solve max(factor work,
+iterations x 0.5 x nnz(A)) because native ticks leave PRICE/CHUZC free and a wide block
+(nw04-0.100000, 37 x 87482) ran 165 s on a 14.5 s node budget under `HBS_PIN_NODE_LP=1`.
+Shipped in PR #53 without the pin engine, the floor overcharged ordinary blocks: the
+nursesched-sprint02_0_100 root PADM 1st block (211k nonzeros) costs 0.30 wall-ticks per
+nonzero per iteration, the floor charged 0.5, the first-alternation probe clamp interrupted
+the solve, root PADM lost the optimum it finds in base, and the run took 1375 nodes / 81 s
+instead of 1 node / 0 s (seeds 0-2 8-81x; ALL minus the floor = base on every seed). On
+nw04 the floor drained the node-PADM pool (2 successful runs instead of 18 on seed 0) and
+the 300 s gap was 1.94 / 1.38 / 5.76x base on 3 of 5 seeds (ALL minus the floor 0.96x
+geomean). It moved no OR, interKP or control result. A pricing charge must track wall
+on wide blocks without exceeding it on ordinary ones; a fixed per-nonzero floor does not
+(`~/benchmarks/pin-node-lp-20261018/reports/R89-policy-bisect.md`, docs/determinism.md).
+Why the floor was wrong: it charged every iteration as if PRICE touched all of A at a
+fixed 0.5 ticks per nonzero, but row-wise PRICE touches only the support rows, so a
+hyper-sparse block was billed for work it never did, and the 0.5 itself is above the
+measured 0.25-0.31 policy ticks per visited entry. R95 replaced it with a count of the
+entries PRICE, CHUZC and CHUZR actually visit (HEkk scan work, x 0.25); see
+docs/determinism.md, "PADM block solves: PRICE/CHUZC/CHUZR scan work", and
+`~/benchmarks/pin-node-lp-20261018/reports/R95-padm-ticks.md`.
+
+**The honest PADM measure costs nw04-0.100000 gap; accepted (R95).** With scan work charged,
+node PADM on nw04 (37 x 87482 1st block) spends what its 2 % node pool (6 s at `-t 300`)
+allows, 18-28 s of block wall per run instead of 20-71 s, and the clamp stops its largest
+solve at 15 s. The over-budget node runs were what found the 16595.3 incumbent, so the 300 s
+gap is 1.13x the branch before seed-paired (2 of 5 seeds lose it) and up to 1.5x across
+panels: the same binary and seed gave 1.42 and 1.93 % on seed 2 in different panels (within
+a panel both launch orders agree), so treat nw04 deltas below ~1.5x as noise. A 5 % pool
+(`HBS_NODE_HEUR_POOL_FRAC=0.05`) recovered 1 of 5 seeds (gap 0.95x). The pool stays at 2 %:
+the cost is the budget binding as written, not a measurement error.
 
 ---
 

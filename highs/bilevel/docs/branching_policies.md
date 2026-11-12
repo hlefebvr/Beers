@@ -17,8 +17,10 @@ At a node where every integer is integral but some complementarity pairs are vio
 `HighsSearch::branch()` calls the **engine** (`HighsSearch::complementarityBranch`). The
 engine:
 
+0. asks the **branching-point strategy** which point to build the candidates from: the
+   node LP point, or another point of the node LP's optimal face (section 7);
 1. runs λ-cleanup, which may prune the node or find an incumbent;
-2. builds the list of **candidates**: every pair that fails the leaf test
+2. builds the list of **candidates** at that point: every pair that fails the leaf test
    `min(|s|, |λ|) > feastol` *and* whose primal-side child would strictly tighten the
    local domain (flipping the pin side where only the other side tightens);
 3. builds the list of **promoted** pairs: open pairs that root probing found valuable,
@@ -27,7 +29,7 @@ engine:
 5. carries out the branch: sets the bound change, the sibling child (`λ := 0`) and the
    branching points the pseudocosts learn from.
 
-The policy only does step 4. It returns an **index**, never a bound change. So it can't
+The policy only does step 4 (the strategy only step 0). It returns an **index**, never a bound change. So it can't
 create a child that changes nothing, can't drop a violated pair, and can't produce an
 unsound disjunction. Those guarantees stay with the engine.
 
@@ -48,6 +50,8 @@ policy can make the search slow, but it can't make it wrong.
 | `localdom` | This search's local domain (`nullptr` in unit tests). |
 | `depth` | Branching depth of the node. |
 | `feastol` | The tolerance the candidate filter used. |
+| `point` | The column values the candidates were built from (`nullptr` in unit tests). |
+| `strategy_point` | `point` is the branching-point strategy's point, not the node LP point. Always `false` with strategy `node`. |
 
 Each `HighsComplBranchCandidate` carries:
 - `pair_index`: the flat pair index. Column pairs come first (`[0, #column pairs)`), then
@@ -196,3 +200,74 @@ a rule that reads `ctx.pseudocost`.
   runs each rule by name through `mip_complementarity_branching_policy`; add your rule's
   name to that loop (the `-b` flag only knows the four built-ins) to compare it against
   them. Run with `HBS_BRANCH_TRACE=1` to see every pair decision.
+
+## 7. Branching-point strategies
+
+The node LP returns one vertex of its optimal face, and on pair models which vertex is
+pivot-order luck. A **branching-point strategy** (`ComplementarityBranchingPointStrategy`
+in the same header) may replace it, for branching only, by another point. Strategy and
+policy are selected independently, so any strategy composes with any policy:
+
+```bash
+highs-bilevel -i model --highs-option mip_complementarity_branching_point=face \
+                       --highs-option mip_complementarity_branching_policy=smallest-index
+```
+
+| Strategy | Point | λ-cleanup while the point is used |
+|---|---|---|
+| `node` | the node LP point; no auxiliary LP | ordinary |
+| `face` | the face-canonical point at every pair-branching node with an Optimal node LP outside heuristic dives | skipped |
+| `auto` | decides once per solve, at the first tree branching, between `node` and `face` | skipped when on |
+
+The option `mip_complementarity_branching_point` is empty by default, which reads the
+legacy switch `HBS_FACE_CANON` (unset = `auto`); [solver_options.md](solver_options.md)
+lists its values and the selector's rules. With `node`, every policy receives exactly the
+inputs it received before strategies existed.
+
+**What the strategy decides and what it does not.** `prepare()` returns a point (or none)
+and the cleanup behaviour for it (`kRun`, `kSkip`, `kRunUnranked`). The engine keeps the
+rest:
+
+- It ignores an unusable point (wrong size, a non-finite entry) and builds the candidates
+  from the node point.
+- A point the strategy reports as resolving every pair is tried as an incumbent:
+  `complementarityFeasible` on the point, then `addIncumbent`, which certifies it in the
+  original space. If the node bound then reaches the incumbent the engine prunes the node by
+  bound; otherwise it branches from the node point.
+- Candidates built from a strategy point pass the same leaf test and the same
+  strict-tightening guards (with the side-aware pin flip). Each child pair is therefore
+  still the original disjunction {primal side pinned at its reference} or {dual := 0}. If
+  none is branchable there, the engine rebuilds the candidates from the node point and drops
+  the cleanup ranking.
+- Rejected-leaf branching (issue #36) always evaluates its pairs at the node point. They
+  are the pairs the original-space check rejected at that point, and a strategy point was
+  never checked in the original space. A rejected leaf may still branch on strategy-point
+  candidates when the strategy point violates pairs: every such pair is a valid dichotomy.
+- If the auxiliary solve fails (not Optimal, iteration or time limit, objective check
+  failed), the strategy proposes no point and the node takes the ordinary path.
+
+The strategy reaches the LP only through `HighsComplBranchPointLp`, which the engine
+implements over the node relaxation (`HighsLpRelaxation::faceCanonicalPoint`).
+
+**The face-canonical point and its tolerances.** The face is identified from the node LP's
+approximate duals: every column whose reduced cost exceeds `HBS_FACE_CANON_DTOL` (1e-7) in
+absolute value is fixed at its value, every row whose dual exceeds it is fixed at its
+activity, integer columns stay fixed. The face LP minimises a hashed generic objective (pair
+duals pushed towards their finite bound, `HBS_FACE_CANON_EPS` = 1e-3 times a hashed weight on
+every column) over those bounds. Its point is accepted only if it solved Optimal and its
+node objective is at most `obj0 + 1e-6 (1 + |obj0|)`. Generic weights make ties on the face
+unlikely but do not guarantee a unique minimiser. The point is unique only up to the face
+identification (a reduced cost near `DTOL` may put a column in or out of the face) and up to
+the LP tolerances. `HBS_FACE_CANON_CHECK=1` measures what is achieved: it re-solves every
+face LP cold, from a slack basis, and records the largest relative point difference and
+objective difference between the warm and cold solves in the `[face-canon]` summary
+(`HBS_FACE_CANON_STATS=1`).
+
+**Writing one.** Register a factory with `ComplementarityBranchingPointRegistry::
+registerStrategy(name, description, factory)` (same naming rules as policies; the built-ins
+cannot be replaced) and select it by name. One instance exists per `HighsSearch`, alongside
+the policy. A strategy's per-solve state belongs in `ctx.solve_state`, which every search of
+the solve shares. `check/bilevel/TestComplementarityBranching.cpp` (`compl-branching-point-*`)
+wraps the built-ins to check activation, the point the policy sees, and the fallbacks: a
+wrong-size point, a non-finite point, a false "resolves every pair" claim and a failing
+(unbounded) face LP.

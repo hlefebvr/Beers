@@ -820,7 +820,8 @@ HighsComplementarityCuts::cutBreakdown() const {
   return {{"intersection (root, pooled)", ic_root_pooled_},
           {"intersection (global companion, pooled)", ic_global_},
           {"bound-product (emitted)", bpc_emitted_},
-          {"bound-product (pooled)", bpc_pooled_}};
+          {"bound-product (pooled)", bpc_pooled_},
+          {"intersection (dense, refused)", dense_refused_}};
 }
 
 // --- Bound-product cuts --------------------------------------------
@@ -2056,6 +2057,46 @@ bool HighsComplementarityCuts::buildGlobalApexVariant(SepCtx& ctx, size_t vi,
   return have_gcut;
 }
 
+// R12 dense intersection cuts.  A cut's support is the union of its column
+// rays and of the rows of every nonbasic row ray (expanded through A), so a
+// ray through a long row (the strong-duality aggregate and corner rows of
+// the pair models, 500-1500 entries) or through an earlier dense cut makes
+// the cut dense, and each dense cut in the LP makes the next round's cuts
+// dense in turn.  On interKP-500-100-3-1 (probe-route root) 27 cuts of 1380
+// entries enter in one round, the LP grows from 6.7k to ~95k entries, and
+// the tree takes 1.4x the nodes at twice the cost per node, in both node-LP
+// solvers.  The dense cuts have the HIGHER efficacy (0.58 vs 0.27 for the
+// sparse ones) and lift the root bound, so no efficacy test separates them.
+//   dense length  max(HBS_CUT_DENSE_FRAC x columns, HBS_CUT_DENSE_MINNZ),
+//                 defaults 0.3 and 200 (the engine's dense-row rule, R10);
+//   budget        HBS_CUT_DENSE_BUDGET = beta (default 0): dense cuts are
+//                 pooled while their entries total at most beta x the
+//                 entries of the model rows; beta < 0 disables the rule.
+//                 beta 1 and 2 (4-9 dense cuts on interKP) kept most of the
+//                 node increase, so the default admits none.
+// Measured on the 137 of 326 espresso+lungo instances where it fires
+// (-t 60): solved counts unchanged, shifted geomean 0.92 (engine node LPs)
+// and 0.91 (reference node LPs); interKP-500-100-{2-2,4-2,3-1} 0.19-0.43
+// (report R12).
+static double denseCutLength(HighsInt numCol) {
+  static const double frac = [] {
+    const char* p = std::getenv("HBS_CUT_DENSE_FRAC");
+    return p ? std::atof(p) : 0.3;
+  }();
+  static const double minNz = [] {
+    const char* p = std::getenv("HBS_CUT_DENSE_MINNZ");
+    return p ? std::atof(p) : 200.0;
+  }();
+  return std::max(frac * double(numCol), minNz);
+}
+static double denseCutBudget() {
+  static const double beta = [] {
+    const char* p = std::getenv("HBS_CUT_DENSE_BUDGET");
+    return p ? std::atof(p) : 0.0;
+  }();
+  return beta;
+}
+
 void HighsComplementarityCuts::buildCutCandidates(
     SepCtx& ctx, bool globalize, std::vector<Candidate>& candidates,
     HighsInt& cutsAdded) {
@@ -2198,6 +2239,28 @@ void HighsComplementarityCuts::buildCutCandidates(
 
     debugCheckCut(ctx, vi, win, atRoot ? "root" : "local");
 
+    // R12 dense-cut rule (see denseCutLength): at the root, a cut longer
+    // than the dense length is pooled only while the dense cuts pooled so
+    // far, this one included, hold at most budget x the entries of the
+    // model rows; the default budget 0 pools none.  Node builds (off by
+    // default) are not affected.
+    const bool denseCut =
+        atRoot && double(win.inds.size()) > denseCutLength(numCol);
+    if (denseCut && denseCutBudget() >= 0.0) {
+      bool refuse = denseCutBudget() == 0.0;
+      if (!refuse) {
+        int64_t modelEntries = 0;
+        for (HighsInt el = 0; el < ctx.A.start[numCol]; ++el)
+          modelEntries += ctx.A.index[el] < numModelRow;
+        refuse = double(dense_nnz_pooled_ + int64_t(win.inds.size())) >
+                 denseCutBudget() * double(modelEntries);
+      }
+      if (refuse) {
+        ++dense_refused_;
+        continue;
+      }
+    }
+
     if (cdiag.enabled) {
       const double minmarg = std::min(s_val, l_val);
       ++cdiag.cuts;
@@ -2269,8 +2332,10 @@ void HighsComplementarityCuts::buildCutCandidates(
       if (cutGen.finalizeAndAddCut(ctx.gdom, cut_inds, cut_vals, le_rhs,
                                    /*skipTinyDrop=*/true,
                                    /*propagate=*/true,
-                                   /*extractCliques=*/false))
+                                   /*extractCliques=*/false)) {
         ++ic_root_pooled_;
+        if (denseCut) dense_nnz_pooled_ += int64_t(cut_inds.size());
+      }
       ++cutsAdded;
     } else {
       // Keep as a candidate; scoring and selection happen after the loop.

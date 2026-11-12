@@ -108,6 +108,8 @@ struct HighsLambdaCleanupWorker {
   // cumulative work (LpSolverInterface::effort(), simplex ticks on HiGHS)
   // passes it (a stopped solve falls back to the raw values, as an
   // iteration-limit out does).  The tree search never sets it.
+  int futile_streak = 0;
+  int64_t skip_left = 0;
   bool clamp = false;
   double stop_tick = 1e300;
   // The clamp's BUDGET, in work units of whichever LP is current.  stop_tick

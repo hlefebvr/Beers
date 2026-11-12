@@ -140,6 +140,7 @@ void HighsMipSolver::reportRunBanner() {
             << " branch-rule="
             << options_mip_->mip_complementarity_branching_rule
             << " policy=" << complementarityBranchingPolicyName(*options_mip_)
+            << " point=" << complementarityBranchingPointName(*options_mip_)
             << " freq=" << options_mip_->mip_complementarity_cut_frequency
             << " globalize=" << ev("HIGHS_COMPL_GLOBALIZE", "2")
             << " redcost=" << ev("HIGHS_COMPL_REDCOST", "3") << "\n";

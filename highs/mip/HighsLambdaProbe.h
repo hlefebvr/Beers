@@ -63,6 +63,8 @@ struct HighsMipSolverData;
 // False iff HBS_LAMBDA_PROBE is set to an off value (cached; one value per
 // process).
 bool lambdaProbeEnabled();
+// Share of node-LP work allotted to cheap deep probing (default 0.1).
+double lambdaProbeDeepShare();
 
 // Shared structure (mipdata), rebuilt by runSetup after every (re)presolve.
 struct HighsLambdaProbe {
@@ -167,14 +169,16 @@ struct HighsLambdaProbeWorker {
   // OR / general / interKP nodes by under 3 % on the dev set.
   double deep_work = 0.0, deep_hits = 0.0, deep_spent = 0.0;
   static constexpr double kDeepDecay = 0.9998, kDeepLpsPerHit = 8.0,
-                          kDeepShare = 0.05, kDeepExploreLps = 1.0;
+                          kDeepShare = 0.1, kDeepExploreLps = 1.0;
   bool deepWanted() const {
     const double lp = meanLpWork();
     if (lp <= 0.0) return false;
-    return deep_spent < kDeepShare * kWorkPerTick * lp_ticks_all ||
+    return deep_spent < lambdaProbeDeepShare() * kWorkPerTick * lp_ticks_all ||
            deep_hits * kDeepLpsPerHit * lp >= deep_work;
   }
+  int64_t deep_n = 0;
   void recordDeep(double w, bool refuted) {
+    ++deep_n;
     deep_work = kDeepDecay * deep_work + w;
     deep_hits = kDeepDecay * deep_hits + (refuted ? 1.0 : 0.0);
     deep_spent += w;
@@ -185,6 +189,10 @@ struct HighsLambdaProbeWorker {
   bool reeval_pending = false;
   std::vector<HighsInt> open_pairs;
   bool open_pairs_valid = false;
+  bool in_reeval = false;
+  std::vector<HighsDomainChange> surv_stack;
+  std::vector<uint8_t> surv_mark;
+  std::vector<HighsInt> surv_marked;
 };
 
 // Probe the node in `localdom` (LP point `sol`, node start position

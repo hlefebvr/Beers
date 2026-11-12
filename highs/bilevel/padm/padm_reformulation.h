@@ -114,18 +114,26 @@ namespace highs::bilevel
        *  machine speed: on a machine slower than the reference rate the
        *  clamp under-allocates and the whole PADM run lives or dies on
        *  scheduler noise (measured: xuLarge1000-1 flips 119 <-> 557 B&B
-       *  nodes under load / MALLOC_PERTURB_ / binary relink).  Ticks (update
-       *  plus INVERT work, as synthetic_ticks()) are accumulated per simplex
-       *  iteration and refactorization, and the interrupt is evaluated
-       *  in HEkk::bailout() once per iteration, so this stop is exactly
-       *  reproducible.  The resulting kInterrupt maps to TIME_LIMIT in
-       *  hgs_status.
+       *  nodes under load / MALLOC_PERTURB_ / binary relink).  Ticks (update,
+       *  INVERT and PRICE/CHUZC/CHUZR scan work, as synthetic_ticks()) are
+       *  counts accumulated per simplex kernel call and refactorization, and
+       *  the interrupt is evaluated in HEkk::bailout() once per iteration,
+       *  so this stop is exactly reproducible.  A solve's work is
+       *  padm_work (update + build / 64 + scan entries x 0.25), the same
+       *  measure synthetic_ticks() books.  The resulting kInterrupt maps to
+       *  TIME_LIMIT in hgs_status.
        */
       void
       arm_tick_clamp(Highs& m, double tick_clamp);
 
       void
       disarm_tick_clamp(Highs& m);
+
+      /// HBS_PADM_SUBSOLVE_TRACE line for a finished LP sub-solve of @p m
+      /// (work since @p ticks0, clamp, wall); print-only.
+      void
+      trace_solve(const Highs& m, double ticks0, const char* block,
+		  double wall_secs, bool clamped, double tick_clamp) const;
 
       /**
        *  @brief  Solve the 1st model.
@@ -355,8 +363,9 @@ namespace highs::bilevel
       /**
        *  @brief  Cumulative deterministic simplex work across both ADM
        *          subproblem solvers: update ticks plus INVERT work (build
-       *          ticks, converted -- see padm_work in the .cpp).  The tick
-       *          clamp (arm_tick_clamp) measures the same quantity.
+       *          ticks) plus PRICE/CHUZC/CHUZR work (scan entries), both
+       *          converted -- see padm_work in the .cpp.  The tick clamp
+       *          (arm_tick_clamp) measures the same quantity.
        *
        *  Used instead of the wall clock to bound a PADM run when
        *  HBS_DETERMINISTIC is set: stopping on elapsed time makes the number
@@ -493,6 +502,10 @@ namespace highs::bilevel
       bool models_built_ = false;    //< build_models() already ran (persistent reuse)
       const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
       long long clamp_hits_ = 0;                     //< see clamp_hits
+      struct ClampObservation { double iterations = -1.0; double work = -1.0; };
+      ClampObservation clamp_seen_;
+      double trace_update0_ = 0.0, trace_build0_ = 0.0, trace_scan0_ = 0.0;
+      double trace_run_time0_ = 0.0, trace_time_limit_ = 0.0;
       bool quiet_ = false;           //< see set_quiet
       //@}
 

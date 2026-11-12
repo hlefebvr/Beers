@@ -815,6 +815,16 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
     // HEkk::initialiseControl).  Performance only.
     highs_lp->setHighsOptionValue("simplex_carry_densities", true);
     highs_lp->setHighsOptionValue("simplex_carry_dse_weights", true);
+    // Diagnostic knob (R13, HBS_LAMBDA_CLEANUP_NATIVE_PERTURB=<multiplier>):
+    // the native cleanup solver's dual cost perturbation multiplier
+    // (0 = unperturbed); changes the returned vertex, not for production.
+    if (const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NATIVE_PERTURB"))
+      highs_lp->setHighsOptionValue("dual_simplex_cost_perturbation_multiplier",
+                                    std::atof(e));
+    // Diagnostic knob (R13, HBS_LAMBDA_CLEANUP_NATIVE_SEED=<k>): the native
+    // cleanup solver's random seed (its perturbation's random vector).
+    if (const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NATIVE_SEED"))
+      highs_lp->setHighsOptionValue("random_seed", HighsInt(std::atoi(e)));
   }
 
   const HighsLp& full = *mipdata.mipsolver.model_;
@@ -920,6 +930,14 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
   return true;
 }
 
+static bool cleanupBackoff() {
+  static const bool on = [] {
+    const char* e = std::getenv("HBS_LAMBDA_CLEANUP_BACKOFF");
+    return !e || std::atoi(e) != 0;
+  }();
+  return on;
+}
+
 HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     const HighsMipSolverData& mipdata, const HighsDomain& localdom,
     const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
@@ -955,6 +973,11 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   worker.scratch->pv_sol = &sol;
   if (num_violated == 0) return Result::kFallback;
   if (stats_on) pass_time_ += mipdata.mipsolver.timer_.read() - t0;
+
+  if (cleanupBackoff() && worker.skip_left > 0) {
+    --worker.skip_left;
+    return Result::kFallback;
+  }
 
   ++calls_;
   pairs_violated_ += num_violated;
@@ -1099,6 +1122,17 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   }();
   {
     std::vector<double>& w = worker.scratch->w;
+    // Pairs the node solution does NOT violate (raw dual <= feastol, so
+    // not branching candidates) weigh HBS_LAMBDA_CLEANUP_NONCAND_W
+    // (default 1.1; 1 = the old uniform objective): the min-gap face is
+    // usually not a point, and with equal weights its residual gap could
+    // sit on candidates or on satisfied pairs at no cost difference.  The
+    // weight keeps the residual on candidates (R13 / R89 / R92, owner
+    // decision 2026-11-10: 1.1 kept, pg5 accepted; docs/lambda_cleanup.md).
+    static const double noncand_w = [] {
+      const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NONCAND_W");
+      return e ? std::atof(e) : 1.1;
+    }();
     // Incremental weight pass (R42, bitwise): with the fast lane and the
     // incremental pair values, w and applied_cost hold the previous pass's
     // weights, and only the columns of pairs re-evaluated since then can
@@ -1111,7 +1145,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
                        worker.applied_cost.size() == (size_t)n;
     auto weightTerm = [&](HighsInt i) {
       const double s = std::fabs(pv[i].primal);
-      const double add = uniform_w ? 1.0 : s;
+      const double f = pv[i].violation > feastol ? 1.0 : noncand_w;
+      const double add = (uniform_w ? 1.0 : s) * f;
       return s <= feastol ? 0.0 : add;
     };
     if (w_inc) {
@@ -1162,7 +1197,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         // dual mass, which is exactly what lets the gap reach 0 when possible.
         // Added as +0.0 instead of skipped (R40, branch-free): w holds sums
         // of positive terms from +0.0, never -0.0, so x + 0.0 == x bitwise.
-        const double add = uniform_w ? 1.0 : s;
+        const double f = pv[i].violation > feastol ? 1.0 : noncand_w;
+        const double add = (uniform_w ? 1.0 : s) * f;
         wd[pair_dual_col[i]] += s <= feastol ? 0.0 : add;
       }
     }
@@ -1392,6 +1428,17 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   solve(LpStart::kWarm, result);
   lp_iters_ += lastRunIters(result);
   LpReturn run_status = LpReturn::kOk;
+  if (cleanupBackoff() && !worker.clamp &&
+      (result.status == LpStatus::kIterationLimit ||
+       result.status == LpStatus::kTimeLimit)) {
+    worker.futile_streak = std::min(worker.futile_streak + 1, 10);
+    worker.skip_left = ((int64_t)1 << worker.futile_streak) - 1;
+    ++fallbacks_;
+    ++fallback_iterlimit_;
+    time_ += mipdata.mipsolver.timer_.read() - t0;
+    return Result::kFallback;
+  }
+  if (result.status == LpStatus::kOptimal) worker.futile_streak = 0;
   if (result.status != LpStatus::kOptimal) {
     // The persistent warm basis degrades under the stream of exact ub=0
     // fixings (observed as kUnknown verdicts on a 106-column LP that is

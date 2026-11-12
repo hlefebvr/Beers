@@ -255,3 +255,80 @@ raw log-to-log comparison unreliable (see docs/determinism.md):
   Instances where the probe owns the budget will trade like this whenever
   anything hands them an earlier incumbent; the lever is the probe's budget
   share (docs/compl_probe.md), not this path.
+
+## Candidate-preferring weights (`HBS_LAMBDA_CLEANUP_NONCAND_W`, R13 2026-10-20)
+
+Uniform weights give every pair with a nonzero partner weight 1, whether or
+not the node LP violates it.  The min-gap face is rarely a point: its
+residual gap can sit on violated pairs (the branching candidates) or on
+pairs the raw node LP already satisfies, at equal cost.  Which one the
+solver returns is pivot history.  When all of it sits on satisfied pairs,
+every candidate's cleaned dual is 0 and the product rank silently falls back
+to the raw pick -- and on air04 raw branching needs 3-8k nodes against
+~300 with the cleanup.
+
+The warm pinlp cleanup lane (cost edits -> primal phase 2 from the previous
+vertex) lands there far more often than the native perturbed dual simplex:
+42-50% of air04 calls vs 28-34% native, 19% of ic97 calls vs 1.5%.  The
+native solver did not pick better vertices by any per-call property R13
+could find (mass, support, pick agreement); its random cost perturbation
+simply avoided that fallback more often (native unperturbed: air04 1630
+nodes).  Weighting the satisfied pairs 1.1 (default) removes the tie:
+all-zero calls drop to 13-15% on air04 and 0.1-0.2% on ic97, in both arms.
+
+Seeds 0-4, `-t 120` (ic97 `-t 600`), medians (nodes, B&B s):
+
+| instance | native w=1 | pinlp w=1 | pinlp w=1.1 | native w=1.1 |
+|---|---|---|---|---|
+| air04-0.100000 | 391, 11.7 | 1065, 17.2 | 167, 3.9 | 203, 4.2 |
+| air05-0.100000 | 671, 5.8 | 439, 4.8 | 207, 3.4 | 229, 3.3 |
+| eilB101_0_100 | 586, 15.5 | 1018, 14.8 | 749, 11.9 | 886, 15.1 |
+| ic97_potential_0_100 (solved / 5) | 3 | 2 | 4 | 4 |
+
+Neutral within seed noise on enigma-0.5, 2AP05-1, general30-30-10-20-20-2,
+xuLarge1000-1, OR5x250-0.25_2.dat-50 and ex9_0_100.  Rejected on the way:
+lane perturbation variants (`HBS_PIN_CLEANUP_PERTURB=2` on all sizes,
+`HBS_PIN_PERTURB_ZEROCOST=0`, dual method), the min-mass secondary
+(`HBS_PIN_CLEANUP_SECONDARY=1/3`), a native-like (1+r_j)-weighted face
+objective and handing every engine optimum to the native solver: air04
+801-1270 median nodes, none near native.
+
+### R89 / R92: the weight is a trade; 1.1 kept
+
+A weight w on the satisfied pairs does more than order equal-gap optima: the
+cleanup LP may return a point with up to (w - 1) more total gap if that moves
+dual mass onto candidates.  At 1.1 that trade is large enough to change the
+branching on pg5_34_50_50 (native node LPs, 24 row pairs, 600 column pairs):
+cleaned points zero fewer pairs (960k vs 1060k over 100k nodes on seed 0),
+the 100k-node dual bound falls from -12361 (w = 1) to -12388..-12400 on
+seeds 0-2, and the 300 s gap is 1.05-1.13x that of w = 1 on all 8 seeds.  The
+gain the weight was introduced for stays at 1.01:
+
+| seed 0 | w = 1 | w = 1.001 | w = 1.01 | w = 1.03 | w = 1.1 (PR head) |
+|---|---|---|---|---|---|
+| pg5 dual bound at 100k nodes | -12361.2 | -12361.2 | -12363.7 | -12365.2 | -12399.4 |
+| ic97_potential_0_100 B&B s / nodes | not solved in 300 s (175948 nodes) | 150.1 / 174506 | 63.5 / 76108 | 82.3 / 94072 | 98.8 / 110424 |
+
+(Bundle of PR #53 with the PADM floor dropped, except the last column; node counts are deterministic, B&B seconds single runs.)
+
+R92 re-measured the three settings seed-paired against the base (300 s,
+B&B time or gap at the limit, 5-8 seeds):
+
+| instance | w = 1 | w = 1.01 | w = 1.1 |
+|---|---|---|---|
+| air04-0.1 | 1.16 | 0.54 (5/5 better) | 0.55 |
+| air05-0.1 | 1.11 | 0.65 (5/5 better) | 0.64 |
+| pg5_34_50_50 (gap) | 1.00 | 1.01 (7/8 worse) | 1.10 (8/8 worse) |
+| nursesched-sprint02 | 1.00 | 1.24 | 0.87 |
+| ic97_potential | 0.96 | 0.75 | 0.58 |
+| eilB101 | 1.09 | 1.24 | 1.24 |
+| lseu-0.9 | 1.06 | 1.18 | 1.26 |
+
+Weight 1 gives up the air gains the weight exists for; 1.01 keeps them but
+gives back ic97 and sprint02; 1.1 buys those two at a 10 % pg5 gap on every
+seed.  **The default stays 1.1** (owner decision 2026-11-10): it has the
+campaign-scale measurement base (every pin campaign since R13, the PR #53
+lungo numbers), and pg5's gap is the one seed-robust cost, recorded in
+`measured_negatives.md`.  Multi-seed tables:
+`~/benchmarks/pin-node-lp-20261018/reports/R89-policy-bisect.md` and
+`R92-review-PR53.md`.

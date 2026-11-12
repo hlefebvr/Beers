@@ -1556,6 +1556,8 @@ void HEkkDual::chooseRow() {
   for (;;) {
     // Choose the index of a good row to leave the basis
     dualRHS.chooseNormal(&row_out);
+    // CHUZR scans the infeasibility list, or every row when it is dense
+    ekk_instance_.addScanWork(double(std::abs(dualRHS.workCount)));
     if (row_out == kNoRowChosen) {
       // No index found so may be dual optimal.
       rebuild_reason = kRebuildReasonPossiblyOptimal;
@@ -1729,6 +1731,8 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
   dualRow.chooseMakepack(row_ep, solver_num_col);
   const double row_ep_scale =
       ekk_instance_.getValueScale(dualRow.packCount, dualRow.packValue);
+  // CHUZC work: packing and scaling row_ap and row_ep
+  ekk_instance_.addScanWork(2.0 * double(dualRow.packCount));
   analysis->simplexTimerStop(Chuzc1Clock);
   // Loop until an acceptable pivot is found. Each pass either finds a
   // pivot, identifies possible unboundedness, or reduced the number
@@ -1740,6 +1744,7 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
     analysis->simplexTimerStart(Chuzc2Clock);
     dualRow.choosePossible();
     analysis->simplexTimerStop(Chuzc2Clock);
+    ekk_instance_.addScanWork(double(dualRow.packCount));
     //
     // Take action if the step to an expanded bound is not positive, or
     // there are no candidates for CHUZC
@@ -1763,6 +1768,7 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
     // Sections 3 and 4: Perform (bound-flipping) ratio test. This can
     // fail if the dual values are excessively large
     bool chooseColumnFail = (dualRow.chooseFinal() != 0);
+    ekk_instance_.addScanWork(double(dualRow.workCount));
     if (chooseColumnFail) {
       rebuild_reason = kRebuildReasonChooseColumnFail;
       return;
@@ -1987,6 +1993,16 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
   });
 
   highs::parallel::sync();
+  // PRICE + PACK + CC1 work, summed serially after the join so that the
+  // count is independent of the thread schedule
+  for (HighsInt i = 0; i < slice_num; i++)
+    ekk_instance_.addScanWork(
+        HEkk::priceScanWork(use_col_price,
+                            use_col_price ? slice_a_matrix[i]
+                                          : slice_ar_matrix[i],
+                            *row_ep, slice_row_ap[i]) +
+        2.0 * double(slice_row_ap[i].count));
+  ekk_instance_.addScanWork(2.0 * double(row_ep->count));
 
   if (analysis->analyse_simplex_summary_data) {
     // Determine the nonzero count of the whole row
@@ -2012,6 +2028,7 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
 
   // Choose column 2, This only happens if didn't go out
   HighsInt return_code = dualRow.chooseFinal();
+  ekk_instance_.addScanWork(double(dualRow.workCount));
   if (return_code) {
     // Only returns -1, if not zero
     assert(return_code == -1);
@@ -2224,11 +2241,14 @@ void HEkkDual::updateDual() {
     //    debugUpdatedObjectiveValue(ekk_instance_, algorithm, solve_phase,
     //    "Before calling dualRow.updateDual");
     dualRow.updateDual(theta_dual);
+    ekk_instance_.addScanWork(double(dualRow.packCount));
     if (ekk_instance_.info_.simplex_strategy != kSimplexStrategyDualPlain &&
         slice_PRICE) {
       // Update the slice-by-slice copy of dual variables
-      for (HighsInt i = 0; i < slice_num; i++)
+      for (HighsInt i = 0; i < slice_num; i++) {
         slice_dualRow[i].updateDual(theta_dual);
+        ekk_instance_.addScanWork(double(slice_dualRow[i].packCount));
+      }
     }
     //    debugUpdatedObjectiveValue(ekk_instance_, algorithm, solve_phase,
     //    "After calling dualRow.updateDual");
@@ -2291,6 +2311,9 @@ void HEkkDual::updatePrimal(HVector* DSE_Vector) {
   double u_out = baseUpper[row_out];
   theta_primal = (x_out - (delta_primal < 0 ? l_out : u_out)) / alpha_col;
   const bool ok_update_primal = dualRHS.updatePrimal(&col_aq, theta_primal);
+  // primal and edge-weight updates over the pivotal column
+  ekk_instance_.addScanWork(
+      2.0 * double(col_aq.count >= 0 ? col_aq.count : solver_num_row));
   if (!ok_update_primal) {
     rebuild_reason = kRebuildReasonExcessivePrimalValue;
     return;
@@ -3099,6 +3122,9 @@ double HEkkDual::computeExactDualObjectiveValue(HVector& dual_col,
       HighsNodeLpTimer price_timer(&HighsNodeLpTiming::exact_price);
       lp.a_matrix_.priceByColumnSelect(price_select.data(), dual_row, dual_col);
     }
+    ekk_instance_.addScanWork(HEkk::priceScanWork(
+        !row_priced, row_priced ? ekk_instance_.ar_matrix_ : lp.a_matrix_,
+        dual_col, dual_row));
   }
   if (trace) {
     // Every exact check is a sample, including an all-zero basic objective.
@@ -3140,6 +3166,8 @@ double HEkkDual::computeExactDualObjectiveValue(HVector& dual_col,
         HighsNodeLpTimer price_timer(&HighsNodeLpTiming::exact_price);
         lp.a_matrix_.priceByColumnSelect(price_select.data(), dual_row, dual_col);
       }
+      ekk_instance_.addScanWork(
+          HEkk::priceScanWork(true, lp.a_matrix_, dual_col, dual_row));
     }
     // Use the original column products and original objective loop for every
     // predicted cutoff and every nonfinite estimate, before any publication.
@@ -3241,6 +3269,8 @@ double HEkkDual::computeExactDualObjectiveValue(HVector& dual_col,
       HighsNodeLpTimer price_timer(&HighsNodeLpTiming::exact_price);
       lp.a_matrix_.priceByColumnSelect(price_select.data(), omitted, dual_col);
     }
+    ekk_instance_.addScanWork(
+        HEkk::priceScanWork(true, lp.a_matrix_, dual_col, omitted));
     for (HighsInt i = 0; i < omitted.count; ++i) {
       const HighsInt iCol = omitted.index[i];
       dual_row.array[iCol] = omitted.array[iCol];

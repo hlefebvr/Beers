@@ -27,6 +27,7 @@
 #define CATCH_CONFIG_MAIN
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -865,4 +866,407 @@ TEST_CASE("compl-branching-engine-promotion", "[.compl_branching_promotion]") {
   for (const char* n :
        {"max-product", "pseudocost", "probe", "maxminviolation"})
     REQUIRE(std::fabs(solveWithPolicy(m, n) - expected) <= tol);
+}
+
+// ===========================================================================
+// Branching-point strategies (ComplementarityBranchingPointStrategy)
+// ===========================================================================
+namespace {
+
+struct PointStats {
+  int prepares = 0;      // calls of the wrapped strategy
+  int points = 0;        // ... that proposed a point
+  int differs = 0;       // ... different from the node point
+  int resolves = 0;      // ... resolving every pair
+  int used = 0, fallback = 0, incumbents = 0, pruned = 0;  // engine outcomes
+  std::vector<double> last;  // the last proposed point
+};
+PointStats& pointStats() {
+  static PointStats s;
+  return s;
+}
+
+// Wraps a built-in strategy and records what it proposes and what the
+// engine did with it.
+class WrapStrategy : public ComplementarityBranchingPointStrategy {
+ public:
+  explicit WrapStrategy(const char* inner)
+      : inner_(ComplementarityBranchingPointRegistry::create(inner)) {}
+  const char* name() const override { return "test-wrap"; }
+  HighsComplBranchPoint prepare(
+      const HighsComplBranchPointContext& ctx) override {
+    PointStats& st = pointStats();
+    ++st.prepares;
+    HighsComplBranchPoint bp = inner_->prepare(ctx);
+    if (bp.point) {
+      ++st.points;
+      st.last = *bp.point;
+      double d = 0.0;
+      for (size_t j = 0; j < ctx.node_point.size() && j < bp.point->size(); ++j)
+        d = std::max(d, std::fabs((*bp.point)[j] - ctx.node_point[j]));
+      if (d > 1e-7) ++st.differs;
+
+      if (bp.resolves_all) ++st.resolves;
+    }
+    return bp;
+  }
+  void outcome(HighsComplBranchPointOutcome o) override {
+    PointStats& st = pointStats();
+    switch (o) {
+      case HighsComplBranchPointOutcome::kUsed: ++st.used; break;
+      case HighsComplBranchPointOutcome::kFallback: ++st.fallback; break;
+      case HighsComplBranchPointOutcome::kIncumbent: ++st.incumbents; break;
+      case HighsComplBranchPointOutcome::kPruned: ++st.pruned; break;
+    }
+    inner_->outcome(o);
+  }
+
+ private:
+  std::unique_ptr<ComplementarityBranchingPointStrategy> inner_;
+};
+
+// Misbehaving strategies the engine must absorb: a point of the wrong
+// size, a non-finite point, a "resolving" claim that is false, and a face
+// LP that cannot solve (unbounded objective on a free-above column).
+class BadPointStrategy : public ComplementarityBranchingPointStrategy {
+ public:
+  explicit BadPointStrategy(int kind) : kind_(kind) {}
+  const char* name() const override { return "test-bad-point"; }
+  HighsComplBranchPoint prepare(
+      const HighsComplBranchPointContext& ctx) override {
+    ++pointStats().prepares;
+    HighsComplBranchPoint bp;
+    point_ = ctx.node_point;
+    if (kind_ == 0) {
+      point_.push_back(0.0);
+    } else if (kind_ == 1) {
+      if (!point_.empty()) point_[0] = std::numeric_limits<double>::quiet_NaN();
+    } else if (kind_ == 2) {
+      bp.resolves_all = true;  // false claim: the node point is violated
+    } else {
+      std::vector<double> cost(ctx.node_point.size(), -1.0);
+      HighsLpRelaxation::FaceCanonStats stats;
+      if (ctx.lp == nullptr || !ctx.lp->faceOptimum(cost, 1e-7, point_, stats))
+        return bp;  // failed aux solve: no point
+      ++pointStats().points;
+    }
+    bp.point = &point_;
+    bp.cleanup = HighsComplBranchPoint::Cleanup::kSkip;
+    return bp;
+  }
+  void outcome(HighsComplBranchPointOutcome o) override {
+    if (o == HighsComplBranchPointOutcome::kUsed) ++pointStats().used;
+  }
+
+ private:
+  int kind_;
+  std::vector<double> point_;
+};
+
+// Records the policy's view: how often the candidates came from a strategy
+// point, and that every candidate's values are those of ctx.point.
+struct PointPolicyStats {
+  int calls = 0, strategy_calls = 0, mismatches = 0, last_point_mismatch = 0;
+};
+PointPolicyStats& pointPolicyStats() {
+  static PointPolicyStats s;
+  return s;
+}
+class PointRecordingPolicy : public ComplementarityBranchingPolicy {
+ public:
+  PointRecordingPolicy()
+      : inner_("max-product", complBranchScoreProduct, true, true) {}
+  const char* name() const override { return "test-point-recording"; }
+  HighsComplBranchSelection select(
+      const HighsComplBranchContext& ctx) override {
+    PointPolicyStats& st = pointPolicyStats();
+    ++st.calls;
+    if (ctx.point == nullptr) {
+      ++st.mismatches;
+    } else {
+      const std::vector<double>& x = *ctx.point;
+      if (ctx.strategy_point) {
+        ++st.strategy_calls;
+        if (x != pointStats().last) ++st.last_point_mismatch;
+      }
+      for (const HighsComplBranchCandidate& c : ctx.candidates) {
+        const PairValue& pv = c.value;
+        if (pv.dual_col < 0 || pv.dual_col >= (HighsInt)x.size() ||
+            std::fabs(pv.dual - x[pv.dual_col]) > 1e-7)
+          ++st.mismatches;
+        if (!pv.is_row && std::fabs(pv.col_value - x[pv.primal_col]) > 1e-7)
+          ++st.mismatches;
+      }
+    }
+    return inner_.select(ctx);
+  }
+
+ private:
+  HighsComplBranchingScoredPolicy inner_;
+};
+
+void registerTestStrategies() {
+  static bool done = [] {
+    ComplementarityBranchingPointRegistry::registerStrategy(
+        "test-wrap-face", "test", [] {
+          return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+              new WrapStrategy("face"));
+        });
+    ComplementarityBranchingPointRegistry::registerStrategy(
+        "test-wrap-node", "test", [] {
+          return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+              new WrapStrategy("node"));
+        });
+    const char* bad[] = {"test-point-size", "test-point-nan",
+                         "test-point-false-resolve", "test-point-unbounded"};
+    for (int k = 0; k < 4; ++k)
+      ComplementarityBranchingPointRegistry::registerStrategy(
+          bad[k], "test", [k] {
+            return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+                new BadPointStrategy(k));
+          });
+    ComplementarityBranchingPolicyRegistry::registerPolicy(
+        "test-point-recording", "test", [] {
+          return std::unique_ptr<ComplementarityBranchingPolicy>(
+              new PointRecordingPolicy());
+        });
+    return true;
+  }();
+  (void)done;
+}
+
+// n gadgets with a dual-degenerate optimal face: a_i in [0,1] (cost -1)
+// complementary to c_i, and b_i + c_i = 1 with b_i, c_i zero-cost in
+// [0,1].  The node LP's vertex takes b_i or c_i basic at 1 (pivot luck;
+// HiGHS takes c_i here); the face-canonical point moves the mass onto the
+// unpaired b_i and resolves those pairs.  Plus the coupled model of buildModel(4), so the
+// tree also branches where the face does not resolve, and a free-above
+// zero-cost column t with no row (the unbounded face objective).
+ComplModel buildFaceModel(HighsInt n) {
+  ComplModel m = buildModel(4);
+  HighsLp& lp = m.lp;
+  const HighsInt base = lp.num_col_;
+  const HighsInt row0 = lp.num_row_;
+  for (HighsInt i = 0; i < n; ++i) {
+    const HighsInt a = base + 3 * i, b = a + 1, c = a + 2;
+    lp.col_cost_.insert(lp.col_cost_.end(), {-1.0 - 0.1 * i, 0.0, 0.0});
+    lp.col_lower_.insert(lp.col_lower_.end(), {0.0, 0.0, 0.0});
+    lp.col_upper_.insert(lp.col_upper_.end(), {1.0, 1.0, 1.0});
+    // a: no rows; b, c: row row0 + i
+    lp.a_matrix_.start_.push_back((HighsInt)lp.a_matrix_.index_.size());
+    lp.a_matrix_.index_.push_back(row0 + i);
+    lp.a_matrix_.value_.push_back(1.0);
+    lp.a_matrix_.start_.push_back((HighsInt)lp.a_matrix_.index_.size());
+    lp.a_matrix_.index_.push_back(row0 + i);
+    lp.a_matrix_.value_.push_back(1.0);
+    lp.a_matrix_.start_.push_back((HighsInt)lp.a_matrix_.index_.size());
+    lp.row_lower_.push_back(1.0);
+    lp.row_upper_.push_back(1.0);
+    m.pairs.push_back({a, c, false});
+    (void)b;
+  }
+  lp.num_col_ = base + 3 * n;
+  lp.num_row_ = row0 + n;
+  // t: zero cost, [0, inf), no rows
+  lp.col_cost_.push_back(0.0);
+  lp.col_lower_.push_back(0.0);
+  lp.col_upper_.push_back(kHighsInf);
+  lp.a_matrix_.start_.push_back((HighsInt)lp.a_matrix_.index_.size());
+  lp.num_col_ += 1;
+  return m;
+}
+
+double solveWithPoint(const ComplModel& m, const std::string& policy,
+                      const std::string& point,
+                      std::vector<double>* solution = nullptr) {
+  Highs h;
+  h.setOptionValue("output_flag", false);
+  h.setOptionValue("presolve", "off");
+  if (const char* backend = std::getenv("HBS_TEST_LP_BACKEND"))
+    REQUIRE(h.setOptionValue("lp_backend", std::string(backend)) == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
+          HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("mip_complementarity_branching_point", point) ==
+          HighsStatus::kOk);
+  REQUIRE(h.passModel(m.lp) == HighsStatus::kOk);
+  for (const PairSpec& p : m.pairs)
+    REQUIRE(h.addComplementarityPair(p.s, p.lam, p.at_upper) ==
+            HighsStatus::kOk);
+  for (const RowPairSpec& r : m.row_pairs)
+    REQUIRE(h.addComplementarityRowPair(r.row, r.lam, 1) == HighsStatus::kOk);
+  h.run();
+  REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+  if (solution) *solution = h.getSolution().col_value;
+  return h.getInfo().objective_function_value;
+}
+
+// Every pair of `m` complementary at x (|s| or |lambda| <= tol).
+bool pairsComplementary(const ComplModel& m, const std::vector<double>& x) {
+  const double tol = 1e-6;
+  for (const PairSpec& p : m.pairs) {
+    const double s = p.at_upper ? m.lp.col_upper_[p.s] - x[p.s]
+                                : x[p.s] - m.lp.col_lower_[p.s];
+    if (std::fabs(s) > tol && std::fabs(x[p.lam]) > tol) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+TEST_CASE("compl-branching-point-registry", "[compl_branching]") {
+  registerTestStrategies();
+  for (const char* n : {"node", "face", "auto"})
+    REQUIRE(ComplementarityBranchingPointRegistry::contains(n));
+  const auto f = [] {
+    return std::unique_ptr<ComplementarityBranchingPointStrategy>(
+        new WrapStrategy("node"));
+  };
+  REQUIRE(!ComplementarityBranchingPointRegistry::registerStrategy("Face", "",
+                                                                   f));
+  REQUIRE(!ComplementarityBranchingPointRegistry::registerStrategy("", "", f));
+  REQUIRE(!ComplementarityBranchingPointRegistry::registerStrategy(
+      "test-null-strategy", "",
+      ComplementarityBranchingPointRegistry::Factory()));
+  REQUIRE(ComplementarityBranchingPointRegistry::create("no-such") == nullptr);
+  for (const char* n : {"node", "face", "auto"}) {
+    auto s = ComplementarityBranchingPointRegistry::create(n);
+    REQUIRE(s != nullptr);
+    REQUIRE(std::string(s->name()) == n);
+  }
+  // option resolution: empty reads the legacy HBS_FACE_CANON switch (unset,
+  // "auto" or "trial" -> auto, 0 -> node, another number -> face); the
+  // suite also runs under HBS_FACE_CANON=0
+  const char* env = std::getenv("HBS_FACE_CANON");
+  const std::string legacy =
+      env == nullptr || std::string(env) == "auto" || std::string(env) == "trial"
+          ? "auto"
+          : std::atoi(env) == 0 ? "node" : "face";
+  HighsOptions options;
+  REQUIRE(options.mip_complementarity_branching_point.empty());
+  bool unknown = true;
+  REQUIRE(complementarityBranchingPointName(options, &unknown) == legacy);
+  REQUIRE(!unknown);
+  options.mip_complementarity_branching_point = "node";
+  REQUIRE(complementarityBranchingPointName(options) == "node");
+  options.mip_complementarity_branching_point = "Face";
+  REQUIRE(complementarityBranchingPointName(options) == "face");
+  options.mip_complementarity_branching_point = "no-such";
+  REQUIRE(complementarityBranchingPointName(options, &unknown) == legacy);
+  REQUIRE(unknown);
+  Highs highs;
+  highs.setOptionValue("output_flag", false);
+  REQUIRE(highs.setOptionValue("mip_complementarity_branching_point", "face") ==
+          HighsStatus::kOk);
+}
+
+TEST_CASE("compl-branching-point-end-to-end", "[compl_branching]") {
+  registerTestPolicies();
+  registerTestStrategies();
+  const ComplModel m = buildFaceModel(3);
+  const double expected = enumerateOptimum(m);
+  const double tol = 1e-6 * (1.0 + std::fabs(expected));
+
+  // every strategy composes with every built-in policy, same optimum
+  for (const char* point : {"node", "face", "auto"})
+    for (const char* policy :
+         {"max-product", "pseudocost", "probe", "maxminviolation"})
+      REQUIRE(std::fabs(solveWithPoint(m, policy, point) - expected) <= tol);
+
+  // "face" activates and changes the policy's input: it proposes points
+  // other than the node point, the engine builds candidates from them, and
+  // the policy sees exactly that point
+  pointStats() = PointStats();
+  pointPolicyStats() = PointPolicyStats();
+  std::vector<double> x;
+  REQUIRE(std::fabs(solveWithPoint(m, "test-point-recording",
+                                   "test-wrap-face", &x) -
+                    expected) <= tol);
+  {
+    const PointStats st = pointStats();
+    const PointPolicyStats ps = pointPolicyStats();
+    INFO("prepares=" << st.prepares << " points=" << st.points
+                     << " differs=" << st.differs << " resolves="
+                     << st.resolves << " used=" << st.used
+                     << " incumbents=" << st.incumbents
+                     << " policy calls=" << ps.calls
+                     << " strategy calls=" << ps.strategy_calls);
+    REQUIRE(st.prepares > 0);
+    REQUIRE(st.points > 0);
+    REQUIRE(st.differs > 0);
+    REQUIRE(st.resolves > 0);
+    REQUIRE(ps.mismatches == 0);
+    REQUIRE(ps.last_point_mismatch == 0);
+    REQUIRE(ps.strategy_calls == st.used);
+    // an incumbent from a resolving point is certified independently: the
+    // reported solution is complementary and optimal
+    REQUIRE(pairsComplementary(m, x));
+  }
+
+  // disabled ("node"): the strategy is asked but proposes nothing, and the
+  // user-defined policy gets the node point at every call
+  pointStats() = PointStats();
+  pointPolicyStats() = PointPolicyStats();
+  REQUIRE(std::fabs(solveWithPoint(m, "test-point-recording",
+                                   "test-wrap-node") -
+                    expected) <= tol);
+  REQUIRE(pointStats().prepares > 0);
+  REQUIRE(pointStats().points == 0);
+  REQUIRE(pointPolicyStats().calls > 0);
+  REQUIRE(pointPolicyStats().strategy_calls == 0);
+  REQUIRE(pointPolicyStats().mismatches == 0);
+  // ... and the same tree as the built-in "node" strategy
+  pointPolicyStats() = PointPolicyStats();
+  solveWithPoint(m, "test-point-recording", "node");
+  const int node_calls = pointPolicyStats().calls;
+  pointPolicyStats() = PointPolicyStats();
+  solveWithPoint(m, "test-point-recording", "test-wrap-node");
+  REQUIRE(pointPolicyStats().calls == node_calls);
+}
+
+TEST_CASE("compl-branching-point-fallback", "[compl_branching]") {
+  registerTestStrategies();
+  const ComplModel m = buildFaceModel(3);
+  const double expected = enumerateOptimum(m);
+  const double tol = 1e-6 * (1.0 + std::fabs(expected));
+  // unusable points (wrong size, non-finite) and a false "resolves all"
+  // claim: the engine uses the node point, the optimum is unchanged
+  for (const char* point :
+       {"test-point-size", "test-point-nan", "test-point-false-resolve"}) {
+    pointStats() = PointStats();
+    pointPolicyStats() = PointPolicyStats();
+    REQUIRE(std::fabs(solveWithPoint(m, "test-point-recording", point) -
+                      expected) <= tol);
+    REQUIRE(pointStats().prepares > 0);
+    REQUIRE(pointStats().used == 0);
+    REQUIRE(pointPolicyStats().calls > 0);
+    REQUIRE(pointPolicyStats().strategy_calls == 0);
+    REQUIRE(pointPolicyStats().mismatches == 0);
+  }
+  // a failing auxiliary solve (the face LP is unbounded through t): no
+  // point, node point and ordinary path
+  pointStats() = PointStats();
+  pointPolicyStats() = PointPolicyStats();
+  REQUIRE(std::fabs(solveWithPoint(m, "test-point-recording",
+                                   "test-point-unbounded") -
+                    expected) <= tol);
+  REQUIRE(pointStats().prepares > 0);
+  REQUIRE(pointStats().points == 0);
+  REQUIRE(pointPolicyStats().strategy_calls == 0);
+}
+
+// A real auxiliary LP stopped before simplex work must fall back to the node
+// point and still solve the independently enumerated model.
+TEST_CASE("compl-branching-point-iteration-fallback", "[.face_iteration_fallback]") {
+  registerTestPolicies();
+  registerTestStrategies();
+  const ComplModel m = buildFaceModel(3);
+  const double expected = enumerateOptimum(m);
+  pointStats() = PointStats();
+  pointPolicyStats() = PointPolicyStats();
+  REQUIRE(std::fabs(solveWithPoint(m, "test-point-recording", "test-wrap-face") - expected)
+          <= 1e-6 * (1.0 + std::fabs(expected)));
+  REQUIRE(pointStats().prepares > 0);
+  REQUIRE(pointStats().points == 0);
+  REQUIRE(pointPolicyStats().calls > 0);
+  REQUIRE(pointPolicyStats().strategy_calls == 0);
 }

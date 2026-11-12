@@ -1005,6 +1005,8 @@ void HEkkPrimal::chooseColumn(const bool hyper_sparse) {
         }
       }
       // Now look at other columns
+      ekk_instance_.addScanWork(double(num_nonbasic_free_col) +
+                                double(num_tot));
       for (HighsInt iCol = 0; iCol < num_tot; iCol++) {
         double dual_infeasibility = -nonbasicMove[iCol] * workDual[iCol];
         if (dual_infeasibility > dual_feasibility_tolerance) {
@@ -1037,6 +1039,9 @@ void HEkkPrimal::chooseColumn(const bool hyper_sparse) {
     }
   } else {
     analysis->simplexTimerStart(ChuzcPrimalClock);
+    // CHUZC scans the nonbasic free columns and then every variable
+    ekk_instance_.addScanWork(double(num_nonbasic_free_col) +
+                              double(num_tot));
     // Choose any attractive nonbasic free column
     if (num_nonbasic_free_col) {
       const vector<HighsInt>& nonbasic_free_col_set_entry =
@@ -1149,6 +1154,8 @@ void HEkkPrimal::phase1ChooseRow() {
                                                     : 1e-7;
   ph1SorterR.clear();
   ph1SorterT.clear();
+  // CHUZR: the breakpoint collection and the passes over the pivotal column
+  ekk_instance_.addScanWork(2.0 * double(col_aq.count));
   for (HighsInt i = 0; i < col_aq.count; i++) {
     HighsInt iRow = col_aq.index[i];
     double dAlpha = col_aq.array[iRow] * move_in;
@@ -1281,6 +1288,8 @@ void HEkkPrimal::chooseRow() {
 
   double relaxTheta = 1e100;
   double relaxSpace;
+  // CHUZR: the two Harris passes over the pivotal column
+  ekk_instance_.addScanWork(2.0 * double(col_aq.count));
   for (HighsInt i = 0; i < col_aq.count; i++) {
     HighsInt iRow = col_aq.index[i];
     double alpha = col_aq.array[iRow] * move_in;
@@ -1470,6 +1479,8 @@ void HEkkPrimal::update() {
     // Update the synthetic clock for UPDATE
     ekk_instance_.total_synthetic_tick_ += col_aq.synthetic_tick;
     ekk_instance_.cumulative_synthetic_tick_ += col_aq.synthetic_tick;
+    // primal update over the pivotal column
+    ekk_instance_.addScanWork(double(col_aq.count >= 0 ? col_aq.count : num_row));
     return;
   }
 
@@ -1547,6 +1558,13 @@ void HEkkPrimal::update() {
   ekk_instance_.cumulative_synthetic_tick_ += col_aq.synthetic_tick;
   ekk_instance_.total_synthetic_tick_ += row_ep.synthetic_tick;
   ekk_instance_.cumulative_synthetic_tick_ += row_ep.synthetic_tick;
+  // Scan work of the update: the primal values over the pivotal column; the
+  // duals, the edge weights and the hyper-sparse CHUZC candidates over the
+  // pivotal row (row_ap and row_ep)
+  ekk_instance_.addScanWork(
+      double(col_aq.count >= 0 ? col_aq.count : num_row) +
+      3.0 * (double(std::max<HighsInt>(0, row_ap.count)) +
+             double(std::max<HighsInt>(0, row_ep.count))));
 
   // Perform hyper-sparse CHUZC
   hyperChooseColumn();
@@ -2263,6 +2281,10 @@ void HEkkPrimal::basicFeasibilityChangePrice() {
                                         row_basic_feasibility_change,
                                         col_basic_feasibility_change);
   }
+  ekk_instance_.addScanWork(HEkk::priceScanWork(
+      use_col_price,
+      use_col_price ? ekk_instance_.lp_.a_matrix_ : ekk_instance_.ar_matrix_,
+      col_basic_feasibility_change, row_basic_feasibility_change));
   if (use_col_price) {
     // Column-wise PRICE computes components corresponding to basic
     // variables, so zero these by exploiting the fact that, for basic

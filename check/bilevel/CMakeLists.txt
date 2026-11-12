@@ -805,6 +805,18 @@ if(BUILD_BILEVEL)
   add_test(NAME hbs_node_padm_load_independent
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
       load "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  add_test(NAME hbs_padm_work_measure
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      measure "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  # mod010-0.500000's wide 1st PADM block: pricing-dominated solves are
+  # charged their PRICE/CHUZC/CHUZR work, and a clamp between the factor
+  # work and the full work stops the root 1st block (R95).
+  add_test(NAME hbs_padm_scan_work
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      scan "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
+  add_test(NAME hbs_padm_work_wall
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
+      wall "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
 
   # ---------------------------------------------------------------------------
   # User-defined bilevel heuristics (highs/bilevel/core/bilevel_heuristic.h,
@@ -1001,6 +1013,16 @@ if(BUILD_BILEVEL)
   target_compile_features(hbs-test-compl-branching PRIVATE cxx_std_17)
   set_target_properties(hbs-test-compl-branching PROPERTIES UNITY_BUILD OFF)
   add_test(NAME hbs_unit_compl_branching COMMAND hbs-test-compl-branching)
+  add_test(NAME hbs_face_iteration_fallback
+    COMMAND hbs-test-compl-branching "[.face_iteration_fallback]")
+  set_tests_properties(hbs_face_iteration_fallback PROPERTIES
+    ENVIRONMENT "HBS_FACE_CANON_ITERS=0" TIMEOUT 120)
+  if(LP_IFACE_UPSTREAM)
+    add_test(NAME hbs_face_upstream_backend
+      COMMAND hbs-test-compl-branching "compl-branching-point-end-to-end")
+    set_tests_properties(hbs_face_upstream_backend PROPERTIES
+      ENVIRONMENT "HBS_TEST_LP_BACKEND=highs-upstream" TIMEOUT 120)
+  endif()
   # Engine-side leverage promotion: needs the per-process latched
   # HBS_BRANCH_LEVERAGE_FRAC gate at 0, hence its own process.  A dropped
   # promoted-pair guard shows up as an endless no-op dive, hence the timeout.
