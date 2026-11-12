@@ -353,17 +353,32 @@ bool HighsMipSolverData::checkSolution(
   return true;
 }
 
+// The pair-value arithmetic shared by complementarityRowActivity,
+// complementarityPairValue and complementarityVerdict (the addIncumbent
+// acceptance gate), so the copies cannot drift apart.
+//
+// Column value pushed back inside the clamp domain (none: unchanged).
+static inline double clampToDomain(const HighsDomain* clampdom, HighsInt col,
+                                   double v) {
+  if (!clampdom || col >= (HighsInt)clampdom->col_lower_.size()) return v;
+  return std::max(clampdom->col_lower_[col],
+                  std::min(v, clampdom->col_upper_[col]));
+}
+// A pair's primal side: the residual of the column value or row activity
+// from the pair's reference bound (see HighsComplementarityPair /
+// HighsComplementarityRowPair).
+static inline double pairPrimalResidual(bool at_upper, double bound_val,
+                                        double value) {
+  return at_upper ? bound_val - value : value - bound_val;
+}
+
 double HighsMipSolverData::complementarityRowActivity(
     HighsInt row, const std::vector<double>& colvalue,
     const HighsDomain* clampdom) const {
   double activity = 0.0;
   for (HighsInt k = ARstart_[row]; k < ARstart_[row + 1]; ++k) {
     const HighsInt col = ARindex_[k];
-    double v = colvalue[col];
-    if (clampdom && col < (HighsInt)clampdom->col_lower_.size())
-      v = std::max(clampdom->col_lower_[col],
-                   std::min(v, clampdom->col_upper_[col]));
-    activity += ARvalue_[k] * v;
+    activity += ARvalue_[k] * clampToDomain(clampdom, col, colvalue[col]);
   }
   return activity;
 }
@@ -380,10 +395,7 @@ HighsMipSolverData::complementarityPairValue(
   // that domain, so a value the node has already fixed cannot report a
   // violation.
   auto colVal = [&](HighsInt col) {
-    const double v = colvalue[col];
-    if (!clampdom || col >= (HighsInt)clampdom->col_lower_.size()) return v;
-    return std::max(clampdom->col_lower_[col],
-                    std::min(v, clampdom->col_upper_[col]));
+    return clampToDomain(clampdom, col, colvalue[col]);
   };
 
   if (index < (HighsInt)pairs.size()) {
@@ -399,8 +411,8 @@ HighsMipSolverData::complementarityPairValue(
     // primal-tight child imposes is recorded alongside, mirroring the
     // row-pair fields below.
     value.col_value = colVal(pair.first);
-    value.primal = pair.at_upper ? pair.bound_val - value.col_value
-                                 : value.col_value - pair.bound_val;
+    value.primal =
+        pairPrimalResidual(pair.at_upper, pair.bound_val, value.col_value);
     value.col_boundval = pair.bound_val;
     value.col_boundtype =
         pair.at_upper ? HighsBoundType::kLower : HighsBoundType::kUpper;
@@ -434,8 +446,7 @@ HighsMipSolverData::complementarityPairValue(
     // ORIGINAL row active AT THAT BOUND.  An upper-side pair's child raises
     // row_lower to it, a lower-side pair's child lowers row_upper.
     value.row_activity = activity;
-    value.primal = pair.at_upper ? pair.bound_val - activity
-                                 : activity - pair.bound_val;
+    value.primal = pairPrimalResidual(pair.at_upper, pair.bound_val, activity);
     value.row_boundtype =
         pair.at_upper ? HighsBoundType::kLower : HighsBoundType::kUpper;
     value.row_boundval = pair.bound_val;
@@ -482,11 +493,11 @@ bool HighsMipSolverData::complementarityFeasible(
   return feasible;
 }
 
-// The verdict of complementarityFeasible without the counts (R78): a pair
+// The verdict of complementarityFeasible without the counts: a pair
 // makes the point infeasible when it cannot be evaluated or when
 // min(|primal|, |dual|) > feastol, and the verdict is the OR over the pairs,
 // so neither the order nor which pair is found first can change it.  Every
-// value is computed by the expressions of complementarityPairValue without a
+// value is computed by the helpers of complementarityPairValue without a
 // clamp domain; the only difference is that a row pair whose |dual| is at
 // most feastol is not violated whatever its activity (the minimum is at most
 // |dual|, and a NaN primal compares false), so its activity sum is skipped.
@@ -500,9 +511,8 @@ bool HighsMipSolverData::complementarityVerdict(
     if (pair.first < 0 || pair.second < 0 || pair.first >= numcol ||
         pair.second >= numcol)
       return false;
-    const double col_value = x[pair.first];
-    const double primal = pair.at_upper ? pair.bound_val - col_value
-                                        : col_value - pair.bound_val;
+    const double primal =
+        pairPrimalResidual(pair.at_upper, pair.bound_val, x[pair.first]);
     const double violation =
         std::min(std::fabs(primal), std::fabs(x[pair.second]));
     if (violation > feastol) return false;
@@ -515,8 +525,8 @@ bool HighsMipSolverData::complementarityVerdict(
     const double dual = x[pair.second];
     if (std::fabs(dual) <= feastol) continue;
     const double activity = complementarityRowActivity(row, colvalue, nullptr);
-    const double primal = pair.at_upper ? pair.bound_val - activity
-                                        : activity - pair.bound_val;
+    const double primal =
+        pairPrimalResidual(pair.at_upper, pair.bound_val, activity);
     const double violation = std::min(std::fabs(primal), std::fabs(dual));
     if (violation > feastol) return false;
   }
