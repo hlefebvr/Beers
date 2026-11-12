@@ -212,8 +212,7 @@ KktReformulation::build_model()
         // though it is model content and reads these dual facts.
         // prepare_sd_corners snapshots the dual columns' bounds, so the
         // install stays in the solver's root-cut phase, after every
-        // dual-bound writer (the Slater pipeline, HBS_SLATER, was one that
-        // ran after configure() until R56).
+        // dual-bound writer.
       }
 
 const gated_network::Consensus&

@@ -2911,7 +2911,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
 }
 
 // sum_i x_i c_i as resolveLp always took it (a HighsCDouble from 0 over
-// the columns in order), over the nonzero-cost columns only (R47: on the
+// the columns in order), over the nonzero-cost columns only (on the
 // KKT models most columns are dual columns without cost, and the sum is
 // a serial dependency chain).  Skipping a term x_i * 0 = +-0 (x_i finite)
 // leaves the sum unchanged bit for bit while its high part is finite:
@@ -2975,7 +2975,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
       case Status::kUnscaledDualFeasible:
       case Status::kUnscaledPrimalFeasible:
       case Status::kOptimal: {
-        // Built at the first fractional column (R47: a continuous model
+        // Built at the first fractional column (a continuous model
         // never needs it); the same capacity, so the same iteration order.
         std::unique_ptr<HighsHashTable<HighsInt, std::pair<double, int>>>
             fracints_table;
@@ -3067,7 +3067,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
           } else {
             // Resets the age of tight cut rows only: nothing to do on an
             // LP without cuts.  The three skip tests below have no side
-            // effect, so the cheap ones go first (R40: the basis status
+            // effect, so the cheap ones go first (the basis status
             // is a call into the backend per integral column per node).
             if (!lp_has_cuts) continue;
 

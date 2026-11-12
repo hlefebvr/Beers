@@ -2262,7 +2262,7 @@ void HighsDomain::anchoredRowRebuild(HighsInt row, AnchoredRow& a) {
 // markPropagate's test for a row whose queue flag is clear.  The activity
 // updates check the flag before they ask, so their per-entry loops call this
 // directly; it is forced inline there (as a call it was 9-11 % of the probe's
-// apply + undo on the OR cells, R66).  The row is queued when either side can
+// apply + undo on the OR cells).  The row is queued when either side can
 // propagate; both tests only read the row's state, so evaluating the side the
 // update moved first (kMinActivityMoved: the upper side, which reads the
 // minimal activity, else the lower side) and stopping at the first true one
@@ -2342,7 +2342,7 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
 
   const BoundMoveDelta movedelta(oldbound, newbound, -kHighsInf);
   // updateThresholdLbChange's entry-independent part, evaluated once, on
-  // the first entry that needs it: a tightening moves no threshold (R66).
+  // the first entry that needs it: a tightening moves no threshold.
   const bool thr_on = newbound != col_upper_[col];
   double thr_range = 0.0;
   bool thr_ready = false;
@@ -2556,7 +2556,7 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
 
   const BoundMoveDelta movedelta(oldbound, newbound, kHighsInf);
   // updateThresholdUbChange's entry-independent part, evaluated once, on
-  // the first entry that needs it: a tightening moves no threshold (R66).
+  // the first entry that needs it: a tightening moves no threshold.
   const bool thr_on = newbound != col_lower_[col];
   double thr_range = 0.0;
   bool thr_ready = false;
@@ -3518,7 +3518,7 @@ bool HighsDomain::propagate() {
           HighsInt Rlen = end - start;
           const HighsInt* Rindex = mipsolver->mipdata_->ARindex_.data() + start;
           const double* Rvalue = mipsolver->mipdata_->ARvalue_.data() + start;
-          // R68: a long row whose scanned sides each have one infinite
+          // A long row whose scanned sides each have one infinite
           // contribution, from its anchor
           if (Rlen >= kAnchoredRowMinLen &&
               anchoredRowScan(i, propRowBoth, &changedbounds[2 * start],

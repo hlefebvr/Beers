@@ -2382,12 +2382,12 @@ namespace highs::bilevel
         // the fraction alone is the wrong shape.
         //
         // The fraction was 0.25 while PADM work counted only factor ticks.
-        // Since R95 the measure also charges PRICE/CHUZC/CHUZR scan work
+        // Since 2026-11 the measure also charges PRICE/CHUZC/CHUZR scan work
         // (padm_reformulation.cpp), so a policy second is a wall second on
         // scan-heavy blocks too, and 0.25 no longer bought the wall the
         // probe was sized for: nursesched-sprint02_0_100's first
         // alternation (a 3523 x 10250 1st block, 15450 iterations) was cut
-        // and root PADM lost 1089.5 / 1090.5 (B&B 5.2x).  Panel R95 round 2
+        // and root PADM lost 1089.5 / 1090.5 (B&B 5.2x).  A panel
         // (-t 300, seeds 0-4, both orders, fractions 0.25/0.33/0.4/0.5):
         // 0.33 restores 3 of 4 sprint02 seeds, 0.4 all of them (nodes
         // 1/1/286/1/176, the branch before), and on every espresso

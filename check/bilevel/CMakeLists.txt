@@ -803,7 +803,7 @@ if(BUILD_BILEVEL)
       measure "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")
   # mod010-0.500000's wide 1st PADM block: pricing-dominated solves are
   # charged their PRICE/CHUZC/CHUZR work, and a clamp between the factor
-  # work and the full work stops the root 1st block (R95).
+  # work and the full work stops the root 1st block.
   add_test(NAME hbs_padm_scan_work
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
       scan "$<TARGET_FILE:highs-bilevel-bin>" "${HBS_INSTANCE_ROOT}")

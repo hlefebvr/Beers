@@ -501,7 +501,7 @@ void tryAddCandidate(const HighsDomain& localdom, HighsInt i,
 // ---- Branching-point strategies (HighsComplementarityBranching.h) ---------
 // Face canonicalisation: the minimiser of a hashed generic dual-side
 // objective over the node LP's optimal face, used for branching only.
-// Face objective constants (R20, measured as one setting; no knob):
+// Face objective constants (measured as one setting; no knob):
 // generic column weight and the dual tolerance that identifies the face.
 constexpr double kFaceCanonEps = 1e-3;
 constexpr double kFaceCanonDualTol = 1e-7;
@@ -626,7 +626,7 @@ class FaceCanonicalStrategy : public ComplementarityBranchingPointStrategy {
   bool decided_point_ = false;
 };
 
-// The "auto" selector (R20 + R22, measured as one rule; no knobs): on when
+// The "auto" selector (measured as one rule; no knobs): on when
 // the model has inequality lower-level rows (row pairs), no free columns
 // (no equality-row duals), at least kAutoMinCandidates violated pairs at the
 // first tree branching, at least kAutoMinCoupledRows coupled follower rows,

@@ -365,9 +365,9 @@ namespace highs::bilevel
       // itself only a SOME-optimal-dual statement; it is the re-derivation on
       // P', not global validity, that licenses composing it with C1.d.)
       //
-      // The eager static capacity bound (HBS_SD_CAPBOUND=<Z>, removed in R56)
-      // was the one writer with no such re-derivation (it is OPTIMALITY-valid,
-      // a statement over the LEADER space), and C1.d stood down wholesale
+      // The former eager static capacity bound was the one writer with no
+      // such re-derivation (it is OPTIMALITY-valid, a statement over the
+      // LEADER space), and C1.d stood down wholesale
       // under it.  A new writer of that class must bring such a stand-down
       // back: the sharper test below only recognises the CLOSED FORM as
       // representative-valid, so re-running it after the write would

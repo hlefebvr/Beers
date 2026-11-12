@@ -126,7 +126,7 @@ struct HighsLambdaCleanupWorker::Scratch {
   // lambdaCleanupPairValues)
   bool pv_filled = false;
   const std::vector<double>* pv_sol = nullptr;
-  // HBS_LAMBDA_CLEANUP_PV_INCR (R34): pv persists across calls and only
+  // HBS_LAMBDA_CLEANUP_PV_INCR: pv persists across calls and only
   // the pairs with a changed input are re-evaluated.  The inputs of a pair
   // value are the clamped values of its columns (and of its row's support
   // for a row pair) and, for a row pair, its row's local bounds; a pair
@@ -143,7 +143,7 @@ struct HighsLambdaCleanupWorker::Scratch {
   std::vector<uint8_t> inc_summed;      // row pair r is summed (cacheable)
   std::vector<double> inc_rowlo, inc_rowup;  // row pair's clamp bounds
   std::vector<double> act;              // activity per row pair
-  // R78 anchored activity sums (bitwise): per summed row pair r, its row's
+  // Anchored activity sums (bitwise): per summed row pair r, its row's
   // entries are in 64-entry blocks; rp_mask has a bit per entry whose
   // clamped value is nonzero, rp_pre[b] the sum of the nonzero terms before
   // block b (in row order, from +0.0), rp_minchg the first entry changed
@@ -158,7 +158,7 @@ struct HighsLambdaCleanupWorker::Scratch {
   std::vector<uint64_t> rp_mask;
   std::vector<double> rp_pre;
   std::vector<HighsInt> rp_minchg;
-  // R78: inc_cols as runs of consecutive columns (first index, length), and
+  // Inc_cols as runs of consecutive columns (first index, length), and
   // the cleanup columns as runs of consecutive model columns (first
   // cleanup column, length; built per structure generation), for the
   // two-at-a-time compare passes.
@@ -168,14 +168,14 @@ struct HighsLambdaCleanupWorker::Scratch {
   std::vector<uint8_t> dirty;           // per pair: 1 value, 2 activity
   std::vector<HighsInt> dirty_list;
   std::vector<HighsInt> uncached;       // pairs evaluated on every call
-  // R42: what the incremental pass maintains for run()'s per-call update.
+  // What the incremental pass maintains for run()'s per-call update.
   // viol[i] = pair i violated (valid, violation > feastol) at the last
   // evaluation, num_viol their count.  wdirty / wdirty_list: pairs
   // re-evaluated since the last weight pass (their value may have
   // changed); w_full: the next weight pass recomputes every weight (no
   // incremental history, or the LP's applied costs were reset).
   std::vector<uint8_t> viol;
-  // R78: cand[i] = pair i passes the branching loop's candidate test
+  // Cand[i] = pair i passes the branching loop's candidate test
   // (valid and !(violation <= feastol)), kept with viol by the incremental
   // pass; cand_ok when the last pass maintained it (PV_INCR).
   std::vector<uint8_t> cand;
@@ -192,7 +192,7 @@ struct HighsLambdaCleanupWorker::Scratch {
   std::vector<HighsInt> colpairs_start, colpairs;
   std::vector<uint8_t> wcol_mark;
   std::vector<HighsInt> wcols;
-  // R42 incremental row update: the mutable rows (fixed support or row
+  // Incremental row update: the mutable rows (fixed support or row
   // pair), the distinct model columns of their fixed entries with the
   // rows using each (rows ascending), the node-solution value of each such
   // column and the local row bounds of each row-pair row at the last
@@ -259,7 +259,7 @@ static void pairValuesIncremental(
     sc.inc_cols.clear();
     std::vector<std::pair<HighsInt, HighsInt>> refs;  // (column, ref)
     std::vector<HighsInt> refpos;  // entry in the row (row refs), else -1
-    // The referenced columns are kept in ascending order (R78), so the
+    // The referenced columns are kept in ascending order, so the
     // per-call scan reads the solution and the bounds in address order;
     // which pairs a change marks does not depend on the order.
     auto ref = [&](HighsInt c, HighsInt r, HighsInt p = -1) {
@@ -1023,7 +1023,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       sc.v1.clear();
       sc.v2.clear();
       // One pass: read the node's bound and compare it with the applied
-      // one (R40; the gather into scratch arrays was a second pass).
+      // one (the gather into scratch arrays was a second pass).
       const double* const dl = localdom.col_lower_.data();
       const double* const du = localdom.col_upper_.data();
       double* const al = worker.applied_lb.data();
@@ -1038,7 +1038,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         al[c] = l;
         au[c] = u;
       };
-      // R78: runs of cleanup columns over consecutive model columns,
+      // Runs of cleanup columns over consecutive model columns,
       // compared two at a time (bitwise equal and not NaN, the scalar
       // test); a pair with any difference goes through boundCol in
       // ascending order, so the edit list is the scalar loop's.
@@ -1133,7 +1133,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       const char* e = std::getenv("HBS_LAMBDA_CLEANUP_NONCAND_W");
       return e ? std::atof(e) : 1.1;
     }();
-    // Incremental weight pass (R42, bitwise): with the fast lane and the
+    // Incremental weight pass (bitwise): with the fast lane and the
     // incremental pair values, w and applied_cost hold the previous pass's
     // weights, and only the columns of pairs re-evaluated since then can
     // change.  Each such column is re-summed over its own pairs in
@@ -1270,7 +1270,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     if (rl != -kHighsInf) rl -= shift + tol;
     if (ru != kHighsInf) ru -= shift - tol;
   };
-  // Incremental sparse row update (R42, bitwise): a mutable row's sides
+  // Incremental sparse row update (bitwise): a mutable row's sides
   // depend only on the node-solution values of its fixed entries and, for
   // a row-pair row, its local row bounds.  With applied_rl / applied_ru
   // holding the last sparse update's sides (rows_valid), only the rows

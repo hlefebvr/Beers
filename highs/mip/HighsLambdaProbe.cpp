@@ -253,7 +253,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   const HighsInt np = md.numComplementarityPairs();
   std::vector<std::pair<HighsInt, HighsInt>> cand;  // (pair, dual column)
   const bool dual_first = lambdaProbeDualFirst();
-  // R68: a node whose domain is the last scan's plus later (tightening)
+  // A node whose domain is the last scan's plus later (tightening)
   // stack entries skips the pairs that scan ruled out by a tightness rule:
   // they are ruled out here again, so the candidates and their order are
   // those of the full scan.

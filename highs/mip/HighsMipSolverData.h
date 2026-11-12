@@ -1094,8 +1094,8 @@ struct HighsMipSolverData {
   // The row-pair activity sum of complementarityPairValue (before the row
   // clamp): sum_k a_k * colVal(col_k) in row order.  `row_activity` above
   // passes a value computed by this function for the same (row, colvalue,
-  // clampdom), e.g. cached because no input of the sum changed (R34,
-  // HBS_LAMBDA_CLEANUP_PV_INCR); the result is then bitwise the same.
+  // clampdom), e.g. cached because no input of the sum changed
+  // (HBS_LAMBDA_CLEANUP_PV_INCR); the result is then bitwise the same.
   double complementarityRowActivity(HighsInt row,
                                     const std::vector<double>& colvalue,
                                     const HighsDomain* clampdom) const;
@@ -1106,7 +1106,7 @@ struct HighsMipSolverData {
   bool complementarityFeasible(const std::vector<double>& colvalue,
                                HighsInt* num_violated = nullptr,
                                double* max_violation = nullptr) const;
-  // complementarityFeasible's verdict when no count is requested (R78):
+  // complementarityFeasible's verdict when no count is requested:
   // the same pair tests, with a row pair's activity sum skipped when its
   // dual alone already rules out a violation.
   bool complementarityVerdict(const std::vector<double>& colvalue) const;

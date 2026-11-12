@@ -33,7 +33,7 @@ occur and be charged.  The control arm then sets the policy rate so that
 the root PADM's first-alternation probe clamp falls between that 1st block
 solve's factor work and its full work: the factor-only measure would let
 it finish, the scan term must stop it, within one iteration of the clamp.
-(R95, replacing T1's per-iteration pricing floor that R89 dropped:
+(This replaced a per-iteration pricing floor, measured and dropped:
 docs/measured_negatives.md.)
 
 Mode `wall`: wall mode (HBS_DETERMINISTIC=0) node PADM with and without an

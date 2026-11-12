@@ -41,14 +41,14 @@ constexpr double kBuildTicksPerPolicyTick = 64.0;
 // nonzeros) charged 1.4e6 factor ticks per second of wall, so a node-PADM
 // solve ran 109618 iterations (165 s) on a 14.5 s budget.  Charging the
 // entries the kernels visit measures that work instead of guessing it per
-// iteration: R95 timed every PADM block solve on seven instances
-// (metalgearray, -t 120); the purely scan-bound nw04 block costs 1.23 ns
-// per entry, i.e. 0.26 policy ticks at det_ticks_per_sec() = 2.1e8, and
+// iteration: timing every PADM block solve on seven instances
+// (metalgearray, -t 120, 2026-11), the purely scan-bound nw04 block costs
+// 1.23 ns per entry, i.e. 0.26 policy ticks at det_ticks_per_sec() = 2.1e8, and
 // 0.25 puts that block at 2.05e8 work per wall second, the policy rate.
 // Over all blocks the work/wall spread is flat for 0.25-0.5 (log-sd 0.91
 // against 1.71 without the term).  Ordinary blocks get +2-50 % (scan/factor
 // 0.1-1.9 x 0.25); the sprint02 root 1st block is charged 2.3e8 per wall
-// second, about the Mac wall equivalent R89 measured, below its probe clamp.
+// second, about its measured Mac wall equivalent, below its probe clamp.
 // (measurement: docs/determinism.md)
 constexpr double kPolicyTicksPerScanEntry = 0.25;
 

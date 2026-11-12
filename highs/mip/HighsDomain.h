@@ -480,7 +480,7 @@ class HighsDomain {
     // col -> the row pairs complMarkRowPairsForCol marks, in its order: the
     // pairs where col is lam, then the pairs of each row of col's column
     // (matrix order).  Built from the same matrix as colTouchesRowPair; a
-    // row pair has one row, so the list has no repeats (R66: the walk over
+    // row pair has one row, so the list has no repeats (the walk over
     // the column's rows was up to 16 % of the probe's apply + undo).
     std::vector<HighsInt> markStart, markEntry;
   };
@@ -508,12 +508,12 @@ class HighsDomain {
   // Every stack entry at a position >= this was pushed after the last call
   // that could clear dirty flags (propagateComplementarity, an adjacency
   // rebuild): the marks its bound change made are all still set, so undoing
-  // it would mark nothing new and backtrack() skips its marks (R66).  Set to
+  // it would mark nothing new and backtrack() skips its marks.  Set to
   // the stack size when such a call returns; lowered with the stack when it
   // shrinks (whatever is pushed above the new top comes after that call).
   HighsInt complMarksLivePos_ = 0;
 
-  // Anchored scans of long model rows (R68).  A model row of at least
+  // Anchored scans of long model rows.  A model row of at least
   // kAnchoredRowMinLen entries whose scanned sides each have exactly one
   // infinite contribution deduces only on those entries, yet propagate()
   // walked the whole row for them and for its capacity threshold (on
@@ -784,7 +784,7 @@ class HighsDomain {
 
   const std::vector<HighsInt>& getChangedCols() const { return changedcols_; }
 
-  // Watch the current stack size (R68): stackWatchIntact() stays true while
+  // Watch the current stack size: stackWatchIntact() stays true while
   // the stack never shrinks below it and is not rewritten, i.e. while the
   // domain is the watched state plus later stack entries, each of which
   // only tightens a bound.  One watch per domain (the lambda probe's).
