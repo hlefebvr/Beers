@@ -78,7 +78,7 @@ rows, inside and outside the probe, and by plain MIPs.
 `HBS_PROP_ROW_SKIP_SHADOW=1` evaluates the test without skipping and counts
 entries it would have skipped that the full computation accepted.
 
-### `HBS_PROP_ROW_SKIP_REL`: the relative-improvement clause (R38)
+### The relative-improvement clause of the pre-test (2026-10, no switch since 2026-11)
 
 For a continuous column with two finite bounds `adjustedUb` / `adjustedLb`
 accept a candidate only if it improves the bound by at least 30 % of the
@@ -93,7 +93,27 @@ of the double quotient that `adjustedUb/Lb` compare against 0.3.  Integral
 columns and columns with an infinite bound keep the range test only.  On
 OR10x250-0.50_2.dat-50 (seed 0) it cut the probe's entries that reach the
 HighsCDouble path from 17.4M to 12.5M; the shadow (which evaluates the whole
-test) found 0 mismatches in 1.12G tests over the R38 instances.
+test) found 0 mismatches in 1.12G tests over the ten instances of that
+measurement.
+
+### The one-infinity pre-test (2026-10, no switch since 2026-11)
+
+A side with exactly one infinite contribution can deduce only on that entry:
+its column's bound on the side of the infinite contribution is infinite, so
+the candidate `c = (side - finite activity) / a_j` tightens the opposite
+bound. **Contract:** the entry is skipped only when `adjustedUb` /
+`adjustedLb` would reject `c`. An upper-bound candidate is rejected when
+`c + 1000 feastol >= ub` (continuous; `lb` is `-inf`, so neither the snap nor
+the relative rule applies first) or `floor(c + feastol) >= ub` (integral),
+which `c >= ceil(ub) - feastol` guarantees; a lower-bound candidate
+symmetrically. `c` is evaluated in double from the renormalized activity, and
+the margin of `1e-12` times `(|side| + |activity|) / |a_j|`, `|c|`, the bound
+and 1 is orders of magnitude above the rounding of that evaluation, of the
+HighsCDouble candidate and of the comparisons in `adjustedUb/Lb`. The sole
+deduction such a side can make is therefore emitted exactly when it was
+before. `HBS_PROP_ROW_SKIP_SHADOW` shadows it with the range pre-test
+(`[prop-row-inf-skip-shadow]`; skips 89-100 % of tested candidates, 0
+mismatches on six pair-tree instances).
 
 ### `HBS_PROP_FUSED_CAPACITY`: capacity threshold in the propagation scan
 
@@ -110,7 +130,7 @@ are unchanged.
 `HBS_PROP_FUSED_CAPACITY_SHADOW=1` recomputes after every fused scan, keeps
 the recomputed value and counts bitwise differences.
 
-### `HBS_PROP_ROW_BOTH`: both sides of a row in one scan (R38)
+### Both sides of a row in one scan (`propagateRowBoth`, no switch since 2026-11)
 
 The dual-block rows are mostly equalities (stationarity), and a queued
 equality usually propagates both sides: `propagate()` then read the row
@@ -125,7 +145,62 @@ is requested exactly when the separate upper call would have requested it
 same expression over the same entries in the same order.  The activity
 renormalizations and side conditions are evaluated in the original order.
 Rows with more than one infinite contribution on a side, and every row while
-a shadow runs, keep the separate calls.
+a shadow runs, keep the separate calls; the shadows therefore check the
+one-scan path against the per-side scans (`hbs_lambda_probe_propagation_identity`
+compares the shadow arms with the default arm).
+
+### Anchored scans of long rows (2026-10)
+
+A model row of at least 1024 entries whose scanned sides each have exactly
+one infinite contribution deduces only on those entries, yet the full scan
+walked the whole row for them and for its capacity threshold (on
+sp98ic_0_100 one 11405-entry row took 96 % of the probe's scanned entries
+and never deduced anything). For such a row the domain keeps, per anchor
+state (stack size `q`, taken just below the last branching), the row's
+capacity threshold, a witness column (an unfixed entry attaining it) and its
+infinite contributions per side (`HighsDomain::AnchoredRow`). **Contract:** a
+later scan at stack size `T`, with the stack never below `q` in between,
+differs from the anchor state only in the columns of `stack[q, T)`. The
+threshold is the anchor's maximum extended by those entries (a maximum, so
+exact and order-free, while the witness is not among them), and the single
+infinite entry of each scanned side is found among the anchor's and those
+entries and handed to `propagateRowUpper` / `propagateRowLower` as a
+one-entry row, which runs that entry's code of the full scan. Anything else
+(no valid anchor, the witness changed, more than two infinite entries at the
+anchor, a candidate count other than one, a delta walk over a quarter of the
+row) scans the row in full and re-anchors it. The contract holds only while
+every bound write goes through the domain-change stack (`doChangeBound`),
+which is also what lets an anchor survive `backtrack()` to an empty stack.
+`HBS_PROP_ROW_ANCHOR_SHADOW=1` compares every anchored lookup with a full scan
+(`[prop-row-anchor-shadow] lookups / mismatches`; assert-enabled builds always
+check); ctest `hbs_policy_gate_anchor` runs it on nexp-150-20-8-5_0_100
+(300 nodes, every lookup equal, solve unchanged). sp98ic_0_100 at 300 nodes:
+8553 lookups, 0 mismatches.
+
+### Reuse of the last candidate scan (2026-10)
+
+With the dual-first pre-filter on, the probe records the pairs a candidate
+scan left open and watches the domain-change stack (`HighsDomain::
+watchStack`). **Contract:** while `stackWatchIntact()` holds, the domain is the
+scanned one plus later stack entries, each of which only tightens a bound, so
+a pair the scan ruled out by a tightness rule (dual at zero, primal side
+closed) is ruled out again; the next scan visits only the recorded open
+pairs, and the candidates and their order are those of a full scan. The
+watch is void once the stack shrinks below its position or is rewritten. The
+probe counters and fingerprint of `HBS_LAMBDA_PROBE_STATS` are unchanged by
+it (`hbs_lambda_probe_propagation_identity`, dual-first off arm).
+
+### Survivor skip (2026-11, constants)
+
+A candidate that survived a deep probe at an ancestor carries a mark (its age
+in generations, 1..250). **Contract:** in a descendant (its domain-change
+stack extends the stack the marks were set at), while deep probing is costly
+here (mean deep work per deep probe >= 128), a marked candidate is not probed
+and keeps its mark, aged by one; in a node's re-evaluation after a pin round
+marked candidates are carried unchanged. A skipped candidate can only be a
+missed pin, never a wrong one: the skip changes the search, not its
+soundness. `[lambda-probe-stats]` counts the skips (`survivor-skips`), and
+ctest `hbs_policy_gate_survivor` requires them on general20-20-20-20-20-2.
 
 ### `HBS_LAMBDA_PROBE_DUAL_FIRST`: activity-free candidate pre-filter
 
@@ -144,8 +219,8 @@ All on a Mac (arm64, 8 cores) on 2026-10-15/16, `-t 300 -j 1 -r lp-lp
 The machine was shared with other jobs (load average 14-150 during the
 runs), so the timings below are local diagnostics, not a benchmark claim.
 
-**Identity.** Arms: all gates on (default), all three off, row-skip shadow,
-fused-capacity shadow. Compared: status, primal and dual bound, nodes, LP
+**Identity.** Arms (2026-10-15/16, when the gates were switches): all gates
+on (default), all three off, row-skip shadow, fused-capacity shadow. Compared: status, primal and dual bound, nodes, LP
 iterations, synthetic ticks and every `HBS_LAMBDA_PROBE_STATS` counter
 including the order-sensitive probe fingerprint.
 

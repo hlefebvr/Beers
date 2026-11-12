@@ -219,13 +219,13 @@ highs-bilevel -i model --highs-option mip_complementarity_branching_point=face \
 | `face` | the face-canonical point at every pair-branching node with an Optimal node LP outside heuristic dives | skipped |
 | `auto` | decides once per solve, at the first tree branching, between `node` and `face` | skipped when on |
 
-The option `mip_complementarity_branching_point` is empty by default, which reads the
-legacy switch `HBS_FACE_CANON` (unset = `auto`); [solver_options.md](solver_options.md)
-lists its values and the selector's rules. With `node`, every policy receives exactly the
+The option `mip_complementarity_branching_point` is empty by default, which means `auto`
+(or `node` under the environment off switch `HBS_FACE_CANON=0`).
+[solver_options.md](solver_options.md) lists the selector's rules (constants). With `node`, every policy receives exactly the
 inputs it received before strategies existed.
 
 **What the strategy decides and what it does not.** `prepare()` returns a point (or none)
-and the cleanup behaviour for it (`kRun`, `kSkip`, `kRunUnranked`). The engine keeps the
+and the cleanup behaviour for it (`kRun`, `kSkip`). The engine keeps the
 rest:
 
 - It ignores an unusable point (wrong size, a non-finite entry) and builds the candidates
@@ -250,24 +250,30 @@ The strategy reaches the LP only through `HighsComplBranchPointLp`, which the en
 implements over the node relaxation (`HighsLpRelaxation::faceCanonicalPoint`).
 
 **The face-canonical point and its tolerances.** The face is identified from the node LP's
-approximate duals: every column whose reduced cost exceeds `HBS_FACE_CANON_DTOL` (1e-7) in
+approximate duals: every column whose reduced cost exceeds the dual tolerance 1e-7 in
 absolute value is fixed at its value, every row whose dual exceeds it is fixed at its
 activity, integer columns stay fixed. The face LP minimises a hashed generic objective (pair
-duals pushed towards their finite bound, `HBS_FACE_CANON_EPS` = 1e-3 times a hashed weight on
-every column) over those bounds. Its point is accepted only if it solved Optimal and its
+duals pushed towards their finite bound, 1e-3 times a hashed weight on
+every column; both constants) over those bounds. Its point is accepted only if it solved Optimal and its
 node objective is at most `obj0 + 1e-6 (1 + |obj0|)`. Generic weights make ties on the face
 unlikely but do not guarantee a unique minimiser. The point is unique only up to the face
-identification (a reduced cost near `DTOL` may put a column in or out of the face) and up to
+identification (a reduced cost near the tolerance may put a column in or out of the face) and up to
 the LP tolerances. `HBS_FACE_CANON_CHECK=1` measures what is achieved: it re-solves every
-face LP cold, from a slack basis, and records the largest relative point difference and
-objective difference between the warm and cold solves in the `[face-canon]` summary
-(`HBS_FACE_CANON_STATS=1`).
+face LP cold, from a slack basis, and records the largest relative point difference
+between the warm and cold solves in the `[face-canon]` end-of-solve line
+(`HBS_FACE_CANON_STATS=1`, printed through the solver log, summed over every search).
 
 **Writing one.** Register a factory with `ComplementarityBranchingPointRegistry::
 registerStrategy(name, description, factory)` (same naming rules as policies; the built-ins
 cannot be replaced) and select it by name. One instance exists per `HighsSearch`, alongside
 the policy. A strategy's per-solve state belongs in `ctx.solve_state`, which every search of
-the solve shares. `check/bilevel/TestComplementarityBranching.cpp` (`compl-branching-point-*`)
+the solve shares. The searches of the parallel tree (the default at `-j >= 2`) run
+concurrently, so a strategy reads and writes that state only while holding
+`ctx.solve_state.mutex`. The built-in `auto` takes its decision under it: the first search to
+reach an eligible branching node decides (at `-j 1` and in the async tree's serial pre-phase
+that node is fixed; between racing workers it depends on timing, like the async tree itself).
+Statistics are the engine's: `outcome()` is informative only, and the face-LP counters are
+tallied per node and summed per solve (`HighsMipSolverData::compl_branch_point_stats_`). `check/bilevel/TestComplementarityBranching.cpp` (`compl-branching-point-*`)
 wraps the built-ins to check activation, the point the policy sees, and the fallbacks: a
 wrong-size point, a non-finite point, a false "resolves every pair" claim and a failing
 (unbounded) face LP.

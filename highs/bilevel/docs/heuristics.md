@@ -42,7 +42,7 @@ solver.solve(options);
 | `kRoot` | inside the root heuristic pass (`RootHeuristicPass::run`) on the first root LP point, once per solve. `RootSlot::kFirst` runs **before every built-in engine** (ahead of the completion); `kLast` runs **after the alternate-seed pass and its budget check, before the PADM lanes join** (and so before DVS seeded). Several heuristics in one slot run in **registration order**. | on |
 | `kRootDone` | inside the end-of-root **second** pass, which only runs when root separation moved the root point and no incumbent exists (same slots). If the first-LP call point never fired, the late first pass takes both bits. | off |
 | `kRootSepaRound` | after a root separation round, while no incumbent exists, sharing the round's ONE candidate vector and ONE `inject_best` with the built-in completion lane (so neither can overwrite or disarm the other's point); skipped once the shared root pool is spent (read, never charged). Each heuristic has a cumulative sepa pool of one call cap (`time_cap`) over all rounds. | off |
-| `kNode` | at published node LP points, after node PADM and node rounding, on the heuristic's **own** node budget (see below): `node_freq`, `node_min_depth`, optional exponential `backoff` after two dry runs, its own warm-up `node_start`. | off |
+| `kNode` | at published node LP points, after node PADM, on the heuristic's **own** node budget (see below): `node_freq`, `node_min_depth`, optional exponential `backoff` after two dry runs, its own warm-up `node_start`. | off |
 
 **Node cadence.** The MIP publishes a node LP point every K-th evaluated open node
 (`HIGHS_USERSOL_NODE_FREQ`). *Built-in cadence:* when the built-in node engines are on

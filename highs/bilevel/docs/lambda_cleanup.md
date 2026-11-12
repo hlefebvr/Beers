@@ -267,8 +267,8 @@ every candidate's cleaned dual is 0 and the product rank silently falls back
 to the raw pick -- and on air04 raw branching needs 3-8k nodes against
 ~300 with the cleanup.
 
-The warm pinlp cleanup lane (cost edits -> primal phase 2 from the previous
-vertex) lands there far more often than the native perturbed dual simplex:
+The warm pinlp cleanup lane of the PR #49 node-LP engine (cost edits ->
+primal phase 2 from the previous vertex) lands there far more often than the native perturbed dual simplex:
 42-50% of air04 calls vs 28-34% native, 19% of ic97 calls vs 1.5%.  The
 native solver did not pick better vertices by any per-call property R13
 could find (mass, support, pick agreement); its random cost perturbation
@@ -287,7 +287,7 @@ Seeds 0-4, `-t 120` (ic97 `-t 600`), medians (nodes, B&B s):
 
 Neutral within seed noise on enigma-0.5, 2AP05-1, general30-30-10-20-20-2,
 xuLarge1000-1, OR5x250-0.25_2.dat-50 and ex9_0_100.  Rejected on the way:
-lane perturbation variants (`HBS_PIN_CLEANUP_PERTURB=2` on all sizes,
+lane perturbation variants of the PR #49 engine (`HBS_PIN_CLEANUP_PERTURB=2` on all sizes,
 `HBS_PIN_PERTURB_ZEROCOST=0`, dual method), the min-mass secondary
 (`HBS_PIN_CLEANUP_SECONDARY=1/3`), a native-like (1+r_j)-weighted face
 objective and handing every engine optimum to the native solver: air04
@@ -330,5 +330,4 @@ seed.  **The default stays 1.1** (owner decision 2026-11-10): it has the
 campaign-scale measurement base (every pin campaign since R13, the PR #53
 lungo numbers), and pg5's gap is the one seed-robust cost, recorded in
 `measured_negatives.md`.  Multi-seed tables:
-`~/benchmarks/pin-node-lp-20261018/reports/R89-policy-bisect.md` and
-`R92-review-PR53.md`.
+pin-node-lp reports `R89-policy-bisect` and `R92-review-PR53` (2026-11).

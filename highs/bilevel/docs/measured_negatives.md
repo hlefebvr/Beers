@@ -179,7 +179,7 @@ completion has one seed, the supplied leader, with the whole cap; the HPR fallba
 **A per-iteration pricing floor on PADM block work loses on the native node-LP tree
 (R89, dropped).** T1 (2026-10-19) charged every PADM LP block solve max(factor work,
 iterations x 0.5 x nnz(A)) because native ticks leave PRICE/CHUZC free and a wide block
-(nw04-0.100000, 37 x 87482) ran 165 s on a 14.5 s node budget under `HBS_PIN_NODE_LP=1`.
+(nw04-0.100000, 37 x 87482) ran 165 s on a 14.5 s node budget under the PR #49 node-LP engine (`HBS_PIN_NODE_LP=1`, PR #49 only).
 Shipped in PR #53 without the pin engine, the floor overcharged ordinary blocks: the
 nursesched-sprint02_0_100 root PADM 1st block (211k nonzeros) costs 0.30 wall-ticks per
 nonzero per iteration, the floor charged 0.5, the first-alternation probe clamp interrupted
@@ -189,14 +189,14 @@ nw04 the floor drained the node-PADM pool (2 successful runs instead of 18 on se
 the 300 s gap was 1.94 / 1.38 / 5.76x base on 3 of 5 seeds (ALL minus the floor 0.96x
 geomean). It moved no OR, interKP or control result. A pricing charge must track wall
 on wide blocks without exceeding it on ordinary ones; a fixed per-nonzero floor does not
-(`~/benchmarks/pin-node-lp-20261018/reports/R89-policy-bisect.md`, docs/determinism.md).
+(pin-node-lp report `R89-policy-bisect`, 2026-11, docs/determinism.md).
 Why the floor was wrong: it charged every iteration as if PRICE touched all of A at a
 fixed 0.5 ticks per nonzero, but row-wise PRICE touches only the support rows, so a
 hyper-sparse block was billed for work it never did, and the 0.5 itself is above the
 measured 0.25-0.31 policy ticks per visited entry. R95 replaced it with a count of the
 entries PRICE, CHUZC and CHUZR actually visit (HEkk scan work, x 0.25); see
 docs/determinism.md, "PADM block solves: PRICE/CHUZC/CHUZR scan work", and
-`~/benchmarks/pin-node-lp-20261018/reports/R95-padm-ticks.md`.
+pin-node-lp report `R95-padm-ticks` (2026-11-10).
 
 **The honest PADM measure costs nw04-0.100000 gap; accepted (R95).** With scan work charged,
 node PADM on nw04 (37 x 87482 1st block) spends what its 2 % node pool (6 s at `-t 300`)
