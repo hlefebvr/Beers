@@ -993,8 +993,10 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
       return true;
     }
     lc_ok = lc_res == HighsLambdaCleanup::Result::kCleaned;
-    if (lambdaCleanupSharePairValues())
-      lc_pv = lambdaCleanupPairValues(lambdaCleanupWorker_, sol);
+    // The candidate loop reads the pair values run() computed at the same
+    // point and domain instead of evaluating every pair again (bitwise the
+    // same values).
+    lc_pv = lambdaCleanupPairValues(lambdaCleanupWorker_, sol);
     if (lc_ok && lp->getFractionalIntegers().empty() &&
         lp->unscaledPrimalFeasible(lp->getStatus())) {
       // Gap-zero incumbent hunt: if the cleaned duals resolve every pair,

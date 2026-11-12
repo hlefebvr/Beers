@@ -1534,23 +1534,17 @@ constexpr double kPropRowSkipRel = 1e-12;
 // True when entry (val, column bounds [lb, ub]) of a row with slack `slack`
 // cannot yield an accepted bound change; `rowmargin` is kPropRowSkipRel
 // times the magnitudes of the row side and its activity.
-// HBS_PROP_ROW_SKIP_REL -- the pre-test also applies adjustedUb / adjustedLb's
-// relative-improvement rule for continuous columns with two finite bounds:
-// a candidate bound is accepted only if it moves the bound by at least 30 %
-// of the range ub - lb, and the move is slack / |a_j|.  A move above
-// 0.7 (1 + 1e-9) of the range (on the margin-reduced slack, and above
-// epsilon so the snap to the opposite bound cannot apply) leaves a relative
-// improvement below 0.3 - 7e-10 and is rejected there.
-bool propRowSkipRel() {
-  static const bool on =
-      highs::bilevel::util::hbs_env_on("HBS_PROP_ROW_SKIP_REL", true);
-  return on;
-}
+// The pre-test also applies adjustedUb / adjustedLb's relative-improvement
+// rule for continuous columns with two finite bounds: a candidate bound is
+// accepted only if it moves the bound by at least 30 % of the range ub - lb,
+// and the move is slack / |a_j|.  A move above 0.7 (1 + 1e-9) of the range
+// (on the margin-reduced slack, and above epsilon so the snap to the
+// opposite bound cannot apply) leaves a relative improvement below
+// 0.3 - 7e-10 and is rejected there.
 constexpr double kPropRowSkipRelImprove = 0.7 * (1.0 + 1e-9);
 inline bool propRowEntryCannotTighten(double val, double lb, double ub,
                                       bool integral, double slack,
-                                      double rowmargin, double epsilon,
-                                      bool relrule) {
+                                      double rowmargin, double epsilon) {
   const double a = std::fabs(val);
   const double margin =
       rowmargin +
@@ -1564,12 +1558,11 @@ inline bool propRowEntryCannotTighten(double val, double lb, double ub,
   const double s = slack - margin;
   if (!(s > a * epsilon)) return false;
   if (s >= range) return true;
-  return relrule && !integral && range != kHighsInf &&
+  return !integral && range != kHighsInf &&
          s > kPropRowSkipRelImprove * range;
 }
 
-// HBS_PROP_ROW_INF_SKIP -- the same kind of pre-test for a side with one
-// infinite contribution, where only that entry can deduce: its column's
+// The same kind of pre-test for a side with one infinite contribution, where only that entry can deduce: its column's
 // bound on the side of the infinite contribution is infinite, so the
 // candidate (side - finite activity) / a_j tightens the opposite bound.  An
 // upper-bound candidate c is rejected by adjustedUb when c + 1000 feastol
@@ -1585,11 +1578,6 @@ inline bool propRowEntryCannotTighten(double val, double lb, double ub,
 // one-infinity side can make is therefore emitted exactly when it was
 // before.  Shadowed by HBS_PROP_ROW_SKIP_SHADOW like the range pre-test.
 namespace {
-bool propRowInfSkip() {
-  static const bool on =
-      highs::bilevel::util::hbs_env_on("HBS_PROP_ROW_INF_SKIP", true);
-  return on;
-}
 struct PropRowInfSkipShadow {
   std::atomic<int64_t> tests{0}, skips{0}, mismatches{0};
   ~PropRowInfSkipShadow() {
@@ -1678,15 +1666,13 @@ HighsInt HighsDomain::propagateRowUpper(const HighsInt* Rindex,
   HighsInt numchgs = 0;
   const PropRowSkip skipmode =
       ninfmin == 0 ? propRowSkipMode() : PropRowSkip::kOff;
-  // HBS_PROP_ROW_INF_SKIP: the one-infinity side's pre-test (shadowed with
-  // the range pre-test)
+  // The one-infinity side's pre-test (shadowed with the range pre-test).
   const PropRowSkip infskipmode =
-      ninfmin == 1 && propRowInfSkip() ? propRowSkipMode() : PropRowSkip::kOff;
+      ninfmin == 1 ? propRowSkipMode() : PropRowSkip::kOff;
   const double skipslack = Rupper - double(minactivity);
   const double skiprowmargin =
       kPropRowSkipRel * (std::fabs(Rupper) + std::fabs(double(minactivity)));
   const double skipeps = mipsolver->mipdata_->epsilon;
-  const bool skiprel = propRowSkipRel();
   for (HighsInt i = 0; i != Rlen; ++i) {
     if (capacity) {
       // recomputeCapacityThreshold's loop body, fused (see HBS_PROP_FUSED_CAPACITY)
@@ -1703,7 +1689,7 @@ HighsInt HighsDomain::propagateRowUpper(const HighsInt* Rindex,
       wouldskip = propRowEntryCannotTighten(
           Rvalue[i], col_lower_[Rindex[i]], col_upper_[Rindex[i]],
           mipsolver->isColIntegral(Rindex[i]), skipslack, skiprowmargin,
-          skipeps, skiprel);
+          skipeps);
       if (wouldskip && skipmode == PropRowSkip::kOn) continue;
     }
     const HighsInt numchgsbefore = numchgs;
@@ -1782,15 +1768,13 @@ HighsInt HighsDomain::propagateRowLower(const HighsInt* Rindex,
   HighsInt numchgs = 0;
   const PropRowSkip skipmode =
       ninfmax == 0 ? propRowSkipMode() : PropRowSkip::kOff;
-  // HBS_PROP_ROW_INF_SKIP: the one-infinity side's pre-test (shadowed with
-  // the range pre-test)
+  // The one-infinity side's pre-test (shadowed with the range pre-test).
   const PropRowSkip infskipmode =
-      ninfmax == 1 && propRowInfSkip() ? propRowSkipMode() : PropRowSkip::kOff;
+      ninfmax == 1 ? propRowSkipMode() : PropRowSkip::kOff;
   const double skipslack = double(maxactivity) - Rlower;
   const double skiprowmargin =
       kPropRowSkipRel * (std::fabs(Rlower) + std::fabs(double(maxactivity)));
   const double skipeps = mipsolver->mipdata_->epsilon;
-  const bool skiprel = propRowSkipRel();
   for (HighsInt i = 0; i != Rlen; ++i) {
     if (capacity) {
       // recomputeCapacityThreshold's loop body, fused (see HBS_PROP_FUSED_CAPACITY)
@@ -1807,7 +1791,7 @@ HighsInt HighsDomain::propagateRowLower(const HighsInt* Rindex,
       wouldskip = propRowEntryCannotTighten(
           Rvalue[i], col_lower_[Rindex[i]], col_upper_[Rindex[i]],
           mipsolver->isColIntegral(Rindex[i]), skipslack, skiprowmargin,
-          skipeps, skiprel);
+          skipeps);
       if (wouldskip && skipmode == PropRowSkip::kOn) continue;
     }
     const HighsInt numchgsbefore = numchgs;
@@ -1871,19 +1855,15 @@ HighsInt HighsDomain::propagateRowLower(const HighsInt* Rindex,
   return numchgs;
 }
 
-// HBS_PROP_ROW_BOTH (default on): a row whose two sides both propagate is
-// scanned once.  The per-entry code of each side is that of
+// A row whose two sides both propagate is scanned once.  The per-entry code of each side is that of
 // propagateRowUpper / propagateRowLower; the sides read the same column
 // bounds (deductions are applied after the scan), the capacity threshold is
 // the same expression over the same entries in the same order, and the
 // lower side's deductions are written behind the upper side's in entry
 // order.  The output array, its counts and the threshold are therefore those
-// of the two separate calls.
-static bool propRowBothEnabled() {
-  static const bool on =
-      highs::bilevel::util::hbs_env_on("HBS_PROP_ROW_BOTH", true);
-  return on;
-}
+// of the two separate calls.  The separate calls remain for the shadow
+// instruments (HBS_PROP_ROW_SKIP_SHADOW, HBS_PROP_FUSED_CAPACITY_SHADOW),
+// which therefore also check this identity.
 
 void HighsDomain::propagateRowBoth(
     const HighsInt* Rindex, const double* Rvalue, HighsInt Rlen, double Rupper,
@@ -1901,10 +1881,8 @@ void HighsDomain::propagateRowBoth(
   assert(mode != PropRowSkip::kShadow);
   const bool skipup = ninfmin == 0 && mode == PropRowSkip::kOn;
   const bool skiplo = ninfmax == 0 && mode == PropRowSkip::kOn;
-  const bool infskipup =
-      ninfmin == 1 && mode == PropRowSkip::kOn && propRowInfSkip();
-  const bool infskiplo =
-      ninfmax == 1 && mode == PropRowSkip::kOn && propRowInfSkip();
+  const bool infskipup = ninfmin == 1 && mode == PropRowSkip::kOn;
+  const bool infskiplo = ninfmax == 1 && mode == PropRowSkip::kOn;
   const double upslack = Rupper - double(minactivity);
   const double upmargin =
       kPropRowSkipRel * (std::fabs(Rupper) + std::fabs(double(minactivity)));
@@ -1912,7 +1890,6 @@ void HighsDomain::propagateRowBoth(
   const double lomargin =
       kPropRowSkipRel * (std::fabs(Rlower) + std::fabs(double(maxactivity)));
   const double skipeps = mipsolver->mipdata_->epsilon;
-  const bool skiprel = propRowSkipRel();
   HighsDomainChange* lobuf = boundchgs + Rlen;
   HighsInt nu = 0, nl = 0;
   for (HighsInt i = 0; i != Rlen; ++i) {
@@ -1928,7 +1905,7 @@ void HighsDomain::propagateRowBoth(
     const bool integral = (skipup || skiplo) && mipsolver->isColIntegral(col);
     // upper side (propagateRowUpper's loop body)
     if (!(skipup && propRowEntryCannotTighten(val, lb, ub, integral, upslack,
-                                              upmargin, skipeps, skiprel))) {
+                                              upmargin, skipeps))) {
       const double actcontribution = activityContributionMin(val, lb, ub);
       bool take = true;
       HighsCDouble minresact;
@@ -1959,7 +1936,7 @@ void HighsDomain::propagateRowBoth(
     }
     // lower side (propagateRowLower's loop body)
     if (!(skiplo && propRowEntryCannotTighten(val, lb, ub, integral, loslack,
-                                              lomargin, skipeps, skiprel))) {
+                                              lomargin, skipeps))) {
       const double actcontribution = activityContributionMax(val, lb, ub);
       bool take = true;
       HighsCDouble maxresact;
@@ -3459,8 +3436,10 @@ bool HighsDomain::propagate() {
         propRowNumChangedBounds_.assign(
             numproprows, std::make_pair(HighsInt{0}, HighsInt{0}));
 
+        // Both sides in one scan, except under the shadow instruments,
+        // which need the separate per-side scans.
         const bool propRowBoth =
-            propRowBothEnabled() && propRowSkipMode() != PropRowSkip::kShadow &&
+            propRowSkipMode() != PropRowSkip::kShadow &&
             propFusedCapacityMode() != PropFusedCapacity::kShadow;
         auto propagateIndex = [&](HighsInt k) {
           HighsInt i = propagateinds[k];
@@ -3487,7 +3466,7 @@ bool HighsDomain::propagate() {
           // complementarity branching, which tightens row_upper_/row_lower_,
           // propagates to implied column bounds.  These equal the model row
           // bounds for every row that has not been branched on.
-          // HBS_PROP_ROW_BOTH: both sides in one scan (same output)
+          // Both sides in one scan when propRowBoth (same output).
           const bool doupper =
               row_upper_[i] != kHighsInf &&
               (activitymaxinf_[i] != 0 ||

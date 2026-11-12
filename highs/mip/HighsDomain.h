@@ -767,7 +767,7 @@ class HighsDomain {
                              HighsDomainChange* boundchgs,
                              double* capacity = nullptr) const;
 
-  // HBS_PROP_ROW_BOTH: propagateRowUpper and propagateRowLower of one row in
+  // propagateRowUpper and propagateRowLower of one row in
   // a single pass over its entries (ninfmin <= 1, ninfmax <= 1).  Writes the
   // upper side's deductions to boundchgs[0, nup) and the lower side's to
   // boundchgs[nup, nup + nlo), exactly what the two calls write; boundchgs

@@ -1246,14 +1246,13 @@ struct HighsMipSolverData {
   const HighsPseudocost& getPseudoCost() const { return pseudocosts[0]; }
 };
 
-// HBS_LAMBDA_CLEANUP_SHARE_PV (R26): the clamped pair values the last
+// The clamped pair values the last
 // HighsLambdaCleanup::run call on `worker` computed at the node solution
 // `sol` (same vector object) and its local domain, or nullptr.  The caller
 // guarantees the local domain did not change since that call.
 const std::vector<HighsMipSolverData::ComplementarityPairValue>*
 lambdaCleanupPairValues(const HighsLambdaCleanupWorker& worker,
                         const std::vector<double>& sol);
-bool lambdaCleanupSharePairValues();
 // R78: for the pair values lambdaCleanupPairValues returns, one byte per
 // pair, nonzero exactly when the pair passes the branching loop's candidate
 // test (valid and !(violation <= feastol), feastol = mipdata.feastol), or

@@ -84,15 +84,6 @@ bool lambdaCleanupEnabled() {
   return on;
 }
 
-// HBS_LAMBDA_CLEANUP_SHARE_PV (R26, DEFAULT ON): the branching candidate
-// loop reads the pair values run() computed at the same point and domain
-// instead of evaluating every pair again (bitwise the same values).
-bool lambdaCleanupSharePairValues() {
-  static const bool on = highs::bilevel::util::hbs_env_on(
-      "HBS_LAMBDA_CLEANUP_SHARE_PV", true);
-  return on;
-}
-
 bool lambdaCleanupFastLane() {
   static const bool on = highs::bilevel::util::hbs_env_on(
       "HBS_LAMBDA_CLEANUP_FASTLANE", true);
@@ -218,8 +209,9 @@ struct HighsLambdaCleanupWorker::Scratch {
   bool rows_valid = false;
 };
 
-// HBS_LAMBDA_CLEANUP_PV_INCR=1 (R34, default on): incremental row-pair
-// activities in run()'s pair pass (see Scratch).  HBS_LAMBDA_CLEANUP_PV_CHECK=1
+// Incremental pair values in run()'s pair pass (see Scratch), default on.
+// HBS_LAMBDA_CLEANUP_PV_INCR=0 is the full-pass reference of the ctest
+// check_lambda_sparse.py and stays only for it; HBS_LAMBDA_CLEANUP_PV_CHECK=1
 // (diagnostic) recomputes every pair in full and aborts on any bit difference.
 static bool lambdaCleanupPvIncr() {
   static const bool on = highs::bilevel::util::hbs_env_on(
