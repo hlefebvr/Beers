@@ -60,10 +60,8 @@ class HighsComplementarityCuts : public HighsSeparator {
   //   bpc_pooled_      ... that the pool actually accepted (the buffer may
   //                    discard them, and the pool rejects duplicates)
   int64_t ic_root_pooled_ = 0;
-  // R12 dense-cut budget (see the .cpp, denseCutRule): entries of the dense
-  // intersection cuts this separator has pooled, and the dense cuts it
-  // refused for the budget.
-  int64_t dense_nnz_pooled_ = 0;
+  // Dense intersection cuts refused at the root (see the .cpp,
+  // denseCutLength).
   int64_t dense_refused_ = 0;
   int64_t ic_global_ = 0;
   int64_t bpc_emitted_ = 0;
