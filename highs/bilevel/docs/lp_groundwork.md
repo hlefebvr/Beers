@@ -200,6 +200,31 @@ Free-format MPS parsing, unrelated to bilevel except that large instances made i
   files seen so far is under a millisecond.
 - A character-membership table for whitespace scanning (`stringutil.cpp`).
 
+## 9. Dual phase 2 on refuted infeasibility proofs — `HEkk.cpp`, `HEkkDual.{h,cpp}`
+
+Two changes motivated by repeated work on a degenerate LP family (eil33-2
+complementarity-RINS search LPs, R8 2026-10-20). The proof rule changes numerical
+acceptance; the objective-bound change skips only a previously refuted check:
+
+- `HBS_EKK_PROOF_BASIC_NOISE` (default on). A possibly-dual-unbounded step is accepted
+  only with a proof of primal infeasibility, y^T A x >= y^T b with y = e_p^T B^-1. Every
+  basic column other than the leaving one has an exactly zero proof coefficient; the
+  product left 1e-10..3e-8 there, and on a basic column with an infinite bound that alone
+  exceeded `small_matrix_value` and refuted proofs with gaps of 1e3..1e6. Each refutation
+  makes the row taboo and rebuilds, so one infeasible LP ran thousands of rounds. A proof
+  refuted only through such noise-sized entries (`small_matrix_value * max(1, max |proof
+  entry|)`, infinite bound in the entry's direction; finite-bound entries always count) is
+  re-assessed from a once-refined ray: it must then meet the reference criterion.
+  Remaining basic noise still refutes the proof. This deliberately differs from donor
+  `1cec87538`, whose relative noise-mass/gap allowance accepted an exactly feasible
+  LP with a free basic variable equal to 2^31. That rule only excluded points of
+  bounded magnitude, which does not establish infeasibility for unbounded columns.
+  `hbs_unit_ekk_gates` retains the large-basic feasible control and cases where genuine
+  refinement succeeds; the residual-noise case is now refused.
+- `HBS_EKK_OBJBOUND_SAMESTATE` (default on). After a refuted exact objective-bound check,
+  a recheck at the same iteration count and the same updated dual objective is skipped:
+  its result is known. Those rounds re-entered the check up to 61 times per iteration.
+
 ---
 
 ## Auditing this layer

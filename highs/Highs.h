@@ -1499,6 +1499,17 @@ class Highs {
   // Adaptive frozen-randvec guard: latch off frozen tie-break reuse on this
   // instance's resident simplex solver (see HighsLpRelaxation::run).
   void disableFrozenRandvec() { ekk_instance_.disableFrozenRandvec(); }
+  // HBS_EKK_PROOF_BASIC_NOISE / HBS_EKK_OBJBOUND_SAMESTATE counters of the
+  // simplex instance (lifetime; tests and diagnostics).
+  HighsInt proofNoiseVerified() const {
+    return ekk_instance_.proof_noise_verified_;
+  }
+  HighsInt proofNoiseRefused() const {
+    return ekk_instance_.proof_noise_refused_;
+  }
+  HighsInt objectiveBoundSameStateSkips() const {
+    return ekk_instance_.objbound_samestate_skips_;
+  }
   bool frozenRandvecLatchedOff() const {
     return ekk_instance_.frozenRandvecLatchedOff();
   }
