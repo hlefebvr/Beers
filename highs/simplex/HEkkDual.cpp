@@ -29,14 +29,6 @@
 
 using std::fabs;
 
-static bool sameStateSkipEnabled() {
-  static const bool v = [] {
-    const char* p = std::getenv("HBS_EKK_OBJBOUND_SAMESTATE");
-    return !p || std::atoi(p) != 0;
-  }();
-  return v;
-}
-
 HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
   // Initialise control data for a particular solve
   initialiseSolve();
@@ -2969,7 +2961,6 @@ bool HEkkDual::reachedExactObjectiveBound() {
       ekk_instance_.info_.update_count % check_frequency == 0;
 
   if (check_exact_dual_objective_value && exact_obj_bound_misses_ > 0 &&
-      sameStateSkipEnabled() &&
       ekk_instance_.iteration_count_ == last_miss_iteration_ &&
       ekk_instance_.info_.updated_dual_objective_value ==
           last_miss_dual_objective_) {

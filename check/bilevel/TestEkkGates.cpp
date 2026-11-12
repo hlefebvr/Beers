@@ -1,18 +1,15 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  The fork's two native dual-simplex gates (audit item 6):
-///         HBS_EKK_PROOF_BASIC_NOISE (HEkk::proofOfPrimalInfeasibility) and
-///         HBS_EKK_OBJBOUND_SAMESTATE (HEkkDual::reachedExactObjectiveBound).
+/// @brief  The fork's two native dual-simplex rules (audit item 6): the
+///         basic-noise refinement of HEkk::proofOfPrimalInfeasibility and
+///         the same-state skip of HEkkDual::reachedExactObjectiveBound.
 ///
-///         Both knobs are read once per process, so ctest registers this
-///         binary three times (default, each knob 0) and the expectations
-///         below follow the environment.  Proof cases build a bare HEkk on a
-///         hand-made LP and basis, factor it, and pass hand-made multipliers:
-///         a noisy ray of an infeasible LP (accepted only with the gate, and
-///         only through the refined ray) and rays that must be REFUSED in
-///         every configuration -- among them two that a plain "drop the
-///         noise-sized basic entries" rule would have accepted (a feasible
-///         LP, and a large finite bound).
+///         Proof cases build a bare HEkk on a hand-made LP and basis, factor
+///         it, and pass hand-made multipliers: a noisy ray of an infeasible
+///         LP (accepted only through the refined ray) and rays that must be
+///         REFUSED -- among them two that a plain "drop the noise-sized
+///         basic entries" rule would have accepted (a feasible LP, and a
+///         large finite bound).
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -31,11 +28,6 @@
 
 namespace {
 using hbs_test::check;
-
-bool envOn(const char* name) {
-  const char* v = std::getenv(name);
-  return !v || std::atoi(v) != 0;
-}
 
 // Two rows, three columns; column-wise.
 HighsLp makeLp(const std::vector<double>& col_lower,
@@ -183,7 +175,7 @@ const auto kB = HighsBasisStatus::kBasic;
 const auto kU = HighsBasisStatus::kUpper;
 const auto kL = HighsBasisStatus::kLower;
 
-void proofCases(bool gate) {
+void proofCases() {
   // (1) Infeasible LP, noisy ray.  r0: 1000 x1 + 1000 x2 >= 3000 with
   // x1, x2 in [0, 1]; r1: x0 + x1 <= 5, x0 free.  Basis {x0, r0's logical},
   // the logical leaves.  The exact ray e_0 proves infeasibility (gap 1000);
@@ -203,17 +195,15 @@ void proofCases(bool gate) {
     y[1] += -1e-8;
     const HighsInt v0 = f.ekk.proof_noise_verified_;
     const bool proved = f.prove(y, 1, p);
-    check(proved == gate,
-          gate ? "case 1 noisy ray accepted through the refined ray"
-               : "case 1 noisy ray refused without the gate");
-    check(f.ekk.proof_noise_verified_ == v0 + (gate ? 1 : 0),
+    check(proved, "case 1 noisy ray accepted through the refined ray");
+    check(f.ekk.proof_noise_verified_ == v0 + 1,
           "case 1 verification counter");
     // A larger basic entry (1e-5 > 1e-9 x 1000) is not noise: refused.
     y[1] += -1e-5;
     const HighsInt r0 = f.ekk.proof_noise_refused_;
     check(!f.prove(y, 1, p), "case 1b non-noise basic entry refused");
     check(f.ekk.proof_noise_refused_ == r0 &&
-              f.ekk.proof_noise_verified_ == v0 + (gate ? 1 : 0),
+              f.ekk.proof_noise_verified_ == v0 + 1,
           "case 1b refused before any verification");
   }
   // (2) FEASIBLE LP, wrong ray that only the noise drop makes a proof.
@@ -236,9 +226,8 @@ void proofCases(bool gate) {
           "case 2 the plain drop rule would accept this ray");
     const HighsInt r0 = f.ekk.proof_noise_refused_;
     check(!f.prove(y, 1, p), "case 2 wrong ray REFUSED");
-    check(f.ekk.proof_noise_refused_ == r0 + (gate ? 1 : 0),
-          gate ? "case 2 refused by the refined ray"
-               : "case 2 refused by the reference criterion");
+    check(f.ekk.proof_noise_refused_ == r0 + 1,
+          "case 2 refused by the refined ray");
     check(f.ekk.proof_noise_verified_ == 0, "case 2 nothing verified");
   }
   // (3) Large FINITE bound: as case 1 but x0 >= -1e12.  The noise entry
@@ -269,7 +258,7 @@ void proofCases(bool gate) {
     const HighsInt p = f.position(lp.num_col_ + 0);
     std::vector<double> y = f.ray(p);
     y[1] += -1e-4;  // x0 entry -1e-7 <= 1e-9 x 1e6
-    check(f.prove(y, 1, p) == gate, "case 4 badly scaled noisy ray");
+    check(f.prove(y, 1, p), "case 4 badly scaled noisy ray");
   }
   // (5) Rounding that refinement cannot remove.  Free x0 and x3 are basic
   // and sit in all three rows; r1 and r2 are equalities that force
@@ -314,7 +303,7 @@ void proofCases(bool gate) {
       check(!f.prove(y, 1, p),
             "case 5 residual noise refused after refinement");
       check(f.ekk.proof_noise_verified_ == v0 &&
-                f.ekk.proof_noise_refused_ == refused0 + (gate ? 1 : 0),
+                f.ekk.proof_noise_refused_ == refused0 + 1,
             "case 5 refusal counter");
     }
     check(found, "case 5 found coefficients whose rounding exceeds 1e-9");
@@ -354,12 +343,12 @@ void proofCases(bool gate) {
   }
 }
 
-// HBS_EKK_OBJBOUND_SAMESTATE on e226 with a rebuild after every update, so
+// The same-state skip on e226 with a rebuild after every update, so
 // that the bound check re-runs at an unchanged iteration count.  Correct
 // statuses against an unbounded reference solve across a fresh solve, warm
 // re-solves after bound / cost / row changes and a basis restore; the skip
-// counter shows the gate fired (and stays zero when disabled).
-void objboundCases(bool samestate) {
+// counter shows the skip fired.
+void objboundCases() {
   const std::string model = HBS_E226_MPS;
   auto configure = [](Highs& h) {
     h.setOptionValue("output_flag", false);
@@ -440,19 +429,14 @@ void objboundCases(bool samestate) {
   std::printf("objective-bound same-state skips: %d, cutoffs %d, optimal %d\n",
               int(skips), int(cutoffs), int(optimals));
   check(cutoffs > 0, "at least one solve stopped at the bound");
-  check(samestate ? skips > 0 : skips == 0,
-        samestate ? "same-state skip fired" : "same-state skip disabled");
+  check(skips > 0, "same-state skip fired");
   ref.resetGlobalScheduler(true);
 }
 }  // namespace
 
 int main() {
-  const bool gate = envOn("HBS_EKK_PROOF_BASIC_NOISE");
-  const bool samestate = envOn("HBS_EKK_OBJBOUND_SAMESTATE");
-  std::printf("HBS_EKK_PROOF_BASIC_NOISE=%d HBS_EKK_OBJBOUND_SAMESTATE=%d\n",
-              int(gate), int(samestate));
-  proofCases(gate);
-  objboundCases(samestate);
+  proofCases();
+  objboundCases();
   if (hbs_test::failures) {
     std::fprintf(stderr, "%d failure(s)\n", hbs_test::failures);
     return 1;

@@ -226,8 +226,7 @@ void HEkk::recordPersistCheck(const char* what, const double error,
 // Diagnostic accumulators (HBS_NODE_PROFILE) live in the shared
 // HighsNodeProfile instance; see util/HighsNodeProfile.h.
 static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
-// Basic-column noise in the dual-ray proof (HBS_EKK_PROOF_BASIC_NOISE,
-// default on).  The proof row is y^T A with y = e_p^T B^-1, so every basic
+// Basic-column noise in the dual-ray proof.  The proof row is y^T A with y = e_p^T B^-1, so every basic
 // column other than the leaving one has an exactly zero coefficient; what the
 // product carries there is cancellation noise, the residual of the BTRAN.  On
 // a basic column with an infinite bound that noise alone (1e-10..3e-8 against
@@ -243,13 +242,6 @@ static const bool g_ekk_prof = std::getenv("HBS_NODE_PROFILE") != nullptr;
 // not accepted from a relative mass/gap bound: the affected columns can be
 // unbounded, and a feasible point can need a large value there.  Finite-bound
 // entries are never set aside.  Any other refutation stands as before.
-static bool proofBasicNoiseEnabled() {
-  static const bool enabled = [] {
-    const char* value = std::getenv("HBS_EKK_PROOF_BASIC_NOISE");
-    return !value || std::atoi(value) != 0;
-  }();
-  return enabled;
-}
 
 // The infeasibility proof's column-wise row maxima detect nonfinite entries
 // with std::isfinite, which finite-math builds may fold away; those builds
@@ -5596,11 +5588,10 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
     simplex_nla_.reportArray("Row e_p.1", lp.num_col_, &row_ep, true);
   }
 
-  // HBS_EKK_PROOF_BASIC_NOISE: the multipliers as passed in, kept so that a
+  // Basic-column noise rule: the multipliers as passed in, kept so that a
   // proof refuted only by noise on basic columns can be re-assessed from a
   // refined ray (below).
-  const bool noise_gate =
-      proofBasicNoiseEnabled() && row_out >= 0 && row_out < lp.num_row_;
+  const bool noise_gate = row_out >= 0 && row_out < lp.num_row_;
   std::vector<std::pair<HighsInt, double>> ep_in;
   if (noise_gate) {
     ep_in.reserve(row_ep.count);
@@ -5737,7 +5728,7 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
         }
       }
     }
-    // Noise allowance (HBS_EKK_PROOF_BASIC_NOISE): entries on basic columns
+    // Noise allowance (basic-column noise rule): entries on basic columns
     // other than the leaving one whose bound in the direction of the entry is
     // infinite and whose magnitude is noise-sized relative to the proof.  They
     // are only set aside here; a proof that needs them set aside is not

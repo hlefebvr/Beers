@@ -607,13 +607,14 @@ class HEkk {
   // Data to be retained after proving primal infeasibility
   vector<HighsInt> proof_index_;
   vector<double> proof_value_;
-  // HBS_EKK_PROOF_BASIC_NOISE: proofs refuted by the reference criterion
+  // Basic-column noise rule (proofOfPrimalInfeasibility): proofs refuted by the reference criterion
   // only through noise on basic columns, then re-assessed from a refined
   // ray: accepted (the refined ray passes the reference criterion) or
   // refused.  Lifetime counters of this instance (diagnostics and tests).
   HighsInt proof_noise_verified_ = 0;
   HighsInt proof_noise_refused_ = 0;
-  // HBS_EKK_OBJBOUND_SAMESTATE: exact objective-bound checks skipped because
+  // Same-state skip (HEkkDual::reachedExactObjectiveBound): exact
+  // objective-bound checks skipped because
   // the dual simplex had not moved since the last refuted one (lifetime
   // counter of this instance; diagnostics and tests).
   HighsInt objbound_samestate_skips_ = 0;
