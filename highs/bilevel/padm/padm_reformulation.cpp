@@ -311,11 +311,6 @@ PadmReformulation::solve_2nd(Real time_limit, double tick_clamp)
 		     std::chrono::duration<double>(
 		       std::chrono::steady_clock::now() - wall0).count(),
                      clamp_2nd, tick_clamp);
-	if (ipm_pending_2nd_)
-	  {
-	    ::highs::bilevel::util::hgs_param(model_2nd_, util::SolverIntParam::LP_METHOD, IntValue(1), false);
-	    ipm_pending_2nd_ = false;
-	  }
 
 	// NUMERIC, not a throw: an unmappable sub-solve status must not
 	// unwind past padm_root_giveup and take a standing incumbent with
