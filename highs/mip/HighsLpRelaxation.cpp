@@ -213,6 +213,10 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(LpMethod method,
   return lpsolver->lastResult();
 }
 
+// Face-LP iteration limit (HBS_FACE_CANON_ITERS overrides it: a test hook
+// that makes every face LP fail).
+constexpr LpCount kFaceCanonIterationLimit = 20000;
+
 bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
                                            double dtol,
                                            std::vector<double>& out,
@@ -265,7 +269,6 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
 
   // Keep the face LP on the same configured backend as the node relaxation.
   // It owns its own model and basis, so edits never change the node LP.
-  static const bool no_persist = std::getenv("HBS_FACE_CANON_REBUILD") != nullptr;
   if (!face_lp_) {
     face_lp_ = createLpSolver(lpBackendFromOptions(*mipsolver.options_mip_));
     if (!face_lp_) { ++stats.fail_status; return false; }
@@ -273,14 +276,14 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
     settings.output = LpToggle::kOff;
     settings.presolve = LpToggle::kOff;
     settings.threads = LpThreads::kSerial;
-    settings.iteration_limit = 20000;
+    settings.iteration_limit = kFaceCanonIterationLimit;
     settings.random_seed = 0;
     if (face_lp_->configure(settings) == LpReturn::kError) {
       face_lp_.reset(); ++stats.fail_status; return false;
     }
   }
   LpSolverInterface& face = *face_lp_;
-  bool rebuild = no_persist || face.numCols() != ncol || face.numRows() != nrow ||
+  bool rebuild = face.numCols() != ncol || face.numRows() != nrow ||
                  face_sig_rows_.size() != (size_t)nrow ||
                  face_sig_nnz_ != (int64_t)lpsolver->numNonzeros() ||
                  face.lastResult().status != LpStatus::kOptimal;
@@ -297,10 +300,6 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
   bool ready = false;
   HighsInt edits = 0;
   LpBasis previous_basis;
-  static const int start_rule = [] {
-    const char* e = std::getenv("HBS_PIN_FACE_START");
-    return e ? std::atoi(e) : 1;
-  }();
   bool node_start = false;
   if (rebuild) {
     ++stats.rebuilds;
@@ -346,7 +345,7 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
         }
     }
     edits = (HighsInt)(face_edit_index_.size() + face_redit_index_.size());
-    node_start = start_rule == 1 && !face_start_off_ && lpsolver->basisValid() &&
+    node_start = !face_start_off_ && lpsolver->basisValid() &&
                  (jump || 4 * (int64_t)edits > (int64_t)ncol + nrow);
     if (node_start) face.getBasis(previous_basis);
     ready = (face_edit_index_.empty() ||
@@ -361,8 +360,12 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
     stats.setup_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     static const LpCount iteration_limit = [] {
       const char* e = std::getenv("HBS_FACE_CANON_ITERS");
-      return e ? (LpCount)std::max(0, std::atoi(e)) : (LpCount)20000;
+      return e ? (LpCount)std::max(0, std::atoi(e)) : kFaceCanonIterationLimit;
     }();
+    // Invariance instrument: re-solve every face LP cold and record the
+    // largest point difference (process-latched, like the other face
+    // switches).
+    static const bool check_cold = std::getenv("HBS_FACE_CANON_CHECK") != nullptr;
     LpSolveRequest request;
     request.start = first ? LpStart::kCold : LpStart::kWarm;
     request.method = LpMethod::kDualSimplex;
@@ -383,7 +386,6 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
         request.iteration_limit = std::min<LpCount>(iteration_limit, 1000);
       } else node_start = false;
     }
-    const double effort0 = face.effort();
     LpSolveResult result;
     LpReturn status = face.solve(request, result);
     stats.iters += std::max<LpCount>(0, result.simplex_iterations);
@@ -397,14 +399,13 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
         stats.iters += std::max<LpCount>(0, result.simplex_iterations);
       }
     }
-    stats.ticks += face.effort() - effort0;
     if (status != LpReturn::kError && result.status == LpStatus::kOptimal && face.primalValuesValid()) {
       const std::vector<double>& z = face.colValues();
       double obj1 = 0.0;
       for (HighsInt j = 0; j < ncol; ++j) obj1 += m.col_cost[j] * z[j];
       if (obj1 <= obj0 + 1e-6 * (1.0 + std::fabs(obj0))) {
         out = z; ok = true; ++stats.ok;
-        if (std::getenv("HBS_FACE_CANON_CHECK")) {
+        if (check_cold) {
           LpBasis keep;
           face.getBasis(keep);
           face.clearSolverState();
@@ -415,13 +416,10 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
           ++stats.check_calls;
           if (face.solve(cold, check) != LpReturn::kError && check.status == LpStatus::kOptimal && face.primalValuesValid()) {
             const auto& z2 = face.colValues();
-            double md = 0.0, o1 = 0.0, o2 = 0.0;
-            for (HighsInt j = 0; j < ncol; ++j) {
+            double md = 0.0;
+            for (HighsInt j = 0; j < ncol; ++j)
               md = std::max(md, std::fabs(z2[j] - out[j]) / (1.0 + std::fabs(out[j])));
-              o1 += cost[j] * out[j]; o2 += cost[j] * z2[j];
-            }
             stats.check_maxdiff = std::max(stats.check_maxdiff, md);
-            stats.check_maxobjdiff = std::max(stats.check_maxobjdiff, std::fabs(o2 - o1) / (1.0 + std::fabs(o1)));
             if (md > 1e-6) ++stats.check_diff;
           }
           if (keep.valid) face.setBasis(keep);

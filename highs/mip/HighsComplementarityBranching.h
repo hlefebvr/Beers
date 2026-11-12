@@ -407,10 +407,9 @@ struct HighsComplBranchPointContext {
 struct HighsComplBranchPoint {
   // lambda-cleanup for a strategy point: kRun as for the node point; kSkip
   // no cleanup LP at all (no overlay incumbent, no infeasibility prune, no
-  // cleaned duals); kRunUnranked the cleanup runs (overlay, prune) but its
-  // duals do not reach the policy.  Applies only while the strategy point is
-  // used; the node point always runs the ordinary cleanup.
-  enum class Cleanup { kRun, kSkip, kRunUnranked };
+  // cleaned duals).  Applies only while the strategy point is used; the
+  // node point always runs the ordinary cleanup.
+  enum class Cleanup { kRun, kSkip };
   // nullptr: the node point.  Else numCol entries owned by the strategy,
   // valid until its next prepare().
   const std::vector<double>* point = nullptr;
@@ -444,7 +443,7 @@ class ComplementarityBranchingPointStrategy {
 //           heuristic dives, lambda-cleanup skipped while it is used;
 //   "auto"  decides once per solve, at the first tree branching, between
 //           "node" and "face" (the selector rules are in the .cpp and in
-//           solver_options.md, HBS_FACE_CANON).
+//           branching_policies.md).
 // One instance per HighsSearch, created with the policy's lifetime.
 class ComplementarityBranchingPointRegistry {
  public:
@@ -462,10 +461,9 @@ class ComplementarityBranchingPointRegistry {
 };
 
 // The strategy the options select: mip_complementarity_branching_point when
-// it names a registered strategy; when it is empty, the legacy environment
-// switch HBS_FACE_CANON (unset or "auto" / "trial" -> "auto", "0" -> "node",
-// another number -> "face" with that number's face objective); an unknown
-// name resolves the same way as empty, with `unknown` set.
+// it names a registered strategy; when it is empty, "auto", or "node" when
+// the environment off switch HBS_FACE_CANON=0 is set; an unknown name
+// resolves the same way as empty, with `unknown` set.
 std::string complementarityBranchingPointName(const HighsOptions& options,
                                               bool* unknown = nullptr);
 

@@ -312,8 +312,9 @@ class HighsLpRelaxation {
     const double* row_upper;
   };
   ModelView getModelView() const;
-  // R20 face canonicalisation (HBS_FACE_CANON): the optimum of `cost` over
-  // the node LP's optimal face, warm from the current basis.  The face is
+  // Face canonicalisation (branching-point strategy "face" / "auto"): the
+  // optimum of `cost` over the node LP's optimal face, warm from the current
+  // basis.  The face is
   // {z in P : z_j at its bound where |d_j| > dtol, row r active where
   // |y_r| > dtol} -- complementary slackness with ANY optimal dual, so the
   // face (and, for a generic cost, its unique optimum) does not depend on
@@ -325,8 +326,6 @@ class HighsLpRelaxation {
     long long calls = 0, ok = 0, iters = 0, fail_status = 0, fail_obj = 0;
     long long check_calls = 0, check_diff = 0, rebuilds = 0;
     double seconds = 0.0, check_maxdiff = 0.0, setup_seconds = 0.0;
-    double check_maxobjdiff = 0.0;
-    double ticks = 0.0;
   };
   bool faceCanonicalPoint(const std::vector<double>& cost, double dtol,
                           std::vector<double>& out, FaceCanonStats& stats,
