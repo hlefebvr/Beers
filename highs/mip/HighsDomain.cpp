@@ -2450,10 +2450,8 @@ void HighsDomain::updateActivityLbChange(HighsInt col, double oldbound,
     // cutpoolpropagation[j], j > i, and reverse the activity
     // changes made by cutpoolpropagation[j] j < i.
     HighsInt infeascutpool = -1;
-    HighsInt ncutpoolprop =
-        cutpoolpropagation.empty()
-            ? 0
-            : static_cast<HighsInt>(cutpoolpropagation.size());
+    const HighsInt ncutpoolprop =
+        static_cast<HighsInt>(cutpoolpropagation.size());
     for (HighsInt i = 0; i != ncutpoolprop; ++i) {
       if (!infeasible_) {
         cutpoolpropagation[i].updateActivityLbChange(col, oldbound, newbound,
@@ -2581,8 +2579,6 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
           !propagateflags_[mip->a_matrix_.index_[i]] &&
           mip->row_lower_[mip->a_matrix_.index_[i]] != -kHighsInf) {
         markPropagateUnqueued<false>(mip->a_matrix_.index_[i]);
-        // propagateflags_[mip->a_matrix_.index_[i]] = 1;
-        // propagateinds_.push_back(mip->a_matrix_.index_[i]);
       }
     } else {
       // Infinity-removal mark: see updateActivityLbChange's first branch.
@@ -2637,8 +2633,6 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
           !propagateflags_[mip->a_matrix_.index_[i]] &&
           mip->row_upper_[mip->a_matrix_.index_[i]] != kHighsInf) {
         markPropagateUnqueued<true>(mip->a_matrix_.index_[i]);
-        // propagateflags_[mip->a_matrix_.index_[i]] = 1;
-        // propagateinds_.push_back(mip->a_matrix_.index_[i]);
       }
     }
   }
@@ -2653,10 +2647,8 @@ void HighsDomain::updateActivityUbChange(HighsInt col, double oldbound,
     // cutpoolpropagation[j], j > i, and reverse the activity
     // changes made by cutpoolpropagation[j] j < i.
     HighsInt infeascutpool = -1;
-    HighsInt ncutpoolprop =
-        cutpoolpropagation.empty()
-            ? 0
-            : static_cast<HighsInt>(cutpoolpropagation.size());
+    const HighsInt ncutpoolprop =
+        static_cast<HighsInt>(cutpoolpropagation.size());
     for (HighsInt i = 0; i != ncutpoolprop; ++i) {
       if (!infeasible_) {
         cutpoolpropagation[i].updateActivityUbChange(col, oldbound, newbound,
@@ -3471,7 +3463,6 @@ bool HighsDomain::propagate() {
             propRowBothEnabled() && propRowSkipMode() != PropRowSkip::kShadow &&
             propFusedCapacityMode() != PropFusedCapacity::kShadow;
         auto propagateIndex = [&](HighsInt k) {
-          // for (HighsInt k = 0; k != numproprows; ++k) {
           HighsInt i = propagateinds[k];
           HighsInt start = mipsolver->mipdata_->ARstart_[i];
           HighsInt end = mipsolver->mipdata_->ARstart_[i + 1];

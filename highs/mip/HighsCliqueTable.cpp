@@ -703,7 +703,6 @@ void HighsCliqueTable::addClique(const HighsMipSolver& mipsolver,
         bool iscover = processNewEdge(globaldom, cliquevars[i], cliquevars[j]);
         if (globaldom.infeasible()) return false;
 
-
         if (iscover) {
           for (HighsInt k = 0; k != numcliquevars; ++k) {
             if (k == i || k == j) continue;

@@ -10,12 +10,8 @@
 #define HIGHS_NODE_QUEUE_H_
 
 #include <cassert>
-#include <cmath>
-#include <cstddef>
 #include <functional>
-#include <memory>
 #include <queue>
-#include <set>
 #include <vector>
 
 #include "lp_data/HConst.h"

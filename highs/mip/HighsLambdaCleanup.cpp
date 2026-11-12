@@ -10,12 +10,10 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
-#include <limits>
-#include <mutex>
-#include <string>
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #endif
@@ -261,7 +259,7 @@ static void pairValuesIncremental(
     sc.pv.assign(numpairs, HighsMipSolverData::ComplementarityPairValue());
     sc.inc_summed.assign(num_rp, 0);
     sc.uncached.clear();
-    std::vector<HighsInt> pos(numcol, -1), count;
+    std::vector<HighsInt> pos(numcol, -1);
     sc.inc_cols.clear();
     std::vector<std::pair<HighsInt, HighsInt>> refs;  // (column, ref)
     std::vector<HighsInt> refpos;  // entry in the row (row refs), else -1
@@ -914,7 +912,10 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
     model.col_lower[c] = full.col_lower_[lc.float_cols[c]];
     model.col_upper[c] = full.col_upper_[lc.float_cols[c]];
   }
-  if (worker.scratch) { worker.scratch->w_full = true; worker.scratch->rows_valid = false; }
+  if (worker.scratch) {
+    worker.scratch->w_full = true;
+    worker.scratch->rows_valid = false;
+  }
   if (!elastic) {
     worker.applied_lb = model.col_lower;
     worker.applied_ub = model.col_upper;

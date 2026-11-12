@@ -31,7 +31,6 @@ class HighsMipWorker;
 class HighsImplications;
 class HighsCliqueTable;
 struct HighsComplBranchingState;
-struct HighsComplBranchCandidate;
 
 class HighsSearch {
  public:
@@ -168,8 +167,6 @@ class HighsSearch {
   // Rejected-leaf branching (issue #36): filters rejectedLeafPairs_ in place
   // to pairs whose two children both strictly tighten the local domain.
   void filterBranchableRejectedPairs();
-  // R22 rule trial (HBS_FACE_CANON=trial), see complementarityBranch.
-  void faceRuleTrial(const HighsComplBranchCandidate* defpick);
 
  public:
   HighsLambdaCleanupWorker& getLambdaCleanupWorker() {

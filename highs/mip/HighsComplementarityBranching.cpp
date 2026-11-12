@@ -32,7 +32,8 @@
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsSearch.h"
 
-// ====================================================================// Policy side: scorers, stages, built-in rules.
+// ====================================================================
+// Policy side: scorers, stages, built-in rules.
 // ====================================================================
 double complBranchScoreProduct(const HighsComplBranchContext&,
                                const HighsComplBranchCandidate& c) {
@@ -190,7 +191,8 @@ HighsComplBranchSelection HighsComplBranchingScoredPolicy::select(
   return sel;
 }
 
-// ====================================================================// Registry.
+// ====================================================================
+// Registry.
 // ====================================================================
 namespace {
 
@@ -370,7 +372,8 @@ std::string complementarityBranchingCheckOptions(const HighsOptions& options) {
   return name;
 }
 
-// ====================================================================// Engine side (HighsSearch members; see HighsComplementarityBranching.h).
+// ====================================================================
+// Engine side (HighsSearch members; see HighsComplementarityBranching.h).
 // ====================================================================
 namespace {
 

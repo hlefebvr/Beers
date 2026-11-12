@@ -8,6 +8,7 @@
 #include "mip/HighsNodeQueue.h"
 
 #include <algorithm>
+#include <set>
 #include <tuple>
 
 #include "lp_data/HConst.h"
