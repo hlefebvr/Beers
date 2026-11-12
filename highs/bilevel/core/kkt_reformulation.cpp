@@ -83,24 +83,17 @@ KktReformulation::derive_dual_facts()
         // longer absorb mu.
         //
         // It is NOT last overall, and does not need to be.  enable_sd_exact_mode
-        // (build_model, on the built model) and the opt-in Slater caps still
-        // write LL-row dual ubs
+        // (build_model, on the built model) still writes LL-row dual ubs
         // afterwards -- on the gated-network family they land on C1.d's own
         // witness rows -- and that is safe because their certificates
         // re-derive on the follower LP C1.d reduces (which has the SAME
-        // feasible set: the dropped ub was redundant).  The one configuration
-        // with no such re-derivation is HBS_SD_CAPBOUND=<Z>, the
-        // OPTIMALITY-valid capacity provider, and C1.d stands down there
-        // rather than compose two independent "SOME optimal ..." claims.
-        // (full statement of the invariant, and why a re-check cannot replace
-        //  the stand-down: ll_presolve.hpp apply_dominated)
+        // feasible set: the dropped ub was redundant).
+        // (full statement of the invariant: ll_presolve.hpp apply_dominated)
         // The witness ubs' validity class (stamped by the closed form above)
         // decides whether a finite witness ub needs the absorption argument
         // at all.  No stamp when the closed form never ran, which correctly
         // means "no representative-valid ub exists".
-        ll_presolve_.apply_dominated(dual_facts_, data_,
-                                     /*witness_ubs_final=*/
-                                     !(capbound_experiment_Z() > 0.0));
+        ll_presolve_.apply_dominated(dual_facts_, data_);
         // Audit only, off by default and OUTSIDE apply_dominated's loop:
         // HBS_C1D_ABSORB_STATS=1 reports whether any C1.d pin sits on a
         // witness lambda whose committed ub is only REPRESENTATIVE-valid.
@@ -217,15 +210,10 @@ KktReformulation::build_model()
 
         // NOTE the SD template is deliberately NOT installed here, even
         // though it is model content and reads these dual facts.
-        // prepare_sd_corners snapshots the dual columns' bounds, and the
-        // LAST writer of those bounds is the Slater pipeline
-        // (HBS_SLATER=apply|row, compute_slater_dual_bounds), which solves
-        // LPs and therefore runs after configure().  Installing the template
-        // here would snapshot +inf for every dual whose only finite ub comes
-        // from the Slater cap, which silently flips the template to
-        // "unprotected" and costs the HPresolve template veto and the
-        // root-separation rounds that key on it.  The install stays in the
-        // solver's root-cut phase, after every dual-bound writer.
+        // prepare_sd_corners snapshots the dual columns' bounds, so the
+        // install stays in the solver's root-cut phase, after every
+        // dual-bound writer (the Slater pipeline, HBS_SLATER, was one that
+        // ran after configure() until R56).
       }
 
 const gated_network::Consensus&
@@ -254,8 +242,7 @@ bool
 KktReformulation::sd_exact_gates_pass()
       {
         if (!sd_exact_static_gates_pass()) return false;
-        // == select_reachability_provider(consensus())->certified(), and also
-        // == select_capacity_provider(...)->certified() for any usable Z.
+        // == select_reachability_provider(consensus())->certified().
         return consensus().ok;
       }
 
@@ -404,13 +391,6 @@ KktReformulation::report_c1d_absorption()
                        "valid witness bound outside the proof's guards\n";
       }
 
-double
-KktReformulation::capbound_experiment_Z()
-      {
-        const char* z = std::getenv("HBS_SD_CAPBOUND");
-        return z ? std::atof(z) : -1.0;
-      }
-
 void
 KktReformulation::publish_follower_free_duals()
       {
@@ -436,29 +416,17 @@ void
 KktReformulation::enable_sd_exact_mode()
       {
         if (!sd_exact_static_gates_pass()) return;
-        // HBS_SD_CAPBOUND=<Z>: EXPERIMENT KNOB ONLY -- build the STATIC
-        // McCormick rows with the capacity bound at a supplied incumbent Z
-        // instead of the reachability bound (derivation:
-        // dual_bound_provider.hpp).  Z MUST be a genuine upper bound on the
-        // optimum -- an undershoot silently removes it.  Unset (default)
-        // keeps the globally-valid reachability bound; the real tightening
-        // is the lazy HighsSdCapBoundCuts path.
-        // (measurements + why lazy beats eager: docs/sd_capacity_bound.md)
-        const double capbound_Z = capbound_experiment_Z();
+        // The STATIC McCormick rows use the reachability bound; the capacity
+        // bound tightens them lazily (HighsSdCapBoundCuts, from the real
+        // incumbent; docs/sd_capacity_bound.md).
         std::shared_ptr<const ::highs::bilevel::core::DualBoundProvider>
           provider =
-            capbound_Z > 0.0
-              ? ::highs::bilevel::core::select_capacity_provider(consensus(),
-                                                                 capbound_Z)
-              : ::highs::bilevel::core::select_reachability_provider(consensus());
+            ::highs::bilevel::core::select_reachability_provider(consensus());
         if (!provider->certified()) return;
         // Register the structural source with the single oracle, so the
         // column bounds add_exact_sd_row commits are the min over BOTH
         // mechanisms rather than the structural one alone.
         lambda_oracle_.add(provider);
-        if (capbound_Z > 0.0)
-          std::cout << "[sd-capbound] capacity bound active at Z=" << capbound_Z
-                    << "\n";
         const sd_exact::SdRowSpec spec =
           sd_exact::build_sd_row_spec(data_, consensus());
         if (!spec.ok) return;  // spec cannot describe the whole lower level
@@ -533,10 +501,9 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
             out.u_col  = HighsInt(lk.u_col);
             out.h_col  = HighsInt(first_dual_var_idx_ + r);
             out.y_col  = HighsInt(lk.x_col);
-            // The M ACTUALLY installed in the static row, which under the
-            // eager HBS_SD_CAPBOUND knob is already tighter than reach[v].
-            // Publishing reach[v] would let the separator emit a row weaker
-            // than the model already has.
+            // The M ACTUALLY installed in the static row (lk.M), falling back
+            // to reach[v] only when none was recorded, so the separator never
+            // emits a row weaker than the model already has.
             out.m_installed = (lk.M > Real(0)) ? double(lk.M) : reach[v];
             out.outdeg  = double(outdeg);
             out.node_w  = (v < S.node_w.size()) ? S.node_w[v] : 1.0;
@@ -1034,12 +1001,8 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
         install_greedy(opts);
 
         // the fork publishes the node LP point at every K-th evaluated open
-        // node when this is set (read in the fork's runSetup), optionally
-        // gated to nodes at or below a minimum depth; node-level rounding
-        // consumes the same publications, so it keeps them on when PADM is
-        // disabled
-        if ((opts.mode != 0 || heur_.round_nodes_enabled_) &&
-            opts.node_freq > 0)
+        // node when this is set (read in the fork's runSetup)
+        if (opts.mode != 0 && opts.node_freq > 0)
           setenv("HIGHS_USERSOL_NODE_FREQ",
                  std::to_string(opts.node_freq).c_str(), 1);
         else if (heur_.has_user(unsigned(HeuristicCallPoint::kNode)))
@@ -1064,9 +1027,6 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
             setenv("HIGHS_USERSOL_NODE_FREQ",
                    std::to_string(heur_.user_node_pub_freq_).c_str(), 1);
           }
-        if (opts.mode != 0 && opts.node_min_depth > 0)
-          setenv("HIGHS_USERSOL_MIN_DEPTH",
-                 std::to_string(opts.node_min_depth).c_str(), 1);
         // First-class invocation: the MIP core drives the heuristics
         // through the HighsMipHeuristicHook at its native call points
         // (first root LP before separation, per incumbent-less separation
@@ -1412,21 +1372,6 @@ KktReformulation::model_is_mip() const
         for (const HighsVarType vt : lp.integrality_)
           if (vt != HighsVarType::kContinuous) return true;
         return false;
-      }
-
-KktReformulation::Real
-KktReformulation::compute_slater_dual_bounds(bool apply, bool add_row, Count threads,
-                                Real time_budget)
-      {
-        ensure_c_rows();
-        const std::vector<SparseVector> D_rows = build_d_rows();
-        const slater::Inputs in{model_,
-                                data_,
-                                first_dual_var_idx_,
-                                C_rows_for_primal_var_idxs_,
-                                D_rows,
-                                time_budget};
-        return slater::compute(in, apply, add_row, threads);
       }
 
 bool

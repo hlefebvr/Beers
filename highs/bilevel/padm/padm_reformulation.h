@@ -148,14 +148,6 @@ namespace highs::bilevel
       solve_2nd(Real time_limit, double tick_clamp = 0.0);
 
       /**
-       *  @brief  Solve each model's FIRST solve by barrier, later ones by
-       *          the method set elsewhere (primal simplex for the ADM loop).
-       *          Must be called before the first solve_1st()/solve_2nd().
-       */
-      void
-      use_ipm_init();
-
-      /**
        *  @brief  Seed the 2nd-block (dual) solution for a warm start.
        *
        *  solution_2nd() returns these values until the first real
@@ -183,8 +175,8 @@ namespace highs::bilevel
        *      bounds, duality-fixed opposite sides, elastic lambda 0-pins,
        *      C1.d dominated ubs (LLPresolve::apply_dual_side/apply_dominated);
        *    * FINITE upper bounds -- the closed-form singleton bounds
-       *      (derive_and_apply_lambda_bounds), the SD-exact/capacity-bound
-       *      M_v column bounds, the optional Slater bounds.
+       *      (derive_and_apply_lambda_bounds) and the SD-exact M_v column
+       *      bounds.
        *  Each of them says the host keeps ONE dual representative and drops
        *  the others.  Left free, the alternation converges to whichever
        *  representative its own LP lands on, and a candidate carrying a
@@ -499,8 +491,6 @@ namespace highs::bilevel
       RealVector seeded_2nd_;      //< Warm-start 2nd-block solution (until first solve_2nd)
       RealVector seeded_1st_;      //< Warm-start 1st-block solution (until first solve_1st)
       bool models_built_ = false;    //< build_models() already ran (persistent reuse)
-      bool ipm_pending_1st_ = false; //< Solve the 1st model's first solve by barrier
-      bool ipm_pending_2nd_ = false; //< Solve the 2nd model's first solve by barrier
       const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
       long long clamp_hits_ = 0;                     //< see clamp_hits
       bool quiet_ = false;           //< see set_quiet

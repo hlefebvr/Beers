@@ -17,8 +17,7 @@ namespace highs::bilevel::core
 HeuristicManager::Real
 HeuristicManager::heur_pool_left() const
       {
-        return heur_all_ ? heur_pool_
-                         : std::max(Real(0), heur_pool_ - heur_spent_);
+        return std::max(Real(0), heur_pool_ - heur_spent_);
       }
 
 HeuristicManager::Real
@@ -36,12 +35,8 @@ HeuristicManager::heur_pool_size(const HighsCallbackOutput* d) const
         if (pool_k <= Real(0))
           return Real(0);   // per-heuristic fractions, no pool at all
         const Real root_work = heur_clock(d);
-        const bool pool_full =
-          ::highs::bilevel::util::hbs_env_on("HBS_HEUR_POOL_FULL", false);
-        const Real ceiling = pool_full
-          ? padm_opts_.bnb_time_limit - root_work
-          : std::min(pool_k * root_work,
-                     padm_opts_.bnb_time_limit - root_work);
+        const Real ceiling = std::min(pool_k * root_work,
+                                      padm_opts_.bnb_time_limit - root_work);
         return std::max(Real(2), ceiling);
       }
 
@@ -338,8 +333,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         }
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
-        // warm LP per root point.  HBS_ROUND=0 opts out; HBS_ROUND_NODES=0
-        // keeps the root run but disables the node re-fires.
+        // warm LP per root point.  HBS_ROUND=0 opts out.
         rounding_enabled_ = ::highs::bilevel::util::hbs_env_on("HBS_ROUND", true);
         // The two rounding lanes did OPPOSITE jobs and the 434 attribution
         // sweep separated them cleanly.  Only ONE is left:
@@ -355,15 +349,8 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         //                each found candidate's own complementarity pattern.
         //                45.4 s, and it STAYS ON -- see the polish asymmetry
         //                at its call site.
-        // Node re-fires default OFF.  HBS_ROUND_NODES=1 restores them.
-        round_nodes_enabled_ =
-          rounding_enabled_ &&
-          ::highs::bilevel::util::hbs_env_on("HBS_ROUND_NODES", false);
-
-        if (opts.mode != 0 && !round_nodes_enabled_ &&
-            rounding_enabled_ && ::highs::bilevel::util::hbs_verbose())
-          std::cout << "[round-node] off by default (HBS_ROUND_NODES=1 "
-                       "enables)\n";
+        // The node re-fires of the rounding polish were retired in the
+        // 2026-07-30 node-heuristic sweep (HBS_ROUND_NODES, removed in R56).
       }
 
 } // namespace highs::bilevel::core

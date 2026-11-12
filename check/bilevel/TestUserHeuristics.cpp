@@ -896,9 +896,8 @@ namespace
         // W <= 1.5 - Z/2 (the second rows only split the duals, so the
         // relaxation is not tight).  The response at
         // (X, Z) = (1, 0) is (Y, W) = (1, 0) with leader objective
-        // 1 - 100 = -99 (the constant included), and it is the response at
-        // that leader also under HBS_GREEDY_COMPLETION_CORNER=1 (the corner
-        // (0, 0) would report -100).  Both presolves off: they would solve
+        // 1 - 100 = -99 (the constant included); the all-lb corner (0, 0)
+        // would report -100.  Both presolves off: they would solve
         // the whole model before any heuristic call point.
         // ... and the SD root rows, which make the relaxation exact here:
         // the hook only fires on a root LP that is not bilevel feasible

@@ -37,9 +37,8 @@ and exact verification also retain the global deadline. User service and
 callback admissions charge a fixed 5000 policy work units so zero-pivot calls
 still advance their accounts.
 
-The optional Slater pipeline currently refuses deterministic mode with an
-explicit error; use `HBS_DETERMINISTIC=0` for that experimental wall-budget
-pipeline. The historical wall-pool compromise and relative wall safety caps
+The optional Slater pipeline, which refused deterministic mode, was removed in
+R56. The historical wall-pool compromise and relative wall safety caps
 below have been superseded by this user-requested repeatability policy.
 They remain measurement history, not current exceptions to the contract.
 

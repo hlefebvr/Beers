@@ -59,10 +59,4 @@ reference = execute('benchmark-interdiction/general20-20-10-20-20-4',
 assert execute('benchmark-interdiction/general20-20-10-20-20-4',
                'lp-lp', 2, True, True) == reference
 
-# Optional timing-based pipeline is an explicit error, never silently enabled.
-slater = subprocess.run([solver, '-i', str(root / 'synthetic/synth_optimistic'),
-                         '--lp-backend', backend], text=True, stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        env=dict(os.environ, HBS_DETERMINISTIC='1', HBS_SLATER='1'), timeout=30)
-assert slater.returncode == 1 and 'HBS_SLATER requires HBS_DETERMINISTIC=0' in slater.stdout, slater.stdout
 print('Deterministic serial admission and backend-self signatures repeat')

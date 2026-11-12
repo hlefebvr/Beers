@@ -248,11 +248,8 @@ struct HighsMipSolverData {
   std::vector<double> firstlpsol;
   std::vector<double> rootlpsol;
   // node cadence for publishing LP points to the user-solution callback
-  // (HIGHS_USERSOL_NODE_FREQ, read in runSetup; 0 = off).  Nodes shallower
-  // than HIGHS_USERSOL_MIN_DEPTH neither publish nor advance the cadence:
-  // their LP points sit close to the root point and make poor re-seeds.
+  // (HIGHS_USERSOL_NODE_FREQ, read in runSetup; 0 = off).
   int64_t usersol_node_freq_ = 0;
-  int64_t usersol_min_depth_ = 0;
   // Depth of the node whose LP point the Dive-origin query publishes
   // (possiblyQueryExternalSolutionAtNode), -1 at every other origin; copied
   // into HighsCallbackOutput::mip_node_depth.

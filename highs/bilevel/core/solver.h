@@ -128,7 +128,7 @@ namespace highs::bilevel
       stamp_phase(std::vector<std::pair<std::string, Real>>& prep_phases,
                   const char* label);
 
-      // Phase 1: KKT build + presolve/structure reports + Slater bounds.
+      // Phase 1: KKT build + presolve/structure reports.
       PreparationOutcome
       build_reformulation(const Options& options,
                   std::vector<std::pair<std::string, Real>>& prep_phases);

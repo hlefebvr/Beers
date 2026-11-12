@@ -92,10 +92,8 @@ namespace highs::bilevel::core
         //< with machine load; in deterministic mode the two are equal.
         Real  nominal_time_limit = Real(3600);
         Count threads         = Count(1);
-        bool  ipm_init        = false;    //< barrier for each model's first solve
         bool  seed_primal     = false;    //< seed root (x,y), open with the 2nd problem
         int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = root only)
-        int   node_min_depth  = 0;        //< nodes shallower than this neither fire nor count
       };
 
       bool heur_root_done_ = false;             // root portfolio ran AND returned
@@ -267,42 +265,6 @@ namespace highs::bilevel::core
       Real heur_spent_ = Real(0);
       void charge_heur_spent(Real s) { heur_spent_ += s; }
 
-      // ATTRIBUTION MODE (HBS_HEUR_ALL, default OFF).
-      //
-      // The chain has no diminishing-returns rule: it stops only on the wall
-      // deadline, on a proven-optimal candidate, or on (budget spent AND a
-      // good-enough point in hand).  It never stops on "the last several
-      // engines all produced nothing", so a cheap early win guarantees
-      // maximum waste -- `tbfp-network_0_100`, greedy holds the answer at
-      // 0.9 s and the chain then spends 16.0 s producing nothing (`padm-root`
-      // 6.14, `greedy-sweep` 4.20 re-deriving the SAME 67.9797, `round-relax`
-      // 5.44, `round-cand` 0.25) and overruns a 300 s limit by 8.88 s.
-      //
-      // Before ANY gate is added, the per-engine contribution has to be
-      // measured -- twice now something has been gated before it was known
-      // what it did.  This knob is that measurement arm: it removes the
-      // BUDGET from every decision so that each engine actually runs, and
-      // HBS_HEUR_ATTR then reports what each one produced.
-      //
-      // Exactly two things change, and both are budget-only:
-      //   * chain_budget_check() can no longer latch on the pool (the WALL
-      //     branch is untouched: we accept overrun, not runaway), and
-      //   * heur_pool_left() reports the WHOLE pool instead of the
-      //     leftovers, so every engine sized from it gets the same shot as
-      //     the first one rather than 1 s of floor.
-      // Everything else -- the two coupling thresholds that order the chain
-      // and gate the sweep, `!padm_found`, `stopped_at_bound`, the wall
-      // clamp in heur_budget -- is deliberately UNCHANGED.
-      //
-      // NOT changed, and the deviation is deliberate: padm_run_root's
-      // `min_cap` override still consults have_point().  Ignoring it there
-      // would hand PADM the entire remaining time limit on every instance,
-      // which does not make the attribution run more informative -- it makes
-      // every engine after PADM unmeasurable.  The full pool is the fair
-      // shot; the whole limit is not a shot, it is the limit.
-      const bool heur_all_ =
-        ::highs::bilevel::util::hbs_env_on("HBS_HEUR_ALL", false);
-
       Real heur_pool_left() const;
 
       // Size of the soft chain budget.  ONE formula, used by the portfolio
@@ -319,15 +281,6 @@ namespace highs::bilevel::core
       // Dual-vertex search (HBS_DVS, default off): built lazily.
       std::unique_ptr<DualVertexSearch> dvs_;
 
-      // node-level rounding re-fires (Dive origin), padm_run_node-style
-      // budgeting plus a sigma dedup across fires
-      bool  round_nodes_enabled_ = false;
-      Real  round_node_secs_ = Real(0);
-      Count round_node_runs_ = Count(0);
-      Count round_node_seen_ = Count(0);
-      Count round_node_backoff_ = Count(1);
-      Count round_node_nonimp_ = Count(0);
-      std::unordered_set<std::string> round_node_sigmas_;
 
       // Shared hard-stop for ALL node heuristics (padm/round-node): after
       // node_heur_dry_max_ CONSECUTIVE Dive callbacks in which at least one
@@ -418,7 +371,7 @@ namespace highs::bilevel::core
       // Sum of the per-engine wall accumulators, i.e. total node-heur
       // wall so far.  Cheap to recompute from the existing *_secs_ members.
       Real node_heur_wall() const
-      { return padm_node_secs_ + round_node_secs_; }
+      { return padm_node_secs_; }
       bool node_heur_pool_exhausted() const;
 
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter

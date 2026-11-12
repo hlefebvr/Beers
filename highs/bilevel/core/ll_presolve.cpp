@@ -220,8 +220,7 @@ LLPresolve::apply_dual_side(DualColumnFacts& facts, const InstanceData& data)
       }
 
 void
-LLPresolve::apply_dominated(DualColumnFacts& facts, const InstanceData& data,
-                      bool witness_ubs_final)
+LLPresolve::apply_dominated(DualColumnFacts& facts, const InstanceData& data)
       {
         if (!enabled_) return;
         const auto t0 = std::chrono::steady_clock::now();
@@ -236,13 +235,6 @@ LLPresolve::apply_dominated(DualColumnFacts& facts, const InstanceData& data,
             ++pos;
             const Index wrow = dom_lb_row_[var_idx];
             if (wrow < 0) continue;
-            if (!witness_ubs_final)
-              {                       // a later writer may undercut the witness
-                --stats_.dominated_lb.found;
-                ++stats_.dominated_lb.refused;
-                ++stats_.dominated_lb.late_bound;
-                continue;
-              }
             const Real wub = facts.ub[wrow];
             if (wub <= kZeroDualUb)
               {                       // witness lambda pinned: cannot absorb
@@ -286,13 +278,6 @@ LLPresolve::apply_dominated(DualColumnFacts& facts, const InstanceData& data,
             ++pos;
             const Index wrow = dom_ub_row_[var_idx];
             if (wrow < 0) continue;
-            if (!witness_ubs_final)
-              {                       // a later writer may undercut the witness
-                --stats_.dominated_ub.found;
-                ++stats_.dominated_ub.refused;
-                ++stats_.dominated_ub.late_bound;
-                continue;
-              }
             const Real wub = facts.ub[wrow];
             if (wub <= kZeroDualUb)
               {                       // witness lambda pinned: cannot absorb
@@ -452,13 +437,10 @@ LLPresolve::append_dominated_detail(std::ostringstream& oss, const char* side,
         if (s.refused)
           {
             oss << " " << s.refused << " restored ("
-                << (s.refused - s.no_room - s.late_bound)
+                << (s.refused - s.no_room)
                 << " witness lambda pinned";
             if (s.no_room)
               oss << ", " << s.no_room << " witness ub cannot absorb";
-            if (s.late_bound)
-              oss << ", " << s.late_bound
-                  << " later dual-bound writer not globally valid";
             oss << ")";
           }
         if (s.gv_witness)

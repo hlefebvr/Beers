@@ -310,7 +310,6 @@ _srcs = [
     'bilevel/core/kkt_reformulation.cpp',
     'bilevel/core/lambda_bound_derivation.cpp',
     'bilevel/core/ll_presolve.cpp',
-    'bilevel/core/slater_dual_bounds.cpp',
     'bilevel/core/solver.cpp',
     'bilevel/core/strategy_cuts.cpp',
     'bilevel/core/ul_presolve.cpp',

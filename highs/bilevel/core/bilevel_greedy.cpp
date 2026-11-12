@@ -99,12 +99,6 @@ BilevelGreedy::apply_column_bounds(const std::vector<Real>& lb,
         }
 
 void
-BilevelGreedy::set_warm_point(const std::vector<Real>& xy)
-        {
-          if (foll_solves_ == Count(0)) warm_xy_ = xy;
-        }
-
-void
 BilevelGreedy::set_wall_deadline(Real secs_left)
         {
           have_deadline_ = secs_left > Real(0);
@@ -354,28 +348,17 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
           const auto t0 = std::chrono::steady_clock::now();
           const bool dbg = ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_DEBUG", false);
 
-          // Up to two seeds: the supplied leader point (relaxation/node
-          // completion -- the general primitive), and the all-lb corner (no
-          // interdiction).  The corner was a SWEEP seed and the sweep is
-          // gone, so it is off by default; see `completion_corner` below for
-          // why a completion does not want it.
+          // One seed: the supplied leader point (relaxation/node completion
+          // -- the general primitive).  The all-lb corner was a SWEEP seed and
+          // the sweep is gone; see below for why a completion does not want
+          // it (its revert knobs HBS_GREEDY_COMPLETION_CORNER and
+          // HBS_GREEDY_CORNER_FIRST were removed in R56).
           std::vector<Real> seed_relax(data_.ul_num_primal_vars, Real(0));
-          std::vector<Real> seed_lb(data_.ul_num_primal_vars, Real(0));
           for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
             {
               Real val = (v < Index(leader0.size())) ? leader0[v] : Real(0);
               if (is_integer_[v]) val = std::round(val);
               seed_relax[v] = std::min(ub_[v], std::max(lb_[v], val));
-              // A free leader column has no "all-lb corner": pinning it to
-              // -inf is not an unlucky seed, it is a malformed model.
-              // solve_follower sets lb = ub = seed, and HiGHS rejects
-              // `upper <= -infinite_bound` with kError, which hgs_check turns
-              // into a throw -- unwinding out of run() and taking the SECOND
-              // (finite, clamped) seed with it.  On satellites2-40_0_100 that
-              // discarded a completion that could not have failed: 961 free
-              // leader columns, 0 upper-level constraints.  Fall back to the
-              // relaxation value where the corner does not exist.
-              seed_lb[v] = (lb_[v] > -Real(1e29)) ? lb_[v] : seed_relax[v];
             }
 
           // SEED ORDER.  seed_relax -- the supplied leader, i.e. the root LP
@@ -408,17 +391,11 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
           // 400s on a -t 300 run).  The cap stays; only the ORDER changes, so
           // the seed that is feasible by construction is served first.
           //
-          // The corner keeps its turn wherever it still runs
-          // (HBS_GREEDY_COMPLETION_CORNER=1) -- it just no longer pre-empts
-          // the principled seed.  HBS_GREEDY_CORNER_FIRST=1 restores the old
-          // order.
-          // MEASURED: the reorder ALONE is INERT on the three targets -- every
-          // seed still reports TIME_LIMIT.  It is kept because serving the
+          // MEASURED: the reorder ALONE was INERT on the three targets --
+          // every seed still reported TIME_LIMIT.  Serving the
           // feasible-by-construction seed first is right on its own terms, and
-          // because it is what makes the budget change below reach that seed.
-          const bool corner_first =
-            ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_CORNER_FIRST",
-                                               false);
+          // it is what makes the budget change below reach that seed.
+          //
           // THE CORNER IS NOT A COMPLETION SEED.  Every argument for it was an
           // argument about the now-deleted SWEEP: it was "the proven start
           // from which bound moves ADD interdictions one at a time; the
@@ -442,23 +419,9 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
           // finding nothing).  With one seed there is nothing to split: the
           // even split below stays exactly as it was, and `left / 1` is the
           // whole cap.  One fix, not two knobs fighting.
-          //
-          // HBS_GREEDY_COMPLETION_CORNER=1 puts the corner back in COMPLETION.
-          const bool completion_corner =
-            ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_COMPLETION_CORNER",
-                                               false);
-          const std::vector<Real>* seeds_relax_first[] =
-            {&seed_relax, &seed_lb};
-          const std::vector<Real>* seeds_corner_first[] =
-            {&seed_lb, &seed_relax};
-          const bool drop_corner = !completion_corner || single_seed_;
-          // corner_first only has anything to order when the corner runs at all
-          const std::vector<Real>* const* seeds =
-            (corner_first && !drop_corner) ? seeds_corner_first
-                                           : seeds_relax_first;
-          const int n_seeds = drop_corner ? 1 : 2;
+          const std::vector<Real>* seeds[] = {&seed_relax};
           Attempt a;
-          try_ready_seeds(seeds, n_seeds, t0, time_cap, dbg, a);
+          try_ready_seeds(seeds, 1, t0, time_cap, dbg, a);
           try_hpr_fallback(incumbent, time_cap, t0, dbg, seed_relax, a);
           return finish(a, incumbent, time_cap, t0, dbg);
         }
@@ -567,19 +530,6 @@ BilevelGreedy::build_follower(const Highs& src)
           if (const char* p = std::getenv("HBS_GREEDY_FOLL_PRESOLVE"))
             foll_presolve_mode_ = IntValue(std::atoi(p));
           foll_presolve_on_ = (foll_presolve_mode_ >= IntValue(1));
-          // WARM START -- MEASURED NEGATIVE, so it ships OFF.  See
-          // set_warm_point for what it does and solver_options.md for the
-          // numbers: on ex9_0_100 the same completion that costs 22.90s cold
-          // costs 44.98s started from the published point, and combined with
-          // first-solve presolve it stops finding anything at all (61.41s,
-          // `greedy-root --`).  The point is FEASIBLE, so this is not a bad
-          // start in the modelling sense -- it is that HiGHS's crash basis
-          // from an interior-ish LP point is worse for dual simplex than its
-          // own default logical basis, and that presolve and a user basis
-          // fight over the same solve.
-          warm_enabled_ =
-            ::highs::bilevel::util::hbs_env_on("HBS_GREEDY_FOLL_WARMSTART",
-                                               false);
           // d_l is stored in MAX convention (the follower maximizes d_l^T y,
           // as strategy_cuts documents); HiGHS minimizes, so negate.
           // Kept as a member: the optimal-follower completion below builds a
@@ -953,29 +903,6 @@ BilevelGreedy::solve_follower_on(LpSolverInterface& m, const std::vector<Real>& 
                 || (foll_presolve_mode_ == IntValue(1) && first_solve);
               foll_presolve_on_ = want_presolve;
               presolve = want_presolve ? LpToggle::kOn : LpToggle::kOff;
-            }
-          // WARM START.  The root LP point the hook publishes is a point of
-          // the KKT relaxation, so its y-part already satisfies the
-          // lower-level rows at ITS OWN x -- i.e. at seed_relax, the seed this
-          // phase serves first, it is a genuinely FEASIBLE point of this very
-          // LP, not a guess.  setSolution + HiGHS's basisForSolution turns it
-          // into a starting basis.  Only on the first solve: setSolution
-          // invalidates solver data, so calling it later would DESTROY the
-          // warm basis this model exists to keep.
-          if (first_solve && warm_enabled_
-              && Index(warm_xy_.size()) >= data_.num_primal_vars)
-            {
-              std::vector<double> start(warm_xy_.begin(),
-                                        warm_xy_.begin() + data_.num_primal_vars);
-              // the leader columns are PINNED to `leader` here, so hand over
-              // the pinned values rather than the published ones -- a
-              // col_value outside its own bounds is not a starting point
-              for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
-                start[v] = leader[v];
-              // a crash hint (HiGHS: setSolution + basisForSolution); a
-              // backend without the capability starts as it would
-              if (m.hasCapability(kLpCapabilityPrimalStart))
-                m.setPrimalStart(LpIndex(start.size()), start.data());
             }
           const auto t_solve = std::chrono::steady_clock::now();
           const MIPSolverExitCode st = optimize(m, solve_limit, presolve, time_limit);

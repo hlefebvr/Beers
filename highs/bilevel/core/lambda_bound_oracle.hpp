@@ -78,9 +78,9 @@ namespace highs::bilevel
     // TIGHTEN-ONLY BY CONSTRUCTION: the min over the sources is no looser
     // than any one of them.
     //
-    // VALIDITY IS THE SOURCE'S CLAIM, NOT THIS CLASS'S: e.g.
-    // CapacityBoundProvider is OPTIMALITY-VALID, NOT GLOBALLY VALID
-    // (dual_bound_provider.hpp).  A consumer that needs a bound valid at
+    // VALIDITY IS THE SOURCE'S CLAIM, NOT THIS CLASS'S: e.g. the reachability
+    // bound holds at SOME optimal dual for every leader point
+    // (gated_network_structure.hpp).  A consumer that needs a bound valid at
     // every bilevel-feasible point must qualify the sources itself; this
     // class only combines what it is given.
     // -------------------------------------------------------------------

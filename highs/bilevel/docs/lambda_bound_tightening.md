@@ -557,8 +557,10 @@ KktReformulation::sd_exact_gates_pass() implements that override.
 
 ## Oracle validity note (from lambda_bound_oracle.hpp, LambdaBoundOracle)
 
-CapacityBoundProvider registers with the oracle whenever HBS_SD_CAPBOUND is
-set, and it is documented OPTIMALITY-VALID, NOT GLOBALLY VALID. Registration
+Validity is each source's own claim: the eager CapacityBoundProvider
+(HBS_SD_CAPBOUND, removed in R56) registered OPTIMALITY-VALID, NOT GLOBALLY
+VALID bounds here, and a consumer that needs global validity must qualify the
+sources itself. Registration
 order is irrelevant (min is commutative), which is what lets the closed form
 register during build_model() and a structural provider register later
 inside enable_sd_exact_mode() without any ordering contract between them.
@@ -575,7 +577,7 @@ Two sources feed the accessor, and both are needed -- neither dominates:
 - The oracle knows every certified mechanism, including a structural provider that registers late (enable_sd_exact_mode runs AFTER derive_and_apply_lambda_bounds). It does NOT know what the model already proves by other means.
 - The live column ub is the EFFECTIVE bound: the accumulated min of every mechanism that COMMITTED, so where ll_presolve's dual-side zeroing or the FBBT commit was stronger (a dead row pins the ub to 0) it holds that smaller value. It does not reflect a source that registered without committing -- exactly the window where a certified provider is followed by `!spec.ok`.
 
-## Slater "exists" bounds: valid but off by default (from kkt_reformulation.h, compute_slater_dual_bounds)
+## Slater "exists" bounds: valid but off by default (from kkt_reformulation.h, compute_slater_dual_bounds; pipeline removed in R56)
 
 **Status 2026-09-11: DISABLED, not merely opt-in.** `HBS_SLATER_EXISTS` was
 deleted and `exists_enabled` is now a hardwired `false`. The derivation code is

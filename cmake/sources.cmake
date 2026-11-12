@@ -422,7 +422,6 @@ set(highs_sources
     bilevel/core/kkt_reformulation.cpp
     bilevel/core/lambda_bound_derivation.cpp
     bilevel/core/ll_presolve.cpp
-    bilevel/core/slater_dual_bounds.cpp
     bilevel/core/follower_unboundedness.cpp
     bilevel/core/solver.cpp
     bilevel/core/strategy_cuts.cpp
@@ -594,7 +593,6 @@ set(highs_headers
     bilevel/core/kkt_reformulation.h
     bilevel/core/lambda_bound_derivation.h
     bilevel/core/ll_presolve.h
-    bilevel/core/slater_dual_bounds.h
     bilevel/core/follower_unboundedness.h
     bilevel/core/solver.h
     bilevel/core/strategy_cuts.h

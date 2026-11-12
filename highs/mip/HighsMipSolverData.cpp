@@ -3590,8 +3590,6 @@ void HighsMipSolverData::runSetup() {
   // node cadence for publishing LP points to the user-solution callback
   if (const char* p = std::getenv("HIGHS_USERSOL_NODE_FREQ"))
     usersol_node_freq_ = std::atoll(p);
-  if (const char* p = std::getenv("HIGHS_USERSOL_MIN_DEPTH"))
-    usersol_min_depth_ = std::atoll(p);
 
   // Indicate that the first LP has not been solved
   this->getLp().setSolvedFirstLp(false);
@@ -7666,7 +7664,6 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
     const HighsInt depth) {
   if (usersol_node_freq_ <= 0) return;
   if (clns_active_) return;  // CLNS search nodes are not tree nodes
-  if (depth < usersol_min_depth_) return;
   // The callback machinery is main-thread-only (addIncumbent asserts
   // !parallelLockActive()); dive() also runs on parallel workers, so skip
   // the query there rather than mutating callback data_out concurrently.

@@ -845,12 +845,6 @@ if(BUILD_BILEVEL)
            COMMAND hbs-test-user-heur respopt "${HBS_UH_HP1}"
                    "$<TARGET_FILE:highs-bilevel-bin>")
   add_hbs_user_heur(response "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response") # constant + seed
-  add_test(NAME hbs_user_heur_response_corner
-           COMMAND hbs-test-user-heur response
-                   "${HBS_INSTANCE_ROOT}/synthetic/synth_uh_response"
-                   "$<TARGET_FILE:highs-bilevel-bin>")
-  set_tests_properties(hbs_user_heur_response_corner PROPERTIES
-    ENVIRONMENT "HBS_GREEDY_COMPLETION_CORNER=1")
   add_hbs_user_heur(nodebudget "${HBS_UH_MIBLP}") # node certifications charged
   add_hbs_user_heur(flood   "${HBS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8") # bounded certification
   add_hbs_user_heur(nodepub "${HBS_UH_GEN}")   # user-owned node cadence
