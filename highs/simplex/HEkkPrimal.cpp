@@ -989,6 +989,10 @@ void HEkkPrimal::chooseColumn(const bool hyper_sparse) {
     if (initialise_hyper_chuzc) {
       analysis->simplexTimerStart(ChuzcHyperInitialiselClock);
       num_hyper_chuzc_candidates = 0;
+      // The heap initialisation scans the nonbasic free columns and then
+      // every variable
+      ekk_instance_.addScanWork(double(num_nonbasic_free_col) +
+                                double(num_tot));
       if (num_nonbasic_free_col) {
         const vector<HighsInt>& nonbasic_free_col_set_entry =
             nonbasic_free_col_set.entry();
@@ -1005,8 +1009,6 @@ void HEkkPrimal::chooseColumn(const bool hyper_sparse) {
         }
       }
       // Now look at other columns
-      ekk_instance_.addScanWork(double(num_nonbasic_free_col) +
-                                double(num_tot));
       for (HighsInt iCol = 0; iCol < num_tot; iCol++) {
         double dual_infeasibility = -nonbasicMove[iCol] * workDual[iCol];
         if (dual_infeasibility > dual_feasibility_tolerance) {

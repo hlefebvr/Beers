@@ -129,6 +129,10 @@ namespace highs::bilevel
       void
       disarm_tick_clamp(Highs& m);
 
+      /// Record the counters of @p m before a traced sub-solve.
+      void
+      begin_trace(const Highs& m, double time_limit);
+
       /// HBS_PADM_SUBSOLVE_TRACE line for a finished LP sub-solve of @p m
       /// (work since @p ticks0, clamp, wall); print-only.
       void
@@ -503,9 +507,15 @@ namespace highs::bilevel
       const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
       long long clamp_hits_ = 0;                     //< see clamp_hits
       struct ClampObservation { double iterations = -1.0; double work = -1.0; };
-      ClampObservation clamp_seen_;
-      double trace_update0_ = 0.0, trace_build0_ = 0.0, trace_scan0_ = 0.0;
-      double trace_run_time0_ = 0.0, trace_time_limit_ = 0.0;
+      ClampObservation clamp_seen_;  //< written only while tracing
+      /// Counters at the start of the traced solve (filled only while
+      /// HBS_PADM_SUBSOLVE_TRACE is set; see begin_trace).
+      struct TraceStart
+      {
+        double update = 0.0, build = 0.0, scan = 0.0;
+        double run_time = 0.0, time_limit = 0.0;
+      };
+      TraceStart trace_start_;
       bool quiet_ = false;           //< see set_quiet
       //@}
 
