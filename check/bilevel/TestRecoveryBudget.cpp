@@ -40,6 +40,9 @@ void recovery(bool expire) {
     hook = true;
     check(lp.currentLpStatus() == LpStatus::kIterationLimit,
           "real simplex iteration limit triggers recovery");
+    // HighsMipSolver keeps a pointer to `options` (options_mip_), so this
+    // expires the budget of the running solve; a refactor that copies the
+    // options would turn this case vacuous (the expire check below fails).
     if (expire) options.time_limit = 0;
   });
   const auto status = lp.run();

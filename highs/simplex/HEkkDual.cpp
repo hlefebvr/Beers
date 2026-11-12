@@ -2960,6 +2960,10 @@ bool HEkkDual::reachedExactObjectiveBound() {
       exact_obj_bound_misses_ == 0 ||
       ekk_instance_.info_.update_count % check_frequency == 0;
 
+  // Same-state skip: the simplex has not moved since the last refuted exact
+  // check.  The objective comparison is deliberately exact (==): it tests
+  // for the bitwise same state, not for a nearby value -- a tolerance would
+  // skip checks the moved state needs.
   if (check_exact_dual_objective_value && exact_obj_bound_misses_ > 0 &&
       ekk_instance_.iteration_count_ == last_miss_iteration_ &&
       ekk_instance_.info_.updated_dual_objective_value ==

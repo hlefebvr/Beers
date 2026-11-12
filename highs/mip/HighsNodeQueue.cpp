@@ -209,11 +209,11 @@ void HighsNodeQueue::link_domchgs(int64_t node) {
     HighsInt col = nodes[node].domchgstack[i].column;
     switch (nodes[node].domchgstack[i].boundtype) {
       case HighsBoundType::kLower:
-        linkKey(colLowerKeys[col], colLowerKeyMax[col], colLowerMinKey[col],
+        linkKey(colLowerKeys[col], colLowerPruneEnd[col], colLowerMinKey[col],
                 false, val, node, i);
         break;
       case HighsBoundType::kUpper:
-        linkKey(colUpperKeys[col], colUpperKeyMin[col], colUpperMaxKey[col],
+        linkKey(colUpperKeys[col], colUpperPruneEnd[col], colUpperMaxKey[col],
                 true, val, node, i);
     }
   }
@@ -230,11 +230,11 @@ void HighsNodeQueue::unlink_domchgs(int64_t node) {
     HighsInt col = nodes[node].domchgstack[i].column;
     switch (nodes[node].domchgstack[i].boundtype) {
       case HighsBoundType::kLower:
-        unlinkKey(colLowerKeys[col], colLowerKeyMax[col], colLowerMinKey[col],
+        unlinkKey(colLowerKeys[col], colLowerPruneEnd[col], colLowerMinKey[col],
                   false, nodes[node].domchglinks[i]);
         break;
       case HighsBoundType::kUpper:
-        unlinkKey(colUpperKeys[col], colUpperKeyMin[col], colUpperMaxKey[col],
+        unlinkKey(colUpperKeys[col], colUpperPruneEnd[col], colUpperMaxKey[col],
                   true, nodes[node].domchglinks[i]);
     }
   }
@@ -257,6 +257,18 @@ double HighsNodeQueue::extremeKeyValue(const std::vector<BoundKey>& keys,
     extreme.valid = true;
   }
   return extreme.val;
+}
+
+// The largest lower-side (upperSide: smallest upper-side) value: the exact
+// prune end.  Not extremeKeyValue's scan, which looks for the opposite
+// extreme with node tie-breaks.
+double HighsNodeQueue::exactPruneEnd(const std::vector<BoundKey>& keys,
+                                     bool upperSide) {
+  assert(!keys.empty());
+  double e = keys[0].val;
+  for (const BoundKey& k : keys)
+    if (upperSide ? k.val < e : k.val > e) e = k.val;
+  return e;
 }
 
 // The ordered sets answered these with (val, kHighsIInf) / (val, -1) probes;
@@ -310,8 +322,8 @@ void HighsNodeQueue::setNumCol(HighsInt numCol) {
   colUpperKeys.clear();
   colLowerKeys.resize(numCol);
   colUpperKeys.resize(numCol);
-  colLowerKeyMax.assign(numCol, -kHighsInf);
-  colUpperKeyMin.assign(numCol, kHighsInf);
+  colLowerPruneEnd.assign(numCol, -kHighsInf);
+  colUpperPruneEnd.assign(numCol, kHighsInf);
   colLowerMinKey.assign(numCol, ExtremeKey());
   colUpperMaxKey.assign(numCol, ExtremeKey());
 }
@@ -323,25 +335,19 @@ void HighsNodeQueue::checkGlobalBounds(HighsInt col, double lb, double ub,
   // has a lower bound at or above ub + feastol or an upper bound at or below
   // lb - feastol.  The kept bounds on the extreme values decide most calls;
   // a bound left loose by erases is tightened by a scan before it decides.
-  auto pruneEndExact = [](const std::vector<BoundKey>& keys,
-                          double& pruneEnd, bool upperSide) {
-    if (keys.empty()) return;
-    double e = keys[0].val;
-    for (const BoundKey& k : keys)
-      if (upperSide ? k.val < e : k.val > e) e = k.val;
-    pruneEnd = e;
-  };
   const std::vector<BoundKey>& lowerKeys = colLowerKeys[col];
   const std::vector<BoundKey>& upperKeys = colUpperKeys[col];
-  bool pruneLower = colLowerKeyMax[col] >= ub + feastol;
+  bool pruneLower = colLowerPruneEnd[col] >= ub + feastol;
   if (pruneLower) {
-    pruneEndExact(lowerKeys, colLowerKeyMax[col], false);
-    pruneLower = colLowerKeyMax[col] >= ub + feastol;
+    if (!lowerKeys.empty())
+      colLowerPruneEnd[col] = exactPruneEnd(lowerKeys, false);
+    pruneLower = colLowerPruneEnd[col] >= ub + feastol;
   }
-  bool pruneUpper = colUpperKeyMin[col] <= lb - feastol;
+  bool pruneUpper = colUpperPruneEnd[col] <= lb - feastol;
   if (pruneUpper) {
-    pruneEndExact(upperKeys, colUpperKeyMin[col], true);
-    pruneUpper = colUpperKeyMin[col] <= lb - feastol;
+    if (!upperKeys.empty())
+      colUpperPruneEnd[col] = exactPruneEnd(upperKeys, true);
+    pruneUpper = colUpperPruneEnd[col] <= lb - feastol;
   }
   if (!pruneLower && !pruneUpper) return;
 
@@ -532,8 +538,8 @@ void HighsNodeQueue::clear() {
     (*this).nodes = std::move(nodequeue.nodes);
     (*this).colLowerKeys = std::move(nodequeue.colLowerKeys);
     (*this).colUpperKeys = std::move(nodequeue.colUpperKeys);
-    (*this).colLowerKeyMax = std::move(nodequeue.colLowerKeyMax);
-    (*this).colUpperKeyMin = std::move(nodequeue.colUpperKeyMin);
+    (*this).colLowerPruneEnd = std::move(nodequeue.colLowerPruneEnd);
+    (*this).colUpperPruneEnd = std::move(nodequeue.colUpperPruneEnd);
     (*this).colLowerMinKey = std::move(nodequeue.colLowerMinKey);
     (*this).colUpperMaxKey = std::move(nodequeue.colUpperMaxKey);
     (*this).freeslots = std::move(nodequeue.freeslots);

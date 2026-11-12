@@ -92,8 +92,8 @@ bool lambdaCleanupFastLane() {
 
 // Preserve signed zeros too: sparse updates must not silently retain a
 // different zero representation than the full-vector update would install.
-// NaNs compare unequal and are sent through the normal API validation.
-// Branch-free form (R40): equal non-NaN doubles with the same sign of zero
+// NaNs compare unequal (never "unchanged"), so they are sent through the
+// normal API validation.  Branch-free form: equal non-NaN doubles with the same sign of zero
 // are exactly the bit-identical non-NaN ones (the per-element branches of
 // a == b && (a != 0 || ...) mispredicted on mixed zero / nonzero vectors).
 static inline bool sameCleanupValue(const double a, const double b) {
@@ -219,6 +219,10 @@ static bool lambdaCleanupPvIncr() {
   return on;
 }
 
+// Bitwise equality, a NaN equal to itself: the incremental pair pass uses
+// it to ask "is this input unchanged since the last call", where an
+// unchanged NaN must not force a re-evaluation every call.  (Unlike
+// sameCleanupValue above, which sends a NaN to the LP API's validation.)
 static bool sameBits(double a, double b) {
   return std::memcmp(&a, &b, sizeof(double)) == 0;
 }

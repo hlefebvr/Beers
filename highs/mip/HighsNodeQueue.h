@@ -110,8 +110,8 @@ class HighsNodeQueue {
   std::vector<std::vector<BoundKey>> colLowerKeys;
   std::vector<std::vector<BoundKey>> colUpperKeys;
   // per column: >= every lower-side value / <= every upper-side value
-  std::vector<double> colLowerKeyMax;
-  std::vector<double> colUpperKeyMin;
+  std::vector<double> colLowerPruneEnd;
+  std::vector<double> colUpperPruneEnd;
   // per column: the smallest lower-side / largest upper-side (value, node)
   std::vector<ExtremeKey> colLowerMinKey;
   std::vector<ExtremeKey> colUpperMaxKey;
@@ -152,6 +152,9 @@ class HighsNodeQueue {
   // non-empty side
   static double extremeKeyValue(const std::vector<BoundKey>& keys,
                                 ExtremeKey& extreme, bool upperSide);
+  // the largest lower-side (upperSide: smallest upper-side) key value
+  static double exactPruneEnd(const std::vector<BoundKey>& keys,
+                              bool upperSide);
   // number of keys whose value is above (below) val
   static int64_t countAbove(const std::vector<BoundKey>& keys, double val);
   static int64_t countBelow(const std::vector<BoundKey>& keys, double val);

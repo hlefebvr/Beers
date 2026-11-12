@@ -2013,6 +2013,39 @@ bool HighsDomain::anchoredRowScan(HighsInt row, bool propRowBoth,
     anchoredRowRebuild(row, a);
     return false;
   }
+#ifndef NDEBUG
+  // The lookup equals a full scan of the row.  That holds only while every
+  // bound write since the anchor went through the domain-change stack
+  // (doChangeBound), which is also what lets an anchor survive backtrack()
+  // to an empty stack.
+  {
+    const HighsInt start = mipsolver->mipdata_->ARstart_[row];
+    const HighsInt end = mipsolver->mipdata_->ARstart_[row + 1];
+    double fullcap = -feastol;
+    HighsInt nfu = 0, nfl = 0, fu = -1, fl = -1;
+    for (HighsInt p = start; p != end; ++p) {
+      const HighsInt col = mipsolver->mipdata_->ARindex_[p];
+      const double val = mipsolver->mipdata_->ARvalue_[p];
+      const double lb = col_lower_[col], ub = col_upper_[col];
+      if (ub != lb)
+        fullcap = std::max(
+            {fullcap,
+             std::fabs(val) * boundRange(ub, lb, feastol, variableType(col)),
+             feastol});
+      if (upscan && activityContributionMin(val, lb, ub) == -kHighsInf) {
+        ++nfu;
+        fu = col;
+      }
+      if (loscan && activityContributionMax(val, lb, ub) == kHighsInf) {
+        ++nfl;
+        fl = col;
+      }
+    }
+    assert(fullcap == cap);
+    assert(!upscan || (nfu == 1 && fu == ucol));
+    assert(!loscan || (nfl == 1 && fl == lcol));
+  }
+#endif
 
   // the renormalizations propagate() performs on this row, in its order
   if (doupper && propRowBoth && minf <= 1) {

@@ -2291,14 +2291,16 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         }
         LpSolveRequest ipm_request;
         ipm_request.ipm_iteration_limit = 200;
-        // R25: the recovery solve gets the time the MIP has left, as every
-        // other solve of the relaxation (makeRequest).  Without it, an
-        // iteration limit hit late in the run started an unlimited IPX +
-        // crossover: supportcase6 (m 65.8k) ran 44-79 s per recovery and
-        // finished at 372 s against -t 300 (both arms run these recoveries;
-        // on the engine arm the second one started with 21 s left).
-        ipm_request.time_limit = makeRequest(LpMethod::kBarrier).time_limit;
-        if (!(ipm_request.time_limit > 0)) return Status::kError;
+        // Each recovery solve gets the time the MIP has left, as every other
+        // solve of the relaxation (makeRequest); false when none is left.
+        // Without it, an iteration limit hit late in the run started an
+        // unlimited IPX + crossover: supportcase6 (m 65.8k) ran 44-79 s per
+        // recovery and finished at 372 s against -t 300.
+        auto setRecoveryTimeLimit = [&]() {
+          ipm_request.time_limit = makeRequest(LpMethod::kBarrier).time_limit;
+          return ipm_request.time_limit > 0;
+        };
+        if (!setRecoveryTimeLimit()) return Status::kError;
         LpSolveResult ipm_result;
         mipsolver.profiling_->solveCall("LP3", mipsolver.submip);
         ipm->solve(ipm_request, ipm_result);
@@ -2311,8 +2313,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
           if (ipm_backend) ipm_backend->setBarrierSolver(kIpxString);
           ipm->configure(ipm_settings);
           mipsolver.profiling_->solveCall("LP4", mipsolver.submip);
-          ipm_request.time_limit = makeRequest(LpMethod::kBarrier).time_limit;
-          if (!(ipm_request.time_limit > 0)) return Status::kError;
+          if (!setRecoveryTimeLimit()) return Status::kError;
           ipm->solve(ipm_request, ipm_result);
         }
         // Stopped by the time limit: no recovery (the re-solve would start
