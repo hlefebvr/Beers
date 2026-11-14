@@ -962,8 +962,11 @@ void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
   depthoffset = node.depth - 1;
   // Offer the parent's state as the start of the node's first
   // solve (the pin backend takes it when the start the tree reinstalled
-  // would leave a dual phase 1).
-  lp->preferStart(node.start);
+  // would leave a dual phase 1).  The node is taken up: its start tag goes
+  // with this call (the queue slot `node` refers to outlives it), so a
+  // state kept for the node is held by no copy once the solve takes it.
+  const LpStartTag start = std::move(node.start);
+  lp->preferStart(start);
 }
 
 LpStartTag HighsSearch::queuedStart(const LpBasis* basis, NodeData* parent) {
