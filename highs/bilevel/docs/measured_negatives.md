@@ -21,6 +21,37 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### λ-probe shallow round: survivor memo, candidate history, per-evaluation budget (R121, 2026-11-14)
+
+Census (seed 0, 18 cells, print-only instrument, trees identical to the
+base on 17 / 17 completed cells): in WALL the probe is not shallow-bound.
+Timed phases of a probe on the OR / sento / pb6 / general30 / lseu cells:
+apply 0-2 %, first propagation round 11-26 %, deep continuation 55-70 %,
+undo 16-20 %; the candidate scan is 0.4-1 %. R117's work-unit split
+(shallow round + scan 53-77 %) books the undo of the deep cascade outside
+`deep_work` and does not count row-scan entries. Deep survivors carry
+90-94 % of the probe wall on OR30x100 / OR5x100 / sento / pb6, deep
+refutations 24-67 % on the OR10x / OR5x 0.50 cells.
+- Survivor memo (skip a candidate whose last probe survived at an ancestor
+  when no stack entry since touches a row of its recorded cascade and the
+  cutoff is unchanged; replay the recorded work into the gates): the exact
+  repeats are 30 % of the probe wall on OR30x100, 14-15 % on OR5x100,
+  9-14 % on sento / pb6 / general30 / lseu, 0-4 % on the other OR cells
+  (ceiling ~0.96 OR B&B geomean on R117's 13 OR cells); in shadow mode on
+  the base tree 0 of 1.24M predictions flipped. Screen vs the base build
+  (seeds 0-1): OR 0.992 (same binary, knob off: 0.999), OR30x100
+  0.914 / 0.931, sento 0.953, OR5x100 1.015-1.018, lseu-0.9 1.125 (nodes
+  1.20, tree lottery from the skipped probes' rounding residue), controls
+  1.011. Below the 0.97 continuation bar not reached.
+- Refutation history / per-evaluation budget: candidates with no refutation
+  in their history carry 0.4-6 % of the probe wall on 8 of 10 OR cells, and
+  pairs that never refute in the run 0-4 %; a per-evaluation work cap
+  drops refutations in proportion to the wall it saves (cap 1 mean node LP:
+  OR30x100 64-66 % of the wall, 62-69 % of the refutations), and ordering by
+  history does not change that. Round-1 deduction counts do not separate
+  deep refutations either (R38's finding holds for the shallow round).
+Data: `R121-probe-shallow-census.md`.
+
 ### Branching
 
 **The max-product rule is the baseline, not a shortcut.** Score `|s|·|λ|`, the complementarity

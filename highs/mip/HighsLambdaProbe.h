@@ -198,7 +198,13 @@ struct HighsLambdaProbeWorker {
   // work per deep probe >= kSurvivorMinDeepWork); it keeps its mark, aged by
   // one.  surv_stack is the domain-change stack the marks were set at, and
   // a node is a descendant iff its stack extends it.  Measured as one
-  // setting (age 250, work 128), a constant since 2026-11.
+  // setting (age 250, work 128), a constant since 2026-11.  R121 (2026-11):
+  // an exact form (skip only while no stack entry since the ancestor touches
+  // a row of the recorded cascade, replaying its work into the gates)
+  // covers 30 % of the probe wall on OR30x100 and 0-15 % elsewhere; OR B&B
+  // 0.992 (seeds 0-1), not kept.  In wall the probe is deep-bound (deep
+  // continuation 55-70 %, undo 16-20 %, first round 11-26 %), not
+  // shallow-bound as the work units suggest.
   static constexpr int kSurvivorMaxAge = 250;
   static constexpr double kSurvivorMinDeepWork = 128.0;
   std::vector<HighsDomainChange> surv_stack;
