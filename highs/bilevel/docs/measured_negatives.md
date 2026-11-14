@@ -1533,6 +1533,28 @@ the fused loop and pass A are ~6 of 11 loads per entry (estimated
 ceiling < 1.5 % of B&B on air05 / nw04), and x would need the dual loop's lazy flush
 discipline across the phase boundary.
 
+### Lane primal phase 2 pricing (R119, 2026-11-14)
+
+Census only, nothing built (`R119-lane-primal-pricing.md`; instrument
+`r119/scripts/r119-census.patch`, never committed; seed 0, R113's node
+caps, 8 lane instances).  **The pricing scan over `pCand_` is 0.02-0.77 %
+of B&B** (air05 0.77, mod010 0.22, OR30x250 0.21, eilB101 0.15, air03 /
+l152lav 0.14, cmflsp50 0.08, nw04 0.02): R113's 10.3 % for air05 was the
+FTRAN a_q column of its table D read one column early (its "FTRAN 8.1"
+is the ratio test).  Even a free scan cannot reach a 1.02 paired
+geomean.  **`pCand_` already is a maintained violation list**: the dual
+update adds only columns that become violated and pricing compacts the
+stale ones lazily, so 55-94 % of the entries priced are violated (stale
+6-45 %); 16-204 entries per call at 22-44 cycles each (eight gathers and
+one division).  A flag-maintained list or dropping the non-violated
+loads saves at most the stale share of an already sub-1 % bucket.
+**FTRAN a_q has no reuse**: a call with the same entering variable and an
+unchanged factor happens 0-438 times in 51k-797k calls (< 0.06 %);
+a_q is 57-99 % dense on 7 of 8 instances.  The phase's weight is
+FTRAN a_q (2.2-10.2 % of B&B), the ratio test (1.0-7.8) and the
+updates (1.3-9.2), whose kernels R76 already passed; the FTRAN side is
+the FT U solve (R113 lever 2).
+
 ### Lane bookkeeping outside the engine and branch selection (R78, 2026-10-31)
 
 Shipped (bitwise, no knob): see
