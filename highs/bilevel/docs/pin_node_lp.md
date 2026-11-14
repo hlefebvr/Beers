@@ -88,7 +88,7 @@ Adapter units (`highs/lp_iface/`, private to `HighsLpBackend`):
 | `HighsLpBackend.{h,cpp}` | the adapter: forwarding, conversions, status mapping, the three-lane `solveNative` skeleton (cleanup lane, node route, native) |
 | `HighsLpBackendPin.{h,cpp}` | `HighsLpBackend::PinRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, seeding, the parent start, the effort charge, row events; `PinNodeStats` (report counters); `PinAdapterConfig` (adapter knobs, parsed once per process) |
 | `HighsLpBackendReport.cpp` | `HighsLpBackend::reportPin()`: the `PIN_NODE_*` lines (section 6), table-driven, once per backend |
-| `PinNodeState.h` | `PinNodeState`: one engine state (status mapping, basis tags, exports; accessor `engine()`); `LpStatusHash`, `lpBasisStatusHash` (the one status hash) |
+| `PinNodeState.h` | `PinNodeState`: one engine state (status mapping, basis tags, exports, the cached status hash and the edit-log epoch; accessor `engine()`); `LpStatusHash`, `lpBasisStatusHash` (the one status hash) |
 | `PinStartStore.{h,cpp}` | `PinStartStore`: the checkpoint cache, the kept starts, the honest tally and the memory check, its `Stats` |
 | `PinCleanupLane.{h,cpp}` | `PinCleanupLane` and `PinCleanupStats` |
 | `PinEditLog.h` | `DirtySet` (the edit log of both lanes), `WorkMeter` (charged work per solve), `kLpStatusCount` |
@@ -479,6 +479,12 @@ Mechanisms: [pin_engine_design.md, sections 3-5](pin_engine_design.md#3-basis-re
   the edited indices; a state reached by a restore takes the edits since its
   epoch from the edit history, else (older than the log, a native solve in
   between, a log longer than (n + m) / 4) a full O(n + m) bound diff.
+  The epoch belongs to the adapter's state (`PinNodeState::logEpoch`), not
+  to the engine: it is valid while the engine's `boundsMark()` stays (a
+  snapshot that shares its base after zero-pivot solves reverts to the
+  base's bounds and moves it). Likewise the cached status hash
+  (`PinNodeState::basisHash`) is keyed on the engine's `statusMark()`
+  (moved by a solve and a row event; R115, R10).
 - **Basis tags.** `getBasis()` tags the basis with `{serial, generation}` in
   the `LpBasis` payload slot (it survives the tree's basis round trip;
   native ignores it). `setBasis()` (`PinRoute::restore`) resolves, in order:
@@ -735,8 +741,8 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
 
 ### 5.3 Kept-state budget
 
-- Kept states live outside the cache, keyed by serial with the count of
-  nodes naming them; at most the budget in honest bytes and at most
+- Kept states live outside the cache, keyed by serial with the holders of
+  the nodes naming them; at most the budget in honest bytes and at most
   budget / `PinEngine::startBytes()` states (a released lean state).
 - **Budget growth** (`PinStartStore::keptBudget`): a kept state serves
   nothing but a parent trigger (section 5.2), so the budget starts at
@@ -777,11 +783,19 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
   a few hundred rows a kept state was about 90 % factor epoch (sento1 228
   KiB per state, R97); campaign `1f54cae28` recovered the OR losses of the
   first honest-byte campaign (OR family 1.024).
-- Liveness: `keepStart` sets the tag's holder (`LpStartTag::holder`); every
-  copy of the tag keeps it; `HighsNodeQueue` drops the tag of a pruned node;
-  a state whose holders are all gone is released at the next sweep before
-  any live state is evicted; the state named for the next solve is never
-  evicted. Kept states belong to one workspace generation.
+- Liveness is the holders alone (R115, X28): `keepStart` sets the tag's
+  holder (`LpStartTag::holder`); every copy of the tag keeps it;
+  `HighsNodeQueue` drops the tag of a pruned node. There is no keep count:
+  `releaseStart` (the stack node's tag is about to go), the take-up of the
+  named node (`takeParent`) and a named node not taken up (`prefer`) are
+  hints to look at that entry now, and drop it only if no other copy holds
+  it; the other dead states are released at the next sweep before any live
+  state is evicted; the state named for the next solve is never evicted.
+  Kept states belong to one workspace generation. `installNode` moves the
+  start tag out of the node it takes up (`popBestBoundNode` hands it the
+  queue slot, which otherwise kept the tag until reuse). R115: bitwise on
+  the 60-cell identity list (ic97 seed 0 included) and on all 57 solved
+  pairs of the 19-cell, 5-seed memory panel (B&B 0.998).
 
 ### 5.4 Memory tally and bounds
 
@@ -797,11 +811,15 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
 - The total is published as `retainedBytes()` (atomic, readable from any
   thread); `HighsMipSolverData::memoryStop` adds it over the workers' LPs to
   the open-node estimate it compares with `mip_max_tree_memory`.
-- The tally counts `sizeof` of the engine (448), checkpoint (648),
+- The tally counts `sizeof` of the engine (424; 448 before R115 moved the
+  hash and the edit-log epoch to the adapter), checkpoint (648),
   factor-epoch (2696) and eta-file (424 / 416) objects, so changing those
   sizes moves the bounds and, on memory-bound runs, the tree (R106's member
   deletions and capacity-counted checkpoints moved ic97 seed 0 from 423741
-  to 448709 nodes; R107).
+  to 448709 nodes; R107). R115's 448 -> 424 moves the memory-bound trees
+  (ic97 seed 0 448709 -> 453089 nodes; OR5x100, OR30x100-0.50_7, cap6000,
+  l152lav-0.5, mod010) and none other; the 19-cell, 5-seed panel is
+  neutral (B&B 0.998 on 57 solved pairs, max RSS 1.000).
 
 ## 6. Report lines
 
