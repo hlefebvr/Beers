@@ -72,7 +72,7 @@ void HighsLpBackend::PinRoute::parentStart() {
   const std::shared_ptr<PinNodeState> parentState = store.takeParent(parent);
   pinlp::PinEngine* e0 = live->engine();
   if (!ws || (e0->kind() != pinlp::PinEngine::kPending &&
-              e0->logEpoch == log_epoch && !dirty.overflow()))
+              live->logEpoch() == log_epoch && !dirty.overflow()))
     return;
   const HighsLp& lp = b.highs_.getLp();
   if (int(lp.num_col_) != ws->ds.numCol() ||
@@ -92,17 +92,17 @@ void HighsLpBackend::PinRoute::parentStart() {
   if (!parentState || parentState == live) return;
   // Also on another row set: the activation reconciles the rows.
   ++stats.parent_starts;
-  switchStart(parentState, parent);
+  switchStart(parentState);
 }
 
 void HighsLpBackend::PinRoute::switchStart(
-    const std::shared_ptr<PinNodeState>& state, uint64_t serial) {
+    const std::shared_ptr<PinNodeState>& state) {
   // As a tag hit of setBasis: the next record starts a plunge when the state
   // is far back (or held outside the cache).
   live = state;
   invalidateResult();
   live->engine()->invalidateExports();
-  store.switchTo(state, serial);
+  store.switchTo(state);
 }
 
 void HighsLpBackend::PinRoute::makeUnique() {
@@ -113,9 +113,13 @@ void HighsLpBackend::PinRoute::makeUnique() {
   pinlp::PinEngine* engine = live->engine();
   if (live.unique() && engine->kind() != pinlp::PinEngine::kSnapshot) return;
   const auto start = std::chrono::steady_clock::now();
+  // The source's epoch before the derivation detaches it; the derived
+  // state has the source's bounds.
+  const uint64_t epoch = live->logEpoch();
   std::unique_ptr<pinlp::PinEngine> next(
       new pinlp::PinEngine(engine->workspace(), *engine));
   live = std::make_shared<PinNodeState>(std::move(next));
+  live->setLogEpoch(epoch);
   ++stats.derives;
   stats.derive_seconds +=
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
@@ -442,10 +446,10 @@ bool HighsLpBackend::PinRoute::solveOnce(
   pinlp::PinEngine& engine = *live->engine();
   const bool cold = engine.kind() == pinlp::PinEngine::kPending;
   const bool incremental =
-      !cold && engine.logEpoch == log_epoch && !dirty.overflow();
+      !cold && live->logEpoch() == log_epoch && !dirty.overflow();
   if (incremental) {
     buildEdits(true);
-  } else if (!cold && buildEditsSince(engine.logEpoch)) {
+  } else if (!cold && buildEditsSince(live->logEpoch())) {
     // A restored state: the edits since its epoch from the history.
     ++stats.log_replays;
   } else {
@@ -471,7 +475,7 @@ bool HighsLpBackend::PinRoute::solveOnce(
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
   clearEditLog(true);
-  engine.logEpoch = log_epoch;
+  live->setLogEpoch(log_epoch);
   chargeEffort(res.iterations);
   ++stats.status[int(res.status)];
   if (cold)
@@ -549,7 +553,7 @@ void HighsLpBackend::PinRoute::seed(const LpSolveResult& native, double seconds,
   pin_request.interrupt = interrupt;
   const pinlp::PinResult res = live->engine()->solve(edits, pin_request);
   clearEditLog(true);
-  live->engine()->logEpoch = log_epoch;
+  live->setLogEpoch(log_epoch);
   chargeEffort(res.iterations);
   stats.seed_seconds +=
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)

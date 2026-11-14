@@ -14,10 +14,8 @@ size_t PinStartStore::keptBudget(int64_t triggers) {
 
 void PinStartStore::insert() {
   uint8_t tier = 0;
-  uint64_t serial = 0;
   {
     pinlp::PinEngine* engine = live_->engine();
-    serial = engine->serial();
     if (engine->generation() != cache_generation_) {
       tier = 2;
       cache_generation_ = engine->generation();
@@ -25,7 +23,7 @@ void PinStartStore::insert() {
   }
   if (plunge_next_ && tier == 0) tier = 3;
   plunge_next_ = false;
-  cache_.push_back(Entry{live_, serial, tier, 0, records_++});
+  cache_.push_back(Entry{live_, tier, 0, records_++});
   trim();
 }
 
@@ -94,10 +92,10 @@ bool PinStartStore::restoreByBasis(uint64_t hash, const LpBasis& basis,
   return false;
 }
 
-void PinStartStore::switchTo(const State& state, uint64_t serial) {
+void PinStartStore::switchTo(const State& state) {
   plunge_next_ = true;
   for (size_t i = cache_.size(); i > 0; --i)
-    if (cache_[i - 1].serial == serial && cache_[i - 1].state == state) {
+    if (cache_[i - 1].state == state) {
       plunge_next_ = records_ - cache_[i - 1].record > kFar;
       hit(i - 1);
       break;
@@ -117,7 +115,7 @@ PinStartStore::State PinStartStore::takeParent(uint64_t& serial) {
       if (keptDead(kept->second, nullptr)) kept_.erase(kept);
     }
     for (size_t i = cache_.size(); !parentState && i > 0; --i)
-      if (cache_[i - 1].serial == serial) parentState = cache_[i - 1].state;
+      if (cache_[i - 1].serial() == serial) parentState = cache_[i - 1].state;
     if (parentState) ++stats_.parent_held;
   }
   return parentState;
@@ -155,7 +153,7 @@ void PinStartStore::keep(uint64_t serial, LpStartTag& tag) {
   State state;
   if (live_ && live_->engine()->serial() == serial) state = live_;
   for (size_t i = cache_.size(); !state && i > 0; --i)
-    if (cache_[i - 1].serial == serial) state = cache_[i - 1].state;
+    if (cache_[i - 1].serial() == serial) state = cache_[i - 1].state;
   if (!state) return;
   Kept kept{state, ++kept_stamp_, {}};
   kept.holders.push_back(tag.holder);

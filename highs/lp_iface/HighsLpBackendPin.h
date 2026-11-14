@@ -311,7 +311,7 @@ class HighsLpBackend::PinRoute {
   // current start would leave a dual phase 1 (pin_node_lp.md, section
   // 5.2).
   void parentStart();
-  void switchStart(const std::shared_ptr<PinNodeState>& state, uint64_t serial);
+  void switchStart(const std::shared_ptr<PinNodeState>& state);
 
   DirtySet dirty{2};  // 0 columns, 1 rows
   uint64_t log_epoch = 1;

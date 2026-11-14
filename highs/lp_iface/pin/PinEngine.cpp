@@ -108,7 +108,6 @@ PinEngine::PinEngine(std::shared_ptr<PinWorkspace> ws, const LpBasis& basis)
 
 PinEngine::PinEngine(std::shared_ptr<PinWorkspace> ws, PinEngine& source) : ws_(std::move(ws)) {
   serial_ = source.serial_;
-  logEpoch = source.logEpoch;
   lastStatus_ = source.lastStatus_;
   objective_ = source.objective_;
   objectiveIsBound_ = source.objectiveIsBound_;
@@ -143,7 +142,6 @@ PinEngine::PinEngine(std::shared_ptr<PinWorkspace> ws, PinEngine& source) : ws_(
     kind_ = kPending;
     // Statuses on the live rows (the checkpoint may hold another row set).
     ws_->ds.checkpointBasis(*source.cp_, pending_);
-    logEpoch = 0;
     return;
   } else {
     // Activated from source's checkpoint: exactly its state.
@@ -219,7 +217,7 @@ void PinEngine::detach() {
     // Share the base instead of copying (see "Shared checkpoints").
     cp_ = std::move(base_);
     kind_ = kSnapshot;
-    if (!baseExact_) logEpoch = 0;
+    if (!baseExact_) ++boundsMark_;
     baseExact_ = false;
     ++ws_->sharedSnapshots;
     ws_->sharedBytes += cp_->bytes();
@@ -322,7 +320,7 @@ PinResult PinEngine::solve(const PinEdits& edits, const PinRequest& request) {
       base_.reset();
   }
   serial_ = ++ws_->nextSerial;
-  hashKnown = false;
+  ++statusMark_;
   invalidateExports();
   lastStatus_ = res.status;
   objective_ = res.objective;

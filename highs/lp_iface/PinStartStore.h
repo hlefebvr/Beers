@@ -150,10 +150,10 @@ class PinStartStore {
   // The named parent (0: none) and its state if still held (kept or
   // cached); the node is taken up, so its entry ends if dead.
   State takeParent(uint64_t& serial);
-  // The live state becomes `state` (serial): as a tag hit of setBasis, the
-  // next record starts a plunge when the state is far back (or held
-  // outside the cache).
-  void switchTo(const State& state, uint64_t serial);
+  // The live state becomes `state`: as a tag hit of setBasis, the next
+  // record starts a plunge when the state is far back (or held outside the
+  // cache).
+  void switchTo(const State& state);
 
   // ---- Memory ----
   // Bytes retained at the last recount (any thread may read it).
@@ -169,10 +169,12 @@ class PinStartStore {
  private:
   struct Entry {
     State state;
-    uint64_t serial;  // engine serial (the basis tag)
     uint8_t tier;
     int32_t hits;
     int64_t record;  // insertion count when stored (age = records since)
+    // The engine serial (the basis tag): a stored state is never solved
+    // again (a solve derives a unique copy first), so it stays.
+    uint64_t serial() const { return state->engine()->serial(); }
   };
   struct Kept {
     State state;

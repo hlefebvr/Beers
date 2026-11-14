@@ -25,7 +25,8 @@
 // since the derivation) or after zero-pivot solves only (bound edits moved
 // nonbasic values; basis, duals, weights and costs unchanged).  When such an
 // engine is turned into a snapshot it shares its base instead of copying;
-// after zero-pivot solves its edit-log epoch is cleared, so the next solve
+// after zero-pivot solves its bounds are the base's again and boundsMark()
+// moves, so a caller's edit-log epoch for it lapses and the next solve
 // from it diffs the requested bounds against the checkpoint's (full diff),
 // which re-applies exactly the bound edits the zero-pivot solves applied.
 // Statuses read from such a snapshot are the base's (the caller's tag is
@@ -95,9 +96,10 @@ struct PinMemoryTally {
 
 // Edit-log history.  The caller's edit log collects the
 // indices of the bounds it changes during an epoch (between two engine
-// solves) and starts a new epoch after each solve; an engine's logEpoch is
-// the epoch whose start its bounds match.  An engine restored from the
-// checkpoint cache usually has an older logEpoch, and was then solved with
+// solves) and starts a new epoch after each solve; the caller records with
+// each state the epoch whose start its bounds match (valid while the
+// engine's boundsMark() stays).  A state restored from the caller's
+// checkpoint cache usually has an older epoch, and was then solved with
 // a full O(n + m) bound diff.  The history keeps the index sets of the last
 // epochs, so the bounds changed since any covered epoch are their union:
 // applied in ascending order (columns, then rows) these are exactly the
@@ -240,11 +242,11 @@ class PinEngine {
   const double* plainRowDuals() const { return dualPlainLive() ? rowDual_.data() : nullptr; }
   // The live owner's state just went through a row event in place (the
   // workspace appended / deleted rows): it no longer equals its base
-  // checkpoint, its status hash and exports are stale.
+  // checkpoint, its statuses (statusMark) and exports are stale.
   void noteRowEvent() {
     base_.reset();
     baseExact_ = false;
-    hashKnown = false;
+    ++statusMark_;
     hasRay_ = false;
     invalidateExports();
   }
@@ -271,11 +273,15 @@ class PinEngine {
   double maxDualInfeasibility() const { return dualInf_; }
   bool farkasRay(LpSparseVector& ray) const;
 
-  // Cached hash of the caller's status mapping (immutable per serial).
-  bool hashKnown = false;
-  uint64_t hash = 0;
-  // Edit-log epoch this state is relative to (maintained by the caller).
-  uint64_t logEpoch = 0;
+  // Marks for what a caller derives from this engine and caches (each
+  // engine's own count; equal marks: nothing changed).  statusMark moves
+  // whenever the basis statuses or the row set may have changed (a solve,
+  // a row event).  boundsMark moves when the bounds stop being those this
+  // engine was solved or derived at: a snapshot that shares its base after
+  // zero-pivot solves has the base's bounds (detach).  A pending engine has
+  // no state, so neither applies to it.
+  uint32_t statusMark() const { return statusMark_; }
+  uint32_t boundsMark() const { return boundsMark_; }
 
   // Puts the retired epochs of this engine's checkpoints to sleep (the
   // pass before a PinMemoryTally).
@@ -325,11 +331,13 @@ class PinEngine {
   std::shared_ptr<Checkpoint> cp_;    // snapshot: its (shared) checkpoint
   std::shared_ptr<Checkpoint> base_;  // live: see "Shared checkpoints"
   bool baseExact_ = false;            // live state == *base_ exactly
+  uint32_t statusMark_ = 0;           // see statusMark
   LpBasis pending_;
   uint64_t serial_ = 0;
   PinStatus lastStatus_ = PinStatus::kNotSolved;
   double objective_ = kLpInf;
   bool objectiveIsBound_ = false;
+  uint32_t boundsMark_ = 0;  // see boundsMark
   double primalInf_ = kLpInf;
   double dualInf_ = kLpInf;
   std::vector<int32_t> rayIndex_;

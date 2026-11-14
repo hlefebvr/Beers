@@ -53,17 +53,34 @@ class PinNodeState {
       if (basis.row_status[i] != rowStatus(i)) return false;
     return true;
   }
+  // The status hash, cached while the engine's statusMark stays (a
+  // pending engine's is not cached).
   uint64_t basisHash() const {
-    if (engine_->hashKnown) return engine_->hash;
+    if (hashKnown_ && hashMark_ == engine_->statusMark()) return hash_;
     LpStatusHash h;
     for (int j = 0; j < numCols(); ++j) h.add(colStatus(j));
     for (int i = 0; i < numRows(); ++i) h.add(rowStatus(i));
     const uint64_t hash = h.value;
     if (engine_->kind() != pinlp::PinEngine::kPending) {
-      engine_->hash = hash;
-      engine_->hashKnown = true;
+      hash_ = hash;
+      hashMark_ = engine_->statusMark();
+      hashKnown_ = true;
     }
     return hash;
+  }
+  // The edit-log epoch whose start the engine's bounds match (the route's edit
+  // log; 0: none), valid while the engine's boundsMark stays; a pending engine
+  // has none.  setLogEpoch after a solve, or on a derived state (the
+  // source's logEpoch read before the derivation detaches the source).
+  uint64_t logEpoch() const {
+    return engine_->kind() != pinlp::PinEngine::kPending &&
+                   logMark_ == engine_->boundsMark()
+               ? logEpoch_
+               : 0;
+  }
+  void setLogEpoch(uint64_t epoch) {
+    logEpoch_ = epoch;
+    logMark_ = engine_->boundsMark();
   }
   LpBasisStatus colStatus(int j) const { return statusOf(j); }
   LpBasisStatus rowStatus(int i) const { return statusOf(numCols() + i); }
@@ -204,5 +221,11 @@ class PinNodeState {
     return true;
   }
   std::unique_ptr<pinlp::PinEngine> engine_;
+  // basisHash's cache and logEpoch (the engine's marks they were taken at).
+  mutable uint64_t hash_ = 0;
+  mutable uint32_t hashMark_ = 0;
+  mutable bool hashKnown_ = false;
+  uint32_t logMark_ = 0;
+  uint64_t logEpoch_ = 0;
 };
 #endif
