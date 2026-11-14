@@ -294,6 +294,30 @@ refutations 24-67 % on the OR10x / OR5x 0.50 cells.
   deep refutations either (R38's finding holds for the shallow round).
 Data: `R121-probe-shallow-census.md`.
 
+### λ-probe deep gate re-calibrated to the node-LP engine (R117, 2026-11-14)
+
+Hypothesis (R113 lever 1): the deep gate prices a deep probe in node-LP
+ticks with `kWorkPerTick = 0.1` from native rates, R79 / R88 made the
+engine's OR node LPs 2-4x cheaper per node while the probe did not move,
+so the gate would be 2-4x too generous. Census (seed 0, 22 cells, engine on
+and off, `HBS_LAMBDA_PROBE_STATS` with the new `[lambda-probe-lp]` line):
+the engine's charged ticks run 1.0-1.9x faster per wall second than native
+ticks on the same box (geomean 1.58 over the probe cells; OR 0.50 cells
+1.55-1.86), native work per tick on OR is still 0.10-0.12 (the calibration
+holds); the per-node drop is mostly fewer ticks per node LP, which the
+gate's mean node LP already sees. And a deep refutation costs 0.1-1.0
+mean node LPs of work on the OR 0.50 / sento / pb6 / general30 cells
+(OR5x100 2.5), so the paying clause (8) holds under any calibration; deep
+work is 23-47 % of the probe's work. Screen vs the base build (seeds 0-1,
+`-t 300`, no caps), OR per-cell B&B geomean: engine ticks weighted 0.676 in
+the deep gate 1.015, also in the yield gate 1.014, `kDeepLpsPerHit` 4
+1.009, 2 1.005, 1 1.009. `kDeepLpsPerHit = 2` against the same binary,
+seeds 0-4: OR 0.996, all 22 cells 0.995, OR30x100 0.96-0.99 (none
+seed-robust), lseu-0.9 0.909 (tree lottery, range 0.62-1.11); the probe's
+wall drops 20-30 % on OR5x100 / OR30x100 and the dropped refutations come
+back as nodes (OR30x100 up to 1.10-1.15x at 1). Ship rule (OR < 0.95) not
+reached; constants unchanged. Data: `R117-probe-deep-gate.md`.
+
 ### Call-path cost of the R107 engine split (R110, 2026-11-13)
 
 R107's restructuring (bitwise) cost 0.9 % B&B. Recovered bitwise in R110

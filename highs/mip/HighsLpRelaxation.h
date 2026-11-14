@@ -626,6 +626,8 @@ class HighsLpRelaxation {
   // Cumulative work of this LP in LP work units (one HEkk synthetic tick on
   // the HiGHS backend); never reset.
   double effort() const { return lpsolver->effort(); }
+  // Which solver of the backend answered the last solve.
+  LpSolveRoute lastSolveRoute() const { return lpsolver->lastResult().route; }
 
   double slackUpper(HighsInt row, const HighsDomain& globaldom) const;
 

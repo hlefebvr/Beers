@@ -35,7 +35,17 @@ struct LambdaProbeStats {
   std::atomic<int64_t> evals{0}, probed{0}, cand{0}, tier1{0}, shallow{0},
       deep{0}, refuted{0}, pins{0}, work{0}, nanos{0}, prefiltered{0},
       survivor_skips{0}, deep_refuted{0}, gate_closes{0}, gate_opens{0},
-      closed_evals{0}, first_close_eval{-1}, first_deep_hit_eval{-1};
+      closed_evals{0}, first_close_eval{-1}, first_deep_hit_eval{-1},
+      deep_work{0}, scan_work{0};
+  // [lambda-probe-lp] line: the node LPs the gates are fed, per route the
+  // backend answered with (0 native, 1 node-LP engine, 2 native after an
+  // engine decline): first solves, re-solves after a pin round, charged
+  // ticks and wall; with deep_work / scan_work it gives the gates'
+  // work-per-tick calibration of a run (R117)
+  std::atomic<int64_t> lp_calls[3] = {{0}, {0}, {0}},
+                       lp_resolves[3] = {{0}, {0}, {0}},
+                       lp_nanos[3] = {{0}, {0}, {0}};
+  std::atomic<int64_t> lp_ticks_milli[3] = {{0}, {0}, {0}};
   std::atomic<uint64_t> fingerprint{1469598103934665603ull};
   void mix(uint64_t v) {
     uint64_t h = fingerprint.load(std::memory_order_relaxed);
@@ -60,6 +70,21 @@ struct LambdaProbeStats {
             (long long)gate_closes.load(), (long long)gate_opens.load(),
             (long long)closed_evals.load(), (long long)first_close_eval.load(),
             (long long)first_deep_hit_eval.load());
+    fprintf(stderr,
+            "[lambda-probe-lp] deep_work %lld scan_work %lld "
+            "nat_calls %lld nat_resolves %lld nat_ticks %.0f nat_time %.3f "
+            "eng_calls %lld eng_resolves %lld eng_ticks %.0f eng_time %.3f "
+            "dec_calls %lld dec_resolves %lld dec_ticks %.0f dec_time %.3f\n",
+            (long long)deep_work.load(), (long long)scan_work.load(),
+            (long long)lp_calls[0].load(), (long long)lp_resolves[0].load(),
+            1e-3 * (double)lp_ticks_milli[0].load(),
+            1e-9 * (double)lp_nanos[0].load(), (long long)lp_calls[1].load(),
+            (long long)lp_resolves[1].load(),
+            1e-3 * (double)lp_ticks_milli[1].load(),
+            1e-9 * (double)lp_nanos[1].load(), (long long)lp_calls[2].load(),
+            (long long)lp_resolves[2].load(),
+            1e-3 * (double)lp_ticks_milli[2].load(),
+            1e-9 * (double)lp_nanos[2].load());
   }
 };
 LambdaProbeStats* lambdaProbeStats() {
@@ -77,6 +102,18 @@ bool lambdaProbeTrace() {
   return on;
 }
 }  // namespace
+
+bool lambdaProbeStatsOn() { return lambdaProbeStats() != nullptr; }
+void lambdaProbeStatsLp(int route, bool first, double ticks, double secs) {
+  LambdaProbeStats* st = lambdaProbeStats();
+  if (!st || route < 0 || route > 2) return;
+  (first ? st->lp_calls : st->lp_resolves)[route].fetch_add(
+      1, std::memory_order_relaxed);
+  st->lp_ticks_milli[route].fetch_add((int64_t)(1e3 * ticks),
+                                      std::memory_order_relaxed);
+  st->lp_nanos[route].fetch_add((int64_t)(1e9 * secs),
+                                std::memory_order_relaxed);
+}
 
 void HighsLambdaProbe::build(const HighsMipSolverData& mipdata) {
   const HighsLp& model = *mipdata.mipsolver.model_;
@@ -373,6 +410,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
       if (localdom.infeasible()) ++tr_deep_ref;
       if (stats) {
         stats->deep.fetch_add(1, std::memory_order_relaxed);
+        stats->deep_work.fetch_add((int64_t)dw, std::memory_order_relaxed);
         if (localdom.infeasible()) {
           stats->deep_refuted.fetch_add(1, std::memory_order_relaxed);
           int64_t no = -1;
@@ -483,6 +521,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     stats->pins.fetch_add(nfix, std::memory_order_relaxed);
     stats->work.fetch_add(localdom.getScanWork() - w0 + np,
                           std::memory_order_relaxed);
+    stats->scan_work.fetch_add(np, std::memory_order_relaxed);
     stats->mix((uint64_t)cand.size());
     stats->mix((uint64_t)(localdom.getScanWork() - w0));
     for (HighsInt i : topin) stats->mix((uint64_t)i);

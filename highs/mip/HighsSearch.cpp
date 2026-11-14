@@ -7,6 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsSearch.h"
 
+#include <chrono>
 #include <cstring>
 #include <numeric>
 
@@ -1111,6 +1112,9 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     // apart from the re-solves after a pin round.
     const double _lpp_tick0 =
         lprobe ? lp->effort() : 0.0;
+    const bool _lpp_stats = lprobe && lambdaProbeStatsOn();
+    const auto _lpp_c0 = _lpp_stats ? std::chrono::steady_clock::now()
+                                    : std::chrono::steady_clock::time_point();
     // Rejected-leaf retry: the node LP's primal feasibility tolerance is the
     // absolute mip_feasibility_tolerance in presolved (scaleMIP) units,
     // which can be far looser in original units (issue #36).  Re-solve once
@@ -1137,6 +1141,17 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     if (lprobe) {
       const double ticks = lp->effort() - _lpp_tick0;
       lambdaProbeWorker_.lp_ticks_all += ticks;
+      if (_lpp_stats) {
+        const LpSolveRoute r = lp->lastSolveRoute();
+        lambdaProbeStatsLp(
+            r == LpSolveRoute::kSpecialised            ? 1
+            : r == LpSolveRoute::kStandardAfterDecline ? 2
+                                                       : 0,
+            !lprobe_reeval, ticks,
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          _lpp_c0)
+                .count());
+      }
       if (!lprobe_reeval) {
         lambdaProbeWorker_.lp_ticks += ticks;
         ++lambdaProbeWorker_.lp_calls;
