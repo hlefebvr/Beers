@@ -1,0 +1,102 @@
+// Adapter-private (HighsLpBackend): the edit bookkeeping both engine lanes
+// share -- the node route (cols, rows) and the cleanup lane (cols, rows,
+// costs).  MIT License.
+#ifndef LP_IFACE_PIN_EDIT_LOG_H_
+#define LP_IFACE_PIN_EDIT_LOG_H_
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "lp_iface/LpSolverTypes.h"
+
+// Width of the adapter's counters indexed by LpStatus.
+constexpr int kLpStatusCount = int(LpStatus::kError) + 1;
+
+// The indices edited since the last solve, per kind, each once (a mark per
+// index).  Overflow: once the entries of all kinds exceed a quarter of
+// total (n + m), the set stops recording and the next solve takes a full
+// diff instead.
+class DirtySet {
+ public:
+  static const int kMaxKinds = 3;
+  explicit DirtySet(int kinds) : kinds_(kinds) {}
+
+  // Records the indices of `set` in [0, dim) not yet recorded.
+  void note(int kind, LpIndex num, const LpIndex* set, LpIndex dim,
+            size_t total) {
+    if (overflow_ || !set) return;
+    std::vector<uint8_t>& mark = mark_[kind];
+    if (mark.size() != size_t(dim)) mark.assign(size_t(dim), 0);
+    for (LpIndex a = 0; a < num; ++a) {
+      const LpIndex i = set[a];
+      if (i < 0 || i >= dim || mark[size_t(i)]) continue;
+      mark[size_t(i)] = 1;
+      list_[kind].push_back(i);
+    }
+    if (4 * entries() > total) overflow_ = true;
+  }
+  // [from, to]: an overflow at once when the range alone exceeds the share.
+  void noteRange(int kind, LpIndex from, LpIndex to, LpIndex dim,
+                 size_t total) {
+    if (overflow_) return;
+    if (4 * size_t(std::max<LpIndex>(0, to - from + 1)) > total) {
+      overflow_ = true;
+      return;
+    }
+    for (LpIndex i = std::max<LpIndex>(from, 0); i <= to; ++i)
+      note(kind, 1, &i, dim, total);
+  }
+  void clear() {
+    for (int k = 0; k < kinds_; ++k) {
+      for (LpIndex i : list_[k])
+        if (size_t(i) < mark_[k].size()) mark_[k][size_t(i)] = 0;
+      list_[k].clear();
+    }
+    overflow_ = false;
+  }
+  bool overflow() const { return overflow_; }
+  const std::vector<LpIndex>& list(int kind) const { return list_[kind]; }
+  // Row deletion: the rows' indices shift.  newIndex[i] is row i's new
+  // index (-1: deleted); the marks are rebuilt for numRows rows.
+  void remap(int kind, const std::vector<LpIndex>& newIndex, LpIndex dim) {
+    std::vector<LpIndex>& dirty = list_[kind];
+    std::vector<uint8_t>& mark = mark_[kind];
+    for (LpIndex i : dirty)
+      if (size_t(i) < mark.size()) mark[size_t(i)] = 0;
+    size_t k = 0;
+    for (LpIndex i : dirty)
+      if (size_t(i) < newIndex.size() && newIndex[size_t(i)] >= 0)
+        dirty[k++] = newIndex[size_t(i)];
+    dirty.resize(k);
+    mark.assign(size_t(dim), 0);
+    for (LpIndex i : dirty) mark[size_t(i)] = 1;
+  }
+
+ private:
+  size_t entries() const {
+    size_t e = 0;
+    for (int k = 0; k < kinds_; ++k) e += list_[k].size();
+    return e;
+  }
+  int kinds_;
+  bool overflow_ = false;
+  std::vector<LpIndex> list_[kMaxKinds];
+  std::vector<uint8_t> mark_[kMaxKinds];
+};
+
+// An engine's iteration solve work (BasisFactor::iterationWork, cumulative
+// per workspace) charged since the last charge; a smaller figure than the
+// last one is a new workspace.
+struct WorkMeter {
+  double seen = 0;
+  double charge(double work) {
+    if (work < seen) seen = 0;
+    const double ticks = work - seen;
+    seen = work;
+    return ticks;
+  }
+};
+
+#endif

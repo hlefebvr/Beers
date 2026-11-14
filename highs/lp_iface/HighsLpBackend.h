@@ -31,6 +31,7 @@
 #ifndef LP_IFACE_HIGHS_LP_BACKEND_H_
 #define LP_IFACE_HIGHS_LP_BACKEND_H_
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,6 +41,12 @@
 #include "util/HVector.h"
 
 class HighsNodeLpTrace;
+class PinCleanupLane;
+struct PinCleanupStats;
+struct PinNodeStats;
+namespace pinlp {
+class DualSimplex;
+}
 
 // Which Highs entry point solve() calls.
 //  kRun         Highs::run(), what the auxiliary LPs use (hgs_optimize, the
@@ -224,6 +231,7 @@ class HighsLpBackend : public LpSolverInterface {
   // basis from them (basisForSolution) when the basis is not valid.
   std::vector<double>& mutableColValues() override;
   std::vector<double>& mutableColDuals() override;
+  void deferDualExport() override;
 
   LpReturn getFarkasRay(bool& has_ray, LpSparseVector& multipliers) override;
   bool hasFactorization() const override;
@@ -247,6 +255,25 @@ class HighsLpBackend : public LpSolverInterface {
   LpReturn saveIterate() override;
   LpReturn restoreIterate() override;
   void notifyExternalChange(uint32_t changes) override;
+  // Hinted-route checkpoints (LpSolverInterface).  The specialised solver
+  // is the node engine (pinlp, HBS_PIN_NODE_LP); its routes are the tree,
+  // root and probe hints.  saveIterateForHints seeds the engine from the
+  // last native Optimal solve when none is loaded (the
+  // complementarity probe's pass base; MIP-node workspace settings unless
+  // `hints` carries kLpHintBilevelPairTree) and keeps it as the checkpoint.
+  // leaveHintedRoute releases the live engine WITHOUT handing its basis to
+  // HiGHS (the probe route guard): the next native solve continues from
+  // HiGHS's own iterate (basis, factor, edge weights) as the native probe's
+  // warm chain does; a sync would cost a refactor and fresh dual edge
+  // weights.
+  LpReturn saveIterateForHints(uint32_t hints) override;
+  bool hintedIterateSaved() const override;
+  void leaveHintedRoute() override;
+  void keepStart(LpStartTag& tag) override;
+  void releaseStart(const LpStartTag& tag) override;
+  void preferStart(const LpStartTag& tag) override;
+  size_t retainedBytes() const override;
+  bool routesHints(uint32_t hints) const override;
 
   // ---- HiGHS-only set-up (reached through from()) ------------------------
   // kLpInfiniteBound holds as long as the HiGHS option infinite_bound keeps
@@ -310,6 +337,9 @@ class HighsLpBackend : public LpSolverInterface {
   // the solves it wants recorded and disarms it with nullptr; the backend
   // does not own the trace.  A tuned-backend diagnostic: no other backend
   // has it.
+  // Label of the PIN_NODE_LP report lines (HBS_PIN_NODE_LP_REPORT): the
+  // owning MIP's sub-MIP level (0 = main MIP), -1 when not set.
+  void setPinReportLevel(int level);
   void setNodeLpTrace(HighsNodeLpTrace* trace, bool tree) {
     node_lp_trace_ = trace;
     node_lp_trace_tree_ = tree;
@@ -339,8 +369,24 @@ class HighsLpBackend : public LpSolverInterface {
   // ---- Raw solver (migration and out-of-scope features only) -------------
   // Every use is tagged LPIFACE-HATCH(<site id>) and reports mutations with
   // notifyExternalChange().  Nobody may call setCallback on it.
-  Highs& highs() { return highs_; }
-  const Highs& highs() const { return highs_; }
+  // Mutable access also discards independent checkpoints; const access
+  // synchronizes native state while retaining those read-only checkpoints.
+  Highs& highs();
+  const Highs& highs() const;
+
+  // Counters of the node-engine route (HighsLpBackendPin.h).
+  const PinNodeStats& pinNodeStats() const;
+  // With HBS_PIN_NODE_LP_REPORT set: the engine lanes' report lines
+  // (PIN_CLEANUP*, PIN_NODE_*; HighsLpBackendReport.cpp) to stderr, once per
+  // backend; the live workspace's counters join the totals.  The destructor
+  // reports for an owner that did not call it.
+  void reportPin();
+  // Node engine: snapshots that shared their base checkpoint so far
+  // (dropped workspaces and the current one).
+  int64_t pinSharedSnapshots() const;
+  // Explicit testing / embedding override of the environment switch
+  // HBS_PIN_NODE_LP (default on).
+  void enablePinNodeLp(bool on);
 
   // ---- Auxiliary-LP work accounting ----------------------------------
   // On an auxiliary LP (the bilevel heuristics' and services' LPs,
@@ -368,6 +414,14 @@ class HighsLpBackend : public LpSolverInterface {
   // kAuxTicksPerLoadCall per load / addRows / addCols call.
   double loadWork() const { return load_work_; }
 
+  // ---- Cleanup lane (HBS_PIN_CLEANUP; PinCleanupLane.h) ---------------
+  const PinCleanupStats& pinCleanupStats() const;
+  // The lane's engine (nullptr before its first solve); counters only.
+  const pinlp::DualSimplex* pinCleanupEngine() const;
+  // Testing / replay override of the environment switch.
+  void enablePinCleanup(bool on);
+  bool pinCleanupEnabled() const;
+
   // ---- Conversions ---------------------------------------------------------
   // HighsLp -> LpModel (column-wise copy).  kError for a non-continuous
   // integrality_; names and annotation channels are not carried.
@@ -388,7 +442,7 @@ class HighsLpBackend : public LpSolverInterface {
   // auxiliary LP the scan, presolve and postsolve terms (setAuxiliaryWork);
   // one LP work unit is one tick exactly.
   double nativeEffort() const override {
-    return highs_.cumulativeSyntheticTick() +
+    return highs_.cumulativeSyntheticTick() + pin_effort_ +
            (config_.auxiliary_work ? auxiliaryExtraWork() : 0.0);
   }
   double auxiliaryExtraWork() const {
@@ -441,9 +495,24 @@ class HighsLpBackend : public LpSolverInterface {
   const HighsInt* highsIndex(const LpIndex* data, LpIndex num,
                              std::vector<HighsInt>& buffer) const;
 
+  // abandon the live engine, drop the node route's states and workspace
+  // and the cleanup lane (structural, option or raw changes).
+  void dropPinState();
+  // The node-engine route (HighsLpBackendPin.h) and the cleanup lane
+  // (PinCleanupLane.h); both always exist.
+  class PinRoute;
+  std::unique_ptr<PinRoute> pin_;
+  std::unique_ptr<PinCleanupLane> clean_;
+  bool pin_reported_ = false;  // reportPin ran
+  // Effort charged by the engine lanes (native synthetic ticks), part of
+  // nativeEffort().
+  double pin_effort_ = 0;
   // Auxiliary-LP model-load work, in ticks (noteLoad), part of
   // nativeEffort().
   double load_work_ = 0;
+  // Engine pivots of a declined attempt, added to the native solve's
+  // reported iterations (fillResult).
+  LpCount native_pin_iterations_ = 0;
 
   Highs highs_;
   HighsLpBackendConfig config_;

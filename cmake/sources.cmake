@@ -385,6 +385,10 @@ set(highs_sources
     lp_iface/pin/PinEnv.cpp
     lp_iface/pin/RatioTest.cpp
     lp_iface/HighsLpBackend.cpp
+    lp_iface/HighsLpBackendPin.cpp
+    lp_iface/HighsLpBackendReport.cpp
+    lp_iface/PinCleanupLane.cpp
+    lp_iface/PinStartStore.cpp
     lp_iface/LpSolverFactory.cpp
     lp_iface/LpSolverInterface.cpp
     lp_iface/LpSolverTypes.cpp
@@ -555,6 +559,10 @@ set(highs_headers
     lp_data/HighsSolve.h
     lp_data/HighsStatus.h
     lp_data/HStruct.h
+    lp_iface/PinCleanupLane.h
+    lp_iface/PinEditLog.h
+    lp_iface/PinNodeState.h
+    lp_iface/PinStartStore.h
     lp_iface/pin/BasisFactor.h
     lp_iface/pin/BasisFactorImpl.h
     lp_iface/pin/Bits.h
@@ -575,6 +583,7 @@ set(highs_headers
     lp_iface/pin/SolvePathModel.h
     lp_iface/pin/Tolerances.h
     lp_iface/HighsLpBackend.h
+    lp_iface/HighsLpBackendPin.h
     lp_iface/LpSolverInterface.h
     lp_iface/LpSolverTypes.h
     mip/feasibilityjump.hh

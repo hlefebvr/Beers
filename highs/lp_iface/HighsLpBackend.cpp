@@ -12,9 +12,21 @@
  */
 #include "lp_iface/HighsLpBackend.h"
 
+#include "lp_iface/PinCleanupLane.h"
+#include "lp_iface/HighsLpBackendPin.h"
+
 #include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <cstdio>
+#include <cstring>
+#if defined(__GLIBC__) || defined(__APPLE__)
+#include <execinfo.h>
+#define HBS_HAVE_BACKTRACE 1
+#endif
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -317,9 +329,86 @@ HighsLpBackend::HighsLpBackend(const HighsLpBackendConfig& config)
   // HVector's default constructor leaves `size` uninitialised, and the
   // queries below compare it with num_row before calling setup().
   scratch_.setup(0);
+  // Both lanes are on by default.  HBS_PIN_NODE_LP=0 restores native node
+  // LPs; HBS_PIN_CLEANUP=0 keeps the native lambda-cleanup solver.
+  const PinAdapterConfig& env = PinAdapterConfig::get();
+  pin_.reset(new PinRoute(*this));
+  pin_->enabled = env.node_lp;
+  clean_.reset(new PinCleanupLane(highs_));
+  clean_->setEnabled(pin_->enabled && env.cleanup);
+  pin_->report = env.report;
+  clean_->configure(env.lane);
+  pin_->store.configure(env.cache_entries, env.cache_bytes);
+  pin_->tick_cap = env.ticks_cap;
+  pin_->tick_cap_min_iters = env.ticks_cap_min_iters;
+  pin_->tick_floor = env.ticks_floor;
 }
 
-HighsLpBackend::~HighsLpBackend() {}
+HighsLpBackend::~HighsLpBackend() {
+  // Owners that did not report explicitly report at destruction.
+  reportPin();
+}
+
+void HighsLpBackend::keepStart(LpStartTag& tag) {
+  uint64_t serial;
+  if (pin_->startSerial(tag, serial)) pin_->store.keep(serial, tag);
+}
+
+void HighsLpBackend::releaseStart(const LpStartTag& tag) {
+  uint64_t serial;
+  if (pin_->startSerial(tag, serial)) pin_->store.release(serial);
+}
+
+void HighsLpBackend::preferStart(const LpStartTag& tag) {
+  // The next pair-tree node solve starts from the parent's state
+  // when the start the tree reinstalled would leave a dual phase 1
+  // (PinRoute::parentStart).
+  uint64_t serial;
+  if (!pin_->startSerial(tag, serial)) return;
+  ++pin_->stats.parent_requests;
+  pin_->store.prefer(serial);
+}
+
+bool HighsLpBackend::routesHints(uint32_t hints) const {
+  // The node engine takes pair-tree and probe solves, the cleanup lane the
+  // cleanup and face LPs.
+  const uint32_t node = kLpHintBilevelPairTree | kLpHintComplProbe;
+  if ((hints & node) && !pin_->enabled) return false;
+  if ((hints & kLpHintBilevelCleanup) && !clean_->enabled()) return false;
+  return (hints & (node | kLpHintBilevelCleanup)) != 0;
+}
+
+size_t HighsLpBackend::retainedBytes() const { return pin_->store.retainedBytes(); }
+
+
+
+void HighsLpBackend::dropPinState() {
+  pin_->drop();
+  clean_->drop();
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+Highs& HighsLpBackend::highs() {
+  pin_->synchronizeForRawAccess();
+  // The caller may mutate the model or options before notifying the
+  // interface. No independent state may survive that mutable escape.
+  dropPinState();
+  return highs_;
+}
+const Highs& HighsLpBackend::highs() const {
+  pin_->synchronizeForRawAccess(); return highs_;
+}
 
 uint32_t HighsLpBackend::capabilities() const {
   return kLpCapabilityFarkasRay | kLpCapabilityTableau |
@@ -338,7 +427,15 @@ std::unique_ptr<LpSolverInterface> HighsLpBackend::clone() const {
   copy->highs_.setOptionValue("output_flag", false);
   copy->highs_.passOptions(highs_.getOptions());
   copy->highs_.passModel(highs_.getLp());
-  copy->highs_.setBasis(highs_.getBasis());
+  LpBasis cloned_basis;
+  getBasis(cloned_basis);
+  toHighsBasis(cloned_basis, copy->basis_scratch_);
+  copy->highs_.setBasis(copy->basis_scratch_);
+  copy->pin_->enabled = pin_->enabled;
+  // The cleanup lane switch too (the constructor derives it from the
+  // environment; an enablePinNodeLp/enablePinCleanup override must carry).
+  copy->clean_->setEnabled(clean_->enabled());
+  copy->pin_->report_level = pin_->report_level;
   copy->settings_ = settings_;
   copy->convert_index_ = convert_index_;
   copy->recountCrossed();
@@ -348,6 +445,16 @@ std::unique_ptr<LpSolverInterface> HighsLpBackend::clone() const {
 }
 
 LpReturn HighsLpBackend::configure(const LpSettings& settings) {
+  // The node owner reapplies its sticky recipe on every solve. Bounds,
+  // methods, logging and thread policy do not invalidate packed arithmetic;
+  // changed tolerances do, including any saved numerical snapshot.
+  const auto& old_options=highs_.getOptions();
+  if ((settings.primal_feasibility_tolerance>=0 &&
+       settings.primal_feasibility_tolerance!=old_options.primal_feasibility_tolerance) ||
+      (settings.dual_feasibility_tolerance>=0 &&
+       settings.dual_feasibility_tolerance!=old_options.dual_feasibility_tolerance)) {
+    dropPinState();
+  }
   settings_ = settings;
   HighsStatus status = HighsStatus::kOk;
   if (settings.primal_feasibility_tolerance >= 0)
@@ -466,6 +573,7 @@ LpReturn HighsLpBackend::loadModel(const LpModel& model) {
       !lpBoundsValid(model.num_row, model.row_lower.data(),
                      model.row_upper.data()))
     return LpReturn::kError;
+  dropPinState();
   HighsLp lp;
   toHighsLp(model, lp);
   dropEmulatedIterate();
@@ -482,6 +590,7 @@ LpReturn HighsLpBackend::loadModel(LpModel&& model) {
       !lpBoundsValid(model.num_row, model.row_lower.data(),
                      model.row_upper.data()))
     return LpReturn::kError;
+  dropPinState();
   HighsLp lp;
   if (convert_index_ && lp_iface_highs::kSameIndex) {
     // forceIndexConversionForTesting(): take the converting copy a HIGHSINT64 build
@@ -501,6 +610,7 @@ LpReturn HighsLpBackend::loadModel(LpModel&& model) {
 LpReturn HighsLpBackend::loadHighsLp(const HighsLp& lp) {
   if (lp_iface_highs::hasNonContinuous(lp) || !lp_iface_highs::boundsValid(lp))
     return LpReturn::kError;
+  dropPinState();
   dropEmulatedIterate();
   const LpReturn status = returnFromHighs(highs_.passModel(lp));
   recountCrossed();
@@ -511,6 +621,7 @@ LpReturn HighsLpBackend::loadHighsLp(const HighsLp& lp) {
 LpReturn HighsLpBackend::loadHighsLp(HighsLp&& lp) {
   if (lp_iface_highs::hasNonContinuous(lp) || !lp_iface_highs::boundsValid(lp))
     return LpReturn::kError;
+  dropPinState();
   dropEmulatedIterate();
   const LpReturn status = returnFromHighs(highs_.passModel(std::move(lp)));
   recountCrossed();
@@ -690,21 +801,27 @@ LpReturn HighsLpBackend::getModel(LpModel& model) const {
 // ---- Edits ----------------------------------------------------------------------
 
 LpReturn HighsLpBackend::changeObjectiveSense(LpSense sense) {
+  dropPinState();
   return returnFromHighs(highs_.changeObjectiveSense(lp_iface_highs::senseToHighs(sense)));
 }
 
 LpReturn HighsLpBackend::changeObjectiveOffset(double offset) {
+  dropPinState();
   return returnFromHighs(highs_.changeObjectiveOffset(offset));
 }
 
 LpReturn HighsLpBackend::changeColCosts(LpIndex num, const LpIndex* cols,
                                         const double* cost) {
+  pin_->drop();
+  clean_->noteEdits(2, num, cols);
   return returnFromHighs(highs_.changeColsCost(
       num, highsIndex(cols, num, index_scratch_), cost));
 }
 
 LpReturn HighsLpBackend::changeColCostsRange(LpIndex from, LpIndex to,
                                              const double* cost) {
+  pin_->drop();
+  clean_->noteEditRange(2, from, to);
   return returnFromHighs(highs_.changeColsCost(HighsInt{from}, HighsInt{to},
                                                cost));
 }
@@ -749,6 +866,9 @@ void HighsLpBackend::recountCrossed() {
 LpReturn HighsLpBackend::changeColBounds(LpIndex num, const LpIndex* cols,
                                          const double* lower,
                                          const double* upper) {
+  pin_->invalidateResult();
+  pin_->noteEdits(true, num, cols);
+  clean_->noteEdits(0, num, cols);
   const HighsInt before = crossedAmong(true, num, cols);
   const LpReturn status = returnFromHighs(highs_.changeColsBounds(
       num, highsIndex(cols, num, index_scratch_), lower, upper));
@@ -759,6 +879,9 @@ LpReturn HighsLpBackend::changeColBounds(LpIndex num, const LpIndex* cols,
 LpReturn HighsLpBackend::changeColBoundsRange(LpIndex from, LpIndex to,
                                               const double* lower,
                                               const double* upper) {
+  pin_->invalidateResult();
+  pin_->noteEditRange(true, from, to);
+  clean_->noteEditRange(0, from, to);
   const HighsInt before = crossedInRange(true, from, to);
   const LpReturn status = returnFromHighs(highs_.changeColsBounds(
       HighsInt{from}, HighsInt{to}, lower, upper));
@@ -769,6 +892,9 @@ LpReturn HighsLpBackend::changeColBoundsRange(LpIndex from, LpIndex to,
 LpReturn HighsLpBackend::changeRowBounds(LpIndex num, const LpIndex* rows,
                                          const double* lower,
                                          const double* upper) {
+  pin_->invalidateResult();
+  pin_->noteEdits(false, num, rows);
+  clean_->noteEdits(1, num, rows);
   const HighsInt before = crossedAmong(false, num, rows);
   const LpReturn status = returnFromHighs(highs_.changeRowsBounds(
       num, highsIndex(rows, num, index_scratch_), lower, upper));
@@ -779,6 +905,9 @@ LpReturn HighsLpBackend::changeRowBounds(LpIndex num, const LpIndex* rows,
 LpReturn HighsLpBackend::changeRowBoundsRange(LpIndex from, LpIndex to,
                                               const double* lower,
                                               const double* upper) {
+  pin_->invalidateResult();
+  pin_->noteEditRange(false, from, to);
+  clean_->noteEditRange(1, from, to);
   const HighsInt before = crossedInRange(false, from, to);
   const LpReturn status = returnFromHighs(highs_.changeRowsBounds(
       HighsInt{from}, HighsInt{to}, lower, upper));
@@ -788,6 +917,7 @@ LpReturn HighsLpBackend::changeRowBoundsRange(LpIndex from, LpIndex to,
 
 LpReturn HighsLpBackend::changeCoefficient(LpIndex row, LpIndex col,
                                            double value) {
+  dropPinState();
   dropEmulatedIterate();
   return returnFromHighs(highs_.changeCoeff(row, col, value));
 }
@@ -799,8 +929,16 @@ LpReturn HighsLpBackend::addRows(LpIndex num, const double* lower,
   // Checked here: HiGHS can refuse a bad call after appending part of it
   // (the cost and bounds of an addCols refused for a duplicate index or a
   // value >= large_matrix_value stayed in col_cost_ etc.).
-  if (!validAddVectors(num, num_nz, start, index, value, numCols()))
-    return LpReturn::kError;
+  const bool valid = validAddVectors(num, num_nz, start, index, value, numCols());
+  // a loaded engine workspace takes the rows in place.
+  const bool engine = valid && pin_->rowEventReady();
+  if (engine) {
+    pin_->prepareRowEvent();
+  } else {
+    pin_->noteStructuralDrop(&PinNodeStats::drops_row_add);
+    dropPinState();
+  }
+  if (!valid) return LpReturn::kError;
   dropEmulatedIterate();
   const LpIndex m0 = numRows();
   const LpReturn status = returnFromHighs(highs_.addRows(
@@ -808,6 +946,12 @@ LpReturn HighsLpBackend::addRows(LpIndex num, const double* lower,
       highsIndex(index, num_nz, index_scratch2_), value));
   num_crossed_ += crossedInRange(false, m0, numRows() - 1);
   noteLoad(double(num) + double(num_nz));
+  if (engine && (status == LpReturn::kError || numRows() != m0 + num ||
+                 !pin_->appendRows(num, lower, upper, num_nz, start, index, value))) {
+    ++pin_->stats.row_event_drops;
+    pin_->noteStructuralDrop(&PinNodeStats::drops_row_add);
+    dropPinState();
+  }
   return status;
 }
 
@@ -815,6 +959,7 @@ LpReturn HighsLpBackend::addCols(LpIndex num, const double* cost,
                                  const double* lower, const double* upper,
                                  LpIndex num_nz, const LpIndex* start,
                                  const LpIndex* index, const double* value) {
+  dropPinState();
   if (!validAddVectors(num, num_nz, start, index, value, numRows()))
     return LpReturn::kError;
   dropEmulatedIterate();
@@ -828,14 +973,46 @@ LpReturn HighsLpBackend::addCols(LpIndex num, const double* cost,
 }
 
 LpReturn HighsLpBackend::deleteRowsRange(LpIndex from, LpIndex to) {
+  const LpIndex m0 = numRows();
+  // a loaded engine workspace deletes the rows in place.
+  const bool engine = pin_->rowEventReady() && from >= 0 && to < m0 && from <= to;
+  if (engine) {
+    pin_->prepareRowEvent();
+    pin_->row_del.assign(size_t(m0), 0);
+    for (LpIndex i = from; i <= to; ++i) pin_->row_del[size_t(i)] = 1;
+  } else {
+    pin_->noteStructuralDrop(&PinNodeStats::drops_row_delete);
+    dropPinState();
+  }
   dropEmulatedIterate();
   const LpReturn status =
       returnFromHighs(highs_.deleteRows(HighsInt{from}, HighsInt{to}));
   if (num_crossed_ > 0) recountCrossed();
+  if (engine && (status == LpReturn::kError || numRows() != m0 - (to - from + 1) ||
+                 !pin_->deleteRows(pin_->row_del))) {
+    ++pin_->stats.row_event_drops;
+    pin_->noteStructuralDrop(&PinNodeStats::drops_row_delete);
+    dropPinState();
+  }
   return status;
 }
 
 LpReturn HighsLpBackend::deleteRowsMask(LpIndex* mask) {
+  const LpIndex m0 = numRows();
+  const bool engine = pin_->rowEventReady();
+  LpIndex deleted = 0;
+  if (engine) {
+    pin_->prepareRowEvent();
+    pin_->row_del.assign(size_t(m0), 0);
+    for (LpIndex i = 0; i < m0; ++i)
+      if (mask[i]) {
+        pin_->row_del[size_t(i)] = 1;
+        ++deleted;
+      }
+  } else {
+    pin_->noteStructuralDrop(&PinNodeStats::drops_row_delete);
+    dropPinState();
+  }
   dropEmulatedIterate();
   struct Recount {
     HighsLpBackend& self;
@@ -843,18 +1020,40 @@ LpReturn HighsLpBackend::deleteRowsMask(LpIndex* mask) {
       if (self.num_crossed_ > 0) self.recountCrossed();
     }
   } recount{*this};
-  if (!convert_index_)
-    return returnFromHighs(
+  LpReturn status;
+  if (!convert_index_) {
+    status = returnFromHighs(
         highs_.deleteRows(reinterpret_cast<HighsInt*>(mask)));
-  const LpIndex num = numRows();
-  lp_iface_highs::convertVector(std::vector<LpIndex>(mask, mask + num), index_scratch_);
-  const HighsStatus status = highs_.deleteRows(index_scratch_.data());
-  for (LpIndex i = 0; i < num; i++)
-    mask[i] = static_cast<LpIndex>(index_scratch_[i]);
-  return returnFromHighs(status);
+  } else {
+    const LpIndex num = numRows();
+    lp_iface_highs::convertVector(std::vector<LpIndex>(mask, mask + num), index_scratch_);
+    const HighsStatus hs = highs_.deleteRows(index_scratch_.data());
+    for (LpIndex i = 0; i < num; i++)
+      mask[i] = static_cast<LpIndex>(index_scratch_[i]);
+    status = returnFromHighs(hs);
+  }
+  if (engine && (status == LpReturn::kError || numRows() != m0 - deleted ||
+                 !pin_->deleteRows(pin_->row_del))) {
+    ++pin_->stats.row_event_drops;
+    pin_->noteStructuralDrop(&PinNodeStats::drops_row_delete);
+    dropPinState();
+  }
+  return status;
 }
 
+// ---- Row events on the engine ------------------------------
+// The workspace's model, the live owner's state (in place)
+// and the edit log follow the event; snapshots keep their row set and are
+// reconciled at activation; a pending engine (a basis to install) is
+// abandoned first (its statuses go to the native basis, which HiGHS then
+// extends / shrinks itself).
+
+
+
+
+
 LpReturn HighsLpBackend::deleteColsRange(LpIndex from, LpIndex to) {
+  dropPinState();
   dropEmulatedIterate();
   const LpReturn status =
       returnFromHighs(highs_.deleteCols(HighsInt{from}, HighsInt{to}));
@@ -863,6 +1062,7 @@ LpReturn HighsLpBackend::deleteColsRange(LpIndex from, LpIndex to) {
 }
 
 LpReturn HighsLpBackend::deleteColsMask(LpIndex* mask) {
+  dropPinState();
   dropEmulatedIterate();
   struct Recount {
     HighsLpBackend& self;
@@ -884,28 +1084,46 @@ LpReturn HighsLpBackend::deleteColsMask(LpIndex* mask) {
 // ---- Basis --------------------------------------------------------------------
 
 LpReturn HighsLpBackend::getBasis(LpBasis& basis) const {
-  fromHighsBasis(highs_.getBasis(), basis);
+  if (clean_->current() && clean_->hasState()) {
+    clean_->getBasis(basis);
+    return LpReturn::kOk;
+  }
+  if (pin_->live) {
+    pin_->live->getBasis(basis);
+    pin_->store.remember();
+  } else {
+    fromHighsBasis(highs_.getBasis(), basis);
+  }
   return LpReturn::kOk;
 }
 
 LpReturn HighsLpBackend::setBasis(const LpBasis& basis) {
+  clean_->markCold();
+  clean_->setCurrent(false);
+  if (pin_->restore(basis)) return LpReturn::kOk;
+  if (pin_->live && pin_->live->sameBasis(basis)) { pin_->invalidateResult(); return LpReturn::kOk; }
+  // Outside the node route (no workspace, or another LP shape): the live
+  // engine keeps its checkpoint before the native basis replaces it.
+  if (pin_->enabled && basis.valid) pin_->store.remember();
+  pin_->abandon();
   // A member scratch keeps its capacity, so installing a stored basis (once
   // per backtrack) allocates nothing; Highs::setBasis copies it in.
   toHighsBasis(basis, basis_scratch_);
   return returnFromHighs(highs_.setBasis(basis_scratch_));
 }
 
-bool HighsLpBackend::basisValid() const { return highs_.getBasis().valid; }
+bool HighsLpBackend::basisValid() const { return pin_->live || highs_.getBasis().valid; }
 
 LpBasisStatus HighsLpBackend::colBasisStatus(LpIndex col) const {
-  return static_cast<LpBasisStatus>(highs_.getBasis().col_status[col]);
+  return pin_->live ? pin_->live->colStatus(col) : static_cast<LpBasisStatus>(highs_.getBasis().col_status[col]);
 }
 
 LpBasisStatus HighsLpBackend::rowBasisStatus(LpIndex row) const {
-  return static_cast<LpBasisStatus>(highs_.getBasis().row_status[row]);
+  return pin_->live ? pin_->live->rowStatus(row) : static_cast<LpBasisStatus>(highs_.getBasis().row_status[row]);
 }
 
 LpReturn HighsLpBackend::clearSolverState() {
+  dropPinState();
   return returnFromHighs(highs_.clearSolver());
 }
 
@@ -1128,7 +1346,7 @@ void HighsLpBackend::fillResult(HighsStatus call_status,
   // which is +infinity: the neutral kLpInf (asserted at construction).
   result.max_primal_infeasibility = info.max_primal_infeasibility;
   result.max_dual_infeasibility = info.max_dual_infeasibility;
-  result.simplex_iterations = info.simplex_iteration_count;
+  result.simplex_iterations = info.simplex_iteration_count+native_pin_iterations_;
   result.ipm_iterations = info.ipm_iteration_count;
   result.crossover_iterations = info.crossover_iteration_count;
   if (call_status == HighsStatus::kError) {
@@ -1171,6 +1389,80 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
     return LpReturn::kError;
   }
 
+  const auto whole_start=std::chrono::steady_clock::now();
+  // HBS_LP_SLOW_LOG=S[,bt] (diagnostic): one stderr line per solve taking
+  // more than S seconds (hints, time limit handed in, outcome, which lane
+  // answered, method / IPM / crossover iterations); ",bt" adds the caller's
+  // backtrace where the C library provides one.
+  static const double slow_log = PinAdapterConfig::get().slow_log;
+  static const bool slow_bt = PinAdapterConfig::get().slow_bt;
+  struct SlowScope {
+    const LpSolveRequest& q; const LpSolveResult& r; const int64_t& acc; const int64_t& cl;
+    std::chrono::steady_clock::time_point t0; int64_t acc0, clean0;
+    ~SlowScope() {
+      if (slow_log < 0) return;
+      const double w = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      if (w <= slow_log) return;
+      std::fprintf(stderr, "LPSLOW s=%.3f hints=0x%x tlim=%.3f ilim=%lld status=%d it=%lld engine=%d clean=%d\n",
+                   w, unsigned(q.hints), q.time_limit, (long long)q.iteration_limit, int(r.status),
+                   (long long)r.simplex_iterations, int(acc - acc0), int(cl - clean0));
+      std::fprintf(stderr, "LPSLOW+ method=%d ipm=%lld xo=%lld start=%d presolve=%d\n", int(q.method),
+                   (long long)r.ipm_iterations, (long long)r.crossover_iterations, int(q.start), int(q.presolve));
+#if defined(HBS_HAVE_BACKTRACE)
+      if (slow_bt) {
+        void* bt[24];
+        const int nb = backtrace(bt, 24);
+        backtrace_symbols_fd(bt, nb, 2);
+      }
+#else
+      (void)slow_bt;
+#endif
+    }
+  } slow_scope{request, result, pin_->stats.accepted, clean_->stats().answered, whole_start,
+                         pin_->stats.accepted, clean_->stats().answered};
+  native_pin_iterations_=0;
+  const LpCount configured_iteration_limit=highs_.getOptions().simplex_iteration_limit>=kHighsIInf ?
+      kLpCountInf : static_cast<LpCount>(highs_.getOptions().simplex_iteration_limit);
+  const LpCount effective_iteration_limit=request.iteration_limit<kLpCountInf ?
+      request.iteration_limit : configured_iteration_limit;
+  bool clean_declined = false;
+  if (clean_->enabled() && (request.hints & kLpHintBilevelCleanup)) {
+    clean_->setCurrent(false);
+    ++clean_->stats().solves;
+    const LpMethod method = effectiveMethod(request.method);
+    if (!clean_->shaped(request, effective_iteration_limit, method,
+                        !node_lp_trace_ && !chain_ && num_crossed_ == 0)) {
+      ++clean_->stats().not_shaped;
+      clean_->markCold();
+    } else if (clean_->solve(request, native_work_stop, effective_iteration_limit, method, result,
+                             pin_effort_)) {
+      result.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now()-whole_start).count();
+      result.route = LpSolveRoute::kSpecialised;
+      return LpReturn::kOk;
+    } else {
+      ++clean_->stats().fallbacks;
+      clean_declined = true;
+    }
+  }
+  const bool clean_fallback = clean_->enabled() && (request.hints & kLpHintBilevelCleanup);
+  // The node-engine route answers a shaped pair-tree / probe request, or
+  // hands it to the native solver warm from the engine's basis.
+  const bool probe_solve = (request.hints & kLpHintComplProbe) != 0;
+  struct ProbeScope {
+    PinNodeStats* s; bool on; bool accepted;
+    std::chrono::steady_clock::time_point t0;
+    ~ProbeScope() {
+      if (!on) return;
+      const double w = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      if (accepted) s->probe_engine_seconds += w; else s->probe_native_seconds += w;
+    }
+  } probe_scope{&pin_->stats, probe_solve, false, whole_start};
+  PinRoute::Attempt attempt;
+  const bool pin_answered = pin_->trySolve(request, effective_iteration_limit, whole_start, result, attempt);
+  probe_scope.accepted = attempt.probe_accepted;
+  if (pin_answered) return LpReturn::kOk;
+  const LpCount attempted_pin_pivots = attempt.attempted;
+
   // Restores the request's option overrides, stops the callback and drops
   // the pointer to the caller's flag on every exit, exceptions included.
   struct RequestScope {
@@ -1185,7 +1477,11 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
     }
   } scope(*this);
 
-  if (applyRequest(request, scope.saved) == LpReturn::kError) {
+  LpSolveRequest native_request=request;
+  if(attempted_pin_pivots>0) native_request.iteration_limit=std::max<LpCount>(0,effective_iteration_limit-attempted_pin_pivots);
+  if (native_request.time_limit<kLpInf) native_request.time_limit=std::max(0.0,
+      native_request.time_limit-std::chrono::duration<double>(std::chrono::steady_clock::now()-whole_start).count());
+  if (applyRequest(native_request, scope.saved) == LpReturn::kError) {
     result.status = LpStatus::kError;
     result.call_status = LpReturn::kError;
     result.native_status = -1;
@@ -1193,7 +1489,7 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
   }
   // After the options are in, so a refused request leaves the basis alone.
   if (request.start == LpStart::kCold) highs_.clearSolver();
-  armCallback(request, native_work_stop);
+  armCallback(native_request, native_work_stop);
   // An auxiliary LP's presolve is counted work, so a work stop bounds it
   // too: what is left of the stop, in presolve units.
   struct PresolveLimitScope {
@@ -1221,6 +1517,7 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
     return node_resolve ? highs_.optimizeLpNodeResolve()
                         : highs_.optimizeLp();
   };
+  const double ticks_before = highs_.cumulativeSyntheticTick();
   HighsStatus call_status;
   if (!node_lp_trace_) {
     call_status = native_call();
@@ -1243,13 +1540,32 @@ LpReturn HighsLpBackend::solveNative(const LpSolveRequest& request,
 
   // HiGHS fixes crossings below the primal feasibility tolerance in place.
   if (num_crossed_ > 0) recountCrossed();
+  native_pin_iterations_=attempted_pin_pivots;
   fillResult(call_status, result);
-  result.seconds = seconds;
+  if (attempt.declined || clean_declined)
+    result.route = LpSolveRoute::kStandardAfterDecline;
+  if (clean_fallback) {
+    // The lane restarts from this native basis with full bounds and costs.
+    ++clean_->stats().fallback_status[int(result.status)];
+    clean_->stats().fallback_seconds += seconds;
+    clean_->markCold();
+    clean_->clearEditLog();
+  }
+  pin_->afterNative(attempt, request, result, seconds, highs_.cumulativeSyntheticTick() - ticks_before,
+                    whole_start);
+  result.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now()-whole_start).count();
   return result.call_status;
 }
 
 LpReturn HighsLpBackend::currentSolveState(LpSolveResult& state) const {
   state = LpSolveResult();
+  if (clean_->current()) {
+    state = clean_->result(); state.work = state.seconds = 0; return LpReturn::kOk;
+  }
+  if (pin_->live) {
+    if (!pin_->current) return LpReturn::kWarning;
+    state=pin_->last_result; state.work=state.seconds=0; return LpReturn::kOk;
+  }
   // No solve outcome (nothing loaded, never solved, or invalidated by an
   // edit): report nothing.  This also avoids HighsInfo::valid, which HiGHS
   // leaves uninitialised until the first model load.
@@ -1265,30 +1581,34 @@ LpReturn HighsLpBackend::currentSolveState(LpSolveResult& state) const {
 // ---- Results --------------------------------------------------------------------
 
 bool HighsLpBackend::primalValuesValid() const {
-  return highs_.getSolution().value_valid;
+  if (clean_->current()) return true;
+  return pin_->live ? pin_->current : highs_.getSolution().value_valid;
 }
 
 bool HighsLpBackend::dualValuesValid() const {
-  return highs_.getSolution().dual_valid;
+  return pin_->live ? pin_->current : highs_.getSolution().dual_valid;
 }
 
 const std::vector<double>& HighsLpBackend::colValues() const {
-  return highs_.getSolution().col_value;
+  if (clean_->current()) return clean_->colValues();
+  return pin_->live ? pin_->live->colValues() : highs_.getSolution().col_value;
 }
 
 const std::vector<double>& HighsLpBackend::colDuals() const {
-  return highs_.getSolution().col_dual;
+  return pin_->live ? pin_->live->colDuals() : highs_.getSolution().col_dual;
 }
 
 const std::vector<double>& HighsLpBackend::rowValues() const {
-  return highs_.getSolution().row_value;
+  return pin_->live ? pin_->live->rowValues() : highs_.getSolution().row_value;
 }
 
 const std::vector<double>& HighsLpBackend::rowDuals() const {
-  return highs_.getSolution().row_dual;
+  return pin_->live ? pin_->live->rowDuals() : highs_.getSolution().row_dual;
 }
 
 double HighsLpBackend::objectiveValue() const {
+  if (clean_->current()) return clean_->result().objective;
+  if (pin_->live) return pin_->current ? pin_->live->objective() : kLpInf;
   // An LP without columns (kModelEmpty): the offset, as fillResult reports.
   if (highs_.getModelStatus() == HighsModelStatus::kModelEmpty)
     return highs_.getLp().offset_;
@@ -1296,10 +1616,16 @@ double HighsLpBackend::objectiveValue() const {
 }
 
 std::vector<double>& HighsLpBackend::mutableColValues() {
+  if (pin_->live) { pin_->makeUnique(); return pin_->live->mutableColValues(); }
   return const_cast<std::vector<double>&>(highs_.getSolution().col_value);
 }
 
+void HighsLpBackend::deferDualExport() {
+  if (pin_->live) pin_->live->engine()->deferDualExport();
+}
+
 std::vector<double>& HighsLpBackend::mutableColDuals() {
+  if (pin_->live) { pin_->makeUnique(); return pin_->live->mutableColDuals(); }
   return const_cast<std::vector<double>&>(highs_.getSolution().col_dual);
 }
 
@@ -1308,6 +1634,21 @@ std::vector<double>& HighsLpBackend::mutableColDuals() {
 LpReturn HighsLpBackend::getFarkasRay(bool& has_ray,
                                       LpSparseVector& multipliers) {
   const LpIndex num_row = numRows();
+  if (clean_->current()) {
+    has_ray = false;
+    lp_iface_highs::prepareDense(num_row, multipliers);
+    if (clean_->result().status == LpStatus::kInfeasible)
+      has_ray = clean_->farkasRay(multipliers);
+    return LpReturn::kOk;
+  }
+  if (pin_->live) {
+    has_ray=false; lp_iface_highs::prepareDense(num_row,multipliers);
+    // The engine's verified Farkas multipliers w = -ybar,
+    // the convention of the native branch below (negated dual ray).
+    if (pin_->current && pin_->last_result.status==LpStatus::kInfeasible)
+      has_ray=pin_->live->engine()->farkasRay(multipliers);
+    return LpReturn::kOk;
+  }
   if (scratch_.size != num_row) scratch_.setup(num_row);
   has_ray = false;
   const HighsStatus status = highs_.getDualRaySparse(has_ray, scratch_);
@@ -1320,9 +1661,10 @@ LpReturn HighsLpBackend::getFarkasRay(bool& has_ray,
   return returnFromHighs(status);
 }
 
-bool HighsLpBackend::hasFactorization() const { return highs_.hasInvert(); }
+bool HighsLpBackend::hasFactorization() const { return pin_->live ? pin_->live->factorsUsable() : highs_.hasInvert(); }
 
 const LpIndex* HighsLpBackend::basicHeader() const {
+  if (pin_->live) return pin_->live->header();
   if (!highs_.hasInvert()) return nullptr;
   const HighsInt* header = highs_.getBasicVariablesArray();
   if (!convert_index_) return reinterpret_cast<const LpIndex*>(header);
@@ -1336,6 +1678,14 @@ const LpIndex* HighsLpBackend::basicHeader() const {
 LpReturn HighsLpBackend::basisInverseRow(LpIndex position,
                                          LpSparseVector& row) {
   const LpIndex num_row = numRows();
+  if (pin_->live) {
+    lp_iface_highs::prepareDense(num_row,row);
+    if (!pin_->live->inverseRow(position,row.array.data())) {
+      std::fill(row.array.begin(),row.array.end(),0); return LpReturn::kError;
+    }
+    for(int i=0;i<num_row;++i) if(row.array[i]!=0) row.index[row.count++]=i;
+    return LpReturn::kOk;
+  }
   if (!highs_.hasInvert() || position < 0 || position >= num_row) {
     lp_iface_highs::prepareDense(num_row, row);
     return LpReturn::kError;
@@ -1349,6 +1699,7 @@ LpReturn HighsLpBackend::basisInverseRow(LpIndex position,
 
 LpReturn HighsLpBackend::basisInverseRowDense(LpIndex position, double* row) {
   if (row == nullptr) return LpReturn::kError;
+  if (pin_->live) return pin_->live->inverseRow(position,row) ? LpReturn::kOk : LpReturn::kError;
   return returnFromHighs(
       highs_.getBasisInverseRow(position, row, nullptr, nullptr));
 }
@@ -1356,6 +1707,15 @@ LpReturn HighsLpBackend::basisInverseRowDense(LpIndex position, double* row) {
 LpReturn HighsLpBackend::tableauRow(LpIndex position, LpSparseVector& row,
                                     const LpSparseVector* binv_row) {
   const LpIndex num_col = numCols();
+  if (pin_->live) {
+    lp_iface_highs::prepareDense(num_col,row);
+    if (binv_row && (binv_row->dim!=numRows() || binv_row->array.size()!=size_t(numRows()))) return LpReturn::kError;
+    if (!pin_->live->tableauRow(position,row.array.data(),binv_row ? binv_row->array.data() : nullptr)) {
+      std::fill(row.array.begin(),row.array.end(),0); return LpReturn::kError;
+    }
+    for(int j=0;j<num_col;++j) if(row.array[j]!=0) row.index[row.count++]=j;
+    return LpReturn::kOk;
+  }
   // Cleared first, so an error leaves an empty vector.  On success
   // getReducedRow overwrites every entry of the dense row and lists the
   // nonzeros in column order.
@@ -1387,6 +1747,7 @@ LpReturn HighsLpBackend::tableauRow(LpIndex position, LpSparseVector& row,
 LpReturn HighsLpBackend::tableauRowDense(LpIndex position, double* row,
                                         const double* binv_row) {
   if (row == nullptr) return LpReturn::kError;
+  if (pin_->live) return pin_->live->tableauRow(position,row,binv_row) ? LpReturn::kOk : LpReturn::kError;
   return returnFromHighs(
       highs_.getReducedRow(position, row, nullptr, nullptr, binv_row));
 }
@@ -1394,6 +1755,13 @@ LpReturn HighsLpBackend::tableauRowDense(LpIndex position, double* row,
 LpReturn HighsLpBackend::tableauColumn(LpIndex col, LpSparseVector& column) {
   const LpIndex num_row = numRows();
   lp_iface_highs::prepareDense(num_row, column);
+  if (pin_->live) {
+    if (!pin_->live->tableauColumn(col,column.array.data())) {
+      std::fill(column.array.begin(),column.array.end(),0); return LpReturn::kError;
+    }
+    for(int i=0;i<num_row;++i) if(column.array[i]!=0) column.index[column.count++]=i;
+    return LpReturn::kOk;
+  }
   // The indexed form, so the nonzeros keep the order the FTRAN produced
   // them in (what a raw getReducedColumn caller with an index buffer reads;
   // the dual-vertex search's ratio test breaks ties in that order).  The
@@ -1429,24 +1797,52 @@ LpReturn HighsLpBackend::setPrimalStart(LpIndex num,
                                         const double* col_values) {
   if (col_values == nullptr || num != numCols() || num <= 0)
     return LpReturn::kError;
+  pin_->abandon();
   HighsSolution start;
   start.col_value.assign(col_values, col_values + num);
   return returnFromHighs(highs_.setSolution(start));
 }
 
 const double* HighsLpBackend::dualEdgeWeights() const {
+  // The engine makes no steepest-edge claim.
+  if (pin_->live) return nullptr;
   return highs_.getDualEdgeWeights();
 }
 
 LpReturn HighsLpBackend::saveIterate() {
+  if (pin_->live) { pin_->saved=pin_->live; return LpReturn::kOk; }
+  pin_->saved.reset();
   return returnFromHighs(highs_.putIterate());
 }
 
+
+LpReturn HighsLpBackend::saveIterateForHints(uint32_t hints) {
+  if (!(hints & (kLpHintBilevelPairTree | kLpHintComplProbe)))
+    return LpReturn::kWarning;
+  if (!pin_->seedProbe(!(hints & kLpHintBilevelPairTree)))
+    return LpReturn::kWarning;
+  if (saveIterate() != LpReturn::kOk || !pin_->saved) return LpReturn::kWarning;
+  return LpReturn::kOk;
+}
+
+void HighsLpBackend::leaveHintedRoute() {
+  if (!pin_->live) return;
+  pin_->live.reset();
+  pin_->current = false;
+}
+
 LpReturn HighsLpBackend::restoreIterate() {
+  if (pin_->saved) {
+    pin_->live=pin_->saved; pin_->current=false;
+    pin_->live->engine()->invalidateExports();
+    return LpReturn::kOk;
+  }
+  pin_->abandon();
   return returnFromHighs(highs_.getIterate());
 }
 
 void HighsLpBackend::notifyExternalChange(uint32_t changes) {
+  if (changes) { dropPinState(); }
   LpSolverInterface::notifyExternalChange(changes);
   if (changes & (kLpExternalChangeBounds | kLpExternalChangeStructure))
     recountCrossed();
@@ -1455,6 +1851,7 @@ void HighsLpBackend::notifyExternalChange(uint32_t changes) {
 // ---- HiGHS-only set-up ---------------------------------------------------------
 
 HighsStatus HighsLpBackend::passHighsOptions(const HighsOptions& options) {
+  dropPinState();
   const HighsStatus status = highs_.passOptions(options);
   return worseStatus(status, enforceInfiniteBound());
 }
@@ -1478,29 +1875,34 @@ void HighsLpBackend::initializeSingleThreadedProfiling(
 HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
                                                 bool value) {
   if (name == "infinite_bound") return HighsStatus::kError;
+  dropPinState();
   return highs_.setOptionValue(name, value);
 }
 
 HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
                                                 HighsInt value) {
   if (name == "infinite_bound") return HighsStatus::kError;
+  dropPinState();
   return highs_.setOptionValue(name, value);
 }
 
 HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
                                                 double value) {
   if (name == "infinite_bound") return HighsStatus::kError;
+  dropPinState();
   return highs_.setOptionValue(name, value);
 }
 
 HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
                                                 const std::string& value) {
   if (name == "infinite_bound") return HighsStatus::kError;
+  dropPinState();
   return highs_.setOptionValue(name, value);
 }
 
 HighsStatus HighsLpBackend::setHighsOptionValue(const std::string& name,
                                                 const char* value) {
+  dropPinState();
   return setHighsOptionValue(name, std::string(value));
 }
 
@@ -1539,3 +1941,30 @@ LpBackendKind lpBackendFromOptions(const HighsOptions& options) {
     kind = defaultLpBackend();
   return kind;
 }
+
+void HighsLpBackend::enablePinNodeLp(bool on) {
+  dropPinState();
+  pin_->enabled = on;
+  if (!on) clean_->setEnabled(false);
+}
+
+const PinCleanupStats& HighsLpBackend::pinCleanupStats() const { return clean_->stats(); }
+
+const pinlp::DualSimplex* HighsLpBackend::pinCleanupEngine() const { return clean_->engine(); }
+
+void HighsLpBackend::enablePinCleanup(bool on) {
+  clean_->drop();
+  clean_->setEnabled(on);
+}
+
+bool HighsLpBackend::pinCleanupEnabled() const { return clean_->enabled(); }
+
+const PinNodeStats& HighsLpBackend::pinNodeStats() const { return pin_->stats; }
+
+int64_t HighsLpBackend::pinSharedSnapshots() const {
+  return pin_->stats.shared_snapshots + (pin_->ws ? pin_->ws->sharedSnapshots : 0);
+}
+
+bool HighsLpBackend::hintedIterateSaved() const { return pin_->saved != nullptr; }
+
+void HighsLpBackend::setPinReportLevel(int level) { pin_->report_level = level; }
