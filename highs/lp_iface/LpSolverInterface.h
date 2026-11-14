@@ -348,11 +348,13 @@ class LpSolverInterface {
   // is gone (a node pruned in the queue, a subtree closed), without a
   // releaseStart().
   virtual void keepStart(LpStartTag& tag);
-  // releaseStart(): the node that named the state is gone.
+  // releaseStart(): a hint: this copy of the tag (the node that named the
+  // state) is about to go.  A backend that set tag.holder still decides
+  // liveness by the holder alone; the hint only says when to look.
   virtual void releaseStart(const LpStartTag& tag);
   // preferStart(): the next node solve may start from the named state
   // instead of the current one, if the backend still holds it and judges
-  // it the better start; that solve ends the keep.
+  // it the better start; the node is taken up.
   virtual void preferStart(const LpStartTag& tag);
   // Bytes of solver state the backend retains for later solves (checkpoint
   // caches, kept starts), each shared object counted once; 0 by default.

@@ -109,11 +109,12 @@ PinStartStore::State PinStartStore::takeParent(uint64_t& serial) {
   parent_serial_ = 0;
   State parentState;
   if (serial) {
-    // The node is taken up now: its keep ends whether the state is used.
+    // The node is taken up now: the state ends here if no other node
+    // names it (its holders are gone), whether or not it is used.
     auto kept = kept_.find(serial);
     if (kept != kept_.end()) {
       parentState = kept->second.state;
-      if (--kept->second.keeps <= 0) kept_.erase(kept);
+      if (keptDead(kept->second, nullptr)) kept_.erase(kept);
     }
     for (size_t i = cache_.size(); !parentState && i > 0; --i)
       if (cache_[i - 1].serial == serial) parentState = cache_[i - 1].state;
@@ -129,9 +130,15 @@ void PinStartStore::clearKept() {
   parent_serial_ = 0;
 }
 
-bool PinStartStore::keptDead(const Kept& k) const {
-  for (const auto& h : k.holders)
-    if (!h.expired()) return false;
+bool PinStartStore::keptDead(const Kept& k, const void* going) const {
+  for (const auto& h : k.holders) {
+    if (h.expired()) continue;
+    if (!going) return false;
+    // The holder of the last copy, the one about to go, is held twice
+    // here: by that copy and by `held`.
+    const std::shared_ptr<void> held = h.lock();
+    if (held && !(held.get() == going && held.use_count() == 2)) return false;
+  }
   return true;
 }
 
@@ -140,7 +147,6 @@ void PinStartStore::keep(uint64_t serial, LpStartTag& tag) {
   if (!tag.holder) tag.holder = std::make_shared<int>(0);
   auto it = kept_.find(serial);
   if (it != kept_.end()) {
-    ++it->second.keeps;
     it->second.holders.push_back(tag.holder);
     return;
   }
@@ -151,7 +157,7 @@ void PinStartStore::keep(uint64_t serial, LpStartTag& tag) {
   for (size_t i = cache_.size(); !state && i > 0; --i)
     if (cache_[i - 1].serial == serial) state = cache_[i - 1].state;
   if (!state) return;
-  Kept kept{state, 1, ++kept_stamp_, {}};
+  Kept kept{state, ++kept_stamp_, {}};
   kept.holders.push_back(tag.holder);
   kept_.emplace(serial, std::move(kept));
   kept_order_.emplace_back(serial, kept_stamp_);
@@ -170,13 +176,13 @@ void PinStartStore::keep(uint64_t serial, LpStartTag& tag) {
   stats_.kept_peak = std::max<int64_t>(stats_.kept_peak, int64_t(kept_.size()));
 }
 
-void PinStartStore::release(uint64_t serial) {
+void PinStartStore::release(uint64_t serial, const void* going) {
   auto it = kept_.find(serial);
-  if (it != kept_.end() && --it->second.keeps <= 0) kept_.erase(it);
+  if (it != kept_.end() && keptDead(it->second, going)) kept_.erase(it);
 }
 
 void PinStartStore::prefer(uint64_t serial) {
-  if (parent_serial_) release(parent_serial_);
+  if (parent_serial_) release(parent_serial_, nullptr);
   parent_serial_ = serial;
 }
 
@@ -191,7 +197,7 @@ bool PinStartStore::evictOldestKept() {
       if (kept_order_.size() == 1) return false;
       continue;
     }
-    if (keptDead(victim->second))
+    if (keptDead(victim->second, nullptr))
       ++stats_.kept_dead;
     else
       ++stats_.kept_evicted;
@@ -229,7 +235,7 @@ size_t PinStartStore::releaseKept() {
 
 void PinStartStore::sweepKept() {
   for (auto k = kept_.begin(); k != kept_.end();) {
-    if (k->first != parent_serial_ && keptDead(k->second)) {
+    if (k->first != parent_serial_ && keptDead(k->second, nullptr)) {
       ++stats_.kept_dead;
       k = kept_.erase(k);
     } else {

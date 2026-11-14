@@ -356,7 +356,8 @@ void HighsLpBackend::keepStart(LpStartTag& tag) {
 
 void HighsLpBackend::releaseStart(const LpStartTag& tag) {
   uint64_t serial;
-  if (pin_->startSerial(tag, serial)) pin_->store.release(serial);
+  if (pin_->startSerial(tag, serial))
+    pin_->store.release(serial, tag.holder.get());
 }
 
 void HighsLpBackend::preferStart(const LpStartTag& tag) {

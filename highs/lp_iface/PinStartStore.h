@@ -24,17 +24,21 @@
 // friends).  A node the search sets aside is taken up hundreds to
 // thousands of cache records later, long after the cache dropped its
 // parent's checkpoint.  Kept states sit outside the cache (whose scans
-// stay short), keyed by serial with the count of nodes that named them; at
+// stay short), keyed by serial with the holders of the nodes naming them; at
 // most budget / PinEngine::startBytes() of them and at most the budget in
 // honest bytes.  The budget (keptBudget) starts at kKeptFloorBytes and
 // grows to kKeptBytes with the parent triggers, the only solves a kept
 // state can serve.  Over the byte bound the oldest keeps first release
 // their factor epochs and export buffers (releaseKept), then the oldest
-// keep is evicted.  keep() sets the tag's holder; an entry whose holders
-// are all gone (no open node or stack node names it: pruned in the queue,
-// subtree closed, taken up by another worker) is released at the next
-// sweep, before any live entry is evicted.  An entry also ends when its
-// keep count reaches zero (release, or the node is taken up: takeParent).
+// keep is evicted.  Liveness is the holders alone: keep() sets the tag's
+// holder (every copy of the tag holds it), and an entry whose holders are
+// all gone (no open node or stack node names it: pruned in the queue,
+// subtree closed, taken up) is dead.  The search's own signals are hints
+// to look now instead of at the next sweep: release (the stack node's tag
+// is about to go), takeParent (the named node was taken up) and prefer
+// (the previous named node was not); each drops its entry only if it is
+// dead.  The sweep releases the other dead entries before any live entry
+// is evicted.
 //
 // The store reads the route's live and saved states and its workspace
 // (constructor references) for the memory check.  Const backend queries
@@ -126,7 +130,9 @@ class PinStartStore {
     }
   }
   void keep(uint64_t serial, LpStartTag& tag);
-  void release(uint64_t serial);
+  // A hint: the tag copy holding `going` (LpStartTag::holder.get()) is
+  // about to go; the entry ends now if no other copy holds it.
+  void release(uint64_t serial, const void* going);
   // A parent trigger (PinRoute::parentStart: a node solve whose start would
   // leave wrong-signed unfixes); the kept budget grows with them.
   void noteTrigger() {
@@ -139,10 +145,10 @@ class PinStartStore {
   // tree without triggers holds no more than the floor.
   static size_t keptBudget(int64_t triggers);
   // The parent state the next pair-tree node solve may start from; a
-  // previous one not taken up loses its keep.
+  // previous one not taken up ends if dead (a hint, as release).
   void prefer(uint64_t serial);
   // The named parent (0: none) and its state if still held (kept or
-  // cached); the node is taken up, so its keep ends.
+  // cached); the node is taken up, so its entry ends if dead.
   State takeParent(uint64_t& serial);
   // The live state becomes `state` (serial): as a tag hit of setBasis, the
   // next record starts a plunge when the state is far back (or held
@@ -170,7 +176,6 @@ class PinStartStore {
   };
   struct Kept {
     State state;
-    int32_t keeps;
     uint64_t stamp;
     std::vector<std::weak_ptr<void>> holders;
   };
@@ -210,7 +215,9 @@ class PinStartStore {
   size_t releaseKept();
   void sweepKept();
   void trimKept();
-  bool keptDead(const Kept& k) const;
+  // No holder of k is alive, except the one at `going` (nullptr: none)
+  // held only by the copy about to go.
+  bool keptDead(const Kept& k, const void* going) const;
   void clearKept();
 
   const State& live_;
