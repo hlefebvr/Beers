@@ -199,12 +199,14 @@ class PinStartStore {
   // kept states); the count bounds act alone between checks, so the byte
   // bounds may be exceeded by the entries added since.
   static const int64_t kMemRecount = 64;
-  // Kept budget cap, 512 MiB of honest bytes: at 256 MiB live parent states
-  // are evicted and the OR cells lose 4-10 % B&B (pin_node_lp.md, section
-  // 5.3).  The floor, before the first parent trigger: trees without
-  // triggers (nw04, mod010, air05) filled the cap for nothing (R101), and
-  // the trigger cells reach the cap after 8 triggers (R114).
-  static const size_t kKeptBytes = size_t(512) << 20;
+  // Kept budget cap, 1024 MiB of honest bytes, reached after 16 triggers:
+  // at 512 MiB OR5x100 and h80x6320d still evict live parent states
+  // (B&B 0.93 / 0.97, gap better on 5 of 5 seeds at 1024, R123), at
+  // 256 MiB the OR cells lose 4-10 % B&B (pin_node_lp.md, section 5.3).
+  // The floor, before the first parent trigger: trees without triggers
+  // (nw04, mod010, air05) filled the cap for nothing (R101), and the
+  // trigger cells reach 512 MiB after 8 triggers (R114).
+  static const size_t kKeptBytes = size_t(1024) << 20;
   static const size_t kKeptFloorBytes = size_t(32) << 20;
 
   void insert();       // the live state as the most recent entry
