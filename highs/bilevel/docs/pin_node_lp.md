@@ -1,0 +1,923 @@
+# Node-LP engine: adapter design and contract
+
+The `highs` LP backend (`HighsLpBackend`) holds a sparse bounded dual
+simplex of its own, `pinlp`, that answers the warm LPs of the bilevel KKT
+workload: the pair tree's node LPs and their separation re-solves, the
+root complementarity probe, and the λ-cleanup and face auxiliary LPs.
+Everything else, and every solve the engine declines, is answered by the
+native HiGHS solver inside the same adapter call. The engine is on by
+default (`HBS_PIN_NODE_LP=0` turns every route off).
+
+Whole-solver effect, last accepted campaign `f4b8597a8` (300 s, `-j 1`):
+engine off / on total 1.234 espresso (155 instances), 1.286 lungo (264);
+B&B 1.224 / 1.260; solved 139 / 155 and 243 / 264; 0 wrong results. The
+later rounds kept every tree of their identity panels, except that R106's
+smaller tallied objects move memory-bound runs (ic97 seed 0); R107's
+restructuring is bitwise R106 on 60 cells and cost a measured 0.9 % B&B
+(36 cell-seeds, geomean 1.0088, no cell worse than 1.03), which R110
+recovered bitwise (B&B 0.991 against the R107 tree on the same panel, every
+tree identical) with two call-path levers: the `-Bsymbolic-functions` link
+of `libhighs` and the forced-inline loop steps of `DualSimplex::iterate`
+(platform notes in section 10; engine side in
+[pin_engine_design.md, section 13](pin_engine_design.md#13-files)).
+
+Where the rest lives:
+
+| topic | document |
+|---|---|
+| engine contract: result statuses, LP form, minor LU, epochs, the dual iteration, shifts, phase 1, certificates, edits, checkpoints, engine files | [pin_engine_design.md](pin_engine_design.md) (cited from the code by section number) |
+| neutral interface surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [lp_solver_interface.md](lp_solver_interface.md#independent-node-engine-inside-the-highs-backend) |
+| every knob with its default, its contract and its evidence | [solver_options.md](solver_options.md#node-lp-engine-hbs_pin_) |
+| every rejected idea with its numbers | [measured_negatives.md](measured_negatives.md) |
+| the audit plan's status and the campaign record | [pin_node_lp_completion.md](pin_node_lp_completion.md) |
+
+This document is the adapter's design and contract, the reasons for the
+engine's design choices, and the invariants with the tests that pin them.
+A measured fact that justifies a choice is stated once, with its number and
+the round (R*n*), milestone (M*n*), audit step (A*n*) or campaign that
+produced it. The round reports and run logs are kept with the evaluation
+repository and are not part of this repository.
+
+## 1. Architecture
+
+### 1.1 Layers
+
+```
+MIP / bilevel layer      HighsLpRelaxation, HighsLambdaCleanup, face lane, probe
+        |  request hints, LpSolveResult::route, saveIterateForHints,
+        |  keepStart / releaseStart / preferStart, retainedBytes, deferDualExport
+LpSolverInterface        neutral surface, no-op defaults for other backends
+        |
+HighsLpBackend           the HiGHS adapter: forwarding, conversions, solveNative
+   |-- PinRoute          node route (pair tree, separation, probe)
+   |     |-- PinStartStore   checkpoint cache, kept starts, memory tally
+   |     `-- PinNodeState    one engine state as the adapter holds it
+   |-- PinCleanupLane    cleanup lane (λ-cleanup and face LPs)
+   `-- Highs             native solver: bootstrap, fallback, everything else
+        |
+pinlp (lp_iface/pin)     PinEngine / PinWorkspace, DualSimplex, BasisFactor, ...
+```
+
+Rules of the layering:
+
+- The engine (`highs/lp_iface/pin/`, namespace `pinlp`) reads and writes
+  only the neutral types of `LpSolverTypes.h`. It carries no native-solver
+  name in code, comments or its design document.
+- The engine is internal to the `highs` backend, not a backend kind of its
+  own: it needs the adapter's native solver for its bootstrap (a native
+  optimum seeds it), its fallback and the queries it does not serve.
+  Selecting `lp_backend=highs-upstream` or `cplex` removes it from every
+  site.
+- Callers reach it only through hints and the neutral route surface; no
+  caller downcasts to seed, inspect or release it. The probe pass's
+  checkpoint policy and the per-context hint selection live in
+  `HighsLpRelaxation`, expressed on that surface, so on a backend without a
+  route they reduce to the native warm chain.
+- `HighsLpBackend.h` holds the route and the lane behind
+  `std::unique_ptr<PinRoute>` / `std::unique_ptr<PinCleanupLane>` and
+  includes no engine header (its ten includers in `mip/` and `bilevel/`
+  compile without the engine).
+
+### 1.2 Files and classes
+
+Engine units: [pin_engine_design.md, section 13](pin_engine_design.md#13-files).
+Adapter units (`highs/lp_iface/`, private to `HighsLpBackend`):
+
+| file | contents |
+|---|---|
+| `HighsLpBackend.{h,cpp}` | the adapter: forwarding, conversions, status mapping, the three-lane `solveNative` skeleton (cleanup lane, node route, native) |
+| `HighsLpBackendPin.{h,cpp}` | `HighsLpBackend::PinRoute`: live and saved states, the workspace, edit log and edit history, `trySolve` / `afterNative` / `restore`, seeding, the parent start, the effort charge, row events; `PinNodeStats` (report counters); `PinAdapterConfig` (adapter knobs, parsed once per process) |
+| `HighsLpBackendReport.cpp` | `HighsLpBackend::reportPin()`: the `PIN_NODE_*` lines (section 6), table-driven, once per backend |
+| `PinNodeState.h` | `PinNodeState`: one engine state (status mapping, basis tags, exports; accessor `engine()`); `LpStatusHash`, `lpBasisStatusHash` (the one status hash) |
+| `PinStartStore.{h,cpp}` | `PinStartStore`: the checkpoint cache, the kept starts, the honest tally and the memory check, its `Stats` |
+| `PinCleanupLane.{h,cpp}` | `PinCleanupLane` and `PinCleanupStats` |
+| `PinEditLog.h` | `DirtySet` (the edit log of both lanes), `WorkMeter` (charged work per solve), `kLpStatusCount` |
+
+MIP-side units that drive the routes: `HighsLpRelaxation` (`setPin*Context`,
+`pinProbe*`, `ProbeRouteGuard`, the face lane `FaceLaneEnv`),
+`HighsMipSolverData::probePass` (rebase policy, `ProbeEnvConfig`),
+`HighsSearch` / `HighsNodeQueue` (`LpStartTag` per open node),
+`HighsLambdaCleanup` and `HighsLambdaCleanupTrace` (the cleanup trace for
+`pin-cleanup-replay`).
+
+Configuration: `pinlp::PinConfig` (`pin/PinConfig.h`) holds the engine's 70
+settings with their defaults; `PinConfig::defaults()` parses the `HBS_PIN_*`
+overrides once per process (`PinEnv` snapshot) and every `DualSimplex`
+copies it at construction (`DualSimplex::config()`), so no engine reads the
+environment afterwards and the lanes and tests edit their engine's copy.
+`PinAdapterConfig::get()` does the same for the adapter's knobs. The
+environment must be set before the first backend is built.
+
+### 1.3 Routes and selection
+
+The MIP layer marks each solve with a hint; the adapter decides whether the
+engine answers.
+
+| solve | hint | switch | default |
+|---|---|---|---|
+| pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `HBS_PIN_NODE_LP` | on |
+| node separation and cut-aging re-solves under the tree route | tree hint | `HBS_PIN_SEPA_ROUTE` | on |
+| root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | `HBS_PIN_PROBE_ROUTE` | on |
+| probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | `HBS_PIN_PROBE_COPIES` | on |
+| λ-cleanup LP | `kLpHintBilevelCleanup` | `HBS_PIN_CLEANUP` | on |
+| face LP of the `face` / `auto` branching-point strategy | `kLpHintBilevelCleanup` + `kLpHintFaceLp` | `HBS_PIN_FACE_LP` | on |
+
+- Every switch is inert when `HBS_PIN_NODE_LP` is off. Switches follow the
+  repository's rule: unset gives the default, `0` / `off` / `false` / `no`
+  is off, any other value on.
+- The probe-route rules read the selected backend first
+  (`lpBackendFromOptions`): on `highs-upstream` or `cplex` the route and its
+  mechanics are off without any environment setting.
+- Integer-branching trees, sub-MIP trees, strong branching, heuristic dives
+  and the main MIP's root re-solves stay native. Their routes were measured
+  neutral at campaign scale (campaign `64a9de5ec`: within 1 % on both
+  families) or at the root (M10: root seconds geomean 1.002) and removed.
+- Two prototype engines (a dense tableau and a LAPACK-anchored revised
+  simplex) were measured slower than this engine and removed (solver_options'
+  Removed options).
+- `kLpHintNodeResolve` keeps its native fast-lane meaning.
+  `kLpHintNoQualityMeasures` lets a lane skip its O(n + m) infeasibility
+  measures (bitwise).
+
+**Engine versus search policy.** Relative to `feat/bilevel-landing` the
+branch changes two search-policy rules, the probe's decision-value gate and
+its converged-miss cap-out, both on the engine route only. The inventory of
+both classes and the evidence are in
+[solver_options.md](solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23).
+An engine-only comparison is the default with and without `HBS_PIN_NODE_LP=0`
+(the two probe-route rules are inert under `=0`).
+
+## 2. Algorithm: what the engine does and why
+
+The mechanisms are specified in [pin_engine_design.md](pin_engine_design.md);
+this section gives the choice behind each and the number that decided it.
+
+### 2.1 Dual simplex with steepest edge
+
+- Bounded dual simplex over `[A_S, -I_L]`, exact dual steepest edge (DSE)
+  weights with a tau FTRAN per iteration on the node, probe and face
+  engines; a cold install seeds exact weights at every size (exact seeds
+  paid at every measured size) and restores carry them by variable
+  (engine section 6).
+- The cleanup lane runs the approximate update (no tau FTRAN). Its
+  iterations are cheap (2-3.5 us on 26-89-row LPs, R50) and a dual pivot
+  there is mostly fixed sparse-machinery cost: 5.4k cycles at m = 26.
+- PRICE takes the ascending row-wise pass in the column-wise regime when it
+  costs less than 0.7 of the column pass (bitwise).
+- The dense-A passes (row-wise reduced costs, the eligible-partition diff,
+  the verification estimate) run only when nnz(A) >= 32 (n + m)
+  (`HBS_PIN_DENSE_RATIO`); on sparse LPs their gain is small and their order
+  moves pivot paths.
+
+### 2.2 Ratio test: Harris with bound flipping
+
+- Harris two-pass with bound flipping (BFRT); the Harris tolerance ramps
+  0.5 -> 0.99 tolD over the first 100 updates after a refactor; within the
+  last group the largest |alpha| wins with a seeded tie-break
+  (`HBS_PIN_TIE_BREAK`).
+- On LPs with at least 20000 rows (`HBS_PIN_TIE_PINNED_ROWS`) the tie-break
+  takes the fewest column entries within 10 % of the largest |alpha|
+  (`HBS_PIN_TIE_BREAK_LARGE=2`), and the tie ladder is skipped in an
+  iteration whose step is pinned at zero by at most 32 free columns
+  (`HBS_PIN_TIE_PINNED`, `_MAX_FREE`; R19, R21); smaller LPs whose warm
+  solves need the ladder lose with the gate.
+- Tie ladder: after 3 zero dual steps (`HBS_PIN_TIE_AFTER`) tied candidates
+  get cost shifts of 100 tolD (30 on LPs past the perturbation size gate,
+  `HBS_PIN_TIE_SCALE_LARGE`); no ladder in a solve that took the entry
+  perturbation with at least 10 primal infeasibilities at entry
+  (`HBS_PIN_TIE_PERTURBED_MININF`).
+- The R16-R21 tie-ladder and dense-path variants are in
+  [measured negatives](measured_negatives.md).
+
+### 2.3 Entry perturbation, cost shifts and primal cleanup
+
+- **Entry perturbation** (engine section 7): warm solves that enter with
+  primal infeasibility perturb the zero-cost structurals (the KKT dual
+  block) by Koberstein (2005, section 6.3.1, steps 1, 2 and 4), towards the
+  finite lower bound. The full entry perturbation is what keeps the pair
+  trees small: the lazy, nonbasic-only and infeasibility-gated forms grow
+  them (12-instance panel B&B 1.10-1.36, general30 / lseu / ic97 nodes
+  1.3-4x, R28). Against the removed native-derived recipe (14 instances x
+  5 seeds, A3) the shipped form is B&B 1.056, Koberstein's published sign
+  with his density weights 1.316, the shipped sign with density weights
+  1.128.
+- **Size gate**: no entry perturbation on LPs with at least 5000 rows
+  (`HBS_PIN_PERTURB_MAX_ROWS`): node solves 33-45 % faster on sp97ar /
+  sp98ic / h80x6320d, panels B&B 0.945-0.969, neos-686190 0.626 on 5 / 5
+  seeds; the loss is cmflsp50 (nodes 0.673, gap 0.314 -> 0.308 %) (R51).
+- **Free-column rule**: an LP whose free structurals are at least 2.5 % of
+  its columns and at least 100 is unperturbed from the load on
+  (`HBS_PIN_PERTURB_FREE_SHARE`, `_MIN`; R2). The per-solve form of the rule
+  moved trees and is not used.
+- Not on cold solves (restores by refactor or exchange): it doubled the
+  cold-restore iterations without changing node counts. The cleanup lane
+  perturbs only LPs with at least 1000 rows (`HBS_PIN_CLEANUP_PERTURB_ROWS`;
+  replay: +5-10 % us per call below, R6).
+- Wrong signs the perturbation creates are repaired by cost shifts only,
+  landing at (1 + u) 0.1 tolD on the feasible side
+  (`HBS_PIN_SHIFT_MARGIN_SCALE`), never by flipping a boxed column across
+  its range (R1).
+- **Shift removal and primal cleanup**: at optimality every shift is
+  removed and d updated; remaining dual infeasibilities go to primal phase
+  2 (solves with cost edits) or a Dantzig cleanup. Unboxed nonbasics
+  wrong-signed beyond 0.01 tolD are repaired (0.001 on LPs with at least
+  10000 rows, `HBS_PIN_UNBOXED_TOL_LARGE`); boxed wrong signs with an
+  objective impact above 1e-9 are flipped at every Optimal exit (the exit
+  scan).
+- **Primal phase 2**: Devex reference weights, Harris with flips, lazy
+  bound perturbation after 3 zero steps (100 tolP, `HBS_PIN_PRIMAL_PERTURB`),
+  exact or approximate DSE following the dual loop's mode. Its kernels run a
+  branch-free ratio pass while the sign changes along alpha exceed 0.4 per
+  entry (R76: lane us per call 0.977, air05 / eilB101 B&B 0.983 / 0.984,
+  bitwise).
+- The node-route cleanup after shift removal costs 18-28 % of B&B on the
+  OR 0.50 cells (R73); the levers that remove it move trees and failed their
+  panels (R75), what fixed it is the start (section 5.2) and the phase-1
+  side (2.4).
+
+### 2.4 Dual phase 1
+
+- Mode 3 (adaptive, the only engine mode): wrong signs up to 100 tolD are
+  shifted; larger ones run a phase 1 when the EWMA of the primal-cleanup
+  iterations of shift-path solves exceeds 16 (after 8 samples, every 16th
+  such solve keeps measuring the shift path).
+- The phase-1 side is the auxiliary problem (Fourer 1994; Koberstein,
+  section 4.2.1, free box F = 1e4, `HBS_PIN_PHASE1_FREE_BOUND`) by default
+  and the artificial box (M = 1000 max|x|) on the pair-tree node workspace
+  below 10000 rows (`phase1ArtificialBox`, set by the adapter): there the
+  wrong signs reaching a phase 1 are a few unfixed columns, which the box
+  finishes in 111 iterations at 58k cycles against 265 at 63k (OR10x500,
+  R79; OR cells B&B 0.908 on top of the start rule then in place, every OR
+  cell faster).
+  The cleanup lane keeps the auxiliary problem (mod010: same cycles, moved
+  tree).
+- On LPs with at least 10000 rows (`HBS_PIN_PHASE1_LARGE_ROWS`) every large
+  wrong sign runs the auxiliary phase 1 with every free column boxed
+  (`HBS_PIN_PHASE1_FREE_BOX=2`), and a phase 1 cut by a limit resumes at the
+  next warm solve (R21: capped probe sides never reach the adaptive
+  choice).
+- Artificial bounds are released before any return and never checkpointed.
+
+### 2.5 Scaling and original-unit checks
+
+- Powers-of-two equilibration (exact), two to four passes, exponents
+  clamped to [-30, 30]. A block of dense rows (more than
+  max(`HBS_PIN_SCALE_DENSE` x n, `_MINNZ`) entries, at least `_MIN` rows, at
+  most `_MAXSHARE` of the rows; defaults 0.3, 200, 8, 0.1) is left out of
+  the passes and scaled by its largest entry afterwards (`_ROWMAX` = 1; a
+  centred exponent put entries of about 1e3 into most columns, which the
+  LU's threshold pivoting then prefers; R10, R12).
+- Tolerances are per variable (tolP / scale_j, tolD x scale_j), so every
+  check is the same absolute tolerance in original units; every export is
+  in original units, and exports multiply by the inverse scale where 2^-k is
+  exact (bitwise the division).
+
+### 2.6 Verification before Optimal
+
+- Incremental after a fully verified Optimal (only what moved is
+  re-checked, with row-wise delta updates of the verified reduced costs),
+  full after a refactor, recompute, restore or when the dirty work exceeds
+  a fraction of a full pass (engine section 9.1).
+- Polish: basics outside a bound by more than 0.01 tolP are pivoted out
+  (`HBS_PIN_POLISH`).
+- Fresh x_B and d before Optimal when the measured drift asks for it, after
+  64 iterations without fresh values, once a recompute measured primal drift
+  above 1e-5 relative, or when the verified objective error exceeds 1e-8
+  relative (`HBS_PIN_FRESH_OBJ_ERROR`). Drift is never a refactor trigger.
+- Full reduced-cost passes run row-wise when the rows with y_i != 0 hold at
+  most 0.3 of nnz(A) (`HBS_PIN_ROWWISE_DUALS`).
+- The O(n + m) scans (exit scan, shift removal, repairs, `dualFeasible`)
+  prefilter 64 variables at a time to the wrong-signed candidates (exit scan
+  sp98ic 112 -> 20 us, R48; bitwise).
+
+### 2.7 Certificates
+
+- **Infeasible**: the relaxed Farkas test on every lane (section 4.7).
+- **Cutoff**: L(y) of the current duals, every bound relaxed by tolP. A
+  check against a finite target takes L(y) of the BTRAN y unrefined and
+  refines only when that y has no finite bound (`lagrangianBoundFrom`); a
+  failure estimate from the maintained reduced costs skips full checks
+  predicted to fail (`cutoffPredictedBelow`). R77: B&B 0.987, h80x6320d
+  0.897, 0 wrong statuses; claims identical, their last bits differ. The
+  c^T x screen backs off geometrically up to every
+  `HBS_PIN_CUTOFF_SCREEN_EVERY` iterations, failed full checks up to 32
+  (`HBS_PIN_CUTOFF_BACKOFF`).
+- **Unbounded** (primal phase 2 only): exact signs (`ExactSign.h`); any sign
+  that cannot be decided, including under fast-math, declines. Zero-cost
+  rays whose wrong sign is rounding noise of y are exempted within tolD
+  after at most 2 refined recomputes (`HBS_PIN_RAY_EXEMPT`,
+  `HBS_PIN_NOISE_REFINES`).
+- The engine never returns an unverified Infeasible, Unbounded or Cutoff.
+
+### 2.8 Bitwise kernel work
+
+Shipped without a knob, each checked bitwise (status, nodes, LP and cleanup
+iterations, bounds, probe fingerprint) on seed panels:
+
+- one fused Optimal-exit scan that also carries the dual infeasibility
+  measure to the caller; the dual repair after cost edits visits only the
+  edit candidates when the previous exit was clean; the final
+  `dualFeasible()` is implied by a clean shift removal (R44: sp98ic lane
+  solve 0.74);
+- the entry perturbation visits only columns with a nonzero magnitude, the
+  polish check only the dirty basics (R45: sp97ar 0.980 B&B);
+- the eta BTRAN skips slots whose result stays zero, slot arrays keep their
+  size across epochs, the update loops accumulate in registers (R50);
+- the compact and Forrest-Tomlin solves fold their clears into the copy
+  loops, one expansion loop per mode (R59: B&B 0.998; every mode at its
+  bitwise floor).
+
+### 2.9 Sources
+
+No native-solver source, type or member naming is used in the engine. It is
+a statement of sources, not a clean-room claim: the engine was tuned by
+comparing its pivot paths with the native solver on the same records.
+
+- **Textbook and literature methods.** Bounded dual simplex with logical
+  columns; DSE (Forrest and Goldfarb 1992); Harris two-pass ratio test
+  (Harris 1973) with bound flipping (Fourer 1994; Maros 2003; Koberstein
+  2005, sections 3.2, 6.2.2); cost shifting (Koberstein 2005, section 4.4,
+  eq. 4.36; 6.2.2.3); dual phase 1 by the subproblem approach (Fourer 1994;
+  Koberstein 2005, 4.2.1, problem 4.7) and by artificial bounds; primal
+  cleanup after shift removal (Koberstein 2005, 6.3.1); Markowitz threshold
+  LU with singleton phases and a dense tail (Duff, Erisman and Reid;
+  u = 0.1); hyper-sparse solves by depth-first reach (Gilbert and Peierls
+  1988; Hall and McKinnon 2005); product-form etas (Dantzig and
+  Orchard-Hays 1954); the Forrest-Tomlin update (1972); power-of-two
+  geometric scaling (Fulkerson and Wolfe 1962; Curtis and Reid 1972).
+- **Recipes adopted as published.** Entry perturbation magnitude
+  `100 eps_D + psi |c_j|` (psi = 1e-5), randomised `0.5 (1 + mu_j)`, clamped
+  by powers of 10 (Koberstein 2005, eq. 6.36, 6.39, 6.40); the auxiliary
+  phase 1's free-variable weight 1e4 (eq. 4.8). Measured against the removed
+  native-derived recipe: B&B 1.056 on 14 instances x 5 seeds, of which
+  1.03-1.05 is re-seeding alone (A3).
+- **Own measured choices.** The perturbation's sign (towards the finite
+  lower bound: the perturbed optimum selects the optimal-face vertex with
+  least multiplier mass), what and when to perturb (above), the shift
+  margin, the adaptive phase 1, the Harris ramp, the refactor cost rule.
+- **Modelled on the native solver's observed outcome (no code or
+  constant).** Shift-only repair of perturbation wrong signs (R1), the
+  free-column rule (R2), phase-1 re-entry after a limit (R21).
+- **Removed reproductions** (A3): the native cost-perturbation base and
+  sign, the large-alpha fallback, the candidate threshold ramp, a six-pass
+  2^±20 scaling replica, the phase-1 free box 1000.
+
+## 3. The factor
+
+Mechanisms: [pin_engine_design.md, sections 3-5](pin_engine_design.md#3-basis-representation-and-the-minor-lu).
+
+### 3.1 Minor LU
+
+- Only the structural minor A11 is factored: singleton pre-elimination,
+  Markowitz with threshold 0.1 and a short search, a dense partial-pivoting
+  tail past 35 % density; a singular minor is repaired with logicals.
+- The build keeps grow-only L / U entry files, locates L rows by vector
+  search on long columns, and skips row singletons whose threshold test
+  failed while their column is unchanged (R86, bitwise: build share of B&B
+  OR10x500 9.19 -> 6.93 %, panel 0.993; a shadow build compared 177354
+  builds bit for bit).
+- Released epochs return to a per-factor pool of 8 (`BasisFactor::EpochPool`):
+  40 % of mod010's node builds ran on a new allocation before (R71, panel
+  0.994, bitwise). The input pass prefetches the basic column eight ahead.
+- The Markowitz order is not reproducible from the previous factor
+  (identical pivot prefix 2-15 % of k), so symbolic reuse is not bitwise and
+  was not built (R71).
+
+### 3.2 Eta file and epochs
+
+- An epoch is one factorization of B0 plus its updates, in one of three
+  forms: full product form, compact (structural-only etas, logicals
+  recomputed), or Forrest-Tomlin on the minor.
+- **Mode rule.** Full product form on every engine with the exact-DSE tau
+  FTRAN (node, probe, face); the auto rule (compact when the basic columns
+  hold >= 60 % of their entries on basic-slack rows) only on the cleanup
+  lane. Forcing full etas cut node cycles per iteration on every compact
+  instance (OR30x100 49.9k -> 40.7k); seed panel B&B 0.986, OR30x100 0.883,
+  OR10x250 0.926; the lane's compact epochs stay (full there: cap6000-0.9
+  1.070, ic97 1.163, R61).
+- **Forrest-Tomlin** replaces either when the moving averages of storage
+  ratio and eta share say so (enter at ratio >= 8 and share >= 0.10, leave
+  below 4 or 0.05, decided after 16 updates and 16 shadow samples), or
+  before the first decision when k >= 15000 (`HBS_PIN_FT_LARGE`). Forced on
+  or off it loses (enigma-0.9 1.21, ic97 1.75 on; neos-686190 1.16 off; R61).
+- The eta row index is one 64-byte-aligned pool of 16-byte entries with
+  per-epoch 32-bit generations (R57: eta update 0.49-0.85x per pivot on the
+  small LPs, bitwise).
+- Every slot carries a serial; `restore(mark)` is valid iff the epoch and
+  the slot's serial match, and truncates in O(t) (engine section 5).
+
+### 3.3 Refactor triggers
+
+- The 64-update cap (`HBS_PIN_MAX_UPDATES`), eta work beyond 2 (F +
+  nnz(A[:,S])), a row-index pool beyond 16 (F + m) (R34 panel 2: total
+  0.983, ic97 0.80, no instance losing on 4 or more seeds), accuracy
+  failures, rejected update pivots, deferred-row activation.
+- **Past the cap**: an FT or full epoch whose build part of R is at least
+  3e6 units (`HBS_PIN_REFACTOR_EXTEND_MIN`) runs up to 256 updates
+  (`HBS_PIN_REFACTOR_EXTEND_MAX`) while the cost rule kappa (t S_t - P_t)
+  >= R is not due (R11). Below that gate, builds of at least 2.5e5 units
+  (`Tolerances::extendRelativeFloor`) run on while kappa (t S_t - P_t) <
+  min(1, (t / 64)^2 / 16) B (`BasisFactor::extendPastCap`):
+  h80x6320d nodes 1.239, cmflsp50 1.160, nursesched-medium 1.125 on 5 / 5
+  seeds; the floor keeps cap6000, mod010, OR10x500 and interKP on the cap
+  (R67). Past the cap fresh values still run every 64 iterations, so a
+  longer epoch saves the build, not the whole R.
+- `Checkpoint::sinceFresh`: an activation counts the checkpoint's own
+  iterations since fresh values for an epoch past the cap (without it every
+  solve after a restore ran fresh values; sp98ic lost more than the saved
+  builds, R67).
+- Drift measured at a refactor only asks for fresh values.
+
+### 3.4 Checkpoints and epoch sleep
+
+- **Lean checkpoints** (engine section 11): head, statuses, x, d, DSE
+  weights, the shift, wrong-sign and infeasibility lists, plus a factor
+  mark; 17 (n + m) + 12 m bytes instead of 45 (n + m) + 21 m (M4f); the
+  restored state is bitwise the saved one.
+- **Shared checkpoints**: a state reached from its base only by zero-pivot
+  solves shares the base and is restored by a full bound diff; copying
+  instead costs 1.2-2.2x checkpoint bytes (cap6000 60 s: 1.8 -> 4.0 GB,
+  -33 % nodes; M4, R3).
+- **Copy cost**: the bound / cost difference lists are kept incrementally
+  from the variables any writer touched since the last checkpoint
+  (`noteBoundCost`), and copies of at least 256 KB use non-temporal stores
+  (R69: checkpoint cycles sp97ar 4.89 -> 1.60 G, panels 0.992 and 0.995,
+  bitwise, 551k shadow-checked checkpoints). 97-99 % of the sp9x copies are
+  never read, but which ones is not visible to the backend.
+- **Epoch sleep**: a retired epoch still pinned by checkpoints sleeps at the
+  memory check when its eta pools hold more than twice their live entries
+  and at least 16 KB more (`FactorEpoch::trySleep`): live prefix kept,
+  every buffer's capacity recorded; it wakes into buffers of exactly those
+  capacities, unfilled, so every later growth, solve and byte count is that
+  of an epoch that never slept. The byte figures the bounds read count it
+  awake (`FactorEpoch::bytes()`), `residentBytes()` is what is held. R99:
+  bitwise on every panel run; max RSS sento1 587 -> 342 MB, pb6 531 -> 293;
+  17-19 us per sleep, 14-25 us per wake (0.13-0.47 % of B&B). Bounds on the
+  resident bytes instead move trees (B&B 1.009-1.022).
+
+## 4. Adapter routes
+
+### 4.1 Node lane (pair tree)
+
+- **Shape.** The node engine accepts a request only if it is warm, dual
+  simplex, no presolve, no finite work limit or work deadline, positive
+  iteration and time limits, no raised interrupt, no crossed bound and no
+  node-LP trace armed. Anything else is native.
+- **Workspace and states.** One resident workspace per adapter (the model
+  loaded once per structural epoch). States in the live slot, the saved
+  slot and the cache are pending (a basis to install by a cold start),
+  live (their state is the workspace's) or snapshots (a private checkpoint
+  plus a factor mark). A live state still referenced elsewhere is copied
+  only when another state is about to overwrite the workspace
+  (`PinRoute::makeUnique`, copy before mutate).
+- **Seeding.** After a native Optimal pair-tree solve the engine cold-starts
+  from the native basis and is kept only if it reproduces Optimal with the
+  same objective within 1e-6 relative; a hinted solve with no engine
+  installs the current native basis the same way. Native seed solves are
+  charged in native ticks, installs are not charged.
+- **Edit log.** Bound edits fill a `DirtySet`, so a warm solve touches only
+  the edited indices; a state reached by a restore takes the edits since its
+  epoch from the edit history, else (older than the log, a native solve in
+  between, a log longer than (n + m) / 4) a full O(n + m) bound diff.
+- **Basis tags.** `getBasis()` tags the basis with `{serial, generation}` in
+  the `LpBasis` payload slot (it survives the tree's basis round trip;
+  native ignores it). `setBasis()` (`PinRoute::restore`) resolves, in order:
+  the live state by tag, a cached checkpoint by tag, the live state with the
+  same statuses, a cached checkpoint by status hash, else a pending engine.
+  A restore by tag keeps the incremental verification base.
+- **Results.** Optimal, ObjectiveCutoff (verified bound), Infeasible
+  (verified ray; `getFarkasRay` returns w = -ybar, the sign
+  `storeDualInfProof` expects), IterationLimit and TimeLimit, all with a
+  valid basis. Status mapping equals native's (a fixed nonbasic reports
+  lower / upper by its dual sign), so bases from either side hash alike.
+  `basicHeader`, `basisInverseRow`, `tableauRow`, `tableauColumn` are served
+  from the engine's factor with native's logical sign; no edge weights are
+  exported.
+- **Exports.** `resolveLp` reads the primal vectors and owes the dual export
+  (`deferDualExport`); an owed export is filled by its first reader, by
+  `getBasis`, and in any case before the engine stops being live, so every
+  dual vector read is the export of the live state (R49, bitwise).
+  `getBasis` takes a fixed variable's side from that export (R47). Fixed
+  columns' reduced costs are summed row-wise over the rows with y_i != 0
+  when the fixed columns hold at least 2x those rows' nonzeros and the last
+  export's fixed part held at least 4 m nonzeros (`exportFixedRowwise`;
+  R63: sp98ic nodes at 300 s 1.180x, sp97ar 1.085x, bitwise). Mutable value
+  and dual access hands out an export buffer; the engine's x and d stay.
+- **Row events** (cuts, aging; M9): appended rows enter with basic slacks
+  and exact DSE weight `1 + ||B^-T n_i||^2`, deleted rows with a nonbasic
+  slack are exchanged into the basis first, and the factor keeps its epoch
+  (appended rows eliminated outside it, deleted rows as ghosts until the
+  next refactor, a compaction refactor past max(8, 0.1 m) ghosts).
+  Checkpoints keep their row set and are reconciled by row id on
+  activation.
+- **Drops.** Column, coefficient, cost, tolerance and option changes,
+  mutable raw `Highs` access and `notifyExternalChange` drop the engines and
+  the workspace. Const raw access synchronises the native state and keeps
+  the checkpoints.
+
+### 4.2 Separation route
+
+The re-solves of a tree node's separation rounds and of cut aging carry the
+tree hint (`HBS_PIN_SEPA_ROUTE`) and run on the engine with the row events
+above; native re-solves there would evict the engine after most cut rounds
+(M9). The remaining evictions are `recoverBasis` on backtracks.
+
+### 4.3 Cleanup lane
+
+`PinCleanupLane` answers `kLpHintBilevelCleanup` solves with a resident
+engine of its own.
+
+- **Shape.** Minimisation model, dual simplex (a primal request only as
+  the cold primal start from a basis the caller just set), no presolve, no
+  crossed bound, no trace or callback chain, positive limits, no raised
+  interrupt. Requests with
+  a work deadline (clamped root-overlay and deterministic-worker solves) go
+  native.
+- **Warm and cold.** Warm solves apply the column-bound, row-side and cost
+  edits since the previous lane solve and run kAuto (primal phase 2 after
+  cost-only edits, else dual); cold requests, the first solve and every
+  solve after a fallback install a basis (slack for kCold, else the native
+  one) with full bounds and costs. A face jump from the node basis is the
+  engine's cold primal start (`PinMethod::kPrimal`, weights carried).
+- **Tolerance.** Primal tolerance min(feastol, 1e-9): at 1e-7 the engine's
+  optimum left basic logicals up to tolP outside their feastol-widened
+  rows.
+- **Iteration cap.** A lane solve stops at max(floor, 3 x the EWMA of its
+  Optimal iterations) (`HBS_PIN_CLEANUP_CAP`, `_CAP_MIN`) and is finished
+  natively. The floor is 5000 for warm λ-cleanup solves and 1000 for cold
+  starts and the face LP: on the medium-hard LPs the native finish reached
+  Optimal and changed the pick on 97-98 % of the capped calls, so the lane
+  finishes them itself (R64: air05-0.5 nodes 1.16 and gap 8.27 -> 7.90 %,
+  cmflsp50 nodes 1.33; the huge-LP capped calls are cold starts and keep
+  1000).
+- **Fallback.** Unreliable or NotSolved falls back to one native solve warm
+  from the engine's basis; the λ-cleanup worker's own back-off skips calls
+  after a capped one ([lambda_cleanup.md](lambda_cleanup.md)).
+- **Vertex.** The lane's answer is the vertex its pivot history reaches
+  from the previous call's basis. Every generic tie-break that makes two
+  factorisations agree grows the trees by 5-8 % (R52, R53), so the lane has
+  none.
+
+### 4.4 Face lane
+
+The face LP of the face-canonical branching point
+([branching_policies.md](branching_policies.md#7-branching-point-strategies))
+is an `LpSolverInterface` of the selected backend; with `HBS_PIN_FACE_LP` it
+carries the cleanup hint and `kLpHintFaceLp`.
+
+- Start rule (fixed since the landing cleanup removed its knob
+  `HBS_PIN_FACE_START`): after a backtrack or queue pop the
+  face solve starts from the node LP's optimal basis with primal simplex
+  (the node vertex lies on the face, so it is primal feasible); dives start
+  from the previous face optimum with dual simplex unless their bound edits
+  exceed a quarter of the columns and rows. R39: OR face cells B&B
+  0.985-0.990, OR30x100-0.50_10 0.93; R58 dive rule OR30x500-0.50_5 475 ->
+  107 iterations.
+- A failed node start restores the previous face optimum and finishes with
+  dual simplex; after one 1000-iteration failure the rule switches itself
+  off for the relaxation.
+- The auto selector's face point is the strategy's point (no second solve).
+- A lane whose engine solves keep being declined by the lane cap (at least
+  3, covering a quarter of its solves) sends the face LP native for the rest
+  of the relaxation (neos-933966: 27k-row face LPs, engine 3-4 ms per
+  iteration against native 1 ms).
+- The relaxation's first face solve runs cold on the native solver
+  (neos-933966: 14 -> 7 s).
+
+### 4.5 Probe route
+
+- **Pass base.** The probe pass's first (warm) solve stays native; at its
+  Optimal end the pass base is checkpointed through
+  `saveIterateForHints(kLpHintComplProbe | ...)`, which seeds the engine
+  from that native basis. Each forced side restores the checkpoint and
+  replays the bound edits since it.
+- **Rebase.** Once sides have been decided, the next LP-backed side first
+  re-solves the base from the checkpoint and checkpoints it again (its
+  effort kept off the probe's gate clock); a capped re-solve keeps its end
+  state and continues at the next LP-backed eval (cap 10x the probe cap, at
+  least 1000, `HBS_PIN_PROBE_REBASE_CAP`). After two consecutive capped base
+  re-solves the pass stops re-solving the base (R9). The alternatives were
+  measured (M11): chain restore 1.4-1.6x native probe LP wall on xuLarge,
+  base restore replays every decision, optimal restore loses 36 of 43
+  fixings on OR5x250; rebase keeps every fixing, probe LP wall 0.39-0.43x
+  of native.
+- **No-op rule.** An engine side that needs at most one pivot (the forced
+  basic column leaving) leaves the cap-out run unchanged (R9).
+- **Search-policy rules (class c-semantic, engine route only).**
+  `HBS_PROBE_VALUE_GATE`: a batch of decisions after which the base
+  re-solve ends Optimal at the checkpoint's objective without a pivot, with
+  no propagation refutation or bound change, is idle and its sides count as
+  misses (R18, R24). `HBS_PROBE_CAPOUT_MISSRUN`: the cap-out run is a run of
+  misses, so the restored sides' alternating converged misses and cap-outs
+  still pause the LP (R24).
+- **Capped sides chain** on LPs with at least 10000 rows
+  (`HBS_PIN_PROBE_CHAIN_CAPPED_ROWS`, R25).
+- **Copies.** The pre-sniff copy (seeded by one native warm solve against
+  the pass base) and the parallel pass's side workers run on engines of
+  their own backends; no engine state is shared (`hbs_unit_pin_threads`).
+- **Size gate.** Passes on an LP with at least 500000 nonzeros and 10000 rows
+  run natively with the pre-feature mechanics (`HBS_PIN_PROBE_NATIVE_NNZ`,
+  `_ROWS`): there the engine's losses are path and mechanics (base restarts
+  with dense first pivots, capped base re-solves, more LP solves), not
+  kernel cost. R33: the gated pass equals the native pass at 25 / 25
+  instance-seeds; probe time 0.69-1.10 of the engine's.
+- **Wall-rate guard** (`HBS_PIN_PROBE_GUARD`, on only in wall mode,
+  `HBS_DETERMINISTIC=0`): once an engine probe solve caps out, the next
+  probe solves run natively (`leaveHintedRoute()`, no basis hand-over) until
+  a native one caps out; if the engine's wall per capped iteration exceeds
+  1.2x native's (`_RATIO`, sampled over 200 iterations, `_ITERS`) the LP
+  stays native, else the engine resumes. Engine samples below 200 us per
+  capped iteration (`_FLOOR_US`) keep the engine without a native sample.
+  The capped side is the unit because it is the same work on both solvers.
+- The probe workspace takes no zero-cost entry perturbation outside the
+  pure-pair case (MIP-node workspace settings).
+
+### 4.6 Decline and native fallback
+
+- An Unreliable answer or an interrupt declines the episode. The request is
+  solved natively in the same `solve()` call, warm from the engine's basis,
+  with the attempted pivots deducted from the iteration limit and the
+  elapsed time from the time limit (falling back never resets a budget);
+  the result reports `route = kStandardAfterDecline` and its iterations,
+  work and seconds include both parts. A later native Optimal reseeds.
+- Finite simplex iteration limits are honoured: a finite request overrides
+  the sticky configured limit (tree LPs normally carry one of 10000 or
+  more); interrupts and wall limits are checked during preparation and
+  repair.
+- Decline reasons (`pinlp::PinDecline`): accuracy, drift, unproven
+  infeasibility, pivot rejected, dual infeasible after shift removal,
+  stall, no factor, no model, interrupted, unproven unbounded, bad edit.
+- Declines are rare: campaign `e27aef395` had 157 of 4.78 M node LPs
+  (espresso) and 161 of 8.23 M (lungo). The relaxed Farkas rule raised the
+  unproven-infeasibility declines (338 -> 297125 on R94's panel, 99.4 %
+  native Infeasible); the cost sits on enigma-0.5 (B&B 1.199).
+- On enigma-0.9 every rejected row a census offered to the Farkas check
+  verified (197 / 197), but declining is cheaper than a second path (R49).
+
+### 4.7 The Farkas rule
+
+With multipliers ybar fixed first, z = ybar^T A in long double, and b_j the
+bound each z_j pairs with, a claim needs
+
+    M + errM + tolP sum_j |z_j| / scale_j < 0,   M = sum_j z_j b_j,
+
+errM the rigorous rounding bound of M: every bound, structural and row, may
+move by tolP in original units, as in the cutoff bound. A ray that fails is
+not a claim: the row is rejected for the solve, and with no other row the
+solve ends `Unreliable(unproven_infeasible)`, which the adapter declines.
+The rule is the same on the node lane, the probe route, the cleanup lane,
+the cutoff proofs and native HiGHS. The exact-inequality form it replaced
+pruned nodes infeasible by 1e-8 but tolerance-feasible (32 on R94's panel,
+all enigma-0.9). R94 panel: B&B 1.013 over 150 pairs, statuses and
+objectives identical. Unit test `testFarkasWithinTolerance`.
+
+### 4.8 Effort charge
+
+- `effort()` is native ticks plus the engine's charged work: its own
+  iteration work (`BasisFactor::iterationWork`: 2.5 per factor line entry
+  reached, 7.5 per eta, 1.25 per live eta entry, 3.75 per result entry, over
+  the column, DSE and row solves; installs are not charged, as native's
+  INVERT is not), clamped into [0.7, 1.5] x the adapter's native ticks per
+  iteration once 2000 native iterations were sampled (`HBS_PIN_TICKS_FLOOR`,
+  `_CAP`, `_CAP_MIN_ITERS`).
+- Engine / native ticks over the same records are 0.46-2.43 (M4f, 13
+  replay traces); against wall at the policy rate the charge is 0.01-5.4x
+  (R36). A wall-fitted model lost at seed-panel scale (R36, removed).
+  Requests with a finite work limit or deadline stay native: the engine's
+  work unit is not the native tick.
+- Wall time including initialisation, fallback and checkpoints is the
+  performance criterion.
+
+## 5. Kept starts and the memory budget
+
+### 5.1 Checkpoint cache
+
+- `PinStartStore::remember` records every stored node basis; the next
+  derive snapshots it before the workspace is overwritten, so a
+  tag-addressed `setBasis` reinstalls it bit for bit. Only 39-86 % of the
+  copies are ever activated, but skipping the rest needs basis lifetimes the
+  backend cannot see (ceiling 0.4-1.0 % of B&B, R47).
+- Tiers: 0 recent (LRU, 128 entries, `HBS_PIN_CACHE_ENTRIES`), 1 frequent
+  (requested twice, 16), 2 root (first checkpoint of a workspace
+  generation, 2), 3 plunge (first record after a far restore: a cold start
+  or a hit more than 64 records old, 4). Measured access pattern (M4d): DFS
+  backtracks re-request at LRU distance <= 128 (mostly <= 32); every
+  evicted miss was a plunge start re-requested after a 130-250-record dive.
+- Byte bound max(64 MiB, min(1 GiB, 256 x the largest entry's bytes))
+  (`HBS_PIN_CACHE_MB` fixes it), on the honest bytes of the entries;
+  eviction order recent, frequent, plunge, root.
+
+### 5.2 Parent start for queued nodes
+
+- A node taken from the queue keeps no basis, so its solve started from the
+  previous plunge start, a checkpoint carrying pair fixings the node does
+  not have; unfixing them gives fresh reduced costs far on the wrong side
+  and a dual phase 1 (OR10x500-0.50_8: 2313 such solves, 110 unfixed pair
+  rows each, 679k of 907k node-route iterations; R79).
+- The search records with every queued node the state its parent's basis
+  came from (`LpStartTag` in `HighsNodeQueue::OpenNode`; `keepStart` at
+  branching and queueing, `releaseStart` when the node's stack entry goes,
+  `preferStart` when `installNode` takes the node up).
+- `PinRoute::parentStart`: when a node solve off the edit log would leave a
+  wrong-signed unfix (`PinEngine::wrongSignedUnfixes`) and the named parent
+  is still held (kept or cached), the parent is the start; else the start
+  stays. Starts without a wrong-signed unfix are untouched, so trees that
+  never need one stay bitwise.
+- R88 against the nearer-start rule it replaced (which chose starts with
+  fewer wrong signs but many fixings to add and lost h80x6320d a quarter of
+  its gap): h80x gap at 300 s 0.666 % on 10 seeds against 0.698 before both
+  rules and 0.868 with the nearer start; OR 0.50 cells 0.859; 0 objective
+  disagreements.
+- On dual-degenerate node LPs (ic97_potential: 81-90 % of the nonbasic
+  finite-range variables at zero reduced cost) every start lands on another
+  optimal vertex and the choice moves the tree, not its cost; no gate kept
+  both sides' gains (R98).
+
+### 5.3 Kept-state budget
+
+- Kept states live outside the cache, keyed by serial with the count of
+  nodes naming them; at most 512 MiB of honest bytes and at most
+  512 MiB / `PinEngine::startBytes()` states (a released lean state).
+- **512 MiB**: 256 MiB evicts live parents on four of seven OR cells (B&B
+  4-10 % worse on 18 of 20 seeds) and worsens the h80x6320d gap on 5 / 5
+  seeds (0.609 -> 0.622 %); 1024 MiB wins there but adds 170-640 MB RSS on
+  every cell (R101). The figure is about the state the accepted campaign
+  `19e130bd7` held.
+- Over the byte bound the oldest kept states first give up their factor
+  marks and export buffers (`PinEngine::releaseForStart`, cursor-ordered);
+  a released start is claimed through `DualSimplex::activate`'s invalid-mark
+  path (refactor from the checkpoint's basis, its values kept), so it is
+  still the parent's vertex. Only then is the oldest keep evicted. On LPs of
+  a few hundred rows a kept state was about 90 % factor epoch (sento1 228
+  KiB per state, R97); campaign `1f54cae28` recovered the OR losses of the
+  first honest-byte campaign (OR family 1.024).
+- Liveness: `keepStart` sets the tag's holder (`LpStartTag::holder`); every
+  copy of the tag keeps it; `HighsNodeQueue` drops the tag of a pruned node;
+  a state whose holders are all gone is released at the next sweep before
+  any live state is evicted; the state named for the next solve is never
+  evicted. Kept states belong to one workspace generation.
+
+### 5.4 Memory tally and bounds
+
+- `pinlp::PinMemoryTally` counts every engine, checkpoint, factor epoch
+  (L/U, eta file, maps, A21 copies) and LP table once, however many entries
+  share it. A checkpoint's bytes are by capacity, computed once at
+  checkpoint time (`Checkpoint::heldBytes`).
+- `PinStartStore::memCheck` recounts the cache, then the kept states beyond
+  it, then the live states and the workspace pool every max(64, entries / 4)
+  records plus keeps (about 1 ms per 4000 entries); the count bounds act
+  alone in between, so the byte bounds may be exceeded by the entries added
+  since. Epoch sleep runs in the same pass, before the const tally.
+- The total is published as `retainedBytes()` (atomic, readable from any
+  thread); `HighsMipSolverData::memoryStop` adds it over the workers' LPs to
+  the open-node estimate it compares with `mip_max_tree_memory`.
+- The tally counts `sizeof` of the engine (448), checkpoint (648),
+  factor-epoch (2696) and eta-file (424 / 416) objects, so changing those
+  sizes moves the bounds and, on memory-bound runs, the tree (R106's member
+  deletions and capacity-counted checkpoints moved ic97 seed 0 from 423741
+  to 448709 nodes; R107).
+
+## 6. Report lines
+
+`HBS_PIN_NODE_LP_REPORT` makes each backend print its lines once
+(`reportPin()`, called by the destructor for owners that did not). Every
+line is `NAME key=value ...`; seconds and giga-cycles are timing (omit
+REPORT in exact-log tests), every other key is deterministic. The
+identity panels of R106 / R107 compare every non-timing key of every line.
+
+| line | printed when | keys |
+|---|---|---|
+| `PIN_NODE_LP` | the backend attempted a node-route solve or seeded | `attempts` (shaped requests), `accepted` (engine answered), `declined` |
+| `PIN_NODE_DETAIL` | same | `cache_hit` / `cache_miss` (tag lookups of `setBasis`), `size_refused` (workspace refused by shape), `load_refused` (by the engine's load), `accepted_pivots` (buckets 0, 1, 2-4, 5-16, 17+), `no_state_declines`, `finite_iter` (attempts under a finite iteration cap) |
+| `PIN_NODE_CUTOFF` | node backends | `checks` (full L(y) checks), `below`, `noclaim` (no finite bound), `claims`, `screens`, `screen_skips`, `predicted` (skipped by the failure estimate), `refined` (unrefined bound needed the refined y), `passes` |
+| `PIN_NODE_PROBE_CUTOFF` | probe backends | `level`, `checks`, `below`, `noclaim`, `claims`, `screens`, `screen_skips` |
+| `PIN_NODE_PROBE` | probe backends | `solves`, `shaped`, `accepted`, `declined`, `iters`, `native_starts`, `engine_s`, `native_s`, accepted by status `optimal` / `cutoff` / `infeasible` / `limit` / `other` |
+| `PIN_NODE_PROBE_GUARD` | at a guard verdict | `verdict`, sampled iterations and microseconds per iteration of both solvers, `nat_solves`, `ratio`, work per iteration |
+| `PIN_NODE_MIP` | always | `level`, structural `drops`, of which by `row_add` / `row_delete` |
+| `PIN_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
+| `PIN_NODE_ROWS_LAYOUT` | always | live row-layout `builds`, `ftran` / `btran` solves through it, `block_entries`, `compaction_refactors` |
+| `PIN_NODE_SPARSE` | always | `loads`, `seeds`, `seed_failed` (seed did not reproduce the native optimum), `native_starts`, `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
+| `PIN_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only) |
+| `PIN_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe` |
+| `PIN_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the clamp), `native_iters`, `native_rate` (native ticks per iteration) |
+| `PIN_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `seed`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
+| `PIN_NODE_SPARSE_KERNEL` | always | `refactors`, `bound_flips`, `shifts`, `primal_cleanups`, `stalls`, `accuracy`, `weight_seeds`, kernel `gcycles` (refactor, chuzr, btran, price, ratio, ftran, tau, verify, eta; `HBS_PIN_TIMERS=1`), `rejected_rows` |
+| `PIN_NODE_SPARSE_REFACTORS` | always | refactors by reason, `extra_gcycles`, `pass_gcycles` |
+| `PIN_NODE_SPARSE_FACTOR` | always | refactor calls and phase cycles, minor builds and their averages (`k`, `nnz`, `fill`, `singletons`, `markowitz`, `dense`, `schur`), dense builds and area |
+| `PIN_NODE_SPARSE_BOXED` | always | Optimal-exit boxed wrong-sign `scans`, `hits`, `flips`, `gcycles` |
+| `PIN_CLEANUP` | the lane solved | `solves`, `warm`, `cold`, `answered`, `not_shaped`, `fallbacks`, `status` by engine status, `full_edits`, `edits` by kind, `iters`, `primal_iters`, `seconds`, `fallback_seconds`, `ticks`, `unreliable` by reason, `fallback_status`; when non-zero `lane_cap`, `clamp_native`, `cold_slack*`, `primal_start*` |
+| `PIN_CLEANUP_KERNEL` | the lane solved | `refactors`, dual, primal and extra kernel giga-cycles (timers only) |
+
+The report parsers of the evaluation repository read `PIN_NODE_LP`
+(attempts / accepted / declined) and the `PIN_NODE_SPARSE` statuses; the
+ctests read `PIN_NODE_PROBE`, `PIN_NODE_PROBE_GUARD` and the
+`PIN_NODE_SPARSE` loads.
+
+## 7. Knobs
+
+78 environment names exist; [solver_options.md](solver_options.md#node-lp-engine-hbs_pin_)
+has a row for each. By kind:
+
+| kind | names | contract |
+|---|---|---|
+| route switches | `HBS_PIN_NODE_LP`, `_SEPA_ROUTE`, `_PROBE_ROUTE`, `_PROBE_COPIES`, `_CLEANUP`, `_FACE_LP` | select the native path per route (section 1.3); default on |
+| probe policy (engine route) | `HBS_PROBE_VALUE_GATE`, `HBS_PROBE_CAPOUT_MISSRUN`, `HBS_PIN_PROBE_GUARD` (+ `_RATIO`, `_ITERS`, `_FLOOR_US`), `HBS_PIN_PROBE_NATIVE_NNZ` / `_ROWS`, `HBS_PIN_PROBE_CHAIN_CAPPED_ROWS`, `HBS_PIN_PROBE_REBASE_CAP` | section 4.5 |
+| engine switches with a tested off arm | `HBS_PIN_PERTURB`, `_PRIMAL_PERTURB`, `_RAY_EXEMPT`, `_TIE_BREAK`, `_TIE_PINNED`, `_TIE_BREAK_LARGE`, `_PHASE1_FREE_BOX` | sections 2.2-2.4 |
+| adapter numbers (`PinAdapterConfig`) | `HBS_PIN_CACHE_ENTRIES` 128, `_CACHE_MB` scaled, `_CLEANUP_CAP` 3, `_CLEANUP_CAP_MIN` 1000, `_CLEANUP_PERTURB_ROWS` 1000, `_TICKS_CAP` 1.5, `_TICKS_FLOOR` 0.7, `_TICKS_CAP_MIN_ITERS` 2000 | sections 4.3, 4.8, 5.1 |
+| engine numbers (`PinConfig` and load-time overrides) | perturbation (`_PERTURB_MAX_ROWS` 5000, `_PERTURB_FREE_SHARE` 0.025, `_PERTURB_FREE_MIN` 100, `_SHIFT_MARGIN_SCALE` 0.1), tie ladder (`_TIE_SCALE` 100, `_TIE_SCALE_LARGE` 30, `_TIE_AFTER` 3, `_TIE_PERTURBED_MININF` 10, `_TIE_PINNED_ROWS` 20000, `_TIE_PINNED_MAX_FREE` 32), phase 1 (`_PHASE1_LARGE_ROWS` 10000, `_PHASE1_FREE_BOUND` 1e4), exit (`_POLISH` 0.01, `_UNBOXED_TOL` 0.01, `_UNBOXED_TOL_LARGE` 0.001, `_FRESH_OBJ_ERROR` 1e-8, `_NOISE_REFINES` 2), passes (`_ROWWISE_DUALS` 0.3, `_DENSE_RATIO` 32, `_ELIG_DIFF` 3), cutoff (`_CUTOFF_MARGIN` 1e-9, `_CUTOFF_BACKOFF` 32, `_CUTOFF_SCREEN_EVERY` 1), factor (`_MAX_UPDATES` 64, `_REFACTOR_EXTEND_MAX` 256, `_REFACTOR_EXTEND_MIN` 3e6, `_FT_LARGE` 15000, `_FT_MULT` 1e4, `_ETA_SHARE` 0.6), scaling (`_SCALE_DENSE` 0.3, `_MIN` 8, `_MINNZ` 200, `_MAXSHARE` 0.1, `_ROWMAX` 1) | sections 2-3; overrides of measured or documented defaults |
+| diagnostics | `HBS_PIN_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `HBS_LP_SLOW_LOG`, `HBS_LAMBDA_PROBE_TRACE`, `HBS_PADM_NODE_TRACE`, `HBS_NODE_LP_TRACE_PROBE`, `HBS_LAMBDA_CLEANUP_TRACE` | print or capture only; never change a result |
+
+Every lever ends as a default or is deleted; the removed names are in
+solver_options' Removed options with their numbers. The two call-path
+settings of R110 (the `-Bsymbolic-functions` link, `PIN_LOOP_STEP`) are
+build constants, not knobs (section 10).
+
+## 8. Threading
+
+- Each `HighsLpBackend` owns its route, lane, workspace and engines; engine
+  objects are never shared between backends, so concurrent backends (tree
+  workers, probe copies, parallel probe side workers) share nothing.
+  `clone()` copies the engine switches, never engine state.
+- An engine and its checkpoints are used on the thread that owns the
+  backend; the epoch sleep and the tally run in the owner's memory check.
+- `retainedBytes()` is the one cross-thread read (a relaxed atomic the
+  MIP's tree-memory check reads over the workers' LPs).
+- `PinConfig::defaults()`, `PinAdapterConfig::get()` and the `PinEnv`
+  snapshot are thread-safe static initialisation; `g_pinTimers` is a
+  relaxed atomic. Setting the environment after the first backend was
+  built has no effect.
+- `-j 3 --parallel-tree` runs end at the `-j 1` objective with engine
+  answers on every worker's backend (`hbs_general20-20-20-20-20-2_j3_engine`).
+
+## 9. MIP-side changes shipped with the engine
+
+These changes are not engine code but ride in the same series; their
+contracts are in the documents named.
+
+- **Node queue** (`HighsNodeQueue`): the per-column (bound value, node) keys
+  are unordered vectors with a bound on the value at the prune end and the
+  exact key at the other, and every domain-stack entry carries
+  superseded / branch-in-chain bits so `getReducedDomainChangeStack` reads
+  them sequentially (R62: B&B 0.917 on ten instances, nw04 0.734, trees
+  identical). No query of the keys needs order; `estimatedBytes` keeps its
+  72 B per change, so `mip_max_tree_memory` stops at the same queue.
+  `HighsNameHash::clear()` leaves an empty map alone (R46).
+- **Probe propagation** (`HighsDomain`): the relative-range skip, the
+  both-sides scan and the one-infinity pre-test (R38, R41; constants since
+  the landing cleanup retired their kill switches), all bitwise
+  ([lambda_probe_propagation.md](lambda_probe_propagation.md)).
+- **λ-cleanup passes** (incremental pair pass, extraction in place, the
+  row-side update over changed rows; R42) and its trace capture
+  ([lambda_cleanup.md](lambda_cleanup.md)).
+- **Relaxation** (`resolveLp`): the objective sums only the nonzero-cost
+  columns (exact while the high part is finite), the fractional-column
+  table is built at the first fractional column (R47), the integral-column
+  scan tests the cheap conditions first (R40);
+  `computeBasicDegenerateDuals` collects candidates before taking mutable
+  access (R46).
+
+## 10. Invariants and the tests that pin them
+
+| invariant | test |
+|---|---|
+| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`) | `hbs_unit_pin_node_lp` (`hbs-test-pin-node-lp`) |
+| minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `hbs_unit_pin_factor`, `hbs_unit_pin_factor_traces_{traces,compact,ft}` |
+| dual simplex contract: certificates (`testFarkasWithinTolerance`), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz | `hbs_unit_pin_dual_simplex`, `hbs_unit_pin_dual_simplex_workload` |
+| no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `hbs_unit_pin_verify_cache`, `_fixture` |
+| no engine state shared across threads | `hbs_unit_pin_threads` |
+| reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `pin-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `hbs_pin_fixture_*` (`HBS_TEST_PIN_FIXTURE_REQUIRED=1`) |
+| probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run against the same binary with the gate off | `hbs_pin_probe_*` (`check_probe_matched.py`) |
+| engine on and off prove the same status and objective (and the reference optimum), the on arm answering node LPs on the engine | `hbs_pin_engine_off_matched_*` |
+| ordinary MIPs unchanged with the engine on and off | `hbs_plain_mip_identity` (5 MIPs, landing-base counts on x86-64 Linux) |
+| parallel tree with engines on every worker | `hbs_general20-20-20-20-20-2_j3_engine` |
+| face lane start rule and iteration fallback | `hbs_face_lane_start`, `hbs_face_iteration_fallback` |
+
+Every ctest mode is run three ways: default, `HBS_PIN_NODE_LP=0` and
+`HBS_FACE_CANON=0` (179 tests, all passing in each mode at R111).
+
+Platform notes:
+
+- Probe decisions follow the LP pivot path, which moves with last-bit
+  differences (an x86-64 build with FMA contraction reproduces the macOS
+  ARM64 counts), so the probe tests compare against the same binary.
+- The real-trace and workload cases of the unit tests read machine-local
+  traces (`HBS_TEST_PIN_TRACE_DIR`, `HBS_TEST_PIN_WORKLOAD_DIR`) and print
+  `OPTIONAL ... skipped` without them; the fixture chain is the
+  reproducible coverage.
+- The bench tools (`pin-lp-bench`, `pin-cleanup-replay`) pin CPUs only on
+  Linux and use `check/bilevel/pin_bench_platform.h` for the cycle counter.
+- The library's forced Apple unity build (batch 8) is exercised on Linux
+  with `-DCMAKE_UNITY_BUILD=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=8`.
+- `highs/CMakeLists.txt` links the shared `highs` target with
+  `-Wl,-Bsymbolic-functions` (Linux, GNU / Clang only): the library's own
+  function references bind at link time, so the engine and adapter calls
+  across translation units (`IndexedVector::clear`, `BasisFactor::solveRow`,
+  ...) are direct instead of PLT hops (0 `pinlp` PLT call sites, every
+  export kept, data keeps default binding). It applies to all of libhighs,
+  changes the call path only, and is bitwise on the identity panels; with
+  the inlined loop steps it is worth B&B 0.991 (R110, 36 cell-seeds; the
+  flag alone 0.997). Protected visibility does not link with GNU ld 2.34
+  under LTO and hidden visibility cannot cover the symbols the tests import
+  ([measured_negatives.md](measured_negatives.md#call-path-cost-of-the-r107-engine-split-r110-2026-11-13)).
+  Meson, Bazel, macOS (two-level namespace) and static builds do not set it.
+- Meson, Bazel and MSVC builds of the series are not verified.

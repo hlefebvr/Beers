@@ -1,0 +1,953 @@
+# `feat/pin-node-lp`: audit plan status and campaign record
+
+This report answers the owner's audit of `feat/pin-node-lp` (received
+2026-10-22, audited snapshot `5c32dbef01`): what each audit item became,
+what is still open, and the record of every whole-solver campaign the
+branch ran. The design and contract of the engine and its adapter, with the
+measured reason for each choice, are in [pin_node_lp.md](pin_node_lp.md)
+and [pin_engine_design.md](pin_engine_design.md); this file states status
+only and does not repeat mechanisms.
+
+Labels: R*n* are the measurement rounds, M*n* the pre-audit milestones,
+A*n* the audit steps; campaigns are named by the binary they ran. The round
+reports and the campaign result files (`RESULTS-<id>.md`) are kept with the
+evaluation repository on the benchmark machine, not in this repository; the
+numbers quoted here are the record.
+
+## 1. Current state
+
+- **Branch.** The engine series is six commits on `feat/bilevel-landing`
+  (`b7aa7b883`, with the landing cleanup R105 and the face-LP rebuild
+  signature R108; R111 moved the series there, identical to R110 on the
+  60-cell panel engine on and to the landing with the engine off): neutral interface, engine, adapter route, MIP integration,
+  tests and tools, docs. Since R116 the series sits on `29e33b0bf`, the
+  landing after R112 (seven off switches and the face-canon check deleted;
+  the `legacy-search` preset went with them), identical to the R111 tree
+  with the engine on and to the landing with the engine off. R107's restructured series (tip `165d0df4d`) is
+  bitwise the R106 tree on a 60-cell identity panel (every non-timing
+  counter of every `PIN_*` line); it cost 0.9 % B&B on a 36-cell-seed
+  timing panel (geomean 1.0088, max 1.024), from layout and cross-unit call
+  paths, not from any algorithmic change. R110 recovered it bitwise
+  (`-Bsymbolic-functions` on the library link, the `iterate()` steps forced
+  inline): B&B 0.991 against R107 on the same panel, 0.990 against the
+  pre-squash pin tip on its 15 same-tree cells.
+- **Default.** The engine answers the pair-tree node LPs with their
+  separation re-solves, the root probe, and the λ-cleanup and face LPs
+  (`HBS_PIN_NODE_LP`, on).
+- **Last accepted campaign** `21e4f061c` (2026-11-14, the landing form,
+  against `f4b8597a8`): engine off / on B&B 1.204 espresso, 1.249 lungo
+  (total 1.221 / 1.279); solved 139 / 155 and 243 / 264; 0 stop-the-line;
+  previous ON / this ON B&B 1.032 / 1.020, previous OFF / this OFF 1.049 /
+  1.029 (the landing base and R110's link flag speed up both arms).
+- **Bounds.** Kept-state budget 512 MiB of honest bytes; checkpoint cache
+  max(64 MiB, min(1 GiB, 256 x the largest entry)); both charged to
+  `mip_max_tree_memory` through `retainedBytes()`.
+- **Knobs.** 78 environment names (R106: 68 deleted, 78 kept with a reason;
+  R107: none dead), listed in [pin_node_lp.md, section 7](pin_node_lp.md#7-knobs).
+- **Tests.** `ctest -R hbs`: 179 tests (R107's 176, less the two EKK
+  off-arm tests and plus the five policy-gate tests of the landing
+  cleanup), all passing in each of the default, `HBS_PIN_NODE_LP=0` and
+  `HBS_FACE_CANON=0` modes (R111; `hbs_padm_work_wall` needed a rerun
+  alone once, as before).
+- **The R106 / R107 / R110 trees are confirmed at scale** by campaign
+  `21e4f061c` (section 6): solved cells keep their node counts except the
+  memory-bound ones that R106's object sizes move (ic97 seed 0 448709, the
+  OR5x100 / OR30x100 lungo cells within 1 %), and nursesched-sprint02, which
+  the landing base now closes at the root.
+
+## 2. Audit plan status
+
+| item | status | commit(s) | where the result lives |
+|---|---|---|---|
+| 1 reconcile with the integration branch | done | `e7708faf7` (merge of `237ecd43d`: PR #25's tail and #32-#47; 3 intentional deviations) | this section |
+| 2 face canonicalization as a branching strategy | done | `e360dcef2` | [branching_policies.md](branching_policies.md#7-branching-point-strategies) |
+| 3 LP-interface boundary | done | `65bd26339` | [lp_solver_interface.md](lp_solver_interface.md#independent-node-engine-inside-the-highs-backend) |
+| 4 provenance | done | `e27aef395` | [pin_node_lp.md, section 2.9](pin_node_lp.md#29-sources) |
+| 5 PADM accounting | superseded | `632b2bdf4` (pricing floor), replaced on the landing branch by the scan-work measure (R95, root probe fraction 0.4) | [determinism.md](determinism.md) |
+| 6 native certificate gates | done | `744f0fefa` | section 3 |
+| 7 engine versus search policy | done, one part open | `27bb8cd58`, `6ea01765d` (`--preset legacy-search`, removed in R112) | [solver_options.md](solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23); open: section 4 |
+| 8 portability and tests | done on Linux x86-64 | `87f5c7b1e`, `409a6b1fb`, `6c5b4aac2`, `78969b7ae` | [pin_node_lp.md, section 10](pin_node_lp.md#10-invariants-and-the-tests-that-pin-them); open: section 4 |
+| 9 documentation | done | the docs commits, condensed in R109 | this file and the documents it links |
+
+Item 1, the three deviations kept from the reconciliation: rejected-leaf
+pairs are evaluated on the LP point the original-space check judged
+(`rawsol`, confirmed by A2); the feature's trailing
+`.clamp_every_solve(true)` was removed so #34's node PADM clamp stands;
+`replayNodeLpTrace` keeps the feature's observer argument. A1 found exactly
+3 integration lines missing from the merged tree, all intentional.
+
+The legacy arm's equivalence to `237ecd43d` (identical status, objective,
+nodes and LP iterations on 12 instances, A4) held on the audited branch
+only: on the landing base the preset (removed in R112) no longer reverted the PADM scan-work
+measure or the 0.4 root probe fraction, so it did not reproduce
+`237ecd43d` (R104 C11, R106 S3).
+
+## 3. Native certificate gates (item 6)
+
+Both rules are in the fork's HEkk and act on native LPs. They are
+unconditional since the landing cleanup, which removed their two
+kill switches (`HBS_EKK_PROOF_BASIC_NOISE`, `HBS_EKK_OBJBOUND_SAMESTATE`)
+with the ctests of their off arms.
+
+**Proof-noise verification.** Node pruning trusts the HEkk Infeasible
+verdict (`proofOfPrimalInfeasibility`, HApp's unscaled re-check, the
+exported ray, `HighsLpRelaxation::run`, `storeDualInfProof`), so the proof
+rule must refuse invalid rays. The rule:
+
+1. Accept a ray that meets the reference criterion as passed
+   (infinite-bound mass <= 1e-9 and gap > tolP).
+2. Only entries on basic, non-leaving columns with an infinite bound in the
+   entry's direction and |v| <= 1e-9 max(1, max|proof|) count as noise;
+   finite-bound entries always count.
+3. If the criterion fails only through noise, refine the ray once
+   (y += B^-T (e_p - B^T y)); accept if the refined ray meets the criterion
+   or fails only through basic noise of mass D <= 1e-9 x its gap G.
+   Refuse otherwise.
+
+What it certifies: any point within the bounds needs a noise column with
+|x_j| >= G / D >= 1e9. The strict variant (the refined ray must pass the
+unmodified criterion) refused 924 of 1030 noise-only proofs on enigma
+([measured negatives](measured_negatives.md#native-proof-noise-verification-the-strict-variant-a4-2026-10-23)).
+Tests: `hbs_unit_ekk_gates` builds a bare HEkk on hand-made LPs; a wrong ray on a feasible LP, an extra
+non-noise entry and noise on a finite bound must be refused, noise on a free
+basic column, rows scaled 1e6 / 1e-3 and two free basic columns must be
+proved.
+
+**Same-state skip.** A refuted exact objective-bound check is
+not repeated while the iteration count and the updated dual objective equal
+the last miss's. The memory lives in the `HEkkDual` of one solve and is
+reset by `initialiseSolve()`, so every edit, restore, `setBasis` or new run
+starts without it; a skip only defers a cutoff. Tested on e226 with
+`simplex_update_limit=1` over fresh / warm / logical-basis restore / cost
+edit / bound edit / row add / row delete, every status against an unbounded
+reference.
+
+The pristine `highs-upstream` sources are untouched by either gate.
+
+## 4. Open items
+
+- **Probe policy location** (item 7): the probe checkpoint policy, the
+  wall-mode route guard and the per-context hint selection live in
+  `HighsLpRelaxation`, on the neutral surface; their separation from the
+  engine's checkpoint mechanics is not complete.
+- **Unverified configurations**: macOS ARM64 (the FMA-contraction build on
+  x86-64 is the only evidence), the CPLEX backend, HiPO builds, Meson,
+  Bazel and MSVC builds of the series, and per-commit builds of commits 1
+  and 5 (R107 built commits 2-4 alone).
+- **Layout**: R107's 0.9 % B&B is recovered (R110); not built: aligning
+  the hot kernels, the `DualSimplex` member order. The one measured layout
+  loss left is in `HighsDomain` (sento1, about +0.8 %), which moves with any
+  `.text` change upstream of it.
+- **Behaviour changes waiting for a seed panel**: holders-only liveness of
+  kept starts (moves 21 of 60 identity cells and ic97 seed 0); moving the
+  status hash and edit-log epoch out of `PinEngine` (changes the tallied
+  object sizes).
+- **Kept budget**: 512 MiB is a trade, not an optimum (1024 MiB wins on
+  OR5x100 and h80x6320d and adds 170-640 MB RSS everywhere, R101); a move
+  should go through a campaign with RSS visible.
+- **Tree-memory estimate**: `HighsNodeQueue::estimatedBytes()` is a
+  linked-content proxy (72 B per linked domain change plus
+  `sizeof(OpenNode)` + 48 per node) that does not represent retained
+  queue capacity; a recalibration must first separate predicting that
+  budget from accounting for capacity.
+- **ic97_potential**: a lottery tree on 81-90 % dual-degenerate node LPs
+  (R98); the entry perturbation and its removal are 46 % of its per-solve
+  cost (R23).
+- **eilB101**: the λ-cleanup is 54 % of its B&B (R23) and the literature
+  perturbation costs it 1.50-1.69x (A3).
+- **Face LP work** is not charged to the MIP's deterministic clock (as the
+  λ-cleanup LP's is not).
+- **`pin-cleanup-replay`** does not model #41's full-widening re-check
+  (trace kind `f`).
+- **Engine selection** stays an internal hybrid of the `highs` backend
+  (A2 decision); `HBS_PIN_NODE_LP` is its switch.
+- **Recovery checks (2026-11-07)**: the active-row exchange repair
+  (`9d69becb1`) is in; the H-only cleanup-guard diagnostic stayed
+  unaccepted (it reduced native cleanup effort on supportcase6 and s250r10
+  without an endpoint improvement).
+
+## 5. Defaults changed after the audit
+
+Seven knobs that were opt-in (or did not exist) on the audited tip are
+default-on since the merges `13c8f5207` (R31), `02ab813ba` (R33),
+`0b0f8109e` (R34), `8a561f740` (R39), the R34 panel 2 flip of the
+row-pool trigger (`e04411b34`), `9bad86440` (R41) and the R51 merge
+(perturbation row gate); the audit's engine and policy contrasts of
+section 10 were measured without them. All seven decisions rest on
+five-seed panels at 300 s (`-j 1`, timing grade), reported in rounds
+R31 (section 5), R33 (section 6), R34 (panel sections), R39, R41 and R51; no stop-the-line entry in any
+(350 + 275 + 79 + 150 + 30 + 190 runs). R38's propagation speedups (`4183e98d8`) carry no
+knob decision: their deductions are bitwise the old ones.
+
+| knob, new default | class | where it acts | seed-panel evidence |
+|---|---|---|---|
+| `HBS_LAMBDA_CLEANUP_BACKOFF=1` (`ccc65885a`) | b (also native cleanup LPs; a former knob, a constant since R112) | a cleanup worker whose warm solve hit its iteration or time limit skips the cold retry and its next `2^k - 1` calls | co-100 / nursesched-medium / s250r10 / supportcase6: nodes reached 16.7x / 29.6x / 8.1x / 3.8x on every seed, cleanup seconds 210 -> 137 / 277 -> 76 / 158 -> 127 / 118 -> 42, co-100 gap better 5/5 seeds, the other three gaps equal; W2 (eilB101, air04/05, l152lav, mod010) and the controls bitwise identical at seed 0; air04_0_100 nodes 0.975x with the gap alternating between the default's own two seed values |
+| `HBS_PIN_PROBE_NATIVE_NNZ=500000` with `_ROWS=10000` (`80ce27442`) | c-mechanics (engine route only) | a root probe pass on an LP of at least that size runs natively with the pre-feature mechanics | gate = the `HBS_PIN_NODE_LP=0` pass (evals, LP solves, iterations, decided sides) at 25/25 instance-seeds on square47, co-100, s250r10, supportcase6, nursesched-medium-hint03; probe time vs the engine 0.85 / 0.82 / 0.69 / 0.92 / 1.10 (the last at most 2.5 s); final gaps unchanged; the 9 controls below the gate never trigger it (decided sides 45/45, solved trees identical) |
+| `HBS_LAMBDA_CLEANUP_PV_INCR=1` (after the R34 merge) | a (bitwise; no preset entry) | the cleanup lane's pair-value pass re-evaluates only the pairs whose clamped inputs changed since the worker's last call | sp98ic / sp97ar (10.9k / 14k pairs, dense row pairs): nodes reached 1.074x / 1.084x, more on 5/5 seeds each, cleanup 49.4 -> 35.2 / 48.9 -> 34.8 s; `_PV_CHECK=1` (full recompute, abort on any bit difference) silent; 0 stop-the-line in 275 runs; the other R34 knobs (`_GIVEUP`, `HBS_PIN_CLEANUP_EXTEND_MIN`, `HBS_PIN_ROW_POOL_TRIGGER`) stay opt-in (`measured_negatives.md`, R34 report) |
+| `HBS_PIN_FACE_START=1` (after the R39 merge; a constant since the landing cleanup, knob removed) | c-mechanics (face lane start basis; no preset entry) | a face solve after a backtrack or queue pop starts from the node LP's optimal basis with primal simplex instead of the previous face optimum with dual simplex (dives unchanged; sticky off after one 1000-iteration failure) | 79 face-fired seed runs on 17 OR cells: B&B 0.985 / 0.990, nodes 1.000, all primal bounds equal, 70/79 trees identical, 20 wins / 4 losses beyond 2 %, OR30x100-0.50_10 0.93; controls never fire the face rule (identical); neos-933966 neutral |
+| `HBS_PIN_ROW_POOL_TRIGGER=16` (after the R34 panel 2; constant in `Tolerances.h`) | c-mechanics (engine refactor trigger, every pinlp lane; no preset entry) | the row-index pool forces a refactor at 16x (F + m) instead of 4x | R34 panel (8 inst): neos-686190 total 0.905 on 5/5 seeds, l152lav gap better 5/5; espresso campaign `a37cab53d` RP16/ON 0.987 total, time-limited gap 5 better / 1 worse; panel 2 (`r34/panel2`, 15 inst x 5 seeds, 150 runs, 0 stop-the-line, 7 primal differences all inside the 1e-4 gap): total 0.983, ic97 0.80 (4/0), enigma-0.5 0.87 (3/1), 2AP05-25 0.90 (4/0), 2AP05-18 0.93 (4/1); eilB101 1.12 (2/3, trees 550-1760 nodes), lseu 1.07 (1/3), general30 1.05 (0/2) are seed-mixed, no instance loses on 4 or more seeds |
+| `HBS_PROP_ROW_INF_SKIP=1` (new in R41, `8fd60c080`; a constant since the landing cleanup, knob removed) | a (bitwise; no preset entry) | `HighsDomain` row propagation: on a row side with exactly one infinite contribution the single candidate bound is pre-tested in double (1e-12 relative margin) before the double-double evaluation; skips only candidates the acceptance check rejects | R41 anatomy: on OR the λ-probe scans the stationarity equalities (OR30x100-0.50_10: 80.7M scans, the one-infinity side evaluated 72M times for 68k deductions); shadow 0 mismatches on 6 instances (skips 89-100 % of tested candidates); 30 seed pairs identical in status, bound, nodes, LP iterations and probe fingerprint; B&B 0.989, probe time OR 0.91-0.96; seven other bitwise rewrites of the scan and update loops neutral or slower (`measured_negatives.md`) |
+| `HBS_PIN_PERTURB_MAX_ROWS=5000` (R51; constant `perturbMaxRows` in `DualSimplex.h`, was 10000) | c-mechanics (engine entry perturbation gate; no preset entry) | no entry perturbation on node LPs with 5000 or more rows (the large KKT LPs: sp97ar, sp98ic, h80x6320d, neos-686190, cmflsp50, neos-1337307 among the campaign sets; LPs below the gate and above the old one are bitwise unchanged) | node solves 33-45 % faster on sp97ar / sp98ic / h80x6320d; three five-seed panels with the arms run concurrently (15 campaign-moved instances: B&B 0.969, time-limited nodes 1.112, sp97ar 1.30, sp98ic 1.24; 6 large-LP + 3 controls: 0.945, 7 / 1; 14 other changeable instances: 0.952, 11 / 1, neos-686190 0.626 on 5 / 5 seeds, ns1688347 0.458); losses cmflsp50 (cleanup lane 1.8x iterations, nodes 0.673, gap 0.314 -> 0.308 %) and neos-1337307 (gap 0.863 -> 0.886 % on one usable seed); 0 disagreements. The two campaigns' "mixed" `PERT5K` verdict was arm-order drift (identical runs moved 2 %, correlation -0.51 between families); R45's shadow duals / response reuse were removed (nothing on top of the gate: B&B 1.006) |
+
+
+The rounds that removed opt-in paths without a default change (R54, R55,
+R56, R96, R100) are recorded with their numbers in
+[measured_negatives.md](measured_negatives.md) and solver_options'
+[Removed options](solver_options.md#removed-options).
+
+## 6. Campaign record
+
+Every campaign ran espresso (155 instances) and lungo (264) at 300 s,
+`-j 1`, arms differing only by environment; "old ON / new ON" is the
+previous campaign's ON arm against this one. Newest first:
+
+| campaign | date | what changed | OFF / ON B&B (esp / lungo) | old ON / new ON B&B | verdict |
+|---|---|---|---|---|---|
+| `21e4f061c` | 2026-11-14 | landing form: R105-R111 (R106 deletions, R107 structure, R110 link flag, landing base `b7aa7b883`) | 1.204 / 1.249 | 1.032 / 1.020 | accepted |
+| `f4b8597a8` | 2026-11-12 | R99 epoch sleep, R100 knob deletions (bitwise) | 1.224 / 1.260 | 0.996 / 0.998 | accepted |
+| `1f54cae28` | 2026-11-11 | R97 lean kept starts | 1.227 / 1.260 | 1.001 / 1.002 | accepted |
+| `5efb511aa` | 2026-11-11 | R96 review fixes (honest-byte bounds) | 1.228 / 1.258 | 1.000 / 0.998 | accepted |
+| `b4f11afab` | 2026-11-10 | R94 relaxed Farkas test | 1.232 / 1.263 | 1.004 / 1.004 | accepted |
+| `19e130bd7` | 2026-11-10 | R88 parent start | 1.231 / 1.261 | 1.002 / 1.014 | accepted |
+| `811832d2a` | 2026-11-01 | R79 nearer start, artificial-box phase 1 | 1.226 / 1.243 | 0.993 / 1.013 | accepted |
+| `4a2e77516` | 2026-10-31 | R77 cutoff proofs (+ R69, R71, R73, R76 bitwise) | 1.233 / 1.228 | 1.007 / 1.011 | accepted |
+| `945089d74` | 2026-10-31 | R67 epoch extension | 1.228 / 1.217 | 1.003 / 1.008 | accepted |
+| `b8f29fa7c` | 2026-10-31 | R63 row-wise fixed export, R64 lane cap floor | 1.232 / 1.215 | 1.004 / 0.997 | accepted |
+| `54298fd40` | 2026-10-30 | R61 mode rule, R62 queue keys | 1.231 / 1.219 | 0.993 / 1.008 | neutral at the geomean |
+| `04694e586` | 2026-10-25 | R55-R58 | 1.238 / 1.216 | 1.005 / 0.999 | neutral |
+| `fc78ff64e` | 2026-10-25 | pruned tip, perturbation row gate 5000 | 1.228 / 1.210 | 1.017 / 1.033 | row gate acts where predicted |
+| `b7cc39aef` | 2026-10-25 | R40-R46; arms `PERT5K`, `SR` | 1.226 / 1.185 | 1.010 / 1.000 | arms mixed (arm-order drift, R51) |
+| `a6138a399` | 2026-10-25 | R40-R44, `INF_SKIP`; arms `PERT5K`, `FIXSTALE` | 1.195 / 1.183 | 1.012 / 0.997 | `FIXSTALE` opt-in |
+| `e04411b34` | 2026-10-25 | `FACE_START`, row-pool trigger 16 as defaults | 1.184 / 1.185 | 1.000 / 1.010 | confirmed |
+| `a37cab53d` | 2026-10-24 | R34 `PV_INCR`, R38 propagation | 1.122 / 1.174 | 0.998 / 1.007 | neutral; `RP16` default |
+| `177665647` | 2026-10-24 | cleanup back-off, probe size gate | 1.197 / 1.177 | 1.002 / 1.002 | confirmed |
+| `64a9de5ec` | 2026-10-24 | post-audit candidate arms | total 1.202 / 1.209 | - | all four arms off |
+| `e27aef395` / `977280876` | 2026-10-23 | the audit campaign (four arms) | B / A 0.839 / 0.850 | - | audited branch |
+
+The blocks below are the campaign records as written at the time. Section
+numbers inside them refer to this report's earlier layout: section 10 was
+the audit campaign, section 11 the post-audit candidates, section 12 the
+defaults table and this record; "the R*n* paragraph in pin_node_lp.md"
+refers to round sections since condensed into that document's design text.
+
+**Campaign `21e4f061c` (2026-11-14; the landing form of the series on
+`feat/bilevel-landing` `b7aa7b883`: R105 landing cleanup, R106 deletions,
+R107 structure, R108 face-LP signature, R109 docs, R110 timing recovery,
+R111 rebase; `RESULTS-21e4f061c.md` in both campaign dirs; archive for
+comparison `results-300-f4b8597a8`, the previous pin tip on the old
+base).** ACCEPTED. 0 stop-the-line, no status change (solved 139 / 243
+as before, engine off 138 / 241), within-gap primal differences only
+(OR5x100-0.25_7 ON 20580.54 vs previous ON 20581.52, 4.8e-5, both
+Optimal within the 1e-4 gap; the rest between ON and OFF arms as
+before). Both arms are faster than the previous tip: the engine-off arm
+by the landing base (#50-#53, R105) and R110's `-Bsymbolic-functions`,
+which binds all of libhighs; the engine arm by the same plus R110's
+inlined loop steps.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.221 | 1.204 | 1.279 | 1.249 |
+| previous ON / this ON | 1.017 | 1.032 | 1.012 | 1.020 |
+| previous ON / this ON, solved by all | 1.022 | 1.056 | 1.015 | 1.028 |
+| previous OFF / this OFF | 1.028 | 1.049 | 1.018 | 1.029 |
+
+Families (previous ON / this ON, B&B): espresso OR 1.010, interKP 1.011,
+xuLarge 1.027, general 1.017, bmilplib 1.037, enigma 1.008, ic 0.947;
+lungo OR 1.011, interKP 1.015, xuLarge 1.012, bmilplib 1.011, sento 1.007,
+neos 1.003, air 1.003, ic 0.980, nursesched 3.584 (sprint02 250 -> 1 node
+in both arms: the landing base attains the root bound and skips the
+remaining root heuristics, B&B 11.5 s -> 0.01 s, engine off 78.5 s ->
+0.01 s). Trees: 132 of 135 solved espresso cells and 233 of 243 lungo
+cells have the previous node count. The movers are ic97_potential_0_100
+(423741 -> 448709, 111 -> 118 s, R106's object sizes as predicted),
+neos-686190 espresso (19704 -> 20492, 74.1 -> 74.7 s), nursesched-sprint02
+and seven memory-bound lungo cells within 1 % (OR30x100-0.50_5/6/7/9/10,
+OR5x100-0.25_5/7, sento1.dat-50: kept-budget evictions start sooner,
+OR5x100-0.25_7 kept_evicted 366 -> 4847). Nodes at the limit previous /
+this 1.025 espresso, 1.015 lungo (medians 1.003 / 0.999); node rate
+1.007 espresso. Gaps at the limit, previous ON vs this ON: espresso equal
+13 of 14 (l152lav-0.5 0.10 -> 0.08, nw04 0.51 -> 0.47, mod010 equal);
+lungo this ON better 8, worse 3, equal 10 (h80x6320d 0.59 -> 0.58,
+l152lav-0.5 0.09 -> 0.06, pg5_34 3.11 -> 3.01, nw04 0.47 -> 0.45;
+ic97_potential_50_50 0.35 -> 0.53 and air05-0.5 6.97 -> 6.99 worse, the
+300 s lotteries of those cells). Engine declines unchanged: espresso
+27896 of 7.09 M attempts (0.39 %, enigma-0.9 24350), lungo 3751 of
+9.64 M (0.04 %). Memory (`PIN_NODE_SPARSE_CACHE`, lungo ON, resident
+peak MB previous -> this): sento1.dat-50 233 -> 238, pb6.dat-50 226 -> 229,
+OR5x100-0.25_5 563 -> 569, OR30x100-0.50_9 398 -> 424, h80x6320d 794 ->
+806, pg5_34 637 -> 640, ic97 562 -> 587, air05-0.1 75 -> 77: 1-7 % more,
+the capacity-counted checkpoints and the landing base's own structures,
+all within the kept budget (kept peak 507-512 MB as before).
+
+**Campaign `f4b8597a8` (2026-11-12; binary `3ed49d198`: R99 retired
+factor epochs sleep at the memory check, R100 dead perturbation knobs
+deleted, both bitwise; `f4b8597a8` adds R98's docs only;
+`RESULTS-f4b8597a8.md` in both campaign dirs; archive for comparison
+`results-300-1f54cae28`).** ACCEPTED, bitwise confirmed at scale. 0
+stop-the-line, no status change (solved 139 / 243 as before), within-gap
+primal differences only between ON and OFF arms. Every solved cell has
+the old node count (ic97_potential_0_100 423741 both), nodes at the
+limit old / new 1.000 in both families (median 1.000), node rate 1.003
+espresso / 1.000 lungo.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.234 | 1.224 | 1.286 | 1.260 |
+| old ON / new ON | 0.993 | 0.996 | 0.998 | 0.998 |
+| old ON / new ON, solved by all | 0.991 | 0.993 | 0.998 | 0.998 |
+
+Families 0.994-1.006 except xuLarge espresso 0.973 (23 sub-second
+cells, 0.995 on lungo's 30): timing noise on identical trees, the
+sleep / wake cost measured on the panel is 0.13-0.47 % of B&B. Gaps at
+the limit: equal on every cell but l152lav-0.5 (lungo 0.06 -> 0.09 %, the
+300 s incumbent lottery of that cell; espresso 0.09 -> 0.10) and nw04
+0.50 -> 0.51 % espresso (rounding); h80x6320d 0.58 -> 0.59, pg5_34 3.10
+-> 3.11, mod010, cap6000, enigma-0.9, sp97ar / sp98ic equal. What
+changed is the memory held, read from the new `PIN_NODE_SPARSE_CACHE`
+fields of the lungo ON logs (retained peak counted awake / resident
+peak, MB): sento1.dat-50 555 / 233, pb6.dat-50 529 / 226,
+OR30x100-0.50_9 545 / 398, h80x6320d 804 / 794, pg5_34 644 / 637,
+air05-0.1 109 / 75; sento1 slept 11239 epochs and woke 6449 in 300 s
+(`mem_s` 0.33 s).
+
+The ic97_potential pair is closed by R98 (section 12, R98 paragraph in
+`pin_node_lp.md`): the campaign-1f54cae28 seed check on seeds 1-5 had
+run a stale pre-R96 library as its old arm (a worktree checked out to
+`5efb511aa` without a rebuild); clean builds on seeds 0-9 give `_0_100`
+new / old 1.104 (5 worse, 2 better), `_50_50` seeds 0 and 4 Optimal ->
+limit, against a same-binary perturbation control that moves single
+seeds by 0.58-1.10. The node LPs are 81-90 % dual degenerate, every
+start lands on another optimal vertex at the same objective, and the
+trees split on 16th-digit branching-score ties; the parent start is the
+cheapest start there (13.6 iterations per solve against 38-43 for
+keeping the current one). The only gate that singles ic97 out (keep the
+current start when at least 78 % of the nonbasic variables have zero
+reduced cost) loses enigma-0.9 one unit of dual bound and is not
+seed-robust on `_50_50`, so nothing shipped (`measured_negatives.md`,
+R98 entry). Accepted as a lottery tree.
+
+**Campaign `1f54cae28` (2026-11-11; R97 lean kept starts: over the
+512 MB kept-state budget a parent state releases its factor epoch and
+export buffers before any is evicted and refactors from its own basis
+when claimed, count bound = budget / released size; tree-changing where
+the budget binds; `RESULTS-1f54cae28.md` in both campaign dirs; archive
+for comparison `results-300-5efb511aa`).** ACCEPTED. 0 stop-the-line;
+one status change (ic97_potential_50_50 lungo, Optimal 230 s ->
+time limit at 0.35 %, below); within-gap primal differences only
+between ON and OFF arms (the OR5x100-0.25_7 ON-vs-old-ON difference of
+the last two campaigns is gone).
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.240 | 1.227 | 1.286 | 1.260 |
+| old ON / new ON | 1.004 | 1.001 | 1.003 | 1.002 |
+| old ON / new ON, solved by all | 1.005 | 1.001 | 1.003 | 1.003 |
+
+What the campaign of `5efb511aa` had lost where the honest budget bound
+is back, as the R97 panel said: OR family 1.024 (OR30x100-0.50_7 1.20,
+OR5x100-0.25_7 1.19, OR30x100-0.50_9 1.18, OR30x100-0.50_5 1.09,
+OR5x100-0.25_5 1.09, sento1.dat-50 1.075, pb6.dat-50 1.066; every
+parent trigger served, `kept_released` in the ON logs), xuLarge 1.026
+espresso / 1.001 lungo, the other families 0.98-1.01. Gaps at the limit:
+espresso (14 finite) new better 3 / worse 1 / equal 12, lungo (19) 4 /
+4 / 12; h80x6320d 0.64 -> 0.58 % (861 kept states instead of 317),
+nw04 0.53 -> 0.47 % (0.55 -> 0.50 espresso), air05-0.5 7.03 -> 6.97 %,
+pg5_34 2.99 -> 3.10 % (the panel's tree move, 3 of 3 seeds there),
+l152lav-0.5 0.03 -> 0.06 % (0.06 -> 0.09 espresso), mod010, cap6000,
+enigma-0.9, sp97ar / sp98ic equal; node rate at the limit old / new
+0.969 espresso / 1.012 lungo.
+
+Watch: the ic97_potential pair. Seed 0 (both families) `_0_100`
+320215 -> 423741 nodes (B&B 0.685) and `_50_50` 1122380 nodes solved ->
+1541635 at the limit; served parent starts 6858 of 10183 -> 11965 of
+12102 on `_0_100`, so this is the parent-vertex start steering the tree,
+not overhead. Seeds 1-5 against a `5efb511aa` build
+(seed check `seed97b`): `_0_100` 1.066 /
+0.813 / 0.829 / 0.944 and one time-limited pair 1.15 -> 1.37 % gap;
+`_50_50` 0.724 / 1.13 / 1.00 (identical tree) and two time-limited
+pairs, 0.878 % equal and 0.502 -> 0.677 %. Worse on 6 of 10 pairs,
+better on 2, equal on 2: a weak seed-robust lean (about 0.91 on the
+solved pairs) inside a family whose seed swings reach 2.7x, taken
+against the OR cells and h80x. The open question is R88's, not R97's:
+on ic97 the parent's vertex is a worse start than the cache's nearest
+checkpoint, and R97 only serves more of them.
+
+**Campaign `5efb511aa` (2026-11-11; R96, the #49 review fix list:
+honest kept-state bytes at a 512 MB budget with dead-keep release,
+dead opt-in paths and 41 knobs deleted, build-system sources, three
+tests; everything but the byte accounting bitwise; `RESULTS-5efb511aa.md`
+in both campaign dirs; archive for comparison `results-300-b4f11afab`).**
+ACCEPTED, neutral at scale. 0 stop-the-line; no instance changed status
+(139 / 138 / 139 / 138 espresso, 244 / 241 / 244 / 241 lungo);
+within-gap primal differences only between ON and OFF arms plus the
+same OR5x100-0.25_7 cell as before (4.8e-5 relative).
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.237 | 1.228 | 1.285 | 1.258 |
+| old ON / new ON | 0.999 | 1.000 | 0.998 | 0.998 |
+| old ON / new ON, solved by all | 0.998 | 0.999 | 1.001 | 1.001 |
+
+Families 0.986-1.02 everywhere that matters (OR 0.994 / 0.996, interKP
+0.994 / 0.998, xuLarge 0.986 / 1.010, neos 1.012 / 1.004; satellites
+1.38 / 1.11 at 0.016 s). Gaps at the limit are noise both ways:
+espresso (14 finite) new better 2 / worse 2 / equal 12, lungo (19) new
+better 3 / worse 5 / equal 12, geomean 1.02 / 1.05 in the new tip's
+favour; h80x6320d 0.62 -> 0.64 %, pg5_34 2.93 -> 2.99 %, l152lav-0.5
+0.06 -> 0.03 %, mod010 0.07 -> 0.07 / 0.08 %, enigma-0.9 14.29 % equal,
+cap6000 node rate 1.000. Nodes at the limit old / new 1.045 espresso /
+0.971 lungo.
+
+What the honest bytes changed. The 512 MB budget now binds where the
+old count did not: sento1.dat-50 held 6742 kept states before and 2336
+now (parent-start hits 8161 of 8161 -> 2679 of 8166) at 1.73 GB -> 0.59
+GB RSS and B&B 66.2 -> 70.9 s; OR30x100-0.50_9 8598 -> 7128 states,
+1.14 -> 0.75 GB, 112.9 -> 119.7 s; pb6, OR5x100-0.25_7 and
+OR30x100-0.50_5 the same 5-6 % at equal node counts. The honest count
+charges about 220 KB per kept state on a 90-row model (1006 factor
+epochs pinned at sento1's retained peak), which R97 sizes and repairs;
+the large-LP instances hold more states than before (h80x 317 vs 230,
+pg5 4706 vs 2353) with `mem_s` 0.4-4.6 s of 300. ic97_potential_50_50's
+0.611 is a tree change on seed 0 (seeds 1-3: 0.92-1.00 at equal
+nodes, one TL pair 0.956 vs 0.878 % gap); neos-1337307's +30 % nodes
+at the limit is seed noise (seed 3: 31717 vs 29842, gap equal; seeds
+1-2 never leave the root in either binary).
+
+**Campaign `b4f11afab` (2026-11-10; R94 relaxed Farkas test on every
+lane, the trust-unproven opt-in deleted; `RESULTS-b4f11afab.md` in
+both campaign dirs; archive for comparison `results-300-19e130bd7`).**
+ACCEPTED. 0 stop-the-line; no instance changed status (139 / 138 / 139
+/ 138 espresso, 244 / 241 / 244 / 241 lungo); within-gap primal
+differences only between ON and OFF arms plus one OR5x100 cell
+(4.8e-5 relative, inside the 1e-4 gap).
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.242 | 1.232 | 1.289 | 1.263 |
+| old ON / new ON | 1.011 | 1.004 | 1.010 | 1.004 |
+| old ON / new ON, solved by all | 1.014 | 1.007 | 1.011 | 1.005 |
+
+The only measured cost is the one the panel showed: enigma-0.5's B&B
+2.86 -> 3.33 s (0.861, the unproven-decline path; every lane family
+else 0.97-1.04, OR 1.005, interKP 1.011, xuLarge 1.001, general 1.03,
+ex 1.04, rndgraph / tree identical trees). Gaps at the limit: espresso
+(14 finite) new better 4 / worse 0 / equal 12, geomean 1.070;
+enigma-0.9 28.57 -> 14.29 % (the tolerance-feasible nodes the exact
+rule pruned are the ones it now keeps), mod010 0.09 -> 0.07 %,
+l152lav-0.5 0.10 -> 0.09 %, co-100 equal; lungo (19 finite) new
+better 4 / worse 1 / equal 15, geomean 1.025, h80x6320d 0.63 -> 0.62
+%, pg5_34 2.94 -> 2.93 %, l152lav-0.5 0.10 -> 0.06 %, the one loss
+below the report's display resolution. Nodes at the limit old / new
+0.926 espresso / 0.980 lungo. The 32 Optimal answers to unproven
+declines on the panel are now the normal case; the engine's declines
+at campaign scale are in the `PIN_NODE_SPARSE_DECLINE` lines of the ON
+logs.
+
+**Campaign `19e130bd7` (2026-11-10; R88 parent start for queued node
+solves replacing R79's scored nearer start, tree-changing;
+`RESULTS-19e130bd7.md` in both campaign dirs; archive for comparison
+`results-300-811832d2a`).** 0 stop-the-line; no instance changed
+status (139 / 138 / 139 / 138 espresso, 244 / 241 / 244 / 241 lungo);
+within-gap primal differences only on two OR cells (3.5e-5 relative,
+inside the 1e-4 gap).
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.238 | 1.231 | 1.284 | 1.261 |
+| old ON / new ON | 1.005 | 1.002 | 1.008 | 1.014 |
+| old ON / new ON, solved by all | 1.006 | 1.002 | 1.013 | 1.023 |
+
+Espresso is flat (its six OR instances 1.040, nodes at the limit
+1.007). Lungo carries the targets: the OR family (35) 1.082 total /
+1.103 B&B, the 19 OR 0.50 cells 1.187 raw (OR5x500-0.50_10 2.05, _2
+1.65, _9 1.52, _6 1.40, OR10x500-0.50_9 1.43, OR30x500-0.50_5 1.21,
+OR30x100-0.50_7 1.12, OR10x500-0.50_10 0.89 and OR30x100-0.50_10 0.96
+the only losses), general 1.042, xuLarge 1.015, interKP 0.997,
+rndgraph / tree 1.013-1.020 (identical trees, drift band). Gaps at the
+limit (19 finite): new better 4 / worse 2 / equal 14, median 0.63
+against 0.73 %: h80x6320d 0.84 -> 0.63 % with 130469 -> 91721 nodes,
+below the 0.66 % of `4a2e77516` (the R84 loss is repaired at campaign
+scale); pg5_34 4.01 -> 2.94 %; l152lav-0.5 0.06 -> 0.10 % (the cap
+edge lottery of R83); neos-1337307 and nw04 within 0.01 points.
+R88's open item on lungo's larger OR cells (fewer parents held) does
+not show: OR30x100-0.50_5 1.078, _7 1.123, _9 1.011. ACCEPTED.
+
+**Campaign `811832d2a` (2026-11-01; R79 nearer start for queued node
+solves and the artificial-box phase 1 on the node workspace,
+tree-changing; R78 lane bookkeeping riding along as a bitwise change;
+`RESULTS-811832d2a.md` in both campaign dirs; archive for comparison
+`results-300-4a2e77516`).** 0 stop-the-line; no instance changed
+status (139 / 138 / 139 / 138 espresso, 244 / 241 / 244 / 241 lungo).
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.224 | 1.226 | 1.270 | 1.243 |
+| old ON / new ON | 0.987 | 0.993 | 1.006 | 1.013 |
+| old ON / new ON, solved by all | - | 0.989 | - | 1.021 |
+
+Espresso holds only five small OR instances, so it is flat within the
+drift band. Lungo carries R79's targets: the 19 OR 0.50 cells 1.235
+(OR10x500-0.50_2 1.89, _8 1.73, _10 1.50, OR10x250-0.50_1 1.51, _2
+1.37, OR30x100-0.50_5 1.64, _9 1.36, OR5x500 cells 1.18-1.24 with one
+at 0.87), the whole OR family (35) 1.119, interKP 1.002, xu 0.984,
+2AP05 1.014; pb6 1.08-1.10, general30 1.05-1.09; R78's sp98ic nodes at
+the limit 222479 -> 261515 and sp97ar 146883 -> 159731 (gap flat),
+cmflsp50 2839 -> 3299, neos-1337307 31233 -> 39669. Gaps at the limit:
+better 3 / worse 2 (espresso), better 4 / worse 2 (lungo). Watch
+items: h80x6320d nodes 92831 -> 130469 but gap 0.66 -> 0.84 %: R84 (ten
+seeds, old vs new with verified libraries) shows a seed-robust loss,
+the new gap worse on 10 / 10 seeds by 20-34 % (0.669-0.708 vs
+0.812-0.896 %) with the same incumbent, so the dual bound weakens;
+node solves run 4-12 LP iterations instead of 21; handed to R85 as a
+repair of the nearer start, not a revert (the OR gains stay); ic97_potential 0.61 / 0.65 on moved trees (R82: ten
+seeds, geomean 0.967 in the new binary's favour, tree noise);
+lseu-0.5 0.76 against lseu-0.9 1.12 (lottery); s250r10 91 -> 62 nodes
+at the same gap; enigma-0.9 gap 14.3 -> 28.6 % on espresso (its usual
+lottery). ACCEPTED.
+
+**Campaign `4a2e77516` (2026-10-31/11-01; R77 node cutoff proofs
+taking the unrefined bound first and skipping checks predicted to
+fail, tree-changing; R69 checkpoint lists and streamed copies, R71
+epoch pool, R73 sortSetData and R76 lane primal phase-2 kernels riding
+along as bitwise changes; `RESULTS-4a2e77516.md` in both campaign dirs;
+archive for comparison `results-300-945089d74`).** Clean runs (only
+campaign solvers on the campaign CPUs; R78 / R79 agents on the other
+L3 groups). 0 stop-the-line; solved 139 / 138 / 140 / 138 (espresso
+ON / OFF / ON-OLD / OFF-OLD) and 244 / 241 / 245 / 241 (lungo).
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.239 | 1.233 | 1.266 | 1.228 |
+| old ON / new ON | 1.002 | 1.007 | 1.009 | 1.011 |
+| old ON / new ON, solved by all | - | 1.011 | - | 1.014 |
+
+Gaps at the time limit are never worse: better on 2 / equal 13
+(espresso, 15 capped instances) and better on 4 / equal 15 (lungo,
+19), median 0.69 -> 0.66 % on lungo. R77's target moved as its panel
+predicted: h80x6320d nodes at the limit 79757 -> 92831 and gap 0.69 ->
+0.66 %; nw04 nodes 19654 -> 21087 / 20672 -> 22534 with gap 0.61 ->
+0.56 / 0.58 -> 0.53 %, mod010 gap 0.13 -> 0.08 %, nexp +5-9 % nodes,
+cmflsp50 +4 %, sp98ic +6 %, sp97ar +5 %, cap6000 +2 % (gap flat),
+lseu-0.9 1.19-1.20 on a smaller tree (47962 -> 41077 nodes), 2AP05
++1-4 %; the OR 0.50 cells 1.027-1.036. Watch item: l152lav-0.5, the
+cap-edge instance, solved at 293.55 / 280.72 s before and now reaches
+the cap at gap 0.10 / 0.06 % in both families. R80's seed check of it
+was void: it ran the bare `.real` binaries, whose RUNPATH points into
+the worktree they were built in, so both arms loaded R77 code (near
+identical trees). R83 (seeds 0-9, `r77/bin/base` vs `r79/bin/base`
+with per-arm LD_LIBRARY_PATH verified in /proc maps, so R77 is the
+only tree-changing difference): old solves seeds 0, 3, 9 at 284-296 s,
+new only seed 9 (289 s); on the seven seeds capped in both, new's gap
+is larger by more than 5 % on 4 and smaller on 2; nodes per second
+equal (geomean 1.009, 0.94-1.05). Not a seed-robust loss at n = 10, a
+mild slowdown near the cap cannot be excluded: watch item. Nothing
+else changed status. ACCEPTED; R78 (bitwise, sp98ic 0.848 on its panel) is in the
+tip since `ea91b726b` and rides along with the next tree-changing
+merge.
+
+**Campaign `945089d74` (2026-10-31; R67 relative epoch extension past
+the update cap with the last engine opt-in removed, R66 probe
+bookkeeping and R68 anchored long-row scans riding along as bitwise
+changes; `RESULTS-945089d74.md` in both campaign dirs; archive for
+comparison `results-300-b8f29fa7c`).** Clean runs on both families
+(only campaign solvers on the box; same-tree 71 espresso / 153 lungo
+instances at 0.980 / 0.982, which is R66 + R68's work removal on
+identical trees): 0 stop-the-line, solved 140 / 138 (espresso ON / OFF,
+l152lav-0.5 now Optimal at 293.6 s) and 245 / 241 (lungo).
+
+| family | OFF/ON total | OFF/ON B&B | ON-OLD/ON total | ON-OLD/ON B&B | OFF-OLD/OFF |
+|---|---|---|---|---|---|
+| espresso (155) | 1.237 | 1.228 | 1.010 | 1.003 | 1.015 |
+| lungo (264) | 1.252 | 1.217 | 1.015 | 1.008 | 1.009 |
+
+OFF moves too because R66 and R68 act in the native arm. At timeout
+every gap is equal or better (espresso enigma 18.62 -> 14.29 %, nw04
+0.71 -> 0.61 / 0.69 -> 0.58 %, irp 0.44 -> 0.40 %, l152lav-0.5 0.02 ->
+0.01 %, h80x 0.74 -> 0.69 %) and the large-base node counts move as
+R67's panel predicted: h80x 62528 -> 79757, sp98ic 164800 -> 209002,
+sp97ar 113081 -> 139265, nursesched-medium 3857 -> 4261 / 3669 -> 3936,
+cmflsp50 2484 -> 2717, co-100 287 -> 336, cap6000 +3 %. Watch items:
+neos-1337307 nodes 35024 -> 30703 at the same gap (lungo);
+nursesched-sprint02 (solved) moved from 47 to 250 nodes and B&B 6.3 ->
+11.4 s in both families (seed 0 only; R67 fires on its base, no seed
+panel covered it; still 7x faster than OFF). ACCEPTED.
+
+**Campaign `b8f29fa7c` (2026-10-31; R63 row-wise fixed export, R64 warm
+cleanup-lane cap floor 5000; `RESULTS-b8f29fa7c.md` in both campaign
+dirs; archive for comparison `results-300-54298fd40`).** Clean runs on
+both families (espresso loads 10-17 with R66's six solvers on other
+cores; lungo same-tree 152 instances 1.001, espresso 73 at 0.986):
+0 stop-the-line, solved 139 / 138 (espresso ON / OFF) and 245 / 241
+(lungo), as before.
+
+| family | OFF/ON total | OFF/ON B&B | ON-OLD/ON total | ON-OLD/ON B&B | OFF-OLD/OFF |
+|---|---|---|---|---|---|
+| espresso (155) | 1.244 | 1.232 | 1.006 | 1.004 | 1.001 |
+| lungo (264) | 1.244 | 1.215 | 0.994 | 0.997 | 1.002 |
+
+Neutral at scale on the geomeans (inside the +-2 % drift), with R64's
+targets moving as its panel predicted at timeout: air05-0.5 nodes
+2542 -> 3382 and gap 7.49 -> 6.94 %, cmflsp50 1588 -> 2484 (gap flat),
+air04 497 -> 1006, air03-0.1 gap 6.17 -> 4.83 %, nursesched-medium
+3575 -> 3857 (lungo) and 3047 -> 3669 (espresso), co-100 206 -> 287
+(gap flat), mod010 gap 0.14 -> 0.12 / 0.13, l152lav-0.5 0.05 -> 0.02,
+enigma 20.05 -> 18.62; R63's sp98ic nodes +14 %, sp97ar -12 % (gap
+flat; capped big-LP node counts resolve 2-4 % only with more seeds).
+Watch items: nexp-150-20-8-5 nodes 36782 -> 28248 (lungo) and
+33433 -> 27423 (espresso) at gap 0.01 % in both families; eilB101
+B&B 1.333 on a moved tree (1041 -> 1465 nodes; R64's panel had it at
+0.976, 1 / 1); s250r10 91 -> 54 nodes on espresso at the same gap.
+ACCEPTED; R66 (bitwise) is in the tip since `877c09eb4` and rides
+along with the next tree-changing merge.
+
+**Campaign `54298fd40` (2026-10-30; R61 engine mode rule, R62 flat
+node-queue keys merged; R59 / R60 bitwise or measurement-only).** Two
+arms (ON, OFF) on both families against the `04694e586` archive
+(reports `RESULTS-54298fd40.md`): no stop-the-line entry; solved
+espresso 139 / 138, lungo 245 / 241. The first espresso pass and the
+first lungo ON arm were load-contaminated (an R63 anatomy batch sat on
+8 of the 12 campaign CPUs for the ON arm's first 3.5 minutes, then its
+panels ran during lungo's ON arm: same-tree instances 1.5-2x and
+5-9 % slower); both were rerun on a box with at most 7 other busy CPUs
+and the loaded sets are archived as `results-300-54298fd40-loaded`.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.237 | 1.231 | 1.254 | 1.219 |
+| old ON / new ON | 0.987 | 0.993 | 1.004 | 1.008 |
+
+Neutral at the geomean and inside the sequential-arm drift band
+(same-tree solved instances: espresso 77 at 0.992, lungo 155 at 1.005).
+R62 shows where its queue cost was: nw04 nodes at the limit 11194 ->
+16695 espresso and 12039 -> 19424 lungo (gap 1.03 -> 0.77 / 0.98 ->
+0.68), mod010 +6-11 %, l152lav +7-8 %, sp98ic +13 %, neos-686190 solved
+in 0.87x. R61's moved trees are a net gain on the OR family (lungo 35
+instances 1.031; OR30x100-6 1.36, -7 1.21, OR10x500-2 1.23 against
+OR30x100-5 0.80, OR10x500-9 0.89) and cost neos-950242 (51 -> 49 nodes,
+0.87x) and nursesched-medium (nodes at the limit 3842 -> 3047 / 3911
+-> 3575, gap equal; handed to R64's cleanup-lane census).
+
+**Campaign `04694e586` (2026-10-25; R55-R58 merged: two pruning passes,
+R57's eta index, R58's six face-lane defaults).** Two arms (ON, OFF) on
+both families against the `fc78ff64e` archive (reports
+`RESULTS-04694e586.md`): no stop-the-line entry; solved espresso
+139 / 138, lungo 244 / 241.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.253 | 1.238 | 1.259 | 1.216 |
+| old ON / new ON | 1.003 | 1.005 | 1.001 | 0.999 |
+
+Neutral at scale, as the face-lane flips only act on the OR face cells
+(OR30x500-0.50_5 B&B 4.03 -> 3.33 s, espresso OR family 1.024) and on
+neos-933966 (83 -> 101 nodes at the limit, gap equal); time-limited
+gaps espresso 4 better / 1 worse, lungo 4 / 3. Engine OFF / ON stands
+at 1.25 on both families against 1.20 at the audit tip.
+
+**Campaign `fc78ff64e` (2026-10-25; pruned tip: R40-R54 merged,
+`HBS_PIN_PERTURB_MAX_ROWS=5000` default, SR / tie-break / dense inverse
+and eight dead knob groups removed).** Two arms (ON, OFF) on both
+families against the `b7cc39aef` archive (its clean espresso rerun;
+reports `RESULTS-fc78ff64e.md`): no stop-the-line entry; solved
+espresso 139 / 138, lungo 244 / 241.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.237 | 1.228 | 1.242 | 1.210 |
+| old ON / new ON | 1.014 | 1.017 | 1.036 | 1.033 |
+
+Time-limited nodes old / new 0.952 espresso (gaps 3 better / 0 worse)
+and 0.868 lungo (7 better / 1 worse, median gap 0.85 -> 0.79 %). The
+row gate acts where R51 said: neos-686190 Optimal in 108 s instead of
+184 s, ns1688347 4.8 -> 3.0 s, sp97ar 70k -> 119k and sp98ic 88k ->
+141k nodes at the limit, h80x6320d 46k -> 65k (gap 0.84 -> 0.73 %),
+nw04 gap 1.04 -> 0.85 %; the predicted loss cmflsp50 (2472 -> 1547
+nodes, gap equal) is the one worse gap pair. Everything outside the
+5000-9999-row band is bitwise the b7cc39aef binary, so the rest of the
+old / new contrast is the environment (about +-2 %).
+
+**Campaign `b7cc39aef` (2026-10-25; R40-R46 merged).** Four arms (ON,
+OFF, `PERT5K`, `SR` = `HBS_PIN_PERTURB_SHADOW=1 HBS_PIN_PERTURB_REUSE=32`)
+on both families against the `a6138a399` archive (reports
+`RESULTS-b7cc39aef.md`; the first espresso run of this pin was
+load-contaminated and set aside under
+`archive/results-300-b7cc39aef-loaded`, the rerun below ran on an
+otherwise idle box). No stop-the-line entry in any pair; solved espresso
+139 / 138, lungo 244 / 240.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.250 | 1.226 | 1.219 | 1.185 |
+| old ON / new ON | 1.017 | 1.010 | 0.995 | 1.000 |
+| `PERT5K` / ON | 1.018 | 1.008 | 0.976 | 0.983 |
+| `SR` / ON | 1.021 | 1.013 | 0.969 | 0.977 |
+
+Time-limited nodes (new / arm): `PERT5K` 0.943 espresso, 1.059 lungo;
+`SR` 0.941 espresso (l152lav gap 0.08 -> 0.21 %, nursesched 3602 ->
+3141 nodes), 1.086 lungo (sp97ar 70k -> 81k, sp98ic 88k -> 95k, nw04
+gap 1.04 -> 0.95 %). Both candidates win 2-3 % on lungo's large KKT
+trees and lose 2 % on espresso (`SR` also on root-only runs through the
+probe route: sorrell3 4.6 -> 5.9 s, sing326 9.0 -> 9.8 s), so neither is
+a default; R51 looks for a size / route gate that keeps the lungo gain.
+R51 then showed that verdict was arm-order drift (identical runs moved
+2 %, in opposite directions on the two families) and flipped the row
+gate on concurrent-arm panels (section 12 table).
+
+**Campaign `a6138a399` (2026-10-25; R40-R44 merged, R41 `INF_SKIP`
+default).** Four arms (ON, OFF, `PERT5K` = `HBS_PIN_PERTURB_MAX_ROWS=5000`,
+`FIXSTALE`) on both families against the `e04411b34` archive (reports
+`RESULTS-a6138a399.md` in the campaign dirs): no stop-the-line entry in
+any pair; solved espresso 139 / 138, lungo 244 / 241 (ON / OFF).
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.197 | 1.195 | 1.223 | 1.183 |
+| old ON / new ON | 1.010 | 1.012 | 0.993 | 0.997 |
+| `PERT5K` / ON | 0.990 | 0.992 | 0.990 | 0.990 |
+| `FIXSTALE` / ON | 1.047 | 1.028 | 0.990 | 0.991 |
+
+The knob-free rounds are worth 1 % on espresso (9 % more nodes at the
+time limit, gaps 5 better / 0 worse) and nothing measurable on lungo.
+`PERT5K` is 1 % on both families with +18-37 % nodes on sp97ar, sp98ic
+and h80x6320d at the limit (gaps 0.04 % equal, h80x6320d 0.86 -> 0.77 %)
+but gives up a little progress elsewhere (espresso l152lav 0.08 ->
+0.11 %, lungo 3 better / 5 worse); it stays an arm until the `SR`
+alternative (R45) is measured. `FIXSTALE` is a loss on espresso and a
+1 % gain on lungo (time-limited nodes 1.028, gaps 5 better / 1 worse):
+opt-in.
+
+Dropped on the same evidence: `HBS_LAMBDA_CLEANUP_ITER_CAP` (code removed
+in `1a02c19c7`; air04-0.1 total 1.73x slower on 5/5 seeds, l152lav gap
+0.45 -> 1.75 %, and it cancels the back-off's co-100 gain because a capped
+call returns before the futility check), recorded in
+`measured_negatives.md`. The campaign binary that carries both defaults is
+the next whole-solver measurement; only instances with huge LPs can move.
+
+**Confirmation campaign `e04411b34` (2026-10-25; `FACE_START` and the
+row-pool trigger as defaults), lungo.** Two arms against the
+`a37cab53d` archive (report `RESULTS-e04411b34.md` in the lungo campaign
+dir): no stop-the-line entry; solved 244 / 240 (ON / OFF) against
+243 / 241 before; OFF / ON 1.225 total (solved by all 1.257), 1.185 B&B;
+old ON / new ON 1.015 total, 1.010 B&B (solved by all 1.013 / 1.006);
+time-limited node geomean old / new 0.997, gaps 3 better / 5 worse /
+12 equal. Espresso (five arms: the archive's `RP16` arm isolates the
+`FACE_START` flip): no stop-the-line entry; solved 139 / 138 as before;
+OFF / ON 1.191 total (solved by all 1.238), 1.184 B&B; old ON / new ON
+1.001 / 1.000; `RP16` (old) / new ON 0.982 total, 0.990 B&B, of which
+satellites (five root-only runs, B&B 0.02-0.04 s) and the root-only
+`ex10_50_50` are the movers while the OR, interKP and xuLarge families
+are within 1 %; time-limited gaps 1.54 % (ON) vs 2.40 % (OFF) median,
+old / new equal on 11 of 14. The `FACE_START` flip is therefore neutral
+on espresso and worth 1.5 % on lungo, as the R39 panel's face-fired
+cells predicted.
+
+**Campaign `a37cab53d` (2026-10-24/25; binary `4183e98d8` = R34
+`PV_INCR` and R38 propagation defaults).** Espresso ran four arms (ON,
+OFF, `RP16` = `HBS_PIN_ROW_POOL_TRIGGER=16`, `CX0` =
+`HBS_PIN_CLEANUP_EXTEND_MIN=0`), lungo two (ON, OFF), each compared
+against the archived `177665647` arms (reports `RESULTS-a37cab53d.md` in
+the two campaign dirs). No stop-the-line entry in any pair (six arms on
+espresso, four on lungo); solved counts espresso 139 / 138 (ON / OFF),
+lungo 243 / 241.
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON | 1.124 (solved by all 1.215) | 1.122 (1.431) | 1.206 (1.240) | 1.174 (1.226) |
+| old ON / new ON | 0.990 | 0.998 | 1.001 | 1.007 |
+| `RP16` / ON | 0.987 | 0.994 | - | - |
+| `CX0` / ON | 0.985 | 0.991 | - | - |
+
+The two bitwise flips are neutral at campaign scale, as expected (the
+lane they speed up is a few percent of the total on most trees). The
+espresso OFF / ON of 1.124 against 1.213 on `177665647` is the ON arm
+of this campaign being slower on `ex10_50_50` (root-only, 77 to 105 s
+across identical binaries) and on the time-limited air cells; the
+solved-by-all contrast is unchanged (1.215 vs 1.197 B&B before). `RP16`
+is the only candidate that wins on both the campaign and a seed panel
+(section 12 table, `r34/panel2`), hence the default in `e04411b34`;
+`CX0` wins 1.5 % on the campaign but loses air04 on 4 / 5 seeds and
+stays opt-in. The confirmation campaign of `e04411b34` (`FACE_START` and
+the trigger as defaults) runs against this campaign's archive.
+
+**Confirmation campaign (`177665647`, 2026-10-24).** Two arms (ON, OFF)
+on both families, compared against the archived `64a9de5ec` arms of the
+same campaign dirs (same box, same CPUs; reports
+`RESULTS-177665647.md` in the two campaign dirs).
+No stop-the-line entry across the four arms; solved counts unchanged
+(espresso 139 / 138, lungo 243 / 240).
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| OFF / ON (new tip) | 1.213 | 1.197 | 1.215 | 1.177 |
+| old ON / new ON | 1.002 | 1.002 | 1.001 | 1.002 |
+| old OFF / new OFF | 0.993 | 0.995 | 0.996 | 0.997 |
+
+The two defaults are neutral on every solved instance (as the panels
+predicted: only time-limited huge-LP trees can move). At the time limit the
+new ON reaches more nodes (old / new node geomean 0.62 espresso over 14
+instances, 0.74 lungo over 20, median 0.98 / 1.00, i.e. the back-off
+instances) with gaps equal on 13 / 14 of them and the rest within seed
+noise (espresso 3 better, lungo 4 better / 3 worse).
+
+### Campaign `64a9de5ec` (2026-10-24): candidates measured after the audit
+
+
+Six arms of the `64a9de5ec` binary (the audited branch plus the opt-in
+knobs of R27 and R28), espresso 155 and lungo 264 at 300 s, `-j 1`, arms
+differing only by environment; results in
+`RESULTS-64a9de5ec.md` in both campaign dirs.
+No stop-the-line flags on any pair. The engine contrast reproduces section
+10 (OFF / ON total 1.202 espresso, 1.209 lungo, i.e. ON / OFF 0.832 / 0.827).
+
+| arm (vs ON) | knobs | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|---|
+| ON-DIVE | `HBS_PIN_DIVE=2 HBS_PIN_WORK_CAP=1` | 1.008 | 1.011 | 0.994 | 0.998 |
+| ON-EXACT | `HBS_PIN_CLEANUP_EXACT_ROWS=500` | 1.006 | 1.005 | 0.995 | 0.998 |
+| ON-EXACT-POOL | `... + HBS_LAMBDA_CLEANUP_BASIS_POOL=32` | 1.008 | 1.002 | 0.992 | 0.994 |
+| ON-MIPNODES | `HBS_PIN_MIP_NODES=1` | 0.999 | 0.995 | 0.997 | 1.000 |
+
+Solved counts are identical to ON in every arm. None of the four moves
+either family beyond 1 %, so all four stay off (code removed in R55, end
+of section 12). Family detail: the CLNS
+route costs clique interdiction 1.17 / 1.08 (sub-second instances paying
+the copy load) and is neutral on mixed-integer general bilevel; the two
+cleanup knobs are neutral everywhere; the MIP-node route on network
+interdiction is 0.92 on espresso's 7 instances and 1.05 on lungo's 25, with
+per-instance trees reseeding in both directions, so the R23 / R27 estimate
+of 0.97 was within that noise. The follow-up rounds R30 (policy cost,
+no change), R31 (cleanup lane on time-limited trees) and R33 (probe route
+on large LPs) are round reports of the evaluation repository.
+
+### Campaign `e27aef395` / `977280876` (2026-10-23): the audit campaign
+
+
+Campaign of 2026-10-23 on metalgearray, 300 s, `-j 1`, single pinned binary
+per family, arms differing only by environment. Espresso (155 instances, 12
+affined slots) ran the pin of `e27aef395`; lungo (264 instances, 4 affined
+slots) ran the pin of `977280876`. The five commits between the two pins are
+four documentation commits and the probe-route backend gate, which only
+changes behaviour on a non-HiGHS LP backend, so both pins are the audited
+branch for every arm here. Results:
+`RESULTS-e27aef395.md` (espresso) and `RESULTS-977280876.md` (lungo).
+
+| arm | configuration | role |
+|---|---|---|
+| A `OFF` | `HBS_PIN_NODE_LP=0` | native LPs, current policy (pure native since `27bb8cd58`) |
+| B `ON` | default | the branch as shipped |
+| L0 `LEGACY-OFF` | the knobs of the former `--preset legacy-search` (removed in R112) + `HBS_PIN_NODE_LP=0` | the pre-feature integration (`237ecd43d`) |
+| L1 `LEGACY-ON` | the knobs of the former `--preset legacy-search` | engine with the pre-feature policy |
+
+#### 10.1 Correctness
+
+- Stop-the-line (primal beyond another arm's proven dual bound by more than
+  1e-6 relative, Infeasible against Optimal, crashes), all six arm pairs:
+  **none** on either family.
+- Within-gap primal differences (both arms Optimal, objectives differ, all
+  below `mip_rel_gap` 1e-4): espresso 1 instance (xuLarge1000-10, 6.5e-5);
+  lungo 13 instances, largest 8.5e-5 (OR10x250-0.50_1). These are different
+  incumbents inside the accepted gap, not disagreements.
+- Engine declines (B arm): espresso 157 of 4.78 M node LPs (144 on
+  enigma-0.9); lungo 161 of 8.23 M (97 on general30-30-20-20-20-9). Every
+  decline fell back to the native solver.
+
+#### 10.2 Contrasts (shifted geometric means, all instances, time limit counted at 300 s)
+
+| contrast | espresso total | espresso B&B | lungo total | lungo B&B |
+|---|---|---|---|---|
+| L1 / L0 (engine only, legacy policy) | 0.860 | 0.884 | 0.867 | 0.901 |
+| A / L0 (policy only, native engine) | 0.971 | 0.983 | 0.927 | 0.915 |
+| B / L1 (policy only, pin engine) | 0.942 | 0.933 | 0.881 | 0.863 |
+| B / A (engine only, current policy) | 0.835 | 0.839 | 0.825 | 0.850 |
+| B / L0 (whole feature vs integration) | 0.810 | 0.825 | 0.764 | 0.777 |
+
+Solved counts (A / B / L0 / L1): espresso 138 / 139 / 138 / 139 of 155; lungo 240 / 243 / 239 / 236 of 264.
+
+Per family, total time, shifted geometric mean ratio:
+
+| family | n (esp/lun) | esp B/A | esp L1/L0 | esp A/L0 | lun B/A | lun L1/L0 | lun A/L0 |
+|---|---|---|---|---|---|---|---|
+| overall, solved by all | 138/236 | 0.802 | 0.836 | 0.965 | 0.800 | 0.840 | 0.932 |
+| general-bilevel/mixed-integer | 51/82 | 0.906 | 0.904 | 0.958 | 0.882 | 0.893 | 0.960 |
+| general-bilevel/pure-integer | 45/60 | 0.917 | 0.986 | 1.060 | 0.920 | 0.978 | 1.048 |
+| interdiction/assignment-interdiction | 17/16 | 0.514 | 0.523 | 0.992 | 0.510 | 0.526 | 1.001 |
+| interdiction/clique-interdiction | 3/5 | 0.754 | 0.830 | 1.073 | 0.762 | 0.808 | 1.034 |
+| interdiction/generalized-interdiction | 3/3 | 0.755 | 0.768 | 0.999 | 0.805 | 0.813 | 0.992 |
+| interdiction/knapsack-interdiction | 22/34 | 0.577 | 0.640 | 0.761 | 0.572 | 0.608 | 0.756 |
+| interdiction/multidimensional-knapsack-interdiction | 7/39 | 0.802 | 0.834 | 0.890 | 0.775 | 0.916 | 0.763 |
+| interdiction/network-interdiction | 7/25 | 1.006 | 1.005 | 0.999 | 1.000 | 1.000 | 0.999 |
+
+Per family, B&B time:
+
+| family | n (esp/lun) | esp B/A | esp L1/L0 | esp A/L0 | lun B/A | lun L1/L0 | lun A/L0 |
+|---|---|---|---|---|---|---|---|
+| overall, solved by all | 138/236 | 0.757 | 0.832 | 0.975 | 0.808 | 0.865 | 0.912 |
+| general-bilevel/mixed-integer | 51/82 | 0.951 | 0.945 | 0.936 | 0.941 | 0.949 | 0.957 |
+| general-bilevel/pure-integer | 45/60 | 0.880 | 0.992 | 1.113 | 0.891 | 0.982 | 1.088 |
+| interdiction/assignment-interdiction | 17/16 | 0.488 | 0.497 | 0.990 | 0.483 | 0.499 | 1.001 |
+| interdiction/clique-interdiction | 3/5 | 0.717 | 0.811 | 1.110 | 0.783 | 0.884 | 1.051 |
+| interdiction/generalized-interdiction | 3/3 | 0.737 | 0.751 | 0.997 | 0.803 | 0.810 | 0.988 |
+| interdiction/knapsack-interdiction | 22/34 | 0.626 | 0.715 | 0.715 | 0.614 | 0.639 | 0.692 |
+| interdiction/multidimensional-knapsack-interdiction | 7/39 | 0.951 | 1.022 | 0.855 | 0.848 | 1.011 | 0.731 |
+| interdiction/network-interdiction | 7/25 | 1.006 | 1.005 | 0.999 | 1.000 | 1.000 | 1.000 |
+
+#### 10.3 Time-limited instances (limited in all four arms)
+
+Espresso 14 instances, lungo 20. Node throughput (nodes per B&B second) and
+nodes reached, ratio geometric mean:
+
+| pair | esp node rate | esp nodes | esp gap ratio | lun node rate | lun nodes | lun gap ratio |
+|---|---|---|---|---|---|---|
+| B / A | 1.708 | 1.687 | 0.771 (6 better, 2 worse, 8 equal) | 1.760 | 1.762 | 0.893 (8 / 4 / 9) |
+| L1 / A | 1.573 | 1.564 | 0.842 (4 / 3 / 9) | 1.649 | 1.650 | 1.110 (8 / 4 / 9) |
+| L0 / A | 1.010 | 1.003 | 1.053 (2 / 2 / 12) | 0.970 | 0.969 | 1.197 (6 / 6 / 9) |
+
+Median gap at the limit: espresso A 2.40 %, B 1.54 %, L0 1.86 %, L1 1.73 %;
+lungo A 0.88 %, B 0.84 %, L0 0.97 %, L1 0.86 %.
+
+#### 10.4 Reading
+
+- **Engine only** (L1 / L0, same pre-feature policy, same trees up to LP
+  ties): 0.86x total on both families, 0.88x / 0.90x B&B. Assignment
+  interdiction halves, knapsack interdiction 0.61-0.64x, clique and
+  generalized interdiction about 0.8x, mixed-integer general bilevel 0.9x.
+  Pure-integer general bilevel and network interdiction are unchanged because
+  the engine rarely or never runs there (no complementarity pairs, or LPs
+  outside its acceptance window).
+- **Policy only on the native engine** (A / L0): 0.97x espresso, 0.93x lungo.
+  The policy is a net win from knapsack interdiction (0.76x) and
+  multidimensional knapsack interdiction (lungo 0.76x) and costs 5-6 % on
+  pure-integer general bilevel (1.05-1.06x total, 1.09-1.11x B&B). R30
+  (round R30,
+  one-knob reverts on both engines, seeds 0-4) attributes that loss to one
+  instance: on the native engine the PADM tick floor
+  (`HBS_PADM_TICKS_PER_NZ`) makes the root PADM abort on
+  nursesched-sprint02_0_100 at seed 0 (85 s and 1375 nodes against 5.4 s and
+  1 node), and the effect reverses at seed 4. Without that instance the
+  policy is neutral on the native engine (1.002 total) and a win on the pin
+  engine; the λ-cleanup non-candidate weight is a seed-validated win on
+  pure-integer (air04 1.8-2.4x worse without it). The probe-gate knobs do
+  nothing on the native engine. The clique interdiction difference is
+  per-seed noise on the one instance with a tree. All 11 defaults stay.
+- **Policy only on the pin engine** (B / L1): 0.94x espresso, 0.88x lungo. The
+  policy helps more on the new engine than on the native one; the extra
+  λ-cleanup and probe work it schedules is cheaper there.
+- **Engine at today's default policy** (B / A): 0.835x espresso, 0.825x lungo
+  total; 0.839x / 0.850x B&B. Node throughput on the time-limited instances
+  is 1.71x / 1.76x and the median gap at the limit drops on both families.
+  B solves one more espresso instance and three more lungo instances than A.
+- **Whole feature against the integration** (B / L0): 0.81x espresso, 0.76x
+  lungo total.
+
+**Historical numbers are not comparable.** The figures in `STATE.md` and in
+earlier reports were measured on earlier revisions:
+
+- `9dfb38f8b` and `b51999777`: espresso 0.91x, lungo 0.95x;
+- `a5029c652`, `b2a2a57c7` and `efe0803e9`: ON/OFF total about 0.83 espresso
+  and 0.85 lungo.
+
+The last three were measured against a native (OFF) arm that was not the
+pure native solver (the probe-route bug fixed in `27bb8cd58`). None of them
+includes the reconciliation with `237ecd43d`, the PADM measure, the
+refined-ray proof rule, the literature perturbation (about 1.06x on A3's
+panel) or the branching-strategy and interface refactors. This section
+supersedes them for any statement about the audited branch.

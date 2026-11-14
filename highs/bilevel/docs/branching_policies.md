@@ -247,7 +247,11 @@ rest:
   failed), the strategy proposes no point and the node takes the ordinary path.
 
 The strategy reaches the LP only through `HighsComplBranchPointLp`, which the engine
-implements over the node relaxation (`HighsLpRelaxation::faceCanonicalPoint`).
+implements over the node relaxation (`HighsLpRelaxation::faceCanonicalPoint`). The face
+LP is an `LpSolverInterface` instance of the MIP's selected backend (`lp_backend`:
+`highs`, `highs-upstream` or `cplex`). Every solve carries the MIP's remaining time, the
+relaxation's remaining work deadline and an iteration limit (`HBS_FACE_CANON_ITERS`,
+20000). On `highs` it is hinted so that the backend's pinlp cleanup lane may answer it.
 
 **The face-canonical point and its tolerances.** The face is identified from the node LP's
 approximate duals: every column whose reduced cost exceeds the dual tolerance 1e-7 in
@@ -258,8 +262,14 @@ every column; both constants) over those bounds. Its point is accepted only if i
 node objective is at most `obj0 + 1e-6 (1 + |obj0|)`. Generic weights make ties on the face
 unlikely but do not guarantee a unique minimiser. The point is unique only up to the face
 identification (a reduced cost near the tolerance may put a column in or out of the face) and up to
-the LP tolerances. `HBS_FACE_CANON_STATS=1` prints the `[face-canon]` end-of-solve line
-(face LPs, points used, fallbacks; through the solver log, summed over every search).
+the LP tolerances. The invariance check of A2 (an instrument since removed) measured what is achieved: it re-solved every
+face LP cold, from a slack basis, and recorded the largest relative point difference and
+objective difference between the warm and cold solves in the `[face-canon]` summary
+(`HBS_FACE_CANON_STATS=1`). Measured with it (A2, 2026-10-23): OR10x250-0.50_2.dat-50
+2388 face LPs and OR10x500-0.50_6.dat-0 47, all accepted cold as well, largest relative
+point difference 5.35e-12 and face-objective difference 1.16e-14 (native face LP:
+1.61e-12 and 5.26e-14); the check left the trees unchanged. This measures agreement within
+the identified face, not uniqueness.
 
 **Writing one.** Register a factory with `ComplementarityBranchingPointRegistry::
 registerStrategy(name, description, factory)` (same naming rules as policies; the built-ins

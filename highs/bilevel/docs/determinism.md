@@ -164,6 +164,10 @@ In deterministic mode the same budgets are driven by cumulative simplex WORK -- 
 
 so ticks track wall time about 13x better. The residual 3x is a documented tolerance, not exactness: a budget calibrated to T seconds is T within roughly that factor across model classes.
 
+With the independent engine on (the default; `HBS_PIN_NODE_LP=0` disables it) the pair-tree node LPs are solved by the own engine (`pin_node_lp.md`), which adds its own work to the same clock in native tick units (M4f, `M4f-seam-log.md`). Over 13 recorded node-LP traces the engine's charge is 0.46-2.43 of native's ticks on the same records. Native's tick counts only update (eta) work and hyper-sparse reach, so it is no exact work measure either: over those traces native ticks per native second range 18x (cap6000 3.6e7/s .. OR30 6.6e8/s). The earlier charge (iterations x native ticks per iteration of the adapter's own native solves, `HBS_PIN_TICKS=rate`, removed in R56) was 0.03-1.3 and left node PADM unclamped on neos-1337307_0_100.
+
+A wall-calibrated engine model (R36, `HBS_PIN_TICKS_MODEL`) and a separate gate clock for the probe's gates (R37, `HBS_PIN_TICKS_SPLIT`) were measured negative / neutral and removed in R54; see [measured negatives](measured_negatives.md#wall-calibrated-work-clock-for-the-heuristics-r37-2026-10-24).
+
 # Auxiliary-LP stops and budget sizing (issue #27, 2026-10-17)
 
 **Merged into the LP-interface tree (#25, 2026-10-18).**  #27's fixes were
@@ -759,3 +763,87 @@ cells x seeds 0-4): Heuristics tables identical on 110 of 115 runs, the
 other five are 2AP05-16, which finds -37 (its optimum) at the root on 5 of
 5 seeds (B&B 0.845); the other 22 cells' trees are identical on 110 of
 110; B&B geomean 0.993 over the 90 runs with B&B above 0.05 s.
+
+# PADM work measure: factor work and pricing floor (2026-10-22, superseded)
+
+**Superseded by R95 (2026-11-10).** The pricing floor below was dropped
+(R89, measured_negatives.md) and replaced by the counted PRICE/CHUZC/CHUZR
+scan work, "PADM block solves: PRICE/CHUZC/CHUZR scan work" above: today
+every LP block solve is charged update + build / 64 + 0.25 x scan entries,
+by the clamp callback and by `synthetic_ticks()` alike, `charge_solve` is
+the print-only `trace_solve`, and `HBS_PADM_TICKS_PER_NZ` no longer exists.
+The section is kept as the record of the floor's design.
+
+Until R95, PADM charged every LP block solve ONE quantity, used both by the
+clamp callback (`arm_tick_clamp`, read at every simplex iteration) and by
+`synthetic_ticks()` after the solve (`charge_solve`):
+
+    work = max(update ticks + build ticks / 64,
+               iterations x HBS_PADM_TICKS_PER_NZ x nnz(A))
+
+The first term is the factor work of the previous section (FTRAN/BTRAN/DSE
+updates plus INVERT). The second is a pricing floor: native ticks leave PRICE
+and CHUZC free, and on a wide block with a tiny basis they are nearly all of
+an iteration. nw04-0.100000's node-PADM 1st block (37 rows, 87482 columns,
+724k nonzeros) charged 2950 ticks per primal iteration against 1.65 ms of
+wall (3.5e5 ticks at the 2.1e8/s policy rate); one node-PADM run with a
+14.5 s budget ran a 109618-iteration LP for 165 s and was charged 0.33 s.
+With `HBS_PIN_NODE_LP=1` that one run cost 64% of the B&B wall and left 1025
+nodes against 3056 with native node LPs. Over the PADM blocks of 16
+instances wall per iteration measured 0.47-1.55 ticks per nonzero wherever
+the matrix term dominates; the default 0.5 is the conservative end
+(feature branch T1, c9b89b8bb3, 2026-10-19: nw04 `-t 300` 3571 / 4843 nodes
+native / pin, before 3056-3240 / 971-1025; node-PADM effort/wall 1.0-1.3;
+trees unchanged on drayage, neos-1337307, cap6000, xuLarge1000-1,
+bmilplib_410, general30 and interKP).
+
+Why the maximum, not the sum: the floor was calibrated against the whole
+wall of an iteration, factor solves included, so adding it to the factor
+work would charge those twice wherever it binds. Where the factor work binds
+(an INVERT-heavy solve) the floor adds nothing, and the build work is charged
+in full. The T1 floor was max(native update ticks, floor); merged onto the
+INVERT accounting it takes the factor work as its first term, so neither
+mechanism replaces the other (neos-1337307_0_100 at `-t 60`, Linux: one
+1st-block solve 3.76e8 build / 64 against a 1.42e8 floor and 4.9e6 update
+ticks, stopped by the 1x clamp at its budget; ns1688347, mine-90 and
+bmilplib_110 have 7-9 pricing-bound solves each).
+
+Iteration scope: the callback reads `simplex_iteration_count` from
+`HEkk::bailout`, and `charge_solve` reads `getInfo().simplex_iteration_count`
+after the run. Both are the per-run counter (`Highs::run` zeroes it at entry),
+on the persistent block models too, so the floor never accumulates over
+earlier solves. The clamp stops within one iteration (or one refactorization)
+of its cap, and the callback's last reading equals the booked charge when
+the solve ends on an iteration boundary.
+
+Unchanged: the clamp policy (node PADM clamps every solve only in
+deterministic mode, 1x with an incumbent and 5x without; root lanes 1x;
+serial root unclamped), the cumulative-clock `time_limit` offset, and wall
+mode (no tick clamp; the measure is still what `ticks_used()` reports and
+what the root lanes' tick budget reads). Still uncharged by the floor: a MIP
+1st block (its iterations run on internal LPs with other matrices, which the
+outer model can neither see nor clamp; only its factor work at the outer
+level is counted) and barrier iterations (crossover's simplex iterations are
+not in `simplex_iteration_count`). Some primal solves have a per-iteration
+cost the nonzero count does not explain (neos-1337307_0_100: one block LP at
+531 us/iteration against 128 us normally).
+
+`HBS_PADM_TICKS_PER_NZ=0` restored the factor-work measure alone (the knob
+went with the floor in R95).
+
+A floor from the simplex's counted PRICE / sweep work (R36,
+`HBS_PADM_FLOOR_MODEL`) tracked wall better but added nothing at seed-panel
+scale and was removed in R54; see
+[measured negatives](measured_negatives.md#tick-calibration-engine-work-model-and-padm-floor-r36-2026-10-24).
+`HBS_PADM_SUBSOLVE_TRACE` prints one `[padm-sub]` line per LP block solve
+(update, build and scan terms, the charge, the callback's last reading, the
+clamp, the per-call time limit and the run clock at its start).
+ctest (current measure): `hbs_padm_work_measure` (deterministic; every
+traced solve obeys the formula, callback and charge agree,
+`synthetic_ticks()` grows by the charge, per-solve iteration counts; an
+INVERT-bound solve must occur), `hbs_padm_scan_work` (mod010-0.500000: a
+pricing-dominated solve is charged its scan work, and a clamp between the
+factor work and the full work stops the root 1st block) and `hbs_padm_work_wall` (wall mode with and
+without an incumbent: no clamp, same measure, no block solve stops on its
+time limit before that limit elapsed in its own wall time);
+`hbs_node_padm_work_budget` checks the same measure in its two clamped runs.

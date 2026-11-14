@@ -74,6 +74,7 @@ document that covers a shared layer lives in this directory.
 | `LpSolverFactory.cpp` | The selection functions. The only neutral-API translation unit that knows the concrete backends |
 | `HighsLpBackend.h` | `HighsLpBackend` (the HiGHS adapter: forwarding, conversions, status mapping, HiGHS-only set-up), `HighsLpBackendConfig`, `HighsLpEntry` |
 | `HighsLpBackend.cpp` | The adapter's bodies: forwarding, callback, request apply/restore, conversions, `statusFromHighs`, layout `static_assert`s |
+| `HighsLpBackendPin.{h,cpp}`, `HighsLpBackendReport.cpp`, `PinNodeState.h`, `PinStartStore.{h,cpp}`, `PinCleanupLane.{h,cpp}`, `PinEditLog.h` | The adapter's private node-engine route and cleanup lane (map: [pin_node_lp.md, section 1.2](pin_node_lp.md#12-files-and-classes)); `HighsLpBackend.h` holds them behind pointers |
 | `CplexLpBackend.h` | `CplexLpBackend` (stage 5a, optional): the CPLEX backend; forward-declares CPLEX's handle types, so it does not include `cplex.h` |
 | `CplexLpBackend.cpp` | Its bodies; empty unless `LP_IFACE_HAVE_CPLEX` is defined (CMake `LP_IFACE_CPLEX=ON`), so Bazel's `lp_iface/*.cpp` glob and every default build stay CPLEX-free |
 | `cmake/lp-iface-cplex.cmake` | The `LP_IFACE_CPLEX` / `CPLEX_ROOT` options, header and library lookup, `lp_iface_cplex_attach` |
@@ -260,7 +261,8 @@ adapter or `nullptr` for any other backend.
 
 | Mechanism | Purpose | Rule |
 |---|---|---|
-| Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve` | Never change the result contract; unknown hints are ignored |
+| Hints (`LpSolveRequest::hints`) | Neutral performance hints. `kLpHintNodeResolve` maps to `optimizeLpNodeResolve`; `kLpHintBilevelPairTree`, `kLpHintComplProbe`, `kLpHintBilevelCleanup` and `kLpHintFaceLp` mark the solve classes a backend may route to a specialised solver ([below](#independent-node-engine-inside-the-highs-backend)) | Never change the result contract; unknown hints are ignored |
+| Hinted-route surface | `LpSolveResult::route`, `routesHints`, `saveIterateForHints`, `hintedIterateSaved`, `leaveHintedRoute`, `deferDualExport`, the start calls, `retainedBytes` ([below](#independent-node-engine-inside-the-highs-backend)) | Neutral, with defaults for backends without a route; never a downcast |
 | HiGHS set-up on `HighsLpBackend` | `HighsLpBackendConfig` (entry `kRun`/`kOptimizeLp`, options, profiling, barrier solver string), `setEntry`, `setBarrierSolver`, `passHighsOptions`, `setHighsOptionValue` (one HiGHS option; `infinite_bound` refused), `setProfiling`, `initializeSingleThreadedProfiling`, `setCallbackChain`, the frozen-randvec guard (`sampleNodeResolveIterations`), the node-LP trace hook (`setNodeLpTrace`), `loadHighsLp`; the static load helper `loadHighsLpInto` (stage 4a: `loadHighsLp` on this adapter, `fromHighsLp` + `loadModel` on any other backend); the static conversions (`fromHighsLp`, `toHighsLp`, `fromHighsBasis`, `toHighsBasis`) | May stay permanently. Used at set-up time, for performance-only latches, or as performance-only tuning toggled around a single solve (stage 4b: the dual-vertex search's `simplex_scale_strategy` for its presolved dual start), restored afterwards. Must never change what a solve means. Fast setters (`setObjectiveBoundFast`, `setTimeLimitFast`, `setSolverFast`) and the carry options are *implementation* of request fields or config, not API |
 | Raw solver `HighsLpBackend::highs()` | The underlying `Highs` | Allowed only for (a) out-of-scope features (M9; M8 until the [neutral race](#root-race-on-the-interface)) and (b) not-yet-migrated code during stages 2-4. Each cast that leads to it carries `LPIFACE-HATCH(<site id>): <reason>`, handles a `nullptr` from `from()`, and reports mutations with `notifyExternalChange()`. The tagged-cast count is tracked per stage and must fall: a newly migrated feature with a neutral meaning gets a neutral form (as the primal start did in stage 4b), never a new hatch. Since stage 4b the count was 1 (M8); since the [CPLEX tuning](#cplex-tuning) branch's neutral root race it is 0 |
 
@@ -323,7 +325,9 @@ adapter or `nullptr` for any other backend.
 the backend is not compiled in (or, for CPLEX, its environment does not
 open). `lpBackendAvailable(kCplex)` is true only with the optional target.
 `defaultLpBackend()` returns `kHiGHS`. Since stage 5b the HiGHS option
-`lp_backend` (`highs` | `cplex`, default `highs`) selects the backend:
+`lp_backend` (`highs` | `cplex` | `highs-upstream`, default `highs`; the
+last two only in builds with `-DLP_IFACE_CPLEX=ON` / `-DLP_IFACE_UPSTREAM=ON`)
+selects the backend:
 `lpBackendFromOptions(const HighsOptions&)` (`HighsLpBackend.h`) reads it
 from the options of the model a site serves, so the choice is per solver
 instance, not a process-wide setting. The option is validated when set (an
@@ -2591,6 +2595,98 @@ Related: [lp_groundwork.md](lp_groundwork.md),
 [determinism.md](determinism.md),
 [solver_options.md](solver_options.md),
 [measured_negatives.md](measured_negatives.md).
+
+## Independent node engine inside the HiGHS backend
+
+The `highs` backend (`HighsLpBackend`) is a hybrid: besides its native HiGHS
+solver it holds a specialised solver of its own, the `pinlp` dual simplex,
+that answers certain hinted requests (on by default; `HBS_PIN_NODE_LP=0`
+turns it off). It is not a separate backend kind: the factory still creates
+one `HighsLpBackend` per instance, and selecting `highs-upstream` or `cplex`
+removes the specialised solver from every site, the face LP included. A
+distinct kind would have duplicated the adapter, because the engine depends
+on the native solver for its bootstrap (a native optimum seeds it), its
+fallback and the queries it does not serve. This section is the interface
+contract of that route; the adapter's mechanics (which requests the engine
+accepts, seeding, the edit log, kept starts, the effort charge, the report)
+are in [pin_node_lp.md](pin_node_lp.md), the engine's own contract in
+[pin_engine_design.md](pin_engine_design.md).
+
+**Contract for callers.**
+
+- **Hints choose, never change, the result.** A request reaches the
+  specialised solver only through its hints: `kLpHintBilevelPairTree`
+  (pair-tree nodes and their separation re-solves) and `kLpHintComplProbe`
+  go to the node route, `kLpHintBilevelCleanup` (with the class marker
+  `kLpHintFaceLp` for the face LP) to the cleanup lane. Which contexts set
+  which hint, with their switches, is tabulated in
+  [pin_node_lp.md](pin_node_lp.md#13-routes-and-selection). Any request the
+  route does not take is solved natively; unknown hints are ignored, as for
+  every hint.
+- **Results.** A routed answer is one of Optimal, ObjectiveCutoff (verified
+  Lagrangian bound), Infeasible (verified Farkas ray; `getFarkasRay`
+  returns it), IterationLimit, TimeLimit, with a valid basis; the result
+  contract is the native one, certificates included.
+- **Fallback in the same call.** When the specialised solver declines, the
+  request is solved natively in the same `solve()`, warm from its basis;
+  `LpSolveResult::route` is then `kStandardAfterDecline`. Iteration and
+  time budgets are not reset: the declined attempt's pivots and time are
+  deducted first, and the result's `simplex_iterations`, `work` and
+  `seconds` include both parts. Requests with a finite work limit or work
+  deadline are not routed.
+- **Effort.** `effort()` stays in native ticks: native work plus the
+  specialised solver's charged work, clamped to the adapter's native ticks
+  per iteration ([pin_node_lp.md](pin_node_lp.md#48-effort-charge)).
+- **Capabilities** are the same with and without the route. Tableau and
+  basis queries (`basicHeader`, `basisInverseRow`, `tableauRow`,
+  `tableauColumn`) are served from the specialised solver's factor while
+  its state is current; it exports no edge weights; raw `Highs` access
+  first synchronises the native state (mutable access drops the
+  specialised solver's state and checkpoints).
+- **State.** The specialised solver's states, checkpoint cache and basis
+  tags (carried in the `LpBasis` payload slot under
+  `payload_backend = kHiGHS`) are private to the adapter. `clone()` copies
+  the route switches, never state; concurrent instances share nothing.
+
+**Neutral surface** (`LpSolverInterface`; every entry has a default, so
+other backends behave as before):
+
+| surface | meaning | default (any backend) |
+|---|---|---|
+| `LpSolveResult::route` | `kStandard`, `kSpecialised` (the hinted solver answered), `kStandardAfterDecline` | `kStandard` |
+| `routesHints(hints)` | solves carrying all these hints may be answered by a specialised solver (the route is configured on), so a caller may skip a route's bookkeeping | `false` |
+| `saveIterateForHints(hints)` | `saveIterate()` held by the solver that answers `hints`; seeds it from the last native optimum if needed | `kWarning`, nothing saved |
+| `hintedIterateSaved()` | that checkpoint is still held (edits that invalidate it, raw access or a reload drop it) | `false` |
+| `leaveHintedRoute()` | the caller stops hinting; the next solve continues from the standard solver's own iterate (no basis hand-over); a hinted checkpoint stays | no-op |
+| `deferDualExport()` | the caller reads the primal values of the last solve and may not read its duals; a lazy backend may postpone the dual export to the first `colDuals()` / `rowDuals()`, which return what an immediate export would have | no-op |
+| `keepStart(tag)` | a later `preferStart` may name the state this tag (`LpStartTag`, from the basis) came from; the backend may keep it and may set `tag.holder`, after which the state is released once every copy of the tag is gone | no-op |
+| `releaseStart(tag)` | the node that named the state is gone | no-op |
+| `preferStart(tag)` | the next node solve may start from the named state if the backend still holds it and judges it the better start; that solve ends the keep | no-op |
+| `retainedBytes()` | bytes of solver state retained for later solves (checkpoint caches, kept starts), each shared object once; readable from another thread | `0` |
+
+The start calls choose starts only: they never change what is optimal,
+though on a degenerate LP another start may end at another optimal basis.
+`HighsMipSolverData::memoryStop` adds `retainedBytes()` over the workers'
+LPs to the open-node estimate it compares with `mip_max_tree_memory`.
+
+**Callers.** The complementarity probe uses the hinted checkpoint for its
+pass base, `route` for its engine-side bookkeeping and `leaveHintedRoute`
+for the wall-mode route guard (`HighsLpRelaxation::pinProbe*`,
+`ProbeRouteGuard`): probing policy expressed on the neutral surface, which
+on a backend without a route reduces to the native warm chain.
+`HighsLpRelaxation::pinProbeEnabled` reads the selected backend
+(`lpBackendFromOptions`) before the environment switches, so on
+`highs-upstream` or `cplex` the probe route and its mechanics are off
+without any environment setting
+([inventory](solver_options.md#engine-choice-vs-search-policy-audit-item-7-2026-10-23)).
+The search keeps an `LpStartTag` per open node (`HighsNodeQueue`) and calls
+the start functions at branching, queueing, pruning and take-up. No caller
+downcasts to control the specialised solver; the remaining
+`HighsLpBackend::from()` uses in the MIP layer are the set-up calls listed
+above and the node-LP trace (`HBS_NODE_LP_TRACE`, `HBS_NODE_LP_TRACE_PROBE`).
+The face LP of the branching-point strategy is an `LpSolverInterface` of the
+selected backend with no raw-`Highs` path; it gets the MIP's remaining time
+and the relaxation's remaining work deadline on every solve.
 
 ## Pristine upstream backend
 
