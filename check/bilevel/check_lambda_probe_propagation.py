@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """Prove the probe-propagation speedups fire and keep solves bit-identical.
 
-HBS_PROP_ROW_SKIP (range pre-test in propagateRowUpper/Lower, with its
+The row pre-test (range pre-test in propagateRowUpper/Lower, with its
 relative-improvement clause and the pre-test of a one-infinity side's
-infinite entry), HBS_PROP_FUSED_CAPACITY (capacity threshold computed in the
-propagation scan) and HBS_LAMBDA_PROBE_DUAL_FIRST (activity-free candidate
-pre-filter of the lambda-side probe) only skip work whose result is known.
-Full solves with all gates on (default), each gate off, all off and the two
-shadows must agree on status, bounds, nodes, LP iterations, synthetic ticks
-and every HBS_LAMBDA_PROBE_STATS decision counter including the probe
-fingerprint.  The shadows scan the two sides of a row separately, so they
-also check that the one-scan propagateRowBoth gives the same deductions.
-The shadows must report checks and no mismatch, the pre-tests must skip
-entries, the pre-filter must rule out pairs, and the probe must have pinned
-on the first instance.  A plain MIP solved with the `highs` binary checks the shared
+infinite entry), the fused capacity threshold (computed in the propagation
+scan) and the lambda-side probe's activity-free candidate pre-filter only
+skip work whose result is known.  Default solves and the two shadows
+(HBS_PROP_ROW_SKIP_SHADOW evaluates the pre-tests without skipping,
+HBS_PROP_FUSED_CAPACITY_SHADOW recomputes every fused threshold) must agree
+on status, bounds, nodes, LP iterations, synthetic ticks and every
+HBS_LAMBDA_PROBE_STATS decision counter including the probe fingerprint.
+The shadows scan the two sides of a row separately, so they also check that
+the one-scan propagateRowBoth gives the same deductions.  The shadows must
+report checks and no mismatch, the pre-tests must skip entries, the
+pre-filter must rule out pairs, and the probe must have pinned on the first
+instance.  A plain MIP solved with the `highs` binary checks the shared
 propagation path outside the bilevel layer.
 
 usage: check_lambda_probe_propagation.py <highs-bilevel> <highs> \
@@ -26,20 +27,15 @@ import sys
 from pathlib import Path
 
 solver, highs, root, plain_mip = sys.argv[1:5]
-GATES = ("HBS_PROP_ROW_SKIP", "HBS_PROP_FUSED_CAPACITY",
-         "HBS_LAMBDA_PROBE_DUAL_FIRST")
 base_env = {k: v for k, v in os.environ.items()
             if not k.startswith("HBS_PROP_") and not k.startswith("HBS_LAMBDA_PROBE")}
 base_env["HBS_LAMBDA_PROBE_STATS"] = "1"
 
 ARMS = {
     "on": {},
-    "all-off": {g: "0" for g in GATES},
     "row-skip-shadow": {"HBS_PROP_ROW_SKIP_SHADOW": "1"},
     "fused-capacity-shadow": {"HBS_PROP_FUSED_CAPACITY_SHADOW": "1"},
 }
-for g in GATES:
-    ARMS[g.lower() + "-off"] = {g: "0"}
 
 
 def run(args, extra):
@@ -107,14 +103,12 @@ for rel, mode, needs_pins in cases:
         on = texts["on"]
         assert counter(on, "lambda-probe-stats", "pins") > 0, on
         assert counter(on, "lambda-probe-stats", "prefiltered") > 0, on
-        off = texts["hbs_lambda_probe_dual_first-off"]
-        assert counter(off, "lambda-probe-stats", "prefiltered") == 0, off
     print(f"{Path(rel).name} ({mode}): {ref}")
 
 PLAIN_FIELDS = ("Status", "Primal bound", "Dual bound", "Nodes",
                 "LP iterations", "Synthetic ticks")
 plain = {arm: run([highs, plain_mip], env)
-         for arm, env in (("on", {}), ("all-off", {g: "0" for g in GATES}),
+         for arm, env in (("on", {}),
                           ("row-skip-shadow", ARMS["row-skip-shadow"]),
                           ("fused-capacity-shadow",
                            ARMS["fused-capacity-shadow"]))}

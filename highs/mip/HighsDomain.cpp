@@ -1488,7 +1488,7 @@ double HighsDomain::adjustedLb(HighsInt col, HighsCDouble boundVal,
   return bound;
 }
 
-// HBS_PROP_ROW_SKIP -- the range pre-test of propagateRowUpper/Lower.  With
+// The range pre-test of propagateRowUpper/Lower.  With
 // no infinite contribution, entry j of a row with slack S (rhs minus minimal
 // activity for the upper side, maximal activity minus lhs for the lower side)
 // can only move its column's bound by S / |a_j|, from the bound that gives
@@ -1516,14 +1516,15 @@ struct PropRowSkipShadow {
             (long long)mismatches.load());
   }
 };
+// kOff marks a side that has no pre-test (more than one infinite
+// contribution, or the other kind of side); the process-wide mode is kOn,
+// or kShadow under HBS_PROP_ROW_SKIP_SHADOW.
 enum class PropRowSkip { kOff, kOn, kShadow };
 PropRowSkip propRowSkipMode() {
   static const PropRowSkip mode =
       highs::bilevel::util::hbs_env_on("HBS_PROP_ROW_SKIP_SHADOW", false)
           ? PropRowSkip::kShadow
-      : highs::bilevel::util::hbs_env_on("HBS_PROP_ROW_SKIP", true)
-          ? PropRowSkip::kOn
-          : PropRowSkip::kOff;
+          : PropRowSkip::kOn;
   return mode;
 }
 PropRowSkipShadow& propRowSkipShadow() {
@@ -1616,7 +1617,7 @@ inline bool propRowInfEntryCannotTighten(bool upper, double side, double act,
 }
 }  // namespace
 
-// HBS_PROP_FUSED_CAPACITY -- a model row that propagate() scans with
+// Fused capacity threshold -- a model row that propagate() scans with
 // propagateRowUpper / propagateRowLower then rescans in
 // recomputeCapacityThreshold, with the same column bounds (the scans are
 // const; their deductions are applied afterwards).  The first full scan
@@ -1626,15 +1627,10 @@ inline bool propRowInfEntryCannotTighten(bool upper, double side, double act,
 // the separate pass.  HBS_PROP_FUSED_CAPACITY_SHADOW recomputes the threshold
 // after every fused scan, keeps the recomputed value and counts bitwise
 // differences.
-enum class PropFusedCapacity { kOff, kOn, kShadow };
-PropFusedCapacity propFusedCapacityMode() {
-  static const PropFusedCapacity mode =
-      highs::bilevel::util::hbs_env_on("HBS_PROP_FUSED_CAPACITY_SHADOW", false)
-          ? PropFusedCapacity::kShadow
-      : highs::bilevel::util::hbs_env_on("HBS_PROP_FUSED_CAPACITY", true)
-          ? PropFusedCapacity::kOn
-          : PropFusedCapacity::kOff;
-  return mode;
+bool propFusedCapacityShadowOn() {
+  static const bool on =
+      highs::bilevel::util::hbs_env_on("HBS_PROP_FUSED_CAPACITY_SHADOW", false);
+  return on;
 }
 struct PropFusedCapacityShadow {
   std::atomic<int64_t> checks{0}, mismatches{0};
@@ -1675,7 +1671,7 @@ HighsInt HighsDomain::propagateRowUpper(const HighsInt* Rindex,
   const double skipeps = mipsolver->mipdata_->epsilon;
   for (HighsInt i = 0; i != Rlen; ++i) {
     if (capacity) {
-      // recomputeCapacityThreshold's loop body, fused (see HBS_PROP_FUSED_CAPACITY)
+      // recomputeCapacityThreshold's loop body, fused (see propagate())
       const double lb = col_lower_[Rindex[i]], ub = col_upper_[Rindex[i]];
       if (ub != lb) {
         const double threshold =
@@ -1777,7 +1773,7 @@ HighsInt HighsDomain::propagateRowLower(const HighsInt* Rindex,
   const double skipeps = mipsolver->mipdata_->epsilon;
   for (HighsInt i = 0; i != Rlen; ++i) {
     if (capacity) {
-      // recomputeCapacityThreshold's loop body, fused (see HBS_PROP_FUSED_CAPACITY)
+      // recomputeCapacityThreshold's loop body, fused (see propagate())
       const double lb = col_lower_[Rindex[i]], ub = col_upper_[Rindex[i]];
       if (ub != lb) {
         const double threshold =
@@ -1877,12 +1873,11 @@ void HighsDomain::propagateRowBoth(
   const double captol = mipsolver->mipdata_->feastol;
   const double feastol = mipsolver->mipdata_->feastol;
   double cap = -captol;
-  const PropRowSkip mode = propRowSkipMode();
-  assert(mode != PropRowSkip::kShadow);
-  const bool skipup = ninfmin == 0 && mode == PropRowSkip::kOn;
-  const bool skiplo = ninfmax == 0 && mode == PropRowSkip::kOn;
-  const bool infskipup = ninfmin == 1 && mode == PropRowSkip::kOn;
-  const bool infskiplo = ninfmax == 1 && mode == PropRowSkip::kOn;
+  assert(propRowSkipMode() == PropRowSkip::kOn);
+  const bool skipup = ninfmin == 0;
+  const bool skiplo = ninfmax == 0;
+  const bool infskipup = ninfmin == 1;
+  const bool infskiplo = ninfmax == 1;
   const double upslack = Rupper - double(minactivity);
   const double upmargin =
       kPropRowSkipRel * (std::fabs(Rupper) + std::fabs(double(minactivity)));
@@ -3510,7 +3505,7 @@ bool HighsDomain::propagate() {
         // which need the separate per-side scans.
         const bool propRowBoth =
             propRowSkipMode() != PropRowSkip::kShadow &&
-            propFusedCapacityMode() != PropFusedCapacity::kShadow;
+            !propFusedCapacityShadowOn();
         auto propagateIndex = [&](HighsInt k) {
           HighsInt i = propagateinds[k];
           HighsInt start = mipsolver->mipdata_->ARstart_[i];
@@ -3526,9 +3521,8 @@ bool HighsDomain::propagate() {
                               propRowNumChangedBounds_[k].second))
             return;
           bool recomputeCapThreshold = false;
-          // HBS_PROP_FUSED_CAPACITY: the first full scan of the row below
-          // also computes its capacity threshold
-          const bool fuse = propFusedCapacityMode() != PropFusedCapacity::kOff;
+          // The first full scan of the row below also computes its capacity
+          // threshold
           double fusedcap = 0.0;
           bool havecap = false;
 
@@ -3556,17 +3550,14 @@ bool HighsDomain::propagate() {
                                activitymaxinf_[i], &changedbounds[2 * start],
                                propRowNumChangedBounds_[k].first,
                                propRowNumChangedBounds_[k].second,
-                               fuse ? &fusedcap : nullptr);
-              if (fuse)
-                capacityThreshold_[i] = fusedcap;
-              else
-                recomputeCapacityThreshold(i);
+                               &fusedcap);
+              capacityThreshold_[i] = fusedcap;
               return;
             }
           }
           if (doupper) {
             activitymin_[i].renormalize();
-            const bool cap = fuse && activitymininf_[i] <= 1;
+            const bool cap = activitymininf_[i] <= 1;
             propRowNumChangedBounds_[k].first = propagateRowUpper(
                 Rindex, Rvalue, Rlen, row_upper_[i], activitymin_[i],
                 activitymininf_[i], &changedbounds[2 * start],
@@ -3580,7 +3571,7 @@ bool HighsDomain::propagate() {
               (activitymininf_[i] != 0 ||
                activitymin_[i] < row_lower_[i] - mipsolver->mipdata_->feastol)) {
             activitymax_[i].renormalize();
-            const bool cap = fuse && !havecap && activitymaxinf_[i] <= 1;
+            const bool cap = !havecap && activitymaxinf_[i] <= 1;
             propRowNumChangedBounds_[k].second = propagateRowLower(
                 Rindex, Rvalue, Rlen, row_lower_[i], activitymax_[i],
                 activitymaxinf_[i],
@@ -3594,7 +3585,7 @@ bool HighsDomain::propagate() {
           if (recomputeCapThreshold) {
             if (!havecap) {
               recomputeCapacityThreshold(i);
-            } else if (propFusedCapacityMode() == PropFusedCapacity::kShadow) {
+            } else if (propFusedCapacityShadowOn()) {
               recomputeCapacityThreshold(i);
               propFusedCapacityShadowCheck(fusedcap, capacityThreshold_[i]);
             } else {

@@ -76,19 +76,14 @@ void HighsLambdaProbe::build(const HighsMipSolverData& mipdata) {
   ++generation;
 }
 
-// HBS_LAMBDA_PROBE_DUAL_FIRST (default on): the candidate scan tests the
-// conditions that need no row activity first -- the clamped dual value, the
-// dual column's upper bound and whether the pair's primal side is still open
-// in the node -- and evaluates complementarityPairValue (for a row pair a pass
-// over the row) only for pairs that pass them.  Every condition is a skip,
-// so the candidate list, its order and the one work unit per pair scanned are
-// those of the full scan.
-static bool lambdaProbeDualFirst() {
-  static const bool on =
-      highs::bilevel::util::hbs_env_on("HBS_LAMBDA_PROBE_DUAL_FIRST", true);
-  return on;
-}
-
+// Dual-side pre-filter: the candidate scan tests the conditions that need no
+// row activity first -- the clamped dual value, the dual column's upper bound
+// and whether the pair's primal side is still open in the node -- and
+// evaluates complementarityPairValue (for a row pair a pass over the row)
+// only for pairs that pass them.  Every condition is a skip, so the candidate
+// list, its order and the one work unit per pair scanned are those of the
+// full scan.
+//
 // When pair i is certainly not a candidate, judged without its primal
 // residual: the same values complementarityPairValue (clamped to localdom)
 // would report, for indices that function accepts.  kEvaluate means
@@ -252,12 +247,11 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   const HighsLp& model = *md.mipsolver.model_;
   const HighsInt np = md.numComplementarityPairs();
   std::vector<std::pair<HighsInt, HighsInt>> cand;  // (pair, dual column)
-  const bool dual_first = lambdaProbeDualFirst();
   // A node whose domain is the last scan's plus later (tightening)
   // stack entries skips the pairs that scan ruled out by a tightness rule:
   // they are ruled out here again, so the candidates and their order are
   // those of the full scan.
-  const bool scan_open = dual_first && worker.open_pairs_valid &&
+  const bool scan_open = worker.open_pairs_valid &&
                          localdom.stackWatchIntact();
   const HighsInt nscan =
       scan_open ? (HighsInt)worker.open_pairs.size() : np;
@@ -266,19 +260,17 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   if (!scan_open) worker.open_pairs.clear();
   for (HighsInt k = 0; k < nscan; ++k) {
     const HighsInt i = scan_open ? worker.open_pairs[k] : k;
-    if (dual_first) {
-      const DualSideVerdict v =
-          dualSideRulesOut(model, i, sol, localdom, feastol);
-      if (v != kRuledOutTight) {
-        if (scan_open)
-          worker.open_pairs[nopen++] = i;  // compacted in place (nopen <= k)
-        else
-          worker.open_pairs.push_back(i);
-      }
-      if (v != kEvaluate) {
-        ++prefiltered;
-        continue;
-      }
+    const DualSideVerdict v =
+        dualSideRulesOut(model, i, sol, localdom, feastol);
+    if (v != kRuledOutTight) {
+      if (scan_open)
+        worker.open_pairs[nopen++] = i;  // compacted in place (nopen <= k)
+      else
+        worker.open_pairs.push_back(i);
+    }
+    if (v != kEvaluate) {
+      ++prefiltered;
+      continue;
     }
     const auto pv = md.complementarityPairValue(i, sol, &localdom);
     if (!pv.valid || pv.dual_col < 0) continue;
@@ -302,10 +294,8 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     cand.emplace_back(i, pv.dual_col);
   }
   if (scan_open) worker.open_pairs.resize(nopen);
-  if (dual_first) {
-    worker.open_pairs_valid = true;
-    localdom.watchStack();
-  }
+  worker.open_pairs_valid = true;
+  localdom.watchStack();
   if (stats)
     stats->prefiltered.fetch_add(prefiltered, std::memory_order_relaxed);
 
