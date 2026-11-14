@@ -699,12 +699,12 @@ void parentStartWrongSign() {
 }
 
 // R114 kept budget (PinStartStore::keptBudget): 32 MiB before the first
-// parent trigger, doubled each time the trigger count doubles, 512 MiB from
-// the eighth trigger on.
+// parent trigger, doubled each time the trigger count doubles, capped at
+// 1024 MiB (R123) from the sixteenth trigger on.
 void keptBudgetGrowth() {
   const size_t mib=size_t(1)<<20;
-  const int64_t triggers[]={0,1,2,3,4,7,8,15,1000000};
-  const size_t budget[]={32,64,128,128,256,256,512,512,512};
+  const int64_t triggers[]={0,1,2,3,4,7,8,15,16,31,1000000};
+  const size_t budget[]={32,64,128,128,256,256,512,512,1024,1024,1024};
   for (size_t k=0;k<sizeof(triggers)/sizeof(triggers[0]);++k)
     check(PinStartStore::keptBudget(triggers[k])==budget[k]*mib,
           "kept budget after "+std::to_string(triggers[k])+" triggers");
