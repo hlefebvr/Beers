@@ -39,9 +39,9 @@ numbers quoted here are the record.
   (total 1.221 / 1.279); solved 139 / 155 and 243 / 264; 0 stop-the-line;
   previous ON / this ON B&B 1.032 / 1.020, previous OFF / this OFF 1.049 /
   1.029 (the landing base and R110's link flag speed up both arms).
-- **Bounds.** Kept-state budget 512 MiB of honest bytes (since R114 grown
-  from 32 MiB with the parent triggers; cap 1024 MiB since R123, not yet
-  through a campaign); checkpoint cache
+- **Bounds.** Kept-state budget of honest bytes, grown from 32 MiB with
+  the parent triggers (R114) up to a cap of 1024 MiB (R123, not yet
+  through a campaign; 512 MiB in the accepted campaign); checkpoint cache
   max(64 MiB, min(1 GiB, 256 x the largest entry)); both charged to
   `mip_max_tree_memory` through `retainedBytes()`.
 - **Knobs.** 78 environment names (R106: 68 deleted, 78 kept with a reason;
