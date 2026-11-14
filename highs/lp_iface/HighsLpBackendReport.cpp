@@ -253,6 +253,7 @@ void HighsLpBackend::reportPin() {
       .mb("retained_peak_mb", double(st.retained_peak))
       .mb("cache_peak_mb", double(st.cache_bytes_peak))
       .mb("kept_peak_mb", double(st.kept_bytes_peak))
+      .mb("kept_budget_mb", double(st.kept_budget))
       .i("peak_epochs", st.retained_epochs)
       .i("peak_tables", st.retained_tables)
       .i("kept_dead", st.kept_dead)

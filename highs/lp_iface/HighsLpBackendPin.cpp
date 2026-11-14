@@ -87,6 +87,7 @@ void HighsLpBackend::PinRoute::parentStart() {
       wrong == 0)
     return;
   ++stats.parent_triggers;
+  store.noteTrigger();
   stats.parent_wrong += wrong;
   if (!parentState || parentState == live) return;
   // Also on another row set: the activation reconciles the rows.

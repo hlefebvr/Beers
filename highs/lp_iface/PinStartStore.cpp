@@ -5,6 +5,13 @@
 #include <algorithm>
 #include <chrono>
 
+size_t PinStartStore::keptBudget(int64_t triggers) {
+  const size_t cap = kKeptBytes;
+  size_t budget = kKeptFloorBytes;
+  for (int64_t t = triggers; t > 0 && budget < cap; t >>= 1) budget *= 2;
+  return std::min(budget, cap);
+}
+
 void PinStartStore::insert() {
   uint8_t tier = 0;
   uint64_t serial = 0;
@@ -236,7 +243,7 @@ void PinStartStore::trimKept() {
   // released (PinEngine::startBytes, not a full checkpoint with full export
   // buffers); then the periodic honest check.
   const size_t cap =
-      std::max<size_t>(1, kKeptBytes / pinlp::PinEngine::startBytes(*ws_));
+      std::max<size_t>(1, kept_budget_ / pinlp::PinEngine::startBytes(*ws_));
   while (kept_.size() > cap && evictOldestKept()) {
   }
   memCheck(false);
@@ -354,7 +361,8 @@ void PinStartStore::memCheck(bool force) {
   // in the same round, so a check under pressure costs one recount more
   // than its first.  Without released states to measure, the round evicts
   // at the average entry size.
-  while (kept_bytes > kKeptBytes && !kept_.empty()) {
+  const size_t budget = kept_budget_;
+  while (kept_bytes > budget && !kept_.empty()) {
     const size_t heavy = kept_heavy_count_, lean = kept_lean_count_;
     const size_t released = heavy ? releaseKept() : 0;
     size_t n = 0;
@@ -365,10 +373,10 @@ void PinStartStore::memCheck(bool force) {
           kept_lean_bytes_ +
           (heavy ? heavyBytes / heavy * (heavy - released) : 0) +
           released * per;
-      if (estimate > kKeptBytes) n = (estimate - kKeptBytes + per - 1) / per;
+      if (estimate > budget) n = (estimate - budget + per - 1) / per;
     } else if (!released) {
       const size_t per = std::max<size_t>(1, kept_bytes / kept_.size());
-      n = (kept_bytes - kKeptBytes + per - 1) / per;
+      n = (kept_bytes - budget + per - 1) / per;
     }  // else the first releases: recount to measure a released state
     bool any = released > 0;
     while (n-- > 0 && evictOldestKept()) any = true;
