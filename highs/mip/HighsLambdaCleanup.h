@@ -151,6 +151,22 @@ struct HighsLambdaCleanupWorker {
   // element type lives in HighsMipSolverData.h, which includes this header.
   struct Scratch;
   std::unique_ptr<Scratch> scratch;
+  // HBS_LAMBDA_CLEANUP_TRACE capture (see HighsLambdaCleanup.cpp): this
+  // worker's id in the trace (-1 before its first traced build), the tree
+  // depth of the node the next run() call serves (set by the caller; -1 =
+  // no tree node, e.g. the root overlay), and the trace call ids of the
+  // nearest recorded ancestors by depth (parent keying).
+  int trace_id = -1;
+  int trace_depth = -1;
+  int64_t trace_calls = 0;
+  // Trace call id of the last traced run() (for the caller's 'Q' outcome
+  // record), -1 when the last run() wrote no record.
+  int64_t trace_last_call = -1;
+  // Simplex iterations of the node LP evaluation this run() serves (set by
+  // the caller; -1 = unknown, e.g. the root overlay).  Feeds the trace's 'N'
+  // record.
+  int64_t node_iters = -1;
+  std::vector<int64_t> trace_path;
   HighsLambdaCleanupWorker();
   ~HighsLambdaCleanupWorker();
 };
@@ -306,7 +322,7 @@ struct HighsLambdaCleanup {
     // Structure not built, no raw-violated pair, or the LP failed to reach a
     // definitive status: caller proceeds with raw values.
     kFallback,
-    // cleaned_dual / cleaned_float are filled.
+    // cleaned_dual (and *cleaned_float when given) are filled.
     kCleaned,
     // The self-contained dual-completion system is infeasible under the
     // node's local domain (proven by a cold solve): the subtree holds no
@@ -316,10 +332,25 @@ struct HighsLambdaCleanup {
   };
 
   // Solve the cleanup LP at the node described by (sol, localdom).
+  // HBS_LAMBDA_CLEANUP_TRACE: the caller's outcome of the worker's last
+  // traced run() ('Q' record: pick changed by the cleaned duals, number of
+  // branching candidates).  No-op when tracing is off or the last run()
+  // wrote no record.
+  static void traceOutcome(HighsLambdaCleanupWorker& worker, bool changed,
+                           int64_t num_candidates);
+
+  // cleaned_float may be nullptr: the values then stay readable through
+  // cleanedFloat(worker) until the worker's next run().
   Result run(const HighsMipSolverData& mipdata, const HighsDomain& localdom,
              const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
              std::vector<double>& cleaned_dual,
-             std::vector<double>& cleaned_float);
+             std::vector<double>* cleaned_float);
+
+  // The cleanup LP's column values of the worker's last kCleaned run() (by
+  // cleanup column), without a copy; nullptr when the worker has no LP.
+  // Valid until the worker's next run() / repairAtFixedPrimal.
+  static const std::vector<double>* cleanedFloat(
+      const HighsLambdaCleanupWorker& worker);
 
   // ---------------------------------------------------------------------
   // Re-derive a candidate's DUALS at a fixed primal point.

@@ -109,6 +109,9 @@ class HighsSearch {
     double compl_sibling_branching_point;
     uint8_t skipDepthCount;
     uint8_t opensubtrees;
+    // The start the open second child will ask for (keepStart at
+    // branching; handed to the queued node, or released when popped).
+    LpStartTag kept;
 
     NodeData(double parentlb = -kHighsInf, double parentestimate = -kHighsInf,
              std::shared_ptr<const LpBasis> parentBasis = nullptr,
@@ -139,6 +142,9 @@ class HighsSearch {
   // λ-cleanup (HBS_LAMBDA_CLEANUP): this search's persistent cleanup LP.
   // Per-search so concurrent workers never share a solver instance.
   HighsLambdaCleanupWorker lambdaCleanupWorker_;
+  // Node LP iteration count at the start of the current node's evaluation
+  // (not reset by a lambda-probe re-evaluation); -1 before the first.
+  int64_t nodeEvalIters0_ = -1;
   // lambda-side node probing (HBS_LAMBDA_PROBE): this search's skip state.
   HighsLambdaProbeWorker lambdaProbeWorker_;
   // Complementarity pair branching (mip/HighsComplementarityBranching.h):
@@ -281,7 +287,8 @@ class HighsSearch {
   // the queue's path tree (queuePathCache_ remembers the segments of the
   // current stack).
   double queueLocalNode(HighsNodeQueue& nodequeue, double lower_bound,
-                        double estimate, HighsInt depth);
+                        double estimate, HighsInt depth,
+                        const LpStartTag& start);
   HighsNodeQueue::PathCache queuePathCache_;
   // branchings of the local stack this search cannot backtrack: those of the
   // node it installed (HighsNodeQueue::emplaceLocalNode's units)
@@ -290,6 +297,12 @@ class HighsSearch {
   void flushStatistics(HighsMipSolver& mipsolver);
 
   void installNode(HighsNodeQueue::OpenNode&& node);
+
+  // The start tag of a node set aside with this basis (its parent's): the
+  // parent's kept tag when the node is the parent's second child, else a
+  // new keep of the basis.
+  LpStartTag queuedStart(const LpBasis* basis, NodeData* parent);
+  void releaseKept(NodeData& node);
 
   void addInfeasibleConflict();
 

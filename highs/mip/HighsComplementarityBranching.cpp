@@ -1049,13 +1049,16 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // overlay here -- never the LP solution, pseudocosts, or the domain (see
   // HighsLambdaCleanup.h).
   HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
-  std::vector<double> lc_dual, lc_float;
+  std::vector<double> lc_dual;
   bool lc_ok = false;
   const std::vector<HighsMipSolverData::ComplementarityPairValue>* lc_pv = nullptr;
   if (lambdaCleanupEnabled() && lc.built &&
       point_cleanup != HighsComplBranchPoint::Cleanup::kSkip) {
+    lambdaCleanupWorker_.trace_depth = (int)getCurrentDepth();
+    lambdaCleanupWorker_.node_iters =
+        nodeEvalIters0_ >= 0 ? lp->getNumLpIterations() - nodeEvalIters0_ : -1;
     const HighsLambdaCleanup::Result lc_res =
-        lc.run(mipdata, localdom, sol, lambdaCleanupWorker_, lc_dual, lc_float);
+        lc.run(mipdata, localdom, sol, lambdaCleanupWorker_, lc_dual, nullptr);
     if (lc_res == HighsLambdaCleanup::Result::kInfeasiblePrune) {
       // The subtree's dual-completion system is empty under the current
       // local bounds (see HighsLambdaCleanup::run).  Those bounds include
@@ -1089,6 +1092,12 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
       // original-space feasibility, so a rejected overlay just falls
       // through to raw branching.
       std::vector<double> overlay(sol);
+      // The cleaned float values, read in place from the worker's LP (no
+      // LP call in between).
+      static const std::vector<double> kNoValues;
+      const std::vector<double>* lc_fp =
+          HighsLambdaCleanup::cleanedFloat(lambdaCleanupWorker_);
+      const std::vector<double>& lc_float = lc_fp ? *lc_fp : kNoValues;
       for (size_t c = 0; c < lc.float_cols.size(); ++c) {
         const HighsInt mc = lc.float_cols[c];
         if (mc >= 0 && mc < (HighsInt)overlay.size() && c < lc_float.size())
@@ -1220,6 +1229,9 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     ctx.strategy_point = solp != &rawsol;
     sel = state.policy->select(ctx);
     if (sel.cleanup_changed_pick) ++lc.picks_changed_;
+    HighsLambdaCleanup::traceOutcome(lambdaCleanupWorker_,
+                                     sel.cleanup_changed_pick,
+                                     (int64_t)candidates.size());
     const bool sel_ok =
         (sel.source == HighsComplBranchSelection::Source::kViolated &&
          sel.index >= 0 && sel.index < (HighsInt)candidates.size()) ||

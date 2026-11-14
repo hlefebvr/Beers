@@ -252,7 +252,8 @@ void putBounds(std::ostream& out, const std::vector<double>& lower,
   }
 }
 void getBounds(std::istream& in, Highs& solver, bool row,
-               HighsNodeLpReplayResult& result) {
+               HighsNodeLpReplayResult& result,
+               std::vector<HighsNodeLpReplayBoundEdit>* edits = nullptr) {
   const uint64_t n = getCount(in);
   std::vector<HighsInt> indices(n);
   std::vector<double> lower(n), upper(n);
@@ -265,6 +266,7 @@ void getBounds(std::istream& in, Highs& solver, bool row,
     indices[i] = HighsInt(index);
     lower[i] = getDouble(in); upper[i] = getDouble(in);
     ++result.bound_changes;
+    if (edits) edits->push_back({HighsInt(index), lower[i], upper[i]});
     if (row && lower[i] == upper[i] && old_lower[index] != old_upper[index])
       ++result.row_pins;
     if (lower[i] < old_lower[index] || upper[i] > old_upper[index])
@@ -817,7 +819,8 @@ void HighsNodeLpTrace::end(Highs& solver, HighsStatus call_status) {
 
 bool replayNodeLpTrace(const std::string& filename,
                        HighsNodeLpReplayResult& result, std::ostream& report,
-                       const bool ignore_time_limit) {
+                       const bool ignore_time_limit,
+                       HighsNodeLpReplayObserver* observer) {
   result = HighsNodeLpReplayResult();
   try {
     std::ifstream in(filename, std::ios::binary);
@@ -865,9 +868,13 @@ bool replayNodeLpTrace(const std::string& filename,
       const int64_t epoch_reason = getInt(in);
       require(epoch_reason >= 0 && epoch_reason <= 7, "invalid epoch reason");
       const bool epoch = epoch_reason != 0;
+      HighsNodeLpReplayRecord observed;
+      observed.serial = uint64_t(serial); observed.tree = tree;
+      observed.fast = fast; observed.epoch = epoch;
       if (epoch) {
         HighsLp model = getModel(in);
         skipMetadata(in);
+        if (observer) observer->onEpochModel(model);
         require(solver.clearModel() != HighsStatus::kError, "epoch reset failed");
         require(solver.passModel(model) != HighsStatus::kError, "epoch model rejected");
         ++result.epochs;
@@ -881,12 +888,15 @@ bool replayNodeLpTrace(const std::string& filename,
                        double(model.num_col_) : 0.0) << '\n';
       } else {
         require(sequence > 0, "first record must anchor an epoch");
-        getBounds(in, solver, false, result);
-        getBounds(in, solver, true, result);
+        getBounds(in, solver, false, result, &observed.col_edits);
+        getBounds(in, solver, true, result, &observed.row_edits);
       }
       const bool reinstall = getInt(in) != 0;
+      observed.reinstall = reinstall;
+      HighsBasis basis;
       if (reinstall) {
-        const HighsBasis basis = getBasis(in);
+        basis = getBasis(in);
+        observed.reinstalled_basis = &basis;
         if (!epoch && basis.valid) {
           const HighsBasis& resident = solver.getBasis();
           if (resident.valid && resident.col_status == basis.col_status &&
@@ -926,8 +936,13 @@ bool replayNodeLpTrace(const std::string& filename,
       const double expected_dual_sum = getDouble(in);
       const HighsNodeLpTiming captured_timing = getTiming(in, timing_version);
       require(getInt(in) == serial, "record footer mismatch");
+      observed.expected_call = int(expected_call);
+      observed.expected_status = int(expected_status);
+      observed.expected_objective = expected_objective;
+      observed.expected_iterations = expected_iterations;
       HighsNodeLpTiming timing;
       HighsStatus call;
+      if (observer) observer->beforeSolve(observed, solver);
       const auto t0 = std::chrono::steady_clock::now();
       const double cpu0 = threadCpuSeconds();
       {
@@ -937,6 +952,7 @@ bool replayNodeLpTrace(const std::string& filename,
       const double cpu = threadCpuSeconds() - cpu0;
       const double elapsed = std::chrono::duration<double>(
           std::chrono::steady_clock::now() - t0).count();
+      if (observer) observer->afterSolve(observed, solver, call, elapsed);
       auto& group = tree ? (epoch ? result.tree_anchor :
                            reinstall ? result.tree_restore : result.tree_warm)
                          : result.auxiliary;

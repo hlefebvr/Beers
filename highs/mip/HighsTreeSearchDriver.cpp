@@ -602,7 +602,15 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
       DrvTimer _dts(_drv_prof, timer_, mipdata_->drv_sepa_separate_time_);
       if (!mipdata_->parallelLockActive())
         profiling_->start(kMipClockNodeSearchSeparation);
-      worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
+      {
+        // The node's separation re-solves on the node engine.
+        struct SepaScope {
+          HighsLpRelaxation& lp;
+          explicit SepaScope(HighsLpRelaxation& l) : lp(l) { lp.setPinSepaContext(true); }
+          ~SepaScope() { lp.setPinSepaContext(false); }
+        } sepa_scope(worker.getLpRelaxation());
+        worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
+      }
       if (!mipdata_->parallelLockActive())
         profiling_->stop(kMipClockNodeSearchSeparation);
     } else {
@@ -965,7 +973,7 @@ bool HighsTreeSearchDriver::run() {
             std::move(worker.nodequeue.popBestNode());
         mipdata_->nodequeue.emplaceNode(
             std::move(node.domchgstack), std::move(node.branchings),
-            node.lower_bound, node.estimate, node.depth);
+            node.lower_bound, node.estimate, node.depth, std::move(node.start));
       }
       profiling_->stop(kMipClockOpenNodesToQueue0);
       worker.search_ptr_->flushStatistics(mip_);
@@ -1226,7 +1234,7 @@ bool HighsTreeSearchDriver::run() {
         HighsNodeQueue::OpenNode n(live.popBestNode());
         st.pub[i]->emplaceNode(std::move(n.domchgstack),
                                std::move(n.branchings), n.lower_bound,
-                               n.estimate, n.depth);
+                               n.estimate, n.depth, std::move(n.start));
       }
       st.pubcount[i] = st.pub[i]->numActiveNodes();
     };
@@ -1565,7 +1573,7 @@ bool HighsTreeSearchDriver::run() {
           HighsNodeQueue::OpenNode n(st.pub[i]->popBestNode());
           mipdata_->nodequeue.emplaceNode(std::move(n.domchgstack),
                                           std::move(n.branchings), n.lower_bound,
-                                          n.estimate, n.depth);
+                                          n.estimate, n.depth, std::move(n.start));
         }
       }
       mipdata_->display_open_nodes_override_ = -1;

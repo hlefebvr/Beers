@@ -73,10 +73,42 @@ struct HighsNodeLpReplayResult {
   HighsNodeLpReplayGroup auxiliary;
 };
 
+// Optional diagnostic hooks into the replay loop (e.g. app/PinTraceBases.cpp).
+// They run outside the timed solve; the default null observer changes nothing.
+struct HighsNodeLpReplayBoundEdit {
+  HighsInt index;
+  double lower, upper;
+};
+struct HighsNodeLpReplayRecord {
+  uint64_t serial = 0;
+  bool tree = false, fast = false, epoch = false, reinstall = false;
+  const HighsBasis* reinstalled_basis = nullptr;  // trace basis, if reinstall
+  // Outcome recorded at capture (the replay may legitimately differ).
+  int expected_call = 0, expected_status = 0;
+  double expected_objective = 0;
+  int64_t expected_iterations = 0;
+  std::vector<HighsNodeLpReplayBoundEdit> col_edits, row_edits;
+};
+class HighsNodeLpReplayObserver {
+ public:
+  virtual ~HighsNodeLpReplayObserver() {}
+  // Epoch model as read from the trace (before it is passed to the solver).
+  virtual void onEpochModel(const HighsLp& model) { (void)model; }
+  // Called immediately before the native solve; solver holds the incoming basis.
+  virtual void beforeSolve(const HighsNodeLpReplayRecord& record, Highs& solver) {
+    (void)record; (void)solver;
+  }
+  virtual void afterSolve(const HighsNodeLpReplayRecord& record, Highs& solver,
+                          HighsStatus call, double wall_seconds) {
+    (void)record; (void)solver; (void)call; (void)wall_seconds;
+  }
+};
+
 // Returns false for malformed/incomplete streams and status/objective mismatches.
 // Parsing, updates, and basis installation are outside solve_seconds.
 bool replayNodeLpTrace(const std::string& filename,
                        HighsNodeLpReplayResult& result, std::ostream& report,
-                       bool ignore_time_limit = false);
+                       bool ignore_time_limit = false,
+                       HighsNodeLpReplayObserver* observer = nullptr);
 
 #endif

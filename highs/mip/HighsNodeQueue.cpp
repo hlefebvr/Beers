@@ -171,6 +171,13 @@ double HighsNodeQueue::link(int64_t node) {
   return treeweight;
 }
 
+// A node dropped without being taken up: its start tag goes with it, so a
+// state the LP backend kept for it (LpStartTag::holder) can be released.
+void HighsNodeQueue::unlinkPruned(int64_t node) {
+  unlink(node);
+  nodes[node].start = LpStartTag();
+}
+
 void HighsNodeQueue::unlink(int64_t node) {
   if (nodes[node].estimate == kHighsInf) {
     unlink_suboptimal(node);
@@ -246,7 +253,7 @@ void HighsNodeQueue::checkGlobalBounds(HighsInt col, double lb, double ub,
   for (int64_t delnode : delnodes) {
     if (nodes[delnode].estimate != kHighsInf)
       treeweight += std::ldexp(1.0, 1 - nodes[delnode].depth);
-    unlink(delnode);
+    unlinkPruned(delnode);
   }
 }
 
@@ -284,7 +291,7 @@ double HighsNodeQueue::pruneNode(int64_t nodeId) {
   double treeweight = nodes[nodeId].estimate != kHighsInf
                           ? std::ldexp(1.0, 1 - nodes[nodeId].depth)
                           : 0.0;
-  unlink(nodeId);
+  unlinkPruned(nodeId);
   return treeweight;
 }
 
@@ -323,7 +330,7 @@ double HighsNodeQueue::performBounding(double upper_limit) {
     while (maxLbNode != -1) {
       if (nodes[maxLbNode].lower_bound < upper_limit) break;
       int64_t next = suboptimalTree.predecessor(maxLbNode);
-      unlink(maxLbNode);
+      unlinkPruned(maxLbNode);
       maxLbNode = next;
     }
   }
@@ -332,7 +339,8 @@ double HighsNodeQueue::performBounding(double upper_limit) {
 }
 
 int64_t HighsNodeQueue::placeNode(double lower_bound, double estimate,
-                                  HighsInt depth, HighsInt stackSize) {
+                                  HighsInt depth, LpStartTag&& start,
+                                  HighsInt stackSize) {
   int64_t pos;
 
   assert(estimate != kHighsInf);
@@ -346,6 +354,7 @@ int64_t HighsNodeQueue::placeNode(double lower_bound, double estimate,
     nodes[pos] = OpenNode(lower_bound, estimate, depth, stackSize);
   }
 
+  nodes[pos].start = std::move(start);
   assert(nodes[pos].lower_bound == lower_bound);
   assert(nodes[pos].estimate == estimate);
   assert(nodes[pos].depth == depth);
@@ -356,12 +365,13 @@ int64_t HighsNodeQueue::placeNode(double lower_bound, double estimate,
 double HighsNodeQueue::emplaceNode(std::vector<HighsDomainChange>&& domchgs,
                                    std::vector<HighsInt>&& branchPositions,
                                    double lower_bound, double estimate,
-                                   HighsInt depth) {
+                                   HighsInt depth, LpStartTag start) {
   // A stack handed over whole (the root, a node moved between queues): one
   // segment without a parent.  Queued stacks are reduced, so no entry has
   // an earlier one on its side.
   const HighsInt n = domchgs.size();
-  const int64_t pos = placeNode(lower_bound, estimate, depth, n);
+  const int64_t pos =
+      placeNode(lower_bound, estimate, depth, std::move(start), n);
   int32_t seg = -1;
   if (n != 0) {
     seg = allocSegment(-1);
@@ -1274,7 +1284,7 @@ double HighsNodeQueue::emplaceLocalNode(HighsDomain& localdom,
                                         PathCache& cache,
                                         HighsInt frozenBranchings,
                                         double lower_bound, double estimate,
-                                        HighsInt depth) {
+                                        HighsInt depth, LpStartTag start) {
   const std::vector<HighsDomainChange>& stack = localdom.getDomainChangeStack();
   const std::vector<HighsInt>& bpos = localdom.getBranchingPositions();
   const HighsInt n = stack.size();
@@ -1365,7 +1375,8 @@ double HighsNodeQueue::emplaceLocalNode(HighsDomain& localdom,
   }
 
   const HighsInt stackSize = parent == -1 ? 0 : segs_[parent].redSize;
-  const int64_t pos = placeNode(lower_bound, estimate, depth, stackSize);
+  const int64_t pos =
+      placeNode(lower_bound, estimate, depth, std::move(start), stackSize);
   attachNode(pos, parent);
   const double treeweight = link(pos);
 

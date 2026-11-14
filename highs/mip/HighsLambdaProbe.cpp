@@ -34,7 +34,8 @@ namespace {
 struct LambdaProbeStats {
   std::atomic<int64_t> evals{0}, probed{0}, cand{0}, tier1{0}, shallow{0},
       deep{0}, refuted{0}, pins{0}, work{0}, nanos{0}, prefiltered{0},
-      survivor_skips{0};
+      survivor_skips{0}, deep_refuted{0}, gate_closes{0}, gate_opens{0},
+      closed_evals{0}, first_close_eval{-1}, first_deep_hit_eval{-1};
   std::atomic<uint64_t> fingerprint{1469598103934665603ull};
   void mix(uint64_t v) {
     uint64_t h = fingerprint.load(std::memory_order_relaxed);
@@ -46,14 +47,19 @@ struct LambdaProbeStats {
             "[lambda-probe-stats] evals %lld probed %lld candidates %lld "
             "tier1 %lld shallow %lld deep %lld refuted %lld pins %lld work "
             "%lld fingerprint %016llx time %.3f prefiltered %lld "
-            "survivor-skips %lld\n",
+            "survivor-skips %lld deep_refuted %lld gate_closes %lld "
+            "gate_opens %lld closed_evals %lld first_close_eval %lld "
+            "first_deep_hit_eval %lld\n",
             (long long)evals.load(), (long long)probed.load(),
             (long long)cand.load(), (long long)tier1.load(),
             (long long)shallow.load(), (long long)deep.load(),
             (long long)refuted.load(), (long long)pins.load(),
             (long long)work.load(), (unsigned long long)fingerprint.load(),
             1e-9 * (double)nanos.load(), (long long)prefiltered.load(),
-            (long long)survivor_skips.load());
+            (long long)survivor_skips.load(), (long long)deep_refuted.load(),
+            (long long)gate_closes.load(), (long long)gate_opens.load(),
+            (long long)closed_evals.load(), (long long)first_close_eval.load(),
+            (long long)first_deep_hit_eval.load());
   }
 };
 LambdaProbeStats* lambdaProbeStats() {
@@ -62,6 +68,13 @@ LambdaProbeStats* lambdaProbeStats() {
   if (!on) return nullptr;
   static LambdaProbeStats stats;
   return &stats;
+}
+// HBS_LAMBDA_PROBE_TRACE: one stderr line per probed evaluation (gate
+// state, candidates, deep probes and refutations, pins); print-only.
+bool lambdaProbeTrace() {
+  static const bool on =
+      highs::bilevel::util::hbs_env_on("HBS_LAMBDA_PROBE_TRACE", false);
+  return on;
 }
 }  // namespace
 
@@ -242,6 +255,23 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   const bool exploring = worker.evals % HighsLambdaProbeWorker::kExplore == 0;
   const bool gated = worker.yieldGated();
   if (gated && worker.evals % worker.explore_every != 0) return 0;
+  if (stats) {
+    // deep-gate trace (print-only): the gate's state at the start of each
+    // probed evaluation
+    const bool open = worker.deepWanted();
+    if (!open) stats->closed_evals.fetch_add(1, std::memory_order_relaxed);
+    if (worker.trace_seen && open != worker.trace_open) {
+      if (open)
+        stats->gate_opens.fetch_add(1, std::memory_order_relaxed);
+      else {
+        stats->gate_closes.fetch_add(1, std::memory_order_relaxed);
+        int64_t no = -1;
+        stats->first_close_eval.compare_exchange_strong(no, worker.evals);
+      }
+    }
+    worker.trace_seen = true;
+    worker.trace_open = open;
+  }
 
   const double feastol = md.feastol;
   const HighsLp& model = *md.mipsolver.model_;
@@ -313,6 +343,9 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     stats->prefiltered.fetch_add(prefiltered, std::memory_order_relaxed);
 
   const int64_t w0 = localdom.getScanWork();
+  const bool trace = lambdaProbeTrace();
+  const bool tr_open = trace && worker.deepWanted();
+  int64_t tr_deep = 0, tr_deep_ref = 0, tr_ref = 0;
   double explore_work = 0.0;
   // A probe propagates one round; a survivor continues to the fixpoint
   // while the deep gate is open, or within the exploring allowance.
@@ -336,7 +369,17 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
       const double dw = (double)(localdom.getScanWork() - wd);
       explore_work += dw;
       worker.recordDeep(dw, localdom.infeasible());
-      if (stats) stats->deep.fetch_add(1, std::memory_order_relaxed);
+      ++tr_deep;
+      if (localdom.infeasible()) ++tr_deep_ref;
+      if (stats) {
+        stats->deep.fetch_add(1, std::memory_order_relaxed);
+        if (localdom.infeasible()) {
+          stats->deep_refuted.fetch_add(1, std::memory_order_relaxed);
+          int64_t no = -1;
+          stats->first_deep_hit_eval.compare_exchange_strong(no,
+                                                             worker.evals);
+        }
+      }
     } else {
       localdom.clearPropagationQueues();
     }
@@ -381,6 +424,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
       const bool ref =
           refuted(HighsDomainChange(0.0, dc, HighsBoundType::kUpper));
       if (ref) {
+        ++tr_ref;
         if (stats) stats->refuted.fetch_add(1, std::memory_order_relaxed);
         topin.push_back(c.first);
       } else if (explore_work > ew0) {
@@ -421,6 +465,18 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     worker.last_pos = -1;
   }
   worker.work += (double)(localdom.getScanWork() - w0) + (double)np;
+  if (trace)
+    fprintf(stderr,
+            "[lambda-probe-trace] eval %lld depth %d open %d explore %d gated "
+            "%d cand %d tier1 %d refuted %lld deep %lld deep_refuted %lld "
+            "pins %d meanlp %.0f deep_spent %.0f lpwork %.0f hits %.3f\n",
+            (long long)worker.evals, (int)localdom.getBranchDepth(),
+            (int)tr_open, (int)exploring, (int)gated, (int)cand.size(),
+            (int)(topin.size() - tr_ref), (long long)tr_ref,
+            (long long)tr_deep, (long long)tr_deep_ref, (int)nfix,
+            worker.meanLpWork(), worker.deep_spent,
+            HighsLambdaProbeWorker::kWorkPerTick * worker.lp_ticks_all,
+            worker.deep_hits);
   if (stats) {
     stats->probed.fetch_add(1, std::memory_order_relaxed);
     stats->cand.fetch_add((int64_t)cand.size(), std::memory_order_relaxed);

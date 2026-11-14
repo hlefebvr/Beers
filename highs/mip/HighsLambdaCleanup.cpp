@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +23,7 @@
 #include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/LpSolverInterface.h"
 #include "mip/HighsDomain.h"
+#include "mip/HighsLambdaCleanupTrace.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 
@@ -71,6 +73,11 @@ static LpSolveRequest cleanupRequest(const HighsMipSolverData& mipdata,
                         mipdata.mipsolver.timer_.read());
   if (worker.clamp) request.work_deadline = worker.stop_tick;
   return request;
+}
+
+void HighsLambdaCleanup::traceOutcome(HighsLambdaCleanupWorker& worker,
+                                      bool changed, int64_t num_candidates) {
+  lambda_cleanup_trace::outcome(worker, changed, num_candidates);
 }
 
 // DEFAULT ON.  HBS_LAMBDA_CLEANUP=0 restores the un-cleaned pair scoring.
@@ -891,6 +898,17 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
     model.col_lower[c] = full.col_lower_[lc.float_cols[c]];
     model.col_upper[c] = full.col_upper_[lc.float_cols[c]];
   }
+  if (!elastic && lambda_cleanup_trace::enabled()) {
+    // HBS_LAMBDA_CLEANUP_TRACE: the build record, with the mixed rows the
+    // infeasibility probe frees.
+    std::vector<HighsInt> mixed;
+    for (HighsInt r = 0; r < m; ++r)
+      if (lc.rows[r].is_row_pair || !lc.rows[r].fixed_entries.empty()) mixed.push_back(r);
+    lambda_cleanup_trace::model(worker, (int64_t)lc.generation, model, iteration_limit, lc.rows_self_contained,
+                                mipdata.feastol, mixed);
+  }
+  // applied_cost restarts from the model's zeros: next weight pass in full;
+  // the applied row sides are the model's: next row update in full
   if (worker.scratch) {
     worker.scratch->w_full = true;
     worker.scratch->rows_valid = false;
@@ -913,9 +931,10 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
 HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     const HighsMipSolverData& mipdata, const HighsDomain& localdom,
     const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
-    std::vector<double>& cleaned_dual, std::vector<double>& cleaned_float) {
+    std::vector<double>& cleaned_dual, std::vector<double>* cleaned_float) {
   worker.scratch->pv_filled = false;
   worker.scratch->cand_ok = false;
+  worker.trace_last_call = -1;
   if (!built) return Result::kFallback;
   const double feastol = mipdata.feastol;
   const HighsInt numpairs = mipdata.numComplementarityPairs();
@@ -978,19 +997,35 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   }
   LpSolverInterface& lp = *worker.lp;
   const HighsInt n = (HighsInt)float_cols.size();
+  HighsLambdaCleanupWorker::Scratch& sc = *worker.scratch;
+  // HBS_LAMBDA_CLEANUP_TRACE (HighsLambdaCleanupTrace.h): this call's
+  // record, written once by the guard at every return.
+  lambda_cleanup_trace::Call trace;
+  if (lambda_cleanup_trace::enabled() && worker.trace_id >= 0)
+    trace.begin(worker, lp, pv, numpairs, pair_dual_col, feastol);
+  worker.trace_depth = -1;
+  auto traceEdits = [&](const char* tag, bool two) { trace.edits(tag, sc.idx, sc.v1, sc.v2, two); };
   // Send only the entries that changed since the last call, through the
   // interface's set-form edits (every backend).
   const bool profile = stats_on;
-  HighsLambdaCleanupWorker::Scratch& sc = *worker.scratch;
   if (profile) ++sparse_calls_;
   // Every solve is the backend's full solve with its final status checks
   // (Highs::run() on the HiGHS backend); only the edits before it differ.
-  auto solve = [&](LpStart start, LpSolveResult& out) -> LpReturn {
+  auto solve = [&](LpStart start, LpSolveResult& out,
+                   char kind) -> LpReturn {
     const double start_time = profile ? mipdata.mipsolver.timer_.read() : 0.0;
     if (profile) ++solve_calls_;
-    const LpReturn status =
-        lp.solve(cleanupRequest(mipdata, worker, start), out);
+    const auto wall0 = std::chrono::steady_clock::now();
+    LpSolveRequest request = cleanupRequest(mipdata, worker, start);
+    // run() reads statuses, objectives and column values only.
+    request.hints |= kLpHintBilevelCleanup | kLpHintNoQualityMeasures;
+    const LpReturn status = lp.solve(request, out);
     if (profile) solve_time_ += mipdata.mipsolver.timer_.read() - start_time;
+    if (trace.on)
+      trace.solve(kind, status, out,
+                  (long long)std::chrono::duration_cast<std::chrono::nanoseconds>(
+                      std::chrono::steady_clock::now() - wall0)
+                      .count());
     return status;
   };
   const double t_update = profile ? mipdata.mipsolver.timer_.read() : 0.0;
@@ -1061,6 +1096,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       bounds_changed_ += (int64_t)sc.idx.size();
       bounds_skipped_ += n - (int64_t)sc.idx.size();
     }
+    traceEdits("b", true);
     if (!sc.idx.empty())
       lp_desc_ok &= lp.changeColBounds((LpIndex)sc.idx.size(), sc.idx.data(),
                                        sc.v1.data(), sc.v2.data()) !=
@@ -1173,6 +1209,12 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     if (profile) {
       costs_changed_ += (int64_t)sc.idx.size();
       costs_skipped_ += n - (int64_t)sc.idx.size();
+    }
+    traceEdits("o", false);
+    if (trace.on) {
+      int64_t weighted = 0;
+      for (HighsInt c = 0; c < n; ++c) weighted += w[c] != 0.0;
+      trace.node(worker.node_iters, weighted);
     }
     if (!sc.idx.empty())
       lp_desc_ok &= lp.changeColCosts((LpIndex)sc.idx.size(), sc.idx.data(),
@@ -1344,6 +1386,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         rows_changed_ += (int64_t)sc.idx.size();
         rows_skipped_ += mutable_rows - (int64_t)sc.idx.size();
       }
+      traceEdits("r", true);
       if (!sc.idx.empty())
         desc_ok &= lp.changeRowBounds((LpIndex)sc.idx.size(), sc.idx.data(),
                                       sc.v1.data(), sc.v2.data()) !=
@@ -1364,7 +1407,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   // Warm start from the retained basis is automatic (persistent instance,
   // presolve off, only costs and bounds changed).
   LpSolveResult result;
-  solve(LpStart::kWarm, result);
+  solve(LpStart::kWarm, result, 'w');
   lp_iters_ += lastRunIters(result);
   LpReturn run_status = LpReturn::kOk;
   if (!worker.clamp &&
@@ -1387,7 +1430,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // plainly feasible).  These LPs are tiny; a cold re-solve costs
     // microseconds and converts nearly all of them.
     ++retries_cold_;
-    run_status = solve(LpStart::kCold, result);
+    run_status = solve(LpStart::kCold, result, 'c');
     lp_iters_ += lastRunIters(result);
   }
   // A failed solve must not feed the prune below: its status is not a
@@ -1421,7 +1464,9 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
       return false;
     }
     LpSolveResult recheck;
-    const LpReturn st = solve(LpStart::kCold, recheck);
+    // trace kind 'f': the full-widening re-check (not modelled by
+    // pin-cleanup-replay, whose rows carry the per-call widening only)
+    const LpReturn st = solve(LpStart::kCold, recheck, 'f');
     lp_iters_ += lastRunIters(recheck);
     const bool infeasible =
         st != LpReturn::kError && recheck.status == LpStatus::kInfeasible;
@@ -1439,6 +1484,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     // an iteration-limit out prove nothing and fall back to raw values.
     if (rows_self_contained && st_real == LpStatus::kInfeasible &&
         infeasibleAtFullWidening()) {
+      trace.result = 2;
       ++infeas_prunes_;
       time_ += mipdata.mipsolver.timer_.read() - t0;
       return Result::kInfeasiblePrune;
@@ -1477,7 +1523,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
         worker.generation = -1;
         probe_errored = true;
       } else if (has_pure_dual_row) {
-        const LpReturn probe_status = solve(LpStart::kCold, result);
+        if (trace.on) trace.probeFreed();
+        const LpReturn probe_status = solve(LpStart::kCold, result, 'p');
         probe_errored = probe_status == LpReturn::kError;
         lp_iters_ += lastRunIters(result);
         if (probe_status != LpReturn::kError &&
@@ -1501,7 +1548,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
             recheck_infeasible = false;
             if (desc_ok) {
               LpSolveResult recheck;
-              const LpReturn st = solve(LpStart::kCold, recheck);
+              const LpReturn st = solve(LpStart::kCold, recheck, 'f');
               lp_iters_ += lastRunIters(recheck);
               recheck_infeasible = st != LpReturn::kError &&
                                    recheck.status == LpStatus::kInfeasible;
@@ -1514,6 +1561,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
             time_ += mipdata.mipsolver.timer_.read() - t0;
             return Result::kFallback;
           }
+          trace.result = 2;
           ++infeas_prunes_;
           time_ += mipdata.mipsolver.timer_.read() - t0;
           return Result::kInfeasiblePrune;
@@ -1537,14 +1585,35 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   }
 
   const double t_extract = stats_on ? mipdata.mipsolver.timer_.read() : 0.0;
-  cleaned_float = lp.colValues();
+  // The column values are read in place (no copy unless asked for),
+  // the pair records only for pairs without a dual column, and the
+  // violated flags from the incremental pass when it ran.
+  const std::vector<double>& cf = lp.colValues();
+  if (cleaned_float) *cleaned_float = cf;
+  trace.result = 1;
+  trace.cleaned = &cf;
   cleaned_dual.resize(numpairs);
-  for (HighsInt i = 0; i < numpairs; ++i) {
-    cleaned_dual[i] = pair_dual_col[i] >= 0 ? cleaned_float[pair_dual_col[i]]
-                                            : pv[i].dual;
-    if (pv[i].valid && pv[i].violation > feastol &&
-        std::fabs(cleaned_dual[i]) <= feastol)
-      ++pairs_zeroed_;
+  {
+    const HighsInt* const pdc = pair_dual_col.data();
+    const double* const cfv = cf.data();
+    double* const cd = cleaned_dual.data();
+    for (HighsInt i = 0; i < numpairs; ++i) {
+      if (pdc[i] >= 0)
+        cd[i] = cfv[pdc[i]];
+      else
+        cd[i] = pv[i].dual;
+    }
+    int64_t zeroed = 0;
+    if (lambdaCleanupPvIncr() && sc.viol.size() == (size_t)numpairs) {
+      const uint8_t* const vf = sc.viol.data();
+      for (HighsInt i = 0; i < numpairs; ++i)
+        zeroed += vf[i] & (std::fabs(cd[i]) <= feastol);
+    } else {
+      for (HighsInt i = 0; i < numpairs; ++i)
+        zeroed += pv[i].valid && pv[i].violation > feastol &&
+                  std::fabs(cd[i]) <= feastol;
+    }
+    pairs_zeroed_ += zeroed;
   }
   {
     const double t_end = mipdata.mipsolver.timer_.read();
@@ -1552,6 +1621,11 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
     time_ += t_end - t0;
   }
   return Result::kCleaned;
+}
+
+const std::vector<double>* HighsLambdaCleanup::cleanedFloat(
+    const HighsLambdaCleanupWorker& worker) {
+  return worker.lp ? &worker.lp->colValues() : nullptr;
 }
 
 bool HighsLambdaCleanup::repairAtFixedPrimal(

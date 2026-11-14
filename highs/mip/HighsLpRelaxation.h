@@ -9,6 +9,7 @@
 #define HIGHS_LP_RELAXATION_H_
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -92,6 +93,8 @@ class HighsLpRelaxation {
   std::vector<std::pair<HighsInt, double>> fractionalints;
   std::vector<double> dualproofvals;
   std::vector<HighsInt> dualproofinds;
+  // computeBasicDegenerateDuals: candidate columns (~col for the upper side)
+  std::vector<HighsInt> degenerateCands_;
   // resolveLp's objective sum: the columns with a nonzero cost and
   // the costs they were taken from (rebuilt when the costs change).
   std::vector<HighsInt> objNonzeroCols_;
@@ -154,6 +157,63 @@ class HighsLpRelaxation {
   std::unique_ptr<HighsNodeLpTrace> node_lp_trace_;
   bool node_lp_trace_attempted_ = false;
   bool tree_lp_trace_context_ = false;
+  bool pin_sepa_context_ = false;  // follow-up: node separation / aging re-solves
+  // Solves of this LP since its last loadModel (the probe route starts
+  // after the first, native one).
+  int64_t solves_since_load_ = 0;
+  // This is the complementarity probe's private LP copy (complprobelp;
+  // not copied by the copy constructor: the pre-sniff copy and the parallel
+  // pass's worker copies get it explicitly, HBS_PIN_PROBE_COPIES).
+  bool pin_probe_context_ = false;
+  // The last solve's engine outcome under kLpHintComplProbe: 0 not
+  // routed, 1 engine accepted, -1 declined to native, 2 routed but not
+  // engine-shaped (native).
+  int last_probe_engine_ = 0;
+  bool probe_ckpt_ = false;  // pinProbeCheckpoint holds an engine checkpoint
+  // pinProbeChainRows: the last probe side was an engine solve
+  // stopped by its iteration cap; the point and the basic columns of the
+  // checkpoint (taken after an Optimal solve on a large enough LP).
+  bool probe_last_capped_ = false;
+  bool probe_base_x_ = false;
+  std::vector<double> probe_base_col_, probe_base_row_;
+  std::vector<uint8_t> probe_base_basic_;
+  bool probe_last_chained_ = false;
+  // HBS_PIN_PROBE_GUARD: wall-rate guard of the probe route on this LP
+  // object, on capped solves (exactly the cap's iterations on either
+  // solver).  The engine answers the probe solves; once its capped solves
+  // reach the sample size (HBS_PIN_PROBE_GUARD_ITERS iterations) the
+  // following probe solves run natively (native sample: chained warm as the
+  // native probe, no rebase, native's first solve not counted) until its
+  // capped solves reach the same size; the engine stays only if its wall per
+  // capped iteration is at most the guard ratio times native's.  A native
+  // verdict drops the checkpoint and keeps every later probe solve of this
+  // object native.  An engine sample at or below the floor takes the engine
+  // verdict without a native sample.  At the switch the engine is released
+  // without handing its basis to the native solver (dropPinKeepNative): the
+  // native sample continues from the native solver's own iterate, as the
+  // native probe would.  Copied with the LP (parallel workers); the
+  // pre-sniff copy runs under sniff_guard_.
+  struct ProbeRouteGuard {
+    enum Phase : int { kEngineSample = 0, kNativeSample, kEngine, kNative };
+    Phase phase = kEngineSample;
+    double eng_s = 0.0, nat_s = 0.0;
+    double eng_w = 0.0, nat_w = 0.0;  // LP work units (effort()), report
+    int64_t eng_it = 0, nat_it = 0;
+    int nat_solves = 0;
+  } probe_guard_;
+  // The pre-sniff copies' guard (a separate regime: 1000-iteration cap,
+  // top pairs), kept here across passes; each copy starts from it and hands
+  // it back (sniffGuardFrom).
+  ProbeRouteGuard sniff_guard_;
+  // The guard left the engine; release the engine before the next
+  // (native) solve without syncing its basis into the native solver.
+  bool probe_guard_release_ = false;
+  bool probeGuardRoutes() const {
+    return probe_guard_.phase == ProbeRouteGuard::kEngineSample ||
+           probe_guard_.phase == ProbeRouteGuard::kEngine;
+  }
+  void probeGuardRecord(bool engine, bool capped, double secs,
+                        int64_t iters, double work);
   // lpsolver->solve, recorded by HBS_NODE_LP_TRACE when a trace is open
   // (HighsLpBackend::setNodeLpTrace arms it for this one call).
   LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
@@ -189,6 +249,80 @@ class HighsLpRelaxation {
   // Called only around HighsSearch::evaluateNode's main solve. Root, probing,
   // and heuristic calls cannot become tree records through resolveLp alone.
   void setTreeLpTraceContext(bool tree) { tree_lp_trace_context_ = tree; }
+  // HBS_PIN_SEPA_ROUTE, default on: the re-solves of a tree
+  // node's separation rounds (resolveLp after addCuts, the re-solve inside
+  // performAging / removeCuts) under the tree route of the model, so the
+  // node engine absorbs the row events instead of being evicted by a
+  // native solve.  Set by the tree search around node separation and the
+  // conflict-path aging; roots, probes and heuristics stay native.
+  void setPinSepaContext(bool on) { pin_sepa_context_ = on; }
+  static bool pinSepaEnabled();
+  // HBS_PIN_PROBE_ROUTE: the complementarity probe's warm re-solves
+  // (complprobelp past its first solve, main thread) on the node engine,
+  // kLpHintComplProbe.
+  // Both ask this LP's backend (routesHints): a backend that routes no
+  // probe solves (highs-upstream, cplex, the engine off) keeps the route and
+  // its mechanics (pre-sniff warm solve, cap-out miss run) off.
+  bool pinProbeEnabled() const;
+  // The pre-sniff copy and the parallel side workers route too.
+  bool pinProbeCopiesEnabled() const;
+  void setPinProbeContext(bool on) { pin_probe_context_ = on; }
+  bool pinProbeContext() const { return pin_probe_context_; }
+  // HBS_PIN_PROBE_NATIVE_NNZ (default 500000, 0 = off; HBS_PIN_PROBE_NATIVE_ROWS,
+  // default 10000): a probe pass on an LP with at least that many nonzeros
+  // and rows runs natively (probePass drops the copy's probe context).
+  bool pinProbeSizeNative() const;
+  // diagnostic (HBS_NODE_LP_TRACE_PROBE=<path>): record this probe LP
+  // copy's solves as a node-LP trace (resident_auxiliary records), same
+  // restrictions as HBS_NODE_LP_TRACE.  Off unless the variable is set.
+  void openProbeTrace(const char* path);
+  // Every forced side starts from the engine checkpoint of the pass base
+  // (taken by pinProbeCheckpoint after the warm solve, seeding the engine
+  // from that native optimum if none is loaded); pinProbeRestore reinstalls
+  // it before the next probe solve, which then replays the bound edits
+  // since the checkpoint (rebase policy, see pinProbeEnabled).
+  bool pinProbeCheckpoint();
+  // dom (a forced side's domain before its solve, rebase mode): see
+  // pinProbeChainRows.  The base re-solve passes none and always restores.
+  void pinProbeRestore(const HighsDomain* dom = nullptr);
+  static int pinProbeChainRows();
+  bool lastProbeChained() const { return probe_last_chained_; }
+  // After a probe solve: records whether an engine side stopped at its
+  // iteration cap (pinProbeChainRows).
+  void pinProbeAfterSolve(Status st);
+  // No checkpoint while the route guard keeps the probe native (no
+  // rebase re-solve on the native sample).
+  bool pinProbeHasCheckpoint() const {
+    return probe_ckpt_ && probeGuardRoutes();
+  }
+  // A new pass: forget the previous pass's checkpoint.
+  void pinProbeResetCheckpoint() {
+    probe_ckpt_ = false;
+    probe_last_capped_ = false;
+    probe_base_x_ = false;
+  }
+  int lastProbeEngineOutcome() const { return last_probe_engine_; }
+  // The pre-sniff copy runs under the main LP's sniff guard and hands
+  // its samples and verdict back after the pre-sniff.
+  void sniffGuardTo(HighsLpRelaxation& copy) const {
+    copy.probe_guard_ = sniff_guard_;
+  }
+  // A native verdict of the pre-sniff carries over to this LP while its own
+  // guard is still sampling the engine: the pre-sniff's 1000-iteration
+  // solves amortise the engine's per-solve start (checkpoint restore,
+  // refactor) over 5x the iterations of a pass side, so an engine slower
+  // there is slower on the sides too.
+  void sniffGuardFrom(const HighsLpRelaxation& copy) {
+    sniff_guard_ = copy.probe_guard_;
+    if (sniff_guard_.phase == ProbeRouteGuard::kNative &&
+        probe_guard_.phase == ProbeRouteGuard::kEngineSample) {
+      probe_guard_.phase = ProbeRouteGuard::kNative;
+      probe_ckpt_ = false;
+      probe_guard_release_ = true;
+    }
+  }
+  // 0 sampling, 1 engine verdict, 2 native verdict (guard off: 1).
+  int probeGuardVerdict() const;
 
   void setProfiling(HighsProfiling* profiling);
   // A private profiling target for a copy solved off the MIP's solve thread
@@ -321,11 +455,27 @@ class HighsLpRelaxation {
   // which optimal vertex the node solve returned.  Integer columns stay
   // fixed at their node values.  Never touches the node LP or its basis.
   // Returns false (out untouched) unless the face LP solves Optimal and its
-  // point keeps the node objective within tolerance.
+  // point keeps the node objective within tolerance (1e-6 relative).
+  // HBS_FACE_CANON_ITERS (default 20000) caps its simplex iterations.
   struct FaceCanonStats {
     long long calls = 0, ok = 0, iters = 0, fail_status = 0, fail_obj = 0;
-    long long rebuilds = 0;
+    long long rebuilds = 0, dd_nonbasic = 0;
     double seconds = 0.0, setup_seconds = 0.0;
+    double ticks = 0.0;
+    // Lane anatomy (filled only with HBS_FACE_CANON_STATS): iterations
+    // per solve in buckets 0, 1, 2, 3-5, 6-10, 11-20, 21-50, > 50; edits
+    // sent; node-bound changes since the previous call (the path delta) and
+    // fix-status flips; returned point equal to the node point; seconds
+    // split into face bounds / edit send / solve / extraction.
+    long long hist[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    long long edit_cols = 0, edit_rows = 0, path_cols = 0, fix_flips = 0,
+              row_fix_flips = 0, same_point = 0, warm_solves = 0;
+    double t_bounds = 0.0, t_edits = 0.0, t_solve = 0.0, t_extract = 0.0;
+    // Start rule: solves started from the node basis with primal simplex,
+    // their iterations, and the relaxations where a node start failed.
+    long long node_starts = 0, node_start_iters = 0, node_start_offs = 0;
+    // Relaxations whose face lane went to the standard solver.
+    long long lane_native = 0;
     void add(const FaceCanonStats& o) {
       calls += o.calls;
       ok += o.ok;
@@ -333,19 +483,59 @@ class HighsLpRelaxation {
       fail_status += o.fail_status;
       fail_obj += o.fail_obj;
       rebuilds += o.rebuilds;
+      dd_nonbasic += o.dd_nonbasic;
       seconds += o.seconds;
       setup_seconds += o.setup_seconds;
+      ticks += o.ticks;
+      for (int k = 0; k < 8; ++k) hist[k] += o.hist[k];
+      edit_cols += o.edit_cols;
+      edit_rows += o.edit_rows;
+      path_cols += o.path_cols;
+      fix_flips += o.fix_flips;
+      row_fix_flips += o.row_fix_flips;
+      same_point += o.same_point;
+      warm_solves += o.warm_solves;
+      t_bounds += o.t_bounds;
+      t_edits += o.t_edits;
+      t_solve += o.t_solve;
+      t_extract += o.t_extract;
+      node_starts += o.node_starts;
+      node_start_iters += o.node_start_iters;
+      node_start_offs += o.node_start_offs;
+      lane_native += o.lane_native;
     }
   };
+  // depth: the node's depth in the tree (-1 unknown); a solve whose node is
+  // not one level below the previous face solve's is a jump (start rule).
   bool faceCanonicalPoint(const std::vector<double>& cost, double dtol,
                           std::vector<double>& out, FaceCanonStats& stats,
-                           HighsInt depth);
+                          HighsInt depth);
 
  private:
+  // The face lane's environment knobs, read once per process:
+  // HBS_FACE_CANON_STATS (lane anatomy counters), HBS_PIN_FACE_LP (the
+  // cleanup-lane hint, default on), HBS_FACE_CANON_ITERS (iteration cap,
+  // default 20000; a test hook that makes every face LP fail).
+  struct FaceLaneEnv {
+    bool stats = false;
+    bool lane_hint = true;
+    LpCount iteration_limit = 20000;
+  };
+  static const FaceLaneEnv& faceLaneEnv();
+  bool faceJump(HighsInt depth) const;
+  static bool faceMoved(HighsInt num_edits, HighsInt ncol, HighsInt nrow);
+  bool faceCanonicalLane(const std::vector<double>& cost, double obj0,
+                         const double* model_cost, std::vector<double>& out,
+                         FaceCanonStats& stats,
+                         std::chrono::steady_clock::time_point t0,
+                         HighsInt depth);
   // faceCanonicalPoint's own LP (a copy of the node LP with face bounds) and
-  // its warm-start state.
-  HighsInt face_prev_depth_ = -1;
-  bool face_start_off_ = false;
+  // its warm-start state: an LpSolverInterface of the MIP's selected backend
+  // (lp_backend), created on first use and kept across nodes.  Solved under
+  // kLpHintBilevelCleanup (HBS_PIN_FACE_LP, default on), so the HiGHS
+  // backend's resident pinlp cleanup lane answers it when that lane is on
+  // (HBS_PIN_NODE_LP, HBS_PIN_CLEANUP); every other backend and route
+  // solves it natively.  No raw solver is involved.
   std::unique_ptr<LpSolverInterface> face_lp_;
   std::vector<LpIndex> face_edit_index_, face_redit_index_;
   std::vector<double> face_edit_lower_, face_edit_upper_;
@@ -359,6 +549,21 @@ class HighsLpRelaxation {
   int64_t face_sig_nnz_ = -1;
   std::vector<double> face_col_lower_, face_col_upper_, face_row_lower_,
       face_row_upper_;
+  // Anatomy only (HBS_FACE_CANON_STATS): the previous call's node
+  // bounds and fix marks.
+  std::vector<double> face_prev_lo_, face_prev_up_;
+  std::vector<uint8_t> face_prev_fix_, face_prev_rfix_;
+  // Depth of the previous face solve (-1 none) and the node-basis scratch
+  // of the start rule.
+  HighsInt face_prev_depth_ = -1;
+  bool face_start_off_ = false;  // a node start failed: rule off (sticky)
+  LpBasis face_node_basis_;
+  LpBasis face_prev_basis_;  // the face optimum before a node start
+  // Face solves sent with the specialised-lane hint, and how many of them
+  // the backend's standard solver finished after a decline; past the
+  // threshold the lane is standard-only (sticky).
+  long long face_lane_solves_ = 0, face_lane_declines_ = 0;
+  bool face_lane_native_ = false;
 
  public:
   // Zero-copy view of A, column-wise (model rows, then cut rows, in each
@@ -551,6 +756,13 @@ class HighsLpRelaxation {
     basischeckpoint = std::move(basis);
     currentbasisstored = false;
   }
+
+  // Starts of queued nodes (LpSolverInterface::keepStart / preferStart).
+  void keepStart(LpStartTag& tag) { lpsolver->keepStart(tag); }
+  void releaseStart(const LpStartTag& tag) { lpsolver->releaseStart(tag); }
+  void preferStart(const LpStartTag& tag) { lpsolver->preferStart(tag); }
+  // Solver state the LP backend retains (LpSolverInterface::retainedBytes).
+  size_t retainedBytes() const { return lpsolver ? lpsolver->retainedBytes() : 0; }
 
   bool basisValid() const { return lpsolver->basisValid(); }
   // Statuses of the current basis, without copying it (precondition: a
@@ -771,7 +983,14 @@ class HighsLpRelaxation {
   }
 
   double getObjective() const { return objective; }
+  // The LP solver's objective of its last solve (diagnostics).
+  double lastLpObjective() const { return lpsolver->objectiveValue(); }
 
+  HighsInt iterationLimit() const {
+    return lp_settings_.iteration_limit >= kLpCountInf
+               ? kHighsIInf
+               : static_cast<HighsInt>(lp_settings_.iteration_limit);
+  }
   void setIterationLimit(HighsInt limit = kHighsIInf) {
     lp_settings_.iteration_limit =
         limit >= kHighsIInf ? kLpCountInf : static_cast<LpCount>(limit);

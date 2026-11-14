@@ -312,6 +312,7 @@ _srcs = [
     'mip/HighsComplementarityCuts.cpp',
     'mip/HighsCutSafety.cpp',
     'mip/HighsLambdaCleanup.cpp',
+    'mip/HighsLambdaCleanupTrace.cpp',
     'mip/HighsLambdaProbe.cpp',
     'mip/HighsSdCapBoundCuts.cpp',
     'mip/HighsSdRootAggregate.cpp',

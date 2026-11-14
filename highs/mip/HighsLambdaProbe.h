@@ -252,6 +252,8 @@ struct HighsLambdaProbeWorker {
   std::vector<HighsDomainChange> surv_stack;
   std::vector<uint8_t> surv_mark;
   std::vector<HighsInt> surv_marked;
+  // HBS_LAMBDA_PROBE_STATS deep-gate trace only (no decision reads them)
+  bool trace_seen = false, trace_open = false;
 };
 
 // Probe the node in `localdom` (LP point `sol`, node start position

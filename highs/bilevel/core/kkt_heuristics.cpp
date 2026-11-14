@@ -3153,6 +3153,33 @@ namespace highs::bilevel
               r_.heur_.padm_problem_->add_or_update_objective_cut(
                 ub - Real(1e-4) * std::max(Real(1), std::fabs(ub)));
 
+            // HBS_PADM_NODE_TRACE: per-run start-point census and outcome
+            // (complementarity of the published node point, PADM result).
+            static const bool trace_on =
+              ::highs::bilevel::util::hbs_env_on("HBS_PADM_NODE_TRACE", false);
+            double tr_obj = 0, tr_maxprod = 0, tr_lmass = 0;
+            long tr_both = 0, tr_lnz = 0, tr_snz = 0;
+            if (trace_on)
+              {
+                const auto& lp = r_.model_.getLp();
+                for (Index v = 0; v < Index(lp.num_col_) &&
+                       v < Index(data_out->mip_solution.size()); ++v)
+                  tr_obj += lp.col_cost_[v] * data_out->mip_solution[v];
+                for (size_t k = 0; k < r_.compl_pairs_.size(); ++k)
+                  {
+                    const auto& p = r_.compl_pairs_[k];
+                    const double x = data_out->mip_solution[p.first];
+                    const double s = r_.compl_at_upper_[k]
+                      ? double(r_.compl_bound_val_[k]) - x
+                      : x - double(r_.compl_bound_val_[k]);
+                    const double l = std::fabs(data_out->mip_solution[p.second]);
+                    tr_lmass += l;
+                    if (l > 1e-6) ++tr_lnz;
+                    if (std::fabs(s) > 1e-6) ++tr_snz;
+                    if (l > 1e-6 && std::fabs(s) > 1e-6) ++tr_both;
+                    tr_maxprod = std::max(tr_maxprod, std::fabs(s) * l);
+                  }
+              }
             const auto padm_t0 = std::chrono::steady_clock::now();
             const long long clamp_hits0 = r_.heur_.padm_problem_->clamp_hits();
             PadmNodeSolver padm(*r_.heur_.padm_problem_);
@@ -3248,6 +3275,25 @@ namespace highs::bilevel
                              std::chrono::steady_clock::now() - padm_t0).count()
                         << "s\n";
 
+            if (trace_on)
+              std::fprintf(stderr,
+                "[padm-node-trace] run=%lld nodes=%lld depth=%lld ub=%.10g "
+                "ptobj=%.10g pairs=%zu both=%ld lnz=%ld snz=%ld lmass=%.6g "
+                "maxprod=%.3g budget=%.4g penalty0=%.4g | it=%lld status=%d "
+                "stop=%s pupd=%lld best=%.10g ticks=%.4g effort=%.4g wall=%.4g\n",
+                (long long)r_.heur_.padm_node_runs_,
+                (long long)data_out->mip_node_count,
+                (long long)data_out->mip_node_depth, double(ub), tr_obj,
+                r_.compl_pairs_.size(), tr_both, tr_lnz, tr_snz, tr_lmass,
+                tr_maxprod, double(padm_budget_secs),
+                double(r_.heur_.padm_penalty0_), (long long)padm.iteration(),
+                int(padm.status_code()),
+                PadmNodeSolver::stop_limit_name(padm.stop_limit()),
+                (long long)padm.penalty_updates(),
+                double(padm.best_upper_bound()), padm.ticks_used(),
+                double(padm_secs),
+                std::chrono::duration<double>(
+                  std::chrono::steady_clock::now() - padm_t0).count());
             const RealVector xy = padm.primal_solution();
             const RealVector& duals = padm.incumbent_solution_2nd();
             const bool improved = padm.best_upper_bound() < Real(1e40)
