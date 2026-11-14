@@ -75,7 +75,7 @@ int main() {
   HighsLambdaCleanupWorker worker;
   std::vector<double> cleaned, floating;
   auto run = [&](double p) {
-    return cleanup.run(data, domain, {p, 0.5, 0.5}, worker, cleaned, floating);
+    return cleanup.run(data, domain, {p, 0.5, 0.5}, worker, cleaned, &floating);
   };
   auto expectPoint = [&](double p, double expected_d0) {
     const Result result = run(p);

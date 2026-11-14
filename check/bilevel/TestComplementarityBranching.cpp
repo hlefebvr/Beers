@@ -36,6 +36,7 @@
 
 #include "Highs.h"
 #include "catch.hpp"
+#include "lp_iface/LpSolverInterface.h"
 #include "mip/HighsComplementarityBranching.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsPseudocost.h"
@@ -1077,12 +1078,13 @@ ComplModel buildFaceModel(HighsInt n) {
 
 double solveWithPoint(const ComplModel& m, const std::string& policy,
                       const std::string& point,
-                      std::vector<double>* solution = nullptr) {
+                      std::vector<double>* solution = nullptr,
+                      const std::string& lp_backend = "") {
   Highs h;
   h.setOptionValue("output_flag", false);
+  if (!lp_backend.empty())
+    REQUIRE(h.setOptionValue("lp_backend", lp_backend) == HighsStatus::kOk);
   h.setOptionValue("presolve", "off");
-  if (const char* backend = std::getenv("HBS_TEST_LP_BACKEND"))
-    REQUIRE(h.setOptionValue("lp_backend", std::string(backend)) == HighsStatus::kOk);
   REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
           HighsStatus::kOk);
   REQUIRE(h.setOptionValue("mip_complementarity_branching_point", point) ==
@@ -1250,17 +1252,44 @@ TEST_CASE("compl-branching-point-fallback", "[compl_branching]") {
   REQUIRE(pointPolicyStats().strategy_calls == 0);
 }
 
+TEST_CASE("compl-branching-point-selected-backend", "[compl_branching]") {
+  // The face LP runs on the MIP's selected LP backend: there is no other
+  // route, so on pristine upstream HiGHS (or CPLEX) the strategy still
+  // proposes points, and the solve keeps its optimum.
+  registerTestStrategies();
+  const ComplModel m = buildFaceModel(3);
+  const double expected = enumerateOptimum(m);
+  const double tol = 1e-6 * (1.0 + std::fabs(expected));
+  for (const char* backend : {"highs", "highs-upstream", "cplex"}) {
+    LpBackendKind kind;
+    REQUIRE(lpBackendFromString(backend, kind));
+    if (!lpBackendAvailable(kind)) continue;
+    INFO("backend " << backend);
+    pointStats() = PointStats();
+    std::vector<double> x;
+    REQUIRE(std::fabs(solveWithPoint(m, "max-product", "test-wrap-face", &x,
+                                     backend) -
+                      expected) <= tol);
+    REQUIRE(pointStats().points > 0);
+    REQUIRE(pointStats().differs > 0);
+    REQUIRE(pairsComplementary(m, x));
+  }
+}
+
 // A real auxiliary LP stopped before simplex work must fall back to the node
-// point and still solve the independently enumerated model.
-TEST_CASE("compl-branching-point-iteration-fallback", "[.face_iteration_fallback]") {
+// point and still solve the independently enumerated model (registered as
+// hbs_face_iteration_fallback, run under HBS_FACE_CANON_ITERS=0).
+TEST_CASE("compl-branching-point-iteration-fallback",
+          "[.face_iteration_fallback]") {
   registerTestPolicies();
   registerTestStrategies();
   const ComplModel m = buildFaceModel(3);
   const double expected = enumerateOptimum(m);
   pointStats() = PointStats();
   pointPolicyStats() = PointPolicyStats();
-  REQUIRE(std::fabs(solveWithPoint(m, "test-point-recording", "test-wrap-face") - expected)
-          <= 1e-6 * (1.0 + std::fabs(expected)));
+  REQUIRE(std::fabs(solveWithPoint(m, "test-point-recording",
+                                   "test-wrap-face") -
+                    expected) <= 1e-6 * (1.0 + std::fabs(expected)));
   REQUIRE(pointStats().prepares > 0);
   REQUIRE(pointStats().points == 0);
   REQUIRE(pointPolicyStats().calls > 0);
