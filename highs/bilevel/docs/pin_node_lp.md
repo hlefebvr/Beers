@@ -736,8 +736,34 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
 ### 5.3 Kept-state budget
 
 - Kept states live outside the cache, keyed by serial with the count of
-  nodes naming them; at most 512 MiB of honest bytes and at most
-  512 MiB / `PinEngine::startBytes()` states (a released lean state).
+  nodes naming them; at most the budget in honest bytes and at most
+  budget / `PinEngine::startBytes()` states (a released lean state).
+- **Budget growth** (`PinStartStore::keptBudget`): a kept state serves
+  nothing but a parent trigger (section 5.2), so the budget starts at
+  32 MiB and doubles each time the store's trigger count doubles (1, 2, 4,
+  8 triggers: 64, 128, 256, 512 MiB); the cap is 512 MiB. The count grows
+  on triggers, served or not: an unserved trigger is the demand the floor
+  failed. It outlives a dropped workspace (`clear`). Before R114 trees
+  without a single trigger (nw04, mod010, air05) filled the whole budget
+  (R101). R114 (5 seeds, 300 s, base = fixed 512 MiB):
+  - trigger cells reach the cap before they lose a parent: OR5x100 (_5,
+    _7), OR30x100-0.50_9, sento1, pb6 and ic97 keep identical trees on 27
+    of their 28 solved seeds (served / triggers unchanged), RSS unchanged;
+  - no-trigger cells hold 0-37 MB of kept states instead of 506-512 and
+    lose 538-575 MB of max RSS (nw04 0.90x, mod010 0.66x, air05 0.57x,
+    l152lav-0.5 0.68x);
+  - their trees still move: the memory check's period max(64, entries / 4)
+    counts the kept states, so with few of them the cache byte bound is
+    enforced more often (l152lav-0.5 seed 0: cache byte evictions 2.6k ->
+    38k, cold restores 37 -> 107), and nw04 evicts live states at 512 MiB
+    as well, so its tree follows the eviction schedule either way
+    (diverged before node 2000); the moves are deterministic per seed and
+    go both ways: nw04 gap worse on 3 of 5 seeds (mean 0.671 -> 0.699 %),
+    l152lav-0.5 better on 3 of 4 (one seed newly solved), air05 and
+    mod010 even;
+  - few-trigger trees lose some parents kept before their triggers
+    (neos-686190: served 130 / 160 -> 58 / 150, B&B 0.999); h80x6320d
+    (1.1 MB states) is neutral (gap 0.616 -> 0.615 on matched pairs).
 - **512 MiB**: 256 MiB evicts live parents on four of seven OR cells (B&B
   4-10 % worse on 18 of 20 seeds) and worsens the h80x6320d gap on 5 / 5
   seeds (0.609 -> 0.622 %); 1024 MiB wins there but adds 170-640 MB RSS on
@@ -797,7 +823,7 @@ identity panels of R106 / R107 compare every non-timing key of every line.
 | `PIN_NODE_ROWS` | always | append / delete batches and rows, `event_drops` (events that still dropped the engine), `active_deletes`, `block_refactors` (forced by a block slack leaving), reconciliations (`reconciles`, `_appends`, `_drops`, `_active`) |
 | `PIN_NODE_ROWS_LAYOUT` | always | live row-layout `builds`, `ftran` / `btran` solves through it, `block_entries`, `compaction_refactors` |
 | `PIN_NODE_SPARSE` | always | `loads`, `seeds`, `seed_failed` (seed did not reproduce the native optimum), `native_starts`, `cold`, `warm`, `full_diffs`, `zero_pivot`, logged `edits`, `status` by engine status, `iters`, `declined_iters`, `log_replays` (restores served by the edit history) |
-| `PIN_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only) |
+| `PIN_NODE_SPARSE_CACHE` | always | lookups (`hit_self`, `hit_tag`, `hit_same`, `hit_hash`, `cold_restore`), `parent=starts/triggers/held/named`, `kept_peak`, `wrong_unfix`, `derives`, `snapshots` / `snapshot_mb`, `shared_snapshots` / `shared_mb`, `activations`, `activation_failed`; memory: `retained_mb` (last recount), `retained_peak_mb`, `cache_peak_mb`, `kept_peak_mb`, `kept_budget_mb` (the kept budget reached), `peak_epochs`, `peak_tables`, `kept_dead` (released, no holder), `kept_evicted` (live, by the bounds), `kept_released`, `cache_byte_evictions`, `mem_recounts`, `mem_s`; resident: `resident_peak_mb`, `cache_resident_peak_mb`, `epoch_sleeps`, `epoch_wakes`, `sleep_released_mb`, `sleep_gcycles` / `wake_gcycles` (timers only) |
 | `PIN_NODE_SPARSE_DECLINE` | always | decline-path seconds (`engine`, `sync`, `native`), `native_iters`, the solves after a decline (`next_solves`, `next_cold`, `next_activation_refactors`, `next_seconds`), `unproven_native` (native statuses of unproven-infeasibility declines), `unproven_probe` |
 | `PIN_NODE_SPARSE_TICKS` | always | `charged`, `uncapped` (before the clamp), `native_iters`, `native_rate` (native ticks per iteration) |
 | `PIN_NODE_SPARSE_TIME` | always | seconds of `warm`, `cold`, `declined`, `native`, `seed`, `load`, `derive`, `snapshot`, `activation`, `sync`; `unreliable` by decline reason; `native_after_decline` by native status |
@@ -880,7 +906,7 @@ contracts are in the documents named.
 
 | invariant | test |
 |---|---|
-| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`) | `hbs_unit_pin_node_lp` (`hbs-test-pin-node-lp`) |
+| repairs and refusals agree with native controls (bootstrap, cached parents, snapshots, crossed bounds, structural edits, sticky and request iteration caps, fixed-variable releases, hints, raw access), cache tiers, the neutral route surface, the parent start (`parentStartWrongSign`), the kept-budget growth rule (`keptBudgetGrowth`) | `hbs_unit_pin_node_lp` (`hbs-test-pin-node-lp`) |
 | minor LU, epochs, marks, restores, the epoch pool, hyper-sparse vs dense paths (backward difference <= 2e-14, forward <= 1e-13 max(1, kappa_est)) | `hbs_unit_pin_factor`, `hbs_unit_pin_factor_traces_{traces,compact,ft}` |
 | dual simplex contract: certificates (`testFarkasWithinTolerance`), row-wise exports bitwise (`testExportRowwiseBitwise`, 1350 forced exports with c_j = -0 entries), checkpoint round trips after cost edits and in the row-event fuzz | `hbs_unit_pin_dual_simplex`, `hbs_unit_pin_dual_simplex_workload` |
 | no incremental verification accepts what the full pass rejects (cross-check on synthetic sequences and the fixture trace) | `hbs_unit_pin_verify_cache`, `_fixture` |
