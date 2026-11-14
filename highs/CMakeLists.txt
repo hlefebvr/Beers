@@ -229,6 +229,23 @@ else()
     endif()
   endif()
 
+  # Bind libhighs's calls to its own functions at link time.  The node-LP
+  # engine and its adapter units call each other across translation units
+  # and LTO partitions (IndexedVector::clear, BasisFactor::solveRow, ...);
+  # with default visibility every such call in this -fPIC library goes
+  # through the PLT.  -Bsymbolic-functions keeps every symbol exported (the
+  # tests and tools link against the engine's classes) but resolves the
+  # library's own function references locally, so the calls become direct.
+  # Functions only: data keeps default binding (copy relocations in the
+  # executables stay valid).  Call path only, no arithmetic changes.
+  # Protected visibility would do the same per source but GNU ld 2.34
+  # rejects PC32 relocations against protected functions (speculative
+  # devirtualization takes their address).  Scope as above.
+  if(BUILD_SHARED_LIBS AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"
+     AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(highs PRIVATE "LINKER:-Bsymbolic-functions")
+  endif()
+
   target_sources(highs PRIVATE ${sources} ${headers} ${win_version_file})
   lp_iface_cplex_attach(highs)
   lp_iface_upstream_attach(highs)

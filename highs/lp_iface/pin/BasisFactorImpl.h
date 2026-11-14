@@ -1,0 +1,47 @@
+// Available under the MIT License; see LICENSE.
+// Private to the BasisFactor translation units (BasisFactor.cpp,
+// BasisFactorCompact.cpp, BasisFactorFt.cpp, BasisFactorLayout.cpp): the
+// bounds-check macros and the timer helpers they share.
+#ifndef LP_IFACE_PIN_BASIS_FACTOR_IMPL_H_
+#define LP_IFACE_PIN_BASIS_FACTOR_IMPL_H_
+
+#include <cstdio>
+#include <cstdlib>
+
+#include "lp_iface/pin/BasisFactor.h"
+#include "lp_iface/pin/PinTimers.h"
+
+// Bounds of the per-epoch arrays (pivotOfRow, slackPos, rowTag, ... are
+// sized to the epoch's numRow, which is smaller than the live row count
+// after appends and than the shared scratch vectors (sized to the largest
+// row count seen, growRows) after deletes; recycled epochs keep the larger
+// capacity, so an overrun reads stale data instead of faulting).  Checked
+// in debug builds and with -DPIN_BOUNDS_CHECK.
+#if !defined(NDEBUG) || defined(PIN_BOUNDS_CHECK)
+#define PIN_FACTOR_CHECK(cond, what)                                          \
+  do {                                                                        \
+    if (!(cond)) {                                                            \
+      std::fprintf(stderr, "pinlp: %s at %s:%d\n", what, __FILE__, __LINE__); \
+      std::abort();                                                           \
+    }                                                                         \
+  } while (0)
+#else
+#define PIN_FACTOR_CHECK(cond, what) \
+  do {                               \
+  } while (0)
+#endif
+#define PIN_ROW_CHECK(e, i)                                                                       \
+  PIN_FACTOR_CHECK(size_t(i) < size_t((e).numRow) && (e).pivotOfRow.size() >= size_t((e).numRow), \
+                   "epoch row out of range")
+
+namespace pinlp {
+namespace factor_impl {
+inline uint64_t tsc() { return pinTsc(); }
+// The bench-only statistics (FtStats, CompactStats, EtaProfile: read by
+// pin-lp-bench, by no decision and no report line) are kept only while the
+// kernel timers are on (HBS_PIN_TIMERS, setPinTimers).
+inline bool benchStats() { return pinTimers(); }
+}  // namespace factor_impl
+}  // namespace pinlp
+
+#endif

@@ -369,6 +369,21 @@ set(highs_sources
     lp_data/HighsSolutionDebug.cpp
     lp_data/HighsSolve.cpp
     lp_data/HighsStatus.cpp
+    lp_iface/pin/BasisFactor.cpp
+    lp_iface/pin/BasisFactorCompact.cpp
+    lp_iface/pin/BasisFactorFt.cpp
+    lp_iface/pin/BasisFactorLayout.cpp
+    lp_iface/pin/DualSimplex.cpp
+    lp_iface/pin/DualState.cpp
+    lp_iface/pin/EtaFile.cpp
+    lp_iface/pin/IndexedVector.cpp
+    lp_iface/pin/LpData.cpp
+    lp_iface/pin/MinorFactor.cpp
+    lp_iface/pin/MinorUpdate.cpp
+    lp_iface/pin/PinConfig.cpp
+    lp_iface/pin/PinEngine.cpp
+    lp_iface/pin/PinEnv.cpp
+    lp_iface/pin/RatioTest.cpp
     lp_iface/HighsLpBackend.cpp
     lp_iface/LpSolverFactory.cpp
     lp_iface/LpSolverInterface.cpp
@@ -540,6 +555,25 @@ set(highs_headers
     lp_data/HighsSolve.h
     lp_data/HighsStatus.h
     lp_data/HStruct.h
+    lp_iface/pin/BasisFactor.h
+    lp_iface/pin/BasisFactorImpl.h
+    lp_iface/pin/Bits.h
+    lp_iface/pin/DualSimplex.h
+    lp_iface/pin/DualState.h
+    lp_iface/pin/EtaFile.h
+    lp_iface/pin/ExactSign.h
+    lp_iface/pin/IndexedVector.h
+    lp_iface/pin/LpData.h
+    lp_iface/pin/MinorFactor.h
+    lp_iface/pin/MinorUpdate.h
+    lp_iface/pin/PinConfig.h
+    lp_iface/pin/PinDecline.h
+    lp_iface/pin/PinEngine.h
+    lp_iface/pin/PinEnv.h
+    lp_iface/pin/PinTimers.h
+    lp_iface/pin/RatioTest.h
+    lp_iface/pin/SolvePathModel.h
+    lp_iface/pin/Tolerances.h
     lp_iface/HighsLpBackend.h
     lp_iface/LpSolverInterface.h
     lp_iface/LpSolverTypes.h
