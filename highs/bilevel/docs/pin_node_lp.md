@@ -747,11 +747,12 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
 - **Budget growth** (`PinStartStore::keptBudget`): a kept state serves
   nothing but a parent trigger (section 5.2), so the budget starts at
   32 MiB and doubles each time the store's trigger count doubles (1, 2, 4,
-  8 triggers: 64, 128, 256, 512 MiB); the cap is 512 MiB. The count grows
+  8, 16 triggers: 64, 128, 256, 512, 1024 MiB); the cap is 1024 MiB
+  (R123; 512 MiB before). The count grows
   on triggers, served or not: an unserved trigger is the demand the floor
   failed. It outlives a dropped workspace (`clear`). Before R114 trees
   without a single trigger (nw04, mod010, air05) filled the whole budget
-  (R101). R114 (5 seeds, 300 s, base = fixed 512 MiB):
+  (R101). R114 (5 seeds, 300 s, base = fixed 512 MiB, the cap then):
   - trigger cells reach the cap before they lose a parent: OR5x100 (_5,
     _7), OR30x100-0.50_9, sento1, pb6 and ic97 keep identical trees on 27
     of their 28 solved seeds (served / triggers unchanged), RSS unchanged;
@@ -770,11 +771,25 @@ objectives identical. Unit test `testFarkasWithinTolerance`.
   - few-trigger trees lose some parents kept before their triggers
     (neos-686190: served 130 / 160 -> 58 / 150, B&B 0.999); h80x6320d
     (1.1 MB states) is neutral (gap 0.616 -> 0.615 on matched pairs).
-- **512 MiB**: 256 MiB evicts live parents on four of seven OR cells (B&B
-  4-10 % worse on 18 of 20 seeds) and worsens the h80x6320d gap on 5 / 5
-  seeds (0.609 -> 0.622 %); 1024 MiB wins there but adds 170-640 MB RSS on
-  every cell (R101). The figure is about the state the accepted campaign
-  `19e130bd7` held.
+- **1024 MiB cap** (R123, 19 cells x seeds 0-4, 300 s, base = 512 MiB
+  cap, both with the growth rule; pairs within one L3 group):
+  - the cells that still evict live parents at 512 MiB gain: OR5x100-0.25_5
+    B&B 0.926 (better on 5 / 5 seeds, kept_evicted 42k -> 0 median, served
+    / triggers 64 % -> 100 %), OR5x100-0.25_7 0.974 (better on 3 / 5, the
+    time-limited seed's gap 7.32 -> 7.23 %), h80x6320d gap better on 5 / 5
+    (0.637 -> 0.628 % mean, served 2233 -> 5058 of about 7800 triggers);
+  - cells fully served at 512 MiB fill the larger cap all the same (kept
+    peak 980-1022 MB) and are neutral in time: OR30x100-0.50 _5/_6/_7/_10
+    0.994-1.010, sento1 0.991, pb6 0.989; OR30x100-0.50_9 1.029 (worse on
+    2 / 5 seeds); R101's 1.7 % loss on fully served cells did not repeat;
+  - the cost is RSS on trigger cells only: +170-230 MB median max RSS on
+    OR30x100-0.50 and sento1, +100 pb6, +240 / +461 OR5x100 _7 / _5, +306
+    h80x6320d, +419 ic97, +596 cap6000; the no-trigger cells (nw04, mod010,
+    air05, l152lav-0.5) hold 0-32 MB as before and their RSS is unchanged
+    (per-run ratio 0.976-1.012, kept and resident peaks identical);
+  - 256 MiB evicts live parents on four of seven OR cells (B&B 4-10 % worse
+    on 18 of 20 seeds) and worsens the h80x6320d gap on 5 / 5 seeds (R101,
+    fixed budget).
 - Over the byte bound the oldest kept states first give up their factor
   marks and export buffers (`PinEngine::releaseForStart`, cursor-ordered);
   a released start is claimed through `DualSimplex::activate`'s invalid-mark

@@ -39,7 +39,9 @@ numbers quoted here are the record.
   (total 1.221 / 1.279); solved 139 / 155 and 243 / 264; 0 stop-the-line;
   previous ON / this ON B&B 1.032 / 1.020, previous OFF / this OFF 1.049 /
   1.029 (the landing base and R110's link flag speed up both arms).
-- **Bounds.** Kept-state budget 512 MiB of honest bytes; checkpoint cache
+- **Bounds.** Kept-state budget 512 MiB of honest bytes (since R114 grown
+  from 32 MiB with the parent triggers; cap 1024 MiB since R123, not yet
+  through a campaign); checkpoint cache
   max(64 MiB, min(1 GiB, 256 x the largest entry)); both charged to
   `mip_max_tree_memory` through `retainedBytes()`.
 - **Knobs.** 78 environment names (R106: 68 deleted, 78 kept with a reason;
@@ -142,9 +144,11 @@ The pristine `highs-upstream` sources are untouched by either gate.
   kept starts (moves 21 of 60 identity cells and ic97 seed 0); moving the
   status hash and edit-log epoch out of `PinEngine` (changes the tallied
   object sizes).
-- **Kept budget**: 512 MiB is a trade, not an optimum (1024 MiB wins on
-  OR5x100 and h80x6320d and adds 170-640 MB RSS everywhere, R101); a move
-  should go through a campaign with RSS visible.
+- **Kept budget**: the cap is 1024 MiB since R123 (OR5x100 B&B 0.93 /
+  0.97, h80x6320d gap better on 5 / 5 seeds; no-trigger cells unchanged
+  thanks to R114's growth rule, trigger cells +100-600 MB max RSS); the
+  next campaign's peak-RSS column makes the final call, and 512 MiB is the
+  fallback.
 - **Tree-memory estimate**: `HighsNodeQueue::estimatedBytes()` is a
   linked-content proxy (72 B per linked domain change plus
   `sizeof(OpenNode)` + 48 per node) that does not represent retained
