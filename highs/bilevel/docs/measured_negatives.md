@@ -271,6 +271,37 @@ default guards are unchanged, and the node-LP trace keeps the knob's header
 slot as reserved. Do not re-propose without a per-instance mechanism that
 predicts where a frozen tree stays healthy.
 
+### Driver-round costs on the MIP side (R120, 2026-11-14)
+
+Shipped (bitwise, no knob): the global-bound deduction of
+`HighsNodeQueue::pruneInfeasibleNodes` from one open node's sides with a
+hold position per side (see
+[pin_node_lp.md](pin_node_lp.md#9-mip-side-changes-shipped-with-the-engine);
+`R120-driver-costs.md`). Measured and dropped:
+**The finiteness pass of `HighsLpRelaxation::lpObjectiveSum` as a
+vectorisable bit test** (or of exponent field + one over the columns, the
+carry reaches the sign bit exactly for inf / NaN): bitwise, 2.3x cheaper in
+situ (1.50 -> 0.66 cycles per column; 3.9x in a micro), but the pass is only
+0.04-1.51 % of B&B (sp98ic 1.51, cap6000 0.60, nw04 0.52, h80x 0.44); paired
+triple-synchronous panel (12 cells x seeds 0-4) 1.004 on the eight targets
+(sp98ic 1.019 [1.000, 1.042], lseu 1.010, the rest 0.997-1.003), controls
+1.001: under the 1.02 ship rule, which no form of the pass can reach
+(removing it entirely is worth <= 1.5 % on one cell). The point was finite
+in every one of 2.9M calls (no fallback to the full sum). The rest of the
+call (cost-vector compare and the serial HighsCDouble sum over the
+nonzero-cost columns, 49-87 % of the columns on sp98ic / nw04) is 2.5 % on
+sp98ic and has to keep its order to stay bitwise.
+**Visiting only the columns whose global bounds changed** in the prune
+sweep (a dirty set from the domain stack, which `resetGlobalDomain` clears
+between rounds, plus the columns of newly linked nodes): not built; the
+sweep is <= 0.4 % of B&B on every census cell (nw04 0.52 s, nexp 0.29 s per
+~110-135 s; R62 measured the related key-holding-column filter at 1.000).
+**A release check for repeated column sides in `link_domchgs`** (the
+deduction's fallback when a stack holds two changes of one side): about
+0.7 % of sp98ic's samples in the link path (one sampled pair); stacks are reduced by
+construction (0 repeated sides in 19 census runs, 12 cells plus R73 trees), so it
+is a debug assert.
+
 **λ-cleanup per-call simplex choice and path-keyed bases: closed, never
 default.** Two levers on the pair-branching cleanup LP: choosing primal
 instead of dual simplex per warm solve (`CHOOSE_SIMPLEX`, with a structural
