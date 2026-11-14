@@ -231,6 +231,11 @@ class LpSolverInterface {
   // Edit only values the caller would hand the backend anyway.
   virtual std::vector<double>& mutableColValues() = 0;
   virtual std::vector<double>& mutableColDuals() = 0;
+  // The caller reads the primal values of the last solve and may not read
+  // its duals.  A backend that exports lazily may postpone the dual export
+  // to the first colDuals() / rowDuals(); the values read then are the
+  // ones an immediate export would have returned.  Default: nothing.
+  virtual void deferDualExport() {}
 
   // ---- Effort --------------------------------------------------------------
   // Cumulative work this instance has done, in LP work units: native effort
@@ -302,6 +307,57 @@ class LpSolverInterface {
   // vertex, refactorised, edge weights only if kLpCapabilityBasisEdgeWeights.
   virtual LpReturn saveIterate();
   virtual LpReturn restoreIterate();
+
+  // ---- Optional: hinted-route checkpoints ---------------------------------
+  // For a backend that answers requests carrying certain hints with a
+  // specialised solver of its own (LpSolveRoute).  A backend without one
+  // keeps the defaults: nothing saved, nothing to leave.
+  //
+  // saveIterate() for re-solves that will carry `hints`: the backend may
+  // first hand the current iterate (after an Optimal solve) to the solver
+  // that answers such requests, so that restoreIterate() reinstates it
+  // there.  kOk: such a checkpoint is held.  kWarning: the backend has no
+  // route for `hints` (or cannot hand the iterate over); nothing is saved
+  // and an earlier checkpoint is left as it was.
+  virtual LpReturn saveIterateForHints(uint32_t hints);
+  // A checkpoint taken by saveIterateForHints() is still held (edits that
+  // invalidate it, raw access or a reload drop it).
+  virtual bool hintedIterateSaved() const;
+  // The caller stops sending requests the specialised solver answers (a
+  // route decision of its own, e.g. a measured comparison).  The next solve
+  // continues from the standard solver's own last iterate instead of the
+  // specialised solver's current one; a saveIterateForHints() checkpoint
+  // stays.  Call only between solves whose results have been read.
+  virtual void leaveHintedRoute();
+  // Whether solves carrying all of these hints may be answered by a
+  // specialised solver of this backend (the route is configured on).  A
+  // caller may skip the bookkeeping of a route nobody takes.  The default
+  // routes nothing.
+  virtual bool routesHints(uint32_t hints) const;
+
+  // ---- Optional: starts of queued nodes -----------------------------------
+  // A search that sets a node aside names the state its parent's basis came
+  // from (LpStartTag); when it takes the node up again it offers that state
+  // as the start of the node's next solve.  All three choose starts only:
+  // they never change what is optimal, though on a degenerate LP another
+  // start may end at another optimal basis.  The default holds no states
+  // and does nothing.
+  // keepStart(): a later preferStart() may name this state, so a backend
+  // that holds solved states may keep it (it may still drop it).  It may
+  // set tag.holder: the state is then released once every copy of the tag
+  // is gone (a node pruned in the queue, a subtree closed), without a
+  // releaseStart().
+  virtual void keepStart(LpStartTag& tag);
+  // releaseStart(): the node that named the state is gone.
+  virtual void releaseStart(const LpStartTag& tag);
+  // preferStart(): the next node solve may start from the named state
+  // instead of the current one, if the backend still holds it and judges
+  // it the better start; that solve ends the keep.
+  virtual void preferStart(const LpStartTag& tag);
+  // Bytes of solver state the backend retains for later solves (checkpoint
+  // caches, kept starts), each shared object counted once; 0 by default.
+  // May be read from another thread (the MIP's tree-memory limit).
+  virtual size_t retainedBytes() const;
 
   // ---- Changes made outside the interface --------------------------------
   // Whoever mutates the backend's native solver directly (design note,

@@ -26,6 +26,7 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -205,6 +206,24 @@ struct LpBasis {
   void clear();
 };
 
+// The state a basis was handed out from, as its backend tagged it: the
+// payload kind and tags of that basis and nothing else (no statuses), so a
+// search can remember it per queued node for a few bytes.  Opaque like the
+// payload; a backend that does not tag states never matches one.
+struct LpStartTag {
+  LpBackendKind backend = LpBackendKind::kNone;
+  int64_t tags[2] = {-1, -1};
+  // Set by a backend's keepStart: the backend keeps the named state
+  // at most while some copy of this tag (an open node, a node on the
+  // search stack) still exists.  Empty when nothing was kept.
+  std::shared_ptr<void> holder;
+
+  LpStartTag() = default;
+  explicit LpStartTag(const LpBasis& basis)
+      : backend(basis.payload_backend),
+        tags{basis.payload_tags[0], basis.payload_tags[1]} {}
+};
+
 // Sparse vector with a dense value array.  index[0..count) lists the
 // nonzeros in the order the backend produced them (preserved, so downstream
 // aggregation sums in the same order).  array has size dim and is zero
@@ -252,6 +271,32 @@ enum LpHint : uint32_t {
   // A warm re-solve after bound edits only; the backend may take a faster
   // path that skips its per-solve set-up.
   kLpHintNodeResolve = 1u << 0,
+  // Actual main-tree node of a continuous complementarity model, with no
+  // integer branching. Distinct from the native warm fast-lane hint above:
+  // root, probe, heuristic, sub-MIP and side-worker solves do not set it.
+  kLpHintBilevelPairTree = 1u << 1,
+  // A persistent auxiliary LP of pair branching re-solved after sparse
+  // cost, column-bound and row-side edits: the lambda-cleanup LP and the
+  // face LP of the face-canonical branching point.  A backend may answer it
+  // with a specialised solver of its own.
+  kLpHintBilevelCleanup = 1u << 2,
+  // Bits 3 to 6 are unused (retired hints).
+  // A warm re-solve of the complementarity probe's private LP copy after
+  // its first solve: one forced pair side (column or row bound edits, plus
+  // the release of the previous side and any decided sides), the probe's
+  // cutoff and iteration cap.  Same solve contract as the tree hints.  Set
+  // together with kLpHintBilevelPairTree on a pure-pair model, alone
+  // otherwise; a backend may use the difference for its solver settings.
+  kLpHintComplProbe = 1u << 7,
+  // The caller does not read max_primal_infeasibility /
+  // max_dual_infeasibility of this solve's result; a backend may leave them
+  // unknown (+kLpInf) instead of computing them (the lambda-cleanup
+  // solves, where the measures cost an O(n + m) pass per call).
+  kLpHintNoQualityMeasures = 1u << 8,
+  // Class marker, with kLpHintBilevelCleanup: the face LP of the
+  // face-canonical branching point, as opposed to the lambda-cleanup LP.  A
+  // backend may size a specialised solver's iteration cap by it.
+  kLpHintFaceLp = 1u << 9,
 };
 
 // Sticky configuration, applied by configure().  Every field has a "leave
@@ -318,6 +363,17 @@ struct LpSolveRequest {
   uint32_t hints = kLpHintNone;  // LpHint bits
 };
 
+// Which of a backend's solvers produced a result.  A backend may answer
+// requests whose hints select a specialised route with a solver of its own
+// and fall back to its standard solver; the result contract is the same
+// either way.  For diagnostics and for callers' route policies (warm-start
+// bookkeeping, measured route comparisons), never for correctness.
+enum class LpSolveRoute {
+  kStandard = 0,         // the backend's standard solver (also: no route)
+  kSpecialised,          // the specialised solver the hints selected
+  kStandardAfterDecline  // that solver declined; the standard one answered
+};
+
 // What a solve produced.  Vectors are not copied here; read them through
 // the interface accessors.
 struct LpSolveResult {
@@ -343,9 +399,12 @@ struct LpSolveResult {
   LpCount simplex_iterations = -1;
   LpCount ipm_iterations = -1;
   LpCount crossover_iterations = -1;
-  // Work of this solve in LP work units, and wall seconds.
+  // Work of this solve in LP work units, and wall seconds.  Both include
+  // every route the backend tried (a declined specialised attempt and its
+  // fallback alike).
   double work = 0.0;
   double seconds = 0.0;
+  LpSolveRoute route = LpSolveRoute::kStandard;
 };
 
 // Mutations made directly on a backend's native solver (outside this

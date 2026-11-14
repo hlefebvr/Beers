@@ -231,3 +231,21 @@ bool LpSolverInterface::validAddVectors(LpIndex num, LpIndex num_nz,
   }
   return valid;
 }
+
+LpReturn LpSolverInterface::saveIterateForHints(uint32_t) {
+  return LpReturn::kWarning;
+}
+
+bool LpSolverInterface::hintedIterateSaved() const { return false; }
+
+void LpSolverInterface::leaveHintedRoute() {}
+
+void LpSolverInterface::keepStart(LpStartTag&) {}
+
+void LpSolverInterface::releaseStart(const LpStartTag&) {}
+
+void LpSolverInterface::preferStart(const LpStartTag&) {}
+
+size_t LpSolverInterface::retainedBytes() const { return 0; }
+
+bool LpSolverInterface::routesHints(uint32_t) const { return false; }
