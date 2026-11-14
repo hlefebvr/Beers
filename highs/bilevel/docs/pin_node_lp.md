@@ -905,7 +905,13 @@ contracts are in the documents named.
   them sequentially (R62: B&B 0.917 on ten instances, nw04 0.734, trees
   identical). No query of the keys needs order; `estimatedBytes` keeps its
   72 B per change, so `mip_max_tree_memory` stops at the same queue.
-  `HighsNameHash::clear()` leaves an empty map alone (R46).
+  `HighsNameHash::clear()` leaves an empty map alone (R46). The per-round
+  global-bound deduction (`pruneInfeasibleNodes`) looks only at the sides of
+  one open node (a side with a key of every open node is one of them, since
+  queued stacks hold one change per side) and asks a side whose extreme key
+  was erased first for a key at the global bound, from a kept position; the
+  extreme is rescanned only when it tightens the bound (R120: pg5_34_50_50
+  2.8 Mcycles -> 32 kcycles per round, B&B 1.26x, trees identical).
 - **Probe propagation** (`HighsDomain`): the relative-range skip, the
   both-sides scan and the one-infinity pre-test (R38, R41; constants since
   the landing cleanup retired their kill switches), all bitwise
