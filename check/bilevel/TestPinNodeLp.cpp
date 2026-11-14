@@ -16,6 +16,7 @@
 #include "lp_iface/HighsLpBackend.h"
 #include "lp_iface/HighsLpBackendPin.h"
 #include "lp_iface/PinCleanupLane.h"
+#include "lp_iface/PinStartStore.h"
 #include "lp_iface/pin/PinTimers.h"
 #include "mip/HighsLpRelaxation.h"
 #include "parallel/HighsParallel.h"
@@ -697,6 +698,18 @@ void parentStartWrongSign() {
         "parent start: same status and objective as the no-parent-start run");
 }
 
+// R114 kept budget (PinStartStore::keptBudget): 32 MiB before the first
+// parent trigger, doubled each time the trigger count doubles, 512 MiB from
+// the eighth trigger on.
+void keptBudgetGrowth() {
+  const size_t mib=size_t(1)<<20;
+  const int64_t triggers[]={0,1,2,3,4,7,8,15,1000000};
+  const size_t budget[]={32,64,128,128,256,256,512,512,512};
+  for (size_t k=0;k<sizeof(triggers)/sizeof(triggers[0]);++k)
+    check(PinStartStore::keptBudget(triggers[k])==budget[k]*mib,
+          "kept budget after "+std::to_string(triggers[k])+" triggers");
+}
+
 LpModel denseModel(int rows) {
   std::mt19937 rng(41827);
   std::uniform_real_distribution<double> random(0.2,1.0);
@@ -988,7 +1001,7 @@ int main(int argc,char** argv) {
   } else {
     scenarios(); fixedRelease(); finiteIterations(); iterationOverride();
     sparseScenarios(); sparseRandomSequences(); sparseSharedSnapshots(); sparseWorkCharge();
-    sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign();
+    sparseCacheTiers(); sparseCachePlunge(); parentStartWrongSign(); keptBudgetGrowth();
     rawObjectiveEscape(); routingHints(); neutralRoutes(); cleanupStartVertex();
     denseSequence(12,80,false); denseSequence(13,80,false);
     std::cout<<"Pin-node LP tests passed\n";
