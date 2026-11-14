@@ -258,10 +258,8 @@ every column; both constants) over those bounds. Its point is accepted only if i
 node objective is at most `obj0 + 1e-6 (1 + |obj0|)`. Generic weights make ties on the face
 unlikely but do not guarantee a unique minimiser. The point is unique only up to the face
 identification (a reduced cost near the tolerance may put a column in or out of the face) and up to
-the LP tolerances. `HBS_FACE_CANON_CHECK=1` measures what is achieved: it re-solves every
-face LP cold, from a slack basis, and records the largest relative point difference
-between the warm and cold solves in the `[face-canon]` end-of-solve line
-(`HBS_FACE_CANON_STATS=1`, printed through the solver log, summed over every search).
+the LP tolerances. `HBS_FACE_CANON_STATS=1` prints the `[face-canon]` end-of-solve line
+(face LPs, points used, fallbacks; through the solver log, summed over every search).
 
 **Writing one.** Register a factory with `ComplementarityBranchingPointRegistry::
 registerStrategy(name, description, factory)` (same naming rules as policies; the built-ins

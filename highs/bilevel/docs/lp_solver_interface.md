@@ -2613,7 +2613,7 @@ follows; no new hatch was added.
 |---|---|---|---|---|
 | `HBS_EKK_PERSIST_CHECK` (and its `_CORRUPT` control) | none: internal to `HEkk` | active (defaults as in [solver_options.md](solver_options.md)) | no effect: pristine source, the instrument does not exist | no effect |
 | `HBS_NODE_LP_TRACE` capture | `HighsLpRelaxation::solveTraced` arms `HighsLpBackend::setNodeLpTrace` around the recorded solves; `solveNative` records the native `Highs` call after the request's per-solve options are applied | records; `highs-node-lp-replay` replays on a raw fork `Highs` | refused at load with a warning, no file | refused at load with a warning, no file |
-| `HBS_LAMBDA_CLEANUP_FASTLANE` | neutral set-form edits of only the changed bounds, costs and row sides | active; solves through `Highs::run` | active | active |
+| λ-cleanup changed-entries updates | neutral set-form edits of only the changed bounds, costs and row sides | active; solves through `Highs::run` | active | active |
 | `HBS_PROP_*`, `HBS_LAMBDA_PROBE_*` | MIP domain code, no LP call | active | active | active |
 
 The trace records per-solve options as the backend applied them (time

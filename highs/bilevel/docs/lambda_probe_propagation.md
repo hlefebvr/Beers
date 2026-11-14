@@ -9,7 +9,10 @@ deductions, their order, the rows queued or the work counted can therefore
 move a gate decision, a pin and the whole tree. The three changes recorded
 here remove only work whose result is known in advance; deductions, domain
 stack contents, capacity thresholds, queues and every work counter stay bit
-for bit those of the original code.
+for bit those of the original code. None of them has an off switch (the
+switches of 2026-10 were retired on 2026-11-14 with their off arms never
+exercised by a campaign); the two shadows below remain as the identity
+oracle of ctest `hbs_lambda_probe_propagation_identity`.
 
 ## Where the probe's time went (2026-10-15, Mac, `-j 1 -r lp-lp`, 300-node cap)
 
@@ -56,7 +59,7 @@ Findings:
 
 ## The changes
 
-### `HBS_PROP_ROW_SKIP`: range pre-test in `propagateRowUpper/Lower`
+### Range pre-test in `propagateRowUpper/Lower`
 
 With no infinite contribution, entry `j` of a row with slack `S` (rhs minus
 minimal activity, or maximal activity minus lhs) can only move its column's
@@ -115,7 +118,7 @@ before. `HBS_PROP_ROW_SKIP_SHADOW` shadows it with the range pre-test
 (`[prop-row-inf-skip-shadow]`; skips 89-100 % of tested candidates, 0
 mismatches on six pair-tree instances).
 
-### `HBS_PROP_FUSED_CAPACITY`: capacity threshold in the propagation scan
+### Capacity threshold in the propagation scan
 
 After `propagateRowUpper/Lower`, `propagate()` called
 `recomputeCapacityThreshold(row)`, a second scan of the same row with the
@@ -179,7 +182,7 @@ check); ctest `hbs_policy_gate_anchor` runs it on nexp-150-20-8-5_0_100
 
 ### Reuse of the last candidate scan (2026-10)
 
-With the dual-first pre-filter on, the probe records the pairs a candidate
+With the dual-side pre-filter (below), the probe records the pairs a candidate
 scan left open and watches the domain-change stack (`HighsDomain::
 watchStack`). **Contract:** while `stackWatchIntact()` holds, the domain is the
 scanned one plus later stack entries, each of which only tightens a bound, so
@@ -187,8 +190,8 @@ a pair the scan ruled out by a tightness rule (dual at zero, primal side
 closed) is ruled out again; the next scan visits only the recorded open
 pairs, and the candidates and their order are those of a full scan. The
 watch is void once the stack shrinks below its position or is rewritten. The
-probe counters and fingerprint of `HBS_LAMBDA_PROBE_STATS` are unchanged by
-it (`hbs_lambda_probe_propagation_identity`, dual-first off arm).
+probe counters and fingerprint of `HBS_LAMBDA_PROBE_STATS` were unchanged by
+it in the identity arms of 2026-10 (pre-filter off against on).
 
 ### Survivor skip (2026-11, constants)
 
@@ -202,7 +205,7 @@ missed pin, never a wrong one: the skip changes the search, not its
 soundness. `[lambda-probe-stats]` counts the skips (`survivor-skips`), and
 ctest `hbs_policy_gate_survivor` requires them on general20-20-20-20-20-2.
 
-### `HBS_LAMBDA_PROBE_DUAL_FIRST`: activity-free candidate pre-filter
+### Activity-free candidate pre-filter
 
 The candidate scan now tests the conditions that need no row activity first:
 the clamped dual value, the dual column's upper bound and whether the pair's
@@ -248,9 +251,10 @@ deadlines; one all-off run at load ~80 ended with 76 nodes, two reruns with
 The plain MIP `bell5` (`highs` binary) is identical in all arms (316 nodes,
 1936 LP iterations). The registered test `hbs_lambda_probe_propagation_identity`
 repeats the comparison on general20-20-10-20-20-4, bmilplib_110_10, T1-6-2
-(`mip-lp`) and bell5, with each gate off individually; it fails when the
-pre-test is weakened to half the range or the fused threshold is perturbed by
-one part in 10^15 (both checked once by hand).
+(`mip-lp`) and bell5; since the switches were retired (2026-11-14) its arms
+are the default and the two shadows, which must find no mismatch. It failed
+when the pre-test was weakened to half the range or the fused threshold was
+perturbed by one part in 10^15 (both checked once by hand, 2026-10).
 
 `-j 4` full solves (no node cap) agree on status and bounds: xuLarge1000-1
 Optimal, 72 nodes in both arms; interKP-300-100-2-1 Optimal 1585.58553719 in

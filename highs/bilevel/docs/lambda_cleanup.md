@@ -22,9 +22,9 @@ satellites2-40_0_100, every one of them a 300s timeout turned into a proof.
 
 ## Uniform vs gap weighting (from HighsLambdaCleanup.cpp, objective swap in run)
 
-Default is uniform: w_i = 1.0 per violated-partner pair.
-HBS_LAMBDA_CLEANUP_W=gap restores w_i = |partner value|, the true
-complementarity gap sum w_i lambda_i, whose optimum 0 certifies that a
+The weights are uniform: w_i = 1.0 per violated-partner pair (the gap
+weighting's switch was retired on 2026-11-14).  The alternative measured
+here is w_i = |partner value|, the true complementarity gap sum w_i lambda_i, whose optimum 0 certifies that a
 complementary point exists at the node.  Uniform gives up that exact-gap
 reading -- but an optimum of 0 still means every violated pair's dual can be
 driven to zero, which is the property the incumbent overlay and the
